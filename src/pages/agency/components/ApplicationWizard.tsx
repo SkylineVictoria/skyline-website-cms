@@ -34,9 +34,10 @@ import WizardFinishSteps from "@/pages/agency/components/WizardFinishSteps";
 import { ResidencyQuestions } from "@/pages/agency/components/WizardResidency";
 import { PR_ANSWER, isDomesticPassport, isPermanentSubclass, notPermanentSubclass, residencyAnswered, studentKind, studyLoadFor, visaNeed, type VisaNeed } from "@/pages/agency/lib/residency";
 import { carriedFromLabel } from "@/pages/agency/lib/documentAttachments";
-import { PROGRESS_FIELDS, fieldTally, progressMessage, timeLeftLabel, wizardProgress } from "@/pages/agency/lib/wizardProgress";
+import { PROGRESS_FIELDS, defaultAnswers, fieldTally, progressMessage, timeLeftLabel, wizardProgress } from "@/pages/agency/lib/wizardProgress";
 import WizardFilledForYou from "@/components/shared/wizard/WizardFilledForYou";
 import WizardScanFeed from "@/components/shared/wizard/WizardScanFeed";
+import WizardScanProgress from "@/components/shared/wizard/WizardScanProgress";
 import WizardTally from "@/components/shared/wizard/WizardTally";
 import { AVETMISS_EXTRA_FIELDS, AVETMISS_FIELD_SCREEN, CHECKLIST_OPTIONS, FINISH_SCREEN_FIELDS, HOME_ADDRESS_FIELDS, OSHC_SELF_CONFIRM, oshcTickNeeded, avetmissMissingField, avetmissMissingScreen, avetmissYear, optionsOf, titleFromGender, type FinishSummary } from "@/pages/agency/lib/wizardFinish";
 import { parseCodeList, parsePriorEducation, priorEducationProblem } from "@/pages/admin/components/avetmiss/avetmissValues";
@@ -793,11 +794,31 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
     if (prVisaSubclass && (answers[PR_ANSWER] ?? "") !== "Yes") setAnswer(PR_ANSWER, "Yes", false);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- when a permanent visa is read
   }, [prVisaSubclass]);
+  // TEMP-VISA-NOT-PR (owner 2026-12-21: "visa is already showing she is not permement visa holder so why are we asking are you pr"): a visa
+  // read with a temporary subclass (500 Student, 485 Graduate, ...) answers the permanent-resident question with No; it is not asked.
+  // rule-policy: technical temp-visa-not-pr 2026-12-21 owner (TEMP-VISA-NOT-PR): a temporary subclass read from the uploaded visa answers No; the subclass list is Home Affairs', no configurable value.
+  const tempVisaSubclass = isDomesticPassport(passportCountry) || prVisaSubclass ? "" : visaDocuments.filter((doc) => doc.extraction === "done")
+    .map((doc) => String(doc.extracted?.visa_subclass ?? "").replace(/\D/g, "")).find(notPermanentSubclass) ?? "";
+  useEffect(() => {
+    if (tempVisaSubclass && (answers[PR_ANSWER] ?? "") !== "No") setAnswer(PR_ANSWER, "No", false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- when a temporary visa is read
+  }, [tempVisaSubclass]);
   const temporaryPrVisa = need === "pr" ? acceptableVisa.find((doc) => doc.extraction === "done" && notPermanentSubclass(String(doc.extracted?.visa_subclass ?? ""))) : undefined;
   // WIZARD-OPTIONAL-DOCS: the health insurance (OSHC) step is for an international student only. OSHC-BEFORE-RESIDENCY: while the
   // residency question is unanswered it stays open, so an OSHC certificate dropped with the other files is kept (hidden only for domestic).
   // rule-policy: technical wizard-optional-docs 2026-12-20 owner (OSHC-BEFORE-RESIDENCY): health insurance and overseas licence are optional documents; no configurable value.
   const skipStep = (item: WizardStep | WizardQuestion | undefined) => (item?.id === "visa" && need === "none") || (item?.id === "health" && kind === "domestic");
+  // PERSONAL-SKIP (owner 2026-12-21: "no need" to a Personal details screen showing only the title): moving forward, Personal details is
+  // passed over when everything it asks is already answered (title from the passport's gender included) and its contact answers check out.
+  // rule-policy: technical personal-skip 2026-12-21 owner (PERSONAL-SKIP): the same checks as the Personal details screen; no configurable value.
+  const personalComplete = () => {
+    const get = (name: string) => String(answers[name] ?? "").trim();
+    const dob = get("dob");
+    return optionsOf("title").includes(get("title")) && optionsOf("gender").includes(get("gender")) && !!get("first_name") && !!get("last_name")
+      && validDate(dob) && dob < todayIso() && optionsOf("nationality").includes(get("nationality")) && optionsOf("citizenship").includes(get("citizenship"))
+      && !!get("place_of_birth") && !!get("passport_number") && validDate(get("passport_expiry")) && Object.keys(contactProblems()).length === 0;
+  };
+  const passPersonal = (next: number, from: number) => (next > from && ALL_STEPS[next]?.id === "personal" && personalComplete() ? Math.min(next + 1, LAST_STEP) : next);
   const stepRequired = (item: WizardStep) => (item.id !== "visa" ? Boolean(item.required) : need === "pr" || (need === "visa" && Boolean(item.required)));
   /** The step as shown: the visa step reads as PR evidence for a permanent resident. */
   const shownStep = (item: WizardStep): WizardStep => (item.id !== "visa" || need !== "pr" ? item
@@ -813,6 +834,7 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
     let next = missing >= 0 ? missing : bounded;
     // A step not needed (the visa step for a domestic or offshore student) is passed over in the direction of travel.
     if (skipStep(ALL_STEPS[next]) && next !== step) next = Math.max(0, Math.min(next + (next > step ? 1 : -1), LAST_STEP));
+    if (missing < 0) next = passPersonal(next, step);
     furthest.current = Math.max(furthest.current, next);
     pendingWizard.current = { ...pendingWizard.current, activeStep: ALL_STEPS[next]?.id, furthestStep: ALL_STEPS[furthest.current]?.id, completedSteps: [...completedSteps.current] };
     if (!(await persist())) { setAnswerSaveError(lastSaveError.current || "This step could not be saved. Try again."); return; }
@@ -1158,6 +1180,9 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
       if (!next.confirm_email && next.email) fill("confirm_email", next.email);
       if (!next.title && derivedTitle) next.title = derivedTitle;
       if (!next.citizenship) fill("citizenship", next.nationality ?? "");
+      // HOME-ADDRESS-SEARCH (owner 2026-12-21): the home country from the passport (citizenship), unless Australian or already given.
+      const homeFromPassport = String(next.citizenship ?? "").replace(/\s+-\s+\d+$/, "").trim();
+      if (!String(next.home_country ?? "").trim() && homeFromPassport && !/^australia$/i.test(homeFromPassport)) fill("home_country", homeFromPassport);
       // Owner 2026-11-25: the country of birth is no longer copied from the citizenship; the Personal details screen asks
       // "Were you born in {passport country}?" (BirthCountryField) or offers the country search.
       if (!next.au_country) fill("au_country", "Australia");
@@ -1169,6 +1194,8 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
       // Owner 2026-11-25: school level and prior qualifications from the academic files already uploaded; English Well by default.
       const academic = academicPrefill(documentsRef.current);
       if (!next.school_level && academic.schoolLevel) fill("school_level", academic.schoolLevel);
+      // SCHOOL-YEAR-FROM-MARKSHEET (owner 2026-12-21): the year completed from the same marksheet, when the school level is the one it read.
+      if (!String(next.year_completed ?? "").trim() && academic.schoolYear && next.school_level === academic.schoolLevel) fill("year_completed", academic.schoolYear);
       if (!next.prior_ed && academic.priorRows.length) fill("prior_ed", "Yes");
       else if (!next.prior_ed && academic.readable > 0) fill("prior_ed", "No");
       else if (!next.prior_ed && hasAcademic) fill("prior_ed", "Yes");
@@ -1185,7 +1212,8 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
       // WIZARD-OPTIONAL-DOCS: the home country address from an overseas licence (when none is saved yet), and "Already have" health
       // cover when the health insurance certificate was uploaded (its provider, policy number and expiry come from the reader).
       const overseas = documentsRef.current.find(isOverseasLicence)?.extracted ?? null;
-      if (overseas && !HOME_ADDRESS_FIELDS.some((name) => String(next[name] ?? "").trim())) {
+      // (the home country alone, filled from the passport, does not stop the licence filling the address)
+      if (overseas && !HOME_ADDRESS_FIELDS.some((name) => name !== "home_country" && String(next[name] ?? "").trim())) {
         const read: Record<string, string> = { home_street: overseas.ov_street, home_line2: overseas.ov_line2, home_suburb: overseas.ov_suburb, home_state: overseas.ov_state, home_zip: overseas.ov_zip, home_country: overseas.ov_country };
         for (const [name, value] of Object.entries(read)) if (String(value ?? "").trim()) fill(name, String(value).trim());
       }
@@ -1438,8 +1466,11 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
         })(),
         ...(empty("holds_visa") ? { holds_visa: documentsRef.current.some((doc) => doc.category === "Visa") ? "Yes" : "No" } : {}),
       });
-    } else {
-      // STUDENT-CHANGES-COURSE (owner 2026-11-26): the student may change the course and intake the agent chose.
+    } else if (!studentLocked) {
+      // WIZARD-INTAKE-FIELD (owner 2026-12-21, replaces STUDENT-CHANGES-COURSE's dropdowns for the student): the intake is read-only for a
+      // student on an application their consultant sent (shown, never re-saved; Request a change asks for another). The consultant, staff and
+      // a student on their own application pick it from the LMS intakes.
+      // rule-policy: technical wizard-intake-field 2026-12-21 owner (WIZARD-INTAKE-FIELD): who may pick the intake; no configurable value.
       if (!filled("course")) errors.course = "Choose the course.";
       const chosen = intakeKey(filled("intake_id"), filled("preferred_intake"), filled("intake_join_date"));
       if (filled("course") && intakeList?.length === 0) errors.preferred_intake = NO_INTAKES_MESSAGE;
@@ -1543,6 +1574,8 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
   const bulkBlocked = bulkBusy || bulkMissing.length > 0 || !hasPassport || !residencyDone;
   const bulkStarted = documents.length > 0 || pending.length > 0;
   // A student confirming what the agent sent gets the same choice when documents are still missing (STUDENT-INVITE-DOCUMENTS).
+  // BULK-SCAN-NO-CONTINUE (owner 2026-12-21): Next waits while the upload screen scans, uploads or reads files.
+  const [bulkHolding, setBulkHolding] = useState(false);
   const bulkView = ready && docMode === "bulk" && !submittedRef && !sentToStudent && step < DOC_STEPS;
   // BULK-NEXT-BY-HAND (owner 2026-12-18: "let user click on next"): the documents page no longer moves on by itself once the list is
   // complete; Next does.
@@ -1553,7 +1586,7 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
     id: range.id,
     screens: ALL_STEPS.slice(range.from, range.to + 1).filter((item) => !skipStep(item) && item.id in PROGRESS_FIELDS).map((item) => item.id),
     documents: WIZARD_STEPS.filter((item, i) => i >= range.from && i <= range.to && !skipStep(item) && stepRequired(item)).map((item) => stepHasDoc(item)),
-  })), answers, touchedRef.current);
+  })), { ...answers, ...defaultAnswers(answers, role) }, touchedRef.current);
   const wizardStages: WizardStage[] = stageRanges.map((range, i) => ({ ...range, busy: WIZARD_STEPS.some((item, j) => j >= range.from && j <= range.to && stepBusy(item)), total: progress.stages[i]?.total, left: progress.stages[i]?.left }));
   // WIZARD-FIELD-TALLY (owner 2026-12-20): every box of the form and how many were read from the documents, set automatically or typed;
   // the answers filled without typing are listed beside the questions (a strip on a phone). Values just read count before the draft reloads.
@@ -1566,8 +1599,13 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
     if (!readNow[key]) readNow[key] = String(value);
   }
   for (const [key, documentId] of Object.entries(readFrom)) scannedFrom.set(key, docCategory.get(documentId) ?? scannedFrom.get(key) ?? "Your documents");
-  const tally = fieldTally({ ...readNow, ...Object.fromEntries(Object.entries(answers).filter(([, value]) => String(value ?? "").trim())) }, {
-    formFields: [...FIELD_LABELS.keys(), ...Object.keys(readNow)], typed: typedEver.current, scannedFrom, label: (key) => fieldLabel(key) ?? DOCUMENT_DETAIL_LABELS[key], currentScreen: question?.id,
+  // BIRTH-COUNTRY-FILL: a country of birth filled from the read place of birth (not typed) shows the place's document (Passport) as its source.
+  if (!scannedFrom.has("birth_country") && scannedFrom.has("place_of_birth") && answers.birth_country?.trim() && !typedEver.current.has("birth_country")) scannedFrom.set("birth_country", scannedFrom.get("place_of_birth")!);
+  // WIZARD-DEFAULTS-COUNTED (owner 2026-12-21): the answers chosen by default count as filled (and in the progress) before their screen opens.
+  const givenNow = { ...readNow, ...Object.fromEntries(Object.entries(answers).filter(([, value]) => String(value ?? "").trim())) };
+  const byDefault = defaultAnswers(givenNow, role);
+  const tally = fieldTally({ ...givenNow, ...byDefault }, {
+    formFields: [...FIELD_LABELS.keys(), ...Object.keys(readNow)], typed: typedEver.current, scannedFrom, defaulted: new Set(Object.keys(byDefault)), label: (key) => fieldLabel(key) ?? DOCUMENT_DETAIL_LABELS[key], currentScreen: question?.id,
     screenOf: (key) => SCREEN_OF_FIELD.get(key) ?? OTHER_SCREENS[key] ?? "" });
   const filledItems = question ? tally.items : [];
   // rule-policy: technical wizard-progress 2026-12-20 owner (WIZARD-PROGRESS): progress display (done / left per section); display only, no configurable value.
@@ -1674,7 +1712,7 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
         <>
           {readSaveError ? <WizardNotice tone="error">{readSaveError}</WizardNotice> : null}
           {answerSaveError ? <WizardNotice tone="error">{answerSaveError}</WizardNotice> : null}
-          <BulkDocumentUpload steps={bulkSteps} onUpload={bulkPick} onRemove={handleRemoveDoc} locked={savingResidency} slow={slowDocs}
+          <BulkDocumentUpload steps={bulkSteps} onHolding={setBulkHolding} onUpload={bulkPick} onRemove={handleRemoveDoc} locked={savingResidency} slow={slowDocs}
             classify={(file, person) => classifyDocument(applicationId, file, person).then((found) => (
               // WIZARD-OPTIONAL-DOCS: the scanner names a health insurance certificate but has no step for it; it goes to the Health insurance step
               !found.step && found.type === "Health Insurance" && bulkSteps.some((entry) => entry.step.id === "health") ? { ...found, step: "health" } : found))}
@@ -1682,8 +1720,8 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
               : { firstName: studentFullName.split(" ")[0] ?? "", lastName: studentFullName.split(" ").length > 1 ? studentFullName.split(" ").slice(-1)[0] : "" }}
             onOneByOne={(at) => chooseMode("steps", at)}
             residency={hasPassport ? <>
-              <ResidencyQuestions prSubclass={prVisaSubclass} issuingCountry={passportCountry} answers={answers} errors={answerErrors} onChange={(name, value) => { setAnswer(name, value); setAnswerErrors((prev) => ({ ...prev, [name]: "" })); }} />
-              <BulkContactFields passportCountry={passportCountry} answers={bulkAnswers} errors={answerErrors} onChange={(name, value) => { setAnswer(name, value); setAnswerErrors((prev) => ({ ...prev, [name]: "" })); }} />
+              <ResidencyQuestions prSubclass={prVisaSubclass} tempSubclass={tempVisaSubclass} issuingCountry={passportCountry} answers={answers} errors={answerErrors} onChange={(name, value) => { setAnswer(name, value); setAnswerErrors((prev) => ({ ...prev, [name]: "" })); }} />
+              <BulkContactFields passportCountry={passportCountry} answers={bulkAnswers} errors={answerErrors} onChange={(name, value, typed?: boolean) => { setAnswer(name, value, typed); setAnswerErrors((prev) => ({ ...prev, [name]: "" })); }} />
             </> : null} />
         </>
       );
@@ -1718,7 +1756,8 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
                 onIntake={setIntake} onIntakesLoaded={intakesLoaded} onIntakeBusy={setIntakeBusy} intakeReload={intakeReload} applicationId={applicationId} onSave={saveForUsi}
                 onGoTo={(id) => { const at = WIZARD_QUESTIONS.findIndex((item) => item.id === id); if (at >= 0) void goTo(DOC_STEPS + at); }}
                 defaultLoad={studyLoad || (kind === "international" ? "coe" : undefined)}
-                onlyLoad={studyLoad === "coe" ? "coe" : undefined} />
+                onlyLoad={studyLoad === "coe" ? "coe" : undefined}
+                lockedNote={studentLocked ? <RequestChangeButton applicationId={applicationId} onDone={() => void reloadHandoff()} label="Something your consultant set is wrong? Request a change" /> : undefined} />
             )}
             {answerSaveError ? <div className="mt-4"><PortalError message={answerSaveError} /></div> : null}
           </form>
@@ -1804,7 +1843,7 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
           }
         />
         {current.id === "passport" && hasPassport ? (
-          <ResidencyQuestions prSubclass={prVisaSubclass} issuingCountry={passportCountry} answers={answers} errors={answerErrors} onChange={(name, value) => { setAnswer(name, value); setAnswerErrors((prev) => ({ ...prev, [name]: "" })); }} />
+          <ResidencyQuestions prSubclass={prVisaSubclass} tempSubclass={tempVisaSubclass} issuingCountry={passportCountry} answers={answers} errors={answerErrors} onChange={(name, value) => { setAnswer(name, value); setAnswerErrors((prev) => ({ ...prev, [name]: "" })); }} />
         ) : null}
         {current.id === "english" && AUS_STUDY_STEP && !hasFile && (alternatives.ausStudy || alternatives.cambridge) ? (
           <div className="mt-5 rounded-lg border border-dashed border-background-300 bg-background-100/60 px-4 py-3 text-sm text-foreground-700">
@@ -1862,8 +1901,8 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
         // documents screen, greyed with what is still needed until every required document is in.
         // rule-policy: technical draft-wizard-only 2026-12-08 owner (DRAFT-WIZARD-ONLY): an application not submitted yet opens in the document wizard for every role; layout only, no configurable value.
         chooseView ? null : bulkView ? (
-          <button type="button" onClick={() => void continueFromBulk()} disabled={savingResidency || bulkBusy || bulkMissing.length > 0 || !hasPassport || !residencyDone}
-            title={bulkMissing.length ? `Still needed: ${bulkMissing.map((entry) => entry.step.short).join(", ")}` : !residencyDone && hasPassport ? "Answer the residency question first" : bulkBusy ? "Wait until the documents are read" : undefined}
+          <button type="button" onClick={() => void continueFromBulk()} disabled={savingResidency || bulkBusy || bulkHolding || bulkMissing.length > 0 || !hasPassport || !residencyDone}
+            title={bulkHolding ? "Wait until the files are scanned and read" : bulkMissing.length ? `Still needed: ${bulkMissing.map((entry) => entry.step.short).join(", ")}` : !residencyDone && hasPassport ? "Answer the residency question first" : bulkBusy ? "Wait until the documents are read" : undefined}
             className={primaryClass} data-testid="bulk-continue">
             {savingResidency ? <><i className="ri-loader-4-line animate-spin" aria-hidden="true" /> Saving&hellip;</> : <>Next <i className="ri-arrow-right-line" aria-hidden="true" /></>}
           </button>
@@ -2009,6 +2048,20 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
         ) : null
       }
     >
+      {/* SCAN-PROGRESS (owner 2026-12-21): several documents read at once show their progress at the top of every screen of the form. */}
+      {ready && !chooseView && !submittedRef ? (
+        <WizardScanProgress docs={scanDocs} pending={pending} slow={slowDocs}
+          typeOf={(doc) => WIZARD_STEPS.find((item) => item.category === doc.category)?.title ?? doc.category}
+          onRetry={(doc) => void handleRetryDoc(doc)}
+          onManual={(doc) => setDismissed((prev) => new Set(prev).add(doc.id))}
+          onReplace={(doc, files) => {
+            const target = WIZARD_STEPS.find((item) => item.category === doc.category);
+            if (!target) return;
+            uploadPicked(target, files);
+            // A single-document step drops the earlier file once the new one is stored; on a several-files step the unread one goes now.
+            if (target.multiple) void handleRemoveDoc(doc).catch(() => undefined);
+          }} />
+      ) : null}
       {showScan ? (
         <div className="lg:flex lg:items-start lg:gap-5">
           <div className="min-w-0 flex-1">

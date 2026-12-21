@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 import StatusBadge from "@/components/shared/application-status/StatusBadge";
 import TakeActionMenu from "@/components/shared/application-status/TakeActionMenu";
 import { ConfirmDialog } from "@/components/shared/application-status/ActionDrawer";
-import { actionsFor, statusInfo, useApplicationStatuses } from "@/lib/applicationStatuses";
+import { actionsFor, statusInfo, useApplicationStatuses, isDraftStatus } from "@/lib/applicationStatuses";
 import { acceptOffer, currentOfferLetter, offerAcceptanceLine, offerDepositState, offerLetterList, offerPaymentState, openOfferLetter, sendDepositReminder, setDepositAutoRemind, openOfferLetterFile, type AgentOption, type ApplicationDetail, type OfferLetter, type StatusHistoryRow } from "@/pages/agency/lib/portalApplications";
 import { formatDate } from "@/pages/agency/lib/portalData";
 import { depositReminderText, portalOfferAcceptAllowed } from "@/pages/agency/lib/admissionsRules";
@@ -77,7 +77,7 @@ export function ApplicantStatusBanner({ application, history, onChanged }: { app
     // Every other status: the current status, what it means, and what THIS person can do now (nothing they cannot use).
     const info = statusInfo(workflow, application.status);
     const submit = actions.find((x) => x.kind === "submit");
-    const canWithdraw = role === "student" && STUDENT_WITHDRAWABLE.has(application.status) && !(application.status === "draft" && !application.submittedAt);
+    const canWithdraw = role === "student" && STUDENT_WITHDRAWABLE.has(application.status) && !(isDraftStatus(application.status) && !application.submittedAt);
     const yours = [
       submit ? (role === "student" ? "Finish the form, then sign and submit it from Review." : "Finish the form, then send it to the student to sign from Review.") : "",
       canWithdraw ? "Withdraw the application (Withdraw, at the top)." : "",

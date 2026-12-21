@@ -16,9 +16,10 @@ import EmailCodeGate from "./components/EmailCodeGate";
 import BulkDocumentUpload from "@/pages/agency/components/BulkDocumentUpload";
 import { guessDocumentType } from "@/pages/agency/lib/bulkDocuments";
 import type { PendingUpload } from "@/pages/agency/lib/wizardConfig";
-import { FieldError as SaveError, LinkInvalidError, myOfferApi, onboarding, takeLinkToken, type OnboardingView } from "@/lib/staffOnboardingApi";
-import { PREFILL_SOURCE, STAFF_WIZARD, detailsOf, isBeingRead, licenceGaveAddress, prefillNote, prefillValue, stepComplete, stepFields, taxSuperRows, wizardProblems, type PrefillField, type StaffWizardStepId } from "@/lib/staffOnboardingWizard";
-import { STAFF_DOC_LABEL, isTrainerRequired, staffDocKinds, todayIso, type StaffDocCategory } from "@/lib/staffStatus";
+import { FieldError as SaveError, LinkInvalidError, accountLink, myOfferApi, newPasswordProblem, offerApiForLink, onboarding, pendingAccountLink, takeLinkToken, type OnboardingView } from "@/lib/staffOnboardingApi";
+import { supabase } from "@/pages/admin/lib/supabase";
+import { PREFILL_SOURCE, STAFF_WIZARD, detailsOf, staffWizardSteps, isBeingRead, licenceGaveAddress, prefillNote, prefillValue, stepComplete, stepFields, taxSuperRows, wizardProblems, type PrefillField, type StaffWizardStepId } from "@/lib/staffOnboardingWizard";
+import { STAFF_DOC_LABEL, staffDocKinds, todayIso, type StaffDocCategory } from "@/lib/staffStatus";
 import { formatPhone } from "../../../supabase/functions/_shared/validation/identifiers";
 import { JOB_TYPE_LABEL, PAY_TYPE_LABEL } from "../../../supabase/functions/_shared/hr-template";
 import { bankProblems, bsbBank, formatBsb, type Address, type BankDetails, type BankProblems } from "../../../supabase/functions/_shared/validation/person";
@@ -152,7 +153,7 @@ function linkAdapter(token: string, onChange: (v: OnboardingView) => void): Docu
 interface Props { view: OnboardingView; token: string; onChange: (v: OnboardingView) => void; onError: (e: unknown) => void }
 
 function Checklist({ view, token, onChange, canReupload }: Omit<Props, "onError"> & { canReupload: boolean }) {
-  return <DocumentChecklist kinds={staffDocKinds(view.profile.is_australian_citizen, view.documents, isTrainerRequired(view.requiredCategories))} documents={view.documents.map(toWizardDocument)}
+  return <DocumentChecklist kinds={staffDocKinds(view.profile.is_australian_citizen, view.documents)} documents={view.documents.map(toWizardDocument)}
     adapter={linkAdapter(token, onChange)} canReupload={canReupload} testIdPrefix="staff" />;
 }
 
@@ -222,7 +223,7 @@ function SourceNote({ field, value, documents, onUse }: { field: PrefillField; v
 /** STAFF-BULK-SAME: which staff document a file name suggests (the student's guess, plus the void cheque). */
 const staffGuess = (name: string): string => /cheque|check|bank ?letter/i.test(name) ? "cheque" : guessDocumentType(name);
 
-const readStep = (): number => { try { const n = Number(window.sessionStorage.getItem(STEP_KEY)); return Number.isInteger(n) && n >= 0 && n < STAFF_WIZARD.length ? n : 0; } catch { return 0; } };
+const readStep = (): number => { try { const n = Number(window.sessionStorage.getItem(STEP_KEY)); return Number.isInteger(n) && n >= 0 && n <= STAFF_WIZARD.length ? n : 0; } catch { return 0; } };
 const row = (label: string, value: ReactNode) => (
   <div key={label} className="flex justify-between gap-3 text-sm"><dt className="shrink-0 text-foreground-500">{label}</dt><dd className="min-w-0 break-words text-right font-medium text-foreground-900">{value || "—"}</dd></div>
 );
@@ -231,8 +232,6 @@ const EMPTY_BANK: BankDetails = { accountName: "", bsb: "", accountNumber: "" };
 
 function Wizard({ view, token, onChange, onError }: Props) {
   const [step, setStep] = useState(readStep);
-  // TRAINER-TAE-REQUIRED (owner 2026-12-20): a trainer's link also asks for their TAE certificate (the database lists it as required).
-  const trainer = isTrainerRequired(view.requiredCategories);
   // UPLOAD-ALL (owner 2026-12-09): every document type on one screen; true while a file is still uploading.
   const [uploadingDocs, setUploadingDocs] = useState(false);
   // STAFF-BULK-SAME (owner 2026-12-09: "pick the same UI as the student"): the student's bulk upload screen (BulkDocumentUpload) with
@@ -242,15 +241,11 @@ function Wizard({ view, token, onChange, onError }: Props) {
   const [pending, setPending] = useState<PendingUpload[]>([]);
   const [bulkProblem, setBulkProblem] = useState<Record<string, string>>({});
   const uploadingAll = pending.some((p) => !p.error);
-  // A reading that takes over two minutes (the page stops checking then) no longer holds Continue: the details can be typed.
-  const [readingStalled, setReadingStalled] = useState(false);
-  const anyReading = view.documents.some((d) => isBeingRead(d));
-  useEffect(() => {
-    setReadingStalled(false);
-    if (!anyReading) return;
-    const t = window.setTimeout(() => setReadingStalled(true), 120000);
-    return () => window.clearTimeout(t);
-  }, [anyReading]);
+  // BULK-SCAN-NO-CONTINUE (owner 2026-12-21: "don't allow continue while scanning is going on"): Continue waits for every reading;
+  // only a document whose reading calls all failed (three tries) lets the person go on and type the details.
+  const [gaveUp, setGaveUp] = useState<ReadonlySet<string>>(() => new Set());
+  const beingRead = view.documents.filter((d) => isBeingRead(d));
+  const readingStalled = beingRead.length > 0 && beingRead.every((d) => gaveUp.has(d.id));
   const [details, setDetails] = useState<StaffDetails>(() => detailsOf(view.profile as unknown as Record<string, unknown>));
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [save, setSave] = useState<SaveState>("idle");
@@ -263,27 +258,79 @@ function Wizard({ view, token, onChange, onError }: Props) {
   const [savingBank, setSavingBank] = useState(false);
   const [expiryError, setExpiryError] = useState<Record<string, string>>({});
   const [notice, setNotice] = useState("");
+  const [changingAddress, setChangingAddress] = useState(false);
+  // BULK-SCAN-NO-CONTINUE (owner 2026-12-21): Continue waits while the upload screen scans, uploads or reads files.
+  const [bulkHolding, setBulkHolding] = useState(false);
   // OFFER-SIGN-LAST: with an offer waiting (Offer sent), the last screen signs the offer and submits the documents together.
   const signsOffer = view.status === "offer_sent";
-  const [signName, setSignName] = useState("");
+  const [signName, setSignName] = useState(() => [view.profile.first_name, view.profile.last_name].filter(Boolean).join(" "));
   const [signAgreed, setSignAgreed] = useState(false);
   const [signImage, setSignImage] = useState<string | null>(null);
   const [consentText, setConsentText] = useState("");
+  // STAFF-PASSWORD-AFTER-WIZARD (owner 2026-12-21): opened from the sign-in link, the person has no password yet; it is chosen
+  // here, on the last screen, then they are signed in and the offer is signed with that login.
+  const [links] = useState(pendingAccountLink);
+  const [signedIn, setSignedIn] = useState<boolean | null>(null);
+  useEffect(() => { void supabase.auth.getSession().then(({ data }) => setSignedIn(Boolean(data.session))); }, []);
+  const needsPassword = Boolean(links.account) && signedIn === false;
+  const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const offerApi = links.offer && !signedIn ? offerApiForLink(links.offer) : myOfferApi;
   useEffect(() => {
-    if (!signsOffer) return;
-    void myOfferApi.open().then((r) => setConsentText(r.consent), () => setConsentText(""));
-  }, [signsOffer]);
+    if (!signsOffer || signedIn === null) return;
+    void offerApi.open().then((r) => setConsentText(r.consent), () => setConsentText(""));
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [signsOffer, signedIn]);
+  // OFFER-SHOWN-TO-SIGN (owner 2026-12-21: "without seeing the offer letter no one can sign"): the letter shows on the sign step.
+  const [offerPdf, setOfferPdf] = useState("");
+  const [offerPdfError, setOfferPdfError] = useState("");
+  const loadOfferPdf = () => { setOfferPdfError(""); void offerApi.viewUrl("offer").then(setOfferPdf, (e: unknown) => setOfferPdfError(e instanceof Error ? e.message : "The offer letter could not be opened.")); };
+  useEffect(() => {
+    if (signsOffer && signedIn !== null) loadOfferPdf();
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- loads once the sign-in state is known
+  }, [signsOffer, signedIn]);
+  const openOffer = async () => {
+    try { window.open(await offerApi.viewUrl("offer"), "_blank", "noopener"); }
+    catch (e) { setSubmitError(e instanceof Error ? e.message : "The offer letter could not be opened."); }
+  };
   const latest = useRef(details);
   const dirty = useRef(new Set<StaffField>());
   const timer = useRef<number | undefined>(undefined);
   const top = useRef<HTMLDivElement>(null);
 
-  const current = STAFF_WIZARD[step];
+  // STAFF-SIGN-FIRST (owner 2026-12-21): with an offer waiting, signing it is the first step.
+  const steps = staffWizardSteps(signsOffer);
+  const current = steps[Math.min(step, steps.length - 1)];
+  const signReady = Boolean(signName.trim() && signImage && signAgreed);
   const citizen = details.is_australian_citizen;
   const documents = view.documents;
-  const problems = useMemo(() => wizardProblems(details, documents, Boolean(view.bank), new Date(), trainer), [details, documents, view.bank, trainer]);
+  const problems = useMemo(() => wizardProblems(details, documents, Boolean(view.bank)), [details, documents, view.bank]);
   // The address sits with the other pre-filled details when an Australian licence gave it; otherwise it is typed on Personal details.
   const addressFromLicence = licenceGaveAddress(documents);
+
+  // STAFF-CODES-OWN-REQUEST (owner 2026-12-21: "we need to store his course and units which he can teach"): each academic record is read
+  // for its training codes in its own call (three at a time), which waits for the result; one left "processing" by an earlier page is
+  // asked again once. The codes then link the courses and are kept for courses added later.
+  // rule-policy: technical staff-codes-own-request 2026-12-21 owner: which documents the page asks to read, and how many at once; no configurable value.
+  const asked = useRef<Map<string, number>>(new Map());
+  const inFlight = useRef<Set<string>>(new Set());
+  const reading = useRef(0);
+  const [readTick, setReadTick] = useState(0);
+  useEffect(() => {
+    // STAFF-READ-IN-REQUEST (owner 2026-12-21): every document waiting to be read, not only academic records; a call that fails
+    // (network, timeout) is asked again, at most three times in all.
+    // rule-policy: technical staff-read-in-request 2026-12-21 owner: documents waiting or stuck are asked, at most three tries; no configurable value.
+    const waiting = documents.filter((d) => (d.extractionStatus === "pending" || d.extractionStatus === "processing") && (asked.current.get(d.id) ?? 0) < 3 && !inFlight.current.has(d.id));
+    for (const d of waiting) {
+      if (reading.current >= 3) break;
+      asked.current.set(d.id, (asked.current.get(d.id) ?? 0) + 1);
+      inFlight.current.add(d.id);
+      reading.current += 1;
+      void onboarding.extract(token, d.id).then((v) => { asked.current.set(d.id, 3); onChange(v); },
+        () => { if ((asked.current.get(d.id) ?? 0) >= 3) setGaveUp((prev) => new Set(prev).add(d.id)); })
+        .finally(() => { reading.current -= 1; inFlight.current.delete(d.id); setReadTick((n) => n + 1); });
+    }
+  }, [documents, token, onChange, readTick]);
 
   useEffect(() => { try { window.sessionStorage.setItem(STEP_KEY, String(step)); } catch { /* storage unavailable */ } }, [step]);
   const firstRender = useRef(true);
@@ -344,9 +391,9 @@ function Wizard({ view, token, onChange, onError }: Props) {
   useEffect(() => () => window.clearTimeout(timer.current), []);
 
   // Australia is assumed until the person says otherwise (staff work in Australia); it is saved like any other answer.
-  useEffect(() => { if (current.id === "personal" && !latest.current.address_country) edit("address_country", "Australia"); }, [current.id, edit]);
+  useEffect(() => { if ((current.id === "personal" || current.id === "prefill") && !latest.current.address_country) edit("address_country", "Australia"); }, [current.id, edit]);
 
-  const indexOf = (id: StaffWizardStepId) => STAFF_WIZARD.findIndex((s) => s.id === id);
+  const indexOf = (id: StaffWizardStepId) => steps.findIndex((s) => s.id === id);
 
   /** Everything this step needs, shown on its fields. True when the step may be left forwards. */
   const checkStep = (id: StaffWizardStepId): boolean => {
@@ -354,7 +401,7 @@ function Wizard({ view, token, onChange, onError }: Props) {
       const fields = stepFields(id, addressFromLicence);
       const found = staffProblems(latest.current, fields, true);
       setErrors((prev) => { const next = { ...prev }; for (const field of fields) next[field] = ""; for (const p of found) next[p.field] = p.message; return next; });
-      const others = wizardProblems(latest.current, documents, Boolean(view.bank), new Date(), trainer).filter((p) => p.step === id && !p.field);
+      const others = wizardProblems(latest.current, documents, Boolean(view.bank)).filter((p) => p.step === id && !p.field);
       setNotice(others[0]?.text ?? "");
       return found.length === 0 && others.length === 0;
     }
@@ -382,13 +429,14 @@ function Wizard({ view, token, onChange, onError }: Props) {
   };
 
   const goTo = async (index: number) => {
-    const target = Math.max(0, Math.min(index, STAFF_WIZARD.length - 1));
+    const target = Math.max(0, Math.min(index, steps.length - 1));
     setNotice("");
     if (!(await flush())) return;
     if (target <= step) { setStep(target); return; }
     // Forwards: every step on the way must be complete (its problems are shown where the person is stopped).
     for (let i = step; i < target; i += 1) {
-      const id = STAFF_WIZARD[i].id;
+      const id = steps[i].id;
+      if (id === "sign") { if (!signReady) { setNotice("Type your full name, type or draw your signature and tick the box to sign the offer."); setStep(i); return; } continue; }
       if (id === "bank" ? !(await saveBank()) : !checkStep(id)) { setStep(i); return; }
     }
     setStep(target);
@@ -396,10 +444,19 @@ function Wizard({ view, token, onChange, onError }: Props) {
 
   const submit = async () => {
     setSubmitError("");
-    if (signsOffer && (!signName.trim() || !signImage || !signAgreed)) { setSubmitError("Type your full name, type or draw your signature and tick the box to sign the offer."); return; }
+    if (signsOffer && !signReady) { setNotice("Type your full name, type or draw your signature and tick the box to sign the offer."); setStep(indexOf("sign")); return; }
+    if (needsPassword) { const problem = newPasswordProblem(password, confirmPassword); if (problem) { setSubmitError(problem); return; } }
     if (!(await flush())) return;
     setSubmitting(true);
     try {
+      if (needsPassword && links.account) {
+        // The password first (the sign-in link is used up), then the login signs the offer below.
+        const email = await accountLink.setup(links.account, password);
+        accountLink.forget();
+        const { error } = await supabase.auth.signInWithPassword({ email: email || String(view.profile.email ?? ""), password });
+        if (error) throw new Error("Your password was saved, but signing in failed. Sign in with it to finish.");
+        setSignedIn(true);
+      }
       const sent = await onboarding.submit(token);
       try { window.sessionStorage.removeItem(STEP_KEY); } catch { /* storage unavailable */ }
       if (signsOffer) {
@@ -450,7 +507,7 @@ function Wizard({ view, token, onChange, onError }: Props) {
 
   /* ------------------------------------------------------------- pieces */
 
-  const kinds = staffDocKinds(citizen, documents, trainer);
+  const kinds = staffDocKinds(citizen, documents);
   const docSteps = kinds.flatMap((kind) => {
     const found = STAFF_WIZARD_STEPS.find((s) => s.category === kind.category);
     return found ? [{ kind, step: { ...found, subtitle: kind.required ? `Required. ${found.subtitle}` : found.subtitle } }] : [];
@@ -463,9 +520,9 @@ function Wizard({ view, token, onChange, onError }: Props) {
     pending: pending.filter((p) => p.category === kind.category),
     problem: bulkProblem[s.id],
   }));
-  // rule-policy: technical trainer-tae-required 2026-12-20 owner (TRAINER-TAE-REQUIRED): screen text per document; no configurable value.
   const BULK_WHAT: Record<string, string> = { passport: "the photo page", visa: "your visa grant notice or VEVO record", licence: "front and back; an Australian licence fills in your address",
-    cheque: "a void cheque or bank letter with your account name, BSB and number", academic: "transcripts, certificates or diplomas (trainers: trade certificates or your USI transcript)", tae: "your TAE certificate (TAE40122 or an earlier TAE with its required units)", english: "IELTS, PTE, TOEFL or another English test" };
+    // rule-policy: technical trainer-docs-ask 2026-12-21 owner (TRAINER-DOCS-ASK): screen wording only; no configurable value.
+    cheque: "a void cheque or bank letter with your account name, BSB and number", academic: "transcripts, certificates or diplomas. Trainers: your USI transcript, every qualification certificate with its record of results, and your TAE", english: "IELTS, PTE, TOEFL or another English test", other: "anything else: resume, PD or attendance certificates, trainer matrix, forms" };
   const bulkNeeded = bulkSteps.map((s) => ({ id: s.step.id, title: s.step.title, what: BULK_WHAT[s.step.id] ?? s.step.subtitle, icon: s.step.icon, optional: !s.required }));
   const bulkUpload = (stepId: string, files: File[]) => {
     const found = docSteps.find((d) => d.step.id === stepId);
@@ -488,7 +545,7 @@ function Wizard({ view, token, onChange, onError }: Props) {
   // every document on one screen; Continue waits while a file uploads or is being read, then needs the citizen answer and the required files.
   // rule-policy: technical upload-all 2026-12-09 owner (UPLOAD-ALL): Continue waits for uploads and readings; the required list mirrors hr.staff_required_categories. No configurable value.
   const readingNow = documents.some((d) => isBeingRead(d));
-  const docsBusy = onDocs && (uploadingDocs || uploadingAll || (readingNow && !readingStalled));
+  const docsBusy = onDocs && (uploadingDocs || uploadingAll || bulkHolding || (readingNow && !readingStalled));
   // UPLOAD-ALL-ONLY (owner 2026-12-09: "no need [for the citizen question or the one-by-one slots], only Upload all"): whether they are
   // an Australian citizen comes from the passport (nationality, citizenship or issuing country), or "no" once a visa is uploaded; the
   // question shows only when the passport was read and says neither.
@@ -545,7 +602,20 @@ function Wizard({ view, token, onChange, onError }: Props) {
     edit("address_street", pick.line); edit("address_line2", pick.line2); edit("address_suburb", pick.suburb);
     edit("address_country", "Australia"); edit("address_state", pick.state); edit("address_postcode", pick.postcode);
   };
-  const addressBlock = (
+  // LICENCE-ADDRESS-DONE (owner 2026-12-21: "he uploaded his driving licence, so don't ask the address again"): an address the
+  // licence gave is shown as one line with Change; the search and the fields only when changing it or when something is missing.
+  const addressErrors = [errors.address_street, errors.address_line2, errors.address_suburb, errors.address_state, errors.address_postcode, errors.address_country].some(Boolean);
+  const licenceAddressComplete = addressFromLicence && Boolean(details.address_street?.trim() && details.address_suburb?.trim() && details.address_state?.trim() && details.address_postcode?.trim());
+  const addressBlock = licenceAddressComplete && !changingAddress && !addressErrors ? (
+    <div data-testid="staff-address-from-licence">
+      <p className="mb-1 font-heading text-sm font-semibold text-foreground-950">Home address</p>
+      <p className="text-sm text-foreground-800">
+        {[details.address_street, details.address_line2, details.address_suburb, details.address_state, details.address_postcode].filter(Boolean).join(", ")}
+        <span className="ml-2 text-xs text-foreground-500">From your driving licence</span>
+        <button type="button" className="ml-3 text-xs font-medium text-primary-700 underline" onClick={() => setChangingAddress(true)} data-testid="staff-address-change">Change</button>
+      </p>
+    </div>
+  ) : (
     <div>
       <p className="mb-2 font-heading text-sm font-semibold text-foreground-950">Home address</p>
       <div className="mb-4" data-testid="staff-address-search">
@@ -558,18 +628,57 @@ function Wizard({ view, token, onChange, onError }: Props) {
     </div>
   );
 
+  // STAFF-SIGN-FIRST (owner 2026-12-21): the offer is read and signed on the first step; the signature is recorded with the submit.
+  const signSection = (
+    // OFFER-SHOWN-TO-SIGN (owner 2026-12-21: "show the offer letter in full and then the sign page; make it proper, not clutter").
+    <div className="space-y-5" data-testid="staff-sign-offer">
+      <section>
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <p className="text-sm text-foreground-700">Read your offer letter in full, then sign it below.</p>
+          <button type="button" className="text-xs font-medium text-primary-700 underline" onClick={() => void openOffer()} data-testid="staff-read-offer">Open in a new tab</button>
+        </div>
+        {/* // rule-policy: technical offer-shown-to-sign 2026-12-21 owner (OFFER-SHOWN-TO-SIGN): the letter shows before signing; layout only, no configurable value. */}
+        {offerPdf ? (
+          <iframe title="Offer letter" src={offerPdf} referrerPolicy="no-referrer" className="mt-2 h-[80vh] w-full rounded-md border border-background-200 bg-background-50" data-testid="staff-offer-pdf" />
+        ) : offerPdfError ? (
+          <p role="alert" className={`mt-2 ${ALERT}`}>{offerPdfError} <button type="button" className="underline" onClick={loadOfferPdf}>Try again</button></p>
+        ) : <div className="mt-2 flex h-40 items-center justify-center rounded-md border border-background-200 text-sm text-foreground-600">Opening your offer letter…</div>}
+      </section>
+      <section className="rounded-card border border-background-200 bg-background-50 p-5">
+        <h3 className="font-heading text-base font-bold text-foreground-950">Sign your offer</h3>
+        <label className="mt-3 block max-w-md text-sm">
+          <span className="font-medium text-foreground-800">Your full name</span>
+          {/* // rule-policy: technical staff-sign-first 2026-12-21 owner (STAFF-SIGN-FIRST): the signature form on the first step; layout only, no configurable value. rules-register: none (layout only) */}
+          <input value={signName} onChange={(e) => setSignName(e.target.value)} autoComplete="name" maxLength={200} className={WIZARD_INPUT} data-testid="staff-sign-name" />
+        </label>
+        <div className="mt-4 max-w-md text-sm" data-testid="staff-sign-pad">
+          <span className="mb-1 block font-medium text-foreground-800">Your signature</span>
+          <SignatureInput name={signName} testId="staff-signature" onChange={(v) => setSignImage(v?.png ?? null)} />
+        </div>
+        <label className="mt-4 flex cursor-pointer items-start gap-2.5 text-sm text-foreground-800">
+          <input type="checkbox" checked={signAgreed} onChange={(e) => setSignAgreed(e.target.checked)} className="mt-0.5 h-4 w-4" data-testid="staff-sign-agree" />
+          <span>{consentText || "I have read the offer letter and I accept it."}</span>
+        </label>
+      </section>
+    </div>
+  );
   const body = () => {
+    if (current.id === "sign") return signSection;
     if (current.id === "documents") {
       return (
         <div className="space-y-6">
           {/* // rule-policy: technical staff-bulk-same 2026-12-09 owner (STAFF-BULK-SAME): a note when reading takes long; no configurable value. */}
-          {readingNow && readingStalled ? <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900" role="status">Reading is taking longer than usual. You can continue and type your details yourself.</p> : null}
-          <BulkDocumentUpload steps={bulkSteps} needed={bulkNeeded} onUpload={bulkUpload} onRemove={(doc) => linkAdapter(token, onChange).remove(doc as WizardDocument)}
+          {readingNow && readingStalled ? <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900" role="status">We could not finish reading your documents. You can continue and type your details yourself.</p> : null}
+          <BulkDocumentUpload steps={bulkSteps} needed={bulkNeeded} onHolding={setBulkHolding} tip={<><strong>Trainers: upload everything together.</strong> Your USI transcript (usi.gov.au › Transcript › download PDF), the certificate and record of results of every qualification you hold (anything before 2015 or from overseas is not on the transcript), and your TAE. Your courses are linked automatically from them.</>} onUpload={bulkUpload} onRemove={(doc) => linkAdapter(token, onChange).remove(doc as WizardDocument)}
             classify={async (file) => {
               // STAFF-BULK-SCAN (owner 2026-12-09: "let it get scanned like the student's"): the same scanner as the student's bulk upload;
               // a void cheque (not a type the scanner knows) by its file name.
               const found = await onboarding.classify(token, file);
               if (!found.step && staffGuess(file.name) === "cheque") return { step: "cheque", type: "Void cheque" };
+              // STAFF-OTHER-DOCS (owner 2026-12-21: "dont allow cancelling this document plz store them even if we didnt ask for"): a file
+              // that is none of the asked documents is kept under Other documents instead of being left out.
+              // rule-policy: technical staff-other-docs 2026-12-21 owner (STAFF-OTHER-DOCS): unplaced staff files are stored as Other; no configurable value.
+              if (!["passport", "visa", "licence", "cheque", "academic"].includes(found.step)) return { step: "other", type: found.type === "Unclear" || !found.type ? "Other document" : found.type };
               return found;
             }}
             onOneByOne={() => undefined}
@@ -821,22 +930,20 @@ function Wizard({ view, token, onChange, onError }: Props) {
           <div className="mt-3"><Checklist view={view} token={token} onChange={onChange} canReupload={false} /></div>
         </ReviewCard>
         {signsOffer ? (
-          <section className="rounded-card border border-primary-200 bg-primary-50 p-4" data-testid="staff-sign-offer">
-            <h3 className="font-heading text-base font-bold text-foreground-950">Sign your offer</h3>
-            <p className="mt-1 text-sm text-foreground-700">By signing you accept the offer letter you read on My HR.</p>
-            <label className="mt-3 block max-w-md text-sm">
-              <span className="font-medium text-foreground-800">Your full name</span>
-              <input value={signName} onChange={(e) => setSignName(e.target.value)} autoComplete="name" maxLength={200} className={WIZARD_INPUT} data-testid="staff-sign-name" />
-            </label>
-            <div className="mt-3 text-sm" data-testid="staff-sign-pad">
-              <span className="mb-1 block font-medium text-foreground-800">Your signature</span>
-              <SignatureInput name={signName} testId="staff-signature" onChange={(v) => setSignImage(v?.png ?? null)} />
-              <span className="mt-1 block text-xs text-foreground-600">Type your name or draw it with your finger, a pen or the mouse. It is printed on your signed offer letter with today&apos;s date.</span>
+          <ReviewCard icon="ri-quill-pen-line" title="Your offer" edit={edits("sign", "Your offer")}>
+            <p className="mt-2 text-sm text-foreground-700" data-testid="staff-sign-summary">{signReady ? <>Signed by <strong>{signName.trim()}</strong>. Your signature is recorded when you submit.</> : "Not signed yet."}</p>
+          </ReviewCard>
+        ) : null}
+        {needsPassword ? (
+          <section className="rounded-card border border-background-200 bg-background-50 p-4" data-testid="staff-choose-password">
+            <h3 className="font-heading text-base font-bold text-foreground-950">Choose your password</h3>
+            <p className="mt-1 text-sm text-foreground-700">You sign in to your staff account with your email{view.profile.email ? <> (<strong className="break-all">{String(view.profile.email)}</strong>)</> : null} and this password.</p>
+            <div className="mt-3 grid max-w-md gap-3">
+              <label className="block text-sm"><span className="font-medium text-foreground-800">Password</span>
+                <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" className={WIZARD_INPUT} data-testid="staff-password-new" /></label>
+              <label className="block text-sm"><span className="font-medium text-foreground-800">Confirm password</span>
+                <input type="password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} autoComplete="new-password" className={WIZARD_INPUT} data-testid="staff-password-confirm" /></label>
             </div>
-            <label className="mt-3 flex cursor-pointer items-start gap-2.5 text-sm text-foreground-800">
-              <input type="checkbox" checked={signAgreed} onChange={(e) => setSignAgreed(e.target.checked)} className="mt-0.5 h-4 w-4" data-testid="staff-sign-agree" />
-              <span>{consentText || "I have read the offer letter and I accept it."}</span>
-            </label>
           </section>
         ) : null}
         {submitError ? <p role="alert" className={ALERT}>{submitError}</p> : null}
@@ -845,14 +952,14 @@ function Wizard({ view, token, onChange, onError }: Props) {
     );
   };
 
-  const isLast = step === STAFF_WIZARD.length - 1;
+  const isLast = step === steps.length - 1;
   const name = view.profile.first_name;
   return (
     <div ref={top}>
       <WizardShell variant="page" icon="ri-shield-user-line"
         title={name ? `Welcome, ${name}` : "Your staff onboarding"}
         subtitle={`This private link works until ${new Date(view.expiresAt).toLocaleDateString()}. Your changes save as you go.`}
-        stepper={<div data-testid="staff-stepper"><WizardStepper items={STAFF_WIZARD.map((s) => ({ id: s.id, short: s.short, icon: s.icon, done: stepComplete(s.id, problems) }))} current={step} onSelect={(index) => void goTo(index)} /></div>}
+        stepper={<div data-testid="staff-stepper"><WizardStepper items={steps.map((s) => ({ id: s.id, short: s.short, icon: s.icon, done: s.id === "sign" ? signReady : stepComplete(s.id, problems) }))} current={step} onSelect={(index) => void goTo(index)} /></div>}
         footerStart={
           <>
             {step > 0 ? <WizardBackButton onClick={back} disabled={submitting} /> : null}

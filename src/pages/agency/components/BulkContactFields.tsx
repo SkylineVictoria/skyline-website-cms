@@ -1,5 +1,7 @@
 import { PhoneInput } from "@/components/feature/applicationInputs";
+import { useState } from "react";
 import { FieldError, WizardLabel as Label, WizardTextField } from "@/components/shared/wizard/fields";
+import { emailProblem } from "../../../../supabase/functions/_shared/validation/person";
 import BirthCountryField from "@/pages/agency/components/BirthCountryField";
 
 /**
@@ -13,10 +15,14 @@ export default function BulkContactFields({ passportCountry, answers, errors, on
   errors: Record<string, string>;
   onChange: (name: string, value: string) => void;
 }) {
+  // EMAIL-MESSAGE (owner 2026-12-21): what is wrong with the email shows when the field is left, not only on Next.
+  const [left, setLeft] = useState(false);
+  const email = answers.email ?? "";
   return (
     <div className="mt-4 grid gap-4 sm:grid-cols-2" data-testid="bulk-contact">
-      <WizardTextField id="bulk-email" name="email" label="Student's email" type="email" value={answers.email ?? ""} error={errors.email} maxLength={200}
-        onChange={(value) => onChange("email", value)} />
+      {/* // rule-policy: technical email-message 2026-12-21 owner (EMAIL-MESSAGE): the email check shown on leaving the field; no configurable value. */}
+      <WizardTextField id="bulk-email" name="email" label="Student's email" type="email" value={email} error={errors.email || (left && email.trim() ? emailProblem(email) : "")} maxLength={200}
+        onChange={(value) => onChange("email", value)} onBlur={() => setLeft(true)} />
       <div>
         {/* rule-policy: technical application-phone-required APPLICATION-PHONE-REQUIRED (owner 2026-12-10): the student's mobile, asked with the documents (BULK-CONTACT); no configurable value. */}
         <Label htmlFor="bulk-mobile" required>Mobile (or phone)</Label>

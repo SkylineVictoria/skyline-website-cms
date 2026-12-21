@@ -47,3 +47,21 @@ export async function decideApproval(id: string, decision: "approve" | "reject" 
 export const centsToDollars = (cents: number | null | undefined) =>
   (cents ?? 0) < 0 ? `-$${(Math.abs(cents ?? 0) / 100).toLocaleString("en-AU", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
     : `$${((cents ?? 0) / 100).toLocaleString("en-AU", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+// APPROVAL-DEEP-LINK (owner 2026-12-21): one approval, opened from its own address (Overview, an email, a pasted link).
+export interface ApprovalDetail {
+  id: string; subjectType: string; subjectId: string; action: string; round: number; step: number; role: string; roleLabel: string; status: string;
+  summary: string | null; link: string | null; deepLink: string; studentId: string | null; studentName: string | null;
+  requestedBy: string | null; requestedAt: string; mine: boolean; canDecide: boolean; selfBlocked: boolean;
+  decidedBy: string | null; decidedRole: string | null; decidedAt: string | null; comments: string | null;
+  current: { id: string; roleLabel: string; step: number; round: number } | null;
+  change: { beforeCents: number | null; afterCents: number | null; type: string | null; reason: string | null; evidence: string | null } | null;
+  steps: { id: string; round: number; step: number; role: string; roleLabel: string; status: string; decidedBy: string | null; decidedRole: string | null; decidedAt: string | null; comments: string | null }[];
+}
+
+/** One approval (finance staff; the database checks who may see and decide it). */
+export async function approvalDetail(id: string): Promise<ApprovalDetail> {
+  const r = await supabase.rpc("finance_approval_get", { p_id: id });
+  if (r.error) throw new Error(r.error.message);
+  return r.data as ApprovalDetail;
+}

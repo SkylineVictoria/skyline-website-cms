@@ -1249,6 +1249,24 @@ test("Google Maps manual search (2026-11-24): any text, up to five places, close
   assert.equal(sent.length, calls, "no key / under 3 letters: no call");
 });
 
+test("HOME-ADDRESS-SEARCH (2026-12-21): an address in the student's home country from Google Maps, that country only, postcode kept whole", async () => {
+  const places = await load.import<typeof import("../supabase/functions/_shared/google-places.ts")>("../supabase/functions/_shared/google-places.ts");
+  const sent: string[] = [];
+  const answer = (body: unknown, status = 200) => (async (_url: string, init: RequestInit) => { sent.push(JSON.parse(String(init.body)).textQuery); return Response.json(body, { status }); }) as unknown as typeof fetch;
+  const c = (longText: string, ...types: string[]) => ({ longText, shortText: longText, types });
+  const ahmedabad = { addressComponents: [c("202", "street_number"), c("CG Road", "route"), c("Navrangpura", "sublocality_level_1", "sublocality"), c("Ahmedabad", "locality"), c("Gujarat", "administrative_area_level_1"), c("380009", "postal_code"), c("India", "country")] };
+  const elsewhere = { addressComponents: [c("Ahmedabad Street", "route"), c("Dubai", "locality"), c("United Arab Emirates", "country")] };
+  const found = await places.searchAddressesAbroad("202 CG Road", "India - 1101", "k", answer({ places: [ahmedabad, elsewhere] }));
+  assert.equal(sent[0], "202 CG Road, India", "the country (without its code) narrows the search");
+  assert.ok(found.ok);
+  assert.deepEqual(found.ok && found.suggestions, [{ line: "202 CG Road", line2: "Navrangpura", suburb: "Ahmedabad", state: "Gujarat", postcode: "380009", country: "India" }], "another country's result is left out");
+  assert.deepEqual(await places.searchAddressesAbroad("202 CG Road", "India", "", answer({})), { ok: false, reason: "not_configured" });
+  assert.deepEqual(await places.searchAddressesAbroad("202 CG Road", "India", "k", answer({}, 500)), { ok: false, reason: "unavailable" });
+  const calls = sent.length;
+  assert.deepEqual(await places.searchAddressesAbroad("20", "India", "k", answer({})), { ok: true, suggestions: [] });
+  assert.equal(sent.length, calls, "under 3 letters: no call");
+});
+
 test("Google Maps autofill (2026-11-24): Places (New) Text Search with the field mask, address parts, best match by name and state, cache, missing key skipped, rule off, Add business returns the office and the F04 takes it", async () => {
   const places = await load.import<typeof import("../supabase/functions/_shared/google-places.ts")>("../supabase/functions/_shared/google-places.ts");
   const components = [
@@ -3015,19 +3033,14 @@ test("the document rules match the database", () => {
   assert.deepEqual(status.requiredStaffCategories(null), status.requiredStaffCategories(false), "unanswered counts as a non-citizen");
   assert.ok(!status.requiredStaffCategories(false).includes("Driving Licence" as never), "the licence is never required");
   assert.ok(voidCheque.includes("check (category = any (array['Passport','Visa','English','Academic','Driving Licence','Health Insurance','Void Cheque']))"), "the allowed list has the seven types");
-  assert.deepEqual([...status.STAFF_DOC_CATEGORIES].sort(), ["Academic", "Driving Licence", "English", "Health Insurance", "Passport", "TAE", "Visa", "Void Cheque"]);
-  // TRAINER-TAE-REQUIRED (20261220010000): the TAE certificate joins the allowed list, required for trainers only.
-  const tae = read("supabase/migrations/20261220010000_trainer_tae_required.sql");
-  assert.ok(tae.includes("check (category = any (array['Passport','Visa','English','Academic','Driving Licence','Health Insurance','Void Cheque','TAE']))"), "the allowed list gains TAE");
-  assert.deepEqual(status.requiredStaffCategories(true, true), ["Passport", "TAE"], "a trainer must upload a TAE certificate");
-  assert.deepEqual(status.requiredStaffCategories(false, false), ["Passport"], "other staff are not asked for it");
-  assert.deepEqual(status.staffDocKinds(true, [], true).map((k) => `${k.category}:${k.required}`), ["Passport:true", "TAE:true", "Driving Licence:false", "Void Cheque:false", "Academic:false"], "a trainer sees a required TAE screen");
-  assert.equal(status.isTrainerRequired(["Passport", "TAE"]), true);
+  assert.deepEqual([...status.STAFF_DOC_CATEGORIES].sort(), ["Academic", "Driving Licence", "English", "Health Insurance", "Other", "Passport", "Visa", "Void Cheque"]);
+  // STAFF-OTHER-DOCS (2026-12-21): Other keeps the files nobody asked for; the database accepts it.
+  assert.ok(read("supabase/migrations/20261221200000_staff_other_documents.sql").includes("'Void Cheque','TAE','Other']"), "the database accepts Other");
   assert.ok(sql.includes("p_category in ('Passport','Visa','Driving Licence','Health Insurance'); $fn$;"), "the SQL requires the same expiry dates");
   assert.ok(sql.includes("p_category in ('Passport','Visa','English','Driving Licence','Health Insurance'); $fn$;"), "the SQL accepts the same expiry dates");
   for (const c of status.STAFF_DOC_CATEGORIES) {
     assert.equal(status.staffDocNeedsExpiry(c), ["Passport", "Visa", "Driving Licence", "Health Insurance"].includes(c), `needs expiry: ${c}`);
-    assert.equal(status.staffDocTakesExpiry(c), c !== "Academic" && c !== "Void Cheque" && c !== "TAE", `takes expiry: ${c}`);
+    assert.equal(status.staffDocTakesExpiry(c), c !== "Academic" && c !== "Void Cheque" && c !== "Other", `takes expiry: ${c}`);
   }
   assert.equal(status.staffDocSlug("Health Insurance"), "health-insurance");
   assert.equal(status.staffDocSlug("Driving Licence"), "driving-licence");
@@ -3049,10 +3062,10 @@ test("expiry states, the shown document kinds and the checklist", () => {
   assert.equal(status.expiryState("2026-12-10", today), "ok");
   // One screen each, in this order: passport, visa (non-citizens), the optional licence, void cheque, academic results; a visa a citizen
   // uploaded anyway is shown as optional.
-  assert.deepEqual(status.staffDocKinds(true).map((k) => `${k.category}:${k.required}`), ["Passport:true", "Driving Licence:false", "Void Cheque:false", "Academic:false"]);
-  assert.deepEqual(status.staffDocKinds(true, [{ category: "Visa" }]).map((k) => `${k.category}:${k.required}`), ["Passport:true", "Visa:false", "Driving Licence:false", "Void Cheque:false", "Academic:false"]);
+  assert.deepEqual(status.staffDocKinds(true).map((k) => `${k.category}:${k.required}`), ["Passport:true", "Driving Licence:false", "Void Cheque:false", "Academic:false", "Other:false"]);
+  assert.deepEqual(status.staffDocKinds(true, [{ category: "Visa" }]).map((k) => `${k.category}:${k.required}`), ["Passport:true", "Visa:false", "Driving Licence:false", "Void Cheque:false", "Academic:false", "Other:false"]);
   assert.deepEqual(status.staffDocKinds(false).map((k) => `${k.category}:${k.required}:${k.expiry}`),
-    ["Passport:true:required", "Visa:false:required", "Driving Licence:false:required", "Void Cheque:false:none", "Academic:false:none"]);
+    ["Passport:true:required", "Visa:false:required", "Driving Licence:false:required", "Void Cheque:false:none", "Academic:false:none", "Other:false:none"]);
   const list = status.staffChecklist([
     { category: "Passport", status: "approved", expiryDate: "2026-11-20" },
     { category: "Academic", status: "approved", expiryDate: null }, { category: "Academic", status: "rejected", expiryDate: null, reviewNote: "Unreadable" },
@@ -4325,6 +4338,23 @@ test("set-password link: the person chooses the password, weak ones are refused,
   assert.equal((await onboard.handleOnboarding({ ...linkRequest("account_setup", { password: "correct horse 42 battery" }, null, ""), session: { userId: "someone" } } as never, noToken.deps as never)).body.code, "link_invalid", "a session is not a set-password link");
 });
 
+test("STAFF-PASSWORD-AFTER-WIZARD: the sign-in link opens the offer and wizard first, without a password", async () => {
+  const start = accountDeps({ db: { hr_svc_account_start: { data: { purpose: "documents", offer: true, firstName: "Asha", email: "asha@example.test" } } } });
+  const r = await onboard.handleOnboarding(linkRequest("account_start") as never, start.deps as never);
+  assert.equal(r.status, 200);
+  assert.equal(r.body.purpose, "documents");
+  assert.ok(typeof r.body.token === "string" && typeof r.body.offerToken === "string" && r.body.token !== r.body.offerToken, "two fresh links");
+  assert.ok(!start.names().includes("hr_svc_account_done"), "the sign-in link is not used up");
+  assert.equal(start.passwords.length, 0);
+  const args = start.calls.find((c) => c[0] === "hr_svc_account_start")?.[1] as Record<string, string> | undefined;
+  assert.ok(args && args.p_offer_hash && args.p_docs_hash && args.p_offer_hash !== args.p_docs_hash, "two link hashes reach the database");
+  const sign = accountDeps({ db: { hr_svc_account_start: { data: { purpose: "sign", offer: true, firstName: "Asha", email: "asha@example.test" } } } });
+  const s = await onboard.handleOnboarding(linkRequest("account_start") as never, sign.deps as never);
+  assert.equal(s.body.token, undefined, "nothing left for the wizard: no documents link");
+  const used = accountDeps({ db: { hr_svc_account_start: { error: { code: "28000", message: "This link is not valid any more. Ask us for a new one." } } } });
+  assert.equal((await onboard.handleOnboarding(linkRequest("account_start") as never, used.deps as never)).body.code, "link_invalid");
+});
+
 test("signed in before Active: the person reaches their own offer and documents, and nothing else", async () => {
   const DOC = "0b7b1c1e-0000-4000-8000-0000000000ee";
   const session = (action: string, fields: Record<string, unknown> = {}, user: string | null = "login-1") => ({ ...linkRequest(action, fields, null, null), session: user ? { userId: user } : null });
@@ -4437,7 +4467,7 @@ test("shared rules: phone, email, name, date of birth, emergency contact, addres
   assert.equal(person.mobileProblem(""), "Enter your mobile number.");
   // Email and name.
   assert.equal(person.emailProblem(""), "Enter your email address.");
-  assert.equal(person.emailProblem("a@b"), "Enter a valid email address, like name@company.com.au.");
+  assert.equal(person.emailProblem("a@b"), "The email address is missing its ending after the @, like .com or .com.au.");
   assert.equal(person.emailProblem("Name@Company.com.au"), "");
   assert.equal(person.nameProblem(" ", "first name"), "Enter your first name.");
   assert.equal(person.nameProblem("x".repeat(101), "last name"), "The last name must be 100 characters or fewer.");
@@ -5371,7 +5401,7 @@ test("Invite link (2026-11-26, 20261126090517): an existing account signs in (Fo
   const fn = read("supabase/functions/student-application-invite/index.ts");
   assert.ok(fn.includes('if (found.account !== "new") return json({ error: "This email already has a SLIT account. Sign in to continue." }, 409);'), "never a link-only sign-in to an existing account");
   const page = read("src/pages/agency/application-invite/page.tsx");
-  assert.ok(page.includes('check.account === "login"') && page.includes("Forgot password?") && page.includes("Start my application"));
+  assert.ok(page.includes('check.account === "login"') && page.includes("Forgot password?") && page.includes("Review and sign enrolment form"));
   assert.ok(read("src/pages/agency/components/ApplicationWizard.tsx").includes("await saveSignPassword(signPasswordRef.current);"));
   assert.ok(Number(/select plan\((\d+)\);/.exec(read("supabase/tests/application_student_signs.sql"))?.[1] ?? 0) >= 96, "the suite keeps at least its 96 checks (it grows with later features)");
 });
@@ -5498,7 +5528,7 @@ test("Student-only add (owner 2026-11-27): CMS Add student saves only the studen
 test("Previous-data review (owner 2026-11-27): a student applying again checks the one-page cards in a popup first, then signs", () => {
   const page = read("src/pages/agency/applications/detail/page.tsx");
   assert.ok(page.includes('title="We have your details from your previous application"'), "popup title");
-  assert.ok(page.includes("(!!row.submittedAt || (row.status ?? \"draft\") !== \"draft\")"), "only when the student has an earlier application past draft");
+  assert.ok(page.includes("(!!row.submittedAt || !isDraftStatus(row.status ?? \"draft\"))"), "only when the student has an earlier application past draft");
   assert.ok(page.includes("onReviewDone={reviewOpen ? finishReview : undefined}") && page.includes("startOnSign={!reviewOpen && signAfterReview}"), "popup cards, then the page opens on the signature");
   const ws = read("src/pages/agency/components/ApplicationWorkspace.tsx");
   assert.ok(ws.includes('label: "Everything is correct, continue"') && ws.includes("onePageView.kind === \"grid\" && onReviewDone"), "no sign step inside the popup");

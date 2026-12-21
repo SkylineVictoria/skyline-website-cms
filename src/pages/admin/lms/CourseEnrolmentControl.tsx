@@ -54,8 +54,7 @@ async function batchKinds(courseId: string): Promise<Kinds> {
 }
 import { courseTrainersList } from "@/pages/admin/lib/courseTrainers";
 import { courseLocationsList } from "@/pages/admin/lib/courseLocations";
-import { OPEN_STATE, SIDE_LABEL, enrolmentLabel, pauseBanner, pauseEnrolments, pausedSides, reopenEnrolments, type EnrolmentState, type Side } from "@/pages/admin/lib/enrolmentPause";
-import DatePicker from "@/components/ui/DatePicker";
+import { OPEN_STATE, SIDE_LABEL, enrolmentLabel, pauseBanner, pausedSides, reopenEnrolments, type EnrolmentState, type Side } from "@/pages/admin/lib/enrolmentPause";
 
 export default function CourseEnrolmentControl({ courseId, status, state, isAdmin, onChanged, setupDone, onOpenSetup, onPickStaff }: { courseId: string; status: string;
   state: EnrolmentState | null | undefined; isAdmin: boolean; onChanged: (s: EnrolmentState) => void;
@@ -89,47 +88,17 @@ export default function CourseEnrolmentControl({ courseId, status, state, isAdmi
   // rule-policy: technical paused-means-paused 2026-12-09 owner (PAUSED-MEANS-PAUSED): a side not ready shows Paused; no configurable value.
   const shownOpen = (k: Side) => s[k].open && setupDone !== false && !blocked[k];
   const openRefused = (k: Side) => !!blocked[k] && !shownOpen(k);
-  const [form, setForm] = useState<{ side: Side; reason: string; reopenOn: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const run = async (fn: () => Promise<EnrolmentState>) => {
     setBusy(true); setError("");
-    try { onChanged(await fn()); setForm(null); } catch (e) { setError(e instanceof Error ? e.message : "Enrolments were not changed."); } finally { setBusy(false); }
+    // rule-policy: technical enrolment-reopen error message only; no configurable value.
+    try { onChanged(await fn()); } catch (e) { setError(e instanceof Error ? e.message : "Enrolments were not changed."); } finally { setBusy(false); }
   };
-  const tomorrow = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
-  const seg = (on: boolean, tone: "open" | "paused") => "px-2.5 py-1 text-xs font-semibold first:rounded-l-md last:rounded-r-md border "
-    + (on ? (tone === "open" ? "border-green-600 bg-green-600 text-white" : "border-amber-500 bg-amber-500 text-white") : "border-background-300 bg-white text-foreground-700 hover:bg-background-100");
+  // ENROLMENT-SWITCH-HIDDEN (owner 2026-12-21): the header no longer shows the CoE / VoE Open / Paused switches.
   return <div className="mt-2 space-y-2" data-testid="course-enrolments">
     {/* // rule-policy: technical enrolment-needs-setup 2026-12-08 owner (ENROLMENT-NEEDS-SETUP): the header says paused while the setup is unfinished; no configurable value. */}
     <p className="text-xs font-semibold text-foreground-700" data-testid="course-status-label">{status || "Draft"} · {blocked.coe && blocked.voe ? "Enrolments paused until the setup is finished" : enrolmentLabel({ ...s, coe: { ...s.coe, open: shownOpen("coe") }, voe: { ...s.voe, open: shownOpen("voe") } })}</p>
-    <div className="flex flex-wrap items-center gap-3">
-      <span className="text-xs font-semibold text-foreground-600">Enrolments</span>
-      {(["coe", "voe"] as Side[]).map((k) => <span key={k} className="inline-flex items-center gap-1.5">
-        <span className="text-xs font-semibold text-foreground-800">{SIDE_LABEL[k]}</span>
-        <span role="group" aria-label={`${SIDE_LABEL[k]} enrolments`} className="inline-flex">
-          {/* // rule-policy: technical enrolment-needs-setup 2026-12-08 owner (ENROLMENT-NEEDS-SETUP): Open refused while the side is not ready; no configurable value. */}
-          <button type="button" aria-pressed={shownOpen(k)} disabled={!isAdmin || busy || shownOpen(k) || openRefused(k)} className={seg(shownOpen(k), "open") + (openRefused(k) ? " cursor-not-allowed opacity-50" : "")}
-            title={openRefused(k) ? `Stays paused: ${blocked[k]}.` : undefined} onClick={() => void run(() => reopenEnrolments(courseId, k))}>Open</button>
-          <button type="button" aria-pressed={!shownOpen(k)} disabled={!isAdmin || busy || (setupDone === false)} className={seg(!shownOpen(k), "paused")}
-            onClick={() => setForm({ side: k, reason: s[k].reason ?? "", reopenOn: s[k].reopenOn ?? "" })}>Paused</button>
-        </span></span>)}
-      {!isAdmin ? <span className="text-[11px] text-foreground-500">Only an Admin can change this.</span> : null}
-    </div>
-    {form ? <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm" data-testid="pause-form">
-      <p className="font-semibold text-amber-950">Pause new {SIDE_LABEL[form.side]} enrolments</p>
-      <p className="mt-0.5 text-xs text-amber-900">Students already enrolled carry on. Applications submitted before now can still get an offer, CoE and a batch.</p>
-      <div className="mt-2 grid gap-2 sm:grid-cols-[1fr_11rem]">
-        <label className="text-xs font-semibold text-foreground-800">Reason (optional)
-          <input value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} maxLength={200} className="mt-1 w-full rounded-md border border-background-300 bg-white px-2.5 py-1.5 text-sm font-normal" /></label>
-        <label className="text-xs font-semibold text-foreground-800">Reopen on (optional)
-          <DatePicker type="date" min={tomorrow} value={form.reopenOn} onChange={(e) => setForm({ ...form, reopenOn: e.target.value })} className="mt-1 w-full rounded-md border border-background-300 bg-white px-2.5 py-1.5 text-sm font-normal" /></label>
-      </div>
-      <div className="mt-2 flex flex-wrap justify-end gap-2">
-        <button type="button" className="rounded-md border border-background-300 bg-white px-3 py-1.5 text-sm font-semibold" disabled={busy} onClick={() => setForm(null)}>Cancel</button>
-        <button type="button" className="rounded-md bg-amber-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-amber-700 disabled:opacity-50" disabled={busy}
-          onClick={() => void run(() => pauseEnrolments(courseId, form.side, form.reason, form.reopenOn))} data-testid="pause-confirm">{busy ? "Saving…" : `Pause ${SIDE_LABEL[form.side]}`}</button>
-      </div>
-    </div> : null}
     {/* // rule-policy: technical enrolment-needs-setup 2026-12-08 owner (ENROLMENT-NEEDS-SETUP): why a side cannot open yet, and the pause banners of the sides that can; wording only, no configurable value. */}
     {(["coe", "voe"] as Side[]).filter((k) => blocked[k]).map((k) => <p key={`ready-${k}`} className="rounded-md border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs text-amber-950" data-testid={`enrolment-needs-setup-${k}`}>
       <b>{SIDE_LABEL[k]}</b>{shownOpen(k) ? ` is open, but ${blocked[k]}: create it so every student has a place.` : ` stays paused: ${blocked[k]}. It can be opened once the setup is finished and its intake is made (its batches come with the first student assigned).`}</p>)}

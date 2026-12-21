@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useDataChanged } from "@/lib/liveData";
 import { auDate, editInductionDate, inductionDates, type InductionDateField, type InductionDates } from "@/lib/induction";
 import DatePicker from "@/components/ui/DatePicker";
+import ChangeInductionDate from "@/components/shared/induction/ChangeInductionDate";
 
 const INPUT = "rounded-md border border-background-300 bg-white px-2 py-1 text-sm";
 
@@ -19,6 +20,8 @@ export default function InductionDatesSection({ applicationId, defaultOpen }: { 
   const [editing, setEditing] = useState<{ field: InductionDateField; value: string; reason: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
+  // INDUCTION-MOVE (owner 2026-12-21): the induction date is changed by moving the student to a session on that date (Change date)
+  const [moving, setMoving] = useState(false);
 
   const load = useCallback(async () => {
     try { setData(await inductionDates(applicationId)); setError(""); } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
@@ -59,10 +62,11 @@ export default function InductionDatesSection({ applicationId, defaultOpen }: { 
           </span> : <>
             <span className="font-medium" data-testid="induction-date-value">{d.value ? auDate(d.value) : "Not given"}</span>
             {data.canEdit ? <button type="button" className="ml-1 text-primary-700 hover:text-primary-900" title={`Edit ${d.label.toLowerCase()}`} aria-label={`Edit ${d.label.toLowerCase()}`}
-              onClick={() => { setEditing({ field: d.field, value: d.value ?? "", reason: "" }); setError(""); setNotice(""); }} data-testid="induction-date-edit">
+              onClick={() => { if (d.field === "inducted_on") { setMoving(true); setEditing(null); } else { setEditing({ field: d.field, value: d.value ?? "", reason: "" }); setMoving(false); } setError(""); setNotice(""); }} data-testid="induction-date-edit">
               <i className="ri-pencil-line" aria-hidden="true" /></button> : null}
           </>}
         </li>)}</ul> : <p className="text-foreground-600">No dates on this induction yet.</p>}
+        {moving ? <ChangeInductionDate applicationId={applicationId} onCancel={() => setMoving(false)} onDone={() => { setMoving(false); void load(); }} /> : null}
         {!data.canEdit ? <p className="text-xs text-foreground-500">Only an Admin can change these dates.</p> : null}
         {notice ? <p role="status" className="text-xs font-medium text-emerald-800">{notice}</p> : null}
         {error ? <p role="alert" className="rounded-md bg-red-50 px-2 py-1 text-xs text-red-700" data-testid="induction-date-error">{error}</p> : null}

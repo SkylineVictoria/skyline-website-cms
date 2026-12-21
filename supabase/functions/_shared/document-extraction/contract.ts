@@ -4,7 +4,7 @@
 // application values; the leased worker persists the result through fenced SQL.
 
 import { normaliseCountryFields } from "../validation/countries.ts";
-import { normaliseAuState, normaliseFormFields } from "../validation/extraction-fields.ts";
+import { birthCountryFromPlace, normaliseAuState, normaliseFormFields } from "../validation/extraction-fields.ts";
 
 export const EXTRACTION_PARSER = "document-extraction-v1";
 export const EXTRACTION_CATEGORIES = ["Passport", "Driving Licence", "Visa", "English Test", "Academic", "Health Insurance"] as const;
@@ -74,7 +74,21 @@ export interface ExtractionEnvelope {
     confidence?: Record<string, number>; warnings?: string[];
     /** Values that were read but match no option or format of the form (countries, gender, dates, state), kept verbatim for the agent. */
     unmatched?: Record<string, string>;
+    /** BIRTH-COUNTRY-FILL: fields worked out from another printed field, not printed themselves (birth_country: "place_of_birth"); shown as "please check". */
+    derived?: Record<string, string>;
   };
+}
+
+/**
+ * BIRTH-COUNTRY-FILL (owner, 2026-12-21): a country of birth that is not printed is worked out from the printed place of birth only when the
+ * place clearly belongs to one country (birthCountryFromPlace); the field is marked derived so the form shows "From passport – please check".
+ */
+export function deriveBirthCountry(fields: Record<string, string>): { fields: Record<string, string>; derived: Record<string, string>; notes: string[] } {
+  if (fields.birth_country || !fields.place_of_birth) return { fields, derived: {}, notes: [] };
+  const issuing = fields.issuing_country ?? "";
+  const country = birthCountryFromPlace(fields.place_of_birth, issuing, [issuing, fields.citizenship ?? "", fields.nationality ?? ""].filter(Boolean));
+  if (!country) return { fields, derived: {}, notes: [] };
+  return { fields: { ...fields, birth_country: country }, derived: { birth_country: "place_of_birth" }, notes: ["Country of birth was worked out from the place of birth. Please check it."] };
 }
 
 export const failure = (code: ProviderErrorCode, message: string, retryable: boolean): ExtractionFailure => ({ ok: false, code, message, retryable });
@@ -177,17 +191,18 @@ export function buildExtractionEnvelope(provider: Pick<DocumentExtractionProvide
   const address = result.categoryMismatch ? { fields: rawFields, warnings: [] as string[] } : normaliseAddress(rawFields);
   const countries = result.categoryMismatch ? { fields: address.fields, unmatched: {} as Record<string, string>, notes: [] as string[] } : normaliseCountryFields(address.fields);
   const formFields = result.categoryMismatch ? { fields: countries.fields, unmatched: {} as Record<string, string>, notes: [] as string[] } : normaliseFormFields(countries.fields);
+  const birth = result.categoryMismatch ? { fields: formFields.fields, derived: {} as Record<string, string>, notes: [] as string[] } : deriveBirthCountry(formFields.fields);
   const extracted: Record<string, string> = result.categoryMismatch ? {}
-    : Object.fromEntries(Object.entries(normaliseCandidates(formFields.fields)).filter(([key]) => !INDUCTION_ONLY_FIELDS.includes(key)));
+    : Object.fromEntries(Object.entries(normaliseCandidates(birth.fields)).filter(([key]) => !INDUCTION_ONLY_FIELDS.includes(key)));
   const unmatched = { ...countries.unmatched, ...formFields.unmatched };
-  const warnings = [...result.warnings, ...address.warnings, ...countries.notes, ...formFields.notes];
+  const warnings = [...result.warnings, ...address.warnings, ...countries.notes, ...formFields.notes, ...birth.notes];
   const confidence = validConfidence(result.confidence);
   return {
     extracted, confirmed: {}, status: Object.keys(extracted).length ? "unreviewed" : "no_fields",
     source: {
       engine: provider.id, parser: EXTRACTION_PARSER, model: provider.model, extractedAt, documentType: result.detectedType,
       categoryMismatch: result.categoryMismatch, rawFields, evidence: result.evidence,
-      ...(confidence ? { confidence } : {}), ...(warnings.length ? { warnings } : {}), ...(Object.keys(unmatched).length ? { unmatched } : {}),
+      ...(confidence ? { confidence } : {}), ...(warnings.length ? { warnings } : {}), ...(Object.keys(unmatched).length ? { unmatched } : {}), ...(Object.keys(birth.derived).length ? { derived: birth.derived } : {}),
     },
   };
 }

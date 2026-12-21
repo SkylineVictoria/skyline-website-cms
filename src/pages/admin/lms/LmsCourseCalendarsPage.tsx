@@ -66,8 +66,12 @@ export default function LmsCourseCalendarsPage({ kind }: { kind: "master" }) {
   const load: "coe" | "voe" = loadParam === "coe" || loadParam === "voe" ? loadParam : course?.cricos ? "coe" : "voe";
   // CALENDAR-SWITCH-GONE (owner, 2026-12-01): the menu chooses the calendar (Master CoE / VoE / CoE PreReq / VoE PreReq, CoE / VoE batches);
   // the page has no CoE / VoE switch of its own.
-  const unitsTab = kind === "master" && loadParam === "units-prereq" && hasPrereq;
-  const calName = unitsTab ? "Units + PreReq" : (load === "voe" ? "VoE" : "CoE");
+  // UNITS-TAB-ALL (owner 2026-12-21: "show this view with cycles with cources without prereq also"): every course has the units view with
+  // its cycles; "Units + PreReq" when it has prerequisite units, "Units" otherwise.
+  // rule-policy: technical units-tab-all 2026-12-21 owner (UNITS-TAB-ALL): the units timeline for every course; layout only, no configurable value.
+  const unitsLabel = hasPrereq ? "Units + PreReq" : "Units";
+  const unitsTab = kind === "master" && loadParam === "units-prereq";
+  const calName = unitsTab ? unitsLabel : (load === "voe" ? "VoE" : "CoE");
   const title = kind === "master" ? "Master calendars" : `${calName} batches`;
 
   return <div className="mx-auto max-w-[1500px] space-y-5 pb-12">
@@ -107,7 +111,7 @@ export default function LmsCourseCalendarsPage({ kind }: { kind: "master" }) {
         which combines master and weekly"): the four calendars of the course in one column; the chosen one shows its week, then its units. */}
     {/* // rule-policy: technical master-calendars-one-page 2026-12-04 owner (MASTER-CALENDARS-ONE-PAGE): one page for the four master calendars; no configurable value. */}
     {kind === "master" ? <nav aria-label="Calendars" className="rounded-2xl border border-background-200 bg-background-50 p-1.5 shadow-sm" data-testid="master-calendar-names">
-      {[...CALENDARS, ...(hasPrereq ? [UNITS_PREREQ] : [])].map((c) => { const on = unitsTab ? c.load === "units-prereq" : c.load === load;
+      {[...CALENDARS, { ...UNITS_PREREQ, label: unitsLabel }].map((c) => { const on = unitsTab ? c.load === "units-prereq" : c.load === load;
         return <button key={c.load} type="button" aria-current={on ? "page" : undefined} onClick={() => setParams((p) => { p.set("load", c.load); return p; }, { replace: true })}
           className={`flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-left text-sm ${on ? "bg-primary-50 font-semibold text-primary-700 shadow-[inset_3px_0_0_var(--tw-shadow-color)] shadow-primary-600" : "font-medium text-foreground-800 hover:bg-background-100"}`}>
           {c.label}{c.hours ? <span className="text-xs font-medium text-foreground-500">{c.hours} h</span> : null}</button>; })}

@@ -12,7 +12,7 @@ const TOKEN = /^[A-Za-z0-9_-]{43}$/;
 
 /**
  * The student's application link (owner, 2026-11-26). The invited email already has a SLIT account (password or Google): sign in
- * only, with Forgot password. First time: Start my application opens it straight from the link (as a guest); the password is
+ * only, with Forgot password. First time: Review and sign enrolment form (STUDENT-SIGN-BUTTON, owner 2026-12-21; was Start my application) opens it straight from the link (as a guest); the password is
  * created when the student signs the declarations at the end.
  */
 export default function ApplicationInvitePage() {
@@ -146,7 +146,7 @@ export default function ApplicationInvitePage() {
             <div className="space-y-3" data-testid="invite-start">
               <p className="text-sm text-foreground-700">{check.studentName ? `Hello ${check.studentName}. ` : ""}Your application has been prepared for you. Open it, check and complete it, then sign it at the end.
                 You will create your password when you sign, so you can sign in to your SLIT account later.</p>
-              <Button disabled={busy} onClick={() => void startAsGuest()}>{busy ? "Opening…" : "Start my application"}</Button>
+              <Button disabled={busy} onClick={() => void startAsGuest()}>{busy ? "Opening…" : "Review and sign enrolment form"}</Button>
             </div>
           )}
         {notice ? <p role="status" className="text-sm">{notice}</p> : null}

@@ -4,6 +4,7 @@ import { usePortalAuth } from "@/pages/agency/lib/portalAuthContext";
 import { listAgencyMembers, ROLE_LABELS, formatDate, type AgencyMemberRow } from "@/pages/agency/lib/portalData";
 import { listApplications, type ApplicationListRow } from "@/pages/agency/lib/portalApplications";
 import { PortalEmpty, PortalError, PortalLoading, StatusBadge } from "@/pages/agency/components/PortalUI";
+import { isDraftStatus } from "@/lib/applicationStatuses";
 
 /**
  * Agency workspace: one screen per business.
@@ -350,7 +351,7 @@ export default function AgencyWorkspacePage() {
                                     {a.intake ? <span className="text-xs text-foreground-500">{a.intake}</span> : null}
                                     <span className="text-xs text-foreground-400">{a.reference}</span>
                                     <span className="ml-auto">
-                                      {a.status === "draft" ? <span className="font-semibold text-primary-700">Finish Application</span> : <StatusBadge status={a.status} />}
+                                      {isDraftStatus(a.status) ? <span className="font-semibold text-primary-700">Finish Application</span> : <StatusBadge status={a.status} />}
                                     </span>
                                   </Link>
                                 </li>

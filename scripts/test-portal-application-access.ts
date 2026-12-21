@@ -737,7 +737,14 @@ test("enrol: emails need a real-looking domain; Australian phones are 10 digits 
     assert.equal(validEmail(bad), false, bad);
   }
   assert.match(emailProblem(""), /enter your email/i);
-  assert.match(emailProblem("name@company"), /valid email/i);
+  // EMAIL-MESSAGE (owner 2026-12-21): the message names the mistake
+  assert.match(emailProblem("name@company"), /ending after the @/i);
+  assert.match(emailProblem("namecompany.com"), /needs an @/i);
+  assert.match(emailProblem("na me@company.com"), /no spaces/i);
+  assert.match(emailProblem("name@@company.com"), /only one @/i);
+  assert.match(emailProblem("@company.com"), /before the @/i);
+  assert.match(emailProblem("name@"), /after the @/i);
+  assert.equal(emailProblem("name@company.com.au"), "");
   const form = { ...EMPTY_AGENT_ENROL, businessName: "Sample", abn: "85 165 345 717", contactName: "Reg Istrar", email: "reg@example.com.au", agreed: true };
   assert.equal(validateAgentEnrol({ ...form, phone: "+61398765432" }).phone, undefined, "Australian landline");
   assert.equal(validateAgentEnrol({ ...form, phone: "+61412345678" }).phone, undefined, "Australian mobile");
@@ -745,7 +752,7 @@ test("enrol: emails need a real-looking domain; Australian phones are 10 digits 
   assert.ok(validateAgentEnrol({ ...form, phone: "+6141234567" }).phone, "Australian number one digit short");
   assert.ok(validateAgentEnrol({ ...form, phone: "0412345678" }).phone, "without the country-code field");
   assert.ok(validateAgentEnrol({ ...form, phone: "" }).phone, "empty");
-  assert.match(validateAgentEnrol({ ...form, email: "reg@example" }).email ?? "", /valid email/i);
+  assert.match(validateAgentEnrol({ ...form, email: "reg@example" }).email ?? "", /ending after the @/i);
 });
 
 
@@ -1138,4 +1145,29 @@ test('WIZARD-PROGRESS: percent, minutes left, per-stage left, messages and the a
   assert.equal(t.items[0].key, "employment"); assert.equal(t.items[0].value, "Full-Time Employee"); assert.equal(t.items[0].source, "Set automatically");
   assert.equal(t.items.find((i) => i.key === "dob")?.value, "01/01/2000");
   assert.equal(t.items.find((i) => i.key === "dob")?.source, "Passport");
+  // WIZARD-DEFAULTS-COUNTED: the usual answers count as filled ("Set by default"); "left" is the main answers still empty.
+  const { defaultAnswers, answersLeft } = await import("../src/pages/agency/lib/wizardProgress.ts");
+  const d = defaultAnswers({ ...answers, nationality: "India", email: "a@b.co", atsi: "Yes" }, "agency_admin");
+  assert.equal(d.atsi, undefined, "an answer given is kept");
+  assert.deepEqual([d.disability, d.employment, d.hear_about, d.title, d.citizenship, d.confirm_email], ["No", "Unemployed - Seeking Part-Time Work - 07", "Agent", "Mr", "India", "a@b.co"]);
+  assert.equal(defaultAnswers({}, "student").hear_about, undefined, "a student chooses how they heard about SLIT");
+  const withDefaults = { ...answers, ...defaultAnswers(answers, "agency_admin") };
+  const td = fieldTally(withDefaults, { formFields: Object.keys(withDefaults), typed: new Set(), scannedFrom: new Map(), label: (key) => key, defaulted: new Set(Object.keys(defaultAnswers(answers, "agency_admin"))) });
+  assert.equal(td.items.find((i) => i.key === "disability")?.source, "Set by default");
+  // main answers (no declaration): 10 + 4 + 1 + 5 + 1 + 2 + 2 + 2 = 27; given: 5 personal + ec_name + atsi, employment, disability + study_reason, hear_about = 11
+  assert.equal(answersLeft(withDefaults), 27 - 11);
+  assert.equal(td.left, 27 - 11);
+});
+
+test("SCHOOL-YEAR-FROM-MARKSHEET (2026-12-21): the 12th grade marksheet gives the school level and the year it was completed", async () => {
+  const { academicPrefill } = await import("../src/pages/agency/lib/educationLevels.ts");
+  const read = academicPrefill([{ category: "Academic", filename: "12thGrade.pdf", extracted: { academic_qualification: "Higher Secondary Certificate", academic_year: "April-May 2001" } }]);
+  assert.match(read.schoolLevel, /12/);
+  assert.equal(read.schoolYear, "2001");
+  const both = academicPrefill([
+    { category: "Academic", filename: "10th.pdf", extracted: { academic_qualification: "SSC", academic_year: "March 1999" } },
+    { category: "Academic", filename: "12th.pdf", extracted: { academic_qualification: "Higher Secondary", academic_year: "2001" } },
+  ]);
+  assert.equal(both.schoolYear, "2001", "the highest level's year");
+  assert.equal(academicPrefill([{ category: "Academic", filename: "12th.pdf", extracted: { academic_qualification: "HSC", academic_year: "" } }]).schoolYear, "");
 });

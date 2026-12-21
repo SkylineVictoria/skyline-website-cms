@@ -18,8 +18,8 @@ import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-r
 import { useCloseRecordDrawer } from "@/router/recordDrawerCore";
 import { usePortalAuth } from "@/pages/agency/lib/portalAuthContext";
 import { formatDate, listMyBusinessAgents } from "@/pages/agency/lib/portalData";
-import { isEditableStatus, statusInfo, useApplicationStatuses } from "@/lib/applicationStatuses";
-import StatusBadge from "@/components/shared/application-status/StatusBadge";
+import { isEditableStatus, statusInfo, useApplicationStatuses, isDraftStatus, STUDENT_STATUS_LABEL } from "@/lib/applicationStatuses";
+import StatusBadge, { StatusPill } from "@/components/shared/application-status/StatusBadge";
 import TakeActionMenu from "@/components/shared/application-status/TakeActionMenu";
 import Toast from "@/components/shared/application-form/Toast";
 import { useToast } from "@/components/shared/application-form/useToast";
@@ -242,7 +242,7 @@ export default function ApplicationDetailPage() {
   };
 
   useEffect(() => {
-    if (!application || application.status !== "draft" || carriedFor.current === application.id) return;
+    if (!application || !isDraftStatus(application.status) || carriedFor.current === application.id) return;
     carriedFor.current = application.id;
     void carryPreviousDocuments(application.id).then((copied) => {
       if (copied === 0) return;
@@ -256,7 +256,7 @@ export default function ApplicationDetailPage() {
     closeWizard();
     if (closeDrawer) { closeDrawer(); return; }
     // Once submitted, it goes to the review queue: staff and agents see it in the applications list, a student in theirs.
-    if (application && application.status === "draft") { navigate(paths.list, { replace: true }); return; }
+    if (application && isDraftStatus(application.status)) { navigate(paths.list, { replace: true }); return; }
     setTab("form");
     setWorkspaceKey((key) => key + 1);
     await load();
@@ -296,13 +296,13 @@ export default function ApplicationDetailPage() {
   const [previousRef, setPreviousRef] = useState<string | null | undefined>(undefined);
   const [reviewDone, setReviewDone] = useState(() => { try { return window.localStorage.getItem(reviewKey) === "1"; } catch { return false; } });
   const [signAfterReview, setSignAfterReview] = useState(false);
-  const draftForStudent = role === "student" && !!application && application.status === "draft";
+  const draftForStudent = role === "student" && !!application && isDraftStatus(application.status);
   useEffect(() => {
     if (!draftForStudent || reviewDone) return;
     let live = true;
     listApplications()
       .then((rows) => {
-        const earlier = rows.filter((row) => row.id !== id && (!!row.submittedAt || (row.status ?? "draft") !== "draft"))
+        const earlier = rows.filter((row) => row.id !== id && (!!row.submittedAt || !isDraftStatus(row.status ?? "draft")))
           .sort((a, b) => (b.submittedAt ?? b.updatedAt).localeCompare(a.submittedAt ?? a.updatedAt));
         if (live) setPreviousRef(earlier[0] ? earlier[0].reference || "your previous application" : null);
       })
@@ -421,13 +421,16 @@ export default function ApplicationDetailPage() {
           {/* ONE-STATUS-CONTROL (owner 2026-12-18): the shared status dropdown for every role (each sees only what it may do). */}
           {/* // rule-policy: technical status-column-layout 2026-12-18 owner (STATUS-COLUMN-LAYOUT): layout and wording only, no configurable value. */}
           {/* STATUS-COLUMN-LAYOUT (owner 2026-12-18): the initial payment icon sits inside the status control, beside the badge (from Offer accepted). */}
-          <StatusSelect initialPayment={initialPaymentGate(payLine ?? undefined)} paymentLine={payLine ?? null} onStatus={() => undefined} onDone={() => void load()} reviewIssues={reviewIssues}
+          {/* STUDENT-TO-SIGN-PILL (owner 2026-12-21): the student reads their own wording, Waiting for your signature (no choices for them) */}
+          {role === "student" && STUDENT_STATUS_LABEL[application.status] ? <StatusPill info={statusInfo(workflow, application.status)} status={application.status} label={STUDENT_STATUS_LABEL[application.status]} size="md" />
+          : <StatusSelect initialPayment={initialPaymentGate(payLine ?? undefined)} paymentLine={payLine ?? null} onStatus={() => undefined} onDone={() => void load()} reviewIssues={reviewIssues}
             onResult={(message, _ok, action) => toast.show(message, action, action ? 5000 : undefined)}
             application={{ id: application.id, status: application.status, reference: application.reference, studentName: application.studentName, studentId: application.studentId,
-              course: application.courses[0] ? { title: application.courses[0].title, code: application.courses[0].code } : null, intake: application.intake }} />
+              course: application.courses[0] ? { title: application.courses[0].title, code: application.courses[0].code } : null, intake: application.intake }} />}
           {/* // rule-policy: technical awaiting-student-signature 2026-12-19 owner (AWAITING-STUDENT-SIGNATURE): a label from the handoff state; no configurable value. */}
-          {(handoff?.state === "with_student" || handoff?.state === "waiting_guardian") && ["draft", "action_required"].includes(application.status) ? (
-            <span className="rounded-full bg-sky-100 px-2.5 py-1 text-xs font-semibold text-sky-900" data-testid="awaiting-signature">{HANDOFF_STATE_LABEL[handoff.state]}</span>
+          {((handoff?.state === "with_student" || handoff?.state === "waiting_guardian") && ["draft", "action_required"].includes(application.status))
+            || (handoff?.state === "waiting_guardian" && application.status === "awaiting_student_signature") ? (
+            <span data-testid="awaiting-signature"><StatusPill info={statusInfo(workflow, "awaiting_student_signature")} label={role === "student" && handoff.state === "with_student" ? STUDENT_STATUS_LABEL.awaiting_student_signature : HANDOFF_STATE_LABEL[handoff.state]} size="md" /></span>
           ) : null}
           {application.isTest ? (
             <span className="rounded-full bg-accent-100 px-2.5 py-1 text-2xs font-semibold uppercase text-accent-900">Test data</span>
@@ -438,11 +441,11 @@ export default function ApplicationDetailPage() {
             {/* // rule-policy: technical agent-edit-resign 2026-12-19 owner (AGENT-EDIT-RESIGN): the agent may reopen a signed application until the offer letter; no configurable value. */}
             {application.status === "submitted" && (role === "agent" || role === "agency_admin" || isSlit)
               ? <EditAndResignButton applicationId={application.id} onDone={(m) => { toast.show(m); setTab("form"); void load(); void reloadHandoff(); setWorkspaceKey((key) => key + 1); }} /> : null}
-            {role === "student" && !(application.status === "draft" && !application.submittedAt)
+            {role === "student" && !(isDraftStatus(application.status) && !application.submittedAt)
               ? <StudentWithdraw applicationId={application.id} status={application.status} onDone={(m) => { toast.show(m); void load(); }} /> : null}
             {/* APPLICATION-DELETE-ANY (owner 2026-11-27): every application except an Active one can be deleted by whoever can open it. */}
             {application.status !== "active"
-              ? <DeleteDraftButton applicationId={application.id} submitted={!(application.status === "draft" && !application.submittedAt)}
+              ? <DeleteDraftButton applicationId={application.id} submitted={!(isDraftStatus(application.status) && !application.submittedAt)}
                   onDeleted={(m) => { closeWizard(); toast.show(m); navigate(paths.list, { replace: true }); }} /> : null}
             {application.studentId ? <StudentPortalInvite studentId={application.studentId} studentName={application.studentName} onMessage={(m) => toast.show(m)} /> : null}
             {isSlit && paths.area !== "portal" ? <MessagePersonButton kind="student" refId={application.studentId} name={application.studentName || "the student"} label="Student" size="sm" variant="ghost" /> : null}
@@ -488,7 +491,6 @@ export default function ApplicationDetailPage() {
           ) : application.agentName ? <span>Consultant: <span className="font-medium text-foreground-800">{application.agentName}</span></span> : null}
           {application.submittedAt ? <span>Submitted {formatDate(application.submittedAt)}</span> : <span>Created {formatDate(application.createdAt)}</span>}
           {/* APPLICATION-STATUS-DECLUTTER (owner 2026-12-15): completion only while the application is a Draft. */}
-          {application.status === "draft" ? <span data-testid="draft-completion">{application.completion}% complete</span> : null}
           {isSlit && nextHint ? <span className="font-medium text-foreground-800">Next: {nextHint}</span> : null}
         </p>
       </header>
@@ -686,18 +688,19 @@ export default function ApplicationDetailPage() {
             <ol className="space-y-3">
               {history.map((entry) => (
                 <li key={entry.id} className="flex gap-3 rounded-card border border-background-200 bg-background-50 p-4">
-                  <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${entry.actionKey === "deposit_paid" ? "bg-emerald-100 text-emerald-800" : "bg-secondary-100 text-secondary-900"}`}>
-                    <i className={entry.actionKey === "deposit_paid" ? "ri-bank-card-line" : "ri-arrow-right-circle-line"} aria-hidden="true" />
+                  <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${entry.actionKey === "deposit_paid" ? "bg-emerald-100 text-emerald-800" : entry.actionKey === "induction_reminder" ? "bg-primary-100 text-primary-800" : "bg-secondary-100 text-secondary-900"}`}>
+                    <i className={entry.actionKey === "deposit_paid" ? "ri-bank-card-line" : entry.actionKey === "induction_reminder" ? "ri-mail-send-line" : "ri-arrow-right-circle-line"} aria-hidden="true" />
                   </span>
                   <div className="min-w-0">
                     <p className="text-sm font-semibold text-foreground-950" data-testid={entry.actionKey === "deposit_paid" ? "history-deposit-paid" : undefined}>
                       {/* OFFER-DEPOSIT: the deposit row keeps the status; its note is the headline. */}
-                      {entry.actionKey === "deposit_paid" ? entry.note || "Initial deposit paid" : <>{entry.previousStatus ? `${entry.previousStatus} \u2192 ` : ""}{entry.newStatus}</>}
+                      {/* INDUCTION-REMINDER (owner 2026-12-21): the reminder keeps the status; its note (sent to whom) is the headline. */}
+                      {entry.actionKey === "deposit_paid" ? entry.note || "Initial deposit paid" : entry.actionKey === "induction_reminder" ? entry.note || "Induction reminder sent" : <>{entry.previousStatus ? `${entry.previousStatus} \u2192 ` : ""}{entry.newStatus}</>}
                     </p>
                     <p className="mt-0.5 text-xs text-foreground-500">
                       {entry.actorName || "System"} ({entry.actorRole || "system"}) &middot; {formatDate(entry.createdAt)}
                     </p>
-                    {entry.note && entry.actionKey !== "deposit_paid" ? <p className="mt-1 text-xs text-foreground-600">{entry.note}</p> : null}
+                    {entry.note && entry.actionKey !== "deposit_paid" && entry.actionKey !== "induction_reminder" ? <p className="mt-1 text-xs text-foreground-600">{entry.note}</p> : null}
                   </div>
                 </li>
               ))}

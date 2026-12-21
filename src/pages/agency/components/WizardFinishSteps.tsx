@@ -4,6 +4,7 @@ import { PhoneInput } from "@/components/feature/applicationInputs";
 import { institutionToday } from "@/lib/timeZone";
 import AddressFields from "@/components/shared/wizard/AddressFields";
 import type { AddressPick } from "@/components/shared/wizard/AddressSearch";
+import { searchAddressIn } from "@/lib/addressSearch";
 import { FieldError, WIZARD_INPUT as INPUT, WIZARD_LABEL as LABEL, WizardLabel as Label, WizardTextField } from "@/components/shared/wizard/fields";
 import { HOME_ADDRESS_FIELDS, OSHC_SELF_CONFIRM, oshcTickNeeded, optionsOf, type FinishSummary } from "@/pages/agency/lib/wizardFinish";
 import type { WizardQuestion } from "@/pages/agency/lib/wizardConfig";
@@ -16,6 +17,7 @@ import { parseCodeList, parsePriorEducation, serializeCodeList, serializePriorEd
 import { DeclarationTicks } from "@/pages/agency/components/ApplicationHandoff";
 import type { DeclarationTick } from "@/pages/agency/lib/handoff";
 import { formatPhone } from "../../../../supabase/functions/_shared/validation/phone";
+import { emailProblem } from "../../../../supabase/functions/_shared/validation/person";
 
 const PERSONAL_LABELS: Record<string, string> = {
   title: "Title", gender: "Gender", first_name: "Given name", middle_name: "Middle name", last_name: "Surname", dob: "Date of birth",
@@ -61,10 +63,14 @@ export default function WizardFinishSteps({ question, answers, errors, onChange,
   signExtras?: ReactNode;
 }) {
   const v = (name: string) => answers[name] ?? "";
+  // HOME-ADDRESS-SEARCH: the home country typed or picked, else the country on the passport (citizenship / nationality); never Australia.
+  const homeCountry = [v("home_country"), v("citizenship"), v("nationality")].map((c) => c.replace(/\s+-\s+\d+$/, "").trim()).find((c) => c && !/^australia$/i.test(c)) ?? "";
   const { codes, error: codesError } = useAvetmissCodes();
   // One page, one time (owner, 2026-11-23): what the passport (or the student record) already filled was shown on the document
   // step, so Personal details asks only for what is still missing and does not show the rest again.
   const [prefilled, setPrefilled] = useState<Set<string>>(new Set());
+  // EMAIL-MESSAGE (owner 2026-12-21): what is wrong with the email shows when the field is left, not only on Next.
+  const [emailLeft, setEmailLeft] = useState(false);
   useEffect(() => {
     setPrefilled(new Set(PERSONAL_FIELDS.filter((name) => String(answers[name] ?? "").trim())));
     // Captured when the screen opens or the answers are refilled from the draft, not on every keystroke.
@@ -75,8 +81,10 @@ export default function WizardFinishSteps({ question, answers, errors, onChange,
   const firstHasSpace = /Ss+S/.test(String(answers.first_name ?? "").trim());
   const ask = (name: string) => !prefilled.has(name) || Boolean(errors[name]) || !String(answers[name] ?? "").trim()
     || (firstHasSpace && (name === "first_name" || name === "middle_name"));
+  // rule-policy: technical email-message 2026-12-21 owner (EMAIL-MESSAGE): the email check shown on leaving the field; no configurable value.
   const text = (name: string, label: string, props: { required?: boolean; placeholder?: string; maxLength?: number; upper?: boolean; type?: string } = {}) => (
-    <WizardTextField id={`wizard-${name}`} name={name} label={label} value={v(name)} error={errors[name]} required={props.required ?? true} maxLength={props.maxLength ?? 200}
+    <WizardTextField id={`wizard-${name}`} name={name} label={label} value={v(name)} required={props.required ?? true} maxLength={props.maxLength ?? 200}
+      error={errors[name] || (name === "email" && emailLeft && v(name).trim() ? emailProblem(v(name)) : "")} onBlur={name === "email" ? () => setEmailLeft(true) : undefined}
       placeholder={props.placeholder} upper={props.upper} type={props.type} onChange={(value) => onChange(name, value)} />
   );
   // #wizard-title is the wizard's heading: the person's title field gets its own id
@@ -122,14 +130,17 @@ export default function WizardFinishSteps({ question, answers, errors, onChange,
       {question.id === "personal" ? (
         <div className="space-y-4">
           {/* Only what is missing is asked; what the passport and the student record filled is not shown again. */}
-          {PERSONAL_FIELDS.every((name) => !ask(name) || name === "middle_name" || name === "birth_country" || name === "title") ? (
+          {/* BIRTH-COUNTRY-FILL (owner 2026-12-21): not "Nothing else is needed" while the country of birth is still empty (it is always shown below). */}
+          {PERSONAL_FIELDS.every((name) => (name === "birth_country" ? Boolean(v("birth_country").trim()) : !ask(name) || name === "middle_name" || name === "title")) ? (
             <p className="rounded-lg border border-emerald-200 bg-emerald-50/60 px-4 py-3 text-sm text-emerald-900" data-testid="wizard-personal-done">
               <i className="ri-checkbox-circle-line" aria-hidden="true" /> Nothing else is needed here. Press Next.
             </p>
           ) : null}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            {/* WIZARD-TITLE (owner 2026-12-18): the title is always shown (filled from the passport's gender where known) so it can be changed */}
-            {select("title", "Title", TITLE_CHOICES.includes(v("title")) || !v("title") ? TITLE_CHOICES : [...TITLE_CHOICES, v("title")])}
+            {/* WIZARD-TITLE (owner 2026-12-18): the title is always shown (filled from the passport's gender where known) so it can be changed.
+                PERSONAL-SKIP (owner 2026-12-21: "no need"): a title already set (from the gender) is not shown again; it stays in the summary. */}
+            {/* // rule-policy: technical personal-skip 2026-12-21 owner (PERSONAL-SKIP): the title is asked only when missing; no configurable value. */}
+            {ask("title") && select("title", "Title", TITLE_CHOICES.includes(v("title")) || !v("title") ? TITLE_CHOICES : [...TITLE_CHOICES, v("title")])}
             {ask("gender") ? radios("gender", "Gender") : null}
             {ask("first_name") ? (
               <WizardTextField id="wizard-first_name" name="first_name" label="Given name" value={v("first_name")} error={errors.first_name} maxLength={200} onChange={(value) => onChange("first_name", value)}>
@@ -173,10 +184,20 @@ export default function WizardFinishSteps({ question, answers, errors, onChange,
             <div className="space-y-3 border-t border-background-200 pt-4" data-testid="wizard-home-address">
               <div>
                 <p className="text-sm font-semibold text-foreground-950">Home country address <span className="font-normal text-foreground-600">(optional)</span></p>
-                <p className="text-xs text-foreground-600">{v("home_street") || v("home_suburb") ? "Filled from the overseas driving licence where it was read. Check it." : "The student's address in their home country. Upload an overseas driving licence to fill it, or type it."}</p>
+                <p className="text-xs text-foreground-600">{homeCountry ? `Search the student's address in ${homeCountry} and pick it from the list.` : "Type the student's home country address."}</p>
               </div>
-              <AddressFields idPrefix="wizard-home-" testIdPrefix="home-"
-                value={{ street: v("home_street"), line2: v("home_line2"), suburb: v("home_suburb"), state: v("home_state"), postcode: v("home_zip"), country: v("home_country") }}
+              {/* HOME-ADDRESS-SEARCH (owner 2026-12-21: "cant we call google api for address and home country we already have from passport"): the home
+                  country comes from the passport (citizenship); the address is searched on Google Maps in that country and fills the lines below. */}
+              {/* // rule-policy: technical home-address-search 2026-12-21 owner (HOME-ADDRESS-SEARCH): search in the passport's country; no configurable value. */}
+              {/* HOME-ADDRESS-SEARCH-ONLY (owner 2026-12-21: "search address shouldnt be allowing manually enter address"): with the home country
+                  known, the address is only searched and picked (one line with Change); the lines are typed only when the search is unavailable. */}
+              <AddressFields key={homeCountry} idPrefix="wizard-home-" testIdPrefix="home-" searchOnly={!!homeCountry}
+                search={homeCountry ? searchAddressIn(homeCountry) : undefined} searchLabel={`Search the address in ${homeCountry}`} placeholder={`Start typing the street address in ${homeCountry}`}
+                onPick={homeCountry ? (pick) => {
+                  const lines: Record<string, string> = { home_street: pick.line, home_line2: pick.line2, home_suburb: pick.suburb, home_state: pick.state, home_zip: pick.postcode, home_country: pick.country || homeCountry };
+                  for (const [name, value] of Object.entries(lines)) onChange(name, value ?? "");
+                } : undefined}
+                value={{ street: v("home_street"), line2: v("home_line2"), suburb: v("home_suburb"), state: v("home_state"), postcode: v("home_zip"), country: v("home_country") || homeCountry }}
                 errors={{ street: errors.home_street, line2: errors.home_line2, suburb: errors.home_suburb, state: errors.home_state, postcode: errors.home_zip, country: errors.home_country }}
                 onChange={(field, value) => onChange({ street: "home_street", line2: "home_line2", suburb: "home_suburb", state: "home_state", postcode: "home_zip", country: "home_country" }[field], value)} />
             </div>
@@ -302,7 +323,7 @@ export default function WizardFinishSteps({ question, answers, errors, onChange,
             <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5">
               <dt className="text-foreground-500">Student</dt><dd className="font-medium text-foreground-900">{summary.name || "—"}</dd>
               <dt className="text-foreground-500">Course</dt><dd className="font-medium text-foreground-900">{summary.course || "—"}</dd>
-              <dt className="text-foreground-500">Start date</dt><dd className="font-medium text-foreground-900">{summary.intake || "—"}</dd>
+              <dt className="text-foreground-500">Intake</dt><dd className="font-medium text-foreground-900" data-testid="wizard-review-intake">{summary.intake || "—"}</dd>
               {/* APPLICATION-PHONE-REQUIRED: the number from Personal details (Change goes back there). */}
               <dt className="text-foreground-500">Mobile (or phone)</dt><dd className="font-medium text-foreground-900">{v("mobile") ? formatPhone(v("mobile")) : "—"}
                 <button type="button" onClick={() => onEdit("personal")} className="ml-2 cursor-pointer text-xs font-semibold text-primary-700 hover:underline" data-testid="wizard-mobile-change">Change</button></dd>

@@ -51,10 +51,12 @@ interface Staged {
 }
 type Person = { firstName: string; lastName: string };
 
-export default function BulkDocumentUpload({ steps, onUpload, onRemove, residency, onOneByOne, locked, classify, person, slow, needed }: {
+export default function BulkDocumentUpload({ steps, onUpload, onRemove, residency, onOneByOne, locked, classify, person, slow, needed, tip, onHolding }: {
   steps: BulkStep[];
   /** STAFF-BULK-SAME (owner 2026-12-09: "pick the same UI as the student"): the documents listed on the intro, when not the student's. */
   needed?: { id: string; title: string; what: string; icon: string; optional?: boolean }[];
+  /** A highlighted note under the list (e.g. what trainers upload). */
+  tip?: ReactNode;
   /** BULK-SCAN-HOLD: documents the reader is taking long over (the screen stops waiting for them). */
   slow?: ReadonlySet<string>;
   onUpload: (stepId: string, files: File[], passportComing?: boolean) => void;
@@ -69,6 +71,9 @@ export default function BulkDocumentUpload({ steps, onUpload, onRemove, residenc
   classify: (file: File, person?: Person) => Promise<{ step: string; type: string; nameMatch?: boolean | null }>;
   /** DOCUMENT-FINDER: the student's first and last name (entered by the agent / admin, or by the student at sign-up). */
   person?: Person;
+  /** BULK-SCAN-NO-CONTINUE (owner 2026-12-21: "don't allow continue while scanning is going on"): true while files are scanned,
+   *  uploaded or read, so the wizard holds its Continue / Next button. */
+  onHolding?: (holding: boolean) => void;
 }) {
   const [staged, setStaged] = useState<Staged[]>([]);
   // BULK-SCAN-HOLD: the chosen files by name, so a document being read keeps its page picture on its card.
@@ -142,6 +147,8 @@ export default function BulkDocumentUpload({ steps, onUpload, onRemove, residenc
   // ...and read: the screen holds until every uploaded document is read (or the reader is slow over it).
   const readingDocs = steps.flatMap((s) => s.docs.filter((d) => (d.extraction === "queued" || d.extraction === "processing") && !slow?.has(d.id)));
   const holding = scanning || uploading.length > 0 || readingDocs.length > 0;
+  useEffect(() => { onHolding?.(holding); }, [holding, onHolding]);
+  useEffect(() => () => onHolding?.(false), [onHolding]);
   // rule-policy: technical bulk-zip 2026-12-18 owner (BULK-ZIP): dropped files, ZIPs included, go through the same scan; no configurable value.
   const drop = (event: DragEvent) => { event.preventDefault(); setDragging(false); void stage(event.dataTransfer.files); };
   const titleOf = (id: string) => steps.find((s) => s.step.id === id)?.step.title ?? id;
@@ -176,23 +183,49 @@ export default function BulkDocumentUpload({ steps, onUpload, onRemove, residenc
       onDragOver={(e) => { e.preventDefault(); setDragging(true); }} onDragLeave={() => setDragging(false)} onDrop={drop}>
       {!started ? (
         // rule-policy: technical bulk-upload-simple 2026-12-06 owner (BULK-UPLOAD-SIMPLE): the documents asked for, one upload button; no configurable value.
-        <div className="rounded-xl border border-background-300 bg-white p-4 sm:p-5" data-testid="bulk-intro">
-          <h2 className="text-lg font-semibold text-foreground-950">Upload your documents</h2>
-          <p className="mt-1 text-sm text-foreground-600">Select all your documents together. We read each file and attach it to the right document for you.</p>
-          <ul className="mt-3 space-y-2 text-sm text-foreground-800" data-testid="bulk-needed">
-            {(needed ?? UPLOAD_LIST.filter((item) => known.has(item.id))).map((item) => (
-              <li key={item.id} className="flex gap-2">
-                <i className={`${item.icon} mt-0.5 text-primary-600`} aria-hidden="true" />
-                <span><strong className="font-semibold text-foreground-950">{item.title}</strong>{item.optional ? <span className="text-foreground-500"> (optional)</span> : null}: {item.what}</span>
-              </li>
-            ))}
-          </ul>
-          <div className={`mt-4 rounded-lg border-2 border-dashed p-4 text-center ${dragging ? "border-primary-500 bg-primary-50" : "border-background-300 bg-background-50"}`}>
-            <button type="button" disabled={locked} onClick={() => input.current?.click()} data-testid="bulk-choose"
-              className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-primary-600 px-4 py-3 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50 sm:w-auto">
-              <i className="ri-upload-cloud-2-line text-lg" aria-hidden="true" /> Upload documents</button>
-            {fileInput}
-            <p className="mt-2 text-2xs text-foreground-500">Clear photos or scans: PDF, JPG or PNG, up to 10 MB each, or a ZIP of them. You can also drop files here.</p>
+        // BULK-LOOK (owner 2026-12-21: "fix wizard also so it doesnt look boring and ask upload all"): a header, one card per document
+        // with its icon and Required / Optional chip, three steps, and a large drop zone for everything at once.
+        <div className="overflow-hidden rounded-2xl border border-primary-100 bg-white shadow-sm" data-testid="bulk-intro">
+          <div className="flex items-start gap-3 bg-gradient-to-r from-primary-50 via-white to-amber-50 px-4 py-4 sm:px-5">
+            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary-600 text-white shadow-sm"><i className="ri-folder-upload-line text-xl" aria-hidden="true" /></span>
+            <div>
+              <h2 className="text-lg font-semibold text-foreground-950">Upload all your documents at once</h2>
+              <p className="mt-0.5 text-sm text-foreground-600">Pick every file together (or one ZIP). We read each one and put it in the right place for you.</p>
+            </div>
+          </div>
+          <div className="space-y-4 p-4 sm:p-5">
+            <ol className="grid gap-2 sm:grid-cols-3" aria-label="How it works">
+              {[["ri-stack-line", "Pick all your files"], ["ri-magic-line", "We read and sort them"], ["ri-checkbox-circle-line", "You check the details"]].map(([icon, text], n) => (
+                <li key={text} className="flex items-center gap-2 rounded-lg bg-background-50 px-3 py-2 text-xs font-semibold text-foreground-800">
+                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary-100 text-primary-700">{n + 1}</span>
+                  <i className={`${icon} text-primary-600`} aria-hidden="true" />{text}</li>
+              ))}
+            </ol>
+            <ul className="grid gap-2 sm:grid-cols-2" data-testid="bulk-needed">
+              {(needed ?? UPLOAD_LIST.filter((item) => known.has(item.id))).map((item) => (
+                <li key={item.id} className={`flex gap-3 rounded-xl border p-3 ${item.optional ? "border-background-200 bg-white" : "border-primary-200 bg-primary-50/40"}`}>
+                  <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${item.optional ? "bg-background-100 text-foreground-600" : "bg-primary-100 text-primary-700"}`}><i className={`${item.icon} text-lg`} aria-hidden="true" /></span>
+                  <span className="min-w-0 text-sm text-foreground-700">
+                    <span className="flex flex-wrap items-center gap-1.5"><strong className="font-semibold text-foreground-950">{item.title}</strong>
+                      {/* // rule-policy: technical bulk-look 2026-12-21 owner (BULK-LOOK): styling only; no configurable value. */}
+                      <span className={`rounded-full px-1.5 text-2xs font-semibold ${item.optional ? "bg-background-100 text-foreground-600" : "bg-primary-600 text-white"}`}>{item.optional ? "Optional" : "Required"}</span></span>
+                    <span className="mt-0.5 block text-xs leading-relaxed text-foreground-600">{item.what}</span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+            {tip ? <div className="flex gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950" data-testid="bulk-tip"><i className="ri-lightbulb-flash-line mt-0.5 text-amber-600" aria-hidden="true" /><div>{tip}</div></div> : null}
+            {/* // rule-policy: technical bulk-look 2026-12-21 owner (BULK-LOOK): styling only; no configurable value. */}
+            <div className={`rounded-2xl border-2 border-dashed p-6 text-center transition-colors ${dragging ? "border-primary-500 bg-primary-50" : "border-primary-200 bg-gradient-to-b from-white to-primary-50/40"}`}>
+              <i className="ri-upload-cloud-2-line text-4xl text-primary-500" aria-hidden="true" />
+              <p className="mt-1 text-sm font-semibold text-foreground-900">Drop all your files here</p>
+              <p className="mb-3 text-xs text-foreground-500">or</p>
+              <button type="button" disabled={locked} onClick={() => input.current?.click()} data-testid="bulk-choose"
+                className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-primary-600 px-5 py-3 text-sm font-semibold text-white shadow-sm hover:bg-primary-700 disabled:opacity-50 sm:w-auto">
+                <i className="ri-upload-cloud-2-line text-lg" aria-hidden="true" /> Upload all documents</button>
+              {fileInput}
+              <p className="mt-3 text-2xs text-foreground-500">Clear photos or scans: PDF, JPG or PNG, up to 10 MB each, or a ZIP of them.</p>
+            </div>
           </div>
         </div>
       ) : null}

@@ -869,6 +869,25 @@ test("pdf: only entered values are printed; uploads, wizard / provenance interna
   assert.equal(attachmentFileName(""), "application-submitted.pdf");
 });
 
+test("pdf: the Intake prints with its start: the PreReq start when the student starts with it, else the Regular one (WIZARD-INTAKE-FIELD)", async () => {
+  const { intakeShownText, intakeDay } = await import("../supabase/functions/_shared/notification/intake-shown.ts");
+  assert.equal(intakeDay("2027-01-25"), "25 Jan 2027");
+  assert.equal(intakeDay("25/01/2027"), "", "only ISO dates");
+  assert.equal(intakeShownText("CoE intake · starts 15 Feb 2027", "2027-02-15", ""), "CoE intake · starts 15 Feb 2027", "the label already names its start");
+  assert.equal(intakeShownText("CoE intake · starts 15 Feb 2027", "2027-02-15", "2027-01-25"), "CoE intake · starts 25 Jan 2027 (PreReq, then Regular from 15 Feb 2027)");
+  assert.equal(intakeShownText("Feb 2027 (15 Feb 2027 – 30 Jun 2028) · Melbourne", "2027-03-08", ""), "Feb 2027 (15 Feb 2027 – 30 Jun 2028) · Melbourne · starts 8 Mar 2027");
+  assert.equal(intakeShownText("", "", ""), "");
+  const values = { first_name: "Ada", preferred_intake: "CoE intake · starts 15 Feb 2027", intake_join_date: "2027-02-15", prereq_join_date: "2027-01-25" };
+  const model = buildSubmissionModel({ reference: "R", institution: "I", version: 1, submittedAt: null, snapshot: { values } });
+  const row = model.sections.flatMap((s) => s.rows).find((r) => r.label === "Intake");
+  assert.ok(row, "the row is labelled Intake");
+  assert.equal(row!.paras.map((p) => p.spans.map((s) => s.text).join("")).join(" "), "CoE intake · starts 25 Jan 2027 (PreReq, then Regular from 15 Feb 2027)");
+  const text = JSON.stringify(model.sections);
+  assert.ok(!/Preferred Intake|Intake Join Date|Prereq Join Date|2027-01-25/.test(text), "no old label, and the start dates are not printed again under Other details");
+  const regular = JSON.stringify(buildSubmissionModel({ reference: "R", institution: "I", version: 1, submittedAt: null, snapshot: { values: { ...values, prereq_join_date: "" } } }).sections);
+  assert.ok(regular.includes("CoE intake · starts 15 Feb 2027") && !regular.includes("PreReq"), "no PreReq start: the Regular start");
+});
+
 test("pdf: the form definition the PDF prints is the enrolment form (pdf-form-layout.ts is generated from applicationForms.ts)", async () => {
   const load = createJiti(import.meta.url, { alias: { "@": path.resolve("src") } });
   const forms = await load.import<{ enrolSections: Parameters<typeof toPdfSections>[0] }>("../src/data/applicationForms.ts");

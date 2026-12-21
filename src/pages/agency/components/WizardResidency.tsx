@@ -21,7 +21,9 @@ function YesNo({ name, label, value, error, onChange }: { name: string; label: s
  * Shown under the passport once it is uploaded (owner, 2026-11-25): an Australian / New Zealand passport needs no residency
  * question (Domestic); any other passport is asked about permanent residency (Yes: PR evidence next; No: the visa next).
  */
-export function ResidencyQuestions({ issuingCountry, answers, errors, onChange, prSubclass }: {
+export function ResidencyQuestions({ issuingCountry, answers, errors, onChange, prSubclass, tempSubclass }: {
+  /** TEMP-VISA-NOT-PR: a temporary visa subclass read from the uploaded visa: not a permanent resident, the question is not asked. */
+  tempSubclass?: string;
   issuingCountry: string;
   /** PR-FROM-VISA: the permanent visa subclass read from the uploaded visa: the question is not asked. */
   prSubclass?: string;
@@ -44,6 +46,16 @@ export function ResidencyQuestions({ issuingCountry, answers, errors, onChange, 
       <p className="mt-5 rounded-lg border border-emerald-200 bg-emerald-50/60 px-4 py-3 text-sm text-emerald-900" data-testid="wizard-residency-pr-visa">
         {/* // rule-policy: technical pr-from-visa 2026-12-08 owner (PR-FROM-VISA): the note shown instead of the question; wording only, no configurable value. */}
         <i className="ri-checkbox-circle-line" aria-hidden="true" /> Permanent visa (subclass {prSubclass}) uploaded: an Australian permanent resident, a <strong>domestic</strong> student. SLIT verifies it before approval.
+      </p>
+    );
+  }
+  // TEMP-VISA-NOT-PR (owner 2026-12-21): a temporary visa read from the upload answers No.
+  // rule-policy: technical temp-visa-not-pr 2026-12-21 owner (TEMP-VISA-NOT-PR): the note shown instead of the question; wording only, no configurable value.
+  if (tempSubclass) {
+    return (
+      <p className="mt-5 rounded-lg border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-900" data-testid="wizard-residency-temp-visa">
+        <i className="ri-earth-line" aria-hidden="true" /> Visa subclass {tempSubclass} uploaded: not a permanent visa, so an <strong>international</strong> student.
+        The course is offered as <strong>CoE</strong>. SLIT checks the visa before approval.
       </p>
     );
   }

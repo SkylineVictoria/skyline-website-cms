@@ -34,6 +34,7 @@ import { supabase } from "@/pages/admin/lib/supabase";
 import AxcelerateRefreshStudent from "@/components/axcelerate/AxcelerateRefreshStudent";
 import StudentFeesPanel from "@/components/finance/StudentFeesPanel";
 import StudentPaymentsTab from "@/components/finance/StudentPaymentsTab";
+import ApprovalDrawer from "@/components/finance/staff/ApprovalDrawer";
 import StudentImportedDocuments from "@/components/axcelerate/StudentImportedDocuments";
 import PortalDocumentsPage from "@/pages/agency/documents/page";
 import StudentFormsSection from "@/pages/admin/students/StudentFormsSection";
@@ -88,7 +89,13 @@ export function StudentRecord({ id, onClose }: { id: string; onClose?: () => voi
   // STUDENT-RECORD-PROFILE-FIRST (owner, 2026-12-07: "open Profile & applications, remove the crossed tabs (Qualification, aXcelerate) and land
   // directly on Profile & applications"): the record opens on Profile & applications; a link that names ?tab=qualification / axcelerate still opens it.
   // rule-policy: technical student-record-profile-first 2026-12-07 owner (STUDENT-RECORD-PROFILE-FIRST): the student record opens on Profile & applications; the Qualification and aXcelerate tabs are not shown; fixed layout, no configurable value.
-  const [tab, setTabState] = useState<string | null>(STUDENT_TABS.some((t) => t.id === params.get("tab")) ? params.get("tab") : "profile");
+  // APPROVAL-DEEP-LINK (owner 2026-12-21): ?tab=payments is the Payments tab (its id is "fees"; approval links and emails use "payments"), and
+  // ?approval=<id> opens that approval over it
+  const askedTab = params.get("approval") || params.get("tab") === "payments" ? "fees" : params.get("tab");
+  const [tab, setTabState] = useState<string | null>(STUDENT_TABS.some((t) => t.id === askedTab) ? askedTab : "profile");
+  const approvalId = params.get("approval");
+  useEffect(() => { if (approvalId) setTabState("fees"); }, [approvalId]);
+  const closeApproval = () => setParams((p) => { const n = new URLSearchParams(p); n.delete("approval"); return n; }, { replace: true });
   const [quals, setQuals] = useState<QualificationRow[] | null>(null);
   // STUDENT-PLACE screens (2026-12-16): Add to batch stays open on the new timeline while the page behind loads again (it is not inside the card that goes away)
   const [placing, setPlacing] = useState(false);
@@ -212,6 +219,7 @@ export function StudentRecord({ id, onClose }: { id: string; onClose?: () => voi
           {q.courseCode ?? "Course"} · {q.label}</button>)}
       </div> : null}
       {/* // rule-policy: technical student-record-profile-first 2026-12-07 owner (STUDENT-RECORD-PROFILE-FIRST): the student record opens on Profile & applications; the Qualification and aXcelerate tabs are not shown; fixed layout, no configurable value. */}
+      {approvalId ? <ApprovalDrawer key={approvalId} id={approvalId} onClose={closeApproval} /> : null}
       {placing ? <EnrolInBatch studentId={id} open onClose={() => setPlacing(false)} onProfile={() => { setPlacing(false); setTab("profile"); }} onDone={() => { setStudyKey((k) => k + 1); setReload((n) => n + 1); }} /> : null}
       <SectionTabs tabs={STUDENT_TABS.filter((t) => MAIN_TABS.includes(t.id) || t.id === tab)} active={tab ?? ""} onChange={setTab} />
       {/* // rule-policy: technical students-one-list 2026-12-02 owner (STUDENTS-ONE-LIST): Students and Qualification / Enrolment in one list and one student page; fixed layout, no configurable value. */}

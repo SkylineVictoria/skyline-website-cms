@@ -1,3 +1,4 @@
+import { normaliseBirthCountry } from "../../../../supabase/functions/_shared/validation/countries";
 import { COUNTRY_OPTIONS } from "./countryOptions";
 
 export interface DocumentExtraction {
@@ -83,6 +84,10 @@ export function formatExtractionCandidates(fields: Record<string, string> | unde
       else if (gender === "f" || gender === "female") formatted[field] = "Female";
       else if (gender === "prefer not to say") formatted[field] = "Prefer not to say";
       // Unknown gender remains unselected; it must not masquerade as a valid option.
+    } else if (field === "birth_country") {
+      // BIRTH-COUNTRY-FILL: the country of birth is any SACC country, shown and kept as its SACC label (the searchable list's value).
+      const country = normaliseBirthCountry(value);
+      if (country) formatted[field] = country;
     } else if (COUNTRY_FIELDS.has(field)) {
       const country = canonicalCountry(value);
       if (country) formatted[field] = country;

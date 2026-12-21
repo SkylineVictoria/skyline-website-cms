@@ -1,29 +1,13 @@
-import { institutionToday } from "@/lib/timeZone";
-import { addMonths, scopeDay, scopeState } from "@/pages/admin/lib/courseScope";
-import { useEffect, useState } from "react";
-import { useDataVersion } from "@/lib/liveData";
 import LoadingState from "@/components/ui/LoadingState";
 import { Link } from "react-router-dom";
-import { supabase } from "@/pages/admin/lib/supabase";
 import { ruleNumber } from "@/lib/businessRules";
 import { QUALIFICATION_WORKSPACE_ROUTE } from "@/lib/qualification";
-
-type Item = { id: string; title: string; detail: string; at?: string | null; to: string };
-type Area = { count: number; items: Item[]; isCeo?: boolean };
-type ScopeRow = { id: string; code: string; name: string; tga_scope_end_date: string | null; tga_on_scope: boolean | null };
-// SCOPE-END: six months from today (institution time zone); the courses ending by then, ended ones first
-const sixMonths = () => addMonths(institutionToday(), 6);
-const scopeArea = (rows: ScopeRow[]): Area => {
-  const items = rows.map((c) => { const ended = scopeState({ endDate: c.tga_scope_end_date, onScope: c.tga_on_scope }) === "ended";
-    return { id: c.id, title: `${c.code} · ${c.name}`, detail: ended ? "Scope ended: hidden from the website and the enrolment form" : `On scope until ${scopeDay(c.tga_scope_end_date)}`,
-      at: null, to: `/admin/lms/courses?course=${encodeURIComponent(c.id)}`, ended }; }).sort((a, b) => Number(b.ended) - Number(a.ended));
-  return { count: items.length, items: items.map(({ ended: _e, ...i }) => { void _e; return i; }) as Item[] };
-};
-type Today = Record<string, Area>;
+import { needsTotal, useNeedsAction } from "@/lib/needsAction";
 
 const AREAS: { key: string; label: string; icon: string; to: string; tone: string; empty: string }[] = [
   // PLAN-CEO-CHANGES (owner 2026-12-18): payment plan changes waiting for the CEO (shown to the CEO only)
-  { key: "planChangesCeo", label: "Payment plan changes awaiting your approval", icon: "ri-shield-check-line", to: "/admin/finance/payments", tone: "text-amber-700 bg-amber-50", empty: "No plan change waits for you." },
+  // APPROVAL-DEEP-LINK (owner 2026-12-21): each item opens the approval itself; "See all" opens Finance › Approvals
+  { key: "planChangesCeo", label: "Payment plan changes awaiting your approval", icon: "ri-shield-check-line", to: "/admin/finance/payments?view=approvals", tone: "text-amber-700 bg-amber-50", empty: "No plan change waits for you." },
   // SCOPE-END (owner 2026-12-18): courses whose RTO scope ends within 6 months (or has ended)
   { key: "scopeEnding", label: "Courses near their scope end", icon: "ri-calendar-close-line", to: "/admin/lms/courses", tone: "text-red-700 bg-red-50", empty: "No course is near its scope end." },
   // HOURS-CHOICES (owner 2026-12-18): units whose hours are not 20, 40, 60, 80, 100 or 120
@@ -52,27 +36,12 @@ const ago = (iso?: string | null) => {
   return days <= 0 ? "today" : days === 1 ? "1 day ago" : `${days} days ago`;
 };
 
-/** Dashboard: what needs action today (admin_today). Hidden for roles that cannot read it (website editors). */
+/** Dashboard: what needs action today (admin_today and the cards' own reads, shared with the Overview menu badge: NEEDS-ACTION-COUNT).
+ *  Hidden for roles that cannot read it (website editors). */
 export default function NeedsActionBoard() {
-  const [data, setData] = useState<Today | null | undefined>(undefined);
-  const dataVersion = useDataVersion();
-  useEffect(() => {
-    let live = true;
-    Promise.all([supabase.rpc("admin_today"), supabase.rpc("lms_batches_without_classes"), supabase.rpc("qualification_tasks_open"), supabase.rpc("qualification_consistency"), supabase.rpc("payment_plan_changes_ceo"), supabase.rpc("course_units_hours_to_fix"),
-      supabase.from("cms_courses").select("id,code,name,tga_scope_end_date,tga_on_scope").or(`tga_on_scope.eq.false,tga_scope_end_date.lte.${sixMonths()}`)]).then(([today, extra, tasks, outOfStep, ceo, hours, scope]) => {
-      if (!live) return;
-      if (today.error) { setData(null); return; }
-      setData({ ...(today.data as Today), ...(extra.error || !extra.data ? {} : { batchesWithoutClasses: extra.data as Area }),
-        ...(tasks.error || !tasks.data ? {} : { qualificationTasks: tasks.data as Area }),
-        ...(outOfStep.error || !outOfStep.data ? {} : { outOfStep: outOfStep.data as Area }),
-        ...(ceo.error || !ceo.data || !(ceo.data as Area).isCeo ? {} : { planChangesCeo: ceo.data as Area }),
-        ...(hours.error || !hours.data ? {} : { hoursToFix: hours.data as Area }),
-        ...(scope.error || !scope.data ? {} : { scopeEnding: scopeArea(scope.data as ScopeRow[]) }) });
-    });
-    return () => { live = false; };
-  }, [dataVersion]);
+  const data = useNeedsAction();
   if (data === null) return null;
-  const total = data ? AREAS.filter((a) => a.key !== "classesToday").reduce((n, a) => n + (data[a.key]?.count ?? 0), 0) : 0;
+  const total = needsTotal(data);
 
   return (
     <section className="mb-6">
@@ -94,17 +63,22 @@ export default function NeedsActionBoard() {
               {data ? (count ? (
                 <ul className="mt-3 space-y-1.5">
                   {area!.items.map((it) => (
-                    <li key={it.id}>
-                      <Link to={it.to} className="block rounded-md px-2 py-1 hover:bg-background-100">
+                    <li key={it.id} data-testid={`needs-item-${a.key}`}>
+                      {/* APPROVAL-DEEP-LINK (owner 2026-12-21): the row, the name and Open all open the approval itself; View profile is the plain profile */}
+                      <Link to={it.to} className="block rounded-md px-2 py-1 hover:bg-background-100" data-testid="needs-item-link">
                         <span className="block truncate text-sm font-medium text-foreground-900">{it.title}</span>
                         <span className="block truncate text-xs text-foreground-500">{it.detail}{it.at && a.key !== "classesToday" ? ` · ${ago(it.at)}` : ""}</span>
                       </Link>
+                      {it.profileTo ? <span className="flex gap-3 px-2 pb-1 text-xs font-semibold">
+                        <Link to={it.to} className="text-primary-700 hover:underline" data-testid="needs-item-open">Open</Link>
+                        <Link to={it.profileTo} className="text-foreground-500 hover:text-foreground-800 hover:underline" data-testid="needs-item-profile">View profile</Link>
+                      </span> : null}
                     </li>
                   ))}
                 </ul>
               ) : <p className="mt-3 text-sm text-foreground-500">{a.empty}</p>) : null}
               {data && count > (area?.items.length ?? 0) ? <Link to={a.to} className="mt-auto pt-2 text-sm font-semibold text-primary-700 hover:underline">See all {count}</Link>
-                : data && count ? <Link to={a.to} className="mt-auto pt-2 text-sm font-semibold text-primary-700 hover:underline">Open</Link> : null}
+                : data && count && a.key !== "planChangesCeo" ? <Link to={a.to} className="mt-auto pt-2 text-sm font-semibold text-primary-700 hover:underline">Open</Link> : null}
             </div>
           );
         })}

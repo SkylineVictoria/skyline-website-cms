@@ -25,7 +25,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- permanent pay link; split (first part, in effect once received), pay link first part or more, reminders, the Issue CoE / VoE gate and override, the
 -- same rows on the Qualification, withdrawn before the CoE: unpaid cancelled and a 05D refund request.
 -- INITIAL-FEES part 2 (owner 11 Dec, section 8b): library fees invoiced at once, custom fees after the RTO Manager or CEO, Pay now, reminders (3 days, 24 h, 3 overdue, then a staff task), the three fee sections and dues.
-select plan(526);
+select plan(534);
 create function pg_temp.fx_usi_valid() returns trigger language plpgsql as $fx$ begin
   insert into public.application_usi(application_id, usi, status, environment)
   select new.id, s.details->>'usi_number', 'valid', 'test' from public.enrollment_students s
@@ -1899,5 +1899,36 @@ select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
 select is((select (x->>'name') || '|' || jsonb_array_length(x->'qualifications') from jsonb_array_elements(public.finance_student_search('Zz Refund Ind')) x), 'Zz Refund Inducted|1',
   'SEARCH the finance student picker finds the student and their Qualification');
 select pg_temp.as_postgres();
+-- APPROVAL-DEEP-LINK (20261221240000): an approval about a student opens on the student's Payments tab with the approval itself; Overview's
+-- CEO card and the approval email link there; one approval can be read by finance staff, with who decided it once it is decided
+select pg_temp.as_postgres();
+insert into public.finance_approvals(id, subject_type, subject_id, action, round, step, role, status, summary, link, requested_by, requested_by_name)
+select '9e100000-0000-0000-0000-000000000001', 'scholarship', '9e100000-0000-0000-0000-0000000000aa', 'approve', 1, 1, 'ceo', 'pending',
+  'ZZ deep link: Tuition payable $9,000.00 -> $8,500.00', '/admin/students/' || p.student_id || '?tab=payments', 'a9100000-0000-0000-0000-000000000001', 'SP Admin'
+from public.student_payment_plans p where p.id = pg_temp.v('p2');
+select pg_temp.put('dlstudent', (select student_id::text from public.student_payment_plans where id = pg_temp.v('p2')));
+select is(public.finance_approval_link('9e100000-0000-0000-0000-000000000001', '/admin/students/' || pg_temp.v('dlstudent') || '?tab=payments'),
+  '/admin/students/' || pg_temp.v('dlstudent') || '?tab=payments&approval=9e100000-0000-0000-0000-000000000001', 'APPROVAL-DEEP-LINK a student approval opens on the Payments tab with the approval');
+select is(public.finance_approval_link('9e100000-0000-0000-0000-000000000001', '/admin/finance/payments?view=library&plan=x'),
+  '/admin/finance/payments?view=approvals&open=9e100000-0000-0000-0000-000000000001', 'APPROVAL-DEEP-LINK any other approval opens in Finance › Approvals');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000004');
+select is((select (x->>'to') || '|' || (x->>'profileTo') from jsonb_array_elements(public.payment_plan_changes_ceo()->'items') x where x->>'id' = '9e100000-0000-0000-0000-000000000001'),
+  '/admin/students/' || pg_temp.v('dlstudent') || '?tab=payments&approval=9e100000-0000-0000-0000-000000000001|/admin/students/' || pg_temp.v('dlstudent'),
+  'APPROVAL-DEEP-LINK the Overview item opens the approval; View profile opens the plain profile');
+select is((select (g->>'status') || '|' || (g->>'canDecide') || '|' || (g->>'studentId' = pg_temp.v('dlstudent')::text)::text || '|' || (g->>'requestedBy')
+   from (select public.finance_approval_get('9e100000-0000-0000-0000-000000000001') g) z), 'pending|true|true|SP Admin', 'APPROVAL-DEEP-LINK the CEO reads it and can decide it');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000005');
+select is((public.finance_approval_get('9e100000-0000-0000-0000-000000000001')->>'canDecide'), 'false', 'APPROVAL-DEEP-LINK the Accountant sees it but cannot decide it');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000002');
+select ok(pg_temp.probe($$select public.finance_approval_get('9e100000-0000-0000-0000-000000000001')$$) like 'refused: Only finance staff%', 'APPROVAL-DEEP-LINK a website editor cannot open it');
+select pg_temp.as_postgres();
+update public.finance_approvals set status = 'approved', decided_by = 'a9100000-0000-0000-0000-000000000004', decided_by_name = 'SP Ceo', decided_role = 'ceo', decided_at = now()
+ where id = '9e100000-0000-0000-0000-000000000001';
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000004');
+select is((select (g->>'status') || '|' || (g->>'canDecide') || '|' || (g->>'decidedBy') || '|' || (g->>'decidedAt' is not null)::text
+   from (select public.finance_approval_get('9e100000-0000-0000-0000-000000000001') g) z), 'approved|false|SP Ceo|true', 'APPROVAL-DEEP-LINK a decided approval says who decided it and when');
+select is((select count(*)::int from jsonb_array_elements(public.payment_plan_changes_ceo()->'items') x where x->>'id' = '9e100000-0000-0000-0000-000000000001'), 0, 'APPROVAL-DEEP-LINK ...and leaves the Overview card');
+select pg_temp.as_postgres();
+delete from public.finance_approvals where id = '9e100000-0000-0000-0000-000000000001';
 select * from finish();
 rollback;

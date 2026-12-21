@@ -9,6 +9,7 @@ import { useAuth } from "@/pages/admin/lib/authContext";
 import { menuActive, menuIcon, menuTree, type AdminMenuItem, type MenuNode } from "@/pages/admin/lib/adminMenu";
 import MenuEditorDialog, { type MenuLayout } from "@/pages/admin/components/MenuEditorDialog";
 import "./AdminMenu.css";
+import { needsTotal, refreshNeedsAction, useNeedsAction } from "@/lib/needsAction";
 import { InstallAppMenuItem } from "@/components/portal/InstallAppPrompt";
 
 type Entry = {
@@ -115,11 +116,11 @@ function groupedModules(configured: Entry[], counts: Counts | null = null): Entr
     lmsGroups.splice(at < 0 ? lmsGroups.length : at + 1, 0, counts?.pendingEnrolments ? { ...students, badge: counts.pendingEnrolments } : students);
   }
   // INDUCTION-DRAWER (owner 2026-12-15): Students › Induction opens a drawer. INDUCTIONS-PAGE (owner 2026-12-18): the menu item (same access)
-  // is LMS › Inductions, after Students, opening the sessions list.
-  // rule-policy: technical inductions-page 2026-12-18 owner (INDUCTIONS-PAGE): Inductions placed in the LMS group after Students; no configurable value.
+  // is LMS › Inductions, opening the sessions list. INDUCTIONS-MENU-PLACE (owner 2026-12-21): it sits between Attendance and Hours delivered.
+  // rule-policy: technical inductions-page 2026-12-21 owner (INDUCTIONS-MENU-PLACE): Inductions placed in the LMS group after Attendance; no configurable value.
   const inductions = take("/admin/inductions");
   if (inductions && lmsGroups.length) {
-    const at = lmsGroups.findIndex((entry) => entry.route === "/admin/students");
+    const at = lmsGroups.findIndex((entry) => entry.id === "lms-attendance");
     lmsGroups.splice(at < 0 ? lmsGroups.length : at + 1, 0, { ...inductions, label: "Inductions", icon: "ri-user-follow-line", route: "/admin/lms/inductions" });
   }
   const websiteNode = configured.find((item) => item.id === "website");
@@ -148,7 +149,7 @@ function groupedModules(configured: Entry[], counts: Counts | null = null): Entr
 }
 
 /** MENU-EDITOR: the Admin's saved arrangement applied to the menu a person can see. Only entries already in the menu move or get a new name;
- *  a link the layout does not place stays in its standard group, and a group the layout does not list keeps its standard place after them. */
+ *  a link the layout does not place stays in its standard group (after the link it follows there), and a group the layout does not list keeps its standard place after them. */
 function arranged(menu: Entry[], layout: MenuLayout | null, keepHidden = false): Entry[] {
   if (!layout) return menu;
   const names = layout.labels ?? {};
@@ -177,7 +178,20 @@ function arranged(menu: Entry[], layout: MenuLayout | null, keepHidden = false):
   });
   const rest = (group: Entry) => (group.children ?? []).filter((entry) => !placed.has(entry.id)).map(rename);
   const shown = (group: Entry): Entry => ({ ...group, children: (group.children ?? []).filter((entry) => !gone.has(entry.id)) });
-  const merged = laid.map((group) => groups.some((g) => g.id === group.id) ? { ...group, children: [...(group.children ?? []), ...rest(groups.find((g) => g.id === group.id)!)] } : group);
+  // MENU-NEW-LINK-PLACE (owner 2026-12-21: Inductions "between Attendance and Hours delivered"): a link added after the layout was saved
+  // goes right after the link it follows in the standard menu (else at the group's end), not always at the end.
+  // rule-policy: technical menu-editor 2026-12-21 owner (INDUCTIONS-MENU-PLACE): position of links the saved layout does not name; no configurable value.
+  const withNew = (laidChildren: Entry[], standard: Entry): Entry[] => {
+    const out = [...laidChildren];
+    const order = standard.children ?? [];
+    rest(standard).forEach((entry) => {
+      const before = order.slice(0, order.findIndex((c) => c.id === entry.id)).reverse().find((c) => out.some((o) => o.id === c.id));
+      const at = before ? out.findIndex((o) => o.id === before.id) + 1 : out.length;
+      out.splice(at, 0, entry);
+    });
+    return out;
+  };
+  const merged = laid.map((group) => { const standard = groups.find((g) => g.id === group.id); return standard ? { ...group, children: withNew(group.children ?? [], standard) } : group; });
   const unlisted = groups.filter((group) => !layoutGroups.some((g) => g.id === group.id)).map((group) => ({ ...group, children: rest(group) }));
   return [...menu.filter((entry) => !entry.children?.length), ...[...merged, ...unlisted].map(shown).filter((group) => group.children?.length)];
 }
@@ -324,7 +338,7 @@ export default function AdminMenu({ close, collapsed = false }: { close: () => v
     void supabase.from("admin_menu_layout").select("layout").maybeSingle().then(({ data }) => { if (live) setLayout((data?.layout as MenuLayout | undefined) ?? null); });
     const fetchCounts = () => void supabase.rpc("lms_menu_counts").then(({ data }) => { if (live && data) setCounts(data as Counts); });
     fetchCounts();
-    const timer = window.setInterval(fetchCounts, 120000);
+    const timer = window.setInterval(() => { fetchCounts(); void refreshNeedsAction(); }, 120000);
     return () => { live = false; window.clearInterval(timer); };
   }, [identity, user]);
   const trainerOnly = Boolean(me?.trainer && !me.admin && !me.rtoManager);
@@ -334,7 +348,9 @@ export default function AdminMenu({ close, collapsed = false }: { close: () => v
 
   const nodes = result?.identity === identity ? menuTree(result.rows).map(fromMenu) : null;
   const main = nodes?.filter((entry) => entry.route !== "/") ?? [dashboard];
-  const dashboardEntries = main.filter((entry) => entry.route === "/admin").map((entry) => ({ ...entry, label: "Overview", badge: counts?.alerts }));
+  // NEEDS-ACTION-COUNT (owner 2026-12-21): the Overview badge is the same total as the Overview cards ("n things waiting"), from the same data
+  const needs = useNeedsAction(Boolean(user && !user.mustChangePassword));
+  const dashboardEntries = main.filter((entry) => entry.route === "/admin").map((entry) => ({ ...entry, label: "Overview", badge: needs ? needsTotal(needs) || undefined : undefined }));
   const trainerMenu: Entry[] = [
     // rule-policy: technical simple-menu One shortcut to the existing trainer timetable and register screen.
     // rule-policy: technical simple-menu TRAINER-WORKSPACE (owner 2026-12-01): the trainer's own workspace first.

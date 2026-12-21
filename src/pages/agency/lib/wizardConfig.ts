@@ -9,7 +9,7 @@ import { requiredDocumentSteps, usiRequired } from "@/pages/agency/lib/admission
  */
 
 /** "health" is the optional health insurance (OSHC) screen (WIZARD-OPTIONAL-DOCS, 2026-12-19). */
-export type WizardStepId = ScanType | "health" | "cheque" | "photo" | "tae";
+export type WizardStepId = ScanType | "health" | "cheque" | "photo" | "other";
 
 export interface WizardStep {
   id: WizardStepId;
@@ -137,7 +137,8 @@ export const WIZARD_QUESTIONS: WizardQuestion[] = [
   { id: "usi", title: "Unique Student Identifier (USI)", short: "USI", subtitle: "Required. The student's 10-character USI from usi.gov.au.", icon: "ri-fingerprint-line" },
   { id: "emergency", title: "Emergency contact", short: "Emergency", subtitle: "Required. Who to contact in an emergency.", icon: "ri-phone-line" },
   // rule-policy: technical continuous-enrolment-6-f3 2026-11-29 owner (CONTINUOUS-ENROLMENT 6 F3): wording only, intake becomes start date; fixed, no configurable value.
-  { id: "course", title: "Course and start date", short: "Course", subtitle: "Required. The course the student is applying for and when they want to start.", icon: "ri-book-open-line" },
+  // WIZARD-INTAKE-FIELD (owner 2026-12-21): "Start Date" becomes "Intake" (from the LMS intakes, labelled with its start).
+  { id: "course", title: "Course and intake", short: "Course", subtitle: "Required. The course the student is applying for and the intake they start in.", icon: "ri-book-open-line" },
   { id: "study", title: "Study details", short: "Study", subtitle: "Why the student is studying, course credit, health cover and how they heard about SLIT.", icon: "ri-booklet-line" },
   { id: "declare", title: "Declaration and submit", short: "Submit", subtitle: "Check the summary, sign the declaration and submit the application.", icon: "ri-quill-pen-line" },
 ];
@@ -233,17 +234,17 @@ export const STAFF_WIZARD_STEPS: WizardStep[] = [
   { id: "passport", title: "Passport", short: "Passport", subtitle: "Upload the photo page (PDF, JPG or PNG). We read your name, date of birth, nationality, passport number and its expiry date from it.", icon: "ri-id-card-line", category: "Passport", noun: "passport", skipLabel: "", required: true },
   // rule-policy: technical screen-text Visa screen; whether it is required comes from the Business Rule hrms.applicant_document_checklist.
   { id: "visa", title: "Visa", short: "Visa", subtitle: "Upload your visa grant notice or VEVO record. We read the visa subclass and its expiry date from it.", icon: "ri-passport-line", category: "Visa", noun: "visa", skipLabel: "", required: false },
-  // TRAINER-TAE-REQUIRED (owner 2026-12-20): shown to trainers only, and required for them (the database checks it on Submit).
-  // rule-policy: technical trainer-tae-required 2026-12-20 owner (TRAINER-TAE-REQUIRED): screen text; fixed, no configurable value.
-  { id: "tae", title: "TAE certificate", short: "TAE", subtitle: "Upload your TAE certificate (TAE40122, or TAE40116 / TAE40110 with its required units). We read the codes on it; your courses come from your certificates, so nobody picks them by hand.", icon: "ri-award-line", category: "TAE", noun: "TAE certificate", skipLabel: "", required: true },
   { id: "licence", title: "Driving licence", short: "Driving licence", subtitle: "Upload your driving licence; an Australian licence fills in your address.", icon: "ri-profile-line", category: "Driving Licence", noun: "licence", skipLabel: "" },
   // rule-policy: technical screen-text Void cheque screen; whether it is required comes from the Business Rule hrms.applicant_document_checklist.
   { id: "cheque", title: "Void cheque", short: "Void cheque", subtitle: "Upload a void cheque or a bank letter showing your account name, BSB and account number, for your pay.", icon: "ri-bank-card-line", category: "Void Cheque", noun: "void cheque", skipLabel: "", required: false },
   // rule-policy: technical screen-text Screen text; required-ness comes from the Business Rule hrms.applicant_document_checklist.
-  // TRAINER-QUALIFICATIONS-READ (owner 2026-12-19): a trainer's TAE and trade certificates or USI transcript go here; their codes are read
-  // and the matching courses are added to the courses they teach.
-  // rule-policy: technical trainer-qualifications-read 2026-12-19 owner (TRAINER-QUALIFICATIONS-READ): fixed, no configurable value.
-  { id: "academic", title: "Academic results", short: "Academic", subtitle: "Upload transcripts, certificates or diplomas; several files are fine. Trainers: add your trade certificates or your USI transcript; their codes give you your courses.", icon: "ri-file-paper-2-line", category: "Academic", noun: "academic result", skipLabel: "", multiple: true, required: false },
+  // TRAINER-DOCS-ASK (owner 2026-12-21: "lets ask this in trainer asking doc so it is automatically assigned"): trainers are asked for the
+  // certificate of each qualification they teach (or their USI transcript) and their TAE, so their courses are matched from the codes.
+  // rule-policy: technical trainer-docs-ask 2026-12-21 owner (TRAINER-DOCS-ASK): screen wording only; no configurable value.
+  { id: "academic", title: "Academic results", short: "Academic", subtitle: "Upload transcripts, certificates or diplomas; several files are fine. Trainers: upload the certificate of every qualification you will teach (for example AUR30620) or your USI transcript, and your TAE certificate: we read the codes and add the courses you can teach for you.", icon: "ri-file-paper-2-line", category: "Academic", noun: "academic result", skipLabel: "", multiple: true, required: false },
+  // STAFF-OTHER-DOCS (owner 2026-12-21): anything else the person sends (resume, PD or attendance certificates, trainer matrix, forms) is kept.
+  // rule-policy: technical staff-other-docs 2026-12-21 owner (STAFF-OTHER-DOCS): screen for the files nobody asked for; never required, no configurable value.
+  { id: "other", title: "Other documents", short: "Other", subtitle: "Anything else: your resume, PD or attendance certificates, trainer matrix or forms; several files are fine.", icon: "ri-folder-2-line", category: "Other", noun: "document", skipLabel: "", multiple: true, required: false },
   // No longer asked (2026-11-22); kept so a document uploaded before still shows.
   { id: "english", title: "English test result", short: "English", subtitle: "Upload your IELTS, PTE, TOEFL or other accepted proof of English proficiency.", icon: "ri-translate-2", category: "English", noun: "English test result", skipLabel: "" },
   // rule-policy: technical legacy-screen Shown only for a health insurance document uploaded before 2026-11-22.

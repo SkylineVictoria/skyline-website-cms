@@ -9,7 +9,7 @@ import { expiryState, requiredStaffCategories, staffDocNeedsExpiry, todayIso, ty
 // The youngest a staff member may be: Business Rule hrms.staff_minimum_age (the database checks the same).
 onHrRules(() => setStaffMinimumAge(hrNumber("hrms.staff_minimum_age", 14)));
 
-export type StaffWizardStepId = "documents" | "prefill" | "personal" | "bank" | "tax" | "review";
+export type StaffWizardStepId = "sign" | "documents" | "prefill" | "personal" | "bank" | "tax" | "review";
 export interface StaffWizardStep { id: StaffWizardStepId; short: string; icon: string; title: string; subtitle: string }
 
 /** The steps across the top. Tax and super keeps the declaration answers and the super choice only; the tax file number goes through Xero. */
@@ -19,6 +19,14 @@ export const STAFF_WIZARD: readonly StaffWizardStep[] = [
   { id: "personal", short: "Personal details", icon: "ri-user-line", title: "Personal details", subtitle: "Only what your documents could not tell us." },
   { id: "review", short: "Review and submit", icon: "ri-checkbox-circle-line", title: "Review and submit", subtitle: "Check everything, then send it to us." },
 ];
+
+/**
+ * STAFF-SIGN-FIRST (owner 2026-12-21: "before documents we must ask for the trainer's signature"): with an offer waiting, the wizard
+ * opens with reading and signing it. The signature is recorded with the submit (the database signs an offer only once the details
+ * and documents are in, 20261125001517).
+ */
+export const STAFF_SIGN_STEP: StaffWizardStep = { id: "sign", short: "Sign offer", icon: "ri-quill-pen-line", title: "Read and sign your offer", subtitle: "Read your offer letter, then sign it. Next you add your documents and details." };
+export const staffWizardSteps = (signsOffer: boolean): readonly StaffWizardStep[] => (signsOffer ? [STAFF_SIGN_STEP, ...STAFF_WIZARD] : STAFF_WIZARD);
 
 export interface WizardDocumentLike {
   id: string; category: string; expiryDate: string | null;
@@ -94,13 +102,13 @@ export function stepFields(step: StaffWizardStepId, addressOnPrefill: boolean): 
 export const licenceGaveAddress = (documents: readonly WizardDocumentLike[]): boolean =>
   documents.some((d) => d.category === "Driving Licence" && d.extractionStatus === "done" && String(d.extracted?.au_street ?? "").trim() !== "");
 /** hr.staff_doc_label(): the document type as a sentence names it. */
-const expiryLabel = (category: string) => (category === "English" ? "English test result" : category === "Academic" ? "academic results" : category === "TAE" ? "TAE certificate" : category.toLowerCase());
+const expiryLabel = (category: string) => (category === "English" ? "English test result" : category === "Academic" ? "academic results" : category.toLowerCase());
 const MISSING_DOCUMENT = (category: StaffDocCategory) => (category === "Passport" ? "A passport is required before you can submit." : `Upload your ${expiryLabel(category)}.`);
 
 /** Missing required documents (step "documents") and missing or passed expiry dates (step "prefill"), in the database's order. */
-export function documentProblems(citizen: boolean | null, documents: readonly WizardDocumentLike[], today = todayIso(), isTrainer = false): WizardProblem[] {
+export function documentProblems(citizen: boolean | null, documents: readonly WizardDocumentLike[], today = todayIso()): WizardProblem[] {
   const out: WizardProblem[] = [];
-  for (const category of requiredStaffCategories(citizen, isTrainer)) {
+  for (const category of requiredStaffCategories(citizen)) {
     const mine = documents.filter((d) => d.category === category);
     if (!mine.length) out.push({ step: "documents", text: MISSING_DOCUMENT(category), category });
     else if (mine.some((d) => (!d.expiryDate && staffDocNeedsExpiry(category)) || expiryState(d.expiryDate, today) === "expired")) {
@@ -111,11 +119,11 @@ export function documentProblems(citizen: boolean | null, documents: readonly Wi
 }
 
 /** Everything Submit needs, in the order the database checks it: the details and the documents. */
-export function wizardProblems(details: StaffDetails, documents: readonly WizardDocumentLike[], hasBank: boolean, now: Date = new Date(), isTrainer = false): WizardProblem[] {
+export function wizardProblems(details: StaffDetails, documents: readonly WizardDocumentLike[], hasBank: boolean, now: Date = new Date()): WizardProblem[] {
   const addressOnPrefill = licenceGaveAddress(documents);
   const out: WizardProblem[] = staffProblems(details, ONBOARDING_FIELDS, true, now)
     .map((p) => ({ step: addressOnPrefill && isAddress(p.field) ? "prefill" as const : STEP_OF_FIELD.get(p.field) ?? "personal", text: p.message, field: p.field }));
-  out.push(...documentProblems(details.is_australian_citizen, documents, todayIso(now), isTrainer));
+  out.push(...documentProblems(details.is_australian_citizen, documents, todayIso(now)));
   void hasBank; // Documents only (2026-11-22): bank details are no longer asked on the link; HR adds them on the employee page.
   return out;
 }

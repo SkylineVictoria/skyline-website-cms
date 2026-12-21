@@ -45,6 +45,8 @@ export interface UsiVerifyReply { outcome: "valid" | "mismatch" | "not_found" | 
   /** USI-NAME-RETRY: every attempt; the name change kept when a retry matched (the screens then update the name). */
   attempts?: UsiAttempt[]; nameMatch?: UsiNameMatch | null }
 export interface UsiLocateReply {
+  /** USI-TOKEN-REGION: not_found (no_match) / mismatch (contact_mismatch, partial); null otherwise. */
+  code?: "not_found" | "mismatch" | null;
   outcome: string; usi: string | null; message: string | null; errors: { code: string; message: string }[]; verified: UsiVerifyReply | null; environment: string;
   /** USI-WIZARD-LOCATE: the found USI waits for usi_locate_confirm; masked: shown to an agent as the last four characters. */
   pending?: boolean; masked?: boolean;
@@ -59,16 +61,44 @@ export interface UsiCreateReply { outcome: "created" | "failure"; usi: string | 
 export class UsiCallError extends Error {
   code: string;
   body: Record<string, unknown>;
-  constructor(message: string, code: string, body: Record<string, unknown>) { super(message); this.code = code; this.body = body; }
+  /** The HTTP status (0: no answer). */
+  status: number;
+  // rule-policy: technical usi-token-region 2026-12-21 owner (USI-TOKEN-REGION): USI connection failures (HTTP status, retries, ato_unavailable / credential_error, refusals); no configurable value.
+  constructor(message: string, code: string, body: Record<string, unknown>, status = 0) { super(message); this.code = code; this.body = body; this.status = status; }
 }
 
+/** USI-TOKEN-REGION (owner 2026-12-21): the failure kinds usi-service answers. ato_unavailable: the ATO / USI Registry is down or in
+ *  maintenance; credential_error: Skyline's own connection needs attention (never told as ATO maintenance). */
+export const USI_CONNECTION_CODES = ["ato_unavailable", "credential_error"] as const;
+export const isUsiConnectionError = (e: unknown) => e instanceof UsiCallError && (USI_CONNECTION_CODES as readonly string[]).includes(e.code);
+/** A refusal (who may run it, consent, signed out): the screens stop running checks by themselves after one. */
+// rule-policy: technical usi-token-region 2026-12-21 owner (USI-TOKEN-REGION): USI connection failures (HTTP status, retries, ato_unavailable / credential_error, refusals); no configurable value.
+export const isUsiRefusal = (e: unknown) => e instanceof UsiCallError && (e.status === 401 || e.status === 403);
+
+// USI-TOKEN-REGION (owner 2026-12-21): the ATO answers the USI sign-in only from Australia (calls served in us-east-1 got an HTTP 403
+// page: the 502s of 16 / 18 / 21 Dec), so usi-service always runs in Sydney, as tga-course-import (forceFunctionRegion in the address;
+// the x-region header is refused by its CORS rules). An expired sign-in gets a 401: the session is refreshed and the call made once more.
+// rule-policy: technical usi-token-region 2026-12-21 owner (USI-TOKEN-REGION): USI checks always run in Sydney, an expired sign-in is renewed once; no configurable value.
+const USI_FUNCTION = "usi-service?forceFunctionRegion=ap-southeast-2";
+
 async function call<T>(body: Record<string, unknown>): Promise<T> {
-  const { data, error } = await supabase.functions.invoke("usi-service", { body });
+  await supabase.auth.getSession(); // refreshes a token that has expired
+  let { data, error } = await supabase.functions.invoke(USI_FUNCTION, { body });
+  // rule-policy: technical usi-token-region 2026-12-21 owner (USI-TOKEN-REGION): USI connection failures (HTTP status, retries, ato_unavailable / credential_error, refusals); no configurable value.
+  if ((error as { context?: unknown } | null)?.context instanceof Response && ((error as { context: Response }).context.status === 401)) {
+    const { error: refreshError } = await supabase.auth.refreshSession();
+    if (!refreshError) ({ data, error } = await supabase.functions.invoke(USI_FUNCTION, { body }));
+  }
   if (error) {
     let parsed: Record<string, unknown> = {};
     const context = (error as { context?: unknown }).context;
     if (context instanceof Response) { try { parsed = (await context.clone().json()) as Record<string, unknown>; } catch { /* no JSON body */ } }
-    throw new UsiCallError(String(parsed.error ?? error.message ?? "The USI service could not be reached."), String(parsed.code ?? ""), parsed);
+    // rule-policy: technical usi-token-region 2026-12-21 owner (USI-TOKEN-REGION): USI connection failures (HTTP status, retries, ato_unavailable / credential_error, refusals); no configurable value.
+    const status = context instanceof Response ? context.status : 0;
+    // rule-policy: technical usi-token-region 2026-12-21 owner (USI-TOKEN-REGION): USI connection failures (HTTP status, retries, ato_unavailable / credential_error, refusals); no configurable value.
+    const fallback = status === 401 ? "Your sign-in has ended. Sign in again, then try again." : "We couldn't reach the USI Registry from our side. Enter the USI by hand or try again shortly.";
+    // rule-policy: technical usi-token-region 2026-12-21 owner (USI-TOKEN-REGION): USI connection failures (HTTP status, retries, ato_unavailable / credential_error, refusals); no configurable value.
+    throw new UsiCallError(String(parsed.error ?? (status ? fallback : error.message) ?? fallback), String(parsed.code ?? (status === 401 ? "signed_out" : "")), parsed, status);
   }
   return data as T;
 }
@@ -97,7 +127,8 @@ export async function usiNameMatchApply(applicationId: string, undo = false): Pr
   if (error) throw new Error(error.message || "The name could not be updated.");
   return data as UsiState;
 }
-export const usiVerify = (applicationId: string, usi: string) => call<UsiVerifyReply>({ action: "verify", applicationId, usi });
+/** fresh: sign in to the ATO afresh first (Verify / Search again after a failure). */
+export const usiVerify = (applicationId: string, usi: string, fresh = false) => call<UsiVerifyReply>({ action: "verify", applicationId, usi, ...(fresh ? { fresh: true } : {}) });
 export interface UsiBulkResult { applicationId: string; outcome?: UsiVerifyReply["outcome"]; usi?: string; error?: string; code?: string }
 /** Admin / RTO Manager only (the server refuses everyone else and Switch view); up to 25 applications, each with the USI already on it. */
 export const usiBulkVerify = (applicationIds: string[]) => call<{ results: UsiBulkResult[]; stopped: boolean }>({ action: "bulk_verify", applicationIds });
@@ -116,7 +147,8 @@ export async function usiBulkCandidates(limit = 25): Promise<UsiBulkCandidate[]>
   return (data ?? []) as UsiBulkCandidate[];
 }
 /** confirm: the found USI waits for "Is this yours?" (always so for a student or agent; the wizard asks it of staff too). */
-export const usiLocate = (applicationId: string, confirm = false) => call<UsiLocateReply>({ action: "locate", applicationId, ...(confirm ? { confirm: true } : {}) });
+export const usiLocate = (applicationId: string, confirm = false, fresh = false) =>
+  call<UsiLocateReply>({ action: "locate", applicationId, ...(confirm ? { confirm: true } : {}), ...(fresh ? { fresh: true } : {}) });
 /** "Yes, use this USI" / "No, it's not mine" for the USI Locate found (USI-WIZARD-LOCATE); Yes returns the USI for the field. */
 export async function usiLocateConfirm(applicationId: string, accept: boolean): Promise<string | null> {
   const { data, error } = await supabase.rpc("usi_locate_confirm", { p_application: applicationId, p_accept: accept });

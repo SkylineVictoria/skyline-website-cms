@@ -10,6 +10,7 @@ import { queryApplications } from "@/pages/agency/lib/portalApplications";
 import { statusLabel, useStatusCatalog } from "@/pages/agency/lib/statusCatalog";
 import type { MyAssessment } from "@/pages/agency/assessments/page";
 import type { AbsenceRequest } from "@/pages/admin/lms/ScheduleApprovalsPage";
+import { isDraftStatus } from "@/lib/applicationStatuses";
 
 // ASSISTANT-EVERYWHERE (owner 2026-12-11: "Put chatbot on student ... page also I don't want them to go over app related tasks which they
 // need to click everywhere chatbot should be enough / I don't want no body to fill forms bot should handle with few clicks"): the Student
@@ -194,7 +195,7 @@ export default function StudentAssistant({ applicantOnly }: { applicantOnly: boo
     bot.say(r.total ? <div><p>Your application{r.total === 1 ? "" : "s"}:</p><ul className="mt-2 space-y-1.5">{r.rows.map((a) => (
       <li key={a.id} className="rounded-md border border-background-200 bg-white px-2.5 py-1.5" data-testid="assistant-app">
         {bot.link(`/agency/applications/${a.id}`, a.courses[0] ? `${a.courses[0].code} ${a.courses[0].title ?? ""}`.trim() : a.reference || "Application")}
-        <span className="block text-xs text-foreground-600">{statusLabel(catalog.application, a.status)}{a.status === "draft" ? ` · ${Math.round(a.completion)}% filled` : ""} · {a.reference}</span></li>))}</ul></div>
+        <span className="block text-xs text-foreground-600">{statusLabel(catalog.application, a.status)}{isDraftStatus(a.status) ? ` · ${Math.round(a.completion)}% filled` : ""} · {a.reference}</span></li>))}</ul></div>
       : <p>You have no application yet.</p>);
   };
 

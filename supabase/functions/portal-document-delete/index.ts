@@ -32,6 +32,8 @@ Deno.serve(async (request) => {
   const rules = await loadRules(caller, ["admissions.document_delete_states", "admissions.retained_document_categories"]);
   const deletableStates: string[] = ruleList(rules, "admissions.document_delete_states", ["Draft", "Action required"]).map((label) => label.trim().toLowerCase().replace(/\s+/g, "_"))
     .filter((state) => state === "draft" || state === "action_required");
+  // AWAITING-STUDENT-SIGNATURE-STATUS (owner 2026-12-21): a draft with the student to sign follows the Draft setting.
+  if (deletableStates.includes("draft")) deletableStates.push("awaiting_student_signature");
   if (!deletableStates.includes(String(application?.status ?? ""))) return reply({ ok: false, error: "This document is retained because its application is no longer an editable draft." }, 409);
   if (ruleList(rules, "admissions.retained_document_categories", ["Consent", "Offer", "CoE"]).includes(String(document.category))) return reply({ ok: false, error: "This document is retained and cannot be permanently deleted here." }, 409);
   // Never let a caller-visible metadata row choose an unrelated privileged target.

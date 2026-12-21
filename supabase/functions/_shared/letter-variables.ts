@@ -329,6 +329,40 @@ export function offerDetailBlocks(detail: Pick<MissingDetail, "key" | "variable"
   return variable.required || ["course", "intake", "fee"].includes(variable.sourceKind) || /^(course|fees)\./.test(baseKey(key));
 }
 /**
+ * OFFER-LETTER-OVERRIDES (owner 2026-12-21: "missing course data must never block sending an offer letter"): a course / intake / fee
+ * value (or one worked out from them) that its source does not have is typed in the drawer for this offer letter only: stored on the
+ * letter (manual_values), printed in it, never written to the course. Student / application values keep their own rules. The same rule
+ * as portal_offer_letter_issue_template.
+ */
+export function offerDetailTypable(detail: Pick<MissingDetail, "key" | "variable">): boolean {
+  const { key, variable } = detail;
+  // rule-policy: technical offer-letter-overrides 2026-12-21 owner (OFFER-LETTER-OVERRIDES): which missing values are typed for one letter; fixed, no configurable value.
+  return !isOrientationKey(key) && (["course", "intake", "fee", "computed"].includes(variable.sourceKind) || /^(course|fees)\./.test(baseKey(key)));
+}
+/** The plain value a typed detail is stored as: an amount as 1250.00, a date as yyyy-mm-dd, a CRICOS code in capitals, text trimmed. */
+export function overrideRaw(variable: Pick<LetterVariable, "format">, key: string, input: string): string {
+  const text = String(input ?? "").trim();
+  if (variable.format === "money") return text.replace(/^(AUD)?\s*\$?\s*/i, "").replace(/,/g, "");
+  if (baseKey(key) === "course.cricos") return text.toUpperCase();
+  return text;
+}
+/** The message under a typed detail ("" when it is fine); the database checks it again. */
+export function overrideError(variable: Pick<LetterVariable, "format" | "label">, key: string, input: string): string {
+  const raw = overrideRaw(variable, key, input);
+  // rule-policy: technical offer-letter-overrides 2026-12-21 owner (OFFER-LETTER-OVERRIDES): the same checks as the course fields; fixed, no configurable value.
+  if (!raw) return `Enter the ${variable.label.toLowerCase()}.`;
+  if (variable.format === "money") return /^\d{1,7}(\.\d{1,2})?$/.test(raw) && Number(raw) <= 1000000 ? "" : "Enter an amount in dollars, e.g. 1250.00.";
+  if (variable.format === "date") return /^\d{4}-\d{2}-\d{2}$/.test(raw) && !Number.isNaN(Date.parse(`${raw}T00:00:00Z`)) ? "" : "Enter a date.";
+  if (baseKey(key) === "course.cricos") return /^[0-9]{6}[A-Z]$/.test(raw) ? "" : "A CRICOS course code is six digits and a letter, e.g. 112739C.";
+  if (baseKey(key) === "course.code") return raw.length <= 30 ? "" : "A course code is at most 30 characters.";
+  return raw.length <= (variable.format === "multiline" ? 2000 : 200) ? "" : "This is too long.";
+}
+/** A typed detail as the letter prints it (the drawer's preview and the PDF): the same formatting as the database. */
+export function overrideFill(variable: Pick<LetterVariable, "format">, key: string, input: string, dateFormat = "DD/MM/YYYY"): ManualFill {
+  const raw = overrideRaw(variable, key, input);
+  return { key, value: formatTyped(variable, raw, dateFormat), raw, mode: "letter" };
+}
+/**
  * The orientation date check (dates as yyyy-mm-dd; today in the institution's time zone): required, not in the past, strictly before the
  * first course start date. Returns the message shown under the field, or "" when the date is fine. The database checks it again.
  */

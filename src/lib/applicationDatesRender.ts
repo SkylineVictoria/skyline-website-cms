@@ -128,7 +128,8 @@ async function renderLetter(source: LetterSource, applicationId: string, values:
   // The values as issued (stored printed text) over today's values; today's only for what the issue did not store (2nd course, extra fee rows).
   const stored = Object.fromEntries(Object.entries(values).map(([k, v]) => [k, { value: String(v ?? ""), raw: String(v ?? ""), source: "stored", missing: false }]));
   const courses = live.courses?.map((c, i) => (i === 0 ? { ...c, ...Object.fromEntries(Object.entries(stored).filter(([k]) => k in c)) } : c));
-  const manual = (source.manual ?? []).map((m) => ({ key: m.key, value: m.value ?? "", mode: (m.mode ?? "letter") as "letter" | "source" | "blank", raw: m.raw ?? undefined }));
+  // A detail typed on the letter (orientation date, OFFER-LETTER-OVERRIDES course values) prints as stored now (a corrected date wins).
+  const manual = (source.manual ?? []).map((m) => ({ key: m.key, value: String(values[m.key] ?? "").trim() || (m.value ?? ""), mode: (m.mode ?? "letter") as "letter" | "source" | "blank", raw: m.raw ?? undefined }));
   // An optional detail printed blank at issue (the drawer's "leave blank" fills are not stored): blank again, never a missing marker.
   for (const [key, value] of Object.entries(values)) if (!String(value ?? "").trim() && !manual.some((m) => m.key === key)) manual.push({ key, value: "", mode: "blank", raw: undefined });
   const built = await buildLetterPdf({

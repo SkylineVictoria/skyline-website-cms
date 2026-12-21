@@ -57,11 +57,28 @@ test("drawer status line", () => {
   assert.equal(s.inductionStatusLine({ state: "signed" }, fmt), "Signed, awaiting staff confirmation");
   assert.equal(s.inductionStatusLine({ state: "inducted", inductedOn: "2026-12-09", by: "Pat Staff", campus: "King Street campus" }, fmt), "Inducted 09/12/2026 by Pat Staff (King Street campus)");
 });
+// INDUCTION-MOVE: induction times are Melbourne wall-clock times on any computer (month 0-based here, as new Date takes it)
+const mel = (y: number, mi: number, d: number, h = 0, m = 0) => s.melbourneInstant(y, mi + 1, d, h, m);
+test("INDUCTION-MOVE: Melbourne time whatever the computer's zone; end after start; overlap; creator label", () => {
+  assert.equal(s.isoDay(new Date("2026-12-20T13:27:23Z")), "2026-12-21");
+  assert.equal(s.time12("2026-12-20T13:27:23Z"), "12:27 AM");
+  assert.equal(s.hhmmOf("2026-12-20T13:27:23Z"), "00:27");
+  assert.equal(s.dateTimeOf("2026-12-21", "00:27")?.toISOString(), "2026-12-20T13:27:00.000Z");
+  assert.equal(s.dateTimeOf("2026-07-01", "09:00")?.toISOString(), "2026-06-30T23:00:00.000Z");
+  assert.equal(s.autoSessionName(new Date("2026-12-20T13:27:23Z")), "21 Dec · Morning induction");
+  assert.equal(s.autoSessionName(s.dateTimeOf("2026-01-01", "10:00")!), "1 Jan · Morning induction");
+  assert.equal(s.endAfter("10:00", 120), "12:00");
+  assert.equal(s.endAfter("23:00", 120), "23:55");
+  assert.equal(s.overlaps("2026-01-01T00:00:00Z", "2026-01-01T02:00:00Z", "2026-01-01T01:00:00Z", "2026-01-01T03:00:00Z"), true);
+  assert.equal(s.overlaps("2026-01-01T00:00:00Z", "2026-01-01T01:00:00Z", "2026-01-01T01:00:00Z", "2026-01-01T03:00:00Z"), false);
+  assert.equal(s.creatorLabel("Hardik Amin (Admin, RTO Manager)"), "Hardik Amin · Admin, RTO Manager");
+  assert.equal(s.creatorLabel("Staff"), "Staff");
+});
 test("session times: default end two hours on, an end time already past means tomorrow, days to start", () => {
-  const at = new Date(2026, 11, 9, 10, 15);
+  const at = mel(2026, 11, 9, 10, 15);
   assert.equal(s.defaultSessionEnd(at), "12:15");
-  assert.equal(s.endTimeToDate("12:15", at)?.getDate(), 9);
-  assert.equal(s.endTimeToDate("09:00", at)?.getDate(), 10);
+  assert.equal(s.isoDay(s.endTimeToDate("12:15", at)!), "2026-12-09");
+  assert.equal(s.isoDay(s.endTimeToDate("09:00", at)!), "2026-12-10");
   assert.equal(s.endTimeToDate("9am", at), null);
   assert.equal(s.daysToStartLabel(0), "Starts today");
   assert.equal(s.daysToStartLabel(3), "3 days to start");
@@ -69,9 +86,9 @@ test("session times: default end two hours on, an end time already past means to
   assert.equal(s.timeLeft("2026-12-09T11:20:00+11:00", now), "1 h 20 min left");
 });
 test("INDUCTION-NO-PLACE: times read in 12-hour form; the picker stores HH:MM as before", () => {
-  assert.equal(s.time12(new Date(2026, 11, 9, 14, 30)), "2:30 PM");
-  assert.equal(s.time12(new Date(2026, 11, 9, 0, 5)), "12:05 AM");
-  assert.equal(s.time12(new Date(2026, 11, 9, 12, 0)), "12:00 PM");
+  assert.equal(s.time12(mel(2026, 11, 9, 14, 30)), "2:30 PM");
+  assert.equal(s.time12(mel(2026, 11, 9, 0, 5)), "12:05 AM");
+  assert.equal(s.time12(mel(2026, 11, 9, 12, 0)), "12:00 PM");
   assert.equal(s.time12("not a date"), "");
   assert.deepEqual(s.hhmmTo12("14:30"), { hour: 2, minute: 30, pm: true });
   assert.deepEqual(s.hhmmTo12("00:15"), { hour: 12, minute: 15, pm: false });
@@ -83,22 +100,22 @@ test("INDUCTION-NO-PLACE: times read in 12-hour form; the picker stores HH:MM as
 
 // INDUCTION-COMPLETES (owner 2026-12-16): the session name from its date and time of day; the date and time pickers; the not-started message
 test("session name: '16 Dec · Morning induction' / Afternoon / Evening, the stored name first", () => {
-  assert.equal(s.autoSessionName(new Date(2026, 11, 16, 9, 30)), "16 Dec · Morning induction");
-  assert.equal(s.autoSessionName(new Date(2026, 11, 16, 11, 59)), "16 Dec · Morning induction");
-  assert.equal(s.autoSessionName(new Date(2026, 11, 16, 12, 0)), "16 Dec · Afternoon induction");
-  assert.equal(s.autoSessionName(new Date(2026, 11, 16, 16, 55)), "16 Dec · Afternoon induction");
-  assert.equal(s.autoSessionName(new Date(2026, 11, 16, 17, 0)), "16 Dec · Evening induction");
-  assert.equal(s.sessionName({ name: "  Late intake  ", startsAt: new Date(2026, 11, 16, 9).toISOString() }), "Late intake");
-  assert.equal(s.sessionName({ name: null, startsAt: new Date(2026, 0, 5, 18).toISOString() }), "5 Jan · Evening induction");
+  assert.equal(s.autoSessionName(mel(2026, 11, 16, 9, 30)), "16 Dec · Morning induction");
+  assert.equal(s.autoSessionName(mel(2026, 11, 16, 11, 59)), "16 Dec · Morning induction");
+  assert.equal(s.autoSessionName(mel(2026, 11, 16, 12, 0)), "16 Dec · Afternoon induction");
+  assert.equal(s.autoSessionName(mel(2026, 11, 16, 16, 55)), "16 Dec · Afternoon induction");
+  assert.equal(s.autoSessionName(mel(2026, 11, 16, 17, 0)), "16 Dec · Evening induction");
+  assert.equal(s.sessionName({ name: "  Late intake  ", startsAt: mel(2026, 11, 16, 9).toISOString() }), "Late intake");
+  assert.equal(s.sessionName({ name: null, startsAt: mel(2026, 0, 5, 18).toISOString() }), "5 Jan · Evening induction");
 });
 test("date and time pickers: local date + HH:MM; the default start is now, to the 5 minutes before", () => {
-  assert.equal(s.dateTimeOf("2026-12-16", "14:05")?.getTime(), new Date(2026, 11, 16, 14, 5).getTime());
+  assert.equal(s.dateTimeOf("2026-12-16", "14:05")?.getTime(), mel(2026, 11, 16, 14, 5).getTime());
   assert.equal(s.dateTimeOf("", "14:05"), null);
   assert.equal(s.dateTimeOf("2026-12-16", "2pm"), null);
-  assert.equal(s.isoDay(new Date(2026, 0, 5)), "2026-01-05");
-  assert.equal(s.defaultSessionStart(new Date(2026, 11, 16, 9, 1)), "09:00");
-  assert.equal(s.defaultSessionStart(new Date(2026, 11, 16, 9, 55)), "09:55");
-  assert.equal(s.defaultSessionStart(new Date(2026, 11, 16, 23, 58)), "23:55");
-  assert.equal(s.defaultSessionStart(new Date(2026, 11, 16, 0, 3)), "00:00");
+  assert.equal(s.isoDay(mel(2026, 0, 5)), "2026-01-05");
+  assert.equal(s.defaultSessionStart(mel(2026, 11, 16, 9, 1)), "09:00");
+  assert.equal(s.defaultSessionStart(mel(2026, 11, 16, 9, 55)), "09:55");
+  assert.equal(s.defaultSessionStart(mel(2026, 11, 16, 23, 58)), "23:55");
+  assert.equal(s.defaultSessionStart(mel(2026, 11, 16, 0, 3)), "00:00");
   assert.equal(s.NOT_STARTED_MESSAGE, "Your induction opens when staff start your session at college.");
 });

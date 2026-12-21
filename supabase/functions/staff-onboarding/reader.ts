@@ -27,10 +27,8 @@ export const STAFF_MAX_BYTES = 10 * 1024 * 1024;
 
 /** TRAINER-QUALIFICATIONS-READ (owner 2026-12-19): academic records are read for their training codes only (the database matches them
  *  to a trainer's courses). rule-policy: technical trainer-qualifications-read 2026-12-19 owner (TRAINER-QUALIFICATIONS-READ): no configurable value. */
-// TRAINER-TAE-REQUIRED (owner 2026-12-20): a trainer's TAE certificate is read the same way.
-export const STAFF_CODES_CATEGORIES: readonly string[] = ["Academic", "TAE"];
-export const staffDocumentReadForCodes = (category: string): boolean => STAFF_CODES_CATEGORIES.includes(category);
-export const staffDocumentIsRead = (category: string): boolean => Boolean(STAFF_READER_CATEGORY[category]) || staffDocumentReadForCodes(category);
+export const STAFF_CODES_CATEGORY = "Academic";
+export const staffDocumentIsRead = (category: string): boolean => Boolean(STAFF_READER_CATEGORY[category]) || category === STAFF_CODES_CATEGORY;
 export type TrainingCodeReader = (file: { bytes: Uint8Array; mime: string; filename: string }) => Promise<{ ok: true; codes: string[] } | { ok: false; message: string }>;
 
 /** Reads the training codes of an academic record; the outcome goes through the same port (extracted.training_codes). */

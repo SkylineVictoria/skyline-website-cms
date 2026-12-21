@@ -49,10 +49,43 @@ export function timeLeft(endsAt: string, now: Date = new Date()): string {
   return `${minutes} min left`;
 }
 
-/** The default end time of a new session: two hours from now, as the value of an <input type="time"> (local time). */
+/**
+ * INDUCTION-MOVE (owner 2026-12-21): every induction date and time is read and entered in Melbourne time, whatever the computer's own time
+ * zone (a session at 12:27 AM on 21 Dec in Melbourne showed as 20 Dec on a computer set to another zone).
+ * rule-policy: technical induction-move 2026-12-21 owner (INDUCTION-MOVE): display and entry time zone only; no configurable value.
+ */
+export const INDUCTION_TZ = "Australia/Melbourne";
+const PARTS = new Intl.DateTimeFormat("en-AU", { timeZone: INDUCTION_TZ, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+/** The Melbourne wall clock of an instant. */
+export function melbourneParts(d: Date): { year: number; month: number; day: number; hour: number; minute: number } {
+  const p: Record<string, string> = {};
+  for (const x of PARTS.formatToParts(d)) p[x.type] = x.value;
+  return { year: Number(p.year), month: Number(p.month), day: Number(p.day), hour: Number(p.hour) % 24, minute: Number(p.minute) };
+}
+/** The instant of a Melbourne wall-clock time (daylight saving included). */
+export function melbourneInstant(year: number, month: number, day: number, hour: number, minute: number): Date {
+  const want = Date.UTC(year, month - 1, day, hour, minute);
+  let guess = want;
+  for (let i = 0; i < 3; i++) {
+    const p = melbourneParts(new Date(guess));
+    const diff = want - Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute);
+    if (!diff) break;
+    guess += diff;
+  }
+  return new Date(guess);
+}
+const two = (n: number) => String(n).padStart(2, "0");
+/** "HH:MM" of an instant in Melbourne. */
+export function hhmmOf(value: string | Date): string {
+  const d = typeof value === "string" ? new Date(value) : value;
+  if (Number.isNaN(d.getTime())) return "";
+  const p = melbourneParts(d);
+  return `${two(p.hour)}:${two(p.minute)}`;
+}
+
+/** The default end time of a new session: two hours from now, as HH:MM (Melbourne time). */
 export function defaultSessionEnd(now: Date = new Date()): string {
-  const end = new Date(now.getTime() + 2 * 60 * 60 * 1000);
-  return `${String(end.getHours()).padStart(2, "0")}:${String(end.getMinutes()).padStart(2, "0")}`;
+  return hhmmOf(new Date(now.getTime() + 2 * 60 * 60 * 1000));
 }
 
 /**
@@ -62,8 +95,8 @@ export function defaultSessionEnd(now: Date = new Date()): string {
 export function time12(value: string | Date): string {
   const d = typeof value === "string" ? new Date(value) : value;
   if (Number.isNaN(d.getTime())) return "";
-  const h = d.getHours();
-  return `${h % 12 || 12}:${String(d.getMinutes()).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
+  const { hour: h, minute } = melbourneParts(d);
+  return `${h % 12 || 12}:${two(minute)} ${h < 12 ? "AM" : "PM"}`;
 }
 /** "HH:MM" (24-hour, as stored) split for the 12-hour picker, and back. */
 export function hhmmTo12(hhmm: string): { hour: number; minute: number; pm: boolean } {
@@ -82,38 +115,59 @@ export function hhmmFrom12(hour: number, minute: number, pm: boolean): string {
  * rule-policy: technical induction-completes 2026-12-16 owner (INDUCTION-COMPLETES): display wording only, no configurable value.
  */
 export function autoSessionName(start: Date): string {
-  const h = start.getHours();
-  const part = h < 12 ? "Morning" : h < 17 ? "Afternoon" : "Evening";
-  return `${start.getDate()} ${start.toLocaleString("en-AU", { month: "short" })} · ${part} induction`;
+  const p = melbourneParts(start);
+  const part = p.hour < 12 ? "Morning" : p.hour < 17 ? "Afternoon" : "Evening";
+  return `${p.day} ${MONTHS[p.month - 1]} · ${part} induction`;
 }
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 /** A session's name as shown: the stored one, else the automatic name from its start. */
 export function sessionName(s: { name?: string | null; startsAt: string }): string {
   return s.name?.trim() || autoSessionName(new Date(s.startsAt));
 }
-/** The date (YYYY-MM-DD) and time (HH:MM) picked on the screen, as a local Date; null when either is missing. */
+/** The date (YYYY-MM-DD) and time (HH:MM) picked on the screen, Melbourne time; null when either is missing. */
 export function dateTimeOf(day: string, hhmm: string): Date | null {
   const d = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day), t = /^(\d{2}):(\d{2})$/.exec(hhmm);
   if (!d || !t) return null;
-  return new Date(Number(d[1]), Number(d[2]) - 1, Number(d[3]), Number(t[1]), Number(t[2]), 0, 0);
+  return melbourneInstant(Number(d[1]), Number(d[2]), Number(d[3]), Number(t[1]), Number(t[2]));
 }
-/** A local date as YYYY-MM-DD (for <input type="date">). */
+/** The Melbourne date of an instant as YYYY-MM-DD (for the date picker). */
 export function isoDay(d: Date): string {
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const p = melbourneParts(d);
+  return `${p.year}-${two(p.month)}-${two(p.day)}`;
 }
-/** The default start of a new session: now, to the 5 minutes before (HH:MM; a start already past means now on the server). */
+/** The default start of a new session: now, to the 5 minutes before (HH:MM Melbourne; a start already past means now on the server). */
 export function defaultSessionStart(now: Date = new Date()): string {
-  const m = Math.floor((now.getHours() * 60 + now.getMinutes()) / 5) * 5;
-  return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+  const p = melbourneParts(now);
+  const m = Math.floor((p.hour * 60 + p.minute) / 5) * 5;
+  return `${two(Math.floor(m / 60))}:${two(m % 60)}`;
 }
 
-/** An end time chosen as HH:MM today (or tomorrow when that time has passed). */
+/** An end time chosen as HH:MM today in Melbourne (or tomorrow when that time has passed). */
 export function endTimeToDate(hhmm: string, now: Date = new Date()): Date | null {
-  const m = /^(\d{2}):(\d{2})$/.exec(hhmm);
-  if (!m) return null;
-  const end = new Date(now);
-  end.setHours(Number(m[1]), Number(m[2]), 0, 0);
-  if (end.getTime() <= now.getTime()) end.setDate(end.getDate() + 1);
-  return end;
+  if (!/^(\d{2}):(\d{2})$/.test(hhmm)) return null;
+  const end = dateTimeOf(isoDay(now), hhmm);
+  if (!end) return null;
+  if (end.getTime() > now.getTime()) return end;
+  const p = melbourneParts(new Date(end.getTime() + 26 * 60 * 60 * 1000));
+  return dateTimeOf(`${p.year}-${two(p.month)}-${two(p.day)}`, hhmm);
+}
+/** The end time a moved student's new session gets by default: the start plus the current session's length (HH:MM, same day, at most 11:55 PM). */
+export function endAfter(startHhmm: string, minutes: number): string {
+  const m = /^(\d{2}):(\d{2})$/.exec(startHhmm);
+  if (!m) return "";
+  const total = Math.min(Number(m[1]) * 60 + Number(m[2]) + Math.max(5, Math.round(minutes / 5) * 5), 23 * 60 + 55);
+  return `${two(Math.floor(total / 60))}:${two(total % 60)}`;
+}
+/** Whether two time ranges overlap. */
+export function overlaps(aStart: string | Date, aEnd: string | Date, bStart: string | Date, bEnd: string | Date): boolean {
+  const t = (v: string | Date) => new Date(v).getTime();
+  return t(aStart) < t(bEnd) && t(bStart) < t(aEnd);
+}
+/** "Hardik Amin (Admin, RTO Manager)" as stored -> "Hardik Amin · Admin, RTO Manager". */
+export function creatorLabel(stored: string | null | undefined): string {
+  const v = (stored ?? "").trim();
+  const m = /^(.*?)\s*\(([^()]+)\)$/.exec(v);
+  return m ? `${m[1]} · ${m[2]}` : v;
 }
 
 /** Days until the start date, as the list reads it. */

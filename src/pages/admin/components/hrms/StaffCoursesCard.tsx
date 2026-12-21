@@ -3,11 +3,19 @@
 // rule-policy: technical course-trainers 2026-12-08 owner (COURSE-TRAINERS): display and staff_courses_set; no configurable value.
 import { useCallback, useEffect, useState } from "react";
 import { Button, Card } from "@/pages/admin/components/ui";
-import { NO_CERT_COURSES, staffCoursesGet, staffCoursesSet, forgetCourseTrainers, hoursText, trainersWeekHours, trainerWorkloadSet, type StaffCourse, type WeekHours } from "@/pages/admin/lib/courseTrainers";
+import { rto, type RtoCourse } from "@/pages/admin/lib/rto";
+import { staffCoursesGet, staffHeldQualifications, type HeldQualifications, staffCoursesSet, forgetCourseTrainers, hoursText, trainersWeekHours, trainerWorkloadSet, type CtSource, type StaffCourse, type WeekHours } from "@/pages/admin/lib/courseTrainers";
+import { CoursesMultiSelect } from "@/pages/admin/lib/courseTrainersUi";
+
+// rule-policy: technical course-source 2026-12-21 owner (COURSE-SOURCE): labels for course_trainers.source; display only, no configurable value.
+const SOURCE_LABEL: Record<CtSource, string> = { onboarding: "From their documents", skyline: "By the system (classes taught)", axcelerate: "From aXcelerate", manual: "Added by HR" };
+const SOURCE_TONE: Record<CtSource, string> = { onboarding: "bg-green-100 text-green-800", skyline: "bg-sky-100 text-sky-800", axcelerate: "bg-violet-100 text-violet-800", manual: "bg-background-100 text-foreground-700" };
 
 export default function StaffCoursesCard({ profileId, onSaved }: { profileId: string; onSaved?: (message: string) => void }) {
   const [rows, setRows] = useState<StaffCourse[] | null>(null);
+  const [held, setHeld] = useState<HeldQualifications | null>(null);
   const [error, setError] = useState("");
+  const [courses, setCourses] = useState<RtoCourse[]>([]);
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(() => {
@@ -15,6 +23,7 @@ export default function StaffCoursesCard({ profileId, onSaved }: { profileId: st
       .catch((e) => { setRows([]); setError(e instanceof Error ? e.message : "The courses could not be read."); });
   }, [profileId]);
   useEffect(() => { load(); }, [load]);
+  useEffect(() => { staffHeldQualifications(profileId).then(setHeld, () => setHeld(null)); }, [profileId, rows]);
   // AUTO-TRAINER (owner, 2026-12-08): the most teaching hours a week (trainer_workload_set) and this week's hours; automatic trainer
   // swaps never go over it. No row = 38 h.
   // rule-policy: technical auto-trainer 2026-12-08 owner (AUTO-TRAINER): the limit is stored per trainer (0-60, checked by the database).
@@ -33,22 +42,19 @@ export default function StaffCoursesCard({ profileId, onSaved }: { profileId: st
     finally { setSavingMax(false); }
   };
 
-  // TRAINER-TAE-REQUIRED (owner 2026-12-20: "trainor must be assigned course via tae"): the courses come only from the certificates the
-  // trainer uploads (read automatically); HR sees them here and can take a wrong one off (staff_courses_set keeps or removes, never adds).
-  // rule-policy: technical trainer-tae-required 2026-12-20 owner (TRAINER-TAE-REQUIRED): courses come only from the trainer's certificates; no configurable value.
-  const takeOff = async (courseId: string) => {
+  // EASY-PICK (owner 2026-12-09: "Allow me to course to trainor and trainor to course selection easy"): the course list is always open;
+  // each tick saves at once (staff_courses_set, source manual): ticked = confirmed, unticked = removed. Suggested courses (from class
+  // history) are not ticked yet and carry a Suggested tag: tick to confirm.
+  useEffect(() => { rto<RtoCourse[]>("course_list").then(setCourses).catch(() => setCourses([])); }, []);
+  const save = async (ids: string[]) => {
     setBusy(true); setError("");
-    try {
-      // rule-policy: technical trainer-tae-required 2026-12-20 owner (TRAINER-TAE-REQUIRED): courses come only from certificates; no configurable value.
-      const keep = (rows ?? []).filter((r) => r.status === "confirmed" && r.courseId !== courseId).map((r) => r.courseId);
-      setRows(await staffCoursesSet(profileId, keep, "manual")); forgetCourseTrainers(); onSaved?.("The course was taken off.");
-    }
+    try { setRows(await staffCoursesSet(profileId, ids, "manual")); forgetCourseTrainers(); onSaved?.("The courses they teach were saved."); }
     catch (e) { setError(e instanceof Error ? e.message : "Not saved."); }
     finally { setBusy(false); }
   };
 
-  // rule-policy: technical trainer-tae-required 2026-12-20 owner (TRAINER-TAE-REQUIRED): courses come only from certificates; no configurable value.
-  const confirmed = (rows ?? []).filter((r) => r.status === "confirmed");
+  const live = (rows ?? []).filter((r) => r.status !== "removed");
+  const confirmed = live.filter((r) => r.status === "confirmed").map((r) => r.courseId);
   return <Card className="p-5"><div data-testid="employee-courses">
     <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
       <h2 className="text-base font-semibold text-foreground-950">Courses</h2>
@@ -63,14 +69,33 @@ export default function StaffCoursesCard({ profileId, onSaved }: { profileId: st
         {week ? `This week: ${hoursText(week).replace(" / ", " of ")}${week.isDefault ? " (default limit)" : ""}` : "Loading…"}</span>
     </div>
     {rows === null ? <p className="text-sm text-foreground-500">Loading…</p> : <>
-      {!confirmed.length ? <p className="mb-2 text-sm font-semibold text-amber-800" data-testid="employee-courses-none">{NO_CERT_COURSES}</p>
-        : <p className="mb-2 text-sm text-foreground-600">Read from the TAE and trade certificates they uploaded. Take a course off if it is wrong.{busy ? " Saving…" : ""}</p>}
-      <ul className="space-y-1.5" data-testid="employee-courses-list">
-        {confirmed.map((c) => <li key={c.courseId} className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-background-200 px-3 py-2 text-sm">
-          <span className="min-w-0 text-foreground-900"><span className="font-semibold">{c.code}</span> {c.title}</span>
-          <Button size="sm" variant="outline" icon="ri-close-line" disabled={busy} onClick={() => void takeOff(c.courseId)}>Take off</Button>
+      {!confirmed.length ? <p className="mb-2 text-sm font-semibold text-amber-800" data-testid="employee-courses-none">No courses yet. A trainer needs at least one course to be activated, saved or put on classes: tick the courses they teach.</p>
+        : <p className="mb-2 text-sm text-foreground-600">Tick the courses they teach; each tick saves at once.{busy ? " Saving…" : ""}</p>}
+      <CoursesMultiSelect courses={courses} value={confirmed} onChange={(ids) => void save(ids)} disabled={busy}
+        suggested={live.filter((r) => r.status === "suggested").map((r) => r.courseId)} emptyNote="None ticked" />
+      {/* // rule-policy: technical trainer-courses-on-course-add 2026-12-21 owner (TRAINER-COURSES-ON-COURSE-ADD): the qualifications on their documents; display only, no configurable value. */}
+      {held && (held.qualifications.length || held.tae) ? <div className="mt-3 rounded-lg border border-background-200 bg-background-50 p-3" data-testid="employee-held-qualifications">
+        <p className="text-xs font-semibold uppercase tracking-wide text-foreground-500">Qualifications on their documents</p>
+        <p className="mt-0.5 text-xs text-foreground-600">A course added later with one of these codes is linked to them automatically.{held.tae ? <> TAE: <b>{held.tae}</b>.</> : " No TAE found yet."}{held.units ? ` ${held.units} unit code${held.units === 1 ? "" : "s"} also read.` : ""}</p>
+        <ul className="mt-2 space-y-1">
+          {held.qualifications.map((q) => <li key={q.code} className="flex flex-wrap items-center gap-2 text-sm">
+            <b className="text-foreground-900">{q.code}</b>
+            {q.courseId ? <span className="text-foreground-700">{q.courseTitle}</span> : null}
+            {/* // rule-policy: technical trainer-courses-on-course-add 2026-12-21 owner (TRAINER-COURSES-ON-COURSE-ADD): link state labels; display only, no configurable value. */}
+            <span className={`rounded-full px-2 py-0.5 text-2xs font-semibold ${q.linked === "confirmed" ? "bg-green-100 text-green-800" : q.linked === "removed" ? "bg-red-50 text-red-700" : q.courseId ? "bg-amber-100 text-amber-900" : "bg-background-100 text-foreground-600"}`}>
+              {q.linked === "confirmed" ? "Linked" : q.linked === "removed" ? "Taken off by HR" : q.courseId ? "Course here, not linked" : "Not a Skyline course yet: linked when it is added"}</span>
+          </li>)}
+        </ul>
+      </div> : null}
+      {/* // rule-policy: technical course-source 2026-12-21 owner (COURSE-SOURCE, "show which cources are taken by documents also by system"): where each course came from; display only, no configurable value. */}
+      {rows.some((r) => r.status === "confirmed") ? <ul className="mt-3 space-y-1.5" data-testid="employee-course-sources">
+        <li className="text-xs font-semibold uppercase tracking-wide text-foreground-500">Where each course came from</li>
+        {/* // rule-policy: technical course-source 2026-12-21 owner (COURSE-SOURCE): lists the confirmed courses with their source; display only, no configurable value. */}
+        {rows.filter((r) => r.status === "confirmed").map((r) => <li key={r.courseId} className="flex flex-wrap items-center gap-2 text-sm">
+          <b className="text-foreground-900">{r.code}</b><span className="text-foreground-700">{r.title}</span>
+          <span className={`rounded-full px-2 py-0.5 text-2xs font-semibold ${SOURCE_TONE[r.source]}`} data-testid={`course-source-${r.source}`}>{SOURCE_LABEL[r.source]}</span>
         </li>)}
-      </ul>
+      </ul> : null}
     </>}
   </div></Card>;
 }

@@ -6,6 +6,7 @@ import { supabase } from "@/pages/admin/lib/supabase";
 import { EMAIL_TAKEN_MESSAGE, type EmailWhere } from "@/lib/identity/email";
 import { countPortalMetric } from "@/pages/agency/lib/devMetrics";
 import type { ApplicationStatus } from "@/pages/agency/lib/portalData";
+import { isDraftStatus } from "@/lib/applicationStatuses";
 
 /**
  * Data access for student applications in the Agency Portal.
@@ -379,7 +380,7 @@ export async function getApplication(id: string, refreshDraftRevision = true): P
     profileNames([str(r.created_by), str(r.assigned_agent_id), str(r.submitted_by)]),
     fetchAgencyNames([agencyId]),
     fetchCoursesByApplication([id]),
-    r.status === "draft" ? Promise.resolve([]) : listConsents(id),
+    isDraftStatus(String(r.status ?? "draft")) ? Promise.resolve([]) : listConsents(id),
     profileContact(str(r.assigned_agent_id)),
   ]);
 
@@ -655,7 +656,7 @@ export async function getWizardSummary(id: string): Promise<WizardSummary | null
 }
 
 export const needsInitialWizard = (application: { status: string; submittedAt?: string | null }): boolean =>
-  application.status === "draft" && !application.submittedAt;
+  isDraftStatus(application.status) && !application.submittedAt;
 
 /** WIZARD-FIRST (owner 2026-12-18): a new draft for a new, blank student of the caller; the wizard's answers fill the student. */
 export async function startBlankApplication(clientKey: string): Promise<string> {

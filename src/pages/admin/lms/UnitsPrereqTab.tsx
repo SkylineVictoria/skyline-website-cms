@@ -136,23 +136,26 @@ export default function UnitsPrereqTab({ course }: { course: RtoCourse }) {
             <option value="all">All cycles</option>
           </SearchableSelect>
         </label>
-        <label className="flex items-center gap-2 text-sm text-foreground-700"><input type="checkbox" checked={showPlanned} onChange={(e) => setShowPlanned(e.target.checked)} className="h-4 w-4 accent-primary-500" /> Show planned PreReq runs</label>
+        {view?.hasPrereq === false ? null : <label className="flex items-center gap-2 text-sm text-foreground-700"><input type="checkbox" checked={showPlanned} onChange={(e) => setShowPlanned(e.target.checked)} className="h-4 w-4 accent-primary-500" /> Show planned PreReq runs</label>}
       </div>
-      <Legend />
+      <Legend prereq={view?.hasPrereq !== false} />
     </div>
-    <p className="rounded-xl border border-background-200 bg-background-50 px-4 py-3 text-sm text-foreground-700">
+    {/* UNITS-TAB-ALL (owner 2026-12-21): a course without PreReq units shows its unit starts per cycle, with no PreReq runs. */}
+    {/* // rule-policy: technical units-tab-all 2026-12-21 owner (UNITS-TAB-ALL): the units timeline for every course; layout only, no configurable value. */}
+    {view && !view.hasPrereq ? <p className="rounded-xl border border-background-200 bg-background-50 px-4 py-3 text-sm text-foreground-700">
+      The {sideName} unit starts of each cycle, with the term breaks and public holidays. This course has no PreReq units{view.canMove ? "; use Change dates to move a unit" : ""}.
+    </p> : <p className="rounded-xl border border-background-200 bg-background-50 px-4 py-3 text-sm text-foreground-700">
       Each Regular unit start gets its own PreReq run. A run starts on a Monday, has only its units&rsquo; hours and finishes before the unit starts; term breaks and public holidays are skipped. Click a row to see its classes{view?.canMove ? ", or use Change dates to move a unit: its PreReq is laid again from the new start" : ""}.
-    </p>
+    </p>}
     {late ? <p role="status" className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
       Public holidays are loaded only up to {fmt(view?.holidaysUntil, true)}. Runs after that date do not skip public holidays yet.</p> : null}
     {view?.predictedBreaks ? <p role="status" className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
       Some term breaks shown here are predicted (amber hatching): the school terms are not published yet, so check them before relying on these dates.</p> : null}
-    {view && !view.hasPrereq ? <p className="rounded-xl border border-background-200 bg-background-50 px-4 py-3 text-sm text-foreground-600">This course has no {sideName} PreReq calendar, so only the Regular units are shown.</p> : null}
     {error ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
     {!view ? (error ? null : <LoadingState variant="table" rows={6} columns={6} label="Loading the units and their PreReq runs" />) : <>
       <Timeline view={view} showPlanned={showPlanned} title={cycle === "all" ? `${sideName} · all cycles` : cycleInfo ? `${sideName} · Cycle ${cycleInfo.cycle} · ${fmtRange(cycleInfo.start, cycleInfo.end)}` : sideName}
-        onOpen={(s) => setParam("run", s)} />
-      <UnitsTable view={view} showPlanned={showPlanned} onOpen={(s) => setParam("run", s)} onMove={(s) => setParam("move", s)} />
+        onOpen={(s) => { if (view.hasPrereq) setParam("run", s); }} />
+      <UnitsTable view={view} showPlanned={showPlanned} onOpen={(s) => { if (view.hasPrereq) setParam("run", s); }} onMove={(s) => setParam("move", s)} />
     </>}
     {runRow && view ? <RunDrawer courseId={course.id} side={side} row={runRow} canMove={view.canMove} onClose={() => setParam("run", null)}
       onMove={() => { setParam("run", null); setParam("move", runRow.start); }}
@@ -161,11 +164,11 @@ export default function UnitsPrereqTab({ course }: { course: RtoCourse }) {
   </div>;
 }
 
-function Legend() {
+function Legend({ prereq = true }: { prereq?: boolean }) {
   return <div className="flex flex-wrap items-center gap-4 text-xs text-foreground-700" aria-label="Legend">
     <span className="flex items-center gap-1.5"><span className="h-3 w-5 rounded-sm bg-orange-200" />Regular unit</span>
-    <span className="flex items-center gap-1.5"><span className="h-3 w-5 rounded-sm bg-blue-700" />PreReq run (students placed)</span>
-    <span className="flex items-center gap-1.5"><span className="h-3 w-5 rounded-sm border-[1.5px] border-dashed border-blue-700 bg-blue-50" />PreReq run (planned)</span>
+    {prereq ? <><span className="flex items-center gap-1.5"><span className="h-3 w-5 rounded-sm bg-blue-700" />PreReq run (students placed)</span>
+    <span className="flex items-center gap-1.5"><span className="h-3 w-5 rounded-sm border-[1.5px] border-dashed border-blue-700 bg-blue-50" />PreReq run (planned)</span></> : null}
     <span className="flex items-center gap-1.5"><span className="h-3 w-5 rounded-sm" style={{ background: hatch }} />Term break</span>
     <span className="flex items-center gap-1.5"><span className="h-3 w-5 rounded-sm" style={{ background: hatchAmber }} />Predicted break</span>
     <span className="flex items-center gap-1.5"><span className="h-3.5 w-0.5 bg-red-600" />Public holiday</span>
@@ -192,7 +195,7 @@ function Timeline({ view, showPlanned, title, onOpen }: { view: View; showPlanne
   return <section aria-label="Timeline" className="overflow-hidden rounded-2xl border border-background-200 bg-background-50">
     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-background-200 px-4 py-3">
       <h3 className="font-heading text-base font-semibold text-foreground-950">{title}</h3>
-      <span className="text-xs text-foreground-600">{rows.length} unit start{rows.length === 1 ? "" : "s"} · {runCount} PreReq run{runCount === 1 ? "" : "s"}</span>
+      <span className="text-xs text-foreground-600">{rows.length} unit start{rows.length === 1 ? "" : "s"}{view.hasPrereq ? ` · ${runCount} PreReq run${runCount === 1 ? "" : "s"}` : ""}</span>
     </div>
     <div className="flex">
       <div className="w-56 flex-none border-r border-background-200">
@@ -251,7 +254,7 @@ function UnitsTable({ view, showPlanned, onOpen, onMove }: { view: View; showPla
   const th = "border-b border-background-200 bg-background-100 px-3 py-2.5 text-left text-xs font-semibold text-foreground-600";
   const td = "border-b border-background-100 px-3 py-3 align-middle";
   return <section aria-label="Unit starts" className="overflow-hidden rounded-2xl border border-background-200 bg-background-50">
-    <h3 className="border-b border-background-200 px-4 py-3 font-heading text-base font-semibold text-foreground-950">Unit starts and their PreReq runs</h3>
+    <h3 className="border-b border-background-200 px-4 py-3 font-heading text-base font-semibold text-foreground-950">{view.hasPrereq ? "Unit starts and their PreReq runs" : "Unit starts"}</h3>
     <div className="overflow-x-auto">
       <table className="w-full min-w-[1100px] border-separate border-spacing-0 text-sm">
         <thead><tr>

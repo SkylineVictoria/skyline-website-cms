@@ -4,7 +4,7 @@
  * and is returned with a note so the agent sees it instead of an empty field.
  */
 
-import { normaliseCountry } from "./countries.ts";
+import { normaliseBirthCountry } from "./countries.ts";
 
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 
@@ -84,55 +84,140 @@ export function normaliseFormFields(fields: Record<string, string>): { fields: R
   return { fields: out, unmatched, notes };
 }
 
-/** Well-known birth places and the country they are in (names resolve through the country normaliser). Small on purpose: an unknown place suggests nothing. */
+// BIRTH-COUNTRY-FROM-PLACE (owner, 2026-12-08: "we have place of birth, so from it can't we get the country?") and BIRTH-COUNTRY-FILL (owner,
+// 2026-12-21: "map it to a country only when the place clearly belongs to one"): passports print the place of birth as town / state
+// ("AHMEDABAD, GUJARAT"), rarely the country. A fixed list of states, provinces and large cities names the country; a country written in the
+// place itself wins. Shared by the document reader (server) and the application forms (browser). No outside service.
+// rule-policy: technical birth-country-from-place 2026-12-08 owner (BIRTH-COUNTRY-FROM-PLACE): a fixed place-name list; no configurable value.
 const PLACES: Record<string, string> = {
-  mumbai: "India", bombay: "India", delhi: "India", "new delhi": "India", bangalore: "India", bengaluru: "India", chennai: "India", madras: "India", kolkata: "India", calcutta: "India",
-  hyderabad: "India", pune: "India", ahmedabad: "India", jaipur: "India", chandigarh: "India", amritsar: "India", ludhiana: "India", jalandhar: "India", lucknow: "India", surat: "India",
-  kathmandu: "Nepal", pokhara: "Nepal", lalitpur: "Nepal", biratnagar: "Nepal", bharatpur: "Nepal",
-  manila: "Philippines", "quezon city": "Philippines", cebu: "Philippines", "cebu city": "Philippines", davao: "Philippines", "davao city": "Philippines",
-  colombo: "Sri Lanka", kandy: "Sri Lanka", dhaka: "Bangladesh", chittagong: "Bangladesh", karachi: "Pakistan", lahore: "Pakistan", islamabad: "Pakistan", rawalpindi: "Pakistan",
-  london: "United Kingdom", manchester: "United Kingdom", birmingham: "United Kingdom", glasgow: "United Kingdom", edinburgh: "United Kingdom", liverpool: "United Kingdom",
-  "new york": "United States", "los angeles": "United States", chicago: "United States", houston: "United States", "san francisco": "United States", boston: "United States",
-  toronto: "Canada", vancouver: "Canada", montreal: "Canada", auckland: "New Zealand", wellington: "New Zealand", christchurch: "New Zealand",
-  sydney: "Australia", melbourne: "Australia", brisbane: "Australia", perth: "Australia", adelaide: "Australia", canberra: "Australia",
-  hanoi: "Vietnam", "ho chi minh city": "Vietnam", saigon: "Vietnam", bangkok: "Thailand", jakarta: "Indonesia", surabaya: "Indonesia", "kuala lumpur": "Malaysia", singapore: "Singapore",
-  beijing: "China", shanghai: "China", guangzhou: "China", shenzhen: "China", "hong kong": "Hong Kong", seoul: "South Korea", tokyo: "Japan", osaka: "Japan",
-  nairobi: "Kenya", lagos: "Nigeria", accra: "Ghana", johannesburg: "South Africa", "cape town": "South Africa", cairo: "Egypt", tehran: "Iran", kabul: "Afghanistan", thimphu: "Bhutan",
-  paris: "France", berlin: "Germany", madrid: "Spain", rome: "Italy", dubai: "United Arab Emirates", "abu dhabi": "United Arab Emirates", riyadh: "Saudi Arabia", istanbul: "Turkey",
+  India: "andhra pradesh,arunachal pradesh,assam,bihar,chhattisgarh,goa,gujarat,haryana,himachal pradesh,jharkhand,karnataka,kerala,madhya pradesh,maharashtra,manipur,meghalaya,mizoram,nagaland,odisha,orissa,punjab,rajasthan,sikkim,tamil nadu,telangana,tripura,uttar pradesh,uttarakhand,uttaranchal,west bengal,delhi,new delhi,jammu,kashmir,jammu and kashmir,ladakh,puducherry,pondicherry,chandigarh,andaman,lakshadweep,dadra,daman,mumbai,bombay,kolkata,calcutta,chennai,madras,bengaluru,bangalore,hyderabad,ahmedabad,surat,vadodara,baroda,rajkot,anand,gandhinagar,bhavnagar,jamnagar,mehsana,navsari,valsad,bharuch,nadiad,pune,nagpur,nashik,thane,jaipur,lucknow,kanpur,indore,bhopal,patna,ludhiana,amritsar,jalandhar,mohali,ambala,karnal,kurukshetra,panipat,gurgaon,gurugram,faridabad,coimbatore,madurai,kochi,cochin,ernakulam,thiruvananthapuram,trivandrum,kottayam,thrissur,kozhikode,calicut,visakhapatnam,vijayawada,guntur,mangalore,mysore,mysuru,dehradun,agra,varanasi,noida,ghaziabad,meerut,ranchi,raipur,bhubaneswar,guwahati,shimla,jodhpur,udaipur,kota",
+  Nepal: "kathmandu,lalitpur,bhaktapur,pokhara,kaski,chitwan,bharatpur,biratnagar,morang,birgunj,parsa,butwal,rupandehi,dharan,sunsari,jhapa,nepalgunj,banke,dhangadhi,kailali,hetauda,makwanpur,janakpur,dhanusha,syangja,palpa,gorkha,tanahun,nawalparasi,dang,koshi,madhesh,bagmati,gandaki,lumbini,karnali,sudurpashchim",
+  Pakistan: "punjab,sindh,khyber pakhtunkhwa,balochistan,baluchistan,islamabad,karachi,lahore,faisalabad,rawalpindi,multan,peshawar,quetta,gujranwala,sialkot,sargodha,bahawalpur,sahiwal",
+  Bangladesh: "dhaka,chittagong,chattogram,khulna,rajshahi,sylhet,barisal,barishal,rangpur,mymensingh,comilla,cumilla,gazipur,narayanganj",
+  "Sri Lanka": "colombo,kandy,galle,jaffna,negombo,gampaha,kurunegala,matara,anuradhapura,ratnapura,batticaloa,trincomalee,kalutara",
+  Bhutan: "thimphu,paro,punakha,phuentsholing",
+  Philippines: "manila,metro manila,quezon city,cebu,cebu city,davao,davao city,makati,pasig,taguig,pampanga,cavite,laguna,batangas,bulacan,iloilo,bacolod,cagayan de oro,zamboanga,baguio,pangasinan,rizal",
+  // rule-policy: technical birth-country-fill 2026-12-21 owner (BIRTH-COUNTRY-FILL): fixed place names for the country of birth; no configurable value.
+  Vietnam: "hanoi,ha noi,ho chi minh,ho chi minh city,saigon,da nang,hai phong,can tho,hue,nha trang,dong nai,binh duong,nghe an,thanh hoa,quang ninh",
+  China: "beijing,shanghai,guangdong,guangzhou,shenzhen,fujian,zhejiang,jiangsu,sichuan,chengdu,hubei,wuhan,hunan,henan,hebei,shandong,shaanxi,xian,yunnan,liaoning,jilin,heilongjiang,anhui,jiangxi,guangxi,chongqing,tianjin,hainan,gansu,inner mongolia",
+  Indonesia: "jakarta,java,jawa,bali,denpasar,surabaya,bandung,medan,sumatra,sulawesi,makassar,yogyakarta,semarang,kalimantan",
+  Thailand: "bangkok,chiang mai,phuket,pattaya,khon kaen,nakhon ratchasima,udon thani",
+  Colombia: "bogota,bogotá,medellin,medellín,antioquia,cali,valle del cauca,barranquilla,cartagena,cundinamarca,bucaramanga,santander,pereira,manizales",
+  // rule-policy: technical birth-country-fill 2026-12-21 owner (BIRTH-COUNTRY-FILL): fixed place names for the country of birth; no configurable value.
+  Brazil: "sao paulo,são paulo,rio de janeiro,minas gerais,belo horizonte,bahia,salvador,parana,paraná,curitiba,rio grande do sul,porto alegre,pernambuco,recife,ceara,fortaleza,goias,brasilia,brasília,santa catarina,florianopolis",
+  Mongolia: "ulaanbaatar,ulan bator",
+  Kenya: "nairobi,mombasa,kisumu,nakuru,eldoret",
+  Nigeria: "lagos,abuja,kano,ibadan,port harcourt,enugu,kaduna",
+  Zimbabwe: "harare,bulawayo",
+  "South Korea": "seoul,busan,incheon,daegu,daejeon,gwangju,gyeonggi",
+  Japan: "tokyo,osaka,kyoto,yokohama,nagoya,sapporo,fukuoka,kobe,hokkaido",
+  Australia: "new south wales,victoria,queensland,south australia,western australia,tasmania,northern territory,australian capital territory,sydney,melbourne,brisbane,perth,adelaide,hobart,darwin,canberra",
+  // rule-policy: technical birth-country-fill 2026-12-21 owner (BIRTH-COUNTRY-FILL): fixed place names for the country of birth; no configurable value.
+  England: "london,manchester,birmingham,liverpool,leeds,leicester,bristol,sheffield",
+  Scotland: "glasgow,edinburgh,aberdeen,dundee",
+  "United States of America": "new york,los angeles,chicago,houston,san francisco,boston",
+  Canada: "toronto,vancouver,montreal,ontario,british columbia,quebec,alberta",
+  "New Zealand": "auckland,wellington,christchurch",
+  Malaysia: "kuala lumpur,penang,johor,selangor,sabah,sarawak",
+  Ghana: "accra,kumasi",
+  "South Africa": "johannesburg,cape town,durban,pretoria",
+  Egypt: "cairo,alexandria",
+  Iran: "tehran,mashhad,isfahan",
+  Afghanistan: "kabul,kandahar,herat",
+  France: "paris", Germany: "berlin,munich,hamburg", Spain: "madrid,barcelona", Italy: "rome,milan",
+  "United Arab Emirates": "dubai,abu dhabi,sharjah", "Saudi Arabia": "riyadh,jeddah", Turkey: "istanbul,ankara",
 };
-
-/**
- * Place names that exist in more than one country (London, Ontario; Birmingham, Alabama; Hyderabad, Pakistan). Such a place is only ever a suggestion the agent
- * applies or rejects, never written automatically.
- */
-const AMBIGUOUS_PLACES = new Set(["london", "birmingham", "manchester", "perth", "hyderabad", "paris", "melbourne", "sydney", "boston", "rome", "cairo", "madrid"]);
-
-const placeKey = (value: string): string => value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^a-z ]+/g, " ").replace(/\s+/g, " ").trim();
-
-/**
- * The form's country option for a printed place of birth: "MUMBAI, INDIA" (a country named in the text) or a place on the built-in list. Null for anything
- * else. The server never guesses a country of birth; this only feeds a Suggested value in the Review.
- */
-export function birthCountryForPlace(place: string): string | null {
-  const parts = place.split(/[,/]/).map((part) => part.trim()).filter(Boolean);
-  for (let i = parts.length - 1; i >= 0; i -= 1) {
-    const named = normaliseCountry(parts[i]);
-    if (named) return named;
+const COUNTRY_WORDS: Record<string, string> = {
+  india: "India", nepal: "Nepal", pakistan: "Pakistan", bangladesh: "Bangladesh", "sri lanka": "Sri Lanka", bhutan: "Bhutan", philippines: "Philippines",
+  vietnam: "Vietnam", "viet nam": "Vietnam", china: "China", indonesia: "Indonesia", thailand: "Thailand",
+  colombia: "Colombia", brazil: "Brazil", mongolia: "Mongolia", kenya: "Kenya", nigeria: "Nigeria", zimbabwe: "Zimbabwe",
+  "republic of korea": "South Korea", "south korea": "South Korea", japan: "Japan", australia: "Australia", "new zealand": "New Zealand",
+  "united kingdom": "United Kingdom", uk: "United Kingdom", england: "United Kingdom", scotland: "United Kingdom",
+  "united states": "United States of America", usa: "United States of America", "u.s.a.": "United States of America", canada: "Canada",
+  malaysia: "Malaysia", singapore: "Singapore", fiji: "Fiji", "hong kong": "Hong Kong", taiwan: "Taiwan", iran: "Iran",
+  iraq: "Iraq", afghanistan: "Afghanistan", egypt: "Egypt", ghana: "Ghana", "south africa": "South Africa", peru: "Peru", chile: "Chile",
+  mexico: "Mexico", argentina: "Argentina", ecuador: "Ecuador", spain: "Spain", italy: "Italy", france: "France", germany: "Germany",
+  ireland: "Ireland", turkey: "Turkey", "united arab emirates": "United Arab Emirates", uae: "United Arab Emirates",
+  "saudi arabia": "Saudi Arabia", cambodia: "Cambodia", myanmar: "Myanmar", burma: "Myanmar", laos: "Laos",
+};
+/** Places found in more than one country (London, Ontario; Perth, Scotland; Victoria, Canada; Hyderabad, Pakistan): used only when they are in the passport's issuing country. */
+// rule-policy: technical birth-country-fill 2026-12-21 owner (BIRTH-COUNTRY-FILL): fixed place names for the country of birth; no configurable value.
+const AMBIGUOUS_PLACES = new Set(["london", "birmingham", "manchester", "boston", "perth", "melbourne", "sydney", "victoria", "darwin", "hyderabad", "punjab", "paris", "rome", "cairo", "alexandria", "madrid", "salvador", "santander", "cartagena", "kota", "georgia"]);
+/** Country names that are also states or towns elsewhere (Georgia, USA): read as the country only when it is the passport's issuing country. */
+const AMBIGUOUS_COUNTRY_WORDS = new Set(["georgia", "jersey", "lebanon", "jordan", "chad"]);
+const normPlace = (s: string) => s.toLowerCase().normalize("NFKC").replace(/[^\p{L}\p{N}. ]+/gu, " ").replace(/\s+/g, " ").trim();
+const PLACE_INDEX: Map<string, Set<string>> = (() => {
+  const m = new Map<string, Set<string>>();
+  for (const [country, list] of Object.entries(PLACES)) for (const p of list.split(",")) {
+    const k = normPlace(p);
+    const set = m.get(k) ?? new Set<string>();
+    set.add(country);
+    m.set(k, set);
   }
-  const country = parts.length ? PLACES[placeKey(parts[0])] : undefined;
-  return country ? normaliseCountry(country) : null;
+  return m;
+})();
+const placeParts = (place: string) => String(place ?? "").split(/[,;/()-]+/).map(normPlace).filter(Boolean);
+
+/** The known places in each part of a printed place of birth: whole parts ("GUJARAT") and runs of words inside a part ("DIST ANAND GUJARAT"). */
+function knownPlaces(parts: string[]): { whole: Array<[string, Set<string>]>; runs: Array<[string, Set<string>]> } {
+  const whole: Array<[string, Set<string>]> = [];
+  const runs: Array<[string, Set<string>]> = [];
+  for (const part of parts) {
+    const hit = PLACE_INDEX.get(part);
+    if (hit) { whole.push([part, hit]); continue; }
+    const words = part.split(" ");
+    for (let len = words.length - 1; len >= 1; len--) for (let i = 0; i + len <= words.length; i++) {
+      const run = words.slice(i, i + len).join(" ");
+      const found = PLACE_INDEX.get(run);
+      if (found) runs.push([run, found]);
+    }
+  }
+  return { whole, runs };
+}
+
+/** The country a place of birth names: a country written in it, else a known state / province / city of exactly one country (the citizenship
+ *  breaks a tie). "" when it cannot tell. A plain English name (the browser matches it to the country list). */
+export function countryFromPlaceOfBirth(place: string, tieBreak: string[] = []): string {
+  const parts = placeParts(place);
+  if (!parts.length) return "";
+  // A country written in the place, last part first ("LONDON, UNITED KINGDOM").
+  for (const part of [...parts].reverse()) { const c = COUNTRY_WORDS[part]; if (c) return c; }
+  const { whole, runs } = knownPlaces(parts);
+  const found = new Set<string>();
+  for (const [, countries] of [...whole, ...runs]) for (const c of countries) found.add(c);
+  if (found.size === 1) return [...found][0];
+  if (found.size > 1) {
+    const tie = tieBreak.map((t) => t.trim().toLowerCase()).filter(Boolean);
+    const pick = [...found].filter((c) => tie.includes(c.toLowerCase()));
+    if (pick.length === 1) return pick[0];
+  }
+  return "";
 }
 
 /**
- * The country that may be written into an empty country of birth without asking: a country named in the printed place, or an unambiguous city from the list.
- * Null for an unknown place and for an ambiguous city (which birthCountryForPlace still offers as a suggestion).
+ * BIRTH-COUNTRY-FILL (owner, 2026-12-21): the SACC country of birth a printed place of birth clearly belongs to, or null. Accepted: a country
+ * written in the place; a known place in the passport's issuing country; or a known state / city found in one country only and not shared with
+ * another (London, Perth and Hyderabad are only taken when they are in the issuing country). A word inside a longer place ("DIST ANAND") counts
+ * only for the issuing country. An unknown place gives null. The value is always shown as "From passport – please check".
  */
-export function birthCountryAuto(place: string): string | null {
-  const parts = place.split(/[,/]/).map((part) => part.trim()).filter(Boolean);
-  for (let i = parts.length - 1; i >= 0; i -= 1) {
-    const named = normaliseCountry(parts[i]);
-    if (named) return named;
+export function birthCountryFromPlace(place: string, issuingCountry = "", tieBreak: string[] = []): string | null {
+  const parts = placeParts(place);
+  if (!parts.length) return null;
+  const issuing = issuingCountry.trim() ? normaliseBirthCountry(issuingCountry) : null;
+  for (const part of [...parts].reverse()) {
+    const word = COUNTRY_WORDS[part];
+    const named = word ? normaliseBirthCountry(word) : part.length >= 3 ? normaliseBirthCountry(part) : null;
+    if (!named) continue;
+    if (AMBIGUOUS_COUNTRY_WORDS.has(part) && named !== issuing) continue;
+    return named;
   }
-  if (!parts.length || AMBIGUOUS_PLACES.has(placeKey(parts[0]))) return null;
-  return birthCountryForPlace(place);
+  const { whole, runs } = knownPlaces(parts);
+  const labels = (set: Set<string>) => [...set].map((c) => normaliseBirthCountry(c)).filter((c): c is string => Boolean(c));
+  if (issuing && [...whole, ...runs].some(([, set]) => labels(set).includes(issuing))) return issuing;
+  if (!whole.length || whole.some(([name]) => AMBIGUOUS_PLACES.has(name))) return null;
+  const found = new Set(whole.flatMap(([, set]) => labels(set)));
+  if (found.size === 1) return [...found][0];
+  const tie = tieBreak.map((t) => normaliseBirthCountry(t)).filter((c): c is string => Boolean(c));
+  const pick = [...found].filter((c) => tie.includes(c));
+  return pick.length === 1 ? pick[0] : null;
 }

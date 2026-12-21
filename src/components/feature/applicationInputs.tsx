@@ -237,6 +237,9 @@ export function PhoneInput({ id, name, value, locked, required, placeholder = PH
         aria-describedby={shown ? `${id}-error` : undefined}
         onChange={(event) => {
           const typed = event.target.value;
+          // PHONE-DIGITS-ONLY (owner 2026-12-21: "validation shouldnt allow alpha numeric"): a letter or other character is not taken; the field says why.
+          // rule-policy: technical phone-digits-only 2026-12-21 owner (PHONE-DIGITS-ONLY): digits, spaces, + ( ) - . only; no configurable value.
+          if (/[^\d\s+()\-.]/.test(typed)) { setTouched(true); setMessage("Use numbers only: a phone number has no letters."); return; }
           if (typed.replace(/\D/g, "").length > 15) return;
           const found = phoneCountry(typed);
           const c = found && getCountryCallingCode(found) === getCountryCallingCode(country) ? country : found ?? country;

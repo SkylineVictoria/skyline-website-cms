@@ -4,12 +4,13 @@ import { useDataChanged } from "@/lib/liveData";
 import LoadingState from "@/components/ui/LoadingState";
 import { useApplicationPaths } from "@/pages/agency/lib/applicationPaths";
 import { Link, useNavigate } from "react-router-dom";
-import { deleteDraftApplication, queryApplications, type ApplicationListRow } from "@/pages/agency/lib/portalApplications";
+import { INVITE_SMS_LABEL, deleteDraftApplication, queryApplications, sendApplicationInvitation, type ApplicationListRow } from "@/pages/agency/lib/portalApplications";
+import { supabase } from "@/pages/admin/lib/supabase";
 import { formatDate } from "@/pages/agency/lib/portalData";
 import { PortalEmpty, PortalError, PortalLoading } from "@/pages/agency/components/PortalUI";
 import { PortalAuthContext } from "@/pages/agency/lib/portalAuthContext";
-import { actionsFor, currentStatuses, useApplicationStatuses } from "@/lib/applicationStatuses";
-import StatusBadge from "@/components/shared/application-status/StatusBadge";
+import { actionsFor, currentStatuses, isDraftStatus, statusInfo, STUDENT_STATUS_LABEL, useApplicationStatuses } from "@/lib/applicationStatuses";
+import StatusBadge, { StatusPill } from "@/components/shared/application-status/StatusBadge";
 import { HANDOFF_STATE_LABEL, signingStates } from "@/pages/agency/lib/handoff";
 import TakeActionMenu from "@/components/shared/application-status/TakeActionMenu";
 import { initialPaymentGate, initialPaymentLines, type InitialPaymentLine as PaymentLine } from "@/lib/initialFees";
@@ -165,6 +166,51 @@ export default function ApplicationsTable({
     void signingStates(rowIds ? rowIds.split(",") : []).then((states) => { if (live) setSigning(states); }, () => undefined);
     return () => { live = false; };
   }, [rowIds, retry]);
+  // LIST-START-DATE (owner 2026-12-18: "it showing 15th feb and going back to jan 23"): the start shown is the student's first day
+  // (PreReq units included), the same as the wizard and the offer letter, not only the intake's name; one call for the rows shown.
+  // rule-policy: technical list-start-date 2026-12-18 owner (LIST-START-DATE): the list reads the shared start; no configurable value.
+  const [starts, setStarts] = useState<Record<string, string>>({});
+  useEffect(() => {
+    let live = true;
+    const ids = rowIds ? rowIds.split(",") : [];
+    if (!ids.length) { setStarts({}); return; }
+    void supabase.rpc("portal_application_starts", { p_ids: ids }).then(({ data }) => {
+      if (live) setStarts(Object.fromEntries(((data ?? []) as { application_id: string; start_date: string | null }[]).filter((r) => r.start_date).map((r) => [r.application_id, r.start_date as string])));
+    });
+    return () => { live = false; };
+  }, [rowIds, retry]);
+  const startText = (row: ApplicationListRow) => (starts[row.id] ? formatDate(starts[row.id]) : row.intake);
+  // LIST-RESEND-LINK (owner 2026-12-18: "allow to resend application link"): a draft with the student (AWAITING-STUDENT-SIGNATURE's
+  // state) gets Resend link on its row for agents, the same as the Student tab's (a new link by email and text; the old one stops working).
+  // rule-policy: technical list-resend-link 2026-12-18 owner (LIST-RESEND-LINK): the Student tab's Resend link also on the list; no configurable value.
+  const canResend = (row: ApplicationListRow) => !isStaff && portal?.role !== "student" && signing[row.id] === "with_student" && isDraftStatus(statusOverride[row.id] ?? row.status);
+  const [resendingId, setResendingId] = useState<string | null>(null);
+  // AWAITING-SIGNATURE-STATUS (owner 2026-12-21: "awaiting student signature when status is waiting for student signature and allow to
+  // resend from status when its in awaiting signature status only no one can change status untill student sign"): while the student (or
+  // guardian) has the application to sign, the status shows that state; its only choice is Resend link; no status change is offered.
+  // rule-policy: technical awaiting-signature-status 2026-12-21 owner (AWAITING-SIGNATURE-STATUS): the handoff state shown as the status; no configurable value.
+  // AWAITING-STUDENT-SIGNATURE-STATUS (owner 2026-12-21): a draft sent to the student has its own status, Draft – Awaiting Student Signature.
+  const awaiting = (row: ApplicationListRow) => (signing[row.id] && ["draft", "awaiting_student_signature", "action_required"].includes(statusOverride[row.id] ?? row.status) ? signing[row.id] : undefined);
+  const awaitingLabel = (row: ApplicationListRow) => (statusOverride[row.id] ?? row.status) === "awaiting_student_signature" && awaiting(row) === "with_student"
+    ? (portal?.role === "student" ? STUDENT_STATUS_LABEL.awaiting_student_signature : statusInfo(workflow, "awaiting_student_signature").label) : HANDOFF_STATE_LABEL[awaiting(row)!];
+  const [awaitMenu, setAwaitMenu] = useState<string | null>(null);
+  useEffect(() => {
+    if (!awaitMenu) return;
+    const close = (event: MouseEvent) => { if (!(event.target as HTMLElement | null)?.closest?.("[data-await-menu]")) setAwaitMenu(null); };
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, [awaitMenu]);
+  const resendLink = async (row: ApplicationListRow) => {
+    setResendingId(row.id);
+    try {
+      const sms = await sendApplicationInvitation(row.id);
+      toast.show(["Link sent again by email.", INVITE_SMS_LABEL[sms]].filter(Boolean).join(" "));
+    } catch (failure) {
+      toast.show(failure instanceof Error ? failure.message : "The link could not be sent.");
+    } finally {
+      setResendingId(null);
+    }
+  };
   // DRAFT-DELETE (owner 2026-11-27): students, agents, business admin agents and SLIT admins delete a draft from the list (drafts
   // only; portal-application-delete checks the caller may edit it). A submitted application is withdrawn instead.
   const canDeleteDrafts = true; // students delete their own drafts too (owner 2026-11-27)
@@ -347,7 +393,6 @@ export default function ApplicationsTable({
                           {row.reference ? <>{row.studentEmail ? " \u00b7 " : null}<Link to={paths.detail(row.id)} className="font-mono hover:text-primary-700" data-testid="application-reference">{row.reference}</Link></> : null}
                         </p>
                         {/* APPLICATION-STATUS-DECLUTTER (owner 2026-12-15): completion only while the application is a Draft (no Progress column). */}
-                        {row.status === "draft" ? <p className="mt-0.5 text-2xs text-foreground-500" data-testid="draft-completion">{row.completion}% complete</p> : null}
                       </td>
                       {!compact ? <td data-label="Course" className="px-3 py-3 text-xs">
                         {row.courses.length === 0 ? (
@@ -357,7 +402,7 @@ export default function ApplicationsTable({
                             {row.courses.map((c) => (c.discountPercent ? `${c.code} (${c.discountPercent}% discount)` : c.code)).join(", ")}
                           </span>
                         )}
-                        {row.intake ? <p className="mt-0.5 text-foreground-500">Starts {row.intake}</p> : null}
+                        {row.intake ? <p className="mt-0.5 text-foreground-500">Starts {startText(row)}</p> : null}
                       </td> : null}
                       {!compact ? <td data-label="Consultant" className="px-3 py-3 text-xs text-foreground-700">
                         {agencies ? <p className="font-medium">{row.agencyName || "\u2014"}</p> : null}
@@ -369,15 +414,35 @@ export default function ApplicationsTable({
                         {/* // rule-policy: technical status-column-layout 2026-12-18 owner (STATUS-COLUMN-LAYOUT): layout and wording only, no configurable value. */}
                         {/* ONE-STATUS-CONTROL (owner 2026-12-18): the shared status dropdown for every role (each sees only what it may do).
                             STATUS-COLUMN-LAYOUT: the initial payment icon sits inside the status cell, on the badge's line. */}
+                        {/* // rule-policy: technical awaiting-signature-status 2026-12-21 owner (AWAITING-SIGNATURE-STATUS): the handoff state shown as the status; no configurable value. */}
+                        {awaiting(row) ? (
+                          <div className="relative inline-block" data-await-menu="">
+                            {/* STUDENT-TO-SIGN-PILL (owner 2026-12-21): the shared pill (Student to sign; the student reads Waiting for your signature) with a small chevron */}
+                            <button type="button" onClick={() => setAwaitMenu((open) => (open === row.id ? null : row.id))} aria-expanded={awaitMenu === row.id} aria-haspopup="menu"
+                              className="inline-flex shrink-0 cursor-pointer rounded-full transition-shadow hover:shadow-sm" data-testid="row-awaiting-signature">
+                              <StatusPill info={statusInfo(workflow, "awaiting_student_signature")} status={statusOverride[row.id] ?? row.status} label={awaitingLabel(row)}
+                                trailing={<i className="ri-arrow-down-s-line -mr-0.5 text-sm leading-none" aria-hidden="true" />} />
+                            </button>
+                            {awaitMenu === row.id ? (
+                              <div role="menu" className="absolute left-0 z-20 mt-1 w-64 rounded-lg border border-background-200 bg-white p-1 text-left shadow-lg">
+                                {canResend(row) ? (
+                                  <button type="button" role="menuitem" disabled={resendingId === row.id} onClick={() => { setAwaitMenu(null); void resendLink(row); }} data-testid="row-resend-link"
+                                    className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-sm text-foreground-900 hover:bg-background-100 disabled:opacity-60">
+                                    <i className="ri-mail-send-line text-primary-600" aria-hidden="true" />{resendingId === row.id ? "Sending…" : "Resend link to the student"}
+                                  </button>
+                                ) : null}
+                                {/* // rule-policy: technical awaiting-signature-status 2026-12-21 owner (AWAITING-SIGNATURE-STATUS): wording only; no configurable value. */}
+                                <p className="px-2.5 py-2 text-xs text-foreground-600">The status changes once the {awaiting(row) === "waiting_guardian" ? "guardian" : "student"} signs.</p>
+                              </div>
+                            ) : null}
+                          </div>
+                        ) : (
                         <StatusSelect initialPayment={initialPaymentGate(payLines[row.id])} paymentLine={payLines[row.id] ?? null}
                           application={{ id: row.id, status: row.status, reference: row.reference, studentName: row.studentName, studentId: null,
                             course: row.courses[0] ? { title: row.courses[0].title, code: row.courses[0].code } : null, intake: row.intake }}
                           onStatus={(next) => setStatusOverride((prev) => ({ ...prev, [row.id]: next }))}
                           onResult={(message, _ok, action) => toast.show(message, action, action ? 5000 : undefined)} />
-                        {/* // rule-policy: technical awaiting-student-signature 2026-12-19 owner (AWAITING-STUDENT-SIGNATURE): a label from the handoff state; no configurable value. */}
-                        {signing[row.id] && ["draft", "action_required"].includes(statusOverride[row.id] ?? row.status) ? (
-                          <p className="mt-1"><span className="rounded-full bg-sky-100 px-2 py-0.5 text-2xs font-semibold text-sky-900" data-testid="row-awaiting-signature">{HANDOFF_STATE_LABEL[signing[row.id]]}</span></p>
-                        ) : null}
+                        )}
                       </td>
                       <td data-label="Updated" className="whitespace-nowrap px-3 py-3 text-xs text-foreground-600"
                         title={`Created ${formatDate(row.createdAt)}${row.submittedAt ? ` \u00b7 Submitted ${formatDate(row.submittedAt)}` : ""} \u00b7 Updated ${formatDate(row.updatedAt)}`}>
@@ -385,7 +450,7 @@ export default function ApplicationsTable({
                       </td>
                       <td data-label="" data-actions="" className="whitespace-nowrap px-3 py-3 text-right">
                         <div className="flex items-center justify-end gap-1">
-                        {isStaff ? (
+                        {isStaff && awaiting(row) ? null : isStaff ? (
                           <TakeActionMenu
                             application={{ id: row.id, status: row.status, reference: row.reference, studentName: row.studentName, studentId: null,
                               course: row.courses[0] ? { title: row.courses[0].title, code: row.courses[0].code } : null, intake: row.intake }}
@@ -398,7 +463,8 @@ export default function ApplicationsTable({
                           // rule-policy: technical agency-resubmit 2026-12-18 owner (AGENCY-RESUBMIT): button wording per role; the database lets only the student resubmit; no configurable value.
                           <Link to={applicantAction.kind === "resubmit" ? `${paths.detail(row.id)}?stage=review` : paths.detail(row.id)} data-testid="applicant-action" data-kind={applicantAction.kind}
                             className="inline-flex h-8 items-center gap-1 whitespace-nowrap rounded-lg border border-background-300 px-2.5 text-xs font-medium text-foreground-800 transition-colors hover:bg-background-100">
-                            {applicantAction.kind === "submit" ? "Resume draft" : applicantAction.kind === "resubmit" ? (portal?.role === "student" ? "Review and sign" : "Send to student to review and sign") : applicantAction.label}
+                            {/* STUDENT-SIGN-BUTTON (owner 2026-12-21): the student's button reads "Review and sign enrolment form" (same action). */}
+                            {portal?.role === "student" && (applicantAction.kind === "submit" || applicantAction.kind === "resubmit") ? "Review and sign enrolment form" : applicantAction.kind === "submit" ? "Resume draft" : applicantAction.kind === "resubmit" ? "Send to student to review and sign" : applicantAction.label}
                           </Link>
                         ) : (
                           <span className="sr-only" data-testid="no-action">No action available for your role</span>

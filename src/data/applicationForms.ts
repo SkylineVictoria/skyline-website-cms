@@ -492,7 +492,8 @@ export const enrolSections: AppSection[] = [
           "BSB80120 - Graduate Diploma of Management (Learning)",
         ],
       },
-      { name: "preferred_intake", label: "Preferred Intake", type: "text", required: true, full: true, description: "MM/YYYY" },
+      // rule-policy: technical wizard-intake-field 2026-12-21 owner (WIZARD-INTAKE-FIELD): wording only ("Preferred Intake" becomes "Intake"); no configurable value.
+      { name: "preferred_intake", label: "Intake", type: "text", required: true, full: true, description: "MM/YYYY" },
       {
         name: "intake_note",
         label: "",

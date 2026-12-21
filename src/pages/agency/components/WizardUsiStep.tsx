@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { normalizeUsi, validateUsi } from "../../../../supabase/functions/_shared/validation/identifiers";
 import { WizardTextField } from "@/components/shared/wizard/fields";
-import { UsiCallError, usiConsent, usiLocate, usiLocateConfirm, usiNameMatchApply, usiNameSet, usiServiceStatus, usiState, usiVerify, type UsiLocateReply, type UsiServiceStatus, type UsiState } from "@/lib/usi";
+import { isUsiConnectionError, isUsiRefusal, UsiCallError, usiConsent, usiLocate, usiLocateConfirm, usiNameMatchApply, usiNameSet, usiServiceStatus, usiState, usiVerify, type UsiLocateReply, type UsiServiceStatus, type UsiState } from "@/lib/usi";
 import UsiCheckRows from "@/components/shared/application-form/UsiCheckRows";
 import UsiNameFields, { UsiRegistryName } from "@/components/shared/application-form/UsiNameFields";
 import { sameUsiName, usiDraftName, usiDraftProblem, usiNameDraft, usiNameMatchNote, usiNameMatchPendingNote, usiNameMatchUndoneNote, usiNameText, type UsiNameDraft } from "@/lib/usiCheck";
@@ -26,7 +26,7 @@ const LOCATE_RESULT: Record<string, string> = { Exact: "exact", MultipleExact: "
 const DETAIL_SCREEN = "personal";
 
 type Found = { usi: string; masked: boolean };
-type Note = { tone: Tone; text: string; items?: string[] };
+type Note = { tone: Tone; text: string; items?: string[]; retry?: boolean };
 
 /**
  * USI-WIZARD-LOCATE (owner 2026-12-08): the wizard's USI step. Permission first (the USI Act: no Registry search before the tick); then,
@@ -72,6 +72,9 @@ export default function WizardUsiStep({ applicationId, answers, value, error, on
   const nameApplied = useRef(false);
   const autoLocated = useRef(false);
   const verifiedFor = useRef("");
+  // USI-TOKEN-REGION (owner 2026-12-21): after a refusal (signed out, not allowed, e.g. the application was just submitted) nothing runs by
+  // itself again on this visit; the buttons still work.
+  const refused = useRef(false);
   const fieldWrap = useRef<HTMLDivElement>(null);
 
   const reload = useCallback(async () => {
@@ -111,12 +114,13 @@ export default function WizardUsiStep({ applicationId, answers, value, error, on
   // USI-CONSENT-DEFAULT (owner 2026-12-08): unticking the permission stops any search: a search still running is ignored when it answers
   // (the database keeps nothing from it either, usi_record).
   const searchRun = useRef(0);
-  const locate = useCallback(async () => {
+  // USI-TOKEN-REGION (owner 2026-12-21): "Search again" (fresh) runs a new search with a new ATO sign-in, with the searching loader.
+  const locate = useCallback(async (fresh = false) => {
     if (!applicationId) return;
     const run = ++searchRun.current;
     setBusy("locate"); setNote(null); setResult(null); setFound(null); setDeclined(false);
     try {
-      const r = await usiLocate(applicationId, true);
+      const r = await usiLocate(applicationId, true, fresh);
       if (run !== searchRun.current) return;
       if (r.outcome === "exact" && r.usi) setFound({ usi: r.usi, masked: !!r.masked });
       else if (r.outcome !== "withdrawn") setResult({ outcome: r.outcome, reply: r });
@@ -124,6 +128,7 @@ export default function WizardUsiStep({ applicationId, answers, value, error, on
       if (run !== searchRun.current) return;
       const err = e as UsiCallError;
       const missing = Array.isArray(err.body?.missing) ? (err.body.missing as string[]) : undefined;
+      if (isUsiRefusal(e)) refused.current = true;
       setResult({ outcome: err.code === "missing_details" ? "missing" : "error", missing, error: err.message });
     } finally { if (run === searchRun.current) { setBusy(""); void reload(); } }
   }, [applicationId, reload]);
@@ -131,7 +136,7 @@ export default function WizardUsiStep({ applicationId, answers, value, error, on
   // Once permitted, with the USI field empty and the Registry open, search by itself (once per visit, and never again after a search
   // already ran for this application: Locate is limited per application and day; "Search again" is there for that).
   useEffect(() => {
-    if (autoLocated.current || !state || !svc || busy) return;
+    if (autoLocated.current || refused.current || !state || !svc || busy) return;
     if (!permitted || !canSearch || !state.canLocate || current || state.locatedAt || state.locatedUsi) return;
     autoLocated.current = true;
     void locate();
@@ -167,12 +172,12 @@ export default function WizardUsiStep({ applicationId, answers, value, error, on
   }, [applicationId, onAnswer]);
 
   /* ---------------------------------------------------------------- Verify */
-  const verify = useCallback(async (usi: string) => {
+  const verify = useCallback(async (usi: string, fresh = false) => {
     if (!applicationId) return;
     verifiedFor.current = usi;
     setBusy("verify"); setVerifyNote(null);
     try {
-      const r = await usiVerify(applicationId, usi);
+      const r = await usiVerify(applicationId, usi, fresh);
       setEdited(false);
       // The staff panel's messages (UsiPanel). USI-MISMATCH-DETAIL: a mismatch is explained field by field below the field instead.
       const text = r.outcome === "valid" ? "Verified: the USI matches the student's name and date of birth."
@@ -184,9 +189,21 @@ export default function WizardUsiStep({ applicationId, answers, value, error, on
       const err = e as UsiCallError;
       const missing = Array.isArray(err.body?.missing) ? (err.body.missing as string[]) : undefined;
       // rule-policy: technical usi-wizard-locate USI-WIZARD-LOCATE (owner 2026-12-08): wizard USI step (permission first, automatic search, Is this yours?, automatic Verify); copied USI checks, wording and states only, limits stay in usi_limits(); no configurable value.
-      setVerifyNote({ tone: err.code === "rate_limited" ? "warn" : "bad", text: missing?.length ? "Add these on Personal details first, then verify again:" : err.message || "The USI could not be checked.", items: missing });
+      if (isUsiRefusal(e)) refused.current = true;
+      // USI-TOKEN-REGION: the USI Registry could not be reached (ATO unavailable, or our connection): the message as the server words it
+      // for this person, and Try again (a new ATO sign-in).
+      // rule-policy: technical usi-token-region 2026-12-21 owner (USI-TOKEN-REGION): USI connection failures (HTTP status, retries, ato_unavailable / credential_error, refusals); no configurable value.
+      setVerifyNote({ tone: err.code === "rate_limited" || isUsiConnectionError(e) ? "warn" : "bad", text: missing?.length ? "Add these on Personal details first, then verify again:" : err.message || "The USI could not be checked.", items: missing, retry: isUsiConnectionError(e) });
     } finally { setBusy(""); void reload(); }
   }, [applicationId, reload, applyNameMatch]);
+  // USI-TOKEN-REGION (owner 2026-12-21; 403 of 20 Dec): an automatic check first reads who may check now (the application may have been
+  // submitted meanwhile, when only SLIT staff check it), and never runs after a refusal.
+  const autoVerify = useCallback(async (usi: string) => {
+    verifiedFor.current = usi;
+    const fresh = await reload();
+    if (!fresh?.canVerify || refused.current) return;
+    await verify(usi);
+  }, [reload, verify]);
 
   // A check that matched with the changed name before this visit (e.g. the automatic check) updates the name once, unless it was undone.
   useEffect(() => {
@@ -243,13 +260,13 @@ export default function WizardUsiStep({ applicationId, answers, value, error, on
 
   // A typed USI is verified once it has 10 valid characters (format first), once per value.
   useEffect(() => {
-    if (!canSearch || busy || current.length !== 10 || formatProblem || verifiedFor.current === current) return;
+    if (!canSearch || busy || refused.current || current.length !== 10 || formatProblem || verifiedFor.current === current) return;
     // rule-policy: technical usi-wizard-locate USI-WIZARD-LOCATE (owner 2026-12-08): wizard USI step (permission first, automatic search, Is this yours?, automatic Verify); copied USI checks, wording and states only, limits stay in usi_limits(); no configurable value.
     // USI-NAME-RETRY: a name mismatch from before the retries (no attempts kept) is checked again, with the retries.
     const retryable = state?.status === "mismatch" && !state.attempts?.length && state.matches.dateOfBirth === "Match" && (state.matches.firstName === "NoMatch" || state.matches.familyName === "NoMatch");
     if (state?.usi === current && state.status && state.status !== "stale" && !state.detailsChanged && !retryable) { verifiedFor.current = current; return; }
-    void verify(current);
-  }, [canSearch, busy, current, formatProblem, state, verify]);
+    void autoVerify(current);
+  }, [canSearch, busy, current, formatProblem, state, autoVerify]);
 
   /* ---------------------------------------------------------------- permission, Yes / No, I don't have a USI */
   const setPermission = async (given: boolean, requestCreate = false, byDefault = false) => {
@@ -393,7 +410,7 @@ export default function WizardUsiStep({ applicationId, answers, value, error, on
             <button type="button" className={LINK} onClick={focusField} data-testid="usi-enter-mine">{isStudent ? "Enter my USI" : "Enter the student's USI"}</button>
             {state?.createRequestedAt ? <span className="text-emerald-900" data-testid="usi-create-requested">Asked Skyline to create the USI on {when(state.createRequestedAt)}.</span>
               : <button type="button" className={LINK} disabled={!!busy || !permitted} onClick={() => void setPermission(true, true)} data-testid="usi-dont-have">I don't have a USI</button>}
-            {canSearch && permitted && lastOutcome !== "exact" ? <button type="button" className={LINK} disabled={!!busy} onClick={() => void locate()} data-testid="usi-search-again">Search again</button> : null}
+            {canSearch && permitted && lastOutcome !== "exact" ? <button type="button" className={LINK} disabled={!!busy} onClick={() => void locate(true)} data-testid="usi-search-again">Search again</button> : null}
           </div>
           {state?.createRequestedAt ? <p className="text-xs">SLIT staff create the USI with {their} identity document when they review the application.</p> : null}
         </div>
@@ -463,10 +480,11 @@ export default function WizardUsiStep({ applicationId, answers, value, error, on
           <div role="status" className={`rounded-md border p-2.5 text-sm ${TONE[verifyNote.tone]}`} data-testid="usi-verify-note">
             {verifyNote.text}
             {verifyNote.items?.length ? <ul className="mt-1 list-disc pl-4">{verifyNote.items.map((i) => <li key={i}>{i}</li>)}</ul> : null}
+            {verifyNote.retry && canSearch ? <> <button type="button" className={LINK} disabled={!!busy} onClick={() => void verify(current, true)} data-testid="usi-verify-retry">Try again</button></> : null}
           </div>
         ) : null}
         {!found && !lastOutcome && !declined && canSearch && permitted && !current && state?.locatedAt ? (
-          <button type="button" className={LINK} disabled={!!busy} onClick={() => void locate()} data-testid="usi-search-again">Search the USI Registry again</button>
+          <button type="button" className={LINK} disabled={!!busy} onClick={() => void locate(true)} data-testid="usi-search-again">Search the USI Registry again</button>
         ) : null}
         {testOnly ? null : <p className="text-xs text-foreground-500">The USI is checked again automatically when the application is submitted.</p>}
       </div>

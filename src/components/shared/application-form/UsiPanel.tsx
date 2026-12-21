@@ -2,7 +2,7 @@ import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { normalizeUsi, validateUsi } from "../../../../supabase/functions/_shared/validation/identifiers";
 import { cleanUsiDocument, USI_DOCUMENTS, usiDocument, usiDocumentProblems, type UsiDocumentField } from "../../../../supabase/functions/_shared/validation/usi-documents";
-import { UsiCallError, usiConsent, usiCountries, usiCreate, usiLocate, usiNameMatchApply, usiNameSet, usiServiceStatus, usiState, usiVerify, type UsiServiceStatus, type UsiState } from "@/lib/usi";
+import { isUsiConnectionError, isUsiRefusal, UsiCallError, usiConsent, usiCountries, usiCreate, usiLocate, usiNameMatchApply, usiNameSet, usiServiceStatus, usiState, usiVerify, type UsiServiceStatus, type UsiState } from "@/lib/usi";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 import UsiCheckRows from "@/components/shared/application-form/UsiCheckRows";
 import UsiNameFields, { UsiRegistryName } from "@/components/shared/application-form/UsiNameFields";
@@ -45,7 +45,10 @@ export default function UsiPanel({ applicationId, usi, onUsi, beforeCall, readOn
   const [state, setState] = useState<UsiState | null>(null);
   const [loadError, setLoadError] = useState("");
   const [busy, setBusy] = useState<"" | "verify" | "locate" | "create" | "consent">("");
-  const [note, setNote] = useState<{ tone: Tone; text: string; items?: string[] } | null>(null);
+  // USI-TOKEN-REGION: retry = the USI Registry could not be reached; "Try again" runs that check once more with a new ATO sign-in.
+  const [note, setNote] = useState<{ tone: Tone; text: string; items?: string[]; retry?: "verify" | "locate" } | null>(null);
+  // USI-TOKEN-REGION (owner 2026-12-21): after a refusal (signed out, not allowed) nothing runs by itself again on this visit.
+  const refused = useRef(false);
   const [path, setPath] = useState<"" | "locate" | "create">("");
   const [docType, setDocType] = useState("visa");
   const [docValues, setDocValues] = useState<Record<string, string>>({});
@@ -101,8 +104,10 @@ export default function UsiPanel({ applicationId, usi, onUsi, beforeCall, readOn
     catch (e) {
       const err = e as UsiCallError;
       const missing = Array.isArray(err.body?.missing) ? (err.body.missing as string[]) : undefined;
+      if (isUsiRefusal(e)) refused.current = true;
+      const retry = isUsiConnectionError(e) && (kind === "verify" || kind === "locate") ? kind : undefined;
       // rule-policy: technical usi-find-fix 2026-12-07 owner (USI-FIND-FIX): the USI panel says why Find cannot run and lists missing fields by name; wording only, no configurable value.
-      setNote({ tone: err.code === "rate_limited" ? "warn" : "bad", text: missing?.length ? "Add these to the application first, then try again:" : err.message || "That could not be done.", items: missing });
+      setNote({ tone: err.code === "rate_limited" || retry ? "warn" : "bad", text: missing?.length ? "Add these to the application first, then try again:" : err.message || "That could not be done.", items: missing, retry });
       if (err.body?.problems && typeof err.body.problems === "object") setDocErrors(err.body.problems as Record<string, string>);
       if (Array.isArray(err.body?.errors) && err.body.errors.length) setNote({ tone: "bad", text: "The USI Registry did not create the USI.", items: (err.body.errors as { code: string; message: string }[]).map((x) => `${x.message} (USI ${x.code})`) });
       if (Array.isArray(err.body?.missing) && (err.body.missing as string[]).includes("the country of birth")) { setNeedCountry(true); if (!countries) void usiCountries().then(setCountries, () => undefined); }
@@ -130,8 +135,8 @@ export default function UsiPanel({ applicationId, usi, onUsi, beforeCall, readOn
   };
   const nameMatchAction = (undo: boolean) => void (async () => { setBusy("verify"); await applyName(undo); setBusy(""); })();
 
-  const verify = () => void run("verify", async () => {
-    const r = await usiVerify(applicationId, current);
+  const verify = (fresh = false) => void run("verify", async () => {
+    const r = await usiVerify(applicationId, current, fresh);
     if (r.outcome === "valid" && r.nameMatch) { await applyName(false); return; }
     // USI-MISMATCH-DETAIL (owner 2026-12-08): a mismatch is explained field by field under the badge (UsiCheckRows), not here.
     if (r.outcome === "mismatch") return;
@@ -171,11 +176,16 @@ export default function UsiPanel({ applicationId, usi, onUsi, beforeCall, readOn
   // On open (Admin / RTO Manager): a USI not verified yet, changed since, or a name mismatch from before the retries is checked at once;
   // a check that matched with a changed name updates the name once (not after an Undo).
   useEffect(() => {
-    if (autoVerified.current || !state || !svc || busy) return;
+    if (autoVerified.current || refused.current || !state || !svc || busy) return;
     if (!canAct || !state.canVerify || !registryOpen || !current || formatProblem) return;
     autoVerified.current = true;
     const retryable = state.status === "mismatch" && !state.attempts?.length && state.matches.dateOfBirth === "Match" && (state.matches.firstName === "NoMatch" || state.matches.familyName === "NoMatch");
-    if (!forThisUsi || !state.status || state.status === "stale" || state.detailsChanged || retryable) verify();
+    // rule-policy: technical usi-token-region 2026-12-21 owner (USI-TOKEN-REGION): USI connection failures (HTTP status, retries, ato_unavailable / credential_error, refusals); no configurable value.
+    if (!(!forThisUsi || !state.status || state.status === "stale" || state.detailsChanged || retryable)) return;
+    // USI-TOKEN-REGION (owner 2026-12-21; 403 of 20 Dec): a student or agent may only check before submitting, so who may check is read
+    // again first (the application may have been submitted since this panel loaded).
+    if (isStaff) { verify(); return; }
+    void usiState(applicationId).then((s) => { setState(s); if (s.canVerify && s.role !== "viewer" && !refused.current) verify(); }, () => undefined);
   });
   useEffect(() => {
     const m = state?.nameMatch;
@@ -193,8 +203,8 @@ export default function UsiPanel({ applicationId, usi, onUsi, beforeCall, readOn
     finally { setBusy(""); }
   })();
 
-  const locate = () => void run("locate", async () => {
-    const r = await usiLocate(applicationId);
+  const locate = (fresh = false) => void run("locate", async () => {
+    const r = await usiLocate(applicationId, false, fresh);
     if (r.outcome === "exact" && r.usi) {
       onUsi(r.usi);
       setPath("");
@@ -268,7 +278,7 @@ export default function UsiPanel({ applicationId, usi, onUsi, beforeCall, readOn
         {forThisUsi && state?.environment === "test" ? <span className="rounded-full border border-amber-300 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-amber-800" title="Checked against the USI test environment (3PT), not the live Registry">Test environment</span> : null}
         <span className="ml-auto" />
         {canAct && state?.canVerify ? (
-          <button type="button" className={PRIMARY} disabled={!!busy || !current || !!formatProblem || !registryOpen} onClick={verify} data-testid="usi-verify">
+          <button type="button" className={PRIMARY} disabled={!!busy || !current || !!formatProblem || !registryOpen} onClick={() => verify()} data-testid="usi-verify">
             <i className={busy === "verify" ? "ri-loader-4-line animate-spin" : "ri-shield-check-line"} aria-hidden="true" />{busy === "verify" ? "Checking…" : "Verify"}
           </button>
         ) : null}
@@ -338,6 +348,11 @@ export default function UsiPanel({ applicationId, usi, onUsi, beforeCall, readOn
         <div role="status" className={`rounded-md border p-2.5 text-xs ${TONE[note.tone]}`} data-testid="usi-note">
           {note.text}
           {note.items?.length ? <ul className="mt-1 list-disc pl-4">{note.items.map((i) => <li key={i}>{i}</li>)}</ul> : null}
+          {note.retry && canAct ? (
+            <button type="button" className={`${BUTTON} mt-2`} disabled={!!busy} onClick={() => note.retry === "locate" ? locate(true) : verify(true)} data-testid="usi-search-again">
+              <i className={busy === note.retry ? "ri-loader-4-line animate-spin" : "ri-refresh-line"} aria-hidden="true" />{busy === note.retry ? "Searching…" : note.retry === "locate" ? "Search again" : "Verify again"}
+            </button>
+          ) : null}
         </div>
       ) : null}
 
@@ -363,7 +378,7 @@ export default function UsiPanel({ applicationId, usi, onUsi, beforeCall, readOn
           {path === "locate" ? (
             <div className="space-y-1">
               <p className="text-xs text-foreground-600">Skyline searches the USI Registry with the student's name, date of birth, gender, town or city of birth and email from this application.</p>
-              <button type="button" className={PRIMARY} disabled={!!busy || !!findBlocked} onClick={locate} data-testid="usi-locate">
+              <button type="button" className={PRIMARY} disabled={!!busy || !!findBlocked} onClick={() => locate()} data-testid="usi-locate">
                 <i className={busy === "locate" ? "ri-loader-4-line animate-spin" : "ri-search-line"} aria-hidden="true" />{busy === "locate" ? "Searching…" : "Find the USI"}
               </button>
               {/* // rule-policy: technical usi-find-fix 2026-12-07 owner (USI-FIND-FIX): the USI panel says why Find cannot run and lists missing fields by name; wording only, no configurable value. */}

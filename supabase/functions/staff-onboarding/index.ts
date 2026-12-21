@@ -10,7 +10,7 @@ import { createDocumentCategoryCheck, createDocumentTypeDetector } from "../_sha
 import { checkDocumentOwnership } from "../_shared/document-ownership.ts";
 import { recordDocumentCategory } from "../_shared/validated-document-storage.ts";
 import { createDocumentExtractionProvider } from "../_shared/document-extraction/select.ts";
-import { STAFF_READER_CATEGORY, readerFetch, runStaffCodesReading, runStaffExtraction, staffDocumentReadForCodes } from "./reader.ts";
+import { STAFF_CODES_CATEGORY, STAFF_READER_CATEGORY, readerFetch, runStaffCodesReading, runStaffExtraction } from "./reader.ts";
 import { createTrainingCodeReader } from "../_shared/training-codes.ts";
 import { MAX_REQUEST_BYTES, handleOnboarding, setDocumentMaxBytes, setPasswordMin, type DocumentToRead } from "./core.ts";
 import { setStaffMinimumAge } from "../_shared/validation/staff-onboarding.ts";
@@ -108,10 +108,7 @@ Deno.serve(async (req) => {
   let readFirstName: string | null | undefined;
   const ip = req.headers.get("cf-connecting-ip") ?? req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null;
 
-  const scheduleExtraction = (doc: DocumentToRead) => {
-    const codesOnly = staffDocumentReadForCodes(doc.category);
-    const selection = codesOnly ? { provider: null } : createDocumentExtractionProvider(providerConfig, { category: STAFF_READER_CATEGORY[doc.category], fetch: fetchForReader });
-    const port = {
+  const portFor = (doc: DocumentToRead) => ({
       apply: async (status: string, extracted: Record<string, string>, message?: string) => {
         const { error } = await admin.rpc("hr_staff_document_apply_extraction", { p_doc: doc.id, p_status: status, p_extracted: extracted, p_error: message ?? null });
         if (error) throw new Error("persistence");
@@ -120,11 +117,18 @@ Deno.serve(async (req) => {
         const { data } = await bucket.download(doc.storagePath);
         return data ? new Uint8Array(await data.arrayBuffer()) : null;
       },
-    };
-    const task = (codesOnly ? runStaffCodesReading(doc, readTrainingCodes, port) : runStaffExtraction(doc, selection.provider, port, AbortSignal.timeout(110_000)))
+    });
+  // STAFF-CODES-OWN-REQUEST / STAFF-READ-IN-REQUEST (owner 2026-12-21): a document is read in the extract call itself and its
+  // outcome (done or failed) recorded before the call answers; background reading could outlast the function.
+  const readTask = (doc: DocumentToRead) => {
+    const codesOnly = doc.category === STAFF_CODES_CATEGORY;
+    const selection = codesOnly ? { provider: null } : createDocumentExtractionProvider(providerConfig, { category: STAFF_READER_CATEGORY[doc.category], fetch: fetchForReader });
+    const port = portFor(doc);
+    return (codesOnly ? runStaffCodesReading(doc, readTrainingCodes, port) : runStaffExtraction(doc, selection.provider, port, AbortSignal.timeout(110_000)))
       .catch(async () => { try { await port.apply("failed", {}, "Reading the document stopped unexpectedly. Try again or enter your details yourself."); } catch { /* stays pending */ } });
-    EdgeRuntime.waitUntil(task);
   };
+  const readNow = async (doc: DocumentToRead) => { await readTask(doc); };
+  const scheduleExtraction = (doc: DocumentToRead) => { EdgeRuntime.waitUntil(readTask(doc)); };
 
   const userAgent = req.headers.get("user-agent");
   const result = await handleOnboarding({ action, token, ip, userAgent, fields, file, session }, {
@@ -144,6 +148,7 @@ Deno.serve(async (req) => {
     checkOwnership: async (document, owner) => { const result = await staffOwnership(document, owner); if (result.ok) readFirstName = result.passportFirstName; return result; },
     recordCategory: (path, category, passportId) => recordDocumentCategory(admin, "staff-documents", path, category, passportId, readFirstName),
     scheduleExtraction,
+    readNow,
     hash: sha256,
     newId: () => crypto.randomUUID(),
     download: async (path) => { const { data } = await bucket.download(path); return data ? new Uint8Array(await data.arrayBuffer()) : null; },

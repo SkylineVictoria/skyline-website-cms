@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { searchCountries, type CountryRow } from "@/lib/countrySearch";
-import { countryFromPlaceOfBirth, pickPassportCountry } from "@/pages/agency/lib/birthCountry";
+import { birthCountryFromPlace, pickPassportCountry } from "@/pages/agency/lib/birthCountry";
 import { FieldError, WIZARD_INPUT, WizardLabel } from "@/components/shared/wizard/fields";
 
 /**
@@ -122,7 +122,8 @@ export function FormCountrySearch({ id, name, defaultValue = "", required, locke
     input.addEventListener("change", sync);
     return () => { input.removeEventListener("input", sync); input.removeEventListener("change", sync); };
   }, []);
-  const pick = (next: string) => {
+  /** byHand = false: filled from the passport (BIRTH-COUNTRY-FILL), not the user's own pick, so onPicked is not told. */
+  const pick = (next: string, byHand = true) => {
     const input = hidden.current;
     setValue(next);
     setFromPlace("");
@@ -130,20 +131,16 @@ export function FormCountrySearch({ id, name, defaultValue = "", required, locke
     input.value = next;
     input.dispatchEvent(new Event("input", { bubbles: true }));
     input.dispatchEvent(new Event("change", { bubbles: true }));
-    onPicked?.(next);
+    if (byHand) onPicked?.(next);
   };
-  // BIRTH-COUNTRY-FROM-PLACE (owner, 2026-12-08): an empty country of birth is filled from the passport's place of birth when that names
-  // one country ("AHMEDABAD, GUJARAT" = India), once per place (a cleared box is not filled again); a note says where it came from.
+  // BIRTH-COUNTRY-FROM-PLACE (owner, 2026-12-08) / BIRTH-COUNTRY-FILL (owner, 2026-12-21): an empty country of birth is filled from the
+  // passport's place of birth when the place clearly belongs to one country ("AHMEDABAD, GUJARAT" = India), once per place (a cleared box is
+  // not filled again); a note says "From passport – please check".
   useEffect(() => {
     if (!help || locked || value || !ctx.town || triedPlace.current === ctx.town) return;
     triedPlace.current = ctx.town;
-    const guess = countryFromPlaceOfBirth(ctx.town, ctx.suggest);
-    if (!guess) return;
-    const town = ctx.town;
-    searchCountries(guess, 5).then((rows) => {
-      const label = pickPassportCountry(guess, rows);
-      if (label && !hidden.current?.value) { pick(label); setFromPlace(town); }
-    }).catch(() => undefined);
+    const label = birthCountryFromPlace(ctx.town, ctx.suggest[0] ?? "", ctx.suggest);
+    if (label && !hidden.current?.value) { pick(label, false); setFromPlace(ctx.town); }
     // pick is stable enough here (writes the hidden input); runs when the place or the value changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [help, locked, value, ctx.town, ctx.suggest]);
@@ -152,7 +149,7 @@ export function FormCountrySearch({ id, name, defaultValue = "", required, locke
       {/* type="text" + hidden (not readOnly) keeps the required check (checkValidity) working, which type="hidden" and readOnly inputs skip. */}
       <input ref={hidden} type="text" hidden tabIndex={-1} aria-hidden="true" name={name} defaultValue={defaultValue} required={required && !locked} data-country-search={id} />
       <CountrySearch id={id} value={value} onChange={pick} disabled={locked} className={className} />
-      {help && value && fromPlace ? <p className="mt-1 text-xs text-foreground-600" data-testid={`${id}-from-place`}><i className="ri-magic-line mr-1" aria-hidden="true" />Filled from the place of birth ({fromPlace}). Change it if that is wrong.</p> : null}
+      {help && value && fromPlace ? <p className="mt-1 text-xs text-foreground-600" data-testid={`${id}-from-place`}><i className="ri-magic-line mr-1" aria-hidden="true" />From passport – please check (place of birth: {fromPlace}). Change it if that is wrong.</p> : null}
       {help && !value && !locked ? (
         <div className="mt-1.5 rounded-md border border-amber-300 bg-amber-50 px-2.5 py-2 text-xs text-amber-900" role="note" data-testid={`${id}-help`}>
           <p><i className="ri-information-line mr-1" aria-hidden="true" />{help.text}{ctx.town ? <> Town / city of birth on file: <b>{ctx.town}</b>.</> : null}</p>

@@ -707,19 +707,24 @@ test("DRAFT-RESUME: documents, personal details and address done -> close -> reo
   await expect(wizard).toBeVisible({ timeout: 30_000 }).catch(async () => { await resume.click(); await expect(wizard).toBeVisible(); });
   const next = wizard.getByRole("button", { name: /^Next/ });
   // Documents done: the residency answer completes the passport step, then each Next moves on until Personal details.
-  for (let i = 0; i < 6 && !(await wizard.getByText("Personal details", { exact: true }).first().isVisible()); i++) {
+  for (let i = 0; i < 12 && !(await wizard.getByText("Personal details", { exact: true }).first().isVisible()); i++) {
     const no = wizard.getByRole("group", { name: /Australian permanent resident/ }).getByText("No", { exact: true });
     if (await no.isVisible()) await no.click();
+    const noOshc = wizard.getByRole("button", { name: "Continue without health insurance" });
+    if (await noOshc.isVisible()) { await noOshc.click(); await page.waitForTimeout(800); continue; }
     if (await next.isEnabled()) await next.click();
     await page.waitForTimeout(800);
   }
   await expect(wizard.getByText("Personal details", { exact: true }).first()).toBeVisible({ timeout: 30_000 });
   // WIZARD-TITLE: the title comes from the passport gender (Female -> Ms) and is one dropdown.
-  await expect(wizard.locator("#wizard-person-title")).toBeAttached();
+  // PERSONAL-SKIP (2026-12-21): the title set from the passport is not asked again. BIRTH-COUNTRY-FILL: the country comes from the passport's place of birth, marked for checking.
+  await expect(wizard.locator("#wizard-person-title")).toHaveCount(0);
+  await expect(wizard.getByText(/From passport – please check/).first()).toBeVisible();
   await wizard.locator("#wizard-mobile").fill("03 9125 1661");
   await next.click();
   await expect(wizard.getByText("Address in Australia", { exact: true }).first()).toBeVisible({ timeout: 15_000 });
-  const search = wizard.getByRole("combobox", { name: /Search the address/ });
+  // HOME-ADDRESS-SEARCH (2026-12-21): the home country address has its own search below; the first is the Australian address.
+  const search = wizard.getByRole("combobox", { name: /Search the address/ }).first();
   await search.fill("12 Smith St Mel");
   await expect(page.getByRole("option").first()).toContainText("12 Smith St, Melbourne VIC 3000");
   await search.press("Enter");
@@ -733,7 +738,7 @@ test("DRAFT-RESUME: documents, personal details and address done -> close -> reo
   // a new student reads the privacy notice once, on the portal (it waited under the wizard)
   await notice.click({ timeout: 30_000 });
   await expect(notice).toHaveCount(0);
-  if (!(await wizard.isVisible())) await page.getByText("Resume draft", { exact: true }).first().click();
+  if (!(await wizard.isVisible())) await page.getByText("Review and sign enrolment form", { exact: true }).first().click();
   const shown = page.getByRole("dialog").last();
   await expect(shown.getByText("Language spoken at home", { exact: true }).first()).toBeVisible({ timeout: 60_000 });
   await expect(shown.getByText("Personal details", { exact: true })).toHaveCount(0);
@@ -743,10 +748,60 @@ test("DRAFT-RESUME: documents, personal details and address done -> close -> reo
   await shown.getByRole("button", { name: /^Back/ }).click();
   // Personal details: every answer is in (the mobile is answered, so not asked again); the title from the passport gender stays Ms.
   await expect(shown.getByText("Nothing else is needed here. Press Next.")).toBeVisible({ timeout: 15_000 });
-  await expect(shown.getByText("Ms", { exact: true }).first()).toBeVisible();
+  // PERSONAL-SKIP (2026-12-21): the title is no longer asked on this step; it stays Ms in the filled-in list.
+  await expect(shown.getByText("Ms", { exact: true }).first()).toBeAttached();
   await page.screenshot({ path: "test-results/draft-resume-personal.png", fullPage: true });
   expect(sql(`select s.details->>'mobile' from public.enrollment_applications a join public.enrollment_students s on s.id = a.student_id where a.id = '${applicationId}'`)).toMatch(/9125 ?1661/);
   expect(sql(`select s.details->>'title' from public.enrollment_applications a join public.enrollment_students s on s.id = a.student_id where a.id = '${applicationId}'`)).toBe("Ms");
+});
+
+test("SCAN-PROGRESS: five documents show live scanning progress (n of 5 done); the one that could not be read is listed apart with Retry / Replace file", async ({ page }) => {
+  test.setTimeout(240_000);
+  const student = person("scan-progress");
+  await page.goto("/login?mode=enroll&as=student", { timeout: 120_000 });
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByTestId("enrol-first-name").fill("Sara");
+  await page.getByTestId("enrol-last-name").fill("Scan");
+  await page.getByPlaceholder("you@example.com").fill(student.email);
+  await page.locator('input[type="password"]').fill(PASSWORD);
+  await page.getByRole("checkbox").check();
+  await page.getByRole("button", { name: "Create student account" }).click();
+  const alone = page.getByRole("button", { name: /I am applying by myself/ });
+  await expect(alone.or(page.locator("#wizard-title"))).toBeVisible();
+  if (await alone.isVisible()) await alone.click();
+  await expect(page.locator("#wizard-title")).toBeVisible();
+  const applicationId = sql(`select a.id from public.enrollment_applications a join public.enrollment_students s on s.id = a.student_id where lower(s.email) = lower('${student.email}') order by a.created_at desc limit 1`);
+  // Five files: two read, one being read, one waiting, one that could not be read (synthetic files, no reader call).
+  const states: Array<[string, Record<string, unknown>]> = [
+    ["Passport", { status: "unreviewed", extracted: { first_name: "SARA" }, confirmed: {} }], ["Visa", { status: "unreviewed", extracted: { visa_subclass: "500" }, confirmed: {} }],
+    ["English Test", { status: "processing" }], ["Academic", { status: "queued" }],
+    ["Health Insurance", { status: "failed", error: { code: "provider_timeout", message: "The reader timed out", occurredAt: new Date().toISOString() } }]];
+  for (const [category, extraction] of states) {
+    const path = `${applicationId}/${category.replace(/\s/g, "-").toLowerCase()}.pdf`;
+    sql(`insert into storage.objects(bucket_id, name) values ('enrollment-documents', '${path}') on conflict do nothing;
+      select public.record_passport_matched_document('enrollment-documents', '${path}', '${category}', (public.current_upload_passport('enrollment-documents', '${applicationId}'::uuid)->>'id')::uuid);
+      insert into public.enrollment_application_documents(application_id, category, storage_path, filename, metadata) values ('${applicationId}', '${category}', '${path}', '${category}.pdf', jsonb_build_object('extraction', '${JSON.stringify(extraction)}'::jsonb));`);
+  }
+  await page.reload();
+  const wizard = page.getByRole("dialog", { name: /Enrollment form/ });
+  await expect(wizard).toBeVisible({ timeout: 60_000 });
+  const panel = wizard.getByTestId("scan-progress");
+  await expect(panel.getByTestId("scan-progress-heading")).toHaveText("Scanning documents: 3 of 5 done", { timeout: 30_000 });
+  await expect(panel.getByTestId("scan-progress-row")).toHaveCount(4);
+  await expect(panel.getByTestId("scan-progress-failed")).toContainText("Couldn't read (1)");
+  await expect(panel.getByTestId("scan-progress-failed-row")).toContainText("Health Insurance.pdf");
+  await expect(panel.getByTestId("scan-progress-retry")).toBeVisible();
+  await expect(panel.getByTestId("scan-progress-replace")).toBeVisible();
+  await shot(page, "scan-progress-live");
+  // The reader finishes the other two: the panel follows by itself and folds to one line; the failed file stays listed and the form goes on.
+  sql(`update public.enrollment_application_documents set metadata = jsonb_set(metadata, '{extraction}', '{"status":"unreviewed","extracted":{},"confirmed":{}}'::jsonb)
+    where application_id = '${applicationId}' and category in ('English Test', 'Academic') and is_current`);
+  await expect(panel.getByTestId("scan-progress-heading")).toHaveText(/^All \d documents scanned · 1 couldn't be read$/, { timeout: 30_000 });
+  await expect(panel.getByTestId("scan-progress-failed-row")).toBeVisible();
+  // A failed scan never blocks the form: Next stays open (TEMP-VISA-NOT-PR: the student visa answers the residency question).
+  await expect(wizard.getByRole("button", { name: "Next" })).toBeEnabled();
+  await expect(panel.getByTestId("scan-progress-manual")).toBeVisible();
+  await shot(page, "scan-progress-done");
 });
 
 test("identity email: Admin > Users flags another CMS user's email live, a free one is available", async ({ page }) => {
@@ -1661,8 +1716,17 @@ test("Students › Induction: capsule for Awaiting induction (listed first), dra
   // INDUCTIONS-PAGE (owner 2026-12-18): LMS › Inductions lists the session (12-hour times, status, students, created by); it opens in a drawer
   // with its students; the student's induction date is corrected there (a new stored copy of the form); an Admin moves the session (logged)
   await expect(page.locator('nav a[href$="/admin/lms/inductions"]')).toHaveCount(1);
+  // INDUCTIONS-MENU-PLACE (owner 2026-12-21): LMS › Inductions sits between Attendance and Hours delivered (and is found by Find a page).
+  const menuOrder = await page.locator("nav a").evaluateAll((links) => links.map((a) => new URL((a as HTMLAnchorElement).href).pathname));
+  const at = (route: string) => menuOrder.indexOf(route);
+  expect(at("/admin/lms/inductions"), menuOrder.join(" | ")).toBe(at("/admin/lms/attendance") + 1);
+  expect(at("/admin/lms/hours-delivered"), menuOrder.join(" | ")).toBe(at("/admin/lms/inductions") + 1);
+  await page.getByLabel("Search navigation").fill("Inductions");
+  await expect(page.getByRole("list", { name: "Search results" }).getByRole("link", { name: /Inductions/ }).first()).toBeVisible();
+  await page.getByLabel("Search navigation").fill("");
   await page.goto("/admin/lms/inductions");
-  const srow = page.getByTestId("inductions-row").filter({ hasText: autoName });
+  const srow = page.locator(`[data-testid="inductions-row"][data-session="${session}"]`);
+  await expect(srow).toContainText(autoName);
   await expect(srow).toHaveAttribute("data-status", "finished");
   await expect(srow).toContainText(/\d{1,2}:\d{2} (AM|PM) – \d{1,2}:\d{2} (AM|PM)/);
   await shot(page, "inductions-page");
@@ -1670,7 +1734,8 @@ test("Students › Induction: capsule for Awaiting induction (listed first), dra
   await expect(page).toHaveURL(new RegExp(`/admin/lms/inductions\\?open=${session}`));
   const sd = page.getByTestId("induction-session-drawer");
   const stu = sd.getByTestId("induction-session-student").filter({ hasText: name });
-  await expect(stu).toHaveAttribute("data-status", "confirmed");
+  await expect(stu).toHaveAttribute("data-status", "attended");
+  await expect(sd.getByTestId("induction-tile-attended")).toContainText("1");
   await expect(stu.getByTestId("induction-session-form")).toBeVisible();
   await stu.getByTestId("induction-session-dates").click();
   const signedOn = stu.getByTestId("induction-date-signed_on");
@@ -1684,15 +1749,49 @@ test("Students › Induction: capsule for Awaiting induction (listed first), dra
     where e.application_id = s.application_id and d.kind = 'induction' and d.file_name like '%-r' || s.revision || '.pdf') from public.application_induction_submissions s where s.application_id = '${id}'`),
     "the new date, the next revision and its re-made stored copy of the form").toBe(`${yesterday}|2|1`);
   await shot(page, "inductions-student-date-edited");
-  await sd.getByTestId("induction-session-edit").click();
-  await sd.getByTestId("session-edit-day").fill(yesterday);
-  await expect(sd.getByTestId("session-edit-save")).toBeDisabled();
-  await expect(sd.getByTestId("session-edit-missing")).toContainText("reason");
-  await sd.getByTestId("session-edit-reason").fill("E2E held the day before");
-  await sd.getByTestId("session-edit-save").click();
-  await expect(sd.getByTestId("induction-session-changes")).toContainText("E2E held the day before");
-  expect(sql(`select (starts_at at time zone 'Australia/Melbourne')::date::text from public.induction_sessions where id = '${session}'`)).toBe(yesterday);
-  await shot(page, "inductions-session-moved");
+  // INDUCTION-MOVE (owner 2026-12-21): a session that has run keeps its date (Edit session greyed out); Change date moves the student to a
+  // session on the new date (made for it, Finished and backdated); the old session is left with No students and can then be deleted
+  await sd.getByTestId("induction-session-menu").click();
+  await expect(sd.getByTestId("induction-session-edit")).toBeDisabled();
+  await expect(sd.getByTestId("induction-session-delete")).toBeDisabled();
+  await sd.getByTestId("induction-session-menu").click();
+  await stu.getByTestId("induction-student-change-date").click();
+  const panel = stu.getByTestId("change-date-panel");
+  const earlier = sql(`select (public.course_intake_today() - 3)::text`);
+  await panel.getByTestId("change-date-day").fill(earlier);
+  await panel.getByTestId("change-date-start").fill("10:00");
+  await panel.getByTestId("change-date-end").fill("12:00");
+  await panel.getByTestId("change-date-new").locator("input").check(); // a session already that day (an earlier run) is preselected when it overlaps
+  await expect(panel.getByTestId("change-date-new")).toContainText("made as Finished");
+  await panel.getByTestId("change-date-reason").fill("E2E induction held three days earlier");
+  if (await panel.getByTestId("change-date-early").isVisible()) await panel.getByTestId("change-date-early-ok").check();
+  await shot(page, "inductions-change-date");
+  await panel.getByTestId("change-date-save").click();
+  await expect(sd.getByTestId("induction-session-empty")).toBeVisible({ timeout: 60_000 });
+  expect(sql(`select i.inducted_on::text || '|' || s.backdated || '|' || (s.ended_at is not null)::text || '|' || (s.id <> '${session}')::text
+    from public.application_inductions i join public.induction_sessions s on s.id = i.session_id where i.application_id = '${id}'`),
+    "the induction date moved with the student into a new, finished, backdated session").toBe(`${earlier}|true|true|true`);
+  expect(sql(`select (starts_at at time zone 'Australia/Melbourne')::date::text from public.induction_sessions where id = '${session}'`), "the old session keeps its date").not.toBe(earlier);
+  await sd.getByTestId("induction-session-menu").click();
+  await sd.getByTestId("induction-session-delete").click();
+  await expect(sd).toHaveCount(0);
+  expect(sql(`select count(*)::text from public.induction_sessions where id = '${session}'`)).toBe("0");
+  await shot(page, "inductions-session-deleted");
+  // INDUCTION-SESSIONS-PAGE: past sessions come 25 at a time (Load more); search runs in the database and finds an older one
+  const pageTag = String(Date.now()).slice(-6);
+  sql(`insert into public.induction_sessions(starts_at, ends_at, ended_at, started_by, started_by_name, name)
+    select now() - (n || ' days')::interval, now() - (n || ' days')::interval + interval '1 hour', now() - (n || ' days')::interval + interval '1 hour',
+           (select started_by from public.induction_sessions limit 1), 'E2E Admin (Admin)', 'ZZ page ${pageTag} ' || n from generate_series(40, 69) n`);
+  await page.reload(); // rows written by SQL behind the page: read the page again
+  await expect(page.getByTestId("inductions-load-more")).toBeVisible({ timeout: 30_000 });
+  const pastRows = page.getByTestId("inductions-group-past").getByTestId("inductions-row");
+  await expect(pastRows).toHaveCount(25);
+  await page.getByTestId("inductions-load-more").click();
+  await expect.poll(() => pastRows.count()).toBeGreaterThan(25);
+  await shot(page, "inductions-load-more");
+  await page.getByTestId("inductions-search").fill(`ZZ page ${pageTag} 69`);
+  await expect(pastRows).toHaveCount(1, { timeout: 15_000 });
+  await expect(pastRows.first()).toContainText(`ZZ page ${pageTag} 69`);
 });
 
 // MESSAGE-OVER-DRAWER (owner 2026-12-16): Message on the student drawer opens Messages as a drawer stacked on top; the student stays in the
@@ -1851,6 +1950,137 @@ test("AGENCY-RESUBMIT + STATUS-DROPDOWN-DRAWERS: the consultant sends an Action 
   await page.getByTestId("students-row-menu").first().click();
   await expect(page.getByRole("menuitem", { name: /Change Enrollment Form status/ })).toHaveCount(0);
   await page.keyboard.press("Escape");
+});
+
+// STUDENT-TO-SIGN-PILL (owner 2026-12-21): a draft sent to the student reads "Student to sign" (one compact pill, its own colour, pen icon,
+// tooltip) on All applications, the application page, the Students row and the agency portal; the student reads "Waiting for your
+// signature". Take back -> Draft everywhere; the student signs -> Submitted everywhere. The Students row: no "No enrollment form yet",
+// no Assign to batch for an applicant, not counted under No batch, no "enrolled" wording.
+test("AWAITING-STUDENT-SIGNATURE-STATUS / STUDENT-TO-SIGN-PILL: a draft sent to the student reads Student to sign everywhere (one line), the student reads Waiting for your signature; Take back -> Draft; signed -> Submitted", async ({ page, browser }) => {
+  test.setTimeout(240_000);
+  const agency = wfAgency("awaitsig");
+  const agent = await wfPortalUser("awaitsig-agent", agency, "agent");
+  const tag = agent.local.slice(-6);
+  const make = (label: string) => {
+    const name = `Await${tag} ${label}`;
+    const email = `await.${tag}.${label.toLowerCase()}@example.test`;
+    const student = sql(`insert into public.enrollment_students(agency_id, full_name, email) values (${q(agency)}, ${q(name)}, ${q(email)}) returning id`).split("\n")[0];
+    wfAvetmissStudent(student, name);
+    const id = wfApplication(agency, "draft", name, { created_by: agent.profile, assigned_agent_id: agent.profile, student_id: student, student_email: email,
+      data: JSON.stringify({ values: { study_reason: "12" } }) });
+    // The hand-off the agent's Send makes (the lab sends no invitation email): the status follows by itself, with a history line.
+    sql(`insert into skyline_private.application_handoffs(application_id, state, sent_at, sent_by) values ('${id}', 'with_student', now(), (select auth_user_id from public.portal_profiles where id = '${agent.profile}'))`);
+    return { name, student, id };
+  };
+  const signs = make("Signs"), back = make("Back");
+  const statusOf = (id: string) => sql(`select status from public.enrollment_applications where id = '${id}'`);
+  expect(statusOf(signs.id)).toBe("awaiting_student_signature");
+  expect(sql(`select count(*) from public.enrollment_application_status_history where application_id = '${signs.id}' and new_status = 'awaiting_student_signature'`)).toBe("1");
+  const learner = await wfPortalUser("awaitsig-student", agency, "student", signs.student);
+  /** One compact pill: its words on one line, not stretched to the column. */
+  const oneLine = async (pill: import("@playwright/test").Locator) => {
+    const box = (await pill.boundingBox())!;
+    expect(box.height).toBeLessThanOrEqual(30);
+    const cell = (await pill.evaluate((el) => (el.closest("td") ?? el.parentElement!).getBoundingClientRect().width));
+    expect(box.width).toBeLessThan(Math.max(cell - 8, 140));
+  };
+
+  const admin = await createAdmin("awaitsig");
+  await signInThroughTheForm(page, admin.email);
+  await expect(page).toHaveURL(/\/admin/);
+  // All applications: the pill (chevron for Resend link) on one line, with its tooltip; the filter lists it as Student to sign.
+  await page.goto(`/admin/applications`);
+  await page.getByPlaceholder("Search name, email or reference").fill(`Await${tag}`);
+  const appRow = (name: string) => page.locator("tr", { hasText: name });
+  const listPill = appRow(signs.name).getByTestId("row-awaiting-signature").getByTestId("status-badge");
+  await expect(listPill).toHaveText("Student to sign");
+  await expect(listPill).toHaveAttribute("title", "Sent to the student \u2013 waiting for them to review and sign");
+  await expect(listPill.locator("i.ri-quill-pen-line")).toHaveCount(1);
+  await oneLine(listPill);
+  await shot(page, "student-to-sign-all-applications");
+  await choose(page.getByLabel("Filter by status").first(), "awaiting_student_signature");
+  await expect(page.getByRole("link", { name: signs.name, exact: true })).toBeVisible({ timeout: 30_000 });
+  // The application page: a plain pill (no staff move from it), no dropdown.
+  await page.goto(`/admin/applications/${signs.id}`);
+  const badge = page.locator(`[data-testid="status-badge"][data-status="awaiting_student_signature"]`).first();
+  await expect(badge).toHaveText("Student to sign");
+  await expect(page.getByTestId("status-select")).toHaveCount(0);
+  await shot(page, "awaiting-student-signature-badge");
+  // The Students row: the same pill; the Batch column says nothing about a missing form; no Assign to batch; not under No batch.
+  await page.goto(`/admin/students`);
+  await page.getByLabel("Search students").fill(signs.name);
+  const studentRow = page.getByTestId("students-row").filter({ hasText: signs.name });
+  const rowPill = studentRow.locator('[data-testid="status-badge"][data-status="awaiting_student_signature"]');
+  await expect(rowPill).toHaveText("Student to sign");
+  await oneLine(rowPill);
+  await expect(studentRow).not.toContainText("No enrollment form yet");
+  await expect(studentRow.getByTestId("students-add-to-batch")).toHaveCount(0);
+  await expect(studentRow).toContainText("No Qualification yet");
+  expect(await studentRow.innerText()).not.toMatch(/enrol(l)?ed|enrolment/i);
+  await expect(studentRow.locator('[title="Batch is assigned after CoE/VoE"]')).toHaveText("\u2014");
+  await shot(page, "student-to-sign-students-row");
+  await page.getByTestId("filter-nointake").click();
+  await expect(studentRow).toHaveCount(0);
+  // The database never lets staff set it or move out of it by hand.
+  const adminClient = await signedInClient(admin.email);
+  expect((await adminClient.rpc("portal_set_application_status", { p_application_id: signs.id, p_status: "withdrawn", p_note: "x" })).error?.message).toMatch(/changes by itself/);
+
+  // The agent: the same pill on the list and the page; view-only with Take back and the hint.
+  const agentContext = await browser.newContext({ baseURL: `http://127.0.0.1:${E2E_PORT}` });
+  const agentPage = await agentContext.newPage();
+  await signInThroughTheForm(agentPage, agent.email);
+  await expect(agentPage).toHaveURL(/\/agency/, { timeout: 30_000 });
+  await agentPage.goto("/agency/applications");
+  const agentPill = agentPage.locator("tr", { hasText: signs.name }).getByTestId("row-awaiting-signature").getByTestId("status-badge");
+  await expect(agentPill).toHaveText("Student to sign");
+  await oneLine(agentPill);
+  await shot(agentPage, "student-to-sign-agency-list");
+  await agentPage.goto(`/agency/applications/${signs.id}`);
+  await expect(agentPage.locator('[data-testid="status-badge"][data-status="awaiting_student_signature"]').first()).toHaveText("Student to sign");
+  await expect(agentPage.getByTestId("handoff-strip-hint")).toHaveText("Sent to the student to review and sign.");
+  await expect(agentPage.getByTestId("handoff-strip-state")).toHaveText("Student to sign");
+  await shot(agentPage, "student-to-sign-agency-detail");
+
+  // The student: their own wording and the Review and sign enrolment form button.
+  const studentContext = await browser.newContext({ baseURL: `http://127.0.0.1:${E2E_PORT}` });
+  const studentPage = await studentContext.newPage();
+  await signInThroughTheForm(studentPage, learner.email);
+  await expect(studentPage).toHaveURL(/\/agency/, { timeout: 30_000 });
+  await studentPage.goto("/agency/applications");
+  const notice = studentPage.getByRole("button", { name: "I have read this notice" });
+  await notice.waitFor({ timeout: 20_000 }).then(() => notice.click(), () => undefined);
+  await expect(notice).toHaveCount(0);
+  const mine = studentPage.locator("tr", { hasText: signs.name });
+  await expect(mine.getByTestId("row-awaiting-signature")).toContainText("Waiting for your signature");
+  await expect(mine.getByTestId("applicant-action")).toHaveText("Review and sign enrolment form");
+  await shot(studentPage, "student-to-sign-student-portal");
+
+  // Take back (the agent): Draft everywhere.
+  const agentClient = await signedInClient(agent.email);
+  expect((await agentClient.rpc("portal_application_take_back", { p_application: back.id })).error).toBeNull();
+  expect(statusOf(back.id)).toBe("draft");
+  await page.goto(`/admin/applications`);
+  await page.getByPlaceholder("Search name, email or reference").fill(`Await${tag}`);
+  await expect(appRow(back.name).getByTestId("status-badge").first()).toHaveText("Draft");
+  await expect(appRow(back.name).getByTestId("row-awaiting-signature")).toHaveCount(0);
+  await agentPage.goto("/agency/applications");
+  await expect(agentPage.locator("tr", { hasText: back.name }).getByTestId("status-badge").first()).toHaveText("Draft");
+
+  // The student signs (the signed path's last step, as after skyline_private.student_sign): Submitted everywhere.
+  sql(`select skyline_private.application_finalize(${q(signs.id)}, (select auth_user_id from public.portal_profiles where id = '${learner.profile}'), ${q(signs.name)}, 'submit', ${q(`e2e-${signs.id}`)}, '[]'::jsonb)`);
+  expect(statusOf(signs.id)).toBe("submitted");
+  await page.goto(`/admin/applications`);
+  await page.getByPlaceholder("Search name, email or reference").fill(`Await${tag}`);
+  await expect(appRow(signs.name).getByTestId("status-badge").first()).toHaveText("Submitted");
+  await page.goto(`/admin/students`);
+  await page.getByLabel("Search students").fill(signs.name);
+  await expect(studentRow.getByTestId("status-badge").first()).toHaveText("Submitted");
+  await agentPage.goto("/agency/applications");
+  await expect(agentPage.locator("tr", { hasText: signs.name }).getByTestId("status-badge").first()).toHaveText("Submitted");
+  await studentPage.goto("/agency/applications");
+  await expect(mine.getByTestId("status-badge").first()).toHaveText("Submitted");
+  await agentContext.close();
+  await studentContext.close();
 });
 
 test("Settings › Application statuses: an admin renames a status (live everywhere, audited), the automatic moves are locked, reasons per status", async ({ page }) => {
@@ -2086,14 +2316,14 @@ test("offer letter: the real SLIT letter on an application like SLIT-2026-0080 (
   await expect(drawer.getByLabel("Template")).toHaveCount(0);
   void standard;
   await expect(drawer.getByTestId("offer-letter-preview")).toHaveAttribute("data-pages", /^[1-9][0-9]?$/, { timeout: 30_000 });
-  // OFFER-AUTOFILL: missing in the system: the start date, CRICOS and fees the course setup does not have (the course is found by its
-  // slug), each with a link to the course; nothing can be typed in; Send stays disabled.
-  const keys = await drawer.getByTestId("offer-missing-item").evaluateAll((items) => items.map((el) => el.getAttribute("data-key") ?? ""));
+  // OFFER-LETTER-OVERRIDES (replaces OFFER-AUTOFILL's "nothing typed"): the start date, CRICOS and fees the course setup does not have (the
+  // course is found by its slug) are listed under Missing details for this offer letter, to type for this letter; Send stays disabled.
+  const keys = await drawer.getByTestId("offer-typed-item").evaluateAll((items) => items.map((el) => el.getAttribute("data-key") ?? ""));
   for (const key of ["course.start_date", "course.cricos", "fees.tuition"]) expect(keys, key).toContain(key);
   expect(keys, "the course comes from the course setup").not.toContain("course.code_and_name");
   for (const key of keys) expect(key, "the letterhead is filled from the Website settings").not.toMatch(/^institute\.(address|email|phone|rto|cricos|website|legal_name|abn)$/);
-  await expect(drawer.locator('[data-testid=offer-missing-item][data-key="course.cricos"]').getByTestId("offer-missing-fix")).toHaveText("Open course setup");
-  await expect(drawer.locator('[data-testid^="letter-input-"]'), "no value is typed in").toHaveCount(0);
+  await expect(drawer.getByTestId("offer-typed-course")).toHaveAttribute("target", "_blank");
+  await expect(drawer.getByTestId("offer-typed-note")).toContainText("These values are used for this offer letter only.");
   await expect(drawer.getByTestId("send-offer-letter")).toBeDisabled();
   // CC: no agent on this application, so the agency's main email gets the copy (ticked), with a warning.
   await expect(drawer.getByTestId("cc-agent")).toContainText(`office.${agency.slice(0, 8)}@example.test`);
@@ -2103,8 +2333,9 @@ test("offer letter: the real SLIT letter on an application like SLIT-2026-0080 (
   // The course is set up (as staff would in Course setup) and the student's answers completed; Refresh fills the letter again.
   completeCourseSetup(id, course);
   sql(`update public.enrollment_applications set data = jsonb_set(data, '{values}', (data->'values') || '${JSON.stringify(SLIT_STUDENT)}'::jsonb) where id = '${id}'`);
-  await drawer.getByTestId("offer-missing-refresh").click();
-  await expect(drawer.getByTestId("offer-missing")).toHaveCount(0, { timeout: 30_000 });
+  await drawer.getByTestId("offer-typed-refresh").click();
+  await expect(drawer.getByTestId("offer-typed")).toHaveCount(0, { timeout: 30_000 });
+  await expect(drawer.getByTestId("offer-missing")).toHaveCount(0);
   await expect(drawer.getByTestId("offer-deposit-line")).toContainText("$750.00 (initial fees)");
   // The orientation date is the only input: not in the past, strictly before the start date (07/06/2027).
   const orientation = drawer.getByTestId("offer-orientation");
@@ -2303,7 +2534,7 @@ test("offer letter templates: a logo inserted and pictures pasted go to template
   await expect(page.getByTestId("letter-preview")).toHaveAttribute("data-missing", "");
 });
 
-test("offer letter: values from the application, course, intake and fees, read-only; missing details listed with where to fix them and block Send; the database refuses typed values; header and footer on every page", async ({ page }) => {
+test("offer letter: values from the application, course, intake and fees, read-only; a missing student detail is fixed where it comes from; missing course details are typed for this letter only (OFFER-LETTER-OVERRIDES); header and footer on every page", async ({ page }) => {
   const admin = await createAdmin("loo-issue");
   noOldIssueRpc();
   const adminAuth = sql(`select auth_user_id from public.cms_users where email = '${admin.email}'`);
@@ -2332,16 +2563,18 @@ test("offer letter: values from the application, course, intake and fees, read-o
   await expect(drawer.getByTestId("offer-template-locked")).toContainText(`E2E LOO issue ${tag} · v1`);
   const preview = drawer.getByTestId("offer-letter-preview");
   await expect(preview).toHaveAttribute("data-pages", /^[2-9]$/, { timeout: 30_000 });
-  // OFFER-AUTOFILL: missing in the system: the passport (the application), CRICOS and the material fee (the course); no inputs; Send
-  // counts them. The initial fees are the enrolment fee alone until the material fee is set (INITIAL-FEES: enrolment + material).
-  await expect(drawer.getByTestId("offer-missing-count")).toHaveText("3");
-  await expect(drawer.getByTestId("offer-missing-item")).toHaveCount(3);
+  // Missing in the system: the passport (the application, fixed there). OFFER-LETTER-OVERRIDES: CRICOS and the material fee (the course)
+  // are typed for this letter. Send counts all three. The initial fees are the course's (enrolment fee alone: no material fee in the course).
+  await expect(drawer.getByTestId("offer-missing-count")).toHaveText("1");
   await expect(drawer.locator('[data-testid=offer-missing-item][data-key="student.passport_number"]').getByTestId("offer-missing-fix")).toHaveText("Open application");
-  await expect(drawer.locator('[data-testid=offer-missing-item][data-key="fees.material"]').getByTestId("offer-missing-fix")).toHaveText("Open course setup");
+  await expect(drawer.getByTestId("offer-typed-count")).toHaveText("2");
+  await expect(drawer.locator('[data-testid=offer-typed-item][data-key="course.cricos"]')).toContainText("CRICOS course code");
+  await expect(drawer.locator('[data-testid=offer-typed-item][data-key="fees.material"]')).toContainText("Material fee");
+  await expect(drawer.getByTestId("offer-typed-course")).toHaveAttribute("href", `/admin/lms/courses?course=${course}`);
   await expect(drawer.getByTestId("offer-deposit-line")).toContainText("$250.00");
   await expect(drawer.getByTestId("send-offer-letter")).toHaveText("Send (3 details missing)");
   await expect(drawer.getByTestId("send-offer-letter")).toBeDisabled();
-  await expect(drawer.locator('[data-testid^="letter-input-"], [data-testid^="leave-blank-"], [data-testid^="save-source-"], [data-testid=offer-conditions]'), "nothing is typed in").toHaveCount(0);
+  await expect(drawer.locator('[data-testid^="letter-input-"], [data-testid^="leave-blank-"], [data-testid^="save-source-"], [data-testid=offer-conditions]'), "no other inputs").toHaveCount(0);
   // The values resolved from the application, the course, the intake and the fee setup.
   await drawer.getByTestId("toggle-variable-check").click();
   const valueOf = (key: string) => drawer.locator(`[data-testid=variable-check-row][data-key="${key}"]`).getByTestId("variable-check-value");
@@ -2353,26 +2586,36 @@ test("offer letter: values from the application, course, intake and fees, read-o
   // The preview marks what is missing (the marks are drawn over pdf.js pages, which the lab's Chromium does not draw: read the list).
   await expect(preview).toHaveAttribute("data-missing", /course\.cricos/);
   await shot(page, "loo-issue-missing");
-  // The database refuses a value typed in for anything but the orientation date (an old page or a hand-made call).
+  // The database refuses a student value typed on the letter (an old page or a hand-made call): it is fixed on the application.
   const client = await signedInClient(admin.email);
   const refused = await client.rpc("portal_offer_letter_issue_template", { p_application: id, p_template: sql(`select id from hr.sign_templates where name = 'E2E LOO issue ${tag}'`), p_template_version: 1,
-    p_file_name: "x.pdf", p_content_base64: "JVBERi0xLjQK", p_manual: [{ key: "course.cricos", value: "0101234", mode: "letter" }] });
+    p_file_name: "x.pdf", p_content_base64: "JVBERi0xLjQK", p_manual: [{ key: "student.passport_number", value: "P1", mode: "letter" }] });
   expect(refused.error?.message ?? "").toMatch(/cannot be typed in on the offer letter/);
-  // Fixed where they come from (Course setup, the application); Refresh fills the letter again.
-  sql(`update public.cms_courses set cricos = '0101234' where id = '${course}'`);
-  sql(`update public.course_fee_setups set material_fee = 500, deposit = 2000 where course_id = '${course}'`);
   sql(`update public.enrollment_applications set data = jsonb_set(data, '{values,passport_number}', '"P7654321"') where id = '${id}'`);
   await drawer.getByTestId("offer-missing-refresh").click();
   await expect(drawer.getByTestId("offer-missing")).toHaveCount(0, { timeout: 30_000 });
+  // The course details typed for this letter: checked as the course field is (a CRICOS code is six digits and a letter).
+  const typedInput = (key: string) => drawer.locator(`[data-testid=offer-typed-input][data-key="${key}"]`);
+  await typedInput("course.cricos").fill("0101234");
+  await expect(drawer.locator('[data-testid=offer-typed-item][data-key="course.cricos"]').getByTestId("offer-typed-error")).toContainText("six digits and a letter");
+  await expect(drawer.getByTestId("send-offer-letter")).toBeDisabled();
+  await typedInput("course.cricos").fill("112739c");
+  await typedInput("fees.material").fill("500");
+  await expect(drawer.getByTestId("offer-typed-error")).toHaveCount(0);
+  await shot(page, "loo-issue-typed");
   await expect(drawer.getByTestId("send-offer-letter")).toHaveText(/Send offer letter/);
   await expect(preview).toHaveAttribute("data-missing", "", { timeout: 30_000 });
   // Review still has open items for this short fixture: the admin override note.
   await drawer.getByLabel(/Note to issue anyway/).fill("Checked with the student");
   await drawer.getByTestId("send-offer-letter").click();
   await expect.poll(() => sql(`select status from public.enrollment_applications where id = '${id}'`)).toBe("offer_issued");
-  expect(sql(`select template_name || '|' || template_version || '|' || jsonb_array_length(manual_values) || '|' || payment_amount_cents from public.enrollment_offer_letters where application_id = '${id}'`)).toBe(`E2E LOO issue ${tag}|1|0|75000`);
+  expect(sql(`select template_name || '|' || template_version || '|' || (select string_agg(m->>'key' || '=' || (m->>'value'), ',' order by m->>'key') from jsonb_array_elements(manual_values) m) || '|' || (variable_values->>'course.cricos') || '|' || payment_amount_cents from public.enrollment_offer_letters where application_id = '${id}'`))
+    .toBe(`E2E LOO issue ${tag}|1|course.cricos=112739C,fees.material=AUD$500.00|112739C|25000`);
+  expect(sql(`select coalesce(cricos, '') || '|' || (select count(*) from public.course_fee_setups s where s.course_id = c.id and s.material_fee is not null)::text from public.cms_courses c where id = '${course}'`), "the course is not changed").toBe("|0");
   const note = sql(`select note from public.enrollment_application_status_history where application_id = '${id}' and new_status = 'offer_issued'`);
-  expect(note).toContain("Initial fees (enrolment and material) AUD 750.00, sent in a separate email with the pay link after signing (nothing is paid at signing)");
+  expect(note).toContain("Offer letter sent with manually entered: CRICOS course code, Material fee");
+  expect(note).not.toContain("112739C");
+  expect(note).toContain("Initial fees (enrolment and material) AUD 250.00, sent in a separate email with the pay link after signing (nothing is paid at signing)");
   expect(note).not.toContain("Filled by hand");
   // The PDF that was sent: the header and the footer with its page number on every page; the values in the text.
   const pages = await pdfPages(Uint8Array.from(Buffer.from(sql(`select encode(content, 'base64') from public.enrollment_offer_letters where application_id = '${id}'`).replace(/\s+/g, ""), "base64")));
@@ -2383,7 +2626,7 @@ test("offer letter: values from the application, course, intake and fees, read-o
     expect(text, `page ${i + 1} initials`).toContain("Student initials:");
   });
   const all = pages.join(" ");
-  for (const expected of ["Dear Ms Asha Rani O'Neil, born 12/04/2001, passport P7654321.", "(CRICOS 0101234) starts 03/02/2027 (February 2027)", "Tuition AUD$14,500.00", "material AUD$500.00."]) expect(all).toContain(expected);
+  for (const expected of ["Dear Ms Asha Rani O'Neil, born 12/04/2001, passport P7654321.", "(CRICOS 112739C) starts 03/02/2027 (February 2027)", "Tuition AUD$14,500.00", "material AUD$500.00."]) expect(all).toContain(expected);
 });
 
 // ------------------------------------------------------------------ OFFER-SIGN: the student signs the offer letter from the email, without logging in
@@ -2649,6 +2892,13 @@ test("application dates: the Dates section corrects the offer dates; the letter 
   await expect(dates.getByTestId("application-date-difference")).toContainText("Zzchanged");
   expect(sql(`select count(*) from public.application_date_changes where application_id = '${id}'`), "nothing saved").toBe("0");
   sql(`update public.enrollment_offer_letters set variable_values = variable_values || jsonb_build_object('course.code_and_name', '${course}') where application_id = '${id}'`);
+  // OFFER-LETTER-OVERRIDES: a CRICOS code typed for this letter (the course has none): the re-made letter prints the typed value.
+  const typedCricos = sql(`select variable_values->>'course.cricos' from public.enrollment_offer_letters where application_id = '${id}'`);
+  expect(typedCricos, "the letter prints a CRICOS code").not.toBe("");
+  const letterCourse = sql(`select course_id from public.enrollment_application_courses where application_id = '${id}' order by created_at limit 1`);
+  sql(`update public.enrollment_offer_letters set manual_values = coalesce(manual_values, '[]'::jsonb) || jsonb_build_array(jsonb_build_object('key', 'course.cricos', 'label', 'CRICOS course code',
+    'value', '${typedCricos}', 'raw', '${typedCricos}', 'mode', 'letter', 'override', true)) where application_id = '${id}'`);
+  sql(`update public.cms_courses set cricos_course_code = null, cricos = '' where id = '${letterCourse}'`);
   // The correction: the letter and the signed copy made again with the new date only.
   await issued.getByTestId("application-date-save").click();
   await expect(dates.getByTestId("application-dates-log")).toContainText("Offer issued", { timeout: 90_000 });
@@ -2663,6 +2913,7 @@ test("application dates: the Dates section corrects the offer dates; the letter 
   const letter = (await pdfPages(letterBytes(id))).join(" ");
   const signed = (await pdfPages(letterBytes(id, "signed_content"))).join(" ");
   expect(letter, "the letter prints the new date").toContain(au(day(2)));
+  expect(letter, "OFFER-LETTER-OVERRIDES the re-made letter keeps the typed CRICOS code").toContain(typedCricos);
   expect(signed, "the signed copy prints the new letter date").toContain(au(day(2)));
   expect(signed, "still signed by the student").toContain("Hima G Patel");
   // The offer signing date: the signed copy made again; it cannot go before the offer was issued.
@@ -2998,4 +3249,224 @@ test("upload review: suggested folders, units per course, Show to students, live
   expect(filed()).toContain(`ZZ Assessment Instructions.pdf@ZZR1${tag}:self_assessment:student_staff:true`);
   expect(sql(`select string_agg(a.action, ',' order by a.created_at) from public.lms_resource_audit a join public.lms_resource_import_files f on f.id = a.file_id
     where f.import_id = '${job}' and a.actor = '${admin.id}' and a.action in ('hide','show','move')`)).toBe("hide,show,move");
+});
+
+// INDUCTION-STUDENTS-TAB + INDUCTION-REMINDER + NEEDS-ATTENTION-ONE (owner 2026-12-21): Inductions › Students lists everyone Awaiting induction,
+// earliest planned date first (overdue in red); Remind sends one email through the hub template and records it; a second within 24 hours
+// warns; Remind selected sends one each; Add to session opens Change date. Students › one "Needs attention" capsule with a grouped panel;
+// row chips say what to do (Start induction; Attach payment plan before Assign batch).
+test("Inductions › Students: earliest first with overdue, Remind (one hub email, logged, 24-hour warning), Remind selected, Add to session; Students › one Needs attention with groups and action chips", async ({ page }) => {
+  test.setTimeout(420_000);
+  const admin = await createAdmin("induction-students");
+  const agency = wfAgency("induction students");
+  const tag = String(Date.now()).slice(-6);
+  const course = `course-ist-e2e-${tag}`;
+  sql(`insert into public.cms_courses(id, slug, code, name, status, mode, tga_field_of_education_code, tga_anzsco_code, tga_qualification_level)
+    values ('${course}', '${course}', 'ZZS${tag}', 'ZZ E2E induction students ${tag}', 'Published', 'Face to Face', '0403', '332211', 'Certificate III')`);
+  const make = (label: string, status: string, startOffset: number, enrolStatus: string) => {
+    const id = wfApplication(agency, "submitted", `IST${tag} ${label}`);
+    sql(`set session_replication_role = replica;
+      update public.enrollment_applications set status = '${status}' where id = '${id}';
+      update public.enrollment_students set email = 'ist${tag}.${label.toLowerCase()}@example.test' where id = (select student_id from public.enrollment_applications where id = '${id}');
+      with i as (insert into public.course_intakes(course_id, start_date, label, study_load) values ('${course}', public.course_intake_today() + ${startOffset}, 'ZZ IST ${label}', 'coe') returning id)
+      insert into public.intake_enrolments(intake_id, student_id, application_id, course_id, enrolment_type, status, enrolled_on, course_start_date, planned_start_date)
+        select i.id, a.student_id, a.id, '${course}', 'CoE', '${enrolStatus}', public.course_intake_today(), public.course_intake_today() + ${startOffset}, public.course_intake_today() + ${startOffset}
+        from i, public.enrollment_applications a where a.id = '${id}';
+      set session_replication_role = origin;`);
+    return id;
+  };
+  const late = make("Late", "awaiting_induction", -5, "tentative");      // start 5 days ago: overdue
+  const booked = make("Booked", "awaiting_induction", 20, "tentative");  // in a session in 3 days
+  const later = make("Later", "awaiting_induction", 10, "tentative");    // start in 10 days, not in a session
+  const setup = make("Setup", "active", -30, "active");                  // inducted, active, no batch, no plan
+  const session = sql(`insert into public.induction_sessions(starts_at, ends_at, started_by, started_by_name, name)
+    values (((public.course_intake_today() + 3) + time '10:00') at time zone 'Australia/Melbourne', ((public.course_intake_today() + 3) + time '12:00') at time zone 'Australia/Melbourne',
+      '${admin.id}', 'E2E Admin', 'IST${tag} session') returning id`).split("\n")[0];
+  sql(`insert into public.induction_session_expected(session_id, application_id) values ('${session}', '${booked}')`);
+  const sentFor = (id: string) => sql(`select (select count(*) from public.enrollment_application_status_history where application_id = '${id}' and action_key = 'induction_reminder') || '|'
+    || (select count(*) from public.notification_deliveries where application_id = '${id}' and hub_message_id is not null) || '|'
+    || (select count(*) from public.comm_messages m join public.notification_deliveries d on d.hub_message_id = m.id where d.application_id = '${id}' and m.template_key = 'induction_reminder')`);
+
+  await page.goto("/login", { timeout: 180_000 });
+  await signInThroughTheForm(page, admin.email);
+  await expect(page).toHaveURL(/\/admin/);
+  await page.goto("/admin/lms/inductions?tab=students");
+  await expect(page.getByTestId("inductions-tab-students")).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByTestId("inductions-tab-students")).toContainText(/\d+/);
+  await page.getByTestId("induction-students-search").fill(`IST${tag}`);
+  const rows = page.getByTestId("induction-student-row");
+  await expect(rows).toHaveCount(3);
+  // earliest planned date first: overdue start, then the session in 3 days, then the start in 10 days
+  expect(await rows.evaluateAll((els) => els.map((el) => el.getAttribute("data-application")))).toEqual([late, booked, later]);
+  await expect(rows.nth(0).getByTestId("induction-student-overdue")).toHaveText("5 days overdue");
+  await expect(rows.nth(0).getByTestId("induction-student-date")).toContainText(/^Start \d{1,2} [A-Z][a-z]{2}/);
+  await expect(rows.nth(1).getByTestId("induction-student-date")).toContainText(/^Session \d{1,2} [A-Z][a-z]{2}.* · Morning/);
+  await expect(rows.nth(1).getByTestId("induction-student-session")).toContainText(`IST${tag} session`);
+  await expect(rows.nth(1).getByTestId("induction-student-session")).toContainText("Not joined yet");
+  await expect(rows.nth(2).getByTestId("induction-student-session")).toHaveText("Not in a session");
+  await expect(rows.nth(0).getByTestId("induction-student-reminded")).toHaveText("Never");
+  // filters: Overdue only, Not in a session only
+  await page.getByTestId("induction-students-overdue").click();
+  await expect(rows).toHaveCount(1);
+  await page.getByTestId("induction-students-overdue").click();
+  await page.getByTestId("induction-students-no-session").click();
+  await expect(rows).toHaveCount(2);
+  await page.getByTestId("induction-students-no-session").click();
+  await shot(page, "induction-students-tab");
+
+  // Remind one: the hub template with the session's Melbourne date and time; one email, in the hub and the student's history
+  await rows.nth(1).getByTestId("induction-student-remind").click();
+  const remind = page.getByTestId("induction-remind-drawer");
+  await expect(remind.getByTestId("induction-remind-subject")).toContainText("Reminder: your induction at");
+  await expect(remind.getByTestId("induction-remind-body")).toContainText("(Melbourne time)");
+  await expect(remind.getByTestId("induction-remind-body")).toContainText(`IST${tag} session`);
+  await expect(remind.getByTestId("induction-remind-to")).toContainText(`ist${tag}.booked@example.test`);
+  await expect(remind.getByTestId("induction-remind-recent")).toHaveCount(0);
+  await shot(page, "induction-remind-preview");
+  await remind.getByTestId("induction-remind-send").click();
+  await expect(page.getByText(`Reminder sent to IST${tag} Booked.`)).toBeVisible();
+  await expect(remind).toHaveCount(0);
+  expect(sentFor(booked)).toBe("1|1|1");
+  await expect(rows.nth(1).getByTestId("induction-student-reminded")).toHaveText("Reminded today");
+  // within 24 hours: a warning, not a block
+  await rows.nth(1).getByTestId("induction-student-remind").click();
+  await expect(remind.getByTestId("induction-remind-recent")).toHaveText(/Reminded today already – send again\?/);
+  await expect(remind.getByTestId("induction-remind-send")).toBeEnabled();
+  await expect(remind.getByTestId("induction-remind-send")).toHaveText(/Send again/);
+  await remind.getByRole("button", { name: "Cancel" }).click();
+  expect(sentFor(booked)).toBe("1|1|1");
+
+  // Remind selected: one email each
+  await rows.nth(0).getByRole("checkbox").check();
+  await rows.nth(2).getByRole("checkbox").check();
+  await page.getByTestId("induction-students-remind-selected").click();
+  await expect(remind.getByTestId("induction-remind-list").locator("li")).toHaveCount(2);
+  await expect(remind.getByTestId("induction-remind-body")).toContainText("The college will confirm your induction time.");
+  await remind.getByTestId("induction-remind-send").click();
+  await expect(page.getByText("Reminder sent to 2 students.")).toBeVisible();
+  expect(sentFor(late)).toBe("1|1|1");
+  expect(sentFor(later)).toBe("1|1|1");
+  expect(sentFor(booked)).toBe("1|1|1");
+
+  // Add to session: the Change date panel, here into the booked student's session
+  await rows.nth(2).getByTestId("induction-student-add-session").click();
+  const add = page.getByTestId("induction-student-session-drawer");
+  const panel = add.getByTestId("change-date-panel");
+  const day = sql(`select to_char(public.course_intake_today() + 3, 'YYYY-MM-DD')`);
+  await panel.getByTestId("change-date-day").fill(day);
+  await panel.getByTestId("change-date-start").fill("10:00");
+  await panel.getByTestId("change-date-end").fill("12:00");
+  await panel.getByTestId("change-date-reason").fill("E2E joins the planned session");
+  if (await panel.getByTestId("change-date-early").isVisible()) await panel.getByTestId("change-date-early-ok").check();
+  await panel.getByTestId("change-date-save").click();
+  await expect(add).toHaveCount(0);
+  await expect(rows.nth(2).getByTestId("induction-student-session")).toContainText(/IST.* session|Induction/);
+  // Open student: the record drawer over this screen
+  await rows.nth(0).getByTestId("induction-student-open").click();
+  await expect(page).toHaveURL(/\/admin\/lms\/inductions\?.*drawer=/);
+  await page.goto("/admin/lms/inductions?tab=students");
+
+  // Students: one Needs attention capsule (no separate setup capsule), grouped panel, chips in order
+  await page.goto("/admin/students?status=all");
+  await expect(page.getByTestId("filter-setup")).toHaveCount(0);
+  await page.getByTestId("filter-attention").click();
+  const groups = page.getByTestId("attention-panel");
+  await expect(groups.getByTestId("attention-group-induction")).toContainText("Start induction");
+  await expect(groups.getByTestId("attention-group-plan")).toContainText("Attach payment plan");
+  await expect(groups.getByTestId("attention-group-batch")).toContainText("Assign batch");
+  const order = await groups.locator("[data-testid^=attention-group-]").evaluateAll((els) => els.map((el) => el.getAttribute("data-testid")));
+  expect(order.slice(0, 3)).toEqual(["attention-group-induction", "attention-group-plan", "attention-group-batch"]);
+  await shot(page, "students-needs-attention-panel");
+  const planCount = Number(await groups.getByTestId("attention-group-plan").locator("span").last().innerText());
+  await groups.getByTestId("attention-group-plan").click();
+  await expect(page).toHaveURL(/attention=plan/);
+  const studentRows = page.getByTestId("students-row");
+  if (planCount <= 50) await expect(studentRows).toHaveCount(planCount);
+  await expect(page.getByTestId("filter-attention")).toContainText("Needs attention · Attach payment plan");
+  await page.getByPlaceholder(/Search/).first().fill(`IST${tag}`);
+  const mine = studentRows.filter({ hasText: `IST${tag} Setup` });
+  await expect(mine).toHaveCount(1);
+  const chips = await mine.getByTestId("students-setup").locator("button").allInnerTexts();
+  expect(chips.map((c) => c.trim())).toEqual(["Attach payment plan", "Assign batch"]);
+  await mine.getByTestId("students-setup-plan").click();
+  await expect(page).toHaveURL(/tab=fees/);
+  await page.keyboard.press("Escape");
+  await page.goto(`/admin/students?status=all&attention=batch&q=IST${tag}`);
+  await studentRows.filter({ hasText: `IST${tag} Setup` }).getByTestId("students-setup-batch").click();
+  await expect(page.getByTestId("enrol-in-batch")).toBeVisible();
+  await page.goto(`/admin/students?status=all&attention=induction&q=IST${tag}`);
+  await expect(studentRows).toHaveCount(3);
+  await expect(studentRows.first().getByTestId("students-induction-capsule")).toHaveText("Start induction");
+  await shot(page, "students-attention-chips");
+  void setup;
+});
+
+// APPROVAL-DEEP-LINK + NEEDS-ACTION-COUNT + OVERVIEW-GREETING (owner 2026-12-21): an approval on Overview opens the approval itself (row, name
+// and Open), with Approve / Reject right there; after approving: a toast, Back to Overview, the card drops to 0 and the Overview badge equals
+// "n things waiting". The approval email's link and a pasted link open the same approval; one decided by someone else says who and when.
+test("Overview approvals: row / Open open the approval itself, approve -> toast, Back to Overview, count and badge match; email link and pasted link; already handled shows who", async ({ page }) => {
+  test.setTimeout(420_000);
+  const admin = await createAdmin("approval-ceo");
+  sql(`insert into public.cms_permissions(user_id, permission) values ('${admin.id}', 'finance.ceo') on conflict do nothing`);
+  const agency = wfAgency("approval deep link");
+  const tag = String(Date.now()).slice(-6);
+  const app = wfApplication(agency, "submitted", `APR${tag} Student`);
+  const student = sql(`select student_id from public.enrollment_applications where id = '${app}'`);
+  // other CEO approvals from earlier runs would crowd the card: close them
+  sql(`update public.finance_approvals set status = 'cancelled' where status = 'pending' and role = 'ceo'`);
+  const ask = (label: string) => {
+    sql(`select public.finance_approval_request('plan_activation', gen_random_uuid(), 'approve', array['ceo'], 'More instalments: ZZ ${label} APR${tag}: 12 instalments. Reason: ZZ e2e', '/admin/students/${student}?tab=payments')`);
+    return sql(`select id from public.finance_approvals where summary like '%ZZ ${label} APR${tag}%' order by requested_at desc limit 1`);
+  };
+  const first = ask("first");
+  // the approval email links to the approval itself
+  expect(sql(`select count(*) from public.notification_deliveries where recipient_email = '${admin.email}' and body like '%/admin/students/${student}?tab=payments&approval=${first}%'`)).toBe("1");
+
+  await page.goto("/login", { timeout: 180_000 });
+  await signInThroughTheForm(page, admin.email);
+  await expect(page).toHaveURL(/\/admin/);
+  await page.goto("/admin");
+  await expect(page.getByRole("heading", { name: /^Welcome back/ })).toHaveText("Welcome back"); // the e2e login is named "E2E Admin": not a first name
+  const card = page.getByTestId("needs-item-planChangesCeo");
+  await expect(card).toHaveCount(1);
+  await expect(card.getByTestId("needs-item-profile")).toHaveText("View profile");
+  // the row (with the student's name) opens the approval over Overview
+  await card.getByTestId("needs-item-link").click();
+  await expect(page).toHaveURL(/\/admin\?.*drawer=.*approval/);
+  const drawer = page.getByTestId("approval-deep-drawer");
+  await expect(drawer.getByTestId("approval-deep-summary")).toContainText(`ZZ first APR${tag}`);
+  await expect(drawer.getByTestId("approval-deep-approve")).toBeVisible();
+  await expect(drawer.getByTestId("approval-deep-reject")).toBeDisabled(); // a reason first
+  await shot(page, "approval-deep-link");
+  await drawer.getByTestId("approval-deep-approve").click();
+  await expect(drawer.getByTestId("approval-deep-done")).toContainText("Approved");
+  await expect(page.getByText(/^Approved: /)).toBeVisible();
+  expect(sql(`select status from public.finance_approvals where id = '${first}'`)).toBe("approved");
+  await drawer.getByTestId("approval-deep-back").click();
+  await expect(page).toHaveURL(/\/admin$/);
+  await expect(page.getByTestId("needs-item-planChangesCeo")).toHaveCount(0);
+  // the Overview badge is the same number as "n things waiting"
+  const waiting = async () => { const t = await page.getByText(/^(\d+ things? waiting|All clear)$/).innerText(); return t === "All clear" ? "" : t.split(" ")[0]; };
+  const badge = async () => { const b = page.locator("nav.admin-nav a[href$='/admin'] .admin-nav-badge"); return (await b.count()) ? (await b.innerText()).trim() : ""; };
+  await expect.poll(async () => `${await badge()}=${await waiting()}`).toMatch(/^(\d*)=\1$/);
+
+  // Open on the item opens the approval too; View profile opens the plain profile
+  const second = ask("second");
+  await page.goto("/admin");
+  await page.getByTestId("needs-item-planChangesCeo").getByTestId("needs-item-open").click();
+  await expect(page.getByTestId("approval-deep-drawer").getByTestId("approval-deep-summary")).toContainText(`ZZ second APR${tag}`);
+  await page.goto("/admin");
+  await page.getByTestId("needs-item-planChangesCeo").getByTestId("needs-item-profile").click();
+  await expect(page).toHaveURL(new RegExp(`drawer=[^&]*${student}`));
+  await expect(page.getByTestId("approval-deep-drawer")).toHaveCount(0);
+  // a pasted link (or the email's) opens the same approval on its own page
+  await page.goto(`/admin/students/${student}?tab=payments&approval=${second}`);
+  await expect(page.getByTestId("approval-deep-drawer").getByTestId("approval-deep-approve")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Payments", exact: true }).first()).toHaveClass(/bg-primary-500/); // the Payments tab is the one open
+  // decided by someone else meanwhile: who and when, no buttons
+  sql(`update public.finance_approvals set status = 'approved', decided_by_name = 'ZZ Other CEO', decided_role = 'ceo', decided_at = now() where id = '${second}'`);
+  await page.goto(`/admin/students/${student}?tab=payments&approval=${second}`);
+  await expect(page.getByTestId("approval-deep-handled")).toContainText(/Already approved by ZZ Other CEO \(CEO\) on \d{2}\/\d{2}\/\d{4} \d{1,2}:\d{2} (am|pm)/);
+  await expect(page.getByTestId("approval-deep-approve")).toHaveCount(0);
+  await shot(page, "approval-already-handled");
 });

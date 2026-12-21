@@ -21,7 +21,7 @@ const ALERT = "rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text
  * basis and rate, pay schedule, hours per week when the rule needs it, and the courses they teach. Everything is
  * checked here and again by hr_admin_onboarding_pay_save; the values fill the offer letter.
  */
-export default function PayDetailsDialog({ profileId, current, courses: taught = [], onClose, onSaved, onSaveAndSend, onSent, position, inline }: {
+export default function PayDetailsDialog({ profileId, current, onClose, onSaved, onSaveAndSend, onSent, position, inline }: {
   profileId: string; current: OnboardingPayDetails; courses?: StaffOnboarding["courses"]; onClose: () => void; onSaved: (next: StaffOnboarding) => void;
   /** SAVE-AND-SEND (owner 2026-12-09): a second button that saves and then sends the offer letter. */
   onSaveAndSend?: (next: StaffOnboarding) => void;
@@ -39,8 +39,9 @@ export default function PayDetailsDialog({ profileId, current, courses: taught =
     locationId: e?.locationId || fixedLocation(current)?.id || "", managerId: e?.managerId ?? "", payBasis: p.payBasis ?? "", rate: p.rate === null || p.rate === undefined ? "" : String(p.rate),
     payScheduleId: p.payScheduleId ?? "", hoursPerWeek: p.ordinaryHoursWeek === null || p.ordinaryHoursWeek === undefined ? "" : String(p.ordinaryHoursWeek),
     award: p.award ?? "", xeroEmployeeId: p.xeroEmployeeId ?? "",
+    // OFFER-NO-COURSES (owner 2026-12-21): the offer no longer sets the courses they teach (they will come from the trainer's USI);
+    // no courseIds is sent, so the saved courses stay as they are.
   });
-  // rule-policy: technical course-trainers 2026-12-08 owner (COURSE-TRAINERS): "Courses they teach" shown on the offer details (from the certificates, TRAINER-TAE-REQUIRED). No configurable value.
   const [problems, setProblems] = useState<Partial<Record<keyof PayDetailsInput, string>>>({});
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -141,9 +142,6 @@ export default function PayDetailsDialog({ profileId, current, courses: taught =
           {weeklyHoursRequired(form.employmentType) ? <div><Field label="Hours per week" required>
             <TextInput inputMode="decimal" placeholder="38" value={form.hoursPerWeek} onChange={(ev) => patch({ hoursPerWeek: ev.target.value })} aria-invalid={Boolean(problems.hoursPerWeek)} data-testid="pay-hours" />
           </Field>{problem("hoursPerWeek")}</div> : null}
-          {/* // rule-policy: technical trainer-tae-required 2026-12-20 owner (TRAINER-TAE-REQUIRED): courses come only from the trainer's certificates; shown, not picked. No configurable value. */}
-          <div className="sm:col-span-2 text-sm" data-testid="pay-courses"><p className="text-label font-medium text-foreground-800">Courses they teach</p>
-            <p className="text-xs text-foreground-600">{(taught ?? []).filter((c) => c.status === "confirmed").map((c) => c.code).join(", ") || "None yet"}. Read from the TAE and trade certificates they upload; nobody picks them by hand.</p></div>
         </div>
         {current.schedules.length === 0 ? <p className={ALERT}>There is no active pay schedule yet. Add one under HRMS › Pay Schedules first.</p> : null}
         {current.locations.length === 0 ? <p className={ALERT}>There is no work location yet. <Link to={STAFF_LOCATIONS_PATH} className="font-semibold underline">Add one under HRMS › Locations</Link> first.</p> : null}

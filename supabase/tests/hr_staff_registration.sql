@@ -4,7 +4,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- Staff enrolment v2 (hr schema): phone normalisation, public apply, token links (hash only, expiry, replace, revoke, read-only
 -- after submit), documents and review, re-upload, offer and signature, activation (new login or existing login), My HR,
 -- rejection, retention, email outbox, privileges and the status log. Fixtures only; rolled back. Run: npx supabase test db
-select plan(712);
+select plan(706);
 
 -- ---------------------------------------------------------------- phone normalisation (same vectors as scripts/test-staff-registration.ts)
 select is(hr.phone_e164('+61 412 345 678'), '+61412345678', 'e164 with spaces');
@@ -50,7 +50,7 @@ create function pg_temp.obj(text) returns void language sql as $$ insert into st
 create function pg_temp.checked_uploads() returns void language sql as $$
   select public.record_passport_matched_document('staff-documents', o.name, c, (select d.id from hr.staff_documents d
     where d.profile_id = split_part(o.name, '/', 1)::uuid and d.category = 'Passport' and d.is_current order by d.created_at desc limit 1))
-  from storage.objects o cross join unnest(array['Passport','Academic','Driving Licence','Visa','English','English Test','English Certificate','PTE','Health Insurance','TAE']) c
+  from storage.objects o cross join unnest(array['Passport','Academic','Driving Licence','Visa','English','English Test','English Certificate','PTE','Health Insurance']) c
   where o.bucket_id = 'staff-documents' and split_part(o.name, '/', 1) ~ '^[0-9a-f-]{36}$' $$;
 create function hr.test_refresh_receipts() returns trigger language plpgsql security definer set search_path = hr, public, storage, pg_temp as $$
 begin
@@ -237,18 +237,6 @@ select is(public.hr_svc_document_for_extraction(pg_temp.h('tok-3'), (select id f
 select throws_ok($$select public.hr_svc_document_for_extraction(pg_temp.h('tok-3'), gen_random_uuid())$$, 'P0002', 'Document not found.', 'another document is not');
 -- STAFF-ONBOARD-SIMPLE (20261122023517): bank details are optional in the link wizard; the person may still save them.
 select lives_ok($$select public.hr_svc_onboarding_bank_save(pg_temp.h('tok-3'), '{"accountName":"Ann Applicant","bsb":"062-000","accountNumber":"1234 4321","bankName":"Commonwealth Bank"}')$$, 'the person saves their bank details through the link');
--- TRAINER-TAE-REQUIRED (20261220010000): a trainer's link asks for a TAE certificate and cannot be submitted without it; it is read for its codes.
-create temp table zz_tae_role as select role_type, requested_role from hr.staff_applications where profile_id = pg_temp.v('a1');
-update hr.staff_applications set role_type = 'trainer' where profile_id = pg_temp.v('a1');
-select ok((select (public.hr_svc_onboarding_open(pg_temp.h('tok-3'))->'requiredCategories') ? 'TAE'), 'TRAINER-TAE-REQUIRED: a trainer''s link lists the TAE certificate as required');
-select throws_ok($$select public.hr_svc_onboarding_submit(pg_temp.h('tok-3'))$$, '23514', 'Upload your TAE certificate.', 'TRAINER-TAE-REQUIRED: a trainer cannot submit without a TAE certificate');
-insert into storage.objects(bucket_id, name) values ('staff-documents', pg_temp.v('a1') || '/tae/t.pdf');
-select pg_temp.checked_uploads();
-select lives_ok($$select public.hr_svc_document_add(pg_temp.h('tok-3'), 'TAE', pg_temp.v('a1') || '/tae/t.pdf', 't.pdf', 'application/pdf', 10)$$, 'TRAINER-TAE-REQUIRED: the TAE certificate is uploaded through the link');
-select lives_ok($$select public.hr_staff_document_apply_extraction((select id from hr.staff_documents where storage_path = pg_temp.v('a1') || '/tae/t.pdf'), 'done', '{"training_codes":"TAE40122"}'::jsonb, null)$$, 'TRAINER-TAE-REQUIRED: the reader''s codes are recorded');
-select is((select extracted->>'tae' from hr.staff_documents where storage_path = pg_temp.v('a1') || '/tae/t.pdf'), 'TAE40122', 'TRAINER-TAE-REQUIRED: the TAE certificate is read like an academic record (TAE found)');
-update hr.staff_applications a set role_type = z.role_type, requested_role = z.requested_role from zz_tae_role z where a.profile_id = pg_temp.v('a1');
-select ok(not (public.hr_svc_onboarding_open(pg_temp.h('tok-3'))->'requiredCategories') ? 'TAE', 'TRAINER-TAE-REQUIRED: other staff are not asked for a TAE certificate');
 select lives_ok($$select public.hr_svc_onboarding_submit(pg_temp.h('tok-3'))$$, 'the applicant submits');
 select is((select status from hr.staff_profiles where id = pg_temp.v('a1')), 'documents_submitted', 'documents_submitted');
 select ok((select used_at is not null from hr.staff_invites where token_hash = pg_temp.h('tok-3')), 'the link is used');

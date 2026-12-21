@@ -31,7 +31,8 @@ async function enqueue(request: Request) {
   const { data: doc, error } = await caller.from("enrollment_application_documents").select("id, application_id, category, metadata, enrollment_applications!enrollment_application_documents_application_id_fkey(status)").eq("id", documentId).maybeSingle();
   const app = Array.isArray(doc?.enrollment_applications) ? doc?.enrollment_applications[0] : doc?.enrollment_applications;
   if (error || !doc) return reply({ ok: false, error: "Document not found or not authorised." }, 403);
-  if (app?.status !== "draft" && app?.status !== "action_required") return reply({ ok: false, error: "Extraction is only available on editable applications." }, 409);
+  // AWAITING-STUDENT-SIGNATURE-STATUS (owner 2026-12-21): a draft with the student to sign is still an unsigned draft.
+  if (app?.status !== "draft" && app?.status !== "awaiting_student_signature" && app?.status !== "action_required") return reply({ ok: false, error: "Extraction is only available on editable applications." }, 409);
   if (!(EXTRACTION_CATEGORIES as readonly string[]).includes(String(doc.category))) return reply({ ok: false, error: "This document category is not supported for extraction." }, 422);
   const { data: job, error: jobError } = await caller.rpc("portal_enqueue_document_job", { p_document_id: doc.id, p_reextract: reextract });
   if (jobError || !job) return reply({ ok: false, error: "Document saved, but extraction could not be queued. It can be retried." }, 503);

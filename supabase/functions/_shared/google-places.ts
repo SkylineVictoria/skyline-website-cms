@@ -275,3 +275,45 @@ export function placeAddressLine(place: Pick<PlaceDetails, "street" | "suburb" |
   const tail = [str(place.suburb), stateCode(place.state) || str(place.state), str(place.postcode)].filter(Boolean).join(" ");
   return [str(place.street), tail].filter(Boolean).join(", ");
 }
+
+/**
+ * HOME-ADDRESS-SEARCH (owner 2026-12-21: "home country cant we call google api for address and home country we already have from passport"):
+ * an overseas street address searched on Google Maps in one country (the student's home country). One Text Search per (debounced) search,
+ * never cached, results of another country left out; the postcode is kept as written there (not cut to 4 digits). Never throws.
+ */
+// rule-policy: technical home-address-search 2026-12-21 owner (HOME-ADDRESS-SEARCH): at most five addresses in the chosen country; no configurable value.
+export interface AbroadAddress { line: string; line2: string; suburb: string; state: string; postcode: string; country: string }
+export type AbroadOutcome = { ok: true; suggestions: AbroadAddress[] } | { ok: false; reason: "not_configured" | "unavailable" };
+const ADDRESS_FIELD_MASK = "places.formattedAddress,places.addressComponents";
+export function abroadAddress(components: PlaceAddressComponent[] | null | undefined): AbroadAddress {
+  const list = Array.isArray(components) ? components : [];
+  const long = (type: string) => str(list.find((c) => Array.isArray(c?.types) && c.types.includes(type))?.longText);
+  const parsed = parseAddressComponents(list);
+  const area = long("sublocality_level_1") || long("sublocality") || long("neighborhood");
+  // rule-policy: technical home-address-search 2026-12-21 owner (HOME-ADDRESS-SEARCH): how Google's address parts map to the form's lines; no configurable value.
+  const suburb = long("locality") || long("postal_town") || long("administrative_area_level_2") || area;
+  return { line: parsed.street || area, line2: parsed.street && area && area !== suburb ? area : "", suburb, state: long("administrative_area_level_1"),
+    postcode: long("postal_code"), country: long("country") };
+}
+export async function searchAddressesAbroad(text: string, country: string, key: string | null | undefined, request: typeof fetch = fetch,
+  timeoutMs = PLACES_TIMEOUT_MS): Promise<AbroadOutcome> {
+  const apiKey = String(key ?? "").trim();
+  if (!apiKey) return { ok: false, reason: "not_configured" };
+  const typed = str(text).slice(0, 200), where = str(country).replace(/\s+-\s+\d+$/, "").slice(0, 80);
+  if (typed.length < 3 || !where) return { ok: true, suggestions: [] };
+  try {
+    const response = await request(PLACES_SEARCH_URL, {
+      method: "POST", redirect: "error", signal: AbortSignal.timeout(timeoutMs),
+      headers: { "Content-Type": "application/json", "X-Goog-Api-Key": apiKey, "X-Goog-FieldMask": ADDRESS_FIELD_MASK },
+      body: JSON.stringify({ textQuery: `${typed}, ${where}`, languageCode: "en", pageSize: 5 }),
+    });
+    if (!response.ok) return { ok: false, reason: "unavailable" };
+    const body = await response.json() as { places?: RawPlace[] };
+    const same = (c: string) => c.toLowerCase() === where.toLowerCase();
+    const suggestions = (Array.isArray(body?.places) ? body.places : []).map((raw) => abroadAddress(raw?.addressComponents))
+      .filter((a) => (a.line || a.suburb) && (!a.country || same(a.country))).slice(0, 5);
+    return { ok: true, suggestions };
+  } catch {
+    return { ok: false, reason: "unavailable" };
+  }
+}

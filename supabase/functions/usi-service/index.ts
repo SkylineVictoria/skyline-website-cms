@@ -22,9 +22,13 @@
 // a production one only the production hosts (checkUsiConfig).
 // Never logged or returned: the keystore, the password, the MAS-ST token or proof key, identity document numbers. The token is kept in
 // memory only (per worker) until two minutes before it expires.
+// USI-TOKEN-REGION (owner 2026-12-21): the 502s of 16 / 18 / 21 Dec were HTTP 403 pages from the ATO sign-in (MAS-ST) for calls served in
+// us-east-1; the browser now always calls this function in Sydney (src/lib/usi.ts). verify / locate take fresh: true ("Search again":
+// a new ATO sign-in). A failure answers code ato_unavailable (503: the ATO is down / in maintenance) or credential_error (502: Skyline's
+// connection, "USI connection needs attention" for staff), and is recorded with that outcome; results answer not_found / mismatch.
 import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.57.4';
 import { isServiceCaller } from '../_shared/service-role.ts';
-import { createBodyWithoutDocument, faultText, redactUsiXml, UsiClient, UsiError, type Country, type UsiConfig, type UsiCreate, type VerifyResult } from '../_shared/usi/soap.ts';
+import { createBodyWithoutDocument, faultText, redactUsiXml, UsiClient, UsiError, type Country, type UsiAttemptLog, type UsiConfig, type UsiCreate, type UsiFailureKind, type VerifyResult } from '../_shared/usi/soap.ts';
 import { livesInAustralia, usiAustralianMobile, usiCountryCode, usiCreateMobile, usiDate, usiEmail, usiGender, usiInternationalAddress, usiNames,
   usiNationalAddress, usiTownOfBirth, usiVerifyInput, usiVerifySent, usiAllSentMatch, usiRegistryName, type Values } from '../_shared/usi/person.ts';
 import { usiOwnName, usiVerifyWithRetries } from '../_shared/usi/retry.ts';
@@ -57,12 +61,17 @@ let shared: UsiClient | null = null;
 let sharedTest: UsiClient | null = null;
 let tokenFetches = 0;
 const counting: typeof fetch = (input, init) => { if (String(input).includes('softwareauthorisations')) tokenFetches++; return fetch(input, init); };
-function usi(): UsiClient { shared ??= new UsiClient(config(), counting); return shared; }
+/** The Supabase region this call runs in (the ATO answers Australian callers; see src/lib/usi.ts). */
+const region = () => env('SB_REGION') || env('DENO_REGION') || null;
+// USI-TOKEN-REGION (owner 2026-12-21): every failed attempt is logged with the step (sts = ATO sign-in, usi = the USI service), HTTP status,
+// SOAP fault code / text, the first words of a non-SOAP page (digits removed), time taken and region. Never the token, key or a request.
+const logAttempt = (x: UsiAttemptLog) => console.error('usi attempt failed', JSON.stringify({ ...x, region: region() }));
+function usi(): UsiClient { shared ??= new UsiClient(config(), counting, undefined, logAttempt); return shared; }
 function testConfigured(): boolean {
   if (!env('EF_USI_TEST_CREDENTIAL_ID')) return false;
   try { new UsiClient(testConfig()); return true; } catch { return false; }
 }
-function usiTest(): UsiClient { sharedTest ??= new UsiClient(testConfig(), counting); return sharedTest; }
+function usiTest(): UsiClient { sharedTest ??= new UsiClient(testConfig(), counting, undefined, logAttempt); return sharedTest; }
 
 let countryCache: { at: number; list: Country[] } | null = null;
 async function countries(client: UsiClient): Promise<Country[]> {
@@ -81,15 +90,49 @@ function verifyOutcome(r: VerifyResult, sent?: Record<string, unknown>): Outcome
   return usiAllSentMatch({ firstName: r.firstName, familyName: r.familyName, singleName: r.singleName, dateOfBirth: r.dateOfBirth }, sent) ? 'valid' : 'mismatch';
 }
 const LOCATE: Record<string, string> = { Exact: 'exact', MultipleExact: 'multiple', NoMatch: 'no_match', SingleNoContactMatch: 'contact_mismatch', MultipleNoContactMatch: 'contact_mismatch', NoIdenticalStrongPartial: 'partial' };
-const errorCode = (e: unknown) => e instanceof UsiError ? (e.fault?.detailCode || e.fault?.subcode || e.stage) : 'internal';
+/** USI-TOKEN-REGION: ato_unavailable (the ATO / Registry is down or in maintenance) or credential_error (Skyline's own connection). */
+const failureKind = (e: unknown): UsiFailureKind | null => e instanceof UsiError ? e.kind ?? null : null;
+/** The detail kept with the check: the Registry's code, the SOAP subcode, or the step and HTTP status (e.g. sts_http_403). */
+const errorCode = (e: unknown) => !(e instanceof UsiError) ? 'internal'
+  // rule-policy: technical usi-token-region 2026-12-21 owner (USI-TOKEN-REGION): USI connection failures (HTTP status, retries, ato_unavailable / credential_error, refusals); no configurable value.
+  : (e.fault?.detailCode || e.fault?.subcode || (e.httpStatus ? `${e.step ?? e.stage}_http_${e.httpStatus}` : e.step ? `${e.step}_${e.stage}` : e.stage)).slice(0, 40);
 const errorText = (e: unknown) => e instanceof UsiError ? (faultText(e.fault) || e.message) : 'The USI service could not be reached.';
-const friendly = (e: unknown) => e instanceof UsiError && e.stage === 'config' ? 'The USI service is not set up yet. Ask SLIT to finish the USI connection.'
-  : e instanceof UsiError && e.fault?.detailCode === '2006' ? 'The identity document check (DVS) is unavailable right now. Nothing was created; try again later.'
-  : e instanceof UsiError && e.stage === 'fault' && e.fault?.detailMessage ? `The USI Registry refused the request: ${e.fault.detailMessage}`
-  // USI-TOKEN-RETRY: the ATO sign-in step (MAS-ST) said so separately; it is the usual evening failure (ATO maintenance).
-  // rule-policy: technical usi-token-retry 2026-12-18 owner (USI-TOKEN-RETRY): the message for a failed ATO sign-in; wording only, no configurable value.
-  : e instanceof UsiError && e.stage === 'token' ? 'The ATO sign-in for the USI Registry did not answer properly (often ATO maintenance). Enter the student\'s USI, or search again later.'
-  : 'The USI Registry could not be reached. Try again in a few minutes.';
+/**
+ * USI-TOKEN-REGION (owner 2026-12-21): the message for the person who ran the check. Only a real ATO outage says "often ATO maintenance";
+ * Skyline's own connection problem says "USI connection needs attention" to staff and, to a student or consultant, that we could not
+ * reach the Registry from our side (never that the ATO is in maintenance).
+ */
+// rule-policy: technical usi-token-region 2026-12-21 owner (USI-TOKEN-REGION): ATO unavailable and USI connection needs attention are told apart; wording only, no configurable value.
+const friendly = (e: unknown, role: string = 'staff') => {
+  const kind = failureKind(e), staff = role === 'staff' || role === 'automatic';
+  if (e instanceof UsiError && e.fault?.detailCode === '2006') return 'The identity document check (DVS) is unavailable right now. Nothing was created; try again later.';
+  if (kind === 'credential_error') {
+    if (!staff) return 'We couldn\'t reach the USI Registry from our side. Enter the USI by hand or try again shortly.';
+    // rule-policy: technical usi-token-region 2026-12-21 owner (USI-TOKEN-REGION): USI connection failures (HTTP status, retries, ato_unavailable / credential_error, refusals); no configurable value.
+    return e instanceof UsiError && e.stage === 'config'
+      ? 'USI connection needs attention: the USI service is not set up correctly (not ATO maintenance). An Admin needs to check the USI connection; enter the USI by hand meanwhile.'
+      : 'USI connection needs attention: the ATO refused Skyline\'s sign-in to the USI Registry (not ATO maintenance). An Admin needs to check the USI connection; enter the USI by hand meanwhile.';
+  }
+  // rule-policy: technical usi-token-region 2026-12-21 owner (USI-TOKEN-REGION): USI connection failures (HTTP status, retries, ato_unavailable / credential_error, refusals); no configurable value.
+  if (kind === 'ato_unavailable') return 'The USI Registry is not answering right now (often ATO maintenance). Enter the USI by hand, or search again in a few minutes.';
+  // rule-policy: technical usi-token-region 2026-12-21 owner (USI-TOKEN-REGION): USI connection failures (HTTP status, retries, ato_unavailable / credential_error, refusals); no configurable value.
+  if (e instanceof UsiError && e.stage === 'fault' && e.fault?.detailMessage) return `The USI Registry refused the request: ${e.fault.detailMessage}`;
+  return 'The USI check could not be finished. Try again shortly, or enter the USI by hand.';
+};
+/** The answer and the record for a failed call: the outcome is the kind (so the limits can leave it out), else error. */
+function failed(e: unknown, op: string, role: string) {
+  const kind = failureKind(e);
+  // rule-policy: technical usi-token-region 2026-12-21 owner (USI-TOKEN-REGION): USI connection failures (HTTP status, retries, ato_unavailable / credential_error, refusals); no configurable value.
+  console.error(`${op} failed`, JSON.stringify({ op, kind, code: errorCode(e), stage: e instanceof UsiError ? e.stage : 'internal', step: e instanceof UsiError ? e.step ?? null : null,
+    httpStatus: e instanceof UsiError ? e.httpStatus ?? null : null, attempts: e instanceof UsiError ? e.attempts ?? null : null, region: region() }));
+  return {
+    // rule-policy: technical usi-token-region 2026-12-21 owner (USI-TOKEN-REGION): USI connection failures (HTTP status, retries, ato_unavailable / credential_error, refusals); no configurable value.
+    status: kind === 'ato_unavailable' ? 503 : 502,
+    // rule-policy: technical usi-token-region 2026-12-21 owner (USI-TOKEN-REGION): USI connection failures (HTTP status, retries, ato_unavailable / credential_error, refusals); no configurable value.
+    body: { error: friendly(e, role), code: kind ?? (e instanceof UsiError && e.stage === 'fault' ? 'registry_error' : 'usi_unavailable') },
+    record: { outcome: kind ?? 'error', errorCode: errorCode(e), error: errorText(e) },
+  };
+}
 
 async function record(service: SupabaseClient, client: UsiClient | null, callId: number, result: Record<string, unknown>): Promise<{ withdrawn?: boolean; nameMatch?: boolean } | null> {
   const environment = client?.environment || (isProduction() ? 'production' : 'test');
@@ -150,7 +193,7 @@ async function access(caller: SupabaseClient, applicationId: string, op: 'verify
   return { grant: data as { callId: number; role: string; values: Values; usi: string | null } };
 }
 
-async function runVerify(service: SupabaseClient, client: UsiClient, callId: number, usiNumber: string, values: Values, applicationId: string) {
+async function runVerify(service: SupabaseClient, client: UsiClient, callId: number, usiNumber: string, values: Values, applicationId: string, role = 'staff') {
   const input = usiVerifyInput(values);
   if (input.problems.length) {
     await record(service, client, callId, { outcome: 'error', errorCode: 'missing_details', error: `Missing ${input.problems.join(' and ')}` });
@@ -182,9 +225,9 @@ async function runVerify(service: SupabaseClient, client: UsiClient, callId: num
     const nameMatch = match && recorded?.nameMatch ? match : null;
     return { status: 200, body: { outcome, usi: usiNumber, usiStatus: final.usiStatus, matches, sent, attempts, nameMatch, environment: client.environment } };
   } catch (e) {
-    await record(service, client, callId, { outcome: 'error', errorCode: errorCode(e), error: errorText(e) });
-    console.error('verify failed', errorCode(e));
-    return { status: 502, body: { error: friendly(e), code: 'usi_unavailable' } };
+    const f = failed(e, 'verify', role);
+    await record(service, client, callId, f.record);
+    return { status: f.status, body: f.body };
   }
 }
 
@@ -200,7 +243,8 @@ async function verifyAction(caller: SupabaseClient, service: SupabaseClient, bod
   if (blocked) return blocked;
   const { refused, grant } = await access(caller, applicationId, 'verify');
   if (refused) return refused;
-  const r = await runVerify(service, client, grant!.callId, usiNumber, grant!.values, applicationId);
+  if (body.fresh === true) client.dropToken();   // USI-TOKEN-REGION: Verify again / Search again signs in to the ATO afresh
+  const r = await runVerify(service, client, grant!.callId, usiNumber, grant!.values, applicationId, grant!.role);
   return json(r.body, r.status);
 }
 
@@ -228,7 +272,7 @@ async function bulkVerifyAction(caller: SupabaseClient, service: SupabaseClient,
       results.push({ applicationId, error: problem, code: usiNumber ? 'invalid_usi' : 'missing_usi' });
       continue;
     }
-    const r = await runVerify(service, client, grant!.callId, usiNumber, grant!.values, applicationId);
+    const r = await runVerify(service, client, grant!.callId, usiNumber, grant!.values, applicationId, grant!.role);
     results.push({ applicationId, ...r.body });
   }
   return json({ results, stopped: results.length < ids.length });
@@ -238,7 +282,7 @@ async function bulkVerifyAction(caller: SupabaseClient, service: SupabaseClient,
 async function followUpVerify(caller: SupabaseClient, service: SupabaseClient, client: UsiClient, applicationId: string, usiNumber: string) {
   const { grant } = await access(caller, applicationId, 'verify');
   if (!grant) return null;
-  const r = await runVerify(service, client, grant.callId, usiNumber, grant.values, applicationId);
+  const r = await runVerify(service, client, grant.callId, usiNumber, grant.values, applicationId, grant.role);
   return r.status === 200 ? r.body : null;
 }
 
@@ -260,6 +304,7 @@ async function locateAction(caller: SupabaseClient, service: SupabaseClient, bod
     await record(service, client, grant!.callId, { outcome: 'error', errorCode: 'missing_details', error: `Missing ${missing.join(', ')}` });
     return json({ error: `Add ${missing.join(', ')} to the application first.`, code: 'missing_details', missing }, 422);
   }
+  if (body.fresh === true) client.dropToken();   // USI-TOKEN-REGION: "Search again" signs in to the ATO afresh
   try {
     const r = await client.locate({ userReference: `skyline-${grant!.callId}`, gender: usiGender(v), ...names, dateOfBirth, townCityOfBirth: town || undefined, email: email || undefined, mobile: mobile ?? undefined });
     const outcome = LOCATE[r.result] ?? (r.errors.length ? 'error' : 'no_match');
@@ -275,13 +320,15 @@ async function locateAction(caller: SupabaseClient, service: SupabaseClient, bod
     const verified = found && !pending ? await followUpVerify(caller, service, client, applicationId, found) : null;
     const masked = !!found && pending && grant!.role === 'agent';
     const message = r.message && masked && found ? r.message.split(found).join(maskUsi(found)) : r.message;
-    return json({ outcome, usi: found && masked ? maskUsi(found) : found, pending: !!found && pending, masked, message, registryName, errors: r.errors, verified,
+    // USI-TOKEN-REGION: the result as one of the codes the screens share (not_found / mismatch; null when found or for other results).
+    const code = outcome === 'no_match' ? 'not_found' : outcome === 'contact_mismatch' || outcome === 'partial' ? 'mismatch' : null;
+    return json({ outcome, code, usi: found && masked ? maskUsi(found) : found, pending: !!found && pending, masked, message, registryName, errors: r.errors, verified,
       // What the search used, so the wizard can name what is missing (no values).
       searched: { middleName: !!names.middleName, townOfBirth: !!town, email: !!email, mobile: !!mobile }, environment: client.environment });
   } catch (e) {
-    await record(service, client, grant!.callId, { outcome: 'error', errorCode: errorCode(e), error: errorText(e) });
-    console.error('locate failed', errorCode(e));
-    return json({ error: friendly(e), code: 'usi_unavailable' }, 502);
+    const f = failed(e, 'locate', grant!.role);
+    await record(service, client, grant!.callId, f.record);
+    return json(f.body, f.status);
   }
 }
 
@@ -333,9 +380,9 @@ async function createAction(caller: SupabaseClient, service: SupabaseClient, bod
     return json({ outcome: created ? 'created' : 'failure', usi: created, identityDocumentVerified: r.identityDocumentVerified, errors: r.errors, verified,
       documentType: usiDocument(type)?.label, environment: client.environment }, created ? 200 : 422);
   } catch (e) {
-    await record(service, client, callId, { outcome: 'error', documentType: type, errorCode: errorCode(e), error: errorText(e) });
-    console.error('create failed', errorCode(e));
-    return json({ error: friendly(e), code: 'usi_unavailable' }, 502);
+    const f = failed(e, 'create', grant!.role);
+    await record(service, client, callId, { ...f.record, documentType: type });
+    return json(f.body, f.status);
   }
 }
 
@@ -354,7 +401,7 @@ async function reverify(service: SupabaseClient) {
       tally[problem.code] = (tally[problem.code] ?? 0) + 1;
       continue;
     }
-    const r = await runVerify(service, registryFor(isTest === true), w.callId, w.usi, w.values, w.applicationId);
+    const r = await runVerify(service, registryFor(isTest === true), w.callId, w.usi, w.values, w.applicationId, 'automatic');
     const key = r.status === 200 ? String((r.body as { outcome: string }).outcome) : 'error';
     tally[key] = (tally[key] ?? 0) + 1;
   }
@@ -523,15 +570,15 @@ Deno.serve(async (req: Request) => {
   if (isServiceCaller(authorization, serviceKey, url)) {
     if (action === 'status') {
       const { cfg, configured, problem } = configStatus();
-      return json({ configured, problem, environment: cfg.environment || null, orgCode: cfg.orgCode || null, tokenCached: shared?.tokenCached ?? false, tokenFetches });
+      return json({ configured, problem, environment: cfg.environment || null, orgCode: cfg.orgCode || null, tokenCached: shared?.tokenCached ?? false, tokenFetches, region: region() });
     }
     try {
       if (action === 'reverify') return await reverify(service);
       if (action === 'selftest') return await selftest();
       if (action === 'smoke') return await smoke(body);
     } catch (e) {
-      console.error('service action failed', errorCode(e));
-      return json({ error: friendly(e), code: errorCode(e) }, 500);
+      const f = failed(e, `service ${action}`, 'staff');
+      return json({ ...f.body, detail: errorCode(e) }, 500);
     }
     return json({ error: 'Unknown action' }, 400);
   }
@@ -576,8 +623,9 @@ Deno.serve(async (req: Request) => {
     if (action === 'create') return await createAction(caller, service, body);
     if (action === 'countries') return json({ countries: (await countries(usi())).filter((c) => c.current).map((c) => ({ code: c.code, name: c.name })) });
   } catch (e) {
-    console.error('usi action failed', action, errorCode(e));
-    return json({ error: friendly(e), code: errorCode(e) }, e instanceof UsiError && e.stage === 'config' ? 503 : 502);
+    const f = failed(e, action || 'usi action', 'student');
+    // rule-policy: technical usi-token-region 2026-12-21 owner (USI-TOKEN-REGION): USI connection failures (HTTP status, retries, ato_unavailable / credential_error, refusals); no configurable value.
+    return json(f.body, e instanceof UsiError && e.stage === 'config' ? 503 : f.status);
   }
   return json({ error: 'Unknown action' }, 400);
 });

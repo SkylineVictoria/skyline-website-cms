@@ -13,7 +13,8 @@ import {
   type ApplicationCourse, type CoursePlanChoice, type LetterTemplate, type LetterValues, type OfferDepositInput,
 } from "@/lib/offerLetters";
 import {
-  baseKey, conditionsText, courseIndexOf, formatTyped, isOrientationKey, letterKeys, missingDetails, offerDetailBlocks, orientationError, withChargeValues, withCourseValues,
+  baseKey, conditionsText, courseIndexOf, formatTyped, isOrientationKey, letterKeys, missingDetails, offerDetailBlocks, offerDetailTypable, orientationError, overrideError, overrideFill,
+  overrideRaw, withChargeValues, withCourseValues,
   type LetterValue, type LetterVariable, type ManualFill, type MissingDetail,
 } from "../../../../supabase/functions/_shared/letter-variables";
 import { formatMoney } from "@/lib/signingApi";
@@ -77,6 +78,8 @@ export default function OfferLetterDrawer({ application, onClose, onSent, review
   const [values, setValues] = useState<LetterValues | null>(null);
   const [orientation, setOrientation] = useState<string | null>(null);
   const [orientationServerError, setOrientationServerError] = useState("");
+  // OFFER-LETTER-OVERRIDES: what staff typed for the course values the source does not have (key -> text), for this letter only.
+  const [typed, setTyped] = useState<Record<string, string>>({});
   const [bodyEdit, setBodyEdit] = useState<string | null>(null);
   const [letter, setLetter] = useState<BuiltLetter | null>(null);
   const [showCheck, setShowCheck] = useState(false);
@@ -158,6 +161,11 @@ export default function OfferLetterDrawer({ application, onClose, onSent, review
   const missing = useMemo(() => (registry && values ? missingDetails(usedHtml, registry, flat).filter((m) => !isOrientationKey(m.key)) : []), [registry, values, usedHtml, flat]);
   const blocking = missing.filter(offerDetailBlocks);
   const blankOptional = missing.filter((m) => !offerDetailBlocks(m));
+  // OFFER-LETTER-OVERRIDES (owner 2026-12-21): a course / intake / fee value the source does not have is typed here for this letter only;
+  // a student / application value keeps its rule (fixed where it comes from).
+  // rule-policy: technical offer-letter-overrides 2026-12-21 owner (OFFER-LETTER-OVERRIDES): missing course values typed for one letter; fixed, no configurable value.
+  const typable = blocking.filter(offerDetailTypable);
+  const fixedBlocking = blocking.filter((m) => !offerDetailTypable(m));
 
   // The orientation date: the one input (prefilled from the course's fee setup when it has one).
   const orientationKeys = usedKeys.filter(isOrientationKey);
@@ -168,9 +176,6 @@ export default function OfferLetterDrawer({ application, onClose, onSent, review
   const orientationShownError = orientationServerError || (orientation !== null || sourceOrientation ? orientationProblem : "");
   const orientationFills: ManualFill[] = orientationKeys.length && orientationIso && !orientationProblem
     ? orientationKeys.map((key) => ({ key, value: formatTyped({ format: "date" }, orientationIso, dateFormat), raw: orientationIso, mode: "letter" })) : [];
-  // The preview prints an optional detail the source does not have as blank (the database does the same).
-  const previewManual: ManualFill[] = useMemo(() => [...orientationFills, ...blankOptional.map((m): ManualFill => ({ key: m.key, value: "", mode: "blank" }))],
-    [JSON.stringify(orientationFills), JSON.stringify(blankOptional.map((m) => m.key))]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const inCms = typeof window !== "undefined" && window.location.pathname.startsWith("/admin");
   const courseIdFor = (key: string): string => {
@@ -203,8 +208,23 @@ export default function OfferLetterDrawer({ application, onClose, onSent, review
       deposit: centsOf(course, "fees.deposit"), plan: course["fees.payment_plan"] && !course["fees.payment_plan"].missing ? course["fees.payment_plan"].value : "",
     }));
   }, [values, flat]);
-  const depositCents = feeCourses.some((c) => c.deposit != null) ? feeCourses.reduce((s, c) => s + (c.deposit ?? 0), 0) : rawCents("fees.deposit");
+  const sourceDepositCents = feeCourses.some((c) => c.deposit != null) ? feeCourses.reduce((s, c) => s + (c.deposit ?? 0), 0) : rawCents("fees.deposit");
+  // OFFER-LETTER-OVERRIDES: no initial fees in the course: the amount is typed for this letter (Missing details), the student pays it.
+  const depositVariable = byKey.get("fees.deposit");
+  const depositTyped = sourceDepositCents == null && depositVariable && template && values && registry && !typable.some((m) => m.key === "fees.deposit")
+    ? [{ key: "fees.deposit", variable: depositVariable, value: undefined, label: depositVariable.label } as MissingDetail] : [];
+  const typeList = [...typable, ...depositTyped];
+  const typedError = (m: MissingDetail) => overrideError(m.variable, m.key, typed[m.key] ?? "");
+  const overrideFills: ManualFill[] = typeList.filter((m) => !typedError(m)).map((m) => overrideFill(m.variable, m.key, typed[m.key] ?? "", dateFormat));
+  const typedDeposit = typeList.some((m) => m.key === "fees.deposit") && !typedError(typeList.find((m) => m.key === "fees.deposit")!)
+    ? Math.round(Number(overrideRaw({ format: "money" }, "fees.deposit", typed["fees.deposit"] ?? "")) * 100) : null;
+  const depositCents = sourceDepositCents ?? typedDeposit;
   const depositOk = depositCents != null && depositCents >= 50;
+  const typedMissing = typeList.filter((m) => typedError(m)).length;
+  const courseLink = typeList.map((m) => courseIdFor(m.key)).find(Boolean) || values?.context.courseId || "";
+  // The preview prints an optional detail the source does not have as blank (the database does the same).
+  const previewManual: ManualFill[] = useMemo(() => [...orientationFills, ...overrideFills, ...blankOptional.map((m): ManualFill => ({ key: m.key, value: "", mode: "blank" }))],
+    [JSON.stringify(orientationFills), JSON.stringify(overrideFills), JSON.stringify(blankOptional.map((m) => m.key))]); // eslint-disable-line react-hooks/exhaustive-deps
   const depositInput = (): OfferDepositInput | null => (depositOk ? { amount: depositCents! / 100, currency: "AUD", description: "Initial fees (enrolment and material)" } : null);
 
 
@@ -232,7 +252,7 @@ export default function OfferLetterDrawer({ application, onClose, onSent, review
   const needsOverride = mismatch || reviewIssues > 0;
   const fileName = `Offer letter ${application.reference || application.studentName}.pdf`.replace(/[\\/:*?"<>|]+/g, " ");
   // rule-policy: technical offer-tuition-slug 2026-12-17 owner (OFFER-TUITION-SLUG): a course that cannot be found blocks Send; no configurable value.
-  const templateReady = Boolean(template && letter && values && registry) && blocking.length === 0 && !orientationProblem && depositOk && conditionsDraft === null;
+  const templateReady = Boolean(template && letter && values && registry) && fixedBlocking.length === 0 && typedMissing === 0 && !orientationProblem && depositOk && conditionsDraft === null;
   const ready = Boolean(recipient?.email) && (!needsOverride || override.trim().length > 0) && !busy && (mode === "template" ? templateReady : Boolean(file));
 
   const send = async (overrideReason?: string) => {
@@ -245,7 +265,7 @@ export default function OfferLetterDrawer({ application, onClose, onSent, review
         issued = { id: (await issueOfferLetter({ applicationId: application.id, source: "upload", fileName: file.name, contentBase64: toBase64(bytes), templateId: null, message: message.trim(), overrideNote: needsOverride ? override.trim() : "", overrideReason })).id, bytes };
       } else if (template && letter) {
         issued = { id: (await issueTemplateLetter({ applicationId: application.id, templateId: template.id, templateVersion: template.version, fileName, contentBase64: toBase64(letter.bytes),
-          manual: orientationFills, conditions, message: message.trim(), overrideNote: needsOverride ? override.trim() : "", payment: depositInput(), overrideReason })).id, bytes: letter.bytes, placed: letter.placed };
+          manual: [...orientationFills, ...overrideFills], conditions, message: message.trim(), overrideNote: needsOverride ? override.trim() : "", payment: depositInput(), overrideReason })).id, bytes: letter.bytes, placed: letter.placed };
       }
       if (ccOn) await sendCc(application.id, "offer_letter_issued", cc);
       // The student signs online: where (initials, signature, date) is read from the letter and stored before the email goes
@@ -261,7 +281,7 @@ export default function OfferLetterDrawer({ application, onClose, onSent, review
       setBusy("");
     }
   };
-  const waiting = blocking.length + (orientationProblem ? 1 : 0) + (depositOk || blocking.some((b) => b.key === "fees.deposit") ? 0 : 1);
+  const waiting = fixedBlocking.length + typedMissing + (orientationProblem ? 1 : 0) + (depositOk || typeList.some((b) => b.key === "fees.deposit") ? 0 : 1);
   // rule-policy: technical offer-tuition-slug 2026-12-17 owner (OFFER-TUITION-SLUG): a course that cannot be found blocks Send; no configurable value.
   const sendLabel = mode === "template" && waiting ? `Send (${waiting} ${waiting === 1 ? "detail" : "details"} missing)` : "Send offer letter";
 
@@ -289,6 +309,42 @@ export default function OfferLetterDrawer({ application, onClose, onSent, review
           </section>
         ) : null}
         <div className="space-y-4">
+          {mode === "template" && template && registry && values && typeList.length ? (
+            <section className="rounded-lg border border-amber-300 bg-amber-50/60 p-3" data-testid="offer-typed" aria-label="Missing details for this offer letter">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm font-semibold text-foreground-950">Missing details for this offer letter <span className="ml-1 rounded-full bg-amber-200 px-2 py-0.5 text-xs text-amber-950" data-testid="offer-typed-count">{typeList.length}</span></p>
+                <button type="button" onClick={reloadValues} className="text-xs font-medium text-foreground-700 underline underline-offset-2" data-testid="offer-typed-refresh">Refresh</button>
+              </div>
+              <div className="mt-2 space-y-2.5">
+                {typeList.map((m) => {
+                  const id = `offer-typed-${m.key.replace(/[^a-z0-9]+/gi, "-")}`;
+                  const err = typed[m.key] !== undefined ? typedError(m) : "";
+                  const label = m.key === "fees.deposit" && depositTyped.length ? "Initial fees (enrolment + material) the student pays after signing" : m.label;
+                  const common = { id, "aria-invalid": Boolean(err), "data-testid": "offer-typed-input", "data-key": m.key,
+                    className: `${INPUT} ${err ? "border-red-400 focus:border-red-500 focus:ring-red-300/40" : ""}` };
+                  const set = (v: string) => setTyped((p) => ({ ...p, [m.key]: v }));
+                  return (
+                    <div key={m.key} data-testid="offer-typed-item" data-key={m.key}>
+                      <label htmlFor={id} className={`${FORM_LABEL} mb-1 block`}>{label} <span className="text-red-600" aria-hidden="true">*</span></label>
+                      {m.variable.format === "date"
+                        ? <DatePicker type="date" value={typed[m.key] ?? ""} onChange={(e) => set(e.target.value)} {...common} />
+                        : m.variable.format === "money"
+                          ? <div className="relative"><span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-foreground-500">$</span>
+                              <input type="text" inputMode="decimal" placeholder="0.00" value={typed[m.key] ?? ""} onChange={(e) => set(e.target.value)} {...common} className={`${common.className} pl-6`} /></div>
+                          : m.variable.format === "multiline"
+                            ? <textarea rows={3} maxLength={2000} value={typed[m.key] ?? ""} onChange={(e) => set(e.target.value)} {...common} />
+                            : <input type="text" maxLength={baseKey(m.key) === "course.cricos" ? 7 : 200} placeholder={baseKey(m.key) === "course.cricos" ? "e.g. 112739C" : ""} value={typed[m.key] ?? ""}
+                                onChange={(e) => set(baseKey(m.key) === "course.cricos" ? e.target.value.toUpperCase() : e.target.value)} {...common} />}
+                      {err ? <p className="mt-1 text-xs text-red-700" role="alert" data-testid="offer-typed-error">{err}</p> : null}
+                    </div>
+                  );
+                })}
+              </div>
+              {/* // rule-policy: technical offer-letter-overrides 2026-12-21 owner (OFFER-LETTER-OVERRIDES): display text only; no configurable value. */}
+              <p className="mt-2 text-xs text-foreground-500" data-testid="offer-typed-note">These values are used for this offer letter only. Add them to the course to fill automatically next time.
+                {inCms && courseLink ? <> <a href={`/admin/lms/courses?course=${encodeURIComponent(courseLink)}`} target="_blank" rel="noopener noreferrer" className="font-medium text-primary-700 underline underline-offset-2" data-testid="offer-typed-course">Open the course in a new tab</a></> : null}</p>
+            </section>
+          ) : null}
           <div className="rounded-lg border border-background-200 bg-background-100/60 px-3 py-2.5" data-testid="offer-recipient">
             <p className={FORM_LABEL}>Sends to</p>
             {recipient ? (
@@ -356,15 +412,15 @@ export default function OfferLetterDrawer({ application, onClose, onSent, review
                 </div>
               ) : null}
 
-              {template && registry && values && blocking.length ? (
+              {template && registry && values && fixedBlocking.length ? (
                 <section className="rounded-lg border border-amber-300 bg-amber-50/60 p-3" data-testid="offer-missing" aria-label="Missing in the system">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="text-sm font-semibold text-foreground-950">Missing in the system <span className="ml-1 rounded-full bg-amber-200 px-2 py-0.5 text-xs text-amber-950" data-testid="offer-missing-count">{blocking.length}</span></p>
+                    <p className="text-sm font-semibold text-foreground-950">Missing in the system <span className="ml-1 rounded-full bg-amber-200 px-2 py-0.5 text-xs text-amber-950" data-testid="offer-missing-count">{fixedBlocking.length}</span></p>
                     <button type="button" onClick={reloadValues} className="text-xs font-medium text-foreground-700 underline underline-offset-2" data-testid="offer-missing-refresh">Refresh</button>
                   </div>
                   <p className="mb-2 mt-0.5 text-xs text-foreground-700">Fill these where they come from; they cannot be typed in here. Send stays disabled until they are there.</p>
                   <ul className="space-y-1.5">
-                    {blocking.map((detail) => {
+                    {fixedBlocking.map((detail) => {
                       const at = fixAt(detail);
                       return (
                         <li key={detail.key} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 rounded-md border border-amber-200 bg-background-50 px-2.5 py-1.5 text-sm" data-testid="offer-missing-item" data-key={detail.key}>

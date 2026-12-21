@@ -9,9 +9,6 @@ export type CtStatus = "suggested" | "confirmed" | "removed";
 export type CtSource = "axcelerate" | "skyline" | "manual" | "onboarding";
 export interface CourseTrainer { staffId: string; name: string; email: string | null; staffStatus: string | null; status: CtStatus; isMain: boolean; classesTaught: number; lastTaught: string | null; source: CtSource }
 export interface StaffCourse { courseId: string; code: string; title: string; status: CtStatus; isMain: boolean; classesTaught: number; lastTaught: string | null; source: CtSource }
-// TRAINER-TAE-REQUIRED (owner 2026-12-20): a trainer's courses come only from the certificates they upload; nobody picks them by hand.
-// rule-policy: technical trainer-tae-required 2026-12-20 owner (TRAINER-TAE-REQUIRED): wording; no configurable value.
-export const NO_CERT_COURSES = "No courses found on their certificates yet. Send them the documents link to upload their TAE and trade certificates; the courses are added when they are read.";
 export interface CourseReview { courseId: string; code: string; title: string; confirmed: number; suggested: number }
 
 async function call<T>(fn: string, args?: Record<string, unknown>): Promise<T> {
@@ -23,6 +20,9 @@ export const courseTrainersList = (course: string) => call<{ courseId: string; t
 export const courseTrainersSet = (course: string, staff: string, status: "confirmed" | "removed" | null, main: boolean | null = null) =>
   call<{ courseId: string; trainers: CourseTrainer[] }>("course_trainers_set", { p_course: course, p_staff: staff, p_status: status, p_main: main }).then((r) => r?.trainers ?? []);
 export const courseTrainersReview = () => call<CourseReview[]>("course_trainers_review").then((r) => r ?? []);
+/** TRAINER-COURSES-ON-COURSE-ADD: the qualifications read from the person's documents, with the Skyline course each matches. */
+export interface HeldQualifications { tae: string | null; units: number; qualifications: { code: string; courseId: string | null; courseTitle: string | null; linked: CtStatus | null }[] }
+export const staffHeldQualifications = (staff: string) => call<HeldQualifications>("staff_held_qualifications", { p_staff: staff });
 export const staffCoursesGet = (staff: string) => call<StaffCourse[]>("staff_courses_get", { p_staff: staff }).then((r) => r ?? []);
 export const staffCoursesSet = (staff: string, courses: string[], source: "manual" | "onboarding" = "manual") =>
   call<StaffCourse[]>("staff_courses_set", { p_staff: staff, p_courses: courses, p_source: source }).then((r) => r ?? []);

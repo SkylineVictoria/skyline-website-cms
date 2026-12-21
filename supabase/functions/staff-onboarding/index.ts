@@ -118,20 +118,17 @@ Deno.serve(async (req) => {
         return data ? new Uint8Array(await data.arrayBuffer()) : null;
       },
     });
-  // STAFF-CODES-OWN-REQUEST (owner 2026-12-21): an academic record's codes are read in the extract call itself and its outcome recorded.
-  const readCodesNow = async (doc: DocumentToRead) => {
-    const port = portFor(doc);
-    await runStaffCodesReading(doc, readTrainingCodes, port)
-      .catch(async () => { try { await port.apply("failed", {}, "Reading the document stopped unexpectedly. Try again or enter your details yourself."); } catch { /* stays pending */ } });
-  };
-  const scheduleExtraction = (doc: DocumentToRead) => {
+  // STAFF-CODES-OWN-REQUEST / STAFF-READ-IN-REQUEST (owner 2026-12-21): a document is read in the extract call itself and its
+  // outcome (done or failed) recorded before the call answers; background reading could outlast the function.
+  const readTask = (doc: DocumentToRead) => {
     const codesOnly = doc.category === STAFF_CODES_CATEGORY;
     const selection = codesOnly ? { provider: null } : createDocumentExtractionProvider(providerConfig, { category: STAFF_READER_CATEGORY[doc.category], fetch: fetchForReader });
     const port = portFor(doc);
-    const task = (codesOnly ? runStaffCodesReading(doc, readTrainingCodes, port) : runStaffExtraction(doc, selection.provider, port, AbortSignal.timeout(110_000)))
+    return (codesOnly ? runStaffCodesReading(doc, readTrainingCodes, port) : runStaffExtraction(doc, selection.provider, port, AbortSignal.timeout(110_000)))
       .catch(async () => { try { await port.apply("failed", {}, "Reading the document stopped unexpectedly. Try again or enter your details yourself."); } catch { /* stays pending */ } });
-    EdgeRuntime.waitUntil(task);
   };
+  const readNow = async (doc: DocumentToRead) => { await readTask(doc); };
+  const scheduleExtraction = (doc: DocumentToRead) => { EdgeRuntime.waitUntil(readTask(doc)); };
 
   const userAgent = req.headers.get("user-agent");
   const result = await handleOnboarding({ action, token, ip, userAgent, fields, file, session }, {
@@ -151,7 +148,7 @@ Deno.serve(async (req) => {
     checkOwnership: async (document, owner) => { const result = await staffOwnership(document, owner); if (result.ok) readFirstName = result.passportFirstName; return result; },
     recordCategory: (path, category, passportId) => recordDocumentCategory(admin, "staff-documents", path, category, passportId, readFirstName),
     scheduleExtraction,
-    readCodesNow,
+    readNow,
     hash: sha256,
     newId: () => crypto.randomUUID(),
     download: async (path) => { const { data } = await bucket.download(path); return data ? new Uint8Array(await data.arrayBuffer()) : null; },

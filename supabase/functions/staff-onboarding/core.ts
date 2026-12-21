@@ -5,7 +5,7 @@ import type { CheckDocumentOwnership } from "../_shared/document-ownership.ts";
 // call (hr_svc_* functions, service role only): unknown, expired, revoked or replaced links all get one neutral answer, and a
 // link that was used (submitted) is read-only. Files pass through this function: type and size are checked by content before
 // anything is stored, and the database says whether this link may upload that document type BEFORE the file is written.
-import { STAFF_CODES_CATEGORY, staffDocumentIsRead } from "./reader.ts";
+import { staffDocumentIsRead } from "./reader.ts";
 import { OFFER_CONSENT, type Signature } from "../_shared/offer-rules.ts";
 import { DOCUMENT_LIMITS, DOCUMENT_MAX_BYTES, DOCUMENT_MIME, bankDigits, bankProblems, documentFileProblem, sniffDocumentKind, type DocumentLimits } from "../_shared/validation/person.ts";
 import { EMPTY_STAFF_DETAILS, STAFF_FIELDS, normalizeStaffField, staffProblems, type StaffDetails, type StaffField, type StaffTextField } from "../_shared/validation/staff-onboarding.ts";
@@ -71,7 +71,7 @@ export interface OnboardingDeps {
   recordCategory(path: string, category: string, passportId: string | null): Promise<boolean>;
   scheduleExtraction(doc: DocumentToRead): void;
   /** STAFF-CODES-OWN-REQUEST: reads an academic record's training codes and waits for the outcome (the extract call's own time budget). */
-  readCodesNow?(doc: DocumentToRead): Promise<void>;
+  readNow?(doc: DocumentToRead): Promise<void>;
   hash(value: string): Promise<string>;
   newId(): string;
   /** Offer signing: the stored file, its sha256, and the signature page added with pdf-lib. */
@@ -404,8 +404,9 @@ async function handleLink(action: OnboardingAction, req: OnboardingRequest, deps
       const doc = data as DocumentToRead;
       // STAFF-CODES-OWN-REQUEST (owner 2026-12-21): an academic record is read here, in this request, and the outcome (done or failed) is
       // recorded before it answers; reading it in the upload's background could outlast the function and leave it "processing".
-      if (doc.category === STAFF_CODES_CATEGORY && deps.readCodesNow) await deps.readCodesNow(doc);
-      else if (staffDocumentIsRead(doc.category)) deps.scheduleExtraction(doc);
+      // STAFF-READ-IN-REQUEST (owner 2026-12-21: a driving licence stayed "Almost there"): every read document is read in this
+      // request too, not only academic records, so a reading always ends as done or failed.
+      if (staffDocumentIsRead(doc.category)) { if (deps.readNow) await deps.readNow(doc); else deps.scheduleExtraction(doc); }
       return view("hr_svc_onboarding_open");
     }
     case "classify": {
@@ -468,7 +469,7 @@ async function handleLink(action: OnboardingAction, req: OnboardingRequest, deps
       const result = added.data as { id: string; replacedPaths?: string[]; view?: unknown };
       if (result.replacedPaths?.length) await deps.remove(result.replacedPaths);
       // STAFF-CODES-OWN-REQUEST: an academic record waits for the page's extract call (its own request); the others are read in the background as before.
-      if (staffDocumentIsRead(category) && !(category === STAFF_CODES_CATEGORY && deps.readCodesNow)) deps.scheduleExtraction({ id: result.id, category, filename: safeDocumentName(file.name), mimeType: kind.mime, storagePath: path });
+      if (staffDocumentIsRead(category) && !deps.readNow) deps.scheduleExtraction({ id: result.id, category, filename: safeDocumentName(file.name), mimeType: kind.mime, storagePath: path });
       return { status: 200, body: { view: result.view, id: result.id } };
     }
   }

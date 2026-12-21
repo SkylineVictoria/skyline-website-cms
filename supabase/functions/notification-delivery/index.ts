@@ -111,6 +111,13 @@ async function worker(authorization: string) {
       const letter = data as Record<string, unknown>;
       return { fileName: String(letter.fileName ?? "Offer letter.pdf"), sizeBytes: Number(letter.sizeBytes ?? 0), contentBase64: String(letter.contentBase64 ?? "") };
     },
+    qualificationDocument: async (d) => {
+      const { data, error } = await admin.rpc("notification_delivery_qualification_document", { p_id: d.id, p_lease: d.leaseToken });
+      if (error) throw new Error("qualification document");
+      if (!data || typeof data !== "object") return null;
+      const doc = data as Record<string, unknown>;
+      return { fileName: String(doc.fileName ?? "Document.pdf"), sizeBytes: Number(doc.sizeBytes ?? 0), contentBase64: String(doc.contentBase64 ?? "") };
+    },
     scholarshipLetter: async (d) => {
       const { data, error } = await admin.rpc("notification_delivery_scholarship_letter", { p_id: d.id, p_lease: d.leaseToken });
       if (error) throw new Error("scholarship letter");

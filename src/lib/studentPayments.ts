@@ -175,7 +175,8 @@ export const saveDraft = (planId: string, rows: PlanRowInput[], upfrontChoice?: 
 export const excludeRows = (planId: string, ids: string[], reason: string) => admin<StaffPlan>("exclude", { planId, ids, reason });
 export const restoreRows = (planId: string, ids: string[]) => admin<StaffPlan>("restore", { planId, ids });
 export const writeNote = (target: { planId: string } | { instalmentId: string }, note: string) => admin<StaffPlan>("note", { ...target, note });
-export const activatePlan = (planId: string) => admin<StaffPlan>("activate", { planId });
+/** INDUCTION-SETUP-COMPLETE: pdfEmail = the plan's PDF is stored and (when ticked) sent by sendPaymentPlanPdf instead of the plain confirmation email. */
+export const activatePlan = (planId: string, pdfEmail = false) => admin<StaffPlan>("activate", { planId, pdfEmail });
 /** PLAN-QUAL-END: an Admin asks the RTO Manager to approve a draft that ends after the Qualification end (the approval activates it). */
 export const requestActivation = (planId: string, ask?: { type: ChangeType | ""; reason: string; evidence: string }) =>
   admin<StaffPlan>("request_activation", { planId, type: ask?.type || null, reason: ask?.reason ?? null, evidence: ask?.evidence || null });

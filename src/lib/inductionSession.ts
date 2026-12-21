@@ -3,9 +3,9 @@
 // induction_session_confirm, migration 20261209320000_induction_sessions); these only choose what to show.
 
 /** What the student's "Complete your induction" card shows. */
-export type InductionCardState = "campus" | "sign" | "waiting" | "not_present" | "done" | "none";
+export type InductionCardState = "campus" | "sign" | "waiting" | "setup" | "not_present" | "done" | "none";
 
-export interface InductionCardRow { todo: boolean; waiting?: boolean; done: boolean; notPresent?: string | null }
+export interface InductionCardRow { todo: boolean; waiting?: boolean; done: boolean; notPresent?: string | null; setupPending?: boolean }
 export interface SessionPass { applicationId: string; sessionId: string; pass: string; endsAt: string; campus?: string | null; room?: string | null }
 
 /**
@@ -14,6 +14,8 @@ export interface SessionPass { applicationId: string; sessionId: string; pass: s
  */
 export function inductionCardState(row: InductionCardRow, pass: SessionPass | null, now: Date = new Date()): InductionCardState {
   if (row.done) return "done";
+  // INDUCTION-SETUP-COMPLETE (owner 2026-12-21): signed, SLIT is finishing the payment plan and the training plan
+  if (row.setupPending) return "setup";
   if (row.waiting) return row.notPresent ? "not_present" : "waiting";
   if (!row.todo) return "none";
   return pass && new Date(pass.endsAt).getTime() > now.getTime() ? "sign" : "campus";
@@ -24,6 +26,7 @@ export const NOT_STARTED_MESSAGE = "Your induction opens when staff start your s
 export const CAMPUS_MESSAGE = "Inductions are completed on campus. Scan the QR code on the screen during your induction session.";
 export const WAITING_MESSAGE = "Thanks. Please wait while staff confirm your attendance.";
 export const DONE_MESSAGE = "Your induction is complete.";
+export const SETUP_MESSAGE = "Thanks, your induction is signed. SLIT is finishing your payment plan and training plan; you will get them by email, and your induction is complete once both are ready.";
 
 /** The address the session QR opens: the student portal with the session and its current token. */
 export function sessionQrUrl(origin: string, sessionId: string, token: string): string {
@@ -179,11 +182,13 @@ export function daysToStartLabel(days: number | null | undefined): string {
 }
 
 /** The status line on the application / student drawers. */
-export interface InductionStatusRow { state: "awaiting" | "signed" | "inducted" | null; inductedOn?: string | null; by?: string | null; campus?: string | null; note?: string | null }
+export interface InductionStatusRow { state: "awaiting" | "signed" | "setup_pending" | "inducted" | null; inductedOn?: string | null; by?: string | null; campus?: string | null; note?: string | null }
 export function inductionStatusLine(row: InductionStatusRow, formatDate: (iso: string) => string): string {
   if (row.state === "inducted") {
     return `Inducted ${row.inductedOn ? formatDate(row.inductedOn) : ""}${row.by ? ` by ${row.by}` : ""}${row.campus ? ` (${row.campus})` : ""}`.replace(/\s+/g, " ").trim();
   }
+  // INDUCTION-SETUP-COMPLETE (owner 2026-12-21): signed, waiting for the payment plan and the training plan
+  if (row.state === "setup_pending") return "Signed – setup pending";
   if (row.state === "signed") return row.note ? `Signed, not confirmed: ${row.note}` : "Signed, awaiting staff confirmation";
   if (row.state === "awaiting") return "Awaiting induction";
   return "";

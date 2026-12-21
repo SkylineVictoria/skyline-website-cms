@@ -113,7 +113,8 @@ export function creditNoteHtml(note: CreditNoteRecord, doc: InvoiceDocument): st
   ].join("");
 }
 
-async function render(title: string, headerHtml: string, bodyHtml: string, values: Record<string, LetterValue>): Promise<Uint8Array> {
+/** A document on the SLIT letterhead (the offer letters' engine), built in the browser. */
+export async function renderLetterPdf(title: string, headerHtml: string, bodyHtml: string, values: Record<string, LetterValue>): Promise<Uint8Array> {
   const [{ buildLetterPdf, loadLetterRegistry }, { inductionRegistry }] = await Promise.all([import("@/lib/offerLetters"), import("@/lib/inductionPdf")]);
   const registry = inductionRegistry(await loadLetterRegistry().catch(() => []), values);
   const result = await buildLetterPdf({ template: { title, headerHtml, bodyHtml, footerHtml: null }, registry, values });
@@ -121,7 +122,7 @@ async function render(title: string, headerHtml: string, bodyHtml: string, value
   return result.bytes;
 }
 
-export const buildInvoicePdf = (doc: InvoiceDocument) => render(`Invoice ${doc.invoice.number ?? ""}`, doc.headerHtml, invoiceHtml(doc), doc.letterValues);
-export const buildReceiptPdf = (doc: ReceiptDocument) => render(`Receipt ${doc.payment.receiptNumber ?? ""}`, doc.headerHtml, receiptHtml(doc), doc.letterValues);
+export const buildInvoicePdf = (doc: InvoiceDocument) => renderLetterPdf(`Invoice ${doc.invoice.number ?? ""}`, doc.headerHtml, invoiceHtml(doc), doc.letterValues);
+export const buildReceiptPdf = (doc: ReceiptDocument) => renderLetterPdf(`Receipt ${doc.payment.receiptNumber ?? ""}`, doc.headerHtml, receiptHtml(doc), doc.letterValues);
 export const buildCreditNotePdf = (note: CreditNoteRecord, doc: InvoiceDocument) =>
-  render(`Credit note ${note.number ?? ""}`, doc.headerHtml, creditNoteHtml(note, doc), doc.letterValues);
+  renderLetterPdf(`Credit note ${note.number ?? ""}`, doc.headerHtml, creditNoteHtml(note, doc), doc.letterValues);

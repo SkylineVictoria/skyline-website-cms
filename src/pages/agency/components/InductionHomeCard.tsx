@@ -10,7 +10,7 @@ import { useSearchParams } from "react-router-dom";
 import InductionDialog from "@/pages/agency/components/InductionDialog";
 import { inductionMine, joinInductionSession, type InductionMine } from "@/lib/induction";
 import {
-  CAMPUS_MESSAGE, DONE_MESSAGE, NOT_STARTED_MESSAGE, WAITING_MESSAGE, clearPass, inductionCardState, normaliseSessionCode, readPass, savePass, sessionFromParams, type SessionPass,
+  CAMPUS_MESSAGE, DONE_MESSAGE, NOT_STARTED_MESSAGE, WAITING_MESSAGE, SETUP_MESSAGE, clearPass, inductionCardState, normaliseSessionCode, readPass, savePass, sessionFromParams, type SessionPass,
 } from "@/lib/inductionSession";
 import { userErrorMessage } from "@/lib/dbErrors";
 
@@ -142,9 +142,9 @@ export default function InductionHomeCard({ onChanged }: { onChanged?: () => voi
         </section> : null)
       : <section key={r.applicationId} data-testid={`induction-home-${state}`} className="mb-4 flex flex-wrap items-center gap-3 rounded-card border border-primary-200 bg-primary-50 p-4">
           <span aria-hidden="true" className="flex h-10 w-10 items-center justify-center rounded-full bg-primary-600 text-white">
-            <i className={`${state === "waiting" ? "ri-time-line" : "ri-user-follow-line"} text-lg`} /></span>
+            <i className={`${state === "waiting" || state === "setup" ? "ri-time-line" : "ri-user-follow-line"} text-lg`} /></span>
           <div className="min-w-0 flex-1">
-            <h2 className="font-heading text-base font-semibold text-foreground-950">{state === "waiting" ? "Induction signed" : "Complete your induction"}</h2>
+            <h2 className="font-heading text-base font-semibold text-foreground-950">{state === "waiting" || state === "setup" ? "Induction signed" : "Complete your induction"}</h2>
             {state === "campus" ? <>
               {notStarted ? <p className="text-sm font-semibold text-foreground-900" data-testid="induction-not-started">{NOT_STARTED_MESSAGE}</p> : null}
               <p className="text-sm text-foreground-700" data-testid="induction-campus-message">{CAMPUS_MESSAGE}</p>
@@ -154,6 +154,7 @@ export default function InductionHomeCard({ onChanged }: { onChanged?: () => voi
               <p className="text-sm text-foreground-700">{CAMPUS_MESSAGE}</p>
               {codeForm}
             </> : state === "waiting" ? <p className="text-sm text-foreground-700" data-testid="induction-waiting-message">{WAITING_MESSAGE}</p>
+            : state === "setup" ? <p className="text-sm text-foreground-700" data-testid="induction-setup-message">{SETUP_MESSAGE}</p>
             : <p className="text-sm text-foreground-700">{r.course ? `${r.course}: y` : "Y"}our induction session{passFor(r.applicationId)?.campus ? ` at ${passFor(r.applicationId)?.campus}` : ""} is open. Check your details, read the checklist and sign once; staff confirm your attendance before you leave.</p>}
             {joinError && (state === "campus" || state === "not_present") ? <p role="alert" className="mt-1 text-sm text-red-700" data-testid="induction-join-error">{joinError}</p> : null}
           </div>

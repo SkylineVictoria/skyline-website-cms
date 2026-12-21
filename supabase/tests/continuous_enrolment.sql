@@ -5473,7 +5473,7 @@ begin
  insert into public.enrollment_application_courses(application_id, course_id) values (v_app, c);
  set local session_replication_role = replica;
  insert into public.intake_enrolments(student_id, intake_id, course_id, status, application_id, study_reason_code) values (st, ii, c, 'tentative', v_app, '12') returning id into e;
- insert into public.application_inductions(application_id, inducted_on, note, recorded_by_name) values (v_app, v_today, 'ce suite', 'Suite');
+ insert into public.application_inductions(application_id, inducted_on, note, recorded_by_name, completed_at, completed_by_name) values (v_app, v_today, 'ce suite', 'Suite', now(), 'Suite'); -- INDUCTION-SETUP-COMPLETE: a completed induction
  set local session_replication_role = origin;
  begin n := public.qualification_start_due(e); t := 'ok'; exception when others then t := sqlerrm; end;
  perform pg_temp.chk('induction-no-auto-batch', 'INDUCTION-NO-AUTO-BATCH: the induction starts the Qualification (In Progress) with no batch and no unit place; no made-up Batch 1 in its intake',

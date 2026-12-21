@@ -255,6 +255,8 @@ export interface DeliveryPort {
   offerLetter?(delivery: ClaimedDelivery): Promise<{ fileName: string; sizeBytes: number; contentBase64: string } | null>;
   /** Optional (SCHOLARSHIPS): the stored scholarship letter of a payment_scholarship_letter delivery. Throws when it cannot be read. */
   scholarshipLetter?(delivery: ClaimedDelivery): Promise<{ fileName: string; sizeBytes: number; contentBase64: string } | null>;
+  /** INDUCTION-SETUP-COMPLETE: the payment plan / training plan PDF a payment_plan_sent / training_plan_sent email carries. */
+  qualificationDocument?(delivery: ClaimedDelivery): Promise<{ fileName: string; sizeBytes: number; contentBase64: string } | null>;
   /** Optional (PAYMENT-CHARTS): the daily finance report of a finance_report_* delivery, as finance_daily_report returns it; null when it has none. */
   financeReport?(delivery: ClaimedDelivery): Promise<{ fileName: string; sheets: { name: string; columns: string[]; rows: unknown[][] }[] } | null>;
   /** Optional: stores the signed application PDF in the portal (once per submission, lease-checked in the database). */
@@ -287,6 +289,15 @@ export async function composeBody(port: DeliveryPort, delivery: ClaimedDelivery)
     return { textBody: delivery.body, attachments: [{ name: name.replace(/[^\w .()-]/g, "_"), contentType: "application/pdf", contentBase64: letter.contentBase64 }] };
   }
   // SCHOLARSHIPS: the scholarship letter email is never sent without its letter (the database queues it only once the letter is stored).
+  // INDUCTION-SETUP-COMPLETE: the payment plan / training plan email is never sent without its PDF (stored before the email is queued).
+  if ((delivery.event === "payment_plan_sent" || delivery.event === "training_plan_sent") && port.qualificationDocument) {
+    let doc: { fileName: string; sizeBytes: number; contentBase64: string } | null;
+    try { doc = await port.qualificationDocument(delivery); } catch { throw new AttachmentUnavailableError("qualification document"); }
+    if (!doc || !(doc.sizeBytes > 0 && doc.sizeBytes <= 3 * 1024 * 1024) || !doc.contentBase64) throw new AttachmentUnavailableError("qualification document size");
+    const fallback = delivery.event === "payment_plan_sent" ? "Payment plan" : "Training plan";
+    const name = /\.pdf$/i.test(doc.fileName) ? doc.fileName : `${doc.fileName || fallback}.pdf`;
+    return { textBody: delivery.body, attachments: [{ name: name.replace(/[^\w .()-]/g, "_"), contentType: "application/pdf", contentBase64: doc.contentBase64 }] };
+  }
   if (delivery.event === "payment_scholarship_letter" && port.scholarshipLetter) {
     let letter: { fileName: string; sizeBytes: number; contentBase64: string } | null;
     try { letter = await port.scholarshipLetter(delivery); } catch { throw new AttachmentUnavailableError("scholarship letter"); }

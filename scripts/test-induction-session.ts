@@ -14,6 +14,7 @@ const pass = { applicationId: "a1", sessionId: "11111111-1111-4111-8111-11111111
 
 test("card: Awaiting induction without a session pass says inductions are completed on campus (no dialog)", () => {
   assert.equal(s.inductionCardState({ todo: true, done: false }, null, now), "campus");
+  assert.equal(s.inductionCardState({ todo: false, done: false, setupPending: true }, null, now), "setup"); // INDUCTION-SETUP-COMPLETE
   assert.equal(s.CAMPUS_MESSAGE, "Inductions are completed on campus. Scan the QR code on the screen during your induction session.");
 });
 test("card: a valid pass of an open session lets the student sign", () => {
@@ -55,6 +56,7 @@ test("drawer status line", () => {
   const fmt = (iso: string) => iso.split("-").reverse().join("/");
   assert.equal(s.inductionStatusLine({ state: "awaiting" }, fmt), "Awaiting induction");
   assert.equal(s.inductionStatusLine({ state: "signed" }, fmt), "Signed, awaiting staff confirmation");
+  assert.equal(s.inductionStatusLine({ state: "setup_pending" }, fmt), "Signed – setup pending"); // INDUCTION-SETUP-COMPLETE
   assert.equal(s.inductionStatusLine({ state: "inducted", inductedOn: "2026-12-09", by: "Pat Staff", campus: "King Street campus" }, fmt), "Inducted 09/12/2026 by Pat Staff (King Street campus)");
 });
 // INDUCTION-MOVE: induction times are Melbourne wall-clock times on any computer (month 0-based here, as new Date takes it)

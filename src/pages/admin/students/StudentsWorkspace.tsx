@@ -37,6 +37,8 @@ import { financeBalances } from "@/lib/studentPayments";
 import { portalPasswordResetUrl } from "@/pages/agency/lib/portalAuthContext";
 import { StatusSelect } from "@/components/shared/application-status/StatusSelect";
 import StatusBadge from "@/components/shared/application-status/StatusBadge";
+import { inductionSetupPending, type InductionSetup } from "@/lib/inductionSetup";
+import TrainingPlanDrawer from "@/components/shared/induction/TrainingPlanDrawer";
 // rule-policy: technical no-batch-finished 2026-12-06 owner (NO-BATCH-FINISHED): the current Qualification statuses; no configurable value.
 // NO-BATCH-FINISHED (owner, 2026-12-06): only a current Qualification waits for a batch; a withdrawn or completed one shows its status, no Add to batch.
 const CURRENT_ENROLMENT = ["tentative", "active", "deferred", "suspended"];
@@ -68,9 +70,11 @@ type SortKey = "student" | "course" | "status" | "units" | "todo" | "access" | "
 type Group = "none" | "course" | "intake" | "status" | "agent";
 
 // NEEDS-ATTENTION-ONE (owner 2026-12-21): the Needs attention groups, each named by the action to take.
-type AttentionId = "induction" | "plan" | "batch" | "problems" | "tasks" | "outside";
+type AttentionId = "induction" | "setup" | "plan" | "batch" | "problems" | "tasks" | "outside";
 const ATTENTION: { id: AttentionId; action: string; why: string; icon: string; tone: string }[] = [
   { id: "induction", action: "Start induction", why: "Awaiting induction", icon: "ri-qr-code-line", tone: "bg-sky-100 text-sky-800" },
+  // INDUCTION-SETUP-COMPLETE (owner 2026-12-21): signed, payment plan / training plan still to do (the induction completes when both are done)
+  { id: "setup", action: "Finish induction setup", why: "Induction signed: payment plan or training plan to do", icon: "ri-list-check-3", tone: "bg-amber-100 text-amber-800" },
   { id: "plan", action: "Attach payment plan", why: "Induction done, no confirmed payment plan", icon: "ri-bill-line", tone: "bg-amber-100 text-amber-800" },
   { id: "batch", action: "Assign batch", why: "Induction done, no batch yet", icon: "ri-user-add-line", tone: "bg-violet-100 text-violet-800" },
   { id: "problems", action: "Fix problems", why: "The Qualification has problems to fix", icon: "ri-error-warning-line", tone: "bg-red-100 text-red-800" },
@@ -209,6 +213,9 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
   // INDUCTION-DONE-SETUP (owner 2026-12-18): batches known (so "No batch" is not shown before they load) and the students whose plan waits for Confirm plan
   const [placementsLoaded, setPlacementsLoaded] = useState(false);
   const [planToConfirm, setPlanToConfirm] = useState<Set<string>>(new Set());
+  // INDUCTION-SETUP-COMPLETE: signed inductions whose setup is not finished, by student
+  const [setupPending, setSetupPending] = useState<Map<string, InductionSetup>>(new Map());
+  const [trainingFor, setTrainingFor] = useState("");
   // NEEDS-ATTENTION-ONE: the students who have a payment plan (null: not known, for roles without Finance, so "no plan" is never guessed)
   const [withPlan, setWithPlan] = useState<Set<string> | null>(null);
   const overlayRoot = useOverlayRoot();
@@ -247,6 +254,7 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
     void loadPlacements().then((m) => { if (mine === request.current) { setPlacements(m); setPlacementsLoaded(true); } }, () => undefined);
     // rule-policy: technical induction-done-setup 2026-12-18 owner (INDUCTION-DONE-SETUP): plans waiting for Confirm plan (finance roles only; others see none); no configurable value.
     // NEEDS-ATTENTION-ONE (owner 2026-12-21): the same read also says who has no payment plan at all (Attach payment plan)
+    void inductionSetupPending().then((rows) => { if (mine === request.current) setSetupPending(new Map(rows.filter((r) => r.studentId).map((r) => [r.studentId!, r]))); }, () => undefined);
     void financeBalances({}).then((rows) => { if (mine === request.current) { setPlanToConfirm(new Set((rows ?? []).filter((x) => (x.plansToConfirm ?? 0) > 0).map((x) => x.studentId))); setWithPlan(new Set((rows ?? []).map((x) => x.studentId))); } }, () => undefined);
     // rule-policy: technical catch-up-from-list 2026-12-07 owner (CATCH-UP-FROM-LIST): units missed during a deferral, shown on the list; no configurable value.
     void (async () => {
@@ -307,7 +315,8 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
   // rule-policy: technical needs-attention-one 2026-12-21 owner (NEEDS-ATTENTION-ONE): the Needs attention groups; the database decides each state; no configurable value.
   const attentionOf = (i: Item): AttentionId[] => {
     const e = i.enrolment, need = setupOf(i), out: AttentionId[] = [];
-    if (awaitingOf(i)) out.push("induction");
+    if (setupPending.has(i.studentId)) out.push("setup");
+    else if (awaitingOf(i)) out.push("induction");
     if (need?.plan) out.push("plan");
     if (need?.noBatch) out.push("batch");
     if (e?.problems) out.push("problems");
@@ -338,7 +347,7 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
       e?.qualification?.coeNumber, e?.qualification?.voeNumber, ...(s?.applicationRows ?? []).flatMap((a) => [a.reference, a.course])]
       .some((v) => (v ?? "").toLowerCase().includes(term));
   // eslint-disable-next-line react-hooks/exhaustive-deps -- setupOf reads placements / planToConfirm, listed below
-  }), [placements, placementsLoaded, planToConfirm, withPlan, items, tab, attentionKey, lonely, taskIds, course, cohort, agent, business, access, stage, term, returns, alerts, usedEx, exCounts]);
+  }), [placements, placementsLoaded, planToConfirm, setupPending, withPlan, items, tab, attentionKey, lonely, taskIds, course, cohort, agent, business, access, stage, term, returns, alerts, usedEx, exCounts]);
 
   const value = (i: Item, k: SortKey): string | number => k === "student" ? nameOf(i).toLowerCase() : k === "course" ? courseOf(i) ?? "~"
     : k === "status" ? (i.enrolment?.label ?? "~" + (i.student?.enrolment?.label ?? "")) : k === "units" ? (i.enrolment?.unitsTotal ? i.enrolment.unitsDone / i.enrolment.unitsTotal : -1)
@@ -559,7 +568,15 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
                   {/* // rule-policy: technical induction-done-setup 2026-12-18 owner (INDUCTION-DONE-SETUP): what is missing after induction, each with its own button; no configurable value. */}
                   {/* NEEDS-ATTENTION-ONE (owner 2026-12-21): each action the student needs as a chip saying what to do, in order: Start induction, then
                       Attach payment plan, then Assign batch; each opens what it opened before (the induction, the Fees tab, Assign batch) */}
-                  {(() => { const need = setupOf(i); const aw = awaitingOf(i); return need || aw ? <div className="mt-1 flex flex-wrap gap-1" data-testid="students-setup">
+                  {(() => { const need = setupOf(i); const sp = setupPending.get(i.studentId); const aw = sp ? null : awaitingOf(i); return need || aw || sp ? <div className="mt-1 flex flex-wrap gap-1" data-testid="students-setup">
+                    {/* INDUCTION-SETUP-COMPLETE: signed, what is still missing as chips (each opens what does it) */}
+                    {sp ? <span className="inline-flex items-center gap-1 rounded-full border border-green-300 bg-green-50 px-2 py-0.5 text-[11px] font-semibold text-green-900" data-testid="students-setup-signed"><i className="ri-checkbox-circle-fill" aria-hidden="true" />Induction signed</span> : null}
+                    {sp && !sp.paymentPlan ? <button type="button" data-testid="students-setup-payment" onClick={(ev) => { ev.stopPropagation(); openStudent(i.studentId, { tab: "fees" }); }}
+                      title={sp.paymentPlanDraft ? "A draft payment plan waits for Confirm plan" : "Attach a payment plan from the Plan library"}
+                      className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-900 hover:bg-amber-100"><i className="ri-checkbox-blank-circle-line" aria-hidden="true" />{sp.paymentPlanDraft ? "Confirm payment plan" : "Attach payment plan"}</button> : null}
+                    {sp ? sp.qualifications.filter((q) => !q.trainingPlan.done).map((q) => <button key={q.enrolmentId} type="button" data-testid="students-setup-training" onClick={(ev) => { ev.stopPropagation(); setTrainingFor(q.enrolmentId); }}
+                      title="Allocate the training plan: the induction completes when it and the payment plan are done"
+                      className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-900 hover:bg-amber-100"><i className="ri-checkbox-blank-circle-line" aria-hidden="true" />Allocate training plan{sp.qualifications.length > 1 && q.code ? ` (${q.code})` : ""}</button>) : null}
                     {aw ? <button type="button" data-testid="students-induction-capsule" onClick={(ev) => { ev.stopPropagation(); navigate(`/admin/inductions?only=${encodeURIComponent(aw.id)}`); }}
                       title="Open the induction: this student is ticked (or add them to the session that is running)"
                       className="inline-flex items-center gap-1 rounded-full border border-sky-300 bg-sky-50 px-2 py-0.5 text-[11px] font-semibold text-sky-900 hover:bg-sky-100"><i className="ri-qr-code-line" aria-hidden="true" />Start induction</button> : null}
@@ -721,6 +738,7 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
       {/* // rule-policy: technical students-list-status 2026-12-03 owner (STUDENTS-LIST-STATUS): student status and application status in their own columns, units finished with the enrolment view; layout and wording only, no configurable value. */}
       {changeFor ? <MoveStudentDrawer from={changeFor.from} student={changeFor.student} onClose={() => setChangeFor(null)}
         onMoved={() => { setChangeFor(null); setReload((n) => n + 1); }} /> : null}
+      {trainingFor ? <TrainingPlanDrawer key={trainingFor} enrolmentId={trainingFor} onClose={() => setTrainingFor("")} /> : null}
       {assignFor ? <EnrolInBatch key={assignFor} studentId={assignFor} imported={imported.has(assignFor)} open onClose={() => setAssignFor("")} onDone={() => setReload((n) => n + 1)} /> : null}
       {/* // rule-policy: technical students-rejoin 2026-12-04 owner (STUDENTS-REJOIN): Rejoin and Add to batch buttons on the Students list; the database decides; no configurable value. */}
       {rejoinFor ? <ReturnWizard enrolmentId={rejoinFor.id} studentName={rejoinFor.studentName ?? "Student"} studentId={rejoinFor.studentId} coe={rejoinFor.type === "CoE"} pauseStart={rejoinFor.pause?.start ?? null}

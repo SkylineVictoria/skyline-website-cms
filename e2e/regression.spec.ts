@@ -3470,3 +3470,133 @@ test("Overview approvals: row / Open open the approval itself, approve -> toast,
   await expect(page.getByTestId("approval-deep-approve")).toHaveCount(0);
   await shot(page, "approval-already-handled");
 });
+
+// INDUCTION-SETUP-COMPLETE + ADD-STUDENT-ENROLMENT-FORM (owner 2026-12-21): a signed induction is Signed – setup pending until the payment
+// plan is confirmed and the training plan allocated (each sent in one email with its PDF when ticked); the last one completes it and the
+// student is Active. Add student asks only for the agency and the consultant and opens the enrolment form, which creates the student when
+// its personal details are saved; closing before that saves nothing; a taken email is refused there.
+test("INDUCTION-SETUP-COMPLETE / ADD-STUDENT-ENROLMENT-FORM: signed – setup pending, confirm plan + allocate training plan complete it; Add student opens the enrolment form", async ({ page }) => {
+  test.setTimeout(300_000);
+  const admin = await createAdmin("induction-setup");
+  const agency = wfAgency("induction setup");
+  const tag = String(Date.now()).slice(-6);
+  const course = `course-isc-e2e-${tag}`;
+  sql(`insert into public.cms_courses(id, slug, code, name, status, mode, tga_field_of_education_code, tga_anzsco_code, tga_qualification_level, predominant_delivery_mode)
+    values ('${course}', '${course}', 'ZZI${tag}', 'ZZ E2E induction setup ${tag}', 'Published', 'Face to Face', '0403', '332211', 'Certificate III', 'I');
+    insert into public.cms_course_units(id, course_id, code, name, slit_hours, field_of_education_code, vet_flag) values
+      ('unit-isc-a-${tag}', '${course}', 'ISCA${tag}', 'ZZ first unit', 40, '040300', 'Y'), ('unit-isc-b-${tag}', '${course}', 'ISCB${tag}', 'ZZ second unit', 60, '040300', 'Y');
+    insert into public.course_fee_items(course_id, intake_id, item_type, label, amount_cents, gst_treatment) values ('${course}', null, 'tuition', 'Tuition fee', 230000, 'gst_free');`);
+  const app = wfApplication(agency, "submitted", `ISC${tag} Student`);
+  const student = sql(`select student_id from public.enrollment_applications where id = '${app}'`).split("\n")[0];
+  const enrolment = sql(`set session_replication_role = replica;
+    update public.enrollment_applications set status = 'awaiting_induction' where id = '${app}';
+    update public.enrollment_students set email = 'isc${tag}@example.test' where id = '${student}';
+    with i as (insert into public.course_intakes(course_id, start_date, end_date, label, study_load) values ('${course}', public.course_intake_today() + 7, public.course_intake_today() + 200, 'ZZ ISC', 'coe') returning id),
+    u as (insert into public.intake_units(intake_id, unit_id, start_date, end_date, sort)
+          select i.id, x.unit, public.course_intake_today() + x.s, public.course_intake_today() + x.e, x.n from i, (values ('unit-isc-a-${tag}', 7, 60, 1), ('unit-isc-b-${tag}', 61, 200, 2)) x(unit, s, e, n) returning intake_id)
+    insert into public.intake_enrolments(intake_id, student_id, application_id, course_id, enrolment_type, status, enrolled_on, course_start_date, planned_start_date, coe_number)
+      select i.id, '${student}', '${app}', '${course}', 'CoE', 'tentative', public.course_intake_today(), public.course_intake_today() + 7, public.course_intake_today() + 7, 'E${tag}' from i returning id;`)
+    .split("\n").find((l) => /^[0-9a-f-]{36}$/.test(l))!;
+  // signed (a session induction) with its draft plan made at signing: two instalments of 1,150
+  sql(`set session_replication_role = replica;
+    insert into public.enrollment_application_courses(application_id, course_id, course_code, course_title, discount_percent) values ('${app}', '${course}', 'ZZI${tag}', 'ZZ E2E induction setup ${tag}', 0);
+    insert into public.enrollment_offer_letters(application_id, source, recipient_kind, file_name, size_bytes, sha256, content, accepted_at, accepted_via, signing_request_id, issued_at, variable_values)
+      values ('${app}', 'upload', 'student', 'offer.pdf', 8, repeat('b', 64), '\\x255044462d312e34'::bytea, now(), 'signing', gen_random_uuid(), now(), '{"fees.tuition": "$2,300.00"}');
+    insert into public.application_inductions(application_id, inducted_on, method, recorded_by_name) values ('${app}', public.course_intake_today(), 'session', 'E2E Admin');
+    with pl as (insert into public.student_payment_plans(student_id, intake_enrolment_id, course_id, plan_name, total_cents, commencement_date, status, source)
+                values ('${student}', '${enrolment}', '${course}', 'ZZ ISC plan', 230000, public.course_intake_today() + 7, 'draft', 'induction') returning id)
+    insert into public.payment_plan_instalments(plan_id, seq, amount_cents, issue_date, due_date, stage, kind)
+      select pl.id, k, 115000, public.course_intake_today() + 30 * (k - 1), public.course_intake_today() + 7 + 30 * (k - 1), 'scheduled', 'tuition' from pl, generate_series(1, 2) k;
+    set session_replication_role = origin;`);
+  const state = () => sql(`select a.status || '|' || e.status || '|' || (i.completed_at is not null) from public.enrollment_applications a join public.intake_enrolments e on e.application_id = a.id
+    join public.application_inductions i on i.application_id = a.id where a.id = '${app}'`).split("\n")[0];
+  const mails = (event: string) => sql(`select count(*) from public.notification_deliveries where application_id = '${app}' and event = '${event}'`).split("\n")[0];
+  expect(state()).toBe("awaiting_induction|tentative|false");
+
+  await page.goto("/login", { timeout: 180_000 });
+  await signInThroughTheForm(page, admin.email);
+  await expect(page).toHaveURL(/\/admin/);
+  // Students › Needs attention › Finish induction setup: the missing items as chips
+  await page.goto(`/admin/students?attention=setup&q=${encodeURIComponent(`ISC${tag}`)}`);
+  const setupChips = page.getByTestId("students-setup").first();
+  await expect(setupChips.getByTestId("students-setup-signed")).toBeVisible({ timeout: 30_000 });
+  await expect(setupChips.getByTestId("students-setup-payment")).toHaveText("Confirm payment plan");
+  await expect(setupChips.getByTestId("students-setup-training")).toHaveText("Allocate training plan");
+  await shot(page, "induction-setup-students-chips");
+
+  // the student's induction line: Signed – setup pending with the checklist
+  await page.goto(`/admin/students/${student}`);
+  await expect(page.getByTestId("induction-status-line")).toContainText("Signed – setup pending", { timeout: 30_000 });
+  const checklist = page.getByTestId("induction-setup-checklist").first();
+  await expect(checklist.getByTestId("induction-setup-item")).toHaveCount(3);
+  await expect(checklist.locator('[data-testid="induction-setup-item"][data-done="true"]')).toHaveText(["Induction form signed"]);
+  await shot(page, "induction-setup-checklist");
+
+  // Confirm payment plan, Send ticked: one email with the PDF, the plan on Documents; still pending (training plan missing)
+  await checklist.getByTestId("induction-setup-attach-plan").click();
+  await expect(page.getByTestId("payments-send-plan").locator("input")).toBeChecked({ timeout: 30_000 });
+  await shot(page, "induction-setup-confirm-plan");
+  await page.getByTestId("payments-activate").click();
+  await expect(page.getByText("Plan confirmed: the payment plan PDF is emailed to the student")).toBeVisible({ timeout: 60_000 });
+  expect(mails("payment_plan_sent")).toBe("1");
+  expect(mails("plan_active")).toBe("0");
+  expect(state()).toBe("awaiting_induction|tentative|false");
+
+  // Allocate training plan, Send ticked: the last requirement completes the induction; the student is Active
+  await page.goto(`/admin/students/${student}`);
+  await page.getByTestId("induction-setup-checklist").first().getByTestId("induction-setup-allocate-training").click();
+  const drawer = page.getByTestId("training-plan-drawer");
+  await expect(drawer.getByTestId("training-plan-unit")).toHaveCount(2, { timeout: 30_000 });
+  await expect(drawer.getByTestId("training-plan-send").locator("input")).toBeChecked();
+  await shot(page, "induction-setup-training-plan");
+  await drawer.getByTestId("training-plan-allocate").click();
+  await expect(page.getByText("Training plan allocated: the induction is complete and the student is Active.")).toBeVisible({ timeout: 60_000 });
+  expect(state()).toBe("completed|active|true");
+  expect(mails("training_plan_sent")).toBe("1");
+  expect(sql(`select count(*) from public.qualification_document_sends where enrolment_id = '${enrolment}'`).split("\n")[0]).toBe("2");
+  // both PDFs on the student's Documents
+  await page.goto(`/admin/students/${student}?tab=documents`);
+  await expect(page.getByTestId("student-form-plan")).toHaveCount(2, { timeout: 30_000 });
+  await shot(page, "induction-setup-documents");
+
+  // ADD-STUDENT-ENROLMENT-FORM: Add student asks for the agency (and consultant) only, then the enrolment form
+  const direct = sql(`select name from public.agencies where is_direct limit 1`).split("\n")[0];
+  const fresh = `isc.new.${tag}@example.test`;
+  const count = (email: string) => sql(`select count(*) from public.enrollment_students where lower(email) = '${email}'`).split("\n")[0];
+  const openAdd = async () => {
+    // the record drawer may still be settling its own address: try the list again once
+    await page.goto("/admin/students").catch(() => undefined);
+    await page.waitForTimeout(1500);
+    if (!/\/admin\/students$/.test(new URL(page.url()).pathname)) await page.goto("/admin/students").catch(() => undefined);
+    await expect(page.getByRole("button", { name: "Add student" })).toBeVisible({ timeout: 30_000 });
+    await page.getByRole("button", { name: "Add student" }).click();
+    await page.getByPlaceholder("Search business name, ABN or consultant").fill(direct.slice(0, 12));
+    await page.getByRole("option", { name: new RegExp(direct.slice(0, 12)) }).first().click();
+    await expect(page.getByTestId("add-student-direct")).toBeVisible();
+    await expect(page.getByTestId("add-student-first-name")).toHaveCount(0);
+    await page.getByTestId("add-student-continue").click();
+    await expect(page.getByTestId("enrolment-first-step")).toBeVisible({ timeout: 30_000 });
+  };
+  await openAdd();
+  await shot(page, "add-student-enrolment-first-step");
+  await page.getByTestId("enrolment-first-name").fill("Zz Isc");
+  await page.getByTestId("enrolment-last-name").fill(`New${tag}`);
+  await page.locator("#enrolment-email").fill(fresh);
+  await page.getByTestId("enrolment-first-cancel").click();
+  expect(count(fresh)).toBe("0");                                   // closing before saving keeps nothing
+  await openAdd();
+  await page.getByTestId("enrolment-first-name").fill("Zz Isc");
+  await page.getByTestId("enrolment-last-name").fill(`New${tag}`);
+  await page.locator("#enrolment-email").fill(`isc${tag}@example.test`); // the first student's email: in use
+  await page.getByTestId("enrolment-last-name").click();
+  await expect(page.getByTestId("enrolment-first-step")).toContainText("This email is already in use", { timeout: 30_000 });
+  await shot(page, "add-student-email-in-use");
+  await page.locator("#enrolment-email").fill(fresh);
+  await page.getByTestId("enrolment-last-name").click();
+  await expect(page.getByTestId("enrolment-first-save")).toBeEnabled({ timeout: 30_000 });
+  await page.getByTestId("enrolment-first-save").click();
+  await expect(page.getByTestId("enrolment-first-step")).toHaveCount(0, { timeout: 60_000 });
+  expect(count(fresh)).toBe("1");
+  expect(sql(`select count(*) from public.enrollment_applications a join public.enrollment_students s on s.id = a.student_id where lower(s.email) = '${fresh}' and a.status = 'draft'`).split("\n")[0]).toBe("1");
+  await shot(page, "add-student-wizard-opened");
+});

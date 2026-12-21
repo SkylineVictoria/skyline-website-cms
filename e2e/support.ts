@@ -435,15 +435,9 @@ export async function journeyFromDocumentLink(visitor: Page, office: Page, baseU
   // Review in the admin UI: the stepper follows each stage.
   await office.goto(`/admin/staff/employees/${who.profileId}`);
   await expectStatus(office, "Documents submitted");
-  await expect(office.getByTestId("staff-onboarding-progress")).toHaveAttribute("data-stage", "documents_submitted");
-  await expect(office.getByTestId("staff-action-add_pay_details")).toHaveCount(0);
-  await expect(office.getByTestId("staff-action-send_offer")).toHaveCount(0);
+  // STAFF-DOCS-NO-APPROVAL (2026-12-21): uploaded documents count at once; there is no Approve button.
+  await expect(office.locator('[data-testid^="staff-doc-approve-"]')).toHaveCount(0);
   await shot(office, "admin-documents-submitted");
-  for (const id of sql(`select id from hr.staff_documents where profile_id = '${who.profileId}' and is_current`).split("\n")) {
-    await office.getByTestId(`staff-doc-approve-${id}`).click();
-    await expect(office.getByTestId(`staff-doc-approve-${id}`)).toHaveCount(0);
-  }
-  await office.reload();
   await expect(office.getByTestId("staff-onboarding-progress")).toHaveAttribute("data-stage", "documents_approved");
   await expect(office.getByTestId("onboarding-step-documents_approved")).toHaveAttribute("data-state", "current");
   await expect(office.getByTestId("staff-action-send_offer")).toHaveCount(0);

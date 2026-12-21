@@ -90,7 +90,7 @@ export function employeeActions(c: EmployeeContext): EmployeeAction[] {
     case "documents_submitted": {
       const out: EmployeeAction[] = [];
       if (c.rejectedDocuments > 0) out.push("send_reupload_link");
-      // Documents approved > pay details > offer: only the step that is next is offered.
+      // Documents in (uploaded, not rejected: STAFF-DOCS-NO-APPROVAL) > pay details > offer: only the step that is next is offered.
       if (c.allApproved && !c.payComplete) out.push("add_pay_details");
       if (c.allApproved && c.payComplete) out.push("send_offer", "edit_pay_details");
       // Documents signed outside the offer (uploaded or through Skyline Sign): HR may activate now.
@@ -267,8 +267,9 @@ export const ONBOARDING_STAGE_HINT: Record<OnboardingStage, string> = {
   applied: "New application. Send the document link when you are ready to continue.",
   shortlisted: "Shortlisted. Send the document link to start onboarding.",
   documents_requested: "The document link is out. Waiting for the person to add their details and documents.",
-  documents_submitted: "The documents are in. Approve or reject each one.",
-  documents_approved: "Every required document is approved. Add the pay details next.",
+  documents_submitted: "The documents are in. Reject any that are wrong; the rest count as received.",
+  // rule-policy: technical staff-docs-no-approval 2026-12-21 owner (STAFF-DOCS-NO-APPROVAL): banner wording only; no configurable value.
+  documents_approved: "Every required document is in. Add the pay details next.",
   pay_details: "The pay details are in. Send the offer letter next.",
   offer_sent: "The offer is out with the person's sign-in link. Waiting for them to sign.",
   offer_signed: "The offer is signed. Activate them to make them a current employee.",

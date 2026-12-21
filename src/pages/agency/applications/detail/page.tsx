@@ -680,18 +680,19 @@ export default function ApplicationDetailPage() {
             <ol className="space-y-3">
               {history.map((entry) => (
                 <li key={entry.id} className="flex gap-3 rounded-card border border-background-200 bg-background-50 p-4">
-                  <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${entry.actionKey === "deposit_paid" ? "bg-emerald-100 text-emerald-800" : "bg-secondary-100 text-secondary-900"}`}>
-                    <i className={entry.actionKey === "deposit_paid" ? "ri-bank-card-line" : "ri-arrow-right-circle-line"} aria-hidden="true" />
+                  <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${entry.actionKey === "deposit_paid" ? "bg-emerald-100 text-emerald-800" : entry.actionKey === "induction_reminder" ? "bg-primary-100 text-primary-800" : "bg-secondary-100 text-secondary-900"}`}>
+                    <i className={entry.actionKey === "deposit_paid" ? "ri-bank-card-line" : entry.actionKey === "induction_reminder" ? "ri-mail-send-line" : "ri-arrow-right-circle-line"} aria-hidden="true" />
                   </span>
                   <div className="min-w-0">
                     <p className="text-sm font-semibold text-foreground-950" data-testid={entry.actionKey === "deposit_paid" ? "history-deposit-paid" : undefined}>
                       {/* OFFER-DEPOSIT: the deposit row keeps the status; its note is the headline. */}
-                      {entry.actionKey === "deposit_paid" ? entry.note || "Initial deposit paid" : <>{entry.previousStatus ? `${entry.previousStatus} \u2192 ` : ""}{entry.newStatus}</>}
+                      {/* INDUCTION-REMINDER (owner 2026-12-21): the reminder keeps the status; its note (sent to whom) is the headline. */}
+                      {entry.actionKey === "deposit_paid" ? entry.note || "Initial deposit paid" : entry.actionKey === "induction_reminder" ? entry.note || "Induction reminder sent" : <>{entry.previousStatus ? `${entry.previousStatus} \u2192 ` : ""}{entry.newStatus}</>}
                     </p>
                     <p className="mt-0.5 text-xs text-foreground-500">
                       {entry.actorName || "System"} ({entry.actorRole || "system"}) &middot; {formatDate(entry.createdAt)}
                     </p>
-                    {entry.note && entry.actionKey !== "deposit_paid" ? <p className="mt-1 text-xs text-foreground-600">{entry.note}</p> : null}
+                    {entry.note && entry.actionKey !== "deposit_paid" && entry.actionKey !== "induction_reminder" ? <p className="mt-1 text-xs text-foreground-600">{entry.note}</p> : null}
                   </div>
                 </li>
               ))}

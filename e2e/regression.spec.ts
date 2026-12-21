@@ -3150,3 +3150,153 @@ test("upload review: suggested folders, units per course, Show to students, live
   expect(sql(`select string_agg(a.action, ',' order by a.created_at) from public.lms_resource_audit a join public.lms_resource_import_files f on f.id = a.file_id
     where f.import_id = '${job}' and a.actor = '${admin.id}' and a.action in ('hide','show','move')`)).toBe("hide,show,move");
 });
+
+// INDUCTION-STUDENTS-TAB + INDUCTION-REMINDER + NEEDS-ATTENTION-ONE (owner 2026-12-21): Inductions › Students lists everyone Awaiting induction,
+// earliest planned date first (overdue in red); Remind sends one email through the hub template and records it; a second within 24 hours
+// warns; Remind selected sends one each; Add to session opens Change date. Students › one "Needs attention" capsule with a grouped panel;
+// row chips say what to do (Start induction; Attach payment plan before Assign batch).
+test("Inductions › Students: earliest first with overdue, Remind (one hub email, logged, 24-hour warning), Remind selected, Add to session; Students › one Needs attention with groups and action chips", async ({ page }) => {
+  test.setTimeout(420_000);
+  const admin = await createAdmin("induction-students");
+  const agency = wfAgency("induction students");
+  const tag = String(Date.now()).slice(-6);
+  const course = `course-ist-e2e-${tag}`;
+  sql(`insert into public.cms_courses(id, slug, code, name, status, mode, tga_field_of_education_code, tga_anzsco_code, tga_qualification_level)
+    values ('${course}', '${course}', 'ZZS${tag}', 'ZZ E2E induction students ${tag}', 'Published', 'Face to Face', '0403', '332211', 'Certificate III')`);
+  const make = (label: string, status: string, startOffset: number, enrolStatus: string) => {
+    const id = wfApplication(agency, "submitted", `IST${tag} ${label}`);
+    sql(`set session_replication_role = replica;
+      update public.enrollment_applications set status = '${status}' where id = '${id}';
+      update public.enrollment_students set email = 'ist${tag}.${label.toLowerCase()}@example.test' where id = (select student_id from public.enrollment_applications where id = '${id}');
+      with i as (insert into public.course_intakes(course_id, start_date, label, study_load) values ('${course}', public.course_intake_today() + ${startOffset}, 'ZZ IST ${label}', 'coe') returning id)
+      insert into public.intake_enrolments(intake_id, student_id, application_id, course_id, enrolment_type, status, enrolled_on, course_start_date, planned_start_date)
+        select i.id, a.student_id, a.id, '${course}', 'CoE', '${enrolStatus}', public.course_intake_today(), public.course_intake_today() + ${startOffset}, public.course_intake_today() + ${startOffset}
+        from i, public.enrollment_applications a where a.id = '${id}';
+      set session_replication_role = origin;`);
+    return id;
+  };
+  const late = make("Late", "awaiting_induction", -5, "tentative");      // start 5 days ago: overdue
+  const booked = make("Booked", "awaiting_induction", 20, "tentative");  // in a session in 3 days
+  const later = make("Later", "awaiting_induction", 10, "tentative");    // start in 10 days, not in a session
+  const setup = make("Setup", "active", -30, "active");                  // inducted, active, no batch, no plan
+  const session = sql(`insert into public.induction_sessions(starts_at, ends_at, started_by, started_by_name, name)
+    values (((public.course_intake_today() + 3) + time '10:00') at time zone 'Australia/Melbourne', ((public.course_intake_today() + 3) + time '12:00') at time zone 'Australia/Melbourne',
+      '${admin.id}', 'E2E Admin', 'IST${tag} session') returning id`).split("\n")[0];
+  sql(`insert into public.induction_session_expected(session_id, application_id) values ('${session}', '${booked}')`);
+  const sentFor = (id: string) => sql(`select (select count(*) from public.enrollment_application_status_history where application_id = '${id}' and action_key = 'induction_reminder') || '|'
+    || (select count(*) from public.notification_deliveries where application_id = '${id}' and hub_message_id is not null) || '|'
+    || (select count(*) from public.comm_messages m join public.notification_deliveries d on d.hub_message_id = m.id where d.application_id = '${id}' and m.template_key = 'induction_reminder')`);
+
+  await page.goto("/login", { timeout: 180_000 });
+  await signInThroughTheForm(page, admin.email);
+  await expect(page).toHaveURL(/\/admin/);
+  await page.goto("/admin/lms/inductions?tab=students");
+  await expect(page.getByTestId("inductions-tab-students")).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByTestId("inductions-tab-students")).toContainText(/\d+/);
+  await page.getByTestId("induction-students-search").fill(`IST${tag}`);
+  const rows = page.getByTestId("induction-student-row");
+  await expect(rows).toHaveCount(3);
+  // earliest planned date first: overdue start, then the session in 3 days, then the start in 10 days
+  expect(await rows.evaluateAll((els) => els.map((el) => el.getAttribute("data-application")))).toEqual([late, booked, later]);
+  await expect(rows.nth(0).getByTestId("induction-student-overdue")).toHaveText("5 days overdue");
+  await expect(rows.nth(0).getByTestId("induction-student-date")).toContainText(/^Start \d{1,2} [A-Z][a-z]{2}/);
+  await expect(rows.nth(1).getByTestId("induction-student-date")).toContainText(/^Session \d{1,2} [A-Z][a-z]{2}.* · Morning/);
+  await expect(rows.nth(1).getByTestId("induction-student-session")).toContainText(`IST${tag} session`);
+  await expect(rows.nth(1).getByTestId("induction-student-session")).toContainText("Not joined yet");
+  await expect(rows.nth(2).getByTestId("induction-student-session")).toHaveText("Not in a session");
+  await expect(rows.nth(0).getByTestId("induction-student-reminded")).toHaveText("Never");
+  // filters: Overdue only, Not in a session only
+  await page.getByTestId("induction-students-overdue").click();
+  await expect(rows).toHaveCount(1);
+  await page.getByTestId("induction-students-overdue").click();
+  await page.getByTestId("induction-students-no-session").click();
+  await expect(rows).toHaveCount(2);
+  await page.getByTestId("induction-students-no-session").click();
+  await shot(page, "induction-students-tab");
+
+  // Remind one: the hub template with the session's Melbourne date and time; one email, in the hub and the student's history
+  await rows.nth(1).getByTestId("induction-student-remind").click();
+  const remind = page.getByTestId("induction-remind-drawer");
+  await expect(remind.getByTestId("induction-remind-subject")).toContainText("Reminder: your induction at");
+  await expect(remind.getByTestId("induction-remind-body")).toContainText("(Melbourne time)");
+  await expect(remind.getByTestId("induction-remind-body")).toContainText(`IST${tag} session`);
+  await expect(remind.getByTestId("induction-remind-to")).toContainText(`ist${tag}.booked@example.test`);
+  await expect(remind.getByTestId("induction-remind-recent")).toHaveCount(0);
+  await shot(page, "induction-remind-preview");
+  await remind.getByTestId("induction-remind-send").click();
+  await expect(page.getByText(`Reminder sent to IST${tag} Booked.`)).toBeVisible();
+  await expect(remind).toHaveCount(0);
+  expect(sentFor(booked)).toBe("1|1|1");
+  await expect(rows.nth(1).getByTestId("induction-student-reminded")).toHaveText("Reminded today");
+  // within 24 hours: a warning, not a block
+  await rows.nth(1).getByTestId("induction-student-remind").click();
+  await expect(remind.getByTestId("induction-remind-recent")).toHaveText(/Reminded today already – send again\?/);
+  await expect(remind.getByTestId("induction-remind-send")).toBeEnabled();
+  await expect(remind.getByTestId("induction-remind-send")).toHaveText(/Send again/);
+  await remind.getByRole("button", { name: "Cancel" }).click();
+  expect(sentFor(booked)).toBe("1|1|1");
+
+  // Remind selected: one email each
+  await rows.nth(0).getByRole("checkbox").check();
+  await rows.nth(2).getByRole("checkbox").check();
+  await page.getByTestId("induction-students-remind-selected").click();
+  await expect(remind.getByTestId("induction-remind-list").locator("li")).toHaveCount(2);
+  await expect(remind.getByTestId("induction-remind-body")).toContainText("The college will confirm your induction time.");
+  await remind.getByTestId("induction-remind-send").click();
+  await expect(page.getByText("Reminder sent to 2 students.")).toBeVisible();
+  expect(sentFor(late)).toBe("1|1|1");
+  expect(sentFor(later)).toBe("1|1|1");
+  expect(sentFor(booked)).toBe("1|1|1");
+
+  // Add to session: the Change date panel, here into the booked student's session
+  await rows.nth(2).getByTestId("induction-student-add-session").click();
+  const add = page.getByTestId("induction-student-session-drawer");
+  const panel = add.getByTestId("change-date-panel");
+  const day = sql(`select to_char(public.course_intake_today() + 3, 'YYYY-MM-DD')`);
+  await panel.getByTestId("change-date-day").fill(day);
+  await panel.getByTestId("change-date-start").fill("10:00");
+  await panel.getByTestId("change-date-end").fill("12:00");
+  await panel.getByTestId("change-date-reason").fill("E2E joins the planned session");
+  if (await panel.getByTestId("change-date-early").isVisible()) await panel.getByTestId("change-date-early-ok").check();
+  await panel.getByTestId("change-date-save").click();
+  await expect(add).toHaveCount(0);
+  await expect(rows.nth(2).getByTestId("induction-student-session")).toContainText(/IST.* session|Induction/);
+  // Open student: the record drawer over this screen
+  await rows.nth(0).getByTestId("induction-student-open").click();
+  await expect(page).toHaveURL(/\/admin\/lms\/inductions\?.*drawer=/);
+  await page.goto("/admin/lms/inductions?tab=students");
+
+  // Students: one Needs attention capsule (no separate setup capsule), grouped panel, chips in order
+  await page.goto("/admin/students?status=all");
+  await expect(page.getByTestId("filter-setup")).toHaveCount(0);
+  await page.getByTestId("filter-attention").click();
+  const groups = page.getByTestId("attention-panel");
+  await expect(groups.getByTestId("attention-group-induction")).toContainText("Start induction");
+  await expect(groups.getByTestId("attention-group-plan")).toContainText("Attach payment plan");
+  await expect(groups.getByTestId("attention-group-batch")).toContainText("Assign batch");
+  const order = await groups.locator("[data-testid^=attention-group-]").evaluateAll((els) => els.map((el) => el.getAttribute("data-testid")));
+  expect(order.slice(0, 3)).toEqual(["attention-group-induction", "attention-group-plan", "attention-group-batch"]);
+  await shot(page, "students-needs-attention-panel");
+  const planCount = Number(await groups.getByTestId("attention-group-plan").locator("span").last().innerText());
+  await groups.getByTestId("attention-group-plan").click();
+  await expect(page).toHaveURL(/attention=plan/);
+  const studentRows = page.getByTestId("students-row");
+  if (planCount <= 50) await expect(studentRows).toHaveCount(planCount);
+  await expect(page.getByTestId("filter-attention")).toContainText("Needs attention · Attach payment plan");
+  await page.getByPlaceholder(/Search/).first().fill(`IST${tag}`);
+  const mine = studentRows.filter({ hasText: `IST${tag} Setup` });
+  await expect(mine).toHaveCount(1);
+  const chips = await mine.getByTestId("students-setup").locator("button").allInnerTexts();
+  expect(chips.map((c) => c.trim())).toEqual(["Attach payment plan", "Assign batch"]);
+  await mine.getByTestId("students-setup-plan").click();
+  await expect(page).toHaveURL(/tab=fees/);
+  await page.keyboard.press("Escape");
+  await page.goto(`/admin/students?status=all&attention=batch&q=IST${tag}`);
+  await studentRows.filter({ hasText: `IST${tag} Setup` }).getByTestId("students-setup-batch").click();
+  await expect(page.getByTestId("enrol-in-batch")).toBeVisible();
+  await page.goto(`/admin/students?status=all&attention=induction&q=IST${tag}`);
+  await expect(studentRows).toHaveCount(3);
+  await expect(studentRows.first().getByTestId("students-induction-capsule")).toHaveText("Start induction");
+  await shot(page, "students-attention-chips");
+  void setup;
+});

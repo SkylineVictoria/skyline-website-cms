@@ -88,6 +88,19 @@ export interface SessionsPage { sessions: SessionsPageRow[]; more: boolean; tota
 export const inductionSessionsPage = (args: { scope: "current" | "past"; q?: string; from?: string; to?: string; after?: { startsAt: string; id: string } | null; limit?: number }) =>
   rpc<SessionsPage>("induction_sessions_page", { p_scope: args.scope, p_q: args.q || null, p_from: args.from || null, p_to: args.to || null,
     p_after: args.after ?? null, p_limit: args.limit ?? 25 });
+/** INDUCTION-STUDENTS-TAB (owner 2026-12-21): LMS › Inductions › Students: everyone Awaiting induction, with the planned date
+ *  (session, else the Letter of Offer's orientation date, else the start) and the last reminder. */
+export interface AwaitingStudent { applicationId: string; reference: string | null; studentId: string | null; name: string | null; studentNumber: string | null; hasEmail: boolean;
+  courseCode: string | null; course: string | null; intake: string | null; intakeLabel: string | null; coeVoe: string | null;
+  plannedDate: string | null; dateKind: "session" | "orientation" | "start" | null; orientation: string | null; start: string | null;
+  sessionId: string | null; sessionName: string | null; sessionStartsAt: string | null; sessionEndsAt: string | null; joined: boolean;
+  lastRemindedAt: string | null; lastRemindedBy: string | null }
+export const inductionAwaitingStudents = () => rpc<{ today: string; students: AwaitingStudent[] }>("induction_awaiting_students");
+/** INDUCTION-REMINDER: the hub template "Induction reminder" as it will be sent; recent = a reminder went out in the last 24 hours. */
+export interface ReminderPreview { applicationId: string; studentId: string | null; name: string; email: string | null; subject: string; body: string; template: string;
+  inSession: boolean; last: { at: string; by: string | null } | null; recent: boolean }
+export const inductionReminderPreview = (applicationId: string) => rpc<ReminderPreview>("induction_reminder_preview", { p_application: applicationId });
+export const sendInductionReminder = (applicationId: string) => rpc<{ messageId: string; deliveryId: string | null; email: string; name: string }>("induction_reminder_send", { p_application: applicationId });
 export const inductionDocument = (documentId: string) => rpc<{ id: string; title: string; fileName: string | null; mimeType: string; applicationId: string; content: string }>("induction_document", { p_document: documentId });
 export interface InductionStatusEntry { applicationId: string; reference: string | null; status: string; state: "awaiting" | "signed" | "inducted" | null; inductedOn: string | null; by: string | null; campus: string | null; room: string | null; method: string | null; signedAt: string | null; canDevice: boolean; canConfirm: boolean; note: string | null }
 export const inductionStatus = (args: { applicationId?: string; studentId?: string }) =>

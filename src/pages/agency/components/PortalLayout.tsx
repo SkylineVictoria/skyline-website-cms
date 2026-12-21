@@ -100,7 +100,7 @@ function buildCrumbs(pathname: string): { label: string; to?: string }[] {
 const FOOTER_LINK = "flex items-center gap-2.5 rounded-md px-3 py-2 text-label font-medium text-foreground-700 transition-colors hover:bg-background-100";
 
 export default function PortalLayout() {
-  const { authUser, role, profile, agency, signOut, scopeEpoch, selectedScope } = usePortalAuth();
+  const { authUser, role, profile, agency, signOut, scopeEpoch, selectedScope, adminBranch } = usePortalAuth();
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -145,7 +145,11 @@ export default function PortalLayout() {
   const commissions: NavEntry = { to: "/agency/commissions", label: role === "agent" ? "Agency hub" : "Commissions", icon: "ri-hand-coin-line" };
   const nav = isSlit ? SLIT_NAV : isStudent ? (applicantOnly ? STUDENT_NAV.filter((entry) => entry.to === "/agency/applications") : STUDENT_NAV)
     : isAccountant ? [commissions, { to: "/agency/tickets", label: "Support tickets", icon: "ri-customer-service-2-line" }]
-    : role === "agency_admin" ? [...agencyNav, commissions, { to: "/agency/users", label: selectedScope?.tenantId ? "Institution users" : "Users", icon: "ri-group-line" }] : [...agencyNav, commissions];
+    // rule-policy: technical branch-admin 2026-12-21 owner (BRANCH-ADMIN): Branch Admin screens and checks; no configurable value.
+    : role === "agency_admin" ? [...agencyNav, commissions, { to: "/agency/users", label: selectedScope?.tenantId ? "Institution users" : "Users", icon: "ri-group-line" }]
+    // BRANCH-ADMIN (owner 2026-12-21): a Branch Admin also manages their branch (its consultants and details)
+    // rule-policy: technical branch-admin 2026-12-21 owner (BRANCH-ADMIN): the Branch Admin's page; no configurable value.
+    : role === "agent" && adminBranch ? [...agencyNav, commissions, { to: "/agency/users", label: "My branch", icon: "ri-store-2-line" }] : [...agencyNav, commissions];
   const crumbs = buildCrumbs(location.pathname).map((crumb, index) => (index === 0 && isStudent ? { ...crumb, label: "Student Portal" } : crumb));
   // rule-policy: technical my-units-with-classes 2026-12-04 owner (MY-UNITS-WITH-CLASSES): the student's units with their class days; fixed layout, no configurable value.
   const workspaceName = isSlit ? selectedScope?.tenantId ? selectedScope.name : "SLIT Administration" : isStudent ? studentPageName(location.pathname) : agency?.name || "Agency";
@@ -164,7 +168,8 @@ export default function PortalLayout() {
     <WorkspaceShell
       portalLabel={isStudent ? "Student Portal" : isSlit ? "Admin · Applications" : "Agency Portal"}
       workspaceName={workspaceName}
-      roleLabel={role ? ROLE_LABELS[role] : ""}
+      /* // rule-policy: technical branch-admin 2026-12-21 owner (BRANCH-ADMIN): Branch Admin screens and checks; no configurable value. */
+      roleLabel={role === "agent" && adminBranch ? `Branch Admin, ${adminBranch.name}` : role ? ROLE_LABELS[role] : ""}
       roleSuffix={!isSlit && agency?.code ? <span className="text-foreground-400">&middot; {agency.code}</span> : null}
       nav={nav}
       sidebarFooter={isSlit ? (

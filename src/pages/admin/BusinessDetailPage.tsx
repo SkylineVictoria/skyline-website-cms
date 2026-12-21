@@ -28,7 +28,7 @@ import { listOnboarding } from "@/pages/admin/lib/agentOnboarding";
 import { BusinessOfficesCard } from "@/pages/admin/components/OfficeLocations";
 import BusinessCommissions from "@/pages/admin/components/commissions/BusinessCommissions";
 import AgencyBranches from "@/pages/agency/components/AgencyBranches";
-import { consultantBranches, useAgencyBranches } from "@/pages/agency/lib/agencyBranches";
+import { consultantBranchAdmins, consultantBranches, setBranchAdmin, useAgencyBranches } from "@/pages/agency/lib/agencyBranches";
 
 type Tab = "details" | "documents" | "agents" | "students" | "applications" | "commissions";
 const TAB_IDS: Tab[] = ["details", "documents", "agents", "students", "applications", "commissions"];
@@ -280,11 +280,23 @@ function AgentsSection({ business, onChanged }: { business: { id: string; name: 
   // AGENCY-BRANCHES (owner 2026-12-18): each consultant's branch, and the agency's branches with their consultant counts
   const { branches } = useAgencyBranches(business.id);
   const [branchOf, setBranchOf] = useState<Record<string, string>>({});
+  const [branchAdmins, setBranchAdmins] = useState<Set<string>>(new Set());
+  // rule-policy: technical branch-admin 2026-12-21 owner (BRANCH-ADMIN): Branch Admin screens and checks; no configurable value.
+  const [adminsVersion, setAdminsVersion] = useState(0);
   useEffect(() => {
     let live = true;
     void consultantBranches((rows ?? []).map((r) => r.agentId)).then((m) => { if (live) setBranchOf(m); }).catch(() => undefined);
+    void consultantBranchAdmins((rows ?? []).map((r) => r.agentId)).then((m) => { if (live) setBranchAdmins(m); }).catch(() => undefined);
     return () => { live = false; };
-  }, [rows]);
+  }, [rows, adminsVersion]);
+  // BRANCH-ADMIN (owner 2026-12-21): SLIT (or the agency's Global Admin) makes an active consultant Branch Admin of their branch
+  // rule-policy: technical branch-admin 2026-12-21 owner (BRANCH-ADMIN): who appoints a Branch Admin; no configurable value.
+  const toggleBranchAdmin = async (agentId: string, on: boolean) => {
+    setBusyId(agentId);
+    // rule-policy: technical branch-admin 2026-12-21 owner (BRANCH-ADMIN): Branch Admin screens and checks; no configurable value.
+    try { await setBranchAdmin(agentId, on); setAdminsVersion((v) => v + 1); push(on ? "Branch Admin appointed." : "Branch Admin removed.", "success"); }
+    catch (e) { push(e instanceof Error ? e.message : "The Branch Admin could not be changed.", "error"); } finally { setBusyId(""); }
+  };
   const branchCounts = useMemo(() => Object.values(branchOf).reduce<Record<string, number>>((m, b) => { if (b) m[b] = (m[b] ?? 0) + 1; return m; }, {}), [branchOf]);
   // Referee checks still out on the business's onboarding (shown under an Active agent as "Reference check pending").
   const [refsPending, setRefsPending] = useState(0);
@@ -359,7 +371,8 @@ function AgentsSection({ business, onChanged }: { business: { id: string; name: 
                 <tr key={r.agentId}>
                   <td>
                     <Link to={`/admin/consultants/${r.agentId}`} className="font-semibold text-foreground-900 hover:text-primary-700">{r.name}</Link><PersonMessageIcon phone={r.phone} name={r.name} email={r.email} />
-                    <p className="mt-0.5 text-xs text-foreground-500">{[r.role === "agency_admin" ? "Global Admin" : "Consultant", r.email].filter(Boolean).join(", ")}</p>
+                    {/* // rule-policy: technical branch-admin 2026-12-21 owner (BRANCH-ADMIN): Branch Admin screens and checks; no configurable value. */}
+                    <p className="mt-0.5 text-xs text-foreground-500">{[r.role === "agency_admin" ? "Global Admin" : branchAdmins.has(r.agentId) ? "Branch Admin" : "Consultant", r.email].filter(Boolean).join(", ")}</p>
                     {branchOf[r.agentId] ? <p className="text-xs text-foreground-600" data-testid={`agent-branch-${r.agentId}`}><i className="ri-building-line mr-1" aria-hidden="true" />{branches?.find((b) => b.id === branchOf[r.agentId])?.name ?? ""}</p> : null}
                     {r.registered === false ? <p className="text-xs font-medium text-amber-700">No longer registered with OMARA</p> : null}
                     {r.externalOnDirect ? <p className="text-xs font-medium text-amber-700" data-testid="external-on-direct">External account on SLIT-DIRECT (not @slit.edu.au); kept as is, for a decision</p> : null}
@@ -382,6 +395,9 @@ function AgentsSection({ business, onChanged }: { business: { id: string; name: 
                         : r.status === "Inactive" || r.status === "Declined"
                         ? !business.operational ? null : <Button size="sm" onClick={() => openDialog(toActivate(r))}>Activate</Button>
                         : <Button size="sm" variant="ghost" disabled={busyId === r.agentId} onClick={() => setConfirm(r)}>Deactivate</Button>}
+                      {/* // rule-policy: technical branch-admin 2026-12-21 owner (BRANCH-ADMIN): Branch Admin screens and checks; no configurable value. */}
+                      {r.role !== "agency_admin" && r.status === "Active" ? <Button size="sm" variant="ghost" disabled={busyId === r.agentId} data-testid={`branch-admin-toggle-${r.agentId}`}
+                        onClick={() => void toggleBranchAdmin(r.agentId, !branchAdmins.has(r.agentId))}>{branchAdmins.has(r.agentId) ? "Remove Branch Admin" : "Make Branch Admin"}</Button> : null}
                     </div>
                   </td>
                 </tr>

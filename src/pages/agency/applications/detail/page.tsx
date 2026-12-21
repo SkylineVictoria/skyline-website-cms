@@ -17,7 +17,7 @@ import { carryPreviousDocuments } from "@/lib/validatedDocumentUpload";
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useCloseRecordDrawer } from "@/router/recordDrawerCore";
 import { usePortalAuth } from "@/pages/agency/lib/portalAuthContext";
-import { formatDate } from "@/pages/agency/lib/portalData";
+import { formatDate, listMyBusinessAgents } from "@/pages/agency/lib/portalData";
 import { isEditableStatus, statusInfo, useApplicationStatuses, isDraftStatus, STUDENT_STATUS_LABEL } from "@/lib/applicationStatuses";
 import StatusBadge, { StatusPill } from "@/components/shared/application-status/StatusBadge";
 import TakeActionMenu from "@/components/shared/application-status/TakeActionMenu";
@@ -101,7 +101,7 @@ export default function ApplicationDetailPage() {
   // in a record drawer, closing or finishing the draft's wizard closes the drawer and leaves the screen under it as it was.
   // rule-policy: technical wizard-stays 2026-12-14 owner (WIZARD-STAYS): layout only; no configurable value.
   const closeDrawer = useCloseRecordDrawer();
-  const { role, profile, agency } = usePortalAuth();
+  const { role, profile, agency, adminBranch } = usePortalAuth();
   // APPLICATION-STUDENT-SIGNS: who has the application (the database enforces it; this keeps the screens in step).
   const { handoff, loaded: handoffLoaded, reload: reloadHandoff } = useHandoff(id);
 
@@ -151,7 +151,10 @@ export default function ApplicationDetailPage() {
 
   const isSlit = role === "slit_admin";
   const agentView = role === "agent" || role === "agency_admin";
-  const canManageAssignment = role === "agency_admin" || isSlit;
+  // BRANCH-ADMIN (owner 2026-12-21): a Branch Admin moves their branch's applications between the branch's consultants
+  // rule-policy: technical branch-admin 2026-12-21 owner (BRANCH-ADMIN): a Branch Admin reassigns within the branch; no configurable value.
+  const isBranchAdmin = role === "agent" && Boolean(adminBranch);
+  const canManageAssignment = role === "agency_admin" || isSlit || isBranchAdmin;
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -169,12 +172,15 @@ export default function ApplicationDetailPage() {
       setDocuments(docs);
       if (role === "agency_admin") setAgents(await listAssignableAgents(detail.agencyId));
       else if (isSlit) setAgents(await listAssignableAgents(detail.agencyId));
+      // rule-policy: technical branch-admin 2026-12-21 owner (BRANCH-ADMIN): Branch Admin screens and checks; no configurable value.
+      else if (isBranchAdmin) setAgents((await listMyBusinessAgents()).filter((a) => a.role === "agent" && a.status === "Active" && a.profileId)
+        .map((a) => ({ profileId: String(a.profileId), fullName: a.name, email: a.email, agencyId: detail.agencyId, agencyName: "" })));
     } catch (e) {
       setError(e instanceof Error ? e.message : "We could not load this application.");
     } finally {
       setLoading(false);
     }
-  }, [id, role, isSlit]);
+  }, [id, role, isSlit, isBranchAdmin]);
 
   useEffect(() => {
     void load();

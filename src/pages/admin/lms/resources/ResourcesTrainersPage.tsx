@@ -29,6 +29,8 @@ import { Button } from "@/pages/admin/components/ui";
 import { forgetCourseTrainers, staffCoursesGet, staffCoursesSet, type StaffCourse } from "@/pages/admin/lib/courseTrainers";
 import { CoursesMultiSelect } from "@/pages/admin/lib/courseTrainersUi";
 import AxcelerateResourceImport from "@/components/axcelerate/AxcelerateResourceImport";
+import TrainerWeekHoursDrawer from "./TrainerWeekHoursDrawer";
+import { trainerWeekHours, type TrainerWeekRow } from "@/pages/admin/lib/trainerWeekHours";
 import { Banner, Chips, Empty, Meter, PopupTabs, ResourceHeader, SearchBox, Toolbar, WeekPlanner, WeekStepper, classHours, clock, dangerBtn, dayName, fmtH, nowTime, primaryBtn, ResourceTable, rowCls, surface, toMin, useWeekClasses } from "./kit";
 
 const TRAINER_KIND: ResourceKind = { noun: "trainer", load: trainerAvailability, save: saveTrainerAvailability, empty: "No active staff yet." };
@@ -77,6 +79,15 @@ export default function ResourcesTrainersPage() {
   const [deleting, setDeleting] = useState<BookingTrainer[] | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [deleteError, setDeleteError] = useState("");
+  // TRAINER-WEEK-HOURS (owner 2026-12-20): Billable / Non-billable / Max per week columns (booked against set), set by an Admin / RTO Manager.
+  // rule-policy: technical trainer-week-hours 2026-12-20 owner (TRAINER-WEEK-HOURS): display of the set and booked hours; no configurable value.
+  const [weekHours, setWeekHours] = useState<Record<string, TrainerWeekRow>>({});
+  const [hoursFor, setHoursFor] = useState<BookingTrainer | null>(null);
+  // rule-policy: technical trainer-week-hours 2026-12-20 owner (TRAINER-WEEK-HOURS): display of the set and booked hours; no configurable value.
+  const loadWeekHours = useCallback(() => trainerWeekHours(week.monday).then(setWeekHours).catch((e) => setError(e instanceof Error ? e.message : "The hours a week could not be loaded.")), [week.monday]);
+  useEffect(() => { void loadWeekHours(); }, [loadWeekHours]);
+  useDataChanged(loadWeekHours);
+
 
   const load = useCallback(async () => {
     const list = await bookingTrainers();
@@ -190,12 +201,30 @@ export default function ResourcesTrainersPage() {
       <td className="px-3 py-2" onClick={openClass} title={cls ? "Open the class's batch" : "Open the week"}><span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ${pill[0]}`}>{pill[1]}</span></td>
       <td className="max-w-[18rem] truncate px-3 py-2 text-xs text-foreground-600 hover:underline" onClick={openClass}>{line}</td>
       <td className="px-3 py-2 text-right tabular-nums hover:underline" onClick={cell("classes")} title="Open the classes">{list.length}</td>
-      <td className={`px-3 py-2 text-right tabular-nums hover:underline ${cap && used > cap ? "font-semibold text-red-700" : ""}`} onClick={cell("classes")} title="Open the classes">{fmtH(used)}</td>
+      {hoursCells(t)}
       {/* // rule-policy: technical trainer-classes-here 2026-12-10 owner (TRAINER-CLASSES-HERE): display and existing actions; no configurable value. */}
       <td className="px-3 py-2 text-right tabular-nums hover:underline" onClick={cell("classes")} title="Open the classes">{cap ? fmtH(cap) : "no hours"}</td>
       <td className="w-28 px-3 py-2" onClick={cell("classes")} title="Open the classes"><Meter value={used} max={cap} tone="auto" /></td>
     </tr>;
   };
+
+  // TRAINER-WEEK-HOURS: booked / set per column; a trainer only (other staff show —). An Admin / RTO Manager clicks to set them.
+  // rule-policy: technical trainer-week-hours 2026-12-20 owner (TRAINER-WEEK-HOURS): display of the set and booked hours; no configurable value.
+  function hoursCells(t: BookingTrainer) {
+    const w = weekHours[t.id];
+    const trainer = w ? w.isTrainer : !!isTrainer[t.id];
+    // rule-policy: technical trainer-week-hours 2026-12-20 owner (TRAINER-WEEK-HOURS): display of the set and booked hours; no configurable value.
+    const edit = (e: React.MouseEvent) => { e.stopPropagation(); if (canEdit && trainer) setHoursFor(t); else setOpen({ id: t.id, tab: "classes" }); };
+    const tip = canEdit && trainer ? "Set the hours a week" : "Open the classes";
+    const one = (booked: number, set: number | null, over: string, testId: string) => <td key={testId} className={`whitespace-nowrap px-3 py-2 text-right tabular-nums hover:underline ${set != null && booked > set + 0.001 ? over : ""}`}
+      onClick={edit} title={tip} data-testid={testId}>{!trainer ? "—" : set == null ? fmtH(booked) : `${Math.round(booked * 10) / 10} / ${fmtH(set)}`}</td>;
+    return <>{one(w?.bookedBillable ?? 0, w?.billable ?? null, "font-semibold text-amber-700", "trainer-billable")}
+      {one(w?.bookedNonBillable ?? 0, w?.nonBillable ?? null, "font-semibold text-amber-700", "trainer-non-billable")}
+      {trainer && w?.max == null
+        // rule-policy: technical trainer-week-hours 2026-12-20 owner (TRAINER-WEEK-HOURS): display of the set and booked hours; no configurable value.
+        ? <td className="whitespace-nowrap px-3 py-2 text-right text-xs text-foreground-500 hover:underline" onClick={edit} title={tip} data-testid="trainer-max-week">{fmtH(w?.booked ?? 0)} · {canEdit ? <span className="font-semibold text-primary-700">Set</span> : "no limit"}</td>
+        : one(w?.booked ?? 0, w?.max ?? null, "font-semibold text-red-700", "trainer-max-week")}</>;
+  }
 
   return <SidePopups><div className="mx-auto max-w-7xl space-y-5 pb-12" data-testid="resources-trainers">
     <ResourceHeader icon="ri-user-star-line" title="Trainers"
@@ -225,7 +254,7 @@ export default function ResourcesTrainersPage() {
       // rule-policy: technical resources-group 2026-12-04 owner (RESOURCES-GROUP): display of existing data and actions; no configurable value.
       : !trainers.length ? <Empty icon="ri-user-star-line" title="No active staff yet" text="Trainers come from HR staff profiles. Add staff in HR, then set their teaching hours here." />
       : !shown.length ? <Empty icon="ri-search-line" title="No trainers match" text="Try another search or filter." />
-      : <ResourceTable head={["Trainer", "Active", "Courses", "Email", "Availability", "Now / next", "Classes", "Teaching h", "Available h", "Load"]} right={[6, 7, 8]}>{shown.map(row)}</ResourceTable>}
+      : <ResourceTable head={["Trainer", "Active", "Courses", "Email", "Availability", "Now / next", "Classes", "Billable", "Non-billable", "Max / week", "Available h", "Load"]} right={[6, 7, 8, 9, 10]}>{shown.map(row)}</ResourceTable>}
 
     {current && open ? <Drawer title={current.name} onClose={() => setOpen(null)} testId="trainer-drawer"
       actions={<button type="button" className="text-sm font-semibold text-primary-700 hover:underline" onClick={() => navigate(staffEmployeePath(current.id))}>Open employee</button>}>
@@ -263,6 +292,8 @@ export default function ResourcesTrainersPage() {
       goes={["Their staff record, onboarding, offers, documents and employment", "Their time, leave and timesheet records, and documents they signed (files included)",
         "Their sign-in account, unless they also use the CMS or the portal", "Classes they were on show \"No trainer\" until one is picked", "To keep someone, pick their courses or make them inactive instead"]}
       busy={deleteBusy} error={deleteError} onCancel={() => setDeleting(null)} onConfirm={() => void deleteNow()} /> : null}
+    {hoursFor ? <TrainerWeekHoursDrawer id={hoursFor.id} name={hoursFor.name} row={weekHours[hoursFor.id]} onClose={() => setHoursFor(null)}
+      onSaved={(m) => { setHoursFor(null); setNotice(m); void loadWeekHours(); }} /> : null}
     {booking ? <Modal open title="Book a class: catch-up batches" width="max-w-6xl" onClose={() => setBooking(false)}><LmsUnitBatchesPage type="catchup" /></Modal> : null}
   </div></SidePopups>;
 }

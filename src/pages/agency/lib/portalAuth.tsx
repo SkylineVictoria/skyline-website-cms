@@ -1,4 +1,4 @@
-import { PortalRole, PortalProfile, PortalAgency, PortalMembership, ActionResult, PortalAuthValue, PortalAuthContext, portalPasswordResetUrl, usePortalAuth } from "./portalAuthContext";
+import { PortalRole, PortalProfile, PortalAgency, PortalMembership, PortalAdminBranch, ActionResult, PortalAuthValue, PortalAuthContext, portalPasswordResetUrl, usePortalAuth } from "./portalAuthContext";
 import {
   createContext,
   useCallback,
@@ -72,6 +72,7 @@ export function PortalAuthProvider({ children }: { children: ReactNode }) {
   const [profile, setProfile] = useState<PortalProfile | null>(null);
   const [agency, setAgency] = useState<PortalAgency | null>(null);
   const [membership, setMembership] = useState<PortalMembership | null>(null);
+  const [adminBranch, setAdminBranch] = useState<PortalAdminBranch | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [identityLoading, setIdentityLoading] = useState(false);
   const [identityError, setIdentityError] = useState("");
@@ -86,7 +87,7 @@ export function PortalAuthProvider({ children }: { children: ReactNode }) {
     setRole(null); setStudentId(null);
     setProfile(null);
     setAgency(null);
-    setMembership(null);
+    setMembership(null); setAdminBranch(null);
   }, []);
 
   const resolveIdentity = useCallback(
@@ -122,7 +123,7 @@ export function PortalAuthProvider({ children }: { children: ReactNode }) {
         if (!selected && available.length === 0 && !["active", "org_admin"].includes(accessState)) throw new Error(portalAccessMessage(accessState));
         if (!selected) {
           setPortalScope({ key: "denied", tenantId: null, name: "Unavailable", domain: "unavailable.invalid", userId: u.id });
-          setRole(null); setStudentId(null); setProfile(null); setAgency(null); setMembership(null); setSelectedScope(null);
+          setRole(null); setStudentId(null); setProfile(null); setAgency(null); setMembership(null); setAdminBranch(null); setSelectedScope(null);
           throw new Error("The selected institution is no longer authorized. Choose an available institution.");
         }
         setPortalScope(selected);
@@ -130,10 +131,13 @@ export function PortalAuthProvider({ children }: { children: ReactNode }) {
         if (error) throw new Error(error.message);
         const identity = (data ?? {}) as { role?: PortalRole | null; profile_id?: string | null; agency_id?: string | null; student_id?: string | null };
         if (!identity.role) throw new Error(accessState === "active" || accessState === "org_admin" ? "Access to this institution is not granted." : portalAccessMessage(accessState));
-        const [p, a, m] = await Promise.all([
+        const [p, a, m, ab] = await Promise.all([
           identity.profile_id ? supabase.from("portal_profiles").select("id,full_name,email,phone,job_title,status").eq("id", identity.profile_id).maybeSingle() : Promise.resolve({data:null,error:null}),
           identity.agency_id ? supabase.from("agencies").select("*").eq("id", identity.agency_id).maybeSingle() : Promise.resolve({data:null,error:null}),
           identity.profile_id ? supabase.from("agency_memberships").select("role,status").eq("user_id", identity.profile_id).maybeSingle() : Promise.resolve({data:null,error:null}),
+          // BRANCH-ADMIN (owner 2026-12-21): a consultant who is Branch Admin of their branch
+          // rule-policy: technical branch-admin 2026-12-21 owner (BRANCH-ADMIN): Branch Admin screens and checks; no configurable value.
+          identity.role === "agent" ? supabase.rpc("portal_my_admin_branch") : Promise.resolve({data:null,error:null}),
         ]);
         if (sequence !== identitySequence.current) return;
         if (p.error || a.error || m.error) throw new Error("Could not load authorized portal details.");
@@ -142,11 +146,13 @@ export function PortalAuthProvider({ children }: { children: ReactNode }) {
         setProfile(p.data ? mapProfile(p.data as Record<string, unknown>) : null);
         setAgency(a.data ? mapAgency(a.data as Record<string, unknown>) : null);
         setMembership(m.data ? { role: m.data.role === "agency_admin" ? "agency_admin" : m.data.role === "student" ? "student" : m.data.role === "agency_accountant" ? "agency_accountant" : "agent", status: String(m.data.status) } : null);
+        const branch = (ab.error ? null : ab.data) as { id?: string; name?: string; isHeadOffice?: boolean } | null;
+        setAdminBranch(branch?.id ? { id: String(branch.id), name: String(branch.name ?? ""), isHeadOffice: Boolean(branch.isHeadOffice) } : null);
         setSelectedScope(selected);
         try { sessionStorage.setItem("skyline-portal-scope:" + u.id, selected.key); } catch { /* storage unavailable */ }
       } catch (e) {
         if (sequence !== identitySequence.current) return;
-        setRole(null); setStudentId(null); setProfile(null); setAgency(null); setMembership(null);
+        setRole(null); setStudentId(null); setProfile(null); setAgency(null); setMembership(null); setAdminBranch(null);
         setIdentityError(e instanceof Error ? e.message : "Could not verify institution access.");
       } finally {
         if (sequence === identitySequence.current) { setIdentityLoading(false); identityRef.current.pending = null; }
@@ -159,7 +165,7 @@ export function PortalAuthProvider({ children }: { children: ReactNode }) {
     if (!authUser || !scopes.some((option) => option.key === key)) return;
     try {
       await flushPortalBeforeSwitch();
-      setRole(null); setStudentId(null); setProfile(null); setAgency(null); setMembership(null);
+      setRole(null); setStudentId(null); setProfile(null); setAgency(null); setMembership(null); setAdminBranch(null);
       await resolveIdentity(authUser, key, true);
       setScopeEpoch((epoch) => epoch + 1);
       navigate("/agency/dashboard", { replace: true });
@@ -292,6 +298,7 @@ export function PortalAuthProvider({ children }: { children: ReactNode }) {
       profile,
       agency,
       membership,
+      adminBranch,
       authLoading,
       identityLoading,
       identityError,
@@ -310,6 +317,7 @@ export function PortalAuthProvider({ children }: { children: ReactNode }) {
       profile,
       agency,
       membership,
+      adminBranch,
       authLoading,
       identityLoading,
       identityError,

@@ -5,6 +5,16 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 
+## 2026-12-21 TRAINER-WEEK-HOURS + SIGN-OUT-ENDED-SESSION + BRANCH-ADMIN B2 (migration 20261222040000)
+- Released (owner "Push"): commit A 9bef119 (TRAINER-WEEK-HOURS migration, renamed from 20261220020000 to 20261222040000 above hosted's highest, applied on hosted after a rolled-back probe (both triggers, the class_checks_later_end patch, 20 class updates through the new triggers, all batches billable), history row recorded; continuous_enrolment.sql TWH block; 3 rules), commit B (frontend).
+- TRAINER-WEEK-HOURS: Resources › Trainers shows Max / Billable / Non-billable per trainer (set by an Admin / RTO Manager, Max = Billable + Non-billable); a booking over the Max in any week is refused; a batch is marked billable or not in its drawer.
+- SIGN-OUT-ENDED-SESSION: Sign out clears the browser's session even when the server already ended it.
+- BRANCH-ADMIN B2: Agency Portal screens for a Branch Admin (users, invites, applications kept to their branch); portal-admin-users 45 (live since ef76bd4) already carries the BRANCH-ADMIN function change.
+- Checks: type-check, lint, build, offline tests, rules and AVETMISS gates PASS; lab continuous_enrolment as in the 21 Dec fresh lab (TWH cases pass). Browser e2e NOT RUN.
+- Waiting on the work branch: TRAINER-QUALS-TGA (migration 20261222050000, probed on hosted, not applied: needs the owner's go): every code on a staff certificate looked up on training.gov.au and listed; "Verified by admin" ticks removed.
+- Next: TRAINER-QUALS-TGA release, then LAST-CLASS-DAY. staff-onboarding deploy (TRAINER-MATRIX) still with ChatGPT.
+- rules-register: TRAINER-WEEK-HOURS
+
 ## 2026-12-21 TRAINER-MATRIX + PREREQ-SOURCE (migrations 20261222020000, 20261222030000; staff-onboarding deploy pending)
 - Released (owner "Yes go"): commit A 735a8ab (both migrations applied to hosted after rolled-back probes, history rows recorded; staff-onboarding function code; tests; rules), commit B (frontend).
 - TRAINER-MATRIX: a trainer's "Other" upload is read for a trainer matrix (unit codes); a course is linked to the trainer (confirmed, from documents) once the matrix plus their certificates cover every active core unit from training.gov.au, also when a course or its units arrive later; Employee › Courses shows "Trainer matrix check" (units covered / missing per course). The reading needs staff-onboarding deployed (handed to ChatGPT: npx supabase functions deploy staff-onboarding --project-ref xcpydisstlvtvcsqnjob --use-api --yes); until then Other uploads stay pending.

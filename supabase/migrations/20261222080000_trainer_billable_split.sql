@@ -42,6 +42,7 @@ create or replace function public.trainer_class_split(p_trainers uuid[], p_from 
            string_agg(distinct uc, ', ') uc, string_agg(distinct un, ', ') un, (array_agg(bid order by id))[1] bid, string_agg(distinct bn, ', ') bn
       from src group by pid, d, st, et),
   run as (
+    -- rule-policy: technical trainer-billable-split 2026-12-21 owner (TRAINER-BILLABLE-SPLIT): part of the rule recorded in fixedRules.ts; no configurable value.
     select k.*, date_trunc('week', k.d)::date wk, l.billable_hours lim,
            coalesce(sum(k.h) over (partition by k.pid, date_trunc('week', k.d) order by k.d, k.st, k.et, k.sid
                                    rows between unbounded preceding and 1 preceding), 0) before
@@ -91,8 +92,10 @@ create table if not exists hr.trainer_week_signoffs (
   -- rule-policy: technical trainer-billable-split 2026-12-21 owner (TRAINER-BILLABLE-SPLIT): a sign-off covers one Monday-to-Sunday week; no configurable value.
   week date not null check (extract(isodow from week) = 1),
   billable_hours numeric(7,2) not null check (billable_hours >= 0),
+  -- rule-policy: technical trainer-billable-split 2026-12-21 owner (TRAINER-BILLABLE-SPLIT): part of the rule recorded in fixedRules.ts; no configurable value.
   non_billable_hours numeric(7,2) not null check (non_billable_hours >= 0),
   total_hours numeric(7,2) not null,
+  -- rule-policy: technical trainer-billable-split 2026-12-21 owner (TRAINER-BILLABLE-SPLIT): part of the rule recorded in fixedRules.ts; no configurable value.
   classes jsonb not null default '[]'::jsonb check (jsonb_typeof(classes) = 'array'),
   signed_by uuid,
   signed_by_name text,
@@ -120,6 +123,7 @@ create or replace function hr.trainer_week_live(p_trainers uuid[], p_from date, 
   -- rule-policy: technical trainer-billable-split 2026-12-21 owner (TRAINER-BILLABLE-SPLIT): delivered hours by week from the shared split; no configurable value.
   select s.trainer_id, s.week, sum(s.billable_hours), sum(s.non_billable_hours), sum(s.hours),
          jsonb_agg(jsonb_build_object('id', s.session_id, 'ids', to_jsonb(s.session_ids), 'date', s.session_date,
+           -- rule-policy: technical trainer-billable-split 2026-12-21 owner (TRAINER-BILLABLE-SPLIT): part of the rule recorded in fixedRules.ts; no configurable value.
            'start', to_char(s.start_time, 'HH24:MI'), 'end', to_char(s.end_time, 'HH24:MI'), 'hours', s.hours,
            'billable', s.billable_hours, 'nonBillable', s.non_billable_hours, 'unit', s.unit_code, 'unitName', s.unit_name,
            'batchId', s.batch_id, 'batch', s.batch) order by s.session_date, s.start_time, s.end_time)
@@ -198,19 +202,24 @@ begin
             (select count(*)::int from _th_all x where x.profile_id = p_profile and date_trunc('week', x.session_date)::date = w.wk and x.state = 'delivered'),
             (select count(*)::int from _th_all x where x.profile_id = p_profile and date_trunc('week', x.session_date)::date = w.wk and x.state <> 'delivered'),
             (select jsonb_build_object('billable', l.billable, 'nonBillable', l.non_billable, 'classes', l.classes) from _tw_live l where l.profile_id = p_profile and l.week = w.wk))
+          -- rule-policy: technical trainer-billable-split 2026-12-21 owner (TRAINER-BILLABLE-SPLIT): part of the rule recorded in fixedRules.ts; no configurable value.
           order by w.wk), '[]'::jsonb) into v_weeks
     from (select distinct date_trunc('week', x.session_date)::date wk from _th_all x where x.profile_id = p_profile
           union select s.week from hr.trainer_week_signoffs s where s.profile_id = p_profile and s.week between p_from and p_to) w;
   select coalesce(jsonb_agg(e), '[]'::jsonb) into v_els from _tw_live l, jsonb_array_elements(l.classes) e where l.profile_id = p_profile;
   return jsonb_build_object('profileId', p_profile,
     'name', (select hr.staff_name(p) from hr.staff_profiles p where p.id = p_profile),
+    -- rule-policy: technical trainer-billable-split 2026-12-21 owner (TRAINER-BILLABLE-SPLIT): part of the rule recorded in fixedRules.ts; no configurable value.
     'billable', (select coalesce(sum((w->>'billable')::numeric), 0) from jsonb_array_elements(v_weeks) w),
+    -- rule-policy: technical trainer-billable-split 2026-12-21 owner (TRAINER-BILLABLE-SPLIT): part of the rule recorded in fixedRules.ts; no configurable value.
     'nonBillable', (select coalesce(sum((w->>'nonBillable')::numeric), 0) from jsonb_array_elements(v_weeks) w),
+    -- rule-policy: technical trainer-billable-split 2026-12-21 owner (TRAINER-BILLABLE-SPLIT): part of the rule recorded in fixedRules.ts; no configurable value.
     'classHours', (select coalesce(sum((w->>'total')::numeric), 0) from jsonb_array_elements(v_weeks) w),
     'classesDelivered', (select count(*) from _th_all where profile_id = p_profile and state = 'delivered'),
     'classesPending', (select count(*) from _th_all where profile_id = p_profile and state <> 'delivered'),
     'weeks', v_weeks,
     'batches', coalesce((select jsonb_agg(jsonb_build_object('batchId', b.bid, 'batch', b.bn, 'hours', b.h, 'billable', b.bl, 'nonBillable', b.nb, 'classes', b.n) order by b.bn)
+       -- rule-policy: technical trainer-billable-split 2026-12-21 owner (TRAINER-BILLABLE-SPLIT): part of the rule recorded in fixedRules.ts; no configurable value.
        from (select e->>'batchId' bid, coalesce(e->>'batch', 'No batch') bn, sum((e->>'hours')::numeric) h, sum((e->>'billable')::numeric) bl,
                     sum((e->>'nonBillable')::numeric) nb, count(*) n from jsonb_array_elements(v_els) e group by 1, 2) b), '[]'::jsonb));
 end $function$;
@@ -220,8 +229,10 @@ revoke all on function hr.trainer_hours_row(uuid, date, date) from public, anon,
 create or replace function hr.trainer_hours_fill(p_from date, p_to date)
  returns void language plpgsql security definer set search_path to 'public', 'hr' as $function$
 begin
+  -- rule-policy: technical trainer-billable-split 2026-12-21 owner (TRAINER-BILLABLE-SPLIT): part of the rule recorded in fixedRules.ts; no configurable value.
   create temp table if not exists _th_all on commit drop as select * from hr.trainer_sessions(p_from, p_to) limit 0;
   truncate _th_all; insert into _th_all select * from hr.trainer_sessions(p_from, p_to);
+  -- rule-policy: technical trainer-billable-split 2026-12-21 owner (TRAINER-BILLABLE-SPLIT): part of the rule recorded in fixedRules.ts; no configurable value.
   create temp table if not exists _tw_live on commit drop as select * from hr.trainer_week_live('{}'::uuid[], p_from, p_to) limit 0;
   truncate _tw_live;
   insert into _tw_live select * from hr.trainer_week_live(coalesce((select array_agg(distinct profile_id) from _th_all), '{}'::uuid[]), p_from, p_to);
@@ -240,15 +251,18 @@ create or replace function public.hr_trainer_hours(p_from date, p_to date)
  returns jsonb language plpgsql security definer set search_path to 'public', 'hr', 'pg_temp' as $function$
 declare v_all boolean; v_rows jsonb; v_from date; v_to date;
 begin
+  -- rule-policy: technical trainer-billable-split 2026-12-21 owner (TRAINER-BILLABLE-SPLIT): part of the rule recorded in fixedRules.ts; no configurable value.
   if auth.uid() is null then raise exception 'Authentication required' using errcode = '42501'; end if;
   perform hr.trainer_hours_range(p_from, p_to);
   v_all := hr.trainer_hours_viewer(null);
   if not v_all and not exists (select 1 from hr.employment e where e.manager_id = hr.me_profile()) then
+    -- rule-policy: technical trainer-billable-split 2026-12-21 owner (TRAINER-BILLABLE-SPLIT): part of the rule recorded in fixedRules.ts; no configurable value.
     raise exception 'Only an Admin, RTO Manager, HR or a manager can see trainer hours.' using errcode = '42501';
   end if;
   -- rule-policy: technical trainer-billable-split 2026-12-21 owner (TRAINER-BILLABLE-SPLIT): the report covers whole Monday-to-Sunday weeks; no configurable value.
   v_from := date_trunc('week', p_from)::date; v_to := date_trunc('week', p_to)::date + 6;
   perform hr.trainer_hours_fill(v_from, v_to);
+  -- rule-policy: technical trainer-billable-split 2026-12-21 owner (TRAINER-BILLABLE-SPLIT): part of the rule recorded in fixedRules.ts; no configurable value.
   select coalesce(jsonb_agg(hr.trainer_hours_row(p.id, v_from, v_to) order by p.first_name, p.last_name), '[]'::jsonb) into v_rows
     from hr.staff_profiles p
    where (v_all or hr.manages(p.id))
@@ -261,7 +275,9 @@ create or replace function public.hr_trainer_hours_detail(p_profile uuid, p_from
  returns jsonb language plpgsql security definer set search_path to 'public', 'hr', 'pg_temp' as $function$
 declare v_row jsonb; v_from date; v_to date;
 begin
+  -- rule-policy: technical trainer-billable-split 2026-12-21 owner (TRAINER-BILLABLE-SPLIT): part of the rule recorded in fixedRules.ts; no configurable value.
   if auth.uid() is null then raise exception 'Authentication required' using errcode = '42501'; end if;
+  -- rule-policy: technical trainer-billable-split 2026-12-21 owner (TRAINER-BILLABLE-SPLIT): part of the rule recorded in fixedRules.ts; no configurable value.
   if not hr.trainer_hours_viewer(p_profile) then raise exception 'Only an Admin, RTO Manager, HR or the person''s manager can see this.' using errcode = '42501'; end if;
   perform hr.trainer_hours_range(p_from, p_to);
   v_from := date_trunc('week', p_from)::date; v_to := date_trunc('week', p_to)::date + 6;
@@ -273,6 +289,7 @@ begin
     'units', coalesce((select jsonb_agg(jsonb_build_object('batch', u.batch, 'unit', u.unit_code, 'unitName', u.unit_name,
         'delivered', u.d, 'hours', u.h, 'billable', u.bl, 'nonBillable', u.nb, 'pending', u.p) order by u.batch, u.unit_code)
       from (select coalesce(c.batch, 'No batch') batch, c.unit_code, c.unit_name, count(*) filter (where c.state = 'delivered') d,
+                   -- rule-policy: technical trainer-billable-split 2026-12-21 owner (TRAINER-BILLABLE-SPLIT): part of the rule recorded in fixedRules.ts; no configurable value.
                    coalesce(sum((k.e->>'hours')::numeric), 0) h, coalesce(sum((k.e->>'billable')::numeric), 0) bl,
                    coalesce(sum((k.e->>'nonBillable')::numeric), 0) nb, count(*) filter (where c.state <> 'delivered') p
               from _th_all c left join _th_el k on k.e->>'id' = c.session_id::text
@@ -307,6 +324,7 @@ create or replace function public.trainer_week_signoff(p_profile uuid, p_week da
  returns jsonb language plpgsql security definer set search_path to 'public', 'hr', 'pg_temp' as $function$
 declare v_mon date := date_trunc('week', p_week)::date; v_pending int; v_delivered int; l record; old hr.trainer_week_signoffs; v_nm text;
 begin
+ -- rule-policy: technical trainer-billable-split 2026-12-21 owner (TRAINER-BILLABLE-SPLIT): part of the rule recorded in fixedRules.ts; no configurable value.
  if not hr.trainer_week_signer() then raise exception 'Only an Admin or RTO Manager can sign off trainer hours.' using errcode = '42501'; end if;
  select hr.staff_name(p) into v_nm from hr.staff_profiles p where p.id = p_profile;
  if not found then raise exception 'Staff member not found.' using errcode = 'P0002'; end if;
@@ -352,7 +370,9 @@ create or replace function public.trainer_week_signoff_many(p_items jsonb, p_not
  returns jsonb language plpgsql security definer set search_path to 'public', 'hr', 'pg_temp' as $function$
 declare i jsonb; v_ok int := 0; v_failed jsonb := '[]'::jsonb;
 begin
+ -- rule-policy: technical trainer-billable-split 2026-12-21 owner (TRAINER-BILLABLE-SPLIT): part of the rule recorded in fixedRules.ts; no configurable value.
  if not hr.trainer_week_signer() then raise exception 'Only an Admin or RTO Manager can sign off trainer hours.' using errcode = '42501'; end if;
+ -- rule-policy: technical trainer-billable-split 2026-12-21 owner (TRAINER-BILLABLE-SPLIT): part of the rule recorded in fixedRules.ts; no configurable value.
  if jsonb_typeof(p_items) <> 'array' or jsonb_array_length(p_items) > 500 then raise exception 'Pick up to 500 weeks.' using errcode = '22023'; end if;
  for i in select * from jsonb_array_elements(p_items) loop
   begin
@@ -410,6 +430,7 @@ grant execute on function public.trainer_week_adjustment_dismiss(uuid, date, tex
 create or replace function public.trainer_week_signoffs_list(p_from date, p_to date)
  returns jsonb language plpgsql stable security definer set search_path to 'public', 'hr', 'pg_temp' as $function$
 begin
+ -- rule-policy: technical trainer-billable-split 2026-12-21 owner (TRAINER-BILLABLE-SPLIT): part of the rule recorded in fixedRules.ts; no configurable value.
  if auth.uid() is null or not hr.trainer_hours_viewer(null) then raise exception 'Only an Admin, RTO Manager or HR can export signed-off hours.' using errcode = '42501'; end if;
  if p_from is null or p_to is null or p_to < p_from or p_to - p_from > 400 then raise exception 'Choose a range of up to about a year.' using errcode = '22023'; end if;
  return coalesce((select jsonb_agg(jsonb_build_object('profileId', s.profile_id, 'trainer', hr.staff_name(p), 'week', s.week,

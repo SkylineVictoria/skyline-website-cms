@@ -12,8 +12,12 @@ const label = "mb-1.5 block text-xs font-semibold uppercase tracking-wide text-f
 type Form = { name: string; street: string; suburb: string; state: string; postcode: string; country: string; phone: string; email: string; isActive: boolean };
 const blank: Form = { name: "", street: "", suburb: "", state: "", postcode: "", country: "Australia", phone: "", email: "", isActive: true };
 
-export default function AgencyBranches({ agencyId, canManage, counts }: { agencyId?: string | null; canManage: boolean; counts?: Record<string, number> }) {
-  const { branches, error } = useAgencyBranches(agencyId);
+// BRANCH-ADMIN (owner 2026-12-21): ownBranchId shows a Branch Admin their own branch only, with Edit for its details (never Add or Active)
+// rule-policy: technical branch-admin 2026-12-21 owner (BRANCH-ADMIN): a Branch Admin edits their own branch's details only; no configurable value.
+export default function AgencyBranches({ agencyId, canManage, counts, ownBranchId }: { agencyId?: string | null; canManage: boolean; counts?: Record<string, number>; ownBranchId?: string | null }) {
+  const { branches: allBranches, error } = useAgencyBranches(agencyId);
+  const branches = ownBranchId ? (allBranches?.filter((b) => b.id === ownBranchId) ?? null) : allBranches;
+  const canEdit = (b: AgencyBranch) => canManage || b.id === ownBranchId;
   const [open, setOpen] = useState<AgencyBranch | "new" | null>(null);
   const [form, setForm] = useState<Form>(blank);
   const [busy, setBusy] = useState(false);
@@ -39,8 +43,8 @@ export default function AgencyBranches({ agencyId, canManage, counts }: { agency
     <section className="mt-6 overflow-hidden rounded-card border border-background-200 bg-background-50" data-testid="agency-branches">
       <div className="flex flex-col gap-2 border-b border-background-200 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h2 className="font-heading text-base font-semibold text-foreground-950">Branches</h2>
-          <p className="text-sm text-foreground-600">Every consultant belongs to one branch.</p>
+          <h2 className="font-heading text-base font-semibold text-foreground-950">{ownBranchId ? "Branch details" : "Branches"}</h2>
+          <p className="text-sm text-foreground-600">{ownBranchId ? "Keep your branch's address, phone and email up to date." : "Every consultant belongs to one branch."}</p>
         </div>
         {canManage ? <button type="button" onClick={() => edit("new")} data-testid="branch-add"
           className="inline-flex min-h-9 items-center gap-1.5 rounded-md bg-primary-500 px-3 py-1.5 text-sm font-semibold text-background-50 hover:bg-primary-600">
@@ -59,7 +63,7 @@ export default function AgencyBranches({ agencyId, canManage, counts }: { agency
               </div>
               <div className="flex items-center gap-3">
                 {counts ? <span className="text-xs text-foreground-500">{counts[b.id] ?? 0} consultant{(counts[b.id] ?? 0) === 1 ? "" : "s"}</span> : null}
-                {canManage ? <button type="button" onClick={() => edit(b)} className="text-sm font-semibold text-primary-700 hover:underline" data-testid={`branch-edit-${b.id}`}>Edit</button> : null}
+                {canEdit(b) ? <button type="button" onClick={() => edit(b)} className="text-sm font-semibold text-primary-700 hover:underline" data-testid={`branch-edit-${b.id}`}>Edit</button> : null}
               </div>
             </li>
           ))}
@@ -86,9 +90,9 @@ export default function AgencyBranches({ agencyId, canManage, counts }: { agency
               <label className="block"><span className={label}>Phone</span><input className={input} value={form.phone} onChange={(e) => set("phone", e.target.value)} /></label>
               <label className="block"><span className={label}>Email</span><input type="email" className={input} value={form.email} onChange={(e) => set("email", e.target.value)} /></label>
             </div>
-            <label className={`flex items-center gap-2 text-sm ${current?.isHeadOffice ? "text-foreground-500" : "text-foreground-800"}`}>
+            {canManage ? <label className={`flex items-center gap-2 text-sm ${current?.isHeadOffice ? "text-foreground-500" : "text-foreground-800"}`}>
               <input type="checkbox" checked={form.isActive} disabled={current?.isHeadOffice} onChange={(e) => set("isActive", e.target.checked)} />
-              Active{current?.isHeadOffice ? " (the Head Office is always active)" : ""}</label>
+              Active{current?.isHeadOffice ? " (the Head Office is always active)" : ""}</label> : null}
           </div>
         </Drawer>
       ) : null}

@@ -480,6 +480,8 @@ export interface BusinessAgentRow {
   id: string; name: string; email: string; role: "agent" | "agency_admin"; status: "Active" | "Inactive" | "Onboarding" | "Declined";
   hasLogin: boolean;
   invitation: { id: string; status: "pending" | "accepted"; expiresAt: string; lastSentAt: string; sentCount: number } | null;
+  /** BRANCH-ADMIN: the consultant's branch and whether they are its Branch Admin. */
+  branchId?: string | null; branchAdmin?: boolean; profileId?: string | null;
 }
 export async function listMyBusinessAgents(agencyId?: string | null): Promise<BusinessAgentRow[]> {
   const { data, error } = await supabase.rpc("portal_my_business_agents", { p_agency: agencyId ?? null });

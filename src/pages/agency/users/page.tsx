@@ -26,13 +26,54 @@ const ROLES = [
 ];
 
 export default function AdminUsersPage() {
-  const { selectedScope, role } = usePortalAuth();
+  const { selectedScope, role, adminBranch } = usePortalAuth();
   if (role === 'slit_admin') return <Navigate to="/admin/agencies" replace />;
+  // BRANCH-ADMIN (owner 2026-12-21): a Branch Admin manages their own branch here (its consultants and details)
+  // rule-policy: technical branch-admin 2026-12-21 owner (BRANCH-ADMIN): Branch Admin screens and checks; no configurable value.
+  if (role === "agent" && adminBranch && !selectedScope?.tenantId) return <BranchAdminPage />;
   // UI reflection only: portal-admin-users and RLS enforce who may manage whom.
   if (!canManagePortalUsers(role)) {
     return <PortalError message="User management is available to organization and agency administrators only." />;
   }
   return selectedScope?.tenantId ? <InstitutionAgents /> : <LegacyUsersPage />;
+}
+
+/** BRANCH-ADMIN (owner 2026-12-21): My branch, for a Branch Admin: add consultants to the branch, invite / switch them off, edit the branch. */
+// rule-policy: technical branch-admin 2026-12-21 owner (BRANCH-ADMIN): the Branch Admin's own-branch page; the database keeps every action to the branch; no configurable value.
+function BranchAdminPage() {
+  const { adminBranch, agency } = usePortalAuth();
+  const { toast, show } = useToast();
+  const [adding, setAdding] = useState(false);
+  const [notice, setNotice] = useState("");
+  // rule-policy: technical branch-admin 2026-12-21 owner (BRANCH-ADMIN): Branch Admin screens and checks; no configurable value.
+  const addInitial = useMemo<UserFormValues>(() => ({ name: "", email: "", role: "agent", agencyId: "", branchId: adminBranch?.id ?? "" }), [adminBranch?.id]);
+  if (!adminBranch) return null;
+  const submitAdd = async (values: UserFormValues) => {
+    // rule-policy: technical branch-admin 2026-12-21 owner (BRANCH-ADMIN): Branch Admin screens and checks; no configurable value.
+    const data = await invokePortalUsers({ action: "invite", email: values.email, name: values.name, role: "agent", branchId: adminBranch.id, redirectTo: portalPasswordResetUrl() });
+    setNotice(data.warning ? String(data.warning) : "");
+    if (!data.warning) show(`Invitation sent to ${values.email}.`);
+    setAdding(false);
+  };
+  return (
+    <div className="space-y-6" data-testid="branch-admin-page">
+      {/* // rule-policy: technical branch-admin 2026-12-21 owner (BRANCH-ADMIN): Branch Admin screens and checks; no configurable value. */}
+      <PageHeading eyebrow="My branch" title={adminBranch.name}
+        description={`You are Branch Admin of ${adminBranch.name}${agency?.name ? ` at ${agency.name}` : ""}: you see the branch's applications, add its consultants and keep its details up to date.`}
+        action={<button type="button" onClick={() => setAdding(true)} data-testid="branch-admin-add"
+          className="inline-flex min-h-10 items-center gap-1.5 rounded-md bg-primary-500 px-4 py-2 text-sm font-semibold text-background-50 hover:bg-primary-600">
+          <i className="ri-user-add-line" aria-hidden="true" /> Add consultant</button>} />
+      {/* // rule-policy: technical branch-admin 2026-12-21 owner (BRANCH-ADMIN): Branch Admin screens and checks; no configurable value. */}
+      {notice ? <p role="status" className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">{notice}</p> : null}
+      <BusinessAgentInvites onSent={show} />
+      {/* // rule-policy: technical branch-admin 2026-12-21 owner (BRANCH-ADMIN): Branch Admin screens and checks; no configurable value. */}
+      <AgencyBranches agencyId={agency?.id ?? null} canManage={false} ownBranchId={adminBranch.id} />
+      <UserDialog open={adding} mode="add" initial={addInitial} roles={[{ value: "agent", label: "Consultant" }]}
+        branches={[{ id: adminBranch.id, name: adminBranch.name }]} existingEmails={[]} nameEditable
+        onClose={() => setAdding(false)} onSubmit={submitAdd} />
+      {toast}
+    </div>
+  );
 }
 
 type DialogState = { kind: "add" } | { kind: "edit"; user: PortalUserRow } | { kind: "status"; user: PortalUserRow } | null;

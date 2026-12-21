@@ -50,6 +50,8 @@ export interface ActionResult {
   error?: string;
 }
 
+export interface PortalAdminBranch { id: string; name: string; isHeadOffice: boolean }
+
 export interface PortalAuthValue {
   scopes: PortalScope[];
   selectedScope: PortalScope | null;
@@ -62,6 +64,8 @@ export interface PortalAuthValue {
   profile: PortalProfile | null;
   agency: PortalAgency | null;
   membership: PortalMembership | null;
+  /** BRANCH-ADMIN (owner 2026-12-21): the branch this consultant is Branch Admin of; null for everyone else. */
+  adminBranch: PortalAdminBranch | null;
   authLoading: boolean;
   identityLoading: boolean;
   identityError: string;

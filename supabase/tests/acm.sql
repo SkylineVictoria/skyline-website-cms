@@ -7,7 +7,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- denial, the CEO's cross-agency reassignment (RTO Manager then CEO) and the client clarifications of 10 Dec (Q2 recovery authority,
 -- Q3 cycles and invoice terms, Q4 AUD, Q10 Standard 4 previous-study rule with its own UAT cases). Fixtures only; rolled back.
 -- Run: node scripts/lab/staff-lab.mjs sql
-select plan(378);
+select plan(408);
 
 create temp table t(k text primary key, v text);
 grant all on t to public;
@@ -1354,5 +1354,81 @@ select throws_ok($$select public.agency_branch_save((select id from public.agenc
 select pg_temp.as_postgres();
 insert into public.agencies(id, name, code, registration_number) values ('c8a00000-0000-0000-0000-0000000000e7', 'ZZ Branch Agency', 'ZZBR', 'BREG-00E7');
 select is((select name from public.agency_branches where agency_id = 'c8a00000-0000-0000-0000-0000000000e7' and is_head_office), 'Head Office', 'AGENCY-BRANCHES a new agency gets its Head Office');
+-- BRANCH-ADMIN (owner 2026-12-21): a consultant appointed Branch Admin of their branch by the Global Admin (or SLIT) sees the branch's
+-- applications and students, moves applications between the branch's consultants, invites consultants into the branch, switches the
+-- branch's consultants off / on and changes the branch's details; nothing of another branch. Agency A: East = K1 (Branch Admin) and K2;
+-- Head Office = K3.
+select pg_temp.as_postgres();
+insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values
+ ('a8a00000-0000-0000-0000-000000000015', 'acm.a.k3@example.test', now(), '{}', 'authenticated', 'authenticated');
+insert into public.portal_profiles(id, auth_user_id, full_name, email) values ('d8a00000-0000-0000-0000-000000000015', 'a8a00000-0000-0000-0000-000000000015', 'A Consultant Three', 'acm.a.k3@example.test');
+insert into public.agency_memberships(user_id, agency_id, role, status) values ('d8a00000-0000-0000-0000-000000000015', 'c8a00000-0000-0000-0000-000000000001', 'agent', 'Active');
+insert into public.agency_branches(id, agency_id, name) values ('cbb00000-0000-0000-0000-0000000000e1', 'c8a00000-0000-0000-0000-000000000001', 'ZZ East');
+select pg_temp.put('head', public.agency_branch_head('c8a00000-0000-0000-0000-000000000001')::text);
+-- the membership trigger gives every consultant their agent row: K1 and K2 move to East, K3 stays in the Head Office
+update public.agents set branch_id = 'cbb00000-0000-0000-0000-0000000000e1' where business_id = 'c8a00000-0000-0000-0000-000000000001' and profile_id in ('d8a00000-0000-0000-0000-000000000013', 'd8a00000-0000-0000-0000-000000000014');
+select pg_temp.put('k' || right(profile_id::text, 1), id::text) from public.agents where business_id = 'c8a00000-0000-0000-0000-000000000001' and profile_id in ('d8a00000-0000-0000-0000-000000000013', 'd8a00000-0000-0000-0000-000000000014', 'd8a00000-0000-0000-0000-000000000015');
+set local session_replication_role = replica;
+-- K1's S1 and K2's S5 were made in East; K3 looks after S4, made in the Head Office
+update public.enrollment_applications set branch_id = 'cbb00000-0000-0000-0000-0000000000e1' where id in ('b8a00000-0000-0000-0000-000000000001', 'b8a00000-0000-0000-0000-000000000005');
+-- S5 is still a draft of K2's
+update public.enrollment_applications set status = 'draft', submitted_at = null, assigned_agent_id = 'd8a00000-0000-0000-0000-000000000014' where id = 'b8a00000-0000-0000-0000-000000000005';
+update public.enrollment_applications set assigned_agent_id = 'd8a00000-0000-0000-0000-000000000013' where id = 'b8a00000-0000-0000-0000-000000000001';
+update public.enrollment_applications set branch_id = pg_temp.v('head'), assigned_agent_id = 'd8a00000-0000-0000-0000-000000000015' where id = 'b8a00000-0000-0000-0000-000000000004';
+update public.enrollment_students set agent_id = pg_temp.v('k4') where id = 'e8a00000-0000-0000-0000-000000000005';
+update public.enrollment_students set agent_id = pg_temp.v('k5') where id = 'e8a00000-0000-0000-0000-000000000004';
+set local session_replication_role = origin;
+select is((select branch_id from public.agents where id = pg_temp.v('k5')), pg_temp.v('head'), 'BRANCH-ADMIN fixture: K3 is in the Head Office');
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000014');
+select throws_ok($$select public.agent_branch_admin_set(pg_temp.v('k3'), true)$$, '42501', null, 'BRANCH-ADMIN a consultant cannot appoint a Branch Admin');
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000011');
+select is(public.agent_branch_admin_set(pg_temp.v('k3'), true)->>'branchAdmin', 'true', 'BRANCH-ADMIN the Global Admin appoints a consultant as Branch Admin of their branch');
+select pg_temp.as_user(pg_temp.v('u_admin'));
+select throws_ok($$select public.agent_branch_admin_set('c9b00000-0000-0000-0000-000000000009', true)$$, '23514', null, 'BRANCH-ADMIN a Global Admin is not made a Branch Admin');
+select pg_temp.as_postgres();
+select is(public.portal_actor_context('a8a00000-0000-0000-0000-000000000013')->>'branchAdminOf', 'cbb00000-0000-0000-0000-0000000000e1', 'BRANCH-ADMIN the sign-in function knows the Branch Admin''s branch');
+select ok(public.portal_actor_context('a8a00000-0000-0000-0000-000000000014')->>'branchAdminOf' is null, 'BRANCH-ADMIN a plain consultant is no Branch Admin');
+-- seeing
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000013');
+select is((select array_agg(id::text order by id) from public.enrollment_applications where agency_id = 'c8a00000-0000-0000-0000-000000000001' and id in
+  ('b8a00000-0000-0000-0000-000000000001', 'b8a00000-0000-0000-0000-000000000004', 'b8a00000-0000-0000-0000-000000000005')),
+  array['b8a00000-0000-0000-0000-000000000001', 'b8a00000-0000-0000-0000-000000000005'], 'BRANCH-ADMIN the Branch Admin sees the branch''s applications, not the Head Office''s');
+select ok(public.portal_can_access_application('b8a00000-0000-0000-0000-000000000005') and not public.portal_can_access_application('b8a00000-0000-0000-0000-000000000004'), 'BRANCH-ADMIN opening a branch application, not another branch''s');
+select is((select count(*)::int from public.enrollment_students where id in ('e8a00000-0000-0000-0000-000000000005', 'e8a00000-0000-0000-0000-000000000004')), 1, 'BRANCH-ADMIN the Branch Admin sees the branch consultants'' students');
+select is((select string_agg(x->>'name', ',' order by x->>'name') from jsonb_array_elements(public.portal_my_business_agents(null)) x), 'A Consultant One,A Consultant Two', 'BRANCH-ADMIN the consultants list holds the branch''s consultants only');
+select is(public.portal_my_admin_branch()->>'name', 'ZZ East', 'BRANCH-ADMIN the portal knows the Branch Admin''s branch');
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000014');
+select is((select count(*)::int from public.enrollment_applications where branch_id = 'cbb00000-0000-0000-0000-0000000000e1' and assigned_agent_id is distinct from 'd8a00000-0000-0000-0000-000000000014'), 0, 'BRANCH-ADMIN a plain consultant still sees only their own applications');
+-- moving applications
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000013');
+select throws_ok($$select public.portal_assign_agent('b8a00000-0000-0000-0000-000000000005', 'd8a00000-0000-0000-0000-000000000015')$$, '42501', 'Choose a consultant of your branch.', 'BRANCH-ADMIN an application moves only to a consultant of the branch');
+select throws_ok($$select public.portal_assign_agent('b8a00000-0000-0000-0000-000000000004', 'd8a00000-0000-0000-0000-000000000013')$$, '42501', null, 'BRANCH-ADMIN another branch''s application cannot be moved');
+select lives_ok($$select public.portal_assign_agent('b8a00000-0000-0000-0000-000000000005', 'd8a00000-0000-0000-0000-000000000013')$$, 'BRANCH-ADMIN the Branch Admin moves a branch draft to another consultant of the branch');
+select throws_ok($$select public.portal_assign_agent('b8a00000-0000-0000-0000-000000000001', 'd8a00000-0000-0000-0000-000000000014')$$, '42501', null, 'BRANCH-ADMIN a submitted application still needs SLIT approval to move, as for the Global Admin');
+select pg_temp.as_postgres();
+select is((select assigned_agent_id from public.enrollment_applications where id = 'b8a00000-0000-0000-0000-000000000005'), 'd8a00000-0000-0000-0000-000000000013'::uuid, 'BRANCH-ADMIN the move is saved');
+-- inviting and switching off
+select pg_temp.as_postgres();
+select pg_temp.put('inv', public.portal_invitation_create('a8a00000-0000-0000-0000-000000000013', null, 'zz.branch.new@example.test', 'ZZ Branch New', 'agent', null)->>'invitationId');
+select is((select branch_id from public.agency_invitations where id = pg_temp.v('inv')),
+  'cbb00000-0000-0000-0000-0000000000e1'::uuid, 'BRANCH-ADMIN a consultant invited by the Branch Admin joins the branch');
+select throws_ok($$select public.portal_invitation_create_in_branch('a8a00000-0000-0000-0000-000000000013', null, 'zz.branch.other@example.test', 'ZZ Other', 'agent', null, pg_temp.v('head'))$$,
+  '42501', 'You can add consultants to your own branch only.', 'BRANCH-ADMIN no inviting into another branch');
+select throws_ok($$select public.portal_invitation_create('a8a00000-0000-0000-0000-000000000013', null, 'zz.branch.ga@example.test', 'ZZ GA', 'agency_admin', null)$$, '42501', null, 'BRANCH-ADMIN a Branch Admin does not invite Global Admins');
+select throws_ok($$select public.portal_invitation_create('a8a00000-0000-0000-0000-000000000014', null, 'zz.branch.k@example.test', 'ZZ K', 'agent', null)$$, '42501', null, 'BRANCH-ADMIN a plain consultant does not invite consultants');
+select lives_ok($$select public.portal_invitation_revoke('a8a00000-0000-0000-0000-000000000013', pg_temp.v('inv'))$$, 'BRANCH-ADMIN the Branch Admin withdraws an invitation of the branch');
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000013');
+select is(public.portal_agent_set_status(pg_temp.v('k4'), 'Inactive')->>'status', 'Inactive', 'BRANCH-ADMIN the Branch Admin switches off a consultant of the branch');
+select is(public.portal_agent_set_status(pg_temp.v('k4'), 'Active')->>'status', 'Active', 'BRANCH-ADMIN and on again');
+select throws_ok($$select public.portal_agent_set_status(pg_temp.v('k5'), 'Inactive')$$, '42501', null, 'BRANCH-ADMIN not a consultant of another branch');
+-- the branch's details
+select lives_ok($$select public.agency_branch_save('cbb00000-0000-0000-0000-0000000000e1', null, '{"name": "ZZ East", "phone": "0390000000"}')$$, 'BRANCH-ADMIN the Branch Admin changes the branch''s details');
+select throws_ok($$select public.agency_branch_save('cbb00000-0000-0000-0000-0000000000e1', null, '{"name": "ZZ East", "isActive": false}')$$, '42501', null, 'BRANCH-ADMIN the Branch Admin does not switch the branch off');
+select throws_ok(format($$select public.agency_branch_save(%L, null, '{"name": "Head Office", "phone": "0390000001"}')$$, pg_temp.v('head')), '42501', null, 'BRANCH-ADMIN nor another branch''s details');
+select throws_ok($$select public.agency_branch_save(null, 'c8a00000-0000-0000-0000-000000000001', '{"name": "ZZ West"}')$$, '42501', null, 'BRANCH-ADMIN nor add a branch');
+-- the position belongs to the branch
+select pg_temp.as_postgres();
+update public.agents set branch_id = pg_temp.v('head') where id = pg_temp.v('k3');
+select ok(not (select branch_admin from public.agents where id = pg_temp.v('k3')), 'BRANCH-ADMIN a Branch Admin moved to another branch is no longer Branch Admin');
 select * from finish();
 rollback;

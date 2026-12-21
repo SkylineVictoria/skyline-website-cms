@@ -223,7 +223,13 @@ Deno.serve(async (req) => {
     // STUDENT-PORTAL-INVITE (2026-11-24): an agent may invite their own students to the portal (or send the invitation again);
     // the database decides which students are theirs (portal_invitation_create / portal_invitation_resend). Everything else stays admin-only.
     const agentStudentInvite = ctx?.role === "agent" && ((action === "invite" && parsed.role === "student") || action === "resend");
-    if (!isSlit && ctx?.role !== "agency_admin" && !agentStudentInvite) return json({ error: "Organization or agency administrator access required." }, 403);
+    // BRANCH-ADMIN (owner 2026-12-21): a Branch Admin invites consultants into their own branch and resends / withdraws those
+    // invitations; the database keeps it to their branch (portal_invitation_create / _in_branch / _resend / _revoke).
+    // rule-policy: technical branch-admin 2026-12-21 owner (BRANCH-ADMIN): a Branch Admin manages their branch's consultant invitations; no configurable value.
+    const branchAdminInvite = ctx?.role === "agent" && typeof ctx?.branchAdminOf === "string" && ctx.branchAdminOf !== ""
+      && ((action === "invite" && parsed.role === "agent") || action === "resend" || action === "revoke");
+    // rule-policy: technical branch-admin 2026-12-21 owner (BRANCH-ADMIN): Branch Admin screens and checks; no configurable value.
+    if (!isSlit && ctx?.role !== "agency_admin" && !agentStudentInvite && !branchAdminInvite) return json({ error: "Organization or agency administrator access required." }, 403);
     const redirectTo = typeof parsed.redirectTo === "string" ? parsed.redirectTo : undefined;
     const optionalText = (key: string) => (parsed[key] === undefined || parsed[key] === null || parsed[key] === "" ? null : String(parsed[key]).trim());
 

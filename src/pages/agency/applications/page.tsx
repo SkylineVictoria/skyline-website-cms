@@ -12,9 +12,10 @@ import ApplicationsTable from "@/pages/agency/components/ApplicationsTable";
 import SubmittedBanner from "@/pages/agency/components/SubmittedBanner";
 import InductionHomeCard from "@/pages/agency/components/InductionHomeCard";
 import { PageHeading } from "@/pages/agency/components/PortalUI";
+import { listMyBusinessAgents } from "@/pages/agency/lib/portalData";
 
 export default function PortalApplicationsPage() {
-  const { role, agency } = usePortalAuth();
+  const { role, agency, adminBranch } = usePortalAuth();
   const [rows, setRows] = useState<ApplicationListRow[]>([]);
   const [agents, setAgents] = useState<AgentOption[]>([]);
   const [loading, setLoading] = useState(true);
@@ -33,6 +34,11 @@ export default function PortalApplicationsPage() {
       setRows(data);
       if (role === "agency_admin") {
         setAgents(await listAssignableAgents(agency?.id));
+      // rule-policy: technical branch-admin 2026-12-21 owner (BRANCH-ADMIN): Branch Admin screens and checks; no configurable value.
+      } else if (role === "agent" && adminBranch) {
+        // BRANCH-ADMIN (owner 2026-12-21): a Branch Admin filters the branch's applications by consultant
+        setAgents((await listMyBusinessAgents()).filter((a) => a.role === "agent" && a.profileId)
+          .map((a) => ({ profileId: String(a.profileId), fullName: a.name, email: a.email, agencyId: agency?.id ?? "", agencyName: "" })));
       } else {
         setAgents([]);
       }
@@ -41,13 +47,14 @@ export default function PortalApplicationsPage() {
     } finally {
       setLoading(false);
     }
-  }, [role, agency?.id]);
+  }, [role, agency?.id, adminBranch]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
-  const isAgentOnly = role === "agent";
+  // rule-policy: technical branch-admin 2026-12-21 owner (BRANCH-ADMIN): a Branch Admin sees the branch's applications; no configurable value.
+  const isAgentOnly = role === "agent" && !adminBranch;
   const isStudent = role === "student";
 
   return (
@@ -61,6 +68,9 @@ export default function PortalApplicationsPage() {
             ? `Your applications with ${agency?.name ?? "your agency"}. Open it to finish the form, sign and submit, and follow its progress.`
             : isAgentOnly
             ? "Applications assigned to you. You only ever see your own students — never another consultant's."
+            // rule-policy: technical branch-admin 2026-12-21 owner (BRANCH-ADMIN): Branch Admin screens and checks; no configurable value.
+            : role === "agent" && adminBranch
+            ? `Your applications and every application of ${adminBranch.name}, the branch you are Branch Admin of.`
             : `Every application belonging to ${agency?.name ?? "your agency"}, with filtering by consultant, course, intake and status.`
         }
         // rule-policy: technical student-one-application 2026-12-08 owner (STUDENT-ONE-APPLICATION): no New Application for a student (the first one starts from the card below); no configurable value.

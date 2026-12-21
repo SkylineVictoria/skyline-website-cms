@@ -47,6 +47,13 @@ export async function consultantBranches(agentIds: string[]): Promise<Record<str
   return Object.fromEntries(((data ?? []) as { id: string; branch_id: string | null }[]).map((r) => [r.id, r.branch_id ?? ""]));
 }
 
+/** BRANCH-ADMIN: which consultants (agents rows) are Branch Admin of their branch. */
+export async function consultantBranchAdmins(agentIds: string[]): Promise<Set<string>> {
+  if (!agentIds.length) return new Set();
+  const { data } = await supabase.from("agents").select("id, branch_admin").in("id", agentIds).eq("branch_admin", true);
+  return new Set(((data ?? []) as { id: string }[]).map((r) => r.id));
+}
+
 export async function saveBranch(branchId: string | null, agencyId: string | null, data: Record<string, unknown>): Promise<string> {
   const { data: id, error } = await supabase.rpc("agency_branch_save", { p_branch: branchId, p_agency: agencyId, p_data: data });
   if (error) throw new Error(error.message || "The branch could not be saved.");
@@ -59,6 +66,13 @@ export async function setConsultantBranch(agentId: string, branchId: string): Pr
 }
 
 /** The branch an application was made in (its consultant's branch), for the Agency › Branch › Consultant line. */
+/** BRANCH-ADMIN (owner 2026-12-21): the Global Admin or a SLIT admin makes a consultant Branch Admin of their branch, or ends it. */
+export async function setBranchAdmin(agentId: string, on: boolean): Promise<void> {
+  // rule-policy: technical branch-admin 2026-12-21 owner (BRANCH-ADMIN): Branch Admin screens and checks; no configurable value.
+  const { error } = await supabase.rpc("agent_branch_admin_set", { p_agent: agentId, p_on: on });
+  if (error) throw new Error(error.message || "The Branch Admin could not be changed.");
+}
+
 export function useApplicationBranch(applicationId: string | null | undefined): string {
   const [name, setName] = useState("");
   const version = useDataVersion();

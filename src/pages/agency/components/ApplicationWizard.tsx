@@ -798,6 +798,17 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
   // residency question is unanswered it stays open, so an OSHC certificate dropped with the other files is kept (hidden only for domestic).
   // rule-policy: technical wizard-optional-docs 2026-12-20 owner (OSHC-BEFORE-RESIDENCY): health insurance and overseas licence are optional documents; no configurable value.
   const skipStep = (item: WizardStep | WizardQuestion | undefined) => (item?.id === "visa" && need === "none") || (item?.id === "health" && kind === "domestic");
+  // PERSONAL-SKIP (owner 2026-12-21: "no need" to a Personal details screen showing only the title): moving forward, Personal details is
+  // passed over when everything it asks is already answered (title from the passport's gender included) and its contact answers check out.
+  // rule-policy: technical personal-skip 2026-12-21 owner (PERSONAL-SKIP): the same checks as the Personal details screen; no configurable value.
+  const personalComplete = () => {
+    const get = (name: string) => String(answers[name] ?? "").trim();
+    const dob = get("dob");
+    return optionsOf("title").includes(get("title")) && optionsOf("gender").includes(get("gender")) && !!get("first_name") && !!get("last_name")
+      && validDate(dob) && dob < todayIso() && optionsOf("nationality").includes(get("nationality")) && optionsOf("citizenship").includes(get("citizenship"))
+      && !!get("place_of_birth") && !!get("passport_number") && validDate(get("passport_expiry")) && Object.keys(contactProblems()).length === 0;
+  };
+  const passPersonal = (next: number, from: number) => (next > from && ALL_STEPS[next]?.id === "personal" && personalComplete() ? Math.min(next + 1, LAST_STEP) : next);
   const stepRequired = (item: WizardStep) => (item.id !== "visa" ? Boolean(item.required) : need === "pr" || (need === "visa" && Boolean(item.required)));
   /** The step as shown: the visa step reads as PR evidence for a permanent resident. */
   const shownStep = (item: WizardStep): WizardStep => (item.id !== "visa" || need !== "pr" ? item
@@ -813,6 +824,7 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
     let next = missing >= 0 ? missing : bounded;
     // A step not needed (the visa step for a domestic or offshore student) is passed over in the direction of travel.
     if (skipStep(ALL_STEPS[next]) && next !== step) next = Math.max(0, Math.min(next + (next > step ? 1 : -1), LAST_STEP));
+    if (missing < 0) next = passPersonal(next, step);
     furthest.current = Math.max(furthest.current, next);
     pendingWizard.current = { ...pendingWizard.current, activeStep: ALL_STEPS[next]?.id, furthestStep: ALL_STEPS[furthest.current]?.id, completedSteps: [...completedSteps.current] };
     if (!(await persist())) { setAnswerSaveError(lastSaveError.current || "This step could not be saved. Try again."); return; }
@@ -1158,6 +1170,9 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
       if (!next.confirm_email && next.email) fill("confirm_email", next.email);
       if (!next.title && derivedTitle) next.title = derivedTitle;
       if (!next.citizenship) fill("citizenship", next.nationality ?? "");
+      // HOME-ADDRESS-SEARCH (owner 2026-12-21): the home country from the passport (citizenship), unless Australian or already given.
+      const homeFromPassport = String(next.citizenship ?? "").replace(/\s+-\s+\d+$/, "").trim();
+      if (!String(next.home_country ?? "").trim() && homeFromPassport && !/^australia$/i.test(homeFromPassport)) fill("home_country", homeFromPassport);
       // Owner 2026-11-25: the country of birth is no longer copied from the citizenship; the Personal details screen asks
       // "Were you born in {passport country}?" (BirthCountryField) or offers the country search.
       if (!next.au_country) fill("au_country", "Australia");
@@ -1185,7 +1200,8 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
       // WIZARD-OPTIONAL-DOCS: the home country address from an overseas licence (when none is saved yet), and "Already have" health
       // cover when the health insurance certificate was uploaded (its provider, policy number and expiry come from the reader).
       const overseas = documentsRef.current.find(isOverseasLicence)?.extracted ?? null;
-      if (overseas && !HOME_ADDRESS_FIELDS.some((name) => String(next[name] ?? "").trim())) {
+      // (the home country alone, filled from the passport, does not stop the licence filling the address)
+      if (overseas && !HOME_ADDRESS_FIELDS.some((name) => name !== "home_country" && String(next[name] ?? "").trim())) {
         const read: Record<string, string> = { home_street: overseas.ov_street, home_line2: overseas.ov_line2, home_suburb: overseas.ov_suburb, home_state: overseas.ov_state, home_zip: overseas.ov_zip, home_country: overseas.ov_country };
         for (const [name, value] of Object.entries(read)) if (String(value ?? "").trim()) fill(name, String(value).trim());
       }

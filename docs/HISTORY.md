@@ -5,6 +5,12 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 
+## 2026-12-21 HOME-ADDRESS-SEARCH-ONLY + PERSONAL-SKIP (frontend, with commit B of BATCH-PAST-START / HOME-ADDRESS-SEARCH)
+- Owner: "search address shouldnt be allowing manually enter address"; "no need" (Personal details screen showing only the title).
+- Wizard, Address screen: the home country address is only searched in the home country and picked (one line with Change), as the Australian address; the lines are typed only when the search is unavailable or no home country is known; the search box's example names the country.
+- Personal details: a title already set (from the passport's gender) is not shown again; moving forward, the screen is passed over when everything it asks is answered and the email / mobile check out (Back still opens it).
+- rules-register: none (search-only address entry and a screen passed over; no rule changed). Also covers commit B of BATCH-PAST-START and HOME-ADDRESS-SEARCH (Create batch past starts; home address search on the Address screen).
+
 ## 2026-12-21 BATCH-PAST-START
 - Owner: "currently create new batch is not allowing me to get created in past allow it plz and push to main".
 - Migration 20261221120000_batch_past_start (applied on hosted with its history row after a rolled-back probe: before = "a unit start, not in the past" refused 2 Nov 2026; after = the first Regular batch made from 2 Nov 2026, running, 63 units, its classes before today kept; a date that is not a master unit start still refused): regular_batch_create takes any master unit start for an intake side's first Regular batch; group_batch_ensure keeps a hand-made first batch's picked start (a batch made with a student's placement still starts today at the earliest); new batch_master_starts(p_group) lists every master unit start of the side (Admin / RTO Manager).

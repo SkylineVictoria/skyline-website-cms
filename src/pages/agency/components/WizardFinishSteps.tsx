@@ -4,6 +4,7 @@ import { PhoneInput } from "@/components/feature/applicationInputs";
 import { institutionToday } from "@/lib/timeZone";
 import AddressFields from "@/components/shared/wizard/AddressFields";
 import type { AddressPick } from "@/components/shared/wizard/AddressSearch";
+import { searchAddressIn } from "@/lib/addressSearch";
 import { FieldError, WIZARD_INPUT as INPUT, WIZARD_LABEL as LABEL, WizardLabel as Label, WizardTextField } from "@/components/shared/wizard/fields";
 import { HOME_ADDRESS_FIELDS, OSHC_SELF_CONFIRM, oshcTickNeeded, optionsOf, type FinishSummary } from "@/pages/agency/lib/wizardFinish";
 import type { WizardQuestion } from "@/pages/agency/lib/wizardConfig";
@@ -61,6 +62,8 @@ export default function WizardFinishSteps({ question, answers, errors, onChange,
   signExtras?: ReactNode;
 }) {
   const v = (name: string) => answers[name] ?? "";
+  // HOME-ADDRESS-SEARCH: the home country typed or picked, else the country on the passport (citizenship / nationality); never Australia.
+  const homeCountry = [v("home_country"), v("citizenship"), v("nationality")].map((c) => c.replace(/\s+-\s+\d+$/, "").trim()).find((c) => c && !/^australia$/i.test(c)) ?? "";
   const { codes, error: codesError } = useAvetmissCodes();
   // One page, one time (owner, 2026-11-23): what the passport (or the student record) already filled was shown on the document
   // step, so Personal details asks only for what is still missing and does not show the rest again.
@@ -128,8 +131,10 @@ export default function WizardFinishSteps({ question, answers, errors, onChange,
             </p>
           ) : null}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            {/* WIZARD-TITLE (owner 2026-12-18): the title is always shown (filled from the passport's gender where known) so it can be changed */}
-            {select("title", "Title", TITLE_CHOICES.includes(v("title")) || !v("title") ? TITLE_CHOICES : [...TITLE_CHOICES, v("title")])}
+            {/* WIZARD-TITLE (owner 2026-12-18): the title is always shown (filled from the passport's gender where known) so it can be changed.
+                PERSONAL-SKIP (owner 2026-12-21: "no need"): a title already set (from the gender) is not shown again; it stays in the summary. */}
+            {/* // rule-policy: technical personal-skip 2026-12-21 owner (PERSONAL-SKIP): the title is asked only when missing; no configurable value. */}
+            {ask("title") && select("title", "Title", TITLE_CHOICES.includes(v("title")) || !v("title") ? TITLE_CHOICES : [...TITLE_CHOICES, v("title")])}
             {ask("gender") ? radios("gender", "Gender") : null}
             {ask("first_name") ? (
               <WizardTextField id="wizard-first_name" name="first_name" label="Given name" value={v("first_name")} error={errors.first_name} maxLength={200} onChange={(value) => onChange("first_name", value)}>
@@ -173,10 +178,20 @@ export default function WizardFinishSteps({ question, answers, errors, onChange,
             <div className="space-y-3 border-t border-background-200 pt-4" data-testid="wizard-home-address">
               <div>
                 <p className="text-sm font-semibold text-foreground-950">Home country address <span className="font-normal text-foreground-600">(optional)</span></p>
-                <p className="text-xs text-foreground-600">{v("home_street") || v("home_suburb") ? "Filled from the overseas driving licence where it was read. Check it." : "The student's address in their home country. Upload an overseas driving licence to fill it, or type it."}</p>
+                <p className="text-xs text-foreground-600">{homeCountry ? `Search the student's address in ${homeCountry} and pick it from the list.` : "Type the student's home country address."}</p>
               </div>
-              <AddressFields idPrefix="wizard-home-" testIdPrefix="home-"
-                value={{ street: v("home_street"), line2: v("home_line2"), suburb: v("home_suburb"), state: v("home_state"), postcode: v("home_zip"), country: v("home_country") }}
+              {/* HOME-ADDRESS-SEARCH (owner 2026-12-21: "cant we call google api for address and home country we already have from passport"): the home
+                  country comes from the passport (citizenship); the address is searched on Google Maps in that country and fills the lines below. */}
+              {/* // rule-policy: technical home-address-search 2026-12-21 owner (HOME-ADDRESS-SEARCH): search in the passport's country; no configurable value. */}
+              {/* HOME-ADDRESS-SEARCH-ONLY (owner 2026-12-21: "search address shouldnt be allowing manually enter address"): with the home country
+                  known, the address is only searched and picked (one line with Change); the lines are typed only when the search is unavailable. */}
+              <AddressFields key={homeCountry} idPrefix="wizard-home-" testIdPrefix="home-" searchOnly={!!homeCountry}
+                search={homeCountry ? searchAddressIn(homeCountry) : undefined} searchLabel={`Search the address in ${homeCountry}`} placeholder={`Start typing the street address in ${homeCountry}`}
+                onPick={homeCountry ? (pick) => {
+                  const lines: Record<string, string> = { home_street: pick.line, home_line2: pick.line2, home_suburb: pick.suburb, home_state: pick.state, home_zip: pick.postcode, home_country: pick.country || homeCountry };
+                  for (const [name, value] of Object.entries(lines)) onChange(name, value ?? "");
+                } : undefined}
+                value={{ street: v("home_street"), line2: v("home_line2"), suburb: v("home_suburb"), state: v("home_state"), postcode: v("home_zip"), country: v("home_country") || homeCountry }}
                 errors={{ street: errors.home_street, line2: errors.home_line2, suburb: errors.home_suburb, state: errors.home_state, postcode: errors.home_zip, country: errors.home_country }}
                 onChange={(field, value) => onChange({ street: "home_street", line2: "home_line2", suburb: "home_suburb", state: "home_state", postcode: "home_zip", country: "home_country" }[field], value)} />
             </div>

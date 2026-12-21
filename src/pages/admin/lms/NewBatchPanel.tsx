@@ -136,6 +136,19 @@ export default function NewBatchPanel({ spec, tag, onClose, onMade }: { spec: Ne
   // a new PreReq batch: linked to every Regular batch of the side, or made with a new Regular batch
   const [preMode, setPreMode] = useState<"" | "link" | "new">("");
   const [start, setStart] = useState(first ? starts[0]?.date ?? "" : "");
+  // BATCH-PAST-START (owner 2026-12-21: "create new batch is not allowing me to get created in past allow it"): the first Regular batch may
+  // start on an earlier (past) master unit start instead of the next one; the database checks it is a unit start of the side.
+  // rule-policy: technical batch-past-start 2026-12-21 owner (BATCH-PAST-START): past master unit starts offered for the first Regular batch; no configurable value.
+  const [pastStarts, setPastStarts] = useState<MasterStart[]>([]);
+  useEffect(() => {
+    if (!first) return;
+    let live = true;
+    const now = today();
+    void supabase.rpc("batch_master_starts", { p_group: groupId }).then(({ data }) => {
+      if (live) setPastStarts(((data as MasterStart[] | null) ?? []).filter((x) => x.date < now).reverse());
+    });
+    return () => { live = false; };
+  }, [first, groupId]);
   const [week, setWeek] = useState<WeekRow[]>([]);
   const [preWeek, setPreWeek] = useState<WeekRow[]>([]);
   const [busy, setBusy] = useState(false);
@@ -241,10 +254,19 @@ export default function NewBatchPanel({ spec, tag, onClose, onMade }: { spec: Ne
   // rule-policy: technical first-batch-next-start 2026-12-16 owner (FIRST-BATCH-NEXT-START): the next master unit start is used; the database checks it; no configurable value.
   const startStep = (label: string) => <div>
     <p className={stepTitle}>{num()}{label}</p>
-    {starts.length ? <p className="rounded-lg border border-background-200 bg-background-50 px-3 py-2 text-sm text-foreground-800" data-testid="new-batch-next-start">
+    {start && start < today() ? <p className="rounded-lg border border-background-200 bg-background-50 px-3 py-2 text-sm text-foreground-800" data-testid="new-batch-past-start">
+      <i className="ri-history-line mr-1" aria-hidden="true" />Follows the master {side} calendar from an earlier unit start: <span className="font-semibold">{fmt(start)}</span>
+      {pastStarts.find((x) => x.date === start)?.units ? <span className="text-foreground-600"> ({pastStarts.find((x) => x.date === start)?.units})</span> : null}. Its classes before today are kept as past classes.</p>
+    : starts.length ? <p className="rounded-lg border border-background-200 bg-background-50 px-3 py-2 text-sm text-foreground-800" data-testid="new-batch-next-start">
       <i className="ri-calendar-check-line mr-1" aria-hidden="true" />Follows the master {side} calendar from its next unit start: <span className="font-semibold">{fmt(starts[0].date)}</span>
       {starts[0].units ? <span className="text-foreground-600"> ({starts[0].units})</span> : null}. Each student starts on the date on their enrolment.</p>
       : <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950">The master {side} calendar has no unit start ahead. Add the next cycle on Master calendars first.</p>}
+    {pastStarts.length ? <label className="mt-2 block text-sm text-foreground-700">Start on an earlier unit start
+      <select className="mt-1 block w-full rounded-lg border border-background-300 bg-white px-3 py-2 text-sm" value={start && start < today() ? start : ""} disabled={busy}
+        onChange={(e) => setStart(e.target.value || (starts[0]?.date ?? ""))} data-testid="new-batch-past-pick">
+        <option value="">{starts.length ? `No, the next unit start (${fmt(starts[0].date)})` : "Pick an earlier unit start"}</option>
+        {pastStarts.map((x) => <option key={x.date} value={x.date}>{fmt(x.date)}{x.units ? ` · ${x.units}` : ""}</option>)}
+      </select></label> : null}
   </div>;
   const besideNote = <p className="rounded-lg border border-background-200 bg-background-50 px-3 py-2 text-sm text-foreground-800">
     <i className="ri-git-branch-line mr-1" aria-hidden="true" />Runs beside <span className="font-semibold">{beside?.name ?? "the first Regular batch"}</span> on the same units and dates

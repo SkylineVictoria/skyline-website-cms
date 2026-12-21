@@ -29,7 +29,7 @@ type Status = "idle" | "searching" | "empty" | "unavailable";
  * previous results stay, dimmed, while new ones load. ↑ / ↓ move, Enter picks, Escape closes.
  */
 // rule-policy: technical street-search 2026-12-08 owner (STREET-SEARCH): the Street address box is the address search; layout only, no configurable value.
-export default function AddressAutocomplete({ disabled, onPick, onUnavailable, onManual, search = lookup, inputId = "address-search", label = "Search address", value, onType, name, error, testId, maxLength, required }: {
+export default function AddressAutocomplete({ disabled, onPick, onUnavailable, onManual, search = lookup, inputId = "address-search", label = "Search address", value, onType, name, error, testId, maxLength, required, placeholder }: {
   disabled?: boolean;
   /** ADDRESS-SEARCH-ONLY: the search is the required answer itself (a plain label with *). */
   required?: boolean;
@@ -42,6 +42,8 @@ export default function AddressAutocomplete({ disabled, onPick, onUnavailable, o
   /** When given, "No matches" offers "Enter address manually". */
   onManual?: () => void;
   search?: AddressSearchFn;
+  /** HOME-ADDRESS-SEARCH-ONLY: the search box's own example (an address abroad). */
+  placeholder?: string;
 }) {
   const overlayRoot = useOverlayRoot();
   const [query, setQuery] = useState("");
@@ -158,7 +160,7 @@ export default function AddressAutocomplete({ disabled, onPick, onUnavailable, o
           maxLength={maxLength}
           data-testid={testId}
           aria-invalid={error ? true : undefined}
-          placeholder={street ? "Start typing to search, e.g. 12 Smith St Melbourne" : "Start typing the street address, e.g. 12 Smith St Melbourne"}
+          placeholder={placeholder ?? (street ? "Start typing to search, e.g. 12 Smith St Melbourne" : "Start typing the street address, e.g. 12 Smith St Melbourne")}
           role="combobox"
           aria-expanded={showList}
           aria-controls={`${inputId}-results`}

@@ -100,7 +100,7 @@ update public.intake_enrolments set course_start_date = current_date where id = 
 select is(public.qualification_start_due(pg_temp.qid()), 0, 'INDUCTION-NO-INPROGRESS the start date alone starts nothing');
 select is((public.qualification_daily()->>'started')::int, 0, 'INDUCTION-NO-INPROGRESS the daily job starts no Qualification');
 set local session_replication_role = replica; -- a fixture induction row (this course has no payment plan)
-insert into public.application_inductions(application_id, inducted_on, note, recorded_by_name) values ('a7000000-0000-0000-0000-000000000001', current_date, 'qualification suite', 'Suite');
+insert into public.application_inductions(application_id, inducted_on, note, recorded_by_name, completed_at, completed_by_name) values ('a7000000-0000-0000-0000-000000000001', current_date, 'qualification suite', 'Suite', now(), 'Suite'); -- INDUCTION-SETUP-COMPLETE: a completed induction
 set local session_replication_role = origin;
 select is(public.qualification_start_due(pg_temp.qid()), 1, 'the recorded induction moves it on');
 select is((select status from public.intake_enrolments where id = pg_temp.qid()), 'active', 'Tentative -> In Progress once inducted');

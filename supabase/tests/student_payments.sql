@@ -63,6 +63,17 @@ begin
 end $$;
 create function pg_temp.reason(p_status text) returns text language sql stable as $$
  select label from public.qualification_status_reasons where status = p_status and is_active and not is_other order by sort, label limit 1 $$;
+-- INDUCTION-SETUP-COMPLETE (owner 2026-12-21): the induction completes once the plan is confirmed and the training plan allocated; the
+-- payment cases allocate each fixture's training plan when the induction is recorded (zz_setup_ready), so confirming the plan completes it.
+create function pg_temp.zz_setup_ready() returns trigger language plpgsql as $$
+begin
+  insert into public.student_training_plans(intake_enrolment_id, student_id, application_id, version, status, units, change_note, created_by_name)
+  select e.id, e.student_id, e.application_id, 1, 'allocated', '[]'::jsonb, 'ZZ suite fixture', 'ZZ' from public.intake_enrolments e
+   where e.application_id = new.application_id and e.archived_at is null and e.status in ('tentative', 'active')
+     and not exists (select 1 from public.student_training_plans x where x.intake_enrolment_id = e.id and x.status = 'allocated');
+  return new;
+end $$;
+create trigger zz_setup_ready before insert on public.application_inductions for each row execute function pg_temp.zz_setup_ready();
 -- the plan's live tuition instalments in due order
 create function pg_temp.inst(p_plan uuid) returns uuid[] language sql stable security definer as $$
  select array_agg(id order by due_date, seq) from public.payment_plan_instalments where plan_id = p_plan and kind = 'tuition' and removed_at is null and excluded_at is null and stage <> 'cancelled' $$;
@@ -490,14 +501,67 @@ select is(pg_temp.probe(format($$select pg_temp.more_ask('%s', null)$$, pg_temp.
 select is(pg_temp.probe(format($$select pg_temp.more_ask('%s', 'waiver')$$, pg_temp.v('p2'))), 'refused: Choose the type of change: Scholarship, More instalments or Other special case.',
   'NO-WAIVER a draft plan is never sent to the CEO as a Waiver');
 select is(pg_temp.probe(format($$select pg_temp.more_ask('%s', 'more_instalments')$$, pg_temp.v('p2'))), 'refused: R ceo:pending:true', 'PLAN-CEO-CHANGES asked with its type: the CEO has it, the type first');
+-- INDUCTION-SETUP-COMPLETE (owner 2026-12-21): student 2 signs with no plan confirmed and no training plan: Signed, setup pending
+select pg_temp.as_postgres();
+drop trigger zz_setup_ready on public.application_inductions;
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
 select lives_ok($$select pg_temp.induct('b9100000-0000-0000-0000-000000000002', public.course_intake_today(), 'ZZ induction')$$, 'GATE induction keeps the fitted draft');
+select is((select (s->'missing')::text || '|' || (s->>'signed') || '|' || (s->>'complete') from (select public.induction_setup_state('b9100000-0000-0000-0000-000000000002') s) z),
+  '["payment_plan", "training_plan"]|true|false', 'INDUCTION-SETUP-COMPLETE signed: the payment plan and the training plan are missing');
+select is((select status from public.enrollment_applications where id = 'b9100000-0000-0000-0000-000000000002'), 'awaiting_induction', 'INDUCTION-SETUP-COMPLETE signed: the student is not Active (the application waits)');
+select is((select count(*)::int from jsonb_array_elements(public.induction_setup_pending()) r where r->>'applicationId' = 'b9100000-0000-0000-0000-000000000002'), 1, 'INDUCTION-SETUP-COMPLETE listed under Finish induction setup');
+select pg_temp.as_postgres();
+select is(public.finance_refund_breakdown(null, null, 'b9100000-0000-0000-0000-000000000002')->>'stage', 'before_induction', 'INDUCTION-SETUP-COMPLETE signed but not completed: refunds follow the before-induction rule');
+select ok(pg_temp.probe($$select set_config('qualification.sync', 'on', true); update public.enrollment_applications set status = 'completed' where id = 'b9100000-0000-0000-0000-000000000002'$$)
+  like 'refused: The induction is not complete yet (missing: the payment plan, the training plan)%', 'INDUCTION-SETUP-COMPLETE the database refuses Completed with requirements missing (even on the system''s own path)');
+select set_config('qualification.sync', '', true);
+select ok(pg_temp.probe(format($$update public.intake_enrolments set status = 'active' where id = '%s'$$, pg_temp.v('q2'))) like 'refused: The induction is not complete yet%',
+  'INDUCTION-SETUP-COMPLETE the database refuses starting the Qualification before the induction is complete');
+select ok(pg_temp.probe($$update public.application_inductions set completed_at = now() where application_id = 'b9100000-0000-0000-0000-000000000002'$$)
+  like 'refused: An induction is completed by the system once the induction form is signed%', 'INDUCTION-SETUP-COMPLETE nothing marks the induction complete by hand');
+select ok(pg_temp.probe($$select set_config('induction.completing', 'on', true); update public.application_inductions set completed_at = now() where application_id = 'b9100000-0000-0000-0000-000000000002'$$)
+  like 'refused: An induction is completed by the system once%(missing: the payment plan, the training plan)%', 'INDUCTION-SETUP-COMPLETE not even through the completion path while something is missing');
+select set_config('induction.completing', '', true);
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
 select is((select status || '|' || (select count(*) from public.payment_plan_instalments v where v.plan_id = p.id and v.invoice_id is not null) || '|' || (select count(*) from public.payment_plan_audit x where x.plan_id = p.id and x.action = 'induction_draft')
            from public.student_payment_plans p where p.id = pg_temp.v('p2')), 'draft|0|1', 'PAYMENT-PLAN-CONFIRM induction leaves the plan a draft (no invoices, nothing sent) and logs it with its rows');
 select is((select count(*)::int from public.student_payment_plans p where p.id = pg_temp.v('p2') and p.status = 'draft'
-             and exists (select 1 from public.intake_enrolments e where e.id = p.intake_enrolment_id and e.status = 'active')), 1, 'PAYMENT-PLAN-CONFIRM the Qualification is In Progress with its plan awaiting confirmation');
+             and exists (select 1 from public.intake_enrolments e where e.id = p.intake_enrolment_id and e.status = 'tentative')), 1, 'INDUCTION-SETUP-COMPLETE signed: the Qualification stays Tentative (setup pending) with its plan awaiting confirmation');
 select is((select (r->>'plansToConfirm')::int from jsonb_array_elements(public.finance_student_balances('{"filter": "to_confirm"}'::jsonb)) r
            where r->>'studentId' = (select student_id::text from public.student_payment_plans where id = pg_temp.v('p2'))), 1, 'PAYMENT-PLAN-CONFIRM the student is listed under Plans to confirm');
 select is(pg_temp.confirm_plans('b9100000-0000-0000-0000-000000000002'), 1, 'PAYMENT-PLAN-CONFIRM the Admin confirms the plan');
+select is((select (s->'missing')::text || '|' || a.status from (select public.induction_setup_state('b9100000-0000-0000-0000-000000000002') s) z, public.enrollment_applications a where a.id = 'b9100000-0000-0000-0000-000000000002'),
+  '["training_plan"]|awaiting_induction', 'INDUCTION-SETUP-COMPLETE plan confirmed: still Signed, setup pending (the training plan is missing)');
+select is((select count(*)::int from public.portal_audit_log where application_id = 'b9100000-0000-0000-0000-000000000002' and action = 'payment_plan_allocated'), 1, 'INDUCTION-SETUP-COMPLETE the plan allocation is on the student''s history');
+create function pg_temp.tp_pdf() returns text language sql as $p$ select encode(convert_to('%PDF-1.4 ZZ training plan' || repeat(' ', 120), 'UTF8'), 'base64') $p$;
+create function pg_temp.tp_sha() returns text language sql as $p$ select encode(sha256(decode(pg_temp.tp_pdf(), 'base64')), 'hex') $p$;
+create function pg_temp.tp_units(p_shift int) returns jsonb language sql as $p$
+  select jsonb_agg(u || jsonb_build_object('startDate', coalesce((u->>'startDate')::date, public.course_intake_today()) + p_shift, 'endDate', coalesce((u->>'endDate')::date, public.course_intake_today() + 60) + p_shift))
+    from jsonb_array_elements(public.training_plan_get(pg_temp.v('q2'))->'proposed') u $p$;
+grant execute on function pg_temp.tp_pdf() to authenticated; grant execute on function pg_temp.tp_sha() to authenticated; grant execute on function pg_temp.tp_units(int) to authenticated;
+select ok(jsonb_array_length(public.training_plan_get(pg_temp.v('q2'))->'proposed') > 0, 'TRAINING-PLAN built from the Qualification''s units not finished');
+select is(pg_temp.probe(format($$select public.training_plan_allocate('%s', pg_temp.tp_units(7), '', pg_temp.tp_pdf(), pg_temp.tp_sha(), true)$$, pg_temp.v('q2'))),
+  'refused: Give the reason for the changed dates.', 'TRAINING-PLAN changed dates need a reason');
+select pg_temp.put('tp', public.training_plan_allocate(pg_temp.v('q2'), pg_temp.tp_units(7), 'ZZ class starts a week later', pg_temp.tp_pdf(), pg_temp.tp_sha(), true)::text);
+select is((select count(*)::int from jsonb_array_elements(public.student_form_documents((select student_id from public.enrollment_applications where id = 'b9100000-0000-0000-0000-000000000002'))->'plans') d where d->>'kind' = 'training_plan'), 1,
+  'TRAINING-PLAN the PDF is on the student''s Documents');
+select is((public.payment_plan_send((select id from public.student_payment_plans where intake_enrolment_id = pg_temp.v('q2') and status = 'active'), pg_temp.tp_pdf(), pg_temp.tp_sha(), true)->>'sent'), 'true', 'PAYMENT-PLAN-PDF the confirmed plan is sent');
+select pg_temp.as_postgres();
+select is((select (v::jsonb->'induction'->>'completed') || '|' || (v::jsonb->>'sent') || '|' || (v::jsonb->>'version') from t where k = 'tp'), 'true|true|1',
+  'INDUCTION-SETUP-COMPLETE allocating the training plan (the last requirement) completes the induction; the plan is sent');
+select is((select a.status || '|' || e.status from public.enrollment_applications a join public.intake_enrolments e on e.application_id = a.id where a.id = 'b9100000-0000-0000-0000-000000000002'),
+  'completed|active', 'INDUCTION-SETUP-COMPLETE completed: the Enrollment Form is Completed and the Qualification In Progress');
+select is((select count(*)::int from public.notification_deliveries where application_id = 'b9100000-0000-0000-0000-000000000002' and event = 'training_plan_sent'), 1, 'TRAINING-PLAN one email');
+select is((select count(*)::int || '|' || min(m.template) from public.qualification_document_sends m where m.enrolment_id = pg_temp.v('q2') and m.kind = 'training_plan' and m.delivery_id is not null), '1|training_plan_sent',
+  'TRAINING-PLAN the send is recorded (who, when, recipient, template)');
+select is((select (x.changes->0->>'code') is not null and x.reason = 'ZZ class starts a week later' from public.student_training_plans x where x.intake_enrolment_id = pg_temp.v('q2') and x.status = 'allocated'), true,
+  'TRAINING-PLAN the changed dates are kept with the reason');
+select is((select count(*)::int from public.notification_deliveries where application_id = 'b9100000-0000-0000-0000-000000000002' and event = 'payment_plan_sent'), 1, 'PAYMENT-PLAN-PDF one email');
+select is((select string_agg(action, ',' order by action) from public.portal_audit_log where application_id = 'b9100000-0000-0000-0000-000000000002' and action in ('induction_completed', 'training_plan_allocated', 'training_plan_sent', 'payment_plan_sent')),
+  'induction_completed,payment_plan_sent,training_plan_allocated,training_plan_sent', 'INDUCTION-SETUP-COMPLETE every step is on the student''s history');
+select pg_temp.as_postgres();
+create trigger zz_setup_ready before insert on public.application_inductions for each row execute function pg_temp.zz_setup_ready();
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
 select is((select (x.detail ? 'rowsAtInduction')::text || '|' || (x.detail->>'changedSinceInduction') || '|' || (x.detail->>'confirmedBy' is not null)::text
            from public.payment_plan_audit x where x.plan_id = pg_temp.v('p2') and x.action = 'activated'), 'true|false|true', 'PAYMENT-PLAN-CONFIRM the confirmation is logged: who, the rows at induction, whether they changed');
 select is((select status || '|' || total_cents from public.student_payment_plans where id = pg_temp.v('p2')), 'active|855000', 'PLAN student 2 active at 8,550');
@@ -1699,6 +1763,10 @@ insert into public.intake_enrolments(id, student_id, application_id, intake_id, 
  ('79200000-0000-0000-0000-000000000003', 'e9200000-0000-0000-0000-000000000003', 'b9200000-0000-0000-0000-000000000003', 'f9100000-0000-0000-0000-000000000001', 'course-sp-test', 'CoE', 'active', pg_temp.today() - 10, pg_temp.today() - 10, pg_temp.today() - 10);
 insert into public.application_inductions(application_id, inducted_on, method) values
  ('b9200000-0000-0000-0000-000000000002', pg_temp.today(), 'session'), ('b9200000-0000-0000-0000-000000000003', pg_temp.today() - 12, 'session');
+-- INDUCTION-SETUP-COMPLETE: these inductions were completed (fixture: set by hand past the guard, which allows only the system's completion)
+alter table public.application_inductions disable trigger application_inductions_completed_guard;
+update public.application_inductions set completed_at = now(), completed_by_name = 'ZZ' where application_id in ('b9200000-0000-0000-0000-000000000002', 'b9200000-0000-0000-0000-000000000003');
+alter table public.application_inductions enable trigger application_inductions_completed_guard;
 -- paid: $500 of the initial fees by bank transfer (partial); $2,000 by card (Stripe); $3,000 by bank transfer
 insert into public.payments(subject_type, subject_id, description, amount_cents, amount_paid_cents, status, source, method, ledger, paid_at, student_id, application_id, intake_enrolment_id, stripe_payment_intent_id, receipt_number) values
  ('other', 'b9200000-0000-0000-0000-000000000001', 'ZZ initial fees part', 50000, 50000, 'paid', 'manual', 'bank_transfer', true, now(), 'e9200000-0000-0000-0000-000000000001', 'b9200000-0000-0000-0000-000000000001', null, null, 'ZZ-RR-R1'),

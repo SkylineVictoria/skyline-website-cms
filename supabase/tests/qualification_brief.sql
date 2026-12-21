@@ -40,6 +40,18 @@ begin
 end $$;
 create function pg_temp.reason(p_status text) returns text language sql stable as $$
  select label from public.qualification_status_reasons where status = p_status and is_active and not is_other order by sort, label limit 1 $$;
+-- INDUCTION-SETUP-COMPLETE (owner 2026-12-21): an induction completes only with its payment plan confirmed and training plan allocated.
+-- The cases below test signing and its effects, so each fixture's training plan is allocated when the induction is recorded (zz_setup_ready);
+-- the setup-pending cases at the end drop it.
+create function pg_temp.zz_setup_ready() returns trigger language plpgsql as $$
+begin
+  insert into public.student_training_plans(intake_enrolment_id, student_id, application_id, version, status, units, change_note, created_by_name)
+  select e.id, e.student_id, e.application_id, 1, 'allocated', '[]'::jsonb, 'ZZ suite fixture', 'ZZ' from public.intake_enrolments e
+   where e.application_id = new.application_id and e.archived_at is null and e.status in ('tentative', 'active')
+     and not exists (select 1 from public.student_training_plans x where x.intake_enrolment_id = e.id and x.status = 'allocated');
+  return new;
+end $$;
+create trigger zz_setup_ready before insert on public.application_inductions for each row execute function pg_temp.zz_setup_ready();
 
 -- ---------------------------------------------------------------- fixtures
 insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values
@@ -231,7 +243,11 @@ select lives_ok($$select public.qualification_daily()$$, 'DAILY the job runs');
 -- INDUCTION-NO-INPROGRESS (owner 2026-12-17): the daily job no longer starts it; the recorded induction does, dated from the commencement date
 select is((select status from public.intake_enrolments where id = pg_temp.v('q2')), 'tentative', 'INDUCTION-NO-INPROGRESS the daily job does not start it (it waits for the induction)');
 insert into public.application_inductions(application_id, inducted_on, note, recorded_by_name) values ('b8000000-0000-0000-0000-000000000002', public.course_intake_today(), 'brief suite', 'Suite');
-select is(public.qualification_start_due(pg_temp.v('q2')::uuid), 1, 'INDUCTION-NO-INPROGRESS the recorded induction starts it');
+select is(public.qualification_start_due(pg_temp.v('q2')::uuid), 0, 'INDUCTION-SETUP-COMPLETE a signed induction not completed yet does not start it');
+select set_config('induction.completing', 'on', true);
+update public.application_inductions set completed_at = now(), completed_by_name = 'Suite' where application_id = 'b8000000-0000-0000-0000-000000000002';
+select set_config('induction.completing', '', true);
+select is(public.qualification_start_due(pg_temp.v('q2')::uuid), 1, 'INDUCTION-NO-INPROGRESS the completed induction starts it');
 select lives_ok($$select public.qualification_daily()$$, 'DAILY the job runs again (no-show check)');
 select is((select status || '|' || (select h.effective_on from public.intake_enrolment_status_history h where h.enrolment_id = e.id and h.to_status = 'active')::text
            from public.intake_enrolments e where e.id = pg_temp.v('q2')), 'active|' || (select coalesce(course_start_date, enrolled_on)::text from public.intake_enrolments where id = pg_temp.v('q2')),

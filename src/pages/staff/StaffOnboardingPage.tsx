@@ -263,7 +263,7 @@ function Wizard({ view, token, onChange, onError }: Props) {
   const [bulkHolding, setBulkHolding] = useState(false);
   // OFFER-SIGN-LAST: with an offer waiting (Offer sent), the last screen signs the offer and submits the documents together.
   const signsOffer = view.status === "offer_sent";
-  const [signName, setSignName] = useState("");
+  const [signName, setSignName] = useState(() => [view.profile.first_name, view.profile.last_name].filter(Boolean).join(" "));
   const [signAgreed, setSignAgreed] = useState(false);
   const [signImage, setSignImage] = useState<string | null>(null);
   const [consentText, setConsentText] = useState("");
@@ -280,6 +280,14 @@ function Wizard({ view, token, onChange, onError }: Props) {
     if (!signsOffer || signedIn === null) return;
     void offerApi.open().then((r) => setConsentText(r.consent), () => setConsentText(""));
   // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [signsOffer, signedIn]);
+  // OFFER-SHOWN-TO-SIGN (owner 2026-12-21: "without seeing the offer letter no one can sign"): the letter shows on the sign step.
+  const [offerPdf, setOfferPdf] = useState("");
+  const [offerPdfError, setOfferPdfError] = useState("");
+  const loadOfferPdf = () => { setOfferPdfError(""); void offerApi.viewUrl("offer").then(setOfferPdf, (e: unknown) => setOfferPdfError(e instanceof Error ? e.message : "The offer letter could not be opened.")); };
+  useEffect(() => {
+    if (signsOffer && signedIn !== null) loadOfferPdf();
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- loads once the sign-in state is known
   }, [signsOffer, signedIn]);
   const openOffer = async () => {
     try { window.open(await offerApi.viewUrl("offer"), "_blank", "noopener"); }
@@ -622,24 +630,37 @@ function Wizard({ view, token, onChange, onError }: Props) {
 
   // STAFF-SIGN-FIRST (owner 2026-12-21): the offer is read and signed on the first step; the signature is recorded with the submit.
   const signSection = (
-    <section className="rounded-card border border-primary-200 bg-primary-50 p-4" data-testid="staff-sign-offer">
+    // OFFER-SHOWN-TO-SIGN (owner 2026-12-21: "show the offer letter in full and then the sign page; make it proper, not clutter").
+    <div className="space-y-5" data-testid="staff-sign-offer">
+      <section>
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <p className="text-sm text-foreground-700">Read your offer letter in full, then sign it below.</p>
+          <button type="button" className="text-xs font-medium text-primary-700 underline" onClick={() => void openOffer()} data-testid="staff-read-offer">Open in a new tab</button>
+        </div>
+        {/* // rule-policy: technical offer-shown-to-sign 2026-12-21 owner (OFFER-SHOWN-TO-SIGN): the letter shows before signing; layout only, no configurable value. */}
+        {offerPdf ? (
+          <iframe title="Offer letter" src={offerPdf} referrerPolicy="no-referrer" className="mt-2 h-[80vh] w-full rounded-md border border-background-200 bg-background-50" data-testid="staff-offer-pdf" />
+        ) : offerPdfError ? (
+          <p role="alert" className={`mt-2 ${ALERT}`}>{offerPdfError} <button type="button" className="underline" onClick={loadOfferPdf}>Try again</button></p>
+        ) : <div className="mt-2 flex h-40 items-center justify-center rounded-md border border-background-200 text-sm text-foreground-600">Opening your offer letter…</div>}
+      </section>
+      <section className="rounded-card border border-background-200 bg-background-50 p-5">
         <h3 className="font-heading text-base font-bold text-foreground-950">Sign your offer</h3>
-        <p className="mt-1 text-sm text-foreground-700">By signing you accept your offer letter. <button type="button" className="font-medium text-primary-700 underline" onClick={() => void openOffer()} data-testid="staff-read-offer">Read the offer letter</button></p>
         <label className="mt-3 block max-w-md text-sm">
           <span className="font-medium text-foreground-800">Your full name</span>
-          {/* // rule-policy: technical staff-sign-first 2026-12-21 owner (STAFF-SIGN-FIRST): the signature form moved to the first step; layout only, no configurable value. rules-register: none (layout only) */}
+          {/* // rule-policy: technical staff-sign-first 2026-12-21 owner (STAFF-SIGN-FIRST): the signature form on the first step; layout only, no configurable value. rules-register: none (layout only) */}
           <input value={signName} onChange={(e) => setSignName(e.target.value)} autoComplete="name" maxLength={200} className={WIZARD_INPUT} data-testid="staff-sign-name" />
         </label>
-        <div className="mt-3 text-sm" data-testid="staff-sign-pad">
+        <div className="mt-4 max-w-md text-sm" data-testid="staff-sign-pad">
           <span className="mb-1 block font-medium text-foreground-800">Your signature</span>
           <SignatureInput name={signName} testId="staff-signature" onChange={(v) => setSignImage(v?.png ?? null)} />
-          <span className="mt-1 block text-xs text-foreground-600">Type your name or draw it with your finger, a pen or the mouse. It is printed on your signed offer letter with today&apos;s date.</span>
         </div>
-        <label className="mt-3 flex cursor-pointer items-start gap-2.5 text-sm text-foreground-800">
+        <label className="mt-4 flex cursor-pointer items-start gap-2.5 text-sm text-foreground-800">
           <input type="checkbox" checked={signAgreed} onChange={(e) => setSignAgreed(e.target.checked)} className="mt-0.5 h-4 w-4" data-testid="staff-sign-agree" />
           <span>{consentText || "I have read the offer letter and I accept it."}</span>
         </label>
       </section>
+    </div>
   );
   const body = () => {
     if (current.id === "sign") return signSection;

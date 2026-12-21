@@ -5,6 +5,10 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 
+## 2026-12-21 OFFER-SHOWN-TO-SIGN
+- Owner: "without seeing the offer letter no one can sign"; "show the offer letter in full and then the sign page; make it proper, not clutter". The Sign offer step shows the offer letter itself (full width, 80% of the screen high, "Open in a new tab"), then one plain card: full name (filled from their name), signature (typed or drawn) and the consent tick. Frontend only.
+- rules-register: none (layout only)
+
 ## 2026-12-21 STAFF-SIGN-FIRST
 - Owner: "before documents we must ask for the trainer's signature". With an offer waiting (Offer sent), the staff wizard opens with "Sign offer": read the offer letter, full name, drawn / typed signature and the consent tick; Documents, Check details, Personal details and Review follow, and Review shows "Your offer: signed by ..." with Edit. The signature is recorded with the submit (password, then details and documents, then the offer: the database signs an offer only once the documents are in, 20261125001517); a missing signature at submit goes back to the sign step. Frontend only.
 - rules-register: none (step order; no configurable value)

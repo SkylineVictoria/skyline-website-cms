@@ -95,6 +95,8 @@ export function StudentRecord({ id, onClose }: { id: string; onClose?: () => voi
   const [tab, setTabState] = useState<string | null>(STUDENT_TABS.some((t) => t.id === askedTab) ? askedTab : "profile");
   const approvalId = params.get("approval");
   useEffect(() => { if (approvalId) setTabState("fees"); }, [approvalId]);
+  // INDUCTION-SETUP-COMPLETE: a link to ?tab=<tab> on the student already open (the setup checklist's Confirm payment plan) switches the tab
+  useEffect(() => { if (askedTab && STUDENT_TABS.some((t) => t.id === askedTab)) setTabState(askedTab); }, [askedTab]);
   const closeApproval = () => setParams((p) => { const n = new URLSearchParams(p); n.delete("approval"); return n; }, { replace: true });
   const [quals, setQuals] = useState<QualificationRow[] | null>(null);
   // STUDENT-PLACE screens (2026-12-16): Add to batch stays open on the new timeline while the page behind loads again (it is not inside the card that goes away)

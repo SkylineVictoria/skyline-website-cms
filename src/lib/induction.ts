@@ -9,7 +9,8 @@ export * from "@/lib/inductionPdf";
 
 export interface InductionMine { applicationId: string; reference: string | null; status: string; course: string | null; todo: boolean; done: boolean; signedAt: string | null; afterSteps: InductionStep[] | null;
   /** INDUCTION-SESSIONS: signed, waiting for staff to confirm attendance; the note when staff marked the student not present. */
-  waiting?: boolean; notPresent?: string | null; inductedOn?: string | null }
+  waiting?: boolean; notPresent?: string | null; inductedOn?: string | null;
+  /** INDUCTION-SETUP-COMPLETE: signed, the payment plan / training plan still to do. */ setupPending?: boolean }
 export interface InductionTemplate { version: number; content: InductionContent; headerHtml: string | null; footerHtml: string | null; defaultHeaderHtml: string; savedBy: string | null; savedAt: string; canEdit: boolean; used: number }
 export interface InductionFile { name: string; content: string }
 
@@ -57,7 +58,9 @@ export const addToInductionSession = (sessionId: string, applicationIds: string[
   rpc<{ added: number; session: InductionSession }>("induction_session_add", { p_session: sessionId, p_applications: applicationIds });
 /** INDUCTION-COMPLETES: Student › Documents: the submitted Enrollment Forms and the stored induction forms. */
 export interface StudentFormDocuments { applications: { id: string; reference: string | null; status: string; label: string; submittedAt: string | null }[];
-  inductions: { id: string; title: string; fileName: string | null; createdAt: string; applicationId: string; reference: string | null }[] }
+  inductions: { id: string; title: string; fileName: string | null; createdAt: string; applicationId: string; reference: string | null }[];
+  /** INDUCTION-SETUP-COMPLETE: the payment plan and training plan PDFs (every version). */
+  plans?: { id: string; kind: "payment_plan" | "training_plan"; title: string; fileName: string | null; createdAt: string; applicationId: string | null }[] }
 export const studentFormDocuments = (studentId: string) => rpc<StudentFormDocuments>("student_form_documents", { p_student: studentId });
 export interface SessionToken { open: boolean; session: InductionSession; token?: string; code?: string; secondsLeft?: number }
 export const inductionSessionToken = (sessionId: string) => rpc<SessionToken>("induction_session_token", { p_session: sessionId });
@@ -102,7 +105,7 @@ export interface ReminderPreview { applicationId: string; studentId: string | nu
 export const inductionReminderPreview = (applicationId: string) => rpc<ReminderPreview>("induction_reminder_preview", { p_application: applicationId });
 export const sendInductionReminder = (applicationId: string) => rpc<{ messageId: string; deliveryId: string | null; email: string; name: string }>("induction_reminder_send", { p_application: applicationId });
 export const inductionDocument = (documentId: string) => rpc<{ id: string; title: string; fileName: string | null; mimeType: string; applicationId: string; content: string }>("induction_document", { p_document: documentId });
-export interface InductionStatusEntry { applicationId: string; reference: string | null; status: string; state: "awaiting" | "signed" | "inducted" | null; inductedOn: string | null; by: string | null; campus: string | null; room: string | null; method: string | null; signedAt: string | null; canDevice: boolean; canConfirm: boolean; note: string | null }
+export interface InductionStatusEntry { applicationId: string; reference: string | null; status: string; state: "awaiting" | "signed" | "setup_pending" | "inducted" | null; completedAt?: string | null; inductedOn: string | null; by: string | null; campus: string | null; room: string | null; method: string | null; signedAt: string | null; canDevice: boolean; canConfirm: boolean; note: string | null }
 export const inductionStatus = (args: { applicationId?: string; studentId?: string }) =>
   rpc<InductionStatusEntry[]>("induction_status", { p_application: args.applicationId ?? null, p_student: args.studentId ?? null });
 

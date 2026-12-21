@@ -20,6 +20,7 @@ import Drawer from "@/components/ui/Drawer";
 import DatePicker from "@/components/ui/DatePicker";
 import InductionDatesSection from "@/components/shared/induction/InductionDatesSection";
 import ChangeInductionDate from "@/components/shared/induction/ChangeInductionDate";
+import InductionSetupChecklist from "@/components/shared/induction/InductionSetupChecklist";
 import { useToast } from "@/pages/admin/components/toastContext";
 import InductionStudentsTab from "./InductionStudentsTab";
 
@@ -278,6 +279,8 @@ function SessionDetail({ session, onChanged, onDeleted }: { session: ListSession
               </span>
             </div>
             {m.note && m.state === "not_present" ? <p className="mt-1 pl-12 text-xs text-foreground-600">{m.note}</p> : null}
+            {/* INDUCTION-SETUP-COMPLETE: a signed student's payment plan / training plan still to do */}
+            {m.state === "attended" || m.signed ? <div className="mt-2 sm:pl-12"><InductionSetupChecklist applicationId={m.applicationId} /></div> : null}
             {moving === m.applicationId ? <div className="mt-3"><ChangeInductionDate applicationId={m.applicationId} fromSessionId={session.id}
               onCancel={() => setMoving(null)} onDone={() => { setMoving(null); onChanged(); void load(); }} /></div> : null}
             {dates === m.applicationId ? <div className="mt-3"><InductionDatesSection applicationId={m.applicationId} defaultOpen /></div> : null}

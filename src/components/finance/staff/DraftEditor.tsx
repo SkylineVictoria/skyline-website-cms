@@ -13,6 +13,7 @@
 // (Scholarship / Waiver / More instalments / Other special case) with a reason and optional evidence.
 import { useMemo, useState } from "react";
 import { Button, ConfirmDialog, Field, Select, TextArea, TextInput } from "@/pages/admin/components/ui";
+import { sendPaymentPlanPdf } from "@/lib/inductionSetup";
 import { activatePlan, CHANGE_TYPES, PICKABLE_CHANGE_TYPES, discardDraft, draftPlan, removeZeroRows, requestActivation, saveDraft, uploadPaymentEvidence, withAttachment,
   type ChangeType, type LibraryPlanOption, type StaffPlan } from "@/lib/studentPayments";
 import PlanRowsEditor from "../PlanRowsEditor";
@@ -46,6 +47,14 @@ export default function DraftEditor({ plan, templates, can, onChanged, awaitingC
   const run = async (key: string, fn: () => Promise<unknown>, message: string) => {
     setBusy(key); setError("");
     try { await fn(); onChanged(message); } catch (e) { setError(errorText(e, "That did not work.")); } finally { setBusy(""); }
+  };
+  // INDUCTION-SETUP-COMPLETE (owner 2026-12-21): Confirm plan stores the plan's PDF on the Qualification and, ticked by default, emails it to
+  // the student (one email, listed in the Communication Hub) instead of the plain confirmation email.
+  const [sendPlan, setSendPlan] = useState(true);
+  const confirmAndSend = async () => {
+    const active = await activatePlan(plan.id, true);
+    try { await sendPaymentPlanPdf(active, sendPlan); }
+    catch (e) { throw new Error(`The plan is confirmed, but its PDF could not be made${sendPlan ? " or emailed" : ""}: ${errorText(e, "unknown problem")}`); }
   };
   const saveWhy = !dirty ? "Nothing to save." : a.block;
   const ea = plan.checks?.endApproval ?? null;
@@ -107,11 +116,14 @@ export default function DraftEditor({ plan, templates, can, onChanged, awaitingC
         onClick={() => void run("zero", () => removeZeroRows(plan.id), "$0 instalments removed.")} data-testid="payments-remove-zero">{busy === "zero" ? "Removing…" : "Remove $0 instalments"}</Button>
     </div> : null}
     {error ? <p role="alert" className="rounded-md border border-red-200 p-2 text-sm text-red-700">{error}</p> : null}
+    {editable ? <label className="flex items-center gap-2 text-sm text-foreground-800" data-testid="payments-send-plan">
+      <input type="checkbox" className="h-4 w-4 accent-primary-600" checked={sendPlan} onChange={(e) => setSendPlan(e.target.checked)} disabled={Boolean(busy)} />
+      Send payment plan to the student <span className="text-xs text-foreground-500">(one email with the plan PDF when you confirm)</span></label> : null}
     {editable ? <div className="flex flex-wrap gap-2">
       <Button onClick={() => void run("save", () => saveDraft(plan.id, toInput(rows, true), coe ? upfront : undefined), "Draft saved.")} disabled={Boolean(saveWhy) || Boolean(busy)}
         title={saveWhy ?? undefined} data-testid="payments-draft-save">{busy === "save" ? "Saving…" : "Save draft"}</Button>
       {/* // rule-policy: technical payment-plan-confirm 2026-12-17 owner (PAYMENT-PLAN-CONFIRM): fixed rule in fixedRules.ts; no configurable value. */}
-      <Button variant="secondary" icon="ri-checkbox-circle-line" onClick={() => void run("activate", () => activatePlan(plan.id), awaitingConfirmation ? "Plan confirmed: the student is emailed the plan and the due invoices are issued." : "Plan activated: the student is told and the due invoices are issued.")}
+      <Button variant="secondary" icon="ri-checkbox-circle-line" onClick={() => void run("activate", () => confirmAndSend(), sendPlan ? "Plan confirmed: the payment plan PDF is emailed to the student and the due invoices are issued." : "Plan confirmed: the due invoices are issued; the plan PDF is on the student's Documents (not emailed).")}
         disabled={Boolean(activateWhy) || Boolean(busy)} data-testid="payments-activate" title={activateWhy ?? undefined}>{busy === "activate" ? (awaitingConfirmation ? "Confirming…" : "Activating…") : awaitingConfirmation ? "Confirm plan" : "Activate plan"}</Button>
       {needsRto ? <Button variant="outline" icon="ri-shield-check-line" onClick={() => void run("ask", ask, `Sent to ${approver}: the approval activates the plan.`)}
         disabled={Boolean(askWhy) || Boolean(busy)} title={askWhy ?? undefined} data-testid="payments-ask-rto">{busy === "ask" ? "Sending…" : "Ask for approval"}</Button> : null}

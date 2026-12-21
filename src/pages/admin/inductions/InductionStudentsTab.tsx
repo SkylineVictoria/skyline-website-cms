@@ -15,6 +15,7 @@ import DatePicker from "@/components/ui/DatePicker";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 import ChangeInductionDate from "@/components/shared/induction/ChangeInductionDate";
 import { useToast } from "@/pages/admin/components/toastContext";
+import InductionSetupPendingList from "@/components/shared/induction/InductionSetupPendingList";
 
 const BTN = "inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50";
 const PRIMARY = `${BTN} border-primary-600 bg-primary-600 text-white hover:bg-primary-700`;
@@ -92,6 +93,8 @@ export default function InductionStudentsTab({ onCount }: { onCount: (n: number)
 
   // room under the table so the last row's actions scroll clear of the floating assistant button
   return <div className="space-y-4 pb-20" data-testid="induction-students">
+    {/* INDUCTION-SETUP-COMPLETE: signed students whose payment plan / training plan is still to do */}
+    <InductionSetupPendingList />
     <p className="text-sm text-foreground-600">Students waiting for induction, earliest date first.</p>
     <div className="flex flex-wrap items-end gap-3 rounded-xl border border-background-200 bg-white p-3">
       <div className="relative min-w-[14rem] flex-1">

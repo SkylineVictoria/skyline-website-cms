@@ -5,7 +5,6 @@ import { useToast } from "@/pages/admin/components/toastContext";
 import StudentDetailsStep, { type StudentDraft } from "@/pages/agency/components/StudentDetailsStep";
 import {
   createApplicationForStudent,
-  startBlankApplication,
   getApplication,
   sendApplicationInvitation, saveWizardDraft, INVITE_SMS_LABEL,
   studentAgencyOptions,
@@ -15,6 +14,7 @@ import {
 } from "@/pages/agency/lib/portalApplications";
 import { useApplicationPaths } from "@/pages/agency/lib/applicationPaths";
 import ApplicationWizard from "@/pages/agency/components/ApplicationWizard";
+import EnrolmentFirstStep from "@/pages/agency/components/EnrolmentFirstStep";
 import { isEditableStatus, loadApplicationStatuses } from "@/lib/applicationStatuses";
 import { PageHeading, PortalError, PortalLoading } from "@/pages/agency/components/PortalUI";
 
@@ -59,7 +59,7 @@ function clearSession(uid: string): void {
   }
 }
 
-type Phase = "checking" | "student" | "agency" | "wizard";
+type Phase = "checking" | "student" | "agency" | "details" | "wizard";
 
 /**
  * New application: the student first, picked from the students the caller may see or added from the picker's last row
@@ -168,11 +168,11 @@ export default function NewApplicationPage() {
           }
           clearSession(authUser.id);
         }
+        // ADD-STUDENT-ENROLMENT-FORM (owner 2026-12-21, replaces the blank student of WIZARD-FIRST): the enrolment form opens on its personal
+        // details; the student and the application are created when that step is saved with a name and an email (nothing before).
+        // rule-policy: technical add-student-enrolment-form 2026-12-21 owner (ADD-STUDENT-ENROLMENT-FORM): fixed rule in fixedRules.ts; no configurable value.
         if (addFirst && role !== "student") {
-          const id = await startBlankApplication(clientKeyRef.current);
-          clientKeyRef.current = newClientKey();
-          navigate(paths.create, { replace: true });
-          openWizard(id);
+          setPhase("details");
           return;
         }
         if (role === "student") {
@@ -302,6 +302,13 @@ export default function NewApplicationPage() {
           <p className="text-sm text-foreground-600">Existing applications and students continue as before. Contact SLIT about renewing the agreement.</p>
           <Link to={paths.list} className={secondary}>Back to applications</Link></div>
       </div>
+    );
+  }
+
+  if (phase === "details") {
+    return (
+      <EnrolmentFirstStep area={paths.area} businessId={params.get("business")} agentId={params.get("agent")} profileId={profile?.id ?? null}
+        onStarted={(id) => { navigate(paths.create, { replace: true }); openWizard(id); }} onCancel={handleCancel} />
     );
   }
 

@@ -5505,17 +5505,19 @@ test("E2E-FIXES (owner 2026-12-10): wizard dropdowns in a drawer stay usable; th
   assert.ok(read("src/pages/admin/finance/payments/LibraryRows.tsx").includes('total: "Plan total changed"'), "the change log shows total changes to the approvers");
 });
 
-test("Student-only add (owner 2026-11-27): CMS Add student saves only the student, then asks whether to add an application; applications start in Applications", () => {
+test("Add student (ADD-STUDENT-ENROLMENT-FORM, owner 2026-12-21, replaces Student-only add): Agency + Consultant only, then the enrolment form creates the student at its personal details", () => {
   const dialog = read("src/pages/admin/components/AddStudentDialog.tsx");
-  assert.ok(dialog.includes("await saveStudent({ agentId: agent ? agent.id : null"), "the student is saved on their own (portal_student_save)");
+  assert.ok(!dialog.includes("saveStudent(") && !dialog.includes("EmailField"), "the drawer saves nothing and asks no name or email");
   // DIRECT-STUDENT-ADD (owner 2026-12-10): SLIT's direct-students business takes a student with no agent (the database allows it for an Admin only).
   assert.ok(dialog.includes("getBusiness(businessKey)") && dialog.includes("Boolean(detail?.isDirect)") && dialog.includes("const ready = Boolean(business && (agent || direct));"),
     "a direct-students business needs no agent");
   assert.ok(dialog.includes("Direct student: no consultant. SLIT looks after the student."), "the dialog says the direct student has no agent");
-  assert.ok(!dialog.includes("createStudentDraft(") && !dialog.includes("sendApplicationInvitation("), "no draft or invitation when the student is added");
-  assert.ok(dialog.includes('title="Add an application too?"'), "asks whether to add an application");
-  assert.ok(dialog.includes("navigate(`/admin/applications/${id}?wizard=1`)"), "Yes continues in the wizard");
-  assert.ok(dialog.includes("navigate(`/admin/students/${saved.id}`)"), "No keeps the student only");
+  assert.ok(dialog.includes("Continue to enrolment form") && dialog.includes("navigate(`/admin/applications/new?${q.toString()}`)"), "Continue opens the enrolment form with the agency and consultant");
+  const step = read("src/pages/agency/components/EnrolmentFirstStep.tsx");
+  assert.ok(step.includes("await saveStudent({ agentId: agent ? agent.id : null") && step.includes("await createApplicationForStudent(clientKey.current, studentId)"),
+    "the personal details step creates the student, then the application");
+  assert.ok(step.includes("findStudentByEmail(address)") && step.includes("A student with this email already exists."), "the email-in-use check with the same words");
+  assert.ok(!read("src/pages/agency/applications/new/page.tsx").includes("startBlankApplication("), "no blank student is created before the details are saved");
   const table = read("src/pages/admin/components/StudentsTable.tsx");
   assert.ok(!table.includes("startApplication") && table.includes('to="/admin/applications/new"'), "the student list sends new applications to Applications");
   const page = read("src/pages/admin/StudentDetailPage.tsx");

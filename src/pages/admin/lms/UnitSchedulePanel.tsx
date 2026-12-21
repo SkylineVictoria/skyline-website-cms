@@ -9,7 +9,7 @@
 // extension days, laid out again by the database; VoE: the later units shift by the same days). Term breaks sit between the units by date,
 // and VoE units whose dates overlap are shown as one "running together" group. Both lists show the current cycle.
 // rule-policy: technical unit-schedule 2026-12-09 owner (SCHEDULE-DATES): editing of saved calendar dates; no configurable value.
-import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { InheritSign } from "@/components/ui/InheritSign";
 import { sign } from "@/components/ui/inheritSigns";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -19,6 +19,9 @@ import { CyclesUnavailable, cyclesCall, rollCourseIntakes } from "@/pages/admin/
 import type { MasterCalendar } from "@/pages/admin/lib/masterWeek";
 import DatePicker from "@/components/ui/DatePicker";
 import SearchableSelect from "@/components/ui/SearchableSelect";
+import PrereqSourceDrawer from "./PrereqSourceDrawer";
+import { PREREQ_SOURCE_LABEL, prereqSourceGet, type PrereqSourceState } from "@/pages/admin/lib/prereqSource";
+import { useDataChanged } from "@/lib/liveData";
 
 interface CoeRow { unitId: string; code: string; name: string; weeks: number; startDate: string | null; endDate: string | null; block?: number | null; hoursWeek?: number | null; gapDays?: number; extDays?: number }
 interface VoeRow { unitId: string; cycle: number; rates: number[]; startDate: string; endDate: string }
@@ -178,6 +181,8 @@ export default function UnitSchedulePanel({ courseId, reloadKey, onChange, onReo
   const pres = (["coe_prereq", "voe_prereq"] as const).filter((c) => (data.pre[c] ?? []).length);
 
   return <section className="space-y-3" data-testid="unit-schedule">
+    {/* // rule-policy: technical prereq-source 2026-12-21 owner (PREREQ-SOURCE): the course's PreReq for VoE students, chosen in its drawer; display only, no configurable value. */}
+    <PrereqSourceLine courseId={courseId} />
     <p className="text-xs text-foreground-500">Change a start or end date and the units after it move with it. Drag a CoE unit by its handle, or type a new number in its box, to set the order. The lists show the current cycle (later cycles repeat it); the dates on each line are the whole rolling plan.</p>
     {saving ? <p role="status" className="text-sm text-foreground-600">{saving}</p> : null}
     {note ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{note}</p> : null}
@@ -369,5 +374,22 @@ function PrereqRuns({ pres, courseId, reloadKey }: { pres: ("coe_prereq" | "voe_
             {r.problems.filter((x) => x.level === "red").map((x, i) => <span key={i} className="block font-semibold text-red-700">{x.text}</span>)}</div>
         </li>; })}</ul>
     </>}
+  </div>;
+}
+
+/** PREREQ-SOURCE (owner 2026-12-21): which PreReq the course's VoE students take, with Choose / Change opening the gap drawer. */
+function PrereqSourceLine({ courseId }: { courseId: string }) {
+  const [state, setState] = useState<PrereqSourceState | null>(null);
+  const [open, setOpen] = useState(false);
+  const load = useCallback(() => { prereqSourceGet(courseId).then(setState).catch(() => setState(null)); }, [courseId]);
+  useEffect(() => { load(); }, [load]);
+  useDataChanged(load);
+  if (!state?.needed) return null;
+  return <div className={`flex flex-wrap items-center gap-2 rounded-xl border px-4 py-2.5 text-sm ${state.confirmed ? "border-background-200 bg-white" : "border-amber-300 bg-amber-50"}`} data-testid="prereq-source-line">
+    <b className="text-foreground-900">PreReq for VoE students:</b>
+    <span className="text-foreground-800">{PREREQ_SOURCE_LABEL[state.source]}{state.confirmed ? "" : " (preselected, not confirmed: the course is not published until it is)"}</span>
+    <button type="button" className={changeBtn + " ml-auto"} onClick={() => setOpen(true)} data-testid="prereq-source-open">
+      <i className="ri-git-branch-line" aria-hidden="true" />{state.confirmed ? (state.canEdit ? "Change" : "See the gaps") : (state.canEdit ? "Choose" : "See the gaps")}</button>
+    {open ? <PrereqSourceDrawer courseId={courseId} onClose={() => setOpen(false)} onSaved={() => { setOpen(false); load(); }} /> : null}
   </div>;
 }

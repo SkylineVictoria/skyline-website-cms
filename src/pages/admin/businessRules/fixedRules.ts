@@ -241,6 +241,16 @@ export const FIXED_RULES: FixedRule[] = [
   { topic: "staff", name: "A trainer's matrix is read and checked against each course's core units from training.gov.au", why: "Any extra file a trainer uploads is checked for a trainer matrix; the units it lists, with the units on their certificates, are compared with the core units of every course. Other staff's extra files are not read.", source: "system", ref: "TRAINER-MATRIX", since: "2026-12-21" },
   // rule-policy: technical trainer-matrix 2026-12-21 owner (TRAINER-MATRIX): display
   { topic: "staff", name: "A course is added to a trainer once their matrix covers every core unit of it", why: "It is added automatically, also when the course or its units are added later. Employee › Courses shows the units still missing; a course HR took off is not added back.", source: "system", ref: "TRAINER-MATRIX", since: "2026-12-21" },
+  // rule-policy: technical prereq-source 2026-12-21 owner (PREREQ-SOURCE): display
+  { topic: "classes", name: "A course with VoE students cannot be published until its PreReq for VoE students is chosen", why: "An Admin or RTO Manager chooses CoE PreReq or VoE PreReq on the course's Master calendars (the gap of each option is shown side by side); Publish stays greyed until then.", source: "system", ref: "PREREQ-SOURCE", since: "2026-12-21" },
+  // rule-policy: technical prereq-source 2026-12-21 owner (PREREQ-SOURCE): display
+  { topic: "classes", name: "CoE students always take the CoE PreReq", why: "Only VoE students follow the course's PreReq choice.", source: "system", ref: "PREREQ-SOURCE", since: "2026-12-21" },
+  // rule-policy: technical prereq-source 2026-12-21 owner (PREREQ-SOURCE): display
+  { topic: "classes", name: "VoE students take the PreReq the course is set to (CoE by default); a VoE start with no PreReq run before it is not offered", why: "Each VoE start is offered with the latest PreReq run that ends before it, and the wait is shown; term breaks are not counted as waiting.", source: "system", ref: "PREREQ-SOURCE", since: "2026-12-21" },
+  // rule-policy: technical prereq-source 2026-12-21 owner (PREREQ-SOURCE): display
+  { topic: "classes", name: "Changing the PreReq choice affects new students only", why: "Students already placed keep their PreReq run. A change needs a reason, and VoE PreReq can be chosen only once its calendar is set up.", source: "system", ref: "PREREQ-SOURCE", since: "2026-12-21" },
+  // rule-policy: technical prereq-source 2026-12-21 owner (PREREQ-SOURCE): display
+  { topic: "classes", name: "VoE unit dates never move to fit a PreReq", why: "A VoE student waits between their PreReq run and their first VoE unit instead.", source: "system", ref: "PREREQ-SOURCE", since: "2026-12-21" },
   // rule-policy: technical side-lock 2026-12-20 owner (SIDE-LOCK): display
   { topic: "classes", name: "A student follows one cycle: CoE students the CoE cycle; VoE students the CoE or VoE cycle they chose when enrolling, PreReq and Regular, with no mixing", why: "Only batches of the student's own side (CoE or VoE) can be given to them, for the PreReq and the Regular classes; a batch of the other side is refused. There is no change of cycle for now.", source: "system", ref: "SIDE-LOCK", since: "2026-12-20" },
   // rule-policy: technical voe-may-take-coe 2026-12-20 owner (VOE-MAY-TAKE-COE): display

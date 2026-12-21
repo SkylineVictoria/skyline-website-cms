@@ -37,6 +37,7 @@ create or replace function hr.staff_matrix_units(p_profile uuid) returns text[]
   select coalesce(array_agg(distinct c order by c), '{}')
     from (select upper(btrim(x)) c
             from hr.staff_documents d, unnest(string_to_array(coalesce(d.extracted->>'matrix_units', ''), ',')) x
+           -- rule-policy: technical trainer-matrix 2026-12-21 owner (TRAINER-MATRIX): no configurable value.
            where d.profile_id = p_profile and d.is_current and d.category = 'Other' and d.status <> 'rejected'
              and d.extracted->>'trainer_matrix' = 'Yes') s
    -- rule-policy: technical trainer-matrix 2026-12-21 owner (TRAINER-MATRIX): unit codes only (AURTTA004, BSBWHS332X); no configurable value.
@@ -92,6 +93,7 @@ begin
   update hr.staff_documents set extracted = jsonb_build_object('trainer_matrix', 'Yes', 'matrix_units', array_to_string(v_units, ', ')) where id = d.id;
   v_added := hr.staff_matrix_courses_apply(d.profile_id);
   select coalesce(array_agg(c.code order by c.code), '{}') into v_linked from public.cms_courses c
+   -- rule-policy: technical trainer-matrix 2026-12-21 owner (TRAINER-MATRIX): no configurable value.
    join public.course_trainers t on t.course_id = c.id and t.staff_id = d.profile_id and t.status = 'confirmed'
    where c.archived_at is null and hr.staff_course_units_missing(d.profile_id, c.id) = '{}';
   update hr.staff_documents set extracted = extracted || jsonb_build_object('courses_matched',

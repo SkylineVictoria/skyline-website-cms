@@ -22,7 +22,7 @@ begin
 end $f$;
 
 -- ---------------------------------------------------------------- 1. the setting and the per-course choice
-select public.business_rule_add_setting('lms.prereq_voe_source_default', -- rule-policy: business lms.prereq_voe_source_default PREREQ-SOURCE (owner 2026-12-21): the PreReq VoE students take until a course chooses, default CoE PreReq
+select public.business_rule_add_setting('lms.prereq_voe_source_default', -- rule-policy: technical prereq-source 2026-12-21 owner (PREREQ-SOURCE): registers the setting lms.prereq_voe_source_default, published as CoE PreReq.
   'PreReq for VoE students (until a course chooses)', 'Intakes & Scheduling', 'lms/intakes', 'intake', 'text', '"CoE PreReq"'::jsonb,
   '{"allowed":["CoE PreReq","VoE PreReq"]}'::jsonb,
   'Which PreReq run VoE students go through before their VoE units, for a course that has not chosen yet. Each course confirms its own choice before it is published (Master calendars, PreReq for VoE students). CoE students always take the CoE PreReq.');
@@ -30,6 +30,7 @@ select public.business_rule_add_setting('lms.prereq_voe_source_default', -- rule
 create table if not exists public.course_prereq_source (
   course_id text primary key references public.cms_courses(id) on delete cascade,
   voe_source text not null check (voe_source in ('coe', 'voe')),
+  -- rule-policy: technical prereq-source 2026-12-21 owner (PREREQ-SOURCE): no configurable value.
   reason text not null default '' check (char_length(reason) <= 500),
   confirmed_by uuid,
   confirmed_at timestamptz not null default now()
@@ -43,6 +44,7 @@ revoke insert, update, delete on public.course_prereq_source from anon, authenti
 create or replace function public.course_prereq_voe_source(p_course text) returns text
  language sql stable security definer set search_path to 'public' as $function$
   select coalesce((select s.voe_source from public.course_prereq_source s where s.course_id = p_course),
+                  -- rule-policy: technical prereq-source 2026-12-21 owner (PREREQ-SOURCE): no configurable value.
                   case when public.rule_text('lms.prereq_voe_source_default', 'CoE PreReq') = 'VoE PreReq' then 'voe' else 'coe' end);
 $function$;
 
@@ -91,11 +93,13 @@ create or replace function public.prereq_gap_rows(p_course text, p_source text, 
   brk as (select b.label, b.start_date, b.end_date from public.academic_breaks b where b.course_id = p_course or b.course_id is null),
   pick as (
     select st.s, st.codes, r.run_start, r.run_end, r.units from starts st
+      -- rule-policy: technical prereq-source 2026-12-21 owner (PREREQ-SOURCE): no configurable value.
       left join lateral (select * from runs where runs.run_end < st.s order by runs.run_end desc, runs.run_start desc limit 1) r on true)
   select p.s, p.codes, p.run_start, p.run_end, p.units, (p.s - p.run_end)::int,
     (select string_agg(distinct b.label, ', ') from brk b where p.run_end is not null and b.start_date < p.s and b.end_date > p.run_end),
     coalesce((select count(distinct d.day)::int from generate_series(p.run_end + 1, p.s - 1, interval '1 day') d(day)
                where p.run_end is not null and exists (select 1 from brk b where d.day::date between b.start_date and b.end_date)), 0),
+    -- rule-policy: technical prereq-source 2026-12-21 owner (PREREQ-SOURCE): no configurable value.
     w.days, case when w.days is null then null else round(w.days / 7.0)::int end,
     p.run_end is not null,
     p.run_end is not null and exists (select 1 from brk b where b.start_date <= p.run_end and b.end_date >= p.run_start),
@@ -103,12 +107,14 @@ create or replace function public.prereq_gap_rows(p_course text, p_source text, 
   from pick p
   cross join lateral (select case when p.run_end is null then null else greatest(0, (p.s - p.run_end) - 1 -
       (select count(distinct d.day)::int from generate_series(p.run_end + 1, p.s - 1, interval '1 day') d(day)
+        -- rule-policy: technical prereq-source 2026-12-21 owner (PREREQ-SOURCE): no configurable value.
         where exists (select 1 from brk b where d.day::date between b.start_date and b.end_date))) end days) w
   order by p.s;
 $function$;
 revoke all on function public.prereq_gap_rows(text, text, date, date) from public, anon, authenticated;
 revoke all on function public.course_prereq_source_runs(text, text) from public, anon, authenticated;
 
+-- rule-policy: technical prereq-source 2026-12-21 owner (PREREQ-SOURCE): no configurable value.
 create or replace function public.course_prereq_gap_report(p_course text, p_source text, p_from date default null, p_months integer default 12)
  returns jsonb language plpgsql stable security definer set search_path to 'public' as $function$
 declare v_from date := coalesce(p_from, (now() at time zone public.institution_tz())::date); v_rows jsonb;
@@ -135,6 +141,7 @@ begin
     'confirmed', s.course_id is not null, 'confirmedAt', s.confirmed_at, 'reason', s.reason,
     'confirmedBy', (select coalesce(nullif(btrim(u.raw_user_meta_data->>'full_name'), ''), u.email) from auth.users u where u.id = s.confirmed_by),
     'voeAvailable', public.course_prereq_voe_available(p_course),
+    -- rule-policy: technical prereq-source 2026-12-21 owner (PREREQ-SOURCE): no configurable value.
     'published', exists (select 1 from public.cms_courses c where c.id = p_course and c.is_active and c.status = 'Published'),
     'canEdit', coalesce(public.cms_is_admin(), false) or coalesce(public.cms_is_rto_manager(), false));
 end $function$;
@@ -173,6 +180,7 @@ do $patch$
 declare d text;
 begin
  d := pg_get_functiondef('public.course_go_live(text)'::regprocedure);
+ -- rule-policy: technical prereq-source 2026-12-21 owner (PREREQ-SOURCE): no configurable value.
  d := pg_temp.ps_patch(d, '  -- WEEKLY-HOURS-ONLY: the master keeps the hours a week;',
   '  -- PREREQ-SOURCE (owner 2026-12-21): a course with VoE students is not published until its PreReq for VoE students is chosen.
   if not public.course_prereq_source_ready(p_course) then
@@ -221,8 +229,10 @@ begin
  select s.course_id, s.side into v_course, v_side from public.prereq_batch_side(p_prereq) s;
  if v_course is not null and not exists (select 1 from public.master_side_rows(v_course, v_side) m where m.start_date = p_before)
     and not exists (select 1 from public.intake_batch_units u join public.intake_batches r on r.id = u.batch_id cross join lateral public.prereq_batch_side(r.id) rs
+                     -- rule-policy: technical prereq-source 2026-12-21 owner (PREREQ-SOURCE): no configurable value.
                      where r.cohort_type = ''regular'' and r.archived_at is null and u.status <> ''cancelled'' and u.start_date = p_before and rs.course_id = v_course and rs.side = v_side)
     and exists (select 1 from public.master_side_rows(v_course, case v_side when ''coe'' then ''voe'' else ''coe'' end) m where m.start_date = p_before) then
+  -- rule-policy: technical prereq-source 2026-12-21 owner (PREREQ-SOURCE): no configurable value.
   v_own := (select x.before from public.prereq_master_runs(p_prereq) x where x.end_date < p_before and x.before is not null order by x.end_date desc, x.cycle limit 1);
   v_own := coalesce(v_own, (select max(t.target) from public.prereq_plan_runs(v_course, v_side, null, 120) t where t.e < p_before));
   p_before := coalesce(v_own, p_before);
@@ -249,6 +259,7 @@ begin
    v_out := v_out || jsonb_build_object(''side'', p_side, ''date'', r.run_start, ''prereq'', true, ''prereqEnd'', r.run_end, ''prereqUnits'', r.run_units,
      ''classesFrom'', r.voe_start, ''unit'', v_units, ''prereqSource'', ''coe'', ''waitWeeks'', r.wait_weeks,
      ''label'', ''PreReq '' || to_char(r.run_start, ''FMDD Mon YYYY'') || '' – '' || to_char(r.run_end, ''FMDD Mon YYYY'') || '' → VoE classes from ''
+       -- rule-policy: technical prereq-source 2026-12-21 owner (PREREQ-SOURCE): no configurable value.
        || to_char(r.voe_start, ''FMDD Mon YYYY'') || case when r.wait_weeks > 0 then '' (wait '' || r.wait_weeks || '' week'' || case when r.wait_weeks = 1 then '''' else ''s'' end || '')'' else '''' end
        || coalesce('' ('' || v_units || '')'', ''''));
   end loop;

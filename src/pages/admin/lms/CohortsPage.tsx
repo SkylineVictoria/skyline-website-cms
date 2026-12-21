@@ -40,6 +40,7 @@ import { readLayout, saveLayout, type CohortsLayout } from "@/pages/admin/lib/co
 import NewBatchWeek from "@/pages/admin/lms/NewBatchWeek";
 import { useSideHours, weekJson, weekShort } from "@/pages/admin/lib/batchWeek";
 import DatePicker from "@/components/ui/DatePicker";
+import PrereqSourceDrawer from "./PrereqSourceDrawer";
 
 type CohortType = "regular" | "prerequisite" | "catch_up";
 interface Slot { name: string; days: number[]; start: string; end: string }
@@ -418,6 +419,7 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
   // COURSE-GO-LIVE-REPORT (owner 2026-12-01: "after the wizard finished we need to create the intakes and batches"): after creating, the
   // course's go-live check says what is still missing (for example a CoE batch week never saved), with Continue setup.
   const [stillMissing, setStillMissing] = useState<{ courseId: string; code: string; missing: string[] } | null>(null);
+  const [prereqSourceFor, setPrereqSourceFor] = useState<{ courseId: string; code: string } | null>(null);
   // LAND-ON-INTAKES (owner 2026-12-01): the setup wizard ends here and passes on whether the course went live.
   const landed = (useLocation().state ?? null) as { goLive?: { courseId: string; code: string; active: boolean; missing: string[] } } | null;
   useEffect(() => {
@@ -1085,9 +1087,17 @@ export default function CohortsPage({ focusBatch, embedded }: { focusBatch?: str
         }} />
       {error && loadState !== "failed" ? <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
       {notice ? <p role="status" className="rounded-lg bg-green-50 p-3 text-sm text-green-800">{notice}</p> : null}
+      {prereqSourceFor ? <PrereqSourceDrawer courseId={prereqSourceFor.courseId} courseCode={prereqSourceFor.code} onClose={() => setPrereqSourceFor(null)}
+        onSaved={(m) => { const r = prereqSourceFor; setPrereqSourceFor(null); setNotice(m); void supabase.rpc("course_go_live", { p_course: r.courseId }).then(({ data }) => {
+          const rep = data as { active?: boolean; missing?: string[] } | null;
+          setStillMissing(rep && !rep.active && rep.missing?.length ? { courseId: r.courseId, code: r.code, missing: rep.missing } : null);
+          // rule-policy: technical prereq-source 2026-12-21 owner (PREREQ-SOURCE): display only; no configurable value.
+          if (rep?.active) setNotice(`${m} ${r.code} is live: students can be enrolled.`); void load(); }); }} /> : null}
       {stillMissing ? <div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
         <p className="font-semibold">{stillMissing.code} is not live yet. Still to do:</p>
-        <ul className="mt-1 list-disc space-y-0.5 pl-5">{stillMissing.missing.map((m) => <li key={m}>{m}</li>)}</ul>
+        {/* // rule-policy: technical prereq-source 2026-12-21 owner (PREREQ-SOURCE): the PreReq step opens its drawer; display only, no configurable value. */}
+        <ul className="mt-1 list-disc space-y-0.5 pl-5">{stillMissing.missing.map((m) => <li key={m}>{m.startsWith("Choose the PreReq for VoE students")
+          ? <button type="button" className="font-semibold underline" onClick={() => setPrereqSourceFor({ courseId: stillMissing.courseId, code: stillMissing.code })} data-testid="cohorts-prereq-source">{m}</button> : m}</li>)}</ul>
         <Link to={`/admin/lms/courses?course=${encodeURIComponent(stillMissing.courseId)}&setup=1`} className="mt-2 inline-flex rounded-md bg-primary-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-primary-700">Continue setup</Link>
       </div> : null}
       {/* Creating opens in a dialog over the page (owner, 2026-11-30: not a panel at the top). */}

@@ -16,7 +16,8 @@ import { isEmailTakenError } from "@/lib/identity/email";
 import OmaraAgentsPanel, { type AgentRecord, type OmaraSelection } from "@/pages/admin/components/OmaraAgentsPanel";
 import { omaraLink, type OmaraFacts } from "@/lib/omaraApi";
 import { BranchList, MapsSearchBox } from "@/pages/admin/components/OfficeLocations";
-import { saveAdminMarn, saveKeyPeople, saveOffices, type KeyPerson, type OfficeLocation } from "@/pages/admin/lib/offices";
+import { saveBranch } from "@/pages/agency/lib/agencyBranches";
+import { officeLine, saveAdminMarn, saveKeyPeople, saveOffices, type KeyPerson, type OfficeLocation } from "@/pages/admin/lib/offices";
 import KeyPeopleList from "@/pages/admin/components/KeyPeopleList";
 import { formatPhone, normalizePhone, phoneProblem } from "../../../../supabase/functions/_shared/validation/phone";
 import { dbErrorText, userErrorMessage } from "@/lib/dbErrors";
@@ -109,6 +110,8 @@ export default function AddBusinessForm({ onCreated, onUseExisting, cancel, inDi
   const [mapsOn, setMapsOn] = useState(false);
   const [mapsOpen, setMapsOpen] = useState(false);
   const [branches, setBranches] = useState<OfficeLocation[]>([]);
+  // BRANCHES-AT-ONBOARDING (owner 2026-12-21): "Does this agency have branches?" Yes opens the branch list; No keeps the form as it was
+  const [hasBranches, setHasBranches] = useState<boolean | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
   const [headOpen, setHeadOpen] = useState(false);
   // OMARA (2026-11-24): what the register search uses (set once per lookup, so editing the form does not search again) and the agents ticked.
@@ -126,7 +129,7 @@ export default function AddBusinessForm({ onCreated, onUseExisting, cancel, inDi
   // Look the ABN up once it is complete and valid (Fetch from ABN and leaving the field look it up again); a newer ABN discards an older answer.
   useEffect(() => {
     setDetails(null); setExisting(null); setLookupError(""); setEditing(false); setAbr(null); setAbrFailure(null); setOffice(null); setOfficeNote("");
-    setMapsOn(false); setMapsOpen(false); setBranches([]);
+    setMapsOn(false); setMapsOpen(false); setBranches([]); setHasBranches(null);
     setOmaraFacts(null); setOmaraSel({ marns: [], evidence: {} });
     if (abnProblem) { setLookupLoading(false); return; }
     let cancelled = false;
@@ -350,10 +353,29 @@ export default function AddBusinessForm({ onCreated, onUseExisting, cancel, inDi
       if (keyPeople.length) { try { await saveKeyPeople(id, keyPeople); } catch { /* re-add them on the business later */ } }
       // Branches: saved on the new business (the head office went with the create call).
       let branchNote = "";
-      const filled = branches.filter(b => b.street.trim() || b.suburb.trim());
+      const filled = hasBranches ? branches.filter(b => b.street.trim() || b.suburb.trim()) : [];
       if (filled.length) {
         try { await saveOffices(id, null, filled); branchNote = ` ${filled.length} branch${filled.length === 1 ? "" : "es"} saved.`; }
         catch (branchError) { branchNote = ` The branches were not saved (${branchError instanceof Error ? branchError.message : "error"}): add them on the agency page.`; }
+        // BRANCHES-AT-ONBOARDING (owner 2026-12-21, "SLIT set it up"): each office added here is also a branch consultants can be placed in
+        // rules-register: BRANCHES-AT-ONBOARDING (the rule is in fixedRules.ts)
+        // rule-policy: technical branches-at-onboarding 2026-12-21 owner (BRANCHES-AT-ONBOARDING): offices entered at onboarding become branches; no configurable value.
+        if (!branchNote.includes("not saved")) {
+          const used = new Set(["head office"]);
+          let made = 0;
+          for (const [i, b] of filled.entries()) {
+            const base = (b.label || b.name || (b.suburb ? `${b.suburb} branch` : "") || `Branch ${i + 1}`).trim().slice(0, 110);
+            let name = base; let n = 2;
+            while (used.has(name.toLowerCase())) name = `${base} ${n++}`;
+            used.add(name.toLowerCase());
+            try {
+              await saveBranch(null, id, { name, street: b.street, suburb: b.suburb, state: b.state, postcode: b.postcode, country: b.country,
+                address: officeLine(b), placeId: b.placeId, mapsUri: b.mapsUri, phone: b.phone });
+              made += 1;
+            } catch { /* added on the agency page instead */ }
+          }
+          if (made < filled.length) branchNote += ` ${filled.length - made} of them could not be set up for consultants: add them under Branches on the agency page.`;
+        }
       }
       onCreated({ agencyId: id, businessId: id, name: form.name.trim(), message: message + omaraNote + branchNote });
     } catch (e) {
@@ -469,13 +491,19 @@ export default function AddBusinessForm({ onCreated, onUseExisting, cancel, inDi
   // Branches (2026-11-24): a business with several locations adds each one (Google Maps or by hand); saved on the business after it is created.
   const branchesPanel = () => (abr || details) ? (
     <section className="mt-2 rounded-lg border border-background-200 px-3 py-2" aria-label="Branches" data-testid="add-business-branches">
-      <p className="mb-2 flex items-center gap-1.5 text-sm font-semibold text-foreground-900"><i className="ri-store-2-line text-sky-700" aria-hidden="true" />Branches {branches.length ? `(${branches.length})` : ""}
-        <span className="font-normal text-xs text-foreground-500">optional; also on the agency page later</span></p>
-      <BranchList branches={branches} onChange={setBranches} disabled={saving} searchHint={mapsHint} head={office ? { ...office } : null} />
+      <fieldset className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm" disabled={saving}>
+        <legend className="float-left mr-3 flex items-center gap-1.5 font-semibold text-foreground-900"><i className="ri-store-2-line text-sky-700" aria-hidden="true" />Does this agency have branches?</legend>
+        <label className="inline-flex items-center gap-1.5"><input type="radio" name="agency-has-branches" checked={hasBranches === true} onChange={() => setHasBranches(true)} data-testid="has-branches-yes" />Yes</label>
+        <label className="inline-flex items-center gap-1.5"><input type="radio" name="agency-has-branches" checked={hasBranches === false} onChange={() => setHasBranches(false)} data-testid="has-branches-no" />No, just the head office</label>
+      </fieldset>
+      {hasBranches ? <div className="mt-2">
+        <p className="mb-2 text-xs text-foreground-500">Add each branch{branches.length ? ` (${branches.length} added)` : ""}. Each one becomes a branch consultants can be placed in; more can be added on the agency page later.</p>
+        <BranchList branches={branches} onChange={setBranches} disabled={saving} searchHint={mapsHint} head={office ? { ...office } : null} />
+      </div> : null}
     </section>
   ) : null;
   // Office suburbs for the registered-agent search (Discover again searches the brand at each office).
-  const officePlaces = [...new Set([office?.suburb, ...branches.map(b => b.suburb)].map(p => (p ?? "").trim()).filter(Boolean))];
+  const officePlaces = [...new Set([office?.suburb, ...(hasBranches ? branches : []).map(b => b.suburb)].map(p => (p ?? "").trim()).filter(Boolean))];
   const headEditOpen = headOpen || Boolean(errors.officePostcode || errors.website);
   const officePanel = () => office ? (
     <section className="mt-4 rounded-lg border border-sky-300 bg-sky-50 px-3 py-2" aria-label="Office details from Google Maps" data-testid="places-details">

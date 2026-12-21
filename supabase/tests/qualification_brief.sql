@@ -8,7 +8,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- on unit enrolments and attempts, and the portal view. The released placement path (auto at Enrolled) is kept; no student_type column
 -- or student_qualifications view (owner).
 -- Fixtures only; rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(242);
+select plan(262);
 -- USI-VERIFIED-PLACEMENT (20261207240000): these fixture students come through an application, so (as for a real student) the USI their
 -- record holds counts as verified by the USI Registry: each fixture application gets a valid application_usi row for that USI.
 create function pg_temp.fx_usi_valid() returns trigger language plpgsql as $fx$ begin
@@ -462,16 +462,25 @@ update public.cms_users set role = 'Admin' where id = 'qb-admin';
 select pg_temp.as_user('a8000000-0000-0000-0000-000000000001');
 select is(pg_temp.probe(format($$select public.induction_session_update('%s', now() - interval '3 days', now() - interval '3 days' + interval '2 hours', ' ')$$, pg_temp.v('s0'))),
   'refused: Give the reason for the change.', 'INDUCTIONS-PAGE a reason is required');
-select is(pg_temp.probe(format($$select public.induction_session_update('%s', now() - interval '3 days', now() - interval '3 days' - interval '1 hour', 'ZZ')$$, pg_temp.v('s0'))),
+-- INDUCTION-MOVE (20261221100000): a session's own date and time only before it starts (one student's date: Change date moves the student)
+select is(pg_temp.probe(format($$select public.induction_session_update('%s', now() - interval '3 days', now() - interval '3 days' + interval '2 hours', 'ZZ')$$, pg_temp.v('s0'))),
+  'refused: This session has already started: its date and time stay. To correct one student''s induction date, use Change date on that student.', 'INDUCTION-MOVE an ended session keeps its date and time');
+select pg_temp.put('s0b', public.induction_session_start(null, null, now() + interval '26 hours', null, now() + interval '1 day', 'ZZ planned')->>'id');
+select is(pg_temp.probe(format($$select public.induction_session_update('%s', now() + interval '2 days', now() + interval '2 days' - interval '1 hour', 'ZZ')$$, pg_temp.v('s0b'))),
   'refused: The end time must be after the start time.', 'INDUCTIONS-PAGE the end is after the start');
-select lives_ok(format($$select public.induction_session_update('%s', date_trunc('minute', now()) - interval '3 days', date_trunc('minute', now()) - interval '3 days' + interval '2 hours', 'ZZ held on Monday')$$, pg_temp.v('s0')),
-  'INDUCTIONS-PAGE an Admin moves an ended session');
+select lives_ok(format($$select public.induction_session_update('%s', date_trunc('minute', now()) + interval '3 days', date_trunc('minute', now()) + interval '3 days' + interval '2 hours', 'ZZ held on Monday')$$, pg_temp.v('s0b')),
+  'INDUCTIONS-PAGE an Admin moves a session that has not started');
 select pg_temp.as_postgres();
-select is((select (ends_at - starts_at)::text || '|' || (ended_at between starts_at and ends_at)::text from public.induction_sessions where id = pg_temp.v('s0')),
-  '02:00:00|true', 'INDUCTIONS-PAGE the new date and time are stored (the end kept inside it)');
+select is((select (ends_at - starts_at)::text || '|' || (ended_at is null)::text from public.induction_sessions where id = pg_temp.v('s0b')),
+  '02:00:00|true', 'INDUCTIONS-PAGE the new date and time are stored');
 select pg_temp.as_user('a8000000-0000-0000-0000-000000000001');
-select is((select (x->>'reason') || '|' || (coalesce(x->>'by', '') <> '')::text from jsonb_array_elements(public.induction_session_changes(pg_temp.v('s0'))) x limit 1),
+select is((select (x->>'reason') || '|' || (coalesce(x->>'by', '') <> '')::text from jsonb_array_elements(public.induction_session_changes(pg_temp.v('s0b'))) x limit 1),
   'ZZ held on Monday|true', 'INDUCTIONS-PAGE the change is logged with who and why');
+select is(public.induction_session_delete(pg_temp.v('s0b'))->>'deleted', pg_temp.v('s0b')::text, 'INDUCTION-MOVE an empty session is deleted by an Admin');
+select pg_temp.as_postgres();
+select is((select count(*)::int from public.induction_sessions where id = pg_temp.v('s0b')) || '|' || (select count(*)::int from public.portal_audit_log where action = 'induction_session_deleted' and target_id = pg_temp.v('s0b')::text),
+  '0|1', 'INDUCTION-MOVE ...gone, and logged');
+select pg_temp.as_user('a8000000-0000-0000-0000-000000000001');
 select pg_temp.as_postgres();
 select pg_temp.as_user('a8000000-0000-0000-0000-000000000001');
 select is((select (o->>'canRun') || '|' || (o->'me'->>'label') from (select public.induction_overview() o) x), 'true|QB Admin (Admin, RTO Manager)', 'WITNESS ROLES an Admin can run sessions; the page knows the witness name and role');
@@ -500,7 +509,8 @@ select pg_temp.as_postgres();
 select is((select count(*)::int from public.induction_session_expected where session_id = pg_temp.v('s1')), 2, 'EXPECTED stored in the database with the session (any computer, the classroom screen)');
 select pg_temp.as_user('a8000000-0000-0000-0000-000000000001');
 select is(pg_temp.probe(format($$select public.induction_session_update('%s', now() + interval '1 day', now() + interval '1 day 2 hours', 'ZZ move')$$, pg_temp.v('s1'))),
-  'refused: The session is running: end it before changing its time.', 'INDUCTIONS-PAGE a running session is not moved');
+  'refused: This session has already started: its date and time stay. To correct one student''s induction date, use Change date on that student.', 'INDUCTIONS-PAGE a running session is not moved');
+select is(pg_temp.probe(format($$select public.induction_session_delete('%s')$$, pg_temp.v('s1'))), 'refused: Only a session with no students can be deleted.', 'INDUCTION-MOVE a session with students is not deleted');
 select pg_temp.as_postgres();
 select pg_temp.as_user('a8000000-0000-0000-0000-000000000001');
 select is((select (x->>'open') || '|' || (x->>'token' ~ '^[0-9a-f]{24}$')::text || '|' || (x->>'code' ~ '^[A-HJ-NP-Z2-9]{6}$')::text from (select public.induction_session_token(pg_temp.v('s1')) x) y),
@@ -979,6 +989,64 @@ select pg_temp.as_user('a8000000-0000-0000-0000-000000000021');
 select is(pg_temp.probe($$select public.application_date_edit('b8000000-0000-0000-0000-000000000011', 'offer_signed', current_date - 4, 'correction', 'ZZ')$$),
   'refused: Only an Admin or RTO Manager can change the application''s dates.', 'APPLICATION-DATES the student (not an Admin / RTO Manager) is refused');
 select pg_temp.as_postgres();
+-- INDUCTION-MOVE (owner 2026-12-21): Change date moves one student to a session on the new date; the session's own date stays.
+-- Student 11: inducted today on a staff device (no session), CoE issued 2 days ago, offer signed 5 days ago, submitted 10 days ago.
+select pg_temp.as_user('a8000000-0000-0000-0000-000000000021');
+select is(pg_temp.probe($$select public.induction_student_move('b8000000-0000-0000-0000-000000000011', null, null, current_date - 20, '10:00', '12:00', 'ZZ')$$),
+  'refused: Only an Admin can change a student''s induction date.', 'INDUCTION-MOVE the student (not an Admin) is refused');
+select pg_temp.as_user('a8000000-0000-0000-0000-000000000001');
+select is(pg_temp.probe($$select public.induction_student_move('b8000000-0000-0000-0000-000000000011', null, null, public.course_intake_today() + 1, '10:00', '12:00', 'ZZ', true, pg_temp.office_pdf())$$),
+  'refused: The student has completed the induction: it can only move to a date and time that has passed.', 'INDUCTION-MOVE a completed induction never moves to a future date');
+select is(pg_temp.probe($$select public.induction_student_move('b8000000-0000-0000-0000-000000000011', null, null, current_date - 20, '10:00', '12:00', '  ')$$),
+  'refused: Give the reason for the change.', 'INDUCTION-MOVE a reason is required');
+select ok(pg_temp.probe($$select public.induction_student_move('b8000000-0000-0000-0000-000000000011', null, null, current_date - 20, '10:00', '12:00', 'ZZ held on paper')$$)
+  like 'refused: The induction date ' || to_char(current_date - 20, 'DD/MM/YYYY') || ' is before the % was % (%). Correct the application dates first, or save anyway with the reason.',
+  'INDUCTION-MOVE a date before the application, offer signing and CoE is a warning the Admin must accept');
+select pg_temp.put('mv1', (public.induction_student_move('b8000000-0000-0000-0000-000000000011', null, null, current_date - 20, '10:00', '12:00', 'ZZ held on paper', true, pg_temp.office_pdf()))->'session'->>'id');
+select pg_temp.as_postgres();
+select is((select s.name || '|' || s.backdated || '|' || (s.ended_at = s.ends_at)::text || '|' || s.started_by_name || '|' || to_char(s.starts_at at time zone 'Australia/Melbourne', 'YYYY-MM-DD HH24:MI')
+           from public.induction_sessions s where s.id = pg_temp.v('mv1')),
+  to_char(current_date - 20, 'FMDD Mon') || ' · Morning induction|true|true|QB Admin (Admin, RTO Manager)|' || to_char(current_date - 20, 'YYYY-MM-DD') || ' 10:00',
+  'INDUCTION-MOVE no session that day: one is made, named, Finished and marked backdated, created by the Admin');
+select is((select i.inducted_on::text || '|' || (i.session_id = pg_temp.v('mv1'))::text || '|' || a.status from public.application_inductions i join public.enrollment_applications a on a.id = i.application_id
+           where i.application_id = 'b8000000-0000-0000-0000-000000000011'),
+  (current_date - 20)::text || '|true|completed', 'INDUCTION-MOVE the completed induction moves with its date; the status stays');
+select is((select c.field || '|' || c.new_value::text || '|' || c.reason from public.induction_date_changes c where c.application_id = 'b8000000-0000-0000-0000-000000000011' order by c.id desc limit 1)
+    || '|' || (select count(*)::text from public.intake_enrolment_documents d join public.intake_enrolments x on x.id = d.enrolment_id
+               where x.application_id = 'b8000000-0000-0000-0000-000000000011' and d.kind = 'induction' and d.title like 'Induction form (induction date %'),
+  'inducted_on|' || (current_date - 20)::text || '|ZZ held on paper|1', 'INDUCTION-MOVE the date change is logged and a new copy of the form stored');
+select is((select (l.detail->>'created') || '|' || (l.detail->>'savedAnyway') || '|' || (jsonb_array_length(l.detail->'beforeDates') >= 2)::text from public.portal_audit_log l
+           where l.action = 'induction_student_moved' and l.application_id = 'b8000000-0000-0000-0000-000000000011' order by l.created_at desc limit 1),
+  'true|true|true', 'INDUCTION-MOVE the move is on the student''s history with the warning accepted');
+select pg_temp.as_user('a8000000-0000-0000-0000-000000000001');
+select is((select (l->'session'->>'expectedCount') || '|' || (l->'session'->>'attended') || '|' || (l->'members'->0->>'state') || '|' || (l->>'canEdit') from (select public.induction_session_live(pg_temp.v('mv1')) l) x),
+  '1|1|attended|true', 'INDUCTION-MOVE the student is Attended in the new session and counted');
+-- into a session already on that date (the student's own day, an existing session); the old one empty, kept, then deleted
+select pg_temp.as_postgres();
+select pg_temp.put('s0day', (select (s.starts_at at time zone 'Australia/Melbourne')::date from public.induction_sessions s where s.id = pg_temp.v('s0'))::text);
+select pg_temp.put('s0n', (select count(*)::text from public.induction_sessions s where (s.starts_at at time zone 'Australia/Melbourne')::date = (select (z.starts_at at time zone 'Australia/Melbourne')::date from public.induction_sessions z where z.id = pg_temp.v('s0'))));
+select pg_temp.as_user('a8000000-0000-0000-0000-000000000001');
+select is((select jsonb_array_length(o->'onDay') || '|' || (o->'floors'->>'offerSigned') from (select public.induction_move_options('b8000000-0000-0000-0000-000000000011', (select v from t where k = 's0day')::date) o) x),
+  (select v from t where k = 's0n')
+    || '|' || (current_date - 5)::text, 'INDUCTION-MOVE the options list the sessions on the chosen date and the offer signing date');
+select is((select (r->>'created') || '|' || (r->>'fromEmpty') from (select public.induction_student_move('b8000000-0000-0000-0000-000000000011', pg_temp.v('mv1'), pg_temp.v('s0'), null, null, null, 'ZZ back to the real session', false, pg_temp.office_pdf()) r) x),
+  'false|true', 'INDUCTION-MOVE into an existing session on that date; the old session is left empty');
+select pg_temp.as_postgres();
+select is((select i.inducted_on = (select v from t where k = 's0day')::date and i.session_id = pg_temp.v('s0')
+           from public.application_inductions i where i.application_id = 'b8000000-0000-0000-0000-000000000011'), true, 'INDUCTION-MOVE ...with that session''s date');
+select pg_temp.as_user('a8000000-0000-0000-0000-000000000001');
+select is((select l->'session'->>'expectedCount' from (select public.induction_session_live(pg_temp.v('mv1')) l) x), '0', 'INDUCTION-MOVE the empty session is kept with No students');
+select lives_ok(format($$select public.induction_session_delete('%s')$$, pg_temp.v('mv1')), 'INDUCTION-MOVE ...and can be deleted while empty');
+-- a student who had not completed it: moved to a past date stays "Expected, did not join" (status unchanged); to a future date, Scheduled
+select pg_temp.put('mv2', (public.induction_student_move('b8000000-0000-0000-0000-000000000003', null, null, current_date - 3, '14:00', '15:30', 'ZZ came then', true))->'session'->>'id');
+select is((select (l->'members'->0->>'state') || '|' || (l->'session'->>'name') from (select public.induction_session_live(pg_temp.v('mv2')) l) x),
+  'did_not_join|' || to_char(current_date - 3, 'FMDD Mon') || ' · Afternoon induction', 'INDUCTION-MOVE a student who had not completed it stays Expected, did not join');
+select pg_temp.put('mv3', (public.induction_student_move('b8000000-0000-0000-0000-000000000003', pg_temp.v('mv2'), null, public.course_intake_today() + 2, '18:00', '20:00', 'ZZ rebooked'))->'session'->>'id');
+select pg_temp.as_postgres();
+select is((select s.backdated::text || '|' || (s.ended_at is null)::text || '|' || (s.starts_at > now())::text || '|' || a.status || '|'
+           || (select count(*) from public.induction_session_expected e where e.application_id = a.id)::text
+           from public.induction_sessions s, public.enrollment_applications a where s.id = pg_temp.v('mv3') and a.id = 'b8000000-0000-0000-0000-000000000003'),
+  'false|true|true|awaiting_induction|1', 'INDUCTION-MOVE a future date makes a Scheduled session; the student is expected only there; the status stays');
 -- STUDENT START LOGS (20261209310000): the batch steps of a student's start log through lms_audit inside the system chain;
 -- a student calling lms_audit directly is still refused
 select pg_temp.as_user('a8000000-0000-0000-0000-000000000019');

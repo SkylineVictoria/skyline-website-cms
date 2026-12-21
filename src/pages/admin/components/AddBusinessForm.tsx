@@ -358,6 +358,7 @@ export default function AddBusinessForm({ onCreated, onUseExisting, cancel, inDi
         try { await saveOffices(id, null, filled); branchNote = ` ${filled.length} branch${filled.length === 1 ? "" : "es"} saved.`; }
         catch (branchError) { branchNote = ` The branches were not saved (${branchError instanceof Error ? branchError.message : "error"}): add them on the agency page.`; }
         // BRANCHES-AT-ONBOARDING (owner 2026-12-21, "SLIT set it up"): each office added here is also a branch consultants can be placed in
+        // rules-register: BRANCHES-AT-ONBOARDING (the rule is in fixedRules.ts)
         // rule-policy: technical branches-at-onboarding 2026-12-21 owner (BRANCHES-AT-ONBOARDING): offices entered at onboarding become branches; no configurable value.
         if (!branchNote.includes("not saved")) {
           const used = new Set(["head office"]);

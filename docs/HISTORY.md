@@ -5,6 +5,10 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 
+## 2026-12-21 STUDENT-DELETE-NO-PAYMENT-RERUN + OFFER-NO-COURSES
+- Owner: "allow me to delete plz and delete sub also so it dont hold workspace" (Delete HIMANI GIRISHKUMAR PATEL failed with 23503). Cause: deleting the student's invoices cleared payments.invoice_id, the payment allocation re-ran, closed the payment case and queued a "case closed" email for the application being deleted. Migration 20261221150000_student_delete_no_payment_rerun: payments_plan_allocate does nothing while admin_student_purge runs (skyline.purging_student). Hosted rolled-back probe: the delete completes (1 application, 6 files queued). Lab NOT RUN (no Docker). NOT applied yet (hosted apply not approved in this push; the file is not in this commit).
+- Owner: "remove this for now and we will get it from usi of trainor" / "allow me to move ahead": the offer details (PayDetailsDialog) no longer show "Courses they teach" and send no courseIds, so saving an offer no longer fails on "Courses come from the trainer's certificates"; saved courses are unchanged.
+- rules-register: none (bug fix / field removed)
 ## 2026-12-21 INDUCTIONS-MENU-PLACE fix (frontend)
 - Owner: confirm part 1 (Inductions between Attendance and Hours delivered) is live. It was not: production showed Inductions after Resources, because the menu layout saved on 2026-12-04 (Menu editor) names the LMS links in order and a link it does not name was always added at the group's end.
 - AdminMenu arranged(): a link the saved layout does not name now goes right after the link it follows in the standard menu (Inductions after Attendance); the saved order is unchanged. Part 2 (OFFER-LETTER-OVERRIDES) checked live: hosted offer_override_value used by portal_offer_letter_issue_template, drawer section in the production bundle.

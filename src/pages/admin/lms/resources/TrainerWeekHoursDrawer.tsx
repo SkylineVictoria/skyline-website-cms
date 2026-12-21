@@ -40,7 +40,7 @@ export default function TrainerWeekHoursDrawer({ id, name, row, onClose, onSaved
         title={problem || undefined} onClick={() => void run(false)} data-testid="twh-save">{busy ? "Saving…" : "Save"}</button></div>}>
     <div className="space-y-3 text-sm">
       <p className="text-foreground-600">The trainer cannot be booked for more than the max in any week (billable and non-billable classes together).
-        A batch is billable or non-billable as set on the batch (Edit name, seats and billing).</p>
+        Each week the first hours up to the billable hours are billable and the rest non-billable, in class order (a class that crosses the line is split).</p>
       {/* // rule-policy: technical trainer-week-hours 2026-12-20 owner (TRAINER-WEEK-HOURS): part of the rule recorded in fixedRules.ts; no configurable value. */}
       <label className="block text-xs font-semibold text-foreground-700">Max hours a week
         <input type="number" min={0} max={80} step={0.5} className={inp} value={max} onChange={(e) => setMax(e.target.value)} data-testid="twh-max" /></label>

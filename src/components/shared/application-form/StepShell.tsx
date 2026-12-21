@@ -50,7 +50,8 @@ export default function StepShell({ stages, current, percent, status, notice, on
       <div className="mb-2" data-testid="form-step-nav">
         <div className="flex items-center gap-2">
           {/* Phones: one compact line. */}
-          {hideNav ? <p className="min-w-0 flex-1 text-sm font-semibold text-foreground-950">Application <span className="font-normal text-foreground-500">&middot; {percent}% complete</span></p> : null}
+          {/* DRAFT-NO-PERCENT (owner 2026-12-18: "draft shouldnt show 100% application at all"): no percentage on a draft; the cards say what is done. */}
+          {hideNav ? <p className="min-w-0 flex-1 text-sm font-semibold text-foreground-950">Application</p> : null}
           <p className={`min-w-0 flex-1 truncate text-sm sm:hidden ${hideNav ? "hidden" : ""}`} data-testid="stage-compact">
             {here?.final ? <span className="font-semibold text-foreground-950">{here.title}</span> : (
               <>

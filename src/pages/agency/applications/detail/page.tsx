@@ -482,7 +482,6 @@ export default function ApplicationDetailPage() {
           ) : application.agentName ? <span>Consultant: <span className="font-medium text-foreground-800">{application.agentName}</span></span> : null}
           {application.submittedAt ? <span>Submitted {formatDate(application.submittedAt)}</span> : <span>Created {formatDate(application.createdAt)}</span>}
           {/* APPLICATION-STATUS-DECLUTTER (owner 2026-12-15): completion only while the application is a Draft. */}
-          {application.status === "draft" ? <span data-testid="draft-completion">{application.completion}% complete</span> : null}
           {isSlit && nextHint ? <span className="font-medium text-foreground-800">Next: {nextHint}</span> : null}
         </p>
       </header>

@@ -4,7 +4,8 @@ import { useDataChanged } from "@/lib/liveData";
 import LoadingState from "@/components/ui/LoadingState";
 import { useApplicationPaths } from "@/pages/agency/lib/applicationPaths";
 import { Link, useNavigate } from "react-router-dom";
-import { deleteDraftApplication, queryApplications, type ApplicationListRow } from "@/pages/agency/lib/portalApplications";
+import { INVITE_SMS_LABEL, deleteDraftApplication, queryApplications, sendApplicationInvitation, type ApplicationListRow } from "@/pages/agency/lib/portalApplications";
+import { supabase } from "@/pages/admin/lib/supabase";
 import { formatDate } from "@/pages/agency/lib/portalData";
 import { PortalEmpty, PortalError, PortalLoading } from "@/pages/agency/components/PortalUI";
 import { PortalAuthContext } from "@/pages/agency/lib/portalAuthContext";
@@ -165,6 +166,36 @@ export default function ApplicationsTable({
     void signingStates(rowIds ? rowIds.split(",") : []).then((states) => { if (live) setSigning(states); }, () => undefined);
     return () => { live = false; };
   }, [rowIds, retry]);
+  // LIST-START-DATE (owner 2026-12-18: "it showing 15th feb and going back to jan 23"): the start shown is the student's first day
+  // (PreReq units included), the same as the wizard and the offer letter, not only the intake's name; one call for the rows shown.
+  // rule-policy: technical list-start-date 2026-12-18 owner (LIST-START-DATE): the list reads the shared start; no configurable value.
+  const [starts, setStarts] = useState<Record<string, string>>({});
+  useEffect(() => {
+    let live = true;
+    const ids = rowIds ? rowIds.split(",") : [];
+    if (!ids.length) { setStarts({}); return; }
+    void supabase.rpc("portal_application_starts", { p_ids: ids }).then(({ data }) => {
+      if (live) setStarts(Object.fromEntries(((data ?? []) as { application_id: string; start_date: string | null }[]).filter((r) => r.start_date).map((r) => [r.application_id, r.start_date as string])));
+    });
+    return () => { live = false; };
+  }, [rowIds, retry]);
+  const startText = (row: ApplicationListRow) => (starts[row.id] ? formatDate(starts[row.id]) : row.intake);
+  // LIST-RESEND-LINK (owner 2026-12-18: "allow to resend application link"): a draft with the student (AWAITING-STUDENT-SIGNATURE's
+  // state) gets Resend link on its row for agents, the same as the Student tab's (a new link by email and text; the old one stops working).
+  // rule-policy: technical list-resend-link 2026-12-18 owner (LIST-RESEND-LINK): the Student tab's Resend link also on the list; no configurable value.
+  const canResend = (row: ApplicationListRow) => !isStaff && portal?.role !== "student" && signing[row.id] === "with_student" && (statusOverride[row.id] ?? row.status) === "draft";
+  const [resendingId, setResendingId] = useState<string | null>(null);
+  const resendLink = async (row: ApplicationListRow) => {
+    setResendingId(row.id);
+    try {
+      const sms = await sendApplicationInvitation(row.id);
+      toast.show(["Link sent again by email.", INVITE_SMS_LABEL[sms]].filter(Boolean).join(" "));
+    } catch (failure) {
+      toast.show(failure instanceof Error ? failure.message : "The link could not be sent.");
+    } finally {
+      setResendingId(null);
+    }
+  };
   // DRAFT-DELETE (owner 2026-11-27): students, agents, business admin agents and SLIT admins delete a draft from the list (drafts
   // only; portal-application-delete checks the caller may edit it). A submitted application is withdrawn instead.
   const canDeleteDrafts = true; // students delete their own drafts too (owner 2026-11-27)
@@ -347,7 +378,6 @@ export default function ApplicationsTable({
                           {row.reference ? <>{row.studentEmail ? " \u00b7 " : null}<Link to={paths.detail(row.id)} className="font-mono hover:text-primary-700" data-testid="application-reference">{row.reference}</Link></> : null}
                         </p>
                         {/* APPLICATION-STATUS-DECLUTTER (owner 2026-12-15): completion only while the application is a Draft (no Progress column). */}
-                        {row.status === "draft" ? <p className="mt-0.5 text-2xs text-foreground-500" data-testid="draft-completion">{row.completion}% complete</p> : null}
                       </td>
                       {!compact ? <td data-label="Course" className="px-3 py-3 text-xs">
                         {row.courses.length === 0 ? (
@@ -357,7 +387,7 @@ export default function ApplicationsTable({
                             {row.courses.map((c) => (c.discountPercent ? `${c.code} (${c.discountPercent}% discount)` : c.code)).join(", ")}
                           </span>
                         )}
-                        {row.intake ? <p className="mt-0.5 text-foreground-500">Starts {row.intake}</p> : null}
+                        {row.intake ? <p className="mt-0.5 text-foreground-500">Starts {startText(row)}</p> : null}
                       </td> : null}
                       {!compact ? <td data-label="Consultant" className="px-3 py-3 text-xs text-foreground-700">
                         {agencies ? <p className="font-medium">{row.agencyName || "\u2014"}</p> : null}
@@ -403,6 +433,15 @@ export default function ApplicationsTable({
                         ) : (
                           <span className="sr-only" data-testid="no-action">No action available for your role</span>
                         )}
+                        {/* // rule-policy: technical list-resend-link 2026-12-18 owner (LIST-RESEND-LINK): the Student tab's Resend link also on the list; no configurable value. */}
+                        {canResend(row) ? (
+                          <button type="button" className="inline-flex h-8 items-center gap-1 rounded-lg border border-primary-200 px-2.5 text-xs font-medium text-primary-700 transition-colors hover:bg-primary-50 disabled:opacity-60"
+                            disabled={resendingId === row.id} onClick={() => void resendLink(row)} data-testid="row-resend-link"
+                            title="Send the student a new link to their application (the old link stops working)">
+                            {/* // rule-policy: technical list-resend-link 2026-12-18 owner (LIST-RESEND-LINK): the button's label while it sends; no configurable value. */}
+                            <i className="ri-mail-send-line" aria-hidden="true" />{resendingId === row.id ? "Sending…" : "Resend link"}
+                          </button>
+                        ) : null}
                         {canDeleteDrafts && row.status !== "active" ? (confirmDeleteId === row.id ? (
                           <span className="inline-flex items-center gap-1.5 text-xs" data-testid="row-delete-confirm">
                             <span className="text-red-800">Delete?</span>

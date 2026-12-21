@@ -18,6 +18,38 @@ export const PROGRESS_FIELDS: Record<string, (string | string[])[]> = {
   declare: ["declaration_name", "digital_signature"],
 };
 
+/**
+ * WIZARD-DEFAULTS-COUNTED (owner 2026-12-21: "count default also so user dont get scared of this 83 default is already filled so just show
+ * what is missing other than default"): the answers the wizard chooses for the student unless changed (also written into the form when
+ * its screen opens: hydrateFinish, keep the two in step), and those worked out from another answer. Only keys still empty are returned.
+ */
+// rule-policy: technical wizard-defaults-counted 2026-12-21 owner (WIZARD-DEFAULTS-COUNTED): the usual answers chosen for the agent (owner 2026-11-25), one list for the form and the counts; no configurable value.
+export function defaultAnswers(answers: Record<string, unknown>, role: string): Record<string, string> {
+  const has = (key: string) => String(answers[key] ?? "").trim() !== "";
+  const out: Record<string, string> = {};
+  const set = (key: string, value: string) => { if (!has(key) && value) out[key] = value; };
+  set("au_country", "Australia");
+  set("atsi", "No");
+  set("disability", "No");
+  set("employment", "Unemployed - Seeking Part-Time Work - 07");
+  set("secondary_enrolled", "No");
+  set("english_proficiency_code", "2");
+  set("study_reason", "For personal interest or self-development - 09");
+  set("rpl", "No");
+  set("oshc_require", "No");
+  if (role !== "student") set("hear_about", "Agent");
+  const gender = String(answers.gender ?? "");
+  set("title", gender === "Male" ? "Mr" : gender === "Female" ? "Miss" : "");
+  set("citizenship", String(answers.nationality ?? "").trim());
+  set("confirm_email", String(answers.email ?? "").trim());
+  return out;
+}
+
+/** The main answers (PROGRESS_FIELDS, not the declaration) still empty: what the user has left to answer. */
+export function answersLeft(answers: Record<string, unknown>): number {
+  return Object.entries(PROGRESS_FIELDS).filter(([screen]) => screen !== "declare").flatMap(([, keys]) => keys).filter((key) => !filled(answers, key)).length;
+}
+
 /** Rough time per item, for "about N minutes left": a document upload and its reading, and one answer. */
 const SECONDS_PER_DOCUMENT = 60;
 const SECONDS_PER_ANSWER = 15;
@@ -93,6 +125,8 @@ export interface FilledItem { key: string; screen: string; label: string; value:
 export interface FieldTally {
   /** Boxes in the application form. */
   total: number;
+  /** WIZARD-DEFAULTS-COUNTED: main answers still to give (defaults and document values count as given). */
+  left: number;
   /** Filled without typing: read from the documents, or set automatically (defaults, the student record, worked out from other answers). */
   filled: number;
   scanned: number;
@@ -110,6 +144,8 @@ export interface FieldTally {
 export function fieldTally(answers: Record<string, unknown>, opts: {
   formFields: Iterable<string>; typed: ReadonlySet<string>; scannedFrom: ReadonlyMap<string, string>;
   label: (key: string) => string | undefined; screenOf?: (key: string) => string; currentScreen?: string;
+  /** WIZARD-DEFAULTS-COUNTED: keys whose value is the default (shown as "Set by default"). */
+  defaulted?: ReadonlySet<string>;
 }): FieldTally {
   const keys = new Set([...opts.formFields].filter((key) => !NOT_COUNTED.has(key)));
   for (const [key, value] of Object.entries(answers)) if (typeof value === "string" && value.trim() && opts.label(key) && !NOT_COUNTED.has(key)) keys.add(key);
@@ -125,9 +161,10 @@ export function fieldTally(answers: Record<string, unknown>, opts: {
     const value = /^\d{4}-\d{2}-\d{2}$/.test(plain) ? plain.split("-").reverse().join("/") : plain.startsWith("[") || plain.startsWith("{") ? "Filled" : plain;
     items.push({ key, screen: opts.screenOf?.(key) ?? "", label: opts.label(key) ?? key.replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase()), value,
       // the email and phone come from when the student was added, never from a document
-      source: from && !ON_FILE_KEYS.has(key) ? from : ON_FILE_KEYS.has(key) ? "Already on file" : "Set automatically", kind: from && !ON_FILE_KEYS.has(key) ? "scanned" : "auto" });
+      // rule-policy: technical wizard-defaults-counted 2026-12-21 owner (WIZARD-DEFAULTS-COUNTED): where a filled answer came from; display only, no configurable value.
+      source: from && !ON_FILE_KEYS.has(key) ? from : ON_FILE_KEYS.has(key) ? "Already on file" : opts.defaulted?.has(key) ? "Set by default" : "Set automatically", kind: from && !ON_FILE_KEYS.has(key) ? "scanned" : "auto" });
   }
   const scanned = items.filter((item) => item.kind === "scanned").length;
   const ordered = opts.currentScreen ? [...items.filter((item) => item.screen === opts.currentScreen), ...items.filter((item) => item.screen !== opts.currentScreen)] : items;
-  return { total: keys.size, filled: items.length, scanned, auto: items.length - scanned, typed, items: ordered };
+  return { total: keys.size, left: answersLeft(answers), filled: items.length, scanned, auto: items.length - scanned, typed, items: ordered };
 }

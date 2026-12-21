@@ -34,7 +34,7 @@ import WizardFinishSteps from "@/pages/agency/components/WizardFinishSteps";
 import { ResidencyQuestions } from "@/pages/agency/components/WizardResidency";
 import { PR_ANSWER, isDomesticPassport, isPermanentSubclass, notPermanentSubclass, residencyAnswered, studentKind, studyLoadFor, visaNeed, type VisaNeed } from "@/pages/agency/lib/residency";
 import { carriedFromLabel } from "@/pages/agency/lib/documentAttachments";
-import { PROGRESS_FIELDS, fieldTally, progressMessage, timeLeftLabel, wizardProgress } from "@/pages/agency/lib/wizardProgress";
+import { PROGRESS_FIELDS, defaultAnswers, fieldTally, progressMessage, timeLeftLabel, wizardProgress } from "@/pages/agency/lib/wizardProgress";
 import WizardFilledForYou from "@/components/shared/wizard/WizardFilledForYou";
 import WizardScanFeed from "@/components/shared/wizard/WizardScanFeed";
 import WizardTally from "@/components/shared/wizard/WizardTally";
@@ -1553,7 +1553,7 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
     id: range.id,
     screens: ALL_STEPS.slice(range.from, range.to + 1).filter((item) => !skipStep(item) && item.id in PROGRESS_FIELDS).map((item) => item.id),
     documents: WIZARD_STEPS.filter((item, i) => i >= range.from && i <= range.to && !skipStep(item) && stepRequired(item)).map((item) => stepHasDoc(item)),
-  })), answers, touchedRef.current);
+  })), { ...answers, ...defaultAnswers(answers, role) }, touchedRef.current);
   const wizardStages: WizardStage[] = stageRanges.map((range, i) => ({ ...range, busy: WIZARD_STEPS.some((item, j) => j >= range.from && j <= range.to && stepBusy(item)), total: progress.stages[i]?.total, left: progress.stages[i]?.left }));
   // WIZARD-FIELD-TALLY (owner 2026-12-20): every box of the form and how many were read from the documents, set automatically or typed;
   // the answers filled without typing are listed beside the questions (a strip on a phone). Values just read count before the draft reloads.
@@ -1566,8 +1566,11 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
     if (!readNow[key]) readNow[key] = String(value);
   }
   for (const [key, documentId] of Object.entries(readFrom)) scannedFrom.set(key, docCategory.get(documentId) ?? scannedFrom.get(key) ?? "Your documents");
-  const tally = fieldTally({ ...readNow, ...Object.fromEntries(Object.entries(answers).filter(([, value]) => String(value ?? "").trim())) }, {
-    formFields: [...FIELD_LABELS.keys(), ...Object.keys(readNow)], typed: typedEver.current, scannedFrom, label: (key) => fieldLabel(key) ?? DOCUMENT_DETAIL_LABELS[key], currentScreen: question?.id,
+  // WIZARD-DEFAULTS-COUNTED (owner 2026-12-21): the answers chosen by default count as filled (and in the progress) before their screen opens.
+  const givenNow = { ...readNow, ...Object.fromEntries(Object.entries(answers).filter(([, value]) => String(value ?? "").trim())) };
+  const byDefault = defaultAnswers(givenNow, role);
+  const tally = fieldTally({ ...givenNow, ...byDefault }, {
+    formFields: [...FIELD_LABELS.keys(), ...Object.keys(readNow)], typed: typedEver.current, scannedFrom, defaulted: new Set(Object.keys(byDefault)), label: (key) => fieldLabel(key) ?? DOCUMENT_DETAIL_LABELS[key], currentScreen: question?.id,
     screenOf: (key) => SCREEN_OF_FIELD.get(key) ?? OTHER_SCREENS[key] ?? "" });
   const filledItems = question ? tally.items : [];
   // rule-policy: technical wizard-progress 2026-12-20 owner (WIZARD-PROGRESS): progress display (done / left per section); display only, no configurable value.

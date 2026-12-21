@@ -1138,4 +1138,16 @@ test('WIZARD-PROGRESS: percent, minutes left, per-stage left, messages and the a
   assert.equal(t.items[0].key, "employment"); assert.equal(t.items[0].value, "Full-Time Employee"); assert.equal(t.items[0].source, "Set automatically");
   assert.equal(t.items.find((i) => i.key === "dob")?.value, "01/01/2000");
   assert.equal(t.items.find((i) => i.key === "dob")?.source, "Passport");
+  // WIZARD-DEFAULTS-COUNTED: the usual answers count as filled ("Set by default"); "left" is the main answers still empty.
+  const { defaultAnswers, answersLeft } = await import("../src/pages/agency/lib/wizardProgress.ts");
+  const d = defaultAnswers({ ...answers, nationality: "India", email: "a@b.co", atsi: "Yes" }, "agency_admin");
+  assert.equal(d.atsi, undefined, "an answer given is kept");
+  assert.deepEqual([d.disability, d.employment, d.hear_about, d.title, d.citizenship, d.confirm_email], ["No", "Unemployed - Seeking Part-Time Work - 07", "Agent", "Mr", "India", "a@b.co"]);
+  assert.equal(defaultAnswers({}, "student").hear_about, undefined, "a student chooses how they heard about SLIT");
+  const withDefaults = { ...answers, ...defaultAnswers(answers, "agency_admin") };
+  const td = fieldTally(withDefaults, { formFields: Object.keys(withDefaults), typed: new Set(), scannedFrom: new Map(), label: (key) => key, defaulted: new Set(Object.keys(defaultAnswers(answers, "agency_admin"))) });
+  assert.equal(td.items.find((i) => i.key === "disability")?.source, "Set by default");
+  // main answers (no declaration): 10 + 4 + 1 + 5 + 1 + 2 + 2 + 2 = 27; given: 5 personal + ec_name + atsi, employment, disability + study_reason, hear_about = 11
+  assert.equal(answersLeft(withDefaults), 27 - 11);
+  assert.equal(td.left, 27 - 11);
 });

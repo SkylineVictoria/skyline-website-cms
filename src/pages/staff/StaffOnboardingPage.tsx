@@ -16,7 +16,8 @@ import EmailCodeGate from "./components/EmailCodeGate";
 import BulkDocumentUpload from "@/pages/agency/components/BulkDocumentUpload";
 import { guessDocumentType } from "@/pages/agency/lib/bulkDocuments";
 import type { PendingUpload } from "@/pages/agency/lib/wizardConfig";
-import { FieldError as SaveError, LinkInvalidError, myOfferApi, onboarding, takeLinkToken, type OnboardingView } from "@/lib/staffOnboardingApi";
+import { FieldError as SaveError, LinkInvalidError, accountLink, myOfferApi, newPasswordProblem, offerApiForLink, onboarding, pendingAccountLink, takeLinkToken, type OnboardingView } from "@/lib/staffOnboardingApi";
+import { supabase } from "@/pages/admin/lib/supabase";
 import { PREFILL_SOURCE, STAFF_WIZARD, detailsOf, isBeingRead, licenceGaveAddress, prefillNote, prefillValue, stepComplete, stepFields, taxSuperRows, wizardProblems, type PrefillField, type StaffWizardStepId } from "@/lib/staffOnboardingWizard";
 import { STAFF_DOC_LABEL, staffDocKinds, todayIso, type StaffDocCategory } from "@/lib/staffStatus";
 import { formatPhone } from "../../../supabase/functions/_shared/validation/identifiers";
@@ -261,16 +262,31 @@ function Wizard({ view, token, onChange, onError }: Props) {
   const [savingBank, setSavingBank] = useState(false);
   const [expiryError, setExpiryError] = useState<Record<string, string>>({});
   const [notice, setNotice] = useState("");
+  const [changingAddress, setChangingAddress] = useState(false);
   // OFFER-SIGN-LAST: with an offer waiting (Offer sent), the last screen signs the offer and submits the documents together.
   const signsOffer = view.status === "offer_sent";
   const [signName, setSignName] = useState("");
   const [signAgreed, setSignAgreed] = useState(false);
   const [signImage, setSignImage] = useState<string | null>(null);
   const [consentText, setConsentText] = useState("");
+  // STAFF-PASSWORD-AFTER-WIZARD (owner 2026-12-21): opened from the sign-in link, the person has no password yet; it is chosen
+  // here, on the last screen, then they are signed in and the offer is signed with that login.
+  const [links] = useState(pendingAccountLink);
+  const [signedIn, setSignedIn] = useState<boolean | null>(null);
+  useEffect(() => { void supabase.auth.getSession().then(({ data }) => setSignedIn(Boolean(data.session))); }, []);
+  const needsPassword = Boolean(links.account) && signedIn === false;
+  const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const offerApi = links.offer && !signedIn ? offerApiForLink(links.offer) : myOfferApi;
   useEffect(() => {
-    if (!signsOffer) return;
-    void myOfferApi.open().then((r) => setConsentText(r.consent), () => setConsentText(""));
-  }, [signsOffer]);
+    if (!signsOffer || signedIn === null) return;
+    void offerApi.open().then((r) => setConsentText(r.consent), () => setConsentText(""));
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [signsOffer, signedIn]);
+  const openOffer = async () => {
+    try { window.open(await offerApi.viewUrl("offer"), "_blank", "noopener"); }
+    catch (e) { setSubmitError(e instanceof Error ? e.message : "The offer letter could not be opened."); }
+  };
   const latest = useRef(details);
   const dirty = useRef(new Set<StaffField>());
   const timer = useRef<number | undefined>(undefined);
@@ -360,7 +376,7 @@ function Wizard({ view, token, onChange, onError }: Props) {
   useEffect(() => () => window.clearTimeout(timer.current), []);
 
   // Australia is assumed until the person says otherwise (staff work in Australia); it is saved like any other answer.
-  useEffect(() => { if (current.id === "personal" && !latest.current.address_country) edit("address_country", "Australia"); }, [current.id, edit]);
+  useEffect(() => { if ((current.id === "personal" || current.id === "prefill") && !latest.current.address_country) edit("address_country", "Australia"); }, [current.id, edit]);
 
   const indexOf = (id: StaffWizardStepId) => STAFF_WIZARD.findIndex((s) => s.id === id);
 
@@ -413,9 +429,18 @@ function Wizard({ view, token, onChange, onError }: Props) {
   const submit = async () => {
     setSubmitError("");
     if (signsOffer && (!signName.trim() || !signImage || !signAgreed)) { setSubmitError("Type your full name, type or draw your signature and tick the box to sign the offer."); return; }
+    if (needsPassword) { const problem = newPasswordProblem(password, confirmPassword); if (problem) { setSubmitError(problem); return; } }
     if (!(await flush())) return;
     setSubmitting(true);
     try {
+      if (needsPassword && links.account) {
+        // The password first (the sign-in link is used up), then the login signs the offer below.
+        const email = await accountLink.setup(links.account, password);
+        accountLink.forget();
+        const { error } = await supabase.auth.signInWithPassword({ email: email || String(view.profile.email ?? ""), password });
+        if (error) throw new Error("Your password was saved, but signing in failed. Sign in with it to finish.");
+        setSignedIn(true);
+      }
       const sent = await onboarding.submit(token);
       try { window.sessionStorage.removeItem(STEP_KEY); } catch { /* storage unavailable */ }
       if (signsOffer) {
@@ -561,7 +586,20 @@ function Wizard({ view, token, onChange, onError }: Props) {
     edit("address_street", pick.line); edit("address_line2", pick.line2); edit("address_suburb", pick.suburb);
     edit("address_country", "Australia"); edit("address_state", pick.state); edit("address_postcode", pick.postcode);
   };
-  const addressBlock = (
+  // LICENCE-ADDRESS-DONE (owner 2026-12-21: "he uploaded his driving licence, so don't ask the address again"): an address the
+  // licence gave is shown as one line with Change; the search and the fields only when changing it or when something is missing.
+  const addressErrors = [errors.address_street, errors.address_line2, errors.address_suburb, errors.address_state, errors.address_postcode, errors.address_country].some(Boolean);
+  const licenceAddressComplete = addressFromLicence && Boolean(details.address_street?.trim() && details.address_suburb?.trim() && details.address_state?.trim() && details.address_postcode?.trim());
+  const addressBlock = licenceAddressComplete && !changingAddress && !addressErrors ? (
+    <div data-testid="staff-address-from-licence">
+      <p className="mb-1 font-heading text-sm font-semibold text-foreground-950">Home address</p>
+      <p className="text-sm text-foreground-800">
+        {[details.address_street, details.address_line2, details.address_suburb, details.address_state, details.address_postcode].filter(Boolean).join(", ")}
+        <span className="ml-2 text-xs text-foreground-500">From your driving licence</span>
+        <button type="button" className="ml-3 text-xs font-medium text-primary-700 underline" onClick={() => setChangingAddress(true)} data-testid="staff-address-change">Change</button>
+      </p>
+    </div>
+  ) : (
     <div>
       <p className="mb-2 font-heading text-sm font-semibold text-foreground-950">Home address</p>
       <div className="mb-4" data-testid="staff-address-search">
@@ -843,7 +881,7 @@ function Wizard({ view, token, onChange, onError }: Props) {
         {signsOffer ? (
           <section className="rounded-card border border-primary-200 bg-primary-50 p-4" data-testid="staff-sign-offer">
             <h3 className="font-heading text-base font-bold text-foreground-950">Sign your offer</h3>
-            <p className="mt-1 text-sm text-foreground-700">By signing you accept the offer letter you read on My HR.</p>
+            <p className="mt-1 text-sm text-foreground-700">By signing you accept your offer letter. <button type="button" className="font-medium text-primary-700 underline" onClick={() => void openOffer()} data-testid="staff-read-offer">Read the offer letter</button></p>
             <label className="mt-3 block max-w-md text-sm">
               <span className="font-medium text-foreground-800">Your full name</span>
               <input value={signName} onChange={(e) => setSignName(e.target.value)} autoComplete="name" maxLength={200} className={WIZARD_INPUT} data-testid="staff-sign-name" />
@@ -857,6 +895,18 @@ function Wizard({ view, token, onChange, onError }: Props) {
               <input type="checkbox" checked={signAgreed} onChange={(e) => setSignAgreed(e.target.checked)} className="mt-0.5 h-4 w-4" data-testid="staff-sign-agree" />
               <span>{consentText || "I have read the offer letter and I accept it."}</span>
             </label>
+          </section>
+        ) : null}
+        {needsPassword ? (
+          <section className="rounded-card border border-background-200 bg-background-50 p-4" data-testid="staff-choose-password">
+            <h3 className="font-heading text-base font-bold text-foreground-950">Choose your password</h3>
+            <p className="mt-1 text-sm text-foreground-700">You sign in to your staff account with your email{view.profile.email ? <> (<strong className="break-all">{String(view.profile.email)}</strong>)</> : null} and this password.</p>
+            <div className="mt-3 grid max-w-md gap-3">
+              <label className="block text-sm"><span className="font-medium text-foreground-800">Password</span>
+                <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" className={WIZARD_INPUT} data-testid="staff-password-new" /></label>
+              <label className="block text-sm"><span className="font-medium text-foreground-800">Confirm password</span>
+                <input type="password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} autoComplete="new-password" className={WIZARD_INPUT} data-testid="staff-password-confirm" /></label>
+            </div>
           </section>
         ) : null}
         {submitError ? <p role="alert" className={ALERT}>{submitError}</p> : null}

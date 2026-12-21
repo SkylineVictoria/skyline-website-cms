@@ -231,7 +231,23 @@ export const accountLink = {
   /** Sets the chosen password and uses the link up; answers the email to sign in with. */
   setup: async (t: string, password: string) => String((await invoke({ action: "account_setup", t, password })).email ?? ""),
   forget: () => { try { sessionStorage.removeItem(STORE + "account"); } catch { /* storage unavailable */ } },
+  /**
+   * STAFF-PASSWORD-AFTER-WIZARD (owner 2026-12-21): the sign-in link opens the wizard first. Answers a wizard link (token) while the
+   * details and documents are still to come, and an offer link to read the letter; the sign-in link itself stays unused, for the
+   * password on the wizard's last screen.
+   */
+  start: async (t: string) => {
+    const r = await invoke({ action: "account_start", t });
+    return { purpose: String(r.purpose ?? ""), token: typeof r.token === "string" ? r.token : "", offerToken: typeof r.offerToken === "string" ? r.offerToken : "", email: String(r.email ?? "") };
+  },
 };
+/** The sign-in link still waiting for its password in this tab (STAFF-PASSWORD-AFTER-WIZARD), and the offer link made with it. */
+export function pendingAccountLink(): { account: string | null; offer: string | null } {
+  try { return { account: sessionStorage.getItem(STORE + "account"), offer: sessionStorage.getItem(STORE + "offer") }; } catch { return { account: null, offer: null }; }
+}
+export function keepLinkToken(kind: "onboard" | "offer" | "account", token: string) {
+  try { sessionStorage.setItem(STORE + kind, token); } catch { /* storage unavailable */ }
+}
 
 /** hr_staff_onboarding_me: the signed-in person's own record before they are Active (offer and documents only). */
 export interface MyOnboarding {

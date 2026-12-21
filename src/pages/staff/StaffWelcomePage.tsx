@@ -4,7 +4,7 @@ import { supabase } from "@/pages/admin/lib/supabase";
 import { MIN_PASSWORD_LENGTH, passwordProblem } from "@/lib/passwords";
 import { claimStaffAccount } from "@/lib/staffApi";
 import EmailCodeGate from "./components/EmailCodeGate";
-import { LinkInvalidError, accountLink, newPasswordProblem, takeLinkToken, type AccountView } from "@/lib/staffOnboardingApi";
+import { LinkInvalidError, accountLink, keepLinkToken, newPasswordProblem, takeLinkToken, type AccountView } from "@/lib/staffOnboardingApi";
 import { Button, Field, TextInput } from "@/pages/admin/components/ui";
 
 /**
@@ -58,7 +58,18 @@ function SetPasswordByLink({ token }: { token: string }) {
     meta.name = "referrer"; meta.content = "no-referrer";
     document.head.appendChild(meta);
     let live = true;
-    accountLink.open(token).then((view) => { if (live) { setAccount(view); setPhase("form"); } }, (e) => {
+    // STAFF-PASSWORD-AFTER-WIZARD (owner 2026-12-21: "don't ask for the password when the trainer clicks on the link"): while the
+    // details and documents are still to come, the link opens the wizard; the password is chosen on its last screen.
+    accountLink.open(token).then(async (view) => {
+      const started = await accountLink.start(token).catch(() => null);
+      if (!live) return;
+      if (started?.token) {
+        if (started.offerToken) keepLinkToken("offer", started.offerToken);
+        window.location.replace(`/staff/onboard#t=${encodeURIComponent(started.token)}`);
+        return;
+      }
+      setAccount(view); setPhase("form");
+    }, (e) => {
       if (!live) return;
       if (e instanceof LinkInvalidError) { accountLink.forget(); setPhase("invalid"); } else { setMessage(e instanceof Error ? e.message : "Something went wrong. Please try again."); setPhase("form"); }
     });

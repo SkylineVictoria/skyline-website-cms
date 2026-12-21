@@ -5,6 +5,14 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 
+## 2026-12-21 STAFF-PASSWORD-AFTER-WIZARD + STAFF-DOCS-NO-APPROVAL + LICENCE-ADDRESS-DONE
+- Owner: "don't ask the password when the trainer clicks on the link" (asked after the wizard instead); "don't wait for admin to approve docs, just store them"; "he uploaded his driving licence, so we can't ask the address again".
+- Migration 20261221233000_staff_password_after_wizard: public.hr_svc_account_start(account hash, offer hash, documents hash) resolves the unused sign-in link (not used up) and makes an offer link and, while details / documents are still to come, a wizard link; hr.staff_invites_one_live is now one live link per person and kind (offer / account / documents) so both stay valid; hr.staff_documents_problem: a required document counts once uploaded, current, unexpired and not rejected (Pending no longer blocks activation). Hosted rolled-back probe (masood m): sign-in link stays valid, offer / wizard / sign-in links all open; documents problem none.
+- staff-onboarding action account_start (two fresh 32-byte links, hashes only to the database). Frontend: /staff/welcome#t= opens the wizard straight away when there is something to fill; the last screen asks for the password (then signs in) before the offer is signed, with "Read the offer letter" (offer link); with nothing left for the wizard the page asks the password as before. An address from a read Australian licence shows as one line with Change (search and fields only when changing or missing).
+- masood m: his 08:55 submit went in but the offer signature never saved (no signed file stored, no audit entry; function logs not readable here); he signs again on My HR, which then makes him "Ready to activate". "Email failed" on the list = the HR notification held by testing mode.
+- Trainer courses from training.gov.au codes: already stored (hr.staff_doc_codes) and linked when the course is added (course_link_qualified_trainers, 20261221190000); no change.
+- rules-register: none (link flow and an activation check relaxed on owner instruction; no configurable value)
+
 ## 2026-12-21 TRAINER-TAE-FROM-DOCUMENTS
 - Owner: "read from doc" (a trainer needed a separate TAE certificate document the upload screen has no slot for). Migration 20261221230000_trainer_tae_from_documents: hr.staff_required_categories(citizen, profile) asks a trainer for the TAE certificate only while no valid TAE is read from their documents (hr.staff_tae_code over hr.staff_doc_codes). Hosted rolled-back probe: masood m (TAE40116 + TAELLN411 read from his documents) required [] and no documents problem; the 12 trainers with no TAE read are still asked. Lab NOT RUN (no Docker).
 - rules-register: TRAINER-TAE-REQUIRED

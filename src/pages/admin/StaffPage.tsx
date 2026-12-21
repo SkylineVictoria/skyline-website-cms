@@ -117,14 +117,15 @@ function StaffPageScreen() {
           <table className="data-table w-full text-left text-sm" data-testid={status === "closed" ? "closed-table" : status === "" ? "all-staff-table" : "onboarding-table"}>
             <thead className="border-b border-background-200 text-xs uppercase text-foreground-500"><tr>
               {/* // rule-policy: technical table-headings Column headings per filter. */}
-              {["Name", "Email", "Teaches", "Documents approved", status === "onboarding" ? "Stage" : "Status", ...(status === "onboarding" ? ["Document link"] : []), "Actions"].map((h) => <th key={h} className="px-4 py-3">{h}</th>)}
+              {["Name", "Email", "Teaches", "Documents", status === "onboarding" ? "Stage" : "Status", ...(status === "onboarding" ? ["Document link"] : []), "Actions"].map((h) => <th key={h} className="px-4 py-3">{h}</th>)}
             </tr></thead>
             <tbody>{onboarding.map((r) => (
               <tr key={r.id} className="border-b border-background-100 last:border-0" data-testid={`onboarding-row-${r.id}`}>
                 <td data-label="Name" className="px-4 py-3"><HrLink to={staffEmployeePath(r.id)}>{r.name || r.email}</HrLink><PersonMessageIcon phone={r.phone} name={r.name} email={r.email} /></td>
                 <td data-label="Email" className="px-4 py-3">{r.email}</td>
                 <td data-label="Teaches" className="px-4 py-3"><Teaches courses={teaches[r.id]} /></td>
-                <td data-label="Documents approved" className="px-4 py-3">{r.docs.approved}/{r.docs.required}{r.docs.rejected ? ` (${r.docs.rejected} rejected)` : ""}</td>
+                {/* // rule-policy: technical staff-docs-no-approval 2026-12-21 owner (STAFF-DOCS-NO-APPROVAL): display of the documents received; no configurable value. */}
+                <td data-label="Documents" className="px-4 py-3">{r.docs.uploaded}/{r.docs.required}{r.docs.rejected ? ` (${r.docs.rejected} rejected)` : ""}</td>
                 {/* // rule-policy: technical status-label Shows each record's stored status; the document link column only on Onboarding. */}
                 <td data-label={status === "onboarding" ? "Stage" : "Status"} className="px-4 py-3">{r.status === "active" || r.status === "inactive" ? <StaffStatusPick id={r.id} name={r.name} status={r.status} isTrainer={r.role === "trainer"} onDone={statusDone} onError={setError} /> : <Badge tone={STAFF_STATUS_TONE[r.status]}>{r.status === "rejected" ? "Rejected / Withdrawn" : STAFF_STATUS_LABEL[r.status]}</Badge>}{r.emailFailed ? <span className="ml-1.5" data-testid="staff-email-failed-badge"><Badge tone="primary">Email failed</Badge></span> : null}</td>
                 {status !== "onboarding" ? null : <td data-label="Document link" className="px-4 py-3"><ResendLinkButton row={r} onDone={(m) => { setNotice(m); setReload((n) => n + 1); }} /></td>}

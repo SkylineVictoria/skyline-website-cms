@@ -55,8 +55,10 @@ import {
 const STAGE_LABEL = { screening: "Screening", shortlisted: "Shortlisted", interview: "Interview", selected: "Selected" } as const;
 
 const ROLE_LABEL: Record<StaffRole, string> = { admin: "Admin", trainer: "Trainer" };
-const REVIEW_TONE = { pending: "warn", approved: "success", rejected: "muted" } as const;
-const REVIEW_LABEL = { pending: "Pending", approved: "Approved", rejected: "Rejected" } as const;
+// STAFF-DOCS-NO-APPROVAL (owner 2026-12-21: "Why approve still need no need plz"): a document counts once it is uploaded; HR only rejects a wrong one.
+// rule-policy: technical staff-docs-no-approval 2026-12-21 owner (STAFF-DOCS-NO-APPROVAL): display only; the database counts uploaded, not rejected documents.
+const REVIEW_TONE = { pending: "success", approved: "success", rejected: "muted" } as const;
+const REVIEW_LABEL = { pending: "Received", approved: "Received", rejected: "Rejected" } as const;
 const EMAIL_TONE = { queued: "muted", sending: "muted", sent: "success", failed: "primary", skipped: "warn" } as const;
 const ALERT = "rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-primary-900";
 const NOTICE = "rounded-md border border-secondary-200 bg-secondary-50 px-3 py-2 text-sm text-secondary-900";
@@ -298,7 +300,8 @@ function StaffOnboardingDetailScreen() {
     status: profile.status,
     liveDocumentLink: liveLinks.some((i) => i.purpose !== "offer"),
     rejectedDocuments: detail.documents.filter((d) => d.status === "rejected").length,
-    allApproved: summary.required > 0 && summary.approved === summary.required,
+    // rule-policy: technical staff-docs-no-approval 2026-12-21 owner (STAFF-DOCS-NO-APPROVAL): same check as the database (uploaded, current, unexpired, not rejected).
+    allApproved: flow ? flow.documentsApproved : summary.uploaded >= summary.required && summary.rejected === 0,
     offer: openOffer ? { sent: Boolean(openOffer.sentAt) } : null,
     activationInvited: profile.status === "offer_signed" && Boolean(application.account_invited_at),
     openJobApplication: openJob !== null,
@@ -346,7 +349,8 @@ function StaffOnboardingDetailScreen() {
         <i className="ri-arrow-left-line" aria-hidden="true" /> Employees
       </Link>
       <PageHeader title={name}
-        description={`${activeRole ? `Role: ${ROLE_LABEL[activeRole]} · ` : ""}${employment?.jobTitle ? `${employment.jobTitle} · ` : ""}Documents approved ${summary.approved}/${summary.required}${joining ? ` · Joining ${new Date(`${joining}T00:00:00`).toLocaleDateString()}` : ""}`}
+        /* // rule-policy: technical staff-docs-no-approval 2026-12-21 owner (STAFF-DOCS-NO-APPROVAL): display of the documents received; no configurable value. */
+        description={`${activeRole ? `Role: ${ROLE_LABEL[activeRole]} · ` : ""}${employment?.jobTitle ? `${employment.jobTitle} · ` : ""}Documents ${summary.uploaded}/${summary.required}${joining ? ` · Joining ${new Date(`${joining}T00:00:00`).toLocaleDateString()}` : ""}`}
         actions={<>
           {/* TRAINER-STATUS-COURSES (owner 2026-12-09): Active / Inactive is a drop-down; Active for a Trainer asks for their courses first. */}
           <span data-testid="staff-detail-status">{statusPick
@@ -386,8 +390,9 @@ function StaffOnboardingDetailScreen() {
       ) : null}
       <dl className="mb-6 grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-background-200 bg-background-200 lg:grid-cols-4" data-testid="staff-summary">
         <div className={cell}><dt className="text-xs text-foreground-500">Status</dt><dd className={big}>{STAFF_STATUS_LABEL[profile.status]}</dd></div>
-        <div className={cell}><dt className="text-xs text-foreground-500">Documents approved</dt><dd className="mt-1">
-          <button type="button" onClick={() => goTab("documents")} className="font-heading text-xl font-bold tabular-nums text-foreground-950 hover:text-primary-700">{summary.approved} / {summary.required}</button></dd></div>
+        <div className={cell}><dt className="text-xs text-foreground-500">Documents in</dt><dd className="mt-1">
+        {/* // rule-policy: technical staff-docs-no-approval 2026-12-21 owner (STAFF-DOCS-NO-APPROVAL): display of the documents received; no configurable value. */}
+          <button type="button" onClick={() => goTab("documents")} className="font-heading text-xl font-bold tabular-nums text-foreground-950 hover:text-primary-700">{summary.uploaded} / {summary.required}</button></dd></div>
         <div className={cell}><dt className="text-xs text-foreground-500">Offer</dt><dd className="mt-1">
           <button type="button" onClick={() => goTab("offer")} className="font-heading text-xl font-bold text-foreground-950 hover:text-primary-700">{signedOffer ? "Signed" : openOffer?.sentAt ? "Sent" : openOffer ? "Not sent" : "None yet"}</button></dd></div>
         <div className={cell}><dt className="text-xs text-foreground-500">Start date</dt><dd className={big}>{joining ? new Date(`${joining}T00:00:00`).toLocaleDateString() : "—"}</dd></div>
@@ -501,7 +506,6 @@ function StaffOnboardingDetailScreen() {
                         <span className="flex flex-wrap items-center gap-2">
                           <Badge tone={REVIEW_TONE[d.status]}>{REVIEW_LABEL[d.status]}</Badge>
                           {application.files_purged_at ? null : <Button size="sm" variant="outline" onClick={() => void view(`${STAFF_DOC_LABEL[d.category as StaffDocCategory] ?? d.category}: ${d.filename}`, d.storagePath, d.mimeType)} data-testid={`staff-doc-view-${d.id}`}>Preview</Button>}
-                          {canReview && d.status !== "approved" ? <Button size="sm" onClick={() => void review(d, "approved")} disabled={docBusy === d.id} data-testid={`staff-doc-approve-${d.id}`}>Approve</Button> : null}
                           {canReview && d.status !== "rejected" ? <Button size="sm" variant="outline" onClick={() => { setRejecting(d); setDocNote(""); setEmailReject(true); setDialogError(""); }} disabled={docBusy === d.id} data-testid={`staff-doc-reject-${d.id}`}>Reject</Button> : null}
                         </span>
                       </div>
@@ -576,7 +580,7 @@ function StaffOnboardingDetailScreen() {
                 </li>
               ))}
             </ul>
-          ) : <p className="text-sm text-foreground-600">No offer yet. It is made from a template once the documents are approved and the pay details are in.</p>}
+          ) : <p className="text-sm text-foreground-600">No offer yet. It is made from a template once the documents are in and the pay details are added.</p>}
           {flow?.offerLetter ? <p className="mt-2 text-xs text-foreground-600" data-testid="staff-offer-template">Letter “{flow.offerLetter.title}” made from the “{flow.offerLetter.templateName}” template on {when(flow.offerLetter.createdAt)}. Later template edits do not change it.</p> : null}
         </div></Card>
       </>) : null}

@@ -347,15 +347,10 @@ test("onboarding wizard on a phone: required documents, checks on the field, add
   await office.getByTestId("bank-hide").click();
   await expect(office.getByTestId("bank-account-number")).toHaveText("•••• 3344");
   expect(sql(`select count(*) from hr.staff_audit where profile_id = '${applicant.id}' and action = 'bank_revealed'`)).toBe("1");
-  // The count and the stepper work as before: approve everything and the stage moves on.
-  await expect(office.getByTestId("staff-onboarding-progress")).toHaveAttribute("data-stage", "documents_submitted");
-  for (const id of sql(`select id from hr.staff_documents where profile_id = '${applicant.id}' and is_current`).split("\n")) {
-    await office.getByTestId(`staff-doc-approve-${id}`).click();
-    await expect(office.getByTestId(`staff-doc-approve-${id}`)).toHaveCount(0);
-  }
-  await office.reload();
+  // STAFF-DOCS-NO-APPROVAL (2026-12-21): the uploaded documents count at once (no Approve button) and the stage moves on.
+  await expect(office.locator('[data-testid^="staff-doc-approve-"]')).toHaveCount(0);
   await expect(office.getByTestId("staff-onboarding-progress")).toHaveAttribute("data-stage", "documents_approved");
-  await expect(office.getByRole("heading", { level: 1 }).locator("xpath=ancestor::*[1]/..")).toContainText("Documents approved 5/5");
+  await expect(office.getByRole("heading", { level: 1 }).locator("xpath=ancestor::*[1]/..")).toContainText("Documents 5/5");
 
   // An Editor: no bank details, masked or not.
   const editor = await createEditor("wizard-editor");

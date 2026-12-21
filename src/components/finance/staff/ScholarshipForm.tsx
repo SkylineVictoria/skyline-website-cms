@@ -33,10 +33,10 @@ export function ScholarshipSchedule({ preview, picked, onPick }: { preview: Scho
         <td className="px-2 text-right font-semibold whitespace-nowrap">{money(r.newAmountCents)}</td>
         <td className="px-2"><RowTag r={r} /></td></tr>)}</tbody></table></div>
     <dl className="grid gap-x-4 gap-y-1 text-sm sm:grid-cols-2">
-      <div className="flex justify-between gap-2"><dt>Course fee (before scholarships)</dt><dd>{money(preview.courseFeeCents)}</dd></div>
+      <div className="flex justify-between gap-2"><dt>{preview.fromPlan ? "Signed offer tuition" : "Course fee (before scholarships)"}</dt><dd>{money(preview.courseFeeCents)}</dd></div>
       {preview.scholarshipsBeforeCents > 0 ? <div className="flex justify-between gap-2"><dt>Scholarships already applied</dt><dd>{minus(preview.scholarshipsBeforeCents)}</dd></div> : null}
       <div className="flex justify-between gap-2"><dt>This scholarship{preview.basis === "percent" && preview.percent ? ` (${preview.percent}%)` : ""}</dt><dd>{minus(preview.amountCents)}</dd></div>
-      <div className="flex justify-between gap-2"><dt>Unpaid tuition it can reduce</dt><dd>{money(preview.unpaidCents)}</dd></div>
+      {preview.fromPlan ? null : <div className="flex justify-between gap-2"><dt>Unpaid tuition it can reduce</dt><dd>{money(preview.unpaidCents)}</dd></div>}
       <div className="flex justify-between gap-2 font-semibold sm:col-span-2"><dt>Total payable</dt><dd>{money(preview.totalBeforeCents)} → {money(preview.totalAfterCents)}</dd></div>
     </dl>
   </div>;

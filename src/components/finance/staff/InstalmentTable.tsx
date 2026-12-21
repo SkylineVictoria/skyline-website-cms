@@ -7,10 +7,12 @@ import type { StaffInstalment, StaffPlan } from "@/lib/studentPayments";
 import { Badge } from "@/pages/admin/components/ui";
 import { INSTALMENT, day, linkButton, money, when } from "./format";
 import { overdueLabel } from "@/lib/studentPaymentsRules";
+import { IconAction } from "./FeeRows";
 
-export default function InstalmentTable({ plan, busy, canRemind, canNote, onPdf, onEmail, onRemind, onNote, onCommission }: {
+export default function InstalmentTable({ plan, busy, canRemind, canNote, onView, onPdf, onEmail, onRemind, onNote, onCommission }: {
   plan: StaffPlan; busy: string | null; canRemind: boolean; canNote: boolean;
-  onPdf: (i: StaffInstalment) => void; onEmail: (i: StaffInstalment) => void; onRemind: (i: StaffInstalment) => void; onNote: (i: StaffInstalment) => void;
+  /** PAYMENTS-ROWS (owner 2026-12-21): View opens the invoice in the PDF preview drawer; Download saves it. */
+  onView: (i: StaffInstalment) => void; onPdf: (i: StaffInstalment) => void; onEmail: (i: StaffInstalment) => void; onRemind: (i: StaffInstalment) => void; onNote: (i: StaffInstalment) => void;
   onCommission?: (i: StaffInstalment) => void;
 }) {
   const showCommission = Array.isArray(plan.commission);
@@ -48,7 +50,8 @@ export default function InstalmentTable({ plan, busy, canRemind, canNote, onPdf,
     {showCommission ? commission(i) : null}
     <td className="whitespace-nowrap text-right">
       {i.invoiceId ? <>
-        <button type="button" className={`${linkButton} mr-2`} disabled={busy === `pdf-${i.id}`} onClick={() => onPdf(i)}>PDF</button>
+        <IconAction icon="ri-eye-line" label={`View invoice ${i.invoiceNumber ?? ""}`} testId="payments-instalment-view" onClick={() => onView(i)} />
+        <IconAction icon="ri-download-2-line" label={`Download invoice ${i.invoiceNumber ?? ""}`} testId="payments-instalment-download" disabled={busy === `pdf-${i.id}`} onClick={() => onPdf(i)} />
         {canRemind ? <button type="button" className={`${linkButton} mr-2`} disabled={busy === `email-${i.id}`} onClick={() => onEmail(i)}>Email</button> : null}
         {canRemind && open(i.status) && i.balanceCents > 0 && !plan.paused ? <button type="button" className={`${linkButton} mr-2`} disabled={busy === `remind-${i.id}`}
           onClick={() => onRemind(i)} data-testid="payments-remind">Send reminder</button> : null}

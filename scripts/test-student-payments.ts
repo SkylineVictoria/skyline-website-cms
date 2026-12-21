@@ -171,3 +171,47 @@ test("INVOICE-SCHOLARSHIP-SUMMARY: one summary block above the lines only when t
   assert.ok(!made.unsupported, `the PDF font prints the block (${made.unsupported ?? ""})`);
   assert.equal(new TextDecoder().decode(made.bytes.slice(0, 5)), "%PDF-");
 });
+
+// APPROVALS-ROWS (owner 2026-12-21): the approval rows read the student, the course and the change from the summary text.
+test("approval rows: student, course and the change in one line", async () => {
+  const g = await load.import<typeof import("../src/pages/admin/finance/payments/approvalGist.ts")>("../src/pages/admin/finance/payments/approvalGist.ts");
+  const offer = g.approvalGist("Offer tuition for HIMANI PATEL (SLIT-2026-0305, AUR30620): standard $9,500.00, requested $8,500.00 (difference -$1,000.00), manual");
+  assert.deepEqual([offer.who, offer.course, offer.change], ["HIMANI PATEL", "AUR30620", "$9,500 → $8,500 (−$1,000)"]);
+  const sch = g.approvalGist("Scholarship for ZZ Scholarship Test (AUR30620): Merit (Merit) -$1,500.00. Tuition payable $9,500.00 -> $8,000.00. Reason");
+  assert.deepEqual([sch.who, sch.course, sch.change], ["ZZ Scholarship Test", "AUR30620", "$9,500 → $8,000 (−$1,500)"]);
+  const more = g.approvalGist("More instalments: Payment plan for Malhar R (AUR30620): 12 instalments, $12,000.00. 12 instalments, more than the library plan's 10. Reason");
+  assert.equal(more.change, "10 → 12 instalments");
+  const variation = g.approvalGist("Scholarship: Payment plan variation for ZZ Scholarship Test (AUR30620): ZZ TEST: scholarship of AUD $1,500 (check) The total goes down from $9,500.00 to $8,000.00.");
+  assert.deepEqual([variation.who, variation.course, variation.change], ["ZZ Scholarship Test", "AUR30620", "$9,500 → $8,000 (−$1,500)"]);
+  const lib = g.approvalGist('Library plan "monthly" v1: AUR40226 (CoE and VoE), 5 x $2,000.00 monthly');
+  assert.deepEqual([lib.who, lib.course, lib.change], ["monthly", "AUR40226", "5 × $2,000 monthly"]);
+  const move = g.approvalGist("Move ZZ STUDENT (SLIT-2026-0286) from ZZ TEST Agency (ACM) to PURVA. Reason: asked");
+  assert.deepEqual([move.who, move.change], ["ZZ STUDENT", "ZZ TEST Agency (ACM) → PURVA"]);
+  assert.equal(g.approvalGist(null).change, "—");
+  assert.equal(g.melbourneDay("2026-12-21T14:30:00Z"), "2026-12-22");
+});
+
+// SCHOLARSHIP-SCHEDULE-FIX (owner 2026-12-21): a scholarship made by a CEO-approved plan change shows its schedule from the plan's versions
+// (ZZ Scholarship Test: $9,500 -> $8,000, the last four $1,000 instalments but one become $500), never $0.00.
+test("scholarship schedule as applied: read from the plan versions when none is stored", async () => {
+  const sc = await load.import<typeof import("../src/lib/scholarshipSchedule.ts")>("../src/lib/scholarshipSchedule.ts");
+  const due = (n: number) => `2027-${String(n).padStart(2, "0")}-01`;
+  const snap = (amounts: number[]) => ({ totalCents: amounts.reduce((a, b) => a + b, 0), instalments: amounts.map((amountCents, n) => ({ id: `i${n}`, kind: "tuition", label: null, amountCents, dueDate: due(n + 1), issueDate: null })) });
+  const v1 = [100000, 100000, 100000, 100000, 100000, 100000, 100000, 100000, 100000, 50000];
+  const v2 = [100000, 100000, 100000, 100000, 100000, 100000, 50000, 50000, 50000, 50000];
+  const plan = {
+    variations: [{ id: "var", status: "applied", baseVersion: 1, appliedVersion: 2, totalBeforeCents: 950000, totalAfterCents: 800000 }],
+    versions: [{ version: 1, snapshot: snap(v1) }, { version: 2, snapshot: snap(v2) }],
+    instalments: v2.map((_, n) => ({ id: `i${n}`, invoiceNumber: n < 2 ? `INV-${n}` : null })),
+  } as unknown as import("../src/lib/studentPayments.ts").StaffPlan;
+  const s = { amountCents: 150000, totalBeforeCents: 950000, totalAfterCents: 800000, basis: "amount", percent: null, result: { rows: [] } } as unknown as import("../src/lib/scholarships.ts").Scholarship;
+  assert.equal(sc.usableSchedule(s.result), null, "the stored schedule has no rows");
+  const p = sc.scheduleFromPlan(s, plan)!;
+  assert.ok(p, "the schedule is rebuilt");
+  assert.deepEqual([p.totalBeforeCents, p.totalAfterCents, p.amountCents], [950000, 800000, 150000]);
+  assert.equal(p.rows.length, 10);
+  assert.deepEqual(p.rows.filter((r) => r.reductionCents > 0).map((r) => [r.amountCents, r.newAmountCents, r.reductionCents]), [[100000, 50000, 50000], [100000, 50000, 50000], [100000, 50000, 50000]]);
+  assert.equal(p.rows.reduce((n, r) => n + r.reductionCents, 0), 150000, "the reductions add up to the scholarship");
+  assert.equal(p.rows[0].invoiceNumber, "INV-0");
+  assert.equal(sc.scheduleFromPlan(s, { ...plan, variations: [], versions: [] } as typeof plan), null, "no versions: nothing is made up");
+});

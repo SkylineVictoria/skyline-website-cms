@@ -47,3 +47,21 @@ export function invoiceStatus(i: LedgerInvoice, todayIso: string): string {
   if (i.dueDate && i.dueDate < todayIso) return "overdue";
   return i.paidCents > 0 ? "part paid" : "unpaid";
 }
+
+type PillTone = "success" | "accent" | "warn" | "muted";
+// PAYMENTS-ROWS (owner 2026-12-21)
+/** "Initial fees" rather than "Initial fees (non-tuition) · Initial fees": the description, else the kind, never both. */
+export function invoiceLabel(i: LedgerInvoice): string {
+  const clean = (s: string) => s.replace(/\s*\(non-tuition\)/gi, "").trim();
+  return clean(i.description ?? "") || clean(invoiceKind(i));
+}
+/** Paid / Part paid / Due / Overdue (and Credited / Void) with its colour. */
+export function invoicePill(i: LedgerInvoice, now: string): { label: string; tone: PillTone } {
+  const s = invoiceStatus(i, now);
+  if (s === "paid") return { label: "Paid", tone: "success" };
+  if (s === "credited") return { label: "Credited", tone: "success" };
+  if (s === "void") return { label: "Void", tone: "muted" };
+  if (s === "overdue") return { label: i.paidCents > 0 ? "Overdue (part paid)" : "Overdue", tone: "accent" };
+  if (s === "part paid") return { label: "Part paid", tone: "warn" };
+  return { label: "Due", tone: "muted" };
+}

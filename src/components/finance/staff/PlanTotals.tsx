@@ -80,3 +80,14 @@ export function PlanMoney({ plan }: { plan: StaffPlan }) {
     <Stat label="Credit" value={money(l.creditCents)} hint={l.reservedCents > 0 ? `${money(l.reservedCents)} reserved for a refund` : undefined} />
   </div></div>;
 }
+
+/** PAYMENTS-ROWS (owner 2026-12-21): a live plan's money in one muted line under the summary cards (the cards already show the offer,
+ *  the scholarship and the revised total, so they are not repeated). */
+export function PlanMoneyLine({ plan }: { plan: StaffPlan }) {
+  const l = plan.lines;
+  const parts = [`Paid ${money(l.paidCents)}`, `Balance ${money(l.balanceCents)}`,
+    `Credit ${money(l.creditCents)}${l.reservedCents > 0 ? ` (${money(l.reservedCents)} reserved for a refund)` : ""}`,
+    l.chargesCents > 0 ? `Other charges ${money(l.chargesCents)}` : null, l.gstCents > 0 ? `incl. GST ${money(l.gstCents)}` : "GST-free"].filter(Boolean);
+  return <p className="text-xs text-foreground-500" data-testid="payments-lines">{parts.join(" · ")}
+    {l.overdueCents > 0 ? <span className="font-semibold text-red-700"> · Overdue {money(l.overdueCents)}</span> : null}</p>;
+}

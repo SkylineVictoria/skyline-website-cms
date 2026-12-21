@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import LoadingState from "@/components/ui/LoadingState";
+import { PdfFailed, PdfLoading } from "@/components/ui/PdfStatus";
 
 interface PageInfo { number: number; width: number; height: number }
 type PdfDocument = { numPages: number; getPage(n: number): Promise<PdfPage> };
@@ -21,6 +21,8 @@ export default function PdfPages({ source, overlay, onLoaded, maxWidth = 900, zo
   const [pages, setPages] = useState<PageInfo[]>([]);
   const [width, setWidth] = useState(0);
   const [error, setError] = useState("");
+  // PDF-PREVIEW (owner 2026-12-21): Try again reads the document again
+  const [attempt, setAttempt] = useState(0);
   const loaded = useRef(onLoaded); loaded.current = onLoaded;
 
   useEffect(() => {
@@ -42,7 +44,7 @@ export default function PdfPages({ source, overlay, onLoaded, maxWidth = 900, zo
     })();
     // The loading task owns the document and its worker: destroying it frees both (also when it is still loading).
     return () => { cancelled = true; void task?.destroy().catch(() => undefined); };
-  }, [source]);
+  }, [source, attempt]);
 
   useEffect(() => {
     const element = host.current; if (!element) return;
@@ -53,11 +55,11 @@ export default function PdfPages({ source, overlay, onLoaded, maxWidth = 900, zo
   }, [maxWidth, zoom]);
 
   return <div ref={host} className={`w-full ${zoom > 1 ? "overflow-x-auto" : ""}`}>
-    {error && <p role="alert" className="rounded border border-red-300 p-3 text-sm text-red-700">{error}</p>}
-    {!error && !pages.length && <LoadingState variant="spinner" label="Loading the document" className="p-6" />}
+    {error && <PdfFailed message={error} onRetry={() => setAttempt((n) => n + 1)} />}
+    {!error && !pages.length && <PdfLoading />}
     {doc && width > 0 && pages.map((page) => {
       const size = { width, height: width * page.height / page.width };
-      return <div key={page.number} data-pdf-page={page.number} className="relative mx-auto mb-4 border border-background-300 bg-white shadow-sm" style={size}>
+      return <div key={page.number} data-pdf-page={page.number} className="pdf-fade-in relative mx-auto mb-4 border border-background-300 bg-white shadow-sm" style={size}>
         <PageCanvas doc={doc} number={page.number} width={size.width} height={size.height} lazy={lazy} />
         {overlay && <div className="absolute inset-0">{overlay(page.number, size)}</div>}
         <span className="pointer-events-none absolute bottom-1 right-2 rounded bg-white/80 px-1 text-2xs text-foreground-500">Page {page.number} of {pages.length}</span>

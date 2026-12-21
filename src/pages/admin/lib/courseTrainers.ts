@@ -21,7 +21,9 @@ export const courseTrainersSet = (course: string, staff: string, status: "confir
   call<{ courseId: string; trainers: CourseTrainer[] }>("course_trainers_set", { p_course: course, p_staff: staff, p_status: status, p_main: main }).then((r) => r?.trainers ?? []);
 export const courseTrainersReview = () => call<CourseReview[]>("course_trainers_review").then((r) => r ?? []);
 /** TRAINER-COURSES-ON-COURSE-ADD: the qualifications read from the person's documents, with the Skyline course each matches. */
-export interface HeldQualifications { tae: string | null; units: number; qualifications: { code: string; courseId: string | null; courseTitle: string | null; linked: CtStatus | null }[] }
+/** TRAINER-MATRIX: per course the trainer matrix touches, its active core units and the ones not covered (matrix + certificates). */
+export interface MatrixCourse { courseId: string; code: string; title: string; core: number; missing: string[] | null; linked: CtStatus | null }
+export interface HeldQualifications { matrixUnits?: number; matrix?: MatrixCourse[]; tae: string | null; units: number; qualifications: { code: string; courseId: string | null; courseTitle: string | null; linked: CtStatus | null }[] }
 export const staffHeldQualifications = (staff: string) => call<HeldQualifications>("staff_held_qualifications", { p_staff: staff });
 export const staffCoursesGet = (staff: string) => call<StaffCourse[]>("staff_courses_get", { p_staff: staff }).then((r) => r ?? []);
 export const staffCoursesSet = (staff: string, courses: string[], source: "manual" | "onboarding" = "manual") =>

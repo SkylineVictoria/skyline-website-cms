@@ -87,6 +87,26 @@ export default function StaffCoursesCard({ profileId, onSaved }: { profileId: st
           </li>)}
         </ul>
       </div> : null}
+      {/* // rule-policy: technical trainer-matrix 2026-12-21 owner (TRAINER-MATRIX): the trainer matrix checked against each course's core units from training.gov.au; display only, no configurable value. */}
+      {held?.matrixUnits ? <div className="mt-3 rounded-lg border border-background-200 bg-background-50 p-3" data-testid="employee-matrix">
+        <p className="text-xs font-semibold uppercase tracking-wide text-foreground-500">Trainer matrix check</p>
+        <p className="mt-0.5 text-xs text-foreground-600">{held.matrixUnits} unit code{held.matrixUnits === 1 ? "" : "s"} in their trainer matrix, checked against each course&apos;s core units from training.gov.au (with the units on their certificates). A course is added when every core unit is covered.</p>
+        {held.matrix?.length ? <ul className="mt-2 space-y-1.5">
+          {held.matrix.map((m) => {
+            const missing = m.missing ?? [];
+            const covered = m.core - missing.length;
+            // rule-policy: technical trainer-matrix 2026-12-21 owner (TRAINER-MATRIX): link state labels; display only, no configurable value.
+            const tag = m.linked === "confirmed" ? ["Linked", "bg-green-100 text-green-800"] : m.linked === "removed" ? ["Taken off by HR", "bg-red-50 text-red-700"]
+              : missing.length ? [`${missing.length} core unit${missing.length === 1 ? "" : "s"} missing`, "bg-amber-100 text-amber-900"] : ["Covered", "bg-green-100 text-green-800"];
+            return <li key={m.courseId} className="text-sm" data-testid={`employee-matrix-${m.code}`}>
+              <span className="flex flex-wrap items-center gap-2"><b className="text-foreground-900">{m.code}</b><span className="text-foreground-700">{m.title}</span>
+                <span className="text-xs text-foreground-600">{covered} / {m.core} core units</span>
+                <span className={`rounded-full px-2 py-0.5 text-2xs font-semibold ${tag[1]}`}>{tag[0]}</span></span>
+              {missing.length ? <span className="block text-xs text-foreground-600">Missing: {missing.join(", ")}</span> : null}
+            </li>;
+          })}
+        </ul> : <p className="mt-1 text-xs text-foreground-600">None of the units in the matrix is a core unit of a Skyline course.</p>}
+      </div> : null}
       {/* // rule-policy: technical course-source 2026-12-21 owner (COURSE-SOURCE, "show which cources are taken by documents also by system"): where each course came from; display only, no configurable value. */}
       {rows.some((r) => r.status === "confirmed") ? <ul className="mt-3 space-y-1.5" data-testid="employee-course-sources">
         <li className="text-xs font-semibold uppercase tracking-wide text-foreground-500">Where each course came from</li>

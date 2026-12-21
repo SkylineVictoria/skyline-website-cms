@@ -43,6 +43,7 @@ import SearchableSelect from "@/components/ui/SearchableSelect";
 import { isMissingDbObject } from "@/lib/dbErrors";
 import { checkElectives, groupSizes, parseElectiveRules } from "../../../../supabase/functions/tga-course-import/packaging";
 import { deleteAxcelerateLines, deleteStudentLines, type DeleteAxcelerate, type DeleteStudent } from "@/pages/admin/lib/deleteImpact";
+import PrereqSourceDrawer from "./PrereqSourceDrawer";
 
 type Tab = "overview" | "fees" | "units" | "trainers" | "rooms" | "master" | "voe" | "prereq" | "coeDaily" | "voeDaily";
 const card = "rounded-2xl border border-background-200 bg-background-50 shadow-sm";
@@ -208,6 +209,8 @@ export default function LmsCoursesPage() {
   // COURSE-GO-LIVE-REPORT (owner 2026-12-01: "the wizard got finished without the course becoming active"): what the course still needs.
   const [pausing, setPausing] = useState(false);
   const [liveReport, setLiveReport] = useState<{ courseId: string; active: boolean; missing: string[]; failed: string[] } | null>(null);
+  // PREREQ-SOURCE (owner 2026-12-21): the "Choose the PreReq for VoE students" step opens its drawer over this screen.
+  const [prereqSourceFor, setPrereqSourceFor] = useState<{ courseId: string; code: string } | null>(null);
   // DEFAULT-TRAINER-ROOM (owner 2026-12-09): after Finish has created the batches, the course's default trainer and room are asked first.
   const [defaultsFor, setDefaultsFor] = useState("");
   // FIX-CLASHES (owner 2026-12-08: "No buttons are doing anything here"): a refused Finish opens the weekly timetables with the clashes listed,
@@ -315,6 +318,14 @@ export default function LmsCoursesPage() {
     if (d?.ok) { lockRef.current = courseId; setLockHeld(null); return true; }
     setLockHeld({ by: d?.lockedBy ?? "another manager", since: d?.since ?? "" });
     return false;
+  };
+  // PREREQ-SOURCE: once the PreReq for VoE students is chosen, the go-live check runs again and says whether the course is live now.
+  const finishGoLive = async (courseId: string) => {
+    const live = await supabase.rpc("course_go_live", { p_course: courseId });
+    const report = (live.data ?? null) as { active?: boolean; missing?: string[] } | null;
+    if (live.error) { setDetailError(live.error.message); return; }
+    setLiveReport({ courseId, active: !!report?.active, missing: report?.missing ?? [], failed: [] });
+    setReloadKey(k => k + 1);
   };
   const releaseLock = async () => {
     const courseId = lockRef.current;
@@ -678,10 +689,13 @@ export default function LmsCoursesPage() {
         : <>
           <p className="text-sm text-foreground-800">The setup is saved, but <b>{courses.find(c => c.id === liveReport?.courseId)?.code ?? "the course"}</b> stays inactive until this is done:</p>
           <ul className="mt-2 list-disc space-y-1 pl-6 text-sm text-foreground-800">
-            {[...(liveReport?.failed ?? []).map(f => `Creating the intake failed: ${f}`), ...(liveReport?.missing ?? [])].map(m => <li key={m}>{m}</li>)}
+            {/* // rule-policy: technical prereq-source 2026-12-21 owner (PREREQ-SOURCE): the PreReq step opens its drawer; display only, no configurable value. */}
+            {[...(liveReport?.failed ?? []).map(f => `Creating the intake failed: ${f}`), ...(liveReport?.missing ?? [])].map(m => <li key={m}>{m.startsWith("Choose the PreReq for VoE students") && liveReport
+              ? <button type="button" className="font-semibold text-primary-700 underline" data-testid="go-live-prereq-source" onClick={() => { const r = liveReport; setPrereqSourceFor({ courseId: r.courseId, code: courses.find(c => c.id === r.courseId)?.code ?? "" }); setLiveReport(null); }}>{m}</button> : m}</li>)}
           </ul>
         </>}
     </Modal>
+    {prereqSourceFor ? <PrereqSourceDrawer courseId={prereqSourceFor.courseId} courseCode={prereqSourceFor.code} onClose={() => setPrereqSourceFor(null)} onSaved={() => { const r = prereqSourceFor; setPrereqSourceFor(null); void finishGoLive(r.courseId); }} /> : null}
     {opening ? <div className="modal-backdrop-in fixed inset-0 z-[200] flex cursor-wait items-center justify-center bg-black/40 backdrop-blur-sm" role="alertdialog" aria-modal="true" aria-busy="true" aria-label={opening}
       onClickCapture={(e) => { e.stopPropagation(); e.preventDefault(); }} onKeyDownCapture={(e) => { e.stopPropagation(); e.preventDefault(); }}>
       <div className="modal-in w-[min(92vw,26rem)] rounded-2xl bg-white p-5 text-center shadow-2xl">

@@ -4,7 +4,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- Staff enrolment v2 (hr schema): phone normalisation, public apply, token links (hash only, expiry, replace, revoke, read-only
 -- after submit), documents and review, re-upload, offer and signature, activation (new login or existing login), My HR,
 -- rejection, retention, email outbox, privileges and the status log. Fixtures only; rolled back. Run: npx supabase test db
-select plan(719);
+select plan(729);
 
 -- ---------------------------------------------------------------- phone normalisation (same vectors as scripts/test-staff-registration.ts)
 select is(hr.phone_e164('+61 412 345 678'), '+61412345678', 'e164 with spaces');
@@ -1372,6 +1372,35 @@ select is((select extracted from hr.staff_documents where profile_id = pg_temp.v
 insert into public.cms_courses(id, slug, code, name) values ('zz-tm-course3', 'zz-tm-course3', 'ZZM30003', 'ZZ Matrix course three');
 insert into public.cms_course_units(id, course_id, code, name, unit_type, is_active) values ('zz-tm-u8', 'zz-tm-course3', 'ZZMTTA001', 'Core one', 'core', true);
 select is((select status from public.course_trainers where course_id = 'zz-tm-course3' and staff_id = pg_temp.v('tm')), 'confirmed', 'TRAINER-MATRIX: a new course whose core units the matrix covers is added');
+
+-- TRAINER-QUALS-TGA (owner 2026-12-21): every code on a staff certificate is looked up on training.gov.au (pg_net) and listed with its title.
+reset role;
+insert into storage.objects(bucket_id, name) values ('staff-documents', pg_temp.v('tm') || '/academic/tq.pdf');
+select pg_temp.checked_uploads();
+insert into hr.staff_documents(application_id, profile_id, category, storage_path, filename, mime_type, file_size)
+ select a.id, a.profile_id, 'Academic', a.profile_id || '/academic/tq.pdf', 'tq.pdf', 'application/pdf', 10 from hr.staff_applications a where a.profile_id = pg_temp.v('tm');
+delete from public.tga_components where code in ('TAE40116', 'TAEASS401');
+delete from public.tga_component_requests where code in ('TAE40116', 'TAEASS401');
+select lives_ok($$select public.hr_staff_document_apply_extraction((select id from hr.staff_documents where profile_id = pg_temp.v('tm') and filename = 'tq.pdf'), 'done', '{"training_codes":"TAE40116, TAEASS401"}')$$, 'TRAINER-QUALS-TGA: a certificate reading is recorded');
+select is((select count(*)::int from public.tga_component_requests where code in ('TAE40116', 'TAEASS401')), 2, 'TRAINER-QUALS-TGA: each code on it is asked of training.gov.au when it is read');
+select is(public.tga_component_request(array['TAE40116']), 0, 'TRAINER-QUALS-TGA: a code already asked is not asked again at once');
+insert into net._http_response(id, status_code, content) values
+ ((select request_id from public.tga_component_requests where code = 'TAE40116'), 200,
+  '{"code":"TAE40116","title":"Certificate IV in Training and Assessment","type":"qualification","usageRecommendationLabel":"Superseded","dateSuperseded":"2022-11-18","mappingInformation":[{"code":"TAE40122","mapsToCode":"TAE40116","mappingRelation":"supersededBy","isEquivalent":true,"date":"2022-11-18"},{"code":"TAE40110","mapsToCode":"TAE40116","mappingRelation":"supersedes","isEquivalent":false,"date":"2016-04-01"}]}'),
+ ((select request_id from public.tga_component_requests where code = 'TAEASS401'), 404, 'not found');
+select is(public.tga_lookups_tick()->>'stored', '2', 'TRAINER-QUALS-TGA: the system tick stores the answers that arrived');
+select is((select title || '/' || status || '/' || superseded_by || '/' || superseded_by_equivalent::text from public.tga_components where code = 'TAE40116'),
+  'Certificate IV in Training and Assessment/Superseded/TAE40122/true', 'TRAINER-QUALS-TGA: title, status and the equivalent code that superseded it are kept');
+select is((select found from public.tga_components where code = 'TAEASS401'), false, 'TRAINER-QUALS-TGA: a code training.gov.au does not know is kept as not found');
+select is((select count(*)::int from public.tga_component_requests where code in ('TAE40116', 'TAEASS401')), 0, 'TRAINER-QUALS-TGA: answered lookups are cleared');
+set local role authenticated;
+set local request.jwt.claim.sub = 'a0000000-0000-0000-0000-000000000004';
+select is((select h->>'title' from jsonb_array_elements(public.staff_held_qualifications(pg_temp.v('tm'))->'held') h where h->>'code' = 'TAE40116'),
+  'Certificate IV in Training and Assessment', 'TRAINER-QUALS-TGA: Employee › Courses lists the qualification with its training.gov.au title');
+select is(public.staff_tga_refresh(pg_temp.v('tm'))->>'pending', '0', 'TRAINER-QUALS-TGA: nothing waits once every code is answered');
+set local request.jwt.claim.sub = 'a0000000-0000-0000-0000-000000000006';
+select throws_ok($$select public.staff_tga_refresh(pg_temp.v('tm'))$$, '42501', null, 'TRAINER-QUALS-TGA: only Admins and RTO Managers refresh the lookups');
+reset role;
 
 select * from finish();
 rollback;

@@ -25,6 +25,7 @@ import PaySetupCard from "@/pages/admin/components/hrms/PaySetupCard";
 import StaffStatusPick from "@/pages/admin/components/hrms/StaffStatusPick";
 import { staffCoursesGet, staffCoursesSet, forgetCourseTrainers, useHeldQualifications, heldStatusText, type HeldCode } from "@/pages/admin/lib/courseTrainers";
 import { CoursesMultiSelect } from "@/pages/admin/lib/courseTrainersUi";
+import StaffCoursesCard from "@/pages/admin/components/hrms/StaffCoursesCard";
 import { rto, type RtoCourse } from "@/pages/admin/lib/rto";
 import BankDetailsCard from "@/pages/admin/components/hrms/BankDetailsCard";
 import { formatPhone } from "../../../supabase/functions/_shared/validation/phone";
@@ -473,6 +474,8 @@ function StaffOnboardingDetailScreen() {
           </ul>
         </div></Card>
       ) : null}
+      {/* // rule-policy: technical trainer-drawer-courses 2026-12-21 owner (TRAINER-DRAWER-COURSES, "Add on employees plz"): a trainer's courses and training.gov.au qualifications, as Employee › Courses; display only, no configurable value. */}
+      {(activeRole ?? application.requested_role) === "trainer" ? <div className="mt-6"><StaffCoursesCard profileId={profile.id} onSaved={(m) => { setNotice(m); setError(""); }} /></div> : null}
       </>) : null}
 
       {tab === "documents" ? (<>

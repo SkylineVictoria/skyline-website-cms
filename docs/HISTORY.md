@@ -5,6 +5,11 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 
+## 2026-12-21 TRAINER-DRAWER-COURSES (frontend)
+- Owner: "when we click on trainer name also we can see it too cources", "Add on employees plz", "I don't see on masood". The Courses card (courses they teach, qualifications held with their training.gov.au name and status, trainer matrix check) now also shows in the Employee drawer of a trainer still onboarding (Details tab) and as a "Courses & qualifications" tab of the trainer drawer on Resources › Trainers. Active employees already had it on Details.
+- Checks: type-check, lint, build, rules gate PASS. Browser e2e NOT RUN.
+- rules-register: none display only (the card and its rules exist: TRAINER-QUALS-TGA, COURSE-TRAINERS)
+
 ## 2026-12-21 TRAINER-QUALS-TGA + verified ticks removed (migration 20261222050000)
 - Released (owner "Yes"; screenshot "I still see admin verification and also course I don't see plz check tsa", then "check against tsa and add all which he has"): commit A 3dec274 (migration applied on hosted after a rolled-back probe, history row recorded; hr_staff_registration +10 cases, 728/729 on the lab, 316 known; rules), commit B (frontend).
 - The database looks every code on a staff certificate / USI transcript up on training.gov.au itself (pg_net, public API, read only): when the document is read, on the system tick (task tga-lookups, every 5 minutes) and when Employee › Courses opens. Answers kept 30 days (not found: 1 day) in public.tga_components. On apply 18 codes were asked and all answered (e.g. TAE40116 Certificate IV in Training and Assessment, Superseded by TAE40122, equivalent; CPC30220 Certificate III in Carpentry, Superseded by CPC30326).

@@ -182,6 +182,7 @@ do $patch$
 declare d text;
 begin
  d := pg_get_functiondef('public.staff_held_qualifications(uuid)'::regprocedure);
+-- rule-policy: technical trainer-quals-tga 2026-12-21 owner (TRAINER-QUALS-TGA): adds the training.gov.au list to Employee › Courses; display only, no configurable value.
  d := pg_temp.tq_patch(d, $o$    'tae', hr.staff_tae_code(v_codes),$o$, $o$    -- TRAINER-QUALS-TGA: every code on their documents, with its training.gov.au title and status
     'held', coalesce((select jsonb_agg(jsonb_build_object('code', h.c, 'found', t.found, 'kind', t.kind, 'title', t.title, 'status', t.status,
         'supersededBy', t.superseded_by, 'equivalent', t.superseded_by_equivalent,

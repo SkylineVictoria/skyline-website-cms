@@ -5,6 +5,15 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 
+## 2026-12-21 TRAINER-NO-COURSE-NEEDED + held qualifications as tables (migration 20261222060000)
+- Owner: "Make him active plz don't wait for admin remove that confirm plz", "We don't need cources activated on slit just need to grab what he has plz", "Show properly which cources and which unitw".
+- Commit A 289d638: migration applied on hosted after a rolled-back probe, history row recorded: activation, reactivation and employee save no longer refuse a trainer without a Skyline course (the "This trainer has no courses yet" refusal removed from the three functions). Classes still take only a course's linked trainers (COURSE-TRAINERS-ONLY). continuous_enrolment.sql course-trainers-only cases rewritten: lab 782/800 (585, on the known list, now passes).
+- Commit B (frontend): course pick optional on Activate, Reactivate and Add employee; the Courses card shows what they hold as two open tables, Courses / qualifications and Units, each with code, name and training.gov.au status.
+- Activation itself (login and sign-in email) is still the Activate button: an Admin presses it; nothing else holds it now.
+- Checks: type-check, lint, build, rules and AVETMISS gates PASS. Browser e2e NOT RUN.
+- Rules: added TRAINER-NO-COURSE-NEEDED.
+- rules-register: TRAINER-NO-COURSE-NEEDED
+
 ## 2026-12-21 TRAINER-DRAWER-COURSES (frontend)
 - Owner: "when we click on trainer name also we can see it too cources", "Add on employees plz", "I don't see on masood". The Courses card (courses they teach, qualifications held with their training.gov.au name and status, trainer matrix check) now also shows in the Employee drawer of a trainer still onboarding (Details tab) and as a "Courses & qualifications" tab of the trainer drawer on Resources › Trainers. Active employees already had it on Details.
 - Checks: type-check, lint, build, rules gate PASS. Browser e2e NOT RUN.

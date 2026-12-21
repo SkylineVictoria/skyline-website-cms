@@ -198,13 +198,13 @@ function StaffOnboardingDetailScreen() {
       case "revoke_link": return staffAdminActions.revokeLink(pid);
       case "withdraw_offer": return staffAdminActions.withdrawOffer(pid, note.trim());
       case "activate":
-        if (needsCourses) { await staffCoursesSet(pid, actCourses, "onboarding"); forgetCourseTrainers(); }
+        if (needsCourses && actCourses.length) { await staffCoursesSet(pid, actCourses, "onboarding"); forgetCourseTrainers(); }
         return staffAdminActions.activate(pid, role, joiningDate, confirmAdmin);
       case "resend_activation": return staffAdminActions.resendActivation(pid);
       case "reject": return staffAdminActions.reject(pid, note.trim(), notify);
       case "deactivate": return adminDeactivateStaff(pid, note.trim());
       case "reactivate":
-        if (needsCourses) { await staffCoursesSet(pid, actCourses, "manual"); forgetCourseTrainers(); }
+        if (needsCourses && actCourses.length) { await staffCoursesSet(pid, actCourses, "manual"); forgetCourseTrainers(); }
         return adminReactivateStaff(pid, note.trim());
       case "reopen": return adminReopenStaff(pid, note.trim());
       default: return null;
@@ -219,7 +219,7 @@ function StaffOnboardingDetailScreen() {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(joiningDate)) { setDialogError("Enter the joining date."); return; }
       if (role === "admin" && !confirmAdmin) { setDialogError("Tick the box to confirm this person should become an Admin."); return; }
     }
-    if (needsCourses && !actCourses.length) { setDialogError("Pick the courses this trainer teaches."); return; }
+    // TRAINER-NO-COURSE-NEEDED (owner 2026-12-21): courses are optional at activation; what they hold comes from their certificates.
     // Status check: refuse if someone else changed this person since the page was loaded (the server checks again).
     const fresh = await adminStaffDetail(detail.profile.id).catch(() => null);
     if (fresh && fresh.profile.status !== detail.profile.status) {
@@ -689,7 +689,7 @@ function StaffOnboardingDetailScreen() {
                 ) : <p className="text-xs text-foreground-600">A Trainer gets My HR but no admin console access.</p>}
               </>
             ) : null}
-            {needsCourses ? <Field label="Courses they teach" required>
+            {needsCourses ? <Field label="Skyline courses they teach (optional)">
               <div data-testid="staff-activate-courses">
                 <p className="mb-1.5 text-xs text-foreground-600">A trainer can only be put on the batches and classes of these courses (CoE, VoE, PreReq and catch-up).</p>
                 <CoursesMultiSelect courses={courseList} value={actCourses} onChange={setActCourses} />

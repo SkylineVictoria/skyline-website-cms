@@ -1,14 +1,16 @@
-// INDUCTIONS-PAGE (owner 2026-12-18): LMS › Inductions. Every induction session (the last 100). A row opens the session in a drawer over
+// INDUCTIONS-PAGE (owner 2026-12-18): LMS › Inductions. Every induction session. A row opens the session in a drawer over
 // this screen (?open=<session>). Running sessions, the QR flow and creating sessions stay in Students › Induction (in person only).
 // INDUCTION-MOVE (owner 2026-12-21): the list is grouped Today / Upcoming / Past with search, a date range and "attended / expected" per row;
 // the drawer has the status, date and time on one line, who created it, a ⋯ menu (Edit session: only before it starts and while no student
 // has completed it; Delete session: only while it has no students), tiles Expected / Attended / Did not join, and each student with Change
 // date (moves the student, never the session), View induction PDF and Open student. All times are Melbourne time, 12-hour.
+// INDUCTION-SESSIONS-PAGE (owner 2026-12-21): the sessions are read a page at a time (induction_sessions_page): Today and Upcoming in full,
+// Past 25 at a time with Load more; search and the date range run in the database, so any session can be found.
 // rule-policy: technical inductions-page 2026-12-21 owner (INDUCTION-MOVE): layout and wording only; every rule is checked by the database.
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useDataChanged } from "@/lib/liveData";
-import { auDate, inductionOverview, inductionSessionLive, type InductionOverviewData, type PastSession } from "@/lib/induction";
+import { auDate, inductionSessionLive, inductionSessionsPage, type SessionsPageRow } from "@/lib/induction";
 import { creatorLabel, dateTimeOf, hhmmOf, isoDay, sessionName, time12 } from "@/lib/inductionSession";
 import { deleteInductionSession, type MemberState, type SessionCounts } from "@/lib/inductionMove";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -18,7 +20,9 @@ import InductionDatesSection from "@/components/shared/induction/InductionDatesS
 import ChangeInductionDate from "@/components/shared/induction/ChangeInductionDate";
 import { useToast } from "@/pages/admin/components/toastContext";
 
-type ListSession = PastSession & Partial<SessionCounts> & { backdated?: boolean };
+type ListSession = Omit<SessionsPageRow, keyof SessionCounts> & Partial<SessionCounts>;
+const PAGE = 25;
+interface ListState { current: ListSession[]; past: ListSession[]; more: boolean; total: number; today: string }
 type Status = "scheduled" | "running" | "finished";
 const statusOf = (s: { planned?: boolean; open: boolean }): Status => (s.planned ? "scheduled" : s.open ? "running" : "finished");
 const STATUS: Record<Status, { label: string; cls: string; icon: string }> = {
@@ -48,33 +52,64 @@ function StatusPill({ s }: { s: { planned?: boolean; open: boolean; backdated?: 
 }
 
 export default function InductionsPage() {
-  const [data, setData] = useState<InductionOverviewData | null>(null);
+  const [list, setList] = useState<ListState | null>(null);
   const [error, setError] = useState("");
   const [params, setParams] = useSearchParams();
   const [q, setQ] = useState("");
+  const [needle, setNeedle] = useState("");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
+  const [more, setMore] = useState(false);
+  const [extra, setExtra] = useState<ListSession | null>(null);
   const openId = params.get("open");
-  const load = useCallback(async () => {
-    try { setData(await inductionOverview()); setError(""); } catch (e) { setError(errorText(e)); }
-  }, []);
-  useEffect(() => { void load(); }, [load]);
-  useDataChanged(load);
+  useEffect(() => { const h = window.setTimeout(() => setNeedle(q.trim()), 300); return () => window.clearTimeout(h); }, [q]);
+  const filters = useMemo(() => ({ q: needle, from, to }), [needle, from, to]);
+  const shownPast = useRef(PAGE);
+  const ask = useRef(0);
+  // a new search starts from the first page; a data change reads again the rows already shown (no jump back to page one)
+  const load = useCallback(async (keep: boolean) => {
+    const n = ++ask.current;
+    try {
+      const [c, p] = await Promise.all([inductionSessionsPage({ scope: "current", ...filters, limit: 200 }),
+        inductionSessionsPage({ scope: "past", ...filters, limit: keep ? Math.min(Math.max(shownPast.current, PAGE), 200) : PAGE })]);
+      if (n !== ask.current) return;
+      if (!keep) shownPast.current = PAGE;
+      setList({ current: c.sessions, past: p.sessions, more: p.more, total: p.total ?? p.sessions.length, today: c.today }); setError("");
+    } catch (e) { if (n === ask.current) setError(errorText(e)); }
+  }, [filters]);
+  useEffect(() => { void load(false); }, [load]);
+  useDataChanged(useCallback(() => load(true), [load]));
+  const loadMore = async () => {
+    const last = list?.past[list.past.length - 1];
+    if (!last) return;
+    setMore(true);
+    const n = ask.current;
+    try {
+      const p = await inductionSessionsPage({ scope: "past", ...filters, after: { startsAt: last.startsAt, id: last.id }, limit: PAGE });
+      if (n !== ask.current) return;
+      setList((l) => l ? { ...l, past: [...l.past, ...p.sessions.filter((s) => !l.past.some((x) => x.id === s.id))], more: p.more, total: p.total ?? l.total } : l);
+      shownPast.current += p.sessions.length;
+    } catch (e) { setError(errorText(e)); } finally { setMore(false); }
+  };
   const open = (id: string | null) => setParams((p) => { const n = new URLSearchParams(p); if (id) n.set("open", id); else n.delete("open"); return n; });
-  const sessions = useMemo(() => (data?.sessions ?? []) as ListSession[], [data]);
-  const current = sessions.find((s) => s.id === openId) ?? null;
-  const today = isoDay(new Date());
-  const shown = useMemo(() => {
-    const needle = q.trim().toLowerCase();
-    return sessions.filter((s) => (!needle || `${sessionName(s)} ${s.startedBy} ${auDate(s.day)}`.toLowerCase().includes(needle))
-      && (!from || s.day >= from) && (!to || s.day <= to));
-  }, [sessions, q, from, to]);
-  const groups: { key: string; title: string; rows: ListSession[] }[] = [
-    { key: "today", title: "Today", rows: shown.filter((s) => s.day === today) },
-    { key: "upcoming", title: "Upcoming", rows: shown.filter((s) => s.day > today).sort((a, b) => a.startsAt.localeCompare(b.startsAt)) },
-    { key: "past", title: "Past", rows: shown.filter((s) => s.day < today) },
-  ];
+  const listed = useMemo(() => [...(list?.current ?? []), ...(list?.past ?? [])], [list]);
+  const inList = listed.find((s) => s.id === openId) ?? null;
+  // a session opened by its address that is not on the pages read yet (an older one) is read on its own
+  useEffect(() => {
+    if (!openId || inList) { setExtra(null); return; }
+    let live = true;
+    inductionSessionLive(openId).then((d) => { if (live) setExtra(d.session as unknown as ListSession); }, (e) => { if (live) setError(errorText(e)); });
+    return () => { live = false; };
+  }, [openId, inList]);
+  const current = inList ?? (extra?.id === openId ? extra : null);
+  const today = list?.today ?? "";
+  const groups: { key: string; title: string; rows: ListSession[]; count: number }[] = [
+    { key: "today", title: "Today", rows: (list?.current ?? []).filter((s) => s.day === today), count: 0 },
+    { key: "upcoming", title: "Upcoming", rows: (list?.current ?? []).filter((s) => s.day > today), count: 0 },
+    { key: "past", title: "Past", rows: list?.past ?? [], count: list?.total ?? 0 },
+  ].map((g) => ({ ...g, count: g.key === "past" ? g.count : g.rows.length }));
   const filtered = Boolean(q.trim() || from || to);
+  const nothing = !!list && !listed.length;
 
   return <div className="space-y-5" data-testid="inductions-page">
     <div className="flex flex-wrap items-end justify-between gap-3">
@@ -96,14 +131,14 @@ export default function InductionsPage() {
       {filtered ? <button type="button" className="pb-1.5 text-sm font-semibold text-primary-700 hover:underline" onClick={() => { setQ(""); setFrom(""); setTo(""); }}>Clear</button> : null}
     </div>
     {error ? <p role="alert" className="rounded-md border border-red-200 bg-red-50 p-2 text-sm text-red-700">{error}</p> : null}
-    {!data && !error ? <div className="space-y-2" aria-busy="true" data-testid="inductions-loading">{[0, 1, 2, 3].map((n) => <div key={n} className="h-16 animate-pulse rounded-xl bg-background-100" />)}</div> : null}
-    {data && !shown.length ? <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed border-background-300 bg-white px-4 py-12 text-center" data-testid="inductions-empty">
+    {!list && !error ? <div className="space-y-2" aria-busy="true" data-testid="inductions-loading">{[0, 1, 2, 3].map((n) => <div key={n} className="h-16 animate-pulse rounded-xl bg-background-100" />)}</div> : null}
+    {nothing ? <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed border-background-300 bg-white px-4 py-12 text-center" data-testid="inductions-empty">
       <span className="flex h-12 w-12 items-center justify-center rounded-full bg-primary-50 text-2xl text-primary-600"><i className="ri-group-line" aria-hidden="true" /></span>
       <p className="font-semibold text-foreground-900">{filtered ? "No sessions match" : "No induction sessions yet"}</p>
       <p className="max-w-sm text-sm text-foreground-600">{filtered ? "Try another search or date range." : "Create a session from Run or create a session, then tick the students Awaiting induction."}</p>
     </div> : null}
-    {data ? groups.filter((g) => g.rows.length).map((g) => <section key={g.key} data-testid={`inductions-group-${g.key}`}>
-      <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-foreground-500">{g.title} <span className="text-foreground-400">· {g.rows.length}</span></h2>
+    {list ? groups.filter((g) => g.rows.length).map((g) => <section key={g.key} data-testid={`inductions-group-${g.key}`}>
+      <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-foreground-500">{g.title} <span className="text-foreground-400">· {g.count}</span></h2>
       <ul className="divide-y divide-background-100 overflow-hidden rounded-xl border border-background-200 bg-white" data-testid="inductions-table">
         {g.rows.map((s) => <li key={s.id}>
           <button type="button" onClick={() => open(s.id)} data-testid="inductions-row" data-session={s.id} data-status={statusOf(s)}
@@ -113,13 +148,18 @@ export default function InductionsPage() {
             <span className="whitespace-nowrap text-foreground-700 tabular-nums">{auDate(s.day)} · {time12(s.startsAt)} – {time12(s.endsAt)}</span>
             <StatusPill s={s} />
             <span className="whitespace-nowrap text-foreground-700 tabular-nums sm:text-right" data-testid="inductions-row-count">
-              <b className="text-foreground-900">{s.attended ?? 0}</b> / {s.expectedCount ?? s.students} attended</span>
+              <b className="text-foreground-900">{s.attended ?? 0}</b> / {s.expectedCount ?? 0} attended</span>
           </button>
         </li>)}
       </ul>
+      {g.key === "past" && list.more ? <div className="mt-3 flex flex-wrap items-center justify-center gap-3 text-sm text-foreground-600">
+        <span data-testid="inductions-past-shown">Showing {g.rows.length} of {g.count}</span>
+        <button type="button" onClick={() => void loadMore()} disabled={more} className={`${BTN} border-background-300 bg-white text-foreground-800 hover:bg-background-50`} data-testid="inductions-load-more">
+          <i className={more ? "ri-loader-4-line animate-spin" : "ri-arrow-down-line"} aria-hidden="true" />{more ? "Loading…" : "Load more"}</button>
+      </div> : null}
     </section>) : null}
     {current ? <Drawer title={sessionName(current)} onClose={() => open(null)} testId="induction-session-drawer">
-      <SessionDetail key={current.id} session={current} onChanged={() => void load()} onDeleted={() => { open(null); void load(); }} />
+      <SessionDetail key={current.id} session={current} onChanged={() => void load(true)} onDeleted={() => { open(null); void load(true); }} />
     </Drawer> : null}
   </div>;
 }

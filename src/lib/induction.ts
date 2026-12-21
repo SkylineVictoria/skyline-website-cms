@@ -82,6 +82,12 @@ export interface AwaitingRow { applicationId: string; reference: string | null; 
 export interface PastSession extends InductionSession { students: number; notPresent: number; confirmed: { applicationId: string; name: string | null; reference: string | null; studentId: string | null; confirmedAt: string; confirmedBy: string | null; documentId: string | null }[] }
 export interface InductionOverviewData { canRun: boolean; me?: import("./inductionPdf").InductionWitness | null; switchView?: boolean; awaiting: AwaitingRow[]; sessions: PastSession[] }
 export const inductionOverview = () => rpc<InductionOverviewData>("induction_overview");
+/** INDUCTION-SESSIONS-PAGE: LMS › Inductions reads its sessions a page at a time ('current' = today and later; 'past' = 25 at a time, newest first). */
+export interface SessionsPageRow extends InductionSession { day: string; backdated?: boolean; expectedCount: number; attended: number; didNotJoin: number }
+export interface SessionsPage { sessions: SessionsPageRow[]; more: boolean; total: number | null; today: string }
+export const inductionSessionsPage = (args: { scope: "current" | "past"; q?: string; from?: string; to?: string; after?: { startsAt: string; id: string } | null; limit?: number }) =>
+  rpc<SessionsPage>("induction_sessions_page", { p_scope: args.scope, p_q: args.q || null, p_from: args.from || null, p_to: args.to || null,
+    p_after: args.after ?? null, p_limit: args.limit ?? 25 });
 export const inductionDocument = (documentId: string) => rpc<{ id: string; title: string; fileName: string | null; mimeType: string; applicationId: string; content: string }>("induction_document", { p_document: documentId });
 export interface InductionStatusEntry { applicationId: string; reference: string | null; status: string; state: "awaiting" | "signed" | "inducted" | null; inductedOn: string | null; by: string | null; campus: string | null; room: string | null; method: string | null; signedAt: string | null; canDevice: boolean; canConfirm: boolean; note: string | null }
 export const inductionStatus = (args: { applicationId?: string; studentId?: string }) =>

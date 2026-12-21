@@ -1714,6 +1714,21 @@ test("Students › Induction: capsule for Awaiting induction (listed first), dra
   await expect(sd).toHaveCount(0);
   expect(sql(`select count(*)::text from public.induction_sessions where id = '${session}'`)).toBe("0");
   await shot(page, "inductions-session-deleted");
+  // INDUCTION-SESSIONS-PAGE: past sessions come 25 at a time (Load more); search runs in the database and finds an older one
+  const pageTag = String(Date.now()).slice(-6);
+  sql(`insert into public.induction_sessions(starts_at, ends_at, ended_at, started_by, started_by_name, name)
+    select now() - (n || ' days')::interval, now() - (n || ' days')::interval + interval '1 hour', now() - (n || ' days')::interval + interval '1 hour',
+           (select started_by from public.induction_sessions limit 1), 'E2E Admin (Admin)', 'ZZ page ${pageTag} ' || n from generate_series(40, 69) n`);
+  await page.reload(); // rows written by SQL behind the page: read the page again
+  await expect(page.getByTestId("inductions-load-more")).toBeVisible({ timeout: 30_000 });
+  const pastRows = page.getByTestId("inductions-group-past").getByTestId("inductions-row");
+  await expect(pastRows).toHaveCount(25);
+  await page.getByTestId("inductions-load-more").click();
+  await expect.poll(() => pastRows.count()).toBeGreaterThan(25);
+  await shot(page, "inductions-load-more");
+  await page.getByTestId("inductions-search").fill(`ZZ page ${pageTag} 69`);
+  await expect(pastRows).toHaveCount(1, { timeout: 15_000 });
+  await expect(pastRows.first()).toContainText(`ZZ page ${pageTag} 69`);
 });
 
 // MESSAGE-OVER-DRAWER (owner 2026-12-16): Message on the student drawer opens Messages as a drawer stacked on top; the student stays in the

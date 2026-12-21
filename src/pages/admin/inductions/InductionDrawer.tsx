@@ -216,7 +216,8 @@ export default function InductionDrawer() {
       </section>
 
       <section className={CARD}>
-        <h2 className="font-heading text-base font-semibold">Past sessions</h2>
+        <div className="flex flex-wrap items-baseline justify-between gap-2"><h2 className="font-heading text-base font-semibold">Past sessions</h2>
+          <Link to="/admin/lms/inductions" className="text-sm font-semibold text-primary-700 hover:underline" data-testid="induction-past-all">The 10 latest · all sessions in Inductions</Link></div>
         {!pastSessions.length ? <p className="mt-2 text-sm text-foreground-600">No sessions yet.</p>
           : <ul className="mt-2 divide-y divide-background-100" data-testid="induction-past">{pastSessions.map((s) => <li key={s.id} className="py-2 text-sm">
             <p><b>{sessionName(s)}</b> · {auDate(s.day)} · {time12(s.startsAt)} – {time12(s.endedAt ?? s.endsAt)} · run by {s.startedBy} · {s.confirmed.length} confirmed{s.notPresent ? `, ${s.notPresent} not present` : ""}</p>

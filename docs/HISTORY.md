@@ -5,6 +5,13 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 
+## 2026-12-21 INDUCTION-SESSIONS-PAGE (Inductions list read a page at a time)
+- Owner: "Do we have pagination for the sessions because showing too much records will cause a lot of load" / "Go ahead". Before: the page read the newest 100 sessions in one call and searched them in the browser, so older sessions fell off the list and could not be found.
+- Migration 20261221110000_induction_sessions_page.sql: induction_sessions_page(scope, search, from, to, after, limit): Today and later in full (earliest first, at most 200), Past newest first 25 at a time (keyset on start time + id) with the number that match; search (name, the automatic name, who created it, DD/MM/YYYY) and the date range run in the database; counts only for the rows returned. Index induction_sessions(starts_at desc, id desc). induction_overview (Students › Induction) now sends the running / scheduled sessions plus the 10 latest past ones (was 100) and no counts; that screen links to Inductions for the rest.
+- Frontend: InductionsPage reads pages (search waits 300 ms after typing), "Showing n of m" + Load more under Past; a data change reads again the rows already shown; a session opened by its address that is not on the pages read yet is read on its own.
+- rules-register: none display only (paging of a list; no rule changes)
+- Tests: fresh lab (1197 migrations), every suite as in the INDUCTION-MOVE entry below; qualification_brief 268/270 (8 new INDUCTION-SESSIONS-PAGE cases pass; 135, 136 known). Lab e2e "Students › Induction: capsule…" passes, now also 30 old sessions: 25 shown, Load more shows the rest, search finds the oldest. Hosted rolled-back probe: see the apply line.
+
 ## 2026-12-21 INDUCTION-MOVE + Inductions page redesign (Add qualification not built: decisions pending)
 - Owner: "Changing a student's induction date moves the student, not the session"; backdating is the main use; fix the 21/12 vs 20 Dec off-by-one; redesign LMS › Inductions; and "Add qualification" for existing students.
 - Off-by-one: the screens read and entered induction dates / times in the computer's own time zone (a session at 12:27 AM 21 Dec Melbourne showed as 20 Dec elsewhere). src/lib/inductionSession.ts now works in Australia/Melbourne whatever the computer's zone (time12, isoDay, dateTimeOf, the automatic session name, the defaults); scripts/test-induction-session.ts runs the same in two zones.

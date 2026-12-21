@@ -19,6 +19,8 @@ import InductionDialog, { type InductionDevice } from "@/pages/agency/components
 import InductionTemplateDrawer from "@/components/shared/induction/InductionTemplateDrawer";
 import InductionDatesSection from "@/components/shared/induction/InductionDatesSection";
 import DatePicker from "@/components/ui/DatePicker";
+import ChangeInductionDate from "@/components/shared/induction/ChangeInductionDate";
+import { time12 } from "@/lib/inductionSession";
 
 const INPUT = "w-full rounded-md border border-background-300 bg-white px-2.5 py-1.5 text-sm";
 const LABEL = "mb-1 block text-xs font-medium text-foreground-600";
@@ -37,6 +39,8 @@ export default function InductionPanel({ applicationId, onChanged, datesOpen }: 
   const [devicePick, setDevicePick] = useState(false);
   const [device, setDevice] = useState<InductionDevice | null>(null);
   const [confirming, setConfirming] = useState<{ witnessed: boolean } | null>(null);
+  // INDUCTION-MOVE (owner 2026-12-21): Change date moves the student to a session on the new date (the same panel as the session drawer)
+  const [moving, setMoving] = useState(false);
   // INDUCTION-WITNESS-ROLES: the witness is the signed-in Admin / RTO Manager / staff member, with their role (from the server)
   const staffName = form?.me?.label || "Staff";
 
@@ -86,7 +90,7 @@ export default function InductionPanel({ applicationId, onChanged, datesOpen }: 
               {form.inducted ? <><b>Inducted {auDate(form.inducted.on)} by {witnessLabel(form.inducted.witness, form.inducted.witnessRole) || form.inducted.by || "staff"}{form.inducted.campus ? ` (${form.inducted.campus})` : ""}</b>.
                   {form.inducted.witness ? ` ${inPersonLine({ campus: form.inducted.campus, room: form.inducted.room, witness: witnessLabel(form.inducted.witness, form.inducted.witnessRole), date: form.inducted.on })}.` : ""}
                   {sub ? <> Signed by <b>{sub.signerName}</b> on {auDate(sub.signedOn)}, form version {sub.templateVersion}{sub.method === "device" ? " (on a staff device)" : ""}.</> : " Not signed online."}</>
-                : sub ? <><b>Signed, awaiting staff confirmation.</b> Signed by {sub.signerName} on {auDate(sub.signedOn)} ({new Date(sub.signedAt).toLocaleTimeString("en-AU", { hour: "2-digit", minute: "2-digit" })})
+                : sub ? <><b>Signed, awaiting staff confirmation.</b> Signed by {sub.signerName} on {auDate(sub.signedOn)} ({time12(sub.signedAt)})
                   {form.session ? `, induction session of ${auDate(form.session.day)}${form.session.open ? " (still open: confirm at the end of that session)" : ""}` : ""}.</>
                 : awaiting ? <><b>Awaiting induction.</b> The student completes it on campus at an induction session (Students › Inductions).</>
                 : <>No induction yet (the application is {form.statusLabel}).</>}
@@ -94,6 +98,9 @@ export default function InductionPanel({ applicationId, onChanged, datesOpen }: 
             {awaiting && !form.qualificationReady ? <p className="mt-1 text-xs text-amber-800">The student has no Qualification yet, so they cannot sign: place them first.</p> : null}
           </div>
           <div className="flex flex-wrap gap-2">
+            {(form.me?.role ?? "").split(", ").includes("Admin") && (form.inducted || sub || form.status === "awaiting_induction") ? <button type="button"
+                className={`${BTN} border-background-300 bg-white text-foreground-800 hover:bg-background-100`} disabled={!!busy} aria-expanded={moving}
+                onClick={() => setMoving((m) => !m)} data-testid="induction-change-date"><i className="ri-calendar-2-line" aria-hidden="true" />Change date</button> : null}
             {awaiting && form.canDevice ? <button type="button" className={`${BTN} border-primary-600 bg-primary-600 text-white`} disabled={!!busy} data-testid="induction-device-start"
                 onClick={() => setDevicePick(true)}><i className="ri-tablet-line" aria-hidden="true" />Start induction on this device</button> : null}
             {form.pending && form.session && !form.session.open && !form.inducted ? <button type="button" className={`${BTN} border-primary-600 bg-primary-600 text-white`} disabled={!!busy}
@@ -104,6 +111,8 @@ export default function InductionPanel({ applicationId, onChanged, datesOpen }: 
         </div>
         {notice ? <p role="status" className="mt-2 rounded-md bg-green-50 px-3 py-2 text-sm text-green-800">{notice}</p> : null}
         {error ? <p role="alert" className="mt-2 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p> : null}
+        {moving ? <div className="mt-3"><ChangeInductionDate applicationId={form.applicationId} onCancel={() => setMoving(false)}
+          onDone={() => { setMoving(false); void load(); onChanged?.(); }} /></div> : null}
         {devicePick ? <div className="mt-3 space-y-3 rounded-md border border-background-300 bg-white p-3" data-testid="induction-device-pick">
           <p className="text-sm">The student completes their part on this screen while you are with them.</p>
           <div className="flex gap-2">

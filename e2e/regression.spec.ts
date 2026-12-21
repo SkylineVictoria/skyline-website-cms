@@ -1662,7 +1662,8 @@ test("Students › Induction: capsule for Awaiting induction (listed first), dra
   // with its students; the student's induction date is corrected there (a new stored copy of the form); an Admin moves the session (logged)
   await expect(page.locator('nav a[href$="/admin/lms/inductions"]')).toHaveCount(1);
   await page.goto("/admin/lms/inductions");
-  const srow = page.getByTestId("inductions-row").filter({ hasText: autoName });
+  const srow = page.locator(`[data-testid="inductions-row"][data-session="${session}"]`);
+  await expect(srow).toContainText(autoName);
   await expect(srow).toHaveAttribute("data-status", "finished");
   await expect(srow).toContainText(/\d{1,2}:\d{2} (AM|PM) – \d{1,2}:\d{2} (AM|PM)/);
   await shot(page, "inductions-page");
@@ -1670,7 +1671,8 @@ test("Students › Induction: capsule for Awaiting induction (listed first), dra
   await expect(page).toHaveURL(new RegExp(`/admin/lms/inductions\\?open=${session}`));
   const sd = page.getByTestId("induction-session-drawer");
   const stu = sd.getByTestId("induction-session-student").filter({ hasText: name });
-  await expect(stu).toHaveAttribute("data-status", "confirmed");
+  await expect(stu).toHaveAttribute("data-status", "attended");
+  await expect(sd.getByTestId("induction-tile-attended")).toContainText("1");
   await expect(stu.getByTestId("induction-session-form")).toBeVisible();
   await stu.getByTestId("induction-session-dates").click();
   const signedOn = stu.getByTestId("induction-date-signed_on");
@@ -1684,15 +1686,34 @@ test("Students › Induction: capsule for Awaiting induction (listed first), dra
     where e.application_id = s.application_id and d.kind = 'induction' and d.file_name like '%-r' || s.revision || '.pdf') from public.application_induction_submissions s where s.application_id = '${id}'`),
     "the new date, the next revision and its re-made stored copy of the form").toBe(`${yesterday}|2|1`);
   await shot(page, "inductions-student-date-edited");
-  await sd.getByTestId("induction-session-edit").click();
-  await sd.getByTestId("session-edit-day").fill(yesterday);
-  await expect(sd.getByTestId("session-edit-save")).toBeDisabled();
-  await expect(sd.getByTestId("session-edit-missing")).toContainText("reason");
-  await sd.getByTestId("session-edit-reason").fill("E2E held the day before");
-  await sd.getByTestId("session-edit-save").click();
-  await expect(sd.getByTestId("induction-session-changes")).toContainText("E2E held the day before");
-  expect(sql(`select (starts_at at time zone 'Australia/Melbourne')::date::text from public.induction_sessions where id = '${session}'`)).toBe(yesterday);
-  await shot(page, "inductions-session-moved");
+  // INDUCTION-MOVE (owner 2026-12-21): a session that has run keeps its date (Edit session greyed out); Change date moves the student to a
+  // session on the new date (made for it, Finished and backdated); the old session is left with No students and can then be deleted
+  await sd.getByTestId("induction-session-menu").click();
+  await expect(sd.getByTestId("induction-session-edit")).toBeDisabled();
+  await expect(sd.getByTestId("induction-session-delete")).toBeDisabled();
+  await sd.getByTestId("induction-session-menu").click();
+  await stu.getByTestId("induction-student-change-date").click();
+  const panel = stu.getByTestId("change-date-panel");
+  const earlier = sql(`select (public.course_intake_today() - 3)::text`);
+  await panel.getByTestId("change-date-day").fill(earlier);
+  await panel.getByTestId("change-date-start").fill("10:00");
+  await panel.getByTestId("change-date-end").fill("12:00");
+  await panel.getByTestId("change-date-new").locator("input").check(); // a session already that day (an earlier run) is preselected when it overlaps
+  await expect(panel.getByTestId("change-date-new")).toContainText("made as Finished");
+  await panel.getByTestId("change-date-reason").fill("E2E induction held three days earlier");
+  if (await panel.getByTestId("change-date-early").isVisible()) await panel.getByTestId("change-date-early-ok").check();
+  await shot(page, "inductions-change-date");
+  await panel.getByTestId("change-date-save").click();
+  await expect(sd.getByTestId("induction-session-empty")).toBeVisible({ timeout: 60_000 });
+  expect(sql(`select i.inducted_on::text || '|' || s.backdated || '|' || (s.ended_at is not null)::text || '|' || (s.id <> '${session}')::text
+    from public.application_inductions i join public.induction_sessions s on s.id = i.session_id where i.application_id = '${id}'`),
+    "the induction date moved with the student into a new, finished, backdated session").toBe(`${earlier}|true|true|true`);
+  expect(sql(`select (starts_at at time zone 'Australia/Melbourne')::date::text from public.induction_sessions where id = '${session}'`), "the old session keeps its date").not.toBe(earlier);
+  await sd.getByTestId("induction-session-menu").click();
+  await sd.getByTestId("induction-session-delete").click();
+  await expect(sd).toHaveCount(0);
+  expect(sql(`select count(*)::text from public.induction_sessions where id = '${session}'`)).toBe("0");
+  await shot(page, "inductions-session-deleted");
 });
 
 // MESSAGE-OVER-DRAWER (owner 2026-12-16): Message on the student drawer opens Messages as a drawer stacked on top; the student stays in the

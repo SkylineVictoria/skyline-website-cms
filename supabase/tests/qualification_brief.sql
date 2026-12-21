@@ -8,7 +8,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- on unit enrolments and attempts, and the portal view. The released placement path (auto at Enrolled) is kept; no student_type column
 -- or student_qualifications view (owner).
 -- Fixtures only; rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(270);
+select plan(277);
 -- USI-VERIFIED-PLACEMENT (20261207240000): these fixture students come through an application, so (as for a real student) the USI their
 -- record holds counts as verified by the USI Registry: each fixture application gets a valid application_usi row for that USI.
 create function pg_temp.fx_usi_valid() returns trigger language plpgsql as $fx$ begin
@@ -507,6 +507,34 @@ select is((select string_agg((x->>'applicationId') || ':' || (x->>'joined'), ','
   'b8000000-0000-0000-0000-000000000006:false,b8000000-0000-0000-0000-000000000010:false', 'EXPECTED the ticked students come with the session, none joined yet');
 select pg_temp.as_postgres();
 select is((select count(*)::int from public.induction_session_expected where session_id = pg_temp.v('s1')), 2, 'EXPECTED stored in the database with the session (any computer, the classroom screen)');
+-- INDUCTION-STUDENTS-TAB / INDUCTION-REMINDER (20261221210000): the Students tab lists the expected student with the session's date; Remind
+-- sends one email through the hub template, records it in the history, warns (never blocks) within 24 hours; admins only
+select pg_temp.as_user('a8000000-0000-0000-0000-000000000001');
+select is((select (x->>'dateKind') || '|' || (x->>'sessionId' = pg_temp.v('s1')::text)::text || '|' || (x->>'joined') || '|' || coalesce(x->>'lastRemindedAt', 'never')
+   from jsonb_array_elements(public.induction_awaiting_students()->'students') x where x->>'applicationId' = 'b8000000-0000-0000-0000-000000000006'),
+  'session|true|false|never', 'INDUCTION-STUDENTS-TAB a student expected in a session is listed with the session date, not joined, never reminded');
+select pg_temp.as_postgres();
+update public.enrollment_students set email = 'zz.qb.remind@example.test' where id = (select student_id from public.enrollment_applications where id = 'b8000000-0000-0000-0000-000000000006');
+select pg_temp.as_user('a8000000-0000-0000-0000-000000000001');
+select is((select (p->>'inSession') || '|' || (p->>'subject' like 'Reminder: your induction at %')::text || '|' || (p->>'body' like '%(Melbourne time)%')::text || '|' || (p->>'recent')
+   from (select public.induction_reminder_preview('b8000000-0000-0000-0000-000000000006') p) x),
+  'true|true|true|false', 'INDUCTION-REMINDER the preview is the hub template with the session''s Melbourne date and time');
+select lives_ok($$select public.induction_reminder_send('b8000000-0000-0000-0000-000000000006')$$, 'INDUCTION-REMINDER Remind sends');
+select pg_temp.as_postgres();
+select is((select count(*)::int from public.comm_messages m join public.notification_deliveries d on d.hub_message_id = m.id where m.template_key = 'induction_reminder' and m.channel = 'email' and d.application_id = 'b8000000-0000-0000-0000-000000000006') || '|'
+   || (select count(*)::int from public.notification_deliveries where application_id = 'b8000000-0000-0000-0000-000000000006' and hub_message_id is not null) || '|'
+   || (select count(*)::int from public.enrollment_application_status_history where application_id = 'b8000000-0000-0000-0000-000000000006' and action_key = 'induction_reminder'),
+  '1|1|1', 'INDUCTION-REMINDER exactly one email, in the hub and the delivery log, and one line in the student''s history');
+select pg_temp.as_user('a8000000-0000-0000-0000-000000000001');
+select is((public.induction_reminder_preview('b8000000-0000-0000-0000-000000000006')->>'recent'), 'true', 'INDUCTION-REMINDER a reminder in the last 24 hours is flagged (the screen warns)');
+select lives_ok($$select public.induction_reminder_send('b8000000-0000-0000-0000-000000000006')$$, 'INDUCTION-REMINDER ...but not blocked');
+select pg_temp.as_postgres();
+update public.cms_users set role = 'Editor' where id = 'qb-admin';
+select pg_temp.as_user('a8000000-0000-0000-0000-000000000001');
+select is(pg_temp.probe($$select public.induction_reminder_send('b8000000-0000-0000-0000-000000000006')$$),
+  'refused: Only administrators send messages from the Communication Hub.', 'INDUCTION-REMINDER only an Admin sends it');
+select pg_temp.as_postgres();
+update public.cms_users set role = 'Admin' where id = 'qb-admin';
 select pg_temp.as_user('a8000000-0000-0000-0000-000000000001');
 select is(pg_temp.probe(format($$select public.induction_session_update('%s', now() + interval '1 day', now() + interval '1 day 2 hours', 'ZZ move')$$, pg_temp.v('s1'))),
   'refused: This session has already started: its date and time stay. To correct one student''s induction date, use Change date on that student.', 'INDUCTIONS-PAGE a running session is not moved');

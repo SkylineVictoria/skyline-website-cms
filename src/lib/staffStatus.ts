@@ -175,7 +175,7 @@ export type StaffDocReview = ReviewState;
 // STAFF-OTHER-DOCS (owner 2026-12-21: "store them even if we didnt ask for"): "Other" keeps every file the person sends that is none of the above.
 export const STAFF_DOC_CATEGORIES: readonly StaffDocCategory[] = ["Passport", "Visa", "Driving Licence", "Void Cheque", "Academic", "Other", "English", "Health Insurance"];
 export const STAFF_DOC_LABEL: Record<StaffDocCategory, string> = {
-  Passport: "Passport", Visa: "Visa", English: "English test result", Academic: "Academic results", "Driving Licence": "Driving licence", "Health Insurance": "Health insurance", "Void Cheque": "Void cheque", Other: "Other documents",
+  Passport: "Passport", Visa: "Visa", English: "English test result", Academic: "Academic results", "Driving Licence": "Driving licence", "Health Insurance": "Health insurance", "Void Cheque": "Bank statement or bank details", Other: "Other documents",
 };
 /** Expiry date per type (hr.staff_doc_needs_expiry / hr.staff_doc_takes_expiry), set by Business Rules (hrms.staff_document_expiry_rules). */
 export const STAFF_DOC_EXPIRY: Record<StaffDocCategory, ExpiryRule> = {

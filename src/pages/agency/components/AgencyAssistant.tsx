@@ -7,6 +7,7 @@ import { ASSISTANT_SUGGESTIONS, parseAssistantIntent, type AssistantIntent } fro
 import { getDashboardStats, queryApplications, searchStudents, type ApplicationListRow, type StudentPick } from "@/pages/agency/lib/portalApplications";
 import { formatDate } from "@/pages/agency/lib/portalData";
 import { statusLabel, useStatusCatalog } from "@/pages/agency/lib/statusCatalog";
+import { isDraftStatus } from "@/lib/applicationStatuses";
 
 // AGENCY-ASSISTANT (owner 2026-12-11: "add chatbot in agency so agents can do their task with bot"): a chat drawer in the Agency
 // Portal. The agent types (or taps) what they need; the assistant answers from the portal's own reads with the agent's access and
@@ -25,7 +26,7 @@ export default function AgencyAssistant({ role }: { role: "agency_admin" | "agen
       <li key={r.id} className="rounded-md border border-background-200 bg-white px-2.5 py-1.5" data-testid="assistant-app">
         <span className="flex flex-wrap items-baseline justify-between gap-x-2">{bot.link(`/agency/applications/${r.id}`, r.studentName || r.reference || "Application")}
           <span className="text-[11px] text-foreground-500">{r.reference}</span></span>
-        <span className="block text-xs text-foreground-600">{statusLabel(catalog.application, r.status)}{r.status === "draft" ? ` · ${Math.round(r.completion)}% filled` : ""}
+        <span className="block text-xs text-foreground-600">{statusLabel(catalog.application, r.status)}{isDraftStatus(r.status) ? ` · ${Math.round(r.completion)}% filled` : ""}
           {r.courses[0] ? ` · ${r.courses[0].code}` : ""} · updated {formatDate(r.updatedAt)}</span>
       </li>))}</ul>
   );

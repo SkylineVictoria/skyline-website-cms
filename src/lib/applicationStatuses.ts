@@ -105,7 +105,13 @@ export const STATUS_DIALOG_KIND: Readonly<Record<string, "offer_letter" | "coe">
  * staff move to it). Still shown as a current status, in filters and badges; only left out of the "move to" choices.
  */
 // rule-policy: technical status-dialogs 2026-12-07 owner (STATUS-DIALOGS): Offer accepted is set only by the student or agent accepting the offer, never picked by staff; status keys only, no configurable value.
-export const STAFF_UNPICKABLE_STATUSES: ReadonlySet<string> = new Set(["offer_accepted"]);
+export const STAFF_UNPICKABLE_STATUSES: ReadonlySet<string> = new Set(["offer_accepted", "awaiting_student_signature"]);
+/**
+ * AWAITING-STUDENT-SIGNATURE-STATUS (owner 2026-12-21): Draft – Awaiting Student Signature is set by itself when the agent sends the
+ * form to the student and goes back to Draft on Take back; it is still an unsigned draft wherever a Draft is (editing, documents, submit).
+ */
+// rule-policy: technical awaiting-student-signature-status 2026-12-21 owner (AWAITING-STUDENT-SIGNATURE-STATUS): status keys only, no configurable value.
+export const isDraftStatus = (status: string | null | undefined) => status === "draft" || status === "awaiting_student_signature";
 /** Staff may pick a move to this status (false for the statuses only the applicant's own action sets). */
 export const staffMayPick = (to: string | null | undefined) => !to || !STAFF_UNPICKABLE_STATUSES.has(to);
 /** The action opens a dialog (Issue offer letter, Issue CoE / VoE). */

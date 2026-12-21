@@ -107,9 +107,10 @@ export default function WizardQuestionStep({ shownStart, question, answers, erro
         <div className="space-y-3" data-testid="wizard-course-locked">
           <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 rounded-lg border border-background-200 bg-background-100/60 p-4 text-sm">
             <dt className="text-foreground-500">Course</dt><dd className="font-medium text-foreground-900">{answers.course || "—"}</dd>
-            <dt className="text-foreground-500">Start date</dt><dd className="font-medium text-foreground-900" data-testid="wizard-start-shown">{shownStart?.loading ? <span className="inline-flex items-center gap-1 text-foreground-500" data-testid="wizard-start-loading"><i className="ri-loader-4-line animate-spin" aria-hidden="true" /> Loading the start date&hellip;</span> : (shownStart?.text || answers.preferred_intake) || "—"}</dd>
+            {/* WIZARD-INTAKE-FIELD (owner 2026-12-21): "Start Date" becomes "Intake"; read-only for the student on an application their consultant sent (Request a change). */}
+            <dt className="text-foreground-500">Intake</dt><dd className="font-medium text-foreground-900" data-testid="wizard-start-shown">{shownStart?.loading ? <span className="inline-flex items-center gap-1 text-foreground-500" data-testid="wizard-start-loading"><i className="ri-loader-4-line animate-spin" aria-hidden="true" /> Loading the intake&hellip;</span> : (shownStart?.text || answers.preferred_intake) || "—"}</dd>
           </dl>
-          <p className="text-xs text-foreground-600"><i className="ri-lock-line" aria-hidden="true" /> Your consultant set the agency, course, intake and fees. {lockedNote}</p>
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-foreground-600" data-testid="wizard-intake-readonly"><span><i className="ri-lock-line" aria-hidden="true" /> Your consultant set the agency, course, intake and fees.</span> {lockedNote}</div>
         </div>
       ) : question.id === "course" ? (
         <div className="grid grid-cols-1 gap-4">
@@ -124,13 +125,13 @@ export default function WizardQuestionStep({ shownStart, question, answers, erro
             <FieldError text={errors.course} />
           </div>
           <div>
-            <Label htmlFor="wizard-preferred_intake">Start date</Label>
+            <Label htmlFor="wizard-preferred_intake">Intake</Label>
             <IntakeSelect id="wizard-preferred_intake" courseId={answers.course ? courseIdOf(answers.course) : null} value={intakeKey(answers.intake_id, answers.preferred_intake, answers.intake_join_date)} error={errors.preferred_intake}
               className={INPUT} onChange={onIntake} onLoaded={onIntakesLoaded} onBusy={onIntakeBusy} canAdd={canAddIntake} onAdd={onAddIntake} reloadToken={intakeReload} defaultLoad={defaultLoad} onlyLoad={onlyLoad}
               prereqValue={answers.prereq_join_date ?? ""} onPrereq={(date) => onChange("prereq_join_date", date)}
               batchValue={answers.preferred_batch_id ?? ""} onBatch={(batchId) => onChange("preferred_batch_id", batchId)} />
             {/* // rule-policy: technical prereq-start-shown 2026-12-14 owner (PREREQ-START-SHOWN): display only; no configurable value. */}
-            {shownStart?.prereq ? <p className="mt-1.5 rounded-md bg-primary-50 px-2.5 py-1.5 text-xs text-primary-900" data-testid="wizard-start-prereq">Your start date: <b>{shownStart.text}</b></p> : null}
+            {shownStart?.prereq ? <p className="mt-1.5 rounded-md bg-primary-50 px-2.5 py-1.5 text-xs text-primary-900" data-testid="wizard-start-prereq">Intake: <b>{shownStart.text}</b></p> : null}
             <FieldError text={errors.preferred_intake} />
           </div>
         </div>

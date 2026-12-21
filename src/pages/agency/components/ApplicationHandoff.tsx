@@ -316,7 +316,7 @@ export function RequestChangeButton({ applicationId, onDone, label = "Request a 
       </button>
       <Modal open={open} title="Request a change" onClose={() => setOpen(false)}
         footer={<><Button variant="ghost" onClick={() => setOpen(false)}>Cancel</Button><Button disabled={busy || note.trim().length < 3} onClick={() => void send()}>{busy ? "Sending…" : "Send to my consultant"}</Button></>}>
-        <label className="block text-sm" htmlFor="request-change-note">What should your consultant change? (for example the course, start date or fees)</label>
+        <label className="block text-sm" htmlFor="request-change-note">What should your consultant change? (for example the course, intake or fees)</label>
         <textarea id="request-change-note" value={note} onChange={(e) => setNote(e.target.value)} maxLength={2000} rows={4}
           className="mt-2 w-full rounded-md border border-background-300 px-3 py-2 text-sm" />
         <p className="mt-2 text-xs text-foreground-600">Your application goes back to your consultant and is view-only for you until they send it again. What you saved is kept.</p>

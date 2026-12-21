@@ -12,7 +12,7 @@ import { deleteStudentEverything, studentDeletePreview, studentLinkLabel, studen
 import EditStudentDialog from "@/pages/admin/components/EditStudentDialog";
 import { StatusBadge } from "@/pages/agency/components/PortalUI";
 import TakeActionMenu from "@/components/shared/application-status/TakeActionMenu";
-import { statusInfo, useApplicationStatuses } from "@/lib/applicationStatuses";
+import { statusInfo, useApplicationStatuses, isDraftStatus } from "@/lib/applicationStatuses";
 import { formatPhone } from "../../../../supabase/functions/_shared/validation/identifiers";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 import { useDataVersion } from "@/lib/liveData";
@@ -131,13 +131,13 @@ export default function StudentsTable({ businessId, agentId, emptyText, refreshK
 
   /** The application the Status follows: the most advanced one (row.enrolment), else the first. */
   const mainApplication = (row: StudentRow) => {
-    const apps = (row.applicationRows ?? []).filter((a) => a.status !== "draft");
+    const apps = (row.applicationRows ?? []).filter((a) => !isDraftStatus(a.status));
     return apps.find((a) => a.id === row.enrolment?.applicationId) ?? apps[0] ?? null;
   };
 
   // Deleting a student deletes all of their applications too (owner 2026-11-26): the database deletes every application with
   // its records and documents, then the student (admin_student_delete_all); portal-application-delete then removes the files.
-  const submittedCount = (row: StudentRow) => (row.applicationRows ?? []).filter((application) => application.status !== "draft").length;
+  const submittedCount = (row: StudentRow) => (row.applicationRows ?? []).filter((application) => !isDraftStatus(application.status)).length;
   // Owner 2026-11-25: Delete asks first, listing everything the student is linked to; Yes deletes the student with all of it
   // (real or test, enrolled or not). Files of their applications are queued for removal by the server.
   const [deleteAsk, setDeleteAsk] = useState<{ row: StudentRow; items: string[]; applications: number } | null>(null);
@@ -252,7 +252,7 @@ export default function StudentsTable({ businessId, agentId, emptyText, refreshK
               <tbody>
                 {!loaded ? <tr><td colSpan={columns} className="p-4"><LoadingState variant="table" columns={columns} label="Loading students" /></td></tr> : sorted.map((row) => {
                   const disabled = studentStatusOf(row) === "Inactive";
-                  const draftsOnly = Boolean(row.applicationRows?.length && row.applicationRows.every((app) => app.status === "draft"));
+                  const draftsOnly = Boolean(row.applicationRows?.length && row.applicationRows.every((app) => isDraftStatus(app.status)));
                   return (
                     <tr key={row.id} className={`align-top ${inactiveBusiness(row) ? "bg-background-100/70 opacity-60" : disabled ? "bg-background-100/60" : ""}`}
                       title={inactiveBusiness(row) ? "This student's agency is inactive" : undefined}>
@@ -325,14 +325,14 @@ export default function StudentsTable({ businessId, agentId, emptyText, refreshK
                                   <span className="min-w-0 text-xs">
                                     <Link to={`/admin/applications/${application.id}`} className="font-semibold text-foreground-900 hover:text-primary-700">{application.reference || "Draft"}</Link>
                                     <span className="block text-foreground-600">{[application.course || "No course yet", application.intake ? `Intake ${application.intake}` : "", `${application.completion}%`].filter(Boolean).join(" · ")}</span>
-                                    {!disabled && application.status === "draft" ? <Link to={`/admin/applications/${application.id}`} className="font-semibold text-primary-700 hover:underline"><i className="ri-magic-line" aria-hidden="true" /> Finish Application</Link> : null}
+                                    {!disabled && isDraftStatus(application.status) ? <Link to={`/admin/applications/${application.id}`} className="font-semibold text-primary-700 hover:underline"><i className="ri-magic-line" aria-hidden="true" /> Finish Application</Link> : null}
                                   </span>
                                   <span className="inline-flex flex-col items-end gap-0.5">
                                     {/* STUDENT-STATUS-MENU (owner, 2026-11-23): the application status (and so Enrolment) can be changed here by hand
                                         when automation did not move it: the same Take action menu as the Applications list ("Change status to", Admins). */}
                                     {/* ONE-STATUS: the main application's status is the Status dropdown; only the others show a badge here. */}
                                     {application.id !== mainApplication(row)?.id ? <StatusBadge status={application.status} /> : null}
-                                    {!disabled && application.status !== "draft" && application.id !== mainApplication(row)?.id ? <TakeActionMenu
+                                    {!disabled && !isDraftStatus(application.status) && application.id !== mainApplication(row)?.id ? <TakeActionMenu
                                       application={{ id: application.id, status: application.status, reference: application.reference, studentName: row.name ?? "", studentId: row.id,
                                         course: application.course ? { title: application.course, code: application.course } : null, intake: application.intake }}
                                       onDone={() => setReload((n) => n + 1)}

@@ -18,7 +18,7 @@ import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-r
 import { useCloseRecordDrawer } from "@/router/recordDrawerCore";
 import { usePortalAuth } from "@/pages/agency/lib/portalAuthContext";
 import { formatDate } from "@/pages/agency/lib/portalData";
-import { isEditableStatus, statusInfo, useApplicationStatuses } from "@/lib/applicationStatuses";
+import { isEditableStatus, statusInfo, useApplicationStatuses, isDraftStatus } from "@/lib/applicationStatuses";
 import StatusBadge from "@/components/shared/application-status/StatusBadge";
 import TakeActionMenu from "@/components/shared/application-status/TakeActionMenu";
 import Toast from "@/components/shared/application-form/Toast";
@@ -236,7 +236,7 @@ export default function ApplicationDetailPage() {
   };
 
   useEffect(() => {
-    if (!application || application.status !== "draft" || carriedFor.current === application.id) return;
+    if (!application || !isDraftStatus(application.status) || carriedFor.current === application.id) return;
     carriedFor.current = application.id;
     void carryPreviousDocuments(application.id).then((copied) => {
       if (copied === 0) return;
@@ -250,7 +250,7 @@ export default function ApplicationDetailPage() {
     closeWizard();
     if (closeDrawer) { closeDrawer(); return; }
     // Once submitted, it goes to the review queue: staff and agents see it in the applications list, a student in theirs.
-    if (application && application.status === "draft") { navigate(paths.list, { replace: true }); return; }
+    if (application && isDraftStatus(application.status)) { navigate(paths.list, { replace: true }); return; }
     setTab("form");
     setWorkspaceKey((key) => key + 1);
     await load();
@@ -290,13 +290,13 @@ export default function ApplicationDetailPage() {
   const [previousRef, setPreviousRef] = useState<string | null | undefined>(undefined);
   const [reviewDone, setReviewDone] = useState(() => { try { return window.localStorage.getItem(reviewKey) === "1"; } catch { return false; } });
   const [signAfterReview, setSignAfterReview] = useState(false);
-  const draftForStudent = role === "student" && !!application && application.status === "draft";
+  const draftForStudent = role === "student" && !!application && isDraftStatus(application.status);
   useEffect(() => {
     if (!draftForStudent || reviewDone) return;
     let live = true;
     listApplications()
       .then((rows) => {
-        const earlier = rows.filter((row) => row.id !== id && (!!row.submittedAt || (row.status ?? "draft") !== "draft"))
+        const earlier = rows.filter((row) => row.id !== id && (!!row.submittedAt || !isDraftStatus(row.status ?? "draft")))
           .sort((a, b) => (b.submittedAt ?? b.updatedAt).localeCompare(a.submittedAt ?? a.updatedAt));
         if (live) setPreviousRef(earlier[0] ? earlier[0].reference || "your previous application" : null);
       })
@@ -420,7 +420,8 @@ export default function ApplicationDetailPage() {
             application={{ id: application.id, status: application.status, reference: application.reference, studentName: application.studentName, studentId: application.studentId,
               course: application.courses[0] ? { title: application.courses[0].title, code: application.courses[0].code } : null, intake: application.intake }} />
           {/* // rule-policy: technical awaiting-student-signature 2026-12-19 owner (AWAITING-STUDENT-SIGNATURE): a label from the handoff state; no configurable value. */}
-          {(handoff?.state === "with_student" || handoff?.state === "waiting_guardian") && ["draft", "action_required"].includes(application.status) ? (
+          {((handoff?.state === "with_student" || handoff?.state === "waiting_guardian") && ["draft", "action_required"].includes(application.status))
+            || (handoff?.state === "waiting_guardian" && application.status === "awaiting_student_signature") ? (
             <span className="rounded-full bg-sky-100 px-2.5 py-1 text-xs font-semibold text-sky-900" data-testid="awaiting-signature">{HANDOFF_STATE_LABEL[handoff.state]}</span>
           ) : null}
           {application.isTest ? (
@@ -432,11 +433,11 @@ export default function ApplicationDetailPage() {
             {/* // rule-policy: technical agent-edit-resign 2026-12-19 owner (AGENT-EDIT-RESIGN): the agent may reopen a signed application until the offer letter; no configurable value. */}
             {application.status === "submitted" && (role === "agent" || role === "agency_admin" || isSlit)
               ? <EditAndResignButton applicationId={application.id} onDone={(m) => { toast.show(m); setTab("form"); void load(); void reloadHandoff(); setWorkspaceKey((key) => key + 1); }} /> : null}
-            {role === "student" && !(application.status === "draft" && !application.submittedAt)
+            {role === "student" && !(isDraftStatus(application.status) && !application.submittedAt)
               ? <StudentWithdraw applicationId={application.id} status={application.status} onDone={(m) => { toast.show(m); void load(); }} /> : null}
             {/* APPLICATION-DELETE-ANY (owner 2026-11-27): every application except an Active one can be deleted by whoever can open it. */}
             {application.status !== "active"
-              ? <DeleteDraftButton applicationId={application.id} submitted={!(application.status === "draft" && !application.submittedAt)}
+              ? <DeleteDraftButton applicationId={application.id} submitted={!(isDraftStatus(application.status) && !application.submittedAt)}
                   onDeleted={(m) => { closeWizard(); toast.show(m); navigate(paths.list, { replace: true }); }} /> : null}
             {application.studentId ? <StudentPortalInvite studentId={application.studentId} studentName={application.studentName} onMessage={(m) => toast.show(m)} /> : null}
             {isSlit && paths.area !== "portal" ? <MessagePersonButton kind="student" refId={application.studentId} name={application.studentName || "the student"} label="Student" size="sm" variant="ghost" /> : null}

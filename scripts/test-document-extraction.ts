@@ -54,7 +54,7 @@ test("normalises supported aliases and document-specific field names", () => {
     gender: "F",
   }), {
     issuing_country: "United States", citizenship: "United Kingdom", nationality: "India",
-    birth_country: "Viet Nam", au_state: "NSW", address_type: "Australian Address", gender: "Female",
+    birth_country: "Vietnam", au_state: "NSW", address_type: "Australian Address", gender: "Female",
   });
 });
 
@@ -451,4 +451,40 @@ test("phone (PHONE-AU): mobile-only checks and messages", async () => {
   assert.equal(phone.auMobileNational("+61 451 957 542"), "0451957542");
   assert.equal(phone.auMobileNational("02 9876 5432"), null);
   assert.equal(phone.auMobileNational("+919876543210"), null);
+});
+
+// BIRTH-COUNTRY-FILL (owner 2026-12-21): synthetic values only (no real document text).
+test("country of birth: any SACC country, from any document that prints it; a place of birth only when it clearly belongs to one country", async () => {
+  const { buildExtractionEnvelope } = await import("../supabase/functions/_shared/document-extraction/contract.ts");
+  const { normaliseBirthCountry } = await import("../supabase/functions/_shared/validation/countries.ts");
+  const { pickPassportCountry } = await import("../src/pages/agency/lib/birthCountry.ts");
+  const read = (detectedType: string, fields: Record<string, string>) => buildExtractionEnvelope({ id: "mock", model: "mock" },
+    { ok: true, detectedType, categoryMismatch: false, fields, evidence: [], warnings: [], operationId: null, usage: {} }, "2026-12-21T00:00:00.000Z");
+  // A passport that prints the country: kept as printed (SACC label), not marked derived.
+  const printed = read("Passport", { first_name: "Zz", birth_country: "INDIA", place_of_birth: "MUMBAI", issuing_country: "IND" });
+  assert.equal(printed.extracted.birth_country, "India");
+  assert.equal(printed.source.derived, undefined);
+  // An English test report's "Country of birth: Viet Nam" fills it with the SACC label.
+  assert.equal(read("English Test", { english_type: "PTE Academic", birth_country: "Viet Nam" }).extracted.birth_country, "Vietnam");
+  // A passport with only the place: Mumbai on an Indian passport = India, marked derived ("From passport – please check").
+  const derived = read("Passport", { first_name: "Zz", place_of_birth: "MUMBAI", issuing_country: "IND" });
+  assert.equal(derived.extracted.birth_country, "India");
+  assert.deepEqual(derived.source.derived, { birth_country: "place_of_birth" });
+  assert.ok(derived.source.warnings?.some((w) => /place of birth/.test(w)));
+  // An unknown place fills nothing; an ambiguous one (London on an Indian passport) neither.
+  const unknown = read("Passport", { first_name: "Zz", place_of_birth: "SPRINGFIELD", issuing_country: "IND" });
+  assert.equal(unknown.extracted.birth_country, undefined);
+  assert.equal(unknown.source.derived, undefined);
+  assert.equal(read("Passport", { first_name: "Zz", place_of_birth: "LONDON", issuing_country: "IND" }).extracted.birth_country, undefined);
+  assert.equal(read("Passport", { first_name: "Zz", place_of_birth: "LONDON", issuing_country: "GBR" }).extracted.birth_country, "England");
+  // Any SACC country (not only the short select list), and the SACC names of the list's countries.
+  assert.equal(read("Academic", { birth_country: "Republic of Ghana" }).extracted.birth_country, "Ghana");
+  assert.equal(normaliseBirthCountry("China"), "China (excludes SARs and Taiwan)");
+  assert.equal(normaliseBirthCountry("South Korea"), "Korea, Republic of (South)");
+  assert.equal(normaliseBirthCountry("USA"), "United States of America");
+  assert.equal(normaliseBirthCountry("Atlantis"), null);
+  assert.equal(formatExtractionCandidates({ birth_country: "China" }).birth_country, "China (excludes SARs and Taiwan)");
+  // The search's China rows: the exact country, not "unsure".
+  assert.equal(pickPassportCountry("China", [{ code: "6101", label: "China (excludes SARs and Taiwan)" }, { code: "6102", label: "Hong Kong (SAR of China)" }, { code: "6103", label: "Macau (SAR of China)" }]), "China (excludes SARs and Taiwan)");
+  assert.equal(pickPassportCountry("United States", [{ code: "8104", label: "United States of America" }, { code: "8428", label: "Virgin Islands, United States" }]), "United States of America");
 });

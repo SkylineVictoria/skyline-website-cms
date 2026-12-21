@@ -130,7 +130,8 @@ export default function WizardFinishSteps({ question, answers, errors, onChange,
       {question.id === "personal" ? (
         <div className="space-y-4">
           {/* Only what is missing is asked; what the passport and the student record filled is not shown again. */}
-          {PERSONAL_FIELDS.every((name) => !ask(name) || name === "middle_name" || name === "birth_country" || name === "title") ? (
+          {/* BIRTH-COUNTRY-FILL (owner 2026-12-21): not "Nothing else is needed" while the country of birth is still empty (it is always shown below). */}
+          {PERSONAL_FIELDS.every((name) => (name === "birth_country" ? Boolean(v("birth_country").trim()) : !ask(name) || name === "middle_name" || name === "title")) ? (
             <p className="rounded-lg border border-emerald-200 bg-emerald-50/60 px-4 py-3 text-sm text-emerald-900" data-testid="wizard-personal-done">
               <i className="ri-checkbox-circle-line" aria-hidden="true" /> Nothing else is needed here. Press Next.
             </p>
@@ -322,7 +323,7 @@ export default function WizardFinishSteps({ question, answers, errors, onChange,
             <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5">
               <dt className="text-foreground-500">Student</dt><dd className="font-medium text-foreground-900">{summary.name || "—"}</dd>
               <dt className="text-foreground-500">Course</dt><dd className="font-medium text-foreground-900">{summary.course || "—"}</dd>
-              <dt className="text-foreground-500">Start date</dt><dd className="font-medium text-foreground-900">{summary.intake || "—"}</dd>
+              <dt className="text-foreground-500">Intake</dt><dd className="font-medium text-foreground-900" data-testid="wizard-review-intake">{summary.intake || "—"}</dd>
               {/* APPLICATION-PHONE-REQUIRED: the number from Personal details (Change goes back there). */}
               <dt className="text-foreground-500">Mobile (or phone)</dt><dd className="font-medium text-foreground-900">{v("mobile") ? formatPhone(v("mobile")) : "—"}
                 <button type="button" onClick={() => onEdit("personal")} className="ml-2 cursor-pointer text-xs font-semibold text-primary-700 hover:underline" data-testid="wizard-mobile-change">Change</button></dd>

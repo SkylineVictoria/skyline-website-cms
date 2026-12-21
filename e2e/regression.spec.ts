@@ -707,19 +707,24 @@ test("DRAFT-RESUME: documents, personal details and address done -> close -> reo
   await expect(wizard).toBeVisible({ timeout: 30_000 }).catch(async () => { await resume.click(); await expect(wizard).toBeVisible(); });
   const next = wizard.getByRole("button", { name: /^Next/ });
   // Documents done: the residency answer completes the passport step, then each Next moves on until Personal details.
-  for (let i = 0; i < 6 && !(await wizard.getByText("Personal details", { exact: true }).first().isVisible()); i++) {
+  for (let i = 0; i < 12 && !(await wizard.getByText("Personal details", { exact: true }).first().isVisible()); i++) {
     const no = wizard.getByRole("group", { name: /Australian permanent resident/ }).getByText("No", { exact: true });
     if (await no.isVisible()) await no.click();
+    const noOshc = wizard.getByRole("button", { name: "Continue without health insurance" });
+    if (await noOshc.isVisible()) { await noOshc.click(); await page.waitForTimeout(800); continue; }
     if (await next.isEnabled()) await next.click();
     await page.waitForTimeout(800);
   }
   await expect(wizard.getByText("Personal details", { exact: true }).first()).toBeVisible({ timeout: 30_000 });
   // WIZARD-TITLE: the title comes from the passport gender (Female -> Ms) and is one dropdown.
-  await expect(wizard.locator("#wizard-person-title")).toBeAttached();
+  // PERSONAL-SKIP (2026-12-21): the title set from the passport is not asked again. BIRTH-COUNTRY-FILL: the country comes from the passport's place of birth, marked for checking.
+  await expect(wizard.locator("#wizard-person-title")).toHaveCount(0);
+  await expect(wizard.getByText(/From passport – please check/).first()).toBeVisible();
   await wizard.locator("#wizard-mobile").fill("03 9125 1661");
   await next.click();
   await expect(wizard.getByText("Address in Australia", { exact: true }).first()).toBeVisible({ timeout: 15_000 });
-  const search = wizard.getByRole("combobox", { name: /Search the address/ });
+  // HOME-ADDRESS-SEARCH (2026-12-21): the home country address has its own search below; the first is the Australian address.
+  const search = wizard.getByRole("combobox", { name: /Search the address/ }).first();
   await search.fill("12 Smith St Mel");
   await expect(page.getByRole("option").first()).toContainText("12 Smith St, Melbourne VIC 3000");
   await search.press("Enter");
@@ -733,7 +738,7 @@ test("DRAFT-RESUME: documents, personal details and address done -> close -> reo
   // a new student reads the privacy notice once, on the portal (it waited under the wizard)
   await notice.click({ timeout: 30_000 });
   await expect(notice).toHaveCount(0);
-  if (!(await wizard.isVisible())) await page.getByText("Resume draft", { exact: true }).first().click();
+  if (!(await wizard.isVisible())) await page.getByText("Review and sign enrolment form", { exact: true }).first().click();
   const shown = page.getByRole("dialog").last();
   await expect(shown.getByText("Language spoken at home", { exact: true }).first()).toBeVisible({ timeout: 60_000 });
   await expect(shown.getByText("Personal details", { exact: true })).toHaveCount(0);
@@ -743,10 +748,60 @@ test("DRAFT-RESUME: documents, personal details and address done -> close -> reo
   await shown.getByRole("button", { name: /^Back/ }).click();
   // Personal details: every answer is in (the mobile is answered, so not asked again); the title from the passport gender stays Ms.
   await expect(shown.getByText("Nothing else is needed here. Press Next.")).toBeVisible({ timeout: 15_000 });
-  await expect(shown.getByText("Ms", { exact: true }).first()).toBeVisible();
+  // PERSONAL-SKIP (2026-12-21): the title is no longer asked on this step; it stays Ms in the filled-in list.
+  await expect(shown.getByText("Ms", { exact: true }).first()).toBeAttached();
   await page.screenshot({ path: "test-results/draft-resume-personal.png", fullPage: true });
   expect(sql(`select s.details->>'mobile' from public.enrollment_applications a join public.enrollment_students s on s.id = a.student_id where a.id = '${applicationId}'`)).toMatch(/9125 ?1661/);
   expect(sql(`select s.details->>'title' from public.enrollment_applications a join public.enrollment_students s on s.id = a.student_id where a.id = '${applicationId}'`)).toBe("Ms");
+});
+
+test("SCAN-PROGRESS: five documents show live scanning progress (n of 5 done); the one that could not be read is listed apart with Retry / Replace file", async ({ page }) => {
+  test.setTimeout(240_000);
+  const student = person("scan-progress");
+  await page.goto("/login?mode=enroll&as=student", { timeout: 120_000 });
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByTestId("enrol-first-name").fill("Sara");
+  await page.getByTestId("enrol-last-name").fill("Scan");
+  await page.getByPlaceholder("you@example.com").fill(student.email);
+  await page.locator('input[type="password"]').fill(PASSWORD);
+  await page.getByRole("checkbox").check();
+  await page.getByRole("button", { name: "Create student account" }).click();
+  const alone = page.getByRole("button", { name: /I am applying by myself/ });
+  await expect(alone.or(page.locator("#wizard-title"))).toBeVisible();
+  if (await alone.isVisible()) await alone.click();
+  await expect(page.locator("#wizard-title")).toBeVisible();
+  const applicationId = sql(`select a.id from public.enrollment_applications a join public.enrollment_students s on s.id = a.student_id where lower(s.email) = lower('${student.email}') order by a.created_at desc limit 1`);
+  // Five files: two read, one being read, one waiting, one that could not be read (synthetic files, no reader call).
+  const states: Array<[string, Record<string, unknown>]> = [
+    ["Passport", { status: "unreviewed", extracted: { first_name: "SARA" }, confirmed: {} }], ["Visa", { status: "unreviewed", extracted: { visa_subclass: "500" }, confirmed: {} }],
+    ["English Test", { status: "processing" }], ["Academic", { status: "queued" }],
+    ["Health Insurance", { status: "failed", error: { code: "provider_timeout", message: "The reader timed out", occurredAt: new Date().toISOString() } }]];
+  for (const [category, extraction] of states) {
+    const path = `${applicationId}/${category.replace(/\s/g, "-").toLowerCase()}.pdf`;
+    sql(`insert into storage.objects(bucket_id, name) values ('enrollment-documents', '${path}') on conflict do nothing;
+      select public.record_passport_matched_document('enrollment-documents', '${path}', '${category}', (public.current_upload_passport('enrollment-documents', '${applicationId}'::uuid)->>'id')::uuid);
+      insert into public.enrollment_application_documents(application_id, category, storage_path, filename, metadata) values ('${applicationId}', '${category}', '${path}', '${category}.pdf', jsonb_build_object('extraction', '${JSON.stringify(extraction)}'::jsonb));`);
+  }
+  await page.reload();
+  const wizard = page.getByRole("dialog", { name: /Enrollment form/ });
+  await expect(wizard).toBeVisible({ timeout: 60_000 });
+  const panel = wizard.getByTestId("scan-progress");
+  await expect(panel.getByTestId("scan-progress-heading")).toHaveText("Scanning documents: 3 of 5 done", { timeout: 30_000 });
+  await expect(panel.getByTestId("scan-progress-row")).toHaveCount(4);
+  await expect(panel.getByTestId("scan-progress-failed")).toContainText("Couldn't read (1)");
+  await expect(panel.getByTestId("scan-progress-failed-row")).toContainText("Health Insurance.pdf");
+  await expect(panel.getByTestId("scan-progress-retry")).toBeVisible();
+  await expect(panel.getByTestId("scan-progress-replace")).toBeVisible();
+  await shot(page, "scan-progress-live");
+  // The reader finishes the other two: the panel follows by itself and folds to one line; the failed file stays listed and the form goes on.
+  sql(`update public.enrollment_application_documents set metadata = jsonb_set(metadata, '{extraction}', '{"status":"unreviewed","extracted":{},"confirmed":{}}'::jsonb)
+    where application_id = '${applicationId}' and category in ('English Test', 'Academic') and is_current`);
+  await expect(panel.getByTestId("scan-progress-heading")).toHaveText(/^All \d documents scanned · 1 couldn't be read$/, { timeout: 30_000 });
+  await expect(panel.getByTestId("scan-progress-failed-row")).toBeVisible();
+  // A failed scan never blocks the form: Next stays open (TEMP-VISA-NOT-PR: the student visa answers the residency question).
+  await expect(wizard.getByRole("button", { name: "Next" })).toBeEnabled();
+  await expect(panel.getByTestId("scan-progress-manual")).toBeVisible();
+  await shot(page, "scan-progress-done");
 });
 
 test("identity email: Admin > Users flags another CMS user's email live, a free one is available", async ({ page }) => {
@@ -1895,6 +1950,37 @@ test("AGENCY-RESUBMIT + STATUS-DROPDOWN-DRAWERS: the consultant sends an Action 
   await page.getByTestId("students-row-menu").first().click();
   await expect(page.getByRole("menuitem", { name: /Change Enrollment Form status/ })).toHaveCount(0);
   await page.keyboard.press("Escape");
+});
+
+test("AWAITING-STUDENT-SIGNATURE-STATUS: sending to the student sets Draft – Awaiting Student Signature (badge, list filter, never a manual move); Take back makes it Draft", async ({ page }) => {
+  const agency = wfAgency("awaitsig");
+  const agent = await wfPortalUser("awaitsig-agent", agency, "agent");
+  const name = `Await${agent.local.slice(-6)} Student`;
+  const id = wfApplication(agency, "draft", name, { created_by: agent.profile, assigned_agent_id: agent.profile });
+  // The hand-off the agent's Send makes (the lab sends no invitation email): the status follows by itself, with a history line.
+  sql(`insert into skyline_private.application_handoffs(application_id, state, sent_at, sent_by) values ('${id}', 'with_student', now(), (select auth_user_id from public.portal_profiles where id = '${agent.profile}'))`);
+  expect(sql(`select status from public.enrollment_applications where id = '${id}'`)).toBe("awaiting_student_signature");
+  expect(sql(`select count(*) from public.enrollment_application_status_history where application_id = '${id}' and new_status = 'awaiting_student_signature'`)).toBe("1");
+  const admin = await createAdmin("awaitsig");
+  await signInThroughTheForm(page, admin.email);
+  await expect(page).toHaveURL(/\/admin/);
+  await page.goto(`/admin/applications/${id}`);
+  // No staff move from it: a plain badge with its hint, no dropdown.
+  const badge = page.locator(`[data-testid="status-badge"][data-status="awaiting_student_signature"]`).first();
+  await expect(badge).toHaveText("Draft – Awaiting Student Signature");
+  await expect(page.getByTestId("status-select")).toHaveCount(0);
+  await shot(page, "awaiting-student-signature-badge");
+  // The list's status filter offers it, and it finds the application.
+  await page.goto(`/admin/applications`);
+  await choose(page.getByLabel("Filter by status").first(), "awaiting_student_signature");
+  await expect(page.getByRole("link", { name, exact: true })).toBeVisible({ timeout: 30_000 });
+  // The database never lets staff set it or move out of it by hand.
+  const adminClient = await signedInClient(admin.email);
+  expect((await adminClient.rpc("portal_set_application_status", { p_application_id: id, p_status: "withdrawn", p_note: "x" })).error?.message).toMatch(/changes by itself/);
+  // Take back (the agent): Draft again.
+  const agentClient = await signedInClient(agent.email);
+  expect((await agentClient.rpc("portal_application_take_back", { p_application: id })).error).toBeNull();
+  expect(sql(`select status from public.enrollment_applications where id = '${id}'`)).toBe("draft");
 });
 
 test("Settings › Application statuses: an admin renames a status (live everywhere, audited), the automatic moves are locked, reasons per status", async ({ page }) => {

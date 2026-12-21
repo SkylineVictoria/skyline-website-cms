@@ -5382,7 +5382,7 @@ test("Invite link (2026-11-26, 20261126090517): an existing account signs in (Fo
   const fn = read("supabase/functions/student-application-invite/index.ts");
   assert.ok(fn.includes('if (found.account !== "new") return json({ error: "This email already has a SLIT account. Sign in to continue." }, 409);'), "never a link-only sign-in to an existing account");
   const page = read("src/pages/agency/application-invite/page.tsx");
-  assert.ok(page.includes('check.account === "login"') && page.includes("Forgot password?") && page.includes("Start my application"));
+  assert.ok(page.includes('check.account === "login"') && page.includes("Forgot password?") && page.includes("Review and sign enrolment form"));
   assert.ok(read("src/pages/agency/components/ApplicationWizard.tsx").includes("await saveSignPassword(signPasswordRef.current);"));
   assert.ok(Number(/select plan\((\d+)\);/.exec(read("supabase/tests/application_student_signs.sql"))?.[1] ?? 0) >= 96, "the suite keeps at least its 96 checks (it grows with later features)");
 });
@@ -5509,7 +5509,7 @@ test("Student-only add (owner 2026-11-27): CMS Add student saves only the studen
 test("Previous-data review (owner 2026-11-27): a student applying again checks the one-page cards in a popup first, then signs", () => {
   const page = read("src/pages/agency/applications/detail/page.tsx");
   assert.ok(page.includes('title="We have your details from your previous application"'), "popup title");
-  assert.ok(page.includes("(!!row.submittedAt || (row.status ?? \"draft\") !== \"draft\")"), "only when the student has an earlier application past draft");
+  assert.ok(page.includes("(!!row.submittedAt || !isDraftStatus(row.status ?? \"draft\"))"), "only when the student has an earlier application past draft");
   assert.ok(page.includes("onReviewDone={reviewOpen ? finishReview : undefined}") && page.includes("startOnSign={!reviewOpen && signAfterReview}"), "popup cards, then the page opens on the signature");
   const ws = read("src/pages/agency/components/ApplicationWorkspace.tsx");
   assert.ok(ws.includes('label: "Everything is correct, continue"') && ws.includes("onePageView.kind === \"grid\" && onReviewDone"), "no sign step inside the popup");

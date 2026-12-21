@@ -9,7 +9,7 @@ import { supabase } from "@/pages/admin/lib/supabase";
 import { formatDate } from "@/pages/agency/lib/portalData";
 import { PortalEmpty, PortalError, PortalLoading } from "@/pages/agency/components/PortalUI";
 import { PortalAuthContext } from "@/pages/agency/lib/portalAuthContext";
-import { actionsFor, currentStatuses, useApplicationStatuses } from "@/lib/applicationStatuses";
+import { actionsFor, currentStatuses, isDraftStatus, statusInfo, useApplicationStatuses } from "@/lib/applicationStatuses";
 import StatusBadge from "@/components/shared/application-status/StatusBadge";
 import { HANDOFF_STATE_LABEL, signingStates } from "@/pages/agency/lib/handoff";
 import TakeActionMenu from "@/components/shared/application-status/TakeActionMenu";
@@ -183,13 +183,16 @@ export default function ApplicationsTable({
   // LIST-RESEND-LINK (owner 2026-12-18: "allow to resend application link"): a draft with the student (AWAITING-STUDENT-SIGNATURE's
   // state) gets Resend link on its row for agents, the same as the Student tab's (a new link by email and text; the old one stops working).
   // rule-policy: technical list-resend-link 2026-12-18 owner (LIST-RESEND-LINK): the Student tab's Resend link also on the list; no configurable value.
-  const canResend = (row: ApplicationListRow) => !isStaff && portal?.role !== "student" && signing[row.id] === "with_student" && (statusOverride[row.id] ?? row.status) === "draft";
+  const canResend = (row: ApplicationListRow) => !isStaff && portal?.role !== "student" && signing[row.id] === "with_student" && isDraftStatus(statusOverride[row.id] ?? row.status);
   const [resendingId, setResendingId] = useState<string | null>(null);
   // AWAITING-SIGNATURE-STATUS (owner 2026-12-21: "awaiting student signature when status is waiting for student signature and allow to
   // resend from status when its in awaiting signature status only no one can change status untill student sign"): while the student (or
   // guardian) has the application to sign, the status shows that state; its only choice is Resend link; no status change is offered.
   // rule-policy: technical awaiting-signature-status 2026-12-21 owner (AWAITING-SIGNATURE-STATUS): the handoff state shown as the status; no configurable value.
-  const awaiting = (row: ApplicationListRow) => (signing[row.id] && ["draft", "action_required"].includes(statusOverride[row.id] ?? row.status) ? signing[row.id] : undefined);
+  // AWAITING-STUDENT-SIGNATURE-STATUS (owner 2026-12-21): a draft sent to the student has its own status, Draft – Awaiting Student Signature.
+  const awaiting = (row: ApplicationListRow) => (signing[row.id] && ["draft", "awaiting_student_signature", "action_required"].includes(statusOverride[row.id] ?? row.status) ? signing[row.id] : undefined);
+  const awaitingLabel = (row: ApplicationListRow) => (statusOverride[row.id] ?? row.status) === "awaiting_student_signature" && awaiting(row) === "with_student"
+    ? statusInfo(workflow, "awaiting_student_signature").label : HANDOFF_STATE_LABEL[awaiting(row)!];
   const [awaitMenu, setAwaitMenu] = useState<string | null>(null);
   useEffect(() => {
     if (!awaitMenu) return;
@@ -416,7 +419,7 @@ export default function ApplicationsTable({
                           <div className="relative inline-block" data-await-menu="">
                             <button type="button" onClick={() => setAwaitMenu((open) => (open === row.id ? null : row.id))} aria-expanded={awaitMenu === row.id} aria-haspopup="menu"
                               className="inline-flex items-center gap-1 rounded-full border border-sky-200 bg-sky-100 px-2.5 py-0.5 text-xs font-semibold text-sky-900 hover:bg-sky-200" data-testid="row-awaiting-signature">
-                              {HANDOFF_STATE_LABEL[awaiting(row)!]}<i className="ri-arrow-down-s-line" aria-hidden="true" />
+                              {awaitingLabel(row)}<i className="ri-arrow-down-s-line" aria-hidden="true" />
                             </button>
                             {awaitMenu === row.id ? (
                               <div role="menu" className="absolute left-0 z-20 mt-1 w-64 rounded-lg border border-background-200 bg-white p-1 text-left shadow-lg">
@@ -458,7 +461,8 @@ export default function ApplicationsTable({
                           // rule-policy: technical agency-resubmit 2026-12-18 owner (AGENCY-RESUBMIT): button wording per role; the database lets only the student resubmit; no configurable value.
                           <Link to={applicantAction.kind === "resubmit" ? `${paths.detail(row.id)}?stage=review` : paths.detail(row.id)} data-testid="applicant-action" data-kind={applicantAction.kind}
                             className="inline-flex h-8 items-center gap-1 whitespace-nowrap rounded-lg border border-background-300 px-2.5 text-xs font-medium text-foreground-800 transition-colors hover:bg-background-100">
-                            {applicantAction.kind === "submit" ? "Resume draft" : applicantAction.kind === "resubmit" ? (portal?.role === "student" ? "Review and sign" : "Send to student to review and sign") : applicantAction.label}
+                            {/* STUDENT-SIGN-BUTTON (owner 2026-12-21): the student's button reads "Review and sign enrolment form" (same action). */}
+                            {portal?.role === "student" && (applicantAction.kind === "submit" || applicantAction.kind === "resubmit") ? "Review and sign enrolment form" : applicantAction.kind === "submit" ? "Resume draft" : applicantAction.kind === "resubmit" ? "Send to student to review and sign" : applicantAction.label}
                           </Link>
                         ) : (
                           <span className="sr-only" data-testid="no-action">No action available for your role</span>

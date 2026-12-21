@@ -6,17 +6,17 @@ import { useState, type ReactNode } from "react";
 import { ConfirmDialog, DangerDialog } from "@/pages/admin/components/ui";
 import { useToast } from "@/pages/admin/components/toastContext";
 import EditStudentDialog from "@/pages/admin/components/EditStudentDialog";
-import { statusInfo, useApplicationStatuses } from "@/lib/applicationStatuses";
+import { statusInfo, useApplicationStatuses, isDraftStatus } from "@/lib/applicationStatuses";
 import { deleteStudentEverything, studentDeletePreview, studentLinkLabel, studentLinks, ENROLMENT_LABEL, PORTAL_ACCESS_LABEL, sendStudentInvitation, setStudentStatus,
   type StudentRow } from "@/pages/admin/lib/businessData";
 
 const linkLabel = studentLinkLabel;
 
 export const studentDisabled = (row: StudentRow) => (row.status ?? "Active") === "Inactive";
-export const draftsOnly = (row: StudentRow) => Boolean(row.applicationRows?.length && row.applicationRows.every((app) => app.status === "draft"));
+export const draftsOnly = (row: StudentRow) => Boolean(row.applicationRows?.length && row.applicationRows.every((app) => isDraftStatus(app.status)));
 /** The application the status follows: the most advanced one (row.enrolment), else the first submitted one. */
 export const mainApplication = (row: StudentRow) => {
-  const apps = (row.applicationRows ?? []).filter((a) => a.status !== "draft");
+  const apps = (row.applicationRows ?? []).filter((a) => !isDraftStatus(a.status));
   return apps.find((a) => a.id === row.enrolment?.applicationId) ?? apps[0] ?? null;
 };
 export const canInvite = (row: StudentRow) => {

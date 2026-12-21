@@ -37,6 +37,7 @@ import { carriedFromLabel } from "@/pages/agency/lib/documentAttachments";
 import { PROGRESS_FIELDS, defaultAnswers, fieldTally, progressMessage, timeLeftLabel, wizardProgress } from "@/pages/agency/lib/wizardProgress";
 import WizardFilledForYou from "@/components/shared/wizard/WizardFilledForYou";
 import WizardScanFeed from "@/components/shared/wizard/WizardScanFeed";
+import WizardScanProgress from "@/components/shared/wizard/WizardScanProgress";
 import WizardTally from "@/components/shared/wizard/WizardTally";
 import { AVETMISS_EXTRA_FIELDS, AVETMISS_FIELD_SCREEN, CHECKLIST_OPTIONS, FINISH_SCREEN_FIELDS, HOME_ADDRESS_FIELDS, OSHC_SELF_CONFIRM, oshcTickNeeded, avetmissMissingField, avetmissMissingScreen, avetmissYear, optionsOf, titleFromGender, type FinishSummary } from "@/pages/agency/lib/wizardFinish";
 import { parseCodeList, parsePriorEducation, priorEducationProblem } from "@/pages/admin/components/avetmiss/avetmissValues";
@@ -1465,8 +1466,11 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
         })(),
         ...(empty("holds_visa") ? { holds_visa: documentsRef.current.some((doc) => doc.category === "Visa") ? "Yes" : "No" } : {}),
       });
-    } else {
-      // STUDENT-CHANGES-COURSE (owner 2026-11-26): the student may change the course and intake the agent chose.
+    } else if (!studentLocked) {
+      // WIZARD-INTAKE-FIELD (owner 2026-12-21, replaces STUDENT-CHANGES-COURSE's dropdowns for the student): the intake is read-only for a
+      // student on an application their consultant sent (shown, never re-saved; Request a change asks for another). The consultant, staff and
+      // a student on their own application pick it from the LMS intakes.
+      // rule-policy: technical wizard-intake-field 2026-12-21 owner (WIZARD-INTAKE-FIELD): who may pick the intake; no configurable value.
       if (!filled("course")) errors.course = "Choose the course.";
       const chosen = intakeKey(filled("intake_id"), filled("preferred_intake"), filled("intake_join_date"));
       if (filled("course") && intakeList?.length === 0) errors.preferred_intake = NO_INTAKES_MESSAGE;
@@ -1593,6 +1597,8 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
     if (!readNow[key]) readNow[key] = String(value);
   }
   for (const [key, documentId] of Object.entries(readFrom)) scannedFrom.set(key, docCategory.get(documentId) ?? scannedFrom.get(key) ?? "Your documents");
+  // BIRTH-COUNTRY-FILL: a country of birth filled from the read place of birth (not typed) shows the place's document (Passport) as its source.
+  if (!scannedFrom.has("birth_country") && scannedFrom.has("place_of_birth") && answers.birth_country?.trim() && !typedEver.current.has("birth_country")) scannedFrom.set("birth_country", scannedFrom.get("place_of_birth")!);
   // WIZARD-DEFAULTS-COUNTED (owner 2026-12-21): the answers chosen by default count as filled (and in the progress) before their screen opens.
   const givenNow = { ...readNow, ...Object.fromEntries(Object.entries(answers).filter(([, value]) => String(value ?? "").trim())) };
   const byDefault = defaultAnswers(givenNow, role);
@@ -1713,7 +1719,7 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
             onOneByOne={(at) => chooseMode("steps", at)}
             residency={hasPassport ? <>
               <ResidencyQuestions prSubclass={prVisaSubclass} tempSubclass={tempVisaSubclass} issuingCountry={passportCountry} answers={answers} errors={answerErrors} onChange={(name, value) => { setAnswer(name, value); setAnswerErrors((prev) => ({ ...prev, [name]: "" })); }} />
-              <BulkContactFields passportCountry={passportCountry} answers={bulkAnswers} errors={answerErrors} onChange={(name, value) => { setAnswer(name, value); setAnswerErrors((prev) => ({ ...prev, [name]: "" })); }} />
+              <BulkContactFields passportCountry={passportCountry} answers={bulkAnswers} errors={answerErrors} onChange={(name, value, typed?: boolean) => { setAnswer(name, value, typed); setAnswerErrors((prev) => ({ ...prev, [name]: "" })); }} />
             </> : null} />
         </>
       );
@@ -1748,7 +1754,8 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
                 onIntake={setIntake} onIntakesLoaded={intakesLoaded} onIntakeBusy={setIntakeBusy} intakeReload={intakeReload} applicationId={applicationId} onSave={saveForUsi}
                 onGoTo={(id) => { const at = WIZARD_QUESTIONS.findIndex((item) => item.id === id); if (at >= 0) void goTo(DOC_STEPS + at); }}
                 defaultLoad={studyLoad || (kind === "international" ? "coe" : undefined)}
-                onlyLoad={studyLoad === "coe" ? "coe" : undefined} />
+                onlyLoad={studyLoad === "coe" ? "coe" : undefined}
+                lockedNote={studentLocked ? <RequestChangeButton applicationId={applicationId} onDone={() => void reloadHandoff()} label="Something your consultant set is wrong? Request a change" /> : undefined} />
             )}
             {answerSaveError ? <div className="mt-4"><PortalError message={answerSaveError} /></div> : null}
           </form>
@@ -2039,6 +2046,20 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
         ) : null
       }
     >
+      {/* SCAN-PROGRESS (owner 2026-12-21): several documents read at once show their progress at the top of every screen of the form. */}
+      {ready && !chooseView && !submittedRef ? (
+        <WizardScanProgress docs={scanDocs} pending={pending} slow={slowDocs}
+          typeOf={(doc) => WIZARD_STEPS.find((item) => item.category === doc.category)?.title ?? doc.category}
+          onRetry={(doc) => void handleRetryDoc(doc)}
+          onManual={(doc) => setDismissed((prev) => new Set(prev).add(doc.id))}
+          onReplace={(doc, files) => {
+            const target = WIZARD_STEPS.find((item) => item.category === doc.category);
+            if (!target) return;
+            uploadPicked(target, files);
+            // A single-document step drops the earlier file once the new one is stored; on a several-files step the unread one goes now.
+            if (target.multiple) void handleRemoveDoc(doc).catch(() => undefined);
+          }} />
+      ) : null}
       {showScan ? (
         <div className="lg:flex lg:items-start lg:gap-5">
           <div className="min-w-0 flex-1">

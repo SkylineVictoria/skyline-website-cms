@@ -8,6 +8,7 @@
 // rule-policy: technical prereq-start-shown 2026-12-18 owner (START-SHOWN-FIRST-DAY): display only; the PreReq runs come from the database. No configurable value.
 import { useEffect, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
+import { intakeShownText } from "../../../../supabase/functions/_shared/notification/intake-shown";
 
 const day = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 const shortDay = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
@@ -16,7 +17,8 @@ const shortDay = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateStrin
 export const prereqStartText = (prereqDate: string, joinDate: string) =>
   joinDate ? `${day(prereqDate)} (PreReq, then Regular from ${shortDay(joinDate)})` : day(prereqDate);
 
-/** The Start date the forms show: the PreReq run's first day when the student starts with it, else the Regular start. */
+/** The Intake the forms show (WIZARD-INTAKE-FIELD, owner 2026-12-21): the intake labelled with the PreReq run's first day when the student
+ * starts with it, else with the Regular start (intakeShownText, the same words as the signed application PDF). */
 export function useShownStart(courseId: string | null, regularLabel: string, joinDate: string, prereqDate: string): { text: string; prereq: boolean; loading: boolean } {
   const key = `${courseId ?? ""}|${joinDate}`;
   const [derived, setDerived] = useState<{ key: string; date: string | null } | null>(null);
@@ -33,6 +35,6 @@ export function useShownStart(courseId: string | null, regularLabel: string, joi
   const loading = !prereqDate && Boolean(courseId && joinDate) && derived?.key !== key;
   if (loading) return { text: "", prereq: false, loading: true };
   const pre = prereqDate || (derived?.key === key ? derived.date : null);
-  if (!pre) return { text: regularLabel, prereq: false, loading: false };
-  return { text: prereqStartText(pre, joinDate), prereq: true, loading: false };
+  if (!pre) return { text: intakeShownText(regularLabel, joinDate, ""), prereq: false, loading: false };
+  return { text: intakeShownText(regularLabel, joinDate, pre), prereq: true, loading: false };
 }

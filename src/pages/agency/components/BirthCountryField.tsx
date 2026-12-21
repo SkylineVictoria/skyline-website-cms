@@ -1,11 +1,16 @@
 import { useEffect, useState } from "react";
 import CountrySearch from "@/components/shared/CountrySearch";
 import { searchCountries } from "@/lib/countrySearch";
-import { BORN_IN_PASSPORT_COUNTRY, PASSPORT_COUNTRY_LABEL, countryFromPlaceOfBirth, pickPassportCountry } from "@/pages/agency/lib/birthCountry";
+import { BORN_IN_PASSPORT_COUNTRY, PASSPORT_COUNTRY_LABEL, birthCountryFromPlace, knownCountryLabel, pickPassportCountry } from "@/pages/agency/lib/birthCountry";
 import { FieldError, WIZARD_LABEL as LABEL } from "@/components/shared/wizard/fields";
 
+/** The passport country's AVETMISS label: from the shared country names at once, else the country search (given up after 5 s, never stuck). */
 async function resolvePassportCountry(scanned: string): Promise<string> {
-  return scanned.trim() ? pickPassportCountry(scanned, await searchCountries(scanned.trim(), 5)) : "";
+  if (!scanned.trim()) return "";
+  const known = knownCountryLabel(scanned);
+  if (known) return known;
+  const timeout = new Promise<string>((resolve) => window.setTimeout(() => resolve(""), 5000));
+  return Promise.race([searchCountries(scanned.trim(), 5).then((rows) => pickPassportCountry(scanned, rows)), timeout]);
 }
 
 /**
@@ -18,20 +23,22 @@ export default function BirthCountryField({ passportCountry, answers, errors, on
   passportCountry: string;
   answers: Record<string, string>;
   errors: Record<string, string>;
-  onChange: (name: string, value: string) => void;
+  /** typed = false: filled for the user (from the passport), not typed by hand; the form then shows where it came from. */
+  onChange: (name: string, value: string, typed?: boolean) => void;
 }) {
   const label = answers[PASSPORT_COUNTRY_LABEL] ?? "";
   const born = answers[BORN_IN_PASSPORT_COUNTRY] ?? "";
   const value = answers.birth_country ?? "";
-  const [resolving, setResolving] = useState(Boolean(passportCountry.trim()));
+  const [resolving, setResolving] = useState(Boolean(passportCountry.trim()) && !knownCountryLabel(passportCountry));
+  const [byHand, setByHand] = useState(false);
 
   useEffect(() => {
     let active = true;
-    if (!passportCountry.trim()) { setResolving(false); if (label) onChange(PASSPORT_COUNTRY_LABEL, ""); return; }
+    if (!passportCountry.trim()) { setResolving(false); if (label) onChange(PASSPORT_COUNTRY_LABEL, "", false); return; }
     setResolving(true);
     resolvePassportCountry(passportCountry)
-      .then((resolved) => { if (active && resolved !== label) onChange(PASSPORT_COUNTRY_LABEL, resolved); })
-      .catch(() => { if (active && label) onChange(PASSPORT_COUNTRY_LABEL, ""); })
+      .then((resolved) => { if (active && resolved !== label) onChange(PASSPORT_COUNTRY_LABEL, resolved, false); })
+      .catch(() => { if (active && label) onChange(PASSPORT_COUNTRY_LABEL, "", false); })
       .finally(() => { if (active) setResolving(false); });
     return () => { active = false; };
     // Resolved once per passport country.
@@ -41,46 +48,42 @@ export default function BirthCountryField({ passportCountry, answers, errors, on
   // A saved country of birth answers the question again when the screen is reopened.
   useEffect(() => {
     if (!label || born || !value) return;
-    onChange(BORN_IN_PASSPORT_COUNTRY, value === label ? "Yes" : "No");
+    onChange(BORN_IN_PASSPORT_COUNTRY, value === label ? "Yes" : "No", false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [label, value]);
 
-  // BIRTH-COUNTRY-AUTO (owner, 2026-12-08: "now we have the country of birth, why does the wizard still ask it?"): the country the passport's
-  // place of birth names (BIRTH-COUNTRY-FROM-PLACE) is filled in; the question is not asked. Change reopens it.
+  // BIRTH-COUNTRY-AUTO (owner, 2026-12-08) and BIRTH-COUNTRY-FILL (owner, 2026-12-21): the country a passport's place of birth clearly belongs to
+  // (birthCountryFromPlace: a country written in it, a place in the issuing country, or a place found in one country only) is filled in as read
+  // from the passport (not typed), shown with "From passport – please check" and Change. Change reopens the question and the searchable list.
   // rule-policy: technical birth-country-auto 2026-12-08 owner (BIRTH-COUNTRY-AUTO): the country of birth found from the place of birth is filled in and shown with Change instead of the question; no configurable value.
+  // rule-policy: technical birth-country-fill 2026-12-21 owner (BIRTH-COUNTRY-FILL): the country of birth from the place of birth is filled only when the place clearly belongs to one country and is marked "please check"; no configurable value.
   const place = answers.place_of_birth ?? "";
-  const [fromPlace, setFromPlace] = useState("");
+  const tie = [passportCountry, answers.citizenship ?? "", answers.nationality ?? ""].filter(Boolean);
+  const fromPlaceCountry = place.trim() ? birthCountryFromPlace(place, passportCountry, tie) : null;
   const [editing, setEditing] = useState(false);
-  const [placeMissed, setPlaceMissed] = useState("");
   useEffect(() => {
-    if (value || editing || !place.trim()) return;
-    const guess = countryFromPlaceOfBirth(place, [passportCountry, answers.citizenship ?? ""].filter(Boolean));
-    if (!guess) return;
-    let active = true;
-    void resolvePassportCountry(guess).then((resolved) => {
-      if (!active) return;
-      if (!resolved) { setPlaceMissed(place.trim()); return; }
-      onChange("birth_country", resolved);
-      if (label) onChange(BORN_IN_PASSPORT_COUNTRY, resolved === label ? "Yes" : "No");
-      setFromPlace(place.trim());
-    }).catch(() => { if (active) setPlaceMissed(place.trim()); });
-    return () => { active = false; };
+    if (value || editing || !fromPlaceCountry) return;
+    onChange("birth_country", fromPlaceCountry, false);
+    if (label) onChange(BORN_IN_PASSPORT_COUNTRY, fromPlaceCountry === label ? "Yes" : "No", false);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per place of birth while no country is chosen
-  }, [place, value, editing, label]);
+  }, [fromPlaceCountry, value, editing, label]);
+  const pleaseCheck = Boolean(value) && !byHand && value === fromPlaceCountry;
 
-  // BULK-BIRTH-PLACE (owner 2026-12-19): while a place of birth that names a country is being matched, the question is not shown.
-  const placeGuess = !value && !editing && place.trim() && placeMissed !== place.trim() ? countryFromPlaceOfBirth(place, [passportCountry, answers.citizenship ?? ""].filter(Boolean)) : "";
-  if (resolving || placeGuess) return <p className="text-sm text-foreground-600 sm:col-span-2">{resolving ? "Checking the passport country…" : "Finding the country of birth from the place of birth…"}</p>;
-  if (value && !editing && (fromPlace || born || !label)) {
+  if (resolving) return <p className="text-sm text-foreground-600 sm:col-span-2">Checking the passport country…</p>;
+  if (value && !editing && (pleaseCheck || born || !label)) {
     return (
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-background-200 bg-background-100/60 px-3 py-2 text-sm sm:col-span-2" data-testid="wizard-birth-country-known">
-        <span><span className="text-foreground-600">Country of birth:</span> <b className="text-foreground-950">{value}</b>{fromPlace ? <span className="text-foreground-500"> · from the place of birth ({fromPlace})</span> : null}</span>
+        <span>
+          <span className="text-foreground-600">Country of birth:</span> <b className="text-foreground-950">{value}</b>
+          {pleaseCheck ? <span className="block text-xs text-foreground-500" data-testid="wizard-birth-country-check">From passport – please check (place of birth: {place.trim()})</span> : null}
+        </span>
         <button type="button" onClick={() => setEditing(true)} className="text-xs font-semibold text-primary-700 hover:underline">Change</button>
       </div>
     );
   }
 
   const pick = (answer: "Yes" | "No") => {
+    setByHand(true);
     onChange(BORN_IN_PASSPORT_COUNTRY, answer);
     // Yes: the passport country exactly as AVETMISS names it. No: start empty (never the passport country by default).
     if (answer === "Yes") onChange("birth_country", label);
@@ -103,7 +106,7 @@ export default function BirthCountryField({ passportCountry, answers, errors, on
         </fieldset>
       ) : null}
       {!label || born === "No" ? (
-        <CountrySearch id="wizard-birth_country" name="birth_country" label="Country of birth" value={value} error={errors.birth_country} onChange={(next) => onChange("birth_country", next)} />
+        <CountrySearch id="wizard-birth_country" name="birth_country" label="Country of birth" value={value} error={errors.birth_country} onChange={(next) => { setByHand(true); onChange("birth_country", next); }} />
       ) : null}
     </div>
   );

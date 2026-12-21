@@ -13,6 +13,7 @@ import StudentAvetmissPanel from "@/pages/admin/components/avetmiss/StudentAvetm
 import UsiPanel from "@/components/shared/application-form/UsiPanel";
 import StudentPlace from "@/pages/admin/components/StudentPlace";
 import SearchableSelect from "@/components/ui/SearchableSelect";
+import { isDraftStatus } from "@/lib/applicationStatuses";
 
 // rule-policy: technical missing-fill-in 2026-12-03 owner (MISSING-FILL-IN): the missing items kept on the Profile, not in the AVETMISS panel; wording only, no configurable value.
 const PROFILE_ONLY = ["name", "date of birth", "street", "suburb", "postcode", "state", "residency"];
@@ -103,7 +104,7 @@ export default function EnrolInBatch({ studentId, onDone, onProfile, open: opene
     return () => { live = false; };
   }, [open, studentId]);
   const app = (apps ?? []).find((a) => !!courseId && a.courses.includes(courseId)) ?? (apps ?? [])[0];
-  const draft = !!app && app.status === "draft";
+  const draft = !!app && isDraftStatus(app.status);
   const toActive = !!app && !draft && !["active", "completed", "withdrawn", "rejected"].includes(app.status);
 
   // SIDE-LOCK (owner 2026-12-20): the student follows one cycle, the side of the start they chose (CoE students CoE; VoE students the CoE

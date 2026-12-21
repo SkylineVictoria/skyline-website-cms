@@ -33,9 +33,11 @@ create table if not exists public.tga_components (
   found boolean not null,
   fetched_at timestamptz not null default now()
 );
+-- rule-policy: technical trainer-quals-tga 2026-12-21 owner (TRAINER-QUALS-TGA): part of the rule recorded in fixedRules.ts; no configurable value.
 comment on table public.tga_components is 'TRAINER-QUALS-TGA: what training.gov.au says about a national code (title, status, superseded by); filled by the database from the public API.';
 alter table public.tga_components enable row level security;
 revoke all on public.tga_components from public, anon, authenticated;
+-- rule-policy: technical trainer-quals-tga 2026-12-21 owner (TRAINER-QUALS-TGA): part of the rule recorded in fixedRules.ts; no configurable value.
 select public.admin_view_attach('public.tga_components'::regclass); -- VIEW-AS-GUARD: writes made in Switch view are logged
 
 create table if not exists public.tga_component_requests (
@@ -46,6 +48,7 @@ create table if not exists public.tga_component_requests (
 comment on table public.tga_component_requests is 'TRAINER-QUALS-TGA: training.gov.au lookups sent (pg_net) and not answered yet.';
 alter table public.tga_component_requests enable row level security;
 revoke all on public.tga_component_requests from public, anon, authenticated;
+-- rule-policy: technical trainer-quals-tga 2026-12-21 owner (TRAINER-QUALS-TGA): part of the rule recorded in fixedRules.ts; no configurable value.
 select public.admin_view_attach('public.tga_component_requests'::regclass); -- VIEW-AS-GUARD: writes made in Switch view are logged
 
 -- Ask training.gov.au about the codes not known yet (or known too long ago). Returns how many were asked.
@@ -81,6 +84,7 @@ begin
             from public.tga_component_requests q join net._http_response h on h.id = q.request_id
  loop
   j := null;
+-- rule-policy: technical trainer-quals-tga 2026-12-21 owner (TRAINER-QUALS-TGA): part of the rule recorded in fixedRules.ts; no configurable value.
   if r.status_code = 200 then
    begin j := r.content::jsonb; exception when others then j := null; end;
   end if;
@@ -88,15 +92,18 @@ begin
    -- rule-policy: technical trainer-quals-tga 2026-12-21 owner (TRAINER-QUALS-TGA): the newest "superseded by" mapping of training.gov.au; no configurable value.
    select e into m from jsonb_array_elements(coalesce(j->'mappingInformation', '[]'::jsonb)) e
     where e->>'mappingRelation' = 'supersededBy' and upper(coalesce(e->>'code', '')) <> r.code
+-- rule-policy: technical trainer-quals-tga 2026-12-21 owner (TRAINER-QUALS-TGA): part of the rule recorded in fixedRules.ts; no configurable value.
     order by e->>'date' desc nulls last limit 1;
    insert into public.tga_components(code, kind, title, status, superseded_by, superseded_by_equivalent, superseded_on, found, fetched_at)
    values (r.code, lower(nullif(j->>'type', '')), nullif(btrim(j->>'title'), ''),
+-- rule-policy: technical trainer-quals-tga 2026-12-21 owner (TRAINER-QUALS-TGA): part of the rule recorded in fixedRules.ts; no configurable value.
            coalesce(nullif(j->>'usageRecommendationLabel', ''), nullif(j->>'statusLabel', '')),
            upper(nullif(m->>'code', '')), (m->>'isEquivalent')::boolean,
            case when coalesce(j->>'dateSuperseded', '') ~ '^\d{4}-\d{2}-\d{2}' then left(j->>'dateSuperseded', 10)::date end, true, now())
    on conflict (code) do update set kind = excluded.kind, title = excluded.title, status = excluded.status, superseded_by = excluded.superseded_by,
      superseded_by_equivalent = excluded.superseded_by_equivalent, superseded_on = excluded.superseded_on, found = true, fetched_at = now();
    v_n := v_n + 1;
+-- rule-policy: technical trainer-quals-tga 2026-12-21 owner (TRAINER-QUALS-TGA): part of the rule recorded in fixedRules.ts; no configurable value.
   elsif r.status_code = 404 then
    insert into public.tga_components(code, found, fetched_at) values (r.code, false, now())
    on conflict (code) do update set found = false, fetched_at = now();

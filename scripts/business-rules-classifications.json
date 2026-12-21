@@ -14291,5 +14291,25 @@
       "f23bb32443f79ed67ff39e6ac6f4ff28f0f6efaf367b20a70bbca2bd425bc7fc",
       "9c705e9465fc568ac8dcaca57a28a73d03616b724beeeef2a6870d8e7ad5a3a2"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "induction-sessions-page",
+    "reason": "INDUCTION-SESSIONS-PAGE (owner 2026-12-21): the Inductions list reads its sessions a page at a time; page size, order and search only, no rule",
+    "fingerprints": [
+      "53a3cccd6aa6fffa54f1a12189c0cb8e9b5925e2004b5fbea9ca79be3741a4af",
+      "023bbbc4ab9e41e91a16c616e919478a48f203fa65b34c89be4f8368cb163bee",
+      "93b392b95d56d895813eb75d3f6c6dad8f454ed2f909e1b6dee6c19e836f12bb",
+      "1d569a73c97abc7d0d7e53f48bde4bb8a1c997096a4a78a9a2c566615a69646a",
+      "7f95cc3170e549bfdd6b61b7729baaa5f3041bf98669d4ea8362dd5f022874a2",
+      "20e562b4ce5accfe5da3b2a238bb64c44bc5ca14daa4ffd3ddd855feaa121e67",
+      "efc0252a4e386498db57186805f712bd29b3b8698ce6b5a7968ef3c1ecc7d9ee",
+      "f380073383afe7b8239a7571c7a745092225832c7afb96f0397e57a4930e403b",
+      "288fc2dfeef676a5c96b27c81424ac39ed1d73a0229196361c08cfebddc6dcd8",
+      "23158f8492ca1bd23dabc31c407a3299e72c6e7c09d85b42d763a5b1a7ff6566",
+      "40ff8f721aecd1e642c9f6ed19c0eec5dddd790b64d08109fd1ad823fd2139c1",
+      "03c88a3e7d5a5de9d85f12da98917d7cb4488ab58cdcf34191c325088e1a66bd",
+      "a7a0ddae03eb4d2a22c390b496b9c2f8b86dd24cb37ce3440a7c14b3c814955a"
+    ]
   }
 ]

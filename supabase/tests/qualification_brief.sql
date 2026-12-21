@@ -8,7 +8,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- on unit enrolments and attempts, and the portal view. The released placement path (auto at Enrolled) is kept; no student_type column
 -- or student_qualifications view (owner).
 -- Fixtures only; rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(262);
+select plan(270);
 -- USI-VERIFIED-PLACEMENT (20261207240000): these fixture students come through an application, so (as for a real student) the USI their
 -- record holds counts as verified by the USI Registry: each fixture application gets a valid application_usi row for that USI.
 create function pg_temp.fx_usi_valid() returns trigger language plpgsql as $fx$ begin
@@ -1047,6 +1047,37 @@ select is((select s.backdated::text || '|' || (s.ended_at is null)::text || '|' 
            || (select count(*) from public.induction_session_expected e where e.application_id = a.id)::text
            from public.induction_sessions s, public.enrollment_applications a where s.id = pg_temp.v('mv3') and a.id = 'b8000000-0000-0000-0000-000000000003'),
   'false|true|true|awaiting_induction|1', 'INDUCTION-MOVE a future date makes a Scheduled session; the student is expected only there; the status stays');
+-- INDUCTION-SESSIONS-PAGE (20261221110000): LMS › Inductions reads the sessions a page at a time; search and the date range in the database
+select pg_temp.as_postgres();
+insert into public.induction_sessions(starts_at, ends_at, ended_at, started_by, started_by_name, name)
+select now() - (n || ' days')::interval, now() - (n || ' days')::interval + interval '1 hour', now() - (n || ' days')::interval + interval '1 hour',
+       'a8000000-0000-0000-0000-000000000001', 'QB Admin (Admin)', 'ZZ paging ' || n from generate_series(20, 21) n;
+select pg_temp.as_user('a8000000-0000-0000-0000-000000000001');
+select is((select (select x->>'expectedCount' from jsonb_array_elements(p->'sessions') x where x->>'id' = pg_temp.v('mv3')::text) || '|'
+           || (not exists (select 1 from jsonb_array_elements(p->'sessions') x where x->>'id' = pg_temp.v('mv2')::text))::text || '|' || (p->>'more')
+           from (select public.induction_sessions_page('current') p) z),
+  '1|true|false', 'INDUCTION-SESSIONS-PAGE today and later are listed in full with their counts; past sessions are not among them');
+select is((select (a.p1->>'more') || '|' || jsonb_array_length(a.p1->'sessions')::text || '|' || ((a.p1->>'total')::int >= 2)::text || '|'
+           || (b.p2->'sessions'->0->>'id' <> a.p1->'sessions'->0->>'id')::text || '|'
+           || ((b.p2->'sessions'->0->>'startsAt')::timestamptz <= (a.p1->'sessions'->0->>'startsAt')::timestamptz)::text
+           from (select public.induction_sessions_page('past', null, null, null, null, 1) p1) a,
+           lateral (select public.induction_sessions_page('past', null, null, null,
+             jsonb_build_object('startsAt', a.p1->'sessions'->0->>'startsAt', 'id', a.p1->'sessions'->0->>'id'), 1) p2) b),
+  'true|1|true|true|true', 'INDUCTION-SESSIONS-PAGE past sessions come a page at a time, newest first; the next page starts after the last row');
+select is((select count(*) filter (where x->>'day' <> (current_date - 3)::text)::text || '|' || count(*) filter (where x->>'id' = pg_temp.v('mv2')::text)::text
+           from jsonb_array_elements((public.induction_sessions_page('past', to_char(current_date - 3, 'DD/MM/YYYY')))->'sessions') x),
+  '0|1', 'INDUCTION-SESSIONS-PAGE search by date finds an older session, and only that day''s');
+select is((select count(*)::text from jsonb_array_elements((public.induction_sessions_page('past', 'AFTERNOON induction', current_date - 3, current_date - 3))->'sessions') x
+           where x->>'id' = pg_temp.v('mv2')::text),
+  '1', 'INDUCTION-SESSIONS-PAGE the automatic name is searched, any case, within the date range');
+select is((select jsonb_array_length(p->'sessions')::text || '|' || (p->>'total') from (select public.induction_sessions_page('past', 'zz-no-such-session') p) z),
+  '0|0', 'INDUCTION-SESSIONS-PAGE nothing matching: an empty page');
+select throws_ok($$select public.induction_sessions_page('later')$$, '22023', 'Choose current or past sessions.', 'INDUCTION-SESSIONS-PAGE ...only current or past');
+select is((select (count(*) filter (where not (x->>'open')::boolean and not coalesce((x->>'planned')::boolean, false)) <= 10)::text || '|' || bool_and(not (x ? 'expectedCount'))::text
+           from jsonb_array_elements(public.induction_overview()->'sessions') x),
+  'true|true', 'INDUCTION-SESSIONS-PAGE Students › Induction lists at most the 10 latest past sessions');
+select pg_temp.as_user('a8000000-0000-0000-0000-000000000019');
+select throws_ok($$select public.induction_sessions_page('past')$$, '42501', 'Reviewer access required', 'INDUCTION-SESSIONS-PAGE a student cannot read the sessions');
 -- STUDENT START LOGS (20261209310000): the batch steps of a student's start log through lms_audit inside the system chain;
 -- a student calling lms_audit directly is still refused
 select pg_temp.as_user('a8000000-0000-0000-0000-000000000019');

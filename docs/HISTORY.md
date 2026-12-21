@@ -5,8 +5,17 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 
+## 2026-12-21 STAFF-NO-PASSPORT-FIRST + TRAINER-COURSES-BY-HAND
+- Owner: "dont make passport as mendatory" (staff uploads refused with "Upload the passport identity page before uploading other documents"). _shared/document-ownership.ts: a staff upload waits for the passport only when it is compared with its name (visa, English); student uploads unchanged. Deployed in staff-onboarding. Passport as a required staff document is the Business Rule hrms.applicant_document_checklist (Manage Rules > Staff), owner's setting.
+- Owner: "if we dont its fine still we need to assign to that trainor". Migration 20261221170000_trainer_courses_by_hand takes out the TRAINER-TAE-REQUIRED course-from-certificates-only check from staff_courses_set and course_trainers_set: HR links a trainer to a course by hand again; certificates still add matching courses automatically; the TAE to activate a trainer stays. Hosted rolled-back probe: staff_courses_set links masood m to AUR30620 and BSB80120. Lab NOT RUN (no Docker).
+- rules-register: none (owner decision 2026-12-21)
+
+## 2026-12-21 BULK-LOOK + TRAINER-UPLOAD-ALL
+- Owner: "fix wizard also so it doesnt look boring and ask upload all". The bulk upload screen (BulkDocumentUpload, students and staff) has a header, three steps, a card per document with a Required / Optional chip, an optional tip and a larger drop zone ("Upload all documents"). Staff onboarding: Academic results names the USI transcript, every certificate with its record of results, and the TAE; a trainers' tip asks for everything together.
+- rules-register: none (display only)
+
 ## 2026-12-21 STUDENT-DELETE-NO-PAYMENT-RERUN + OFFER-NO-COURSES
-- Owner: "allow me to delete plz and delete sub also so it dont hold workspace" (Delete HIMANI GIRISHKUMAR PATEL failed with 23503). Cause: deleting the student's invoices cleared payments.invoice_id, the payment allocation re-ran, closed the payment case and queued a "case closed" email for the application being deleted. Migration 20261221150000_student_delete_no_payment_rerun: payments_plan_allocate does nothing while admin_student_purge runs (skyline.purging_student). Hosted rolled-back probe: the delete completes (1 application, 6 files queued). Lab NOT RUN (no Docker). NOT applied yet (hosted apply not approved in this push; the file is not in this commit).
+- Owner: "allow me to delete plz and delete sub also so it dont hold workspace" (Delete HIMANI GIRISHKUMAR PATEL failed with 23503). Cause: deleting the student's invoices cleared payments.invoice_id, the payment allocation re-ran, closed the payment case and queued a "case closed" email for the application being deleted. Migration 20261221160000_student_delete_no_payment_rerun: payments_plan_allocate does nothing while admin_student_purge runs (skyline.purging_student). Hosted rolled-back probe: the delete completes (1 application, 6 files queued). Lab NOT RUN (no Docker). Applied on hosted with its history row.
 - Owner: "remove this for now and we will get it from usi of trainor" / "allow me to move ahead": the offer details (PayDetailsDialog) no longer show "Courses they teach" and send no courseIds, so saving an offer no longer fails on "Courses come from the trainer's certificates"; saved courses are unchanged.
 - rules-register: none (bug fix / field removed)
 ## 2026-12-21 INDUCTIONS-MENU-PLACE fix (frontend)

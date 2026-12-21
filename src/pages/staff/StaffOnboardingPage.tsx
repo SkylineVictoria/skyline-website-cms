@@ -462,7 +462,7 @@ function Wizard({ view, token, onChange, onError }: Props) {
     problem: bulkProblem[s.id],
   }));
   const BULK_WHAT: Record<string, string> = { passport: "the photo page", visa: "your visa grant notice or VEVO record", licence: "front and back; an Australian licence fills in your address",
-    cheque: "a void cheque or bank letter with your account name, BSB and number", academic: "transcripts, certificates or diplomas; trainers: the certificate of every qualification you teach (or your USI transcript) and your TAE, so your courses are added for you", english: "IELTS, PTE, TOEFL or another English test" };
+    cheque: "a void cheque or bank letter with your account name, BSB and number", academic: "transcripts, certificates or diplomas. Trainers: your USI transcript, every qualification certificate with its record of results, and your TAE", english: "IELTS, PTE, TOEFL or another English test" };
   const bulkNeeded = bulkSteps.map((s) => ({ id: s.step.id, title: s.step.title, what: BULK_WHAT[s.step.id] ?? s.step.subtitle, icon: s.step.icon, optional: !s.required }));
   const bulkUpload = (stepId: string, files: File[]) => {
     const found = docSteps.find((d) => d.step.id === stepId);
@@ -561,7 +561,7 @@ function Wizard({ view, token, onChange, onError }: Props) {
         <div className="space-y-6">
           {/* // rule-policy: technical staff-bulk-same 2026-12-09 owner (STAFF-BULK-SAME): a note when reading takes long; no configurable value. */}
           {readingNow && readingStalled ? <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900" role="status">Reading is taking longer than usual. You can continue and type your details yourself.</p> : null}
-          <BulkDocumentUpload steps={bulkSteps} needed={bulkNeeded} onUpload={bulkUpload} onRemove={(doc) => linkAdapter(token, onChange).remove(doc as WizardDocument)}
+          <BulkDocumentUpload steps={bulkSteps} needed={bulkNeeded} tip={<><strong>Trainers: upload everything together.</strong> Your USI transcript (usi.gov.au › Transcript › download PDF), the certificate and record of results of every qualification you hold (anything before 2015 or from overseas is not on the transcript), and your TAE. Your courses are linked automatically from them.</>} onUpload={bulkUpload} onRemove={(doc) => linkAdapter(token, onChange).remove(doc as WizardDocument)}
             classify={async (file) => {
               // STAFF-BULK-SCAN (owner 2026-12-09: "let it get scanned like the student's"): the same scanner as the student's bulk upload;
               // a void cheque (not a type the scanner knows) by its file name.

@@ -40,6 +40,8 @@ alter table public.course_prereq_source enable row level security;
 drop policy if exists course_prereq_source_read on public.course_prereq_source;
 create policy course_prereq_source_read on public.course_prereq_source for select to authenticated using (coalesce(public.cms_is_staff(), false));
 revoke insert, update, delete on public.course_prereq_source from anon, authenticated;
+comment on table public.course_prereq_source is 'PREREQ-SOURCE: per course, the PreReq VoE students take (CoE PreReq or VoE PreReq), with who / when / reason. Not AVETMISS.';
+do $$ begin perform public.admin_view_attach('public.course_prereq_source'::regclass); end $$;
 
 create or replace function public.course_prereq_voe_source(p_course text) returns text
  language sql stable security definer set search_path to 'public' as $function$
@@ -57,10 +59,11 @@ create or replace function public.course_prereq_source_ready(p_course text) retu
  language sql stable security definer set search_path to 'public' as $function$
   select not public.course_prereq_source_needed(p_course) or exists (select 1 from public.course_prereq_source s where s.course_id = p_course);
 $function$;
--- VoE PreReq can be chosen only once it is set up (its calendar saved or its batch made)
+-- VoE PreReq can be chosen only once it is set up (its calendar saved with class times, or its batch made)
 create or replace function public.course_prereq_voe_available(p_course text) returns boolean
  language sql stable security definer set search_path to 'public' as $function$
-  select exists (select 1 from public.course_prereq_calendars c where c.course_id = p_course and lower(c.calendar) = 'voe')
+  select exists (select 1 from public.course_prereq_calendars c where c.course_id = p_course and lower(c.calendar) = 'voe'
+                  and jsonb_typeof(c.week) = 'array' and jsonb_array_length(c.week) > 0) -- its class times saved (an empty row is made by itself)
       or public.prereq_side_batch(p_course, 'voe') is not null;
 $function$;
 
@@ -168,7 +171,7 @@ begin
   insert into public.course_prereq_source(course_id, voe_source, reason, confirmed_by, confirmed_at)
     values (p_course, v_src, v_reason, auth.uid(), now())
   on conflict (course_id) do update set voe_source = excluded.voe_source, reason = excluded.reason, confirmed_by = excluded.confirmed_by, confirmed_at = excluded.confirmed_at;
-  perform public.lms_audit('course_prereq_source', 'course', p_course,
+  perform public.lms_audit('course_prereq_source', 'course', p_course, nullif(v_reason, ''),
     case when old.course_id is null then null else jsonb_build_object('source', old.voe_source, 'reason', old.reason) end,
     jsonb_build_object('source', v_src, 'reason', v_reason));
   return public.course_prereq_source_get(p_course);
@@ -210,7 +213,8 @@ create or replace function public.prereq_side_of_batch(p_batch uuid)
  select case
    when b.cohort_type = 'prerequisite' and b.archived_at is null then b.id
    when b.cohort_type = 'regular' and s.side = 'voe' and public.course_prereq_voe_source(s.course_id) = 'coe' then public.prereq_side_batch(s.course_id, 'coe')
-   when b.cohort_type = 'regular' and exists (select 1 from public.intake_batches p where p.id = b.prereq_batch_id and p.cohort_type = 'prerequisite' and p.archived_at is null) then b.prereq_batch_id
+   when b.cohort_type = 'regular' and exists (select 1 from public.intake_batches p where p.id = b.prereq_batch_id and p.cohort_type = 'prerequisite' and p.archived_at is null
+          and (select ps.side from public.prereq_batch_side(p.id) ps) = s.side) then b.prereq_batch_id
    else public.prereq_side_batch(s.course_id, s.side) end
   from public.intake_batches b left join lateral public.prereq_batch_side(b.id) s on true where b.id = p_batch;
 $function$;
@@ -266,5 +270,104 @@ begin
   return v_out;
  end if;
  if p_prereq and exists (select 1 from public.prereq_master_runs(', 'start_options');
+ execute d;
+end $patch$;
+
+-- ---------------------------------------------------------------- 5. SIDE-LOCK with the chosen PreReq
+-- A VoE student's PreReq batch is on the side the course chose for VoE students (CoE PreReq or VoE PreReq); every Regular batch stays
+-- on the student's own side, and a CoE student stays fully on the CoE side. Past rows are not re-checked (only new places and moves).
+-- rule-policy: technical prereq-source 2026-12-21 owner (PREREQ-SOURCE): the PreReq side of a student's side; no configurable value.
+create or replace function public.prereq_side_for(p_course text, p_side text) returns text
+ language sql stable security definer set search_path to 'public' as $function$
+  select case when lower(p_side) = 'voe' then public.course_prereq_voe_source(p_course) else lower(p_side) end;
+$function$;
+grant execute on function public.prereq_side_for(text, text) to authenticated;
+
+do $patch$
+declare d text;
+begin
+ -- the batch place check: a PreReq batch is compared with the PreReq side of the student's side
+ d := pg_get_functiondef('public.batch_students_master_calendar()'::regprocedure);
+ d := pg_temp.ps_patch(d, ' v_mc := public.enrolment_side(new.enrolment_id);
+ -- rule-policy: technical prereq-source 2026-12-21 owner (PREREQ-SOURCE): no configurable value.
+', ' v_mc := public.enrolment_side(new.enrolment_id);
+ -- PREREQ-SOURCE (owner 2026-12-21): a VoE student''s PreReq batch is on the side the course chose for VoE students
+ -- rule-policy: technical prereq-source 2026-12-21 owner (PREREQ-SOURCE): no configurable value.
+ if v_mc = ''voe'' and exists (select 1 from public.intake_batches x where x.id = new.batch_id and x.cohort_type = ''prerequisite'') then
+  v_mc := public.prereq_side_for((select s.course_id from public.prereq_batch_side(new.batch_id) s), ''voe'');
+ end if;
+', 'side check');
+ execute d;
+
+ -- the placement plan: the PreReq batch on the PreReq side of the student's side
+ d := pg_get_functiondef('public.placement_plan_core(uuid, uuid, date, date, uuid, uuid)'::regprocedure);
+ d := pg_temp.ps_patch(d, ' if v_cal <> v_scal or v_pcal <> v_scal then',
+  ' if v_cal <> v_scal or v_pcal <> public.prereq_side_for(v_course, v_scal) then -- PREREQ-SOURCE: the PreReq side the course chose', 'plan side');
+ execute d;
+
+ -- the batches of a placement: the PreReq batch the course chose for VoE students
+ d := pg_get_functiondef('public.placement_batches(uuid, uuid)'::regprocedure);
+ d := pg_temp.ps_patch(d, '  (select x.id from public.intake_batches x, g where x.group_id = g.id and x.cohort_type = ''prerequisite'' and x.archived_at is null
+    order by coalesce(x.is_active, true) desc, x.sort, x.code limit 1),',
+  '  (select case when lower(g.calendar) = ''voe'' and public.course_prereq_voe_source(g.course_id) = ''coe'' then public.prereq_side_batch(g.course_id, ''coe'') -- PREREQ-SOURCE
+     else (select x.id from public.intake_batches x where x.group_id = g.id and x.cohort_type = ''prerequisite'' and x.archived_at is null
+    order by coalesce(x.is_active, true) desc, x.sort, x.code limit 1) end from g),', 'placement batches');
+ execute d;
+
+ -- saving a placement: a new PreReq week is checked against the PreReq side's hours
+ d := pg_get_functiondef('public.placement_save(uuid, uuid, date, date, uuid, uuid, uuid, uuid, uuid, uuid, text, text, jsonb, jsonb)'::regprocedure);
+ d := pg_temp.ps_patch(d, 'perform public.batch_week_check_side(g.course_id, lower(g.calendar) || ''_prereq'', p_prereq_week);',
+  'perform public.batch_week_check_side(g.course_id, public.prereq_side_for(g.course_id, g.calendar) || ''_prereq'', p_prereq_week); -- PREREQ-SOURCE', 'save week');
+ execute d;
+
+ -- enrolling from an intake: the PreReq batch may be the CoE PreReq batch for a VoE intake that takes CoE PreReq
+ -- rule-policy: technical prereq-source 2026-12-21 owner (PREREQ-SOURCE): no configurable value.
+ d := pg_get_functiondef('public.intake_enrol_student(uuid, uuid, date, date, text, uuid, uuid)'::regprocedure);
+ d := pg_temp.ps_patch(d, '     where pb.group_id = g.id and pb.cohort_type = ''prerequisite'' and pb.archived_at is null and u.status <> ''cancelled''',
+  '     where (pb.group_id = g.id or pb.id = public.prereq_side_batch(g.course_id, public.prereq_side_for(g.course_id, g.calendar))) -- PREREQ-SOURCE
+       and pb.cohort_type = ''prerequisite'' and pb.archived_at is null and u.status <> ''cancelled''', 'enrol order'); -- rule-policy: technical prereq-source 2026-12-21 owner (PREREQ-SOURCE): no configurable value.
+ d := pg_temp.ps_patch(d, 'join public.intake_batches s on s.group_id = g.id and s.cohort_type = ''prerequisite'' and s.archived_at is null',
+  'join public.intake_batches s on (s.group_id = g.id and public.prereq_side_for(g.course_id, g.calendar) = lower(g.calendar)
+      or s.id = public.prereq_side_batch(g.course_id, public.prereq_side_for(g.course_id, g.calendar))) -- PREREQ-SOURCE
+     and s.cohort_type = ''prerequisite'' and s.archived_at is null', 'enrol batch'); -- rule-policy: technical prereq-source 2026-12-21 owner (PREREQ-SOURCE): no configurable value.
+ execute d;
+
+ -- the PreReq batch a Regular batch follows: a VoE Regular batch that takes CoE PreReq is not linked to a PreReq batch of its own side
+ d := pg_get_functiondef('public.prereq_side_ensure(uuid, boolean)'::regprocedure);
+ d := pg_temp.ps_patch(d, ' if g.id is null or not exists (select 1 from public.course_prereq_units(g.course_id)) then return null; end if;
+', ' if g.id is null or not exists (select 1 from public.course_prereq_units(g.course_id)) then return null; end if;
+ -- PREREQ-SOURCE (owner 2026-12-21): VoE students take the CoE PreReq: the CoE PreReq batch, no VoE PreReq batch made or linked
+ if lower(g.calendar) = ''voe'' and public.course_prereq_voe_source(g.course_id) = ''coe'' then
+  v_pre := public.prereq_side_batch(g.course_id, ''coe'');
+  if p_activate and v_pre is not null and not coalesce((select x.is_active from public.intake_batches x where x.id = v_pre), true) then
+   perform set_config(''lms.prereq_release'', ''on'', true);
+   perform public.batch_set_active(v_pre, true);
+   perform set_config(''lms.prereq_release'', v_flag, true);
+  end if;
+  return v_pre;
+ end if;
+', 'side ensure');
+ execute d;
+end $patch$;
+
+-- a Qualification made active is placed in the PreReq batch the course chose for VoE students
+do $patch$
+declare d text;
+begin
+ -- rule-policy: technical prereq-source 2026-12-21 owner (PREREQ-SOURCE): no configurable value.
+ d := pg_get_functiondef('public.intake_enrolments_batch_sync()'::regprocedure);
+ -- rule-policy: technical prereq-source 2026-12-21 owner (PREREQ-SOURCE): no configurable value.
+ d := pg_temp.ps_patch(d, '      select b.id into v_prereq from public.intake_batches b where b.group_id = v_group and b.cohort_type = ''prerequisite'' and b.archived_at is null order by b.sort, b.code limit 1;
+', '      select b.id into v_prereq from public.intake_batches b where b.group_id = v_group and b.cohort_type = ''prerequisite'' and b.archived_at is null order by b.sort, b.code limit 1;
+      -- PREREQ-SOURCE (owner 2026-12-21): a VoE intake whose course takes the CoE PreReq for VoE students uses the CoE PreReq batch
+      -- rule-policy: technical prereq-source 2026-12-21 owner (PREREQ-SOURCE): no configurable value.
+      if (select lower(g.calendar) from public.cohort_groups g where g.id = v_group) = ''voe'' and public.course_prereq_voe_source(v_course) = ''coe'' then
+       v_prereq := public.prereq_side_batch(v_course, ''coe'');
+      end if;
+', 'sync prereq');
+ d := pg_temp.ps_patch(d, 'v_prereq := coalesce((select x.id from public.intake_batches r join public.intake_batches x on x.id = r.prereq_batch_id where r.id = v_first and x.archived_at is null),',
+  'v_prereq := coalesce((select x.id from public.intake_batches r join public.intake_batches x on x.id = r.prereq_batch_id where r.id = v_first and x.archived_at is null
+          and (select ps.side from public.prereq_batch_side(x.id) ps) is not distinct from (select ps.side from public.prereq_batch_side(v_prereq) ps)), -- PREREQ-SOURCE: same PreReq side',
+  'sync chain');
  execute d;
 end $patch$;

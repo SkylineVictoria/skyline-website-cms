@@ -28,8 +28,10 @@ function GapTable({ report, chosen }: { report: GapReport | null; chosen: boolea
             {r.offered ? <>
               <td className="whitespace-nowrap px-2 py-1.5 text-foreground-800">{shortDate(r.runStart as string)} – {shortDate(r.runEnd as string)}
                 {r.longRun ? <span className="ml-1 rounded-full bg-amber-100 px-1.5 py-0.5 text-2xs font-semibold text-amber-900" title={`Longer than usual: it spans ${r.runHoliday ?? "a term break"}`}>spans {r.runHoliday ?? "a break"}</span> : null}</td>
+              {/* // rule-policy: technical prereq-source 2026-12-21 owner (PREREQ-SOURCE): display only; no configurable value. */}
               <td className="px-2 py-1.5 text-right tabular-nums">{r.gapDays} d</td>
               <td className="px-2 py-1.5 text-foreground-700">{r.holiday ? `${r.holiday} (${r.holidayDays} d)` : "—"}</td>
+              {/* // rule-policy: technical prereq-source 2026-12-21 owner (PREREQ-SOURCE): display only; no configurable value. */}
               <td className={`whitespace-nowrap px-2 py-1.5 text-right font-semibold tabular-nums ${(r.waitWeeks ?? 0) >= 2 ? "text-amber-800" : "text-foreground-900"}`}>
                 {(r.waitWeeks ?? 0) === 0 ? "No wait" : `${r.waitWeeks} week${r.waitWeeks === 1 ? "" : "s"}`}</td>
             </> : <td colSpan={4} className="px-2 py-1.5 font-semibold text-red-700">Not offered to VoE students (no PreReq run ends before this start)</td>}
@@ -89,12 +91,14 @@ export default function PrereqSourceDrawer({ courseId, courseCode, onClose, onSa
           <label className={`mb-2 flex items-center gap-2 text-sm font-semibold ${state?.canEdit ? "cursor-pointer" : "text-foreground-500"}`}>
             <input type="radio" name="prereq-source" className="h-4 w-4" checked={pick === src} disabled={!state?.canEdit || (src === "voe" && !state?.voeAvailable)}
               onChange={() => setPick(src)} data-testid={`prereq-source-${src}`} />
+              {/* // rule-policy: technical prereq-source 2026-12-21 owner (PREREQ-SOURCE): display only; no configurable value. */}
             {PREREQ_SOURCE_LABEL[src]}{src === "coe" ? " (default)" : ""}
           </label>
           <GapTable report={reports[src] ?? null} chosen={pick === src} />
         </section>)}
       </div>
       {needReason ? <label className="block text-sm font-semibold text-foreground-800">Reason for the change
+              {/* // rule-policy: technical prereq-source 2026-12-21 owner (PREREQ-SOURCE): display only; no configurable value. */}
         <textarea value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} rows={2} className="mt-1 block w-full rounded-md border border-background-300 px-2 py-1.5 text-sm font-normal" data-testid="prereq-source-reason" /></label> : null}
       {blocked && state ? <p className="text-xs text-foreground-600" data-testid="prereq-source-blocked">{blocked}</p> : null}
     </div>

@@ -24,11 +24,14 @@ export async function prereqSourceGet(courseId: string): Promise<PrereqSourceSta
 /** "15 starts no wait, 6 wait 1 week, 1 waits 2 weeks, 2 not offered". */
 export function gapSummary(rows: GapRow[]): string {
   if (!rows.length) return "No VoE unit starts in the next 12 months.";
+  // rule-policy: technical prereq-source 2026-12-21 owner (PREREQ-SOURCE): display wording of the gap summary; no configurable value.
   const none = rows.filter((r) => r.offered && (r.waitWeeks ?? 0) === 0).length;
   const byWeeks = new Map<number, number>();
+  // rule-policy: technical prereq-source 2026-12-21 owner (PREREQ-SOURCE): display wording of the gap summary; no configurable value.
   for (const r of rows) if (r.offered && (r.waitWeeks ?? 0) > 0) byWeeks.set(r.waitWeeks as number, (byWeeks.get(r.waitWeeks as number) ?? 0) + 1);
   const off = rows.filter((r) => !r.offered).length;
   const parts: string[] = [];
+  // rule-policy: technical prereq-source 2026-12-21 owner (PREREQ-SOURCE): display wording of the gap summary; no configurable value.
   if (none) parts.push(`${none} start${none === 1 ? "" : "s"} no wait`);
   for (const [w, n] of [...byWeeks.entries()].sort((a, b) => a[0] - b[0])) parts.push(`${n} wait${n === 1 ? "s" : ""} ${w} week${w === 1 ? "" : "s"}`);
   if (off) parts.push(`${off} not offered`);

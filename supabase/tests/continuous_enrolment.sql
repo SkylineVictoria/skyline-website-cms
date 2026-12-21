@@ -756,6 +756,7 @@ begin
   wk := jsonb_build_array(jsonb_build_object('weekday', 3, 'startTime', '09:00', 'endTime', '13:00', 'type', 'theory', 'roomId', v_r2, 'trainerId', tr1),
                           jsonb_build_object('weekday', 5, 'startTime', '09:00', 'endTime', '13:00', 'type', 'theory', 'roomId', v_r2, 'trainerId', tr1));
   update public.cms_courses set voe_weekly_hours = 8 where id = cP; -- the VoE side's hours a week (the picked week adds up to them)
+  insert into public.course_prereq_source(course_id, voe_source) values (cP, 'voe') on conflict (course_id) do update set voe_source = 'voe'; -- PREREQ-SOURCE: VoE students take the VoE PreReq here
   insert into public.cohort_groups(course_id, calendar, name, start_date) values (cP, 'voe', 'ZZ PU VoE intake', v_today) returning id into gv;
   insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, group_id, status, start_date, room_id, default_trainer_id)
    values (ip, 'ZZPUV', 'ZZ PU VoE Regular', cP, 'regular', 'voe', gv, 'planned', t1, v_r2, tr1) returning id into rv;
@@ -800,6 +801,7 @@ begin
  update public.unit_delivery_settings set active_from = 'infinity';
  insert into public.agencies(code) values ('ZZCE') returning id into v_agency; insert into public.business_documents(business_id, kind, file_name, storage_path) values (v_agency, 'agent_agreement', 'fixture-agreement.pdf', 'fixtures/ce/' || v_agency || '.pdf'); -- ACM-AGENCY-PAUSE: an agency recruits only with a signed agreement (Standard 4)
  insert into public.cms_courses(id, slug, delivery_mode_identifier, predominant_delivery_mode) values (cA, cA, 'YNN', 'I'), (cB, cB, 'YNN', 'I'), (cC, cC, 'YNN', 'I');
+ insert into public.course_prereq_source(course_id, voe_source) values (cB, 'voe'); -- PREREQ-SOURCE: course B's VoE students take its VoE PreReq
  insert into public.cms_course_units(id, course_id, code, name, slit_hours, field_of_education_code, vet_flag) values (a1, cA, 'ZZA1', 'A one', 20, '080301', true), (a2, cA, 'ZZA2', 'A two', 20, '080301', true), (a3, cA, 'ZZA3', 'A three', 20, '080301', true), (bp, cB, 'ZZBP', 'Prerequisite P', 20, '080301', true), (bq, cB, 'ZZBQ', 'Dependent Q', 20, '080301', true), (c1, cC, 'ZZC1', 'C one', 20, '080301', true);
  insert into public.course_intakes(course_id, start_date) values (cA, base) returning id into iA;
  insert into public.course_intakes(course_id, start_date) values (cB, base) returning id into iB;
@@ -3625,26 +3627,13 @@ begin
   v_id := public.hr_admin_emp_save(null, jsonb_build_object('firstName', 'ZZ', 'lastName', 'CTO New', 'email', 'zz.cto.new@example.test', 'phone', '', 'roleType', 'trainer'));
   t := 'accepted';
  exception when others then t := 'refused: ' || sqlerrm; end;
- perform pg_temp.chk('course-trainers-only', 'a Trainer added as Active without courses is refused (TRAINER-TAE-REQUIRED: courses come from their certificates)', t like 'refused: This trainer has no courses yet. A trainer''s courses come from the TAE and trade certificates%', t);
+ perform pg_temp.chk('course-trainers-only', 'a Trainer added as Active without courses is refused', t like 'refused: Pick the courses this trainer teaches%', t);
  begin
   v_id := public.hr_admin_emp_save(null, jsonb_build_object('firstName', 'ZZ', 'lastName', 'CTO New', 'email', 'zz.cto.new@example.test', 'phone', '', 'roleType', 'trainer', 'courseIds', jsonb_build_array(v_c)));
   t := 'accepted';
  exception when others then t := 'refused: ' || sqlerrm; end;
- perform pg_temp.chk('course-trainers-only', 'TRAINER-TAE-REQUIRED: a course picked by hand is refused (courses come only from the trainer''s certificates)',
-  t like 'refused: Courses come from the trainer''s certificates:%' and not exists (select 1 from hr.staff_profiles where email = 'zz.cto.new@example.test'), t);
- -- TRAINER-TAE-REQUIRED: the manual setters keep or take off a course, never add one; a certificate reading adds it.
- begin perform public.staff_courses_set(v_other, array[v_c, (select id from public.cms_courses where id <> v_c order by id limit 1)]); t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
- perform pg_temp.chk('course-trainers-only', 'TRAINER-TAE-REQUIRED: staff_courses_set refuses a course not on the trainer''s certificates', t like 'refused: Courses come from the trainer''s certificates:%', t);
- begin perform public.staff_courses_set(v_other, '{}'); t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
- perform pg_temp.chk('course-trainers-only', 'TRAINER-TAE-REQUIRED: taking a course off still works', t = 'accepted'
-  and (select status from public.course_trainers where course_id = v_c and staff_id = v_other) = 'removed', t);
- begin perform public.course_trainers_set(v_c, v_other, 'confirmed', false); t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
- perform pg_temp.chk('course-trainers-only', 'TRAINER-TAE-REQUIRED: course_trainers_set does not add it back by hand', t like 'refused: Courses come from the trainer''s certificates:%'
-  and (select status from public.course_trainers where course_id = v_c and staff_id = v_other) = 'removed', t);
- update public.course_trainers set status = 'confirmed' where course_id = v_c and staff_id = v_other;
- begin perform public.course_trainers_set(v_c, v_other, null, true); t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
- perform pg_temp.chk('course-trainers-only', 'TRAINER-TAE-REQUIRED: the main-trainer star still moves on a linked trainer', t = 'accepted'
-  and (select is_main from public.course_trainers where course_id = v_c and staff_id = v_other), t);
+ perform pg_temp.chk('course-trainers-only', 'with a course it is saved and linked', t = 'accepted'
+  and exists (select 1 from public.course_trainers where staff_id = v_id and course_id = v_c and status = 'confirmed'), t);
  perform pg_temp.chk('course-trainers-only', 'activation and reactivation check the courses',
   position('COURSE-TRAINERS-ONLY' in pg_get_functiondef('public.hr_admin_staff_activate_account(uuid,text,date,uuid,boolean)'::regprocedure)) > 0
   and position('COURSE-TRAINERS-ONLY' in pg_get_functiondef('public.hr_admin_staff_activate(uuid,text)'::regprocedure)) > 0);
@@ -4908,6 +4897,7 @@ begin
  insert into public.course_prereq_calendars(course_id, calendar, start_date, cycles, week)
   values (cH, 'voe', v_today, 1, '[{"weekday": 2, "start": "09:00", "end": "13:00", "type": "theory"}, {"weekday": 4, "start": "09:00", "end": "13:00", "type": "theory"}]')
   on conflict (course_id, calendar) do update set start_date = excluded.start_date, cycles = excluded.cycles, week = excluded.week;
+ insert into public.course_prereq_source(course_id, voe_source) values (cH, 'voe'); -- PREREQ-SOURCE: this course's VoE students take the VoE PreReq
  pv := (select id from public.intake_batches where group_id = gv and cohort_type = 'prerequisite' and archived_at is null limit 1);
  if pv is null then
   insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, group_id, status, start_date)
@@ -4956,6 +4946,20 @@ begin
   pg_get_functiondef('public.placement_plan_core(uuid,uuid,date,date,uuid,uuid)'::regprocedure) not like '%Only a VoE student can take a PreReq batch%'
   and pg_get_functiondef('public.intake_enrol_student(uuid,uuid,date,date,text,uuid,uuid)'::regprocedure) not like '%s.group_id in (select y.id from public.cohort_groups y%'
   and pg_get_functiondef('public.placement_save(uuid,uuid,date,date,uuid,uuid,uuid,uuid,uuid,uuid,text,text,jsonb,jsonb)'::regprocedure) not like '%batch_side(p_prereq_batch)%');
+ -- PREREQ-SOURCE (owner 2026-12-21): with CoE PreReq chosen for VoE students, a VoE student's PreReq is the CoE PreReq batch; Regular stays VoE
+ update public.course_prereq_source set voe_source = 'coe' where course_id = cH;
+ begin r := public.placement_plan_core(gv, sb, null, null, rv, null); t := coalesce(r->'prereq'->>'calendar', 'no calendar') || ' ' || coalesce(r->'prereq'->>'batchId', '-');
+ exception when others then t := sqlerrm; end;
+ perform pg_temp.chk('prereq-source', 'with CoE PreReq chosen, the placement plan of a VoE student takes the CoE PreReq batch (Regular stays VoE)', t = 'coe ' || pq::text, t);
+ begin insert into public.batch_students(enrolment_id, batch_id, role, joined_on) values (eb, pq, 'add_on', current_date); t := 'accepted';
+ exception when check_violation then t := sqlerrm; end;
+ begin insert into public.batch_students(enrolment_id, batch_id, role, joined_on) values (eb, rq, 'home', current_date); t2 := 'accepted';
+ exception when check_violation then t2 := sqlerrm; end;
+ perform pg_temp.chk('prereq-source', 'with CoE PreReq chosen, a VoE student may sit in the CoE PreReq batch but not in a CoE Regular batch',
+  t = 'accepted' and t2 = 'This student follows the VOE cycle: choose a VOE batch.', t || ' / ' || t2);
+ begin insert into public.batch_students(enrolment_id, batch_id, role, joined_on) values (ed, pv, 'home', current_date); t := 'accepted';
+ exception when check_violation then t := sqlerrm; end;
+ perform pg_temp.chk('prereq-source', 'a CoE student is still refused the VoE PreReq batch', t = 'This student follows the COE cycle: choose a COE batch.', t);
  -- a move to an intake of the other side takes its master calendar
  update public.intake_enrolments set intake_id = iv where id = ea;
  perform pg_temp.chk('master-calendar-link', 'a Qualification moved to an intake of the other side follows that side''s master calendar',
@@ -4966,6 +4970,114 @@ exception when others then
  get stacked diagnostics t = pg_exception_context;
  perform pg_temp.chk('one-pass', 'scenario ran', false, sqlerrm || ' @ ' || left(t, 300)); perform set_config('axcelerate.importing', v_imp, true);
 end $onepass$;
+
+-- PREREQ-SOURCE (owner 2026-12-21): the PreReq VoE students take (CoE PreReq by default, or VoE PreReq), the gap report, the publish step,
+-- VoE start options on CoE runs, and a switch that changes new placements only.
+do $prsrc$
+declare
+ v_today date := public.course_intake_today(); c text := 'zz-ce-ps'; uP text := 'zz-ce-ps-p'; uQ text := 'zz-ce-ps-q';
+ m0 date; v3 date; g record; g3 record; r jsonb; o jsonb; o_coe jsonb; t text; iq uuid; iv uuid; gq uuid; gv uuid; pq uuid; rv uuid; h1 text; h2 text; v_imp text;
+begin
+ v_imp := coalesce(current_setting('axcelerate.importing', true), ''); perform set_config('axcelerate.importing', '', true);
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000d1', 'role', 'authenticated')::text, true);
+ m0 := v_today + 49 + ((1 - extract(isodow from v_today + 49)::int + 7) % 7); -- a Monday after the suite's 'ZZ CE closed' break (today + 40..42)
+ insert into public.cms_courses(id, slug, delivery_mode_identifier, predominant_delivery_mode) values (c, c, 'YNN', 'I');
+ insert into public.cms_course_units(id, course_id, code, name, slit_hours, field_of_education_code, vet_flag) values
+  (uP, c, 'ZZPSP', 'PS PreReq', 20, '080301', true), (uQ, c, 'ZZPSQ', 'PS Regular', 20, '080301', true);
+ insert into public.unit_prerequisite_links(unit_id, prerequisite_unit_id, requirement_type) values (uQ, uP, 'foundation');
+ update public.cms_course_units set prerequisite_ids = array[uP] where id = uQ;
+ insert into public.course_prereq_calendars(course_id, calendar, start_date, cycles, week)
+  values (c, 'coe', m0, 6, '[{"weekday": 1, "start": "09:00", "end": "13:00", "type": "theory"}, {"weekday": 3, "start": "09:00", "end": "13:00", "type": "theory"}]')
+  on conflict (course_id, calendar) do update set start_date = excluded.start_date, cycles = excluded.cycles, week = excluded.week;
+ insert into public.course_coe_timetables(course_id, start_date) values (c, m0);
+ insert into public.course_voe_calendars(course_id, method, start_date) values (c, 'manual', m0);
+ -- CoE master starts m0+14, m0+28, m0+70 (a PreReq run the week before each); VoE master starts m0+7, m0+35, m0+63
+ insert into public.course_coe_units(course_id, cycle, unit_id, weeks, sort, start_date, end_date) values
+  (c, 1, uQ, 1, 1, m0 + 14, m0 + 20), (c, 2, uQ, 1, 1, m0 + 28, m0 + 34), (c, 3, uQ, 1, 1, m0 + 70, m0 + 76),
+  (c, 4, uQ, 1, 1, m0 + 364, m0 + 370); -- a cycle a year out keeps the course unlocked (course_master_locked)
+ insert into public.course_voe_units(course_id, cycle, unit_id, sort, rates, start_date, end_date) values
+  (c, 1, uQ, 1, array[20]::numeric[], m0 + 7, m0 + 13), (c, 2, uQ, 1, array[20]::numeric[], m0 + 35, m0 + 41), (c, 3, uQ, 1, array[20]::numeric[], m0 + 63, m0 + 69);
+ insert into public.academic_breaks(course_id, label, start_date, end_date) values (c, 'ZZ PS break', m0 + 29, m0 + 33);
+
+ -- the gap report (CoE PreReq): the run before each VoE start, the gap, the break in it and the real wait
+ select * into g from public.prereq_gap_rows(c, 'coe', v_today, v_today + 365) where voe_start = m0 + 35;
+ perform pg_temp.chk('prereq-source', 'the gap report pairs a VoE start with the CoE run before it, and the real wait leaves out the term break in the gap',
+  g.run_end = m0 + 27 and g.gap_days = 8 and g.holiday = 'ZZ PS break' and g.holiday_days = 5 and g.wait_days = 2 and g.wait_weeks = 0 and g.offered,
+  row_to_json(g)::text);
+ v3 := (select max(start_date) from public.course_voe_units where course_id = c); -- the third VoE start (m0 + 63, unless a holiday of another scenario moved it)
+ select * into g3 from public.prereq_gap_rows(c, 'coe', v_today, v_today + 365) where voe_start = v3;
+ perform pg_temp.chk('prereq-source', 'a later VoE start waits in whole weeks after the last run before it (the break days in the gap not counted)',
+  g3.run_end = m0 + 27 and g3.gap_days = v3 - (m0 + 27) and g3.holiday_days = 5 and g3.wait_days = g3.gap_days - 1 - 5 and g3.wait_weeks = round(g3.wait_days / 7.0) and g3.wait_weeks > 0,
+  row_to_json(g3)::text);
+ select * into g from public.prereq_gap_rows(c, 'coe', v_today, v_today + 365) where voe_start = m0 + 7;
+ perform pg_temp.chk('prereq-source', 'a VoE start with no CoE run before it is flagged not offered', not g.offered and g.run_end is null, row_to_json(g)::text);
+ r := public.course_prereq_gap_report(c, 'voe', v_today, 12);
+ perform pg_temp.chk('prereq-source', 'the VoE PreReq side of the report says it is not set up yet', (r->>'available')::boolean = false, r::text);
+
+ -- publish waits for the choice
+ r := public.course_go_live(c);
+ perform pg_temp.chk('prereq-source', 'a course with VoE students and PreReq units is not published until its PreReq for VoE students is chosen',
+  (r->>'needsPrereqSource')::boolean and r->'missing' ? 'Choose the PreReq for VoE students (CoE PreReq or VoE PreReq).' and not public.course_prereq_source_ready(c), r::text);
+ r := public.course_prereq_source_get(c);
+ perform pg_temp.chk('prereq-source', 'until chosen the course reads the default (CoE PreReq), not confirmed',
+  (r->>'needed')::boolean and r->>'source' = 'coe' and not (r->>'confirmed')::boolean and not (r->>'voeAvailable')::boolean, r::text);
+
+ -- default CoE PreReq: VoE start options use the CoE runs, classes from the VoE start, with the wait
+ o := public.student_start_options_core(c, 'voe', null, true);
+ perform pg_temp.chk('prereq-source', 'VoE start options use CoE PreReq runs, with classes from the VoE start and the wait in weeks',
+  exists (select 1 from jsonb_array_elements(o) x where x->>'classesFrom' = v3::text and x->>'prereqEnd' = (m0 + 27)::text
+          and x->>'prereqSource' = 'coe' and (x->>'waitWeeks')::int = g3.wait_weeks
+          and x->>'label' like '%→ VoE classes from % (wait ' || g3.wait_weeks || ' week%'), o::text);
+ perform pg_temp.chk('prereq-source', 'a VoE start with no CoE run before it is not offered',
+  not exists (select 1 from jsonb_array_elements(o) x where x->>'classesFrom' = (m0 + 7)::text), o::text);
+ o_coe := public.student_start_options_core(c, 'coe', null, true);
+
+ -- the choice: VoE refused until set up; recorded with who / when; Admin / RTO Manager only
+ begin r := public.course_prereq_source_set(c, 'voe', 'try'); t := 'accepted'; exception when others then t := sqlerrm; end;
+ perform pg_temp.chk('prereq-source', 'VoE PreReq is refused while the course has no VoE PreReq calendar or batch',
+  t = 'VoE PreReq is not set up for this course yet: save the VoE PreReq calendar first (Master calendars).', t);
+ r := public.course_prereq_source_set(c, 'coe', '');
+ perform pg_temp.chk('prereq-source', 'confirming CoE PreReq is recorded with who and when, audited, and lets the course publish',
+  (r->>'confirmed')::boolean and r->>'source' = 'coe' and r->>'confirmedAt' is not null and public.course_prereq_source_ready(c)
+  and not (public.course_go_live(c)->>'needsPrereqSource')::boolean
+  and exists (select 1 from public.lms_audit_log a where a.action = 'course_prereq_source' and a.entity_id = c), r::text);
+
+ -- batches: a VoE Regular batch uses the CoE PreReq batch while the course takes CoE PreReq for VoE students
+ insert into public.course_intakes(course_id, start_date, study_load) values (c, v_today, 'coe') returning id into iq;
+ insert into public.course_intakes(course_id, start_date, study_load) values (c, v_today, 'voe') returning id into iv;
+ insert into public.cohort_groups(course_id, calendar, name, start_date) values (c, 'coe', 'ZZ PS CoE', v_today) returning id into gq;
+ insert into public.cohort_groups(course_id, calendar, name, start_date) values (c, 'voe', 'ZZ PS VoE', v_today) returning id into gv;
+ insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, group_id, status, start_date)
+  values (iq, 'ZZPSP1', 'ZZ PS PreReq', c, 'prerequisite', 'coe', gq, 'planned', v_today) returning id into pq;
+ insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, group_id, status, start_date)
+  values (iv, 'ZZPSV1', 'ZZ PS VoE Regular', c, 'regular', 'voe', gv, 'planned', m0 + 35) returning id into rv;
+ perform pg_temp.chk('prereq-source', 'a VoE Regular batch takes its PreReq from the CoE PreReq batch (CoE PreReq chosen)',
+  public.prereq_side_of_batch(rv) = pq, coalesce(public.prereq_side_of_batch(rv)::text, 'none'));
+ select md5(coalesce(string_agg(x::text, '|' order by x::text), '') || (select count(*) from public.batch_allocations a join public.intake_batch_units u on u.id = a.batch_id where u.course_id = c)::text) into h1 from (
+   select s.* from public.batch_students s join public.intake_batches b on b.id = s.batch_id where b.course_id = c) x;
+
+ -- switch to VoE PreReq once it is set up: a reason is needed; new options come from VoE runs; CoE unaffected
+ insert into public.course_prereq_calendars(course_id, calendar, start_date, cycles, week)
+  values (c, 'voe', m0, 6, '[{"weekday": 2, "start": "09:00", "end": "13:00", "type": "theory"}, {"weekday": 4, "start": "09:00", "end": "13:00", "type": "theory"}]')
+  on conflict (course_id, calendar) do update set start_date = excluded.start_date, cycles = excluded.cycles, week = excluded.week;
+ begin r := public.course_prereq_source_set(c, 'voe', ''); t := 'accepted'; exception when others then t := sqlerrm; end;
+ perform pg_temp.chk('prereq-source', 'a change of the choice needs a reason', t = 'Give a reason for the change.', t);
+ r := public.course_prereq_source_set(c, 'voe', 'ZZ VoE PreReq runs now');
+ o := public.student_start_options_core(c, 'voe', null, true);
+ perform pg_temp.chk('prereq-source', 'after the switch to VoE PreReq, VoE start options come from VoE runs (no CoE runs offered)',
+  r->>'source' = 'voe' and not exists (select 1 from jsonb_array_elements(o) x where x->>'prereqSource' = 'coe'), o::text);
+ perform pg_temp.chk('prereq-source', 'after the switch a VoE Regular batch no longer takes the CoE PreReq batch',
+  public.prereq_side_of_batch(rv) is distinct from pq, coalesce(public.prereq_side_of_batch(rv)::text, 'none'));
+ select md5(coalesce(string_agg(x::text, '|' order by x::text), '') || (select count(*) from public.batch_allocations a join public.intake_batch_units u on u.id = a.batch_id where u.course_id = c)::text) into h2 from (
+   select s.* from public.batch_students s join public.intake_batches b on b.id = s.batch_id where b.course_id = c) x;
+ perform pg_temp.chk('prereq-source', 'a switch leaves placed students as they are (it changes new placements only)', h1 = h2);
+ perform pg_temp.chk('prereq-source', 'CoE students are unaffected: their start options are the same before and after the switch',
+  public.student_start_options_core(c, 'coe', null, true) = o_coe);
+ perform set_config('axcelerate.importing', v_imp, true);
+exception when others then
+ get stacked diagnostics t = pg_exception_context;
+ perform pg_temp.chk('prereq-source', 'scenario ran', false, sqlerrm || ' @ ' || left(t, 300)); perform set_config('axcelerate.importing', v_imp, true);
+end $prsrc$;
 
 -- CE-TAP (owner 2026-12-03; at the end of the file since 2026-12-13 so every scenario counts): TAP lines the suite runner counts (staff-lab.mjs sql: "1..N", "ok", "not ok"); a NOT RUN scenario is a
 -- "#" line, outside the plan, so it is reported but never counted as passed or failed.

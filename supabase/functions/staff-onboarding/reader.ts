@@ -28,7 +28,25 @@ export const STAFF_MAX_BYTES = 10 * 1024 * 1024;
 /** TRAINER-QUALIFICATIONS-READ (owner 2026-12-19): academic records are read for their training codes only (the database matches them
  *  to a trainer's courses). rule-policy: technical trainer-qualifications-read 2026-12-19 owner (TRAINER-QUALIFICATIONS-READ): no configurable value. */
 export const STAFF_CODES_CATEGORY = "Academic";
-export const staffDocumentIsRead = (category: string): boolean => Boolean(STAFF_READER_CATEGORY[category]) || category === STAFF_CODES_CATEGORY;
+/** TRAINER-MATRIX (owner 2026-12-21): a trainer's Other files are read for a trainer matrix (the database marks only a trainer's as waiting).
+ *  rule-policy: technical trainer-matrix 2026-12-21 owner (TRAINER-MATRIX): no configurable value. */
+export const STAFF_MATRIX_CATEGORY = "Other";
+export const staffDocumentIsRead = (category: string): boolean => Boolean(STAFF_READER_CATEGORY[category]) || category === STAFF_CODES_CATEGORY || category === STAFF_MATRIX_CATEGORY;
+export type TrainerMatrixReader = (file: { bytes: Uint8Array; mime: string; filename: string }) => Promise<{ ok: true; isMatrix: boolean; units: string[] } | { ok: false; message: string }>;
+
+/** Reads whether an Other file is a trainer matrix and its unit codes (extracted.trainer_matrix Yes / No, extracted.matrix_units). */
+export async function runStaffMatrixReading(doc: StaffDocument, reader: TrainerMatrixReader, port: StaffExtractionPort): Promise<StaffExtractionStatus> {
+  await port.apply("processing", {});
+  const bytes = await port.download().catch(() => null);
+  if (!bytes) { await port.apply("failed", {}, "The uploaded file could not be found. Upload it again."); return "failed"; }
+  if (!bytes.length || bytes.length > STAFF_MAX_BYTES || !isSupportedDocument(bytes, doc.mimeType, doc.filename)) {
+    await port.apply("failed", {}, "Only a PDF, JPG or PNG no larger than 10 MB can be read."); return "failed";
+  }
+  const outcome = await reader({ bytes, mime: doc.mimeType, filename: doc.filename });
+  if (!outcome.ok) { await port.apply("failed", {}, outcome.message); return "failed"; }
+  await port.apply("done", outcome.isMatrix ? { trainer_matrix: "Yes", matrix_units: outcome.units.join(", ") } : { trainer_matrix: "No" });
+  return "done";
+}
 export type TrainingCodeReader = (file: { bytes: Uint8Array; mime: string; filename: string }) => Promise<{ ok: true; codes: string[] } | { ok: false; message: string }>;
 
 /** Reads the training codes of an academic record; the outcome goes through the same port (extracted.training_codes). */

@@ -75,6 +75,8 @@ export const EXTRACTED_LABEL: Record<string, string> = {
   au_country: "Country", ov_street: "Street (overseas)", ov_line2: "Line 2 (overseas)", ov_suburb: "City (overseas)", ov_state: "State (overseas)",
   ov_zip: "Postcode (overseas)", ov_country: "Country (overseas)", academic_institution: "Institution", academic_qualification: "Qualification",
   academic_program: "Program", academic_year: "Year", academic_result: "Result",
+  // TRAINER-MATRIX / TRAINER-QUALIFICATIONS-READ: what a trainer's documents gave.
+  trainer_matrix: "Trainer matrix", matrix_units: "Units in the matrix", training_codes: "Codes on the document", tae: "TAE", courses_matched: "Courses added",
 };
 
 /** The "Login" line on the employee page. Never shows a link or a password: only what state the login is in. */

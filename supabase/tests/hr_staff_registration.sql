@@ -4,7 +4,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- Staff enrolment v2 (hr schema): phone normalisation, public apply, token links (hash only, expiry, replace, revoke, read-only
 -- after submit), documents and review, re-upload, offer and signature, activation (new login or existing login), My HR,
 -- rejection, retention, email outbox, privileges and the status log. Fixtures only; rolled back. Run: npx supabase test db
-select plan(706);
+select plan(719);
 
 -- ---------------------------------------------------------------- phone normalisation (same vectors as scripts/test-staff-registration.ts)
 select is(hr.phone_e164('+61 412 345 678'), '+61412345678', 'e164 with spaces');
@@ -276,7 +276,8 @@ set local role authenticated;
 set local request.jwt.claim.sub = 'a0000000-0000-0000-0000-000000000004';
 select throws_ok($$select public.hr_admin_staff_offer_send(pg_temp.v('a1'), pg_temp.h('off-1'))$$, '23514', 'Upload the offer letter first.', 'no offer to send');
 select lives_ok($$select public.hr_admin_staff_offer_add(pg_temp.v('a1'), pg_temp.v('a1') || '/offer/offer.pdf', 'offer.pdf', 1000, repeat('c', 64))$$, 'the offer PDF is recorded');
-select throws_ok($$select public.hr_admin_staff_offer_send(pg_temp.v('a1'), pg_temp.h('off-1'))$$, '23514', 'Approve every required document first (passport).', 'every required document must be approved first');
+-- STAFF-DOCS-NO-APPROVAL (20261221233000): a document still Pending no longer blocks; the next missing step is the pay details.
+select throws_ok($$select public.hr_admin_staff_offer_send(pg_temp.v('a1'), pg_temp.h('off-1'))$$, '23514', 'An offer cannot be sent yet. Add the pay details first.', 'STAFF-DOCS-NO-APPROVAL: pending documents do not block; the pay details are next');
 select lives_ok($$select public.hr_admin_staff_document_review(d.id, 'approved') from hr.staff_documents d where d.profile_id = pg_temp.v('a1') and d.is_current$$, 'approve every document');
 -- pay details come before the offer (20261111090000): the status guard refuses the move on every path
 select throws_ok($$select public.hr_admin_staff_offer_send(pg_temp.v('a1'), pg_temp.h('off-1'))$$, '23514', 'An offer cannot be sent yet. Add the pay details first.', 'blocked: no offer before the pay details');
@@ -781,7 +782,7 @@ insert into hr.staff_documents(application_id, profile_id, category, storage_pat
  from hr.staff_applications a, (values ('Passport', 'p.pdf'), ('Academic', 'a.pdf'), ('Health Insurance', 'h.pdf')) c(category, f) where a.profile_id = pg_temp.v('f1');
 update hr.staff_profiles set status = 'documents_submitted' where id = pg_temp.v('f1');
 update hr.staff_applications set submitted_at = now() where profile_id = pg_temp.v('f1');
-select is(hr.onboarding_stage(pg_temp.v('f1'))->>'stage', 'documents_submitted', 'documents in, not all approved: the stage is Documents submitted');
+select is(hr.onboarding_stage(pg_temp.v('f1'))->>'stage', 'documents_approved', 'STAFF-DOCS-NO-APPROVAL: documents in and none rejected: the stage moves on without approving them');
 set local role authenticated;
 set local request.jwt.claim.sub = 'a0000000-0000-0000-0000-000000000004';
 select lives_ok($$select public.hr_admin_onboarding_pay_save(pg_temp.v('f1'), pg_temp.pay('{}'))$$, 'pay details may be saved before the documents are approved (STAFF-OFFER-FIRST, 20261124235517)');
@@ -1337,6 +1338,40 @@ select lives_ok($$select public.admin_menu_layout_save('{"groups":[{"id":"learni
 select is((select layout->'labels'->>'lms-courses' from public.admin_menu_layout), 'Programs', 'MENU-EDITOR: staff read the saved menu');
 select lives_ok($$select public.admin_menu_layout_save(null)$$, 'MENU-EDITOR: back to the standard menu');
 reset role;
+
+-- TRAINER-MATRIX (owner 2026-12-21): a trainer's matrix is read; a course is linked once every active core unit is covered.
+reset role;
+insert into t select 'tm', public.hr_svc_apply('Tara', 'Matrix', 'tara.matrix@example.test', '0400 000 931')->>'profileId';
+insert into t select 'tm-other', public.hr_svc_apply('Omar', 'Office', 'omar.office@example.test', '0400 000 932')->>'profileId';
+update hr.staff_applications set requested_role = 'trainer' where profile_id = pg_temp.v('tm');
+insert into public.cms_courses(id, slug, code, name) values ('zz-tm-course', 'zz-tm-course', 'ZZM30001', 'ZZ Matrix course'), ('zz-tm-course2', 'zz-tm-course2', 'ZZM30002', 'ZZ Matrix course two');
+insert into public.cms_course_units(id, course_id, code, name, unit_type, is_active) values
+ ('zz-tm-u1', 'zz-tm-course', 'ZZMTTA001', 'Core one', 'core', true), ('zz-tm-u2', 'zz-tm-course', 'ZZMTTA002', 'Core two', 'core', true),
+ ('zz-tm-u3', 'zz-tm-course', 'ZZMTTA009', 'An elective', 'elective', true), ('zz-tm-u4', 'zz-tm-course', 'ZZMTTA008', 'Inactive core', 'core', false),
+ ('zz-tm-u5', 'zz-tm-course2', 'ZZMTTA001', 'Core one', 'core', true), ('zz-tm-u6', 'zz-tm-course2', 'ZZMTTA005', 'Core five', 'core', true);
+insert into storage.objects(bucket_id, name) values ('staff-documents', pg_temp.v('tm') || '/other/m.pdf'), ('staff-documents', pg_temp.v('tm-other') || '/other/r.pdf');
+select pg_temp.checked_uploads();
+insert into hr.staff_documents(application_id, profile_id, category, storage_path, filename, mime_type, file_size)
+ select a.id, a.profile_id, 'Other', a.profile_id || case when a.profile_id = pg_temp.v('tm') then '/other/m.pdf' else '/other/r.pdf' end, 'm.pdf', 'application/pdf', 10
+   from hr.staff_applications a where a.profile_id in (pg_temp.v('tm'), pg_temp.v('tm-other'));
+select is((select extraction_status from hr.staff_documents where profile_id = pg_temp.v('tm') and category = 'Other'), 'pending', 'TRAINER-MATRIX: a trainer''s Other document waits to be read');
+select is((select extraction_status from hr.staff_documents where profile_id = pg_temp.v('tm-other') and category = 'Other'), 'unavailable', 'TRAINER-MATRIX: anyone else''s Other document stays unread');
+select lives_ok($$select public.hr_staff_document_apply_extraction((select id from hr.staff_documents where profile_id = pg_temp.v('tm') and category = 'Other'), 'done', '{"trainer_matrix":"Yes","matrix_units":"zzmtta001, ZZMTTA002, junk, ZZMTTA005X1"}')$$, 'TRAINER-MATRIX: a matrix reading is recorded');
+select is((select extracted->>'matrix_units' from hr.staff_documents where profile_id = pg_temp.v('tm') and category = 'Other'), 'ZZMTTA001, ZZMTTA002', 'TRAINER-MATRIX: only well-formed unit codes are kept');
+select is((select status || '/' || source from public.course_trainers where course_id = 'zz-tm-course' and staff_id = pg_temp.v('tm')), 'confirmed/onboarding', 'TRAINER-MATRIX: every active core unit covered (elective and inactive units not needed): the course is added');
+select is((select count(*)::int from public.course_trainers where course_id = 'zz-tm-course2' and staff_id = pg_temp.v('tm')), 0, 'TRAINER-MATRIX: a course with a core unit missing is not added');
+select is(hr.staff_course_units_missing(pg_temp.v('tm'), 'zz-tm-course2'), array['ZZMTTA005'], 'TRAINER-MATRIX: the missing core unit is named');
+select is((select extracted->>'courses_matched' from hr.staff_documents where profile_id = pg_temp.v('tm') and category = 'Other'), 'ZZM30001', 'TRAINER-MATRIX: the document says which course it added');
+update public.course_trainers set status = 'removed' where course_id = 'zz-tm-course' and staff_id = pg_temp.v('tm');
+insert into public.cms_course_units(id, course_id, code, name, unit_type, is_active) values ('zz-tm-u7', 'zz-tm-course2', 'ZZMTTA002', 'Core two', 'core', true);
+update public.cms_course_units set unit_type = 'elective' where id = 'zz-tm-u6';
+select is((select status from public.course_trainers where course_id = 'zz-tm-course2' and staff_id = pg_temp.v('tm')), 'confirmed', 'TRAINER-MATRIX: when a course''s units change so the matrix covers it, the course is added');
+select is((select status from public.course_trainers where course_id = 'zz-tm-course' and staff_id = pg_temp.v('tm')), 'removed', 'TRAINER-MATRIX: a course HR took off is not added back');
+select lives_ok($$select public.hr_staff_document_apply_extraction((select id from hr.staff_documents where profile_id = pg_temp.v('tm-other') and category = 'Other'), 'done', '{"trainer_matrix":"No"}')$$, 'TRAINER-MATRIX: a file that is not a matrix is recorded');
+select is((select extracted from hr.staff_documents where profile_id = pg_temp.v('tm-other') and category = 'Other'), '{"trainer_matrix": "No"}'::jsonb, 'TRAINER-MATRIX: nothing else is kept from it');
+insert into public.cms_courses(id, slug, code, name) values ('zz-tm-course3', 'zz-tm-course3', 'ZZM30003', 'ZZ Matrix course three');
+insert into public.cms_course_units(id, course_id, code, name, unit_type, is_active) values ('zz-tm-u8', 'zz-tm-course3', 'ZZMTTA001', 'Core one', 'core', true);
+select is((select status from public.course_trainers where course_id = 'zz-tm-course3' and staff_id = pg_temp.v('tm')), 'confirmed', 'TRAINER-MATRIX: a new course whose core units the matrix covers is added');
 
 select * from finish();
 rollback;

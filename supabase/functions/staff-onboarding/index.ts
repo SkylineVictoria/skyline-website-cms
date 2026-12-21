@@ -108,10 +108,7 @@ Deno.serve(async (req) => {
   let readFirstName: string | null | undefined;
   const ip = req.headers.get("cf-connecting-ip") ?? req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null;
 
-  const scheduleExtraction = (doc: DocumentToRead) => {
-    const codesOnly = doc.category === STAFF_CODES_CATEGORY;
-    const selection = codesOnly ? { provider: null } : createDocumentExtractionProvider(providerConfig, { category: STAFF_READER_CATEGORY[doc.category], fetch: fetchForReader });
-    const port = {
+  const portFor = (doc: DocumentToRead) => ({
       apply: async (status: string, extracted: Record<string, string>, message?: string) => {
         const { error } = await admin.rpc("hr_staff_document_apply_extraction", { p_doc: doc.id, p_status: status, p_extracted: extracted, p_error: message ?? null });
         if (error) throw new Error("persistence");
@@ -120,7 +117,17 @@ Deno.serve(async (req) => {
         const { data } = await bucket.download(doc.storagePath);
         return data ? new Uint8Array(await data.arrayBuffer()) : null;
       },
-    };
+    });
+  // STAFF-CODES-OWN-REQUEST (owner 2026-12-21): an academic record's codes are read in the extract call itself and its outcome recorded.
+  const readCodesNow = async (doc: DocumentToRead) => {
+    const port = portFor(doc);
+    await runStaffCodesReading(doc, readTrainingCodes, port)
+      .catch(async () => { try { await port.apply("failed", {}, "Reading the document stopped unexpectedly. Try again or enter your details yourself."); } catch { /* stays pending */ } });
+  };
+  const scheduleExtraction = (doc: DocumentToRead) => {
+    const codesOnly = doc.category === STAFF_CODES_CATEGORY;
+    const selection = codesOnly ? { provider: null } : createDocumentExtractionProvider(providerConfig, { category: STAFF_READER_CATEGORY[doc.category], fetch: fetchForReader });
+    const port = portFor(doc);
     const task = (codesOnly ? runStaffCodesReading(doc, readTrainingCodes, port) : runStaffExtraction(doc, selection.provider, port, AbortSignal.timeout(110_000)))
       .catch(async () => { try { await port.apply("failed", {}, "Reading the document stopped unexpectedly. Try again or enter your details yourself."); } catch { /* stays pending */ } });
     EdgeRuntime.waitUntil(task);
@@ -144,6 +151,7 @@ Deno.serve(async (req) => {
     checkOwnership: async (document, owner) => { const result = await staffOwnership(document, owner); if (result.ok) readFirstName = result.passportFirstName; return result; },
     recordCategory: (path, category, passportId) => recordDocumentCategory(admin, "staff-documents", path, category, passportId, readFirstName),
     scheduleExtraction,
+    readCodesNow,
     hash: sha256,
     newId: () => crypto.randomUUID(),
     download: async (path) => { const { data } = await bucket.download(path); return data ? new Uint8Array(await data.arrayBuffer()) : null; },

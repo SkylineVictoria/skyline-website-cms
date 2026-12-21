@@ -1661,6 +1661,14 @@ test("Students › Induction: capsule for Awaiting induction (listed first), dra
   // INDUCTIONS-PAGE (owner 2026-12-18): LMS › Inductions lists the session (12-hour times, status, students, created by); it opens in a drawer
   // with its students; the student's induction date is corrected there (a new stored copy of the form); an Admin moves the session (logged)
   await expect(page.locator('nav a[href$="/admin/lms/inductions"]')).toHaveCount(1);
+  // INDUCTIONS-MENU-PLACE (owner 2026-12-21): LMS › Inductions sits between Attendance and Hours delivered (and is found by Find a page).
+  const menuOrder = await page.locator("nav a").evaluateAll((links) => links.map((a) => new URL((a as HTMLAnchorElement).href).pathname));
+  const at = (route: string) => menuOrder.indexOf(route);
+  expect(at("/admin/lms/inductions"), menuOrder.join(" | ")).toBe(at("/admin/lms/attendance") + 1);
+  expect(at("/admin/lms/hours-delivered"), menuOrder.join(" | ")).toBe(at("/admin/lms/inductions") + 1);
+  await page.getByLabel("Search navigation").fill("Inductions");
+  await expect(page.getByRole("list", { name: "Search results" }).getByRole("link", { name: /Inductions/ }).first()).toBeVisible();
+  await page.getByLabel("Search navigation").fill("");
   await page.goto("/admin/lms/inductions");
   const srow = page.locator(`[data-testid="inductions-row"][data-session="${session}"]`);
   await expect(srow).toContainText(autoName);
@@ -2122,14 +2130,14 @@ test("offer letter: the real SLIT letter on an application like SLIT-2026-0080 (
   await expect(drawer.getByLabel("Template")).toHaveCount(0);
   void standard;
   await expect(drawer.getByTestId("offer-letter-preview")).toHaveAttribute("data-pages", /^[1-9][0-9]?$/, { timeout: 30_000 });
-  // OFFER-AUTOFILL: missing in the system: the start date, CRICOS and fees the course setup does not have (the course is found by its
-  // slug), each with a link to the course; nothing can be typed in; Send stays disabled.
-  const keys = await drawer.getByTestId("offer-missing-item").evaluateAll((items) => items.map((el) => el.getAttribute("data-key") ?? ""));
+  // OFFER-LETTER-OVERRIDES (replaces OFFER-AUTOFILL's "nothing typed"): the start date, CRICOS and fees the course setup does not have (the
+  // course is found by its slug) are listed under Missing details for this offer letter, to type for this letter; Send stays disabled.
+  const keys = await drawer.getByTestId("offer-typed-item").evaluateAll((items) => items.map((el) => el.getAttribute("data-key") ?? ""));
   for (const key of ["course.start_date", "course.cricos", "fees.tuition"]) expect(keys, key).toContain(key);
   expect(keys, "the course comes from the course setup").not.toContain("course.code_and_name");
   for (const key of keys) expect(key, "the letterhead is filled from the Website settings").not.toMatch(/^institute\.(address|email|phone|rto|cricos|website|legal_name|abn)$/);
-  await expect(drawer.locator('[data-testid=offer-missing-item][data-key="course.cricos"]').getByTestId("offer-missing-fix")).toHaveText("Open course setup");
-  await expect(drawer.locator('[data-testid^="letter-input-"]'), "no value is typed in").toHaveCount(0);
+  await expect(drawer.getByTestId("offer-typed-course")).toHaveAttribute("target", "_blank");
+  await expect(drawer.getByTestId("offer-typed-note")).toContainText("These values are used for this offer letter only.");
   await expect(drawer.getByTestId("send-offer-letter")).toBeDisabled();
   // CC: no agent on this application, so the agency's main email gets the copy (ticked), with a warning.
   await expect(drawer.getByTestId("cc-agent")).toContainText(`office.${agency.slice(0, 8)}@example.test`);
@@ -2139,8 +2147,9 @@ test("offer letter: the real SLIT letter on an application like SLIT-2026-0080 (
   // The course is set up (as staff would in Course setup) and the student's answers completed; Refresh fills the letter again.
   completeCourseSetup(id, course);
   sql(`update public.enrollment_applications set data = jsonb_set(data, '{values}', (data->'values') || '${JSON.stringify(SLIT_STUDENT)}'::jsonb) where id = '${id}'`);
-  await drawer.getByTestId("offer-missing-refresh").click();
-  await expect(drawer.getByTestId("offer-missing")).toHaveCount(0, { timeout: 30_000 });
+  await drawer.getByTestId("offer-typed-refresh").click();
+  await expect(drawer.getByTestId("offer-typed")).toHaveCount(0, { timeout: 30_000 });
+  await expect(drawer.getByTestId("offer-missing")).toHaveCount(0);
   await expect(drawer.getByTestId("offer-deposit-line")).toContainText("$750.00 (initial fees)");
   // The orientation date is the only input: not in the past, strictly before the start date (07/06/2027).
   const orientation = drawer.getByTestId("offer-orientation");
@@ -2339,7 +2348,7 @@ test("offer letter templates: a logo inserted and pictures pasted go to template
   await expect(page.getByTestId("letter-preview")).toHaveAttribute("data-missing", "");
 });
 
-test("offer letter: values from the application, course, intake and fees, read-only; missing details listed with where to fix them and block Send; the database refuses typed values; header and footer on every page", async ({ page }) => {
+test("offer letter: values from the application, course, intake and fees, read-only; a missing student detail is fixed where it comes from; missing course details are typed for this letter only (OFFER-LETTER-OVERRIDES); header and footer on every page", async ({ page }) => {
   const admin = await createAdmin("loo-issue");
   noOldIssueRpc();
   const adminAuth = sql(`select auth_user_id from public.cms_users where email = '${admin.email}'`);
@@ -2368,16 +2377,18 @@ test("offer letter: values from the application, course, intake and fees, read-o
   await expect(drawer.getByTestId("offer-template-locked")).toContainText(`E2E LOO issue ${tag} · v1`);
   const preview = drawer.getByTestId("offer-letter-preview");
   await expect(preview).toHaveAttribute("data-pages", /^[2-9]$/, { timeout: 30_000 });
-  // OFFER-AUTOFILL: missing in the system: the passport (the application), CRICOS and the material fee (the course); no inputs; Send
-  // counts them. The initial fees are the enrolment fee alone until the material fee is set (INITIAL-FEES: enrolment + material).
-  await expect(drawer.getByTestId("offer-missing-count")).toHaveText("3");
-  await expect(drawer.getByTestId("offer-missing-item")).toHaveCount(3);
+  // Missing in the system: the passport (the application, fixed there). OFFER-LETTER-OVERRIDES: CRICOS and the material fee (the course)
+  // are typed for this letter. Send counts all three. The initial fees are the course's (enrolment fee alone: no material fee in the course).
+  await expect(drawer.getByTestId("offer-missing-count")).toHaveText("1");
   await expect(drawer.locator('[data-testid=offer-missing-item][data-key="student.passport_number"]').getByTestId("offer-missing-fix")).toHaveText("Open application");
-  await expect(drawer.locator('[data-testid=offer-missing-item][data-key="fees.material"]').getByTestId("offer-missing-fix")).toHaveText("Open course setup");
+  await expect(drawer.getByTestId("offer-typed-count")).toHaveText("2");
+  await expect(drawer.locator('[data-testid=offer-typed-item][data-key="course.cricos"]')).toContainText("CRICOS course code");
+  await expect(drawer.locator('[data-testid=offer-typed-item][data-key="fees.material"]')).toContainText("Material fee");
+  await expect(drawer.getByTestId("offer-typed-course")).toHaveAttribute("href", `/admin/lms/courses?course=${course}`);
   await expect(drawer.getByTestId("offer-deposit-line")).toContainText("$250.00");
   await expect(drawer.getByTestId("send-offer-letter")).toHaveText("Send (3 details missing)");
   await expect(drawer.getByTestId("send-offer-letter")).toBeDisabled();
-  await expect(drawer.locator('[data-testid^="letter-input-"], [data-testid^="leave-blank-"], [data-testid^="save-source-"], [data-testid=offer-conditions]'), "nothing is typed in").toHaveCount(0);
+  await expect(drawer.locator('[data-testid^="letter-input-"], [data-testid^="leave-blank-"], [data-testid^="save-source-"], [data-testid=offer-conditions]'), "no other inputs").toHaveCount(0);
   // The values resolved from the application, the course, the intake and the fee setup.
   await drawer.getByTestId("toggle-variable-check").click();
   const valueOf = (key: string) => drawer.locator(`[data-testid=variable-check-row][data-key="${key}"]`).getByTestId("variable-check-value");
@@ -2389,26 +2400,36 @@ test("offer letter: values from the application, course, intake and fees, read-o
   // The preview marks what is missing (the marks are drawn over pdf.js pages, which the lab's Chromium does not draw: read the list).
   await expect(preview).toHaveAttribute("data-missing", /course\.cricos/);
   await shot(page, "loo-issue-missing");
-  // The database refuses a value typed in for anything but the orientation date (an old page or a hand-made call).
+  // The database refuses a student value typed on the letter (an old page or a hand-made call): it is fixed on the application.
   const client = await signedInClient(admin.email);
   const refused = await client.rpc("portal_offer_letter_issue_template", { p_application: id, p_template: sql(`select id from hr.sign_templates where name = 'E2E LOO issue ${tag}'`), p_template_version: 1,
-    p_file_name: "x.pdf", p_content_base64: "JVBERi0xLjQK", p_manual: [{ key: "course.cricos", value: "0101234", mode: "letter" }] });
+    p_file_name: "x.pdf", p_content_base64: "JVBERi0xLjQK", p_manual: [{ key: "student.passport_number", value: "P1", mode: "letter" }] });
   expect(refused.error?.message ?? "").toMatch(/cannot be typed in on the offer letter/);
-  // Fixed where they come from (Course setup, the application); Refresh fills the letter again.
-  sql(`update public.cms_courses set cricos = '0101234' where id = '${course}'`);
-  sql(`update public.course_fee_setups set material_fee = 500, deposit = 2000 where course_id = '${course}'`);
   sql(`update public.enrollment_applications set data = jsonb_set(data, '{values,passport_number}', '"P7654321"') where id = '${id}'`);
   await drawer.getByTestId("offer-missing-refresh").click();
   await expect(drawer.getByTestId("offer-missing")).toHaveCount(0, { timeout: 30_000 });
+  // The course details typed for this letter: checked as the course field is (a CRICOS code is six digits and a letter).
+  const typedInput = (key: string) => drawer.locator(`[data-testid=offer-typed-input][data-key="${key}"]`);
+  await typedInput("course.cricos").fill("0101234");
+  await expect(drawer.locator('[data-testid=offer-typed-item][data-key="course.cricos"]').getByTestId("offer-typed-error")).toContainText("six digits and a letter");
+  await expect(drawer.getByTestId("send-offer-letter")).toBeDisabled();
+  await typedInput("course.cricos").fill("112739c");
+  await typedInput("fees.material").fill("500");
+  await expect(drawer.getByTestId("offer-typed-error")).toHaveCount(0);
+  await shot(page, "loo-issue-typed");
   await expect(drawer.getByTestId("send-offer-letter")).toHaveText(/Send offer letter/);
   await expect(preview).toHaveAttribute("data-missing", "", { timeout: 30_000 });
   // Review still has open items for this short fixture: the admin override note.
   await drawer.getByLabel(/Note to issue anyway/).fill("Checked with the student");
   await drawer.getByTestId("send-offer-letter").click();
   await expect.poll(() => sql(`select status from public.enrollment_applications where id = '${id}'`)).toBe("offer_issued");
-  expect(sql(`select template_name || '|' || template_version || '|' || jsonb_array_length(manual_values) || '|' || payment_amount_cents from public.enrollment_offer_letters where application_id = '${id}'`)).toBe(`E2E LOO issue ${tag}|1|0|75000`);
+  expect(sql(`select template_name || '|' || template_version || '|' || (select string_agg(m->>'key' || '=' || (m->>'value'), ',' order by m->>'key') from jsonb_array_elements(manual_values) m) || '|' || (variable_values->>'course.cricos') || '|' || payment_amount_cents from public.enrollment_offer_letters where application_id = '${id}'`))
+    .toBe(`E2E LOO issue ${tag}|1|course.cricos=112739C,fees.material=AUD$500.00|112739C|25000`);
+  expect(sql(`select coalesce(cricos, '') || '|' || (select count(*) from public.course_fee_setups s where s.course_id = c.id and s.material_fee is not null)::text from public.cms_courses c where id = '${course}'`), "the course is not changed").toBe("|0");
   const note = sql(`select note from public.enrollment_application_status_history where application_id = '${id}' and new_status = 'offer_issued'`);
-  expect(note).toContain("Initial fees (enrolment and material) AUD 750.00, sent in a separate email with the pay link after signing (nothing is paid at signing)");
+  expect(note).toContain("Offer letter sent with manually entered: CRICOS course code, Material fee");
+  expect(note).not.toContain("112739C");
+  expect(note).toContain("Initial fees (enrolment and material) AUD 250.00, sent in a separate email with the pay link after signing (nothing is paid at signing)");
   expect(note).not.toContain("Filled by hand");
   // The PDF that was sent: the header and the footer with its page number on every page; the values in the text.
   const pages = await pdfPages(Uint8Array.from(Buffer.from(sql(`select encode(content, 'base64') from public.enrollment_offer_letters where application_id = '${id}'`).replace(/\s+/g, ""), "base64")));
@@ -2419,7 +2440,7 @@ test("offer letter: values from the application, course, intake and fees, read-o
     expect(text, `page ${i + 1} initials`).toContain("Student initials:");
   });
   const all = pages.join(" ");
-  for (const expected of ["Dear Ms Asha Rani O'Neil, born 12/04/2001, passport P7654321.", "(CRICOS 0101234) starts 03/02/2027 (February 2027)", "Tuition AUD$14,500.00", "material AUD$500.00."]) expect(all).toContain(expected);
+  for (const expected of ["Dear Ms Asha Rani O'Neil, born 12/04/2001, passport P7654321.", "(CRICOS 112739C) starts 03/02/2027 (February 2027)", "Tuition AUD$14,500.00", "material AUD$500.00."]) expect(all).toContain(expected);
 });
 
 // ------------------------------------------------------------------ OFFER-SIGN: the student signs the offer letter from the email, without logging in
@@ -2685,6 +2706,13 @@ test("application dates: the Dates section corrects the offer dates; the letter 
   await expect(dates.getByTestId("application-date-difference")).toContainText("Zzchanged");
   expect(sql(`select count(*) from public.application_date_changes where application_id = '${id}'`), "nothing saved").toBe("0");
   sql(`update public.enrollment_offer_letters set variable_values = variable_values || jsonb_build_object('course.code_and_name', '${course}') where application_id = '${id}'`);
+  // OFFER-LETTER-OVERRIDES: a CRICOS code typed for this letter (the course has none): the re-made letter prints the typed value.
+  const typedCricos = sql(`select variable_values->>'course.cricos' from public.enrollment_offer_letters where application_id = '${id}'`);
+  expect(typedCricos, "the letter prints a CRICOS code").not.toBe("");
+  const letterCourse = sql(`select course_id from public.enrollment_application_courses where application_id = '${id}' order by created_at limit 1`);
+  sql(`update public.enrollment_offer_letters set manual_values = coalesce(manual_values, '[]'::jsonb) || jsonb_build_array(jsonb_build_object('key', 'course.cricos', 'label', 'CRICOS course code',
+    'value', '${typedCricos}', 'raw', '${typedCricos}', 'mode', 'letter', 'override', true)) where application_id = '${id}'`);
+  sql(`update public.cms_courses set cricos_course_code = null, cricos = '' where id = '${letterCourse}'`);
   // The correction: the letter and the signed copy made again with the new date only.
   await issued.getByTestId("application-date-save").click();
   await expect(dates.getByTestId("application-dates-log")).toContainText("Offer issued", { timeout: 90_000 });
@@ -2699,6 +2727,7 @@ test("application dates: the Dates section corrects the offer dates; the letter 
   const letter = (await pdfPages(letterBytes(id))).join(" ");
   const signed = (await pdfPages(letterBytes(id, "signed_content"))).join(" ");
   expect(letter, "the letter prints the new date").toContain(au(day(2)));
+  expect(letter, "OFFER-LETTER-OVERRIDES the re-made letter keeps the typed CRICOS code").toContain(typedCricos);
   expect(signed, "the signed copy prints the new letter date").toContain(au(day(2)));
   expect(signed, "still signed by the student").toContain("Hima G Patel");
   // The offer signing date: the signed copy made again; it cannot go before the offer was issued.

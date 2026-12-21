@@ -115,11 +115,11 @@ function groupedModules(configured: Entry[], counts: Counts | null = null): Entr
     lmsGroups.splice(at < 0 ? lmsGroups.length : at + 1, 0, counts?.pendingEnrolments ? { ...students, badge: counts.pendingEnrolments } : students);
   }
   // INDUCTION-DRAWER (owner 2026-12-15): Students › Induction opens a drawer. INDUCTIONS-PAGE (owner 2026-12-18): the menu item (same access)
-  // is LMS › Inductions, after Students, opening the sessions list.
-  // rule-policy: technical inductions-page 2026-12-18 owner (INDUCTIONS-PAGE): Inductions placed in the LMS group after Students; no configurable value.
+  // is LMS › Inductions, opening the sessions list. INDUCTIONS-MENU-PLACE (owner 2026-12-21): it sits between Attendance and Hours delivered.
+  // rule-policy: technical inductions-page 2026-12-21 owner (INDUCTIONS-MENU-PLACE): Inductions placed in the LMS group after Attendance; no configurable value.
   const inductions = take("/admin/inductions");
   if (inductions && lmsGroups.length) {
-    const at = lmsGroups.findIndex((entry) => entry.route === "/admin/students");
+    const at = lmsGroups.findIndex((entry) => entry.id === "lms-attendance");
     lmsGroups.splice(at < 0 ? lmsGroups.length : at + 1, 0, { ...inductions, label: "Inductions", icon: "ri-user-follow-line", route: "/admin/lms/inductions" });
   }
   const websiteNode = configured.find((item) => item.id === "website");

@@ -4,6 +4,7 @@ import { EXPIRY_FIELDS, getDocumentExpiryStatus, type ExpiryDocument } from "../
 import { PdfWriter, MAX_PDF_PAGES, type ImageData, type Para, type Row } from "./pdf-layout.ts";
 import { conditionMet, NON_ANSWER_TYPES, type PdfField, type PdfSection } from "./pdf-form.ts";
 import { PDF_FORM_SECTIONS } from "./pdf-form-layout.ts";
+import { intakeShownText } from "./intake-shown.ts";
 import { FALLBACK_TIME_ZONE, institutionTimeZone } from "../time-zone.ts";
 // Runtime-neutral (Deno Edge Function and browser) branded PDF of a submitted application. ONE builder serves the email attachment and the
 // admin "Download PDF" / "Preview", so the two can never differ. The PDF exists only in memory: nothing here logs, stores or returns it elsewhere.
@@ -207,6 +208,14 @@ export function buildSubmissionModel(input: SubmissionPdfInput): { sections: Pdf
         if (courses.length) { rows.push(...courseRows()); coursesPrinted = true; continue; }
         const fallback = list(values[field.name]);
         rows.push({ label: field.label, paras: fallback.map((t) => ({ spans: [text(t)] })) });
+        continue;
+      }
+      // WIZARD-INTAKE-FIELD (owner 2026-12-21): the Intake prints with its start: the PreReq start when the student starts with it, else the
+      // Regular one (the same words as the wizard); the two start dates are not printed again under Other details.
+      if (field.name === "preferred_intake") {
+        known.add("intake_join_date"); known.add("prereq_join_date");
+        const shown = intakeShownText(formatValue(values.preferred_intake), formatValue(values.intake_join_date), formatValue(values.prereq_join_date));
+        rows.push({ label: field.label || "Intake", paras: shown ? [{ spans: [text(shown)] }] : [] });
         continue;
       }
       if (field.name.startsWith("academic_")) {

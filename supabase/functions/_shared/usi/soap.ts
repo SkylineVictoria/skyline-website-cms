@@ -56,6 +56,10 @@ export const xmlEscape = (s: unknown) => String(s ?? "").replace(/&/g, "&amp;").
 const b64 = (buf: Uint8Array) => Buffer.from(buf).toString("base64");
 const uuidUrn = () => "urn:uuid:" + randomUUID();
 const isoNow = (offsetMin = 0) => new Date(Date.now() + offsetMin * 60000).toISOString();
+// USI-TOKEN-REGION (2026-12-21): a signed timestamp's Created is set one minute back, so a server clock a little ahead of the ATO's never
+// makes a fresh request look as if it came from the future (Expires stays five minutes from now).
+// rule-policy: technical usi-token-region 2026-12-21 owner (USI-TOKEN-REGION): one-minute clock margin on signed timestamps; no configurable value.
+const CLOCK_SKEW_MIN = -1;
 
 /* --------------------------------------------------------------- credential */
 export interface UsiCredential { key: KeyObject; certDer: Buffer; validTo: string }
@@ -106,7 +110,7 @@ function signedInfoXml(sigAlg: string, digestAlg: string, refId: string, digest:
 /* ------------------------------------------------------------ MAS-ST request */
 export function buildStsRequest(cred: UsiCredential, stsUrl: string, appliesTo: string): string {
   const tsId = "_0", bstId = "uuid-" + randomUUID() + "-1";
-  const created = isoNow(), expires = isoNow(5);
+  const created = isoNow(CLOCK_SKEW_MIN), expires = isoNow(5);
   const ts = timestampXml(tsId, created, expires);
   const digest = b64(createHash("sha256").update(ts).digest());
   const si = signedInfoXml("http://www.w3.org/2001/04/xmldsig-more#rsa-sha256", "http://www.w3.org/2001/04/xmlenc#sha256", tsId, digest);
@@ -231,7 +235,7 @@ export function parseRstr(xml: string): UsiToken {
 /* ---------------------------------------------------------------- USI request */
 export function buildUsiRequest(op: string, bodyXml: string, tok: Pick<UsiToken, "token" | "key" | "str">, usiUrl: string): string {
   const tsId = "_0";
-  const ts = timestampXml(tsId, isoNow(), isoNow(5));
+  const ts = timestampXml(tsId, isoNow(CLOCK_SKEW_MIN), isoNow(5));
   const digest = b64(createHash("sha1").update(ts).digest());
   const si = signedInfoXml("http://www.w3.org/2000/09/xmldsig#hmac-sha1", "http://www.w3.org/2000/09/xmldsig#sha1", tsId, digest);
   const sigVal = b64(createHmac("sha1", tok.key).update(si).digest());
@@ -336,10 +340,77 @@ export function redactUsiXml(xml: string): string {
 }
 
 /* ------------------------------------------------------------------ the client */
+/**
+ * USI-TOKEN-REGION (2026-12-21): what a failure means for the people using it. ato_unavailable: the ATO / USI Registry is down, in
+ * maintenance or not answering (search again later); credential_error: the ATO refused Skyline's own sign-in (machine credential,
+ * keystore, endpoint or where the call comes from), which an Admin has to look at. Registry answers (not found, mismatch) are results.
+ */
+export type UsiFailureKind = "ato_unavailable" | "credential_error";
 export class UsiError extends Error {
-  constructor(public stage: "config" | "token" | "http" | "fault" | "response", message: string, public fault?: UsiFault | null, public httpStatus?: number) { super(message); }
+  /** ato_unavailable / credential_error when known; step: the ATO sign-in (sts) or the USI service itself (usi); attempts made. */
+  kind?: UsiFailureKind; step?: "sts" | "usi"; attempts?: number;
+  // rule-policy: technical usi-token-region 2026-12-21 owner (USI-TOKEN-REGION): USI connection failures (HTTP status, retries, ato_unavailable / credential_error, refusals); no configurable value.
+  constructor(public stage: "config" | "token" | "http" | "fault" | "response", message: string, public fault?: UsiFault | null, public httpStatus?: number,
+    extra: { kind?: UsiFailureKind; step?: "sts" | "usi"; attempts?: number } = {}) {
+    super(message);
+    this.kind = extra.kind; this.step = extra.step; this.attempts = extra.attempts;
+  }
 }
 export interface UsiExchange { request: string; response: string; status: number }
+/** One failed attempt, for the function's log: codes, status and timing only (never the token, the key, a request or personal data). */
+export interface UsiAttemptLog {
+  // rule-policy: technical usi-token-region 2026-12-21 owner (USI-TOKEN-REGION): USI connection failures (HTTP status, retries, ato_unavailable / credential_error, refusals); no configurable value.
+  op: string; step: "sts" | "usi"; attempt: number; httpStatus: number | null; kind: UsiFailureKind; retry: boolean; ms: number;
+  faultCode?: string; faultSubcode?: string; faultReason?: string; detailCode?: string; body?: string; error?: string;
+}
+
+/* ----------------------------------------------------------- failure reading */
+const looksXml = (t: string) => /^\s*(<\?xml|<([\w.-]+:)?Envelope[\s>])/.test(t);
+/** The first words of a page that is not SOAP (an HTML block or maintenance page), digits removed, at most 80 characters. */
+export function pageSnippet(text: string): string {
+  const t = String(text ?? "");
+  if (!t.trim() || looksXml(t)) return "";
+  return t.replace(/<(script|style)[\s\S]*?<\/\1>/gi, " ").replace(/<[^>]*>/g, " ").replace(/\d/g, "").replace(/\s+/g, " ").trim().slice(0, 80);
+}
+const MAINTENANCE = /maintenance|unavailable|outage|temporarily|try again later|scheduled/i;
+/** A MAS-ST fault about the sign-in itself (the credential, its signature or its timestamps). */
+const STS_AUTH = /FailedAuthentication|InvalidSecurity|FailedCheck|SecurityTokenUnavailable|UnsupportedSecurityToken|MessageExpired|InvalidRequest|RequestFailed|authenticat|certificate|credential|signature|expired|revoked|not trusted|timestamp/i;
+/**
+ * USI-TOKEN-REGION (2026-12-21): what a MAS-ST (ATO sign-in) answer without a token means, and whether to ask again. A server-side fault,
+ * HTTP 5xx / 408 / 429 or a maintenance page is the ATO being unavailable; a sign-in fault (FailedAuthentication, InvalidSecurity,
+ * MessageExpired ...) or an HTTP 401 / 403 page (e.g. the ATO edge blocking the caller) is Skyline's side. Everything is asked again
+ * with fresh timestamps; 404 / other 4xx (wrong address) is not.
+ */
+export function classifyStsFailure(status: number | null, text: string, fault: UsiFault | null): { kind: UsiFailureKind; retry: boolean } {
+  // rule-policy: technical usi-token-region 2026-12-21 owner (USI-TOKEN-REGION): USI connection failures (HTTP status, retries, ato_unavailable / credential_error, refusals); no configurable value.
+  if (status === null) return { kind: "ato_unavailable", retry: true };                    // network error or timeout
+  if (fault) {
+    const all = `${fault.code} ${fault.subcode} ${fault.reason}`;
+    if (/Receiver|Server/i.test(fault.code) && !STS_AUTH.test(`${fault.subcode} ${fault.reason}`)) return { kind: "ato_unavailable", retry: true };
+    return { kind: STS_AUTH.test(all) || /Sender|Client/i.test(fault.code) ? "credential_error" : "ato_unavailable", retry: true };
+  }
+  // rule-policy: technical usi-token-region 2026-12-21 owner (USI-TOKEN-REGION): USI connection failures (HTTP status, retries, ato_unavailable / credential_error, refusals); no configurable value.
+  if (status >= 500 || status === 408 || status === 429) return { kind: "ato_unavailable", retry: true };
+  // rule-policy: technical usi-token-region 2026-12-21 owner (USI-TOKEN-REGION): USI connection failures (HTTP status, retries, ato_unavailable / credential_error, refusals); no configurable value.
+  if (status === 401 || status === 403) return { kind: "credential_error", retry: true };
+  // rule-policy: technical usi-token-region 2026-12-21 owner (USI-TOKEN-REGION): USI connection failures (HTTP status, retries, ato_unavailable / credential_error, refusals); no configurable value.
+  if (status >= 400) return MAINTENANCE.test(pageSnippet(text)) ? { kind: "ato_unavailable", retry: true } : { kind: "credential_error", retry: false };
+  // HTTP 2xx / 3xx without a token: a maintenance or error page (the 2026-12-18 evening failures).
+  return { kind: "ato_unavailable", retry: true };
+}
+/** The same for the USI service step: its faults are answered by the caller (results), so this is about HTTP and network only. */
+function classifyUsiHttp(status: number | null): UsiFailureKind {
+  // rule-policy: technical usi-token-region 2026-12-21 owner (USI-TOKEN-REGION): USI connection failures (HTTP status, retries, ato_unavailable / credential_error, refusals); no configurable value.
+  if (status === null || status >= 500 || status === 408 || status === 429) return "ato_unavailable";
+  // rule-policy: technical usi-token-region 2026-12-21 owner (USI-TOKEN-REGION): USI connection failures (HTTP status, retries, ato_unavailable / credential_error, refusals); no configurable value.
+  return status === 401 || status === 403 || status === 404 ? "credential_error" : "ato_unavailable";
+}
+/** Pauses before asking the ATO again: about 1 s, then 3 s. */
+const RETRY_DELAYS_MS = [1000, 3000];
+const STS_TIMEOUT_MS = 15_000;
+const USI_TIMEOUT_MS = 30_000;
+const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
+const errorName = (e: unknown) => `${(e as Error)?.name ?? "Error"}: ${String((e as Error)?.message ?? e).replace(/\d{6,}/g, "#").slice(0, 120)}`;
 
 /**
  * One configured connection. The MAS-ST token is kept in memory and reused until two minutes before it expires (never stored anywhere),
@@ -348,60 +419,128 @@ export interface UsiExchange { request: string; response: string; status: number
 export class UsiClient {
   private tok: UsiToken | null = null;
   private cred: UsiCredential | null = null;
-  constructor(private cfg: UsiConfig, private fetcher: typeof fetch = fetch, private onExchange?: (op: string, x: UsiExchange) => void) {
+  /** The operation the next token request is made for (for the log only). */
+  private forOp = "Token";
+  constructor(private cfg: UsiConfig, private fetcher: typeof fetch = fetch, private onExchange?: (op: string, x: UsiExchange) => void,
+    private onFailure?: (x: UsiAttemptLog) => void) {
     const problem = checkUsiConfig(cfg);
-    if (problem) throw new UsiError("config", problem);
+    if (problem) throw new UsiError("config", problem, null, undefined, { kind: "credential_error" });
   }
   get environment() { return this.cfg.environment; }
   get orgCode() { return this.cfg.orgCode; }
   get tokenCached() { return !!this.tok && this.tok.expiresAt - Date.now() > 120_000; }
+  /** USI-TOKEN-REGION: "Search again" drops the kept token, so the next call signs in to the ATO afresh. */
+  dropToken() { this.tok = null; }
 
-  private async post(url: string, xml: string, action: string, op: string) {
+  private async post(url: string, xml: string, action: string, op: string, timeoutMs = USI_TIMEOUT_MS) {
     const res = await this.fetcher(url, {
       method: "POST",
       headers: { "Content-Type": `application/soap+xml; charset=utf-8; action="${action}"` },
       body: xml,
-      signal: AbortSignal.timeout(30_000),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     const text = await res.text();
     this.onExchange?.(op, { request: xml, response: text, status: res.status });
     return { status: res.status, text };
   }
 
+  private credential(): UsiCredential {
+    if (!this.cred) {
+      try { this.cred = loadUsiCredential(this.cfg.keystoreXml, this.cfg.credentialId, this.cfg.password); }
+      catch (e) {
+        // A keystore / password / credential id that does not open is our configuration (never the ATO).
+        throw new UsiError("config", `The USI machine credential could not be opened (${errorName(e)})`, null, undefined, { kind: "credential_error", step: "sts" });
+      }
+    }
+    const until = Date.parse(this.cred.validTo);
+    if (Number.isFinite(until) && until <= Date.now()) {
+      throw new UsiError("config", `The USI machine credential expired on ${new Date(until).toISOString().slice(0, 10)}`, null, undefined, { kind: "credential_error", step: "sts" });
+    }
+    return this.cred;
+  }
+
   async token(): Promise<UsiToken> {
     if (this.tok && this.tok.expiresAt - Date.now() > 120_000) return this.tok;
-    this.cred ??= loadUsiCredential(this.cfg.keystoreXml, this.cfg.credentialId, this.cfg.password);
-    // USI-TOKEN-RETRY (owner 2026-12-18, "plz fix it": evening look-ups failed with "No RequestedSecurityToken in the MAS-ST response"):
-    // an answer from MAS-ST with neither a token nor a fault (a maintenance or error page) is asked once more after a short pause; if it
-    // is still not a token, the error says what came back (HTTP status and the first words of the page). The token request carries no
-    // student data, and an answer without a token carries no token material.
-    for (let attempt = 0; ; attempt++) {
-      const req = buildStsRequest(this.cred, this.cfg.stsUrl, this.cfg.usiUrl);
-      const res = await this.post(this.cfg.stsUrl, req, STS_ACTION, "Token");
+    this.tok = null;
+    const cred = this.credential();
+    // USI-TOKEN-RETRY (owner 2026-12-18) and USI-TOKEN-REGION (owner 2026-12-21, "USI lookup failing: fix the cause, not only the
+    // message"): an answer from MAS-ST without a token is asked again with fresh timestamps, up to twice (about 1 s, then 3 s later)
+    // when it may pass (ATO unavailable, a sign-in fault, an HTTP 401 / 403 page); every failed attempt is logged with its step, HTTP
+    // status, SOAP fault code / text and the first words of a non-SOAP page. The error then says which kind it is: ato_unavailable (the
+    // ATO is down or in maintenance) or credential_error (the ATO refused Skyline's sign-in). The token request carries no student data.
+    // rule-policy: technical usi-token-region 2026-12-21 owner (USI-TOKEN-REGION): the ATO sign-in is asked up to three times, then ATO unavailable or USI connection needs attention; no configurable value.
+    for (let attempt = 1; ; attempt++) {
+      const started = Date.now();
+      // rule-policy: technical usi-token-region 2026-12-21 owner (USI-TOKEN-REGION): USI connection failures (HTTP status, retries, ato_unavailable / credential_error, refusals); no configurable value.
+      let status: number | null = null, text = "", netError = "";
       try {
-        this.tok = parseRstr(res.text);
-        return this.tok;
-      } catch (e) {
-        if (!(e instanceof UsiError) || e.fault) throw e;
-        if (attempt === 0) { await new Promise((done) => setTimeout(done, 1500)); continue; }
-        const seen = res.text.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 120);
-        // rule-policy: technical usi-token-retry 2026-12-18 owner (USI-TOKEN-RETRY): one retry of the ATO sign-in, then its HTTP status and answer are recorded; no configurable value.
-        throw new UsiError("token", `${e.message} (HTTP ${res.status}${seen ? `: ${seen}` : ", empty answer"})`, null, res.status);
-      }
+        const res = await this.post(this.cfg.stsUrl, buildStsRequest(cred, this.cfg.stsUrl, this.cfg.usiUrl), STS_ACTION, "Token", STS_TIMEOUT_MS);
+        status = res.status; text = res.text;
+      } catch (e) { netError = errorName(e); }
+      let fault: UsiFault | null = null, message = "";
+      if (status !== null) {
+        try { this.tok = parseRstr(text); return this.tok; }
+        catch (e) { fault = e instanceof UsiError ? e.fault ?? null : null; message = e instanceof UsiError ? e.message : errorName(e); }
+      } else message = `The ATO sign-in (MAS-ST) did not answer (${netError})`;
+      const { kind, retry } = classifyStsFailure(status, text, fault);
+      // rule-policy: technical usi-token-region 2026-12-21 owner (USI-TOKEN-REGION): USI connection failures (HTTP status, retries, ato_unavailable / credential_error, refusals); no configurable value.
+      const maxAttempts = kind === "ato_unavailable" ? 1 + RETRY_DELAYS_MS.length : 2;
+      const again = retry && attempt < maxAttempts;
+      const snippet = pageSnippet(text);
+      // rule-policy: technical usi-token-region 2026-12-21 owner (USI-TOKEN-REGION): USI connection failures (HTTP status, retries, ato_unavailable / credential_error, refusals); no configurable value.
+      this.onFailure?.({ op: this.forOp, step: "sts", attempt, httpStatus: status, kind, retry: again, ms: Date.now() - started,
+        faultCode: fault?.code || undefined, faultSubcode: fault?.subcode || undefined, faultReason: fault?.reason ? fault.reason.slice(0, 200) : undefined,
+        body: snippet || undefined, error: netError || undefined });
+      if (again) { await sleep(RETRY_DELAYS_MS[attempt - 1] ?? 3000); continue; }
+      // rule-policy: technical usi-token-region 2026-12-21 owner (USI-TOKEN-REGION): USI connection failures (HTTP status, retries, ato_unavailable / credential_error, refusals); no configurable value.
+      const seen = status === null ? "" : ` (HTTP ${status}${snippet ? `: ${snippet}` : fault ? "" : ", no token in the answer"})`;
+      // rule-policy: technical usi-token-region 2026-12-21 owner (USI-TOKEN-REGION): USI connection failures (HTTP status, retries, ato_unavailable / credential_error, refusals); no configurable value.
+      throw new UsiError("token", `${message}${seen}`, fault, status ?? undefined, { kind, step: "sts", attempts: attempt });
     }
   }
 
   /** Calls one operation; returns the reply XML of a 200, throws UsiError otherwise. */
   async call(op: string, bodyXml: string): Promise<string> {
-    for (let attempt = 0; attempt < 2; attempt++) {
+    // A token refused by the USI service is fetched again once; a network error / 5xx is asked again once, except CreateUSI (never twice).
+    let tokenRetried = false, httpRetried = false;
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      this.forOp = op;
       const tok = await this.token();
-      const res = await this.post(this.cfg.usiUrl, buildUsiRequest(op, bodyXml, tok, this.cfg.usiUrl), USI_ACTION_BASE + op, op);
-      const fault = parseFault(res.text);
-      if (res.status === 200 && !fault) return res.text;
-      if (attempt === 0 && isTokenFault(fault)) { this.tok = null; continue; }
-      throw new UsiError(fault ? "fault" : "http", fault ? (faultText(fault) || "The USI service returned a fault") : `The USI service answered HTTP ${res.status}`, fault, res.status);
+      const started = Date.now();
+      // rule-policy: technical usi-token-region 2026-12-21 owner (USI-TOKEN-REGION): USI connection failures (HTTP status, retries, ato_unavailable / credential_error, refusals); no configurable value.
+      let status: number | null = null, text = "", netError = "";
+      try {
+        const res = await this.post(this.cfg.usiUrl, buildUsiRequest(op, bodyXml, tok, this.cfg.usiUrl), USI_ACTION_BASE + op, op);
+        status = res.status; text = res.text;
+      } catch (e) { netError = errorName(e); }
+      const fault = status === null ? null : parseFault(text);
+      // rule-policy: technical usi-token-region 2026-12-21 owner (USI-TOKEN-REGION): USI connection failures (HTTP status, retries, ato_unavailable / credential_error, refusals); no configurable value.
+      if (status === 200 && !fault) return text;
+      if (!tokenRetried && isTokenFault(fault)) {
+        tokenRetried = true; this.tok = null;
+        // rule-policy: technical usi-token-region 2026-12-21 owner (USI-TOKEN-REGION): USI connection failures (HTTP status, retries, ato_unavailable / credential_error, refusals); no configurable value.
+        this.onFailure?.({ op, step: "usi", attempt, httpStatus: status, kind: "credential_error", retry: true, ms: Date.now() - started,
+          faultCode: fault?.code || undefined, faultSubcode: fault?.subcode || undefined });
+        continue;
+      }
+      // A fault with the Registry's own error (e.g. 1002 validation) is its answer: the caller shows it.
+      if (fault && fault.detailCode) {
+        // rule-policy: technical usi-token-region 2026-12-21 owner (USI-TOKEN-REGION): USI connection failures (HTTP status, retries, ato_unavailable / credential_error, refusals); no configurable value.
+        throw new UsiError("fault", faultText(fault) || "The USI service returned a fault", fault, status ?? undefined, { kind: fault.detailCode === "2006" ? "ato_unavailable" : undefined, step: "usi", attempts: attempt });
+      }
+      // rule-policy: technical usi-token-region 2026-12-21 owner (USI-TOKEN-REGION): USI connection failures (HTTP status, retries, ato_unavailable / credential_error, refusals); no configurable value.
+      const kind: UsiFailureKind = isTokenFault(fault) ? "credential_error" : fault ? (/Receiver|Server/i.test(fault.code) ? "ato_unavailable" : "credential_error") : classifyUsiHttp(status);
+      const again = !httpRetried && kind === "ato_unavailable" && op !== "CreateUSI";
+      // rule-policy: technical usi-token-region 2026-12-21 owner (USI-TOKEN-REGION): USI connection failures (HTTP status, retries, ato_unavailable / credential_error, refusals); no configurable value.
+      this.onFailure?.({ op, step: "usi", attempt, httpStatus: status, kind, retry: again, ms: Date.now() - started,
+        faultCode: fault?.code || undefined, faultSubcode: fault?.subcode || undefined, body: pageSnippet(text) || undefined, error: netError || undefined });
+      if (again) { httpRetried = true; await sleep(RETRY_DELAYS_MS[0]); continue; }
+      // rule-policy: technical usi-token-region 2026-12-21 owner (USI-TOKEN-REGION): USI connection failures (HTTP status, retries, ato_unavailable / credential_error, refusals); no configurable value.
+      const message = fault ? (faultText(fault) || "The USI service returned a fault") : status === null ? `The USI service did not answer (${netError})` : `The USI service answered HTTP ${status}`;
+      // rule-policy: technical usi-token-region 2026-12-21 owner (USI-TOKEN-REGION): USI connection failures (HTTP status, retries, ato_unavailable / credential_error, refusals); no configurable value.
+      throw new UsiError(fault ? "fault" : "http", message, fault, status ?? undefined, { kind, step: "usi", attempts: attempt });
     }
-    throw new UsiError("http", "The USI service could not be reached");
+    throw new UsiError("http", "The USI service could not be reached", null, undefined, { kind: "ato_unavailable", step: "usi" });
   }
 
   verify(r: Parameters<typeof verifyBody>[1]) { return this.call("VerifyUSI", verifyBody(this.cfg.orgCode, r)).then(parseVerify); }

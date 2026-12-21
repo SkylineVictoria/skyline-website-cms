@@ -566,7 +566,7 @@ export const PDF_FORM_SECTIONS: PdfSection[] = [
    },
    {
     "name": "preferred_intake",
-    "label": "Preferred Intake",
+    "label": "Intake",
     "type": "text"
    },
    {

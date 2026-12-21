@@ -3,7 +3,7 @@ begin;
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project (xcpydisstlvtvcsqnjob); set skyline.allow_hosted = on to override.'; end if; end $hosted_guard$;
 -- APPLICATION-STUDENT-SIGNS (20261125190517): agent fills, only the student (and, under 18, a parent / guardian) signs and submits.
 -- Synthetic fixtures, rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(320);
+select plan(325);
 
 -- Invitation settings as published on hosted (the lab has none); everything else reads the real rules.
 alter function public.business_rule_evaluate(text, text, jsonb) rename to business_rule_evaluate_t0;
@@ -117,6 +117,10 @@ select lives_ok($$select public.portal_wizard_invite_begin('e5100000-0000-0000-0
 reset role;
 select ok(public.portal_wizard_invite_delivered(pg_temp.inv('e5100000-0000-0000-0000-000000000002'), true), 'invite delivered');
 select is(pg_temp.hstate('e5100000-0000-0000-0000-000000000002'), 'with_student', 'handoff with the student');
+-- AWAITING-STUDENT-SIGNATURE-STATUS (owner 2026-12-21): sending it to the student sets the status by itself, with a history line and no email.
+select is(pg_temp.status('e5100000-0000-0000-0000-000000000002'), 'awaiting_student_signature', 'AWAITING-STUDENT-SIGNATURE-STATUS sent to the student: Draft – Awaiting Student Signature');
+select ok(exists (select 1 from public.enrollment_application_status_history where application_id = 'e5100000-0000-0000-0000-000000000002' and previous_status = 'draft' and new_status = 'awaiting_student_signature'), 'AWAITING-STUDENT-SIGNATURE-STATUS the move is in the history');
+select is((select count(*)::int from public.admission_event_outbox where application_id = 'e5100000-0000-0000-0000-000000000002' and event = 'application_status_changed'), 0, 'AWAITING-STUDENT-SIGNATURE-STATUS no status email');
 select ok((select sent_snapshot->'values'->>'agent_agency' = 'Signs Agency' from skyline_private.application_handoffs where application_id = 'e5100000-0000-0000-0000-000000000002'), 'snapshot taken when sent');
 select pg_temp.as_user('b5100000-0000-0000-0000-000000000001');
 select lives_ok($$select public.portal_save_draft_v2('e5100000-0000-0000-0000-000000000002', pg_temp.dv('e5100000-0000-0000-0000-000000000002'), '{"values":{"mobile":"0411111111"}}')$$,
@@ -152,8 +156,8 @@ select ok(exists (select 1 from public.notification_deliveries where application
 select pg_temp.as_user('b5100000-0000-0000-0000-000000000002');
 select lives_ok($$select public.portal_save_draft_v2('e5100000-0000-0000-0000-000000000002', pg_temp.dv('e5100000-0000-0000-0000-000000000002'), '{"values":{"mobile":"0422222222","agent_agency":"Signs Agency"}}')$$,
   'student edits contact (unchanged agency allowed)');
-select lives_ok($$select public.portal_save_draft_v2('e5100000-0000-0000-0000-000000000002', pg_temp.dv('e5100000-0000-0000-0000-000000000002'), '{"values":{"preferred_intake":"Jul 2027"}}')$$,
-  'student changes the intake (STUDENT-CHANGES-COURSE, 20261126220517)');
+select throws_ok($$select public.portal_save_draft_v2('e5100000-0000-0000-0000-000000000002', pg_temp.dv('e5100000-0000-0000-0000-000000000002'), '{"values":{"preferred_intake":"Jul 2027"}}')$$,
+  '42501', null, 'WIZARD-INTAKE-FIELD the student cannot change the intake on a form the agent sent (Request a change)');
 -- APPLICATION-EMAIL-PREFILL (owner 2026-12-02, hotfix): an empty Email field is not an email change; the form shows the sign-in email
 select lives_ok($$select public.portal_save_draft_v2('e5100000-0000-0000-0000-000000000002', pg_temp.dv('e5100000-0000-0000-0000-000000000002'), '{"values":{"email":"","mobile":"0422222222"}}')$$,
   'HOTFIX a save with an empty email is accepted (not an email change)');
@@ -189,6 +193,7 @@ select pg_temp.as_user('b5100000-0000-0000-0000-000000000002');
 select throws_ok($$select public.portal_application_take_back('e5100000-0000-0000-0000-000000000002')$$, '42501', null, 'student cannot take back');
 select pg_temp.as_user('b5100000-0000-0000-0000-000000000001');
 select lives_ok($$select public.portal_application_take_back('e5100000-0000-0000-0000-000000000002')$$, 'agent takes it back');
+select is(pg_temp.status('e5100000-0000-0000-0000-000000000002'), 'draft', 'AWAITING-STUDENT-SIGNATURE-STATUS Take back: Draft again');
 select ok(public.portal_can_edit_application('e5100000-0000-0000-0000-000000000002'), 'agent can edit again');
 reset role;
 select is((select state from skyline_private.student_application_invites where id = pg_temp.inv('e5100000-0000-0000-0000-000000000002')), 'revoked', 'invite revoked on take back');
@@ -269,7 +274,7 @@ select throws_ok($$select public.portal_guardian_request_begin('e5100000-0000-00
 select lives_ok($$select public.portal_guardian_request_begin('e5100000-0000-0000-0000-000000000003', 'Pat Parent', 'Mother', 'pat.parent@example.test', '+61400000000', pg_temp.hash(pg_temp.tok(7)))$$,
   'student names the guardian');
 reset role;
-select is(pg_temp.status('e5100000-0000-0000-0000-000000000003'), 'draft', 'not submitted without the guardian');
+select is(pg_temp.status('e5100000-0000-0000-0000-000000000003'), 'awaiting_student_signature', 'not submitted without the guardian (still Draft – Awaiting Student Signature)');
 select ok(public.portal_guardian_request_delivered((select id from skyline_private.application_guardian_requests where application_id = 'e5100000-0000-0000-0000-000000000003'), true), 'guardian email delivered');
 select throws_ok($$select public.portal_guardian_sign(pg_temp.hash(pg_temp.tok(7)), pg_temp.decl(), '1.2.3.4', 'ua')$$, '42501', null, 'guardian must enter the code first');
 select public.portal_guardian_code_issue(pg_temp.hash(pg_temp.tok(7)), '123456');
@@ -397,6 +402,9 @@ select pg_temp.as_user('b5100000-0000-0000-0000-000000000004');
 select throws_ok($$select public.portal_set_application_status('e5100000-0000-0000-0000-000000000005', 'submitted', 'Set by staff')$$, '42501', null, 'an application the student never signed cannot be Set to Submitted');
 reset role;
 insert into public.enrollment_applications(id, agency_id, status, data) values ('e5100000-0000-0000-0000-0000000000a9', 'a5100000-0000-0000-0000-000000000001', 'draft', '{}');
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000004');
+select throws_ok($$select public.portal_set_application_status('e5100000-0000-0000-0000-0000000000a9', 'awaiting_student_signature', 'by hand')$$, '22023', null, 'AWAITING-STUDENT-SIGNATURE-STATUS staff cannot set it by hand');
+reset role;
 select throws_ok($$update public.enrollment_applications set status = 'submitted' where id = 'e5100000-0000-0000-0000-0000000000a9'$$, '42501', null, 'no writer (not even the database owner) makes an unsigned draft Submitted');
 
 -- SIGNED-APPLICATION (20261128015517): once signed nobody changes the application (SLIT admins included); the student record still changes.
@@ -579,7 +587,7 @@ select public.portal_my_password_created();
 select throws_ok($$select public.portal_submit_v2('e5100000-0000-0000-0000-0000000000f1', pg_temp.dv('e5100000-0000-0000-0000-0000000000f1'), 'k-phone0', jsonb_build_object('signature', pg_temp.sig(), 'declarations', pg_temp.decl()))$$,
   '22023', 'Add your mobile (or phone) number on Personal details before signing: mobile', 'PHONE-REQUIRED submit without a number refused');
 reset role;
-select is(pg_temp.status('e5100000-0000-0000-0000-0000000000f1'), 'draft', 'PHONE-REQUIRED still a draft');
+select is(pg_temp.status('e5100000-0000-0000-0000-0000000000f1'), 'awaiting_student_signature', 'PHONE-REQUIRED still a draft (with the student)');
 -- Phone only: a landline on the student record (no mobile anywhere).
 update public.enrollment_students set phone = '+61391251661' where id = 'd5100000-0000-0000-0000-0000000000f1';
 select is(public.application_phone('e5100000-0000-0000-0000-0000000000f1'), '+61391251661', 'PHONE-REQUIRED a phone (no mobile) is found');

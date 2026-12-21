@@ -362,7 +362,7 @@ select is(pg_temp.q($q$select count(*) from public.admission_event_outbox where 
 select is((select status from public.enrollment_applications where id='43000000-0000-0000-0000-000000000035'),'action_required','a reminder keeps the status');
 select throws_ok($$select public.portal_application_reminder('43000000-0000-0000-0000-000000000036')$$,'22023',null,'no reminder outside Action required');
 reset role;
-select is(jsonb_array_length(public.application_status_workflow()->'statuses'),13,'the catalogue lists every status (Active since APP-ACTIVE-STATUS, Awaiting induction since 20261207220000)');
+select is(jsonb_array_length(public.application_status_workflow()->'statuses'),14,'the catalogue lists every status (Active since APP-ACTIVE-STATUS, Awaiting induction since 20261207220000, Draft – Awaiting Student Signature since 20261221140000)');
 select is((select s->>'label' from jsonb_array_elements(public.application_status_workflow()->'statuses') s where s->>'value'='offer_issued'),'Offer letter issued','the new status label');
 select is((select string_agg(x->>'action', ',' order by (x->>'sort')::int) from jsonb_array_elements(public.application_status_workflow()->'actions') x where x->>'from'='submitted' and x->>'actor'='staff' and x->>'action' not like 'set_%'),'issue_offer,action_required,withdraw,reject','Submitted offers Issue offer letter, Action required, Withdraw, Reject (plus the Admin Set to moves)');
 select is((select count(*)::int from jsonb_array_elements_text(public.tenant_config_defaults('workflow')->'statuses') x where x='under_review'),0,'the default workflow does not list the legacy status');
@@ -556,7 +556,7 @@ set local request.jwt.claim.sub='33000000-0000-0000-0000-000000000030';
 select ok(not ('Admin' = any(public.application_caller_roles())) and 'agent' = any(public.application_caller_roles()),'an agent''s role is agent');
 select throws_ok($$select public.change_application_status('43000000-0000-0000-0000-0000000000e3','reject',jsonb_build_object('reason_id',(select id from public.status_reasons where status='rejected' and label='Course or intake full')))$$,'42501',null,'an agent''s role is not allowed to reject');
 select throws_ok($$insert into public.status_reasons(status,label) values ('rejected','Agent reason')$$,'42501',null,'an agent cannot add a reason');
-select is((select count(*)::int from (select 1 from public.application_statuses) x),13,'an agent reads the statuses (13 with Active and Awaiting induction)');
+select is((select count(*)::int from (select 1 from public.application_statuses) x),14,'an agent reads the statuses (14 with Active, Awaiting induction and Draft – Awaiting Student Signature)');
 update public.application_statuses set label='Hacked' where value='draft';
 select is(public.portal_status_label('draft'),'Draft','an agent''s update changes nothing');
 select is((select count(*)::int from public.status_config_audit),0,'an agent cannot read the audit');

@@ -5633,3 +5633,26 @@ test("COURSE-FLYER-FILL: CRICOS code, duration, fees and mode are read from a co
   assert.deepEqual([bare.cricosCode, bare.durationWeeks, bare.tuitionFee, bare.nonTuitionFee, bare.totalCost, bare.mode], [null, 52, 12000, null, null, null],
     "what the flyer does not state stays empty, for CRICOS and Training.gov.au to fill");
 });
+
+test("COURSE-FLYER-MAKE: a course flyer is built from the course's data (cover + units page, a page more for a long unit list)", async () => {
+  const f = await load.import<typeof import("../src/lib/courseFlyerPdf.ts")>("../src/lib/courseFlyerPdf.ts");
+  const fonts = await load.import<typeof import("../supabase/functions/_shared/pdf-fonts-arimo.ts")>("../supabase/functions/_shared/pdf-fonts-arimo.ts");
+  const { PDFDocument } = await import("pdf-lib");
+  const b = (s: string) => new Uint8Array(Buffer.from(s, "base64"));
+  const base = {
+    code: "AUR40216", name: "Certificate IV in Automotive Mechanical Diagnosis", level: "Certificate IV", cricosCode: "112740K", durationWeeks: 36,
+    durationText: "36 weeks", mode: "Face to Face", campus: null, tuitionFee: 9000, nonTuitionFee: 500, totalCost: 9500, showFees: true,
+    description: "Advanced diagnostic tasks.", entryRequirements: ["Minimum 18 years of age."], careers: ["Automotive Master Technician"],
+    units: [{ code: "AURTTA021", name: "Diagnose complex system faults", core: true }], intakes: ["2027-01-11"], courseUrl: "https://example.test/courses/aur40216",
+    institution: { name: "Skyline Institute of Technology", address: "Level 8, 310 King Street, Melbourne VIC 3000", phone: "03 9125 1661", email: "info@slit.edu.au", website: "https://slit.edu.au/", rto: "45989", cricos: "04114B" },
+    accent: "#ea6619",
+  };
+  const assets = { regular: b(fonts.ARIMO_REGULAR), bold: b(fonts.ARIMO_BOLD) };
+  const doc = await PDFDocument.load(await f.buildCourseFlyerPdf(base, assets));
+  assert.equal(doc.getPageCount(), 2);
+  assert.equal(doc.getTitle(), "AUR40216 Certificate IV in Automotive Mechanical Diagnosis");
+  const many = Array.from({ length: 40 }, (_, i) => ({ code: `UNIT${String(i).padStart(3, "0")}`, name: "A unit with a long title that wraps over two lines in the table of units shown on the flyer", core: i < 5 }));
+  const long = await PDFDocument.load(await f.buildCourseFlyerPdf({ ...base, units: many, description: null, careers: [], entryRequirements: [], intakes: [] }, assets));
+  assert.ok(long.getPageCount() >= 3, "a long unit list continues on further pages");
+  assert.deepEqual(f.splitTitle("Certificate IV in Automotive Mechanical Diagnosis", "Certificate IV"), ["Certificate IV in", "Automotive Mechanical Diagnosis"]);
+});

@@ -24,6 +24,7 @@ import { invokeTga } from "@/pages/admin/lib/tga";
 import CricosCourseSection from "@/pages/admin/components/rto/CricosCourseSection";
 import TrainingGovBulkSync from "@/pages/admin/components/rto/TrainingGovBulkSync";
 import CourseFromDocuments from "@/pages/admin/components/rto/CourseFromDocuments";
+import CourseFlyerDrawer from "@/pages/admin/components/rto/CourseFlyerDrawer";
 import LmsUnitsPage from "./LmsUnitsPage";
 import CourseTrainersTab from "./CourseTrainersTab";
 import CourseRoomsTab from "./CourseRoomsTab";
@@ -160,6 +161,7 @@ export default function LmsCoursesPage() {
   const [fromDocs, setFromDocs] = useState(false);
   /** COURSE-FLYER: the from-documents reader in flyer mode (one flyer, its units; the flyer is not filed on a unit). */
   const [fromFlyer, setFromFlyer] = useState(false);
+  const [flyerFor, setFlyerFor] = useState("");
   // CRM-COURSE-IMPORT (owner, 2026-12-01: "allow importing a course and its units as the student import from the CRM does"): aXcelerate's
   // course import (the course, its units, classes and trainers; a missing course is created as a Draft), from the Add course menu.
   const [crmImport, setCrmImport] = useState(false);
@@ -708,6 +710,7 @@ export default function LmsCoursesPage() {
       </div>
     </div> : null}
     {crmImport && canEdit ? <AxcelerateRecordImport kind="courses" startOpen onClose={() => setCrmImport(false)} onDone={() => setReloadKey(k => k + 1)} /> : null}
+    {flyerFor && selected?.id === flyerFor ? <CourseFlyerDrawer courseId={flyerFor} courseCode={selected.code} onClose={() => setFlyerFor("")} /> : null}
     <CourseFromDocuments open={fromDocs && canEdit} courses={courses} onClose={() => setFromDocs(false)}
       // Units and hours settled by the documents: straight to the CoE master calendar; otherwise the step still to do.
       onCreated={(courseId, next, message) => {
@@ -925,6 +928,10 @@ export default function LmsCoursesPage() {
               {/* SCOPE-END (owner 2026-12-18): on scope until …, amber within 6 months, red once ended */}
               <CourseScopeStatus courseId={selected.id} className="mt-2" />
             </div>
+            {/* COURSE-FLYER-MAKE (owner 2026-12-22): a new branded flyer from the course's own data, previewed in a drawer and downloaded. */}
+            <button type="button" onClick={() => setFlyerFor(selected.id)} disabled={!detail} title="Make a branded flyer from this course's details"
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-background-300 px-3 py-2 text-sm font-semibold text-foreground-800 hover:bg-background-100 disabled:opacity-50">
+              <i className="ri-file-paper-2-line" aria-hidden="true" />Flyer</button>
             {canEdit ? <div className="relative flex shrink-0 items-center gap-2">
               {editing ? <span className="text-xs text-foreground-500" role="status">{saving ? "Saving…" : savedAt ? "Saved " + savedAt : "Changes save automatically"}</span> : null}
               <button type="button" onClick={() => { setEditing(v => !v); setMenuOpen(false); }} disabled={!detail}

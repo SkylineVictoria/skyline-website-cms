@@ -480,6 +480,7 @@ export default function CourseFromDocuments({ open, courses, onClose, onCreated,
       if (flyer) {
         setSyncing("Filling the course details (flyer, CRICOS, Training.gov.au)…");
         lines.push(...await fillDetails(courseId, review.code, review.name, readFlyerDetails(allText)));
+        lines.push("A new branded flyer for this course: Flyer, at the top of the course.");
       }
       setSyncing("");
       // The result per document stays on screen until Continue (problems first).

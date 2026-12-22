@@ -5,6 +5,11 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 
+## 2026-12-22 COURSE-FLYER-MAKE (frontend)
+- Owner: "After onboarding course allow system to create flyer with preview and download make look wow not attached plz with dynamic content".
+- New "Flyer" button at the top of a course (Courses): CourseFlyerDrawer previews and downloads a new branded A4 PDF built in the browser (src/lib/courseFlyerPdf.ts, pdf-lib + Arimo, lazy chunks): cover (navy hero, accent from Website Settings, logo, code / CRICOS chip, title, key-fact cards, about, entry requirements, careers, upcoming open intakes) and units page(s) (core / elective table, fees and duration cards, Apply now with a QR code to the public course page, RTO / CRICOS footer). All content comes from the course record (website text, Training.gov.au, CRICOS fees / weeks, active units, open intakes) and Website Settings; empty sections are left out. Show fees (default: the course's show-fees setting) and Show upcoming intakes switches. Flyer onboarding's result points to it. Test test-staff-registration COURSE-FLYER-MAKE (180/180). Not checked in a browser (no lab running).
+- Rules added: COURSE-FLYER-MAKE (fixedRules.ts).
+
 ## 2026-12-22 FLYER-NOT-MANUAL (frontend)
 - Owner: "Hide manual stuff if we need manual we will add with flyer so don't open that part yet". Courses › Add course (and the empty page's cards) offer only Sync from Training.gov.au and Add from course flyer; Add manually (ADD-MANUAL, 18 Dec) is hidden again (kept in code). Rules added: FLYER-NOT-MANUAL (fixedRules.ts).
 

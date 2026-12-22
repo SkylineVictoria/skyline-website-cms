@@ -5,10 +5,11 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 
-## 2026-12-22 STAFF-SIGNED-OFFER-SHOWN (frontend)
+## 2026-12-22 STAFF-SIGNED-OFFER-SHOWN + STAFF-DOCS-TABLE (frontend)
 - Owner (screenshot, Mashhood Rasul): "I still don't see uploaded sign contract". The trainer had signed "Trainer Offer and Contract" online on 21 Dec (hr.staff_offers.signed_path), but the onboarding drawer's Signed documents card listed only paper uploads ("No signed copy uploaded."). The card now lists the offer / contract signed online (Signed online, by whom, date) and opens the signed PDF; "No signed copy uploaded." shows only when neither exists.
-- Checks: type-check, lint, build, business rules PASS. Browser e2e NOT RUN.
-- rules-register: none display only (lists a document already signed)
+- STAFF-DOCS-TABLE (owner: "make documents as table format plz and show all uploaded docs"): the Employee drawer's Documents tab is one table (Document, File, Uploaded, Expiry, Status, Actions) listing every uploaded file (any type, also types outside the checklist), missing checklist types, the offer and contract as sent, the signed offer and contract, and copies signed on paper; Preview / Open per row, Reject as before, the "read from the document" details under each row (Hide details). Mashhood Rasul: 5 uploads + offer + signed offer = 7 rows.
+- Checks: type-check, lint, build, offline tests, business rules PASS. Browser e2e NOT RUN.
+- rules-register: none display only (lists documents already on the record)
 
 ## 2026-12-21 TRAINER-BILLABLE-SPLIT (migration 20261222080000)
 - Owner spec: billable / non-billable trainer hours move from the batch to the trainer, plus a weekly sign-off. Each week (Mon-Sun) the trainer's classes in order (date, start) count up to the trainer's billable hours as billable, the rest non-billable; a crossing class is split; no limits = all billable; same trainer, date and times count once. One shared split (public.trainer_class_split / trainer_week_split, modes booked / delivered) feeds trainer_week_booked (the cap, Resources › Trainers) and Hours delivered.

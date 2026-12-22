@@ -1,11 +1,11 @@
 import { useDataChanged } from "@/lib/liveData";
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useState, type ReactNode } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
 import { STAFF_EMPLOYEES_PATH, staffCandidatePath } from "@/pages/admin/lib/staffRoutes";
 import { Badge, Button, Card, Field, Modal, PageHeader, Select, TextArea, TextInput, SidePopups } from "@/pages/admin/components/ui";
 import {
-  StaffAdminError, adminStaffSigning, adminDeactivateStaff, adminListStaff, adminOnboarding, adminOnboardingExtras, adminReactivateStaff, adminReopenStaff, adminReviewStaffDocument, adminStaffDetail, staffAdminActions, staffDocumentUrl,
+  StaffAdminError, adminStaffSigning, adminDeactivateStaff, adminListStaff, adminOnboarding, adminOnboardingExtras, adminReactivateStaff, adminReopenStaff, adminReviewStaffDocument, adminStaffDetail, staffAdminActions, staffDocumentUrl, staffSignedUrl,
   type OnboardingExtras, type StaffAdminResult, type StaffDetail, type StaffDocument, type StaffEmail, type StaffEmployment, type StaffOnboarding, type StaffSigning,
 } from "@/lib/staffApi";
 import SubjectSigningPanel from "@/pages/admin/components/signing/SubjectSigningPanel";
@@ -152,6 +152,7 @@ function StaffOnboardingDetailScreen() {
   const [dialogError, setDialogError] = useState("");
   const [shownLink, setShownLink] = useState<{ link: string; expiresAt?: string } | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
+  const [hiddenDocs, setHiddenDocs] = useState<string[]>([]);
   const [rejecting, setRejecting] = useState<StaffDocument | null>(null);
   const [docNote, setDocNote] = useState("");
   const [docBusy, setDocBusy] = useState("");
@@ -309,6 +310,24 @@ function StaffOnboardingDetailScreen() {
   const canReview = !["applied", "invited", "rejected", "inactive"].includes(profile.status);
   const address = [profile.address_street, profile.address_line2, profile.address_suburb, profile.address_state, profile.address_postcode, profile.address_country].filter(Boolean).join(", ");
   const checklist = staffChecklist(detail.documents, profile.is_australian_citizen);
+  const fmtDate = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" }) : "—");
+  const docRow = (d: StaffDocument, label: string) => (<Fragment key={d.id}>
+    <tr data-testid={`staff-doc-row-${d.id}`}>
+      <td className="py-2 pr-3 font-medium text-foreground-900">{label}</td>
+      <td className="py-2 pr-3 break-all">{d.filename}</td>
+      <td className="py-2 pr-3 whitespace-nowrap">{fmtDate(d.createdAt)}</td>
+      {/* // rule-policy: technical staff-docs-table 2026-12-22 owner (STAFF-DOCS-TABLE): the same status and Reject rules as before, now in a table row; display only. */}
+      <td className="py-2 pr-3 text-xs"><Expiry date={d.expiryDate} /></td>
+      <td className="py-2 pr-3"><Badge tone={REVIEW_TONE[d.status]}>{REVIEW_LABEL[d.status]}</Badge>{d.status === "rejected" && d.reviewNote ? <p className="mt-1 text-xs text-primary-900">Note: {d.reviewNote}</p> : null}</td>
+      <td className="py-2 text-right"><span className="inline-flex flex-wrap justify-end gap-2">
+        <Button size="sm" variant="ghost" onClick={() => setHiddenDocs((h) => (h.includes(d.id) ? h.filter((x) => x !== d.id) : [...h, d.id]))} data-testid={`staff-doc-details-${d.id}`}>{hiddenDocs.includes(d.id) ? "Show details" : "Hide details"}</Button>
+        {application.files_purged_at ? null : <Button size="sm" variant="outline" onClick={() => void view(`${label}: ${d.filename}`, d.storagePath, d.mimeType)} data-testid={`staff-doc-view-${d.id}`}>Preview</Button>}
+        {/* // rule-policy: technical staff-docs-table 2026-12-22 owner (STAFF-DOCS-TABLE): Reject as before (reviewable stage, not already rejected). */}
+        {canReview && d.status !== "rejected" ? <Button size="sm" variant="outline" onClick={() => { setRejecting(d); setDocNote(""); setEmailReject(true); setDialogError(""); }} disabled={docBusy === d.id} data-testid={`staff-doc-reject-${d.id}`}>Reject</Button> : null}
+      </span></td>
+    </tr>
+    {!hiddenDocs.includes(d.id) ? <tr><td colSpan={6} className="pb-3 pt-0"><ExtractedDetails doc={d} held={held?.held} /></td></tr> : null}
+  </Fragment>);
   // A failure stops counting once an email of the same kind was sent later (same rule as hr.staff_email_failed and the list badge).
   const resolved = (e: StaffEmail) => detail.emails.some((l) => l.kind === e.kind && l.state === "sent" && l.id > e.id);
   const failedEmails = detail.emails.filter((e) => e.state === "failed" && !resolved(e));
@@ -482,33 +501,35 @@ function StaffOnboardingDetailScreen() {
         <Card className="p-5">
           <h2 className="mb-3 font-heading text-base font-bold text-foreground-950">Documents</h2>
           {!canReview ? <p className="mb-3 text-xs text-foreground-600">{profile.status === "applied" || profile.status === "invited" ? "Documents can be reviewed once they are submitted." : "Documents are not reviewed at this stage."}</p> : null}
-          <ul className="space-y-4" data-testid="staff-documents">
-            {checklist.map((item) => (
-              <li key={item.kind.category}>
-                <p className="mb-1.5 text-sm font-semibold text-foreground-950">{item.kind.label}{item.kind.required ? "" : " (optional)"}
-                  {item.state === "missing" ? <span className="ml-2"><Badge tone="muted">{item.kind.required ? "Missing" : "Not provided"}</Badge></span> : null}</p>
-                <ul className="space-y-2">
-                  {detail.documents.filter((d) => d.category === item.kind.category).map((d) => (
-                    <li key={d.id} className="rounded-md border border-background-200 px-3 py-2 text-sm" data-testid={`staff-doc-row-${d.id}`}>
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="min-w-0">
-                          <span className="block truncate text-foreground-800">{d.filename}</span>
-                          <span className="flex flex-wrap gap-x-3 text-xs"><Expiry date={d.expiryDate} />{d.reviewedAt ? <span className="text-foreground-500">Reviewed {new Date(d.reviewedAt).toLocaleDateString()}</span> : null}</span>
-                        </span>
-                        <span className="flex flex-wrap items-center gap-2">
-                          <Badge tone={REVIEW_TONE[d.status]}>{REVIEW_LABEL[d.status]}</Badge>
-                          {application.files_purged_at ? null : <Button size="sm" variant="outline" onClick={() => void view(`${STAFF_DOC_LABEL[d.category as StaffDocCategory] ?? d.category}: ${d.filename}`, d.storagePath, d.mimeType)} data-testid={`staff-doc-view-${d.id}`}>Preview</Button>}
-                          {canReview && d.status !== "rejected" ? <Button size="sm" variant="outline" onClick={() => { setRejecting(d); setDocNote(""); setEmailReject(true); setDialogError(""); }} disabled={docBusy === d.id} data-testid={`staff-doc-reject-${d.id}`}>Reject</Button> : null}
-                        </span>
-                      </div>
-                      {d.status === "rejected" && d.reviewNote ? <p className="mt-1 text-xs text-primary-900">Note: {d.reviewNote}</p> : null}
-                      <ExtractedDetails doc={d} held={held?.held} />
-                    </li>
-                  ))}
-                </ul>
-              </li>
-            ))}
-          </ul>
+          {/* // rule-policy: technical staff-docs-table 2026-12-22 owner (STAFF-DOCS-TABLE, "make documents as table format ... show all uploaded docs"): every file on the person's record in one table; display only, no configurable value. */}
+          <div className="overflow-x-auto">
+          <table className="w-full text-left text-sm" data-testid="staff-documents">
+            <thead className="border-b border-background-200 text-xs uppercase tracking-wide text-foreground-500">
+              {/* // rule-policy: technical staff-docs-table 2026-12-22 owner (STAFF-DOCS-TABLE): column headings only; the expiry shown is the stored date. */}
+              <tr><th className="py-2 pr-3">Document</th><th className="py-2 pr-3">File</th><th className="py-2 pr-3">Uploaded</th><th className="py-2 pr-3">Expiry</th><th className="py-2 pr-3">Status</th><th className="py-2 text-right">Actions</th></tr>
+            </thead>
+            <tbody className="divide-y divide-background-200">
+              {checklist.map((item) => {
+                const rows = detail.documents.filter((d) => d.category === item.kind.category);
+                return rows.length ? rows.map((d) => docRow(d, item.kind.label)) : (
+                  // rule-policy: technical staff-docs-table 2026-12-22 owner (STAFF-DOCS-TABLE): a checklist type with no file shows as Missing / Not provided; display only.
+                  <tr key={item.kind.category} className="text-foreground-500"><td className="py-2 pr-3 font-medium text-foreground-900">{item.kind.label}{item.kind.required ? "" : " (optional)"}</td><td className="py-2 pr-3">—</td><td /><td /><td className="py-2 pr-3"><Badge tone="muted">{item.kind.required ? "Missing" : "Not provided"}</Badge></td><td /></tr>
+                );
+              })}
+              {detail.documents.filter((d) => !checklist.some((i) => i.kind.category === d.category)).map((d) => docRow(d, STAFF_DOC_LABEL[d.category as StaffDocCategory] ?? d.category))}
+              {detail.offers.filter((o) => !o.withdrawnAt).flatMap((o) => [
+                <tr key={`${o.id}-sent`} data-testid={`staff-doc-offer-${o.id}`}><td className="py-2 pr-3 font-medium text-foreground-900">Offer and contract</td><td className="py-2 pr-3 break-all">{o.filename}</td><td className="py-2 pr-3 whitespace-nowrap">{fmtDate(o.sentAt ?? o.uploadedAt)}</td><td /><td className="py-2 pr-3"><Badge tone={o.signedAt ? "success" : "secondary"}>{o.signedAt ? "Signed" : o.sentAt ? "Waiting for signature" : "Not sent"}</Badge></td>
+                  <td className="py-2 text-right">{application.files_purged_at ? null : <Button size="sm" variant="outline" onClick={() => void view(`Offer: ${o.filename}`, o.storagePath, "application/pdf")}>Preview</Button>}</td></tr>,
+                ...(o.signedAt && o.signedPath ? [<tr key={`${o.id}-signed`} data-testid={`staff-doc-offer-signed-${o.id}`}><td className="py-2 pr-3 font-medium text-foreground-900">Signed offer and contract</td><td className="py-2 pr-3 break-all">{o.filename}</td><td className="py-2 pr-3 whitespace-nowrap">{fmtDate(o.signedAt)}</td><td /><td className="py-2 pr-3"><Badge tone="success">Signed online</Badge>{o.signerName ? <span className="ml-1 text-xs text-foreground-500">by {o.signerName}</span> : null}</td>
+                  <td className="py-2 text-right">{application.files_purged_at ? null : <Button size="sm" variant="outline" onClick={() => void view(`Signed offer: ${o.filename}`, o.signedPath!, "application/pdf")}>Preview</Button>}</td></tr>] : []),
+              ])}
+              {(signing?.uploads ?? []).map((u) => (
+                <tr key={u.id} data-testid={`staff-doc-paper-${u.id}`}><td className="py-2 pr-3 font-medium text-foreground-900">{u.title}</td><td className="py-2 pr-3 break-all">{u.fileName}</td><td className="py-2 pr-3 whitespace-nowrap">{fmtDate(u.createdAt)}</td><td /><td className="py-2 pr-3"><Badge tone="success">Signed on paper</Badge></td>
+                  <td className="py-2 text-right"><Button size="sm" variant="outline" onClick={() => void staffSignedUrl(u.path).then((url) => window.open(url, "_blank", "noopener")).catch((e: unknown) => setError(e instanceof Error ? e.message : "The document could not be opened."))}>Open</Button></td></tr>
+              ))}
+            </tbody>
+          </table>
+          </div>
         </Card>
       {["documents_submitted", "offer_sent", "offer_signed"].includes(profile.status) ? (
         <StaffSignedDocuments profileId={profile.id} name={name} signing={signing} onChanged={load}

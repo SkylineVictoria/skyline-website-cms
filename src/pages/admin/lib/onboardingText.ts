@@ -69,7 +69,7 @@ export const SECTION: Record<string, string> = {
 export const EXTRACTED_LABEL: Record<string, string> = {
   first_name: "First name", middle_name: "Middle name", last_name: "Last name", dob: "Date of birth", gender: "Gender", nationality: "Nationality",
   citizenship: "Citizenship", issuing_country: "Issuing country", birth_country: "Country of birth", passport_number: "Passport number",
-  passport_expiry: "Passport expiry", holds_visa: "Holds a visa", visa_subclass: "Visa subclass", visa_grant_date: "Granted", visa_stay_until: "Stay until",
+  passport_expiry: "Passport expiry", licence_expiry: "Licence expiry", holds_visa: "Holds a visa", visa_subclass: "Visa subclass", visa_grant_date: "Granted", visa_stay_until: "Stay until",
   visa_grant_number: "Grant number", english_type: "Test", english_score: "Overall score", english_components: "Components", english_date: "Test date",
   english_reference: "Reference", address_type: "Address type", au_street: "Street", au_line2: "Line 2", au_suburb: "Suburb", au_state: "State", au_zip: "Postcode",
   au_country: "Country", ov_street: "Street (overseas)", ov_line2: "Line 2 (overseas)", ov_suburb: "City (overseas)", ov_state: "State (overseas)",

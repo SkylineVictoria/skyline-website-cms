@@ -24,7 +24,7 @@ import { PREFILL_SOURCE, STAFF_WIZARD, detailsOf, staffWizardSteps, isBeingRead,
 import { STAFF_DOC_LABEL, staffDocKinds, todayIso, type StaffDocCategory } from "@/lib/staffStatus";
 import { formatPhone } from "../../../supabase/functions/_shared/validation/identifiers";
 import { JOB_TYPE_LABEL, PAY_TYPE_LABEL } from "../../../supabase/functions/_shared/hr-template";
-import { bankProblems, bsbBank, formatBsb, type Address, type BankDetails, type BankProblems } from "../../../supabase/functions/_shared/validation/person";
+import { bankIsBlank, bankProblems, bsbBank, formatBsb, type Address, type BankDetails, type BankProblems } from "../../../supabase/functions/_shared/validation/person";
 import {
   SUPER_CHOICE, SUPER_CHOICE_LABEL, TAX_RESIDENCY, TAX_RESIDENCY_LABEL, normalizeStaffField, staffDateOfBirthRange, staffFieldProblem, staffProblems, superFundNeeded,
   type StaffDetails, type StaffField, type StaffTextField,
@@ -447,7 +447,7 @@ function Wizard({ view, token, onChange, onError }: Props) {
     for (let i = step; i < target; i += 1) {
       const id = steps[i].id;
       if (id === "sign") { if (!signReady) { setNotice((initialsState.complete ? "Type your full name, type or draw your signature and tick the box to sign the offer." : "Click each yellow tag on the contract to initial every page and sign it, then tick the box.")); setStep(i); return; } continue; }
-      if (id === "bank" ? !(await saveBank()) : !checkStep(id)) { setStep(i); return; }
+      if (id === "bank" ? !(await saveBank()) : !checkStep(id) || (id === "prefill" && (changingBank || (!view.bank && !bankIsBlank(bank))) && !(await saveBank()))) { setStep(i); return; }
     }
     setStep(target);
   };
@@ -500,7 +500,7 @@ function Wizard({ view, token, onChange, onError }: Props) {
       edit(field, /_name$/.test(field) ? nameCase(read) : read);
     }
     for (const doc of documents) {
-      if (doc.expiryDate || isBeingRead(doc) || (doc.category !== "Passport" && doc.category !== "Visa")) continue;
+      if (doc.expiryDate || isBeingRead(doc) || (doc.category !== "Passport" && doc.category !== "Visa" && doc.category !== "Driving Licence")) continue;
       const read = prefillValue(`expiry:${doc.category}` as PrefillField, documents);
       if (read && read >= todayIso()) void setDocumentExpiry(doc, read);
     }
@@ -594,7 +594,7 @@ function Wizard({ view, token, onChange, onError }: Props) {
 
   const expiryField = (doc: StaffDocument, required: boolean) => {
     const category = doc.category as StaffDocCategory;
-    const sourced = category === "Passport" || category === "Visa";
+    const sourced = category === "Passport" || category === "Visa" || category === "Driving Licence";
     return (
       <div key={doc.id}>
         <WizardLabel htmlFor={`staff-expiry-${doc.id}`} required={required}>{`${STAFF_DOC_LABEL[category]} expiry date`}</WizardLabel>
@@ -618,6 +618,44 @@ function Wizard({ view, token, onChange, onError }: Props) {
   // licence gave is shown as one line with Change; the search and the fields only when changing it or when something is missing.
   const addressErrors = [errors.address_street, errors.address_line2, errors.address_suburb, errors.address_state, errors.address_postcode, errors.address_country].some(Boolean);
   const licenceAddressComplete = addressFromLicence && Boolean(details.address_street?.trim() && details.address_suburb?.trim() && details.address_state?.trim() && details.address_postcode?.trim());
+  // STAFF-BANK-FROM-DOCUMENT (owner 2026-12-22): the bank details (saved, or the form) are shown on the bank step and, once a bank document
+  // was read, on Check details: "From your bank document". inCheck adds the Save button there.
+  const bankFields = (inCheck: boolean) => {
+    const bankName = bsbBank(bank.bsb);
+    const check = (key: keyof BankDetails) => setBankErrors((prev) => ({ ...prev, [key]: bankProblems(bank)[key] }));
+    return (<>
+      {view.bank && !changingBank ? (
+        <div className="rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3" data-testid="staff-bank-saved">
+          <p className="flex items-center gap-1.5 text-sm font-semibold text-emerald-900"><i className="ri-checkbox-circle-fill text-emerald-600" aria-hidden="true" />{inCheck ? "Bank details from your bank document" : "Bank details saved"}</p>
+          <dl className="mt-2 space-y-1">
+            {row("Account name", view.bank.accountName)}
+            {row("BSB", view.bank.bsb)}
+            {row("Account number", view.bank.accountNumber)}
+            {view.bank.bankName ? row("Bank", view.bank.bankName) : null}
+          </dl>
+          <button type="button" onClick={() => { setChangingBank(true); setBank(EMPTY_BANK); setBankErrors({}); }} className="mt-2 cursor-pointer text-sm font-semibold text-primary-700 underline" data-testid="staff-bank-change">Change bank details</button>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div className="sm:col-span-2">
+            {/* // rule-policy: technical staff-bank-from-document 2026-12-22 owner (STAFF-BANK-FROM-DOCUMENT): display / design data; no configurable value. */}
+            <WizardTextField id="staff-bank-accountName" name="bank-account-name" label="Account name" value={bank.accountName} error={bankErrors.accountName} maxLength={100}
+              placeholder="As shown on the bank account" testId="staff-bank-accountName" onChange={(value) => setBank((b) => ({ ...b, accountName: value }))} onBlur={() => check("accountName")} />
+          </div>
+          {/* // rule-policy: technical staff-bank-from-document 2026-12-22 owner (STAFF-BANK-FROM-DOCUMENT): display / design data; no configurable value. */}
+          <WizardTextField id="staff-bank-bsb" name="bank-bsb" label="BSB" value={bank.bsb} error={bankErrors.bsb} maxLength={7} inputMode="numeric" placeholder="062-000" testId="staff-bank-bsb"
+            onChange={(value) => setBank((b) => ({ ...b, bsb: value.replace(/[^\d\s-]/g, "") }))} onBlur={() => { setBank((b) => ({ ...b, bsb: formatBsb(b.bsb) })); check("bsb"); }}>
+            {bankName ? <p className="mt-1 flex items-center gap-1.5 text-xs font-medium text-accent-800" data-testid="staff-bank-name"><i className="ri-bank-line" aria-hidden="true" />{bankName}</p> : null}
+          </WizardTextField>
+          {/* // rule-policy: technical staff-bank-from-document 2026-12-22 owner (STAFF-BANK-FROM-DOCUMENT): display / design data; no configurable value. */}
+          <WizardTextField id="staff-bank-accountNumber" name="bank-account-number" label="Account number" value={bank.accountNumber} error={bankErrors.accountNumber} maxLength={12} inputMode="numeric"
+            placeholder="12345678" testId="staff-bank-accountNumber" onChange={(value) => setBank((b) => ({ ...b, accountNumber: value.replace(/[^\d\s-]/g, "") }))} onBlur={() => check("accountNumber")} />
+          {view.bank ? <button type="button" onClick={() => { setChangingBank(false); setBank(EMPTY_BANK); setBankErrors({}); }} className="cursor-pointer justify-self-start text-sm font-semibold text-primary-700 underline sm:col-span-2">Keep the saved bank details</button> : null}
+              {inCheck ? <button type="button" disabled={savingBank} onClick={() => void saveBank()} className="cursor-pointer justify-self-start rounded-md bg-primary-600 px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50 sm:col-span-2" data-testid="staff-bank-save">{savingBank ? "Saving…" : "Save bank details"}</button> : null}
+        </div>
+      )}
+    </>);
+  };
   const addressBlock = licenceAddressComplete && !changingAddress && !addressErrors ? (
     <div data-testid="staff-address-from-licence">
       <p className="mb-1 font-heading text-sm font-semibold text-foreground-950">Home address</p>
@@ -755,6 +793,18 @@ function Wizard({ view, token, onChange, onError }: Props) {
             </div>
           ) : null}
           {addressFromLicence ? addressBlock : null}
+          {/* // rule-policy: technical staff-bank-from-document 2026-12-22 owner (STAFF-BANK-FROM-DOCUMENT): display / design data; no configurable value. */}
+          {view.bank || documents.some((d) => d.category === "Void Cheque" && d.extractionStatus !== "unavailable") ? (
+            <div data-testid="staff-check-bank">
+              <p className="mb-2 font-heading text-sm font-semibold text-foreground-950">Bank details</p>
+              {!view.bank && documents.some((d) => d.category === "Void Cheque" && isBeingRead(d)) ? <p className="text-sm text-foreground-600">Reading your bank document…</p>
+                : <>
+                  {/* // rule-policy: technical staff-bank-from-document 2026-12-22 owner (STAFF-BANK-FROM-DOCUMENT): display / design data; no configurable value. */}
+                  {!view.bank && !changingBank ? <p className="mb-2 rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs text-amber-900" role="status">We could not find a BSB and account number on your bank document. Type them here.</p> : null}
+                  <div className="space-y-3">{bankFields(true)}</div>
+                </>}
+            </div>
+          ) : null}
         </div>
       );
     }
@@ -792,8 +842,6 @@ function Wizard({ view, token, onChange, onError }: Props) {
       );
     }
     if (current.id === "bank") {
-      const bankName = bsbBank(bank.bsb);
-      const check = (key: keyof BankDetails) => setBankErrors((prev) => ({ ...prev, [key]: bankProblems(bank)[key] }));
       return (
         <div className="space-y-5">
           <StepHeading title={current.title} subtitle={current.subtitle} />
@@ -801,32 +849,7 @@ function Wizard({ view, token, onChange, onError }: Props) {
             <i className="ri-lock-2-line mt-0.5 text-primary-600" aria-hidden="true" />
             Your bank details are stored encrypted. Only you (through this private link) and Skyline administrators can see them, and every time an administrator opens them it is recorded.
           </p>
-          {view.bank && !changingBank ? (
-            <div className="rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3" data-testid="staff-bank-saved">
-              <p className="flex items-center gap-1.5 text-sm font-semibold text-emerald-900"><i className="ri-checkbox-circle-fill text-emerald-600" aria-hidden="true" />Bank details saved</p>
-              <dl className="mt-2 space-y-1">
-                {row("Account name", view.bank.accountName)}
-                {row("BSB", view.bank.bsb)}
-                {row("Account number", view.bank.accountNumber)}
-                {view.bank.bankName ? row("Bank", view.bank.bankName) : null}
-              </dl>
-              <button type="button" onClick={() => { setChangingBank(true); setBank(EMPTY_BANK); setBankErrors({}); }} className="mt-2 cursor-pointer text-sm font-semibold text-primary-700 underline" data-testid="staff-bank-change">Change bank details</button>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div className="sm:col-span-2">
-                <WizardTextField id="staff-bank-accountName" name="bank-account-name" label="Account name" value={bank.accountName} error={bankErrors.accountName} maxLength={100}
-                  placeholder="As shown on the bank account" testId="staff-bank-accountName" onChange={(value) => setBank((b) => ({ ...b, accountName: value }))} onBlur={() => check("accountName")} />
-              </div>
-              <WizardTextField id="staff-bank-bsb" name="bank-bsb" label="BSB" value={bank.bsb} error={bankErrors.bsb} maxLength={7} inputMode="numeric" placeholder="062-000" testId="staff-bank-bsb"
-                onChange={(value) => setBank((b) => ({ ...b, bsb: value.replace(/[^\d\s-]/g, "") }))} onBlur={() => { setBank((b) => ({ ...b, bsb: formatBsb(b.bsb) })); check("bsb"); }}>
-                {bankName ? <p className="mt-1 flex items-center gap-1.5 text-xs font-medium text-accent-800" data-testid="staff-bank-name"><i className="ri-bank-line" aria-hidden="true" />{bankName}</p> : null}
-              </WizardTextField>
-              <WizardTextField id="staff-bank-accountNumber" name="bank-account-number" label="Account number" value={bank.accountNumber} error={bankErrors.accountNumber} maxLength={12} inputMode="numeric"
-                placeholder="12345678" testId="staff-bank-accountNumber" onChange={(value) => setBank((b) => ({ ...b, accountNumber: value.replace(/[^\d\s-]/g, "") }))} onBlur={() => check("accountNumber")} />
-              {view.bank ? <button type="button" onClick={() => { setChangingBank(false); setBank(EMPTY_BANK); setBankErrors({}); }} className="cursor-pointer justify-self-start text-sm font-semibold text-primary-700 underline sm:col-span-2">Keep the saved bank details</button> : null}
-            </div>
-          )}
+          {bankFields(false)}
         </div>
       );
     }

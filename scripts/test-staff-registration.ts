@@ -3179,7 +3179,7 @@ test("TRAINER-QUALIFICATIONS-READ (2026-12-19): an academic record is read for i
   assert.equal(await core.runStaffCodesReading(academic, async () => ({ ok: false, message: "The document reader returned 500." }), down), "failed");
   assert.equal(down.calls.at(-1)!.error, "The document reader returned 500.");
   assert.equal(await core.runStaffCodesReading(academic, async () => ({ ok: true, codes: [] }), port(null)), "failed", "file missing");
-  assert.equal(core.staffDocumentIsRead("Academic"), true); assert.equal(core.staffDocumentIsRead("Void Cheque"), false);
+  assert.equal(core.staffDocumentIsRead("Academic"), true); assert.equal(core.staffDocumentIsRead("Void Cheque"), true, "STAFF-BANK-FROM-DOCUMENT"); assert.equal(core.staffDocumentIsRead("Health Insurance"), false);
   // The reader sends the file and asks for codes only; a bad answer is a failure, never a guess.
   const seen: string[] = [];
   const reader = codes.createTrainingCodeReader({ apiKey: "k", model: "m", fetch: (async (_u: string, init: RequestInit) => { seen.push(String(init.body)); return new Response(JSON.stringify({ output_text: JSON.stringify({ codes: ["tae40122", "nonsense"] }) })); }) as unknown as typeof fetch });
@@ -5806,4 +5806,101 @@ test("AVETMISS-CONTACT-CHECKS + AVETMISS-NAT-TEXT-ROW: NAT phones are digits onl
   const page = read("src/pages/admin/lms/AvetmissReportsPage.tsx");
   assert.match(page, /data-testid=\{`avetmiss-txt-\$\{nat\}`\}/, "each file row has a TXT link");
   assert.match(page, /const ready = data && allProblems\.length === 0/, "contact problems block Ready");
+});
+
+test("ANNUAL-REPORTING: one click builds all seven reports; overseas tuition by invoice items, tuition refunds, agent commissions with a nil return", async () => {
+  const ar = await load.import<typeof import("../src/lib/annualReports.ts")>("../src/lib/annualReports.ts");
+  assert.equal(ar.REPORTS.length, 7);
+  assert.deepEqual(ar.REPORTS.map((r) => r.key), ["avetmiss", "adc", "tps", "qi", "agents", "arc", "carc"]);
+  const students = [{ id: "s1", residency_status: "international", full_name: "A", student_number: "SK1" }, { id: "s2", residency_status: "australian_citizen" }];
+  const payments = [
+    { id: "p1", student_id: "s1", status: "paid", amount_paid_cents: 10000, amount_refunded_cents: 0, paid_at: "2025-03-01T00:00:00Z" }, // invoice 80% tuition
+    { id: "p2", student_id: "s1", status: "paid", amount_paid_cents: 5000, amount_refunded_cents: 0, paid_at: "2025-12-31T14:30:00Z", fee_type: "tuition" }, // 1 Jan 2026 in Melbourne
+    { id: "p3", student_id: "s2", status: "paid", amount_paid_cents: 9000, amount_refunded_cents: 0, paid_at: "2025-05-01T00:00:00Z", fee_type: "tuition" }, // domestic
+    { id: "p4", student_id: "s1", status: "paid", amount_paid_cents: 2000, amount_refunded_cents: 0, paid_at: "2025-06-01T00:00:00Z", fee_type: "tuition" }, // unallocated tuition
+  ];
+  const allocations = [{ payment_id: "p1", invoice_id: "i1", amount_cents: 10000 }];
+  const items = [{ invoice_id: "i1", fee_type: "tuition", total_cents: 800 }, { invoice_id: "i1", fee_type: "enrolment", total_cents: 200 }, { invoice_id: "i1", fee_type: "materials", total_cents: 500, waived_at: "x" }];
+  const refunds = [{ payment_id: "p1", student_id: "s1", amount_cents: 1000, status: "succeeded", refunded_on: "2025-08-01" }];
+  const enrolments = [{ student_id: "s1", status: "active", course_start_date: "2025-02-01", course_end_date: "2026-06-01" }, { student_id: "s2", status: "active", course_start_date: "2025-02-01" }];
+  const t = ar.buildTps(2025, { payments, allocations, items, students, refunds, enrolments });
+  assert.equal(t.overseasTuitionCents, 8000 + 2000, "80% of p1 by its invoice's non-waived items + unallocated tuition p4; p2 is 2026 in Melbourne; p3 domestic");
+  assert.equal(t.overseasRefundCents, 800, "a refund counts its tuition share");
+  assert.equal(t.overseasStudents, 1); assert.equal(t.commenced, 1);
+  const nil = ar.buildCommissions("2025-01-01", "2025-12-31", { commissions: [{ paid_on: "2024-12-31", amount_cents: 5 }], agencies: [], students: [] });
+  assert.ok(nil.nil, "nothing in the period = nil return");
+  const c = ar.buildCommissions("2025-01-01", "2025-12-31", { commissions: [{ agency_id: "a", student_id: "s1", benefit_type: "monetary_direct", amount_cents: 30000, paid_on: "2025-04-01" },
+    { agency_id: "a", benefit_type: "non_monetary", amount_cents: 5000, paid_on: "2025-05-01" }], agencies: [{ id: "a", name: "Agency A", registration_number: "123" }], students });
+  assert.equal(c.total, 35000); assert.equal(c.summary[0].direct_monetary, "300.00"); assert.equal(c.summary[0].non_monetary, "50.00"); assert.equal(c.summary[0].students, 1);
+  const s = ar.buildScope([{ code: "A", cricos_course_code: "1" }, { code: "B", tga_on_scope: false }, { code: "C", tga_scope_end_date: "2020-01-01" }, { code: "D", archived_at: "x" }], "2026-12-22");
+  assert.deepEqual(s.scope.map((x) => x.code), ["A"]); assert.equal(s.cricos.length, 1);
+  assert.match(ar.toCsv([{ a: 'x,"y"' }]), /"x,""y"""/);
+  const page = read("src/pages/admin/lms/AnnualReportingPage.tsx");
+  assert.match(page, /data-testid="annual-build-all"/); assert.match(page, /SLIT_annual_reporting_\$\{year\}\.zip/);
+});
+
+test("STAFF-BANK-FROM-DOCUMENT: an invoice / bank document is read for the bank account; valid details go to the encrypted store, never into extracted", async () => {
+  const bank = await load.import<typeof import("../supabase/functions/_shared/bank-details.ts")>("../supabase/functions/_shared/bank-details.ts");
+  assert.deepEqual(bank.cleanBankAnswer({ found: true, accountName: "Mihir  Amin", bsb: "062-000", accountNumber: "1234 5678", bankName: null }),
+    { accountName: "Mihir Amin", bsb: "062000", accountNumber: "12345678", bankName: "Commonwealth Bank" }, "digits only; bank from the BSB when not printed");
+  assert.equal(bank.cleanBankAnswer({ found: true, accountName: "A", bsb: "06200", accountNumber: "12345678", bankName: "X" }), null, "a bad BSB is never stored");
+  assert.equal(bank.cleanBankAnswer({ found: false, accountName: null, bsb: null, accountNumber: null, bankName: null }), null);
+  const doc = { id: "doc-b", category: "Void Cheque", filename: "invoice.pdf", mimeType: "application/pdf" };
+  const stored: unknown[] = [];
+  const ok = port(PDF);
+  const found = { accountName: "Mihir Amin", bsb: "062000", accountNumber: "12345678", bankName: "Commonwealth Bank" };
+  assert.equal(await core.runStaffBankReading(doc, async () => ({ ok: true, bank: found }), async (b) => { stored.push(b); return "stored"; }, ok), "done");
+  assert.deepEqual(stored, [found]);
+  assert.deepEqual(ok.calls.at(-1)!.extracted, { bank_details: "Found" }, "no account numbers in extracted");
+  const none = port(PDF);
+  assert.equal(await core.runStaffBankReading(doc, async () => ({ ok: true, bank: null }), async () => "stored", none), "no_fields");
+  assert.match(none.calls.at(-1)!.error ?? "", /No bank account/);
+  const reader = bank.createBankDetailsReader({ apiKey: "k", model: "m", fetch: (async () => new Response(JSON.stringify({ output_text: JSON.stringify({ found: true, accountName: "A B", bsb: "083 004", accountNumber: "123456789", bankName: "NAB" }) }))) as unknown as typeof fetch });
+  assert.deepEqual(await reader({ bytes: PDF, mime: "application/pdf", filename: "i.pdf" }), { ok: true, bank: { accountName: "A B", bsb: "083004", accountNumber: "123456789", bankName: "NAB" } });
+  const mig = read("supabase/migrations/20261222200000_staff_bank_from_document.sql");
+  assert.match(mig, /'Academic', 'Void Cheque'\) and new\.extraction_status = 'pending'/, "Void Cheque waits to be read");
+  assert.match(mig, /if exists \(select 1 from hr\.employee_bank b where b\.profile_id = d\.profile_id\) then return 'kept'/, "never over details already entered");
+  assert.match(mig, /perform hr\.bank_store\(d\.profile_id, p_bank, null\)/, "stored encrypted by the shared store");
+  assert.match(mig, /grant execute on function public\.hr_staff_document_apply_bank\(uuid, jsonb\) to service_role;/);
+  const page = read("src/pages/staff/StaffOnboardingPage.tsx");
+  assert.match(page, /data-testid="staff-check-bank"/, "Check details shows the bank details");
+  assert.ok(wizardLib.READABLE_CATEGORIES.includes("Void Cheque"));
+});
+
+test("LICENCE-EXPIRY-READ: the driving licence expiry date comes from the read licence (licence_expiry, never passport_expiry)", async () => {
+  const contract = await load.import<typeof import("../supabase/functions/_shared/document-extraction/contract.ts")>("../supabase/functions/_shared/document-extraction/contract.ts");
+  assert.ok((contract.EXTRACTION_FIELD_NAMES as readonly string[]).includes("licence_expiry"));
+  assert.deepEqual(wizardLib.PREFILL_SOURCE["expiry:Driving Licence"], { category: "Driving Licence", keys: ["licence_expiry"], date: true });
+  assert.match(read("supabase/functions/_shared/document-extraction/openai.ts"), /licence expiry date printed on a driving licence in licence_expiry \(never in passport_expiry\)/);
+  const page = read("src/pages/staff/StaffOnboardingPage.tsx");
+  assert.match(page, /const sourced = category === "Passport" \|\| category === "Visa" \|\| category === "Driving Licence";/);
+});
+
+test("STAFF-BANK-FROM-ANY-DOCUMENT: an invoice filed as Other is read for a bank account while none is held, stored, and filed as the bank document", async () => {
+  const doc = { id: "doc-o", category: "Other", filename: "invoice.pdf", mimeType: "application/pdf" };
+  const found = { accountName: "Mihir Amin", bsb: "062000", accountNumber: "12345678", bankName: "Commonwealth Bank" };
+  const stored: unknown[] = [];
+  const p = port(PDF);
+  assert.equal(await core.runStaffOtherReading(doc, async () => ({ ok: true, isMatrix: false, units: [] }), async () => ({ ok: true, bank: found }),
+    { needed: async () => true, store: async (b) => { stored.push(b); return "stored"; } }, p), "done");
+  assert.deepEqual(p.calls.at(-1)!.extracted, { trainer_matrix: "No", bank_details: "Found" });
+  assert.deepEqual(stored, [found]);
+  let asked = false;
+  const q = port(PDF);
+  assert.equal(await core.runStaffOtherReading(doc, async () => ({ ok: true, isMatrix: true, units: ["TAEASS412"] }), async () => { asked = true; return { ok: true, bank: found }; },
+    { needed: async () => false, store: async () => "stored" }, q), "done");
+  assert.equal(asked, false, "not read for a bank account once one is held");
+  assert.deepEqual(q.calls.at(-1)!.extracted, { trainer_matrix: "Yes", matrix_units: "TAEASS412" });
+  const mig = read("supabase/migrations/20261222200000_staff_bank_from_document.sql");
+  assert.match(mig, /hr\.staff_is_trainer\(new\.profile_id\) or hr\.staff_doc_needs_bank\(new\.profile_id, new\.application_id\) then 'pending'/);
+  assert.match(mig, /update hr\.staff_documents set category = 'Void Cheque' where id = d\.id;/, "the invoice becomes the bank document");
+});
+
+test("STAFF-LIST-DOC-COUNT + STAFF-EMAIL-FAILED-PERSON: the list shows every file and the required count; only emails to the person mark Email failed", () => {
+  const mig = read("supabase/migrations/20261222200000_staff_bank_from_document.sql");
+  assert.match(mig, /'files', \(select count\(\*\) from hr\.staff_documents d where d\.profile_id = p_profile and d\.is_current\)/);
+  assert.match(mig, /e\.audience = 'applicant' and e\.state = 'failed'/);
+  const page = read("src/pages/admin/StaffPage.tsx");
+  assert.match(page, /data-testid="staff-doc-files"/);
+  assert.match(page, /of \{r\.docs\.required\} required/);
 });

@@ -268,13 +268,13 @@ const auLicence = (fields: Record<string, unknown> = {}) => ({ docType: "idDocum
 } });
 const licenceFields = async (doc: unknown) => ok(await harness([accepted(), succeeded([doc])]).provider.extract(req("Driving Licence")));
 
-test("driving licence (Australian): address without a printed country is mapped; licence/card number, class and expiry have no application field and are not invented", async () => {
+test("driving licence (Australian): address without a printed country is mapped; the expiry goes to licence_expiry (LICENCE-EXPIRY-READ); licence/card number and class are not invented", async () => {
   const outcome = await licenceFields(auLicence());
-  assert.deepEqual(outcome.fields, { first_name: "Asha", last_name: "Testperson", dob: "1999-04-05", gender: "Female", address_type: "Australian Address", au_street: "12 Example Street", au_suburb: "Parramatta", au_state: "NSW", au_zip: "2150", au_country: "Australia" });
+  assert.deepEqual(outcome.fields, { first_name: "Asha", last_name: "Testperson", dob: "1999-04-05", gender: "Female", address_type: "Australian Address", au_street: "12 Example Street", au_suburb: "Parramatta", au_state: "NSW", au_zip: "2150", au_country: "Australia", licence_expiry: "2028-06-01" });
   assert.equal(outcome.categoryMismatch, false);
   assert.equal(outcome.confidence?.au_street, 0.9);
   const envelope = buildExtractionEnvelope(createAzureProvider({ endpoint: ENDPOINT, apiKey: KEY, modelMap: {} }), outcome, "t");
-  assert.deepEqual(Object.keys(envelope.extracted).filter((k) => /licen|card|class|expiry|discriminator|number/i.test(k)), []);
+  assert.deepEqual(Object.keys(envelope.extracted).filter((k) => /licen|card|class|expiry|discriminator|number/i.test(k)), ["licence_expiry"]);
   assert.ok(!JSON.stringify(outcome.fields).includes("12345678") && !JSON.stringify(outcome.fields).includes("4012345678"));
 });
 

@@ -26,7 +26,7 @@ export interface StaffDocument {
   title?: string | null;
 }
 /** hr.staff_doc_summary: required document types, how many have a file, how many are fully approved, any expiring within 30 days. */
-export interface StaffDocSummary { required: number; uploaded: number; approved: number; rejected: number; expiringSoon: boolean; nextExpiry: string | null }
+export interface StaffDocSummary { required: number; uploaded: number; files?: number; approved: number; rejected: number; expiringSoon: boolean; nextExpiry: string | null }
 export interface StaffEvent { from: StaffStatus | null; to: StaffStatus; actorKind: string; note: string; at: string }
 /** hr.employment (HR-02j): the employment details; the joining date is set at activation. */
 export interface StaffEmployment {

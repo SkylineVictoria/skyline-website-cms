@@ -34,7 +34,8 @@ export interface WizardDocumentLike {
 }
 
 /** The document types the reader understands; the others (academic results, health insurance) are never read. */
-export const READABLE_CATEGORIES: readonly string[] = ["Passport", "Visa", "English", "Driving Licence"];
+// STAFF-BANK-FROM-DOCUMENT (owner 2026-12-22): a bank document (Void Cheque) is read for the bank account.
+export const READABLE_CATEGORIES: readonly string[] = ["Passport", "Visa", "English", "Driving Licence", "Void Cheque"];
 export const isBeingRead = (d: WizardDocumentLike): boolean =>
   (d.extractionStatus === "pending" && READABLE_CATEGORIES.includes(d.category)) || d.extractionStatus === "processing";
 
@@ -139,11 +140,13 @@ export type PrefillSource = "Passport" | "Visa" | "Driving Licence";
 const SOURCE_NAME: Record<PrefillSource, string> = { Passport: "passport", Visa: "visa", "Driving Licence": "driving licence" };
 
 /** Where each field can come from: the document type and the reader's field(s), first one with a value wins. */
-export const PREFILL_SOURCE: Partial<Record<StaffField | "expiry:Passport" | "expiry:Visa", { category: PrefillSource; keys: readonly string[]; date?: boolean }>> = {
+export const PREFILL_SOURCE: Partial<Record<StaffField | "expiry:Passport" | "expiry:Visa" | "expiry:Driving Licence", { category: PrefillSource; keys: readonly string[]; date?: boolean }>> = {
   first_name: { category: "Passport", keys: ["first_name"] }, middle_name: { category: "Passport", keys: ["middle_name"] }, last_name: { category: "Passport", keys: ["last_name"] },
   date_of_birth: { category: "Passport", keys: ["dob"], date: true }, nationality: { category: "Passport", keys: ["nationality", "citizenship"] },
   passport_number: { category: "Passport", keys: ["passport_number"] }, "expiry:Passport": { category: "Passport", keys: ["passport_expiry"], date: true },
   visa_subclass: { category: "Visa", keys: ["visa_subclass"] }, "expiry:Visa": { category: "Visa", keys: ["visa_stay_until"], date: true },
+  // LICENCE-EXPIRY-READ (owner 2026-12-22): the licence expiry date comes from the read driving licence.
+  "expiry:Driving Licence": { category: "Driving Licence", keys: ["licence_expiry"], date: true },
   address_street: { category: "Driving Licence", keys: ["au_street"] }, address_line2: { category: "Driving Licence", keys: ["au_line2"] },
   address_suburb: { category: "Driving Licence", keys: ["au_suburb"] }, address_state: { category: "Driving Licence", keys: ["au_state"] },
   address_postcode: { category: "Driving Licence", keys: ["au_zip"] },

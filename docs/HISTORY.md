@@ -5,6 +5,29 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 
+## 2026-12-22 ANNUAL-REPORTING + LICENCE-EXPIRY-READ + STAFF-BANK-FROM-DOCUMENT + STAFF-LIST-DOC-COUNT + STAFF-EMAIL-FAILED-PERSON (migration 20261222200000, applied hosted with history row; staff-onboarding deployed; frontend)
+- Owner (SLIT annual reporting sheet): "need to create these all on single click". Reports › Annual reporting: Build all reports makes
+  SLIT_annual_reporting_<year>.zip: 00_Checklist (7 reports, status, figures, deadline, portal), 01_AVETMISS NAT .txt + problems,
+  02_ADC declaration checklist, 03_TPS overseas tuition received (allocations pro rata by non-waived tuition invoice items; unallocated
+  by payments.fee_type) and tuition refunds (succeeded refund transactions), overseas students enrolled / commenced, CRICOS fees,
+  04_QI summary to complete (no survey data in Skyline), 05_Agent_commissions per agency or nil return, 06_ARC scope + students,
+  07_CARC CRICOS courses + overseas students. Read-only, browser-built (src/lib/annualReports.ts, AnnualReportingPage.tsx). Test ANNUAL-REPORTING.
+- Owner: "expiry date should be from dl": the extraction schema has licence_expiry (OpenAI instruction; Azure DateOfExpiration for a
+  licence); the staff wizard fills the Driving licence expiry from it (PREFILL_SOURCE expiry:Driving Licence). Test LICENCE-EXPIRY-READ.
+  portal-document-extract (live 38) is not redeployed; it gets the field with its next deploy from main.
+- Owner: "invoice has bank detail still its not taking ... if it find something need to get": a Void Cheque (bank details) document is
+  read by staff-onboarding (_shared/bank-details.ts, payee account only, checked with bankProblems); hr_staff_document_apply_bank stores it
+  encrypted with hr.bank_store while invited and no bank details exist; extracted only says Found / Not found. Check details shows the
+  bank details (change / save). Migration 20261222200000 also stores new Void Cheque uploads as pending and re-queues those of invited people.
+  Owner: "invoice has bank detail so cant u read from there": while the person has no bank details, every Other file is read for a
+  bank account too (runStaffOtherReading, hr_staff_document_needs_bank); a found one is stored and the file becomes their Void Cheque.
+  Test STAFF-BANK-FROM-DOCUMENT, STAFF-BANK-FROM-ANY-DOCUMENT. Lab NOT RUN (no Docker); rolled-back hosted probe.
+- Owner: "wrong doc count" (4/4 for a trainer with 16 files): hr.staff_doc_summary also gives files (every current file); the list shows
+  "16 files" with "4 of 4 required" under it. Owner: "fix it plz" on Email failed: the two failed emails were admin notifications (provider
+  answered testing_mode; the person's offer / signed offer / access emails were sent), so hr.staff_email_failed counts only emails to the
+  person. Both in migration 20261222200000. The provider's testing mode for the admin address is an account setting (owner).
+- rules-register: ANNUAL-REPORTING, LICENCE-EXPIRY-READ, STAFF-BANK-FROM-DOCUMENT, STAFF-LIST-DOC-COUNT, STAFF-EMAIL-FAILED-PERSON
+
 ## 2026-12-22 MFA (PRISMS-SECURITY part 2: migration 20261222190000, cms-admin-users, frontend; released with the setting off)
 - Owner: an authenticator app (Supabase TOTP) for every SLIT admin and staff login, enforced in the database and Edge Functions (aal2), rolled out off -> set-up period -> required; required only once two SLIT admins have set it up; a lost phone is reset by another admin with a reason (logged), never your own; Switch view does not bypass it; agency users and students optional by a setting.
 - Database: every staff identity check (CMS staff / admin / RTO manager, platform admin, tenant staff roles, HR staff profile, trainer workspaces) uses public.staff_mfa_uid(): once required, a session without the code is not staff anywhere. Settings Two-step sign-in for SLIT staff (security.staff_mfa, off) and Two-step sign-in offered to agency users and students (security.portal_mfa_optional, off). Edge: cms-admin-users (authorizes with the service role) asks public.staff_mfa_needed (_shared/staff-mfa.ts); the other functions call the database with the caller's token and inherit it.

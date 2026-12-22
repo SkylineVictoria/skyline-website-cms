@@ -1,0 +1,106 @@
+/**
+ * ANNUAL-REPORTING-INPUTS (owner 2026-12-22, "how do u enter input which is missing for all item show me what to do properly"):
+ * what Skyline cannot work out for a yearly report is typed here, in a drawer per report, and kept in public.annual_report_inputs
+ * (one row per report and year): the CEO's ADC confirmations, the Quality Indicator survey results, the ARC / CARC invoice and payment,
+ * agents' non-monetary benefits, and for every report when and with what reference it was lodged.
+ */
+import { useEffect, useState } from "react";
+import Drawer from "@/components/ui/Drawer";
+import DatePicker from "@/components/ui/DatePicker";
+import { supabase } from "@/pages/admin/lib/supabase";
+import type { ReportKey } from "@/lib/annualReports";
+import { FIELDS, CHOICES, cleanTyped, inputProblems, suggestions, adcEvidence, type ReportInput, type SuggestCtx } from "@/lib/annualReportInputs";
+import { melDay } from "@/lib/annualReports";
+
+// rule-policy: technical annual-reporting-inputs 2026-12-22 owner (ANNUAL-REPORTING-INPUTS): reference length matches the table check (200); no configurable value.
+const REF_MAX = 200;
+// rule-policy: technical annual-reporting-inputs 2026-12-22 owner (ANNUAL-REPORTING-INPUTS): a long answer, at most 4000 characters (the row is at most 20 kB); no configurable value.
+const LONG_MAX = 4000;
+
+export default function AnnualReportInputs({ year, report, name, input, ctx, onClose, onSaved }: {
+  ctx: SuggestCtx | null;
+  year: number; report: ReportKey; name: string; input?: ReportInput; onClose: () => void; onSaved: (v: ReportInput) => void;
+}) {
+  const [data, setData] = useState<ReportInput["data"]>(input?.data ?? {});
+  const [lodged, setLodged] = useState(input?.lodged_on ?? "");
+  const [reference, setReference] = useState(input?.reference ?? "");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => { setData(input?.data ?? {}); setLodged(input?.lodged_on ?? ""); setReference(input?.reference ?? ""); }, [input]);
+  const spec = FIELDS[report];
+  const set = (k: string, v: string | boolean) => setData((d) => ({ ...d, [k]: v }));
+  const today = melDay(new Date().toISOString());
+  const problems = inputProblems(year, report, { data, lodged_on: lodged || null, reference: reference || null }, today);
+  const blocked = Object.keys(problems).length > 0;
+  // ANNUAL-REPORTING-INPUTS (owner 2026-12-22, "put default answer for user ... so user can pick"): suggested answers from Skyline's records.
+  const sug = ctx ? suggestions(report, ctx) : {};
+  const evidence = ctx && report === "adc" ? adcEvidence(ctx) : {};
+  const empty = Object.entries(sug).filter(([k]) => !String(data[k] ?? "").trim());
+  const hint = (k: string) => {
+    const g = sug[k];
+    if (!g || String(data[k] ?? "") === g.value) return null;
+    return <span className="mt-1 flex items-start gap-2 rounded-md bg-sky-50 px-2 py-1.5 font-normal text-sky-900" data-testid={`annual-suggest-${k}`}>
+      <i className="ri-lightbulb-line mt-0.5" /><span className="min-w-0 flex-1"><b className="line-clamp-2">{g.value}</b><span className="block text-[11px] text-sky-800">{g.why}</span></span>
+      <button type="button" className="shrink-0 rounded border border-sky-300 bg-white px-2 py-0.5 text-xs font-semibold text-sky-800 hover:bg-sky-100" onClick={() => set(k, g.value)}>Use</button>
+    </span>;
+  };
+  const picks = (k: string) => CHOICES[k] && report === "qi" ? <span className="mt-1 block space-y-1 font-normal">
+    <span className="block text-[11px] text-foreground-500">Or pick a wording, then edit it to match your survey results:</span>
+    {CHOICES[k].map((c, i) => <button key={i} type="button" data-testid={`annual-choice-${k}-${i}`} className="block w-full rounded-md border border-background-200 bg-white px-2 py-1 text-left text-xs text-foreground-800 hover:border-primary-300 hover:bg-primary-50" onClick={() => set(k, c)}>{c}</button>)}
+  </span> : null;
+  const say = (k: string) => problems[k] ? <span className="mt-1 block font-normal text-red-600" data-testid={`annual-input-problem-${k}`}>{problems[k]}</span> : null;
+
+  const save = async () => {
+    if (blocked) return;
+    setBusy(true); setError("");
+    const row = { report_year: year, report, data, lodged_on: lodged || null, reference: reference.trim() || null };
+    const res = input?.id
+      ? await supabase.from("annual_report_inputs").update(row).eq("id", input.id).select("id").single()
+      : await supabase.from("annual_report_inputs").insert(row).select("id").single();
+    setBusy(false);
+    if (res.error) { setError(res.error.message); return; }
+    onSaved({ id: (res.data as { id: string }).id, data, lodged_on: row.lodged_on, reference: row.reference });
+  };
+
+  const box = "mt-1 block w-full rounded-lg border border-background-300 bg-white px-3 py-2 text-sm";
+  return <Drawer title={`${name} · ${year}`} onClose={onClose} width="narrow" testId="annual-inputs"
+    actions={<button type="button" data-testid="annual-inputs-save" disabled={busy || blocked} title={blocked ? "Fix the answers in red first" : undefined} onClick={() => void save()} className="rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50">{busy ? "Saving…" : "Save"}</button>}>
+    <div className="space-y-5 text-sm">
+      <section>
+        <h3 className="font-semibold text-foreground-950">What to do</h3>
+        <ol className="mt-1 list-decimal space-y-1 pl-5 text-foreground-700">{spec.steps.map((s) => <li key={s}>{s}</li>)}</ol>
+      </section>
+      {spec.fields.length ? <section className="space-y-3">
+        <div className="flex items-center justify-between gap-2"><h3 className="font-semibold text-foreground-950">Your answers</h3>
+          {empty.length ? <button type="button" data-testid="annual-use-all" className="rounded-lg border border-sky-300 bg-sky-50 px-3 py-1 text-xs font-semibold text-sky-800 hover:bg-sky-100" onClick={() => setData((d) => ({ ...d, ...Object.fromEntries(empty.map(([k, g]) => [k, g.value])) }))}><i className="ri-magic-line mr-1" />Use {empty.length} suggestion{empty.length === 1 ? "" : "s"}</button> : null}</div>
+        {report === "adc" ? <p className="text-xs text-foreground-500">The CEO ticks each declaration only when it is true; Skyline shows what backs it.</p> : null}
+        {spec.fields.map((f) => f.kind === "tick"
+          // rule-policy: technical annual-reporting-inputs 2026-12-22 owner (ANNUAL-REPORTING-INPUTS): display / answer format; no configurable value.
+          ? <label key={f.key} className="flex items-start gap-2 rounded-lg border border-background-200 p-3"><input type="checkbox" className="mt-0.5" checked={data[f.key] === true} onChange={(e) => set(f.key, e.target.checked)} /><span>{f.label}{f.required ? <span className="text-red-600"> *</span> : null}{evidence[f.key] ? <span className={`mt-1 block text-xs ${evidence[f.key].ok ? "text-emerald-700" : "text-amber-700"}`}><i className={`${evidence[f.key].ok ? "ri-checkbox-circle-line" : "ri-error-warning-line"} mr-1`} />{evidence[f.key].text}</span> : null}</span></label>
+          : <label key={f.key} className="block text-xs font-semibold text-foreground-600">{f.label}{f.required ? <span className="text-red-600"> *</span> : null}
+            {/* // rule-policy: technical annual-reporting-inputs 2026-12-22 owner (ANNUAL-REPORTING-INPUTS): display / answer format; no configurable value. */}
+            {f.kind === "long" ? <textarea rows={3} maxLength={LONG_MAX} className={box} value={String(data[f.key] ?? "")} onChange={(e) => set(f.key, e.target.value)} />
+              : f.kind === "date" ? <DatePicker className={box} min={`${year}-01-01`} max={f.key === "paid_on" ? today : undefined} value={String(data[f.key] ?? "")} onChange={(e) => set(f.key, e.target.value)} />
+              // rule-policy: technical annual-reporting-inputs 2026-12-22 owner (ANNUAL-REPORTING-INPUTS): display / answer format; no configurable value.
+              : <input className={box} inputMode={f.kind === "text" ? undefined : "decimal"} maxLength={REF_MAX} value={String(data[f.key] ?? "")}
+                  onChange={(e) => set(f.key, cleanTyped(f.kind, e.target.value))} />}
+            {say(f.key)}
+            {hint(f.key)}
+            {picks(f.key)}
+          </label>)}
+      </section> : null}
+      <section className="space-y-3 rounded-lg bg-background-50 p-3">
+        <h3 className="font-semibold text-foreground-950">{report === "arc" || report === "carc" ? "Mark as paid" : "Mark as lodged"}</h3>
+        <label className="block text-xs font-semibold text-foreground-600">{report === "arc" || report === "carc" ? "Invoice settled on" : "Lodged on"}
+          <DatePicker className={box} min={`${year}-01-01`} max={today} value={lodged} onChange={(e) => setLodged(e.target.value)} data-testid="annual-inputs-lodged" />
+          {say("lodged")}
+        </label>
+        <label className="block text-xs font-semibold text-foreground-600">Reference (submission or receipt number)
+          <input className={box} maxLength={REF_MAX} value={reference} onChange={(e) => setReference(e.target.value)} />
+          {say("reference")}
+        </label>
+      </section>
+      {error ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-red-700">{error}</p> : null}
+    </div>
+  </Drawer>;
+}

@@ -5,6 +5,10 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 
+## 2026-12-22 ANNUAL-REPORTING-INPUTS + ANNUAL-REPORTING-ONE-CLICK (migration 20261222210000, applied hosted with history row; frontend)
+- Owner: "how do u enter input which is missing for all item show me what to do properly". Each report on Reports › Annual reporting has Fill in (drawer): what to do, the answers Skyline does not hold (ADC: the CEO's three declarations; QI: surveys sent / returned, findings, improvements; ARC / CARC: invoice, amount, due, paid; TPS: domestic enrolments; agents: non-monetary benefits) and Lodged / paid on + reference. Status: Needs input until the required answers are in, then Ready, then Lodged / Paid {date}. Answers go into each folder of the pack as your_answers.csv.
+- Table public.annual_report_inputs (one row per report and year, admins only by RLS cms_is_admin + tenant_scope; data object up to 20 kB). The page builds on open; per-report Download. Deadlines corrected from the regulators' pages (AVETMISS 1 Jan to 28 Feb, no extensions; TPS RFI early March; QI by 30 June; ARC invoiced mid to late August, not 31 July; CARC notice from late November; agents' nil return required).
+- Checks: rolled-back hosted probe (RLS on, insert works); lab NOT RUN (no Docker). rules-register: ANNUAL-REPORTING-INPUTS, ANNUAL-REPORTING-ONE-CLICK
 ## 2026-12-22 AVETMISS-PROBLEM-FIX-LINK (frontend)
 - Owner: fix a problem from the AVETMISS problem list in one click. Every reported student is now looked up by Client ID, so each student problem (email, phone, missing answers) has "Fix in student record"; file-level problems open AVETMISS settings / Locations / Courses.
 - Phone: stored +61 numbers are written to the NAT files as 0... digits only (NCVER 4633; mobiles start 04); the NAT tables now show phones the way the file writes them. No migration. rules-register: AVETMISS-PROBLEM-FIX-LINK

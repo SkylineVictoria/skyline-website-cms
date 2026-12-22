@@ -5836,7 +5836,45 @@ test("ANNUAL-REPORTING: one click builds all seven reports; overseas tuition by 
   assert.deepEqual(s.scope.map((x) => x.code), ["A"]); assert.equal(s.cricos.length, 1);
   assert.match(ar.toCsv([{ a: 'x,"y"' }]), /"x,""y"""/);
   const page = read("src/pages/admin/lms/AnnualReportingPage.tsx");
-  assert.match(page, /data-testid="annual-build-all"/); assert.match(page, /SLIT_annual_reporting_\$\{year\}\.zip/);
+  assert.match(page, /data-testid="annual-build-all"/); assert.match(page, /SLIT_annual_reporting_\$\{pack\.year\}\.zip/);
+});
+
+test("ANNUAL-REPORTING-INPUTS: each report has Fill in (what to do, answers, lodged on); required answers decide Needs input; answers go into the pack", async () => {
+  const lib = await import("../src/lib/annualReportInputs.ts");
+  assert.equal(lib.missingInputs("adc", undefined).length, 3);
+  assert.deepEqual(lib.missingInputs("adc", { data: { nvr_compliance: true, records_current: true, fit_proper: true }, lodged_on: null, reference: null }), []);
+  assert.equal(lib.missingInputs("qi", { data: { learner_sent: "10" }, lodged_on: null, reference: null }).length, 5);
+  assert.equal(lib.missingInputs("arc", undefined).length, 4);
+  assert.deepEqual(lib.missingInputs("tps", undefined), []);
+  const rows = lib.inputRows("carc", { data: { invoice_no: "INV1", amount: "1000" }, lodged_on: "2027-03-20", reference: "R9" });
+  assert.ok(rows.some((r) => r.item === "Invoice number" && r.value === "INV1") && rows.some((r) => r.item === "Lodged / paid on" && r.value === "2027-03-20"));
+  const page = read("src/pages/admin/lms/AnnualReportingPage.tsx");
+  assert.match(page, /annual-fill-\$\{r\.key\}/); assert.match(page, /your_answers\.csv/);
+  const mig = read("supabase/migrations/20261222210000_annual_report_inputs.sql");
+  assert.match(mig, /enable row level security/); assert.match(mig, /cms_is_admin\(\) and public\.tenant_scope\(tenant_id\)/);
+  const reports = read("src/lib/annualReports.ts");
+  const today = "2026-12-22";
+  const ok = { data: { nvr_compliance: true, records_current: true, fit_proper: true }, lodged_on: null, reference: null };
+  assert.deepEqual(lib.inputProblems(2025, "adc", ok, today), {});
+  assert.ok(lib.inputProblems(2025, "adc", { ...ok, lodged_on: "2027-01-04" }, today).lodged, "a future lodged date is refused");
+  assert.ok(lib.inputProblems(2025, "adc", { ...ok, data: { ...ok.data, notes: "hj" } }, today).notes, "a two-letter note is refused");
+  assert.ok(lib.inputProblems(2025, "adc", { ...ok, data: { ...ok.data, fit_proper: false } }, today).notes, "a declaration not met needs a reason");
+  assert.ok(lib.inputProblems(2025, "qi", { data: { learner_sent: "5", learner_returned: "9" }, lodged_on: null, reference: null }, today).learner_returned);
+  assert.ok(lib.inputProblems(2025, "arc", { data: { amount: "12.345" }, lodged_on: null, reference: null }, today).amount);
+  assert.equal(lib.cleanTyped("money", "$1,250.507"), "1250.50"); assert.equal(lib.cleanTyped("number", "12a3"), "123");
+  assert.ok(lib.inputProblems(2025, "tps", { data: {}, lodged_on: null, reference: "R1" }, today).lodged, "a reference needs its lodged date");
+  assert.match(mig, /errcode = '23514'/);
+  // suggested answers from Skyline's records; declarations are never ticked for the CEO
+  const ctx = { year: 2025, learners: 40, domesticEnrolments: 12, carcEnrolments: 10.5, nonMonetary: [], providerComplete: true, avetProblems: 0, privacyMissing: 0 };
+  assert.equal(lib.suggestions("tps", ctx).domestic_enrolments.value, "12");
+  assert.equal(lib.suggestions("qi", ctx).learner_sent.value, "40");
+  assert.equal(lib.suggestions("carc", ctx).amount.value, (222 + 321 + 5 * 10.5).toFixed(2));
+  assert.match(lib.suggestions("agents", ctx).non_monetary.value, /^None\./);
+  assert.ok(!Object.keys(lib.suggestions("adc", ctx)).some((k) => ["nvr_compliance", "records_current", "fit_proper"].includes(k)), "declaration ticks are never suggested");
+  assert.equal(lib.adcEvidence({ ...ctx, avetProblems: 2 }).nvr_compliance.ok, false);
+  for (const k of ["findings", "actions"]) for (const c of lib.CHOICES[k]) assert.deepEqual(lib.inputProblems(2025, "qi", { data: { [k]: c }, lodged_on: null, reference: null }, today), {});
+  for (const [k, g] of Object.entries(lib.suggestions("qi", ctx))) assert.equal(lib.inputProblems(2025, "qi", { data: { [k]: g.value }, lodged_on: null, reference: null }, today)[k], undefined);
+  assert.match(reports, /28 February the following year \(no extensions\)/); assert.match(reports, /mid to late August/); assert.doesNotMatch(reports, /31 July/);
 });
 
 test("STAFF-BANK-FROM-DOCUMENT: an invoice / bank document is read for the bank account; valid details go to the encrypted store, never into extracted", async () => {

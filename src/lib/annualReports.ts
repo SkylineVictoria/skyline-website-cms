@@ -8,26 +8,26 @@
 export const REPORTS = [
   { no: 1, key: "avetmiss", name: "AVETMISS / Total VET Activity", to: "NCVER (or the State Training Authority)", period: "1 January to 31 December",
     // rule-policy: technical annual-reporting 2026-12-22 owner (ANNUAL-REPORTING): display / design data; no configurable value.
-    deadline: "End of February the following year", portal: "NCVER AVETMISS Validation Software", url: "https://avs.ncver.edu.au", format: "NAT text files (.txt)" },
+    deadline: "1 January to 28 February the following year (no extensions)", portal: "NCVER AVETMISS Validation Software", url: "https://avs.ncver.edu.au", format: "NAT text files (.txt)" },
   { no: 2, key: "adc", name: "Annual Declaration on Compliance (ADC)", to: "ASQA (signed by the CEO)", period: "Set by ASQA each year",
     // rule-policy: technical annual-reporting 2026-12-22 owner (ANNUAL-REPORTING): display / design data; no configurable value.
     deadline: "Set by ASQA (2026: 3 to 31 March)", portal: "Unique link sent by ASQA to the CEO", url: "https://www.asqa.gov.au", format: "Online declaration; save a PDF copy" },
   { no: 3, key: "tps", name: "Tuition Protection Service (TPS) levy RFI", to: "TPS (Department of Education)", period: "Previous calendar year income",
     // rule-policy: technical annual-reporting 2026-12-22 owner (ANNUAL-REPORTING): display / design data; no configurable value.
-    deadline: "As in the TPS levy notice", portal: "TPS Provider Portal", url: "https://www.tps.gov.au", format: "Online declaration; keep ledgers and refund records" },
+    deadline: "RFI due early March (2026: 3 March); levy paid by the invoice date (2026: 10 April)", portal: "TPS Provider Portal", url: "https://www.tps.gov.au", format: "Online declaration; keep ledgers and refund records" },
   { no: 4, key: "qi", name: "Quality Indicator (QI) annual summary", to: "ASQA", period: "1 January to 31 December",
     // rule-policy: technical annual-reporting 2026-12-22 owner (ANNUAL-REPORTING): display / design data; no configurable value.
-    deadline: "30 June each year", portal: "ASQA Quality Indicator webform", url: "https://www.asqa.gov.au", format: "Online webform; keep the survey responses" },
+    deadline: "30 June the following year (webform open 1 January to 30 June)", portal: "ASQA Quality Indicator webform", url: "https://www.asqa.gov.au", format: "Online webform; keep the survey responses" },
   // rule-policy: technical annual-reporting 2026-12-22 owner (ANNUAL-REPORTING): display / design data; no configurable value.
   { no: 5, key: "agents", name: "Education agent commission data collection", to: "Department of Education", period: "Set in each collection request",
     // rule-policy: technical annual-reporting 2026-12-22 owner (ANNUAL-REPORTING): display / design data; no configurable value.
-    deadline: "As in the Department's request", portal: "PRISMS", url: "https://prisms.education.gov.au", format: "Department template in PRISMS (nil return if none)" },
+    deadline: "As in the Department's request (nil return required)", portal: "PRISMS", url: "https://prisms.education.gov.au", format: "Department template in PRISMS (nil return if none)" },
   { no: 6, key: "arc", name: "ASQA Annual Registration Charge (ARC)", to: "ASQA", period: "Annual",
     // rule-policy: technical annual-reporting 2026-12-22 owner (ANNUAL-REPORTING): display / design data; no configurable value.
-    deadline: "On the ASQA invoice (2026: 31 July)", portal: "Payment instructions on the ASQA invoice", url: "https://www.asqa.gov.au", format: "Not a report: pay and keep the invoice and receipt" },
+    deadline: "On the ASQA invoice (sent mid to late August)", portal: "Payment instructions on the ASQA invoice", url: "https://www.asqa.gov.au", format: "Not a report: pay and keep the invoice and receipt" },
   { no: 7, key: "carc", name: "CRICOS Annual Registration Charge (CARC)", to: "Department of Education", period: "Annual",
     // rule-policy: technical annual-reporting 2026-12-22 owner (ANNUAL-REPORTING): display / design data; no configurable value.
-    deadline: "On the Department's invoice", portal: "Payment instructions on the invoice", url: "https://www.education.gov.au", format: "Not a report: pay and keep the invoice and receipt" },
+    deadline: "On the Department's invoice (notice from late November, paid by about late March)", portal: "Payment instructions on the invoice", url: "https://www.education.gov.au", format: "Not a report: pay and keep the invoice and receipt" },
 ] as const;
 export type ReportKey = (typeof REPORTS)[number]["key"];
 
@@ -76,7 +76,7 @@ export function tuitionShares(items: Row[]): Map<string, number> {
 
 export interface TpsResult {
   summary: Row[]; receipts: Row[]; refunds: Row[];
-  overseasTuitionCents: number; overseasRefundCents: number; overseasStudents: number; commenced: number;
+  overseasTuitionCents: number; overseasRefundCents: number; overseasStudents: number; commenced: number; domestic: number; carcEnrolments: number;
 }
 /** TPS: tuition fees received from overseas students in the year (allocated to invoices pro rata by tuition items; an unallocated
  *  payment counts by its own fee type), tuition refunds paid in the year, and overseas student numbers. */
@@ -126,6 +126,14 @@ export function buildTps(year: number, d: { payments: Row[]; allocations: Row[];
   // rule-policy: technical annual-reporting 2026-12-22 owner (ANNUAL-REPORTING): display / design data; no configurable value.
   const enrolled = new Set(live.filter((e) => start(e) && start(e) <= `${year}-12-31` && end(e) >= `${year}-01-01`).map((e) => String(e.student_id)));
   const commenced = new Set(live.filter((e) => inYear(start(e), year)).map((e) => String(e.student_id)));
+  // ANNUAL-REPORTING-INPUTS: domestic enrolments for the TPS RFI, and CARC enrolments (each overseas enrolment studying in the year
+  // counts 0.25 under 13 weeks, 0.5 under 26 weeks, otherwise 1; Department of Education CARC notice).
+  const inYearRange = (e: Row) => !!start(e) && start(e) <= `${year}-12-31` && end(e) >= `${year}-01-01`;
+  // rule-policy: technical annual-reporting-inputs 2026-12-22 owner (ANNUAL-REPORTING-INPUTS): domestic = not an overseas student; no configurable value.
+  const domestic = d.enrolments.filter((e) => !e.archived_at && e.status !== "tentative" && !isIntl(e.student_id) && inYearRange(e)).length;
+  const weeks = (e: Row) => { const a = Date.parse(start(e)), b = Date.parse(String(e.course_end_date ?? e.expected_end_date ?? "")); return Number.isFinite(a) && Number.isFinite(b) ? (b - a) / 604800000 : 52; };
+  // rule-policy: technical annual-reporting-inputs 2026-12-22 owner (ANNUAL-REPORTING-INPUTS): CARC enrolment weights 0.25 / 0.5 / 1 by course length (13 / 26 weeks); no configurable value.
+  const carcEnrolments = live.filter(inYearRange).reduce((t, e) => t + (weeks(e) < 13 ? 0.25 : weeks(e) < 26 ? 0.5 : 1), 0);
   const summary = [
     { item: `Overseas student tuition fees received ${year} (AUD)`, value: dollars(tuition) },
     // rule-policy: technical annual-reporting 2026-12-22 owner (ANNUAL-REPORTING): display / design data; no configurable value.
@@ -137,7 +145,7 @@ export function buildTps(year: number, d: { payments: Row[]; allocations: Row[];
     { item: `Overseas students commenced in ${year}`, value: commenced.size },
     { item: "Receipts counted", value: receipts.length },
   ];
-  return { summary, receipts, refunds, overseasTuitionCents: tuition, overseasRefundCents: refunded, overseasStudents: enrolled.size, commenced: commenced.size };
+  return { summary, receipts, refunds, overseasTuitionCents: tuition, overseasRefundCents: refunded, overseasStudents: enrolled.size, commenced: commenced.size, domestic, carcEnrolments };
 }
 
 const BENEFIT: Record<string, string> = { monetary_direct: "Direct monetary", monetary_indirect: "Indirect monetary", non_monetary: "Non-monetary" };
@@ -161,7 +169,7 @@ export function buildCommissions(from: string, to: string, d: { commissions: Row
     if (c.student_id) (r.students as Set<string>).add(String(c.student_id));
     by.set(k, r);
   }
-  const summary = [...by.values()].map((r) => ({ ...r, direct_monetary: dollars(num(r.direct_monetary)), indirect_monetary: dollars(num(r.indirect_monetary)),
+  const summary = [...by.values()].map((r) => ({ agency: String(r.agency ?? ""), agency_abn: String(r.agency_abn ?? ""), country: String(r.country ?? ""), direct_monetary: dollars(num(r.direct_monetary)), indirect_monetary: dollars(num(r.indirect_monetary)),
     non_monetary: dollars(num(r.non_monetary)), students: (r.students as Set<string>).size }));
   const total = rows.reduce((n, c) => n + num(c.amount_cents), 0);
   return { detail, summary, total, nil: rows.length === 0 };

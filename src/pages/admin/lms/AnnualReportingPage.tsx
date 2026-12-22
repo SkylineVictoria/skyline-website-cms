@@ -4,11 +4,14 @@
  * records and downloads it as one ZIP: a checklist with each deadline and portal, the NAT files, and the figures and evidence CSVs.
  * Read-only: nothing is lodged anywhere; what Skyline does not hold (QI surveys, invoices) is marked "needs input".
  */
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { avetmissReport } from "@/pages/admin/lib/officeUse";
 import { natText, natContactProblems } from "@/lib/avetmissNatText";
 import SearchableSelect from "@/components/ui/SearchableSelect";
+import AnnualReportInputs from "./AnnualReportInputs";
+import { missingInputs, inputRows, type Inputs, type ReportInput, type SuggestCtx } from "@/lib/annualReportInputs";
 import { REPORTS, type ReportKey, buildTps, buildCommissions, buildScope, providerOf, providerRows, toCsv, dollars, melDay } from "@/lib/annualReports";
 
 type Row = Record<string, unknown>;
@@ -44,6 +47,14 @@ function save(name: string, data: ArrayBuffer, type: string) {
 // rule-policy: technical annual-reporting 2026-12-22 owner (ANNUAL-REPORTING): display / design data; no configurable value.
 const fail = (e: unknown): Status => ({ state: "error", figures: "", note: e instanceof Error ? e.message : "Could not be built." });
 
+async function loadInputs(year: number): Promise<Inputs> {
+  const { data, error } = await supabase.from("annual_report_inputs").select("id,report,data,lodged_on,reference").eq("report_year", year);
+  if (error) throw new Error(error.message);
+  const out: Inputs = {};
+  for (const r of (data ?? []) as { id: string; report: ReportKey; data: ReportInput["data"]; lodged_on: string | null; reference: string | null }[]) out[r.report] = { id: r.id, data: r.data ?? {}, lodged_on: r.lodged_on, reference: r.reference };
+  return out;
+}
+
 export default function AnnualReportingPage() {
   const thisYear = new Date().getFullYear();
   // rule-policy: technical annual-reporting 2026-12-22 owner (ANNUAL-REPORTING): the years offered (last year first, this year and two before); no configurable value.
@@ -52,12 +63,21 @@ export default function AnnualReportingPage() {
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [status, setStatus] = useState<Partial<Record<ReportKey, Status>> | null>(null);
-  const [built, setBuilt] = useState<{ year: number; zip: ArrayBuffer } | null>(null);
+  // ANNUAL-REPORTING-ONE-CLICK (owner 2026-12-22, "make it useful plz for admin to grab what he want with one click and show proper data"):
+  // the pack is built as soon as the page opens (and when the year changes); each report shows its figures and downloads with one click.
+  const [pack, setPack] = useState<{ year: number; files: Record<string, Uint8Array>; details: Partial<Record<ReportKey, Row[]>>; ctx: SuggestCtx } | null>(null);
+  const [open, setOpen] = useState<ReportKey | null>(null);
+  const run = useRef(0);
+  const [inputs, setInputs] = useState<Inputs>({});
+  const [editing, setEditing] = useState<ReportKey | null>(null);
+  useEffect(() => { setInputs({}); loadInputs(year).then(setInputs).catch((e) => setError(e instanceof Error ? e.message : "Your saved answers could not be read.")); }, [year]);
 
-  const buildAll = async () => {
-    setError(""); setStatus(null); setBuilt(null);
+  const buildAll = useCallback(async (year: number) => {
+    const me = ++run.current;
+    setError(""); setStatus(null); setPack(null);
+    const det: Partial<Record<ReportKey, Row[]>> = {};
     const from = `${year}-01-01`, to = `${year}-12-31`, today = melDay(new Date().toISOString());
-    const { zipSync, strToU8 } = await import("fflate");
+    const { strToU8 } = await import("fflate");
     const files: Record<string, Uint8Array> = {};
     const put = (name: string, rows: Row[], cols?: string[]) => { files[name] = strToU8(toCsv(rows, cols)); };
     const st: Partial<Record<ReportKey, Status>> = {};
@@ -70,6 +90,8 @@ export default function AnnualReportingPage() {
       // 1. AVETMISS
       setBusy("Building the AVETMISS NAT files");
       let avet: Awaited<ReturnType<typeof avetmissReport>> | null = null;
+      let avetProblemCount: number | null = null;
+      let nonMonetary: string[] = [];
       try {
         avet = await avetmissReport(from, to);
         const extra = avet.extra ?? { clients: {}, completed: {} };
@@ -77,6 +99,9 @@ export default function AnnualReportingPage() {
         const problems = [...avet.problems.map((p) => ({ file: p.nat, record: p.key, student: p.studentName ?? "", problem: p.problem })),
           ...natContactProblems(avet.files, extra).map((p) => ({ file: p.nat, record: p.key, student: "", problem: p.problem }))];
         put("01_AVETMISS/problems_to_fix.csv", problems, ["file", "record", "student", "problem"]);
+        avetProblemCount = problems.length;
+        det.avetmiss = [...NAT.map((nat) => ({ item: nat, value: `${avet!.counts[nat] ?? 0} record${(avet!.counts[nat] ?? 0) === 1 ? "" : "s"}` })),
+          { item: "Problems to fix", value: problems.length }, { item: "Students without the NCVER privacy notice", value: avet.privacyMissing?.length ?? 0 }];
         // rule-policy: technical annual-reporting 2026-12-22 owner (ANNUAL-REPORTING): display / design data; no configurable value.
         st.avetmiss = { state: problems.length ? "input" : "ready", figures: `${avet.counts.NAT00080 ?? 0} students, ${avet.counts.NAT00120 ?? 0} unit enrolments, ${avet.counts.NAT00130 ?? 0} completions`,
           note: problems.length ? `${problems.length} problem${problems.length === 1 ? "" : "s"} to fix first (Reports › AVETMISS reports)` : "NAT files ready for NCVER's validation software" };
@@ -106,6 +131,7 @@ export default function AnnualReportingPage() {
         put("03_TPS/summary.csv", [...providerRows(provider).map((r) => ({ item: r.field, value: r.value })), ...tps.summary], ["item", "value"]);
         put("03_TPS/tuition_receipts.csv", tps.receipts);
         put("03_TPS/tuition_refunds.csv", tps.refunds);
+        det.tps = tps.summary;
         // rule-policy: technical annual-reporting 2026-12-22 owner (ANNUAL-REPORTING): display / design data; no configurable value.
         st.tps = { state: "ready", figures: `$${dollars(tps.overseasTuitionCents)} tuition received, $${dollars(tps.overseasRefundCents)} refunded, ${tps.overseasStudents} overseas students`,
           // rule-policy: technical annual-reporting 2026-12-22 owner (ANNUAL-REPORTING): display / design data; no configurable value.
@@ -125,13 +151,16 @@ export default function AnnualReportingPage() {
         put("06_ARC/summary.csv", [{ item: "RTO number", value: provider.rto }, { item: "Legal name", value: provider.legalName }, { item: "Courses on scope", value: scope.scope.length },
           { item: `Students reported in ${year} (NAT00080)`, value: avet?.counts.NAT00080 ?? "" }, ...invoiceRows], ["item", "value"]);
         put("06_ARC/scope.csv", scope.scope);
-        st.arc = { state: "input", figures: `${scope.scope.length} courses on scope, ${avet?.counts.NAT00080 ?? "?"} students`, note: "Pay the ASQA invoice; enter its number, amount and receipt in summary.csv" };
+        det.arc = [{ item: "RTO number", value: provider.rto }, { item: "Courses on scope", value: scope.scope.length }, { item: `Students reported in ${year} (NAT00080)`, value: avet?.counts.NAT00080 ?? "" }, { item: "Invoice, amount and receipt", value: "From the ASQA invoice (fill in summary.csv)" }];
+        st.arc = { state: "input", figures: `${scope.scope.length} courses on scope, ${avet?.counts.NAT00080 ?? "?"} students`, note: "Enter the ASQA invoice and payment: click Fill in" };
         put("07_CARC/summary.csv", [{ item: "CRICOS provider code", value: provider.cricos }, { item: "CRICOS-registered courses", value: scope.cricos.length },
           // rule-policy: technical annual-reporting 2026-12-22 owner (ANNUAL-REPORTING): display / design data; no configurable value.
           { item: `Overseas students enrolled during ${year}`, value: tps?.overseasStudents ?? "" }, { item: `Overseas students commenced in ${year}`, value: tps?.commenced ?? "" }, ...invoiceRows], ["item", "value"]);
         put("07_CARC/cricos_courses.csv", scope.cricos);
+        // rule-policy: technical annual-reporting 2026-12-22 owner (ANNUAL-REPORTING-ONE-CLICK): display / design data; no configurable value.
+        det.carc = [{ item: "CRICOS provider code", value: provider.cricos }, { item: "CRICOS-registered courses", value: scope.cricos.length }, { item: `Overseas students enrolled during ${year}`, value: tps?.overseasStudents ?? "" }, { item: `Overseas students commenced in ${year}`, value: tps?.commenced ?? "" }, { item: "Invoice, amount and receipt", value: "From the Department's invoice (fill in summary.csv)" }];
         put("03_TPS/cricos_course_fees.csv", scope.cricos);
-        st.carc = { state: "input", figures: `${scope.cricos.length} CRICOS courses, ${tps?.overseasStudents ?? "?"} overseas students`, note: "Pay the Department's invoice; enter its number, amount and receipt in summary.csv" };
+        st.carc = { state: "input", figures: `${scope.cricos.length} CRICOS courses, ${tps?.overseasStudents ?? "?"} overseas students`, note: "Enter the Department's invoice and payment: click Fill in" };
       }
 
       // 5. Agent commissions
@@ -144,9 +173,12 @@ export default function AnnualReportingPage() {
         // rule-policy: technical annual-reporting 2026-12-22 owner (ANNUAL-REPORTING): display / design data; no configurable value.
         const students = await byIds("enrollment_students", "id,full_name,student_number", "id", commissions.map((c) => String(c.student_id ?? "")));
         const c = buildCommissions(from, to, { commissions, agencies, students });
+        nonMonetary = c.detail.filter((x) => x.benefit === "Non-monetary").map((x) => `${x.agency || "Agency"}: non-monetary benefit worth $${x.amount_ex_gst}${x.reference ? ` (${String(x.reference)})` : ""}`);
         // rule-policy: technical annual-reporting 2026-12-22 owner (ANNUAL-REPORTING): display / design data; no configurable value.
         put("05_Agent_commissions/per_agency.csv", c.nil ? [{ agency: "NIL RETURN: no commissions or benefits paid to education agents in this period" }] : c.summary);
         put("05_Agent_commissions/detail.csv", c.detail);
+        // rule-policy: technical annual-reporting 2026-12-22 owner (ANNUAL-REPORTING-ONE-CLICK): display / design data; no configurable value.
+        det.agents = c.nil ? [{ item: `${from} to ${to}`, value: "Nil return: no commissions or benefits paid" }] : c.summary.map((a) => ({ item: `${a.agency}${a.agency_abn ? ` (ABN ${a.agency_abn})` : ""}`, value: `direct ${a.direct_monetary} · indirect ${a.indirect_monetary} · non-monetary ${a.non_monetary} · ${a.students} student${a.students === 1 ? "" : "s"}` }));
         st.agents = { state: "ready", figures: c.nil ? "Nil return" : `$${dollars(c.total)} to ${c.summary.length} agenc${c.summary.length === 1 ? "y" : "ies"}`,
           note: `Covers ${from} to ${to}; use the period in the Department's request` };
       } catch (e) { st.agents = fail(e); }
@@ -171,7 +203,9 @@ export default function AnnualReportingPage() {
         { statement: "Other questions in ASQA's form this year", evidence: "", status: "Answer on ASQA's form" },
       ];
       put("02_ADC/declaration_checklist.csv", adc);
-      st.adc = { state: "input", figures: provider.legalName || provider.name, note: "The CEO completes ASQA's form (link from ASQA); save its PDF" };
+      // rule-policy: technical annual-reporting 2026-12-22 owner (ANNUAL-REPORTING-ONE-CLICK): display / design data; no configurable value.
+      det.adc = adc.map((a) => ({ item: a.statement, value: [a.status, a.evidence].filter(Boolean).join(" · ") }));
+      st.adc = { state: "input", figures: provider.legalName || provider.name, note: "The CEO confirms the three declarations: click Fill in" };
 
       // 4. QI: Skyline holds no survey responses yet
       put("04_QI/summary_to_complete.csv", [
@@ -180,25 +214,50 @@ export default function AnnualReportingPage() {
         { item: "Employer satisfaction surveys distributed", value: "" }, { item: "Employer satisfaction surveys received", value: "" },
         { item: "Summary of feedback and key findings", value: "" }, { item: "How the feedback improved training, assessment and student services", value: "" },
       ], ["item", "value"]);
-      st.qi = { state: "input", figures: `${avet?.counts.NAT00080 ?? "?"} learners`, note: "Skyline does not hold QI survey results: fill summary_to_complete.csv, then the ASQA webform" };
+      det.qi = [{ item: `Learners reported in ${year} (NAT00080)`, value: avet?.counts.NAT00080 ?? "" }, { item: "Survey counts, findings and improvements", value: "Not held in Skyline: fill in summary_to_complete.csv" }];
+      st.qi = { state: "input", figures: `${avet?.counts.NAT00080 ?? "?"} learners`, note: "Enter the survey counts and findings: click Fill in" };
 
       // rule-policy: technical annual-reporting 2026-12-22 owner (ANNUAL-REPORTING): display / design data; no configurable value.
       put("00_Checklist.csv", REPORTS.map((r) => ({ no: r.no, report: r.name, status: st[r.key]?.state === "ready" ? "Ready" : st[r.key]?.state === "error" ? "Could not be built" : "Needs input",
         // rule-policy: technical annual-reporting 2026-12-22 owner (ANNUAL-REPORTING): display / design data; no configurable value.
         figures: st[r.key]?.figures ?? "", next_step: st[r.key]?.note ?? "", to: r.to, period: r.period, deadline: r.deadline, portal: r.portal, link: r.url, format: r.format })));
-      const zipped = zipSync(files);
-      const zip = zipped.buffer.slice(zipped.byteOffset, zipped.byteOffset + zipped.byteLength) as ArrayBuffer;
-      save(`SLIT_annual_reporting_${year}.zip`, zip, "application/zip");
-      setBuilt({ year, zip }); setStatus(st);
+      if (me !== run.current) return;
+      setPack({ year, files, details: det, ctx: {
+        // rule-policy: technical annual-reporting-inputs 2026-12-22 owner (ANNUAL-REPORTING-INPUTS): suggested answers / display; no configurable value.
+        year, learners: avet?.counts.NAT00080 ?? null, domesticEnrolments: tps?.domestic ?? null, carcEnrolments: tps?.carcEnrolments ?? null, nonMonetary,
+        providerComplete: !!(provider.legalName && provider.abn && provider.rto && provider.cricos), avetProblems: avetProblemCount, privacyMissing: avet?.privacyMissing?.length ?? null } }); setStatus(st);
     // rule-policy: technical annual-reporting 2026-12-22 owner (ANNUAL-REPORTING): display / design data; no configurable value.
-    } catch (e) { setError(e instanceof Error ? e.message : "The pack could not be built."); setStatus(st); }
-    finally { setBusy(""); }
+    } catch (e) { if (me === run.current) { setError(e instanceof Error ? e.message : "The pack could not be built."); setStatus(st); } }
+    finally { if (me === run.current) setBusy(""); }
+  }, []);
+  useEffect(() => { void buildAll(year); }, [buildAll, year]);
+
+  // rule-policy: technical annual-reporting 2026-12-22 owner (ANNUAL-REPORTING-ONE-CLICK): display / design data; no configurable value.
+  const FOLDER: Record<ReportKey, string> = { avetmiss: "01_AVETMISS/", adc: "02_ADC/", tps: "03_TPS/", qi: "04_QI/", agents: "05_Agent_commissions/", arc: "06_ARC/", carc: "07_CARC/" };
+  const download = async (key?: ReportKey) => {
+    if (!pack) return;
+    const { zipSync } = await import("fflate");
+    const { strToU8 } = await import("fflate");
+    const files = { ...pack.files };
+    for (const k of Object.keys(FOLDER) as ReportKey[]) files[`${FOLDER[k]}your_answers.csv`] = strToU8(toCsv(inputRows(k, inputs[k]), ["item", "value"]));
+    const picked = Object.fromEntries(Object.entries(files).filter(([name]) => !key || name.startsWith(FOLDER[key]) || name === "00_Provider_details.csv"));
+    const zipped = zipSync(picked);
+    const name = key ? `SLIT_${FOLDER[key].replace(/^\d+_|\/$/g, "")}_${pack.year}.zip` : `SLIT_annual_reporting_${pack.year}.zip`;
+    save(name, zipped.buffer.slice(zipped.byteOffset, zipped.byteOffset + zipped.byteLength) as ArrayBuffer, "application/zip");
   };
 
+  // ANNUAL-REPORTING-INPUTS: the status with what was typed: lodged (date), the answers still missing, or ready.
+  const effective = (key: ReportKey, s?: Status): Status | undefined => {
+    if (!s || s.state === "error") return s;
+    const missing = missingInputs(key, inputs[key]);
+    if (missing.length) return { ...s, state: "input", note: `${missing.length} answer${missing.length === 1 ? "" : "s"} to fill in: click Fill in` };
+    if (key === "avetmiss" && s.state === "input") return s;
+    return { ...s, state: "ready" };
+  };
   // rule-policy: technical annual-reporting 2026-12-22 owner (ANNUAL-REPORTING): display / design data; no configurable value.
-  const chip = (s?: Status) => !s ? null : s.state === "ready" ? <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-800">Ready</span>
+  const chip = (key: ReportKey, s?: Status) => inputs[key]?.lodged_on && s ? <span className="whitespace-nowrap rounded-full bg-sky-100 px-2 py-0.5 text-xs font-semibold text-sky-800">{key === "arc" || key === "carc" ? "Paid" : "Lodged"} {inputs[key]?.lodged_on}</span> : !s ? null : s.state === "ready" ? <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-800">Ready</span>
     : s.state === "error" ? <span className="rounded-full bg-red-100 px-2 py-0.5 text-xs font-semibold text-red-800">Could not be built</span>
-    : <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">Needs input</span>;
+    : <span className="whitespace-nowrap rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">Needs input</span>;
 
   return <div className="mx-auto max-w-[1500px] space-y-4 pb-12" data-testid="annual-reporting">
     <header>
@@ -212,34 +271,44 @@ export default function AnnualReportingPage() {
           {years.map((y) => <option key={y} value={y}>{y}</option>)}
         </SearchableSelect>
       </label>
-      <button type="button" data-testid="annual-build-all" className="rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50" disabled={!!busy} onClick={() => void buildAll()}>
-        <i className="ri-file-zip-line mr-1" />{busy ? `${busy}…` : "Build all reports"}
+      <button type="button" data-testid="annual-build-all" className="rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50" disabled={!pack || !!busy} onClick={() => void download()}>
+        <i className="ri-file-zip-line mr-1" />{busy ? `${busy}…` : "Download all reports"}
       </button>
-      {built ? <button type="button" className="rounded-lg border border-background-300 bg-white px-4 py-2 text-sm font-semibold text-foreground-800 hover:bg-background-100" onClick={() => save(`SLIT_annual_reporting_${built.year}.zip`, built.zip, "application/zip")}>
-        <i className="ri-download-2-line mr-1" />Download again
-      </button> : null}
+      <button type="button" className="rounded-lg border border-background-300 bg-white px-4 py-2 text-sm font-semibold text-foreground-800 hover:bg-background-100 disabled:opacity-50" disabled={!!busy} onClick={() => void buildAll(year)}>
+        <i className="ri-refresh-line mr-1" />Build again
+      </button>
     </div>
     {error ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p> : null}
     {/* // rule-policy: technical annual-reporting 2026-12-22 owner (ANNUAL-REPORTING): display / design data; no configurable value. */}
-    {built ? <p role="status" className="rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800">SLIT_annual_reporting_{built.year}.zip downloaded: one folder per report, with 00_Checklist.csv listing each deadline and portal.</p> : null}
+
 
     <section className="overflow-x-auto rounded-xl border border-background-200 bg-white">
       <table className="w-full min-w-[900px] text-left text-sm">
         {/* // rule-policy: technical annual-reporting 2026-12-22 owner (ANNUAL-REPORTING): display / design data; no configurable value. */}
-        <thead className="bg-background-100 text-xs uppercase text-foreground-600"><tr><th className="p-2">#</th><th className="p-2">Report</th><th className="p-2">Status</th><th className="p-2">Figures</th><th className="p-2">Deadline</th><th className="p-2">Lodge on</th></tr></thead>
+        <thead className="bg-background-100 text-xs uppercase text-foreground-600"><tr><th className="p-2">#</th><th className="p-2">Report</th><th className="p-2">Status</th><th className="p-2">Figures</th><th className="p-2">Deadline</th><th className="p-2">Lodge on</th><th className="p-2" /></tr></thead>
         <tbody>{REPORTS.map((r) => {
-          const s = status?.[r.key];
-          return <tr key={r.key} className="border-t border-background-100 align-top">
+          const s = effective(r.key, status?.[r.key]);
+          const rows = pack?.details[r.key] ?? [];
+          const shown = open === r.key;
+          return [<tr key={r.key} className="border-t border-background-100 align-top">
             <td className="p-2 tabular-nums text-foreground-500">{r.no}</td>
-            <td className="p-2"><p className="font-semibold text-foreground-950">{r.name}</p><p className="text-xs text-foreground-500">{r.to} · {r.format}</p></td>
-            <td className="p-2">{chip(s) ?? <span className="text-xs text-foreground-400">Not built</span>}</td>
+            <td className="p-2"><button type="button" className="text-left" aria-expanded={shown} onClick={() => setOpen(shown ? null : r.key)}><p className="font-semibold text-foreground-950 hover:text-primary-700"><i className={`${shown ? "ri-arrow-down-s-line" : "ri-arrow-right-s-line"} mr-1`} />{r.name}</p><p className="text-xs text-foreground-500">{r.to} · {r.format}</p></button></td>
+            <td className="p-2">{chip(r.key, s) ?? <span className="text-xs text-foreground-500">{busy ? "Building…" : ""}</span>}</td>
             <td className="p-2"><p>{s?.figures ?? ""}</p>{s?.note ? <p className="text-xs text-foreground-500">{s.note}</p> : null}</td>
             {/* // rule-policy: technical annual-reporting 2026-12-22 owner (ANNUAL-REPORTING): display / design data; no configurable value. */}
             <td className="p-2 text-xs">{r.deadline}</td>
             <td className="p-2 text-xs"><a href={r.url} target="_blank" rel="noreferrer" className="font-semibold text-primary-700 hover:underline">{r.portal}</a></td>
-          </tr>;
+            <td className="whitespace-nowrap p-2 text-right"><button type="button" data-testid={`annual-fill-${r.key}`} className={`mr-1 rounded-lg px-3 py-1.5 text-xs font-semibold ${s?.state === "input" && r.key !== "avetmiss" ? "bg-primary-600 text-white hover:bg-primary-700" : "border border-background-300 bg-white text-foreground-800 hover:bg-background-100"}`} onClick={() => setEditing(r.key)}><i className="ri-edit-line mr-1" />{s?.state === "input" && r.key !== "avetmiss" ? "Fill in" : "Answers & lodged"}</button><button type="button" data-testid={`annual-download-${r.key}`} className="rounded-lg border border-background-300 bg-white px-3 py-1.5 text-xs font-semibold text-foreground-800 hover:bg-background-100 disabled:opacity-50" disabled={!pack || s?.state === "error"} onClick={() => void download(r.key)}><i className="ri-download-2-line mr-1" />Download</button></td>
+          </tr>,
+          shown ? <tr key={`${r.key}-detail`} className="bg-background-50"><td />
+            <td colSpan={6} className="p-2 pb-4">
+              {rows.length ? <dl className="grid grid-cols-1 gap-x-6 gap-y-1 text-sm md:grid-cols-2">{rows.map((d, i) => <div key={i} className="flex justify-between gap-3 border-b border-background-100 py-1"><dt className="text-foreground-600">{String(d.item ?? "")}</dt><dd className="text-right font-semibold text-foreground-900">{String(d.value ?? "")}</dd></div>)}</dl> : <p className="text-sm text-foreground-500">{s?.note ?? "No figures yet."}</p>}
+              {r.key === "avetmiss" ? <Link to="/admin/lms/avetmiss-reports" className="mt-2 inline-block text-xs font-semibold text-primary-700 hover:underline">Open AVETMISS reports to fix problems</Link> : null}
+            </td></tr> : null];
         })}</tbody>
       </table>
     </section>
+    {editing ? <AnnualReportInputs year={year} report={editing} name={REPORTS.find((x) => x.key === editing)?.name ?? ""} input={inputs[editing]} ctx={pack?.ctx ?? null}
+      onClose={() => setEditing(null)} onSaved={(v) => { setInputs((m) => ({ ...m, [editing]: v })); setEditing(null); }} /> : null}
   </div>;
 }

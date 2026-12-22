@@ -5,6 +5,12 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 
+## 2026-12-22 SHAREPOINT-BACKUP-SPACE (owner: storage safety before real documents)
+- Migration 20261222250000_document_backup_space + document-backup v2 + Settings › Backups: each run reads the SharePoint site's space; the page shows space used, growth per month and video size separately; admins are emailed at 70%, 90% and when full; when the next file would not fit (100 MB kept free) the run stops, the file waits and nothing is deleted; while full the backup re-checks once an hour. Retention check: a sample file written and deleted with Skyline's own app access must be found again in the site's Preservation Hold Library (only files in _checks can be deleted by it).
+- docs/SUPABASE.md: site instructions changed (private site, guests blocked, no "anyone" / "whole organisation" links, only the two SLIT owners, 100 GB limit, Purview retention policy "retain forever" until the periods are confirmed) and the weekly encrypted database export design (approved to design only).
+- Evidence: offline test 25/25; lab: part 3 end-to-end 23/23 again, site full 6/6, limit raised 3/3, retention check 4/4 (lab simulates the policy).
+- rules-register: SHAREPOINT-BACKUP-SPACE (3 fixed rules)
+
 ## 2026-12-22 TRANSFER-RESTRICTION-12M + USI-BEFORE-CERTIFICATE (migration 20261222240000, applied hosted with history row; frontend)
 - Owner: "implement all so no exception happen" (compliance audit items 2 and 7). The active Student Offer Letter gets version 6 (12 months of the principal course, 6 for a request from 1 July 2027; National Code Std 7 temporary period to 30 June 2027) and the induction template version 3 says the same; signed letters keep their text. A certificate / statement is refused (23514) for a real student without a verified USI, unless an aXcelerate / direct student holds a USI in the Registry's format or an exemption (INTOFF / INDIV) is recorded.
 - Checks: rolled-back hosted probe (letter still active, version 6, no six-month wording left; induction v3; a real student with an invalid USI refused). Compliance check: USI Met; transfer "Check" (release register still to build). Lab NOT RUN. rules-register: TRANSFER-RESTRICTION-12M, USI-BEFORE-CERTIFICATE

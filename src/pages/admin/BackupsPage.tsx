@@ -16,13 +16,18 @@ interface Overview {
   groups: { group: string; copied: number; waiting: number; failed: number; bytes: number }[];
   failures: { id: string; targetPath: string; error: string | null; attempts: number }[];
   restores: { at: string; kind: string; by: string | null; reason: string; result: string; targetPath: string }[];
+  space?: { total: number | null; used: number | null; checkedAt: string | null; fullSince: string | null; percent: number | null };
+  growth?: { month: string; files: number; bytes: number; videoBytes: number }[];
+  video?: { files: number; bytes: number }; videoWaiting?: { files: number; bytes: number };
+  retentionCheck?: { at: string; recoverable: boolean; copiedOk: boolean; lab?: boolean; reason?: string } | null;
 }
 // rule-policy: security sharepoint-backup 2026-12-22 owner (SHAREPOINT-BACKUP): document backup to SLIT's SharePoint site; rules in fixedRules (SHAREPOINT-BACKUP)
 interface MapRow { id: string; targetPath: string; status: string; source: string; from: string; recordType: string; recordId: string | null; studentNumber: string | null; size: number | null; sha256: string | null; discoveredAt: string; copiedAt: string | null; originalGoneAt: string | null }
-type Pending = { kind: "settings"; changes: Record<string, unknown>; title: string; text: string } | { kind: "file"; action: "restore" | "download"; row: MapRow } | { kind: "full" };
+type Pending = { kind: "settings"; changes: Record<string, unknown>; title: string; text: string } | { kind: "file"; action: "restore" | "download"; row: MapRow } | { kind: "full" } | { kind: "retention" };
 
 const when = (v: string | null | undefined) => v ? new Date(v).toLocaleString("en-AU", { timeZone: "Australia/Melbourne", dateStyle: "medium", timeStyle: "short" }) : "never";
 const mb = (n: number) => `${(n / 1048576).toFixed(1)} MB`;
+const gb = (n: number) => `${(n / 1073741824).toFixed(1)} GB`;
 const GROUP_NAMES: Record<string, string> = { "1": "Identity, visa and application documents", "2": "CoE, offer letters, signed forms, induction", "3": "Staff and signing documents",
   "4": "Finance and support files", "5": "Assessment evidence and marked copies", "6": "aXcelerate imports", "7": "Course files and templates", "8": "Other" };
 const groupName = (slug: string) => slug.includes("samples") ? `Sample files (group ${slug[0]})` : `${slug[0]}. ${GROUP_NAMES[slug[0]] ?? slug}`;
@@ -64,6 +69,10 @@ export default function BackupsPage() {
         const { error: failed } = await supabase.rpc("document_backup_configure", { p_changes: pending.changes, p_reason: reason.trim() });
         if (failed) throw failed;
         setMessage("Saved.");
+      } else if (pending.kind === "retention") {
+        const out = await callFunction({ action: "retention_check", reason: reason.trim() }) as { recoverable: boolean; copiedOk: boolean };
+        // rule-policy: security sharepoint-backup-space 2026-12-22 owner (SHAREPOINT-BACKUP-SPACE): backup site space, full-site stop and retention check; rules in fixedRules (SHAREPOINT-BACKUP-SPACE)
+        setMessage(out.recoverable ? "Retention check passed: the sample file Skyline deleted is still recoverable." : "Retention check: the sample file Skyline deleted is NOT recoverable yet. Ask SLIT's Microsoft 365 admin to finish the retention policy (it can take up to 7 days to apply).");
       } else if (pending.kind === "full") {
         const out = await callFunction({ action: "restore_missing", reason: reason.trim() }) as { restored: number; failed: number; remaining: number };
         setMessage(`Full restore: ${out.restored} file(s) put back, ${out.failed} failed${out.remaining ? `, more remain: run it again` : ""}.`);
@@ -139,6 +148,29 @@ export default function BackupsPage() {
         <div key={k} className="rounded-lg border border-background-200 bg-white p-3 text-sm"><p className="text-xs uppercase text-foreground-600">{k}</p><p className="mt-1 font-semibold">{v}</p></div>)}
     </section>
 
+    {/* // rule-policy: security sharepoint-backup-space 2026-12-22 owner (SHAREPOINT-BACKUP-SPACE): space used, monthly growth and video size; alerts at 70% and 90%; a full site stops the backup. */}
+    <section className="rounded-lg border border-background-200 bg-white p-4 text-sm space-y-2" data-testid="backup-space">
+      <h2 className="font-semibold">Space on the backup site</h2>
+      {data.space?.total ? <>
+        {/* // rule-policy: security sharepoint-backup-space 2026-12-22 owner (SHAREPOINT-BACKUP-SPACE): backup site space, full-site stop and retention check; rules in fixedRules (SHAREPOINT-BACKUP-SPACE) */}
+        <p>{gb(data.space.used ?? 0)} of {gb(data.space.total)} used ({data.space.percent}%), checked {when(data.space.checkedAt)}. Admins are emailed at 70% and 90%.</p>
+        <div className="h-2 w-full rounded bg-background-100"><div className={`h-2 rounded ${(data.space.percent ?? 0) >= 90 ? "bg-red-600" : (data.space.percent ?? 0) >= 70 ? "bg-amber-500" : "bg-primary-600"}`} style={{ width: `${Math.min(100, data.space.percent ?? 0)}%` }} /></div>
+        {/* // rule-policy: security sharepoint-backup-space 2026-12-22 owner (SHAREPOINT-BACKUP-SPACE): backup site space, full-site stop and retention check; rules in fixedRules (SHAREPOINT-BACKUP-SPACE) */}
+        {data.space.fullSince ? <p className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-red-900" role="alert">The site has been full since {when(data.space.fullSince)}: no more files are copied and nothing was deleted. Ask SLIT's Microsoft 365 admin to raise the site's storage limit; the backup carries on by itself.</p> : null}
+      </> : <p className="text-foreground-600">Not known yet: the first run reads the site's storage limit (set it to 100 GB in the SharePoint admin center).</p>}
+      <p>Video: {data.video?.files ?? 0} file(s), {mb(data.video?.bytes ?? 0)} backed up{data.videoWaiting?.files ? `; ${data.videoWaiting.files} waiting (${mb(data.videoWaiting.bytes)})` : ""}.</p>
+      {data.growth?.length ? <table className="min-w-full"><thead className="text-left text-xs uppercase text-foreground-600"><tr><th className="py-1">Month</th><th>Files copied</th><th>Added</th><th>Of which video</th></tr></thead>
+        <tbody>{data.growth.map((g) => <tr key={g.month} className="border-t border-background-100"><td className="py-1">{g.month}</td><td>{g.files}</td><td>{mb(g.bytes)}</td><td>{mb(g.videoBytes)}</td></tr>)}</tbody></table> : null}
+    </section>
+
+    <section className="rounded-lg border border-background-200 bg-white p-4 text-sm space-y-2" data-testid="backup-retention">
+      <h2 className="font-semibold">Protection against deletion</h2>
+      {/* // rule-policy: security sharepoint-backup-space 2026-12-22 owner (SHAREPOINT-BACKUP-SPACE): backup site space, full-site stop and retention check; rules in fixedRules (SHAREPOINT-BACKUP-SPACE) */}
+      <p>SLIT's retention policy on the site keeps every file, even one deleted with Skyline's own access. The check writes a sample file (no personal data), deletes it with Skyline's access and looks for it in the site's Preservation Hold Library.</p>
+      <p>{data.retentionCheck ? <>Last check {when(data.retentionCheck.at)}: {data.retentionCheck.recoverable ? <span className="font-semibold text-green-800">the deleted sample is still recoverable</span> : <span className="font-semibold text-red-800">the deleted sample is NOT recoverable</span>}{data.retentionCheck.lab ? " (lab)" : ""}.</> : "Not checked yet."}</p>
+      <button type="button" disabled={busy || !s.siteConnected} title={s.siteConnected ? undefined : "Check the connection to the site first"} className="rounded border border-background-300 px-3 py-2 disabled:opacity-50" onClick={() => open({ kind: "retention" })} data-testid="backup-retention-check">Run the retention check</button>
+    </section>
+
     <section className="rounded-lg border border-background-200 bg-white p-4 text-sm space-y-3">
       <h2 className="font-semibold">Set-up</h2>
       <div className="flex flex-wrap items-end gap-2">
@@ -209,10 +241,12 @@ export default function BackupsPage() {
         <ul className="mt-2 space-y-1">{data.restores.map((r, i) => <li key={i}>{when(r.at)}: {r.kind} of <code className="text-xs">{r.targetPath}</code> by {r.by ?? "an admin"}: {r.result} ({r.reason})</li>)}</ul></> : null}
     </section>
 
-    {pending ? <Drawer title={pending.kind === "settings" ? pending.title : pending.kind === "full" ? "Full restore" : pending.action === "restore" ? "Restore one file" : "Download one backup copy"} width="narrow" onClose={() => setPending(null)} testId="backup-drawer"
+    {pending ? <Drawer title={pending.kind === "settings" ? pending.title : pending.kind === "retention" ? "Retention check" : pending.kind === "full" ? "Full restore" : pending.action === "restore" ? "Restore one file" : "Download one backup copy"} width="narrow" onClose={() => setPending(null)} testId="backup-drawer"
       actions={<button type="button" disabled={busy || reason.trim().length < 5} onClick={() => void confirm()} className="rounded bg-primary-600 px-3 py-1.5 font-semibold text-white disabled:opacity-50" data-testid="backup-confirm">{busy ? "Working…" : "Confirm"}</button>}>
       <div className="space-y-3 text-sm">
-        <p>{pending.kind === "settings" ? pending.text : pending.kind === "full"
+        <p>{pending.kind === "settings" ? pending.text : pending.kind === "retention"
+          ? "Writes a sample file (no personal data) to the backup site, deletes it with Skyline's own access, and checks it can still be recovered. No backup copy is touched."
+          : pending.kind === "full"
           ? "Puts back the latest backup copy of every stored file whose original is missing, starting with identity, visa and application documents. Each copy is checked by SHA-256. Nothing that exists is replaced. Documents stored in the database are not written back: download their copies from Find a file."
           : pending.action === "restore" ? `Puts ${pending.row.targetPath} back at its original place, checked by SHA-256. Refused if the original is there.` : `Downloads ${pending.row.targetPath}, checked by SHA-256.`}</p>
         <label className="block"><span className="font-medium">Reason (kept in the log)</span>

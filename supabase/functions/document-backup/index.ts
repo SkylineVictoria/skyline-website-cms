@@ -1,0 +1,182 @@
+/**
+ * SHAREPOINT-BACKUP (owner 2026-12-22, PRISMS-SECURITY part 3): copies documents to SLIT's private SharePoint backup site.
+ * Actions:
+ *   run      (service role: the system-tick task document-backup) lists new / changed files and copies them in the owner's order,
+ *            each checked by size and SHA-256; stops after ~110 s and the next tick resumes (large files resume mid-upload).
+ *   check    (SLIT admin) signs in to Microsoft 365, finds the site and its library, reports the site's data location if Microsoft gives it.
+ *   restore  (SLIT admin, reason) puts one backed-up storage file back at its original place when the original is missing; never replaces a file.
+ *   download (SLIT admin, reason) returns one backup copy (named by its item ID), checked by SHA-256.
+ *   restore_missing (SLIT admin, reason, optional group) full restore: puts back the latest copy of every storage file whose original is
+ *            gone, in backup order, checked by SHA-256, never replacing a file; call again until remaining is 0.
+ * The target is SharePoint; on a local lab project (not *.supabase.co) a private lab bucket stands in for it.
+ */
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
+import { isServiceCaller } from "../_shared/service-role.ts";
+import { BackupError, findSite, graphToken, sha256Hex, SharePointTarget, type BackupTarget } from "./target.ts";
+import { contentTypeOf, runBackup, type BackupItem, type WorkerDeps } from "./worker.ts";
+
+const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info", "Access-Control-Allow-Methods": "POST, OPTIONS" };
+// rule-policy: security sharepoint-backup 2026-12-22 owner (SHAREPOINT-BACKUP): document backup to SLIT's SharePoint site; rules in fixedRules (SHAREPOINT-BACKUP)
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json" } });
+
+const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
+const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+const ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
+/** A local lab project: the stand-in target is used instead of SharePoint. Never true for a hosted (*.supabase.co) project. */
+const LOCAL_LAB = !/\.supabase\.co\/?$/.test(SUPABASE_URL) && /^(http:\/\/(127\.0\.0\.1|localhost|kong|host\.docker\.internal)(:\d+)?)/.test(SUPABASE_URL);
+const RUN_BUDGET_MS = 110_000;
+const MOCK_BUCKET = "document-backup-mock";
+
+const service = () => createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
+type Service = ReturnType<typeof service>;
+
+async function rpc<T>(db: Service, fn: string, args: Record<string, unknown>): Promise<T> {
+  const { data, error } = await db.rpc(fn, args);
+  if (error) throw new BackupError(`Database step ${fn} failed (${error.code ?? "error"}).`, "db");
+  return data as T;
+}
+
+/** The lab's stand-in for SharePoint: a private bucket, written without upsert (never replaces). */
+function mockTarget(db: Service): BackupTarget {
+  return {
+    async put(path, bytes, contentType) {
+      const existing = await db.storage.from(MOCK_BUCKET).download(path);
+      if (!existing.error && existing.data) return { itemId: path, size: existing.data.size };
+      const { error } = await db.storage.from(MOCK_BUCKET).upload(path, bytes, { contentType, upsert: false });
+      if (error) throw new BackupError("The stand-in target refused the file.", "upload");
+      return { itemId: path, size: bytes.length };
+    },
+    async get(itemId) {
+      const { data, error } = await db.storage.from(MOCK_BUCKET).download(itemId);
+      if (error || !data) throw new BackupError("The backup copy could not be read.", "read");
+      return new Uint8Array(await data.arrayBuffer());
+    },
+  };
+}
+
+interface Settings { enabled: boolean; mode: string; site_url: string | null; site_id: string | null; drive_id: string | null }
+
+async function target(db: Service, settings: Settings): Promise<{ target: BackupTarget; dataLocation?: string | null }> {
+  if (LOCAL_LAB) return { target: mockTarget(db) };
+  if (!settings.site_url) throw new BackupError("No SharePoint site address is set.", "site_url");
+  const token = await graphToken({ tenantId: Deno.env.get("EF_MICROSOFT365_TENANT_ID") ?? "", clientId: Deno.env.get("EF_MICROSOFT365_CLIENT_ID") ?? "",
+    clientSecret: Deno.env.get("EF_MICROSOFT365_CLIENT_SECRET") ?? "" });
+  let driveId = settings.drive_id;
+  let dataLocation: string | null | undefined;
+  if (!driveId) {
+    const site = await findSite(token, settings.site_url);
+    await rpc(db, "document_backup_site_save", { p_site_id: site.siteId, p_drive_id: site.driveId });
+    driveId = site.driveId; dataLocation = site.dataLocation;
+  }
+  return { target: new SharePointTarget(token, driveId), dataLocation };
+}
+
+async function settingsOf(db: Service): Promise<Settings> {
+  const { data, error } = await db.from("document_backup_settings").select("enabled, mode, site_url, site_id, drive_id").eq("id", 1).single();
+  if (error || !data) throw new BackupError("The backup settings could not be read.", "db");
+  return data as Settings;
+}
+
+/** A SLIT admin (the database check includes two-step sign-in once it is required). Returns the caller's auth user id. */
+async function adminCaller(req: Request): Promise<string | null> {
+  const authorization = req.headers.get("Authorization") ?? "";
+  if (!authorization.startsWith("Bearer ")) return null;
+  const caller = createClient(SUPABASE_URL, ANON_KEY, { global: { headers: { Authorization: authorization } }, auth: { persistSession: false } });
+  const [{ data: user }, { data: isAdmin }] = await Promise.all([caller.auth.getUser(authorization.slice(7)), caller.rpc("cms_is_admin")]);
+  return isAdmin === true && user?.user ? user.user.id : null;
+}
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
+  if (req.method !== "POST") return json({ error: "Use POST." }, 405);
+  const body = await req.json().catch(() => ({})) as { action?: string; trigger?: string; itemId?: string; reason?: string; group?: number };
+  const db = service();
+  try {
+    if (body.action === "run") {
+      // rule-policy: security sharepoint-backup 2026-12-22 owner (SHAREPOINT-BACKUP): document backup to SLIT's SharePoint site; rules in fixedRules (SHAREPOINT-BACKUP)
+      if (!isServiceCaller(req.headers.get("Authorization"), SERVICE_KEY, SUPABASE_URL)) return json({ error: "Not allowed." }, 403);
+      const settings = await settingsOf(db);
+      if (!settings.enabled) return json({ off: true });
+      const deps: WorkerDeps = {
+        rpc: (fn, args) => rpc(db, fn, args),
+        readStorage: async (bucket, path) => {
+          const { data, error } = await db.storage.from(bucket).download(path);
+          if (error || !data) return null;
+          return new Uint8Array(await data.arrayBuffer());
+        },
+        target: (await target(db, settings)).target,
+        now: () => Date.now(),
+      };
+      const trigger = ["daily", "manual", "resume"].includes(body.trigger ?? "") ? body.trigger! : "daily";
+      return json(await runBackup(deps, trigger, RUN_BUDGET_MS));
+    }
+
+    const adminId = await adminCaller(req);
+    // rule-policy: security sharepoint-backup 2026-12-22 owner (SHAREPOINT-BACKUP): document backup to SLIT's SharePoint site; rules in fixedRules (SHAREPOINT-BACKUP)
+    if (!adminId) return json({ error: "Only a SLIT admin can do this." }, 403);
+
+    if (body.action === "check") {
+      const settings = await settingsOf(db);
+      if (LOCAL_LAB) return json({ ok: true, lab: true });
+      if (!settings.site_url) return json({ ok: false, problem: "Give the SharePoint site address first." });
+      await rpc(db, "document_backup_site_save", { p_site_id: null, p_drive_id: null });
+      const { dataLocation } = await target(db, { ...settings, drive_id: null });
+      return json({ ok: true, siteFound: true, dataLocation: dataLocation ?? null });
+    }
+
+    if (body.action === "restore" || body.action === "download") {
+      const reason = (body.reason ?? "").trim();
+      if (reason.length < 5) return json({ error: "Give the reason (at least 5 characters)." }, 400);
+      const item = await rpc<BackupItem | null>(db, "document_backup_item", { p_item: body.itemId ?? null });
+      // rule-policy: security sharepoint-backup 2026-12-22 owner (SHAREPOINT-BACKUP): document backup to SLIT's SharePoint site; rules in fixedRules (SHAREPOINT-BACKUP)
+      if (!item?.id || item.status !== "copied" || !item.drive_item_id) return json({ error: "That file has no finished backup copy." }, 404);
+      const log = (result: string) => rpc(db, "document_backup_log", { p_item: item.id, p_kind: body.action, p_reason: reason, p_result: result, p_by: adminId });
+      const settings = await settingsOf(db);
+      const bytes = await (await target(db, settings)).target.get(item.drive_item_id);
+      if ((await sha256Hex(bytes)) !== item.sha256) { await log("refused: the backup copy does not match its recorded SHA-256"); return json({ error: "The backup copy does not match its recorded SHA-256; nothing was restored." }, 409); }
+      if (body.action === "download") {
+        await log("downloaded");
+        return new Response(bytes, { headers: { ...cors, "Content-Type": contentTypeOf(item), "Content-Disposition": `attachment; filename="${item.id}.${item.extension}"` } });
+      }
+      // rule-policy: security sharepoint-backup-restore 2026-12-22 owner (SHAREPOINT-BACKUP): a restore puts a missing file back; it never replaces an existing file.
+      if (item.source !== "storage" || !item.bucket || !item.object_path) {
+        await log("refused: a document stored in the database is restored by downloading its copy");
+        return json({ error: "This document is stored in the database: download the backup copy and attach it to the record again." }, 409);
+      }
+      const present = await db.storage.from(item.bucket).download(item.object_path);
+      if (!present.error && present.data) { await log("refused: the original file is still there"); return json({ error: "The original file is still there; nothing was replaced. Download the backup copy instead." }, 409); }
+      const { error } = await db.storage.from(item.bucket).upload(item.object_path, bytes, { contentType: contentTypeOf(item), upsert: false });
+      if (error) { await log("failed: storage refused the file"); return json({ error: "The file could not be put back." }, 500); }
+      await log("restored to its original place");
+      return json({ restored: true, sha256: item.sha256, size: bytes.length });
+    }
+    if (body.action === "restore_missing") {
+      const reason = (body.reason ?? "").trim();
+      if (reason.length < 5) return json({ error: "Give the reason (at least 5 characters)." }, 400);
+      const group = Number.isInteger(body.group) ? body.group : null;
+      const started = Date.now();
+      const settings = await settingsOf(db);
+      const store = (await target(db, settings)).target;
+      const result = { restored: 0, failed: 0, remaining: 0 };
+      // rule-policy: security sharepoint-backup 2026-12-22 owner (SHAREPOINT-BACKUP): document backup to SLIT's SharePoint site; rules in fixedRules (SHAREPOINT-BACKUP)
+      const items = await rpc<BackupItem[]>(db, "document_backup_missing", { p_group: group, p_limit: 200 });
+      for (const item of items) {
+        if (Date.now() - started > RUN_BUDGET_MS) { result.remaining++; continue; }
+        // rule-policy: security sharepoint-backup 2026-12-22 owner (SHAREPOINT-BACKUP): document backup to SLIT's SharePoint site; rules in fixedRules (SHAREPOINT-BACKUP)
+        const log = (r: string) => rpc(db, "document_backup_log", { p_item: item.id, p_kind: "restore", p_reason: reason, p_result: r, p_by: adminId });
+        try {
+          const bytes = await store.get(item.drive_item_id!);
+          if ((await sha256Hex(bytes)) !== item.sha256) { result.failed++; await log("refused: the backup copy does not match its recorded SHA-256"); continue; }
+          const { error } = await db.storage.from(item.bucket!).upload(item.object_path!, bytes, { contentType: contentTypeOf(item), upsert: false });
+          if (error) { result.failed++; await log("failed: storage refused the file (it may be there already)"); continue; }
+          result.restored++; await log("restored to its original place (full restore)");
+        } catch { result.failed++; await log("failed: the backup copy could not be read"); }
+      }
+      if (items.length === 200) result.remaining++;
+      return json(result);
+    }
+    return json({ error: "Unknown action." }, 400);
+  } catch (e) {
+    return json({ error: e instanceof BackupError ? e.message : "The backup step failed." }, 500);
+  }
+});

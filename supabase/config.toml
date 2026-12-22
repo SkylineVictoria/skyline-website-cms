@@ -114,6 +114,11 @@ verify_jwt = true
 [functions.lms-bulk-worker]
 verify_jwt = true
 
+[functions.document-backup]
+# SHAREPOINT-BACKUP: run (service role, system-tick task document-backup) copies documents to SLIT's SharePoint backup site; check / restore /
+# download for SLIT admins (cms_is_admin with the caller's JWT). EF_MICROSOFT365_* (Sites.Selected on the backup site only).
+verify_jwt = true
+
 [functions.usi-service]
 # USI-SERVICE: USI Verify / Locate / Create from the application form (usi_access decides who may run what with the caller's JWT),
 # and the service role's automatic re-checks (usi-reverify job). USI Web Services v5 with the EF_USI_* secrets (3PT until released).

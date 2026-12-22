@@ -1,0 +1,178 @@
+/**
+ * DOCUMENT-ACCESS (owner 2026-12-22, PRISMS-SECURITY): stored documents stay private and their links stay short.
+ * Fails when
+ *  (a) the migrations leave a storage bucket public that is not on PUBLIC_BUCKETS (every insert / update of storage.buckets is replayed
+ *      in version order, so a new migration that makes a bucket public, or an "on conflict do update" that flips one, is caught), or
+ *  (b) a signed link to a stored file can last longer than 10 minutes (600 seconds): createSignedUrl / createSignedUrls with a longer
+ *      literal, a helper that passes its own duration on (WRAPPERS) called with a longer one, an `expiresIn` above 600, a signed upload link
+ *      (fixed at 2 hours by Supabase), or a duration the test cannot read, unless the place is on LONG_LINKS with its reason.
+ * Offline: reads src/, supabase/functions/ and supabase/migrations/ under STORAGE_EXPOSURE_ROOT (default: the current folder).
+ */
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join, relative } from "node:path";
+
+const ROOT = process.env.STORAGE_EXPOSURE_ROOT || process.cwd();
+const MAX_SECONDS = 600;
+
+/** Buckets that may be public, with why. Anything else public fails. */
+const PUBLIC_BUCKETS: Record<string, string> = {
+  "cms-media": "website images (logos, flags, photos); checked 2026-12-22: no signatures or personal documents",
+  "template-assets": "letter and template images; checked 2026-12-22: the 4 files are the Skyline logo, no signature",
+  "tenant-public-media": "tenant website images (empty on 2026-12-22)",
+};
+
+/**
+ * Helpers that pass their own duration to createSignedUrl: definition file, function / port name, the duration argument's position,
+ * its default, and where it is called (files or folders). Their call sites are checked like createSignedUrl itself.
+ */
+const WRAPPERS: { def: string; name: string; index: number; fallback?: number; calledIn: string[] }[] = [
+  { def: "src/lib/assessment/api.ts", name: "evidenceUrl", index: 1, fallback: 60, calledIn: ["src"] },
+  { def: "src/lib/staffApi.ts", name: "staffDocumentUrl", index: 1, fallback: 300, calledIn: ["src"] },
+  { def: "src/pages/agency/lib/portalApplications.ts", name: "getDocumentSignedUrl", index: 1, fallback: 300, calledIn: ["src"] },
+  { def: "supabase/functions/document-signing/index.ts", name: "signedUrl", index: 1, calledIn: ["supabase/functions/document-signing"] },
+  { def: "supabase/functions/staff-onboarding/index.ts", name: "signedUrl", index: 1, calledIn: ["supabase/functions/staff-onboarding"] },
+  { def: "supabase/functions/notification-delivery/index.ts", name: "signDocument", index: 2, calledIn: ["supabase/functions/_shared/notification", "supabase/functions/notification-delivery"] },
+];
+
+/** Links allowed to last longer than 10 minutes ("file:what"), each with its reason. */
+const LONG_LINKS: Record<string, string> = {
+  "supabase/functions/_shared/notification/delivery.ts:linkSeconds":
+    "TO SHORTEN: application-document links in emails to agents last comms.document_link_days (7 days; PDF_LINK_SECONDS); proposal: open them through the portal instead",
+};
+
+let failures = 0;
+const check = (ok: boolean, label: string) => { if (ok) console.log(`ok - ${label}`); else { failures += 1; console.error(`not ok - ${label}`); } };
+const walk = (dir: string, ext: RegExp): string[] => {
+  let names: string[] = [];
+  try { names = readdirSync(dir); } catch { return []; }
+  return names.flatMap((name) => {
+    const path = join(dir, name);
+    if (name === "node_modules" || name.startsWith(".")) return [];
+    return statSync(path).isDirectory() ? walk(path, ext) : ext.test(name) ? [path] : [];
+  });
+};
+const rel = (p: string) => relative(ROOT, p).replace(/\\/g, "/");
+const read = (p: string) => readFileSync(p, "utf8").replace(/\r\n/g, "\n");
+const lineOf = (text: string, at: number) => text.slice(0, at).split("\n").length;
+
+/** Split a comma list at depth 0 (brackets, quotes and template strings respected). */
+function splitTop(s: string): string[] {
+  const out: string[] = []; let depth = 0, cur = "", quote = "";
+  for (let i = 0; i < s.length; i += 1) {
+    const ch = s[i];
+    if (quote) { cur += ch; if (ch === "\\") { cur += s[i + 1] ?? ""; i += 1; } else if (ch === quote) quote = ""; continue; }
+    if (ch === "'" || ch === '"' || ch === "`") { quote = ch; cur += ch; continue; }
+    if ("([{".includes(ch)) depth += 1;
+    if (")]}".includes(ch)) depth -= 1;
+    if (ch === "," && depth === 0) { out.push(cur.trim()); cur = ""; continue; }
+    cur += ch;
+  }
+  if (cur.trim()) out.push(cur.trim());
+  return out;
+}
+/** The argument text of the call whose "(" is at `open`. */
+function callArgs(text: string, open: number): string[] {
+  let depth = 0, quote = "";
+  for (let i = open; i < text.length; i += 1) {
+    const ch = text[i];
+    if (quote) { if (ch === "\\") i += 1; else if (ch === quote) quote = ""; continue; }
+    if (ch === "'" || ch === '"' || ch === "`") { quote = ch; continue; }
+    if (ch === "(") depth += 1;
+    if (ch === ")") { depth -= 1; if (depth === 0) return splitTop(text.slice(open + 1, i)); }
+  }
+  return [];
+}
+/** Seconds from a numeric expression or a const in the same file; null when it cannot be read. */
+function seconds(expr: string, fileText: string): number | null {
+  const e = expr.trim();
+  if (/^[\d\s*+()_]+$/.test(e)) return Function(`"use strict"; return (${e.replace(/_/g, "")});`)() as number;
+  const name = e.match(/^[A-Za-z_$][\w$]*$/)?.[0];
+  if (name) {
+    const c = fileText.match(new RegExp(`\\bconst\\s+${name}\\s*(?::\\s*number)?\\s*=\\s*([\\d\\s*+()_]+);`));
+    if (c) return seconds(c[1], fileText);
+  }
+  return null;
+}
+const judge = (where: string, key: string, expr: string | undefined, fallback: number | undefined, text: string) => {
+  const value = expr === undefined ? fallback ?? null : seconds(expr, text);
+  if (Object.hasOwn(LONG_LINKS, key)) { console.log(`ok - ${where} is on the approved list: ${LONG_LINKS[key]}`); return; }
+  check(value !== null && value <= MAX_SECONDS, value === null
+    ? `${where}: the link duration "${expr}" cannot be read; use a number of seconds (max ${MAX_SECONDS}) or add it to LONG_LINKS with a reason`
+    : `${where}: a signed link lasts ${value} s (max ${MAX_SECONDS})`);
+};
+
+// (a) Public buckets: replay every insert / update of storage.buckets in version order.
+const publicState = new Map<string, boolean>();
+const asBool = (v: string | undefined) => v === undefined ? undefined : /^(true|'t'|'true')$/i.test(v.trim()) ? true : /^(false|'f'|'false')$/i.test(v.trim()) ? false : undefined;
+const unquote = (v: string) => v.trim().replace(/^'(.*)'$/s, "$1");
+const migrations = walk(join(ROOT, "supabase/migrations"), /\.sql$/).sort();
+check(migrations.length > 0, `migrations found (${migrations.length})`);
+for (const file of migrations) {
+  const sql = read(file).replace(/--[^\n]*/g, "");
+  const statement = /(insert\s+into\s+storage\.buckets\s*\(([^)]*)\)\s*values\s*([\s\S]*?)(on\s+conflict[\s\S]*?)?;)|(update\s+storage\.buckets\s+set\s+([\s\S]*?)(?:\s+where\s+([\s\S]*?))?;)/gi;
+  for (const m of sql.matchAll(statement)) {
+    if (m[1]) {
+      const cols = m[2].split(",").map((c) => c.trim().toLowerCase());
+      const idAt = cols.indexOf("id"), pubAt = cols.indexOf("public");
+      const conflict = (m[4] ?? "").toLowerCase();
+      const updatesPublic = /do\s+update[\s\S]*\bpublic\s*=/.test(conflict);
+      for (const tuple of splitTop(m[3])) {
+        const values = splitTop(tuple.replace(/^\(|\)$/g, ""));
+        const id = idAt >= 0 ? unquote(values[idAt] ?? "") : "";
+        const pub = pubAt >= 0 ? asBool(values[pubAt]) : false;
+        if (!id) continue;
+        if (!publicState.has(id) || updatesPublic) publicState.set(id, pub ?? true);
+      }
+    } else if (m[5]) {
+      const pub = m[6].match(/\bpublic\s*=\s*([^,\s]+)/i)?.[1];
+      if (pub === undefined) continue;
+      const ids = [...(m[7] ?? "").matchAll(/'([^']+)'/g)].map((x) => x[1]);
+      const targets = ids.length ? ids : [...publicState.keys()];
+      for (const id of targets) publicState.set(id, asBool(pub) ?? true);
+    }
+  }
+}
+const nowPublic = [...publicState].filter(([, p]) => p).map(([id]) => id).sort();
+for (const id of nowPublic) check(Object.hasOwn(PUBLIC_BUCKETS, id), `bucket ${id} is public${Object.hasOwn(PUBLIC_BUCKETS, id) ? `: ${PUBLIC_BUCKETS[id]}` : " and is not on the approved list"}`);
+check(publicState.size > 0, `buckets replayed from the migrations (${publicState.size}, public: ${nowPublic.join(", ") || "none"})`);
+
+// (b) Signed links last at most 10 minutes.
+const codeFiles = [...walk(join(ROOT, "src"), /\.(ts|tsx)$/), ...walk(join(ROOT, "supabase/functions"), /\.ts$/)];
+const wrapperDefs = new Set(WRAPPERS.map((w) => `${w.def}:${w.name}`));
+for (const file of codeFiles) {
+  const text = read(file), f = rel(file);
+  for (const m of text.matchAll(/\.(createSignedUrls?|createSignedUploadUrl)\s*\(/g)) {
+    const at = m.index! + m[0].length - 1, where = `${f}:${lineOf(text, at)}`;
+    if (m[1] === "createSignedUploadUrl") { judge(where, `${f}:createSignedUploadUrl`, "7200", undefined, text); continue; }
+    const expr = callArgs(text, at)[1];
+    // A helper's own parameter: allowed only for the helpers on WRAPPERS (their call sites are checked below).
+    const enclosing = [...text.slice(0, at).matchAll(/(?:function\s+([A-Za-z_$][\w$]*)\s*\(|([A-Za-z_$][\w$]*)\s*:\s*async\s*\(|const\s+([A-Za-z_$][\w$]*)\s*=\s*async\s*\()/g)].pop();
+    const fn = enclosing ? enclosing[1] ?? enclosing[2] ?? enclosing[3] : "";
+    if (expr && /^[A-Za-z_$][\w$]*$/.test(expr) && seconds(expr, text) === null && wrapperDefs.has(`${f}:${fn}`)) { console.log(`ok - ${where}: ${fn} passes its caller's duration (checked at its calls)`); continue; }
+    judge(where, `${f}:${expr ?? ""}`, expr, undefined, text);
+  }
+  for (const m of text.matchAll(/\bexpiresIn\s*:\s*([^,}\n]+)/g)) {
+    const v = seconds(m[1], text);
+    if (v !== null) judge(`${f}:${lineOf(text, m.index!)} (expiresIn)`, `${f}:expiresIn`, m[1], undefined, text);
+  }
+}
+for (const w of WRAPPERS) {
+  const defText = (() => { try { return read(join(ROOT, w.def)); } catch { return ""; } })();
+  check(defText.length > 0 && new RegExp(`\\b${w.name}\\b`).test(defText), `${w.def}: helper ${w.name} still exists (update WRAPPERS when it moves)`);
+  const callFiles = codeFiles.filter((file) => w.calledIn.some((dir) => rel(file) === dir || rel(file).startsWith(`${dir}/`)));
+  for (const file of callFiles) {
+    const text = read(file), f = rel(file);
+    for (const m of text.matchAll(new RegExp(`\\b${w.name}\\s*\\(`, "g"))) {
+      const before = text.slice(Math.max(0, m.index! - 40), m.index!);
+      if (/(function\s+|async\s+)$/.test(before) || /:\s*$/.test(before) || /\b(export\s+)?(async\s+)?function\s+$/.test(before)) continue;
+      const lineText = text.slice(text.lastIndexOf("\n", m.index!) + 1, text.indexOf("\n", m.index!));
+      if (/^\s*(\/\/|\*)/.test(lineText) || new RegExp(`\\b${w.name}\\s*\\([^)]*\\)\\s*:\\s*Promise`).test(lineText)) continue;
+      const at = m.index! + m[0].length - 1, args = callArgs(text, at);
+      if (args.length === 0 && w.fallback === undefined) continue;
+      judge(`${f}:${lineOf(text, at)} (${w.name})`, `${f}:${args[w.index] ?? ""}`, args[w.index], w.fallback, text);
+    }
+  }
+}
+
+if (failures) { console.error(`\n${failures} storage exposure check(s) failed.`); process.exit(1); }
+console.log("\nStorage exposure: no unexpected public bucket and no signed link longer than 10 minutes.");

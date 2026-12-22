@@ -27,7 +27,9 @@
     "test:induction-session": "jiti scripts/test-induction-session.ts",
     "test:student-payments": "jiti scripts/test-student-payments.ts",
     "test:pdf-checkboxes": "jiti scripts/test-pdf-checkboxes.ts",
-    "test:function-region": "jiti scripts/test-function-region.ts"
+    "test:function-region": "jiti scripts/test-function-region.ts",
+    "test:document-backup": "jiti scripts/test-document-backup.ts",
+    "test:storage-exposure": "jiti scripts/test-storage-exposure.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "2.57.4",

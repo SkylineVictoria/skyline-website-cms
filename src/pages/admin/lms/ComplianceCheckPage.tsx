@@ -46,8 +46,9 @@ export default function ComplianceCheckPage() {
       const active = pic.filter((p) => p.active);
       const fp = fitProperEvidence(pic, year);
       const [agenciesExpired, prismsOverdue, certificatesOverdue] = await Promise.all([
-        // rule-policy: technical compliance-check 2026-12-22 owner (COMPLIANCE-CHECK): an active agency whose agreement ended; no configurable value.
-        count(supabase.from("agencies").select("id", { count: "exact", head: true }).eq("status", "Active").lt("agreement_expiry_date", today)),
+        // rule-policy: regulatory compliance-agents 2026-12-22 owner (COMPLIANCE-AGENTS): an active recruiting agency (not SLIT's direct students) with no signed agreement in force (none signed, no end date, or ended); source https://www.legislation.gov.au/F2017L01182/latest/text; no configurable value.
+        count(supabase.from("agencies").select("id", { count: "exact", head: true }).eq("status", "Active").eq("is_direct", false)
+          .or(`agreement_status.neq.signed,agreement_expiry_date.is.null,agreement_expiry_date.lt.${today}`)),
         // rule-policy: technical compliance-check 2026-12-22 owner (COMPLIANCE-CHECK): an open task past its due date; no configurable value.
         count(supabase.from("qualification_tasks").select("id", { count: "exact", head: true }).eq("status", "open").lt("due_on", today)),
         count(supabase.from("intake_enrolments").select("id", { count: "exact", head: true }).is("archived_at", null).is("award_issued_date", null).lt("actual_completion_date", d30)),

@@ -5,7 +5,7 @@ import { Badge, Button, Card } from "@/pages/admin/components/ui";
 import { CERTIFICATE_LAYOUTS, type CertUnit } from "@/lib/certificatePdf";
 import {
   certificatePdf, createCertificateTemplate, deleteCertificateTemplate, draftOfCertificate, imageFileToDataUrl, listCertificateTemplates,
-  saveCertificateTemplate, setDefaultCertificateTemplate, type CertificateTemplate, type CertificateTemplateDraft,
+  saveCertificateTemplate, setDefaultCertificateTemplate, NRT_LOGO_DEFAULT_URL, type CertificateTemplate, type CertificateTemplateDraft,
 } from "@/lib/certificateTemplates";
 import { rto, type CourseDetail, type RtoCourse } from "@/pages/admin/lib/rto";
 import { useDataChanged } from "@/lib/liveData";
@@ -167,13 +167,17 @@ export function CertificateTemplateEditor({ template, onClose, onSaved, layer }:
             {/* // rule-policy: technical cert-templates 2026-12-22 owner (CERT-TEMPLATES): part of the rule recorded in fixedRules.ts; no configurable value. */}
             <input className={INPUT} maxLength={80} placeholder="e.g. CEO" value={draft.signer_title ?? ""} onChange={(e) => set("signer_title", e.target.value || null)} /></label>
         </div>
-        {([["signature_image", "Signature image", "A PNG with a transparent background looks best. Kept in the template, seen by staff only."],
-          ["nrt_logo_image", "Nationally Recognised Training logo", "Upload the official logo file only if SLIT may use it on this document."]] as const).map(([k, label, hint]) =>
+        {/* // rule-policy: regulatory cert-nrt-default 2026-12-23 owner (CERT-NRT-DEFAULT): the official NRT logo is the default, replaceable by an upload; source https://www.asqa.gov.au/node/1764; no configurable value. */}
+        {([["signature_image", "Signature image", "A PNG with a transparent background looks best. Kept in the template, seen by staff only. Without one, the signatory's name and title are printed on the line."],
+          ["nrt_logo_image", "Nationally Recognised Training logo", "The official logo is printed by default. Upload a file only to replace it."]] as const).map(([k, label, hint]) =>
           <div key={k}><span className="mb-1 block font-semibold text-foreground-800">{label}</span>
             <div className="flex flex-wrap items-center gap-2">
-              {draft[k] ? <img src={draft[k] ?? ""} alt="" className="h-10 max-w-[10rem] rounded border border-background-200 bg-white object-contain" /> : <span className="text-xs text-foreground-500">None</span>}
-              <label className="cursor-pointer rounded-md border border-background-300 px-2 py-1 text-xs font-semibold hover:bg-background-100">Upload<input type="file" accept="image/png,image/jpeg" className="sr-only" onChange={(e) => { void pickImage(k, e.target.files?.[0]); e.target.value = ""; }} /></label>
-              {draft[k] ? <button type="button" className="text-xs text-primary-700 hover:underline" onClick={() => set(k, null)}>Remove</button> : null}
+              {draft[k] ? <img src={draft[k] ?? ""} alt="" className="h-10 max-w-[10rem] rounded border border-background-200 bg-white object-contain" />
+                // rule-policy: regulatory cert-nrt-default 2026-12-23 owner (CERT-NRT-DEFAULT): the official NRT logo is the default; source https://www.asqa.gov.au/node/1764; no configurable value.
+                : k === "nrt_logo_image" ? <><img src={NRT_LOGO_DEFAULT_URL} alt="Nationally Recognised Training" className="h-10 max-w-[10rem] rounded border border-background-200 bg-white object-contain" /><span className="text-xs text-foreground-500">Official logo (default)</span></>
+                : <span className="text-xs text-foreground-500">None</span>}
+              <label className="cursor-pointer rounded-md border border-background-300 px-2 py-1 text-xs font-semibold hover:bg-background-100">{draft[k] || k === "nrt_logo_image" ? "Replace" : "Upload"}<input type="file" accept="image/png,image/jpeg" className="sr-only" onChange={(e) => { void pickImage(k, e.target.files?.[0]); e.target.value = ""; }} /></label>
+              {draft[k] ? <button type="button" className="text-xs text-primary-700 hover:underline" onClick={() => set(k, null)}>{k === "nrt_logo_image" ? "Use the official logo" : "Remove"}</button> : null}
             </div><p className="mt-1 text-xs text-foreground-500">{hint}</p></div>)}
         <fieldset className="space-y-1.5"><legend className="mb-1 font-semibold text-foreground-800">Show</legend>
           {([["show_logo", "Logo (from Website Settings)"], ["show_qr", "QR code to check the certificate online"], ["show_contact", "Contact details footer"]] as const).map(([k, label]) =>

@@ -4,6 +4,13 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-23 CERT-NRT-DEFAULT (frontend; template data)
+- Owner (screenshot of Certificate design): "Upload sign and fill all attached logo qr and contact detail plz if user want to change that's fine but we must give one default".
+- The official Nationally Recognised Training logo (rendered from the NRT logo specifications PDF on training.gov.au) is public/certificates/nrt-logo.png and is printed on every design that has no logo file of its own; the drawer shows it as "Official logo (default)" with Replace / "Use the official logo".
+- Hosted data: all four designs now say Hardik Amin, CEO, with logo, QR code and contact footer on (Website Settings already hold the logo and contact details).
+- Not done: signature image (no signature file supplied; never drawn or made up).
+- Rule changed: "Every certificate and statement of attainment carries the official Nationally Recognised Training logo" (replaces the CERT-TEMPLATES "printed only after SLIT uploads" entry). rules-register: CERT-NRT-DEFAULT
+
 ## 2026-12-22 SHAREPOINT-BACKUP-RECYCLE (no migration; document-backup redeployed)
 - SLIT decided not to use a Purview retention policy for now (owner 2026-12-22): a deleted backup file is recoverable from the SharePoint recycle bin for up to 93 days. The recovery check (Settings › Backups, formerly "retention check") passes when the deleted sample is in the recycle bin; the page and docs/SUPABASE.md say so; the retention policy is no longer on the list before real documents.
 - Rules: changed "A file deleted on the backup site must stay recoverable" to "A file deleted on the backup site can be recovered for up to 93 days".

@@ -86,6 +86,14 @@ const fonts = () => (fontCache ??= Promise.all([
   import("../../supabase/functions/_shared/pdf-fonts-arimo"), import("../../supabase/functions/_shared/pdf-fonts-tinos"),
 ]).then(([a, t]) => ({ sans: b64(a.ARIMO_REGULAR), sansBold: b64(a.ARIMO_BOLD), serif: b64(t.TINOS_REGULAR), serifBold: b64(t.TINOS_BOLD), serifItalic: b64(t.TINOS_ITALIC) })));
 
+/** CERT-NRT-DEFAULT (owner 2026-12-23): the official Nationally Recognised Training logo (from the NRT logo specifications on training.gov.au),
+ *  printed when a template has no logo file of its own. It must appear on AQF certificates and statements of attainment within SLIT's scope. */
+// rule-policy: regulatory cert-nrt-default 2026-12-23 owner (CERT-NRT-DEFAULT): the official NRT logo is the default; source https://www.asqa.gov.au/node/1764; no configurable value.
+export const NRT_LOGO_DEFAULT_URL = "/certificates/nrt-logo.png";
+let nrtCache: Promise<CertImage | null> | null = null;
+const defaultNrtLogo = () => (nrtCache ??= fetch(NRT_LOGO_DEFAULT_URL)
+  .then(async (r) => (r.ok ? { type: "png" as const, bytes: new Uint8Array(await r.arrayBuffer()) } : null)).catch(() => null));
+
 let brandCache: Promise<{ institution: CertificateData["institution"]; logo: CertImage | null }> | null = null;
 /** Website Settings: the name, contact details, RTO / CRICOS / ABN and the logo printed on every certificate. */
 export const certificateBrand = () => (brandCache ??= (async () => {
@@ -103,7 +111,10 @@ export const certificateBrand = () => (brandCache ??= (async () => {
 
 /** The certificate PDF for a record with a template's design. */
 export async function certificatePdf(data: Omit<CertificateData, "institution">, template: CertificateTemplateDraft): Promise<Uint8Array> {
-  const [{ buildCertificatePdf }, f, brand] = await Promise.all([import("@/lib/certificatePdf"), fonts(), certificateBrand()]);
+  // rule-policy: regulatory cert-nrt-default 2026-12-23 owner (CERT-NRT-DEFAULT): the official NRT logo is the default; source https://www.asqa.gov.au/node/1764; no configurable value.
+  const [{ buildCertificatePdf }, f, brand, nrtDefault] = await Promise.all([import("@/lib/certificatePdf"), fonts(), certificateBrand(),
+    template.nrt_logo_image ? Promise.resolve(null) : defaultNrtLogo()]);
   return buildCertificatePdf({ ...data, institution: brand.institution }, designOf(template),
-    { ...f, logo: brand.logo, signature: fromDataUrl(template.signature_image), nrtLogo: fromDataUrl(template.nrt_logo_image) });
+    // rule-policy: regulatory cert-nrt-default 2026-12-23 owner (CERT-NRT-DEFAULT): the official NRT logo is printed by default (Standards for RTOs, AQF certification documentation; https://www.asqa.gov.au/node/1764); no configurable value.
+    { ...f, logo: brand.logo, signature: fromDataUrl(template.signature_image), nrtLogo: fromDataUrl(template.nrt_logo_image) ?? nrtDefault });
 }

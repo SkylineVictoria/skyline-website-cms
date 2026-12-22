@@ -4,7 +4,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- Policy-only test: native Storage's API sets this transaction-local context.
 -- RLS remains enabled; real byte/API deletion is covered by native-auth-storage.
 set local storage.allow_delete_query = 'true';
-select plan(67);
+select plan(73);
 -- UPLOAD-PATHS fixture: an Admin and a unit, for the unit-content bucket (files go only through unit-content-upload).
 insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values
  ('35000000-0000-0000-0000-000000000009', 'storage.admin@example.test', now(), '{}', 'authenticated', 'authenticated');
@@ -274,5 +274,49 @@ set local request.jwt.claim.sub='35000000-0000-0000-0000-000000000001';
 select lives_ok($$delete from storage.objects where bucket_id = 'signing-documents'$$, 'an agent delete on another bucket no longer fails on hr.sign_requests');
 reset role;
 select is(has_function_privilege('anon', 'public.signing_document_admin_orphan(text)', 'execute'), false, 'anon cannot call the signing helper');
+-- CERT-STORAGE-READ (owner 2026-12-22): "Add a test that fails if a storage rule reads a table signed-in users cannot read."
+reset role;
+select is((select coalesce(array_agg(distinct p.polrelid::regclass::text || ' :: ' || p.polname || ' reads ' || d.refobjid::regclass::text), '{}')
+  from pg_policy p
+  join pg_depend d on d.classid = 'pg_policy'::regclass and d.objid = p.oid and d.refclassid = 'pg_class'::regclass and d.refobjid <> p.polrelid
+  join pg_class c on c.oid = d.refobjid and c.relkind in ('r', 'v', 'm', 'p', 'f')
+  where (0 = any(p.polroles) or 'authenticated'::regrole = any(p.polroles)) and not has_any_column_privilege('authenticated', d.refobjid, 'select')),
+  '{}'::text[], 'CERT-STORAGE-READ: no storage or table access rule reads a table signed-in users cannot read');
+-- two students with portal logins, a certificate each, and its stored copy
+insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values
+ ('35000000-0000-0000-0000-0000000000c1', 'storage.cert1@example.test', now(), '{}', 'authenticated', 'authenticated'),
+ ('35000000-0000-0000-0000-0000000000c2', 'storage.cert2@example.test', now(), '{}', 'authenticated', 'authenticated');
+set local session_replication_role = replica;
+insert into public.enrollment_students(id, agency_id, full_name, email, status) values
+ ('55000000-0000-0000-0000-0000000000c1', '15000000-0000-0000-0000-000000000001', 'Zz Cert One', 'storage.cert1@example.test', 'Active'),
+ ('55000000-0000-0000-0000-0000000000c2', '15000000-0000-0000-0000-000000000001', 'Zz Cert Two', 'storage.cert2@example.test', 'Active');
+insert into public.portal_profiles(id, auth_user_id, full_name, email, status) values
+ ('25000000-0000-0000-0000-0000000000c1', '35000000-0000-0000-0000-0000000000c1', 'Zz Cert One', 'storage.cert1@example.test', 'Active'),
+ ('25000000-0000-0000-0000-0000000000c2', '35000000-0000-0000-0000-0000000000c2', 'Zz Cert Two', 'storage.cert2@example.test', 'Active');
+insert into public.agency_memberships(user_id, agency_id, role, student_id, status) values
+ ('25000000-0000-0000-0000-0000000000c1', '15000000-0000-0000-0000-000000000001', 'student', '55000000-0000-0000-0000-0000000000c1', 'Active'),
+ ('25000000-0000-0000-0000-0000000000c2', '15000000-0000-0000-0000-000000000001', 'student', '55000000-0000-0000-0000-0000000000c2', 'Active');
+insert into public.course_completions(id, enrolment_id, student_id, course_id, kind, certificate_no, student_name) values
+ ('65000000-0000-0000-0000-0000000000c1', gen_random_uuid(), '55000000-0000-0000-0000-0000000000c1', 'course-p2-storage', 'certificate', 'ZZ-STORAGE-1', 'Zz Cert One'),
+ ('65000000-0000-0000-0000-0000000000c2', gen_random_uuid(), '55000000-0000-0000-0000-0000000000c2', 'course-p2-storage', 'certificate', 'ZZ-STORAGE-2', 'Zz Cert Two');
+insert into public.course_completion_files(completion_id, sha256, path, bytes) values
+ ('65000000-0000-0000-0000-0000000000c1', repeat('a', 64), '65000000-0000-0000-0000-0000000000c1/' || repeat('a', 64) || '.pdf', 8),
+ ('65000000-0000-0000-0000-0000000000c2', repeat('b', 64), '65000000-0000-0000-0000-0000000000c2/' || repeat('b', 64) || '.pdf', 8);
+insert into storage.objects(bucket_id, name) values
+ ('certificates', '65000000-0000-0000-0000-0000000000c1/' || repeat('a', 64) || '.pdf'),
+ ('certificates', '65000000-0000-0000-0000-0000000000c2/' || repeat('b', 64) || '.pdf');
+set local session_replication_role = origin;
+set local role authenticated;
+set local request.jwt.claim.sub = '35000000-0000-0000-0000-0000000000c1';
+select is((select array_agg(split_part(name, '/', 1) order by name) from storage.objects where bucket_id = 'certificates'), array['65000000-0000-0000-0000-0000000000c1'],
+  'CERT-STORAGE-READ: a student opens their own certificate copy and not another student''s');
+select is((select array_agg(completion_id::text) from public.course_completion_files), array['65000000-0000-0000-0000-0000000000c1'],
+  'CERT-STORAGE-READ: a student sees only their own certificate copy record');
+set local request.jwt.claim.sub = '35000000-0000-0000-0000-000000000001';
+select is((select count(*)::int from storage.objects where bucket_id = 'certificates'), 0, 'CERT-STORAGE-READ: an agent cannot open students'' certificate copies');
+select lives_ok($$ select count(*) from storage.objects where bucket_id = 'enrollment-documents' $$, 'CERT-STORAGE-READ: a signed-in agent can read storage again');
+set local request.jwt.claim.sub = '35000000-0000-0000-0000-000000000009';
+select is((select count(*)::int from storage.objects where bucket_id = 'certificates' and name like '65000000-0000-0000-0000-0000000000c_/%'), 2, 'CERT-STORAGE-READ: staff open every certificate copy');
+reset role;
 select * from finish();
 rollback;

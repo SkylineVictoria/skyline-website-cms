@@ -5,6 +5,14 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 
+## 2026-12-23 GOVERNANCE-REGISTERS (migration 20261223050000 + frontend)
+- Owner: "Find more compliance gaps and implement them". Outcome Standards for NVR RTOs 2025 (F2025L00354) Quality Area 4 had no registers:
+  - public.governance_items, kinds risk (Standard 4.3(2)(a): affects, likelihood x consequence 1-5, controls, owner, review date; Review moves it on), conflict_of_interest (4.3(2)(c): person, nothing to declare or how the conflict is managed) and improvement (4.4: source, action, due date; closed only with its result). Items are closed, never deleted; admins only.
+  - Complaints and notices › "Risks, conflicts of interest and improvements" (tabs, add / review / close drawers).
+  - Compliance check: "risk-register" (none recorded or one past review), "conflicts" (a person in control without a declaration this year), "improvement" (none in 12 months or one overdue). All three start red.
+- Lab replay NOT RUN (no Docker). Hosted rolled-back probe 10/10 rules; signed-in check: admin sees / adds and cannot delete, student and agent see nothing and cannot add; guard gaps 0.
+- AVETMISS impact: none. Rules added: GOVERNANCE-REGISTERS (3 fixedRules.ts entries).
+
 ## 2026-12-23 VALIDATION-AND-CURRENCY (migration 20261223040000 + frontend)
 - Owner: "Find more compliance gaps and implement them". Gaps found in the Outcome Standards for NVR RTOs 2025 (F2025L00354):
   - Standard 1.5 assessment validation: public.assessment_validations (course, date, why, what and sample, validators, independence ticks, outcome, changes); refused when no validator is independent of the training's design / delivery (1.5(2)(f)) and a first-cohort validation without an independent validator (1.5(2)(d)). Complaints and notices › Assessment validations lists each active course with its last validation and the 5-year due date.

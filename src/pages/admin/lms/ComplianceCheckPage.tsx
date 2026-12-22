@@ -10,7 +10,8 @@ import { avetmissReport } from "@/pages/admin/lib/officeUse";
 import { natContactProblems } from "@/lib/avetmissNatText";
 import { providerOf, melDay } from "@/lib/annualReports";
 import { fitProperEvidence, type PersonInControl } from "@/lib/annualReportInputs";
-import { complianceItems, validationDue, STATE_ORDER, type ComplianceItem, type CheckState } from "@/lib/complianceCheck";
+import { complianceItems, validationDue, STATE_ORDER, type ComplianceItem, type CheckState, type ComplianceFacts } from "@/lib/complianceCheck";
+type ComplianceFactsGovernance = ComplianceFacts["governance"];
 import { ruleNumber } from "@/lib/businessRules";
 
 type Row = Record<string, unknown>;
@@ -103,6 +104,26 @@ export default function ComplianceCheckPage() {
         const cut = since.toISOString().slice(0, 10);
         trainersNotCurrent = ((tc.data ?? []) as Row[]).filter((t) => !t.last_vet_pd || String(t.last_vet_pd) < cut || !t.last_industry || String(t.last_industry) < cut).length;
       } catch { validationOverdue = null; trainersNotCurrent = null; }
+      // GOVERNANCE-REGISTERS: risks reviewed on time, a yearly declaration per person in control, improvements in the last 12 months.
+      let governance: ComplianceFactsGovernance = null;
+      try {
+        // rule-policy: regulatory governance-registers 2026-12-23 owner (GOVERNANCE-REGISTERS): Outcome Standards 2025 Standards 4.3 / 4.4; source https://www.legislation.gov.au/F2025L00354/asmade/text; no configurable value.
+        const { data: gi, error: ge } = await supabase.from("governance_items").select("kind,status,raised_on,review_due_on,due_on,person_name").limit(5000);
+        if (ge) throw ge;
+        const g = (gi ?? []) as Row[];
+        const yearAgo = new Date(`${today}T00:00:00`); yearAgo.setFullYear(yearAgo.getFullYear() - 1);
+        const ya = yearAgo.toISOString().slice(0, 10);
+        const declared = new Set(g.filter((x) => x.kind === "conflict_of_interest" && String(x.raised_on) >= `${year}-01-01`).map((x) => String(x.person_name ?? "").trim().toLowerCase()));
+        governance = {
+          // rule-policy: regulatory governance-registers 2026-12-23 owner (GOVERNANCE-REGISTERS): Outcome Standards 2025 Standards 4.3 / 4.4; source https://www.legislation.gov.au/F2025L00354/asmade/text; no configurable value.
+          risksOpen: g.filter((x) => x.kind === "risk" && x.status === "open").length,
+          risksOverdue: g.filter((x) => x.kind === "risk" && x.status === "open" && x.review_due_on && String(x.review_due_on) < today).length,
+          declarationsMissing: active.filter((p) => !declared.has(String(p.full_name ?? "").trim().toLowerCase())).length,
+          improvementsThisYear: g.filter((x) => x.kind === "improvement" && String(x.raised_on) >= ya).length,
+          // rule-policy: regulatory governance-registers 2026-12-23 owner (GOVERNANCE-REGISTERS): Outcome Standards 2025 Standards 4.3 / 4.4; source https://www.legislation.gov.au/F2025L00354/asmade/text; no configurable value.
+          improvementsOverdue: g.filter((x) => x.kind === "improvement" && x.status === "open" && x.due_on && String(x.due_on) < today).length,
+        };
+      } catch { governance = null; }
       const [{ data: open }, qiSurveys, ownPolicy, missingPolicies] = await Promise.all([
         supabase.from("compliance_cases").select("kind,due_on").eq("status", "open").lt("due_on", today),
         count(supabase.from("qi_survey_invites").select("id", { count: "exact", head: true }).eq("report_year", year)),
@@ -126,7 +147,7 @@ export default function ComplianceCheckPage() {
         agenciesExpired, commissionBanVerified: rule ? (rule as Row).verification_status === "verified" : null,
         prismsOverdue, certificatesOverdue, under18Coe, avetmissProblems,
         deleteSwitchOn: ruleDel.error ? null : Boolean(ruleDel.data), casesOverdue, qiSurveys,
-        contactMissing, oshcShort, emergencyMissing, contactOfficer, validationOverdue, trainersNotCurrent, currencyMonths,
+        contactMissing, oshcShort, emergencyMissing, contactOfficer, validationOverdue, trainersNotCurrent, currencyMonths, governance,
         // rule-policy: technical privacy-policy 2026-12-22 owner (PRIVACY-POLICY): link to or display of the privacy policy; no configurable value.
         ownPrivacyPolicy: ownPolicy.error ? null : (ownPolicy.count ?? 0) > 0, policiesMissing: missingPolicies.error ? null : missingPolicies.count ?? 0,
       }).sort((a, b) => STATE_ORDER[a.state] - STATE_ORDER[b.state]));

@@ -35,6 +35,8 @@ export interface ComplianceFacts {
   validationOverdue?: number | null;       // active courses never validated, or last validated over 5 years ago
   trainersNotCurrent?: number | null;      // active trainers without both development kinds within hrms.trainer_currency_months
   currencyMonths?: number;
+  // GOVERNANCE-REGISTERS (owner 2026-12-23): Outcome Standards 2025, Standards 4.3 and 4.4
+  governance?: { risksOpen: number; risksOverdue: number; declarationsMissing: number; improvementsThisYear: number; improvementsOverdue: number } | null;
 }
 
 const R = "/admin/lms/compliance-registers";
@@ -124,6 +126,13 @@ export function complianceItems(f: ComplianceFacts): ComplianceItem[] {
       state: f.validationOverdue == null ? "watch" : f.validationOverdue ? "fix" : "ok", detail: f.validationOverdue == null ? "Could not be checked" : f.validationOverdue ? `${plural(f.validationOverdue, "course")} never validated in Skyline, or last validated over 5 years ago` : "Every active course was validated in the last 5 years", go: R, goLabel: "Assessment validations" },
     { id: "trainer-currency", area: "RTO", rule: "Trainers keep current in training and assessment and in their industry", source: "Outcome Standards 2025, Standards 3.2 and 3.3",
       state: f.trainersNotCurrent == null ? "watch" : f.trainersNotCurrent ? "fix" : "ok", detail: f.trainersNotCurrent == null ? "Could not be checked" : f.trainersNotCurrent ? `${plural(f.trainersNotCurrent, "active trainer")} without both a development and an industry-currency activity in ${f.currencyMonths ?? 12} months: add them on the employee page` : `Every active trainer has both within ${f.currencyMonths ?? 12} months`, go: "/admin/staff/employees", goLabel: "Employees" },
+    // rule-policy: regulatory governance-registers 2026-12-23 owner (GOVERNANCE-REGISTERS): Outcome Standards 2025 Standards 4.3 and 4.4; source https://www.legislation.gov.au/F2025L00354/asmade/text; no configurable value.
+    { id: "risk-register", area: "RTO", rule: "Risks to students, staff and SLIT are identified, managed and reviewed", source: "Outcome Standards 2025, Standard 4.3(2)(a)",
+      state: f.governance == null ? "watch" : !f.governance.risksOpen || f.governance.risksOverdue ? "fix" : "ok", detail: f.governance == null ? "Could not be checked" : !f.governance.risksOpen ? "No risks recorded: add SLIT's risks to the risk register" : f.governance.risksOverdue ? `${plural(f.governance.risksOverdue, "risk")} past its review date` : `${plural(f.governance.risksOpen, "open risk")}, all reviewed on time`, go: R, goLabel: "Risks" },
+    { id: "conflicts", area: "RTO", rule: "Conflicts of interest are identified, managed and disclosed", source: "Outcome Standards 2025, Standard 4.3(2)(c)",
+      state: f.governance == null ? "watch" : f.governance.declarationsMissing ? "fix" : "ok", detail: f.governance == null ? "Could not be checked" : f.governance.declarationsMissing ? `${plural(f.governance.declarationsMissing, "person in control", "people in control")} without a conflict of interest declaration this year` : "Every person in control has declared this year", go: R, goLabel: "Conflicts of interest" },
+    { id: "improvement", area: "RTO", rule: "Monitoring and feedback lead to recorded improvements", source: "Outcome Standards 2025, Standard 4.4",
+      state: f.governance == null ? "watch" : !f.governance.improvementsThisYear || f.governance.improvementsOverdue ? "fix" : "ok", detail: f.governance == null ? "Could not be checked" : !f.governance.improvementsThisYear ? "No improvement raised in the last 12 months: record what feedback and monitoring changed" : f.governance.improvementsOverdue ? `${plural(f.governance.improvementsOverdue, "improvement")} past its due date` : `${plural(f.governance.improvementsThisYear, "improvement")} raised in the last 12 months, none overdue`, go: R, goLabel: "Improvements" },
     { id: "avetmiss-81", area: "Reporting", rule: "AVETMISS release 8.1 for training from 1 January 2027", source: "NCVER AVETMISS 8.1",
       state: "todo", detail: "Builder is still release 8.0; to be finished before the first 2027 export", go: "/admin/lms/avetmiss-reports", goLabel: "AVETMISS reports" },
     // PRIVACY-REGISTERS + PRIVACY-POLICY: the general laws every Australian CRM is under (Privacy Act 1988, Spam Act 2003).

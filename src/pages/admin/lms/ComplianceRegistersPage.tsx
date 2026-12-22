@@ -10,6 +10,7 @@ import Drawer from "@/components/ui/Drawer";
 import DatePicker from "@/components/ui/DatePicker";
 import { melDay } from "@/lib/annualReports";
 import AssessmentValidationsCard from "./AssessmentValidationsCard";
+import GovernanceRegistersCard from "./GovernanceRegistersCard";
 
 type Kind = "complaint" | "appeal" | "transfer_release" | "intervention" | "provider_notice" | "data_breach" | "privacy_request" | "critical_incident";
 interface Case {
@@ -100,6 +101,7 @@ export default function ComplianceRegistersPage() {
     {adding ? <AddCase kind={kind} spec={spec} today={today} onClose={() => setAdding(false)} onSaved={() => { setAdding(false); void load(); }} /> : null}
     {deciding ? <Decide c={deciding} spec={spec} today={today} onClose={() => setDeciding(null)} onSaved={() => { setDeciding(null); void load(); }} /> : null}
     <AssessmentValidationsCard />
+    <GovernanceRegistersCard />
   </div>;
 }
 

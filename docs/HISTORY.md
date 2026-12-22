@@ -4,6 +4,17 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-22 PUBLIC-FUNCTION-HARDENING (migration 20261223100000 applied on hosted after a rolled-back probe; new function booking-guest; frontend)
+- Owner (PRISMS-SECURITY message 3 item 4): "The 6 weaker functions, approved as proposed."
+- certificate_verify: by number (with the family name) answers only valid / revoked, the number and the issuer; the name and qualification need the 12-character code.
+- Bookings: a guest books through the new booking-guest function (Turnstile human check, EF_CAPTCHA_SECRET_KEY) and confirms from the email within 30 minutes (status pending, the time held, the host told only once confirmed; booking_confirm); a guest straight to booking_create is refused. Booking links stop working on cancellation or 30 days after the meeting.
+- portal_invitation_link_confirm: only service_role (portal-invite-activate); an accepted invitation answers already used without the email.
+- QI survey links: stored only as a fingerprint (link = HMAC of the id, key in qi_survey_link_key; Annual reporting copies them through qi_survey_links); links sent before keep working (legacy_token_hash); every link closes on 30 June of the year after the reporting year.
+- edge_function_error_report: a signed-out reporter is counted by cf-connecting-ip, else the last X-Forwarded-For hop.
+- Tests: phase2_authorization_red.sql 26 PUBLIC-FUNCTION-HARDENING cases (plan 574); test:staff-registration booking-guest case.
+- Note: guests see the Turnstile check on /book; it works on production only once the site key allows the production hostname (owner item, Turnstile error 400020).
+- Rules: fixedRules.ts PUBLIC-FUNCTION-HARDENING (4 entries). rules-register: PUBLIC-FUNCTION-HARDENING
+
 ## 2026-12-22 STATEMENT-UNITS (migration 20261223090000 applied on hosted after a rolled-back probe + frontend)
 - Owner: "yes, build it": choose which achieved units go on a Statement of Attainment, and a new statement no longer needs the old one revoked.
 - course_completion_issue takes p_units (left out = every achieved unit); the one-current index covers certificates only; the same units twice are refused. The live screen keeps working between the migration and the frontend.

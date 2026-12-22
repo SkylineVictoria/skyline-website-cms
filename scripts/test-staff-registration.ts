@@ -6144,3 +6144,28 @@ test("STATEMENT-UNITS: a statement lists the chosen units; earlier statements st
   const mig = read("supabase/migrations/20261223090000_statement_units.sql");
   assert.match(mig, /where revoked_at is null and kind = 'certificate'/, "still one current certificate");
 });
+
+// PUBLIC-FUNCTION-HARDENING (owner 2026-12-22): a guest booking runs the human check first and never returns the emailed link.
+const guest = await load.import<typeof import("../supabase/functions/booking-guest/core.ts")>("../supabase/functions/booking-guest/core.ts");
+test("booking-guest: the human check comes first, the link is never returned", async () => {
+  const calls: string[] = [];
+  const deps = (result: { data: unknown; error: { message?: string; code?: string } | null }) => ({
+    captcha: captchaLib.createMockCaptchaVerifier(),
+    rpc: async (name: string) => { calls.push(name); return result; },
+  });
+  const body = { handle: "zz-host", type: "chat", start: "2027-01-05T00:00:00Z", name: "Zz Guest", email: "zz@blackhole.postmarkapp.com", captcha: "mock-ok" };
+  const ok = await guest.handleGuestBooking(body, "203.0.113.7", deps({ data: { id: "b1", status: "pending", token: "secret" }, error: null }));
+  assert.equal(ok.status, 200);
+  assert.deepEqual(ok.body, { ok: true, booking: { id: "b1", status: "pending" } }, "the link (token) is stripped");
+  const noCheck = await guest.handleGuestBooking({ ...body, captcha: "" }, null, deps({ data: {}, error: null }));
+  assert.equal(noCheck.status, 400);
+  assert.match(String(noCheck.body.error), /not a robot/);
+  assert.deepEqual(calls, ["booking_create"], "no booking is attempted without a passed check");
+  const taken = await guest.handleGuestBooking(body, null, deps({ data: null, error: { code: "23514", message: "That time was just taken or is no longer offered. Please choose another." } }));
+  assert.equal(taken.body.error, "That time was just taken or is no longer offered. Please choose another.", "the database's own message is shown");
+  const odd = await guest.handleGuestBooking(body, null, deps({ data: null, error: { code: "XX000", message: "internal detail" } }));
+  assert.equal(odd.status, 500);
+  assert.doesNotMatch(String(odd.body.error), /internal detail/, "an unexpected error stays generic");
+  const down = await guest.handleGuestBooking(body, null, { captcha: { id: "unconfigured", verify: () => Promise.resolve({ ok: false, reason: "unavailable" }) }, rpc: deps({ data: {}, error: null }).rpc });
+  assert.equal(down.status, 503);
+});

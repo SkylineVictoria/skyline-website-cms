@@ -3,7 +3,7 @@
 begin;
 -- Hosted guard: test suites run on a local stack only (set skyline.allow_hosted = on in the session to override; see scripts/lab/hosted-guard.mjs).
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project (xcpydisstlvtvcsqnjob); set skyline.allow_hosted = on to override.'; end if; end $hosted_guard$;
-select plan(548);
+select plan(574);
 -- Backend-driven admin navigation: grants, protection and fail-closed reads.
 select is(has_table_privilege('anon','public.admin_menu_items','select'),false,'menu is not public');
 select is(has_table_privilege('authenticated','public.admin_menu_items','insert'),false,'browser cannot insert menu');
@@ -1043,6 +1043,7 @@ select is(
     ('public.backup_rule_on(jsonb)'),
     ('public.batch_pick(text, uuid)'),
     ('public.booking_cancel(text, uuid, text)'),
+    ('public.booking_confirm(text)'),
     ('public.booking_create(text, text, timestamp with time zone, text, text, text, text, text)'),
     ('public.booking_initial_hours()'),
     ('public.booking_manage(text)'),
@@ -1147,7 +1148,6 @@ select is(
     ('public.portal_can_access_application(uuid)'),
     ('public.portal_condition_met(jsonb, jsonb)'),
     ('public.portal_identity()'),
-    ('public.portal_invitation_link_confirm(text)'),
     ('public.portal_is_agency_admin()'),
     ('public.portal_is_agency_member()'),
     ('public.portal_is_agent()'),
@@ -1369,5 +1369,115 @@ select pg_temp.siu_pg();
 select is((select count(*)::int from unnest(array['public.batch_is_soft(uuid)', 'public.class_session_soft_x(uuid, uuid, text, date)', 'public.course_break_day(text, date)', 'public.course_fee_gst_cents(text, uuid)', 'public.course_fee_total_cents(text, uuid)', 'public.course_join_options_intake(text)', 'public.course_master_locked(text)', 'public.course_master_plan_end(text)', 'public.course_master_starts(uuid)', 'public.course_prereq_source_needed(text)', 'public.course_prereq_source_ready(text)', 'public.course_prereq_voe_available(text)', 'public.course_prereq_voe_source(text)', 'public.course_scope_ended(text)', 'public.course_scope_message(text)', 'public.email_brand(uuid)', 'public.intake_group_can_send(uuid)', 'public.intake_group_nickname(uuid)', 'public.intake_group_title(uuid)', 'public.intake_is_soft(uuid)', 'public.room_free_x(uuid, date, time without time zone, time without time zone)', 'public.tenant_role_permission(uuid, text, text)', 'public.unit_block_has_students(uuid)']::text[]) f
   where has_function_privilege('authenticated', f::regprocedure, 'execute') or has_function_privilege('anon', f::regprocedure, 'execute')), 0,
   'ANON-FUNCTION-CLOSE-23: the 23 internal functions are closed to signed-out and signed-in callers');
+-- PUBLIC-FUNCTION-HARDENING (owner 2026-12-22, "The 6 weaker functions, approved as proposed"): certificate check by number answers
+-- only valid / revoked; guest bookings need the human check (booking-guest) and the emailed confirmation; booking links expire; a used
+-- invitation link shows no email and only the function opens it; survey links are fingerprints that close with the survey; the error
+-- report counts a signed-out reporter by the address Cloudflare saw.
+reset role;
+insert into auth.users(id,email) values ('9f500000-0000-4000-8000-000000000001','zz-hard-host@blackhole.postmarkapp.com');
+set local session_replication_role = replica;
+insert into public.course_completions (enrolment_id, student_id, course_id, kind, certificate_no, student_name, course_code, course_name, units, issued_at)
+values (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), 'certificate', 'ZZHARD-1', 'Zz Hard Person', 'ZZ002', 'Zz hard course', '[]', now());
+insert into public.booking_hosts (user_id, handle, display_name, email, timezone) values ('9f500000-0000-4000-8000-000000000001', 'zz-hard-host', 'Zz Hard Host', 'zz-hard-host@blackhole.postmarkapp.com', 'UTC');
+set local session_replication_role = origin;
+insert into public.booking_availability (user_id, weekday, start_time, end_time) select '9f500000-0000-4000-8000-000000000001', d, '00:00', '23:30' from generate_series(0, 6) d;
+insert into public.booking_types (id, user_id, slug, name, duration_min, location_kind, min_notice_hours, max_days_ahead)
+values ('9f500000-0000-4000-8000-000000000002', '9f500000-0000-4000-8000-000000000001', 'chat', 'Zz chat', 30, 'phone', 0, 30);
+create temp table pfh_slot on commit drop as select s from public.booking_free_slots((select t from public.booking_types t where t.id = '9f500000-0000-4000-8000-000000000002'),
+  (select h from public.booking_hosts h where h.user_id = '9f500000-0000-4000-8000-000000000001'), current_date + 2, current_date + 2) s order by s limit 1;
+grant select on pfh_slot to public;
+create temp table pfh_res (k text primary key, v jsonb) on commit drop;
+grant all on pfh_res to public;
+
+set local role anon;
+select is(public.certificate_verify(p_number := 'ZZHARD-1', p_family_name := 'person')->>'status', 'valid', 'PUBLIC-FUNCTION-HARDENING: a certificate number with the family name answers valid');
+select ok(not (public.certificate_verify(p_number := 'ZZHARD-1', p_family_name := 'person') ?| array['holder', 'courseName', 'courseCode', 'verifyCode', 'issuedAt']),
+  'PUBLIC-FUNCTION-HARDENING: by number, the holder, qualification, code and date are not shown');
+reset role;
+select is((select public.certificate_verify(p_code := (select verify_code from public.course_completions where certificate_no = 'ZZHARD-1'))->>'holder'), 'Zz Hard Person',
+  'PUBLIC-FUNCTION-HARDENING: with the 12-character code the holder and qualification are shown');
+
+-- Bookings: a guest straight to the database is refused; through the function (service role) the booking waits for the email.
+set local role anon;
+select throws_ok($$ select public.booking_create('zz-hard-host', 'chat', (select s from pfh_slot), 'Zz Guest', 'zz-guest@blackhole.postmarkapp.com') $$, '42501', null,
+  'PUBLIC-FUNCTION-HARDENING: a guest cannot book without the human check');
+reset role;
+select set_config('request.jwt.claims', '{"role":"service_role"}', true);
+set local role service_role;
+insert into pfh_res select 'pending', public.booking_create('zz-hard-host', 'chat', (select s from pfh_slot), 'Zz Guest', 'zz-guest@blackhole.postmarkapp.com');
+reset role;
+select set_config('request.jwt.claims', '', true);
+select is((select v->>'status' || '|' || (v ? 'token')::text || '|' || (v->>'confirmBy' is not null)::text from pfh_res where k = 'pending'), 'pending|false|true',
+  'PUBLIC-FUNCTION-HARDENING: a guest booking waits for the emailed confirmation and returns no link');
+select is((select count(*)::int from public.notification_deliveries d join public.bookings b on b.id = d.booking_id where b.id = (select (v->>'id')::uuid from pfh_res where k = 'pending')
+  and lower(d.recipient_email) = 'zz-hard-host@blackhole.postmarkapp.com'), 0, 'PUBLIC-FUNCTION-HARDENING: the host hears nothing until the guest confirms');
+select ok(not exists (select 1 from public.booking_free_slots((select t from public.booking_types t where t.id = '9f500000-0000-4000-8000-000000000002'),
+  (select h from public.booking_hosts h where h.user_id = '9f500000-0000-4000-8000-000000000001'), current_date + 2, current_date + 2) s where s = (select s from pfh_slot)),
+  'PUBLIC-FUNCTION-HARDENING: the time stays held while the guest confirms');
+update public.bookings set token_hash = encode(sha256(convert_to('zz-hard-token-1', 'UTF8')), 'hex') where id = (select (v->>'id')::uuid from pfh_res where k = 'pending');
+set local role anon;
+select is(public.booking_confirm('zz-hard-token-1')->>'status', 'confirmed', 'PUBLIC-FUNCTION-HARDENING: the emailed link confirms the booking');
+reset role;
+select ok((select count(*) from public.notification_deliveries d where d.booking_id = (select (v->>'id')::uuid from pfh_res where k = 'pending')
+  and lower(d.recipient_email) = 'zz-hard-host@blackhole.postmarkapp.com') >= 1, 'PUBLIC-FUNCTION-HARDENING: once confirmed, the host is told');
+set local role anon;
+select is(public.booking_cancel('zz-hard-token-1')->>'status', 'cancelled', 'PUBLIC-FUNCTION-HARDENING: the link cancels the booking');
+select throws_ok($$ select public.booking_manage('zz-hard-token-1') $$, 'P0002', null, 'PUBLIC-FUNCTION-HARDENING: the link stops working once the booking is cancelled');
+reset role;
+-- A meeting 31 days ago and one 29 days ago; an unconfirmed booking past its confirmation time.
+insert into public.bookings (type_id, host_user, starts_at, ends_at, booker_name, booker_email, type_name, token_hash) values
+ ('9f500000-0000-4000-8000-000000000002', '9f500000-0000-4000-8000-000000000001', now() - interval '31 days', now() - interval '31 days' + interval '30 minutes', 'Zz Old', 'zz-old@blackhole.postmarkapp.com', 'Zz chat', encode(sha256(convert_to('zz-hard-old', 'UTF8')), 'hex')),
+ ('9f500000-0000-4000-8000-000000000002', '9f500000-0000-4000-8000-000000000001', now() - interval '29 days', now() - interval '29 days' + interval '30 minutes', 'Zz Recent', 'zz-recent@blackhole.postmarkapp.com', 'Zz chat', encode(sha256(convert_to('zz-hard-recent', 'UTF8')), 'hex'));
+insert into public.bookings (type_id, host_user, starts_at, ends_at, booker_name, booker_email, type_name, token_hash, status, confirm_by) values
+ ('9f500000-0000-4000-8000-000000000002', '9f500000-0000-4000-8000-000000000001', (select s from pfh_slot) + interval '1 hour', (select s from pfh_slot) + interval '90 minutes', 'Zz Late', 'zz-late@blackhole.postmarkapp.com', 'Zz chat',
+  encode(sha256(convert_to('zz-hard-late', 'UTF8')), 'hex'), 'pending', now() - interval '1 minute');
+set local role anon;
+select throws_ok($$ select public.booking_manage('zz-hard-old') $$, 'P0002', null, 'PUBLIC-FUNCTION-HARDENING: a booking link stops working 30 days after the meeting');
+select is(public.booking_manage('zz-hard-recent')->>'bookerName', 'Zz Recent', 'PUBLIC-FUNCTION-HARDENING: ...and still works 29 days after it');
+select throws_ok($$ select public.booking_confirm('zz-hard-late') $$, '23514', 'This booking was not confirmed in time, so the time was released. Please book again.',
+  'PUBLIC-FUNCTION-HARDENING: a booking not confirmed within 30 minutes cannot be confirmed');
+reset role;
+select ok(exists (select 1 from public.booking_free_slots((select t from public.booking_types t where t.id = '9f500000-0000-4000-8000-000000000002'),
+  (select h from public.booking_hosts h where h.user_id = '9f500000-0000-4000-8000-000000000001'), current_date + 2, current_date + 2) s where s = (select s from pfh_slot) + interval '1 hour'),
+  'PUBLIC-FUNCTION-HARDENING: ...and its time is free again');
+
+-- Invitation links: only the activation function opens them.
+select ok(not has_function_privilege('anon', 'public.portal_invitation_link_confirm(text)', 'execute') and not has_function_privilege('authenticated', 'public.portal_invitation_link_confirm(text)', 'execute')
+  and has_function_privilege('service_role', 'public.portal_invitation_link_confirm(text)', 'execute'), 'PUBLIC-FUNCTION-HARDENING: only the activation function opens an invitation link');
+
+-- Survey links.
+insert into public.qi_survey_invites (report_year, kind, employer_name) values (extract(year from now())::int, 'employer', 'Zz Hard Employer'), (2020, 'employer', 'Zz Closed Employer');
+insert into public.qi_survey_invites (report_year, kind, employer_name, legacy_token_hash) values (extract(year from now())::int, 'employer', 'Zz Legacy Employer', encode(sha256(convert_to('zzlegacyzzlegacyzzlegacyzzlegacyzz12', 'UTF8')), 'hex'));
+insert into pfh_res select 'qi', to_jsonb(public.qi_survey_link_token(id)) from public.qi_survey_invites where employer_name = 'Zz Hard Employer';
+insert into pfh_res select 'qi-closed', to_jsonb(public.qi_survey_link_token(id)) from public.qi_survey_invites where employer_name = 'Zz Closed Employer';
+select is((select count(*)::int from public.qi_survey_invites where employer_name like 'Zz % Employer' and token is null and token_hash is not null), 3,
+  'PUBLIC-FUNCTION-HARDENING: survey links are kept only as fingerprints');
+set local role anon;
+select is(public.qi_survey_get((select v #>> '{}' from pfh_res where k = 'qi'))->>'closed', 'false', 'PUBLIC-FUNCTION-HARDENING: a survey link opens its survey');
+select lives_ok($$ select public.qi_survey_submit((select v #>> '{}' from pfh_res where k = 'qi'), '{"q1": 4}') $$, 'PUBLIC-FUNCTION-HARDENING: ...and answers it');
+select is(public.qi_survey_get('zzlegacyzzlegacyzzlegacyzzlegacyzz12')->>'answered', 'false', 'PUBLIC-FUNCTION-HARDENING: a link sent before the change still works');
+select is(public.qi_survey_get((select v #>> '{}' from pfh_res where k = 'qi-closed'))->>'closed', 'true', 'PUBLIC-FUNCTION-HARDENING: a survey link after 30 June of the next year says closed');
+select throws_ok($$ select public.qi_survey_submit((select v #>> '{}' from pfh_res where k = 'qi-closed'), '{"q1": 4}') $$, '23514', 'This survey has closed. Thank you.',
+  'PUBLIC-FUNCTION-HARDENING: ...and takes no answers');
+select ok(public.qi_survey_get('0123456789abcdef0123456789abcdef0123') is null, 'PUBLIC-FUNCTION-HARDENING: a made-up survey link finds nothing');
+select ok(not has_function_privilege('anon', 'public.qi_survey_links(integer, text)', 'execute'), 'PUBLIC-FUNCTION-HARDENING: the public cannot list survey links');
+reset role;
+
+-- Error reports: a signed-out reporter is the address Cloudflare saw, else the last proxy hop.
+select set_config('request.headers', '{"cf-connecting-ip": "203.0.113.7", "x-forwarded-for": "198.51.100.1, 203.0.113.7"}', true);
+set local role anon;
+select public.edge_function_error_report('booking-guest', 500, 'zz test');
+reset role;
+select is((select reporter from public.edge_function_errors where function_name = 'booking-guest' and error like '%zz test%' order by id desc limit 1),
+  'ip:' || left(encode(extensions.hmac(convert_to('203.0.113.7', 'UTF8'), (select salt from public.edge_function_error_salt), 'sha256'), 'hex'), 40),
+  'PUBLIC-FUNCTION-HARDENING: a signed-out error report is counted by the address Cloudflare saw');
+select set_config('request.headers', '{"x-forwarded-for": "198.51.100.1, 192.0.2.9"}', true);
+set local role anon;
+select public.edge_function_error_report('booking-guest', 502, 'zz test two');
+reset role;
+select is((select reporter from public.edge_function_errors where function_name = 'booking-guest' and status = 502 order by id desc limit 1),
+  'ip:' || left(encode(extensions.hmac(convert_to('192.0.2.9', 'UTF8'), (select salt from public.edge_function_error_salt), 'sha256'), 'hex'), 40),
+  'PUBLIC-FUNCTION-HARDENING: ...else by the last proxy hop, never the first address the caller sent');
+select set_config('request.headers', '', true);
 select * from finish();
 rollback;

@@ -14,6 +14,7 @@ repeats of the same entry were kept once. New entries go at the top, under today
 - Tests: phase2_authorization_red.sql 26 PUBLIC-FUNCTION-HARDENING cases (plan 574); test:staff-registration booking-guest case.
 - Note: guests see the Turnstile check on /book; it works on production only once the site key allows the production hostname (owner item, Turnstile error 400020).
 - Rules: fixedRules.ts PUBLIC-FUNCTION-HARDENING (4 entries). rules-register: PUBLIC-FUNCTION-HARDENING
+- CI: "SLIT Business Rules" failed on the commit B pushes d0bdf782 (PLAN-LAST-INSTALMENT) and 361b563d (this release): each commit B added screen classifications while the rule entries were in commit A, and the check was run against the whole release instead of each push. The rules are recorded (fixedRules.ts PLAN-LAST-INSTALMENT, PUBLIC-FUNCTION-HARDENING); from now on the check runs against the previous push for every push.
 
 ## 2026-12-22 STATEMENT-UNITS (migration 20261223090000 applied on hosted after a rolled-back probe + frontend)
 - Owner: "yes, build it": choose which achieved units go on a Statement of Attainment, and a new statement no longer needs the old one revoked.

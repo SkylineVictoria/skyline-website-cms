@@ -3954,6 +3954,25 @@ test("templates: the sanitiser keeps the formatting and drops everything unsafe"
   assert.ok(!tpl.renderMessage({ subject: "s", bodyHtml: "<p>Hi</p><script>bad()</script>" }, {}).html.includes("script"));
 });
 
+test("SIGN-INSIDE-CONTRACT: a contract gets an Initials box on every page and a signing panel; signing stamps them and needs initials", async () => {
+  const { PDFDocument } = await import("pdf-lib");
+  const html = "<p>Dear Asha,</p>" + Array.from({ length: 60 }, (_, i) => `<p>${i + 1}. A clause of the contract that takes a full line or two of text on the page so the letter runs over several pages.</p>`).join("");
+  const made = await letterLib.buildLetterPdf({ title: "Trainer Offer and Contract", html, footer: "Skyline Institute of Technology", signBoxes: { heading: "Accepted and signed", note: "I have read every page." } });
+  assert.ok(made.pages >= 2, "the test contract runs over several pages");
+  const layout = letterLib.readSignLayout((await PDFDocument.load(made.bytes)).getKeywords());
+  assert.ok(layout, "the box positions are kept in the PDF");
+  assert.equal(layout!.initials.length, made.pages, "one Initials box per page");
+  assert.equal(layout!.sign?.page, made.pages - 1, "the signing panel is on the last page");
+  const sig = { signerName: "Asha Patel", signedAt: "2026-12-22T00:00:00Z", ip: null, userAgent: null, consent: offerPdf.OFFER_CONSENT, offerFilename: "offer.pdf", offerSha256: "a".repeat(64) };
+  await assert.rejects(() => offerPdf.stampSignedOffer(made.bytes, sig), (e: Error) => e.message === offerPdf.OFFER_INITIALS_REQUIRED);
+  const signed = await PDFDocument.load(await offerPdf.stampSignedOffer(made.bytes, { ...sig, initials: "AP" }));
+  assert.equal(signed.getPageCount(), made.pages + 1, "the signature page is still added after the contract");
+  // A letter made without boxes signs as before, without initials.
+  const plain = await letterLib.buildLetterPdf({ title: "Offer", html: "<p>Dear Asha,</p>", footer: "Skyline" });
+  assert.equal(letterLib.readSignLayout((await PDFDocument.load(plain.bytes)).getKeywords()), null);
+  assert.equal((await PDFDocument.load(await offerPdf.stampSignedOffer(plain.bytes, sig))).getPageCount(), plain.pages + 1);
+});
+
 test("offer letter PDF: made from the filled-in template, loadable, signable, and it refuses an empty or endless letter", async () => {
   const html = tpl.renderMessage({ subject: "Offer of employment", bodyHtml: "<h2>Offer: {{position}}</h2><p>Dear {{first_name}}, “welcome” — 日本</p><ul><li>Start: {{start_date}}</li><li>Pay: <strong>{{pay_rate}}</strong> {{pay_basis}}</li></ul><p style=\"text-align:center\"><em>Yours</em> <u>sincerely</u></p>" },
     tpl.templateValues(PERSON)).html;
@@ -5238,10 +5257,10 @@ test("Offer signatures (2026-11-24): CEO signature and date under the closing li
   assert.ok(read("supabase/functions/staff-admin/index.ts").includes("signature: await signatorySignature(service, signatory)"));
   assert.ok(read("supabase/functions/_shared/letterhead.ts").includes("export async function signatorySignature("));
   const onboarding = read("supabase/functions/staff-onboarding/core.ts");
-  assert.ok(onboarding.includes("const image = drawnSignature(req.fields.signature);") && onboarding.includes("offerSha256: file.sha256, image });"));
+  assert.ok(onboarding.includes("const image = drawnSignature(req.fields.signature);") && onboarding.includes("offerSha256: file.sha256, image, initials: initials || null });"));
   assert.ok(read("supabase/functions/_shared/offer-pdf.ts").includes('label: "Employee signature"'));
   assert.ok(read("src/pages/staff/StaffOnboardingPage.tsx").includes('<SignatureInput name={signName} testId="staff-signature" onChange={(v) => setSignImage(v?.png ?? null)} />')); // SIGN-DRAW-OR-TYPE 2026-12-18: typed or drawn
-  assert.ok(read("src/pages/staff/components/OfferPanel.tsx").includes("api.sign(name.trim(), signature)"));
+  assert.ok(read("src/pages/staff/components/OfferPanel.tsx").includes("api.sign(name.trim(), signature, initialsState.needed ? initialsState.initials : null)"));
   assert.ok(read("supabase/migrations/20261125003517_offer_signatory_ceo.sql").includes("('hrms.offer_signatory_name', 'Hardik Amin')"));
   // The signed copy also goes to the admin who sent the offer and to the signatory (owner: "Admin and hardik all").
   assert.ok(read("supabase/functions/_shared/hr-mail-drain.ts").includes('service.rpc("hr_svc_offer_mail_people", { p_offer: offerId })'));
@@ -5258,7 +5277,7 @@ test("Offer signed last (2026-11-24): Accept and continue opens the wizard; its 
   const panel = read("src/pages/staff/components/OfferPanel.tsx");
   assert.ok(panel.includes('data-testid="offer-accept-continue"') && panel.includes("window.location.assign(`/staff/onboard#t=${link.token}`)"));
   const wizard = read("src/pages/staff/StaffOnboardingPage.tsx");
-  assert.ok(wizard.includes('const signsOffer = view.status === "offer_sent";') && wizard.includes("await myOfferApi.sign(signName.trim(), signImage)") && wizard.includes('"Sign the offer and submit"'));
+  assert.ok(wizard.includes('const signsOffer = view.status === "offer_sent";') && wizard.includes("await myOfferApi.sign(signName.trim(), signImage, initialsState.needed ? initialsState.initials : null)") && wizard.includes('"Sign the offer and submit"'));
   assert.ok(read("src/pages/staff/StaffHomePage.tsx").includes("acceptViaWizard"));
 });
 

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import ContractInitials, { type InitialsState } from "@/components/signing/ContractInitials";
 import LoadingState from "@/components/ui/LoadingState";
 import { Button, Field, TextInput } from "@/pages/admin/components/ui";
 import { formatSignedAt } from "@/lib/signedTime";
@@ -24,6 +25,7 @@ export default function OfferPanel({ api, onInvalid, onSigned, heading = true, a
   const [name, setName] = useState("");
   const [signature, setSignature] = useState<string | null>(null);
   const [agreed, setAgreed] = useState(false);
+  const [initialsState, setInitialsState] = useState<InitialsState>({ needed: false, initials: "", complete: true });
   const [busy, setBusy] = useState(false);
   const [fieldError, setFieldError] = useState<{ name?: string; consent?: string; signature?: string }>({});
   // STAFF-OFFER-FULL-PART-TIME: Accept (sign) or Decline (optional reason, confirmed once).
@@ -55,10 +57,12 @@ export default function OfferPanel({ api, onInvalid, onSigned, heading = true, a
     if (!agreed) problems.consent = "Tick the box to agree.";
     setFieldError(problems);
     if (problems.name || problems.consent || problems.signature) return;
+    // SIGN-INSIDE-CONTRACT: every page initialled first.
+    if (!initialsState.complete) { setError("Initial every page of the contract before you sign."); return; }
     setBusy(true);
     setError("");
     try {
-      const r = await api.sign(name.trim(), signature);
+      const r = await api.sign(name.trim(), signature, initialsState.needed ? initialsState.initials : null);
       setView(r.view);
       loadPdf(r.view);
       onSigned?.(r.view);
@@ -175,6 +179,7 @@ export default function OfferPanel({ api, onInvalid, onSigned, heading = true, a
           <div className="mt-4 text-sm" data-testid="offer-sign-pad">
             <span className="mb-1 block font-medium text-foreground-800">Your signature</span>
             <SignatureInput name={name} testId="offer-signature" onChange={(v) => setSignature(v?.png ?? null)} />
+            {view && !view.offer.signedAt ? <ContractInitials pdfUrl={pdfUrl} name={name} onChange={setInitialsState} testId="offer-initials" /> : null}
             {fieldError.signature ? <p className="mt-1 text-xs text-primary-700" role="alert">{fieldError.signature}</p> : null}
           </div>
           <label className="mt-4 flex cursor-pointer items-start gap-2.5 text-sm text-foreground-800">

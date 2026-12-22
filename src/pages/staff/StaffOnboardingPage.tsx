@@ -1,4 +1,5 @@
 import { sizeAwareQueue } from "@/lib/uploadQueue";
+import ContractInitials, { type InitialsState } from "@/components/signing/ContractInitials";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import { Button } from "@/pages/admin/components/ui";
@@ -306,7 +307,9 @@ function Wizard({ view, token, onChange, onError }: Props) {
   // STAFF-SIGN-FIRST (owner 2026-12-21): with an offer waiting, signing it is the first step.
   const steps = staffWizardSteps(signsOffer);
   const current = steps[Math.min(step, steps.length - 1)];
-  const signReady = Boolean(signName.trim() && signImage && signAgreed);
+  // SIGN-INSIDE-CONTRACT: a contract with initials boxes also needs the initials on every page.
+  const [initialsState, setInitialsState] = useState<InitialsState>({ needed: false, initials: "", complete: true });
+  const signReady = Boolean(signName.trim() && signImage && signAgreed && initialsState.complete);
   const citizen = details.is_australian_citizen;
   const documents = view.documents;
   const problems = useMemo(() => wizardProblems(details, documents, Boolean(view.bank)), [details, documents, view.bank]);
@@ -441,7 +444,7 @@ function Wizard({ view, token, onChange, onError }: Props) {
     // Forwards: every step on the way must be complete (its problems are shown where the person is stopped).
     for (let i = step; i < target; i += 1) {
       const id = steps[i].id;
-      if (id === "sign") { if (!signReady) { setNotice("Type your full name, type or draw your signature and tick the box to sign the offer."); setStep(i); return; } continue; }
+      if (id === "sign") { if (!signReady) { setNotice((initialsState.complete ? "Type your full name, type or draw your signature and tick the box to sign the offer." : "Initial every page of the contract, then type your name, sign and tick the box.")); setStep(i); return; } continue; }
       if (id === "bank" ? !(await saveBank()) : !checkStep(id)) { setStep(i); return; }
     }
     setStep(target);
@@ -449,7 +452,7 @@ function Wizard({ view, token, onChange, onError }: Props) {
 
   const submit = async () => {
     setSubmitError("");
-    if (signsOffer && !signReady) { setNotice("Type your full name, type or draw your signature and tick the box to sign the offer."); setStep(indexOf("sign")); return; }
+    if (signsOffer && !signReady) { setNotice((initialsState.complete ? "Type your full name, type or draw your signature and tick the box to sign the offer." : "Initial every page of the contract, then type your name, sign and tick the box.")); setStep(indexOf("sign")); return; }
     if (needsPassword) { const problem = newPasswordProblem(password, confirmPassword); if (problem) { setSubmitError(problem); return; } }
     if (!(await flush())) return;
     setSubmitting(true);
@@ -466,7 +469,7 @@ function Wizard({ view, token, onChange, onError }: Props) {
       try { window.sessionStorage.removeItem(STEP_KEY); } catch { /* storage unavailable */ }
       if (signsOffer) {
         // The documents are in; now the offer is signed (the server refuses a signature before the documents).
-        try { await myOfferApi.sign(signName.trim(), signImage); }
+        try { await myOfferApi.sign(signName.trim(), signImage, initialsState.needed ? initialsState.initials : null); }
         catch (e) {
           setSubmitError(`Your details and documents were sent, but the offer could not be signed: ${e instanceof Error ? e.message : "please try again"}. Sign it from My HR.`);
           window.setTimeout(() => window.location.assign("/staff"), 4000);
@@ -658,6 +661,7 @@ function Wizard({ view, token, onChange, onError }: Props) {
           {/* // rule-policy: technical staff-sign-first 2026-12-21 owner (STAFF-SIGN-FIRST): the signature form on the first step; layout only, no configurable value. rules-register: none (layout only) */}
           <input value={signName} onChange={(e) => setSignName(e.target.value)} autoComplete="name" maxLength={200} className={WIZARD_INPUT} data-testid="staff-sign-name" />
         </label>
+        <ContractInitials pdfUrl={offerPdf} name={signName} onChange={setInitialsState} testId="staff-initials" />
         <div className="mt-4 max-w-md text-sm" data-testid="staff-sign-pad">
           <span className="mb-1 block font-medium text-foreground-800">Your signature</span>
           <SignatureInput name={signName} testId="staff-signature" onChange={(v) => setSignImage(v?.png ?? null)} />

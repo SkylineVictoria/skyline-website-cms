@@ -5,6 +5,10 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 
+## 2026-12-22 MENU-REPORTS-FIX (frontend)
+- Owner (phone): "Where r reports". The LMS Reports menu group had disappeared since CERT-MENU: it opened Compliance check, one of its own links, and the menu hid any entry that appears as a link (including its own). Now an entry is hidden only when another entry lists it; only Reports was affected.
+- rules-register: none menu placement fix
+
 ## 2026-12-22 CERT-STUDENT-PREVIEW (frontend)
 - Owner (phone screenshot: the preview showed only an "Open" button): "put it with students record as preview cert so I can see cert how it looks"; "Allow me to download temp". Certificate previews are now drawn as page images (they show on phones; a PDF frame does not). Student record: new Certificate tab: a preview of the student's certificate and record of results with their real units and results so far in any design (PREVIEW, no number), or the official copy once issued. Every preview (template editor, issue drawer, design preview, student tab) has Download this PDF.
 - Rules added: CERT-STUDENT-PREVIEW (fixedRules.ts).

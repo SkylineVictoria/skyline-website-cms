@@ -107,8 +107,11 @@ function groupedModules(configured: Entry[], counts: Counts | null = null): Entr
     return { id: `lms-${id}`, icon, route, label, related, badge: badge ? counts?.[badge] : undefined };
   }) : [];
   const workspacesByRoute = new Map(lmsEntries.map((entry) => [entry.route, entry]));
-  const nestedRoutes = new Set(lmsEntries.flatMap((entry) => entry.related?.map((link) => link.route) ?? []));
-  const lmsGroups: Entry[] = lmsEntries.filter((entry) => !nestedRoutes.has(entry.route)).map((entry) => ({
+  // MENU-REPORTS-FIX (owner 2026-12-22: "Where r reports"): an entry is nested only under ANOTHER entry; a group that opens one of its own
+  // links (Reports opens Compliance check) stays in the menu (it hid itself before).
+  // rule-policy: technical menu-reports-fix 2026-12-22 owner (MENU-REPORTS-FIX): menu placement only; no configurable value.
+  const nestedIn = (entry: Entry) => lmsEntries.some((other) => other !== entry && (other.related ?? []).some((link) => link.route === entry.route));
+  const lmsGroups: Entry[] = lmsEntries.filter((entry) => !nestedIn(entry)).map((entry) => ({
     ...entry,
     related: entry.related?.map((link) => workspacesByRoute.get(link.route) ?? link),
   }));

@@ -74,10 +74,10 @@ export default function BackupsPage() {
       } else if (pending.kind === "retention") {
         const out = await callFunction({ action: "retention_check", reason: reason.trim() }) as { recoverable: boolean; where: string | null; copiedOk: boolean };
         // rule-policy: security sharepoint-backup-space 2026-12-22 owner (SHAREPOINT-BACKUP-SPACE): backup site space, full-site stop and retention check; rules in fixedRules (SHAREPOINT-BACKUP-SPACE)
-        setMessage(out.recoverable ? "Retention check passed: the sample file Skyline deleted is kept by the retention policy (Preservation Hold Library)."
-          : out.where === "recycle-bin" ? "Retention check: the deleted sample is in the site's recycle bin (recoverable for 93 days) but NOT yet protected by a retention policy. Finish the retention policy (it can take up to 7 days to apply)."
+        setMessage(out.where === "hold" ? "Recovery check passed: the sample file Skyline deleted is kept by a retention policy (Preservation Hold Library)."
+          : out.where === "recycle-bin" ? "Recovery check passed: the sample file Skyline deleted is in the site's recycle bin and can be recovered for up to 93 days."
           // rule-policy: security sharepoint-backup-app 2026-12-22 owner (SHAREPOINT-BACKUP-APP): real-site sample test and the backup app; rules in fixedRules (SHAREPOINT-BACKUP-APP, SHAREPOINT-BACKUP-SPACE)
-          : "Retention check: the sample file Skyline deleted is NOT recoverable yet. Ask SLIT's Microsoft 365 admin to finish the retention policy (it can take up to 7 days to apply).");
+          : "Recovery check: the sample file Skyline deleted was NOT found in the site's recycle bin. Ask SLIT's Microsoft 365 admin to check the site's recycle bin is switched on.");
       } else if (pending.kind === "sampleDelete") {
         await callFunction({ action: "sample_remove", itemId: pending.row.id, reason: reason.trim() });
         setMessage("The sample original was deleted. Back up now (or wait for the next run) so it shows as gone, then restore it.");
@@ -188,10 +188,10 @@ export default function BackupsPage() {
     <section className="rounded-lg border border-background-200 bg-white p-4 text-sm space-y-2" data-testid="backup-retention">
       <h2 className="font-semibold">Protection against deletion</h2>
       {/* // rule-policy: security sharepoint-backup-space 2026-12-22 owner (SHAREPOINT-BACKUP-SPACE): backup site space, full-site stop and retention check; rules in fixedRules (SHAREPOINT-BACKUP-SPACE) */}
-      <p>SLIT's retention policy on the site keeps every file, even one deleted with Skyline's own access. The check writes a sample file (no personal data), deletes it with Skyline's access and looks for it in the site's Preservation Hold Library.</p>
-      <p>{data.retentionCheck ? <>Last check {when(data.retentionCheck.at)}: {data.retentionCheck.recoverable ? <span className="font-semibold text-green-800">the deleted sample is kept by the retention policy</span> : data.retentionCheck.where === "recycle-bin" ? <span className="font-semibold text-amber-800">the deleted sample is only in the recycle bin (93 days); not yet protected by a retention policy</span> : <span className="font-semibold text-red-800">the deleted sample is NOT recoverable</span>}{data.retentionCheck.lab ? " (lab)" : ""}.</> : "Not checked yet."}</p>
+      <p>A file deleted on the backup site, even with Skyline's own access, stays in the site's recycle bin and can be recovered for up to 93 days; after that it is gone for good. SLIT uses no retention policy for now. The check writes a sample file (no personal data), deletes it with Skyline's access and looks for it in the recycle bin.</p>
+      <p>{data.retentionCheck ? <>Last check {when(data.retentionCheck.at)}: {data.retentionCheck.where === "hold" ? <span className="font-semibold text-green-800">the deleted sample is kept by a retention policy</span> : data.retentionCheck.where === "recycle-bin" ? <span className="font-semibold text-green-800">the deleted sample is in the recycle bin, recoverable for up to 93 days</span> : <span className="font-semibold text-red-800">the deleted sample is NOT recoverable</span>}{data.retentionCheck.lab ? " (lab)" : ""}.</> : "Not checked yet."}</p>
       <div className="flex flex-wrap gap-2">
-        <button type="button" disabled={busy || !s.siteConnected} title={s.siteConnected ? undefined : "Check the connection to the site first"} className="rounded border border-background-300 px-3 py-2 disabled:opacity-50" onClick={() => open({ kind: "retention" })} data-testid="backup-retention-check">Run the retention check</button>
+        <button type="button" disabled={busy || !s.siteConnected} title={s.siteConnected ? undefined : "Check the connection to the site first"} className="rounded border border-background-300 px-3 py-2 disabled:opacity-50" onClick={() => open({ kind: "retention" })} data-testid="backup-retention-check">Run the recovery check</button>
         <button type="button" disabled={busy || !s.siteConnected} title={s.siteConnected ? undefined : "Check the connection to the site first"} className="rounded border border-background-300 px-3 py-2 disabled:opacity-50" onClick={() => void sampleTest("isolation_check")} data-testid="backup-isolation-check">Check that Skyline_ERP cannot open the site</button>
         {s.mode === "samples" ? <button type="button" disabled={busy} className="rounded border border-background-300 px-3 py-2 disabled:opacity-50" onClick={() => void sampleTest("samples_make")} data-testid="backup-samples-make">Create sample files</button> : null}
       </div>
@@ -282,7 +282,7 @@ export default function BackupsPage() {
         <ul className="mt-2 space-y-1">{data.restores.map((r, i) => <li key={i}>{when(r.at)}: {r.kind} of <code className="text-xs">{r.targetPath}</code> by {r.by ?? "an admin"}: {r.result} ({r.reason})</li>)}</ul></> : null}
     </section>
 
-    {pending ? <Drawer title={pending.kind === "settings" ? pending.title : pending.kind === "retention" ? "Retention check" : pending.kind === "sampleDelete" ? "Delete a sample original" : pending.kind === "full" ? "Full restore" : pending.action === "restore" ? "Restore one file" : "Download one backup copy"} width="narrow" onClose={() => setPending(null)} testId="backup-drawer"
+    {pending ? <Drawer title={pending.kind === "settings" ? pending.title : pending.kind === "retention" ? "Recovery check" : pending.kind === "sampleDelete" ? "Delete a sample original" : pending.kind === "full" ? "Full restore" : pending.action === "restore" ? "Restore one file" : "Download one backup copy"} width="narrow" onClose={() => setPending(null)} testId="backup-drawer"
       actions={<button type="button" disabled={busy || reason.trim().length < 5} onClick={() => void confirm()} className="rounded bg-primary-600 px-3 py-1.5 font-semibold text-white disabled:opacity-50" data-testid="backup-confirm">{busy ? "Working…" : "Confirm"}</button>}>
       <div className="space-y-3 text-sm">
         <p>{pending.kind === "settings" ? pending.text : pending.kind === "sampleDelete"

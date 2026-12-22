@@ -25,7 +25,10 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- permanent pay link; split (first part, in effect once received), pay link first part or more, reminders, the Issue CoE / VoE gate and override, the
 -- same rows on the Qualification, withdrawn before the CoE: unpaid cancelled and a 05D refund request.
 -- INITIAL-FEES part 2 (owner 11 Dec, section 8b): library fees invoiced at once, custom fees after the RTO Manager or CEO, Pay now, reminders (3 days, 24 h, 3 overdue, then a staff task), the three fee sections and dues.
-select plan(596);
+-- PLAN-LAST-INSTALMENT (owner 2026-12-22, 20261223080000; replaces PLAN-QUAL-END's approvals): the last tuition instalment is due by the course end less
+-- 7 days (Business Rules); the course end = the latest extended CoE / VoE, else the end saved on the plan at first Confirm plan, else the Qualification's;
+-- the two ways to fit the dates (spread / fewer, the total to the cent), the induction draft spread, extensions, corrections, timetable moves, direct changes.
+select plan(629);
 create function pg_temp.fx_usi_valid() returns trigger language plpgsql as $fx$ begin
   insert into public.application_usi(application_id, usi, status, environment)
   select new.id, s.details->>'usi_number', 'valid', 'test' from public.enrollment_students s
@@ -412,44 +415,71 @@ select lives_ok(format($$select public.student_payment_plan_admin('note', '{"ins
 select lives_ok(format($$select public.student_payment_plan_admin('note', '{"planId": "%s", "note": "ZZ plan note"}')$$, pg_temp.v('p1')), 'NOTES ...and the plan');
 select pg_temp.as_user('a9100000-0000-0000-0000-000000000003');
 select is(pg_temp.probe(format($$select public.student_payment_plan_admin('activate', '{"planId": "%s"}')$$, pg_temp.v('p1'))), 'refused: Only the Admin can activate student plans.', 'PLAN the Admin activates');
--- PLAN-QUAL-END (owner 2026-12-10, chart 05A): the Qualification moved to end before the last instalment: the RTO Manager approves, the approval activates
+-- PLAN-LAST-INSTALMENT (owner 2026-12-22, replaces PLAN-QUAL-END's approval): the Qualification ends before the last instalment: nobody can
+-- confirm it (no approval route); the two ways to fit the dates keep the total to the cent; exactly 7 days before the end passes, 6 does not.
 select pg_temp.as_postgres();
 create temp table zz_q1end as select expected_end_date d from public.intake_enrolments where id = pg_temp.v('q1');
+create temp table zz_p1rows as select pg_temp.rows(pg_temp.v('p1'), null, null) r;
+grant select on zz_p1rows to public;
 set local session_replication_role = replica;
 update public.intake_enrolments set expected_end_date = current_date + 200 where id = pg_temp.v('q1');
 set local session_replication_role = origin;
 select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
-select is((select (x->>'needed') || '|' || (x->>'status') || '|' || (x->>'qualificationEnd' = (current_date + 200)::text) from (select public.payment_plan_checks(pg_temp.v('p1'))->'endApproval' x) y),
-  'true|none|true', 'QUAL-END a draft ending after the Qualification end needs the RTO Manager');
-select is(pg_temp.probe(format($$select public.student_payment_plan_admin('activate', '{"planId": "%s"}')$$, pg_temp.v('p1'))) like
-  'refused: This plan needs approval before it is activated: the last instalment (%) is due after the Qualification end (%): the RTO Manager.%', true, 'QUAL-END the Admin cannot activate it');
-select lives_ok(format($$select public.student_payment_plan_admin('request_activation', '{"planId": "%s"}')$$, pg_temp.v('p1')), 'QUAL-END the Admin asks the RTO Manager');
-select is((select string_agg(role || ':' || status, ',') from public.finance_approvals where subject_type = 'plan_activation' and subject_id = pg_temp.v('p1')), 'rto_manager:pending',
-  'QUAL-END one RTO Manager step');
-select is(pg_temp.probe(format($$select public.student_payment_plan_admin('request_activation', '{"planId": "%s"}')$$, pg_temp.v('p1'))),
-  'refused: This plan is already waiting for approval.', 'QUAL-END asked once');
-select lives_ok(format($$select public.student_payment_plan_admin('save_draft', %L)$$, jsonb_build_object('planId', pg_temp.v('p1'), 'rows',
-  pg_temp.rows(pg_temp.v('p1'), array[50000,150000]::bigint[], null))), 'QUAL-END the draft is changed after the ask');
-select is(public.payment_plan_checks(pg_temp.v('p1'))->'endApproval'->>'status', 'changed', 'QUAL-END ...the request no longer fits the draft');
-select pg_temp.as_user('a9100000-0000-0000-0000-000000000003');
-select is(pg_temp.probe(format($$select public.finance_approval_decide('%s', 'approve')$$, pg_temp.appr('plan_activation', pg_temp.v('p1')))),
-  'refused: The draft plan changed after approval was asked: reject this and ask again from the plan.', 'QUAL-END the RTO Manager cannot approve another schedule');
-select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
-select lives_ok(format($$select public.student_payment_plan_admin('save_draft', %L)$$, jsonb_build_object('planId', pg_temp.v('p1'), 'rows',
-  pg_temp.rows(pg_temp.v('p1'), array[100000,100000]::bigint[], null))), 'QUAL-END the draft is put back');
-select pg_temp.as_user('a9100000-0000-0000-0000-000000000004');
-select is(pg_temp.probe(format($$select public.finance_approval_decide('%s', 'approve')$$, pg_temp.appr('plan_activation', pg_temp.v('p1')))),
-  'refused: This approval needs the RTO Manager.', 'QUAL-END only the RTO Manager (not the CEO)');
-select pg_temp.as_user('a9100000-0000-0000-0000-000000000003');
-select lives_ok(format($$select public.finance_approval_decide('%s', 'approve', 'ZZ ends after the Qualification: agreed')$$, pg_temp.appr('plan_activation', pg_temp.v('p1'))),
-  'QUAL-END the RTO Manager approves');
+select is((select (x->>'ok') || '|' || (x->>'source') || '|' || (x->>'courseEnd' = (current_date + 200)::text) || '|' || (x->>'latestAllowed' = (current_date + 193)::text)
+  from (select public.payment_plan_checks(pg_temp.v('p1'))->'lastInstalment' x) y), 'false|qualification|true|true',
+  'PLAN-LAST-INSTALMENT a draft whose last instalment is after the latest allowed date (course end less 7 days) is shown');
+select is(pg_temp.probe(format($$select public.student_payment_plan_admin('activate', '{"planId": "%s"}')$$, pg_temp.v('p1'))),
+  format('refused: The plan cannot be activated: The last instalment is %s. It must be on or before %s (course ends %s). Change the dates or add an extended CoE / VoE.',
+    public.course_end_day((select max(due_date) from public.payment_plan_instalments where plan_id = pg_temp.v('p1') and kind = 'tuition' and excluded_at is null)),
+    public.course_end_day(current_date + 193), public.course_end_day(current_date + 200)), 'PLAN-LAST-INSTALMENT Confirm plan is refused with what to fix');
+select is(pg_temp.probe(format($$select public.student_payment_plan_admin('request_activation', '{"planId": "%s"}')$$, pg_temp.v('p1'))) like 'refused: The plan cannot be activated: The last instalment is %', true,
+  'PLAN-LAST-INSTALMENT ...and no approval can let it through (the block replaces the RTO Manager''s approval)');
+select is((select (x->>'needed') || '|' || (x->>'pastEnd') from (select public.payment_plan_checks(pg_temp.v('p1'))->'endApproval' x) y), 'false|false',
+  'PLAN-LAST-INSTALMENT ...past the end is no longer an approval reason');
+select is((select (f->>'changed') || '|' || (f->>'instalmentsAfter' = f->>'instalmentsBefore') || '|' || (f->>'totalAfterCents' = f->>'totalBeforeCents') || '|' ||
+    ((select sum((r->>'amountCents')::bigint) from jsonb_array_elements(f->'rows') r where not (r->>'excluded')::boolean) = (f->>'totalBeforeCents')::bigint) || '|' ||
+    ((select max((r->>'dueDate')::date) from jsonb_array_elements(f->'rows') r) = current_date + 193) || '|' ||
+    ((select min((r->>'dueDate')::date) from jsonb_array_elements(f->'rows') r) = (select min(due_date) from public.payment_plan_instalments where plan_id = pg_temp.v('p1') and kind = 'tuition' and excluded_at is null))
+  from (select public.payment_plan_fit_preview(pg_temp.v('p1'), 'spread') f) y), 'true|true|true|true|true|true',
+  'PLAN-LAST-INSTALMENT option (a): the same number of instalments spaced evenly up to the limit, the total to the cent');
+select is((select ((f->>'instalmentsAfter')::int < (f->>'instalmentsBefore')::int) || '|' || (f->>'totalAfterCents' = f->>'totalBeforeCents') || '|' ||
+    ((select sum((r->>'amountCents')::bigint) from jsonb_array_elements(f->'rows') r where not (r->>'excluded')::boolean) = (f->>'totalBeforeCents')::bigint) || '|' ||
+    ((select max((r->>'dueDate')::date) from jsonb_array_elements(f->'rows') r where not (r->>'excluded')::boolean) <= current_date + 193)
+  from (select public.payment_plan_fit_preview(pg_temp.v('p1'), 'fewer') f) y), 'true|true|true|true',
+  'PLAN-LAST-INSTALMENT option (b): fewer instalments, the amounts shared out, the total to the cent');
+select is(pg_temp.probe(format($$select public.payment_plan_fit_preview('%s', 'spread')$$, pg_temp.v('p1'))), 'accepted', 'PLAN-LAST-INSTALMENT finance staff preview the fit');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000011');
+select is(pg_temp.probe(format($$select public.payment_plan_fit_preview('%s', 'spread')$$, pg_temp.v('p1'))), 'refused: Payments are managed by finance staff.', 'PLAN-LAST-INSTALMENT ...a student cannot');
 select pg_temp.as_postgres();
-select is((select status from public.student_payment_plans where id = pg_temp.v('p1')) || '|' ||
-  (select count(*) from public.payment_plan_audit where plan_id = pg_temp.v('p1') and action in ('activation_requested', 'activation_approved', 'activated')), 'active|3',
-  'QUAL-END the approval activates the plan (asked, approved and activated logged)');
+select is(public.payment_plan_fit_draft(pg_temp.v('p1'), 'spread', 'Induction'), true, 'PLAN-LAST-INSTALMENT the induction draft is spaced evenly up to the limit (a)');
+select is((select (detail->>'note' like 'The usual dates ran past % the instalments are spaced evenly up to it (same number of instalments, same total).')::text from public.payment_plan_audit
+  where plan_id = pg_temp.v('p1') and action = 'fitted_to_course_end') || '|' || (public.payment_plan_checks(pg_temp.v('p1'))->'lastInstalment'->>'ok') || '|' ||
+  (public.payment_plan_checks(pg_temp.v('p1'))->>'revisedTotalCents' = (select sum((x->>'amountCents')::bigint)::text from zz_p1rows z, jsonb_array_elements(z.r) e(x))),
+  'true|true|true', 'PLAN-LAST-INSTALMENT ...and says so; the total is unchanged');
+select is((select pg_get_functiondef('public.payment_plan_induction_draft(uuid)'::regprocedure) like '%payment_plan_fit_draft(v_plan, ''spread'', ''Induction'')%'), true,
+  'PLAN-LAST-INSTALMENT the automatic draft at induction uses option (a)');
+-- exactly 7 days before the end passes, 6 days is refused
+set local session_replication_role = replica;
+update public.intake_enrolments set expected_end_date = (select max(due_date) from public.payment_plan_instalments where plan_id = pg_temp.v('p1') and kind = 'tuition' and excluded_at is null) + 7
+ where id = pg_temp.v('q1');
+set local session_replication_role = origin;
+select is(public.payment_plan_checks(pg_temp.v('p1'))->'lastInstalment'->>'ok', 'true', 'PLAN-LAST-INSTALMENT exactly 7 days before the course end passes');
+set local session_replication_role = replica;
+update public.intake_enrolments set expected_end_date = expected_end_date - 1 where id = pg_temp.v('q1');
+set local session_replication_role = origin;
+select is(public.payment_plan_checks(pg_temp.v('p1'))->'lastInstalment'->>'ok', 'false', 'PLAN-LAST-INSTALMENT 6 days before is refused');
+-- back to the suite's dates and rows; the Admin confirms; the plan's course end is saved then
 set local session_replication_role = replica;
 update public.intake_enrolments set expected_end_date = (select d from zz_q1end) where id = pg_temp.v('q1');
 set local session_replication_role = origin;
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
+select lives_ok(format($$select public.student_payment_plan_admin('save_draft', %L)$$, jsonb_build_object('planId', pg_temp.v('p1'), 'rows', (select r from zz_p1rows))),
+  'PLAN-LAST-INSTALMENT the draft is put back');
+select lives_ok(format($$select public.student_payment_plan_admin('activate', '{"planId": "%s"}')$$, pg_temp.v('p1')), 'PLAN-LAST-INSTALMENT within the limit the Admin confirms the plan');
+select pg_temp.as_postgres();
+select is((select (p.course_end = least(e.expected_end_date, e.course_end_date))::text || '|' || (public.qualification_course_end_info(e.id)->>'source')
+  from public.student_payment_plans p join public.intake_enrolments e on e.id = p.intake_enrolment_id where p.id = pg_temp.v('p1')), 'true|plan',
+  'PLAN-LAST-INSTALMENT the course end is saved on the plan when it is first confirmed');
 select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
 select is((select status || '|' || total_cents from public.student_payment_plans where id = pg_temp.v('p1')) || '|' ||
           (select count(*) from public.payment_plan_instalments where plan_id = pg_temp.v('p1') and invoice_id is not null), 'active|950000|0',
@@ -598,14 +628,19 @@ select is((select total_cents from public.student_payment_plans where id = pg_te
 select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
 -- CEO-PLAN-CHANGES (client 2026-12-14) as narrowed by OFFER-TUITION (owner 2026-12-14): past the Qualification end and changes of the total wait for the
 -- CEO alone; nothing changes until the CEO approves; the plan's log has the request and the decision; a rejection is emailed to the person who asked.
-select lives_ok(format($$select public.student_payment_plan_admin('propose', %L)$$, jsonb_build_object('planId', pg_temp.v('p1'), 'reason', 'ZZ past the end', 'type', 'other',
+-- PLAN-LAST-INSTALMENT (owner 2026-12-22, replaces the CEO's approval past the Qualification end): a change that moves the last instalment past
+-- the latest allowed date is refused, with what to fix; nothing waits for anyone.
+select is(pg_temp.probe(format($$select public.student_payment_plan_admin('propose', %L)$$, jsonb_build_object('planId', pg_temp.v('p1'), 'reason', 'ZZ past the end', 'type', 'other',
   'rows', pg_temp.rows(pg_temp.v('p1'), null, array[null, null, null, null, null, null, null, null, null,
-    (select coalesce(expected_end_date, course_end_date) + 10 from public.intake_enrolments where id = pg_temp.v('q1'))]::date[]))), 'QUAL-END a variation past the Qualification end is proposed');
-select is((select x.check_result->>'pastEnd' || '|' || (select string_agg(role, ',') from public.finance_approvals where subject_id = x.id and status = 'pending') || '|' ||
-  ((x.check_result->'reasons')::text like '%after the Qualification end%')::text from public.payment_plan_variations x where x.plan_id = pg_temp.v('p1') and x.reason = 'ZZ past the end'),
-  'true|ceo|true', 'QUAL-END ...it needs the CEO alone (CEO-PLAN-CHANGES)');
-select lives_ok(format($$select public.student_payment_plan_admin('variation_cancel', %L)$$, jsonb_build_object('variationId',
-  (select id from public.payment_plan_variations where plan_id = pg_temp.v('p1') and status = 'pending'))), 'QUAL-END the variation is cancelled (the next cases start clean)');
+    (public.qualification_course_end(pg_temp.v('q1'))->>'latestAllowed')::date + 1]::date[])))),
+  format('refused: The last instalment is %s. It must be on or before %s (course ends %s). Change the dates or add an extended CoE / VoE.',
+    public.course_end_day((public.qualification_course_end(pg_temp.v('q1'))->>'latestAllowed')::date + 1),
+    public.course_end_day((public.qualification_course_end(pg_temp.v('q1'))->>'latestAllowed')::date),
+    public.course_end_day((public.qualification_course_end(pg_temp.v('q1'))->>'courseEnd')::date)), 'PLAN-LAST-INSTALMENT a variation past the latest allowed date is refused');
+select is((select (c->>'pastEnd') || '|' || (c->>'free') from (select public.payment_variation_check(pg_temp.v('p1'), pg_temp.rows(pg_temp.v('p1'), null, array[null, null, null, null, null, null, null, null, null,
+    (public.qualification_course_end(pg_temp.v('q1'))->>'latestAllowed')::date]::date[])) c) y), 'false|true',
+  'PLAN-LAST-INSTALMENT ...a last date moved later up to the limit keeps today''s rules (same total: no approval)');
+select is((select count(*)::int from public.payment_plan_variations where plan_id = pg_temp.v('p1') and status = 'pending'), 0, 'PLAN-LAST-INSTALMENT ...nothing waits for approval');
 select pg_temp.as_postgres();
 set local session_replication_role = replica;
 update public.payment_plan_variations set created_at = created_at - interval '1 day' where plan_id = pg_temp.v('p1') and reason = 'ZZ past the end';
@@ -622,9 +657,9 @@ select is(pg_temp.amts(pg_temp.v('p1')) || '|' || (select status || ':' || needs
           || coalesce((select string_agg(role, ',') from public.finance_approvals where subject_id = pg_temp.v('vbf')), 'none') || '|'
           || ((select version from public.student_payment_plans where id = pg_temp.v('p1')) > (select v::integer from t where k = 'ver0'))::text,
   '500,1000,1000,1000,1000,1000,1000,1000,1000,1000|applied:false|none|true', 'OFFER-TUITION a same-total move is applied at once: no approval, a new plan version');
-select ok((select count(*) from public.notification_deliveries where recipient_email = 'sp.ceo@example.test' and event = 'finance_approval_plan_variation') > 0, 'CEO-PLAN-CHANGES the CEO is emailed');
 select lives_ok(format($$select public.student_payment_plan_admin('propose', %L)$$, jsonb_build_object('planId', pg_temp.v('p1'), 'reason', 'ZZ lower total', 'type', 'scholarship',
   'rows', pg_temp.rows(pg_temp.v('p1'), array[50000,100000,100000,100000,100000,100000,100000,100000,100000,90000]::bigint[], null))), 'VARY a lower total is proposed');
+select ok((select count(*) from public.notification_deliveries where recipient_email = 'sp.ceo@example.test' and event = 'finance_approval_plan_variation') > 0, 'CEO-PLAN-CHANGES the CEO is emailed');
 select pg_temp.put('vlt', (select id::text from public.payment_plan_variations where plan_id = pg_temp.v('p1') and reason = 'ZZ lower total'));
 select ok(pg_temp.probe(format($$select public.payment_scholarship_admin('submit', %L)$$, jsonb_build_object('planId', pg_temp.v('p1'), 'amountCents', 10000, 'name', 'ZZ second change',
   'type', 'merit', 'reason', 'ZZ while a variation waits'))) like 'refused: A change to this plan is already waiting for the CEO (plan variation, asked by SP Admin%',
@@ -2088,5 +2123,135 @@ select throws_ok(format($$ select public.student_start_options('course-sp-test',
 select pg_temp.as_user('a9100000-0000-0000-0000-000000000011');
 select lives_ok(format($$ select public.student_start_options('course-sp-test', 'coe', %L) $$, pg_temp.v('dq_enr')), 'DOCUMENT-ACCESS-UNKNOWN-CALLER: the student still reads their own start options');
 select pg_temp.as_postgres();
+-- ---------------------------------------------------------------- PLAN-LAST-INSTALMENT (owner 2026-12-22): the course end the payment rules use
+-- (latest extended CoE / VoE, else the end saved when the plan was first confirmed, else the Qualification's), timetable moves, direct database
+-- changes, tuition rows only, a part-paid plan, extended CoE and VoE (Admin or RTO Manager), corrections (earlier only), and an existing plan
+-- that breaks the rule (payments, scholarships keep working; a deferral moving a date past the limit is refused). Student 3's active, part-paid plan.
+select pg_temp.as_postgres();
+create temp table zz_li(k text primary key, v text);
+grant all on zz_li to public;
+insert into zz_li values ('end0', public.qualification_course_end_info(pg_temp.v('q3'))->>'courseEnd'), ('rows0', pg_temp.rows(pg_temp.v('p3'), null, null)::text),
+  ('coe0', (select md5(d::text) from public.enrollment_coe_documents d join public.intake_enrolments e on d.id = e.coe_document_id where e.id = pg_temp.v('q3'))),
+  ('tt0', (select course_end_date::text from public.intake_enrolments where id = pg_temp.v('q3'))),
+  ('last', (pg_temp.inst(pg_temp.v('p3')))[cardinality(pg_temp.inst(pg_temp.v('p3')))]::text);
+create function pg_temp.li(p_k text) returns text language sql stable as $$ select v from zz_li where k = p_k $$;
+create function pg_temp.lim() returns date language sql stable security definer as $$ select (public.qualification_course_end_info(pg_temp.v('q3'))->>'latestAllowed')::date $$;
+create function pg_temp.ce() returns jsonb language sql stable security definer as $$ select public.qualification_course_end_info(pg_temp.v('q3')) $$;
+create function pg_temp.pdf(p_text text) returns jsonb language sql immutable as $$
+  select jsonb_build_object('content', encode(convert_to('%PDF-1.4' || chr(10) || p_text || chr(10) || '%%EOF', 'UTF8'), 'base64'),
+    'sha', encode(sha256(convert_to('%PDF-1.4' || chr(10) || p_text || chr(10) || '%%EOF', 'UTF8')), 'hex')) $$;
+grant execute on function pg_temp.li(text), pg_temp.lim(), pg_temp.ce(), pg_temp.pdf(text) to public;
+select is((select (p.activated_at is not null)::text || '|' || (pg_temp.ce()->>'source') || '|' || (pg_temp.ce()->>'courseEnd' = p.course_end::text)
+  || '|' || ((select count(*) from public.payment_plan_instalments i left join public.student_invoices v on v.id = i.invoice_id where i.plan_id = p.id and coalesce(v.paid_cents, 0) > 0) > 0)
+  from public.student_payment_plans p where p.id = pg_temp.v('p3')), 'true|plan|true|true', 'PLAN-LAST-INSTALMENT a confirmed, part-paid plan uses the course end saved on it');
+-- the timetable moves later, then earlier: the course end and the plan stay; the student shows under Needs attention
+update public.intake_enrolments set course_end_date = course_end_date + 60 where id = pg_temp.v('q3');
+select is((pg_temp.ce()->>'courseEnd' = pg_temp.li('end0'))::text || '|' || (pg_temp.ce()->>'timetableDiffers') || '|' ||
+  ((select course_end::text from public.student_payment_plans where id = pg_temp.v('p3')) = pg_temp.li('end0')) || '|' ||
+  (select count(*) from public.qualification_tasks where enrolment_id = pg_temp.v('q3') and kind = 'payment_plan' and event = 'course_end_check' and status = 'open'),
+  'true|true|true|1', 'PLAN-LAST-INSTALMENT a timetable that moves later does not move the course end; the student shows under Needs attention');
+update public.intake_enrolments set course_end_date = pg_temp.li('end0')::date - 30 where id = pg_temp.v('q3');
+select is((pg_temp.ce()->>'courseEnd' = pg_temp.li('end0'))::text || '|' || (pg_temp.rows(pg_temp.v('p3'), null, null)::text = pg_temp.li('rows0')) || '|' ||
+  (select count(*) from public.qualification_tasks where enrolment_id = pg_temp.v('q3') and kind = 'payment_plan' and event = 'course_end_check' and status = 'open'),
+  'true|true|1', 'PLAN-LAST-INSTALMENT a timetable that moves earlier changes nothing on the plan; the student stays under Needs attention');
+update public.intake_enrolments set course_end_date = pg_temp.li('tt0')::date where id = pg_temp.v('q3');
+update public.qualification_tasks set status = 'done', closed_at = now() where enrolment_id = pg_temp.v('q3') and kind = 'payment_plan' and event = 'course_end_check' and status = 'open';
+-- direct database changes: exactly 7 days before the end passes, 6 days is refused; tuition only
+select is(pg_temp.probe(format($$update public.payment_plan_instalments set due_date = %L where id = %L$$, pg_temp.lim(), pg_temp.li('last'))), 'accepted',
+  'PLAN-LAST-INSTALMENT a direct database change to exactly 7 days before the course end passes');
+select throws_ok(format($$update public.payment_plan_instalments set due_date = %L where id = %L$$, pg_temp.lim() + 1, pg_temp.li('last')), '23514',
+  public.payment_last_due_message(pg_temp.lim() + 1, pg_temp.ce()), 'PLAN-LAST-INSTALMENT ...6 days before is refused, with what to fix');
+select throws_ok(format($$insert into public.payment_plan_instalments(plan_id, seq, kind, amount_cents, issue_date, due_date, stage, created_by_name, updated_by_name)
+  values (%L, 90, 'tuition', 10000, %L, %L, 'scheduled', 'ZZ', 'ZZ')$$, pg_temp.v('p3'), pg_temp.lim() + 15, pg_temp.lim() + 30), '23514', null,
+  'PLAN-LAST-INSTALMENT an extra tuition instalment past the limit is refused');
+select is(pg_temp.probe(format($$insert into public.payment_plan_instalments(plan_id, seq, kind, amount_cents, issue_date, due_date, stage, created_by_name, updated_by_name)
+  values (%L, 91, 'charge', 5000, %L, %L, 'scheduled', 'ZZ', 'ZZ')$$, pg_temp.v('p3'), pg_temp.lim() + 15, pg_temp.lim() + 30)), 'accepted',
+  'PLAN-LAST-INSTALMENT a one-off charge after the limit is not covered');
+insert into zz_li values ('cut', (select (due_date - 20)::text from public.payment_plan_instalments where id = pg_temp.li('last')::uuid));
+-- the part-paid plan fitted to an earlier limit: paid instalments never change, the total stays to the cent
+select is((select (f->>'totalAfterCents' = f->>'totalBeforeCents')::text || '|' ||
+    (select bool_and((r->>'dueDate')::date = i.due_date and (r->>'amountCents')::bigint = i.amount_cents) from jsonb_array_elements(f->'rows') r join public.payment_plan_instalments i on i.id = (r->>'id')::uuid
+      where (r->>'locked')::boolean) || '|' ||
+    ((select max((r->>'dueDate')::date) from jsonb_array_elements(f->'rows') r where not (r->>'excluded')::boolean and not (r->>'locked')::boolean) = pg_temp.li('cut')::date)
+  from (select public.payment_plan_fit_rows(pg_temp.v('p3'), 'spread', pg_temp.li('cut')::date) f) y), 'true|true|true',
+  'PLAN-LAST-INSTALMENT a part-paid plan spaced evenly: paid instalments unchanged, the total to the cent');
+select is((select (f->>'totalAfterCents' = f->>'totalBeforeCents')::text || '|' ||
+    (select bool_and((r->>'dueDate')::date = i.due_date and (r->>'amountCents')::bigint = i.amount_cents and not (r->>'excluded')::boolean) from jsonb_array_elements(f->'rows') r
+      join public.payment_plan_instalments i on i.id = (r->>'id')::uuid where (r->>'locked')::boolean)
+  from (select public.payment_plan_fit_rows(pg_temp.v('p3'), 'fewer', pg_temp.li('cut')::date) f) y), 'true|true',
+  'PLAN-LAST-INSTALMENT ...and with fewer instalments: paid instalments unchanged, the total to the cent');
+-- extended CoE / VoE: Admin or RTO Manager; later than the current end; the issued CoE stays untouched; no date moves by itself
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000002');
+select is(pg_temp.probe(format($$select public.qualification_end_extend(%L, 'coe', 'E0ZZ1001', %L, 'ZZ extension', 'ext.pdf', %L, %L)$$, pg_temp.v('q3'),
+  pg_temp.li('end0')::date + 90, pg_temp.pdf('zz one')->>'content', pg_temp.pdf('zz one')->>'sha')) like 'refused: Only the % can add an extended CoE / VoE.', true,
+  'PLAN-LAST-INSTALMENT a CMS Editor cannot add an extended CoE / VoE');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000013');
+select is(pg_temp.probe(format($$select public.qualification_end_extend(%L, 'coe', 'E0ZZ1001', %L, 'ZZ extension', 'ext.pdf', %L, %L)$$, pg_temp.v('q3'),
+  pg_temp.li('end0')::date + 90, pg_temp.pdf('zz one')->>'content', pg_temp.pdf('zz one')->>'sha')) like 'refused: Only the % can add an extended CoE / VoE.', true,
+  'PLAN-LAST-INSTALMENT ...nor the student');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
+select is(pg_temp.probe(format($$select public.qualification_end_extend(%L, 'coe', 'E0ZZ1001', %L, 'ZZ extension', 'ext.pdf', %L, %L)$$, pg_temp.v('q3'),
+  pg_temp.li('end0')::date, pg_temp.pdf('zz one')->>'content', pg_temp.pdf('zz one')->>'sha')),
+  format('refused: The new end date (%s) must be later than the current course end (%s).', public.course_end_day(pg_temp.li('end0')::date), public.course_end_day(pg_temp.li('end0')::date)),
+  'PLAN-LAST-INSTALMENT an extension that is not later than the current end is refused');
+select is(pg_temp.probe(format($$select public.qualification_end_extend(%L, 'coe', 'E0ZZ1001', %L, 'ZZ extension', 'ext.pdf', %L, %L)$$, pg_temp.v('q3'),
+  pg_temp.li('end0')::date + 90, encode(convert_to('not a pdf', 'UTF8'), 'base64'), encode(sha256(convert_to('not a pdf', 'UTF8')), 'hex'))), 'refused: Attach the document as a PDF.',
+  'PLAN-LAST-INSTALMENT ...the document must be a PDF');
+select lives_ok(format($$select public.qualification_end_extend(%L, 'coe', 'E0ZZ1001', %L, 'ZZ visa extension granted', 'extended-coe.pdf', %L, %L)$$, pg_temp.v('q3'),
+  pg_temp.li('end0')::date + 90, pg_temp.pdf('zz one')->>'content', pg_temp.pdf('zz one')->>'sha'), 'PLAN-LAST-INSTALMENT the Admin adds an extended CoE');
+select pg_temp.as_postgres();
+select is((pg_temp.ce()->>'source') || '|' || (pg_temp.ce()->>'courseEnd' = (pg_temp.li('end0')::date + 90)::text) || '|' || (pg_temp.lim() = pg_temp.li('end0')::date + 83) || '|' ||
+  (pg_temp.ce()->>'originalEnd' = pg_temp.li('end0')) || '|' || (pg_temp.ce()->'currentDocument'->>'number') || '|' ||
+  ((select md5(d::text) from public.enrollment_coe_documents d join public.intake_enrolments e on d.id = e.coe_document_id where e.id = pg_temp.v('q3')) = pg_temp.li('coe0')) || '|' ||
+  (jsonb_array_length(pg_temp.ce()->'superseded')) || '|' ||
+  (select count(*) from public.intake_enrolment_documents where enrolment_id = pg_temp.v('q3') and kind = 'coe' and source_table = 'qualification_end_extensions'),
+  'extension|true|true|true|E0ZZ1001|true|1|1', 'PLAN-LAST-INSTALMENT ...the new end applies; the issued CoE stays untouched and shows as superseded; the document is kept');
+select is((pg_temp.rows(pg_temp.v('p3'), null, null)::text = pg_temp.li('rows0'))::text || '|' || ((select course_end_date::text from public.intake_enrolments where id = pg_temp.v('q3')) = pg_temp.li('tt0')),
+  'true|true', 'PLAN-LAST-INSTALMENT ...no payment date, class or unit date moves by itself');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
+select lives_ok(format($$select public.student_payment_plan_admin('propose', %L)$$, jsonb_build_object('planId', pg_temp.v('p3'), 'reason', 'ZZ change payment dates after the extension',
+  'rows', (select jsonb_agg(case when (x->>'id') = pg_temp.li('last') then x || jsonb_build_object('dueDate', pg_temp.lim()) else x end) from jsonb_array_elements(pg_temp.rows(pg_temp.v('p3'), null, null)) x))),
+  'PLAN-LAST-INSTALMENT Change payment dates: the last instalment moves up to 7 days before the new end');
+select is((select due_date = pg_temp.lim() from public.payment_plan_instalments where id = pg_temp.li('last')::uuid)::text || '|' ||
+  (select count(*) from public.payment_plan_variations where plan_id = pg_temp.v('p3') and reason = 'ZZ change payment dates after the extension' and status = 'applied'),
+  'true|1', 'PLAN-LAST-INSTALMENT ...a later date with the same total keeps today''s rules (applied, logged)');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000003');
+select lives_ok(format($$select public.qualification_end_extend(%L, 'voe', 'V0ZZ2002', %L, 'ZZ second extension', 'extended-voe.pdf', %L, %L)$$, pg_temp.v('q3'),
+  pg_temp.li('end0')::date + 120, pg_temp.pdf('zz two')->>'content', pg_temp.pdf('zz two')->>'sha'), 'PLAN-LAST-INSTALMENT the RTO Manager adds an extended VoE');
+select pg_temp.as_postgres();
+select is((pg_temp.ce()->>'courseEnd' = (pg_temp.li('end0')::date + 120)::text)::text || '|' || (pg_temp.ce()->>'extensionKind') || '|' || jsonb_array_length(pg_temp.ce()->'superseded') || '|' ||
+  jsonb_array_length(pg_temp.ce()->'history') || '|' || ((select supersedes_extension_id from public.qualification_end_extensions where document_number = 'V0ZZ2002') =
+    (select id from public.qualification_end_extensions where document_number = 'E0ZZ1001')),
+  'true|voe|2|2|true', 'PLAN-LAST-INSTALMENT ...the earlier CoE and extension are superseded; the full history is kept');
+select throws_ok($$update public.qualification_end_extensions set new_end_date = new_end_date + 1$$, '42501', 'The course end history is kept as it is: add a new entry instead.',
+  'PLAN-LAST-INSTALMENT the history cannot be changed');
+-- corrections: earlier only, Admin or RTO Manager, with a reason; the plan is not changed and shows under Needs attention when it now breaks the rule
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
+select is(pg_temp.probe(format($$select public.qualification_end_correct(%L, %L, 'ZZ later')$$, pg_temp.v('q3'), pg_temp.li('end0')::date + 200)) like
+  'refused: A course end is corrected only to an earlier date (now %): a later end needs an extended CoE / VoE.', true, 'PLAN-LAST-INSTALMENT a course end is not corrected to a later date');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000002');
+select is(pg_temp.probe(format($$select public.qualification_end_correct(%L, %L, 'ZZ earlier')$$, pg_temp.v('q3'), pg_temp.li('end0')::date)) like 'refused: Only the % can correct the course end.', true,
+  'PLAN-LAST-INSTALMENT ...a CMS Editor cannot correct it');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
+select lives_ok(format($$select public.qualification_end_correct(%L, %L, 'ZZ wrong end entered')$$, pg_temp.v('q3'),
+  (select due_date + 3 from public.payment_plan_instalments where id = pg_temp.li('last')::uuid)), 'PLAN-LAST-INSTALMENT the Admin corrects the end to an earlier date');
+select pg_temp.as_postgres();
+select is((pg_temp.ce()->>'source') || '|' || (public.payment_plan_last_due_state(pg_temp.v('p3'))->>'ok') || '|' ||
+  (select count(*) from public.qualification_tasks where enrolment_id = pg_temp.v('q3') and kind = 'payment_plan' and event = 'course_end_check' and status = 'open'
+    and detail like 'The course end was corrected to %') || '|' || ((select due_date from public.payment_plan_instalments where id = pg_temp.li('last')::uuid) = pg_temp.lim() + 4),
+  'correction|false|1|true', 'PLAN-LAST-INSTALMENT ...the plan is not changed; it now breaks the rule and shows under Needs attention');
+-- the existing plan that breaks the rule: payments and a scholarship (amounts only) keep working; a deferral moving a date past the limit is refused
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
+select lives_ok(format($$select public.student_payment_plan_admin('record_payment', %L)$$, jsonb_build_object('planId', pg_temp.v('p3'), 'amountCents', 5000, 'paidOn', pg_temp.today(),
+  'method', 'bank_transfer', 'reference', 'ZZ-LI-1', 'evidencePath', 'fixtures/sp/zz-li.pdf')), 'PLAN-LAST-INSTALMENT recording a payment on a plan that breaks the rule keeps working');
+select pg_temp.as_postgres();
+select lives_ok(format($$select public.payment_variation_apply(%L, %L, 'ZZ scholarship (amounts only)', true)$$, pg_temp.v('p3'),
+  (select jsonb_agg(case when (x->>'id') = pg_temp.li('last') then x || jsonb_build_object('amountCents', (x->>'amountCents')::bigint - 1000) else x end) from jsonb_array_elements(pg_temp.rows(pg_temp.v('p3'), null, null)) x)),
+  'PLAN-LAST-INSTALMENT ...so does a scholarship that changes amounts only');
+select throws_ok(format($$select public.payment_variation_apply(%L, %L, 'ZZ deferral', true)$$, pg_temp.v('p3'),
+  (select jsonb_agg(case when (x->>'id') = pg_temp.li('last') then x || jsonb_build_object('dueDate', (x->>'dueDate')::date + 30) else x end) from jsonb_array_elements(pg_temp.rows(pg_temp.v('p3'), null, null)) x)),
+  '22023', public.payment_last_due_message((select due_date + 30 from public.payment_plan_instalments where id = pg_temp.li('last')::uuid), pg_temp.ce()),
+  'PLAN-LAST-INSTALMENT a deferral that moves a date past the limit is refused');
+select is((select due_date = pg_temp.lim() + 4 from public.payment_plan_instalments where id = pg_temp.li('last')::uuid)::text, 'true', 'PLAN-LAST-INSTALMENT ...and nothing moved');
 select * from finish();
 rollback;

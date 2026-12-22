@@ -1195,7 +1195,6 @@ select is(
     ('public.qualification_can_change()'),
     ('public.qualification_consistency()'),
     ('public.qualification_document_add(uuid, text, text, text, text, text, boolean)'),
-    ('public.qualification_document_get(uuid)'),
     ('public.qualification_document_store_copy(uuid, text)'),
     ('public.qualification_get(uuid)'),
     ('public.qualification_label(text)'),

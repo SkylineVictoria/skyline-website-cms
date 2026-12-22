@@ -23,6 +23,9 @@ export const FIXED_RULES: FixedRule[] = [
   // SHAREPOINT-BACKUP-SECRET (owner 2026-12-22)
   // rule-policy: security sharepoint-backup-secret 2026-12-22 owner (SHAREPOINT-BACKUP-SECRET): the backup app secret expiry date and its 30 and 7 day reminders; rules in fixedRules (SHAREPOINT-BACKUP-SECRET)
   { topic: "system", name: "Admins are emailed 30 days and 7 days before the backup app's secret expires", why: "Enter the expiry date on Settings › Backups each time SLIT adds a new secret; when the secret expires the backup stops until a new one is entered.", source: "system", ref: "SHAREPOINT-BACKUP-SECRET", since: "2026-12-22" },
+  // DOCUMENT-ACCESS-UNKNOWN-CALLER (owner 2026-12-22)
+  // rule-policy: security document-access-unknown-caller 2026-12-22 owner (DOCUMENT-ACCESS-UNKNOWN-CALLER): who may open a Qualification file and a student's start options; enforced in the database.
+  { topic: "system", name: "A student's Qualification files open only for staff, that student, or the agency of the student's application", why: "Visitors who are not signed in, other students and other agencies are refused, even with the file's link; a student's start dates by student or enrolment are shown only to staff and that student.", source: "system", ref: "DOCUMENT-ACCESS-UNKNOWN-CALLER", since: "2026-12-22" },
   // ANON-FUNCTION-BLOCK (owner 2026-12-22)
   { topic: "system", name: "Internal database steps cannot be called directly by visitors or signed-in users", why: "Contact details, scholarship and payment figures, intake groups, trainer names and application numbers are only reached through the screens and checks built for them.", source: "system", ref: "ANON-FUNCTION-BLOCK", since: "2026-12-22" },
   // SHAREPOINT-BACKUP-APP (owner 2026-12-22: the backup uses its own app)

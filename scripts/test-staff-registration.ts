@@ -3954,6 +3954,28 @@ test("templates: the sanitiser keeps the formatting and drops everything unsafe"
   assert.ok(!tpl.renderMessage({ subject: "s", bodyHtml: "<p>Hi</p><script>bad()</script>" }, {}).html.includes("script"));
 });
 
+test("OFFER-CONTRACTS-AU: a detailed contract per job type, with known variables only, picked by its name", async () => {
+  const sql = read("supabase/migrations/20261222170000_offer_contracts_au.sql");
+  const tpl = await load.import<typeof import("../supabase/functions/_shared/hr-template.ts")>("../supabase/functions/_shared/hr-template.ts");
+  const known = new Set(tpl.PLACEHOLDERS.map((p) => p.key));
+  for (const name of ["Staff Offer Letter - Full-time contract", "Staff Offer Letter - Part-time contract", "Staff Offer Letter - Subcontractor"]) assert.ok(sql.includes(`'${name}'`), name);
+  const used = [...new Set([...sql.matchAll(/\{\{(\w+)\}\}/g)].map((m) => m[1]))];
+  assert.deepEqual(used.filter((v) => !known.has(v)), [], "only variables the letters know");
+  for (const law of ["Fair Work Act", "National Employment Standards", "Occupational Health and Safety Act 2004", "Electronic Transactions (Victoria) Act 2000", "independent contractor", "agreed pattern"]) assert.ok(sql.includes(law), law);
+  const pick = await load.import<typeof import("../src/pages/admin/components/hrms/offerLetterPick.ts")>("../src/pages/admin/components/hrms/offerLetterPick.ts");
+  const letters = [
+    { id: "trainer", type: "offer_letter", name: "Trainer Offer Letter Template Contract" },
+    { id: "ft", type: "offer_letter", name: "Staff Offer Letter - Full-time contract" },
+    { id: "pt", type: "offer_letter", name: "Staff Offer Letter - Part-time contract" },
+    { id: "sub", type: "offer_letter", name: "Staff Offer Letter - Subcontractor" },
+  ];
+  assert.equal(pick.offerTemplateFor(letters, "full_time"), "ft");
+  assert.equal(pick.offerTemplateFor(letters, "part_time"), "pt");
+  assert.equal(pick.offerTemplateFor(letters, "contract"), "sub");
+  assert.equal(pick.offerTemplateFor(letters.filter((l) => l.id !== "sub"), "contract"), "trainer", "without a Subcontractor letter, the earlier contract one");
+  assert.equal(pick.offerTemplateFor(letters.filter((l) => l.id === "ft" || l.id === "pt"), "contract"), "", "a time contract is never a subcontractor's");
+});
+
 test("JOB-TYPES-AU: job types are named Full-time contract, Part-time contract, Subcontractor in the app and in letters (keys unchanged)", async () => {
   const jobs = await load.import<typeof import("../src/lib/jobs.ts")>("../src/lib/jobs.ts");
   assert.deepEqual({ ...jobs.EMPLOYMENT_TYPE_LABEL }, { full_time: "Full-time contract", part_time: "Part-time contract", contract: "Subcontractor", casual: "Casual" });

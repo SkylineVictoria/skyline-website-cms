@@ -5,6 +5,13 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 
+## 2026-12-22 TEMPLATES-HUB (frontend)
+- Owner: "can we move templates as seprate part in menu where we can see module wise templates which are getting used and allow to be replaced with same variable in case user dont like preview".
+- Sidebar: a Templates section (out of HR and Signing) with one link per module: Students & Admissions, Agents, HR, Other documents, Messages, Course flyers; all on the Templates page (/admin/staff/templates?module=, src/pages/admin/lib/templateModules.ts). Signing › Templates still works by its address and from the Signing page.
+- Each template shows In use / Not in use (active; the application form only when it is the default), its kind, number of variables, version and date. Replace opens the template as a new version with its variables listed; saving is refused while one is left out (src/lib/templateVariablesUsed.ts, TemplateEditor keepVariables); the earlier version stays on file. Messages shows the Communication templates; Course flyers the flyer templates.
+- Tests: test:staff-registration TEMPLATES-HUB; e2e staff-admin opens ?module=hr.
+- rules-register: TEMPLATES-HUB (fixedRules.ts).
+
 ## 2026-12-22 COURSE-FLYER-TEMPLATES (migration 20261222100000, applied hosted with history row) + STAFF-DOCS-COMPACT + PAY-FORTNIGHTLY-DEFAULT + HOLIDAYS-COMPACT (frontend)
 - Owner: "Give user multiple options and user can select make sure those templates are stored in templates. If user dont like template allow option to change template and save new given and also give option with free images which can be used with flyer also".
 - Migration 20261222100000_course_flyer_templates: public.cms_flyer_templates (name, layout classic / bold / clean / split, accent and dark colours, tagline, photo URL and credit, fees / intakes / units switches, one default, built-in flag); RLS: CMS staff read, Admin or RTO Manager write; built-in and default rows are not deleted; cms_flyer_template_set_default moves the default. Seeded: Classic navy (default), Bold colour, Clean white, Photo split. Not AVETMISS data.

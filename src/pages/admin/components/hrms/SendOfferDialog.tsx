@@ -193,11 +193,11 @@ export default function SendOfferDialog({ profileId, name, email, resend, onClos
             <TemplateEditor value={draft} onChange={setDraft} placeholders={[]} minHeight={280} />
             {draftLeft.length ? <p role="alert" className={ALERT} data-testid="offer-edit-placeholders">The letter still has {draftLeft.map((k) => `{{${k}}}`).join(", ")} in it. Fill it in or remove it before previewing.</p> : null}
             <div className="flex flex-wrap items-end gap-2 rounded-md border border-background-200 bg-background-50 p-3">
-              <Field label="Save my version as a new template (optional)" hint="Keeps the person's details as typed; replace them with placeholders in HRMS › Templates if you want to reuse it for others.">
+              <Field label="Save my version as a new template (optional)" hint="Keeps the person's details as typed; replace them with placeholders in Templates › HR if you want to reuse it for others.">
                 <TextInput value={saveAs} maxLength={120} placeholder="Template name" onChange={(e) => setSaveAs(e.target.value)} data-testid="offer-save-as-name" />
               </Field>
               <Button size="sm" variant="outline" disabled={Boolean(busy) || !saveAs.trim() || draftLeft.length > 0} onClick={() => void saveAsTemplate()} data-testid="offer-save-as">Save as new template</Button>
-              {savedAs ? <p className={`w-full ${NOTICE}`}>Saved as “{savedAs}”. It is listed under <Link to={STAFF_TEMPLATES_PATH} className="font-semibold underline">HRMS › Templates</Link>.</p> : null}
+              {savedAs ? <p className={`w-full ${NOTICE}`}>Saved as “{savedAs}”. It is listed under <Link to={`${STAFF_TEMPLATES_PATH}?module=hr`} className="font-semibold underline">Templates › HR</Link>.</p> : null}
             </div>
           </div>
         ) : (
@@ -232,7 +232,7 @@ export default function SendOfferDialog({ profileId, name, email, resend, onClos
                 <input type="file" accept="application/pdf,.pdf" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className="block w-full text-sm" data-testid="offer-upload-file" />
               </Field>
             ) : null}
-            {!resend && source === "template" && letters.length === 0 ? <p className={ALERT}>There is no offer letter template yet. <Link to={STAFF_TEMPLATES_PATH} className="font-semibold underline">Add one under HRMS › Templates</Link>, or upload a PDF.</p> : null}
+            {!resend && source === "template" && letters.length === 0 ? <p className={ALERT}>There is no offer letter template yet. <Link to={`${STAFF_TEMPLATES_PATH}?module=hr`} className="font-semibold underline">Add one under Templates › HR</Link>, or upload a PDF.</p> : null}
             {!resend && source === "template" && letterGaps.length ? (
               <p role="alert" className={ALERT} data-testid="offer-missing">The letter cannot be sent yet: <strong>{placeholderLabels(letterGaps)}</strong> {letterGaps.length === 1 ? "has" : "have"} no value for {name}. Add {letterGaps.length === 1 ? "it" : "them"} in the pay details or the employment details, or choose another template.</p>
             ) : null}

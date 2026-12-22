@@ -316,7 +316,7 @@ test("HRMS > Templates: create with placeholders, preview with a real employee, 
   const adminClient = await signedInClient(admin.email);
   const p = await staffAt(adminClient, "tpl", "documents_submitted");
   await signInAsAdmin(page, admin.email);
-  await page.goto("/admin/staff/templates");
+  await page.goto("/admin/staff/templates?module=hr");
   await expect(page.getByTestId("templates-offer_letter")).toContainText("Standard offer letter");
   for (const kind of ["offer_email", "document_request", "document_reupload", "welcome_login", "rejection"]) await expect(page.getByTestId(`templates-${kind}`).getByTestId("template-row")).toHaveCount(1);
   await shot(page, "templates-list");
@@ -379,7 +379,7 @@ test("HRMS > Templates: create with placeholders, preview with a real employee, 
   await choose(page.getByTestId("offer-letter-template"), { label: name });
   await expect(page.getByTestId("offer-letter-preview")).toContainText("Dear E2E, you start as Trainer on");
   await page.getByRole("button", { name: "Cancel" }).click();
-  await page.goto("/admin/staff/templates");
+  await page.goto("/admin/staff/templates?module=hr");
   page.once("dialog", (dialog) => { void dialog.accept(); });
   await copy.getByTestId("template-delete").click();
   await expect(copy).toHaveCount(0);

@@ -11,6 +11,7 @@ import { SCHOLARSHIP_LETTER_CATEGORY, isStudentLetterCategory, letterGroupsFor, 
 import { APPLICATION_FORM_CATEGORY, APPLICATION_FORM_TOKENS, DEFAULT_APPLICATION_FORM_TEMPLATE, unknownApplicationFormTokens } from "../../../../../supabase/functions/_shared/notification/application-form";
 import { previewApplicationForm } from "@/pages/agency/lib/applicationPdf";
 import { supabase } from "@/pages/admin/lib/supabase";
+import { droppedVariables } from "@/lib/templateVariablesUsed";
 import { unmappedTokens, type LetterVariable } from "../../../../../supabase/functions/_shared/letter-variables";
 import { isTemplateAsset } from "../../../../../supabase/functions/_shared/rich-html";
 import { sectionsReport } from "@/lib/templateSections";
@@ -141,12 +142,15 @@ function TemplateNamePicker({ name, names, onChange, onSelect }: {
  * One editor for every template (the one table since 20261113170000): a letter or document to sign (rich text with placeholders, or a
  * ready-made PDF), or an email. Signer roles, placed fields, expiry and reminders apply to documents; a default per kind; versions.
  */
-export default function TemplateEditor({ template, onClose, onSaved, newKind = "text", newCategory, audience, savedTemplates, lockCategory = false, separateLetterTitle = false }: {
+// rule-policy: technical templates-hub 2026-12-22 owner (TEMPLATES-HUB): display / design data; no configurable value.
+export default function TemplateEditor({ template, onClose, onSaved, newKind = "text", newCategory, audience, savedTemplates, lockCategory = false, separateLetterTitle = false, keepVariables }: {
   template: SigningTemplate | null; onClose: () => void; onSaved: (message: string, id?: string) => void; newKind?: Kind; newCategory?: string;
   audience?: SigningTemplate["audience"];
   savedTemplates: SigningTemplate[];
   lockCategory?: boolean;
   separateLetterTitle?: boolean;
+  /** TEMPLATES-HUB "Replace": the variables the template uses now; the new version must keep every one of them. */
+  keepVariables?: string[];
 }) {
   const [draft, setDraft] = useState<Draft>(() => template
     ? { ...template, id: template.id, kind: template.kind, body_html: template.body_html?.trim() ? template.body_html : textToHtml(template.body ?? ""), header_html: template.header_html ?? "", footer_html: template.footer_html ?? "", subject: template.subject ?? (template.kind === "email" ? template.title : ""), ...paymentOf(template) }
@@ -339,6 +343,10 @@ export default function TemplateEditor({ template, onClose, onSaved, newKind = "
   </div> : null;
   const save = (confirmed = false) => run(async () => {
     check();
+    // TEMPLATES-HUB: a replacement keeps the variables of the template it replaces, so it fills the same details.
+    // rule-policy: technical templates-hub 2026-12-22 owner (TEMPLATES-HUB): a replacement keeps the same variables; no configurable value.
+    const dropped = keepVariables?.length && draft.kind !== "pdf" ? droppedVariables(keepVariables, draft) : [];
+    if (dropped.length) throw new Error(`The new version leaves out ${dropped.join(", ")}. Add ${dropped.length === 1 ? "it" : "them"} back so the template fills the same details as before.`);
     if (loo && !confirmed) { await rehostSections(); setLetterCheck(true); return; }
     if (sections && !loo && !afm && !confirmed) { setConfirming(sectionsReport(draft, draft.title)); return; }
     setConfirming(null); setLetterCheck(false);
@@ -424,6 +432,14 @@ export default function TemplateEditor({ template, onClose, onSaved, newKind = "
       <Button disabled={busy} onClick={() => void save()} data-testid="template-save">{busy ? "Saving…" : "Save template"}</Button></div>}>
     <div className="space-y-5" data-testid="template-dialog">
       {error && <p role="alert" className={ALERT} data-testid="template-error">{error}</p>}
+      {keepVariables ? <div className="rounded-md border border-secondary-200 bg-secondary-50 px-3 py-2 text-sm text-secondary-900" data-testid="template-replace-keep">
+        <p className="font-medium">Replace this template: write or paste the new version below.{draft.kind === "pdf" ? " Upload the new PDF and place the same fields." : " Keep these variables so it fills the same details:"}</p>
+        {keepVariables.length && draft.kind !== "pdf" ? <p className="mt-1.5 flex flex-wrap gap-1">{keepVariables.map((v) => {
+          const kept = !droppedVariables([v], draft).length;
+          return <code key={v} className={`rounded px-1.5 py-0.5 text-xs ${kept ? "bg-background-50 text-foreground-800" : "bg-primary-100 text-primary-900 line-through"}`}>{v}</code>;
+        })}</p> : null}
+        <p className="mt-1 text-xs">The current version is kept on file; letters already made keep their own copy.</p>
+      </div> : null}
       {draft.kind !== "email" && <div className="rounded-md border border-background-300 bg-background-100 px-3 py-2 text-sm" data-testid="template-used-for"><span className="text-foreground-600">Used for: </span><span className="font-semibold text-foreground-900">{({ student: "Students", employee: "Employees", agent: "Agents", agency: "Agencies", any: "Anyone" } as const)[loo ? "student" : draft.audience]}</span></div>}
       {afm && <p className="rounded-md border border-background-300 bg-background-100 px-3 py-2 text-sm text-foreground-700" data-testid="application-form-help">This form prints a signed application: the PDF the student, the consultant and SLIT admissions get and keep. {"{{application.answers}}"} prints every answer, {"{{application.declarations}}"} the declarations as agreed, {"{{application.signatures}}"} the signature. Each save is a new version; an application keeps the version it was signed with.</p>}
       {!template && !afm && <div className="flex flex-wrap gap-4 text-sm" role="radiogroup" aria-label="Kind of template">

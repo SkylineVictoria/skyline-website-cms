@@ -1,0 +1,32 @@
+/**
+ * TEMPLATES-HUB (owner 2026-12-22): the modules the Templates page is split into, in the sidebar order. Each template belongs to one
+ * module by its kind (category) or, for a document to sign, by who signs it.
+ */
+import { isTemplateType } from "../../../../supabase/functions/_shared/hr-template";
+
+export type TemplateModule = "students" | "agents" | "hr" | "documents" | "messages" | "flyers";
+export const TEMPLATE_MODULES: { id: TemplateModule; label: string; icon: string; description: string }[] = [
+  { id: "students", label: "Students & Admissions", icon: "ri-graduation-cap-line", description: "Letter of Offer, scholarship letter, the printed application form and the agreements students sign." },
+  // rule-policy: technical templates-hub 2026-12-22 owner (TEMPLATES-HUB): display / design data; no configurable value.
+  { id: "agents", label: "Agents", icon: "ri-briefcase-4-line", description: "Agreements and forms for agents and agencies (onboarding, commission)." },
+  { id: "hr", label: "HR", icon: "ri-user-star-line", description: "Offer letters, onboarding emails and the documents employees sign." },
+  { id: "documents", label: "Other documents", icon: "ri-file-text-line", description: "Other documents sent for signature." },
+  { id: "messages", label: "Messages", icon: "ri-chat-3-line", description: "Message templates used in Communication (email, SMS, chat)." },
+  { id: "flyers", label: "Course flyers", icon: "ri-image-line", description: "Designs for the course flyer (Courses › a course › Flyer)." },
+];
+// rule-policy: technical templates-hub 2026-12-22 owner (TEMPLATES-HUB): which module lists a template; display only.
+const STUDENT_CATEGORIES = new Set(["student_offer_letter", "scholarship_letter", "application_form", "enrolment_agreement", "consent_form", "fee_agreement"]);
+// rule-policy: technical templates-hub 2026-12-22 owner (TEMPLATES-HUB): which module lists a template; display only.
+const AGENT_CATEGORIES = new Set(["agency_agreement", "commission_agreement", "individual_agent_agreement"]);
+// rule-policy: technical templates-hub 2026-12-22 owner (TEMPLATES-HUB): which module lists a template; display only.
+const HR_CATEGORIES = new Set(["employment_contract", "offer_letter", "hr_declaration"]);
+
+export function templateModule(t: { category: string; audience: string }): TemplateModule {
+  if (isTemplateType(t.category) || HR_CATEGORIES.has(t.category)) return "hr";
+  if (STUDENT_CATEGORIES.has(t.category)) return "students";
+  if (AGENT_CATEGORIES.has(t.category) || t.audience === "agent" || t.audience === "agency") return "agents";
+  if (t.audience === "student") return "students";
+  if (t.audience === "employee") return "hr";
+  return "documents";
+}
+export const isTemplateModule = (v: string | null): v is TemplateModule => TEMPLATE_MODULES.some((m) => m.id === v);

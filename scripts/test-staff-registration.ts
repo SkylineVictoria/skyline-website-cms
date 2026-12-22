@@ -5657,6 +5657,20 @@ test("COURSE-FLYER-MAKE: a course flyer is built from the course's data (cover +
   assert.deepEqual(f.splitTitle("Certificate IV in Automotive Mechanical Diagnosis", "Certificate IV"), ["Certificate IV in", "Automotive Mechanical Diagnosis"]);
 });
 
+test("TEMPLATES-HUB: a template's variables are read from every part; a replacement that drops one is caught; templates sort into modules", async () => {
+  const v = await load.import<typeof import("../src/lib/templateVariablesUsed.ts")>("../src/lib/templateVariablesUsed.ts");
+  const m = await load.import<typeof import("../src/pages/admin/lib/templateModules.ts")>("../src/pages/admin/lib/templateModules.ts");
+  const before = { title: "Offer for {{full_name}}", body_html: "<p>Dear {{ first_name }}, you start on [Start Date].</p>", fields: [{ role: "sender", value: "{{course.code}}" }, { role: "student", value: "{{ignored}}" }] };
+  assert.deepEqual(v.usedVariables(before), ["[Start Date]", "{{course.code}}", "{{first_name}}", "{{full_name}}"]);
+  assert.deepEqual(v.droppedVariables(v.usedVariables(before), { ...before, body_html: "<p>Hello {{first_name}}</p>" }), ["[Start Date]"]);
+  assert.deepEqual(v.droppedVariables(v.usedVariables(before), before), []);
+  assert.equal(m.templateModule({ category: "student_offer_letter", audience: "student" }), "students");
+  assert.equal(m.templateModule({ category: "offer_email", audience: "employee" }), "hr");
+  assert.equal(m.templateModule({ category: "other", audience: "agent" }), "agents");
+  assert.equal(m.templateModule({ category: "other", audience: "any" }), "documents");
+  assert.deepEqual(m.TEMPLATE_MODULES.map((x) => x.id), ["students", "agents", "hr", "documents", "messages", "flyers"]);
+});
+
 test("COURSE-FLYER-TEMPLATES: every stored design builds (classic, bold, clean, split), with its colours and tagline; the unit list can be left out", async () => {
   const f = await load.import<typeof import("../src/lib/courseFlyerPdf.ts")>("../src/lib/courseFlyerPdf.ts");
   const fonts = await load.import<typeof import("../supabase/functions/_shared/pdf-fonts-arimo.ts")>("../supabase/functions/_shared/pdf-fonts-arimo.ts");

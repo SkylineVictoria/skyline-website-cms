@@ -307,7 +307,7 @@ export default function CourseFlyerDrawer({ courseId, courseCode, courseName, on
                 <input className={field} maxLength={80} value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="New template name" aria-label="New template name" />
                 <button type="submit" className={`${small} whitespace-nowrap`} disabled={!!saving || !newName.trim()} data-testid="flyer-save-new">{saving === "new" ? "Saving…" : "Save as new"}</button>
               </form>}
-              <p className="text-[11px] text-foreground-500">Templates are kept under HRMS › Templates › Course flyers and can be used for every course.</p>
+              <p className="text-[11px] text-foreground-500">Templates are kept under Templates › Course flyers and can be used for every course.</p>
             </div>
           </div> : null}
         </section> : null}

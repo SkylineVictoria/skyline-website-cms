@@ -118,6 +118,7 @@ function mapIdDocument(doc: Json, category: ExtractionCategory): { mapped: Mappe
   const sex = scalar(f.Sex);
   if (sex && SEX[sex.toUpperCase()]) put(m, "gender", SEX[sex.toUpperCase()], "Sex", f.Sex);
   else if (sex) m.warnings.push("Sex value is not represented in the application and was not mapped.");
+  if (category === "Driving Licence") put(m, "licence_expiry", scalar(f.DateOfExpiration), "DateOfExpiration", f.DateOfExpiration);
   if (category === "Passport") {
     put(m, "passport_number", scalar(f.DocumentNumber), "DocumentNumber", f.DocumentNumber);
     put(m, "passport_expiry", scalar(f.DateOfExpiration), "DateOfExpiration", f.DateOfExpiration);

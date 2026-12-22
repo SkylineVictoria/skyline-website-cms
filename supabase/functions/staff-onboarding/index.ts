@@ -10,7 +10,8 @@ import { createDocumentCategoryCheck, createDocumentTypeDetector } from "../_sha
 import { checkDocumentOwnership } from "../_shared/document-ownership.ts";
 import { recordDocumentCategory } from "../_shared/validated-document-storage.ts";
 import { createDocumentExtractionProvider } from "../_shared/document-extraction/select.ts";
-import { STAFF_CODES_CATEGORY, STAFF_MATRIX_CATEGORY, STAFF_READER_CATEGORY, readerFetch, runStaffCodesReading, runStaffExtraction, runStaffMatrixReading } from "./reader.ts";
+import { STAFF_BANK_CATEGORY, STAFF_CODES_CATEGORY, STAFF_MATRIX_CATEGORY, STAFF_READER_CATEGORY, readerFetch, runStaffBankReading, runStaffCodesReading, runStaffExtraction, runStaffOtherReading } from "./reader.ts";
+import { createBankDetailsReader } from "../_shared/bank-details.ts";
 import { createTrainerMatrixReader, createTrainingCodeReader } from "../_shared/training-codes.ts";
 import { MAX_REQUEST_BYTES, handleOnboarding, setDocumentMaxBytes, setPasswordMin, type DocumentToRead } from "./core.ts";
 import { setStaffMinimumAge } from "../_shared/validation/staff-onboarding.ts";
@@ -40,6 +41,7 @@ const detectType = createDocumentTypeDetector({ apiKey: providerConfig.OPENAI_AP
 // TRAINER-QUALIFICATIONS-READ (owner 2026-12-19): an academic record is read for its training codes only.
 const readTrainingCodes = createTrainingCodeReader({ apiKey: providerConfig.OPENAI_API_KEY, model: providerConfig.OPENAI_DOCUMENT_MODEL, fetch: fetchForReader });
 const readTrainerMatrix = createTrainerMatrixReader({ apiKey: providerConfig.OPENAI_API_KEY, model: providerConfig.OPENAI_DOCUMENT_MODEL, fetch: fetchForReader });
+const readBankDetails = createBankDetailsReader({ apiKey: providerConfig.OPENAI_API_KEY, model: providerConfig.OPENAI_DOCUMENT_MODEL, fetch: fetchForReader });
 for (const name of ["EF_DOCUMENT_EXTRACTION_PROVIDER", "EF_DOCUMENT_EXTRACTION_ROUTES", "EF_AZURE_DOCUMENT_ENDPOINT", "EF_AZURE_DOCUMENT_API_KEY", "EF_AZURE_DOCUMENT_MODEL", "EF_AZURE_DOCUMENT_MODEL_MAP", "EF_AZURE_DOCUMENT_API_VERSION"]) providerConfig[name] = Deno.env.get(name) ?? "";
 
 // The address search uses the SAME key and helper as the address-search function (the student form's): the key stays on the server.
@@ -124,8 +126,18 @@ Deno.serve(async (req) => {
   const readTask = (doc: DocumentToRead) => {
     const port0 = portFor(doc);
     // TRAINER-MATRIX (owner 2026-12-21): a trainer's Other file is read for a trainer matrix.
-    if (doc.category === STAFF_MATRIX_CATEGORY) return runStaffMatrixReading(doc, readTrainerMatrix, port0)
+    // STAFF-BANK-FROM-ANY-DOCUMENT (owner 2026-12-22): ...and for a bank account while the person has none (an invoice filed as Other).
+    if (doc.category === STAFF_MATRIX_CATEGORY) return runStaffOtherReading(doc, readTrainerMatrix, readBankDetails, {
+      needed: async () => { const { data, error } = await admin.rpc("hr_staff_document_needs_bank", { p_doc: doc.id }); return !error && data === true; },
+      store: async (bank) => { const { data, error } = await admin.rpc("hr_staff_document_apply_bank", { p_doc: doc.id, p_bank: bank }); if (error) throw new Error("persistence"); return String(data ?? ""); },
+    }, port0)
       .catch(async () => { try { await port0.apply("failed", {}, "Reading the document stopped unexpectedly."); } catch { /* stays pending */ } });
+    // STAFF-BANK-FROM-DOCUMENT (owner 2026-12-22): a bank document is read for the bank account, stored encrypted by the database.
+    if (doc.category === STAFF_BANK_CATEGORY) return runStaffBankReading(doc, readBankDetails, async (bank) => {
+      const { data, error } = await admin.rpc("hr_staff_document_apply_bank", { p_doc: doc.id, p_bank: bank });
+      if (error) throw new Error("persistence");
+      return String(data ?? "");
+    }, port0).catch(async () => { try { await port0.apply("failed", {}, "Reading the document stopped unexpectedly."); } catch { /* stays pending */ } });
     const codesOnly = doc.category === STAFF_CODES_CATEGORY;
     const selection = codesOnly ? { provider: null } : createDocumentExtractionProvider(providerConfig, { category: STAFF_READER_CATEGORY[doc.category], fetch: fetchForReader });
     const port = portFor(doc);

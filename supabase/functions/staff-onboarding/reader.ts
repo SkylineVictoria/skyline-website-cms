@@ -31,7 +31,52 @@ export const STAFF_CODES_CATEGORY = "Academic";
 /** TRAINER-MATRIX (owner 2026-12-21): a trainer's Other files are read for a trainer matrix (the database marks only a trainer's as waiting).
  *  rule-policy: technical trainer-matrix 2026-12-21 owner (TRAINER-MATRIX): no configurable value. */
 export const STAFF_MATRIX_CATEGORY = "Other";
-export const staffDocumentIsRead = (category: string): boolean => Boolean(STAFF_READER_CATEGORY[category]) || category === STAFF_CODES_CATEGORY || category === STAFF_MATRIX_CATEGORY;
+/** STAFF-BANK-FROM-DOCUMENT (owner 2026-12-22): a bank document (invoice, statement, void cheque; stored as Void Cheque) is read for the
+ *  bank account; the details go encrypted to hr.employee_bank, never into extracted (which only says whether they were found).
+ *  rule-policy: technical staff-bank-from-document 2026-12-22 owner (STAFF-BANK-FROM-DOCUMENT): no configurable value. */
+export const STAFF_BANK_CATEGORY = "Void Cheque";
+export const staffDocumentIsRead = (category: string): boolean => Boolean(STAFF_READER_CATEGORY[category]) || category === STAFF_CODES_CATEGORY || category === STAFF_MATRIX_CATEGORY || category === STAFF_BANK_CATEGORY;
+export type BankReader = (file: { bytes: Uint8Array; mime: string; filename: string }) => Promise<{ ok: true; bank: { accountName: string; bsb: string; accountNumber: string; bankName: string } | null } | { ok: false; message: string }>;
+/** Stores read bank details (hr_staff_document_apply_bank): "stored", or why not ("kept" = details already there). */
+export type BankStore = (bank: { accountName: string; bsb: string; accountNumber: string; bankName: string }) => Promise<string>;
+
+/** STAFF-BANK-FROM-ANY-DOCUMENT (owner 2026-12-22, "invoice has bank detail so cant u read from there"): an Other file is also read for a
+ *  bank account while the person has none; when one is found the database stores it (encrypted) and files the document as their bank
+ *  details. A trainer's Other file is still read for a trainer matrix. rule-policy: technical staff-bank-from-document 2026-12-22 owner (STAFF-BANK-FROM-DOCUMENT): no configurable value. */
+export async function runStaffOtherReading(doc: StaffDocument, matrix: TrainerMatrixReader, bank: BankReader,
+  bankPort: { needed(): Promise<boolean>; store: BankStore }, port: StaffExtractionPort): Promise<StaffExtractionStatus> {
+  await port.apply("processing", {});
+  const bytes = await port.download().catch(() => null);
+  if (!bytes) { await port.apply("failed", {}, "The uploaded file could not be found. Upload it again."); return "failed"; }
+  if (!bytes.length || bytes.length > STAFF_MAX_BYTES || !isSupportedDocument(bytes, doc.mimeType, doc.filename)) {
+    await port.apply("failed", {}, "Only a PDF, JPG or PNG no larger than 10 MB can be read."); return "failed";
+  }
+  const file = { bytes, mime: doc.mimeType, filename: doc.filename };
+  const [m, b] = await Promise.all([matrix(file), bankPort.needed().then((need) => need ? bank(file) : null).catch(() => null)]);
+  const found = b && b.ok ? b.bank : null;
+  if (!m.ok && !found) { await port.apply("failed", {}, m.message); return "failed"; }
+  const extracted: Record<string, string> = m.ok ? (m.isMatrix ? { trainer_matrix: "Yes", matrix_units: m.units.join(", ") } : { trainer_matrix: "No" }) : {};
+  if (found) extracted.bank_details = "Found";
+  await port.apply("done", extracted);
+  if (found) await bankPort.store(found);
+  return "done";
+}
+
+/** Reads the bank account on a bank document and stores it (encrypted) when the person has none yet; extracted.bank_details says Found / Not found. */
+export async function runStaffBankReading(doc: StaffDocument, reader: BankReader, store: BankStore, port: StaffExtractionPort): Promise<StaffExtractionStatus> {
+  await port.apply("processing", {});
+  const bytes = await port.download().catch(() => null);
+  if (!bytes) { await port.apply("failed", {}, "The uploaded file could not be found. Upload it again."); return "failed"; }
+  if (!bytes.length || bytes.length > STAFF_MAX_BYTES || !isSupportedDocument(bytes, doc.mimeType, doc.filename)) {
+    await port.apply("failed", {}, "Only a PDF, JPG or PNG no larger than 10 MB can be read."); return "failed";
+  }
+  const outcome = await reader({ bytes, mime: doc.mimeType, filename: doc.filename });
+  if (!outcome.ok) { await port.apply("failed", {}, outcome.message); return "failed"; }
+  if (!outcome.bank) { await port.apply("no_fields", { bank_details: "Not found" }, "No bank account (BSB and account number) was found on this document."); return "no_fields"; }
+  const stored = await store(outcome.bank);
+  await port.apply("done", { bank_details: stored === "stored" ? "Found" : stored === "kept" ? "Found (details already entered)" : "Found" });
+  return "done";
+}
 export type TrainerMatrixReader = (file: { bytes: Uint8Array; mime: string; filename: string }) => Promise<{ ok: true; isMatrix: boolean; units: string[] } | { ok: false; message: string }>;
 
 /** Reads whether an Other file is a trainer matrix and its unit codes (extracted.trainer_matrix Yes / No, extracted.matrix_units). */

@@ -23,7 +23,7 @@ const FIXTURES: Record<ExtractionCategory, Fixture> = {
   },
   "Driving Licence": {
     detectedType: "Driving Licence",
-    fields: { first_name: "Asha", last_name: "Testperson", dob: "1999-04-05", address_type: "Australian Address", au_street: "1 Example Street", au_suburb: "Sydney", au_state: "NSW", au_zip: "2000", au_country: "Australia" },
+    fields: { first_name: "Asha", last_name: "Testperson", dob: "1999-04-05", address_type: "Australian Address", au_street: "1 Example Street", au_suburb: "Sydney", au_state: "NSW", au_zip: "2000", au_country: "Australia", licence_expiry: "2030-06-30" },
     evidence: [ev("au_street", 1, "Printed address"), ev("au_state", 1, "Printed address")],
   },
   Visa: {

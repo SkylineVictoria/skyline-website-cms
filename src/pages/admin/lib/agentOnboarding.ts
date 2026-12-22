@@ -1,4 +1,5 @@
 import { supabase } from "@/pages/admin/lib/supabase";
+import { documentError } from "@/lib/documentErrors";
 import { STAGE_LABEL, type OnboardingStage } from "../../../../supabase/functions/_shared/agent-onboarding";
 import { institutionToday } from "@/lib/timeZone";
 
@@ -114,7 +115,7 @@ export const approveReferences = (onboardingId: string) => call<{ id: string; st
 
 async function call<T>(fn: string, params: Record<string, unknown>, fallback: string): Promise<T> {
   const { data, error } = await supabase.rpc(fn, params);
-  if (error) throw new Error(error.message || fallback);
+  if (error) throw documentError(fn, error, fallback);
   return data as T;
 }
 export const prepareOnboarding = (agencyId: string, agentId?: string | null) => call<OnboardingPrepared>("agency_onboarding_prepare", { p_agency: agencyId, p_agent: agentId ?? null }, "We could not prepare the onboarding documents.");

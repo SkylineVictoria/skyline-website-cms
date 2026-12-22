@@ -3,6 +3,7 @@
 // migration 20261208160000_online_induction). The signed 4-page PDF is built here from the values the database returns, with the
 // letterhead of the offer letters (the shared document engine), one engine section per page, merged and numbered "PAGE n OF N".
 import { supabase } from "@/pages/admin/lib/supabase";
+import { documentError } from "@/lib/documentErrors";
 import { buildInductionPdf, toBase64, witnessLabel, type InductionContent, type InductionDetails, type InductionForm, type InductionInPerson, type InductionMedia, type InductionOffice, type InductionOshc, type InductionSession, type InductionStep } from "@/lib/inductionPdf";
 
 import type { InductionContact, PublishedDocument } from "@/lib/inductionInteractive";
@@ -19,7 +20,7 @@ export interface InductionFile { name: string; content: string }
 async function rpc<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {
   const { data, error } = await supabase.rpc(name, args);
   // the SQLSTATE stays on the error (the dialog tells "busy, press Sign again" from a refusal)
-  if (error) throw Object.assign(new Error(error.message), { code: error.code });
+  if (error) throw documentError(name, error);
   return data as T;
 }
 

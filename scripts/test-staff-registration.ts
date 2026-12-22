@@ -6172,3 +6172,14 @@ test("booking-guest: the human check comes first, the link is never returned", a
   const down = await guest.handleGuestBooking(body, null, { captcha: { id: "unconfigured", verify: () => Promise.resolve({ ok: false, reason: "unavailable" }) }, rpc: deps({ data: {}, error: null }).rpc });
   assert.equal(down.status, 503);
 });
+
+// DOCUMENT-GONE (owner 2026-12-22): a document that was replaced, removed or is not the caller's shows one plain message, not error 500.
+test("DOCUMENT-GONE: a document reader's not-found shows 'no longer available'; other errors keep their message", async () => {
+  const d = await import("../src/lib/documentErrors.ts");
+  assert.equal(d.documentError("qualification_document_get", { code: "P0002", message: "Document not found" }).message, d.DOCUMENT_GONE);
+  assert.equal(d.documentError("payment_receipt_document", { code: "P0002", message: "Receipt not found." }).code, "P0002");
+  assert.equal(d.documentError("qualification_document_get", { code: "22023", message: "This copy is not made yet." }).message, "This copy is not made yet.");
+  assert.equal(d.documentError("student_profile_save", { code: "P0002", message: "Student not found." }).message, "Student not found.");
+  assert.equal(d.documentError("agency_onboarding_file", { code: "XX000", message: "" }, "The document could not be opened.").message, "The document could not be opened.");
+  assert.match(d.DOCUMENT_GONE, /^This document is no longer available\./);
+});

@@ -1,4 +1,5 @@
 import { supabase } from "@/pages/admin/lib/supabase";
+import { documentError } from "@/lib/documentErrors";
 
 export const QUALIFICATION_WORKSPACE_ROUTE = "/admin/lms/enrolments";
 
@@ -122,7 +123,7 @@ export interface PortalQualification {
 
 async function rpc<T>(name: string, args: Record<string, unknown>): Promise<T> {
   const { data, error } = await supabase.rpc(name, args);
-  if (error) throw new Error(error.message);
+  if (error) throw documentError(name, error);
   return data as T;
 }
 

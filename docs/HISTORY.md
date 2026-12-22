@@ -4,6 +4,9 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-22 DOCUMENT-GONE (frontend only; PRISMS-SECURITY message 3 item 5)
+- A document that was replaced, removed or is not the reader's (the database answers "not found", which the API sends as error 500) now shows "This document is no longer available. It may have been replaced or removed; ask SLIT if you need a copy." on every screen that opens one: Qualification documents and letters, induction documents, invoices and receipts (portal and staff), agent onboarding files. Other errors keep their own message. src/lib/documentErrors.ts; test in scripts/test-staff-registration.ts (208/208).
+- rules-register: none message wording only, no new rule
 ## 2026-12-22 CERT-ISSUE-USI (migration 20261223110000 applied on hosted after a rolled-back probe + frontend)
 - Owner: "yes, build the USI check fix". Issue certificates did not check the USI (only a file added to a Qualification did; the STATEMENT-UNITS migration comment "the USI is checked as before" was wrong). Both now use student_award_usi_message.
 - The check no longer follows the placement setting lms.placement_needs_verified_usi (No on hosted), which had let a Skyline-application student through with any well-formed USI.

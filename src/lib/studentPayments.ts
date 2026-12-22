@@ -7,6 +7,7 @@ import type { ConcessionType, InstalmentStatus, PaymentMethod } from "@/lib/stud
 import type { FinanceRoles } from "@/lib/financeAdmin";
 import type { Scholarship } from "@/lib/scholarships";
 import type { LetterValue } from "../../supabase/functions/_shared/letter-variables";
+import { documentError } from "@/lib/documentErrors";
 
 export interface PlanLines {
   courseFeeCents: number; discountCents: number; depositCents: number; depositPaymentId: string | null; depositPaidAt: string | null;
@@ -37,7 +38,7 @@ export interface BankDetails { accountName: string; bsb: string; accountNumber: 
 
 async function call<T>(fn: string, args: Record<string, unknown>): Promise<T> {
   const r = await supabase.rpc(fn, args);
-  if (r.error) throw new Error(r.error.message);
+  if (r.error) throw documentError(fn, r.error);
   return r.data as T;
 }
 

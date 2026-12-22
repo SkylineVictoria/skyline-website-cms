@@ -224,11 +224,20 @@ Deno.serve(async (req) => {
         const files = await fetch(`https://graph.microsoft.com/v1.0/sites/${encodeURIComponent(app.siteId)}/drive/root/children?$top=1&$select=id`, { headers: { Authorization: `Bearer ${token}` } });
         return { site: site.status, files: files.status };
       };
-      const backup = await probe(await graphToken(app));
+      // The application permissions an app's token carries (permission names only, e.g. "Sites.Read.All"; never the token itself).
+      const rolesOf = (token: string): string[] => {
+        try { const p = JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(token.split(".")[1].length / 4) * 4, "=")));
+          return Array.isArray(p.roles) ? (p.roles as unknown[]).map(String).sort() : []; } catch { return []; }
+      };
+      const backupToken = await graphToken(app);
+      const backup = await probe(backupToken);
       let erpResult: { site: number; files: number } | { signIn: string };
-      try { erpResult = await probe(await graphToken(erp)); } catch { erpResult = { signIn: "the Skyline_ERP app could not get a token" }; }
-      const erpBlocked = "signIn" in erpResult || (erpResult.site >= 400 && erpResult.files >= 400);
-      return json({ backupApp: backup, backupAppOk: backup.site === 200 && backup.files === 200, skylineErp: erpResult, skylineErpBlocked: erpBlocked });
+      let erpRoles: string[] = [];
+      try { const t = await graphToken(erp); erpRoles = rolesOf(t); erpResult = await probe(t); } catch { erpResult = { signIn: "the Skyline_ERP app could not get a token" }; }
+      // blocked = refused the site and its files; siteOnly = it can read the site's details (name, address) but not its files; open = it can read the files.
+      const erpAccess = "signIn" in erpResult || (erpResult.site >= 400 && erpResult.files >= 400) ? "blocked" : erpResult.files < 400 ? "open" : "siteOnly";
+      return json({ backupApp: backup, backupAppOk: backup.site === 200 && backup.files === 200, backupAppRoles: rolesOf(backupToken),
+        skylineErp: erpResult, skylineErpAccess: erpAccess, skylineErpBlocked: erpAccess === "blocked", skylineErpRoles: erpRoles });
     }
     if (body.action === "samples_make" || body.action === "sample_remove") {
       const settings = await settingsOf(db);

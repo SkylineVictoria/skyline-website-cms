@@ -19,6 +19,7 @@ interface Overview {
   space?: { total: number | null; used: number | null; checkedAt: string | null; fullSince: string | null; percent: number | null };
   growth?: { month: string; files: number; bytes: number; videoBytes: number }[];
   video?: { files: number; bytes: number }; videoWaiting?: { files: number; bytes: number };
+  secret?: { expiresOn: string | null; daysLeft: number | null };
   retentionCheck?: { at: string; recoverable: boolean; where?: "hold" | "recycle-bin" | null; copiedOk: boolean; lab?: boolean; reason?: string } | null;
 }
 // rule-policy: security sharepoint-backup 2026-12-22 owner (SHAREPOINT-BACKUP): document backup to SLIT's SharePoint site; rules in fixedRules (SHAREPOINT-BACKUP)
@@ -41,6 +42,7 @@ export default function BackupsPage() {
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [siteUrl, setSiteUrl] = useState("");
+  const [secretDate, setSecretDate] = useState("");
   const [search, setSearch] = useState("");
   const [found, setFound] = useState<MapRow[] | null>(null);
   const load = useCallback(async () => {
@@ -118,8 +120,9 @@ export default function BackupsPage() {
         const out = await callFunction({ action }) as { made: number };
         setMessage(`${out.made} sample files created (no personal data). Back up now to copy them.`);
       } else {
-        const out = await callFunction({ action }) as { backupAppOk: boolean; skylineErpBlocked: boolean; backupApp: { site: number; files: number }; skylineErp: { site?: number; files?: number; signIn?: string } };
-        setMessage(`Backup app: ${out.backupAppOk ? "can open the site" : "CANNOT open the site"} (${out.backupApp.site} / ${out.backupApp.files}). Skyline_ERP: ${out.skylineErpBlocked ? "blocked" : "CAN OPEN THE SITE"} (${out.skylineErp.signIn ?? `${out.skylineErp.site} / ${out.skylineErp.files}`}).`);
+        const out = await callFunction({ action }) as { backupAppOk: boolean; skylineErpAccess: "blocked" | "siteOnly" | "open"; skylineErpRoles?: string[]; backupApp: { site: number; files: number }; skylineErp: { site?: number; files?: number; signIn?: string } };
+        const erp = out.skylineErpAccess === "blocked" ? "blocked from the site and its files" : out.skylineErpAccess === "siteOnly" ? "can see the site's name and address but is refused its files" : "CAN READ THE SITE'S FILES";
+        setMessage(`Backup app: ${out.backupAppOk ? "can open the site" : "CANNOT open the site"} (${out.backupApp.site} / ${out.backupApp.files}). Skyline_ERP: ${erp} (${out.skylineErp.signIn ?? `${out.skylineErp.site} / ${out.skylineErp.files}`}); its Microsoft Graph permissions: ${(out.skylineErpRoles ?? []).join(", ") || "none"}.`);
       }
     } catch (e) { setMessage((e as { message?: string }).message ?? "That did not work."); }
     finally { setBusy(false); void load(); }
@@ -207,6 +210,20 @@ export default function BackupsPage() {
         {" "}<button type="button" className="font-semibold text-primary-700 underline" onClick={() => open({ kind: "settings", changes: { locationConfirmed: !s.locationConfirmed }, title: s.locationConfirmed ? "Withdraw the data-location confirmation" : "Confirm the data location is Australia",
           // rule-policy: security sharepoint-backup 2026-12-22 owner (SHAREPOINT-BACKUP): document backup to SLIT's SharePoint site; rules in fixedRules (SHAREPOINT-BACKUP)
           text: s.locationConfirmed ? "Copying real documents stops being allowed (the backup goes back to sample files)." : "Only confirm after checking Microsoft 365 admin center › Settings › Org settings › Organization profile › Data location shows Australia for SharePoint. Say how it was checked in the reason." })}>{s.locationConfirmed ? "Withdraw" : "Confirm"}</button></p>
+      <div className="flex flex-wrap items-end gap-2" data-testid="backup-secret">
+        <p className="w-full">Backup app secret: {data.secret?.expiresOn
+          // rule-policy: security sharepoint-backup-secret 2026-12-22 owner (SHAREPOINT-BACKUP-SECRET): the backup app secret expiry date and its 30 and 7 day reminders; rules in fixedRules (SHAREPOINT-BACKUP-SECRET)
+          ? <>expires on <span className={(data.secret.daysLeft ?? 0) <= 30 ? "font-semibold text-red-800" : "font-semibold"}>{new Date(`${data.secret.expiresOn}T00:00:00`).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" })}</span>
+            {" "}({(data.secret.daysLeft ?? 0) < 0 ? "expired: the backup cannot sign in" : `${data.secret.daysLeft} days left`}). Admins are emailed 30 and 7 days before.</>
+          : "expiry date not entered yet. Enter the date shown in Microsoft Entra (App registrations › Skyline Backup › Certificates & secrets)."}</p>
+        <label className="text-sm">Expires on
+          <input type="date" className="mt-1 block rounded border border-background-300 p-2" value={secretDate} onChange={(e) => setSecretDate(e.target.value)} data-testid="backup-secret-date" />
+        </label>
+        <button type="button" disabled={busy || !secretDate || secretDate === (data.secret?.expiresOn ?? "")} className="rounded border border-background-300 px-3 py-2 disabled:opacity-50"
+          /* // rule-policy: security sharepoint-backup-secret 2026-12-22 owner (SHAREPOINT-BACKUP-SECRET): the backup app secret expiry date and its 30 and 7 day reminders; rules in fixedRules (SHAREPOINT-BACKUP-SECRET) */
+          onClick={() => open({ kind: "settings", changes: { secretExpiresOn: secretDate }, title: "Backup app secret expiry date", text: `Admins are emailed 30 and 7 days before ${secretDate}. Enter a new date each time SLIT adds a new secret.` })}
+          data-testid="backup-secret-save">Save date</button>
+      </div>
       <div className="flex flex-wrap gap-2">
         <button type="button" disabled={busy || (!s.enabled && !canSwitchOn)} title={!s.enabled && !canSwitchOn ? "Save the site address first" : undefined} data-testid="backup-toggle"
           className="rounded border border-background-300 px-3 py-2 disabled:opacity-50"

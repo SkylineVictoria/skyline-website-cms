@@ -5,6 +5,7 @@ import { buildApplicationFormPdf, type ApplicationFormData, type ApplicationForm
 import { supabase } from "@/pages/admin/lib/supabase";
 import { currentPortalScope } from "@/lib/portalScope";
 import type { ApplicationDetail } from "@/pages/agency/lib/portalApplications";
+import { isUnsignedStatus } from "@/lib/applicationStatuses";
 
 /** The browser can turn a WebP, GIF or SVG logo into a PNG through a canvas (the Edge runtime cannot). null when it cannot be drawn. */
 export async function rasteriseLogo(bytes: Uint8Array, format: LogoFormat): Promise<ImageData | null> {
@@ -218,7 +219,8 @@ export async function previewApplicationForm(template: ApplicationFormTemplate, 
 async function houseStylePdf(application: ApplicationDetail, brand: Awaited<ReturnType<typeof branding>>): Promise<Uint8Array | null> {
   try {
     const copy = await getSignedCopy(application.id);
-    const signedNow = !!copy && (copy.signatures.length > 0 || copy.declarations.length > 0) && !["draft", "action_required"].includes(application.status);
+    // rule-policy: technical sign-button-awaiting 2026-12-22 owner (SIGN-BUTTON-AWAITING): Draft – Awaiting Student Signature is unsigned (rule AWAITING-STUDENT-SIGNATURE-STATUS); no configurable value.
+    const signedNow = !!copy && (copy.signatures.length > 0 || copy.declarations.length > 0) && !isUnsignedStatus(application.status);
     if (copy && signedNow && copy.formTemplate) return await buildApplicationFormPdf(copy.formTemplate, await formData(application, copy, brand));
     const { data, error } = await supabase.rpc("application_form_default", { p_application: application.id });
     if (error || !data) return null;

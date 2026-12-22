@@ -2083,6 +2083,121 @@ test("AWAITING-STUDENT-SIGNATURE-STATUS / STUDENT-TO-SIGN-PILL: a draft sent to 
   await studentContext.close();
 });
 
+// SIGN-BUTTON-AWAITING (owner 2026-12-22): a student who got the "complete your signing" email found no Sign button: the page took
+// Draft – Awaiting Student Signature for signed. Now: unsigned (Next: sign up to Sign and submit, Edit on the cards); signed, with the
+// consultant, a change asked or the guardian to sign: no Sign, no Edit, and a line saying why. Draft and Action required as before.
+test("SIGN-BUTTON-AWAITING: the student signs an application sent to them (Draft – Awaiting Student Signature); signed / with the consultant / change asked / guardian: no Sign, each says why; draft and Action required as before", async ({ page, browser }) => {
+  test.setTimeout(300_000);
+  // 1. Complete: the application the Logi test filled (documents read) and sent, with the student's login.
+  const logi = sql(`select a.id || '|' || a.student_id || '|' || a.agency_id || '|' || p.auth_user_id from public.enrollment_applications a join public.enrollment_students s on s.id = a.student_id
+    join public.portal_profiles p on p.id = a.created_by where s.email like 'logi-student.%' order by a.created_at desc limit 1`).split("|");
+  expect(logi.length, "the Logi test made a complete application first").toBe(4);
+  const [full, fullStudent, fullAgency, fullAgent] = logi;
+  sql(`insert into skyline_private.application_handoffs(application_id, state, sent_at, sent_by) values ('${full}', 'with_student', now(), '${fullAgent}')
+    on conflict (application_id) do update set state = 'with_student', sent_at = now(), signed_at = null, submitted_at = null`);
+  expect(sql(`select status from public.enrollment_applications where id = '${full}'`)).toBe("awaiting_student_signature");
+  const fullLogin = await wfPortalUser("signbtn-full", fullAgency, "student", fullStudent);
+
+  const studentPage = async (email: string) => {
+    const context = await browser.newContext({ baseURL: `http://127.0.0.1:${E2E_PORT}` });
+    const p = await context.newPage();
+    await signInThroughTheForm(p, email);
+    await expect(p).toHaveURL(/\/agency/, { timeout: 30_000 });
+    return { p, context };
+  };
+  const dismissNotice = async (p: import("@playwright/test").Page) => {
+    const notice = p.getByRole("button", { name: "I have read this notice" });
+    await notice.waitFor({ timeout: 15_000 }).then(() => notice.click(), () => undefined);
+  };
+  {
+    const { p, context } = await studentPage(fullLogin.email);
+    await p.goto(`/agency/applications/${full}`);
+    await dismissNotice(p);
+    await expect(p.getByTestId("handoff-student-message")).toHaveText("Check each part below and press Edit to change anything. When everything is correct, press Next: sign.");
+    await expect(p.getByTestId("application-cards")).toBeVisible({ timeout: 30_000 });
+    await expect(p.getByTestId("card-edit").first()).toBeVisible();
+    await expect(p.getByText("Submitted and read-only")).toHaveCount(0);
+    const next = p.getByTestId("one-page-next");
+    await expect(next).toBeVisible();
+    await shot(p, "sign-button-awaiting-cards");
+    // Every card complete: the button is Next: sign, and it reaches the sign page with Sign and submit.
+    await expect(next).toHaveText(/Next: sign/);
+    await next.click();
+    await expect(p.getByTestId("one-page-sign")).toBeVisible();
+    await expect(p.getByTestId("submit-application")).toHaveText(/Sign and submit/);
+    await expect(p.getByTestId("submit-application")).toBeDisabled(); // until the declarations are ticked and the signature drawn
+    await shot(p, "sign-button-awaiting-sign-page");
+    await context.close();
+  }
+
+  // 2. One student, an application in each other state.
+  const agency = wfAgency("signbtn");
+  const agent = await wfPortalUser("signbtn-agent", agency, "agent");
+  const agentAuth = sql(`select auth_user_id from public.portal_profiles where id = '${agent.profile}'`);
+  const tag = agent.local.slice(-6);
+  const name = `Signbtn${tag} Student`;
+  const email = `signbtn.${tag}@example.test`;
+  const student = sql(`insert into public.enrollment_students(agency_id, full_name, email) values (${q(agency)}, ${q(name)}, ${q(email)}) returning id`).split("\n")[0];
+  wfAvetmissStudent(student, name);
+  const app = (status: string) => wfApplication(agency, status, name, { created_by: agent.profile, assigned_agent_id: agent.profile, student_id: student, student_email: email,
+    data: JSON.stringify({ values: { study_reason: "12" } }) });
+  const handoff = (id: string, state: string, note: string | null = null) =>
+    sql(`insert into skyline_private.application_handoffs(application_id, state, sent_at, sent_by, change_note, change_requested_at) values ('${id}', '${state}', now(), '${agentAuth}', ${note ? q(note) : "null"}, ${note ? "now()" : "null"})`);
+  const awaiting = app("draft"); handoff(awaiting, "with_student");
+  const actionRequired = app("action_required"); handoff(actionRequired, "with_student");
+  const withAgent = app("draft"); handoff(withAgent, "with_agent");
+  const changeAsked = app("draft"); handoff(changeAsked, "change_requested", "Change the intake");
+  const guardian = app("draft"); handoff(guardian, "with_student");
+  sql(`update skyline_private.application_handoffs set state = 'waiting_guardian', signed_at = now() where application_id = '${guardian}'`);
+  const signed = app("submitted");
+  expect(sql(`select status from public.enrollment_applications where id = '${awaiting}'`)).toBe("awaiting_student_signature");
+  expect(sql(`select status from public.enrollment_applications where id = '${actionRequired}'`)).toBe("action_required");
+  const learner = await wfPortalUser("signbtn-student", agency, "student", student);
+  const { p, context } = await studentPage(learner.email);
+  const open = async (id: string) => {
+    await p.goto(`/agency/applications/${id}`);
+    await dismissNotice(p);
+    await expect(p.getByTestId("application-cards")).toBeVisible({ timeout: 30_000 });
+  };
+  // Unsigned and with the student (Draft – Awaiting Student Signature, Action required): the way to sign is there, with Edit.
+  for (const id of [awaiting, actionRequired]) {
+    await open(id);
+    await expect(p.getByTestId("handoff-student-message")).toContainText("press Next: sign");
+    await expect(p.getByTestId("card-edit").first()).toBeVisible();
+    await expect(p.getByTestId("one-page-next")).toBeVisible(); // "Finish N parts first" on this half-filled fixture, then Next: sign
+    await expect(p.getByText("Submitted and read-only")).toHaveCount(0);
+  }
+  // Cannot sign: no Sign path, no Edit, and the line that says why.
+  const blocked: Array<[string, string]> = [
+    [withAgent, "Your consultant is making changes. You will get an email when it is ready for you to sign."],
+    [changeAsked, "You asked your consultant: “Change the intake”. They will send it back to you to sign."],
+    [guardian, "You have signed. It is submitted once your parent or guardian signs."],
+  ];
+  for (const [id, message] of blocked) {
+    await open(id);
+    await expect(p.getByTestId("handoff-student-message")).toHaveText(message);
+    await expect(p.getByTestId("one-page-next")).toHaveCount(0);
+    await expect(p.getByTestId("submit-application")).toHaveCount(0);
+    await expect(p.getByTestId("card-edit")).toHaveCount(0);
+    await expect(p.getByText("Submitted and read-only")).toHaveCount(0);
+  }
+  await shot(p, "sign-button-awaiting-guardian");
+  // Signed and submitted (no hand-off): locked, saying so, as before.
+  await open(signed);
+  await expect(p.getByText("Submitted and read-only. Contact SLIT admissions if a correction is required.")).toBeVisible();
+  await expect(p.getByTestId("one-page-next")).toHaveCount(0);
+  await expect(p.getByTestId("card-edit")).toHaveCount(0);
+  await context.close();
+
+  // The consultant: a draft they are filling stays editable (Edit on the cards), no lock line.
+  await signInThroughTheForm(page, agent.email);
+  await expect(page).toHaveURL(/\/agency/, { timeout: 30_000 });
+  await page.goto(`/agency/applications/${awaiting}`);
+  await expect(page.getByTestId("application-cards")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId("card-edit").first()).toBeVisible();
+  await expect(page.getByText("Submitted and read-only")).toHaveCount(0);
+});
+
 test("Settings › Application statuses: an admin renames a status (live everywhere, audited), the automatic moves are locked, reasons per status", async ({ page }) => {
   const admin = await createAdmin("status-settings");
   await signInThroughTheForm(page, admin.email);

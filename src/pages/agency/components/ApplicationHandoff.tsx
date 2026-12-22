@@ -9,10 +9,12 @@ import { INVITE_SMS_LABEL, sendApplicationInvitation } from "@/pages/agency/lib/
 import { pendingContact, reopenToEditAndResign, sendContactCode, signingPasswordNeeded, verifyContactCode } from "@/pages/agency/lib/handoff";
 import { passwordProblem } from "@/lib/passwords";
 import { STUDENT_STATUS_LABEL } from "@/lib/applicationStatuses";
+import { studentSigningView } from "@/lib/studentSigning";
 import { portalSections } from "@/pages/agency/lib/portalSections";
 import { PhoneInput } from "@/components/feature/applicationInputs";
 
 const when = (value: string | null | undefined) => (value ? new Date(value).toLocaleString() : "—");
+const shortDay = (iso: string) => new Date(iso).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric", timeZone: "Australia/Melbourne" });
 
 /**
  * The declarations the student (or the parent / guardian) reads and ticks. The texts come from the server, and what is recorded is the
@@ -244,8 +246,11 @@ export function AgentHandoffPanel({ applicationId, handoff, onChanged, viewer = 
  * The bar above the application's tabs (owner 2026-11-27): where the application is with the student, and the agent's / staff's
  * actions in place: Resend link, Take back (the application comes back to the agent to change, then is sent again), Details.
  */
-export function HandoffStrip({ applicationId, handoff, onChanged, onOpen, viewer = "staff" }: {
+// rule-policy: technical sign-button-awaiting 2026-12-22 owner (SIGN-BUTTON-AWAITING): Draft – Awaiting Student Signature is unsigned (rule AWAITING-STUDENT-SIGNATURE-STATUS); no configurable value.
+export function HandoffStrip({ applicationId, handoff, onChanged, onOpen, viewer = "staff", status }: {
   applicationId: string; handoff: Handoff; onChanged: () => void; onOpen: () => void; viewer?: "staff" | "student";
+  /** The application status: with it the student reads why they can or cannot sign now (SIGN-BUTTON-AWAITING). */
+  status?: string;
 }) {
   const [busy, setBusy] = useState<"" | "take" | "resend">("");
   const [error, setError] = useState("");
@@ -289,6 +294,11 @@ export function HandoffStrip({ applicationId, handoff, onChanged, onOpen, viewer
           <Button variant="ghost" onClick={onOpen} data-testid="strip-open">Details <i className="ri-arrow-right-line" aria-hidden="true" /></Button>
         </span>
       </div>
+      {!staff && status ? (
+        <p className="mt-1.5 text-sm text-foreground-700" data-testid="handoff-student-message">
+          {studentSigningView({ status, handoffState: handoff.state, signedAt: handoff.signedAt ?? handoff.submittedAt, changeNote: handoff.changeNote, formatDate: shortDay }).message}
+        </p>
+      ) : null}
       {error ? <p role="alert" className="mt-2 text-sm text-red-800">{error}</p> : null}
       {note ? <p role="status" className="mt-2 text-sm text-emerald-800">{note}</p> : null}
       <Modal open={confirmTake} title="Take the application back?" onClose={() => setConfirmTake(false)}

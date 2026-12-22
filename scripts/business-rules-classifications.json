@@ -15066,5 +15066,13 @@
       "44a988c0dd1f87c04368a783149dc8c97e5008195732d06a25a49fd00660eeec",
       "cfb58294a311ac0dc394fad2872953472326ebb27e05ed5287e0531608a88d89"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "sign-button-awaiting-2026-12-22",
+    "reason": "SIGN-BUTTON-AWAITING: Draft – Awaiting Student Signature is unsigned (the signed copy prints as signed only past it); follows the fixed rule AWAITING-STUDENT-SIGNATURE-STATUS",
+    "fingerprints": [
+      "3131c700cf24cb6d23f937b963a04fbfaa9b5dc448e33b1a7df93bc17cf674b3"
+    ]
   }
 ]

@@ -19,6 +19,7 @@ import { useCloseRecordDrawer } from "@/router/recordDrawerCore";
 import { usePortalAuth } from "@/pages/agency/lib/portalAuthContext";
 import { formatDate, listMyBusinessAgents } from "@/pages/agency/lib/portalData";
 import { isEditableStatus, statusInfo, useApplicationStatuses, isDraftStatus, STUDENT_STATUS_LABEL } from "@/lib/applicationStatuses";
+import { applicationLock } from "@/lib/studentSigning";
 import StatusBadge, { StatusPill } from "@/components/shared/application-status/StatusBadge";
 import TakeActionMenu from "@/components/shared/application-status/TakeActionMenu";
 import Toast from "@/components/shared/application-form/Toast";
@@ -384,13 +385,14 @@ export default function ApplicationDetailPage() {
   if (!workflow.ready) return <PortalLoading label="Loading application…" />;
   // SLIT administrators are not inherently read-only. Status alone controls
   // whether a record is editable; RLS separately determines who may edit it.
-  const handoffBlocks = role === "student"
-    ? ["with_agent", "change_requested", "waiting_guardian"].includes(handoff?.state ?? "")
-    : handoff?.state === "waiting_guardian"; // the agent and staff edit while the student has it too (migration 20261127020517)
+  // The agent and staff edit while the student has it too (migration 20261127020517).
   // SIGNED-APPLICATION (owner 2026-11-27, replaces ADMIN-EDIT-SUBMITTED): once the student has signed, nobody edits the application
   // (SLIT admins included; the database refuses it too, migration 20261128015517). It is corrected by Action required and signed again.
-  const signed = !["draft", "action_required"].includes(application.status) || handoff?.state === "waiting_guardian";
-  const readOnly = !isEditableStatus(workflow, application.status) || handoffBlocks || signed;
+  // SIGN-BUTTON-AWAITING (owner 2026-12-22): Draft – Awaiting Student Signature is unsigned too (it was taken for signed, so the
+  // student who got the email saw no Sign button). One rule, in src/lib/studentSigning.ts, tested offline.
+  // rule-policy: technical sign-button-awaiting 2026-12-22 owner (SIGN-BUTTON-AWAITING): Draft – Awaiting Student Signature is unsigned (rule AWAITING-STUDENT-SIGNATURE-STATUS); no configurable value.
+  const { signed, readOnly } = applicationLock({ student: role === "student", status: application.status, handoffState: handoff?.state,
+    editable: isEditableStatus(workflow, application.status) });
   const workspaceAgentEmail = application.agentEmail || (role === "agent" ? profile?.email ?? "" : "");
   const workspaceAgentPhone = application.agentPhone || (role === "agent" ? profile?.phone ?? "" : "");
   const reviewOpen = draftForStudent && !readOnly && !reviewDone && typeof previousRef === "string";
@@ -497,7 +499,8 @@ export default function ApplicationDetailPage() {
 
       {/* The student review and signature (timeline, what the student changed, Take back / Resend / Request a change) is its own tab. */}
       {handoff?.state ? (
-        <HandoffStrip applicationId={application.id} handoff={handoff} viewer={role === "student" ? "student" : "staff"}
+        // rule-policy: technical sign-button-awaiting 2026-12-22 owner (SIGN-BUTTON-AWAITING): Draft – Awaiting Student Signature is unsigned (rule AWAITING-STUDENT-SIGNATURE-STATUS); no configurable value.
+        <HandoffStrip applicationId={application.id} handoff={handoff} viewer={role === "student" ? "student" : "staff"} status={application.status}
           onOpen={() => setTab(agentView ? "documents" : "signing")} onChanged={() => { void reloadHandoff(); void load(); setWorkspaceKey((key) => key + 1); }} />
       ) : null}
       {!isSlit ? <ApplicantStatusBanner application={application} history={history} onChanged={() => { void load(); setWorkspaceKey((key) => key + 1); }} /> : null}

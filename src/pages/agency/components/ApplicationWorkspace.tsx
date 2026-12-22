@@ -53,7 +53,7 @@ import { documentCategoryForField, extractionStatus } from "@/pages/agency/lib/d
 import { EXPIRY_FIELDS, expiryLabel, expiryTone, expiryTooltip, getDocumentExpiryStatus, type ExpiryDocument } from "@/pages/agency/lib/documentExpiry";
 import { logAdminAccess } from "@/pages/agency/lib/applicationPdf";
 import { qualificationDetail, qualificationTitle, readQualifications } from "@/pages/agency/lib/qualifications";
-import { actionsFor, canSubmitFrom, useApplicationStatuses } from "@/lib/applicationStatuses";
+import { actionsFor, canSubmitFrom, isUnsignedStatus, useApplicationStatuses } from "@/lib/applicationStatuses";
 import ApplicationReview, { type ConsentState } from "@/pages/agency/components/ApplicationReview";
 import ApplicationAttachmentField from "@/pages/agency/components/ApplicationAttachmentField";
 import SchoolLevelField from "@/pages/agency/components/SchoolLevelField";
@@ -2244,7 +2244,8 @@ export default function ApplicationWorkspace({
             }
         }
       >
-        {readOnly ? (
+        {/* SIGN-BUTTON-AWAITING (owner 2026-12-22): "Submitted" only when it is: an unsigned one held by the consultant or the guardian says why on its strip. */}
+        {readOnly && !isUnsignedStatus(application.status) ? (
           <p className="mb-3 flex items-center gap-1.5 text-xs text-foreground-600">
             <i className="ri-lock-line text-base leading-none" aria-hidden="true" />
             {auditAccess
@@ -2348,6 +2349,7 @@ export default function ApplicationWorkspace({
               canSubmit={canSubmitHere}
               resubmit={resubmitHere}
               studentSigns={studentSigns}
+              openWhenLocked={auditAccess ? ["usi_number"] : []}
               onePage
             />
           </div>

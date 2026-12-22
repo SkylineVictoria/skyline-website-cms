@@ -122,6 +122,9 @@ export const STAFF_UNPICKABLE_STATUSES: ReadonlySet<string> = new Set(["offer_ac
  */
 // rule-policy: technical awaiting-student-signature-status 2026-12-21 owner (AWAITING-STUDENT-SIGNATURE-STATUS): status keys only, no configurable value.
 export const isDraftStatus = (status: string | null | undefined) => status === "draft" || status === "awaiting_student_signature";
+/** Not signed (yet, or again): a Draft, Draft – Awaiting Student Signature or Action required. The student may still sign it. */
+// rule-policy: technical sign-button-awaiting 2026-12-22 owner (SIGN-BUTTON-AWAITING): Draft – Awaiting Student Signature is unsigned (rule AWAITING-STUDENT-SIGNATURE-STATUS); no configurable value.
+export const isUnsignedStatus = (status: string | null | undefined) => isDraftStatus(status) || status === "action_required";
 /** Staff may pick a move to this status (false for the statuses only the applicant's own action sets). */
 export const staffMayPick = (to: string | null | undefined) => !to || !STAFF_UNPICKABLE_STATUSES.has(to);
 /** The action opens a dialog (Issue offer letter, Issue CoE / VoE). */

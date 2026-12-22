@@ -5,6 +5,16 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 
+## 2026-12-22 SIGN-BUTTON-AWAITING (frontend)
+- Owner: a student who got the "complete your signing" email (SLIT-2026-0374) found no Sign button. Cause: the application page took Draft – Awaiting Student Signature (AWAITING-STUDENT-SIGNATURE-STATUS, 21 Dec) for signed, so the form was read-only and the cards' "Next: sign" never showed; nobody could sign since. The database side was right (editable status, submit move, finalize accept it).
+- Fix: one rule for who may edit / sign the page (src/lib/studentSigning.ts applicationLock, isUnsignedStatus in applicationStatuses.ts); the application PDF no longer prints an old signature as current on such an application (applicationPdf.ts signedNow).
+- The student reads why above the cards (HandoffStrip): sign now / consultant making changes / change asked / parent or guardian to sign / already signed. The "Submitted and read-only" line shows only on a signed application. Card Edit buttons are hidden when the application cannot be edited (staff keep Open on the USI card to verify a USI). Expired invite page: ask your consultant for a new link.
+- Sweep (frontend checks that knew only draft / action_required): page.tsx signed (fixed), applicationPdf.ts signedNow (fixed); left alone: page.tsx header pill (the status pill already says it; the extra pill is for the guardian step only), applicationStatuses.ts staff Action required for a Draft (no staff moves from this status, by the 21 Dec rule), dashboard / assistant draft counts (the dashboard lists this status on its own line).
+- Expired visa / English test date: not a blocker (warning labels only; no form, submit or database check reads those dates).
+- Tests: test:portal-application-access (SIGN-BUTTON-AWAITING, 86/86); e2e regression.spec "SIGN-BUTTON-AWAITING" added, NOT RUN (a fresh lab stops at 20261217100000_move_fast_off_releases: batch_off_when_empty md5 guard; CI "AVETMISS compliance" fails the same on main).
+- rules-register: AWAITING-STUDENT-SIGNATURE-STATUS (the page now follows it: an unsigned draft the student signs)
+
+
 ## 2026-12-22 COURSE-FLYER-MAKE (frontend)
 - Owner: "After onboarding course allow system to create flyer with preview and download make look wow not attached plz with dynamic content".
 - New "Flyer" button at the top of a course (Courses): CourseFlyerDrawer previews and downloads a new branded A4 PDF built in the browser (src/lib/courseFlyerPdf.ts, pdf-lib + Arimo, lazy chunks): cover (navy hero, accent from Website Settings, logo, code / CRICOS chip, title, key-fact cards, about, entry requirements, careers, upcoming open intakes) and units page(s) (core / elective table, fees and duration cards, Apply now with a QR code to the public course page, RTO / CRICOS footer). All content comes from the course record (website text, Training.gov.au, CRICOS fees / weeks, active units, open intakes) and Website Settings; empty sections are left out. Show fees (default: the course's show-fees setting) and Show upcoming intakes switches. Flyer onboarding's result points to it. Test test-staff-registration COURSE-FLYER-MAKE (180/180). Not checked in a browser (no lab running).

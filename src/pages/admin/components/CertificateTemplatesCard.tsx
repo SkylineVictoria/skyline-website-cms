@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import PdfPages from "@/components/signing/PdfPages";
 import Drawer from "@/components/ui/Drawer";
 import { Badge, Button, Card } from "@/pages/admin/components/ui";
 import { CERTIFICATE_LAYOUTS, type CertUnit } from "@/lib/certificatePdf";
@@ -86,7 +87,7 @@ async function specimenUnits(courseId: string): Promise<{ code: string; name: st
   return { code: d.course.code, name: d.course.name, units };
 }
 
-function CertificateTemplateEditor({ template, onClose, onSaved }: { template: CertificateTemplate; onClose: () => void; onSaved: (message: string) => void }) {
+export function CertificateTemplateEditor({ template, onClose, onSaved, layer }: { template: CertificateTemplate; onClose: () => void; onSaved: (message: string) => void; layer?: string }) {
   const [draft, setDraft] = useState<CertificateTemplateDraft>(() => draftOfCertificate(template));
   const [courses, setCourses] = useState<RtoCourse[]>([]);
   const [courseId, setCourseId] = useState("");
@@ -138,7 +139,7 @@ function CertificateTemplateEditor({ template, onClose, onSaved }: { template: C
     } catch (e) { setError(e instanceof Error ? e.message : "The template could not be saved."); } finally { setBusy(false); }
   };
 
-  return <Drawer title={`Certificate design · ${template.name}`} onClose={onClose} width="full" testId="certificate-template-editor"
+  return <Drawer title={`Certificate design · ${template.name}`} onClose={onClose} width="full" testId="certificate-template-editor" layer={layer}
     actions={<Button size="sm" disabled={busy || !draft.name.trim()} onClick={() => void save(false)}>{busy ? "Saving…" : "Save"}</Button>}>
     <div className="grid gap-5 lg:grid-cols-[22rem_1fr]">
       <div className="space-y-4 text-sm">
@@ -194,7 +195,8 @@ function CertificateTemplateEditor({ template, onClose, onSaved }: { template: C
           <label className="flex items-center gap-2"><input type="radio" checked={kind === "statement"} onChange={() => setKind("statement")} />Statement of Attainment</label>
           <span className="text-xs text-foreground-500">A made-up student (ZZ Sample Student), watermarked SPECIMEN.</span>
         </div>
-        {url ? <iframe title="Certificate preview" src={url} className="w-full flex-1 rounded-lg border border-background-200 bg-background-100" /> : <p className="text-sm text-foreground-500">Making the preview…</p>}
+        {/* // rule-policy: technical cert-student-preview 2026-12-22 owner (CERT-STUDENT-PREVIEW): display only, recorded in fixedRules.ts; no configurable value. */}
+        {url ? <div><a href={url} download={`${(draft.name || "certificate").replace(/[^A-Za-z0-9-]+/g, "-")}-sample.pdf`} data-testid="certificate-preview-download" className="mb-2 inline-flex items-center gap-1 rounded-md border border-primary-600 px-3 py-1.5 text-xs font-semibold text-primary-700 hover:bg-primary-50"><i className="ri-download-2-line" aria-hidden="true" />Download this PDF</a><div className="space-y-3 rounded-lg border border-background-200 bg-background-100 p-2"><PdfPages source={url} maxWidth={900} /></div></div> : <p className="text-sm text-foreground-500">Making the preview…</p>}
       </div>
     </div>
   </Drawer>;

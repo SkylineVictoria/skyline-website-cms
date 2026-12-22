@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import LoadingState from "@/components/ui/LoadingState";
 import { supabase } from "@/pages/admin/lib/supabase";
+import { listCertificateTemplates, type CertificateTemplate } from "@/lib/certificateTemplates";
 import { downloadDocument, officialCopies, storeOfficialCopy, verifyCodeOf, verifyUrlFor, type OfficialCopy } from "@/lib/certificateIssue";
 
 export type Completion = { id: string; enrolmentId: string; studentId: string; kind: "certificate" | "statement"; certificateNo: string; studentName: string;
@@ -36,7 +37,14 @@ export default function CertificatePage() {
   // an Admin / RTO Manager can store a new official copy (with a reason) after a design or signatory change. A revoked document has none.
   const [copies, setCopies] = useState<OfficialCopy[]>([]);
   const [isStaff, setIsStaff] = useState(false);
-  useEffect(() => { void supabase.rpc("cms_is_staff").then(({ data }) => setIsStaff(data === true)); }, []);
+  // CERT-CHOOSE: staff pick the design of a new official copy (the default preselected).
+  const [designs, setDesigns] = useState<CertificateTemplate[]>([]);
+  const [design, setDesign] = useState("");
+  useEffect(() => { void supabase.rpc("cms_is_staff").then(({ data }) => {
+    setIsStaff(data === true);
+    // rule-policy: technical cert-choose 2026-12-22 owner (CERT-CHOOSE): part of the rule recorded in fixedRules.ts; no configurable value.
+    if (data === true) void listCertificateTemplates().then((l) => { setDesigns(l); setDesign((l.find((t) => t.is_default) ?? l[0])?.id ?? ""); }, () => undefined);
+  }); }, []);
   const [pdfBusy, setPdfBusy] = useState("");
   const [note, setNote] = useState("");
   useEffect(() => { if (c?.id) void officialCopies(c.id).then(setCopies); }, [c?.id]);
@@ -56,7 +64,7 @@ export default function CertificatePage() {
     // rule-policy: technical cert-official-copy 2026-12-22 owner (CERT-OFFICIAL-COPY): a later official copy needs a reason; no configurable value.
     const reason = copies.length ? window.prompt("Why is a new official copy made? (for example: new signatory)") : "";
     if (reason === null) return;
-    void run("copy", async () => { await storeOfficialCopy(c as Completion, reason || undefined); setCopies(await officialCopies((c as Completion).id)); return "A new official copy was stored; the earlier copies are kept."; });
+    void run("copy", async () => { await storeOfficialCopy(c as Completion, reason || undefined, design || undefined); setCopies(await officialCopies((c as Completion).id)); return "A new official copy was stored; the earlier copies are kept."; });
   };
   if (c === undefined) return <LoadingState variant="spinner" label="Loading the document" className="p-8" />;
   if (!c) return <p role="alert" className="p-8 text-sm text-red-700">{error || "This document could not be found. Please sign in and try again."}</p>;
@@ -80,6 +88,9 @@ export default function CertificatePage() {
         {!c.revokedAt ? <>
           <button type="button" onClick={() => void download()} disabled={!!pdfBusy} className="rounded-md border border-gray-900 px-4 py-2 text-sm font-semibold text-gray-900 disabled:opacity-50"><i className="ri-download-2-line" aria-hidden="true" /> {pdfBusy === "pdf" ? "Making the PDF…" : "Download PDF"}</button>
           <button type="button" onClick={() => void copyLink()} disabled={!!pdfBusy} className="rounded-md border border-gray-900 px-4 py-2 text-sm font-semibold text-gray-900 disabled:opacity-50"><i className="ri-links-line" aria-hidden="true" /> Copy verify link</button>
+          {isStaff && designs.length ? <select aria-label="Design of the official copy" value={design} onChange={(e) => setDesign(e.target.value)} className="rounded-md border border-gray-400 bg-white px-2 py-2 text-sm">
+            {/* // rule-policy: technical cert-choose 2026-12-22 owner (CERT-CHOOSE): part of the rule recorded in fixedRules.ts; no configurable value. */}
+            {designs.map((t) => <option key={t.id} value={t.id}>{t.name}{t.is_default ? " (default)" : ""}</option>)}</select> : null}
           {isStaff ? <button type="button" onClick={newCopy} disabled={!!pdfBusy} className="rounded-md border border-gray-900 px-4 py-2 text-sm font-semibold text-gray-900 disabled:opacity-50">{pdfBusy === "copy" ? "Storing…" : copies.length ? "Store a new official copy" : "Store the official copy"}</button> : null}
         </> : null}
         <button type="button" onClick={() => window.print()} className="rounded-md bg-gray-900 px-4 py-2 text-sm font-semibold text-white"><i className="ri-printer-line" aria-hidden="true" /> Print or save as PDF</button>

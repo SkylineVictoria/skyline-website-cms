@@ -1,0 +1,108 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import PdfPages from "@/components/signing/PdfPages";
+import Drawer from "@/components/ui/Drawer";
+import { Badge, Button } from "@/pages/admin/components/ui";
+import { CERTIFICATE_LAYOUTS, type CertUnit } from "@/lib/certificatePdf";
+import { certificatePdf, draftOfCertificate, listCertificateTemplates, type CertificateTemplate } from "@/lib/certificateTemplates";
+import { CertificateTemplateEditor } from "@/pages/admin/components/CertificateTemplatesCard";
+
+/**
+ * CERT-CHOOSE (owner 2026-12-22: "Allow me to select certificate like flyer which gives user control to create proper cert"): before a
+ * Certificate / Statement of Attainment is issued, the person picks one of the certificate designs (the default is preselected), sees the
+ * student's real certificate and record of results (watermarked PREVIEW: the number and verification code are given at issue), can change
+ * the design, then issues it. The official PDF is stored with the chosen design. The facts come from the student's results, never typed.
+ */
+export interface IssueSubject {
+  studentName: string; courseCode: string; courseName: string; kind: "certificate" | "statement";
+  /** The units the document will list (a statement lists the achieved ones only). */
+  units: CertUnit[];
+}
+
+export default function IssueCertificateDrawer({ subject, title, issueLabel, onClose, onIssue, sample }: {
+  subject: IssueSubject; title: string; issueLabel: string; onClose: () => void;
+  /** Issues with the chosen design; resolves to a message (or throws one). Left out: preview only (Preview designs). */
+  onIssue?: (templateId: string) => Promise<void>;
+  /** CERT-DESIGN-PREVIEW: a made-up student (watermarked SPECIMEN), for looking at the designs before anyone is ready. */
+  sample?: boolean;
+}) {
+  const [templates, setTemplates] = useState<CertificateTemplate[] | null>(null);
+  const [selected, setSelected] = useState("");
+  const [url, setUrl] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [editing, setEditing] = useState<CertificateTemplate | null>(null);
+  const urlRef = useRef("");
+  const load = useCallback(async (pick?: string) => {
+    try {
+      const list = await listCertificateTemplates();
+      setTemplates(list);
+      // rule-policy: technical cert-choose 2026-12-22 owner (CERT-CHOOSE): part of the rule recorded in fixedRules.ts; no configurable value.
+      setSelected((old) => pick ?? (list.some((t) => t.id === old) ? old : (list.find((t) => t.is_default) ?? list[0])?.id ?? ""));
+    } catch (e) { setError(e instanceof Error ? e.message : "The certificate designs could not be loaded."); setTemplates([]); }
+  }, []);
+  useEffect(() => { void load(); }, [load]);
+  const current = templates?.find((t) => t.id === selected) ?? null;
+  // The preview is rebuilt only when the student's details or the design change (callers pass a new object on every render).
+  const subjectKey = JSON.stringify(subject);
+
+  useEffect(() => {
+    if (!current) return;
+    let live = true;
+    certificatePdf({
+      kind: subject.kind, certificateNo: "Given when issued", studentName: subject.studentName, studentId: null,
+      courseCode: subject.courseCode, courseName: subject.courseName, units: subject.units, issuedAt: new Date().toISOString(),
+      verifyUrl: `${window.location.origin}/verify`, verifyCode: "Given when issued", specimen: true, watermark: sample ? "Specimen" : "Preview",
+    }, draftOfCertificate(current)).then((bytes) => {
+      if (!live) return;
+      const next = URL.createObjectURL(new Blob([bytes as unknown as ArrayBuffer], { type: "application/pdf" }));
+      if (urlRef.current) URL.revokeObjectURL(urlRef.current);
+      urlRef.current = next; setUrl(next);
+    }, (e) => { if (live) setError(e instanceof Error ? e.message : "The preview could not be made."); });
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- subject is compared by its content (subjectKey)
+  }, [current, subjectKey, sample]);
+  useEffect(() => () => { if (urlRef.current) URL.revokeObjectURL(urlRef.current); }, []);
+
+  // rule-policy: technical cert-choose 2026-12-22 owner (CERT-CHOOSE): a certificate is issued only with a design that names its signatory; no configurable value.
+  const blocked = !current ? "Choose a design." : !current.signer_name ? "This design has no signatory yet: press Edit design and fill in Signed by." : "";
+  const issue = async () => {
+    if (!current || blocked || !onIssue) return;
+    setBusy(true); setError("");
+    try { await onIssue(current.id); } catch (e) { setError(e instanceof Error ? e.message : "It could not be issued."); setBusy(false); }
+  };
+
+  return <Drawer title={title} onClose={onClose} width="full" testId="issue-certificate-drawer"
+    actions={onIssue ? <Button size="sm" disabled={busy || !!blocked} onClick={() => void issue()}>{busy ? "Issuing…" : issueLabel}</Button> : undefined}>
+    <div className="grid gap-5 lg:grid-cols-[20rem_1fr]">
+      <div className="space-y-3 text-sm">
+        {error ? <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-red-800">{error}</p> : null}
+        <div className="rounded-md border border-background-200 bg-background-50 p-3">
+          <p className="font-semibold text-foreground-900">{subject.studentName}</p>
+          <p className="text-xs text-foreground-600">{subject.courseCode} {subject.courseName} · {subject.units.length} unit{subject.units.length === 1 ? "" : "s"}</p>
+          <p className="mt-1 text-xs text-foreground-500">{sample ? "A made-up student on this course's units, to compare the designs. Real certificates use the student's own results." : "These details come from the student's results and cannot be typed over. The number and verification code are given when you issue."}</p>
+        </div>
+        <p className="font-semibold text-foreground-800">1. Choose a design</p>
+        {templates === null ? <p className="text-foreground-500">Loading…</p> : !templates.length ? <p className="text-foreground-500">No certificate designs yet (Templates › Certificates).</p> : (
+          <div className="grid gap-2">{templates.map((t) => (
+            <label key={t.id} data-testid="issue-design" className={"flex cursor-pointer gap-2 rounded-md border px-3 py-2 " + (t.id === selected ? "border-primary-500 bg-primary-50" : "border-background-200")}>
+              <input type="radio" name="issue-design" checked={t.id === selected} onChange={() => setSelected(t.id)} />
+              <span className="min-w-0"><span className="font-semibold text-foreground-900">{t.name}</span>
+                {/* // rule-policy: technical cert-choose 2026-12-22 owner (CERT-CHOOSE): part of the rule recorded in fixedRules.ts; no configurable value. */}
+                {t.is_default ? <span className="ml-1.5 align-middle"><Badge tone="success">Default</Badge></span> : null}
+                <span className="block text-xs text-foreground-600">{CERTIFICATE_LAYOUTS.find((l) => l.id === t.layout)?.label}{t.signer_name ? ` · signed by ${t.signer_name}` : " · no signatory yet"}</span></span>
+            </label>))}</div>)}
+        <p className="font-semibold text-foreground-800">2. Check the preview</p>
+        <p className="text-xs text-foreground-600">Want a change (colours, signatory, signature, logo)? Edit the design and the preview updates.</p>
+        <Button size="sm" variant="outline" disabled={!current} onClick={() => current && setEditing(current)}>Edit design</Button>
+        {onIssue ? <><p className="font-semibold text-foreground-800">3. Issue</p>
+        {/* // rule-policy: technical cert-design-preview 2026-12-22 owner (CERT-DESIGN-PREVIEW): display only, no configurable value. */}
+        <p className="text-xs text-foreground-600">{blocked || `Press “${issueLabel}”. The official PDF is stored with “${current?.name ?? ""}” and can be downloaded or shared from the certificate.`}</p></> : <p className="text-xs text-foreground-600">To use a design, make it the default in Templates › Certificates, or pick it when you press Issue on a student.</p>}
+      </div>
+      <div className="flex min-h-[75vh] flex-col">
+        {/* // rule-policy: technical cert-student-preview 2026-12-22 owner (CERT-STUDENT-PREVIEW): display only, recorded in fixedRules.ts; no configurable value. */}
+        {url ? <div><a href={url} download={`${subject.courseCode}-${(current?.name ?? "design").replace(/[^A-Za-z0-9-]+/g, "-")}-preview.pdf`} data-testid="certificate-preview-download" className="mb-2 inline-flex items-center gap-1 rounded-md border border-primary-600 px-3 py-1.5 text-xs font-semibold text-primary-700 hover:bg-primary-50"><i className="ri-download-2-line" aria-hidden="true" />Download this PDF</a><div data-testid="certificate-preview-pages" className="space-y-3 rounded-lg border border-background-200 bg-background-100 p-2"><PdfPages source={url} maxWidth={900} /></div></div> : <p className="text-sm text-foreground-500">Making the preview…</p>}
+      </div>
+    </div>
+    {editing ? <CertificateTemplateEditor template={editing} layer="z-50" onClose={() => setEditing(null)} onSaved={() => { const id = editing.id; setEditing(null); void load(id); }} /> : null}
+  </Drawer>;
+}

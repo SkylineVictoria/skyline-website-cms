@@ -32,8 +32,8 @@ export async function buildDocumentPdf(c: Completion): Promise<{ bytes: Uint8Arr
 }
 
 /** Builds, uploads and records the official copy. A later copy needs a reason (the database refuses one without). */
-export async function storeOfficialCopy(c: Completion, reason?: string): Promise<OfficialCopy> {
-  const { bytes, templateId } = await buildDocumentPdf(c);
+export async function storeOfficialCopy(c: Completion, reason?: string, chosenTemplate?: string | null): Promise<OfficialCopy> {
+  const { bytes, templateId } = await buildDocumentPdf(c, chosenTemplate);
   const sha = hex(await crypto.subtle.digest("SHA-256", bytes as unknown as ArrayBuffer));
   const path = `${c.id}/${sha}.pdf`;
   const up = await supabase.storage.from("certificates").upload(path, new Blob([bytes as unknown as ArrayBuffer], { type: "application/pdf" }), { upsert: false, contentType: "application/pdf" });
@@ -66,4 +66,19 @@ export async function downloadDocument(c: Completion): Promise<"official" | "bui
   const { bytes } = await buildDocumentPdf(c);
   save(new Blob([bytes as unknown as ArrayBuffer], { type: "application/pdf" }), fileNameOf(c));
   return "built";
+}
+
+/** CERT-PORTAL-PREVIEW (owner 2026-12-22): the document's PDF to show on screen: the latest official copy, else (staff) built now. */
+export async function documentPdfBlob(c: Completion): Promise<Blob> {
+  const [latest] = await officialCopies(c.id);
+  if (latest) {
+    const { data, error } = await supabase.storage.from("certificates").download(latest.path);
+    if (!error && data) return new Blob([data], { type: "application/pdf" });
+  }
+  try {
+    const { bytes } = await buildDocumentPdf(c);
+    return new Blob([bytes as unknown as ArrayBuffer], { type: "application/pdf" });
+  } catch {
+    throw new Error("Your certificate PDF is not ready yet. Please ask the college to store its official copy.");
+  }
 }

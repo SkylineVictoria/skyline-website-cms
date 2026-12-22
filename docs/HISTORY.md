@@ -5,14 +5,41 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 
-## 2026-12-22 PRIVACY-REGISTERS + PRIVACY-POLICY + FORM-DESTINATION (branch claude/affectionate-darwin-3avoo8; NOT RELEASED: migration 20261223000000 not applied, nothing pushed to main)
+## 2026-12-22 PRIVACY-REGISTERS + PRIVACY-POLICY + FORM-DESTINATION (migration 20261223000000 applied on hosted with its history row; frontend)
 - Owner: "Check all compliance need for any crm in aus". The RTO / ESOS side was already covered; the general laws (Privacy Act, data breaches, Spam Act) were not.
 - FORM-DESTINATION: /forms/:id and /become-an-agent posted visitors' answers to readdy.ai (outside service, not in ARCHITECTURE's list) and dropped attached files. A form now sends only to its approved address, else it shows SLIT's email and phone; agents download F04 and email it to SLIT. The agent form text no longer names marketing@iti.edu.au.
 - PRIVACY-POLICY: forms asked people to agree to a privacy policy that did not exist. New /privacy-policy (src/data/privacyPolicy.ts; a CMS page with that address replaces it), linked from the footer, Forms & Policies and the sign-up forms; includes overseas services and the automated-decision disclosure (APP 1.7, since 10 Dec 2026). Text needs SLIT's review.
-- PRIVACY-REGISTERS: migration 20261223000000 (compliance_cases kinds data_breach and privacy_request, 30 days, OAIC date / reasons required; Student Visa page 6 -> 12 months transfer restriction). Six new Compliance check items. Release order: migration first, then frontend; renumber if hosted has passed the version.
+- PRIVACY-REGISTERS: migration 20261223000000 (compliance_cases kinds data_breach and privacy_request, 30 days, OAIC date / reasons required; Student Visa page 6 -> 12 months transfer restriction). Six new Compliance check items.
 - Open for the owner: 13 policy links on the live site open "under maintenance"; data held by Readdy; OpenAI reads passports in the USA; no unsubscribe / STOP handling (service messages only).
-- Migration tested on a local PostgreSQL 16 with stub tables only; lab replay, SQL suites and hosted probe NOT RUN.
+- Lab (CI, fresh replay + all SQL suites, before migrations 330000 / 340000 were merged): the same 8 failing suites and counts as main, nothing new; rolled-back hosted probe passed. Admin register screens not opened in a browser.
 - rules-register: PRIVACY-REGISTERS, PRIVACY-POLICY, FORM-DESTINATION
+## 2026-12-22 CERT-STORAGE-READ (migration 20261222340000 applied on hosted after a rolled-back probe, history row recorded)
+- Owner: "fix the certificates storage rule on hosted now, using the owner-rights helper you proposed."
+- Since CERT-OFFICIAL-COPY (20261222320000) the rules certificates_read (storage) and course_completion_files_read read course_completions, which signed-in users may not read: every signed-in storage read (any bucket) and every certificate-copy read failed with "permission denied for table course_completions" (no signed-in storage request reached hosted between the release and the fix). Both rules now ask public.certificate_student_owns (owner rights; unknown = no).
+- Hosted rolled-back probe: an Admin opens every certificate copy; a student opens their own and not another student's; an agent opens their own application's file, no other agency's file and no certificate.
+- Tests: phase2_storage_policy.sql 73/73 (was 2/67): new guard "no storage or table access rule reads a table signed-in users cannot read" (pg_depend of every rule for signed-in users) plus student / agent / staff certificate cases; assessment_management and hr_staff_registration back to their known counts.
+- CLAUDE.md hard rule (owner): a storage or access-rule change runs phase2_storage_policy and a rolled-back signed-in file read on hosted before release; one session releases at a time.
+- rules-register: none same rule as CERT-OFFICIAL-COPY, read through a helper
+
+## 2026-12-22 MENU-REPORTS-FIX (frontend)
+- Owner (phone): "Where r reports". The LMS Reports menu group had disappeared since CERT-MENU: it opened Compliance check, one of its own links, and the menu hid any entry that appears as a link (including its own). Now an entry is hidden only when another entry lists it; only Reports was affected. Follow-up (owner: "Links r now duplicates"): its own Compliance check link is kept as a plain link instead of nesting the Reports group inside itself.
+- rules-register: none menu placement fix
+
+## 2026-12-22 CERT-STUDENT-PREVIEW (frontend)
+- Owner (phone screenshot: the preview showed only an "Open" button): "put it with students record as preview cert so I can see cert how it looks"; "Allow me to download temp". Certificate previews are now drawn as page images (they show on phones; a PDF frame does not). Student record: new Certificate tab: a preview of the student's certificate and record of results with their real units and results so far in any design (PREVIEW, no number), or the official copy once issued. Every preview (template editor, issue drawer, design preview, student tab) has Download this PDF.
+- Rules added: CERT-STUDENT-PREVIEW (fixedRules.ts).
+
+## 2026-12-22 CERT-DESIGN-PREVIEW (frontend)
+- Owner: "Still don't see design preview on admin side". LMS › Completion & certificates: a "Certificate designs" bar with Preview designs (every design on the chosen course's units with a made-up student, watermarked SPECIMEN; Edit design inside) and a link to Templates › Certificates; works before any student is ready. Fixed: the preview drawer rebuilt its PDF on every render.
+- rules-register: CERT-CHOOSE
+
+## 2026-12-22 CERT-PORTAL-PREVIEW (frontend)
+- Owner: "Add a certificate design preview on the student portal". Student portal › Learning › My certificates: Preview opens the official certificate and record of results (the stored copy, exactly as issued) in a drawer, with Download PDF; Download and Copy share link stay on each row; a revoked one shows Revoked.
+- Rules added: CERT-PORTAL-PREVIEW (fixedRules.ts).
+
+## 2026-12-22 CERT-CHOOSE (frontend)
+- Owner: "Allow me to select certificate like flyer which gives user control to create proper cert". LMS › Completion: Issue certificate / Statement opens a drawer: choose a design (default preselected), see the student's real certificate and record of results (watermarked PREVIEW; number and verification code given at issue), Edit design opens the template editor over it, then Issue; the official PDF is stored with that design. Bulk issue has a Design picker. Certificate page: the design of a new official copy can be chosen.
+- Rules added: CERT-CHOOSE (fixedRules.ts).
 ## 2026-12-22 DOCUMENT-ACCESS-UNKNOWN-CALLER (migration 20261222330000 applied on hosted after a rolled-back probe, history row recorded)
 - Owner: "fix qualification_document_get and student_start_options now and release the migration ... Block signed-out callers from both functions completely, as well as fixing the check."
 - Found in the review of the 61 functions signed-out callers can run (PRISMS-SECURITY item 2): a refusal written as "not (staff or owner = the signed-in student)" was skipped when the caller is not a student (unknown, not false). A signed-out caller (or an agent of another agency) holding a Qualification file's ID got the file; student_start_options showed another student's PreReq progress and start dates.

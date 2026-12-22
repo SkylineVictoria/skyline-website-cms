@@ -11,6 +11,7 @@ import { avetmissReport } from "@/pages/admin/lib/officeUse";
 import { natText, natContactProblems } from "@/lib/avetmissNatText";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 import AnnualReportInputs from "./AnnualReportInputs";
+import { summarise, type SurveyInvite } from "@/lib/qiSurvey";
 import { missingInputs, inputRows, startingAnswers, adcEvidence, fitProperEvidence, type Inputs, type ReportInput, type SuggestCtx, type PersonInControl } from "@/lib/annualReportInputs";
 import { REPORTS, type ReportKey, buildTps, buildCommissions, buildScope, providerOf, providerRows, toCsv, dollars, melDay } from "@/lib/annualReports";
 
@@ -73,6 +74,9 @@ export default function AnnualReportingPage() {
   useEffect(() => { setInputs({}); loadInputs(year).then(setInputs).catch((e) => setError(e instanceof Error ? e.message : "Your saved answers could not be read.")); }, [year]);
   // ANNUAL-REPORTING-SYSTEM-CHECK (owner 2026-12-22, "fill in need to be checked by system first"): the people in control back the ADC.
   const [people, setPeople] = useState<PersonInControl[]>([]);
+  // QI-SURVEYS: the year's survey links and answers feed the QI report.
+  const [surveys, setSurveys] = useState<SurveyInvite[]>([]);
+  useEffect(() => { void supabase.from("qi_survey_invites").select("kind,answered_at,answers").eq("report_year", year).then(({ data }) => setSurveys((data ?? []) as SurveyInvite[])); }, [year, editing]);
   useEffect(() => { void supabase.from("persons_in_control").select("id,full_name,role,declared_on,active").then(({ data }) => setPeople((data ?? []) as PersonInControl[])); }, [year, editing]);
 
   const buildAll = useCallback(async (year: number) => {
@@ -95,6 +99,7 @@ export default function AnnualReportingPage() {
       let avet: Awaited<ReturnType<typeof avetmissReport>> | null = null;
       let avetProblemCount: number | null = null;
       let nonMonetary: string[] = [];
+      let learnerIds: string[] = [];
       try {
         avet = await avetmissReport(from, to);
         const extra = avet.extra ?? { clients: {}, completed: {} };
@@ -103,6 +108,9 @@ export default function AnnualReportingPage() {
           ...natContactProblems(avet.files, extra).map((p) => ({ file: p.nat, record: p.key, student: "", problem: p.problem }))];
         put("01_AVETMISS/problems_to_fix.csv", problems, ["file", "record", "student", "problem"]);
         avetProblemCount = problems.length;
+        const nums = (avet.files.NAT00080 ?? []).map((x) => String(x.client_id ?? "")).filter(Boolean);
+        // rule-policy: technical compliance-registers 2026-12-22 owner (COMPLIANCE-REGISTERS): display / design data; no configurable value.
+        learnerIds = (await byIds("enrollment_students", "id,student_number", "student_number", nums)).map((x) => String(x.id));
         det.avetmiss = [...NAT.map((nat) => ({ item: nat, value: `${avet!.counts[nat] ?? 0} record${(avet!.counts[nat] ?? 0) === 1 ? "" : "s"}` })),
           { item: "Problems to fix", value: problems.length }, { item: "Students without the NCVER privacy notice", value: avet.privacyMissing?.length ?? 0 }];
         // rule-policy: technical annual-reporting 2026-12-22 owner (ANNUAL-REPORTING): display / design data; no configurable value.
@@ -229,7 +237,7 @@ export default function AnnualReportingPage() {
       setPack({ year, files, details: det, ctx: {
         // rule-policy: technical annual-reporting-inputs 2026-12-22 owner (ANNUAL-REPORTING-INPUTS): suggested answers / display; no configurable value.
         year, learners: avet?.counts.NAT00080 ?? null, domesticEnrolments: tps?.domestic ?? null, carcEnrolments: tps?.carcEnrolments ?? null, nonMonetary,
-        providerComplete: !!(provider.legalName && provider.abn && provider.rto && provider.cricos), avetProblems: avetProblemCount, privacyMissing: avet?.privacyMissing?.length ?? null } }); setStatus(st);
+        learnerIds, providerComplete: !!(provider.legalName && provider.abn && provider.rto && provider.cricos), avetProblems: avetProblemCount, privacyMissing: avet?.privacyMissing?.length ?? null } }); setStatus(st);
     // rule-policy: technical annual-reporting 2026-12-22 owner (ANNUAL-REPORTING): display / design data; no configurable value.
     } catch (e) { if (me === run.current) { setError(e instanceof Error ? e.message : "The pack could not be built."); setStatus(st); } }
     finally { if (me === run.current) setBusy(""); }
@@ -251,16 +259,17 @@ export default function AnnualReportingPage() {
   };
 
   // ANNUAL-REPORTING-INPUTS: the status with what was typed: lodged (date), the answers still missing, or ready.
-  const evidenceFor = (key: ReportKey): Record<string, { ok: boolean; text: string }> => pack && key === "adc" ? { ...adcEvidence(pack.ctx), fit_proper: fitProperEvidence(people, pack.year) } : {};
+  const ctxOf = (c: SuggestCtx): SuggestCtx => (surveys.length ? { ...c, qi: { learner: summarise("learner", surveys), employer: summarise("employer", surveys) } } : c);
+  const evidenceFor = (key: ReportKey): Record<string, { ok: boolean; text: string }> => pack && key === "adc" ? { ...adcEvidence(ctxOf(pack.ctx)), fit_proper: fitProperEvidence(people, pack.year) } : {};
   /** The saved answers, or (nothing saved) the answers Skyline works out from its records. */
-  const answers = (key: ReportKey): ReportInput | undefined => inputs[key] ?? (pack ? { data: startingAnswers(key, pack.ctx, evidenceFor(key)), lodged_on: null, reference: null } : undefined);
+  const answers = (key: ReportKey): ReportInput | undefined => inputs[key] ?? (pack ? { data: startingAnswers(key, ctxOf(pack.ctx), evidenceFor(key)), lodged_on: null, reference: null } : undefined);
   const effective = (key: ReportKey, s?: Status): Status | undefined => {
     if (!s || s.state === "error") return s;
     // rule-policy: regulatory annual-reporting 2026-12-22 owner (ANNUAL-REPORTING-SYSTEM-CHECK): no QI summary when no training was reported (AVETMISS nil return); source https://www.asqa.gov.au/rtos/2025-standards-rtos and https://www.education.gov.au/esos-framework; no configurable value.
     if (key === "qi" && pack?.ctx.learners === 0) return { ...s, state: "ready", figures: "Not required", note: `No training reported in ${pack.year} (AVETMISS nil return): ASQA does not need a QI summary` };
     const missing = missingInputs(key, answers(key));
     // rule-policy: technical annual-reporting 2026-12-22 owner (ANNUAL-REPORTING-SYSTEM-CHECK): an invoice charge waits for its invoice; no configurable value.
-    if ((key === "arc" || key === "carc") && missing.length && !inputs[key]?.lodged_on) return { ...s, state: "waiting", note: key === "arc" ? "Nothing to do until ASQA's invoice arrives (mid to late August); then click Enter invoice" : `Nothing to do until the Department's notice arrives (from late November)${pack?.ctx.carcEnrolments !== null && pack?.ctx.carcEnrolments !== undefined ? `; estimate $${(222 + 321 + 5 * pack.ctx.carcEnrolments).toFixed(2)}` : ""}` };
+    if ((key === "arc" || key === "carc") && missing.length && !inputs[key]?.lodged_on) return { ...s, state: "waiting", note: key === "arc" ? "Nothing to do until ASQA's invoice arrives (mid to late August); then click Enter invoice" : `Nothing to do until the Department's notice arrives (from late November)${pack?.ctx.carcEnrolments !== null && pack?.ctx.carcEnrolments !== undefined ? `; estimate $${(222 + 321 + 5 * ctxOf(pack.ctx).carcEnrolments).toFixed(2)}` : ""}` };
     if (missing.length) return { ...s, state: "input", note: `Skyline cannot work out ${missing.length} answer${missing.length === 1 ? "" : "s"}: ${missing.slice(0, 2).join("; ")}${missing.length > 2 ? "…" : ""}` };
     if (key === "avetmiss" && s.state === "input") return s;
     return { ...s, state: "ready" };
@@ -320,7 +329,7 @@ export default function AnnualReportingPage() {
         })}</tbody>
       </table>
     </section>
-    {editing ? <AnnualReportInputs year={year} report={editing} name={REPORTS.find((x) => x.key === editing)?.name ?? ""} input={inputs[editing]} ctx={pack?.ctx ?? null}
+    {editing ? <AnnualReportInputs year={year} report={editing} name={REPORTS.find((x) => x.key === editing)?.name ?? ""} input={inputs[editing]} ctx={pack ? ctxOf(pack.ctx) : null}
       onClose={() => setEditing(null)} onSaved={(v) => { setInputs((m) => ({ ...m, [editing]: v })); setEditing(null); }} /> : null}
   </div>;
 }

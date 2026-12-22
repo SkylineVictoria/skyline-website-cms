@@ -5,6 +5,13 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 
+## 2026-12-22 COMPLIANCE-REGISTERS + QI-SURVEYS + REFUND-PROVIDER-DEFAULT-14D (migration 20261222260000, applied hosted with history row; frontend)
+- Owner: "go ahead and build and push all" (the remaining "Not built yet" items of Compliance check). public.compliance_cases (admins only): complaints, appeals, transfer-release requests, interventions, provider suspension / cancellation notices; the trigger sets the decide-by date (10 working days, 20 for interventions / notices), status decided with an outcome, and the 20-working-day appeal period after a refusal or report; no future dates. Reports › Complaints and notices lists, records and decides them (drawers).
+- public.qi_survey_invites + qi_survey_get / qi_survey_submit (anon, by link, answer once, ratings 1-4): Annual reporting › QI creates a link per learner reported that year and per employer, copies unanswered links; the public page /survey/<link>; the QI summary counts, findings and actions fill from the replies.
+- finance_refunds: a provider-default refund deadline is capped at the default day + 14 days (ESOS s46D). Compliance check: complaints, transfer, intervention, suspend-cancel turn red on overdue cases (else Met); refunds Met; new QI surveys item. Still to do: AVETMISS 8.1 (needs the lab), Genuine Student wording (Edge function deploy), commission-ban rule verification and the testing delete switch (owner).
+- Checks: rolled-back hosted probe (complaint 22 Dec due 8 Jan; refused release appeal until 12 Jan; future refused; anon runs qi_survey_get but cannot read the table; bad link P0002; second submit refused). Lab NOT RUN (no Docker).
+- rules-register: COMPLIANCE-REGISTERS, QI-SURVEYS, REFUND-PROVIDER-DEFAULT-14D
+
 ## 2026-12-22 SHAREPOINT-BACKUP-APP (owner: the backup uses its own app "Skyline Backup")
 - document-backup v3: Graph token from EF_SHAREPOINT_BACKUP_TENANT_ID / _CLIENT_ID / _CLIENT_SECRET, site from EF_SHAREPOINT_BACKUP_SITE_ID (address checked against it); never the Skyline_ERP app (no fallback). New admin actions: isolation_check, samples_make / sample_remove (sample mode only); restore compares the restored file's SHA-256; retention_check reports "recycle bin only" separately. Settings › Backups: Create sample files, Delete original (sample), Check that Skyline_ERP cannot open the site. No migration.
 - rules-register: SHAREPOINT-BACKUP-APP (2 fixed rules)

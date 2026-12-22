@@ -3,7 +3,7 @@
  * All references resolve through existing authoritative APIs.
  */
 // rule-policy: technical unit-completion-exceptions 2026-12-02 owner (UNIT-COMPLETION-EXCEPTIONS): the office-use unit activity screen; no value of its own.
-export type LmsArea = "resource-calendar" | "slot-availability" | "resources" | "rooms" | "trainers" | "holidays" | "courses" | "units" | "master-calendar" | "weekly-calendar" | "intakes" | "batches" | "unit-batches" | "enrolments" | "master-timetable" | "cohorts" | "setup-course-master" | "setup-slots" | "setup-holidays" | "setup-rooms" | "setup-compliance" | "attendance" | "completion" | "assessments" | "timetable" | "timetable-create" | "timetable-settings" | "room-availability" | "trainer-availability" | "timetable-templates" | "term-breaks" | "locations" | "results" | "avetmiss-units" | "avetmiss-reports" | "annual-reporting" | "compliance-check" | "hours-delivered" | "reschedule" | "approvals"
+export type LmsArea = "resource-calendar" | "slot-availability" | "resources" | "rooms" | "trainers" | "holidays" | "courses" | "units" | "master-calendar" | "weekly-calendar" | "intakes" | "batches" | "unit-batches" | "enrolments" | "master-timetable" | "cohorts" | "setup-course-master" | "setup-slots" | "setup-holidays" | "setup-rooms" | "setup-compliance" | "attendance" | "completion" | "assessments" | "timetable" | "timetable-create" | "timetable-settings" | "room-availability" | "trainer-availability" | "timetable-templates" | "term-breaks" | "locations" | "results" | "avetmiss-units" | "avetmiss-reports" | "annual-reporting" | "compliance-check" | "compliance-registers" | "hours-delivered" | "reschedule" | "approvals"
   // Timetable views (LMS > Timetable tabs, ?view=), listed under Timetable in the sidebar.
   | "tt-calendar" | "tt-trainers" | "tt-rooms" | "tt-students" | "tt-intakes" | "tt-setup";
 export type LmsDependency = "course" | "intake" | "unit" | "unitDelivery" | "session";
@@ -54,6 +54,8 @@ export const LMS_MENU: readonly LmsMenuEntry[] = [
   { id: "annual-reporting", label: "Annual reporting", route: "/admin/lms/annual-reporting", icon: "ri-file-zip-line", dependencies: [] },
   // rule-policy: technical compliance-check 2026-12-22 owner (COMPLIANCE-CHECK): the Compliance check page; fixed, no configurable value.
   { id: "compliance-check", label: "Compliance check", route: "/admin/lms/compliance-check", icon: "ri-shield-check-line", dependencies: [] },
+  // rule-policy: technical compliance-registers 2026-12-22 owner (COMPLIANCE-REGISTERS): the complaints / appeals / notices register page; fixed, no configurable value.
+  { id: "compliance-registers", label: "Complaints and notices", route: "/admin/lms/compliance-registers", icon: "ri-scales-3-line", dependencies: [] },
   // CLASS-DELIVERY (owner 2026-12-02): hours SLIT delivered per batch and unit against the units' RTO hours (automatic; classes only rescheduled).
   // rule-policy: technical class-delivery 2026-12-02 owner (CLASS-DELIVERY): the Hours delivered page; fixed, no configurable value.
   { id: "hours-delivered", label: "Hours delivered", route: "/admin/lms/hours-delivered", icon: "ri-timer-line", dependencies: [] },
@@ -159,6 +161,8 @@ export const LMS_WORKSPACES: readonly Workspace[] = [
     // rule-policy: technical annual-reporting 2026-12-22 owner (ANNUAL-REPORTING): menu link to Annual reporting; fixed, no configurable value.
     // rule-policy: technical compliance-check 2026-12-22 owner (COMPLIANCE-CHECK): menu link to Compliance check; fixed, no configurable value.
     { route: "/admin/lms/compliance-check", label: "Compliance check" },
+    // rule-policy: technical compliance-registers 2026-12-22 owner (COMPLIANCE-REGISTERS): menu link to the registers; fixed, no configurable value.
+    { route: "/admin/lms/compliance-registers", label: "Complaints and notices" },
     { route: "/admin/lms/annual-reporting", label: "Annual reporting" },
     { route: "/admin/lms/avetmiss-reports", label: "AVETMISS reports" },
     { route: "/admin/lms/avetmiss-units", label: "AVETMISS units" },

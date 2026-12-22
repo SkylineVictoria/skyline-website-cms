@@ -4,7 +4,7 @@
  * (one row per report and year): the CEO's ADC confirmations, the Quality Indicator survey results, the ARC / CARC invoice and payment,
  * agents' non-monetary benefits, and for every report when and with what reference it was lodged.
  */
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Drawer from "@/components/ui/Drawer";
 import DatePicker from "@/components/ui/DatePicker";
 import SearchableSelect from "@/components/ui/SearchableSelect";
@@ -14,6 +14,7 @@ import { FIELDS, CHOICES, CONTROL_ROLES, cleanTyped, inputProblems, suggestions,
 import { melDay } from "@/lib/annualReports";
 import { parseInvoice } from "@/lib/invoiceRead";
 import { adminListStaff } from "@/lib/staffApi";
+import { summarise, type SurveyInvite } from "@/lib/qiSurvey";
 
 // rule-policy: technical annual-reporting-inputs 2026-12-22 owner (ANNUAL-REPORTING-INPUTS): reference length matches the table check (200); no configurable value.
 const REF_MAX = 200;
@@ -42,6 +43,28 @@ export default function AnnualReportInputs({ year, report, name, input, ctx, onC
   const [other, setOther] = useState(false);
   // rule-policy: technical invoice-read 2026-12-22 owner (INVOICE-READ): display / reading format; no configurable value.
   useEffect(() => { if (report === "adc") void adminListStaff(["active"], "", 500).then((r) => setStaff(r.rows.map((x) => ({ name: x.name, jobTitle: x.jobTitle ?? "" })))).catch(() => setStaff([])); }, [report]);
+  // QI-SURVEYS: survey links for the year's learners and employers; the QI answers come from the replies.
+  type Invite = SurveyInvite & { token: string; student_id: string | null; employer_name: string | null };
+  const [invites, setInvites] = useState<Invite[]>([]);
+  const [employer, setEmployer] = useState("");
+  const [copied, setCopied] = useState("");
+  const loadInvites = useCallback(() => { void supabase.from("qi_survey_invites").select("kind,answered_at,answers,token,student_id,employer_name").eq("report_year", year).then(({ data: rows }) => setInvites((rows ?? []) as Invite[])); }, [year]);
+  useEffect(() => { if (report === "qi") loadInvites(); }, [report, loadInvites]);
+  const learnerLinks = async () => {
+    const have = new Set(invites.filter((i) => i.kind === "learner").map((i) => i.student_id));
+    const rows = (ctx?.learnerIds ?? []).filter((id) => !have.has(id)).map((id) => ({ report_year: year, kind: "learner", student_id: id }));
+    if (!rows.length) return;
+    const { error: e } = await supabase.from("qi_survey_invites").insert(rows);
+    if (e) setError(e.message); else loadInvites();
+  };
+  const addEmployer = async () => {
+    const { error: e } = await supabase.from("qi_survey_invites").insert({ report_year: year, kind: "employer", employer_name: employer.trim() });
+    if (e) setError(e.message); else { setEmployer(""); loadInvites(); }
+  };
+  const copyLinks = async (kind: "learner" | "employer") => {
+    const text = invites.filter((i) => i.kind === kind && !i.answered_at).map((i) => `${i.employer_name ?? ""}${i.employer_name ? ": " : ""}${window.location.origin}/survey/${i.token}`).join("\n");
+    await navigator.clipboard.writeText(text); setCopied(kind);
+  };
   const [reading, setReading] = useState("");
   const [manual, setManual] = useState(false);
   const readInvoice = async (file: File) => {
@@ -117,6 +140,21 @@ export default function AnnualReportInputs({ year, report, name, input, ctx, onC
         <h3 className="font-semibold text-foreground-950">What to do</h3>
         <ol className="mt-1 list-decimal space-y-1 pl-5 text-foreground-700">{spec.steps.map((s) => <li key={s}>{s}</li>)}</ol>
       </section>
+      {report === "qi" ? <section className="space-y-2 rounded-lg border border-background-200 p-3" data-testid="qi-surveys">
+        <h3 className="font-semibold text-foreground-950">Surveys in Skyline</h3>
+        <p className="text-xs text-foreground-500">Each learner and employer gets their own link; the counts and findings below fill themselves from the replies.</p>
+        {(["learner", "employer"] as const).map((k) => { const sm = summarise(k, invites); return <div key={k} className="flex flex-wrap items-center gap-2 border-b border-background-100 py-1 text-xs">
+          <span className="min-w-0 flex-1"><b>{k === "learner" ? "Learners" : "Employers"}</b>: {sm.sent} sent, {sm.returned} returned</span>
+          {sm.sent > sm.returned ? <button type="button" data-testid={`qi-copy-${k}`} className="rounded border border-background-300 px-2 py-1 font-semibold hover:bg-background-100" onClick={() => void copyLinks(k)}>{copied === k ? "Copied" : "Copy unanswered links"}</button> : null}
+        </div>; })}
+        {(ctx?.learnerIds?.length ?? 0) > invites.filter((i) => i.kind === "learner").length
+          ? <button type="button" data-testid="qi-learner-links" className="rounded-lg bg-primary-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-primary-700" onClick={() => void learnerLinks()}>Create links for {(ctx?.learnerIds?.length ?? 0) - invites.filter((i) => i.kind === "learner").length} learners reported in {year}</button> : null}
+        <div className="flex gap-2">
+          {/* // rule-policy: technical compliance-registers 2026-12-22 owner (COMPLIANCE-REGISTERS): display / design data; no configurable value. */}
+          <input className="min-w-0 flex-1 rounded-lg border border-background-300 px-2 py-1.5 text-xs" placeholder="Employer name" maxLength={160} value={employer} onChange={(e) => setEmployer(e.target.value)} />
+          <button type="button" data-testid="qi-employer-add" disabled={employer.trim().length < 2} className="rounded-lg border border-primary-300 px-3 py-1.5 text-xs font-semibold text-primary-700 disabled:opacity-50" onClick={() => void addEmployer()}>Add employer link</button>
+        </div>
+      </section> : null}
       {spec.fields.length ? <section className="space-y-3">
         <div className="flex items-center justify-between gap-2"><h3 className="font-semibold text-foreground-950">Your answers</h3>
           {empty.length ? <button type="button" data-testid="annual-use-all" className="rounded-lg border border-sky-300 bg-sky-50 px-3 py-1 text-xs font-semibold text-sky-800 hover:bg-sky-100" onClick={() => setData((d) => ({ ...d, ...Object.fromEntries(empty.map(([k, g]) => [k, g.value])) }))}><i className="ri-magic-line mr-1" />Use {empty.length} suggestion{empty.length === 1 ? "" : "s"}</button> : null}</div>

@@ -5863,10 +5863,11 @@ test("INVOICE-READ: invoice number, amount payable and due date are read from th
 test("COMPLIANCE-CHECK + ANNUAL-REPORTING-SYSTEM-CHECK: every obligation checked with where to fix it; CRICOS courses from cricos / cricos_registered", async () => {
   const cc = await import("../src/lib/complianceCheck.ts");
   const base = { today: "2026-12-22", year: 2026, provider: { legalName: "X", abn: "1", rto: "45989", cricos: "04114B" }, cricosCoursesMissing: [], peopleInControl: { active: 1, declaredThisYear: 1 },
-    agenciesExpired: 0, commissionBanVerified: true, prismsOverdue: 0, certificatesOverdue: 0, under18Coe: 0, avetmissProblems: 0, deleteSwitchOn: false };
+    agenciesExpired: 0, commissionBanVerified: true, prismsOverdue: 0, certificatesOverdue: 0, under18Coe: 0, avetmissProblems: 0, deleteSwitchOn: false,
+    casesOverdue: { complaint: 0, appeal: 0, transfer_release: 0, intervention: 0, provider_notice: 0 }, qiSurveys: 1 };
   const ok = cc.complianceItems(base);
   assert.ok(ok.every((i) => i.go.startsWith("/admin")), "every item says where to go");
-  assert.ok(ok.filter((i) => i.state !== "todo").every((i) => i.state === "ok" || ["annual", "transfer"].includes(i.id)));
+  assert.ok(ok.filter((i) => i.state !== "todo").every((i) => i.state === "ok" || ["annual"].includes(i.id)));
   const bad = cc.complianceItems({ ...base, provider: { ...base.provider, abn: "" }, peopleInControl: { active: 0, declaredThisYear: 0 }, prismsOverdue: 2, commissionBanVerified: false, certificatesOverdue: 1 });
   for (const id of ["provider", "fit-proper", "prisms", "commission-ban", "certificates"]) assert.equal(bad.find((i) => i.id === id)?.state, "fix", id);
   const ar = await import("../src/lib/annualReports.ts");
@@ -5997,4 +5998,27 @@ test("STAFF-LIST-DOC-COUNT + STAFF-EMAIL-FAILED-PERSON: the list shows every fil
   const page = read("src/pages/admin/StaffPage.tsx");
   assert.match(page, /data-testid="staff-doc-files"/);
   assert.match(page, /of \{r\.docs\.required\} required/);
+});
+
+test("COMPLIANCE-REGISTERS + QI-SURVEYS + REFUND-PROVIDER-DEFAULT-14D: National Code registers with due dates; QI survey links; provider default refund in 14 days", async () => {
+  const mig = read("supabase/migrations/20261222260000_compliance_registers.sql");
+  assert.match(mig, /create table if not exists public\.compliance_cases/);
+  assert.match(mig, /payment_add_working_days\(new\.decided_on, 20\)/, "20 working days to appeal");
+  assert.match(mig, /create table if not exists public\.qi_survey_invites/);
+  assert.match(mig, /grant execute on function public\.qi_survey_submit\(text, jsonb\) to anon, authenticated/);
+  assert.match(mig, /finance_refund_provider_default_deadline/);
+  const qi = await import("../src/lib/qiSurvey.ts");
+  const s = qi.summarise("learner", [{ kind: "learner", answered_at: "2026-12-01", answers: { q1: 4, q2: 1 } }, { kind: "learner", answered_at: null, answers: null }]);
+  assert.equal(s.sent, 2); assert.equal(s.returned, 1);
+  const cc = await import("../src/lib/complianceCheck.ts");
+  const base = { today: "2026-12-22", year: 2026, provider: { legalName: "X", abn: "1", rto: "45989", cricos: "04114B" }, cricosCoursesMissing: [], peopleInControl: { active: 1, declaredThisYear: 1 },
+    agenciesExpired: 0, commissionBanVerified: true, prismsOverdue: 0, certificatesOverdue: 0, under18Coe: 0, avetmissProblems: 0, deleteSwitchOn: false,
+    casesOverdue: { complaint: 1, appeal: 0, transfer_release: 1, intervention: 1, provider_notice: 1 }, qiSurveys: 0 };
+  const items = cc.complianceItems(base);
+  for (const id of ["complaints", "transfer", "intervention", "suspend-cancel"]) assert.equal(items.find((i) => i.id === id)?.state, "fix", id);
+  assert.equal(items.find((i) => i.id === "qi-surveys")?.state, "watch");
+  assert.equal(items.find((i) => i.id === "refunds")?.state, "ok");
+  assert.match(read("src/pages/survey/QiSurveyPage.tsx"), /qi_survey_submit/);
+  assert.match(read("src/pages/admin/lms/AnnualReportInputs.tsx"), /data-testid="qi-learner-links"/);
+  assert.match(read("src/pages/admin/lms/ComplianceRegistersPage.tsx"), /data-testid="case-decide"/);
 });

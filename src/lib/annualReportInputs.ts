@@ -112,10 +112,16 @@ export function inputProblems(year: number, key: ReportKey, input: ReportInput, 
   return out;
 }
 
+import type { SurveySummary } from "@/lib/qiSurvey";
+
 /** What Skyline knows that helps answer (from the year's build). */
 export interface SuggestCtx {
   year: number; learners: number | null; domesticEnrolments: number | null; carcEnrolments: number | null;
   nonMonetary: string[]; providerComplete: boolean; avetProblems: number | null; privacyMissing: number | null;
+  /** QI-SURVEYS: the year's survey results (sent / returned / findings), when surveys exist. */
+  qi?: { learner: SurveySummary; employer: SurveySummary };
+  /** The student ids of the learners reported (AVETMISS NAT00080), for the survey links. */
+  learnerIds?: string[];
 }
 export interface Suggestion { value: string; why: string }
 
@@ -132,6 +138,15 @@ export function suggestions(key: ReportKey, c: SuggestCtx): Record<string, Sugge
     ? { value: c.nonMonetary.join("\n"), why: "From the non-monetary benefits recorded under agent commissions" }
     : { value: "None. No non-monetary benefits were given to education agents in this period.", why: "No non-monetary benefit is recorded under agent commissions" };
   // rule-policy: technical annual-reporting-inputs 2026-12-22 owner (ANNUAL-REPORTING-INPUTS): every learner reported is offered the learner survey (ASQA QI); no configurable value.
+  if (key === "qi" && c.qi && (c.qi.learner.sent || c.qi.employer.sent)) {
+    const L = c.qi.learner, E = c.qi.employer, why = "From the survey answers in Skyline";
+    out.learner_sent = { value: String(L.sent), why }; out.learner_returned = { value: String(L.returned), why };
+    out.employer_sent = { value: String(E.sent), why }; out.employer_returned = { value: String(E.returned), why };
+    const findings = [L.findings, E.findings].filter(Boolean).join(" "), actions = [L.actions, E.actions].filter(Boolean).join(" ");
+    if (findings) out.findings = { value: findings, why };
+    if (actions) out.actions = { value: actions, why };
+    return out;
+  }
   if (key === "qi" && c.learners !== null) out.learner_sent = { value: String(c.learners), why: `Every learner reported in ${c.year} (${c.learners}, AVETMISS NAT00080) is to be offered the survey` };
   if (key === "carc" && c.carcEnrolments !== null) out.amount = { value: carcEstimate(c.carcEnrolments).toFixed(2), why: `Estimate: $222 + $321 + $5 × ${c.carcEnrolments} CARC enrolments. Use the amount printed on the invoice if it differs` };
   // rule-policy: technical annual-reporting-inputs 2026-12-22 owner (ANNUAL-REPORTING-INPUTS): a declaration with all three met needs no note; no configurable value.

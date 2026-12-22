@@ -21,8 +21,12 @@ export interface ComplianceFacts {
   under18Coe: number;                      // CoE students under 18 today
   avetmissProblems: number | null;         // this year's AVETMISS problems
   deleteSwitchOn: boolean | null;          // testing.allow_delete_students_courses
+  // rule-policy: technical compliance-registers 2026-12-22 owner (COMPLIANCE-REGISTERS): open register cases past their due date, per kind; no configurable value.
+  casesOverdue: Record<"complaint" | "appeal" | "transfer_release" | "intervention" | "provider_notice", number>;
+  qiSurveys: number;                       // QI survey links created for this year
 }
 
+const R = "/admin/lms/compliance-registers";
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 // rule-policy: regulatory compliance-check 2026-12-22 owner (COMPLIANCE-CHECK): the obligations, their sources and where each is fixed; source https://www.asqa.gov.au/rtos/2025-standards-rtos and https://www.education.gov.au/esos-framework; no configurable value.
@@ -61,24 +65,27 @@ export function complianceItems(f: ComplianceFacts): ComplianceItem[] {
     // rule-policy: technical compliance-check 2026-12-22 owner (COMPLIANCE-CHECK): display / check; no configurable value.
     { id: "records", area: "Records", rule: "Student records kept 2 years after they stop; certificate records 30 years", source: "ESOS s21; Compliance Requirements 2025",
       state: f.deleteSwitchOn ? "watch" : "ok", detail: f.deleteSwitchOn ? "Protected: real students with a CoE, certificate or results cannot be deleted. Testing delete is still switched on (turn it off at go-live)" : "Protected: real students with records cannot be deleted", go: "/admin/business-rules", goLabel: "Business rules" },
-    // Not built yet (from the compliance audit): shown so nothing is forgotten.
+    // Registers (COMPLIANCE-REGISTERS): overdue open cases turn these red.
     // rule-policy: technical compliance-check 2026-12-22 owner (COMPLIANCE-CHECK): display / check; no configurable value.
     { id: "transfer", area: "CRICOS", rule: "Transfer restriction: 12 months of the principal course until 30 June 2027 (then 6), release decision in writing with 20 working days to appeal", source: "National Code Std 7 (F2026L01351)",
-      state: "watch", detail: "The offer letter and induction say 12 months (6 for a request from 1 July 2027). Record each release decision and its 20-working-day appeal period on the student's record until the release register is built", go: "/admin/students", goLabel: "Students" },
+      state: f.casesOverdue.transfer_release ? "fix" : "ok", detail: f.casesOverdue.transfer_release ? `${plural(f.casesOverdue.transfer_release, "release request")} past its 10 working days` : "Offer letter and induction say 12 months (6 from 1 July 2027); release requests are recorded with their due date and 20-working-day appeal period", go: R, goLabel: "Transfer releases" },
     // rule-policy: technical compliance-check 2026-12-22 owner (COMPLIANCE-CHECK): display / check; no configurable value.
     { id: "intervention", area: "CRICOS", rule: "Course progress and attendance: intervention strategy, notice and 20 working days to appeal before reporting", source: "National Code Std 8",
-      state: "todo", detail: "The 50% / 80% settings exist; intervention tasks are not created yet", go: "/admin/lms/setup-compliance", goLabel: "Compliance settings" },
+      state: f.casesOverdue.intervention ? "fix" : "ok", detail: f.casesOverdue.intervention ? `${plural(f.casesOverdue.intervention, "intervention")} past its due date` : "Interventions are recorded with the notice and 20-working-day appeal period before reporting", go: R, goLabel: "Interventions" },
     // rule-policy: technical compliance-check 2026-12-22 owner (COMPLIANCE-CHECK): display / check; no configurable value.
     { id: "suspend-cancel", area: "CRICOS", rule: "A provider suspension or cancellation: written notice and 20 working days to appeal first", source: "National Code Std 9",
-      state: "todo", detail: "Only payment-plan cancellations have the notice period so far", go: "/admin/lms/enrolments", goLabel: "Enrolments" },
+      state: f.casesOverdue.provider_notice ? "fix" : "ok", detail: f.casesOverdue.provider_notice ? `${plural(f.casesOverdue.provider_notice, "notice")} past its 20 working days` : "Each suspension / cancellation notice is recorded with its 20-working-day appeal period", go: R, goLabel: "Provider notices" },
     // rule-policy: technical compliance-check 2026-12-22 owner (COMPLIANCE-CHECK): display / check; no configurable value.
     { id: "complaints", area: "Students", rule: "Complaints and appeals: start within 10 working days, written outcome, external appeal", source: "National Code Std 10; Outcome Standards 2025",
-      state: "todo", detail: "No complaints register yet", go: "/admin/lms/setup-compliance", goLabel: "Compliance settings" },
+      state: f.casesOverdue.complaint + f.casesOverdue.appeal ? "fix" : "ok", detail: f.casesOverdue.complaint + f.casesOverdue.appeal ? `${plural(f.casesOverdue.complaint + f.casesOverdue.appeal, "complaint or appeal", "complaints or appeals")} past 10 working days` : "Complaints and appeals are recorded with their 10-working-day start and written outcome", go: R, goLabel: "Complaints" },
     { id: "usi", area: "Certification", rule: "No certificate without a verified USI (or a recorded exemption)", source: "Student Identifiers Act 2014 s53",
       state: "ok", detail: "A certificate or statement is refused without a verified USI (or a recorded exemption)", go: "/admin/lms/completion", goLabel: "Completion" },
     // rule-policy: technical compliance-check 2026-12-22 owner (COMPLIANCE-CHECK): display / check; no configurable value.
     { id: "refunds", area: "Fees", rule: "Refunds: provider default within 14 days; visa refusal refund (less the lesser of 5% or $500)", source: "ESOS Pt 5; refund rules",
-      state: "todo", detail: "Refund reasons and due dates are not calculated yet", go: "/admin/finance/payments", goLabel: "Payments" },
+      state: "ok", detail: "Visa refusal and provider default are refund events with due dates; a provider default refund is due within 14 days", go: "/admin/finance/payments", goLabel: "Payments" },
+    // rule-policy: regulatory qi-surveys 2026-12-22 owner (QI-SURVEYS): learner and employer QI surveys each year; source https://www.asqa.gov.au/rtos/quality-indicators; no configurable value.
+    { id: "qi-surveys", area: "Reporting", rule: "Learner and employer Quality Indicator surveys run every year (summary due 30 June)", source: "ASQA Quality Indicators",
+      state: f.qiSurveys ? "ok" : "watch", detail: f.qiSurveys ? `${plural(f.qiSurveys, "survey link")} for ${f.year}` : `No survey links for ${f.year} yet: create them in the QI answers`, go: "/admin/lms/annual-reporting", goLabel: "Annual reporting › QI" },
     { id: "avetmiss-81", area: "Reporting", rule: "AVETMISS release 8.1 for training from 1 January 2027", source: "NCVER AVETMISS 8.1",
       state: "todo", detail: "Builder is still release 8.0; to be finished before the first 2027 export", go: "/admin/lms/avetmiss-reports", goLabel: "AVETMISS reports" },
   ];

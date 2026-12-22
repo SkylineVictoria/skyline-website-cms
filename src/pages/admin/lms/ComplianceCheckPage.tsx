@@ -58,6 +58,12 @@ export default function ComplianceCheckPage() {
       // rule-policy: regulatory compliance-check 2026-12-22 owner (COMPLIANCE-CHECK): under 18 = born less than 18 years before today; source https://www.asqa.gov.au/rtos/2025-standards-rtos and https://www.education.gov.au/esos-framework; no configurable value.
       const adult = `${year - 18}${today.slice(4)}`;
       const under18Coe = ids.length ? await count(supabase.from("enrollment_students").select("id", { count: "exact", head: true }).in("id", ids.slice(0, 300)).gt("date_of_birth", adult)) : 0;
+      const [{ data: open }, qiSurveys] = await Promise.all([
+        supabase.from("compliance_cases").select("kind,due_on").eq("status", "open").lt("due_on", today),
+        count(supabase.from("qi_survey_invites").select("id", { count: "exact", head: true }).eq("report_year", year)),
+      ]);
+      const casesOverdue = { complaint: 0, appeal: 0, transfer_release: 0, intervention: 0, provider_notice: 0 };
+      for (const r of (open ?? []) as Row[]) { const k = String(r.kind) as keyof typeof casesOverdue; if (k in casesOverdue) casesOverdue[k] += 1; }
       let avetmissProblems: number | null = null;
       try {
         const r = await avetmissReport(`${year}-01-01`, `${year}-12-31`);
@@ -70,7 +76,7 @@ export default function ComplianceCheckPage() {
         // rule-policy: technical compliance-check 2026-12-22 owner (COMPLIANCE-CHECK): display / check; no configurable value.
         agenciesExpired, commissionBanVerified: rule ? (rule as Row).verification_status === "verified" : null,
         prismsOverdue, certificatesOverdue, under18Coe, avetmissProblems,
-        deleteSwitchOn: ruleDel.error ? null : Boolean(ruleDel.data),
+        deleteSwitchOn: ruleDel.error ? null : Boolean(ruleDel.data), casesOverdue, qiSurveys,
       }).sort((a, b) => STATE_ORDER[a.state] - STATE_ORDER[b.state]));
     } catch (e) { setError(e instanceof Error ? e.message : "The check could not be run."); }
     finally { setBusy(false); }

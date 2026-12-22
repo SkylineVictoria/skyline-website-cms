@@ -1053,6 +1053,7 @@ select is(
     ('public.booking_reschedule(timestamp with time zone, text, uuid)'),
     ('public.booking_slots(text, text, date, integer, text)'),
     ('public.business_rule_values(text[])'),
+    ('public.certificate_check_file(text)'),
     ('public.certificate_verify(text, text, text)'),
     ('public.class_session_soft_x(uuid, uuid, text, date)'),
     ('public.cms_course_fee_save(text, uuid, jsonb)'),

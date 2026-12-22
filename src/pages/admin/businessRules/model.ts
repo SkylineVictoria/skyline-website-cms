@@ -119,5 +119,7 @@ export const BUSINESS_RULE_IDS = new Set([
   "website.assistant_daily_answers",
   // MFA-SETTING-VISIBLE (owner 2026-12-22): the two-step sign-in settings are SLIT choices, shown without the developer view.
   "security.staff_mfa", "security.portal_mfa_optional",
+  // CERT-SHARE (owner 2026-12-22): how long a shared certificate link may work.
+  "lms.certificate_share_max_days",
 ]);
 export const isSystemRule = (rule: Rule) => !rule.identifier.startsWith("lms.bulk_") && !rule.identifier.startsWith("lms.practice_") && !BUSINESS_RULE_IDS.has(rule.identifier);

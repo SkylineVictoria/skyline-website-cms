@@ -127,7 +127,7 @@ export default function LmsCompletionPage() {
   return (
     <div className="mx-auto max-w-[1300px] space-y-5 pb-12">
       <header>
-        <h1 className="font-heading text-2xl font-bold text-foreground-950">Completion &amp; certificates</h1>
+        <h1 className="font-heading text-2xl font-bold text-foreground-950">Issue certificates</h1>
         <p className="text-sm text-foreground-500">When every unit is achieved (Competent, RPL granted or credit transfer), issue the certificate and record of results. A statement of attainment lists the units achieved so far. RTO Managers issue and revoke.</p>
       </header>
       <UnfinishedSetup courses={unfinished} />

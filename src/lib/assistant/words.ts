@@ -82,7 +82,9 @@ export function parseStudentIntent(input: string): StudentIntent {
   if (has(t, /\b(class|classes|timetable|schedule|lesson|lessons|room|trainer)\b/)) {
     return { kind: "classes", when: has(t, /\btoday\b/) ? "today" : has(t, /\btomorrow\b/) ? "tomorrow" : has(t, /\bnext\b/) ? "next" : "week" };
   }
-  if (has(t, /\b(defer|deferral|pause|qualification|certificate|transcript|extend|extension of)\b/)) return { kind: "go", to: "/agency/qualification", label: "My Qualification" };
+  // rule-policy: technical cert-share 2026-12-22 owner (CERT-SHARE): "my certificate" opens My certificates; no configurable value.
+  if (has(t, /\b(certificates?|statement of attainment|transcript)\b/)) return { kind: "go", to: "/agency/certificates", label: "My certificates" };
+  if (has(t, /\b(defer|deferral|pause|qualification|extend|extension of)\b/)) return { kind: "go", to: "/agency/qualification", label: "My Qualification" };
   if (has(t, /\b(learning|course material|resources?|practice|practise)\b/)) return { kind: "go", to: "/agency/learning", label: "My learning" };
   if (has(t, /\b(hours|work placement|placement)\b/)) return { kind: "go", to: "/agency/hours", label: "My hours" };
   if (has(t, /\b(message|messages|inbox|chat with)\b/)) return { kind: "go", to: "/agency/messages", label: "Messages" };

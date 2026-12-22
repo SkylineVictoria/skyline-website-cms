@@ -339,6 +339,16 @@ export const FIXED_RULES: FixedRule[] = [
   { topic: "admissions", name: "Every active agency that recruits students must have a signed agreement in force", why: "The Compliance check flags an active agency whose agreement is not signed, has no end date, or has ended (SLIT's own direct students are not an agency); upload and sign the agreement, or set the agency inactive.", source: "law", ref: "COMPLIANCE-AGENTS", since: "2026-12-22" },
   // rule-policy: technical cert-student-preview 2026-12-22 owner (CERT-STUDENT-PREVIEW): display
   { topic: "assessments", name: "The student record shows a preview of the student's certificate before it is issued", why: "The preview uses the student's real units and results so far, is marked PREVIEW and has no number; once issued, the tab shows the official copy instead.", source: "system", ref: "CERT-STUDENT-PREVIEW", since: "2026-12-22" },
+  // rule-policy: technical cert-share 2026-12-22 owner (CERT-SHARE): display
+  { topic: "assessments", name: "Only the student can share their certificate, and they can stop sharing at any time", why: "The link opens the real official PDF, up to 10 documents, and stops by itself on the date the student picks. An Admin or RTO Manager can also stop a link. Staff screens show who it was shared with, not the PIN.", source: "system", ref: "CERT-SHARE", since: "2026-12-22" },
+  // rule-policy: technical cert-share 2026-12-22 owner (CERT-SHARE): display
+  { topic: "assessments", name: "A shared certificate link is protected by a 6-number PIN unless the student turns the PIN off", why: "The PIN is shown once to the student and is never emailed. Every 5th wrong PIN pauses the link for 15 minutes and the 20th stops it.", source: "system", ref: "CERT-SHARE", since: "2026-12-22" },
+  // rule-policy: technical cert-share 2026-12-22 owner (CERT-SHARE): display
+  { topic: "assessments", name: "A student can make at most 20 certificate links a day", why: "This stops the share emails being used for spam.", source: "system", ref: "CERT-SHARE", since: "2026-12-22" },
+  // rule-policy: technical cert-share 2026-12-22 owner (CERT-SHARE): display
+  { topic: "assessments", name: "A revoked certificate cannot be opened from a shared link", why: "The link shows it as revoked and does not give the PDF.", source: "system", ref: "CERT-SHARE", since: "2026-12-22" },
+  // rule-policy: technical cert-check-file 2026-12-22 owner (CERT-CHECK-FILE): display
+  { topic: "assessments", name: "Anyone can check whether a certificate PDF is an unchanged original from SLIT", why: "Any change to the file, or saving it again from another program, makes the check fail. The PDF itself never leaves the person's device.", source: "system", ref: "CERT-CHECK-FILE", since: "2026-12-22" },
   // rule-policy: technical cert-portal-preview 2026-12-22 owner (CERT-PORTAL-PREVIEW): display
   { topic: "assessments", name: "Students can preview, download and share their own certificates in the student portal", why: "The preview shows the stored official copy exactly as issued; a revoked certificate shows as revoked with no preview.", source: "system", ref: "CERT-PORTAL-PREVIEW", since: "2026-12-22" },
   // rule-policy: technical cert-choose 2026-12-22 owner (CERT-CHOOSE): display

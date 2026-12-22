@@ -1,0 +1,25 @@
+/** CERT-SHARE: the parts of certificate sharing that need no server (tested offline in scripts/test-staff-registration.ts). */
+
+/** How long a link may work: the usual choices up to SLIT's longest time, which is always offered. */
+export function dayChoices(maxDays: number): number[] {
+// rule-policy: technical cert-share 2026-12-22 owner (CERT-SHARE): the usual choices up to the setting lms.certificate_share_max_days.
+  return [...new Set([7, 30, 90, 180, 365].filter((d) => d < maxDays).concat(maxDays))].sort((a, b) => a - b);
+}
+/** Six random numbers, each equally likely. */
+export function randomPin(): string {
+  let pin = "";
+  while (pin.length < 6) for (const b of crypto.getRandomValues(new Uint8Array(12))) if (b < 250 && pin.length < 6) pin += String(b % 10);
+  return pin;
+}
+/** What happened to the share's email, in plain words ("" when none was asked for). */
+export function emailNote(s: { recipientEmail: string | null; emailState: string | null; emailReason: string | null }): string {
+  if (!s.recipientEmail) return "";
+  if (s.emailState === "suppressed" && s.emailReason === "testing_mode") return `Not emailed to ${s.recipientEmail}: Skyline is in testing mode. Copy the link and send it yourself.`;
+  if (s.emailState === "sent" || s.emailState === "delivered") return `Emailed to ${s.recipientEmail}`;
+  if (s.emailState === "pending" || s.emailState === "sending") return `Being emailed to ${s.recipientEmail}`;
+  return `The email to ${s.recipientEmail} was not delivered. Copy the link and send it yourself.`;
+}
+
+export async function sha256Of(file: Blob): Promise<string> {
+  return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", await file.arrayBuffer())), (b) => b.toString(16).padStart(2, "0")).join("");
+}

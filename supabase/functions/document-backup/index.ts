@@ -6,13 +6,15 @@
  *   check    (SLIT admin) signs in to Microsoft 365, finds the site and its library, reports the site's data location if Microsoft gives it.
  *   restore  (SLIT admin, reason) puts one backed-up storage file back at its original place when the original is missing; never replaces a file.
  *   download (SLIT admin, reason) returns one backup copy (named by its item ID), checked by SHA-256.
+ *   retention_check (SLIT admin, reason) writes a sample file to _checks/, deletes it with Skyline's own app access, then looks for it in the
+ *            site's Preservation Hold Library: proves a retention policy keeps what Skyline deletes (SHAREPOINT-BACKUP-SPACE).
  *   restore_missing (SLIT admin, reason, optional group) full restore: puts back the latest copy of every storage file whose original is
  *            gone, in backup order, checked by SHA-256, never replacing a file; call again until remaining is 0.
  * The target is SharePoint; on a local lab project (not *.supabase.co) a private lab bucket stands in for it.
  */
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
 import { isServiceCaller } from "../_shared/service-role.ts";
-import { BackupError, findSite, graphToken, sha256Hex, SharePointTarget, type BackupTarget } from "./target.ts";
+import { BackupError, findSite, graphToken, sha256Hex, SharePointTarget, type BackupTarget, type Bytes } from "./target.ts";
 import { contentTypeOf, runBackup, type BackupItem, type WorkerDeps } from "./worker.ts";
 
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info", "Access-Control-Allow-Methods": "POST, OPTIONS" };
@@ -26,6 +28,10 @@ const ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
 const LOCAL_LAB = !/\.supabase\.co\/?$/.test(SUPABASE_URL) && /^(http:\/\/(127\.0\.0\.1|localhost|kong|host\.docker\.internal)(:\d+)?)/.test(SUPABASE_URL);
 const RUN_BUDGET_MS = 110_000;
 const MOCK_BUCKET = "document-backup-mock";
+/** Lab only: the stand-in site's limit, and whether it behaves as if SLIT's retention policy were set (keeps deleted files). */
+const LAB_QUOTA = Number(Deno.env.get("LAB_BACKUP_QUOTA_BYTES") ?? "") || 100 * 1024 ** 3;
+// rule-policy: security sharepoint-backup-space 2026-12-22 owner (SHAREPOINT-BACKUP-SPACE): backup site space, full-site stop and retention check; rules in fixedRules (SHAREPOINT-BACKUP-SPACE)
+const LAB_RETENTION = (Deno.env.get("LAB_RETENTION_POLICY") ?? "on") === "on";
 
 const service = () => createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
 type Service = ReturnType<typeof service>;
@@ -51,6 +57,21 @@ function mockTarget(db: Service): BackupTarget {
       if (error || !data) throw new BackupError("The backup copy could not be read.", "read");
       return new Uint8Array(await data.arrayBuffer());
     },
+    async space() {
+      // rule-policy: security sharepoint-backup-space 2026-12-22 owner (SHAREPOINT-BACKUP-SPACE): backup site space, full-site stop and retention check; rules in fixedRules (SHAREPOINT-BACKUP-SPACE)
+      const { data } = await db.from("document_backup_items").select("size").eq("status", "copied");
+      const used = (data ?? []).reduce((n: number, r: { size: number | null }) => n + (r.size ?? 0), 0);
+      return { total: LAB_QUOTA, used, remaining: LAB_QUOTA - used };
+    },
+    async removeCheckItem(itemId) {
+      if (!itemId.startsWith("_checks/")) throw new BackupError("Only the retention check's own sample file can be deleted.", "delete_guard");
+      if (LAB_RETENTION) await db.storage.from(MOCK_BUCKET).copy(itemId, `_preservation-hold/${itemId.slice(8)}`);
+      await db.storage.from(MOCK_BUCKET).remove([itemId]);
+    },
+    async preserved(fileName) {
+      const { data } = await db.storage.from(MOCK_BUCKET).list("_preservation-hold", { search: fileName.replace(/\.[^.]+$/, "") });
+      return (data ?? []).length > 0;
+    },
   };
 }
 
@@ -62,13 +83,14 @@ async function target(db: Service, settings: Settings): Promise<{ target: Backup
   const token = await graphToken({ tenantId: Deno.env.get("EF_MICROSOFT365_TENANT_ID") ?? "", clientId: Deno.env.get("EF_MICROSOFT365_CLIENT_ID") ?? "",
     clientSecret: Deno.env.get("EF_MICROSOFT365_CLIENT_SECRET") ?? "" });
   let driveId = settings.drive_id;
+  let siteId = settings.site_id;
   let dataLocation: string | null | undefined;
   if (!driveId) {
     const site = await findSite(token, settings.site_url);
     await rpc(db, "document_backup_site_save", { p_site_id: site.siteId, p_drive_id: site.driveId });
-    driveId = site.driveId; dataLocation = site.dataLocation;
+    driveId = site.driveId; siteId = site.siteId; dataLocation = site.dataLocation;
   }
-  return { target: new SharePointTarget(token, driveId), dataLocation };
+  return { target: new SharePointTarget(token, driveId, fetch, siteId), dataLocation };
 }
 
 async function settingsOf(db: Service): Promise<Settings> {
@@ -149,6 +171,29 @@ Deno.serve(async (req) => {
       if (error) { await log("failed: storage refused the file"); return json({ error: "The file could not be put back." }, 500); }
       await log("restored to its original place");
       return json({ restored: true, sha256: item.sha256, size: bytes.length });
+    }
+    if (body.action === "retention_check") {
+      const reason = (body.reason ?? "").trim();
+      if (reason.length < 5) return json({ error: "Give the reason (at least 5 characters)." }, 400);
+      const settings = await settingsOf(db);
+      const store = (await target(db, settings)).target;
+      if (!store.removeCheckItem || !store.preserved) return json({ error: "This target cannot run the retention check." }, 400);
+      const fileName = `retention-check-${crypto.randomUUID()}.txt`;
+      // A sample file only: no personal data.
+      const bytes = new TextEncoder().encode(`Skyline backup retention check. Sample file, no personal data. ${new Date().toISOString()}\n`) as Bytes;
+      const put = await store.put(`_checks/${fileName}`, bytes, "text/plain", { uploadUrl: null, uploadOffset: 0 }, async () => {});
+      const copiedOk = (await sha256Hex(await store.get(put.itemId))) === (await sha256Hex(bytes));
+      await store.removeCheckItem(put.itemId);
+      let recoverable = false;
+      for (let i = 0; i < 4 && !recoverable; i++) {
+        if (i) await new Promise((r) => setTimeout(r, 3000));
+        recoverable = await store.preserved(fileName);
+      }
+      // rule-policy: security sharepoint-backup-space 2026-12-22 owner (SHAREPOINT-BACKUP-SPACE): backup site space, full-site stop and retention check; rules in fixedRules (SHAREPOINT-BACKUP-SPACE)
+      const result = { fileName, copiedOk, deletedWithAppAccess: true, recoverable, lab: LOCAL_LAB, by: adminId, reason };
+      // rule-policy: security sharepoint-backup-retention 2026-12-22 owner (SHAREPOINT-BACKUP-SPACE): a file Skyline deletes must stay recoverable (retention policy); the result is kept.
+      await rpc(db, "document_backup_retention_save", { p_result: result });
+      return json(result);
     }
     if (body.action === "restore_missing") {
       const reason = (body.reason ?? "").trim();

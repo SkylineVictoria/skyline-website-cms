@@ -10,11 +10,19 @@
 export type Bytes = Uint8Array<ArrayBuffer>;
 export interface PutProgress { uploadUrl: string | null; uploadOffset: number }
 export interface PutResult { itemId: string; size: number }
+/** The backup site's space (Graph drive quota; the site storage limit SLIT's admin sets, e.g. 100 GB). */
+export interface SpaceInfo { total: number; used: number; remaining: number }
 export interface BackupTarget {
   /** Store bytes at path; never replaces an existing different file. `resume` continues an interrupted upload; `progress` is called after each chunk. */
   put(path: string, bytes: Bytes, contentType: string, resume: PutProgress, progress: (p: PutProgress) => Promise<void>): Promise<PutResult>;
   /** The stored bytes of an item (for the SHA-256 check, a restore or a download). */
   get(itemId: string): Promise<Bytes>;
+  /** The site's space, when the target can tell. */
+  space?(): Promise<SpaceInfo | null>;
+  /** Retention check only: delete the item this check itself just wrote (never a backup copy). */
+  removeCheckItem?(itemId: string): Promise<void>;
+  /** Retention check only: is a preserved copy of the deleted check file still there (Preservation Hold Library)? */
+  preserved?(fileName: string): Promise<boolean>;
 }
 
 export const GRAPH = "https://graph.microsoft.com/v1.0";
@@ -75,7 +83,7 @@ export async function findSite(token: string, siteUrl: string, request: typeof f
 }
 
 export class SharePointTarget implements BackupTarget {
-  constructor(private readonly token: string, private readonly driveId: string, private readonly request: typeof fetch = fetch) {}
+  constructor(private readonly token: string, private readonly driveId: string, private readonly request: typeof fetch = fetch, private readonly siteId: string | null = null) {}
 
   private headers(extra: Record<string, string> = {}) { return { Authorization: `Bearer ${this.token}`, ...extra }; }
   private drive() { return `${GRAPH}/drives/${encodeURIComponent(this.driveId)}`; }
@@ -138,6 +146,39 @@ export class SharePointTarget implements BackupTarget {
       await progress({ uploadUrl, uploadOffset: offset });
     }
     throw new BackupError("The upload ended without the file being saved.", "incomplete");
+  }
+
+  async space(): Promise<SpaceInfo | null> {
+    const r = await this.request(`${this.drive()}?$select=quota`, { headers: this.headers() });
+    if (!r.ok) return null;
+    const q = (await r.json() as { quota?: { total?: number; used?: number; remaining?: number } }).quota;
+    if (!q || typeof q.total !== "number" || typeof q.used !== "number") return null;
+    return { total: q.total, used: q.used, remaining: typeof q.remaining === "number" ? q.remaining : q.total - q.used };
+  }
+
+  async removeCheckItem(itemId: string): Promise<void> {
+    // Only a file in the _checks folder (the retention check's own sample) can be deleted here.
+    const meta = await this.request(`${this.drive()}/items/${encodeURIComponent(itemId)}?$select=name,parentReference`, { headers: this.headers() });
+    const parent = meta.ok ? ((await meta.json() as { parentReference?: { path?: string } }).parentReference?.path ?? "") : "";
+    if (!/\/root:\/_checks$/.test(parent)) throw new BackupError("Only the retention check's own sample file can be deleted.", "delete_guard");
+    const r = await this.request(`${this.drive()}/items/${encodeURIComponent(itemId)}`, { method: "DELETE", headers: this.headers() });
+    // rule-policy: security sharepoint-backup-retention 2026-12-22 owner (SHAREPOINT-BACKUP-SPACE): only the retention check's own sample file is ever deleted.
+    if (r.status !== 204 && r.status !== 200) throw new BackupError(`The check file could not be deleted (${r.status}).`, "delete");
+  }
+
+  /** Looks for the deleted check file in the site's Preservation Hold Library (where a retention policy keeps deleted files). */
+  async preserved(fileName: string): Promise<boolean> {
+    if (!this.siteId) return false;
+    const site = `${GRAPH}/sites/${encodeURIComponent(this.siteId)}`;
+    const lists = await this.request(`${site}/lists?$select=id,name,displayName&$top=200`, { headers: this.headers() });
+    if (!lists.ok) return false;
+    const hold = ((await lists.json() as { value?: { id: string; name?: string; displayName?: string }[] }).value ?? [])
+      .find((l) => /preservation\s*hold/i.test(l.displayName ?? "") || /preservationholdlibrary/i.test(l.name ?? ""));
+    if (!hold) return false;
+    const stem = fileName.replace(/\.[^.]+$/, "");
+    const items = await this.request(`${site}/lists/${encodeURIComponent(hold.id)}/items?$expand=fields($select=FileLeafRef)&$top=500`, { headers: this.headers() });
+    if (!items.ok) return false;
+    return ((await items.json() as { value?: { fields?: { FileLeafRef?: string } }[] }).value ?? []).some((i) => (i.fields?.FileLeafRef ?? "").includes(stem));
   }
 
   async get(itemId: string): Promise<Bytes> {

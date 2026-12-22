@@ -6,6 +6,11 @@
  */
 import { BackupError, sha256Hex, type BackupTarget, type Bytes } from "./target.ts";
 
+/** Kept free on the backup site: a file that would leave less than this waits (nothing is ever deleted to make room). */
+export const SPACE_RESERVE = 100 * 1024 * 1024;
+// rule-policy: security sharepoint-backup-space 2026-12-22 owner (SHAREPOINT-BACKUP-SPACE): backup site space, full-site stop and retention check; rules in fixedRules (SHAREPOINT-BACKUP-SPACE)
+export const FULL_MESSAGE = "The backup site is full: no more files are copied and nothing was deleted. Raise the site's storage limit; the backup carries on by itself.";
+
 export interface BackupItem {
   id: string; source: "storage" | "database"; bucket: string | null; object_path: string | null; table_name: string | null; column_name: string | null;
   extension: string; content_type: string | null; size: number | null; sha256: string | null; target_path: string;
@@ -68,7 +73,7 @@ export async function copyItem(deps: WorkerDeps, item: BackupItem): Promise<"cop
   }
 }
 
-export interface RunSummary { busy?: boolean; runId?: string; copied: number; failed: number; gone: number; finish?: unknown; stoppedForTime?: boolean }
+export interface RunSummary { busy?: boolean; runId?: string; copied: number; failed: number; gone: number; finish?: unknown; stoppedForTime?: boolean; full?: boolean }
 
 /** One run: list new / changed files, copy in order until done or out of time (the next tick resumes). */
 export async function runBackup(deps: WorkerDeps, trigger: string, budgetMs: number, batch = 3): Promise<RunSummary> {
@@ -79,12 +84,32 @@ export async function runBackup(deps: WorkerDeps, trigger: string, budgetMs: num
   summary.runId = start.runId;
   let error: string | null = null;
   try {
+    // SHAREPOINT-BACKUP-SPACE: read the site's space first; a file that would not fit waits and the run stops.
+    const space = deps.target.space ? await deps.target.space().catch(() => null) : null;
+    let left = space ? space.remaining : null;
+    if (space) await deps.rpc("document_backup_space_save", { p_total: space.total, p_used: space.used, p_full: false });
     for (;;) {
       if (deps.now() - started > budgetMs) { summary.stoppedForTime = true; break; }
       // rule-policy: security sharepoint-backup 2026-12-22 owner (SHAREPOINT-BACKUP): document backup to SLIT's SharePoint site; rules in fixedRules (SHAREPOINT-BACKUP)
       const items = await deps.rpc<BackupItem[]>("document_backup_claim", { p_run: start.runId, p_limit: batch });
       if (!items?.length) break;
-      for (const item of items) summary[await copyItem(deps, item)]++;
+      for (const item of items) {
+        // rule-policy: security sharepoint-backup-space 2026-12-22 owner (SHAREPOINT-BACKUP-SPACE): stop when full; the file waits, nothing is deleted to make room.
+        if (summary.full || (left !== null && (item.size ?? 0) + SPACE_RESERVE > left)) {
+          summary.full = true;
+          // rule-policy: security sharepoint-backup-space 2026-12-22 owner (SHAREPOINT-BACKUP-SPACE): backup site space, full-site stop and retention check; rules in fixedRules (SHAREPOINT-BACKUP-SPACE)
+          await deps.rpc("document_backup_record", { p_item: item.id, p_result: { status: "release" } });
+          continue;
+        }
+        const result = await copyItem(deps, item);
+        summary[result]++;
+        if (result === "copied" && left !== null) left -= item.size ?? 0;
+      }
+      if (summary.full) break;
+    }
+    if (summary.full && space) {
+      await deps.rpc("document_backup_space_save", { p_total: space.total, p_used: space.total - (left ?? 0), p_full: true });
+      error = FULL_MESSAGE;
     }
   } catch (e) {
     error = e instanceof BackupError ? e.message : "The run stopped (unexpected error).";

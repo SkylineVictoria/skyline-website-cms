@@ -11,6 +11,12 @@
 export type FixedRule = { topic: string; name: string; why: string; source: "law" | "system"; ref?: string; since?: string };
 
 export const FIXED_RULES: FixedRule[] = [
+  // SHAREPOINT-BACKUP-SPACE (owner 2026-12-22, before real documents are approved)
+  // rule-policy: security sharepoint-backup-space 2026-12-22 owner (SHAREPOINT-BACKUP-SPACE): backup site space, full-site stop and retention check; rules in fixedRules (SHAREPOINT-BACKUP-SPACE)
+  { topic: "system", name: "When the SharePoint backup site is full, the backup stops; no backup copy is ever deleted to make room", why: "The file that does not fit waits (100 MB is kept free). Admins are emailed; once SLIT's Microsoft 365 admin raises the site limit, the backup carries on by itself.", source: "system", ref: "SHAREPOINT-BACKUP-SPACE", since: "2026-12-22" },
+  { topic: "system", name: "SLIT admins are emailed when the backup site passes 70% and 90% full", why: "Settings › Backups shows the space used, the growth per month and the size of video files separately.", source: "system", ref: "SHAREPOINT-BACKUP-SPACE", since: "2026-12-22" },
+  // rule-policy: security sharepoint-backup-space 2026-12-22 owner (SHAREPOINT-BACKUP-SPACE): backup site space, full-site stop and retention check; rules in fixedRules (SHAREPOINT-BACKUP-SPACE)
+  { topic: "system", name: "A file deleted on the backup site must stay recoverable", why: "SLIT's retention policy on the site keeps every file, even one deleted with Skyline's own access; Settings › Backups › Run the retention check proves it with a sample file.", source: "system", ref: "SHAREPOINT-BACKUP-SPACE", since: "2026-12-22" },
   // SHAREPOINT-BACKUP (owner 2026-12-22, PRISMS-SECURITY part 3)
   // rule-policy: security sharepoint-backup 2026-12-22 owner (SHAREPOINT-BACKUP): display entries for the document backup rules (database and the document-backup function enforce them).
   { topic: "system", name: "Every document is copied daily to SLIT's private SharePoint backup site, most important first", why: "Order: identity, visa and application documents; CoE, offer letters, signed forms and induction; staff and signing documents; finance and support files; assessment evidence and marked copies; aXcelerate imports; course files and templates. Documents stored inside the system are included. Only new or changed files are copied. Settings › Backups.", source: "system", ref: "SHAREPOINT-BACKUP", since: "2026-12-22" },

@@ -3,10 +3,12 @@
  * and a fake database. Sample bytes only. Checks: copy order (group 1 first), small and large uploads, a large upload interrupted
  * mid-way that resumes from the saved offset, a file already at its path (no overwrite; checked by SHA-256), a copy that reads back
  * differently (not counted), an original deleted or changed before copying, and a restore-style read back.
+ * SHAREPOINT-BACKUP-SPACE: the site's space is read first; a file that does not fit waits and the run stops (nothing deleted);
+ * the retention check deletes only its own _checks file and finds it again in the Preservation Hold Library only when a policy keeps it.
  * Run: npm run test:document-backup
  */
 import { BackupError, CHUNK, SharePointTarget, sha256Hex, type Bytes } from "../supabase/functions/document-backup/target";
-import { copyItem, runBackup, type BackupItem, type WorkerDeps } from "../supabase/functions/document-backup/worker";
+import { copyItem, FULL_MESSAGE, runBackup, SPACE_RESERVE, type BackupItem, type WorkerDeps } from "../supabase/functions/document-backup/worker";
 
 let failures = 0;
 const check = (ok: boolean, name: string) => { console.log(`${ok ? "ok" : "NOT OK"} - ${name}`); if (!ok) failures++; };
@@ -19,6 +21,9 @@ class FakeGraph {
   sessions = new Map<string, { path: string; total: number; parts: Bytes[]; received: number }>();
   failChunkAt: number | null = null;            // drop the connection when this offset is sent (once)
   corruptReads = false;
+  quota: { total: number; used: number } | null = null;
+  retentionPolicy = false;                     // SLIT's retention policy on the site: deleted files are kept in the Preservation Hold Library
+  hold: string[] = [];
   calls: string[] = [];
   private n = 0;
   fetch: typeof fetch = async (input, init) => {
@@ -45,6 +50,16 @@ class FakeGraph {
       if (this.files.has(session.path)) return res(409, {});
       const id = `item-${++this.n}`; this.files.set(session.path, { bytes: all, id }); this.sessions.delete(url); return res(201, { id, size: total });
     }
+    if (/\/drives\/d1\?\$select=quota$/.test(url)) return this.quota ? res(200, { quota: { ...this.quota, remaining: this.quota.total - this.quota.used } }) : res(404, {});
+    m = /\/drives\/d1\/items\/([^/?]+)(\?\$select=name,parentReference)?$/.exec(url);
+    if (m) {
+      const entry = [...this.files.entries()].find(([, x]) => x.id === decodeURIComponent(m![1])); if (!entry) return res(404, {});
+      const [path] = entry; const dir = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
+      if (method === "DELETE") { this.files.delete(path); if (this.retentionPolicy) this.hold.push(path.split("/").pop()!.replace(/(\.[^.]+)$/, "_v1$1")); return res(204); }
+      return res(200, { name: path.split("/").pop(), parentReference: { path: `/drive/root:/${dir}` } });
+    }
+    if (/\/sites\/s1\/lists\?/.test(url)) return res(200, { value: this.retentionPolicy ? [{ id: "L1", name: "PreservationHoldLibrary", displayName: "Preservation Hold Library" }] : [] });
+    if (/\/sites\/s1\/lists\/L1\/items\?/.test(url)) return res(200, { value: this.hold.map((n) => ({ fields: { FileLeafRef: n } })) });
     m = /\/drives\/d1\/root:\/(.+)\?\$select=id,size$/.exec(url);
     if (m) { const f = this.files.get(decodeURIComponent(m[1])); return f ? res(200, { id: f.id, size: f.bytes.length }) : res(404, {}); }
     m = /\/drives\/d1\/items\/([^/]+)\/content$/.exec(url);
@@ -59,6 +74,7 @@ class FakeGraph {
 // ---- a fake database (the RPCs the worker calls) ----
 function fakeDb(items: BackupItem[], originals: Map<string, Bytes | null>) {
   const results = new Map<string, Record<string, unknown>[]>();
+  const space: Record<string, unknown>[] = []; let finishError: unknown = undefined;
   let claimed = new Set<string>();
   const deps = (graph: FakeGraph): WorkerDeps => ({
     target: new SharePointTarget("token", "d1", graph.fetch),
@@ -79,11 +95,12 @@ function fakeDb(items: BackupItem[], originals: Map<string, Bytes | null>) {
         return undefined as T;
       }
       if (fn === "document_backup_db_content") return null as T;
-      if (fn === "document_backup_run_finish") return { status: "ok" } as T;
+      if (fn === "document_backup_space_save") { space.push(args); return undefined as T; }
+      if (fn === "document_backup_run_finish") { finishError = args.p_error; return { status: args.p_error ? "failed" : "ok" } as T; }
       throw new Error("unexpected rpc " + fn);
     },
   });
-  return { deps, results };
+  return { deps, results, space, finishError: () => finishError };
 }
 const item = (id: string, path: string, size: number, extra: Partial<BackupItem> = {}): BackupItem => ({
   id, source: "storage", bucket: "document-backup-samples", object_path: `src/${id}`, table_name: null, column_name: null, extension: "pdf", content_type: "application/pdf",
@@ -157,6 +174,32 @@ async function main() {
   const err = String(db7.results.get("j")?.at(-1)?.error ?? "");
   check(err.length > 0 && !err.includes("src/") && !err.includes("x/4"), `failure messages carry no paths: "${err}"`);
   check(new BackupError("x", "y") instanceof Error, "errors are BackupError");
+
+  // ---- SHAREPOINT-BACKUP-SPACE: space and the full site ----
+  const gs6 = new FakeGraph(); gs6.quota = { total: 50 * 1024 ** 3, used: 10 * 1024 ** 3 };
+  const its6 = [item("s1", "1-a/x/1/s1.pdf", 1000), item("s2", "2-b/x/2/s2.pdf", 2000)];
+  const dbs6 = fakeDb(its6, new Map([["src/s1", bytesOf(1000, 61)], ["src/s2", bytesOf(2000, 62)]]));
+  const rs6 = await runBackup(dbs6.deps(gs6), "manual", 60_000);
+  check(rs6.copied === 2 && !rs6.full && dbs6.space.length === 1 && dbs6.space[0].p_full === false && dbs6.space[0].p_total === 50 * 1024 ** 3, "the site's space is read and saved at the start of a run");
+  const gs7 = new FakeGraph(); gs7.quota = { total: 1024 ** 3, used: 1024 ** 3 - SPACE_RESERVE - 1500 };
+  const its7 = [item("f1", "1-a/x/1/f1.pdf", 1000), item("f2", "2-b/x/2/f2.pdf", 1000)];
+  const dbs7 = fakeDb(its7, new Map([["src/f1", bytesOf(1000, 71)], ["src/f2", bytesOf(1000, 72)]]));
+  const rs7 = await runBackup(dbs7.deps(gs7), "manual", 60_000);
+  check(rs7.copied === 1 && rs7.full === true && its7[1].status === "pending" && dbs7.results.get("f2")?.at(-1)?.status === "release", "when the next file would not fit (100 MB kept free) the run stops and that file waits (not a failure)");
+  check(dbs7.space.at(-1)?.p_full === true && dbs7.finishError() === FULL_MESSAGE, "the full site is recorded and the run ends with the 'site is full' message");
+  check(!gs7.calls.some((c) => c.startsWith("DELETE")) && gs7.files.size === 1, "nothing is deleted to make room");
+  // ---- SHAREPOINT-BACKUP-SPACE: the retention check ----
+  for (const policy of [true, false]) {
+    const gs8 = new FakeGraph(); gs8.retentionPolicy = policy;
+    const ts8 = new SharePointTarget("token", "d1", gs8.fetch, "s1");
+    const backup = await ts8.put("1-a/x/1/keep.pdf", bytesOf(500, 81), "application/pdf", { uploadUrl: null, uploadOffset: 0 }, async () => {});
+    let refused = false; try { await ts8.removeCheckItem(backup.itemId); } catch (e) { refused = e instanceof BackupError; }
+    check(refused && gs8.files.has("1-a/x/1/keep.pdf") && !gs8.calls.some((c) => c.startsWith("DELETE")), "the retention check can never delete a backup copy (only its own _checks file)");
+    const sample = await ts8.put("_checks/retention-check-abc.txt", bytesOf(64, 82), "text/plain", { uploadUrl: null, uploadOffset: 0 }, async () => {});
+    await ts8.removeCheckItem(sample.itemId);
+    const kept = await ts8.preserved("retention-check-abc.txt");
+    check(!gs8.files.has("_checks/retention-check-abc.txt") && kept === policy, policy ? "with SLIT's retention policy, the sample deleted with Skyline's app access is found in the Preservation Hold Library" : "without a retention policy the check reports the deleted sample as not recoverable");
+  }
 
   console.log(failures ? `\n${failures} check(s) failed.` : "\nDocument backup checks passed.");
   process.exit(failures ? 1 : 0);

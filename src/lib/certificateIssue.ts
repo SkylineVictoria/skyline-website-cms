@@ -67,3 +67,18 @@ export async function downloadDocument(c: Completion): Promise<"official" | "bui
   save(new Blob([bytes as unknown as ArrayBuffer], { type: "application/pdf" }), fileNameOf(c));
   return "built";
 }
+
+/** CERT-PORTAL-PREVIEW (owner 2026-12-22): the document's PDF to show on screen: the latest official copy, else (staff) built now. */
+export async function documentPdfBlob(c: Completion): Promise<Blob> {
+  const [latest] = await officialCopies(c.id);
+  if (latest) {
+    const { data, error } = await supabase.storage.from("certificates").download(latest.path);
+    if (!error && data) return new Blob([data], { type: "application/pdf" });
+  }
+  try {
+    const { bytes } = await buildDocumentPdf(c);
+    return new Blob([bytes as unknown as ArrayBuffer], { type: "application/pdf" });
+  } catch {
+    throw new Error("Your certificate PDF is not ready yet. Please ask the college to store its official copy.");
+  }
+}

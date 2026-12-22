@@ -2,7 +2,8 @@ import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import type { Completion } from "@/pages/CertificatePage";
-import { downloadDocument, verifyCodeOf, verifyUrlFor } from "@/lib/certificateIssue";
+import { documentPdfBlob, downloadDocument, verifyCodeOf, verifyUrlFor } from "@/lib/certificateIssue";
+import Drawer from "@/components/ui/Drawer";
 import { categoryLabels, downloadResource, listResources, splitCategoryTitle, type Category, type Resource } from "@/pages/admin/lib/bulkResources";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { SectionTabs } from "@/pages/admin/components/ui";
@@ -71,6 +72,14 @@ export default function StudentLearningPage() {
   useEffect(() => { void supabase.rpc("student_my_progress").then(({ data }) => setProgress((data ?? []) as ProgressCourse[])); }, []);
   const [certBusy, setCertBusy] = useState("");
   const [certNote, setCertNote] = useState("");
+  // CERT-PORTAL-PREVIEW (owner 2026-12-22: "Add a certificate design preview on the student portal"): the student sees their official
+  // certificate and record of results in a drawer (the stored official copy, exactly as issued), with Download and Share there too.
+  const [preview, setPreview] = useState<{ c: Completion; url: string } | null>(null);
+  const openPreview = (c: Completion) => {
+    setCertBusy(`p-${c.id}`); setCertNote("");
+    documentPdfBlob(c).then((b) => setPreview({ c, url: URL.createObjectURL(b) }), (e) => setCertNote(e instanceof Error ? e.message : "The certificate could not be shown.")).finally(() => setCertBusy(""));
+  };
+  const closePreview = () => { if (preview) URL.revokeObjectURL(preview.url); setPreview(null); };
   useEffect(() => { void supabase.rpc("my_course_completions").then(({ data }) => setCerts((data ?? []) as Completion[])); }, []);
   const load = useCallback(async () => {
     const { data, error: e } = await supabase.rpc("student_my_learning");
@@ -144,6 +153,8 @@ export default function StudentLearningPage() {
                   <Link to={`/certificate/${c.id}`} target="_blank" className="font-semibold text-green-800 underline">{c.kind === "certificate" ? "Certificate" : "Statement of attainment"}: {c.courseCode} {c.courseName}</Link>
                   <span className="text-green-900">No. {c.certificateNo}</span>
                   {c.revokedAt ? <span className="font-semibold text-red-700">Revoked</span> : <>
+                    <button type="button" disabled={!!certBusy} data-testid="portal-certificate-preview" className="rounded-md bg-green-700 px-2 py-0.5 text-xs font-semibold text-white disabled:opacity-50"
+                      onClick={() => openPreview(c)}>{certBusy === `p-${c.id}` ? "Opening…" : "Preview"}</button>
                     <button type="button" disabled={!!certBusy} className="rounded-md border border-green-700 px-2 py-0.5 text-xs font-semibold text-green-900 disabled:opacity-50"
                       onClick={() => { setCertBusy(c.id); setCertNote(""); downloadDocument(c).catch((e) => setCertNote(e instanceof Error ? e.message : "The PDF could not be downloaded.")).finally(() => setCertBusy("")); }}>{certBusy === c.id ? "Downloading…" : "Download PDF"}</button>
                     <button type="button" disabled={!!certBusy} className="rounded-md border border-green-700 px-2 py-0.5 text-xs font-semibold text-green-900 disabled:opacity-50"
@@ -153,6 +164,11 @@ export default function StudentLearningPage() {
               ))}</ul>
               {/* // rule-policy: technical cert-official-copy 2026-12-22 owner (CERT-OFFICIAL-COPY): part of the rule recorded in fixedRules.ts; no configurable value. */}
               {certNote ? <p role="status" className="mt-2 break-all text-xs text-green-900">{certNote}</p> : null}
+              {preview ? <Drawer title={`${preview.c.kind === "certificate" ? "Certificate" : "Statement of attainment"} · ${preview.c.courseCode}`} onClose={closePreview} width="full" testId="portal-certificate-drawer"
+                actions={<button type="button" className="rounded-md bg-green-700 px-3 py-1.5 text-sm font-semibold text-white" onClick={() => { void downloadDocument(preview.c).catch(() => undefined); }}>Download PDF</button>}>
+                <p className="mb-2 text-sm text-foreground-600">Your {preview.c.kind === "certificate" ? "certificate and record of results" : "statement of attainment"}, exactly as issued. No. {preview.c.certificateNo}.</p>
+                <iframe title="Certificate preview" src={preview.url} className="h-[78vh] w-full rounded-lg border border-background-200 bg-background-100" />
+              </Drawer> : null}
             </section>
           ) : null}
         </div>

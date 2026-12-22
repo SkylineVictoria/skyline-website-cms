@@ -3,6 +3,7 @@ import { requestWebsiteDomain } from "@/lib/tenantHost";
 import { reportFunctionError, reportIfFunctionFailed } from "@/lib/functionErrorReport";
 import { FRIENDLY_ERROR, friendlyErrorBody, logTechnicalError } from "@/lib/dbErrors";
 import { noteRequest } from "@/lib/liveData";
+import { pinFunctionRegion } from "@/lib/functionRegion";
 
 /**
  * Single shared Supabase client for the whole app (singleton).
@@ -52,7 +53,11 @@ async function friendlyFailure(url: string, response: Response): Promise<Respons
 
 export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
   global: {
-    fetch: async (input, init) => {
+    fetch: async (rawInput, init) => {
+      // AU-REGION (owner 2026-12-22): every Edge Function call runs in Sydney (forceFunctionRegion; src/lib/functionRegion.ts).
+      const input = typeof rawInput === "string" ? pinFunctionRegion(rawInput)
+        : rawInput instanceof URL ? new URL(pinFunctionRegion(rawInput.href))
+        : pinFunctionRegion(rawInput.url) === rawInput.url ? rawInput : new Request(pinFunctionRegion(rawInput.url), rawInput);
       const headers = new Headers(init?.headers);
       const domain = requestWebsiteDomain();
       // Derive the selector from location, never query strings, localStorage or

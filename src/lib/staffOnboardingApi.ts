@@ -6,6 +6,7 @@ import type { StaffDocCategory, StaffStatus } from "@/lib/staffStatus";
 import type { StaffDocSummary, StaffDocument } from "@/lib/staffApi";
 import { DOCUMENT_LIMITS, DOCUMENT_MAX_BYTES, documentFileProblem } from "../../supabase/functions/_shared/validation/person";
 import type { AddressLookup, AddressPick } from "@/components/shared/wizard/AddressSearch";
+import { functionUrl } from "@/lib/functionRegion";
 
 /**
  * Browser calls for staff onboarding by emailed link (no login). The link token is the only credential: it arrives in the URL
@@ -113,7 +114,7 @@ function uploadWithProgress(body: FormData, onProgress?: (fraction: number) => v
   if (!onProgress || !url || !anon || typeof XMLHttpRequest === "undefined") return invoke(body);
   return new Promise((resolve, reject) => {
     const request = new XMLHttpRequest();
-    request.open("POST", `${url}/functions/v1/staff-onboarding`);
+    request.open("POST", functionUrl("staff-onboarding", url));
     request.setRequestHeader("apikey", anon);
     request.setRequestHeader("Authorization", `Bearer ${anon}`);
     request.upload.onprogress = (event) => { if (event.lengthComputable && event.total > 0) onProgress(Math.min(event.loaded / event.total, 1)); };
@@ -148,7 +149,7 @@ export const onboarding = {
     const url = import.meta.env.VITE_PUBLIC_SUPABASE_URL as string | undefined;
     const anon = import.meta.env.VITE_PUBLIC_SUPABASE_ANON_KEY as string | undefined;
     if (!url || !anon) return { kind: "unavailable" };
-    const response = await fetch(`${url}/functions/v1/staff-onboarding`, {
+    const response = await fetch(functionUrl("staff-onboarding", url), {
       method: "POST", signal, headers: { apikey: anon, Authorization: `Bearer ${anon}`, "Content-Type": "application/json" }, body: JSON.stringify({ action: "address_search", t, q }),
     });
     if (response.status >= 500) reportFunctionFailure("staff-onboarding", response.status, await response.clone().text().catch(() => ""));

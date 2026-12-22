@@ -2,6 +2,7 @@ import { Button } from '@/pages/admin/components/ui';
 import type { Connection } from './api';
 import { ConnectionStatus, Empty, type IntegrationState } from './shared';
 import { date } from './state';
+import { functionUrl } from "@/lib/functionRegion";
 
 export default function WebhooksPage({ state, connection, paymentControls }: {
   state: IntegrationState;
@@ -29,7 +30,7 @@ export default function WebhooksPage({ state, connection, paymentControls }: {
           onClick={() => void run('webhook_register', { connectionId: item.id }, 'Stripe webhook endpoint registered.')}>Register Stripe webhook</Button>)}
         {(!connection || connection.connector_id === 'stripe') && <p className="text-sm text-foreground-600">Stripe deliveries require a signing secret and a registered endpoint. Verified event metadata is retained for operational review.</p>}
         {connections.filter(item => item.webhook_configured).map(item => <p key={item.id} className="text-sm">
-          {item.connector_id}: signing secret configured. Register this endpoint in Stripe: <code className="break-all">{import.meta.env.VITE_PUBLIC_SUPABASE_URL}/functions/v1/integrations-webhook?connection={item.id}</code>
+          {item.connector_id}: signing secret configured. Register this endpoint in Stripe: <code className="break-all">{functionUrl(`integrations-webhook?connection=${item.id}`)}</code>
         </p>)}
         {!registrations.length && !canRegister.length && !connections.some(item => item.webhook_configured) && <p className="text-sm text-foreground-600">No webhook registrations.</p>}
       </section>

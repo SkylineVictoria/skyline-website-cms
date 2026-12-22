@@ -5,6 +5,14 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 
+## 2026-12-22 AU-REGION (PRISMS-SECURITY part 1: migration 20261222180000, guest-documents / notification-delivery / payments / integrations-admin, frontend)
+- Owner: every Edge Function that handles student, staff, agent or payment data runs in ap-southeast-2 whatever the user's location. Before (last 24 h of function logs): 1,090 calls ran in us-east-1, 96 in ap-south-1, 4 in us-east-2 (Stripe webhook), 531 in ap-southeast-2 (305 of them usi-service / tga-course-import, already pinned). Now pinned with forceFunctionRegion=ap-southeast-2 in the address (the x-region header is refused by the functions' CORS rules): the shared browser client pins every functions.invoke call (src/lib/functionRegion.ts), direct browser fetches use functionUrl(), function-to-function calls and the Stripe / ClickSend webhook addresses use supabase/functions/_shared/function-region.ts, and the database pins its calls in public.cron_http_post and public.lms_bulk_dispatch through the new public.function_region_pin(). The project itself (database, storage, sign-in) is in ap-southeast-2.
+- Test: npm run test:function-region (scripts/test-function-region.ts) fails on an unpinned browser, function or migration call (checked with three planted calls). Rolled-back hosted probe passed (queued address pinned, call log keeps the function name, lms_bulk_dispatch pinned, other addresses unchanged).
+- Owner steps (outside the code): the existing Stripe webhook still points at the address without the region until an admin presses "Register Stripe webhook" again on Integrations › Webhooks (payments now moves the endpoint to the Sydney address); the ClickSend delivery-report link: make a new link (Integrations › ClickSend) and paste it in ClickSend.
+- Personal data sent outside Supabase, with the proposed Australian replacement for OpenAI document reading (not switched): docs/ARCHITECTURE.md "Where personal data is processed".
+- Rules added: "Every server task runs in Sydney, wherever the person using the system is" (fixedRules.ts, AU-REGION).
+- rules-register: AU-REGION
+
 ## 2026-12-22 AVETMISS-CONTACT-CHECKS + AVETMISS-NAT-TEXT-ROW (frontend only)
 - Owner: "need text here": each NAT file row on AVETMISS reports has TXT (that file alone, fixed-width) next to CSV.
 - Owner: "check avetmiss validation", "how about phone also": NCVER AVS rejects a telephone with anything but digits (rule 4633), so the

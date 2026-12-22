@@ -1,4 +1,5 @@
 import { reportFunctionFailure, supabase } from "@/pages/admin/lib/supabase";
+import { functionUrl } from "@/lib/functionRegion";
 
 /** One Australian address as the address-search Edge Function (Geoscape) returns it. */
 export interface AddressPick { line: string; line2: string; suburb: string; state: string; postcode: string; /** HOME-ADDRESS-SEARCH: set for an address abroad. */ country?: string }
@@ -16,7 +17,7 @@ export async function searchAddress(q: string, signal: AbortSignal, country = ""
   const { data } = await supabase.auth.getSession();
   const token = data.session?.access_token;
   if (!url || !anon || !token) return { kind: "unavailable" };
-  const response = await fetch(`${url}/functions/v1/address-search`, {
+  const response = await fetch(functionUrl("address-search", url), {
     method: "POST",
     signal,
     headers: { Authorization: `Bearer ${token}`, apikey: anon, "Content-Type": "application/json" },

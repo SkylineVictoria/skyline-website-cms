@@ -6,6 +6,7 @@ import { PhoneInput } from '@/components/feature/applicationInputs';
 import { phoneProblem } from '../../../../supabase/functions/_shared/validation/phone';
 import { checkGoogleMapsConnection } from '@/lib/signingApi';
 import { omaraCheckConnection } from '@/lib/omaraApi';
+import { functionUrl } from "@/lib/functionRegion";
 
 /** Connectors used by the Communication Hub. Their details are kept here, in Integrations, like every other external account. */
 export const COMM_CONNECTORS = ['clicksend', 'whatsapp', 'microsoft_teams'] as const;
@@ -192,7 +193,7 @@ function DeliveryReports({ busy }: { busy: boolean }) {
     try {
       const r = await rpc<{ connectionId: string; key: string }>('sms_receipt_key_rotate', {});
       const base = String(import.meta.env.VITE_PUBLIC_SUPABASE_URL ?? '').replace(/\/$/, '');
-      setLink(`${base}/functions/v1/integrations-webhook?connection=${r.connectionId}&key=${r.key}`);
+      setLink(functionUrl(`integrations-webhook?connection=${r.connectionId}&key=${r.key}`, base));
       load();
     } catch (e) { setError(e instanceof Error ? e.message : 'The link could not be made.'); }
   };

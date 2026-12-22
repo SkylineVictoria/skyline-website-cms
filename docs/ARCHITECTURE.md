@@ -30,6 +30,31 @@ DB queues + cron -> Edge workers (portal-document-extract, public-assistant-inde
 - CMS HTML is sanitized by a reviewed boundary; public media is public by design, drafts do not imply privacy.
 - Invoices/subscriptions/PRISMS stay mock-first or manual; no automated government interaction.
 
+## Where personal data is processed (AU-REGION, 2026-12-22)
+Supabase project xcpydisstlvtvcsqnjob is in ap-southeast-2 (Sydney): database, storage, sign-in and, since AU-REGION, every Edge Function run
+(browser calls pinned by the shared client, function-to-function calls by _shared/function-region.ts, database calls by public.cron_http_post /
+function_region_pin; scripts/test-function-region.ts fails on an unpinned call). Outside services that receive personal data:
+| Service | What is sent | Where processed |
+|---|---|---|
+| OpenAI (api.openai.com) | Document images / text when OpenAI reads them (passports, visas, staff documents: _shared/document-extraction/openai.ts, staff-onboarding reader), student practice answers, public assistant questions | USA |
+| Azure AI Document Intelligence | Student and staff document images (portal-document-extract, document-classify, staff-onboarding) | The region of EF_AZURE_DOCUMENT_ENDPOINT's resource (owner to confirm Australia East) |
+| Postmark | Names, email addresses, email content (offers, signing links, notices) | USA |
+| ClickSend | Mobile numbers, SMS text | Australia |
+| Stripe | Payer name, email, amounts, invoices | USA (Stripe Payments Australia; global processing) |
+| Microsoft 365 / Graph (SLIT tenant) | Student and staff names, emails, groups, Teams messages | The tenant's data location (owner to confirm Australia) |
+| Google Maps Places | Address text typed in address search | USA / global |
+| USI Registry (Department of Education) | Student name, date of birth, USI | Australia |
+| aXcelerate | Student identifiers when importing | Australia |
+| Cloudflare Turnstile | Browser signals and IP on public forms | Global |
+| Tavily | Public assistant search text | USA |
+| Vercel | Serves the frontend files; request IPs in its logs; no records stored | Global edge |
+Not connected (no data sent): Xero, DocuSign, Calendly, WhatsApp, PRISMS, VEVO, Data Zoo. No personal data: training.gov.au, ABR (business numbers),
+OMARA (agent numbers), data.gov.au / Nager (holidays), Wikimedia / Openverse (photos).
+Proposed Australian replacement for OpenAI document reading (not switched; owner approval needed): Azure AI Document Intelligence (prebuilt ID document /
+custom models, already wired: EF_DOCUMENT_EXTRACTION_PROVIDER=azure) on a resource in Australia East for passports, visas and certificates, plus
+Azure OpenAI in Australia East (Standard regional deployment, not Global; abuse-monitoring data retention opt-out requested) for classification and
+the staff reader. Alternative: Amazon Bedrock in ap-southeast-2 (in-region inference).
+
 ## Document extraction
 `portal-document-extract` keeps queue, lease, validation and fenced-RPC logic and delegates to an injected `DocumentExtractionProvider` (`_shared/document-extraction/`). OpenAI is the default; Azure is selected by `EF_DOCUMENT_EXTRACTION_PROVIDER=azure` with complete `EF_AZURE_DOCUMENT_*`; the deterministic mock is test-only. Missing config keeps manual entry working.
 

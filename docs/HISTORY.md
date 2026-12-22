@@ -5,6 +5,10 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 
+## 2026-12-22 CERT-CHOOSE (frontend)
+- Owner: "Allow me to select certificate like flyer which gives user control to create proper cert". LMS › Completion: Issue certificate / Statement opens a drawer: choose a design (default preselected), see the student's real certificate and record of results (watermarked PREVIEW; number and verification code given at issue), Edit design opens the template editor over it, then Issue; the official PDF is stored with that design. Bulk issue has a Design picker. Certificate page: the design of a new official copy can be chosen.
+- Rules added: CERT-CHOOSE (fixedRules.ts).
+
 ## 2026-12-22 CERT-MENU (frontend)
 - Owner (phone screenshot): "Where is completion page". LMS menu: "Completion & certificates" is its own item after Assessments (it was only reachable by tapping the Reports heading); Reports now opens Compliance check.
 - rules-register: none menu placement only, no behaviour change

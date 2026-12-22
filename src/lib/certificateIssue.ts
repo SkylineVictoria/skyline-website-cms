@@ -32,8 +32,8 @@ export async function buildDocumentPdf(c: Completion): Promise<{ bytes: Uint8Arr
 }
 
 /** Builds, uploads and records the official copy. A later copy needs a reason (the database refuses one without). */
-export async function storeOfficialCopy(c: Completion, reason?: string): Promise<OfficialCopy> {
-  const { bytes, templateId } = await buildDocumentPdf(c);
+export async function storeOfficialCopy(c: Completion, reason?: string, chosenTemplate?: string | null): Promise<OfficialCopy> {
+  const { bytes, templateId } = await buildDocumentPdf(c, chosenTemplate);
   const sha = hex(await crypto.subtle.digest("SHA-256", bytes as unknown as ArrayBuffer));
   const path = `${c.id}/${sha}.pdf`;
   const up = await supabase.storage.from("certificates").upload(path, new Blob([bytes as unknown as ArrayBuffer], { type: "application/pdf" }), { upsert: false, contentType: "application/pdf" });

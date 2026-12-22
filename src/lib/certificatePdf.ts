@@ -34,6 +34,8 @@ export interface CertificateData {
   verifyCode?: string | null;
   /** A specimen (template preview) is watermarked so it can never pass as an issued document. */
   specimen?: boolean;
+  /** CERT-CHOOSE: the watermark word of a specimen (default SPECIMEN; PREVIEW before a real certificate is issued). */
+  watermark?: string;
   institution: { name: string; legalName: string | null; address: string | null; phone: string | null; email: string | null; website: string | null; rto: string | null; cricos: string | null; abn: string | null };
 }
 export interface CertificateDesign {
@@ -137,7 +139,8 @@ export async function buildCertificatePdf(data: CertificateData, design: Certifi
   const fit = (s: string, font: PDFFont, max: number, width: number, min = 12) => { let z = max; while (font.widthOfTextAtSize(s, z) > width && z > min) z -= 1; return z; };
   const specimen = (p: PDFPage) => {
     if (!data.specimen) return;
-    p.drawText("SPECIMEN", { x: 120, y: 260, size: 96, font: SB, color: rgb(0.85, 0.1, 0.1), opacity: 0.12, rotate: degrees(40) });
+    const w = (data.watermark || "SPECIMEN").toUpperCase();
+    p.drawText(w, { x: 120, y: 260, size: w.length > 8 ? 80 : 96, font: SB, color: rgb(0.85, 0.1, 0.1), opacity: 0.12, rotate: degrees(40) });
   };
   const qrAt = (p: PDFPage, x: number, top: number, size: number, color: RGB) => {
     if (!design.showQr || !data.verifyUrl) return false;

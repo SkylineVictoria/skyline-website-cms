@@ -86,7 +86,7 @@ async function specimenUnits(courseId: string): Promise<{ code: string; name: st
   return { code: d.course.code, name: d.course.name, units };
 }
 
-function CertificateTemplateEditor({ template, onClose, onSaved }: { template: CertificateTemplate; onClose: () => void; onSaved: (message: string) => void }) {
+export function CertificateTemplateEditor({ template, onClose, onSaved, layer }: { template: CertificateTemplate; onClose: () => void; onSaved: (message: string) => void; layer?: string }) {
   const [draft, setDraft] = useState<CertificateTemplateDraft>(() => draftOfCertificate(template));
   const [courses, setCourses] = useState<RtoCourse[]>([]);
   const [courseId, setCourseId] = useState("");
@@ -138,7 +138,7 @@ function CertificateTemplateEditor({ template, onClose, onSaved }: { template: C
     } catch (e) { setError(e instanceof Error ? e.message : "The template could not be saved."); } finally { setBusy(false); }
   };
 
-  return <Drawer title={`Certificate design · ${template.name}`} onClose={onClose} width="full" testId="certificate-template-editor"
+  return <Drawer title={`Certificate design · ${template.name}`} onClose={onClose} width="full" testId="certificate-template-editor" layer={layer}
     actions={<Button size="sm" disabled={busy || !draft.name.trim()} onClick={() => void save(false)}>{busy ? "Saving…" : "Save"}</Button>}>
     <div className="grid gap-5 lg:grid-cols-[22rem_1fr]">
       <div className="space-y-4 text-sm">

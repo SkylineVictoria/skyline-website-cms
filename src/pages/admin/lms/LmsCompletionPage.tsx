@@ -9,6 +9,7 @@ import { rto, type RtoCourse } from "@/pages/admin/lib/rto";
 import type { Completion } from "@/pages/CertificatePage";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 import { storeOfficialCopy } from "@/lib/certificateIssue";
+import IssueCertificateDrawer from "@/pages/admin/components/IssueCertificateDrawer";
 import { draftOfCertificate, listCertificateTemplates, saveCertificateTemplate, type CertificateTemplate } from "@/lib/certificateTemplates";
 
 type Unit = { code: string; name: string; outcome: string | null; date: string | null; how?: string | null; avetmiss?: string | null };
@@ -36,11 +37,12 @@ export default function LmsCompletionPage() {
   // signs (name and title) once, here; it is kept on the default certificate template and changed later in Templates › Certificates.
   // Issuing waits until a signatory is named (every testamur carries an authorised signatory).
   const [signTemplate, setSignTemplate] = useState<CertificateTemplate | null | undefined>(undefined);
+  const [allTemplates, setAllTemplates] = useState<CertificateTemplate[]>([]);
   const [signName, setSignName] = useState("");
   const [signTitle, setSignTitle] = useState("");
   const loadSigner = useCallback(async () => {
     // rule-policy: technical cert-signer 2026-12-22 owner (CERT-SIGNER): part of the rule recorded in fixedRules.ts; no configurable value.
-    try { const l = await listCertificateTemplates(); setSignTemplate(l.find((t) => t.is_default) ?? l[0] ?? null); } catch { setSignTemplate(null); }
+    try { const l = await listCertificateTemplates(); setAllTemplates(l); setSignTemplate(l.find((t) => t.is_default) ?? l[0] ?? null); } catch { setSignTemplate(null); }
   }, []);
   useEffect(() => { void loadSigner(); }, [loadSigner]);
   useDataChanged(loadSigner);
@@ -70,24 +72,29 @@ export default function LmsCompletionPage() {
   useDataChanged(load);
 
   // CERT-OFFICIAL-COPY (owner 2026-12-22): issuing stores the official PDF (default design, verification code, QR) at once.
-  const issueOne = async (r: Row, kind: "certificate" | "statement"): Promise<string> => {
+  const issueOne = async (r: Row, kind: "certificate" | "statement", templateId?: string): Promise<string> => {
     // rule-policy: technical cert-bulk 2026-12-22 owner (CERT-BULK): part of the rule recorded in fixedRules.ts; no configurable value.
     const { data, error: e } = await supabase.rpc("course_completion_issue", { p_enrolment: r.enrolmentId, p_kind: kind });
     if (e) throw new Error(`${r.studentName}: ${e.message}`);
     const doc = data as Completion;
-    try { await storeOfficialCopy(doc); } catch (x) {
+    try { await storeOfficialCopy(doc, undefined, templateId); } catch (x) {
       return `${doc.certificateNo} issued for ${r.studentName}, but its official PDF was not stored (${x instanceof Error ? x.message : "unknown"}): open it and press Store the official copy.`;
     }
     return "";
   };
-  const issue = async (r: Row, kind: "certificate" | "statement") => {
-    setBusy(r.enrolmentId + kind); setError(""); setMessage("");
-    try {
-      const warn = await issueOne(r, kind);
-      setMessage(warn || `${kind === "certificate" ? "Certificate" : "Statement of attainment"} issued for ${r.studentName}; its official PDF is stored.`);
-    } catch (e) { setError(e instanceof Error ? e.message : "It could not be issued."); }
-    setBusy(""); void load();
+  // CERT-CHOOSE (owner 2026-12-22): Issue opens a drawer to pick the design and check the student's real certificate before issuing.
+  const [issuing, setIssuing] = useState<{ r: Row; kind: "certificate" | "statement" } | null>(null);
+  const issue = (r: Row, kind: "certificate" | "statement") => { setError(""); setMessage(""); setIssuing({ r, kind }); };
+  const issueWith = async (templateId: string) => {
+    if (!issuing) return;
+    const { r, kind } = issuing;
+    const warn = await issueOne(r, kind, templateId);
+    setIssuing(null);
+    setMessage(warn || `${kind === "certificate" ? "Certificate" : "Statement of attainment"} issued for ${r.studentName}; its official PDF is stored.`);
+    void load();
   };
+  const course = courses.find((x) => x.id === courseId);
+  const [bulkTemplate, setBulkTemplate] = useState("");
   // CERT-BULK (owner 2026-12-22): issue the certificate for every student who is ready (every unit achieved, nothing owed, not withdrawn,
   // no certificate yet), one after another; each still passes every database check and a refusal is listed without stopping the others.
   // rule-policy: technical cert-bulk 2026-12-22 owner (CERT-BULK): part of the rule recorded in fixedRules.ts; no configurable value.
@@ -99,7 +106,7 @@ export default function LmsCompletionPage() {
     setBusy("bulk"); setError(""); setMessage("");
     const problems: string[] = []; let done = 0;
     for (const r of ready) {
-      try { const warn = await issueOne(r, "certificate"); done++; if (warn) problems.push(warn); } catch (e) { problems.push(e instanceof Error ? e.message : r.studentName); }
+      try { const warn = await issueOne(r, "certificate", bulkTemplate || undefined); done++; if (warn) problems.push(warn); } catch (e) { problems.push(e instanceof Error ? e.message : r.studentName); }
     }
     setBusy(""); setMessage(`${done} of ${ready.length} certificates issued.`); if (problems.length) setError(problems.join("\n"));
     void load();
@@ -135,6 +142,10 @@ export default function LmsCompletionPage() {
         </div> : <p className="mt-2 text-xs text-amber-900">Only an Admin or an RTO Manager can set it.</p>}
       </section> : null}
       {courseId && rows?.length ? <div className="flex flex-wrap items-center gap-3">
+        <label className="flex items-center gap-2 text-sm text-foreground-700">Design
+          <select data-testid="completion-bulk-design" className="rounded-md border border-background-300 bg-background-50 px-2 py-1.5 text-sm" value={bulkTemplate || signTemplate?.id || ""} onChange={(e) => setBulkTemplate(e.target.value)}>
+            {/* // rule-policy: technical cert-choose 2026-12-22 owner (CERT-CHOOSE): part of the rule recorded in fixedRules.ts; no configurable value. */}
+            {allTemplates.map((t) => <option key={t.id} value={t.id}>{t.name}{t.is_default ? " (default)" : ""}</option>)}</select></label>
         <button type="button" data-testid="completion-issue-all" className="rounded-lg bg-primary-600 px-3 py-2 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50" disabled={!!busy || noSigner || !ready.length} onClick={() => void issueAll()}>
           {busy === "bulk" ? "Issuing…" : `Issue certificates for everyone ready (${ready.length})`}</button>
         <span className="text-xs text-foreground-500">Ready = every unit achieved, nothing owed, not withdrawn, no certificate yet.</span>
@@ -193,6 +204,11 @@ export default function LmsCompletionPage() {
             </div>
           )}
       </section>
+      {issuing ? <IssueCertificateDrawer onClose={() => setIssuing(null)} onIssue={issueWith}
+        title={`${issuing.kind === "certificate" ? "Issue certificate" : "Issue statement of attainment"} · ${issuing.r.studentName}`}
+        issueLabel={issuing.kind === "certificate" ? "Issue certificate" : "Issue statement"}
+        subject={{ studentName: issuing.r.studentName, courseCode: course?.code ?? "", courseName: course?.name ?? "", kind: issuing.kind,
+          units: issuing.r.units.filter((u) => issuing.kind === "certificate" || u.outcome === "C").map((u) => ({ code: u.code, name: u.name, outcome: u.outcome, date: u.date })) }} /> : null}
     </div>
   );
 }

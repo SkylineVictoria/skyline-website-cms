@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import PdfPages from "@/components/signing/PdfPages";
 import Drawer from "@/components/ui/Drawer";
 import { Badge, Button, Card } from "@/pages/admin/components/ui";
 import { CERTIFICATE_LAYOUTS, type CertUnit } from "@/lib/certificatePdf";
@@ -194,7 +195,8 @@ export function CertificateTemplateEditor({ template, onClose, onSaved, layer }:
           <label className="flex items-center gap-2"><input type="radio" checked={kind === "statement"} onChange={() => setKind("statement")} />Statement of Attainment</label>
           <span className="text-xs text-foreground-500">A made-up student (ZZ Sample Student), watermarked SPECIMEN.</span>
         </div>
-        {url ? <iframe title="Certificate preview" src={url} className="w-full flex-1 rounded-lg border border-background-200 bg-background-100" /> : <p className="text-sm text-foreground-500">Making the preview…</p>}
+        {/* // rule-policy: technical cert-student-preview 2026-12-22 owner (CERT-STUDENT-PREVIEW): display only, recorded in fixedRules.ts; no configurable value. */}
+        {url ? <div><a href={url} download={`${(draft.name || "certificate").replace(/[^A-Za-z0-9-]+/g, "-")}-sample.pdf`} data-testid="certificate-preview-download" className="mb-2 inline-flex items-center gap-1 rounded-md border border-primary-600 px-3 py-1.5 text-xs font-semibold text-primary-700 hover:bg-primary-50"><i className="ri-download-2-line" aria-hidden="true" />Download this PDF</a><div className="space-y-3 rounded-lg border border-background-200 bg-background-100 p-2"><PdfPages source={url} maxWidth={900} /></div></div> : <p className="text-sm text-foreground-500">Making the preview…</p>}
       </div>
     </div>
   </Drawer>;

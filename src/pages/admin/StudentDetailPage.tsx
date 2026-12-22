@@ -9,6 +9,7 @@ import SubjectSigningPanel from "./components/signing/SubjectSigningPanel";
 import { Button, Card, PageHeader, SectionTabs } from "@/pages/admin/components/ui";
 import { EnrolmentDetail, type Row as EnrolmentRow } from "@/pages/admin/lms/EnrolmentsWorkspacePage";
 import InductionStatusLine from "@/components/shared/induction/InductionStatusLine";
+import StudentCertificateTab from "@/pages/admin/components/StudentCertificateTab";
 import { formatQualificationDate, listQualifications, qualificationLabel, qualificationTone, type QualificationRow } from "@/lib/qualification";
 import { useToast } from "@/pages/admin/components/toastContext";
 import StudentStatusPick from "@/pages/admin/components/StudentStatusPick";
@@ -55,10 +56,12 @@ const STUDENT_TABS = [
   // rule-policy: technical students-one-list 2026-12-02 owner (STUDENTS-ONE-LIST): Students and Qualification / Enrolment in one list and one student page; fixed layout, no configurable value.
   { id: "documents", label: "Documents", icon: "ri-folder-line" }, { id: "progress", label: "Progress & attendance", icon: "ri-line-chart-line" },
   { id: "signing", label: "Signing", icon: "ri-quill-pen-line" }, { id: "axcelerate", label: "aXcelerate", icon: "ri-database-2-line" },
+  // CERT-STUDENT-PREVIEW (owner 2026-12-22): the student's certificate: preview before issue, the official copy after
+  { id: "certificate", label: "Certificate", icon: "ri-award-line" },
 ];
 
 // STUDENT-LEAN-VIEW: four tabs; Commission, Signing and the aXcelerate record from the More menu.
-const MAIN_TABS = ["profile", "fees", "documents", "progress"];
+const MAIN_TABS = ["profile", "fees", "documents", "progress", "certificate"];
 const MORE_TABS = STUDENT_TABS.filter((t) => ["commission", "signing", "axcelerate"].includes(t.id));
 
 /** Students > {name} (STUDENTS-ONE-LIST): the student's Qualification / Enrolment (units, calendar, status, office use), profile, applications and the rest. */
@@ -257,6 +260,8 @@ export function StudentRecord({ id, onClose }: { id: string; onClose?: () => voi
           {/* COHORTS-SIMPLE (owner 2026-12-17): the Simple view's study timeline (PreReq then Regular, with Move); the other views keep this timeline. */}
           {readLayout(true) === "simple" ? <StudyTimeline enrolmentId={enrolmentId} studentName={student.name} onMoved={() => setReload((n) => n + 1)} /> : <StudentTimelineList staff enrolmentId={enrolmentId} />}</Card></div> : null}</>
       : tab === "commission" ? (enrolmentId ? <EnrolmentCommission key={enrolmentId} enrolmentId={enrolmentId} /> : <Card className="p-5"><p className="text-sm text-foreground-600">No Qualification yet: commission starts with an enrolment.</p></Card>)
+      // rule-policy: technical cert-student-preview 2026-12-22 owner (CERT-STUDENT-PREVIEW): display only, recorded in fixedRules.ts; no configurable value.
+      : tab === "certificate" ? (enrolmentId && quals?.find((q) => q.id === enrolmentId) ? (() => { const q = quals.find((x) => x.id === enrolmentId)!; return <StudentCertificateTab key={enrolmentId} enrolmentId={enrolmentId} courseId={q.courseId} courseCode={q.courseCode ?? ""} courseName={q.courseName ?? ""} studentName={student.name} />; })() : <Card className="p-5"><p className="text-sm text-foreground-600">No Qualification yet: the certificate comes with an enrolment.</p></Card>)
       : tab === "signing" ? <SubjectSigningPanel type="student" id={id} name={student.name} />
       : tab === null ? <LoadingState variant="panel" rows={5} label="Loading student" />
       : <>

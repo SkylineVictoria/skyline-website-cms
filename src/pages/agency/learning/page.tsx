@@ -1,4 +1,5 @@
 import { useDataChanged } from "@/lib/liveData";
+import PdfPages from "@/components/signing/PdfPages";
 import { useCallback, useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import type { Completion } from "@/pages/CertificatePage";
@@ -167,7 +168,8 @@ export default function StudentLearningPage() {
               {preview ? <Drawer title={`${preview.c.kind === "certificate" ? "Certificate" : "Statement of attainment"} · ${preview.c.courseCode}`} onClose={closePreview} width="full" testId="portal-certificate-drawer"
                 actions={<button type="button" className="rounded-md bg-green-700 px-3 py-1.5 text-sm font-semibold text-white" onClick={() => { void downloadDocument(preview.c).catch(() => undefined); }}>Download PDF</button>}>
                 <p className="mb-2 text-sm text-foreground-600">Your {preview.c.kind === "certificate" ? "certificate and record of results" : "statement of attainment"}, exactly as issued. No. {preview.c.certificateNo}.</p>
-                <iframe title="Certificate preview" src={preview.url} className="h-[78vh] w-full rounded-lg border border-background-200 bg-background-100" />
+                {/* // rule-policy: technical cert-student-preview 2026-12-22 owner (CERT-STUDENT-PREVIEW): display only, recorded in fixedRules.ts; no configurable value. */}
+                <div className="space-y-3 rounded-lg border border-background-200 bg-background-100 p-2"><PdfPages source={preview.url} maxWidth={900} /></div>
               </Drawer> : null}
             </section>
           ) : null}

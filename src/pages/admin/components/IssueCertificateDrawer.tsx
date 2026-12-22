@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import PdfPages from "@/components/signing/PdfPages";
 import Drawer from "@/components/ui/Drawer";
 import { Badge, Button } from "@/pages/admin/components/ui";
 import { CERTIFICATE_LAYOUTS, type CertUnit } from "@/lib/certificatePdf";
@@ -98,7 +99,8 @@ export default function IssueCertificateDrawer({ subject, title, issueLabel, onC
         <p className="text-xs text-foreground-600">{blocked || `Press “${issueLabel}”. The official PDF is stored with “${current?.name ?? ""}” and can be downloaded or shared from the certificate.`}</p></> : <p className="text-xs text-foreground-600">To use a design, make it the default in Templates › Certificates, or pick it when you press Issue on a student.</p>}
       </div>
       <div className="flex min-h-[75vh] flex-col">
-        {url ? <iframe title="Certificate preview" src={url} className="w-full flex-1 rounded-lg border border-background-200 bg-background-100" /> : <p className="text-sm text-foreground-500">Making the preview…</p>}
+        {/* // rule-policy: technical cert-student-preview 2026-12-22 owner (CERT-STUDENT-PREVIEW): display only, recorded in fixedRules.ts; no configurable value. */}
+        {url ? <div><a href={url} download={`${subject.courseCode}-${(current?.name ?? "design").replace(/[^A-Za-z0-9-]+/g, "-")}-preview.pdf`} data-testid="certificate-preview-download" className="mb-2 inline-flex items-center gap-1 rounded-md border border-primary-600 px-3 py-1.5 text-xs font-semibold text-primary-700 hover:bg-primary-50"><i className="ri-download-2-line" aria-hidden="true" />Download this PDF</a><div data-testid="certificate-preview-pages" className="space-y-3 rounded-lg border border-background-200 bg-background-100 p-2"><PdfPages source={url} maxWidth={900} /></div></div> : <p className="text-sm text-foreground-500">Making the preview…</p>}
       </div>
     </div>
     {editing ? <CertificateTemplateEditor template={editing} layer="z-50" onClose={() => setEditing(null)} onSaved={() => { const id = editing.id; setEditing(null); void load(id); }} /> : null}

@@ -11,6 +11,9 @@
 export type FixedRule = { topic: string; name: string; why: string; source: "law" | "system"; ref?: string; since?: string };
 
 export const FIXED_RULES: FixedRule[] = [
+  // SHAREPOINT-BACKUP-SECRET (owner 2026-12-22)
+  // rule-policy: security sharepoint-backup-secret 2026-12-22 owner (SHAREPOINT-BACKUP-SECRET): the backup app secret expiry date and its 30 and 7 day reminders; rules in fixedRules (SHAREPOINT-BACKUP-SECRET)
+  { topic: "system", name: "Admins are emailed 30 days and 7 days before the backup app's secret expires", why: "Enter the expiry date on Settings › Backups each time SLIT adds a new secret; when the secret expires the backup stops until a new one is entered.", source: "system", ref: "SHAREPOINT-BACKUP-SECRET", since: "2026-12-22" },
   // SHAREPOINT-BACKUP-APP (owner 2026-12-22: the backup uses its own app)
   { topic: "system", name: "The document backup uses only SLIT's own backup app, never the Skyline_ERP app", why: "The backup app may write to the backup site only; if its settings are missing the backup stops instead of using another app. Settings › Backups can check that Skyline_ERP cannot open the site.", source: "system", ref: "SHAREPOINT-BACKUP-APP", since: "2026-12-22" },
   { topic: "system", name: "Sample files can be created and deleted only while the backup copies sample files", why: "They test the copy, delete and restore on the real site; real documents are never touched by the sample test.", source: "system", ref: "SHAREPOINT-BACKUP-APP", since: "2026-12-22" },

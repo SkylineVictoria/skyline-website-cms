@@ -5,7 +5,7 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 
-## 2026-12-22 CERT-MENU (frontend; on the work branch, not on main yet)
+## 2026-12-22 CERT-MENU (frontend)
 - Owner (phone screenshot): "Where is completion page". LMS menu: "Completion & certificates" is its own item after Assessments (it was only reachable by tapping the Reports heading); Reports now opens Compliance check.
 - rules-register: none menu placement only, no behaviour change
 

@@ -3954,6 +3954,21 @@ test("templates: the sanitiser keeps the formatting and drops everything unsafe"
   assert.ok(!tpl.renderMessage({ subject: "s", bodyHtml: "<p>Hi</p><script>bad()</script>" }, {}).html.includes("script"));
 });
 
+test("JOB-TYPES-AU: job types are named Full-time contract, Part-time contract, Subcontractor in the app and in letters (keys unchanged)", async () => {
+  const jobs = await load.import<typeof import("../src/lib/jobs.ts")>("../src/lib/jobs.ts");
+  assert.deepEqual({ ...jobs.EMPLOYMENT_TYPE_LABEL }, { full_time: "Full-time contract", part_time: "Part-time contract", contract: "Subcontractor", casual: "Casual" });
+  const tpl = await load.import<typeof import("../supabase/functions/_shared/hr-template.ts")>("../supabase/functions/_shared/hr-template.ts");
+  for (const key of ["full_time", "part_time", "contract"]) assert.equal(tpl.JOB_TYPE_LABEL[key], jobs.EMPLOYMENT_TYPE_LABEL[key as "full_time"], `${key}: the app and the letters say the same`);
+});
+
+test("CRICOS-REVIEW-COMPACT: empty CRICOS fields are filled at once; only fields holding a different value are reviewed, in a drawer", () => {
+  const src = read("src/pages/admin/components/rto/CricosCourseSection.tsx");
+  assert.match(src, /const fill = all\.filter\(row => !row\.edited && blank\(row\.current\)\)/, "an empty field the user did not edit is filled");
+  assert.match(src, /const rows = all\.filter\(row => !fill\.includes\(row\)\)/, "the rest is reviewed");
+  assert.match(src, /<Drawer title="Review CRICOS changes"/, "the review is a drawer");
+  assert.ok(!/<Modal /.test(src), "no popup");
+});
+
 test("SIGN-LIKE-DOCUSIGN: the contract is initialled and signed on its own pages (yellow tags from the PDF's sign layout, an adopt drawer, Next)", () => {
   const c = read("src/components/signing/ContractSigner.tsx");
   assert.match(c, /skyline-sign=/, "the tags come from the layout the server wrote into the PDF");

@@ -5,7 +5,9 @@ import { hrList, hrNumber, hrObject, megabytes, onHrRules } from "@/lib/hrRules"
 export type EmploymentType = "full_time" | "part_time";
 export const EMPLOYMENT_TYPES: readonly EmploymentType[] = ["full_time", "part_time"];
 /** Labels for every employment type a record may hold: job ads use full_time / part_time; staff records add contract (casual: legacy rows only). */
-export const EMPLOYMENT_TYPE_LABEL: Record<EmploymentType | "contract" | "casual", string> = { full_time: "Full time", part_time: "Part time", contract: "Contract", casual: "Casual" };
+// JOB-TYPES-AU (owner 2026-12-22: "use only australian job types"): the same names as _shared/hr-template.ts JOB_TYPE_LABEL; keys unchanged.
+// rule-policy: technical job-types-au 2026-12-22 owner (JOB-TYPES-AU): the names of the job types; no configurable value.
+export const EMPLOYMENT_TYPE_LABEL: Record<EmploymentType | "contract" | "casual", string> = { full_time: "Full-time contract", part_time: "Part-time contract", contract: "Subcontractor", casual: "Casual" };
 
 export type JobStatus = "draft" | "open" | "closed";
 export type JobApplicationStatus = "applied" | "hired" | "declined" | "withdrawn";

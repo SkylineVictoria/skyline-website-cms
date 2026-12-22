@@ -5,6 +5,13 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 
+## 2026-12-22 CRICOS-REVIEW-COMPACT (frontend only)
+- Owner screenshot "shows clutter": the Review CRICOS changes popup listed 21 fields, all empty in the course ("—"). An empty field the
+  user did not edit now takes the CRICOS value at once (notice "Filled N empty fields from the CRICOS register. Check them and click
+  Save."); only fields that already hold a different value are reviewed, in a narrow drawer as one line each (old -> CRICOS, tick to
+  take it). Nothing is saved until Save. File: src/pages/admin/components/rto/CricosCourseSection.tsx; test CRICOS-REVIEW-COMPACT.
+- rules-register: CRICOS-REVIEW-COMPACT
+
 ## 2026-12-22 JOB-TYPES-AU (staff-admin, document-signing, frontend)
 - Owner: "use only australian job types not usa one. Fulltime-Contract, PartTime-Contract, Sub[contractor]" and "plz change as discussed"
   (screenshot of Offer details › Job type: Full time / Part time / Contract). The job types are named Full-time contract, Part-time
@@ -14,7 +21,8 @@ repeats of the same entry were kept once. New entries go at the top, under today
   functions that bundle hr-template (staff-onboarding, staff-register, cms-admin-users, notification-delivery, portal-admin-users,
   student-application-invite, letterhead-designer) pick the names up at their next deploy (they do not print a job type today, except
   a queued HR email drained there).
-- rules-register: none (names only; the job types and their rules are unchanged)
+- Deployed staff-admin 34 and document-signing 78 from pushed main b7ac831b (commit A); frontend (commit B) after. Test JOB-TYPES-AU.
+- rules-register: JOB-TYPES-AU
 
 ## 2026-12-22 STAFF-DOCS-REQUIRED (Settings value, hosted)
 - Owner: "Make passport bank and academic required for employees". Business rule hrms.applicant_document_checklist published (business_rules_admin save + publish, 05:35 UTC, audited): citizen and non-citizen = Passport, Void Cheque (bank details), Academic; driving licence stays optional; then (owner: "Yes add visa for non citizens") non-citizens also need their Visa (second publish); trainers still also need a TAE when none is on their documents. Checked: hr.staff_required_categories returns the three for both. No code or migration change.

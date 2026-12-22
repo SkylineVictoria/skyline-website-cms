@@ -2,7 +2,8 @@
 // Read-only mode shows the same sections. Training.gov.au data (units, packaging rules) is a separate panel.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useDataVersion } from "@/lib/liveData";
-import { Button, Card, Modal, TextInput, Toggle } from "@/pages/admin/components/ui";
+import { Button, Card, TextInput, Toggle } from "@/pages/admin/components/ui";
+import Drawer from "@/components/ui/Drawer";
 import { supabase } from "@/pages/admin/lib/supabase";
 import {
   ALL_FIELDS, CODE_FIELD, CODE_PATTERN, CRICOS_SECTIONS, LOCATION_FIELDS, LOCATIONS_KEY, diffWithLookup, display, editedFields,
@@ -114,7 +115,22 @@ export default function CricosCourseSection({ courseId, readOnly = false, onSave
         setRecord({ fields: { ...emptyFields(), ...lookup.fields }, locations: lookup.locations, snapshot: lookup.snapshot, fetchedAt: lookup.fetched_at, edited: [] });
         return true;
       }
-      const rows = diffWithLookup(record.fields, record.locations, [...edited], lookup);
+      const all = diffWithLookup(record.fields, record.locations, [...edited], lookup);
+      // CRICOS-REVIEW-COMPACT (owner 2026-12-22, "shows clutter"): an empty field the user did not edit takes the CRICOS value at once
+      // (nothing is lost); only fields that already hold a different value are reviewed. Nothing is saved until Save.
+      // rule-policy: technical cricos-review-compact 2026-12-22 owner (CRICOS-REVIEW-COMPACT): which differences are reviewed; no configurable value.
+      const blank = (v: unknown) => v === null || v === undefined || (typeof v === "string" && !v.trim()) || (Array.isArray(v) && !v.length);
+      const fill = all.filter(row => !row.edited && blank(row.current));
+      const rows = all.filter(row => !fill.includes(row));
+      if (fill.length) {
+        setRecord(r => {
+          const fields = { ...r.fields };
+          for (const row of fill) if (row.key !== LOCATIONS_KEY) fields[row.key] = (lookup.fields[row.key] ?? null) as CricosValue;
+          const locations = fill.some(row => row.key === LOCATIONS_KEY) ? lookup.locations.map(row => ({ ...row })) : r.locations;
+          return { ...r, fields, locations, snapshot: lookup.snapshot, fetchedAt: lookup.fetched_at };
+        });
+        if (!rows.length) { setNotice(`Filled ${fill.length} empty field${fill.length === 1 ? "" : "s"} from the CRICOS register. Check them and click Save.`); return true; }
+      }
       if (!rows.length) {
         setRecord(r => ({ ...r, snapshot: lookup.snapshot, fetchedAt: lookup.fetched_at }));
         setNotice("Everything already matches the CRICOS register. Save to record this fetch.");
@@ -295,23 +311,24 @@ export default function CricosCourseSection({ courseId, readOnly = false, onSave
       </section>
     </>}
 
-    <Modal open={!!review} title="Review CRICOS changes" width="max-w-3xl" onClose={() => setReview(null)}
-      footer={<div className="flex justify-end gap-2"><Button variant="outline" onClick={() => setReview(null)}>Cancel</Button>
-        <Button onClick={applyReview}>Apply selected</Button></div>}>
-      {review ? <div className="space-y-3 text-sm">
-        <p className="text-foreground-600">{review.rows.length} field{review.rows.length === 1 ? "" : "s"} differ from the CRICOS register. Ticked fields take the CRICOS value; fields you edited are kept unless you tick them. Nothing is saved until you click Save.</p>
-        <table className="w-full text-left">
-          <thead><tr className="border-b border-background-200 text-xs text-foreground-500">
-            <th className="py-2 pr-2">Use CRICOS</th><th className="py-2 pr-2">Field</th><th className="py-2 pr-2">Current</th><th className="py-2">CRICOS</th></tr></thead>
-          <tbody>{review.rows.map(row => <tr key={row.key} className="border-b border-background-100 align-top">
-            <td className="py-2 pr-2"><input type="checkbox" aria-label={`Use the CRICOS value for ${labelOf(row.key)}`} checked={review.take[row.key]}
-              onChange={e => setReview(r => r ? { ...r, take: { ...r.take, [row.key]: e.target.checked } } : r)} /></td>
-            <td className="py-2 pr-2 font-medium">{labelOf(row.key)}{row.edited ? <span className="ml-1 rounded-full bg-amber-100 px-1.5 text-[11px] text-amber-800">edited</span> : null}</td>
-            <td className="py-2 pr-2">{display(row.key, row.current)}</td>
-            <td className="py-2">{display(row.key, row.incoming)}</td>
-          </tr>)}</tbody>
-        </table>
-      </div> : null}
-    </Modal>
+    {review ? <Drawer title="Review CRICOS changes" width="narrow" onClose={() => setReview(null)} testId="cricos-review"
+      actions={<Button onClick={applyReview}>Apply selected</Button>}>
+      <div className="space-y-3 text-sm">
+        <p className="text-foreground-600">{review.rows.length} field{review.rows.length === 1 ? "" : "s"} already hold a different value. Tick the ones that should take the CRICOS value; empty fields were filled already. Nothing is saved until you click Save.</p>
+        <ul className="divide-y divide-background-100 rounded-md border border-background-200">
+          {review.rows.map(row => <li key={row.key}>
+            <label className="flex cursor-pointer items-start gap-3 px-3 py-2.5">
+              <input type="checkbox" className="mt-1" aria-label={`Use the CRICOS value for ${labelOf(row.key)}`} checked={review.take[row.key]}
+                onChange={e => setReview(r => r ? { ...r, take: { ...r.take, [row.key]: e.target.checked } } : r)} />
+              <span className="min-w-0">
+                <span className="font-medium text-foreground-900">{labelOf(row.key)}</span>{row.edited ? <span className="ml-1.5 rounded-full bg-amber-100 px-1.5 text-[11px] text-amber-800">edited</span> : null}
+                {/* // rule-policy: technical cricos-review-compact 2026-12-22 owner (CRICOS-REVIEW-COMPACT): display / design data; no configurable value. */}
+                <span className="mt-0.5 block text-foreground-600"><span className="line-through decoration-foreground-400">{display(row.key, row.current)}</span> <i className="ri-arrow-right-line text-foreground-400" aria-hidden="true" /> <span className="text-foreground-900">{display(row.key, row.incoming)}</span></span>
+              </span>
+            </label>
+          </li>)}
+        </ul>
+      </div>
+    </Drawer> : null}
   </Card>;
 }

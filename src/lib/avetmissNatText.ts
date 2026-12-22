@@ -57,7 +57,7 @@ export function natPhone(v: unknown): string {
   const d = String(v ?? "").replace(/\D/g, "");
   return /^61[1-9]\d{8}$/.test(d) ? `0${d.slice(2)}` : d;
 }
-const PHONE_FIELDS: Record<string, string[]> = { NAT00010: ["phone", "fax"], NAT00085: ["phone_home", "phone_work", "mobile"] };
+export const PHONE_FIELDS: Record<string, string[]> = { NAT00010: ["phone", "fax"], NAT00085: ["phone_home", "phone_work", "mobile"] };
 const EMAIL_FIELDS: Record<string, string[]> = { NAT00010: ["email"], NAT00085: ["email", "alt_email"] };
 const EMAIL_OK = /^[^\s@]+@[^\s@.]+(\.[^\s@.]+)*\.[A-Za-z]{2,}$/;
 

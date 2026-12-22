@@ -2,7 +2,8 @@ import LoadingState from "@/components/ui/LoadingState";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { avetmissReport, avetmissReportSubmit, type AvetmissReport, type AvetmissNatRow } from "@/pages/admin/lib/officeUse";
-import { natText, natContactProblems } from "@/lib/avetmissNatText";
+import { natText, natContactProblems, natPhone, PHONE_FIELDS } from "@/lib/avetmissNatText";
+import { supabase } from "@/pages/admin/lib/supabase";
 import DatePicker from "@/components/ui/DatePicker";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 
@@ -75,15 +76,32 @@ export default function AvetmissReportsPage() {
     if (y) { setFrom(`${y}-01-01`); setTo(`${y}-12-31`); build(`${y}-01-01`, `${y}-12-31`); }
   };
   // AVETMISS-CONTACT-CHECKS (owner 2026-12-22): Skyline's checks plus the email / telephone checks NCVER's AVS applies to the NAT values.
+  // rule-policy: technical avetmiss-contact-checks 2026-12-22 owner (AVETMISS-PROBLEM-FIX-LINK): every student problem links to the student record; no configurable value.
+  const [found, setFound] = useState<Record<string, { id: string; name: string | null }>>({});
+  useEffect(() => {
+    const nums = [...new Set((data?.files.NAT00080 ?? []).map((r) => String(r.client_id ?? "")).filter(Boolean))];
+    if (!nums.length) { setFound({}); return; }
+    let live = true;
+    // rule-policy: technical avetmiss-contact-checks 2026-12-22 owner (AVETMISS-PROBLEM-FIX-LINK): first 500 reported students looked up for fix links; no configurable value.
+    void supabase.from("enrollment_students").select("id, student_number, full_name").in("student_number", nums.slice(0, 500)).then(({ data: rows }) => {
+      if (!live) return;
+      const m: Record<string, { id: string; name: string | null }> = {};
+      for (const r of (rows ?? []) as { id: string; student_number: string; full_name: string | null }[]) m[r.student_number] = { id: r.id, name: r.full_name };
+      setFound(m);
+    });
+    return () => { live = false; };
+  }, [data]);
   const allProblems = useMemo(() => {
     if (!data) return [];
     const ids = new Map((data.privacyMissing ?? []).map((x) => [x.client_id, x.studentId]));
+    for (const [k, v] of Object.entries(found)) if (!ids.has(k)) ids.set(k, v.id);
     for (const p of data.problems) if (p.studentId) ids.set(p.key, p.studentId);
-    const names = new Map(data.problems.map((p) => [p.key, p.studentName]));
+    const names = new Map<string, string | null>(Object.entries(found).map(([k, v]) => [k, v.name]));
+    for (const p of data.problems) if (p.studentName) names.set(p.key, p.studentName);
     const contact = natContactProblems(data.files, data.extra ?? { clients: {}, completed: {} })
       .map((p) => ({ ...p, studentId: ids.get(p.key) ?? null, studentName: names.get(p.key) ?? null }));
-    return [...data.problems, ...contact];
-  }, [data]);
+    return [...data.problems.map((p) => (p.studentId || !ids.get(p.key) ? p : { ...p, studentId: ids.get(p.key) ?? null })), ...contact];
+  }, [data, found]);
   const byFile = useMemo(() => {
     const m: Record<string, number> = {};
     for (const p of allProblems) m[p.nat] = (m[p.nat] ?? 0) + 1;
@@ -217,7 +235,7 @@ export default function AvetmissReportsPage() {
             return <li key={`${p.nat}:${p.key}:${i}`} className="flex flex-wrap items-center gap-3 px-4 py-2 text-sm">
               <span className="rounded bg-background-100 px-1.5 py-0.5 text-xs font-semibold text-foreground-700">{p.nat}</span>
               <span className="min-w-0 flex-1"><b>{p.studentName ? `${p.studentName} · ` : ""}{p.key}</b> — {p.problem}</span>
-              {link ? <Link to={link[0]} className="text-xs font-semibold text-primary-700 hover:underline">{link[1]}</Link> : null}
+              {link ? <Link to={link[0]} data-testid="avetmiss-fix-link" className="inline-flex items-center gap-1 rounded-md border border-primary-200 bg-primary-50 px-2 py-1 text-xs font-semibold text-primary-700 hover:bg-primary-100"><i className="ri-edit-line" />{link[0].startsWith("/admin/students/") ? "Fix in student record" : `Fix in ${link[1]}`}</Link> : null}
             </li>;
           })}</ul>}
       </section>
@@ -241,7 +259,7 @@ export default function AvetmissReportsPage() {
         {!rows.length ? <p className="p-4 text-sm text-foreground-500">No rows in {tab} for this period.</p> :
           <div className="max-h-[520px] overflow-auto"><table className="w-full text-left text-xs">
             <thead className="sticky top-0 bg-background-100 uppercase text-foreground-600"><tr>{cols.map((c) => <th key={c} className="whitespace-nowrap p-2">{c.replace(/_/g, " ")}</th>)}</tr></thead>
-            <tbody>{rows.slice(0, 500).map((r, i) => <tr key={i} className="border-t border-background-100">{cols.map((c) => <td key={c} className="whitespace-nowrap p-2">{show(r[c])}</td>)}</tr>)}</tbody>
+            <tbody>{rows.slice(0, 500).map((r, i) => <tr key={i} className="border-t border-background-100">{cols.map((c) => <td key={c} className="whitespace-nowrap p-2">{PHONE_FIELDS[tab]?.includes(c) || /phone|mobile|fax/.test(c) ? natPhone(r[c]) : show(r[c])}</td>)}</tr>)}</tbody>
           </table>{rows.length > 500 ? <p className="p-2 text-xs text-foreground-500">Showing the first 500 of {rows.length} rows; the CSV has them all.</p> : null}</div>}
       </section>
       <p className="text-xs text-foreground-500">Built {new Date(data.builtAt).toLocaleString("en-AU")} for {data.from} to {data.to}. &ldquo;Download NAT files (.txt)&rdquo; gives the fixed-width files for NCVER&rsquo;s AVETMISS Validation Software (release 8.0 layout).</p>

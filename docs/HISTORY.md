@@ -5,6 +5,9 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 
+## 2026-12-22 AVETMISS-PROBLEM-FIX-LINK (frontend)
+- Owner: fix a problem from the AVETMISS problem list in one click. Every reported student is now looked up by Client ID, so each student problem (email, phone, missing answers) has "Fix in student record"; file-level problems open AVETMISS settings / Locations / Courses.
+- Phone: stored +61 numbers are written to the NAT files as 0... digits only (NCVER 4633; mobiles start 04); the NAT tables now show phones the way the file writes them. No migration. rules-register: AVETMISS-PROBLEM-FIX-LINK
 ## 2026-12-22 MFA-SETTING-VISIBLE (frontend)
 - Owner: the setting was hidden as a system rule, so the link on Users & Permissions opened an empty list. Now: Users & Permissions › Two-step sign-in has the Stage choice (Off / Set-up period / Required, admins only) in a drawer with a reason and Confirm change; Required is greyed out with "n of 2 SLIT admins set up" until two admins have set it up; before Required is confirmed the staff not set up are listed with an "I understand" tick. Saved as a published version of the setting (same save + publish as All rules; the database refuses Required below two admins, 23514).
 - All rules: both settings (Two-step sign-in for SLIT staff, Two-step sign-in offered to agency users and students) are SLIT settings now (not developer-only), under System & security; the panel link opens All rules searched for Two-step.

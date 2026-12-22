@@ -247,3 +247,62 @@ $function$;
 revoke all on function public.hr_trainer_pay_schedule_set(uuid, uuid) from public, anon;
 grant execute on function public.hr_trainer_pay_schedule_set(uuid, uuid) to authenticated, service_role;
 
+
+-- EMPLOYEE-PAY-HOURS (owner 2026-12-22: "We need to transfer employee hrs same way ... for employee also who r not [trainers]";
+-- "With punch in punch out daily allow half day leave also"; "No employee don't send invoice"): an employee's hours per pay period
+-- of their schedule, from their daily punches, leave (half days included) and public holidays, with the timesheet approval; no invoices.
+-- rule-policy: technical employee-pay-hours 2026-12-22 owner (EMPLOYEE-PAY-HOURS): part of the rule recorded in fixedRules.ts; no configurable value.
+create or replace function public.hr_employee_pay_periods(p_profile uuid, p_count integer default 6)
+ returns jsonb language plpgsql stable security definer set search_path to 'public', 'hr', 'pg_temp' as $function$
+-- rule-policy: technical employee-pay-hours 2026-12-22 owner (EMPLOYEE-PAY-HOURS): part of the rule recorded in fixedRules.ts; no configurable value.
+declare v_today date := (now() at time zone 'Australia/Melbourne')::date; v_sched hr.pay_schedules; v_n int := least(greatest(coalesce(p_count, 6), 1), 26); v_me uuid := hr.me_profile();
+begin
+  -- rule-policy: technical employee-pay-hours 2026-12-22 owner (EMPLOYEE-PAY-HOURS): part of the rule recorded in fixedRules.ts; no configurable value.
+  if auth.uid() is null then raise exception 'Authentication required' using errcode = '42501'; end if;
+  -- rule-policy: technical employee-pay-hours 2026-12-22 owner (EMPLOYEE-PAY-HOURS): HR (Admin) or the person's manager sees their hours, as Timesheets; no configurable value.
+  if not (hr.is_admin() or hr.manages(p_profile)) then raise exception 'Only HR or their manager can see these hours.' using errcode = '42501'; end if;
+  select s.* into v_sched from hr.employee_pay ep join hr.pay_schedules s on s.id = ep.pay_schedule_id where ep.profile_id = p_profile;
+  return jsonb_build_object(
+    -- rule-policy: technical employee-pay-hours 2026-12-22 owner (EMPLOYEE-PAY-HOURS): part of the rule recorded in fixedRules.ts; no configurable value.
+    'schedule', case when v_sched.id is null then null else jsonb_build_object('id', v_sched.id, 'name', v_sched.name, 'frequency', v_sched.frequency) end,
+    'hasPayDetails', exists (select 1 from hr.employee_pay where profile_id = p_profile),
+    'canAttach', hr.trainer_week_signer() or hr.is_admin(),
+    -- rule-policy: technical employee-pay-hours 2026-12-22 owner (EMPLOYEE-PAY-HOURS): no one approves their own timesheet, as Timesheets; no configurable value.
+    'canDecide', (hr.is_admin() or hr.manages(p_profile)) and p_profile is distinct from v_me,
+    'timezone', hr.tz(), 'schedules', hr.pay_schedule_choices(),
+    'periods', coalesce((select jsonb_agg(hr.period_json(p) || jsonb_build_object('current', v_today between p.start_date and p.end_date, 'summary', hr.period_summary(p.id, p_profile))
+                            order by p.start_date desc)
+                           from (select * from hr.pay_periods where v_sched.id is not null and schedule_id = v_sched.id and start_date <= v_today
+                                  -- rule-policy: technical employee-pay-hours 2026-12-22 owner (EMPLOYEE-PAY-HOURS): part of the rule recorded in fixedRules.ts; no configurable value.
+                                  order by start_date desc limit v_n) p), '[]'::jsonb));
+end;
+$function$;
+revoke all on function public.hr_employee_pay_periods(uuid, integer) from public, anon;
+grant execute on function public.hr_employee_pay_periods(uuid, integer) to authenticated, service_role;
+
+-- STAFF-ROLE-WORDING (owner 2026-12-22: "check their onboarding docs too fix that flow also and views also"): the onboarding link
+-- says whether the person is a trainer, so the trainer-only asks (USI transcript, TAE, trainer matrix, "Trainer workspace") are shown
+-- to trainers only. Same as the hosted definition (20261125001517 / 20261220010000) plus 'isTrainer'.
+CREATE OR REPLACE FUNCTION hr.staff_applicant_view(i hr.staff_invites)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'hr', 'pg_temp'
+AS $function$
+declare p hr.staff_profiles;
+begin
+ select * into p from hr.staff_profiles where id = i.profile_id;
+ return jsonb_build_object(
+  'profile', to_jsonb(p) - 'auth_user_id' - 'id' - 'status_changed_at' - 'created_at' - 'updated_at',
+  'status', p.status, 'mode', i.purpose, 'readOnly', i.used_at is not null or p.status not in ('invited', 'offer_sent', 'offer_signed'),
+  'expiresAt', i.expires_at,
+  'documents', coalesce((select jsonb_agg(hr.staff_doc_json(d) order by d.category, d.created_at) from hr.staff_documents d where d.profile_id = p.id and d.is_current), '[]'::jsonb),
+  'requiredCategories', to_jsonb(hr.staff_required_categories(p.is_australian_citizen, p.id)),
+  'summary', hr.staff_doc_summary(p.id), 'bank', hr.bank_view(p.id, false),
+  -- rule-policy: technical staff-role-wording 2026-12-22 owner (STAFF-ROLE-WORDING): trainer-only wording shown to trainers; display only.
+  'isTrainer', hr.staff_is_trainer(p.id),
+  'employment', (select jsonb_build_object('jobTitle', e.job_title, 'workLocation', e.work_location, 'employmentType', e.employment_type, 'joiningDate', e.joining_date,
+    -- rule-policy: technical employee-pay-hours 2026-12-22 owner (EMPLOYEE-PAY-HOURS): part of the rule recorded in fixedRules.ts; no configurable value.
+    'payType', (select s.frequency from hr.employee_pay ep join hr.pay_schedules s on s.id = ep.pay_schedule_id where ep.profile_id = e.profile_id))
+    from hr.employment e where e.profile_id = p.id));
+end $function$;

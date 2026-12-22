@@ -3887,6 +3887,27 @@ begin
   r->'schedule'->>'frequency' = 'fortnightly' and jsonb_array_length(r->'periods') >= 2
   and not exists (select 1 from jsonb_array_elements(r->'periods') x where (x->>'end')::date - (x->>'start')::date <> 13)
   and exists (select 1 from public.lms_audit_log where action = 'trainer_pay_schedule' and entity_id = v_tr::text), left(r::text, 600));
+-- EMPLOYEE-PAY-HOURS: an office employee's hours per pay period from daily punches and leave (half days too); no invoices.
+ declare v_emp uuid; v_day date; v_lid uuid; begin
+  insert into hr.staff_profiles(first_name, last_name, email, status) values ('ZZ', 'TPI Office', 'zz.tpi.off@example.test', 'active') returning id into v_emp;
+  insert into hr.employment(profile_id) values (v_emp);
+  insert into hr.employee_pay(profile_id, pay_schedule_id, pay_basis, rate, ordinary_hours_week) values (v_emp, (select id from hr.pay_schedules where frequency = 'fortnightly' and is_active limit 1), 'hourly', 30, 38);
+  perform hr.pay_periods_generate((select id from hr.pay_schedules where frequency = 'fortnightly' and is_active limit 1), public.course_intake_today() + 30);
+  select start_date into v_day from hr.pay_periods where schedule_id = (select id from hr.pay_schedules where frequency = 'fortnightly' and is_active limit 1)
+   and start_date <= public.course_intake_today() order by start_date desc limit 1;
+  insert into hr.time_events(profile_id, kind, at, source, recorded_by) values
+   (v_emp, 'punch_in', (v_day + time '09:00') at time zone 'Australia/Melbourne', 'web', 'ce000000-0000-0000-0000-0000000000e1'),
+   (v_emp, 'punch_out', (v_day + time '13:00') at time zone 'Australia/Melbourne', 'web', 'ce000000-0000-0000-0000-0000000000e1');
+  v_lid := hr.leave_request_create(v_emp, jsonb_build_object('leaveTypeId', (select id from hr.leave_types where code = 'unpaid'), 'startDate', v_day + 1, 'unit', 'days', 'quantity', 0.5), true);
+  update hr.leave_requests set status = 'approved' where id = v_lid;
+  r := public.hr_employee_pay_periods(v_emp, 3);
+  p := r->'periods'->0;
+  perform pg_temp.chk('employee-pay-hours', 'an employee''s pay period shows the hours punched in and out and a half day of leave (half the daily hours); no invoice fields',
+   r->'schedule'->>'frequency' = 'fortnightly' and (p->>'startDate')::date = v_day and (p->'summary'->>'workedHours')::numeric = 4
+   and (p->'summary'->>'unpaidLeaveHours')::numeric = round(38 / 5.0 / 2, 2) and not (p ? 'invoice') and (r->>'canDecide')::boolean, left(r::text, 900));
+  perform pg_temp.chk('employee-pay-hours', 'privileges: not open to anon',
+   not has_function_privilege('anon', 'public.hr_employee_pay_periods(uuid, integer)', 'execute'));
+ end;
 end $tpi$;
 -- ROOM-SEATS (owner 2026-12-09, 20261209411000): a room is made active only with its seats.
 do $rs$ declare v_r uuid; t text; v_l uuid := (select location_id from public.classrooms where location_id is not null limit 1); begin

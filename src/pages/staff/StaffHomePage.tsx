@@ -23,11 +23,11 @@ const TONE = { ok: "bg-secondary-50 text-secondary-900", soon: "bg-amber-50 text
 // at the top of the pre-active page (sign the offer, add details and documents, wait for activation), the current step highlighted and
 // one button for what to do now.
 // rule-policy: technical staff-guide 2026-12-09 owner (STAFF-GUIDE): wording and layout of the pre-active guide; no configurable value.
-function Guide({ step, onAction }: { step: 1 | 2 | 3; onAction?: () => void }) {
+function Guide({ step, onAction, trainer = true }: { step: 1 | 2 | 3; onAction?: () => void; trainer?: boolean }) {
   const steps = [
     { n: 1, title: "Read and accept your offer", text: "Your offer letter is below. Read it, then press Accept." },
     { n: 2, title: "Add your details and documents, then sign", text: "Your personal details, passport and other documents (we read them for you); you sign the offer on the last screen." },
-    { n: 3, title: "We activate your account", text: "HR checks your documents, then your Trainer workspace opens here." },
+    { n: 3, title: "We activate your account", text: `HR checks your documents, then your ${trainer ? "Trainer" : "Staff"} workspace opens here.` },
   ];
   return (
     <section className="mt-5 rounded-card border border-primary-200 bg-background-50 p-5 shadow-sm" data-testid="staff-guide" aria-label="Your next steps">
@@ -110,12 +110,14 @@ export default function StaffHomePage() {
         {me === null ? <p className="mt-4 text-sm text-foreground-700" data-testid="staff-home-none">There is no staff record for this login.</p> : null}
         {me && me.status !== "active" && !preActive ? (
           <p className="mt-4 text-sm text-foreground-700" data-testid="staff-home-status">
-            {name || me.profile.email}: <strong>{STAFF_STATUS_LABEL[me.status]}</strong>. Your Staff / Trainer Portal opens once your staff account is active.
+            {/* // rule-policy: technical staff-role-wording 2026-12-22 owner (STAFF-ROLE-WORDING): part of the rule recorded in fixedRules.ts; no configurable value. */}
+            {name || me.profile.email}: <strong>{STAFF_STATUS_LABEL[me.status]}</strong>. Your {me.role === "trainer" ? "Trainer" : "Staff"} Portal opens once your staff account is active.
           </p>
         ) : null}
         {me && preActive ? (
           <div data-testid="staff-preactive">
-            <Guide step={me.status === "offer_signed" ? ((onboarding?.documents?.length ?? 0) > 0 ? 3 : 2) : 1}
+            {/* // rule-policy: technical staff-role-wording 2026-12-22 owner (STAFF-ROLE-WORDING): part of the rule recorded in fixedRules.ts; no configurable value. */}
+            <Guide trainer={me.role === "trainer" || me.role === null} step={me.status === "offer_signed" ? ((onboarding?.documents?.length ?? 0) > 0 ? 3 : 2) : 1}
               onAction={me.status === "offer_signed" ? ((onboarding?.documents?.length ?? 0) > 0 ? undefined : () => document.querySelector<HTMLButtonElement>('[data-testid="staff-documents-wizard-open"]')?.click())
                 : () => document.querySelector('[data-testid="staff-preactive-offer"]')?.scrollIntoView({ behavior: "smooth", block: "start" })} />
             <p className="mt-4 text-sm text-foreground-700" data-testid="staff-home-status">

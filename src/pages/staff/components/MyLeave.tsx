@@ -17,7 +17,7 @@ const TONE: Record<string, string> = { pending: "bg-amber-50 text-amber-900", ap
 export default function MyLeave({ startDate: firstDay = "" }: { startDate?: string } = {}) {
   const [data, setData] = useState<MyLeaveData | null>(null);
   // rule-policy: technical schedule-requests 2026-12-10 owner (SCHEDULE-REQUESTS): reschedule / leave / deferral opened from My schedule; existing server checks; no configurable value.
-  const [form, setForm] = useState({ leaveTypeId: "", startDate: firstDay, endDate: "", unit: "days" as "days" | "hours", quantity: "", note: "" });
+  const [form, setForm] = useState({ leaveTypeId: "", startDate: firstDay, endDate: "", unit: "days" as "days" | "hours" | "half", quantity: "", note: "" });
   const [error, setError] = useState(""); const [notice, setNotice] = useState(""); const [busy, setBusy] = useState(false);
   const load = useCallback(async () => {
     try { setError(""); const d = await myLeave(); setData(d); setForm((f) => ({ ...f, leaveTypeId: f.leaveTypeId || d.types[0]?.id || "" })); }
@@ -39,7 +39,8 @@ export default function MyLeave({ startDate: firstDay = "" }: { startDate?: stri
   const send = async () => {
     setBusy(true); setError(""); setNotice("");
     try {
-      const r = await requestLeaveWithClasses({ leaveTypeId: form.leaveTypeId, startDate: form.startDate, endDate: form.endDate || form.startDate, unit: form.unit, quantity: form.quantity ? Number(form.quantity) : null, note: form.note },
+      // rule-policy: technical employee-pay-hours 2026-12-22 owner (EMPLOYEE-PAY-HOURS): part of the rule recorded in fixedRules.ts; no configurable value.
+      const r = await requestLeaveWithClasses({ leaveTypeId: form.leaveTypeId, startDate: form.startDate, endDate: form.unit === "half" ? form.startDate : form.endDate || form.startDate, unit: form.unit === "half" ? "days" : form.unit, quantity: form.unit === "half" ? 0.5 : form.quantity ? Number(form.quantity) : null, note: form.note },
         classes.filter((c) => picks[c.id]).map((c) => ({ sessionId: c.id, date: picks[c.id].date, start: picks[c.id].start, roomId: picks[c.id].roomId, trainerId: picks[c.id].trainerId })));
       // rule-policy: technical leave-class-moves 2026-12-06 owner (LEAVE-CLASS-MOVES): leave carries a new time per class; approving applies them; no configurable value.
       setNotice(`${r.leaveTypeName} requested for ${fmtDate(r.startDate)}${r.endDate !== r.startDate ? ` – ${fmtDate(r.endDate)}` : ""} (${hoursLabel(r.hours)}).${r.classesMoved ? ` ${r.classesMoved} class${r.classesMoved === 1 ? "" : "es"} will move to the new times you picked once it is approved.` : ""} Your manager will review it.`);
@@ -75,9 +76,13 @@ export default function MyLeave({ startDate: firstDay = "" }: { startDate?: stri
           <div className="mt-1 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             <Field label="Leave type"><Select value={form.leaveTypeId} onChange={(e) => patch({ leaveTypeId: e.target.value })} data-testid="my-leave-type">{data.types.map((t) => <option key={t.id} value={t.id}>{t.name}{t.isPaid ? "" : " (unpaid)"}</option>)}</Select></Field>
             <Field label="First day" required><TextInput type="date" value={form.startDate} onChange={(e) => patch({ startDate: e.target.value })} data-testid="my-leave-start" /></Field>
-            <Field label="Last day"><TextInput type="date" value={form.endDate} min={form.startDate} onChange={(e) => patch({ endDate: e.target.value })} data-testid="my-leave-end" /></Field>
-            <Field label="Request in"><Select value={form.unit} onChange={(e) => patch({ unit: e.target.value as "days" | "hours" })} data-testid="my-leave-unit"><option value="days">Days</option><option value="hours">Hours</option></Select></Field>
-            <Field label={form.unit === "days" ? "Days (blank = all your work days in the range)" : "Hours"}><TextInput type="number" step="0.25" min="0" value={form.quantity} onChange={(e) => patch({ quantity: e.target.value })} data-testid="my-leave-quantity" /></Field>
+            {/* // rule-policy: technical employee-pay-hours 2026-12-22 owner (EMPLOYEE-PAY-HOURS): part of the rule recorded in fixedRules.ts; no configurable value. */}
+            {/* EMPLOYEE-PAY-HOURS (owner 2026-12-22, "allow half day leave also"): a half day is half of one work day. */}
+            {form.unit === "half" ? null : <Field label="Last day"><TextInput type="date" value={form.endDate} min={form.startDate} onChange={(e) => patch({ endDate: e.target.value })} data-testid="my-leave-end" /></Field>}
+            {/* // rule-policy: technical employee-pay-hours 2026-12-22 owner (EMPLOYEE-PAY-HOURS): part of the rule recorded in fixedRules.ts; no configurable value. */}
+            <Field label="Request in"><Select value={form.unit} onChange={(e) => patch({ unit: e.target.value as "days" | "hours" | "half", quantity: "" })} data-testid="my-leave-unit"><option value="days">Days</option><option value="half">Half day</option><option value="hours">Hours</option></Select></Field>
+            {/* // rule-policy: technical employee-pay-hours 2026-12-22 owner (EMPLOYEE-PAY-HOURS): part of the rule recorded in fixedRules.ts; no configurable value. */}
+            {form.unit === "half" ? null : <Field label={form.unit === "days" ? "Days (blank = all your work days in the range)" : "Hours"}><TextInput type="number" step="0.25" min="0" value={form.quantity} onChange={(e) => patch({ quantity: e.target.value })} data-testid="my-leave-quantity" /></Field>}
             <Field label="Note"><TextInput value={form.note} maxLength={1000} onChange={(e) => patch({ note: e.target.value })} data-testid="my-leave-note" /></Field>
           </div>
           {type?.description ? <p className="mt-1 text-xs text-foreground-500">{type.description}</p> : null}

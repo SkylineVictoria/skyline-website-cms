@@ -522,7 +522,9 @@ function Wizard({ view, token, onChange, onError }: Props) {
   }));
   const BULK_WHAT: Record<string, string> = { passport: "the photo page", visa: "your visa grant notice or VEVO record", licence: "front and back; an Australian licence fills in your address",
     // rule-policy: technical trainer-docs-ask 2026-12-21 owner (TRAINER-DOCS-ASK): screen wording only; no configurable value.
-    cheque: "a bank statement or a bank details letter showing your account name, BSB and account number", academic: "transcripts, certificates or diplomas. Trainers: your USI transcript, every qualification certificate with its record of results, and your TAE", english: "IELTS, PTE, TOEFL or another English test", other: "anything else: resume, PD or attendance certificates, trainer matrix, forms" };
+    cheque: "a bank statement or a bank details letter showing your account name, BSB and account number", academic: view.isTrainer === false ? "transcripts, certificates or diplomas" : "transcripts, certificates or diplomas. Trainers: your USI transcript, every qualification certificate with its record of results, and your TAE", english: "IELTS, PTE, TOEFL or another English test",
+    // rule-policy: technical staff-role-wording 2026-12-22 owner (STAFF-ROLE-WORDING): trainer-only asks shown to trainers only; screen wording only.
+    other: view.isTrainer === false ? "anything else: resume, certificates, forms" : "anything else: resume, PD or attendance certificates, trainer matrix, forms" };
   const bulkNeeded = bulkSteps.map((s) => ({ id: s.step.id, title: s.step.title, what: BULK_WHAT[s.step.id] ?? s.step.subtitle, icon: s.step.icon, optional: !s.required }));
   const bulkUpload = (stepId: string, files: File[]) => {
     const found = docSteps.find((d) => d.step.id === stepId);
@@ -669,7 +671,7 @@ function Wizard({ view, token, onChange, onError }: Props) {
         <div className="space-y-6">
           {/* // rule-policy: technical staff-bulk-same 2026-12-09 owner (STAFF-BULK-SAME): a note when reading takes long; no configurable value. */}
           {readingNow && readingStalled ? <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900" role="status">We could not finish reading your documents. You can continue and type your details yourself.</p> : null}
-          <BulkDocumentUpload steps={bulkSteps} needed={bulkNeeded} onHolding={setBulkHolding} tip={<><strong>Trainers: upload everything together.</strong> Your USI transcript (usi.gov.au › Transcript › download PDF), the certificate and record of results of every qualification you hold (anything before 2015 or from overseas is not on the transcript), and your TAE. Your courses are linked automatically from them.</>} onUpload={bulkUpload} onRemove={(doc) => linkAdapter(token, onChange).remove(doc as WizardDocument)}
+          <BulkDocumentUpload steps={bulkSteps} needed={bulkNeeded} onHolding={setBulkHolding} tip={view.isTrainer === false ? <><strong>Upload everything together.</strong> Your passport or licence, bank details and any certificates; we sort and read them for you.</> : <><strong>Trainers: upload everything together.</strong> Your USI transcript (usi.gov.au › Transcript › download PDF), the certificate and record of results of every qualification you hold (anything before 2015 or from overseas is not on the transcript), and your TAE. Your courses are linked automatically from them.</>} onUpload={bulkUpload} onRemove={(doc) => linkAdapter(token, onChange).remove(doc as WizardDocument)}
             classify={async (file) => {
               // STAFF-BULK-SCAN (owner 2026-12-09: "let it get scanned like the student's"): the same scanner as the student's bulk upload;
               // a void cheque (not a type the scanner knows) by its file name.

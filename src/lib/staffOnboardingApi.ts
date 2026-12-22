@@ -30,6 +30,8 @@ export interface OnboardingView {
   profile: OnboardingProfile; status: StaffStatus; mode: "documents" | "reupload"; readOnly: boolean; expiresAt: string;
   documents: StaffDocument[]; requiredCategories: StaffDocCategory[]; summary: StaffDocSummary; bank: OnboardingBank | null;
   employment?: OnboardingEmployment | null;
+  /** STAFF-ROLE-WORDING: trainer-only asks (USI transcript, TAE, trainer matrix) are shown to trainers only. */
+  isTrainer?: boolean;
 }
 /** A refused save or upload: the message and, when the server names it, the field it belongs to. */
 export class FieldError extends Error { field?: string; constructor(message: string, field?: string) { super(message); this.field = field; } }

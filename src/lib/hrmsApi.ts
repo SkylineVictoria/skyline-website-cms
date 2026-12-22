@@ -333,3 +333,11 @@ export async function xeroCall<T = Record<string, unknown>>(body: { action: "syn
   }
   return data as T;
 }
+
+/* EMPLOYEE-PAY-HOURS (owner 2026-12-22): an employee's hours per pay period (punches, leave incl. half days, holidays) with the approval. */
+export interface EmployeePayPeriod extends PayPeriod { current: boolean; summary: PeriodSummary }
+export interface EmployeePayPeriods { schedule: { id: string; name: string; frequency: string } | null; hasPayDetails: boolean; canAttach: boolean; canDecide: boolean;
+  timezone: string; schedules: { id: string; name: string; frequency: string }[]; periods: EmployeePayPeriod[] }
+export const employeePayPeriods = (profileId: string, count = 6) =>
+  // rule-policy: technical employee-pay-hours 2026-12-22 owner (EMPLOYEE-PAY-HOURS): part of the rule recorded in fixedRules.ts; no configurable value.
+  rpc<EmployeePayPeriods>("hr_employee_pay_periods", { p_profile: profileId, p_count: count }, "The hours could not be loaded.");

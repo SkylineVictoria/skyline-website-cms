@@ -17,6 +17,7 @@ import EmploymentDialog from "@/pages/admin/components/hrms/EmploymentDialog";
 import SendOfferDialog from "@/pages/admin/components/hrms/SendOfferDialog";
 import StaffSignedDocuments from "@/pages/admin/components/hrms/StaffSignedDocuments";
 import TrainerPayInvoices from "@/pages/admin/components/hrms/TrainerPayInvoices";
+import EmployeePayHours from "@/pages/admin/components/hrms/EmployeePayHours";
 import { EXTRACTED_LABEL, SECTION, accountText, timelineText } from "@/pages/admin/lib/onboardingText";
 import { READABLE_CATEGORIES, taxSuperRows } from "@/lib/staffOnboardingWizard";
 import { money } from "@/lib/hrTime";
@@ -390,7 +391,8 @@ function StaffOnboardingDetailScreen() {
     { id: "offer", label: "Offer and pay" },
     // TRAINER-PAY-INVOICES (owner 2026-12-22): a trainer's delivered hours per pay period, with their invoices.
     // rule-policy: technical staff-doc-rename 2026-12-22 owner (STAFF-DOC-RENAME): display; the database enforces the rule; no configurable value.
-    ...((activeRole ?? application.requested_role) === "trainer" ? [{ id: "hours", label: "Hours and invoices" }] : []),
+    // EMPLOYEE-PAY-HOURS: everyone else's hours from their punches and leave (no invoices).
+    { id: "hours", label: (activeRole ?? application.requested_role) === "trainer" ? "Hours and invoices" : "Hours" },
     { id: "signing", label: "Signing" },
     { id: "messages", label: "Messages" },
     { id: "emails", label: "Emails and history", count: detail.emails.length },
@@ -647,7 +649,7 @@ function StaffOnboardingDetailScreen() {
       </>) : null}
 
       {/* // rule-policy: technical staff-doc-rename 2026-12-22 owner (STAFF-DOC-RENAME): display; the database enforces the rule; no configurable value. */}
-      {tab === "hours" ? <TrainerPayInvoices profileId={profile.id} /> : null}
+      {tab === "hours" ? ((activeRole ?? application.requested_role) === "trainer" ? <TrainerPayInvoices profileId={profile.id} /> : <EmployeePayHours profileId={profile.id} />) : null}
       {tab === "signing" ? <SubjectSigningPanel type="employee" id={profile.id} name={name} /> : null}
       {tab === "messages" ? <EmployeeMessages profileId={profile.id} /> : null}
 

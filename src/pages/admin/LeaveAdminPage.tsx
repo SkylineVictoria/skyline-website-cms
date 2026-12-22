@@ -204,7 +204,7 @@ function AddLeave({ staff, types, preset, onAdded }: { staff: Staff; types: Leav
   const [picked, setPicked] = useState<string[]>(preset?.profileIds ?? []);
   const [search, setSearch] = useState("");
   // rule-policy: technical leave-au 2026-12-06 owner (LEAVE-AU): Australian leave module (NES types, leave managers, calendar, reports); no configurable value.
-  const [form, setForm] = useState({ leaveTypeId: active[0]?.id ?? "", startDate: preset?.date ?? "", endDate: preset?.date ?? "", unit: "days" as "days" | "hours", quantity: "", note: "" });
+  const [form, setForm] = useState({ leaveTypeId: active[0]?.id ?? "", startDate: preset?.date ?? "", endDate: preset?.date ?? "", unit: "days" as "days" | "hours" | "half", quantity: "", note: "" });
   const [file, setFile] = useState<File | null>(null);
   const [report, setReport] = useState<LeaveReport | null>(null);
   const [results, setResults] = useState<{ name: string; ok: boolean; text: string }[]>([]);
@@ -221,7 +221,8 @@ function AddLeave({ staff, types, preset, onAdded }: { staff: Staff; types: Leav
     const out: { name: string; ok: boolean; text: string }[] = [];
     for (const id of picked) {
       try {
-        const r = await adminAddLeave(id, { leaveTypeId: form.leaveTypeId, startDate: form.startDate, endDate: form.endDate || form.startDate, unit: form.unit, quantity: form.quantity ? Number(form.quantity) : null, note: form.note });
+        // rule-policy: technical employee-pay-hours 2026-12-22 owner (EMPLOYEE-PAY-HOURS): part of the rule recorded in fixedRules.ts; no configurable value.
+        const r = await adminAddLeave(id, { leaveTypeId: form.leaveTypeId, startDate: form.startDate, endDate: form.unit === "half" ? form.startDate : form.endDate || form.startDate, unit: form.unit === "half" ? "days" : form.unit, quantity: form.unit === "half" ? 0.5 : form.quantity ? Number(form.quantity) : null, note: form.note });
         let extra = "";
         if (file) { try { await uploadLeaveEvidence(r.id, file); extra = " Evidence attached."; } catch (e) { extra = ` ${e instanceof Error ? e.message : "The evidence could not be attached."}`; } }
         // rule-policy: technical leave-au 2026-12-06 owner (LEAVE-AU): Australian leave module (NES types, leave managers, calendar, reports); no configurable value.
@@ -262,12 +263,12 @@ function AddLeave({ staff, types, preset, onAdded }: { staff: Staff; types: Leav
                 {active.map((t) => <option key={t.id} value={t.id}>{t.name}{t.isPaid ? "" : " (unpaid)"}</option>)}
               </Select></Field>
               {/* // rule-policy: technical leave-au 2026-12-06 owner (LEAVE-AU): Australian leave module (NES types, leave managers, calendar, reports); no configurable value. */}
-              <Field label="Unit"><Select value={form.unit} onChange={(e) => patch({ unit: e.target.value as "days" | "hours" })}><option value="days">Days</option><option value="hours">Hours</option></Select></Field>
+              <Field label="Unit"><Select value={form.unit} onChange={(e) => patch({ unit: e.target.value as "days" | "hours" | "half", quantity: "" })} data-testid="leave-add-unit"><option value="days">Days</option><option value="half">Half day</option><option value="hours">Hours</option></Select></Field>
               {/* // rule-policy: technical leave-au 2026-12-06 owner (LEAVE-AU): Australian leave module (NES types, leave managers, calendar, reports); no configurable value. */}
               <Field label="First day" required><TextInput type="date" value={form.startDate} onChange={(e) => patch({ startDate: e.target.value, endDate: form.endDate && form.endDate >= e.target.value ? form.endDate : e.target.value })} data-testid="leave-add-start" /></Field>
-              <Field label="Last day"><TextInput type="date" min={form.startDate} value={form.endDate} onChange={(e) => patch({ endDate: e.target.value })} data-testid="leave-add-end" /></Field>
+              {form.unit === "half" ? null : <Field label="Last day"><TextInput type="date" min={form.startDate} value={form.endDate} onChange={(e) => patch({ endDate: e.target.value })} data-testid="leave-add-end" /></Field>}
               {/* // rule-policy: technical leave-au 2026-12-06 owner (LEAVE-AU): Australian leave module (NES types, leave managers, calendar, reports); no configurable value. */}
-              <Field label={form.unit === "days" ? "Days (blank = every work day in the range)" : "Hours"}><TextInput type="number" step="0.25" min="0" value={form.quantity} onChange={(e) => patch({ quantity: e.target.value })} data-testid="leave-add-quantity" /></Field>
+              {form.unit === "half" ? null : <Field label={form.unit === "days" ? "Days (blank = every work day in the range)" : "Hours"}><TextInput type="number" step="0.25" min="0" value={form.quantity} onChange={(e) => patch({ quantity: e.target.value })} data-testid="leave-add-quantity" /></Field>}
               <Field label="Evidence (optional)"><input type="file" accept="application/pdf,image/*" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className="block w-full text-sm" data-testid="leave-add-evidence" /></Field>
             </div>
             {type?.code === "personal" || type?.code === "compassionate" ? <p className="mt-2 text-xs text-foreground-600">A medical certificate or statutory declaration may be asked for (Fair Work Act s 107); attach it here when you have it.</p> : null}

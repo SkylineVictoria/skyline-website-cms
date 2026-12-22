@@ -182,7 +182,8 @@ function AttachDrawer({ profileId, period, onClose, onSaved }: { profileId: stri
 }
 
 /** TRAINER-PAY-SCHEDULE: the schedule from the offer's pay details; Admin / RTO Manager can switch it. */
-function PayScheduleSelect({ profileId, data, onSaved, onError }: { profileId: string; data: TrainerPayPeriods; onSaved: () => Promise<void>; onError: (m: string) => void }) {
+// rule-policy: technical trainer-pay-schedule 2026-12-22 owner (TRAINER-PAY-SCHEDULE): part of the rule recorded in fixedRules.ts; no configurable value.
+export function PayScheduleSelect({ profileId, data, onSaved, onError }: { profileId: string; data: Pick<TrainerPayPeriods, "hasPayDetails" | "canAttach" | "schedule" | "schedules">; onSaved: () => Promise<void>; onError: (m: string) => void }) {
   const [busy, setBusy] = useState(false);
   if (!data.hasPayDetails) return <span className="text-xs text-foreground-500">By calendar month · add pay details under Offer and pay to choose fortnightly or monthly</span>;
   // rule-policy: technical trainer-pay-invoices 2026-12-22 owner (TRAINER-PAY-INVOICES): display; the database enforces the rule; no configurable value.

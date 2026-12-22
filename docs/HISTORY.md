@@ -5,6 +5,12 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 
+## 2026-12-22 SHAREPOINT-BACKUP-SECRET (owner: show the backup secret's expiry, email admins 30 and 7 days before)
+- Migration 20261222270000_document_backup_secret: secret_expires_on / secret_alert_level on document_backup_settings; document_backup_configure takes secretExpiresOn (admin, reason, today .. 2 years ahead); document_backup_secret_alert() at the start of the tick (also while the backup is off) emails active Admins once at 30 days or fewer and once at 7 or fewer; a new date starts again. Settings › Backups shows the date and days left (Save date).
+- document-backup v4: isolation_check reports Skyline_ERP as blocked / sees the site only / can read files, with both apps' Microsoft Graph permission names.
+- Real-site sample test (2026-12-22, sample files only, backup switched off again after): 8 copied; one sample original deleted, restored, SHA-256 matched; Skyline_ERP saw the site's details (200) but was refused its files (403); retention check: the deleted check file was only in the recycle bin (no retention policy yet).
+- Lab: secret test 12/12; all suites = known list. rules-register: SHAREPOINT-BACKUP-SECRET
+
 ## 2026-12-22 ANON-FUNCTION-BLOCK (owner: block functions no public page, link, payment page, survey, sign-up or webhook uses; release separately)
 - Migration 20261222280000_anon_function_block: eleven internal functions (intake group contact / row / ensure, scholarship json / rows / total / credited, support_mail_send, session_trainers_json, course_scope_continuing, portal_next_application_reference) and the application reference counter are closed to signed-out and signed-in callers; service_role keeps them. Every caller is an owner-rights function owned by postgres, none is called from the frontend, an Edge Function or a webhook.
 - Proof: phase2_authorization_red 500/501 (24 new cases; known 116); the same 24 fail with the old grants; application_student_signs, student_payments, continuous_enrolment unchanged. rules-register: ANON-FUNCTION-BLOCK

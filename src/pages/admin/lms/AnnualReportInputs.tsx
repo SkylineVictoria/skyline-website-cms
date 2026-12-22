@@ -12,6 +12,8 @@ import { supabase } from "@/pages/admin/lib/supabase";
 import type { ReportKey } from "@/lib/annualReports";
 import { FIELDS, CHOICES, CONTROL_ROLES, cleanTyped, inputProblems, suggestions, adcEvidence, fitProperEvidence, startingAnswers, type ReportInput, type SuggestCtx, type PersonInControl } from "@/lib/annualReportInputs";
 import { melDay } from "@/lib/annualReports";
+import { parseInvoice } from "@/lib/invoiceRead";
+import { adminListStaff } from "@/lib/staffApi";
 
 // rule-policy: technical annual-reporting-inputs 2026-12-22 owner (ANNUAL-REPORTING-INPUTS): reference length matches the table check (200); no configurable value.
 const REF_MAX = 200;
@@ -33,7 +35,33 @@ export default function AnnualReportInputs({ year, report, name, input, ctx, onC
   const set = (k: string, v: string | boolean) => { touched.current = true; setData((d) => ({ ...d, [k]: v })); };
   // PERSONS-IN-CONTROL: the Fit and Proper register backs the ADC declaration.
   const [people, setPeople] = useState<PersonInControl[] | null>(null);
-  const [person, setPerson] = useState({ full_name: "", role: CONTROL_ROLES[0], declared_on: "" });
+  const [person, setPerson] = useState({ full_name: "", role: CONTROL_ROLES[0], declared_on: melDay(new Date().toISOString()) });
+  // INVOICE-READ / PERSONS-IN-CONTROL (owner 2026-12-22, "i really dont want text boxes"): people are picked from the staff list and
+  // invoices are read from their PDF; typing is only the fallback.
+  const [staff, setStaff] = useState<{ name: string; jobTitle: string }[]>([]);
+  const [other, setOther] = useState(false);
+  // rule-policy: technical invoice-read 2026-12-22 owner (INVOICE-READ): display / reading format; no configurable value.
+  useEffect(() => { if (report === "adc") void adminListStaff(["active"], "", 500).then((r) => setStaff(r.rows.map((x) => ({ name: x.name, jobTitle: x.jobTitle ?? "" })))).catch(() => setStaff([])); }, [report]);
+  const [reading, setReading] = useState("");
+  const [manual, setManual] = useState(false);
+  const readInvoice = async (file: File) => {
+    setReading("Reading the invoice…"); setError("");
+    try {
+      const [pdf, worker] = await Promise.all([import("pdfjs-dist/legacy/build/pdf.mjs"), import("pdfjs-dist/legacy/build/pdf.worker.min.mjs?url")]);
+      pdf.GlobalWorkerOptions.workerSrc = worker.default;
+      const doc = await pdf.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+      let text = "";
+      for (let n = 1; n <= Math.min(doc.numPages, 4); n++) text += " " + ((await (await doc.getPage(n)).getTextContent()).items as { str?: string }[]).map((x) => x.str ?? "").join(" ");
+      void (doc as unknown as { destroy?: () => Promise<void> }).destroy?.();
+      const got = parseInvoice(text);
+      touched.current = true;
+      setData((d) => ({ ...d, invoice_file: file.name, ...(got.invoice_no ? { invoice_no: got.invoice_no } : {}), ...(got.amount ? { amount: got.amount } : {}), ...(got.due_on ? { due_on: got.due_on } : {}) }));
+      // rule-policy: technical invoice-read 2026-12-22 owner (INVOICE-READ): display / reading format; no configurable value.
+      const missed = [!got.invoice_no && "invoice number", !got.amount && "amount", !got.due_on && "due date"].filter(Boolean);
+      setReading(missed.length ? `Read from ${file.name}. Not found: ${missed.join(", ")}; check the invoice and type ${missed.length === 1 ? "it" : "them"} below.` : `Read from ${file.name}${got.issuer ? ` (${got.issuer})` : ""}.`);
+      if (missed.length) setManual(true);
+    } catch { setReading(""); setError("This file could not be read. Upload the invoice PDF you received (not a scan or photo), or type the details."); setManual(true); }
+  };
   const loadPeople = () => { void supabase.from("persons_in_control").select("id,full_name,role,declared_on,active").order("full_name").then(({ data: rows, error: e }) => { if (e) setError(e.message); else setPeople((rows ?? []) as PersonInControl[]); }); };
   useEffect(() => { if (report === "adc") loadPeople(); }, [report]);
   const savePerson = async (p: Partial<PersonInControl> & { id?: string }) => {
@@ -71,7 +99,8 @@ export default function AnnualReportInputs({ year, report, name, input, ctx, onC
   const save = async () => {
     if (blocked) return;
     setBusy(true); setError("");
-    const row = { report_year: year, report, data, lodged_on: lodged || null, reference: reference.trim() || null };
+    const paid = report === "arc" || report === "carc" ? String(data.paid_on ?? "") : "";
+    const row = { report_year: year, report, data, lodged_on: paid || lodged || null, reference: (paid ? String(data.receipt ?? "") : reference).trim() || null };
     const res = input?.id
       ? await supabase.from("annual_report_inputs").update(row).eq("id", input.id).select("id").single()
       : await supabase.from("annual_report_inputs").insert(row).select("id").single();
@@ -92,7 +121,26 @@ export default function AnnualReportInputs({ year, report, name, input, ctx, onC
         <div className="flex items-center justify-between gap-2"><h3 className="font-semibold text-foreground-950">Your answers</h3>
           {empty.length ? <button type="button" data-testid="annual-use-all" className="rounded-lg border border-sky-300 bg-sky-50 px-3 py-1 text-xs font-semibold text-sky-800 hover:bg-sky-100" onClick={() => setData((d) => ({ ...d, ...Object.fromEntries(empty.map(([k, g]) => [k, g.value])) }))}><i className="ri-magic-line mr-1" />Use {empty.length} suggestion{empty.length === 1 ? "" : "s"}</button> : null}</div>
         {report === "adc" ? <p className="text-xs text-foreground-500">The CEO ticks each declaration only when it is true; Skyline shows what backs it.</p> : null}
-        {spec.fields.map((f) => f.kind === "tick"
+        {(report === "arc" || report === "carc") && !manual ? <div className="space-y-2" data-testid="annual-invoice">
+          <label className="flex cursor-pointer items-center justify-center gap-2 rounded-lg border-2 border-dashed border-primary-300 bg-primary-50 px-3 py-4 text-sm font-semibold text-primary-800 hover:bg-primary-100">
+            <i className="ri-file-upload-line text-lg" />{data.invoice_no ? "Upload a different invoice" : `Upload the ${report === "arc" ? "ASQA" : "Department's"} invoice (PDF)`}
+            <input type="file" accept="application/pdf" className="hidden" data-testid="annual-invoice-file" onChange={(e) => { const file = e.target.files?.[0]; if (file) void readInvoice(file); e.target.value = ""; }} />
+          </label>
+          {reading ? <p className="text-xs text-foreground-600">{reading}</p> : null}
+          {data.invoice_no || data.amount ? <dl className="grid grid-cols-3 gap-2 rounded-lg border border-background-200 p-2 text-xs">
+            <div><dt className="text-foreground-500">Invoice</dt><dd className="font-semibold">{String(data.invoice_no ?? "—")}</dd></div>
+            <div><dt className="text-foreground-500">Amount</dt><dd className="font-semibold">{data.amount ? `$${String(data.amount)}` : "—"}</dd></div>
+            {/* // rule-policy: technical invoice-read 2026-12-22 owner (INVOICE-READ): display / reading format; no configurable value. */}
+            <div><dt className="text-foreground-500">Due</dt><dd className="font-semibold">{String(data.due_on ?? "—")}</dd></div>
+          </dl> : null}
+          {data.invoice_no ? <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="font-semibold text-foreground-700">Paid on</span>
+            <DatePicker className="rounded border border-background-300 px-2 py-1 text-xs" min={`${year}-01-01`} max={today} value={String(data.paid_on ?? "")} aria-label="Paid on" onChange={(e) => set("paid_on", e.target.value)} />
+            {data.paid_on !== today ? <button type="button" data-testid="annual-paid-today" className="rounded border border-emerald-300 bg-emerald-50 px-2 py-1 font-semibold text-emerald-800 hover:bg-emerald-100" onClick={() => set("paid_on", today)}>Paid today</button> : null}
+            {say("paid_on")}
+          </div> : null}
+          <button type="button" className="text-xs font-semibold text-primary-700 hover:underline" onClick={() => setManual(true)}>Type the details instead</button>
+        </div> : spec.fields.filter((f) => !(report === "adc" && f.key === "notes" && spec.fields.every((t) => t.kind !== "tick" || data[t.key] === true))).map((f) => f.kind === "tick"
           // rule-policy: technical annual-reporting-inputs 2026-12-22 owner (ANNUAL-REPORTING-INPUTS): display / answer format; no configurable value.
           ? <label key={f.key} className="flex items-start gap-2 rounded-lg border border-background-200 p-3"><input type="checkbox" className="mt-0.5" checked={data[f.key] === true} onChange={(e) => set(f.key, e.target.checked)} /><span>{f.label}{f.required ? <span className="text-red-600"> *</span> : null}{evidence[f.key] ? <span className={`mt-1 block text-xs ${evidence[f.key].ok ? "text-emerald-700" : "text-amber-700"}`}><i className={`${evidence[f.key].ok ? "ri-checkbox-circle-line" : "ri-error-warning-line"} mr-1`} />{evidence[f.key].text}</span> : null}</span></label>
           : <label key={f.key} className="block text-xs font-semibold text-foreground-600">{f.label}{f.required ? <span className="text-red-600"> *</span> : null}
@@ -117,16 +165,22 @@ export default function AnnualReportInputs({ year, report, name, input, ctx, onC
         </div>)}
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_auto_auto_auto]">
           {/* // rule-policy: technical persons-in-control 2026-12-22 owner (PERSONS-IN-CONTROL): display / record format; no configurable value. */}
-          <input className="rounded-lg border border-background-300 px-2 py-1.5 text-xs" placeholder="Full name" maxLength={120} value={person.full_name} onChange={(e) => setPerson({ ...person, full_name: e.target.value.replace(/[^A-Za-z .'-]/g, "") })} />
+          {other || !staff.length ? <input className="rounded-lg border border-background-300 px-2 py-1.5 text-xs" placeholder="Full name (not on staff)" maxLength={120} value={person.full_name} onChange={(e) => setPerson({ ...person, full_name: e.target.value.replace(/[^A-Za-z .'-]/g, "") })} />
+            : <SearchableSelect aria-label="Person" data-testid="persons-in-control-pick" className="rounded-lg border border-background-300 px-2 py-1.5 text-xs" value={person.full_name}
+                onChange={(e) => { if (e.target.value === "__other") { setOther(true); setPerson({ ...person, full_name: "" }); return; } const st = staff.find((x) => x.name === e.target.value); setPerson({ ...person, full_name: e.target.value, role: CONTROL_ROLES.find((r) => st?.jobTitle && r.toLowerCase().includes(st.jobTitle.toLowerCase())) ?? person.role }); }}>
+                <option value="">Pick a person</option>
+                {staff.filter((x) => !(people ?? []).some((p) => p.full_name === x.name)).map((x) => <option key={x.name} value={x.name}>{x.name}{x.jobTitle ? ` · ${x.jobTitle}` : ""}</option>)}
+                <option value="__other">Someone not on staff…</option>
+              </SearchableSelect>}
           <SearchableSelect aria-label="Role" className="rounded-lg border border-background-300 px-2 py-1.5 text-xs" value={person.role} onChange={(e) => setPerson({ ...person, role: e.target.value })}>{CONTROL_ROLES.map((r) => <option key={r} value={r}>{r}</option>)}</SearchableSelect>
           <DatePicker className="rounded-lg border border-background-300 px-2 py-1.5 text-xs" max={today} value={person.declared_on} aria-label="Declaration signed on" onChange={(e) => setPerson({ ...person, declared_on: e.target.value })} />
           <button type="button" data-testid="persons-in-control-add" disabled={person.full_name.trim().length < 2} className="rounded-lg bg-primary-600 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
-            onClick={() => void savePerson({ full_name: person.full_name.trim(), role: person.role, declared_on: person.declared_on || null }).then((ok) => { if (ok) setPerson({ full_name: "", role: CONTROL_ROLES[0], declared_on: "" }); })}>Add</button>
+            onClick={() => void savePerson({ full_name: person.full_name.trim(), role: person.role, declared_on: person.declared_on || null }).then((ok) => { if (ok) { setPerson({ full_name: "", role: CONTROL_ROLES[0], declared_on: today }); setOther(false); } })}>Add</button>
         </div>
       </section> : null}
-      <section className="space-y-3 rounded-lg bg-background-50 p-3">
-        <h3 className="font-semibold text-foreground-950">{report === "arc" || report === "carc" ? "Mark as paid" : "Mark as lodged"}</h3>
-        <label className="block text-xs font-semibold text-foreground-600">{report === "arc" || report === "carc" ? "Invoice settled on" : "Lodged on"}
+      {report === "arc" || report === "carc" ? null : <section className="space-y-3 rounded-lg bg-background-50 p-3">
+        <h3 className="font-semibold text-foreground-950">Mark as lodged</h3>
+        <label className="block text-xs font-semibold text-foreground-600">Lodged on
           <DatePicker className={box} min={`${year}-01-01`} max={today} value={lodged} onChange={(e) => setLodged(e.target.value)} data-testid="annual-inputs-lodged" />
           {say("lodged")}
         </label>
@@ -134,7 +188,7 @@ export default function AnnualReportInputs({ year, report, name, input, ctx, onC
           <input className={box} maxLength={REF_MAX} value={reference} onChange={(e) => setReference(e.target.value)} />
           {say("reference")}
         </label>
-      </section>
+      </section>}
       {error ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-red-700">{error}</p> : null}
     </div>
   </Drawer>;

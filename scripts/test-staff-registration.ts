@@ -5839,6 +5839,18 @@ test("ANNUAL-REPORTING: one click builds all seven reports; overseas tuition by 
   assert.match(page, /data-testid="annual-build-all"/); assert.match(page, /SLIT_annual_reporting_\$\{pack\.year\}\.zip/);
 });
 
+test("INVOICE-READ: invoice number, amount payable and due date are read from the invoice text; people picked from staff", async () => {
+  const inv = await import("../src/lib/invoiceRead.ts");
+  assert.deepEqual(inv.parseInvoice("Australian Skills Quality Authority TAX INVOICE Invoice Number: ARC-2026-004512 Due Date: 17 September 2026 Subtotal $4,911.00 GST $491.00 Total Amount Due $5,402.00"),
+    { invoice_no: "ARC-2026-004512", amount: "5402.00", due_on: "2026-09-17", issuer: "ASQA" });
+  assert.deepEqual(inv.parseInvoice("Department of Education Invoice No. 9001234567 Amount payable AUD 1,250.50 Payment due 31/03/2027"),
+    { invoice_no: "9001234567", amount: "1250.50", due_on: "2027-03-31", issuer: "Department of Education" });
+  assert.equal(inv.parseInvoice("hello").invoice_no, "");
+  assert.equal(inv.readDate("5 Aug 2026"), "2026-08-05"); assert.equal(inv.readDate("31/02/x"), "");
+  const drawer = read("src/pages/admin/lms/AnnualReportInputs.tsx");
+  assert.match(drawer, /data-testid="annual-invoice-file"/); assert.match(drawer, /data-testid="persons-in-control-pick"/); assert.match(drawer, /annual-paid-today/);
+});
+
 test("COMPLIANCE-CHECK + ANNUAL-REPORTING-SYSTEM-CHECK: every obligation checked with where to fix it; CRICOS courses from cricos / cricos_registered", async () => {
   const cc = await import("../src/lib/complianceCheck.ts");
   const base = { today: "2026-12-22", year: 2026, provider: { legalName: "X", abn: "1", rto: "45989", cricos: "04114B" }, cricosCoursesMissing: [], peopleInControl: { active: 1, declaredThisYear: 1 },

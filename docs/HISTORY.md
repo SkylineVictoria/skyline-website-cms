@@ -5,6 +5,10 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 
+## 2026-12-22 COMPLIANCE-AGENTS (frontend)
+- Owner: "Check all compliance things" / "Insert missing things". Hosted read-only review: NAT 2026 0 problems, AVETMISS guard gaps 0, audit warnings only; open: no persons in control / fit-and-proper declarations, onshore-transfer commission rule unverified, no 2026 QI survey links, testing delete switch on, 1 overdue place-manually task, Aussizz Group active with no signed agreement. Compliance check now flags an active non-direct agency whose agreement is not signed, has no end date or has ended (it only caught ended ones before). Facts (people, declarations, agreements, rule verification) were not invented: the owner supplies them.
+- Rules added: COMPLIANCE-AGENTS (fixedRules.ts).
+
 ## 2026-12-22 BOOKINGS-OWN-ITEM (frontend)
 - Owner (phone): "Booking must be seprate not under report plz". Bookings is its own LMS menu item after Reports (same access as before), no longer a Reports link.
 - rules-register: none menu placement

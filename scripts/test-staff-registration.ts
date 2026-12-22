@@ -6087,3 +6087,48 @@ test("CERT-SHARE: share choices, random PIN, honest email note, link keeps the t
   const menu = read("src/pages/admin/lms/lmsConfig.ts"), page = read("src/pages/admin/lms/LmsPage.tsx");
   for (const area of ["certificates-issued", "certificate-shares", "certificate-check"]) assert.ok(menu.includes(`/admin/lms/${area}`) && page.includes(`area === "${area}"`), area);
 });
+
+test("CERT-SIGNED-PDF / CERT-BADGE (2026-12-22): SLIT's signature covers the whole PDF; a badge survives its picture and any change is found", async () => {
+  const pdf = await import("../supabase/functions/_shared/pdf-signature.ts"), badge = await import("../supabase/functions/_shared/open-badge.ts"), node = await import("node:crypto"), zlib = await import("node:zlib");
+  const key = await pdf.makeSigningKey("Skyline Institute of Technology", "Certificates");
+  const cert = new node.X509Certificate(key.certificate);
+  assert.ok(cert.verify(cert.publicKey) && !cert.ca && /O=Skyline Institute of Technology/.test(cert.subject), "a certificate that names SLIT, signed by its own key");
+  assert.ok(!("d" in key.publicJwk) && !key.certificate.includes("PRIVATE"), "nothing private in the public parts");
+  const { PDFDocument } = await import("pdf-lib");
+  const doc = await PDFDocument.create(); doc.addPage([300, 200]);
+  const signed = await pdf.signPdf(await doc.save(), key, { name: "Skyline", reason: "Official" });
+  const words = Buffer.from(signed).toString("latin1"), [, a, b, c] = /ByteRange \[ 0 (\d+) (\d+) (\d+)/.exec(words)!.map(Number) as unknown as number[];
+  assert.equal(b + c, signed.length, "the signature covers everything up to the last byte");
+  assert.equal(words[a] + words[b - 1], "<>", "only the signature itself is left out");
+  assert.match(words, /ETSI\.CAdES\.detached/); assert.match(words, /DocMDP/);
+  const digest = node.createHash("sha256").update(signed.subarray(0, a)).update(signed.subarray(b)).digest("hex");
+  assert.ok(words.slice(a, b).toLowerCase().includes(digest), "the signed fingerprint is this file's");
+  await assert.rejects(pdf.signPdf(signed, key, { name: "x", reason: "x" }), /already/, "a signed PDF is not signed again");
+
+  const base = "https://x.test/functions/v1/certificate-badge?forceFunctionRegion=ap-southeast-2", issuer = { name: "Skyline Institute of Technology", website: "https://slit.edu.au/", rto: "45989" }, id = "65000000-0000-4000-8000-0000000000c1";
+  const facts = { id, kind: "certificate" as const, certificateNo: "ZZ-1", verifyCode: "ABCD-EFGH-JKLM", holder: "Zz S\u00e1m", courseCode: "CPC30220", courseName: "Certificate III in Carpentry", issuedAt: "2026-12-20T01:00:00.123+00:00", unitCount: 34, statusIndex: 9, verifyUrl: "https://x.test/verify/ABCD-EFGH-JKLM" };
+  const privateKey = await pdf.importPrivateKey(key.privateKey), sign = (d: Uint8Array) => pdf.signBytes(privateKey, d), kid = badge.badgeAddress(base, `keys/${id}`);
+  assert.equal(kid, `https://x.test/functions/v1/certificate-badge/keys/${id}?forceFunctionRegion=ap-southeast-2`, "every address runs in Sydney");
+  const jwt = await badge.signCredential(badge.badgeCredential(base, issuer, facts), kid, "JWT", sign);
+  const png = new Uint8Array(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64"));
+  const baked = badge.bakePng(png, jwt);
+  assert.equal(badge.badgeOfPng(baked), jwt); assert.equal(badge.badgeOfPng(png), null, "a picture without a badge"); assert.equal(badge.badgeOfPng(signed), null, "not a picture");
+  const at = Buffer.from(baked).indexOf("iTXt"), size = Buffer.from(baked).readUInt32BE(at - 4);
+  if ("crc32" in zlib) assert.equal(Buffer.from(baked).readUInt32BE(at + 4 + size), (zlib as unknown as { crc32: (d: Uint8Array) => number }).crc32(baked.subarray(at, at + 4 + size)), "other programs accept the part");
+  const asked: string[] = [], keys = async (url: string) => { asked.push(url); return key.publicJwk; };
+  assert.deepEqual(await badge.verifiedBadge(jwt, base, keys), { code: "ABCD-EFGH-JKLM", number: "ZZ-1", holder: "Zz S\u00e1m" });
+  const [h, p, s] = jwt.split("."), other = { ...JSON.parse(Buffer.from(p, "base64url").toString()), name: "Changed" };
+  assert.equal(await badge.verifiedBadge(`${h}.${Buffer.from(JSON.stringify(other)).toString("base64url")}.${s}`, base, keys), null, "a changed badge");
+  asked.length = 0;
+  assert.equal(await badge.verifiedBadge(await badge.signCredential(badge.badgeCredential(base, issuer, facts), `https://evil.test/keys/${id}`, "JWT", sign), base, keys), null, "someone else's key");
+  assert.deepEqual(asked, [], "another address is never asked for a key");
+  const list = await badge.statusCredential(base, issuer, [0, 9]), bits = zlib.gunzipSync(Buffer.from((list.credentialSubject as { encodedList: string }).encodedList.slice(1), "base64url"));
+  assert.equal(bits.length, 16384); assert.deepEqual([bits[0], bits[1], bits[2]], [0x80, 0x40, 0], "places 0 and 9 are cancelled, nothing else");
+  assert.ok(badge.badgeSvg("statement", "A<b", "x & y", null).includes("A&lt;b"));
+
+  const core = await import("../src/lib/certificateShareCore.ts"), link = new URL(core.linkedInUrl({ ...facts, issuedAt: "2026-12-31T14:00:00Z" }, facts.verifyUrl));
+  assert.deepEqual([link.hostname, link.searchParams.get("issueYear"), link.searchParams.get("issueMonth"), link.searchParams.get("certUrl")], ["www.linkedin.com", "2027", "1", facts.verifyUrl], "the Melbourne month");
+  const config = read("supabase/config.toml"), open = read("supabase/functions/certificate-badge/index.ts");
+  assert.match(config, /\[functions\.certificate-sign\][^[]*verify_jwt = true/); assert.match(open, /request\.method !== "GET"/);
+  assert.ok(!open.includes("student") && !open.includes(".from("), "the open function reads only the public facts");
+});

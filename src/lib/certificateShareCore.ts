@@ -23,3 +23,10 @@ export function emailNote(s: { recipientEmail: string | null; emailState: string
 export async function sha256Of(file: Blob): Promise<string> {
   return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", await file.arrayBuffer())), (b) => b.toString(16).padStart(2, "0")).join("");
 }
+
+/** CERT-BADGE: LinkedIn's "Add licence or certification" form, filled in; the student checks and saves it there. */
+export function linkedInUrl(c: { kind: string; courseCode: string; courseName: string; certificateNo: string; issuedAt: string }, verifyUrl: string): string {
+  const [year, month] = new Date(c.issuedAt).toLocaleDateString("en-CA", { timeZone: "Australia/Melbourne" }).split("-");
+  return `https://www.linkedin.com/profile/add?${new URLSearchParams({ startTask: "CERTIFICATION_NAME", name: `${c.kind === "certificate" ? "" : "Statement of Attainment: "}${c.courseCode} ${c.courseName}`,
+    organizationName: "Skyline Institute of Technology", issueYear: year, issueMonth: String(Number(month)), certUrl: verifyUrl, certId: c.certificateNo })}`;
+}

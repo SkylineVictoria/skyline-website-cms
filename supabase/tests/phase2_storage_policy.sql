@@ -4,7 +4,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- Policy-only test: native Storage's API sets this transaction-local context.
 -- RLS remains enabled; real byte/API deletion is covered by native-auth-storage.
 set local storage.allow_delete_query = 'true';
-select plan(112);
+select plan(125);
 -- UPLOAD-PATHS fixture: an Admin and a unit, for the unit-content bucket (files go only through unit-content-upload).
 insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values
  ('35000000-0000-0000-0000-000000000009', 'storage.admin@example.test', now(), '{}', 'authenticated', 'authenticated');
@@ -383,5 +383,28 @@ select is(public.certificate_check_file(repeat('B', 64))->>'status', 'valid', 'C
 select ok(public.certificate_check_file(repeat('d', 64)) is null, 'CERT-CHECK-FILE: a changed file matches nothing');
 select throws_ok($$ select public.certificate_share_mine() $$, '42501', null, 'CERT-SHARE: signed-out callers cannot list links');
 reset role;
+-- CERT-BADGE / CERT-SIGNED-PDF (owner 2026-12-22): the student and staff read a badge's facts; nobody signed in reads a key; a cancelled badge is listed.
+set local role anon;
+select throws_ok($$ select public.certificate_badge_data('65000000-0000-0000-0000-0000000000c2') $$, '42501', null, 'CERT-BADGE: a signed-out caller gets no badge');
+select throws_ok($$ select public.certificate_trust_public() $$, '42501', null, 'CERT-BADGE: the public facts go through the function only');
+reset role;
+insert into public.certificate_badges(completion_id) values ('65000000-0000-0000-0000-0000000000c1'), ('65000000-0000-0000-0000-0000000000c2') on conflict do nothing;
+select ok(exists (select 1 from pg_trigger where tgname = 'certificate_badge_place' and tgrelid = 'public.course_completions'::regclass and tgenabled = 'O'), 'CERT-BADGE: a new certificate gets its place in the status list');
+set local role authenticated;
+set local request.jwt.claim.sub = '35000000-0000-0000-0000-0000000000c2';
+select is((select (j->>'holder') || '|' || (j->>'certificateNo') || '|' || (j->>'statusIndex' is not null)::text || '|' || (j->>'verifyUrl' like '%/verify/' || (j->>'verifyCode'))::text from (select public.certificate_badge_data('65000000-0000-0000-0000-0000000000c2') j) x),
+  'Zz Cert Two|ZZ-STORAGE-2|true|true', 'CERT-BADGE: a student gets the badge of their own certificate');
+select ok(not (public.certificate_badge_data('65000000-0000-0000-0000-0000000000c2')::text ~* 'storage\.cert2|birth|"units"'), 'CERT-BADGE: a badge holds no email, date of birth or unit results');
+select throws_ok($$ select public.certificate_badge_data('65000000-0000-0000-0000-0000000000c1') $$, '42501', null, 'CERT-BADGE: another student''s badge is refused');
+select throws_ok($$ select public.certificate_badge_data(gen_random_uuid()) $$, '42501', null, 'CERT-BADGE: a wrong ID is refused');
+select throws_ok($$ select public.certificate_signing_key('badge') $$, '42501', null, 'CERT-SIGNED-PDF: a student cannot read a signing key');
+select throws_ok($$ select * from public.certificate_signing_keys $$, '42501', null, 'CERT-SIGNED-PDF: the key table is closed');
+set local request.jwt.claim.sub = '35000000-0000-0000-0000-000000000001';
+select throws_ok($$ select public.certificate_badge_data('65000000-0000-0000-0000-0000000000c2') $$, '42501', null, 'CERT-BADGE: an agent gets no badge');
+set local request.jwt.claim.sub = '35000000-0000-0000-0000-000000000009';
+select is(public.certificate_badge_data('65000000-0000-0000-0000-0000000000c2')->>'status', 'valid', 'CERT-BADGE: staff can make a badge');
+select throws_ok($$ select public.certificate_badge_data('65000000-0000-0000-0000-0000000000c1') $$, '23514', null, 'CERT-BADGE: a revoked certificate has no badge');
+reset role;
+select is(public.certificate_trust_public()->'revoked', (select jsonb_agg(status_index) from public.certificate_badges where completion_id = '65000000-0000-0000-0000-0000000000c1'), 'CERT-BADGE: only the revoked certificate is on the public list');
 select * from finish();
 rollback;

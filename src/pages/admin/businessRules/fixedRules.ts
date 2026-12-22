@@ -355,6 +355,12 @@ export const FIXED_RULES: FixedRule[] = [
   { topic: "assessments", name: "A revoked certificate cannot be opened from a shared link", why: "The link shows it as revoked and does not give the PDF.", source: "system", ref: "CERT-SHARE", since: "2026-12-22" },
   // rule-policy: technical cert-check-file 2026-12-22 owner (CERT-CHECK-FILE): display
   { topic: "assessments", name: "Anyone can check whether a certificate PDF is an unchanged original from SLIT", why: "Any change to the file, or saving it again from another program, makes the check fail. The PDF itself never leaves the person's device.", source: "system", ref: "CERT-CHECK-FILE", since: "2026-12-22" },
+  // rule-policy: security cert-signed-pdf 2026-12-22 owner (CERT-SIGNED-PDF): display
+  { topic: "assessments", name: "Every official certificate PDF is digitally signed by SLIT before it is stored", why: "A PDF program shows the signature and warns if anything in the file was changed. A copy that cannot be signed is not stored; press Store the official copy again.", source: "system", ref: "CERT-SIGNED-PDF", since: "2026-12-22" },
+  // rule-policy: technical cert-badge 2026-12-22 owner (CERT-BADGE): display
+  { topic: "assessments", name: "A student can get a digital badge for each certificate that is not revoked", why: "The badge holds the student's name, the course, the number and the check address, signed by SLIT. It never holds contact details, date of birth or unit results.", source: "system", ref: "CERT-BADGE", since: "2026-12-22" },
+  // rule-policy: technical cert-badge 2026-12-22 owner (CERT-BADGE): display
+  { topic: "assessments", name: "Revoking a certificate also cancels its digital badge", why: "Badge checkers read SLIT's public list of cancelled badges, which updates within a few minutes. The list shows no names.", source: "system", ref: "CERT-BADGE", since: "2026-12-22" },
   // rule-policy: technical cert-portal-preview 2026-12-22 owner (CERT-PORTAL-PREVIEW): display
   { topic: "assessments", name: "Students can preview, download and share their own certificates in the student portal", why: "The preview shows the stored official copy exactly as issued; a revoked certificate shows as revoked with no preview.", source: "system", ref: "CERT-PORTAL-PREVIEW", since: "2026-12-22" },
   // rule-policy: technical cert-choose 2026-12-22 owner (CERT-CHOOSE): display

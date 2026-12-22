@@ -25,7 +25,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- permanent pay link; split (first part, in effect once received), pay link first part or more, reminders, the Issue CoE / VoE gate and override, the
 -- same rows on the Qualification, withdrawn before the CoE: unpaid cancelled and a 05D refund request.
 -- INITIAL-FEES part 2 (owner 11 Dec, section 8b): library fees invoiced at once, custom fees after the RTO Manager or CEO, Pay now, reminders (3 days, 24 h, 3 overdue, then a staff task), the three fee sections and dues.
-select plan(587);
+select plan(596);
 create function pg_temp.fx_usi_valid() returns trigger language plpgsql as $fx$ begin
   insert into public.application_usi(application_id, usi, status, environment)
   select new.id, s.details->>'usi_number', 'valid', 'test' from public.enrollment_students s
@@ -2020,13 +2020,27 @@ insert into storage.objects (bucket_id, name) select 'certificates', c.id::text 
 set local session_replication_role = origin;
 select pg_temp.put('zzcert', (select id::text from public.course_completions where certificate_no = 'ZZVERIFY-1'));
 select pg_temp.as_user('a9100000-0000-0000-0000-000000000002');
-select throws_ok($$ select public.course_completion_file_record(pg_temp.v('zzcert'), repeat('a', 64), 100) $$, '42501', null, 'CERT-OFFICIAL-COPY: an Editor cannot store an official copy');
+select throws_ok($$ select public.certificate_signing_key('document') $$, '42501', null, 'CERT-SIGNED-PDF: an Editor cannot read the signing key');
 select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
-select is(public.course_completion_file_record(pg_temp.v('zzcert'), repeat('a', 64), 100)->>'sha256', repeat('a', 64), 'CERT-OFFICIAL-COPY: an Admin stores the first copy without a reason');
-select is(public.course_completion_file_record(pg_temp.v('zzcert'), repeat('a', 64), 100)->>'sha256', repeat('a', 64), 'CERT-OFFICIAL-COPY: the same file recorded twice adds nothing');
-select throws_ok($$ select public.course_completion_file_record(pg_temp.v('zzcert'), repeat('b', 64), 100) $$, '23514', null, 'CERT-OFFICIAL-COPY: a later copy needs a reason');
-select is(public.course_completion_file_record(pg_temp.v('zzcert'), repeat('b', 64), 100, null, 'new signatory')->>'reason', 'new signatory', 'CERT-OFFICIAL-COPY: a later copy with a reason is kept beside the first');
-select throws_ok($$ select public.course_completion_file_record(pg_temp.v('zzcert'), repeat('c', 64), 100, null, 'xyz') $$, 'P0002', null, 'CERT-OFFICIAL-COPY: a file that was not uploaded is not recorded');
+select throws_ok($$ select public.certificate_signing_key('document') $$, '42501', null, 'CERT-SIGNED-PDF: nor can an Admin');
+select throws_ok($$ select public.course_completion_file_record(pg_temp.v('zzcert'), repeat('a', 64), 100) $$, '42501', null, 'CERT-SIGNED-PDF: nobody stores an unsigned copy from the browser');
+select throws_ok($$ select public.certificate_signed_copy_record(auth.uid(), pg_temp.v('zzcert'), repeat('a', 64), 100, gen_random_uuid()) $$, '42501', null, 'CERT-SIGNED-PDF: nor records one as signed');
+select pg_temp.as_postgres();
+-- the Edge Function (service role) makes the key once and records what it signed
+select ok(public.certificate_signing_key('document') is null, 'CERT-SIGNED-PDF: no key before the first signature');
+select throws_ok($$ select public.certificate_signing_key_add('document', 'ZZ', '{"kty":"RSA","d":"x"}', 'ZZ PRIVATE') $$, '23514', null, 'CERT-SIGNED-PDF: the public part never holds the private key');
+select is(public.certificate_signing_key_add('document', 'ZZ CERT', '{"kty":"RSA"}', 'ZZ PRIVATE')->>'privateKey', 'ZZ PRIVATE', 'CERT-SIGNED-PDF: the key is kept and read back');
+select is(public.certificate_signing_key_add('document', 'ZZ OTHER', '{"kty":"RSA"}', 'ZZ OTHER')->>'certificate', 'ZZ CERT', 'CERT-SIGNED-PDF: a second key made at the same time is not used');
+select ok(not exists (select 1 from public.certificate_signing_keys k where k::text like '%PRIVATE%'), 'CERT-SIGNED-PDF: the private key is only in Vault');
+select pg_temp.put('zzkey', (public.certificate_signing_key('document')->>'id'));
+create or replace function pg_temp.zzcopy(p_letter text, p_reason text default null, p_key uuid default pg_temp.v('zzkey')) returns jsonb language sql as $f$
+  select public.certificate_signed_copy_record('a9100000-0000-0000-0000-000000000001', pg_temp.v('zzcert'), repeat(p_letter, 64), 100, p_key, null, p_reason) $f$;
+select throws_ok($$ select pg_temp.zzcopy('a', null, gen_random_uuid()) $$, '23514', null, 'CERT-SIGNED-PDF: a copy without SLIT''s signature is refused');
+select is((select (j->>'sha256') || '|' || (j->>'created_by') || '|' || ((j->>'signing_key_id')::uuid = pg_temp.v('zzkey'))::text from (select pg_temp.zzcopy('a') j) x), repeat('a', 64) || '|a9100000-0000-0000-0000-000000000001|true', 'CERT-OFFICIAL-COPY: the first copy needs no reason; who stored it and the key are kept');
+select is(pg_temp.zzcopy('a')->>'sha256', repeat('a', 64), 'CERT-OFFICIAL-COPY: the same file recorded twice adds nothing');
+select throws_ok($$ select pg_temp.zzcopy('b') $$, '23514', null, 'CERT-OFFICIAL-COPY: a later copy needs a reason');
+select is(pg_temp.zzcopy('b', 'new signatory')->>'reason', 'new signatory', 'CERT-OFFICIAL-COPY: a later copy with a reason is kept beside the first');
+select throws_ok($$ select pg_temp.zzcopy('c', 'xyz') $$, 'P0002', null, 'CERT-OFFICIAL-COPY: a file that was not uploaded is not recorded');
 select pg_temp.as_postgres();
 select throws_ok($$ delete from public.course_completion_files $$, '42501', null, 'CERT-OFFICIAL-COPY: official copies cannot be deleted');
 select throws_ok($$ update public.course_completion_files set bytes = 1 $$, '42501', null, 'CERT-OFFICIAL-COPY: official copies cannot be changed');

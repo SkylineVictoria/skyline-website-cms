@@ -5,6 +5,14 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 
+## 2026-12-22 CERT-SIGNED-PDF + CERT-BADGE (migration 20261223030000, applied on hosted after a rolled-back probe, history row; functions certificate-sign 1 and certificate-badge 1; frontend)
+- Owner: "now build the remaining two, signed PDF and digital badges" (the last two gaps against My eQuals).
+- Signed PDF: every official copy is signed by certificate-sign (PAdES, certified, no changes allowed) before it is stored; the browser can no longer record a copy. The keys are made on first use and kept in Vault; back up the secrets named certificate_signing_* with hr_bank_details_key.
+- Adobe shows the signature and any change, but calls the signer unknown until SLIT buys a certificate from an Adobe-approved (AATL) provider; those keys live in the provider's hardware, so that is a separate connection.
+- Digital badge: My certificates › Digital badge (PNG with a signed Open Badges 3.0 record, Download, Add to LinkedIn). Public /verify and LMS › Certificates › Check a certificate also check a badge. Revoking a certificate cancels its badge through a public status list.
+- certificate-badge answers without a sign-in (verify_jwt false): other companies' badge checkers send no key. It is read-only and holds nothing about a person.
+- rules-register: CERT-SIGNED-PDF, CERT-BADGE (fixedRules.ts, in commit A).
+
 ## 2026-12-23 OVERSEAS-STUDENT-SUPPORT (migration 20261223020000 + frontend)
 - Owner: "go ahead build the 3 database items". National Code 2018 (compilation F2026C01096):
   - Std 3.5.2 emergency contact: enrollment_students.emergency_contact_name / _relationship / _phone (name and phone together, phone digits), saved by staff with student_emergency_contact_save; Edit details on the student has the three boxes.

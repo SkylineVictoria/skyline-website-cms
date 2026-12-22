@@ -147,3 +147,11 @@ verify_jwt = true
 # AXCELERATE-IMPORT: holders of the aXcelerate import permission only (the gateway verifies the JWT; the function then checks
 # axcelerate_import_allowed with the caller's token). Reads aXcelerate only through axcelerateClient (GET, read-only allow-list).
 verify_jwt = true
+
+[functions.certificate-sign]
+# CERT-SIGNED-PDF / CERT-BADGE: signs official copies (Admin / RTO Manager) and digital badges (the student or staff), checked with the caller's token.
+verify_jwt = true
+
+[functions.certificate-badge]
+# CERT-BADGE: public, read-only facts (issuer, public keys, cancelled badges). Badge checkers are other companies' programs and send no key.
+verify_jwt = false

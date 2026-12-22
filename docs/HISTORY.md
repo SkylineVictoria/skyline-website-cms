@@ -5,6 +5,9 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 
+## 2026-12-22 CERT-SHARE-FIX (frontend)
+- Found while testing the release ("Test all and check everything"): /shared without a token stayed on "Opening…" (now says the link does not work); a PIN pasted with a space lost its last number (now keeps all six); on a phone the document's text gets the full width. rules-register: none (display fixes)
+
 ## 2026-12-22 CERT-SHARE + CERT-CHECK-FILE (migration 20261223010000 applied on hosted after a rolled-back probe, history row; function certificate-share 1; frontend)
 - Owner: "build all seven secure sharing features now and proper screens too if needed create seprate drop-down for certificates" (after the comparison with My eQuals).
 - Student portal › My certificates: view, download, share 1-10 documents in one link with a PIN (on by default), an end date (longest time: setting "certificate_share_max_days", 90 days), an optional email, and Stop sharing. The link /shared#t=... opens the stored official PDF through the Edge Function certificate-share.

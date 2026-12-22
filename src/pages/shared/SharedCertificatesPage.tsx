@@ -16,7 +16,7 @@ export default function SharedCertificatesPage() {
   const [busy, setBusy] = useState(false);
   const [shown, setShown] = useState<{ index: number; url: string; name: string } | null>(null);
   const [fileError, setFileError] = useState("");
-  const opened = useRef("");
+  const opened = useRef<string | null>(null);
 
   const open = useCallback(async (withPin: string) => {
     setBusy(true);
@@ -62,7 +62,7 @@ export default function SharedCertificatesPage() {
         <label htmlFor="share-pin" className="block text-sm font-semibold text-gray-900">Enter the 6-number PIN</label>
         <p className="text-sm text-gray-600">The person who shared these documents gives you the PIN.</p>
         <div className="flex gap-2">
-          <input id="share-pin" inputMode="numeric" autoComplete="off" maxLength={6} value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))}
+          <input id="share-pin" inputMode="numeric" autoComplete="off" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 6))}
             className="w-40 rounded-md border border-gray-300 px-3 py-2 text-center font-mono text-lg tracking-[0.3em]" />
           <button type="submit" disabled={busy || pin.length !== 6} className="rounded-md bg-gray-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{busy ? "Opening…" : "Open"}</button>
         </div>
@@ -76,7 +76,7 @@ export default function SharedCertificatesPage() {
         <p className="text-sm text-gray-600">These are the official documents, straight from Skyline's records. The link works until {shareDay(expiresAt)}.</p>
         <ul className="space-y-3">{documents.map((d, i) => <li key={d.certificateNo} data-testid="shared-document" className="rounded-xl border border-gray-200 bg-white p-4">
           <div className="flex flex-wrap items-center gap-3">
-            <div className="min-w-0 flex-1 text-sm">
+            <div className="min-w-0 flex-1 basis-56 text-sm">
               <p className="font-semibold text-gray-900">{kindName(d.kind)}: {d.courseCode} {d.courseName}</p>
               <p className="text-gray-600">Issued to {d.holder} on {shareDay(d.issuedAt)} · No. {d.certificateNo}</p>
               {d.revoked ? <p className="font-semibold text-red-700">✗ Revoked: this document is no longer valid</p> : <p className="font-semibold text-emerald-700">✓ Valid</p>}

@@ -6081,6 +6081,9 @@ test("CERT-SHARE: share choices, random PIN, honest email note, link keeps the t
   const vercel = JSON.parse(read("vercel.json")) as { headers: { source: string; headers: { key: string; value: string }[] }[] };
   assert.ok(vercel.headers.find((h) => h.source === "/shared")?.headers.some((h) => h.key === "Referrer-Policy" && h.value === "no-referrer"));
   for (const route of ['path: "/shared"', 'path: "certificates"']) assert.ok(read("src/router/config.tsx").includes(route), route);
+  const shared = read("src/pages/shared/SharedCertificatesPage.tsx");
+  assert.match(shared, /opened = useRef<string \| null>\(null\)/, "a link without a token also gets an answer");
+  assert.ok(!shared.includes("maxLength={6}") && shared.includes(".slice(0, 6)"), "a PIN pasted with a space keeps all six numbers");
   const menu = read("src/pages/admin/lms/lmsConfig.ts"), page = read("src/pages/admin/lms/LmsPage.tsx");
   for (const area of ["certificates-issued", "certificate-shares", "certificate-check"]) assert.ok(menu.includes(`/admin/lms/${area}`) && page.includes(`area === "${area}"`), area);
 });

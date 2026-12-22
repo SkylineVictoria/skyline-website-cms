@@ -5,6 +5,14 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 
+## 2026-12-22 DOCUMENT-ACCESS-UNKNOWN-CALLER (migration 20261222330000 applied on hosted after a rolled-back probe, history row recorded)
+- Owner: "fix qualification_document_get and student_start_options now and release the migration ... Block signed-out callers from both functions completely, as well as fixing the check."
+- Found in the review of the 61 functions signed-out callers can run (PRISMS-SECURITY item 2): a refusal written as "not (staff or owner = the signed-in student)" was skipped when the caller is not a student (unknown, not false). A signed-out caller (or an agent of another agency) holding a Qualification file's ID got the file; student_start_options showed another student's PreReq progress and start dates.
+- Fix: both checks treat an unknown answer as "not allowed"; qualification_document_get is closed to signed-out callers; student_start_options keeps signed-out calls for a course only (public application / assistant pages) and refuses student / enrolment IDs, before saying whether an enrolment exists.
+- Logs (all kept, 15-22 Dec): the only signed-out entries for qualification_document_get were two browser OPTIONS checks (16 Dec 05:43, 17 Dec 20:35 UTC), each followed by a signed-in POST. The 17 Dec 20:35 500s (iPhone, signed-in student): "Document not found" then "Plan not found." for a plan and letter deleted since (no plan, scholarship or document on hosted predates that time); the API reports that "not found" as 500.
+- Tests: supabase/tests/student_payments.sql 16 DOCUMENT-ACCESS-UNKNOWN-CALLER cases (signed out, another student, another agency, wrong ID, hidden file refused; the student and staff still get the file); old code fails 7 of them (control), new 587/587 on a fresh lab. phase2_authorization_red: qualification_document_get off the approved list.
+- rules-register: fixedRules.ts entry DOCUMENT-ACCESS-UNKNOWN-CALLER ("A student's Qualification files open only for staff, that student, or the agency of the student's application").
+
 ## 2026-12-22 CERT-MENU (frontend)
 - Owner (phone screenshot): "Where is completion page". LMS menu: "Completion & certificates" is its own item after Assessments (it was only reachable by tapping the Reports heading); Reports now opens Compliance check.
 - rules-register: none menu placement only, no behaviour change

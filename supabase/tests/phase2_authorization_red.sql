@@ -3,7 +3,7 @@
 begin;
 -- Hosted guard: test suites run on a local stack only (set skyline.allow_hosted = on in the session to override; see scripts/lab/hosted-guard.mjs).
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project (xcpydisstlvtvcsqnjob); set skyline.allow_hosted = on to override.'; end if; end $hosted_guard$;
-select plan(477);
+select plan(501);
 -- Backend-driven admin navigation: grants, protection and fail-closed reads.
 select is(has_table_privilege('anon','public.admin_menu_items','select'),false,'menu is not public');
 select is(has_table_privilege('authenticated','public.admin_menu_items','insert'),false,'browser cannot insert menu');
@@ -967,6 +967,35 @@ set local request.jwt.claim.sub='00000000-0000-0000-0000-0000000000ee';
 select is(jsonb_array_length(public.letter_variable_registry()),0,'a signed-in user who is not staff gets no registry');
 select throws_ok($$select public.cms_course_fee_save('any-course',null,'{"tuition":"1"}')$$,'42501',null,'a non-admin cannot change fees');
 select throws_ok($$insert into storage.objects(bucket_id,name) values ('template-assets','default/'||gen_random_uuid()||'.png')$$,'42501',null,'a non-admin cannot add a template picture');
+reset role;
+-- ANON-FUNCTION-BLOCK (2026-12-22): internal functions refused to signed-out and signed-in callers; the flows that use them run as the owner.
+set local role anon;
+select throws_ok($$select public.intake_group_contact('student', gen_random_uuid())$$,'42501',null,'signed out: a student''s or staff member''s contact details is refused');
+select throws_ok($$select public.payment_scholarship_json(gen_random_uuid(), true)$$,'42501',null,'signed out: scholarship details is refused');
+select throws_ok($$select public.payment_scholarship_rows(gen_random_uuid(), 0, 'x', null)$$,'42501',null,'signed out: a payment plan''s instalments is refused');
+select throws_ok($$select public.payment_scholarship_total(gen_random_uuid())$$,'42501',null,'signed out: a plan''s scholarship total is refused');
+select throws_ok($$select public.payment_scholarship_credited(gen_random_uuid())$$,'42501',null,'signed out: a plan''s credited total is refused');
+select throws_ok($$select public.intake_group_row(null::public.intake_groups)$$,'42501',null,'signed out: an intake group''s last message is refused');
+select throws_ok($$select public.intake_group_ensure(gen_random_uuid())$$,'42501',null,'signed out: creating an intake group is refused');
+select throws_ok($$select public.support_mail_send()$$,'42501',null,'signed out: starting the support mail sender is refused');
+select throws_ok($$select public.session_trainers_json(gen_random_uuid(), gen_random_uuid(), 'X')$$,'42501',null,'signed out: trainer names is refused');
+select throws_ok($$select public.course_scope_continuing('X', gen_random_uuid())$$,'42501',null,'signed out: whether a student is enrolled is refused');
+select throws_ok($$select public.portal_next_application_reference()$$,'42501',null,'signed out: using up an application reference is refused');
+select throws_ok($$select nextval('public.enrollment_application_ref_seq')$$,'42501',null,'signed out: the application reference counter is refused');
+reset role;
+set local role authenticated;
+select throws_ok($$select public.intake_group_contact('student', gen_random_uuid())$$,'42501',null,'signed in: a student''s or staff member''s contact details is refused');
+select throws_ok($$select public.payment_scholarship_json(gen_random_uuid(), true)$$,'42501',null,'signed in: scholarship details is refused');
+select throws_ok($$select public.payment_scholarship_rows(gen_random_uuid(), 0, 'x', null)$$,'42501',null,'signed in: a payment plan''s instalments is refused');
+select throws_ok($$select public.payment_scholarship_total(gen_random_uuid())$$,'42501',null,'signed in: a plan''s scholarship total is refused');
+select throws_ok($$select public.payment_scholarship_credited(gen_random_uuid())$$,'42501',null,'signed in: a plan''s credited total is refused');
+select throws_ok($$select public.intake_group_row(null::public.intake_groups)$$,'42501',null,'signed in: an intake group''s last message is refused');
+select throws_ok($$select public.intake_group_ensure(gen_random_uuid())$$,'42501',null,'signed in: creating an intake group is refused');
+select throws_ok($$select public.support_mail_send()$$,'42501',null,'signed in: starting the support mail sender is refused');
+select throws_ok($$select public.session_trainers_json(gen_random_uuid(), gen_random_uuid(), 'X')$$,'42501',null,'signed in: trainer names is refused');
+select throws_ok($$select public.course_scope_continuing('X', gen_random_uuid())$$,'42501',null,'signed in: whether a student is enrolled is refused');
+select throws_ok($$select public.portal_next_application_reference()$$,'42501',null,'signed in: using up an application reference is refused');
+select throws_ok($$select nextval('public.enrollment_application_ref_seq')$$,'42501',null,'signed in: the application reference counter is refused');
 reset role;
 select * from finish();
 rollback;

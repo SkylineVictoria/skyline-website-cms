@@ -156,7 +156,9 @@ export const LMS_WORKSPACES: readonly Workspace[] = [
     { route: "/admin/assessments", label: "Assessment library", configured: true },
     { route: "/admin/lms/results", label: "Results" },
   ] },
-  { id: "reports", label: "Reports", icon: "ri-bar-chart-box-line", route: "/admin/lms/completion", links: [
+  // rule-policy: technical cert-menu 2026-12-22 owner (CERT-MENU): menu link to Completion & certificates (owner: "Where is completion page"); fixed, no configurable value.
+  { id: "completion", label: "Completion & certificates", icon: "ri-award-line", route: "/admin/lms/completion" },
+  { id: "reports", label: "Reports", icon: "ri-bar-chart-box-line", route: "/admin/lms/compliance-check", links: [
     // rule-policy: technical avetmiss-reports 2026-12-06 owner (AVETMISS-REPORTS): menu link to AVETMISS reports; fixed, no configurable value.
     // rule-policy: technical annual-reporting 2026-12-22 owner (ANNUAL-REPORTING): menu link to Annual reporting; fixed, no configurable value.
     // rule-policy: technical compliance-check 2026-12-22 owner (COMPLIANCE-CHECK): menu link to Compliance check; fixed, no configurable value.

@@ -13,6 +13,15 @@ repeats of the same entry were kept once. New entries go at the top, under today
 - Open for the owner: 13 policy links on the live site open "under maintenance"; data held by Readdy; OpenAI reads passports in the USA; no unsubscribe / STOP handling (service messages only).
 - Migration tested on a local PostgreSQL 16 with stub tables only; lab replay, SQL suites and hosted probe NOT RUN.
 - rules-register: PRIVACY-REGISTERS, PRIVACY-POLICY, FORM-DESTINATION
+## 2026-12-22 CERT-MENU (frontend)
+- Owner (phone screenshot): "Where is completion page". LMS menu: "Completion & certificates" is its own item after Assessments (it was only reachable by tapping the Reports heading); Reports now opens Compliance check.
+- rules-register: none menu placement only, no behaviour change
+
+## 2026-12-22 CERT-SIGNER (frontend)
+- Owner: "Allow SLIT to name one time so in future they can change if they want". LMS › Completion asks once for the signatory's name and title (saved on the default certificate template; changed later in Templates › Certificates); issuing stays greyed out until it is set.
+- Owner choices: certificate numbers SLIT-YYYY-NNNNN (Settings rule lms.certificate_number_format set to SLIT-{yyyy}-{#####} from 2026-12-22, saved and published as an Admin with the owner's approval; changeable in Settings & Policies); verify links stay on skyline-website-cms.vercel.app; NRT logo explained, printed only once uploaded.
+- Rules added: CERT-SIGNER (fixedRules.ts).
+
 ## 2026-12-22 CERT-OFFICIAL-COPY + CERT-BULK + student certificates (migration 20261222320000 applied on hosted after a rolled-back probe, history row recorded; frontend pushed)
 - Owner: "Push and build remaining things".
 - Issuing a Certificate / Statement now stores its official PDF (default design, verification code, QR) in the private bucket "certificates" as <id>/<sha256>.pdf, logged in course_completion_files (never changed or deleted; a later copy needs a reason; none for a revoked document; Admin / RTO Manager only). Certificate page: Download PDF (latest official copy), Copy verify link, Store a new official copy.

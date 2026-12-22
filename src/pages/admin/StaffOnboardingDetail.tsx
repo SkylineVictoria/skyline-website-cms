@@ -5,7 +5,7 @@ import { Link, useLocation, useParams, useSearchParams } from "react-router-dom"
 import { STAFF_EMPLOYEES_PATH, staffCandidatePath } from "@/pages/admin/lib/staffRoutes";
 import { Badge, Button, Card, Field, Modal, PageHeader, Select, TextArea, TextInput, SidePopups } from "@/pages/admin/components/ui";
 import {
-  StaffAdminError, adminStaffSigning, adminDeactivateStaff, adminListStaff, adminOnboarding, adminOnboardingExtras, adminReactivateStaff, adminReopenStaff, adminReviewStaffDocument, adminStaffDetail, staffAdminActions, staffDocumentUrl, staffSignedUrl,
+  StaffAdminError, adminStaffSigning, adminDeactivateStaff, adminListStaff, adminOnboarding, adminOnboardingExtras, adminReactivateStaff, adminReopenStaff, adminReviewStaffDocument, adminStaffDetail, staffAdminActions, staffDocumentUrl, staffSignedUrl, renameStaffDocument,
   type OnboardingExtras, type StaffAdminResult, type StaffDetail, type StaffDocument, type StaffEmail, type StaffEmployment, type StaffOnboarding, type StaffSigning,
 } from "@/lib/staffApi";
 import SubjectSigningPanel from "@/pages/admin/components/signing/SubjectSigningPanel";
@@ -16,6 +16,7 @@ import PayDetailsDialog from "@/pages/admin/components/hrms/PayDetailsDialog";
 import EmploymentDialog from "@/pages/admin/components/hrms/EmploymentDialog";
 import SendOfferDialog from "@/pages/admin/components/hrms/SendOfferDialog";
 import StaffSignedDocuments from "@/pages/admin/components/hrms/StaffSignedDocuments";
+import TrainerPayInvoices from "@/pages/admin/components/hrms/TrainerPayInvoices";
 import { EXTRACTED_LABEL, SECTION, accountText, timelineText } from "@/pages/admin/lib/onboardingText";
 import { READABLE_CATEGORIES, taxSuperRows } from "@/lib/staffOnboardingWizard";
 import { money } from "@/lib/hrTime";
@@ -83,6 +84,23 @@ function Expiry({ date }: { date: string | null }) {
   );
 }
 const when = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleString() : "");
+
+/** STAFF-DOC-RENAME (owner 2026-12-22): give a document a name of its own (e.g. "Trainer matrix"); empty = its type. */
+function RenameDoc({ doc, onSaved, onError }: { doc: StaffDocument; onSaved: () => Promise<void>; onError: (m: string) => void }) {
+  const [value, setValue] = useState(doc.title ?? "");
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    setBusy(true);
+    try { await renameStaffDocument(doc.id, value); await onSaved(); } catch (e) { onError(e instanceof Error ? e.message : "The document could not be renamed."); } finally { setBusy(false); }
+  };
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      {/* // rule-policy: technical staff-doc-rename 2026-12-22 owner (STAFF-DOC-RENAME): display; the database enforces the rule; no configurable value. */}
+      <TextInput className="!w-56 !py-1 text-sm" value={value} maxLength={120} onChange={(e) => setValue(e.target.value)} placeholder="Name this document (e.g. Trainer matrix)" aria-label="Document name" data-testid={`staff-doc-name-${doc.id}`} />
+      <Button size="sm" variant="outline" disabled={busy || value.trim() === (doc.title ?? "")} onClick={() => void save()} data-testid={`staff-doc-rename-${doc.id}`}>{busy ? "Saving…" : "Rename"}</Button>
+    </div>
+  );
+}
 
 type Preview = { title: string; url: string; kind: "pdf" | "image" | "other" };
 
@@ -331,18 +349,18 @@ function StaffOnboardingDetailScreen() {
     return out;
   }, []);
   const fmtDate = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" }) : "—");
-  type DocLine = { key: string; label: string; file: string | null; date: string | null; expiry?: string | null; badge: ReactNode; note?: string; doc?: StaffDocument; open?: () => void; muted?: boolean };
+  type DocLine = { key: string; label: string; type?: string; file: string | null; date: string | null; expiry?: string | null; badge: ReactNode; note?: string; doc?: StaffDocument; open?: () => void; muted?: boolean };
   const docLines: DocLine[] = [
     ...checklist.flatMap((item): DocLine[] => {
       const rows = detail.documents.filter((d) => d.category === item.kind.category);
       // rule-policy: technical staff-docs-table 2026-12-22 owner (STAFF-DOCS-TABLE): a checklist type with no file shows as Missing / Not provided; display only.
       if (!rows.length) return [{ key: item.kind.category, label: `${item.kind.label}${item.kind.required ? "" : " (optional)"}`, file: null, date: null, muted: true, badge: <Badge tone="muted">{item.kind.required ? "Missing" : "Not provided"}</Badge> }];
-      return rows.map((d) => ({ key: d.id, label: item.kind.label, file: d.filename, date: d.createdAt, expiry: d.expiryDate, doc: d, note: d.status === "rejected" ? d.reviewNote : "", badge: <Badge tone={REVIEW_TONE[d.status]}>{REVIEW_LABEL[d.status]}</Badge>, open: () => void view(`${item.kind.label}: ${d.filename}`, d.storagePath, d.mimeType) }));
+      return rows.map((d) => ({ key: d.id, label: d.title || item.kind.label, type: d.title ? item.kind.label : undefined, file: d.filename, date: d.createdAt, expiry: d.expiryDate, doc: d, note: d.status === "rejected" ? d.reviewNote : "", badge: <Badge tone={REVIEW_TONE[d.status]}>{REVIEW_LABEL[d.status]}</Badge>, open: () => void view(`${item.kind.label}: ${d.filename}`, d.storagePath, d.mimeType) }));
     }),
     ...detail.documents.filter((d) => !checklist.some((i) => i.kind.category === d.category)).map((d): DocLine => {
       const label = STAFF_DOC_LABEL[d.category as StaffDocCategory] ?? d.category;
       // rule-policy: technical staff-docs-table 2026-12-22 owner (STAFF-DOCS-TABLE): a file of a type outside the checklist is still listed; display only.
-      return { key: d.id, label, file: d.filename, date: d.createdAt, expiry: d.expiryDate, doc: d, badge: <Badge tone={REVIEW_TONE[d.status]}>{REVIEW_LABEL[d.status]}</Badge>, open: () => void view(`${label}: ${d.filename}`, d.storagePath, d.mimeType) };
+      return { key: d.id, label: d.title || label, type: d.title ? label : undefined, file: d.filename, date: d.createdAt, expiry: d.expiryDate, doc: d, badge: <Badge tone={REVIEW_TONE[d.status]}>{REVIEW_LABEL[d.status]}</Badge>, open: () => void view(`${label}: ${d.filename}`, d.storagePath, d.mimeType) };
     }),
     ...detail.offers.filter((o) => !o.withdrawnAt).flatMap((o): DocLine[] => [
       { key: `${o.id}-sent`, label: "Offer and contract", file: o.filename, date: o.sentAt ?? o.uploadedAt, badge: <Badge tone={o.signedAt ? "success" : "secondary"}>{o.signedAt ? "Signed" : o.sentAt ? "Waiting for signature" : "Not sent"}</Badge>, open: () => void view(`Offer: ${o.filename}`, o.storagePath, "application/pdf") },
@@ -359,7 +377,8 @@ function StaffOnboardingDetailScreen() {
   const target = action ? EMPLOYEE_ACTION_TARGET[action] : null;
 
   // EMPLOYEE-PAGE-LAYOUT (2026-11-24, owner): same layout as the business page: back link, header, summary strip, tabs (?tab=).
-  const tab = (["details", "documents", "offer", "signing", "messages", "emails"] as const).find((t) => t === params.get("tab")) ?? "details";
+  // rule-policy: technical staff-doc-rename 2026-12-22 owner (STAFF-DOC-RENAME): display; the database enforces the rule; no configurable value.
+  const tab = (["details", "documents", "offer", "hours", "signing", "messages", "emails"] as const).find((t) => t === params.get("tab")) ?? "details";
   const goTab = (next: string) => {
     const nextParams = new URLSearchParams(params);
     if (next === "details") nextParams.delete("tab"); else nextParams.set("tab", next);
@@ -369,6 +388,9 @@ function StaffOnboardingDetailScreen() {
     { id: "details", label: "Details" },
     { id: "documents", label: "Documents", count: detail.documents.length },
     { id: "offer", label: "Offer and pay" },
+    // TRAINER-PAY-INVOICES (owner 2026-12-22): a trainer's delivered hours per pay period, with their invoices.
+    // rule-policy: technical staff-doc-rename 2026-12-22 owner (STAFF-DOC-RENAME): display; the database enforces the rule; no configurable value.
+    ...((activeRole ?? application.requested_role) === "trainer" ? [{ id: "hours", label: "Hours and invoices" }] : []),
     { id: "signing", label: "Signing" },
     { id: "messages", label: "Messages" },
     { id: "emails", label: "Emails and history", count: detail.emails.length },
@@ -534,7 +556,7 @@ function StaffOnboardingDetailScreen() {
                   <div className="flex items-center gap-3 px-3 py-2.5">
                     <i className={`${l.file ? "ri-file-text-line text-primary-700" : "ri-file-forbid-line text-foreground-400"} text-lg`} aria-hidden="true" />
                     <div className="min-w-0 flex-1">
-                      <p className={`text-sm font-medium ${l.muted ? "text-foreground-500" : "text-foreground-950"}`}>{l.label}</p>
+                      <p className={`text-sm font-medium ${l.muted ? "text-foreground-500" : "text-foreground-950"}`}>{l.label}{l.type ? <span className="ml-1.5 text-xs font-normal text-foreground-500">{l.type}</span> : null}</p>
                       {l.file ? <p className="truncate text-xs text-foreground-500" title={l.file}>{l.file}</p> : null}
                       {/* // rule-policy: technical staff-docs-table 2026-12-22 owner (STAFF-DOCS-TABLE): the stored upload date and expiry, display only. */}
                       {l.date || l.expiry || l.note ? <p className="flex flex-wrap gap-x-3 text-xs text-foreground-500">{l.date ? <span>{fmtDate(l.date)}</span> : null}<Expiry date={l.expiry ?? null} />{l.note ? <span className="text-primary-900">{l.note}</span> : null}</p> : null}
@@ -547,6 +569,7 @@ function StaffOnboardingDetailScreen() {
                     </div>
                   </div>
                   {expanded && d ? <div className="space-y-2 px-3 pb-3">
+                    <RenameDoc doc={d} onSaved={async () => { await load(); }} onError={setError} />
                     <ExtractedDetails doc={d} held={held?.held} />
                     {/* // rule-policy: technical staff-docs-table 2026-12-22 owner (STAFF-DOCS-TABLE): Reject as before (reviewable stage, not already rejected), now inside the row's details. */}
                     {canReview && d.status !== "rejected" ? <Button size="sm" variant="outline" onClick={() => { setRejecting(d); setDocNote(""); setEmailReject(true); setDialogError(""); }} disabled={docBusy === d.id} data-testid={`staff-doc-reject-${d.id}`}>Reject and ask again</Button> : null}
@@ -623,6 +646,8 @@ function StaffOnboardingDetailScreen() {
         </div></Card>
       </>) : null}
 
+      {/* // rule-policy: technical staff-doc-rename 2026-12-22 owner (STAFF-DOC-RENAME): display; the database enforces the rule; no configurable value. */}
+      {tab === "hours" ? <TrainerPayInvoices profileId={profile.id} /> : null}
       {tab === "signing" ? <SubjectSigningPanel type="employee" id={profile.id} name={name} /> : null}
       {tab === "messages" ? <EmployeeMessages profileId={profile.id} /> : null}
 

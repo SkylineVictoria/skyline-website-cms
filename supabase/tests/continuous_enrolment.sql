@@ -3817,6 +3817,77 @@ begin
   and not has_function_privilege('anon', 'public.trainer_week_signoff(uuid, date, text)', 'execute'));
 exception when others then perform pg_temp.chk('trainer-billable-split', 'scenario ran', false, sqlerrm);
 end $tbs$;
+
+-- TRAINER-PAY-INVOICES (owner 2026-12-22): hours per pay period, invoices attached per period, green when the hours match.
+do $tpi$
+declare v_c text := 'zz-ce-tpi-course'; v_u text := 'zz-ce-tpi-unit'; v_tr uuid; v_i uuid; v_b uuid; d record;
+  v_m date := (date_trunc('month', public.course_intake_today()) - interval '1 month')::date; v_mon date; v_next date := (date_trunc('month', public.course_intake_today()) + interval '1 month')::date;
+  t text; r jsonb; p jsonb; inv jsonb;
+begin
+ perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000e1', 'role', 'authenticated')::text, true);
+ perform set_config('axcelerate.importing', '', true);
+ v_mon := date_trunc('week', v_m + 7)::date;
+ insert into public.cms_courses(id, slug, delivery_mode_identifier, predominant_delivery_mode) values (v_c, v_c, 'YNN', 'I');
+ insert into public.cms_course_units(id, course_id, code, name, slit_hours, field_of_education_code, vet_flag) values (v_u, v_c, 'ZZTPI', 'TPI unit', 80, '080301', true);
+ insert into hr.staff_profiles(first_name, last_name, email, status) values ('ZZ', 'TPI Trainer', 'zz.tpi.tr@example.test', 'active') returning id into v_tr;
+ insert into hr.staff_roles(profile_id, role, granted_by) values (v_tr, 'trainer', 'ce000000-0000-0000-0000-0000000000e1');
+ insert into public.course_intakes(course_id, start_date, study_load) values (v_c, v_mon, 'coe') returning id into v_i;
+ insert into public.intake_batches(intake_id, code, name, course_id, cohort_type, calendar, status, start_date)
+  values (v_i, 'ZZTPI1', 'ZZ TPI one', v_c, 'catch_up', 'coe', 'planned', v_mon) returning id into v_b;
+ insert into public.course_trainers(course_id, staff_id, status, source) values (v_c, v_tr, 'confirmed', 'manual');
+ perform public.trainer_week_limits_set(v_tr, 30, 20, 10);
+ for d in select g::int n from generate_series(0, 4) g loop
+  insert into public.class_sessions(session_date, start_time, end_time, session_type, unit_id, status, intake_id, batch_id, trainer_id, resources_manual)
+   values (v_mon + d.n, '09:00', '14:00', 'theory', v_u, 'scheduled', v_i, v_b, v_tr, true);
+ end loop;
+ r := public.hr_trainer_pay_periods(v_tr, 3);
+ select x into p from jsonb_array_elements(r->'periods') x where (x->>'start')::date = v_m;
+ perform pg_temp.chk('trainer-pay-invoices', 'no pay schedule: calendar months, newest first; last month 25 h delivered = 20 billable + 5 non-billable, no invoice yet',
+  r->'schedule' = 'null'::jsonb and jsonb_array_length(r->'periods') = 3 and (r->'periods'->0->>'current')::boolean
+  and (p->>'hours')::numeric = 25 and (p->>'billable')::numeric = 20 and (p->>'nonBillable')::numeric = 5 and p->>'match' = 'no_invoice' and (r->>'canAttach')::boolean, left(r::text, 800));
+ begin perform public.hr_trainer_invoice_attach(v_tr, v_next, v_next + 27, v_tr::text || '/invoices/a.pdf', 'a.pdf', 10, 20, 'read'); t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
+ perform pg_temp.chk('trainer-pay-invoices', 'an invoice cannot be attached to a period that has not started', t like 'refused: An invoice can only be attached to a pay period that has started%', t);
+ begin perform public.hr_trainer_invoice_attach(v_tr, v_m, (v_m + interval '1 month - 1 day')::date, 'someone-else/invoices/a.pdf', 'a.pdf', 10, 20, 'read'); t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
+ perform pg_temp.chk('trainer-pay-invoices', 'the file must be in the trainer''s own folder', t like 'refused: The invoice file is not in this person''s folder%', t);
+ begin perform public.hr_trainer_invoice_attach(v_tr, v_m, (v_m + interval '1 month - 1 day')::date, v_tr::text || '/invoices/a.pdf', 'a.pdf', 10, -1, 'typed'); t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
+ perform pg_temp.chk('trainer-pay-invoices', 'negative invoice hours are refused', t like 'refused: Hours on the invoice must be between 0 and 2000%', t);
+ inv := public.hr_trainer_invoice_attach(v_tr, v_m, (v_m + interval '1 month - 1 day')::date, v_tr::text || '/invoices/a.pdf', 'Invoice 101.pdf', 1000, 20, 'read', 'INV-101', 1000);
+ select x into p from jsonb_array_elements(public.hr_trainer_pay_periods(v_tr, 3)->'periods') x where (x->>'start')::date = v_m;
+ perform pg_temp.chk('trainer-pay-invoices', 'an invoice read as 20 h matches 20 billable hours: green; the attach is logged',
+  p->>'match' = 'match' and p->'invoice'->>'hoursSource' = 'read' and p->'invoice'->>'number' = 'INV-101'
+  and exists (select 1 from public.lms_audit_log where action = 'trainer_invoice_attached' and entity_id = v_tr::text), p::text);
+ inv := public.hr_trainer_invoice_attach(v_tr, v_m, (v_m + interval '1 month - 1 day')::date, v_tr::text || '/invoices/b.pdf', 'Invoice 102.pdf', 1000, 18, 'typed');
+ select x into p from jsonb_array_elements(public.hr_trainer_pay_periods(v_tr, 3)->'periods') x where (x->>'start')::date = v_m;
+ perform pg_temp.chk('trainer-pay-invoices', 'a new invoice replaces the current one (the old one kept); 18 h against 20 billable does not match',
+  p->>'match' = 'mismatch' and (p->>'older')::int = 1 and p->'invoice'->>'filename' = 'Invoice 102.pdf'
+  and (select count(*) from hr.trainer_invoices where profile_id = v_tr) = 2
+  and exists (select 1 from public.lms_audit_log where action = 'trainer_invoice_replaced' and entity_id = v_tr::text), p::text);
+ inv := public.hr_trainer_invoice_hours_set((inv->>'id')::uuid, 20);
+ select x into p from jsonb_array_elements(public.hr_trainer_pay_periods(v_tr, 3)->'periods') x where (x->>'start')::date = v_m;
+ perform pg_temp.chk('trainer-pay-invoices', 'correcting the invoice hours to 20 turns it green; logged with the old hours',
+  p->>'match' = 'match' and p->'invoice'->>'hoursSource' = 'typed' and p->'invoice'->>'hoursChangedBy' is not null
+  and exists (select 1 from public.lms_audit_log where action = 'trainer_invoice_hours' and entity_id = v_tr::text and (before->>'hours')::numeric = 18), p::text);
+ perform pg_temp.chk('trainer-pay-invoices', 'privileges: the table is closed to signed-in users; the actions are not open to anon',
+  not has_table_privilege('authenticated', 'hr.trainer_invoices', 'select')
+  and not has_function_privilege('anon', 'public.hr_trainer_pay_periods(uuid, integer)', 'execute')
+  and not has_function_privilege('anon', 'public.hr_trainer_invoice_attach(uuid, date, date, text, text, bigint, numeric, text, text, numeric)', 'execute')
+  and not has_function_privilege('authenticated', 'hr.trainer_period_hours(uuid, date, date)', 'execute'));
+-- TRAINER-PAY-SCHEDULE: fortnightly / monthly from the offer's pay details, switchable; one entry per pay period.
+ begin perform public.hr_trainer_pay_schedule_set(v_tr, (select id from hr.pay_schedules where frequency = 'monthly' and is_active limit 1)); t := 'accepted'; exception when others then t := 'refused: ' || sqlerrm; end;
+ perform pg_temp.chk('trainer-pay-schedule', 'no pay details yet: the schedule cannot be chosen', t like 'refused: Add the pay details first%', t);
+ insert into hr.employment(profile_id) values (v_tr);
+ insert into hr.employee_pay(profile_id, pay_schedule_id, pay_basis, rate) values (v_tr, (select id from hr.pay_schedules where frequency = 'monthly' and is_active limit 1), 'hourly', 50);
+ r := public.hr_trainer_pay_periods(v_tr, 6);
+ perform pg_temp.chk('trainer-pay-schedule', 'the offer''s monthly schedule lists its own pay periods (one entry each) and offers both schedules to choose from',
+  r->'schedule'->>'frequency' = 'monthly' and (r->>'hasPayDetails')::boolean and jsonb_array_length(r->'schedules') >= 2
+  and jsonb_array_length(r->'periods') >= 1 and not exists (select 1 from jsonb_array_elements(r->'periods') x where x->>'periodId' is null), left(r::text, 600));
+ r := public.hr_trainer_pay_schedule_set(v_tr, (select id from hr.pay_schedules where frequency = 'fortnightly' and is_active limit 1));
+ r := public.hr_trainer_pay_periods(v_tr, 6);
+ perform pg_temp.chk('trainer-pay-schedule', 'switched to fortnightly: two-week entries, the change logged',
+  r->'schedule'->>'frequency' = 'fortnightly' and jsonb_array_length(r->'periods') >= 2
+  and not exists (select 1 from jsonb_array_elements(r->'periods') x where (x->>'end')::date - (x->>'start')::date <> 13)
+  and exists (select 1 from public.lms_audit_log where action = 'trainer_pay_schedule' and entity_id = v_tr::text), left(r::text, 600));
+end $tpi$;
 -- ROOM-SEATS (owner 2026-12-09, 20261209411000): a room is made active only with its seats.
 do $rs$ declare v_r uuid; t text; v_l uuid := (select location_id from public.classrooms where location_id is not null limit 1); begin
  perform set_config('axcelerate.importing', '', true);

@@ -5587,3 +5587,16 @@ test("testing mode: the send check fails open while testing mode is off, closed 
     assert.equal(await tm.sendAllowed("email", "x@gmail.com", "t", null, null, fetchOf(() => reply(200, { allowed: false, enabled: true })), () => ""), true, "outside an Edge Function: no check");
   } finally { console.error = quiet; tm.resetTestingModeMemory(null); }
 });
+
+test("TRAINER-PAY-INVOICES: hours, invoice number and total are read from an invoice's text", async () => {
+  const inv = await load.import<typeof import("../src/lib/invoiceHours.ts")>("../src/lib/invoiceHours.ts");
+  const stated = inv.readInvoiceText(["TAX INVOICE", "Invoice No: INV-0042", "Training delivery December", "Total hours: 20", "Rate $50/hr", "Total due $1,000.00"]);
+  assert.deepEqual([stated.hours, stated.number, stated.amount], [20, "INV-0042", 1000], "a stated total of hours, the number and the amount");
+  const items = inv.readInvoiceText(["Invoice # 77", "Mon 1 Dec class 5 hrs", "Tue 2 Dec class 5.5 hours", "Wed 3 Dec class 4 hrs at $50 per hr", "Total amount due AUD 727.50"]);
+  assert.equal(items.hours, 14.5, "line items are added up; a rate is not counted as hours");
+  assert.equal(items.amount, 727.5);
+  const rate = inv.readInvoiceText(["Hourly rate $50/hr", "Amount $1,000.00"]);
+  assert.equal(rate.hours, null, "a rate alone is not hours");
+  const none = inv.readInvoiceText(["Thank you for your business"]);
+  assert.equal(none.hours, null, "nothing found: staff type the hours");
+});

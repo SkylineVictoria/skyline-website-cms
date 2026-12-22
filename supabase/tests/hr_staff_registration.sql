@@ -4,7 +4,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- Staff enrolment v2 (hr schema): phone normalisation, public apply, token links (hash only, expiry, replace, revoke, read-only
 -- after submit), documents and review, re-upload, offer and signature, activation (new login or existing login), My HR,
 -- rejection, retention, email outbox, privileges and the status log. Fixtures only; rolled back. Run: npx supabase test db
-select plan(729);
+select plan(736);
 
 -- ---------------------------------------------------------------- phone normalisation (same vectors as scripts/test-staff-registration.ts)
 select is(hr.phone_e164('+61 412 345 678'), '+61412345678', 'e164 with spaces');
@@ -231,6 +231,11 @@ select lives_ok($$select public.hr_svc_document_add(pg_temp.h('tok-3'), 'English
 select lives_ok($$select public.hr_svc_document_add(pg_temp.h('tok-3'), 'Academic', pg_temp.v('a1') || '/academic/a1.pdf', 'a1.pdf', 'application/pdf', 10)$$, 'academic 1');
 select lives_ok($$select public.hr_svc_document_add(pg_temp.h('tok-3'), 'Academic', pg_temp.v('a1') || '/academic/a2.pdf', 'a2.pdf', 'application/pdf', 10)$$, 'academic 2');
 select is((select count(*)::int from hr.staff_documents where profile_id = pg_temp.v('a1') and category = 'Academic' and is_current), 2, 'academic results keep several files');
+-- STAFF-OTHER-MANY (2026-12-22): several Other documents (trainer matrix, resume, certificates) stay current together.
+select pg_temp.obj(pg_temp.v('a1') || '/other/o1.pdf'), pg_temp.obj(pg_temp.v('a1') || '/other/o2.pdf');
+select lives_ok($$select public.hr_svc_document_add(pg_temp.h('tok-3'), 'Other', pg_temp.v('a1') || '/other/o1.pdf', 'matrix.pdf', 'application/pdf', 10)$$, 'STAFF-OTHER-MANY: a first Other document');
+select lives_ok($$select public.hr_svc_document_add(pg_temp.h('tok-3'), 'Other', pg_temp.v('a1') || '/other/o2.pdf', 'resume.pdf', 'application/pdf', 10)$$, 'STAFF-OTHER-MANY: a second Other document is kept too');
+select is((select count(*)::int from hr.staff_documents where profile_id = pg_temp.v('a1') and category = 'Other' and is_current), 2, 'STAFF-OTHER-MANY: both Other documents are current');
 select is(public.hr_svc_document_remove(pg_temp.h('tok-3'), (select id from hr.staff_documents where storage_path = pg_temp.v('a1') || '/academic/a2.pdf'))->>'removedPath', pg_temp.v('a1') || '/academic/a2.pdf', 'removing returns the path for deletion');
 select lives_ok($$select public.hr_svc_document_add(pg_temp.h('tok-3'), 'Health Insurance', pg_temp.v('a1') || '/health-insurance/h.pdf', 'h.pdf', 'application/pdf', 10, current_date + 300)$$, 'health insurance');
 select is(public.hr_svc_document_for_extraction(pg_temp.h('tok-3'), (select id from hr.staff_documents where storage_path = pg_temp.v('a1') || '/passport/p2.pdf'))->>'category', 'Passport', 'the link holder''s document is offered for reading');
@@ -1400,6 +1405,12 @@ select is((select h->>'title' from jsonb_array_elements(public.staff_held_qualif
 select is(public.staff_tga_refresh(pg_temp.v('tm'))->>'pending', '0', 'TRAINER-QUALS-TGA: nothing waits once every code is answered');
 set local request.jwt.claim.sub = 'a0000000-0000-0000-0000-000000000006';
 select throws_ok($$select public.staff_tga_refresh(pg_temp.v('tm'))$$, '42501', null, 'TRAINER-QUALS-TGA: only Admins and RTO Managers refresh the lookups');
+-- STAFF-DOC-RENAME (2026-12-22): an Admin names a document; others cannot.
+select throws_ok($$select public.hr_admin_staff_doc_rename((select id from hr.staff_documents where profile_id = pg_temp.v('tm') and category = 'Other'), 'Trainer matrix')$$, '42501', null, 'STAFF-DOC-RENAME: only an Admin renames a staff document');
+set local request.jwt.claim.sub = 'a0000000-0000-0000-0000-000000000004';
+select is(public.hr_admin_staff_doc_rename((select id from hr.staff_documents where profile_id = pg_temp.v('tm') and category = 'Other'), '  Trainer matrix ')->>'title', 'Trainer matrix', 'STAFF-DOC-RENAME: the Admin''s name is kept (trimmed) and shown with the document');
+select is(public.hr_admin_staff_doc_rename((select id from hr.staff_documents where profile_id = pg_temp.v('tm') and category = 'Other'), '')->>'title', null, 'STAFF-DOC-RENAME: an empty name goes back to the document type');
+select throws_ok($$select public.hr_admin_staff_doc_rename((select id from hr.staff_documents where profile_id = pg_temp.v('tm') and category = 'Other'), repeat('x', 121))$$, '23514', null, 'STAFF-DOC-RENAME: at most 120 characters');
 reset role;
 
 select * from finish();

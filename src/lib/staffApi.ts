@@ -22,6 +22,8 @@ export interface StaffDocument {
   id: string; category: string; filename: string; mimeType: string; fileSize: number; storagePath: string;
   extractionStatus: "pending" | "processing" | "done" | "no_fields" | "failed" | "unavailable"; extracted: Record<string, string>; extractionError?: string | null;
   createdAt: string; expiryDate: string | null; status: StaffDocReview; reviewNote: string; reviewedAt: string | null;
+  /** STAFF-DOC-RENAME: the name staff gave it (null = its type). */
+  title?: string | null;
 }
 /** hr.staff_doc_summary: required document types, how many have a file, how many are fully approved, any expiring within 30 days. */
 export interface StaffDocSummary { required: number; uploaded: number; approved: number; rejected: number; expiringSoon: boolean; nextExpiry: string | null }
@@ -384,4 +386,66 @@ export async function staffSignedUrl(path: string): Promise<string> {
   const { data, error } = await supabase.storage.from(SIGNED_BUCKET).createSignedUrl(path, 120);
   if (error || !data?.signedUrl) throw new Error("The document could not be opened.");
   return data.signedUrl;
+}
+
+/* ------------------------------------------------------------------ TRAINER-PAY-INVOICES (owner 2026-12-22) */
+
+export interface TrainerInvoice { id: string; path: string; filename: string; size: number; number: string | null; hours: number | null; amount: number | null;
+  // rule-policy: technical trainer-pay-invoices 2026-12-22 owner (TRAINER-PAY-INVOICES): client call; the database enforces the rule; no configurable value.
+  hoursSource: "read" | "typed" | "none"; uploadedAt: string; uploadedBy: string | null; hoursChangedBy: string | null; hoursChangedAt: string | null }
+// rule-policy: technical trainer-pay-invoices 2026-12-22 owner (TRAINER-PAY-INVOICES): client call; the database enforces the rule; no configurable value.
+export type InvoiceMatch = "match" | "mismatch" | "no_hours" | "no_invoice";
+export interface TrainerPayPeriod { periodId: string | null; start: string; end: string; payDate: string | null; current: boolean;
+  hours: number; billable: number; nonBillable: number; classes: number; invoice: TrainerInvoice | null; older: number; match: InvoiceMatch }
+export interface PaySchedule { id: string; name: string; frequency: string }
+export interface TrainerPayPeriods { schedule: PaySchedule | null; canAttach: boolean; hasPayDetails: boolean; schedules: PaySchedule[]; periods: TrainerPayPeriod[] }
+
+/** TRAINER-PAY-SCHEDULE: switch the trainer between the pay schedules (fortnightly / monthly); set first with the offer's pay details. */
+export async function setTrainerPaySchedule(profileId: string, scheduleId: string): Promise<PaySchedule> {
+  // rule-policy: technical trainer-pay-invoices 2026-12-22 owner (TRAINER-PAY-INVOICES): client call; the database enforces the rule; no configurable value.
+  const { data, error } = await supabase.rpc("hr_trainer_pay_schedule_set", { p_profile: profileId, p_schedule: scheduleId });
+  // rule-policy: technical trainer-pay-invoices 2026-12-22 owner (TRAINER-PAY-INVOICES): client call; the database enforces the rule; no configurable value.
+  if (error) fail(error, "The pay schedule could not be changed.");
+  return data as PaySchedule;
+}
+
+/** STAFF-DOC-RENAME: an Admin's own name for a staff document (empty = shown by its type). */
+export async function renameStaffDocument(documentId: string, title: string): Promise<void> {
+  // rule-policy: technical trainer-pay-invoices 2026-12-22 owner (TRAINER-PAY-INVOICES): client call; the database enforces the rule; no configurable value.
+  const { error } = await supabase.rpc("hr_admin_staff_doc_rename", { p_doc: documentId, p_title: title });
+  if (error) fail(error, "The document could not be renamed.");
+}
+
+/** Delivered hours per pay period (billable / non-billable) with the invoice attached to each. */
+export async function trainerPayPeriods(profileId: string, count = 12): Promise<TrainerPayPeriods> {
+  const { data, error } = await supabase.rpc("hr_trainer_pay_periods", { p_profile: profileId, p_count: count });
+  // rule-policy: technical trainer-pay-invoices 2026-12-22 owner (TRAINER-PAY-INVOICES): client call; the database enforces the rule; no configurable value.
+  if (error) fail(error, "The hours could not be loaded.");
+  const r = data as TrainerPayPeriods;
+  const n = (v: unknown) => Number(v ?? 0);
+  return { ...r, periods: (r.periods ?? []).map((p) => ({ ...p, hours: n(p.hours), billable: n(p.billable), nonBillable: n(p.nonBillable),
+    invoice: p.invoice ? { ...p.invoice, hours: p.invoice.hours === null ? null : n(p.invoice.hours), amount: p.invoice.amount === null ? null : n(p.invoice.amount) } : null })) };
+}
+
+/** Uploads the invoice file for a pay period and records it with the hours read (or typed). Replaces the period's current invoice. */
+export async function attachTrainerInvoice(profileId: string, period: { start: string; end: string }, file: File,
+  // rule-policy: technical trainer-pay-invoices 2026-12-22 owner (TRAINER-PAY-INVOICES): client call; the database enforces the rule; no configurable value.
+  read: { hours: number | null; source: "read" | "typed"; number: string | null; amount: number | null }): Promise<TrainerInvoice> {
+  if (file.size > 15 * 1024 * 1024) throw new Error("The file is larger than 15 MB.");
+  const safe = file.name.replace(/[^A-Za-z0-9._-]+/g, "_").slice(-80) || "invoice.pdf";
+  const path = `${profileId}/invoices/${period.start}-${crypto.randomUUID()}-${safe}`;
+  const up = await supabase.storage.from(SIGNED_BUCKET).upload(path, file, { contentType: file.type || undefined, upsert: false });
+  if (up.error) throw new Error(up.error.message || "The invoice could not be uploaded.");
+  const { data, error } = await supabase.rpc("hr_trainer_invoice_attach", { p_profile: profileId, p_start: period.start, p_end: period.end, p_path: path,
+    p_filename: file.name, p_size: file.size, p_hours: read.hours, p_hours_source: read.source, p_number: read.number, p_amount: read.amount });
+  if (error) fail(error, "The invoice could not be saved.");
+  return data as TrainerInvoice;
+}
+
+export async function setTrainerInvoiceHours(invoiceId: string, hours: number): Promise<TrainerInvoice> {
+  // rule-policy: technical trainer-pay-invoices 2026-12-22 owner (TRAINER-PAY-INVOICES): client call; the database enforces the rule; no configurable value.
+  const { data, error } = await supabase.rpc("hr_trainer_invoice_hours_set", { p_invoice: invoiceId, p_hours: hours });
+  // rule-policy: technical trainer-pay-invoices 2026-12-22 owner (TRAINER-PAY-INVOICES): client call; the database enforces the rule; no configurable value.
+  if (error) fail(error, "The hours could not be saved.");
+  return data as TrainerInvoice;
 }

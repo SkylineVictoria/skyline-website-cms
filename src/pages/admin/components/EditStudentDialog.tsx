@@ -10,6 +10,7 @@ import { validateEmail } from "@/pages/agency/lib/userValidation";
 import EmailField from "@/components/identity/EmailField";
 import { isEmailTakenError } from "@/lib/identity/email";
 import { phoneProblem } from "../../../../supabase/functions/_shared/validation/phone";
+import { supabase } from "@/pages/admin/lib/supabase";
 
 /** Edit a student's details: name, email, mobile, date of birth, passport, nationality and agent. */
 export default function EditStudentDialog({ student, onClose, onSaved }: { student: StudentRow | null; onClose: () => void; onSaved: () => void }) {
@@ -27,6 +28,9 @@ export default function EditStudentDialog({ student, onClose, onSaved }: { stude
   const [error, setError] = useState("");
   const [emailError, setEmailError] = useState<unknown>(null);
   const [emailBlocking, setEmailBlocking] = useState(false);
+  // OVERSEAS-STUDENT-SUPPORT (owner 2026-12-23): who to contact in an emergency (National Code Std 3.5.2).
+  const [emergency, setEmergency] = useState({ name: "", relationship: "", phone: "" });
+  const [savedEmergency, setSavedEmergency] = useState({ name: "", relationship: "", phone: "" });
 
   useEffect(() => {
     setEmailError(null);
@@ -40,6 +44,14 @@ export default function EditStudentDialog({ student, onClose, onSaved }: { stude
     setAgentId(student.agentId ?? "");
     setError("");
     let active = true;
+    setEmergency({ name: "", relationship: "", phone: "" }); setSavedEmergency({ name: "", relationship: "", phone: "" });
+    void supabase.from("enrollment_students").select("emergency_contact_name,emergency_contact_relationship,emergency_contact_phone").eq("id", student.id).maybeSingle()
+      .then(({ data }) => {
+        if (!active || !data) return;
+        const row = data as Record<string, string | null>;
+        const e = { name: row.emergency_contact_name ?? "", relationship: row.emergency_contact_relationship ?? "", phone: row.emergency_contact_phone ?? "" };
+        setEmergency(e); setSavedEmergency(e);
+      });
     void listAgentsOfBusiness(student.businessId).then((list) => { if (active) setAgents(list); }).catch(() => { if (active) setAgents([]); });
     return () => { active = false; };
   }, [student]);
@@ -55,12 +67,19 @@ export default function EditStudentDialog({ student, onClose, onSaved }: { stude
     if (mobileShown && !mobile.trim()) { setError("Enter the student's mobile number."); return; }
     const mobileError = mobileShown && mobile.trim() && mobile.trim() !== (student?.phone ?? "").trim() ? phoneProblem(mobile, "mobile") : "";
     if (mobileError) { setError(mobileError); return; }
+    const em = { name: emergency.name.trim(), relationship: emergency.relationship.trim(), phone: emergency.phone.trim() };
+    // rule-policy: regulatory overseas-student-support 2026-12-23 owner (OVERSEAS-STUDENT-SUPPORT): an emergency contact is a name with a phone (National Code Std 3.5.2, https://www.legislation.gov.au/F2017L01182/latest/text); no configurable value.
+    if (!!em.name !== !!em.phone) { setError("Enter both the emergency contact's name and phone (or clear both)."); return; }
     setBusy(true);
     try {
       await updateStudent(student.id, {
         fullName: fullName.trim(), email: cleanEmail, mobile: mobile.trim(), dateOfBirth, passportNumber: passportNumber.trim(),
         nationality: nationality.trim(), agentId: agentId || null,
       });
+      if (em.name !== savedEmergency.name || em.relationship !== savedEmergency.relationship || em.phone !== savedEmergency.phone) {
+        const { error: ee } = await supabase.rpc("student_emergency_contact_save", { p_student: student.id, p_name: em.name, p_relationship: em.relationship, p_phone: em.phone });
+        if (ee) throw new Error(ee.message);
+      }
       // 2026-11-21: a new email reaches everything still pending (applications, offer letters, signing links, queued emails) in the
       // database; a student with a portal login also gets the Supabase change-email flow (confirmation to the new address, notice to the old).
       const emailChanged = cleanEmail !== (student.email ?? "").trim().toLowerCase();
@@ -118,6 +137,16 @@ export default function EditStudentDialog({ student, onClose, onSaved }: { stude
             {agents.filter((a) => a.status === "Active" || a.id === agentId).map((a) => <option key={a.id} value={a.id}>{a.name}{a.status !== "Active" ? ` (${a.status})` : ""}</option>)}
           </Select>
         </Field>
+        <div className="sm:col-span-2 rounded-md border border-background-200 p-3" data-testid="emergency-contact">
+          <p className="mb-2 text-label font-medium text-foreground-800">Emergency contact <span className="font-normal text-foreground-500">(needed for overseas students)</span></p>
+          <div className="grid gap-3 sm:grid-cols-3">
+            {/* // rule-policy: regulatory overseas-student-support 2026-12-23 owner (OVERSEAS-STUDENT-SUPPORT): National Code Std 3.5.2 / 6.5 / 6.8; source https://www.legislation.gov.au/F2017L01182/latest/text; no configurable value. */}
+            <Field label="Name"><TextInput value={emergency.name} maxLength={120} onChange={(e) => setEmergency({ ...emergency, name: e.target.value })} /></Field>
+            <Field label="Relationship"><TextInput value={emergency.relationship} maxLength={60} placeholder="Mother" onChange={(e) => setEmergency({ ...emergency, relationship: e.target.value })} /></Field>
+            {/* // rule-policy: regulatory overseas-student-support 2026-12-23 owner (OVERSEAS-STUDENT-SUPPORT): National Code Std 3.5.2 / 6.5 / 6.8; source https://www.legislation.gov.au/F2017L01182/latest/text; no configurable value. */}
+            <Field label="Phone"><TextInput value={emergency.phone} maxLength={24} placeholder="+91 98765 43210" onChange={(e) => setEmergency({ ...emergency, phone: e.target.value })} /></Field>
+          </div>
+        </div>
         {error ? <p role="alert" className="sm:col-span-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p> : null}
       </div>
     </Modal>

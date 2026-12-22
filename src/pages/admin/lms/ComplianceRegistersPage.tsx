@@ -10,7 +10,7 @@ import Drawer from "@/components/ui/Drawer";
 import DatePicker from "@/components/ui/DatePicker";
 import { melDay } from "@/lib/annualReports";
 
-type Kind = "complaint" | "appeal" | "transfer_release" | "intervention" | "provider_notice" | "data_breach" | "privacy_request";
+type Kind = "complaint" | "appeal" | "transfer_release" | "intervention" | "provider_notice" | "data_breach" | "privacy_request" | "critical_incident";
 interface Case {
   id: string; kind: Kind; student_id: string | null; summary: string; opened_on: string; due_on: string | null; status: string;
   decided_on: string | null; outcome: string | null; outcome_note: string | null; appeal_until: string | null;
@@ -25,6 +25,8 @@ const KINDS: { id: Kind; label: string; one: string; outcomes: [string, string][
   { id: "transfer_release", label: "Transfer releases", one: "transfer-release request", outcomes: [["release_granted", "Release granted"], ["release_refused", "Release refused"], ["withdrawn", "Withdrawn"]] },
   { id: "intervention", label: "Interventions", one: "intervention", outcomes: [["resolved", "Back on track"], ["reported", "Reported in PRISMS"], ["not_reported", "Not reported"]] },
   { id: "provider_notice", label: "Provider notices", one: "suspension / cancellation notice", outcomes: [["reported", "Took effect, reported"], ["not_reported", "Not proceeded"], ["withdrawn", "Withdrawn"]] },
+  // rule-policy: regulatory overseas-student-support 2026-12-23 owner (OVERSEAS-STUDENT-SUPPORT): critical incidents and the action taken are kept on record (National Code Std 6.8, https://www.legislation.gov.au/F2017L01182/latest/text); no configurable value.
+  { id: "critical_incident", label: "Critical incidents", one: "critical incident", outcomes: [["resolved", "Resolved: action taken written below"]] },
   // rule-policy: technical privacy-registers 2026-12-22 owner (PRIVACY-REGISTERS): register labels and display; no configurable value.
   { id: "data_breach", label: "Data breaches", one: "suspected data breach", outcomes: [["breach_notified", "Notifiable: OAIC and the people affected told"], ["breach_not_eligible", "Assessed: not notifiable"]] },
   { id: "privacy_request", label: "Privacy requests", one: "privacy request", outcomes: [["request_met", "Access given or details corrected"], ["request_refused", "Refused, with written reasons"], ["withdrawn", "Withdrawn"]] },

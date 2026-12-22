@@ -5,6 +5,15 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 
+## 2026-12-23 OVERSEAS-STUDENT-SUPPORT (migration 20261223020000 + frontend)
+- Owner: "go ahead build the 3 database items". National Code 2018 (compilation F2026C01096):
+  - Std 3.5.2 emergency contact: enrollment_students.emergency_contact_name / _relationship / _phone (name and phone together, phone digits), saved by staff with student_emergency_contact_save; Edit details on the student has the three boxes.
+  - Std 6.8 critical incidents: compliance_cases kind critical_incident (Complaints and notices › Critical incidents), action due in 2 working days, closed only as Resolved with the action written (10+ characters); cases are never deleted.
+  - Std 6.5 student contact officer: cms_settings.student_contact_officer_name / _email / _phone (a name needs an email or phone), Settings › AVETMISS / NCVER.
+  - Compliance check: emergency contact, critical incidents and contact officer are now checked (were "to build").
+- Lab replay NOT RUN (no Docker in this cloud container). Hosted rolled-back probe 11/11 passed (staff-only save, constraints, incident due date and closing rules, complaint due unchanged, contact officer check, guard gaps 0); nothing left behind.
+- AVETMISS impact: none (no NAT column; guard gaps 0 in the probe).
+- Rules added: OVERSEAS-STUDENT-SUPPORT (3 fixedRules.ts entries).
 ## 2026-12-22 CERT-SHARE-FIX (frontend)
 - Found while testing the release ("Test all and check everything"): /shared without a token stayed on "Opening…" (now says the link does not work); a PIN pasted with a space lost its last number (now keeps all six); on a phone the document's text gets the full width. rules-register: none (display fixes)
 

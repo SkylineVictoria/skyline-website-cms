@@ -60,7 +60,7 @@ export default function ComplianceCheckPage() {
       const adult = `${year - 18}${today.slice(4)}`;
       const under18Coe = ids.length ? await count(supabase.from("enrollment_students").select("id", { count: "exact", head: true }).in("id", ids.slice(0, 300)).gt("date_of_birth", adult)) : 0;
       // COMPLIANCE-STUDENT-DETAILS: contact details (Std 3.5) and OSHC to course end (visa condition 8501) for active CoE students.
-      let contactMissing: number | null = null, oshcShort: number | null = null;
+      let contactMissing: number | null = null, oshcShort: number | null = null, emergencyMissing: number | null = null;
       try {
         // rule-policy: regulatory compliance-student-details 2026-12-23 owner (COMPLIANCE-STUDENT-DETAILS): CoE students checked for contact details and OSHC; source https://www.legislation.gov.au/F2017L01182/latest/text; no configurable value.
         const { data: coeRows, error: ce } = await supabase.from("intake_enrolments").select("id,student_id,application_id,expected_end_date,course_end_date").is("archived_at", null).not("coe_number", "is", null).limit(2000);
@@ -70,16 +70,20 @@ export default function ComplianceCheckPage() {
         const aIds = [...new Set(rows.map((r) => r.application_id).filter(Boolean).map(String))].slice(0, 300);
         const [{ data: st, error: se }, { data: ind, error: ie }] = await Promise.all([
           // rule-policy: regulatory compliance-student-details 2026-12-23 owner (COMPLIANCE-STUDENT-DETAILS): check of National Code Std 3.5 / visa condition 8501; source https://www.legislation.gov.au/F2017L01182/latest/text; no configurable value.
-          sIds.length ? supabase.from("enrollment_students").select("id,phone,email,address_street_name").in("id", sIds) : Promise.resolve({ data: [], error: null }),
+          sIds.length ? supabase.from("enrollment_students").select("id,phone,email,address_street_name,emergency_contact_name,emergency_contact_phone").in("id", sIds) : Promise.resolve({ data: [], error: null }),
           aIds.length ? supabase.from("application_induction_submissions").select("application_id,oshc_expiry").in("application_id", aIds) : Promise.resolve({ data: [], error: null }),
         ]);
         if (se || ie) throw se ?? ie;
         const blank = (v: unknown) => !String(v ?? "").trim();
         contactMissing = ((st ?? []) as Row[]).filter((x) => blank(x.phone) || blank(x.email) || blank(x.address_street_name)).length;
+        emergencyMissing = ((st ?? []) as Row[]).filter((x) => blank(x.emergency_contact_name) || blank(x.emergency_contact_phone)).length;
         const cover = new Map<string, string>();
         for (const x of (ind ?? []) as Row[]) { const d = String(x.oshc_expiry ?? ""); const k = String(x.application_id); if (d && d > (cover.get(k) ?? "")) cover.set(k, d); }
         oshcShort = rows.filter((r) => { const ends = String(r.expected_end_date ?? r.course_end_date ?? ""); const c = cover.get(String(r.application_id ?? "")); return !c || (!!ends && c < ends); }).length;
-      } catch { contactMissing = null; oshcShort = null; }
+      } catch { contactMissing = null; oshcShort = null; emergencyMissing = null; }
+      // rule-policy: regulatory overseas-student-support 2026-12-23 owner (OVERSEAS-STUDENT-SUPPORT): National Code Std 3.5.2 / 6.5 / 6.8; source https://www.legislation.gov.au/F2017L01182/latest/text; no configurable value.
+      const officer = await supabase.from("cms_settings").select("student_contact_officer_name").limit(1).maybeSingle();
+      const contactOfficer = officer.error ? null : Boolean(String((officer.data as Row | null)?.student_contact_officer_name ?? "").trim());
       const [{ data: open }, qiSurveys, ownPolicy, missingPolicies] = await Promise.all([
         supabase.from("compliance_cases").select("kind,due_on").eq("status", "open").lt("due_on", today),
         count(supabase.from("qi_survey_invites").select("id", { count: "exact", head: true }).eq("report_year", year)),
@@ -88,7 +92,7 @@ export default function ComplianceCheckPage() {
         // rule-policy: technical privacy-policy 2026-12-22 owner (PRIVACY-POLICY): published documents that open the placeholder page; no configurable value.
         supabase.from("cms_documents").select("id", { count: "exact", head: true }).eq("status", "Published").ilike("url", "%under-maintenance%"),
       ]);
-      const casesOverdue = { complaint: 0, appeal: 0, transfer_release: 0, intervention: 0, provider_notice: 0, data_breach: 0, privacy_request: 0 };
+      const casesOverdue = { complaint: 0, appeal: 0, transfer_release: 0, intervention: 0, provider_notice: 0, data_breach: 0, privacy_request: 0, critical_incident: 0 };
       for (const r of (open ?? []) as Row[]) { const k = String(r.kind) as keyof typeof casesOverdue; if (k in casesOverdue) casesOverdue[k] += 1; }
       let avetmissProblems: number | null = null;
       try {
@@ -103,7 +107,7 @@ export default function ComplianceCheckPage() {
         agenciesExpired, commissionBanVerified: rule ? (rule as Row).verification_status === "verified" : null,
         prismsOverdue, certificatesOverdue, under18Coe, avetmissProblems,
         deleteSwitchOn: ruleDel.error ? null : Boolean(ruleDel.data), casesOverdue, qiSurveys,
-        contactMissing, oshcShort,
+        contactMissing, oshcShort, emergencyMissing, contactOfficer,
         // rule-policy: technical privacy-policy 2026-12-22 owner (PRIVACY-POLICY): link to or display of the privacy policy; no configurable value.
         ownPrivacyPolicy: ownPolicy.error ? null : (ownPolicy.count ?? 0) > 0, policiesMissing: missingPolicies.error ? null : missingPolicies.count ?? 0,
       }).sort((a, b) => STATE_ORDER[a.state] - STATE_ORDER[b.state]));

@@ -319,6 +319,8 @@ test("onboarding wizard on a phone: required documents, checks on the field, add
   await signInAsAdmin(office, admin.email);
   await office.goto(`/admin/staff/employees/${applicant.id}`);
   const passport = sql(`select id from hr.staff_documents where profile_id = '${applicant.id}' and category = 'Passport' and is_current`);
+  // STAFF-DOCS-TABLE: what was read from each document is folded under its row.
+  for (const toggle of await office.locator('[data-testid^="staff-doc-details-"]').all()) await toggle.click();
   await expect(office.getByTestId(`staff-doc-extracted-${passport}`)).toContainText("Passport number");
   await expect(office.getByTestId(`staff-doc-extracted-${passport}`)).toContainText("PA1234567");
   await expect(office.getByTestId("staff-documents")).toContainText("This document type is not read automatically");
@@ -350,7 +352,7 @@ test("onboarding wizard on a phone: required documents, checks on the field, add
   // STAFF-DOCS-NO-APPROVAL (2026-12-21): the uploaded documents count at once (no Approve button) and the stage moves on.
   await expect(office.locator('[data-testid^="staff-doc-approve-"]')).toHaveCount(0);
   await expect(office.getByTestId("staff-onboarding-progress")).toHaveAttribute("data-stage", "documents_approved");
-  await expect(office.getByRole("heading", { level: 1 }).locator("xpath=ancestor::*[1]/..")).toContainText("Documents 5/5");
+  await expect(office.getByTestId("staff-summary")).toContainText("5 / 5");
 
   // An Editor: no bank details, masked or not.
   const editor = await createEditor("wizard-editor");

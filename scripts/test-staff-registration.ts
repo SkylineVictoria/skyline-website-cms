@@ -4397,7 +4397,7 @@ test("onboarding pages are wired: stepper, stage actions, templates, set-passwor
   assert.ok(detail.includes("staffAdminActions.sendDocuments(") && detail.includes("staffAdminActions.resendLogin(") && detail.includes("timelineText("), "document link, resend login and the history");
   assert.ok(!/uploadOffer\(|staffAdminActions\.sendOffer\(/.test(detail), "the offer goes out through the Send offer letter dialog only");
   const stepper = read("src/pages/admin/components/hrms/OnboardingStepper.tsx");
-  assert.ok(stepper.includes("ri-check-line") && stepper.includes("Current") && stepper.includes("lg:flex-row") && stepper.includes("flex-col"), "ticks, a Current label, stacked on a narrow screen");
+  assert.ok(stepper.includes("ri-check-line") && stepper.includes("Current") && stepper.includes("Show all steps") && stepper.includes("flex-col"), "STAFF-TIDY: one line and a progress bar; the steps (ticks, a Current label) fold out");
   const offer = read("src/pages/admin/components/hrms/SendOfferDialog.tsx");
   assert.ok(offer.includes("renderMessage(") && offer.includes("generateOffer(") && offer.includes("sendOfferWithLogin(") && offer.includes("offer-confirm"), "template, preview, confirmation, then send");
   const router = read("src/router/config.tsx");

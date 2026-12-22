@@ -1,5 +1,5 @@
 import { useDataChanged } from "@/lib/liveData";
-import { Fragment, useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
 import { STAFF_EMPLOYEES_PATH, staffCandidatePath } from "@/pages/admin/lib/staffRoutes";
@@ -65,10 +65,13 @@ const ALERT = "rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text
 const NOTICE = "rounded-md border border-secondary-200 bg-secondary-50 px-3 py-2 text-sm text-secondary-900";
 const LINK_EMAIL_PURPOSE: Record<string, "documents" | "reupload" | "offer" | "login"> = { document_invite: "documents", reupload_invite: "reupload", offer: "offer", login_link: "login" };
 const DEFAULT_REJECT_NOTE = "Please upload this document again.";
+const HISTORY_SHOWN = 8;
 const todayIso = () => new Date().toISOString().slice(0, 10);
 
+// STAFF-TIDY (owner 2026-12-22, "don't show garbage"): a field with nothing in it is left out instead of showing a dash.
 function Row({ label, children }: { label: string; children: ReactNode }) {
-  return <div><dt className="text-xs font-semibold uppercase tracking-wide text-foreground-500">{label}</dt><dd className="text-sm text-foreground-900">{children || "—"}</dd></div>;
+  if (children === null || children === undefined || children === "" || children === false) return null;
+  return <div className="min-w-0"><dt className="text-xs text-foreground-500">{label}</dt><dd className="break-words text-sm text-foreground-900">{children}</dd></div>;
 }
 function Expiry({ date }: { date: string | null }) {
   if (!date) return null;
@@ -152,7 +155,8 @@ function StaffOnboardingDetailScreen() {
   const [dialogError, setDialogError] = useState("");
   const [shownLink, setShownLink] = useState<{ link: string; expiresAt?: string } | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
-  const [hiddenDocs, setHiddenDocs] = useState<string[]>([]);
+  const [openDocs, setOpenDocs] = useState<string[]>([]);
+  const [historyAll, setHistoryAll] = useState(false);
   const [rejecting, setRejecting] = useState<StaffDocument | null>(null);
   const [docNote, setDocNote] = useState("");
   const [docBusy, setDocBusy] = useState("");
@@ -310,24 +314,43 @@ function StaffOnboardingDetailScreen() {
   const canReview = !["applied", "invited", "rejected", "inactive"].includes(profile.status);
   const address = [profile.address_street, profile.address_line2, profile.address_suburb, profile.address_state, profile.address_postcode, profile.address_country].filter(Boolean).join(", ");
   const checklist = staffChecklist(detail.documents, profile.is_australian_citizen);
+  // STAFF-TIDY (owner 2026-12-22, "don't show garbage"): emails stay in the Emails list; uploads made together read as one line.
+  type HistoryLine = { key: string; type: string; action: string; text: string; note?: string; at: string; actor: string; files?: string[] };
+  const historyLines = (flow?.timeline ?? []).reduce<HistoryLine[]>((out, entry, i) => {
+    if (entry.type === "email") return out;
+    const line = timelineText(entry);
+    if (!line) return out;
+    const prev = out[out.length - 1];
+    const file = String((entry.detail ?? {}).filename ?? "") || line.text.replace(/^Uploaded /, "");
+    if (entry.action === "document_uploaded" && prev?.files && prev.actor === (entry.actorName || "System") && Math.abs(Date.parse(prev.at) - Date.parse(entry.at)) < 30 * 60_000) {
+      prev.files.push(file); prev.text = `Uploaded ${prev.files.length} documents`; prev.note = prev.files.join(", ");
+      return out;
+    }
+    out.push({ key: `${entry.at}-${entry.type}-${i}`, type: entry.type, action: entry.action, text: line.text, note: line.note, at: entry.at, actor: entry.actorName || "System",
+      files: entry.action === "document_uploaded" ? [file] : undefined });
+    return out;
+  }, []);
   const fmtDate = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" }) : "—");
-  const docRow = (d: StaffDocument, label: string) => (<Fragment key={d.id}>
-    <tr data-testid={`staff-doc-row-${d.id}`}>
-      <td className="py-2 pr-3 font-medium text-foreground-900">{label}</td>
-      <td className="py-2 pr-3 break-all">{d.filename}</td>
-      <td className="py-2 pr-3 whitespace-nowrap">{fmtDate(d.createdAt)}</td>
-      {/* // rule-policy: technical staff-docs-table 2026-12-22 owner (STAFF-DOCS-TABLE): the same status and Reject rules as before, now in a table row; display only. */}
-      <td className="py-2 pr-3 text-xs"><Expiry date={d.expiryDate} /></td>
-      <td className="py-2 pr-3"><Badge tone={REVIEW_TONE[d.status]}>{REVIEW_LABEL[d.status]}</Badge>{d.status === "rejected" && d.reviewNote ? <p className="mt-1 text-xs text-primary-900">Note: {d.reviewNote}</p> : null}</td>
-      <td className="py-2 text-right"><span className="inline-flex flex-wrap justify-end gap-2">
-        <Button size="sm" variant="ghost" onClick={() => setHiddenDocs((h) => (h.includes(d.id) ? h.filter((x) => x !== d.id) : [...h, d.id]))} data-testid={`staff-doc-details-${d.id}`}>{hiddenDocs.includes(d.id) ? "Show details" : "Hide details"}</Button>
-        {application.files_purged_at ? null : <Button size="sm" variant="outline" onClick={() => void view(`${label}: ${d.filename}`, d.storagePath, d.mimeType)} data-testid={`staff-doc-view-${d.id}`}>Preview</Button>}
-        {/* // rule-policy: technical staff-docs-table 2026-12-22 owner (STAFF-DOCS-TABLE): Reject as before (reviewable stage, not already rejected). */}
-        {canReview && d.status !== "rejected" ? <Button size="sm" variant="outline" onClick={() => { setRejecting(d); setDocNote(""); setEmailReject(true); setDialogError(""); }} disabled={docBusy === d.id} data-testid={`staff-doc-reject-${d.id}`}>Reject</Button> : null}
-      </span></td>
-    </tr>
-    {!hiddenDocs.includes(d.id) ? <tr><td colSpan={6} className="pb-3 pt-0"><ExtractedDetails doc={d} held={held?.held} /></td></tr> : null}
-  </Fragment>);
+  type DocLine = { key: string; label: string; file: string | null; date: string | null; expiry?: string | null; badge: ReactNode; note?: string; doc?: StaffDocument; open?: () => void; muted?: boolean };
+  const docLines: DocLine[] = [
+    ...checklist.flatMap((item): DocLine[] => {
+      const rows = detail.documents.filter((d) => d.category === item.kind.category);
+      // rule-policy: technical staff-docs-table 2026-12-22 owner (STAFF-DOCS-TABLE): a checklist type with no file shows as Missing / Not provided; display only.
+      if (!rows.length) return [{ key: item.kind.category, label: `${item.kind.label}${item.kind.required ? "" : " (optional)"}`, file: null, date: null, muted: true, badge: <Badge tone="muted">{item.kind.required ? "Missing" : "Not provided"}</Badge> }];
+      return rows.map((d) => ({ key: d.id, label: item.kind.label, file: d.filename, date: d.createdAt, expiry: d.expiryDate, doc: d, note: d.status === "rejected" ? d.reviewNote : "", badge: <Badge tone={REVIEW_TONE[d.status]}>{REVIEW_LABEL[d.status]}</Badge>, open: () => void view(`${item.kind.label}: ${d.filename}`, d.storagePath, d.mimeType) }));
+    }),
+    ...detail.documents.filter((d) => !checklist.some((i) => i.kind.category === d.category)).map((d): DocLine => {
+      const label = STAFF_DOC_LABEL[d.category as StaffDocCategory] ?? d.category;
+      // rule-policy: technical staff-docs-table 2026-12-22 owner (STAFF-DOCS-TABLE): a file of a type outside the checklist is still listed; display only.
+      return { key: d.id, label, file: d.filename, date: d.createdAt, expiry: d.expiryDate, doc: d, badge: <Badge tone={REVIEW_TONE[d.status]}>{REVIEW_LABEL[d.status]}</Badge>, open: () => void view(`${label}: ${d.filename}`, d.storagePath, d.mimeType) };
+    }),
+    ...detail.offers.filter((o) => !o.withdrawnAt).flatMap((o): DocLine[] => [
+      { key: `${o.id}-sent`, label: "Offer and contract", file: o.filename, date: o.sentAt ?? o.uploadedAt, badge: <Badge tone={o.signedAt ? "success" : "secondary"}>{o.signedAt ? "Signed" : o.sentAt ? "Waiting for signature" : "Not sent"}</Badge>, open: () => void view(`Offer: ${o.filename}`, o.storagePath, "application/pdf") },
+      ...(o.signedAt && o.signedPath ? [{ key: `${o.id}-signed`, label: "Signed offer and contract", file: o.filename, date: o.signedAt, badge: <Badge tone="success">Signed online</Badge>, note: o.signerName ? `Signed by ${o.signerName}` : "", open: () => void view(`Signed offer: ${o.filename}`, o.signedPath!, "application/pdf") }] : []),
+    ]),
+    ...(signing?.uploads ?? []).map((u): DocLine => ({ key: u.id, label: u.title, file: u.fileName, date: u.createdAt, badge: <Badge tone="success">Signed on paper</Badge>,
+      open: () => void staffSignedUrl(u.path).then((url) => window.open(url, "_blank", "noopener")).catch((e: unknown) => setError(e instanceof Error ? e.message : "The document could not be opened.")) })),
+  ];
   // A failure stops counting once an email of the same kind was sent later (same rule as hr.staff_email_failed and the list badge).
   const resolved = (e: StaffEmail) => detail.emails.some((l) => l.kind === e.kind && l.state === "sent" && l.id > e.id);
   const failedEmails = detail.emails.filter((e) => e.state === "failed" && !resolved(e));
@@ -360,7 +383,7 @@ function StaffOnboardingDetailScreen() {
       </Link>
       <PageHeader title={name}
         /* // rule-policy: technical staff-docs-no-approval 2026-12-21 owner (STAFF-DOCS-NO-APPROVAL): display of the documents received; no configurable value. */
-        description={`${activeRole ? `Role: ${ROLE_LABEL[activeRole]} · ` : ""}${employment?.jobTitle ? `${employment.jobTitle} · ` : ""}Documents ${summary.uploaded}/${summary.required}${joining ? ` · Joining ${new Date(`${joining}T00:00:00`).toLocaleDateString()}` : ""}`}
+        description={[activeRole ? ROLE_LABEL[activeRole] : "", employment?.jobTitle ?? ""].filter(Boolean).join(" · ") || undefined}
         actions={<>
           {/* TRAINER-STATUS-COURSES (owner 2026-12-09): Active / Inactive is a drop-down; Active for a Trainer asks for their courses first. */}
           <span data-testid="staff-detail-status">{statusPick
@@ -487,7 +510,7 @@ function StaffOnboardingDetailScreen() {
                     {j.coverLetterFile && !application.files_purged_at ? <Button size="sm" variant="outline" onClick={() => void view(`Cover letter: ${j.coverLetterFile!.filename}`, j.coverLetterFile!.storagePath, j.coverLetterFile!.mimeType)}>Cover letter</Button> : null}
                   </span>
                 </div>
-                {j.coverLetter ? <p className="mt-2 whitespace-pre-wrap text-foreground-800" data-testid="staff-job-cover-letter">{j.coverLetter}</p> : null}
+                {j.coverLetter ? <details className="mt-2"><summary className="cursor-pointer text-xs font-semibold text-primary-700">Cover letter</summary><p className="mt-1 whitespace-pre-wrap text-foreground-800" data-testid="staff-job-cover-letter">{j.coverLetter}</p></details> : null}
               </li>
             ))}
           </ul>
@@ -502,34 +525,36 @@ function StaffOnboardingDetailScreen() {
           <h2 className="mb-3 font-heading text-base font-bold text-foreground-950">Documents</h2>
           {!canReview ? <p className="mb-3 text-xs text-foreground-600">{profile.status === "applied" || profile.status === "invited" ? "Documents can be reviewed once they are submitted." : "Documents are not reviewed at this stage."}</p> : null}
           {/* // rule-policy: technical staff-docs-table 2026-12-22 owner (STAFF-DOCS-TABLE, "make documents as table format ... show all uploaded docs"): every file on the person's record in one table; display only, no configurable value. */}
-          <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm" data-testid="staff-documents">
-            <thead className="border-b border-background-200 text-xs uppercase tracking-wide text-foreground-500">
-              {/* // rule-policy: technical staff-docs-table 2026-12-22 owner (STAFF-DOCS-TABLE): column headings only; the expiry shown is the stored date. */}
-              <tr><th className="py-2 pr-3">Document</th><th className="py-2 pr-3">File</th><th className="py-2 pr-3">Uploaded</th><th className="py-2 pr-3">Expiry</th><th className="py-2 pr-3">Status</th><th className="py-2 text-right">Actions</th></tr>
-            </thead>
-            <tbody className="divide-y divide-background-200">
-              {checklist.map((item) => {
-                const rows = detail.documents.filter((d) => d.category === item.kind.category);
-                return rows.length ? rows.map((d) => docRow(d, item.kind.label)) : (
-                  // rule-policy: technical staff-docs-table 2026-12-22 owner (STAFF-DOCS-TABLE): a checklist type with no file shows as Missing / Not provided; display only.
-                  <tr key={item.kind.category} className="text-foreground-500"><td className="py-2 pr-3 font-medium text-foreground-900">{item.kind.label}{item.kind.required ? "" : " (optional)"}</td><td className="py-2 pr-3">—</td><td /><td /><td className="py-2 pr-3"><Badge tone="muted">{item.kind.required ? "Missing" : "Not provided"}</Badge></td><td /></tr>
-                );
-              })}
-              {detail.documents.filter((d) => !checklist.some((i) => i.kind.category === d.category)).map((d) => docRow(d, STAFF_DOC_LABEL[d.category as StaffDocCategory] ?? d.category))}
-              {detail.offers.filter((o) => !o.withdrawnAt).flatMap((o) => [
-                <tr key={`${o.id}-sent`} data-testid={`staff-doc-offer-${o.id}`}><td className="py-2 pr-3 font-medium text-foreground-900">Offer and contract</td><td className="py-2 pr-3 break-all">{o.filename}</td><td className="py-2 pr-3 whitespace-nowrap">{fmtDate(o.sentAt ?? o.uploadedAt)}</td><td /><td className="py-2 pr-3"><Badge tone={o.signedAt ? "success" : "secondary"}>{o.signedAt ? "Signed" : o.sentAt ? "Waiting for signature" : "Not sent"}</Badge></td>
-                  <td className="py-2 text-right">{application.files_purged_at ? null : <Button size="sm" variant="outline" onClick={() => void view(`Offer: ${o.filename}`, o.storagePath, "application/pdf")}>Preview</Button>}</td></tr>,
-                ...(o.signedAt && o.signedPath ? [<tr key={`${o.id}-signed`} data-testid={`staff-doc-offer-signed-${o.id}`}><td className="py-2 pr-3 font-medium text-foreground-900">Signed offer and contract</td><td className="py-2 pr-3 break-all">{o.filename}</td><td className="py-2 pr-3 whitespace-nowrap">{fmtDate(o.signedAt)}</td><td /><td className="py-2 pr-3"><Badge tone="success">Signed online</Badge>{o.signerName ? <span className="ml-1 text-xs text-foreground-500">by {o.signerName}</span> : null}</td>
-                  <td className="py-2 text-right">{application.files_purged_at ? null : <Button size="sm" variant="outline" onClick={() => void view(`Signed offer: ${o.filename}`, o.signedPath!, "application/pdf")}>Preview</Button>}</td></tr>] : []),
-              ])}
-              {(signing?.uploads ?? []).map((u) => (
-                <tr key={u.id} data-testid={`staff-doc-paper-${u.id}`}><td className="py-2 pr-3 font-medium text-foreground-900">{u.title}</td><td className="py-2 pr-3 break-all">{u.fileName}</td><td className="py-2 pr-3 whitespace-nowrap">{fmtDate(u.createdAt)}</td><td /><td className="py-2 pr-3"><Badge tone="success">Signed on paper</Badge></td>
-                  <td className="py-2 text-right"><Button size="sm" variant="outline" onClick={() => void staffSignedUrl(u.path).then((url) => window.open(url, "_blank", "noopener")).catch((e: unknown) => setError(e instanceof Error ? e.message : "The document could not be opened."))}>Open</Button></td></tr>
-              ))}
-            </tbody>
-          </table>
-          </div>
+          <ul className="divide-y divide-background-200 rounded-md border border-background-200" data-testid="staff-documents">
+            {docLines.map((l) => {
+              const d = l.doc;
+              const expanded = !!d && openDocs.includes(d.id);
+              return (
+                <li key={l.key} className={l.muted ? "bg-background-50" : ""} data-testid={d ? `staff-doc-row-${d.id}` : `staff-doc-line-${l.key}`}>
+                  <div className="flex items-center gap-3 px-3 py-2.5">
+                    <i className={`${l.file ? "ri-file-text-line text-primary-700" : "ri-file-forbid-line text-foreground-400"} text-lg`} aria-hidden="true" />
+                    <div className="min-w-0 flex-1">
+                      <p className={`text-sm font-medium ${l.muted ? "text-foreground-500" : "text-foreground-950"}`}>{l.label}</p>
+                      {l.file ? <p className="truncate text-xs text-foreground-500" title={l.file}>{l.file}</p> : null}
+                      {/* // rule-policy: technical staff-docs-table 2026-12-22 owner (STAFF-DOCS-TABLE): the stored upload date and expiry, display only. */}
+                      {l.date || l.expiry || l.note ? <p className="flex flex-wrap gap-x-3 text-xs text-foreground-500">{l.date ? <span>{fmtDate(l.date)}</span> : null}<Expiry date={l.expiry ?? null} />{l.note ? <span className="text-primary-900">{l.note}</span> : null}</p> : null}
+                    </div>
+                    <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+                      {l.badge}
+                      {l.open && !application.files_purged_at ? <Button size="sm" variant="ghost" icon="ri-eye-line" onClick={l.open} aria-label={`Preview ${l.label}`} data-testid={d ? `staff-doc-view-${d.id}` : undefined} /> : null}
+                      {d ? <Button size="sm" variant="ghost" icon={expanded ? "ri-arrow-up-s-line" : "ri-arrow-down-s-line"} aria-label={expanded ? "Hide details" : "Show details"} aria-expanded={expanded}
+                        onClick={() => setOpenDocs((h) => (h.includes(d.id) ? h.filter((x) => x !== d.id) : [...h, d.id]))} data-testid={`staff-doc-details-${d.id}`} /> : null}
+                    </div>
+                  </div>
+                  {expanded && d ? <div className="space-y-2 px-3 pb-3">
+                    <ExtractedDetails doc={d} held={held?.held} />
+                    {/* // rule-policy: technical staff-docs-table 2026-12-22 owner (STAFF-DOCS-TABLE): Reject as before (reviewable stage, not already rejected), now inside the row's details. */}
+                    {canReview && d.status !== "rejected" ? <Button size="sm" variant="outline" onClick={() => { setRejecting(d); setDocNote(""); setEmailReject(true); setDialogError(""); }} disabled={docBusy === d.id} data-testid={`staff-doc-reject-${d.id}`}>Reject and ask again</Button> : null}
+                  </div> : null}
+                </li>
+              );
+            })}
+          </ul>
         </Card>
       {["documents_submitted", "offer_sent", "offer_signed"].includes(profile.status) ? (
         <StaffSignedDocuments profileId={profile.id} name={name} signing={signing} onChanged={load}
@@ -626,22 +651,27 @@ function StaffOnboardingDetailScreen() {
 
       <Card className="mt-6 p-5"><div data-testid="staff-history">
         <h2 className="mb-1 font-heading text-base font-bold text-foreground-950">History</h2>
-        <p className="mb-3 text-xs text-foreground-600">Every action on this record: who did it and when. Newest first.</p>
+        <p className="mb-3 text-xs text-foreground-600">Newest first. Emails are listed above.</p>
         {flow ? (
-          <ol className="relative space-y-3 border-l border-background-300 pl-4" data-testid="staff-timeline">
-            {flow.timeline.map((entry, i) => {
-              const line = timelineText(entry);
-              if (!line) return null;
-              return (
-                <li key={`${entry.at}-${entry.type}-${i}`} className="relative text-sm" data-testid="staff-timeline-entry" data-type={entry.type} data-action={entry.action}>
-                  <span aria-hidden="true" className={`absolute -left-[21px] top-1.5 h-2.5 w-2.5 rounded-full border-2 border-background-50 ${entry.type === "status" ? "bg-primary-500" : entry.type === "email" ? "bg-secondary-500" : "bg-foreground-400"}`} />
-                  <span className={entry.type === "status" ? "font-semibold text-foreground-950" : "text-foreground-900"}>{line.text}</span>
-                  <span className="ml-2 text-xs text-foreground-500">{when(entry.at)} · {entry.type === "email" ? "System" : entry.actorName}</span>
-                  {line.note ? <p className="text-foreground-700">{line.note}</p> : null}
-                </li>
-              );
-            })}
+          <>
+          <ol className="relative space-y-2.5 border-l border-background-200 pl-4" data-testid="staff-timeline">
+            {/* // rule-policy: technical staff-tidy 2026-12-22 owner (STAFF-TIDY): the newest 8 lines, the rest behind "Show all"; display only. */}
+            {historyLines.map((h, i) => (
+              <li key={h.key} className={`relative text-sm ${i >= HISTORY_SHOWN && !historyAll ? "hidden" : ""}`} data-testid="staff-timeline-entry" data-type={h.type} data-action={h.action}>
+                {/* // rule-policy: technical staff-tidy 2026-12-22 owner (STAFF-TIDY): status changes stand out; display only. */}
+                <span aria-hidden="true" className={`absolute -left-[20.5px] top-1.5 h-2 w-2 rounded-full ${h.type === "status" ? "bg-primary-500" : "bg-background-300"}`} />
+                <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+                  {/* // rule-policy: technical staff-tidy 2026-12-22 owner (STAFF-TIDY): status lines in bold; display only. */}
+                  <span className={h.type === "status" ? "font-semibold text-foreground-950" : "text-foreground-900"}>{h.text}</span>
+                  <span className="text-2xs text-foreground-500">{fmtDate(h.at)} · {h.actor}</span>
+                </div>
+                {h.note ? <p className="truncate text-xs text-foreground-600" title={h.note}>{h.note}</p> : null}
+              </li>
+            ))}
           </ol>
+          {historyLines.length > HISTORY_SHOWN ? <button type="button" onClick={() => setHistoryAll((v) => !v)} className="mt-3 text-xs font-semibold text-primary-700 hover:underline">
+            {historyAll ? "Show fewer" : `Show all ${historyLines.length}`}</button> : null}
+          </>
         ) : (
           <ol className="space-y-2">
             {[...detail.events].reverse().map((e, i) => (

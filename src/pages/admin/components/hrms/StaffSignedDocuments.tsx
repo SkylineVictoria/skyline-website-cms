@@ -60,17 +60,11 @@ export default function StaffSignedDocuments({ profileId, name, signing, onChang
           <input ref={file} type="file" accept={ACCEPT} className="hidden" aria-label="Signed document file" onChange={(e) => void upload(e.target.files?.[0])} />
         </div>
         {esigned.length ? (
-          <ul className="mt-3 divide-y divide-background-200 text-sm" data-testid="staff-esigned-offers">
-            {esigned.map((o) => (
-              <li key={o.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-                <button type="button" className="text-left font-medium text-primary-700 hover:underline" onClick={() => onView?.(o)}>
-                  <i className="ri-quill-pen-line mr-1" aria-hidden="true" />{o.filename.replace(/\.pdf$/i, "")}
-                </button>
-                <span className="flex items-center gap-2 text-xs text-foreground-500"><Badge tone="success">Signed online</Badge>
-                  {o.signerName ? `by ${o.signerName} ` : ""}on {new Date(o.signedAt!).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" })}</span>
-              </li>
-            ))}
-          </ul>
+          <p className="mt-3 text-sm text-foreground-700" data-testid="staff-esigned-offers">
+            <i className="ri-quill-pen-line mr-1 text-primary-700" aria-hidden="true" />
+            {esigned.map((o) => `${o.filename.replace(/\.pdf$/i, "")}: signed online on ${new Date(o.signedAt!).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" })}`).join("; ")}
+            {onView && esigned[0] ? <button type="button" className="ml-2 font-semibold text-primary-700 hover:underline" onClick={() => onView(esigned[0])}>View</button> : null}
+          </p>
         ) : null}
         {signing && signing.uploads.length ? (
           <ul className="mt-3 divide-y divide-background-200 text-sm">

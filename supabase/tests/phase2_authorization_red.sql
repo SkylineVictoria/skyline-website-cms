@@ -3,7 +3,7 @@
 begin;
 -- Hosted guard: test suites run on a local stack only (set skyline.allow_hosted = on in the session to override; see scripts/lab/hosted-guard.mjs).
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project (xcpydisstlvtvcsqnjob); set skyline.allow_hosted = on to override.'; end if; end $hosted_guard$;
-select plan(547);
+select plan(548);
 -- Backend-driven admin navigation: grants, protection and fail-closed reads.
 select is(has_table_privilege('anon','public.admin_menu_items','select'),false,'menu is not public');
 select is(has_table_privilege('authenticated','public.admin_menu_items','insert'),false,'browser cannot insert menu');
@@ -1041,7 +1041,6 @@ select is(
     ('public.axcelerate_cents(text)'),
     ('public.axcelerate_fee_type(text, text)'),
     ('public.backup_rule_on(jsonb)'),
-    ('public.batch_is_soft(uuid)'),
     ('public.batch_pick(text, uuid)'),
     ('public.booking_cancel(text, uuid, text)'),
     ('public.booking_create(text, text, timestamp with time zone, text, text, text, text, text)'),
@@ -1055,7 +1054,6 @@ select is(
     ('public.business_rule_values(text[])'),
     ('public.certificate_check_file(text)'),
     ('public.certificate_verify(text, text, text)'),
-    ('public.class_session_soft_x(uuid, uuid, text, date)'),
     ('public.cms_course_fee_save(text, uuid, jsonb)'),
     ('public.cms_course_fees(text)'),
     ('public.cms_is_admin()'),
@@ -1063,32 +1061,19 @@ select is(
     ('public.cms_public_revision()'),
     ('public.cms_public_snapshot()'),
     ('public.course_batch_choices(text, text, date)'),
-    ('public.course_break_day(text, date)'),
     ('public.course_enrolment_open(text, text)'),
     ('public.course_enrolment_today()'),
-    ('public.course_fee_gst_cents(text, uuid)'),
     ('public.course_fee_item_gst_cents(bigint, text)'),
     ('public.course_fee_item_total_cents(bigint, text)'),
-    ('public.course_fee_total_cents(text, uuid)'),
     ('public.course_fee_type_rank(text)'),
     ('public.course_join_options(text)'),
-    ('public.course_join_options_intake(text)'),
     ('public.course_label(text, text, text)'),
-    ('public.course_master_locked(text)'),
-    ('public.course_master_plan_end(text)'),
-    ('public.course_master_starts(uuid)'),
     ('public.course_name_variant(text, text, text)'),
     ('public.course_prereq_gap_report(text, text, date, integer)'),
     ('public.course_prereq_options(text)'),
     ('public.course_prereq_source_get(text)'),
-    ('public.course_prereq_source_needed(text)'),
-    ('public.course_prereq_source_ready(text)'),
     ('public.course_prereq_source_set(text, text, text)'),
-    ('public.course_prereq_voe_available(text)'),
-    ('public.course_prereq_voe_source(text)'),
-    ('public.course_scope_ended(text)'),
     ('public.course_scope_lapsed(date, boolean)'),
-    ('public.course_scope_message(text)'),
     ('public.course_trainers_can()'),
     ('public.course_variant_suffix(text, text)'),
     ('public.course_week_end(text, date, integer)'),
@@ -1103,7 +1088,6 @@ select is(
     ('public.document_backup_safe(text)'),
     ('public.document_may_fill(text, text)'),
     ('public.edge_function_error_report(text, integer, text)'),
-    ('public.email_brand(uuid)'),
     ('public.email_brand_document(jsonb, text, text, text)'),
     ('public.email_brand_footer(jsonb)'),
     ('public.email_brand_header(jsonb)'),
@@ -1116,10 +1100,6 @@ select is(
     ('public.intake_batch_label(text, text, text)'),
     ('public.intake_group_address_norm(text, text)'),
     ('public.intake_group_can_manage()'),
-    ('public.intake_group_can_send(uuid)'),
-    ('public.intake_group_nickname(uuid)'),
-    ('public.intake_group_title(uuid)'),
-    ('public.intake_is_soft(uuid)'),
     ('public.is_name_field(text)'),
     ('public.is_student_field(text)'),
     ('public.jobs_open(uuid)'),
@@ -1206,7 +1186,6 @@ select is(
     ('public.qualification_task_close(uuid, text, text)'),
     ('public.qualification_tasks_open()'),
     ('public.resource_links_since()'),
-    ('public.room_free_x(uuid, date, time without time zone, time without time zone)'),
     ('public.rto_batch_unit_trainer(uuid, uuid, uuid)'),
     ('public.rto_batch_unit_trainers_get(uuid)'),
     ('public.rto_next_working_day(date)'),
@@ -1236,12 +1215,10 @@ select is(
     ('public.tenant_current()'),
     ('public.tenant_request_domain()'),
     ('public.tenant_resolve(text)'),
-    ('public.tenant_role_permission(uuid, text, text)'),
     ('public.tenant_roles_permission(text[])'),
     ('public.tenant_scope(uuid)'),
     ('public.tenant_scope_write(uuid)'),
     ('public.tenant_website_context()'),
-    ('public.unit_block_has_students(uuid)'),
     ('public.unit_enrolment_from_skyline_allowed(uuid)'),
     ('public.usi_call_values(jsonb)'),
     ('public.usi_limits()'),
@@ -1389,5 +1366,8 @@ select is((select count(*)::int from public.acm_announcement_acks where announce
 select pg_temp.siu_as('a1c00000-0000-4000-8000-000000000003');
 select ok(not pg_temp.siu_denied($$ select public.agent_picker_options('a1c10000-0000-4000-8000-00000000000a') $$), 'SIGNED-IN-UNKNOWN-CALLER: the agency''s own admin still lists its consultants');
 select pg_temp.siu_pg();
+select is((select count(*)::int from unnest(array['public.batch_is_soft(uuid)', 'public.class_session_soft_x(uuid, uuid, text, date)', 'public.course_break_day(text, date)', 'public.course_fee_gst_cents(text, uuid)', 'public.course_fee_total_cents(text, uuid)', 'public.course_join_options_intake(text)', 'public.course_master_locked(text)', 'public.course_master_plan_end(text)', 'public.course_master_starts(uuid)', 'public.course_prereq_source_needed(text)', 'public.course_prereq_source_ready(text)', 'public.course_prereq_voe_available(text)', 'public.course_prereq_voe_source(text)', 'public.course_scope_ended(text)', 'public.course_scope_message(text)', 'public.email_brand(uuid)', 'public.intake_group_can_send(uuid)', 'public.intake_group_nickname(uuid)', 'public.intake_group_title(uuid)', 'public.intake_is_soft(uuid)', 'public.room_free_x(uuid, date, time without time zone, time without time zone)', 'public.tenant_role_permission(uuid, text, text)', 'public.unit_block_has_students(uuid)']::text[]) f
+  where has_function_privilege('authenticated', f::regprocedure, 'execute') or has_function_privilege('anon', f::regprocedure, 'execute')), 0,
+  'ANON-FUNCTION-CLOSE-23: the 23 internal functions are closed to signed-out and signed-in callers');
 select * from finish();
 rollback;

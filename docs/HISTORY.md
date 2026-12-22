@@ -5,6 +5,12 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 
+## 2026-12-22 ANON-FUNCTION-CLOSE-23 (migration 20261223060000 applied on hosted after a rolled-back probe, history row recorded)
+- Owner: "The 23: option 1. Release the 23 after the same lab and hosted checks. Keep course_prereq_options open and on the approved list."
+- 23 internal database functions (course facts, yes / no answers, intake group titles, email branding) are closed to signed-out and signed-in callers; service_role and the owner-rights functions that use them keep working. course_prereq_options stays open: the application form reads the PreReq choices signed out (continuous_enrolment 240).
+- Tests: phase2_authorization_red.sql approved list without the 23, case 548 (closed to both roles); fresh lab before: 502 and 548 fail, after: only known 116; all suites as the known list (continuous_enrolment 14, 240 passes). Hosted rolled-back probe: 23 closed, service role 23, admin calendar and public snapshot still work.
+- rules-register: ANON-FUNCTION-BLOCK
+
 ## 2026-12-22 CERT-CALM (frontend; released on the owner's approval)
 - Owner: "No jumps on screens plz and no clutter design plz".
 - Every screen: the scrollbar keeps its place (`scrollbar-gutter: stable`), so opening a drawer no longer shifts the page sideways.

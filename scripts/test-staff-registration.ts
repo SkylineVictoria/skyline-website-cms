@@ -3883,7 +3883,7 @@ const PERSON = { firstName: "Asha", lastName: "Patel", email: "asha@example.test
 test("templates: placeholders fill from the person, values are escaped, missing data and unknown placeholders are caught before sending", () => {
   const values = tpl.templateValues(PERSON, { signing_link: "https://x.example/staff/welcome#t=abc" });
   assert.equal(values.full_name, "Asha Patel");
-  assert.equal(values.employment_type, "Part time");
+  assert.equal(values.employment_type, "Part-time contract");
   assert.equal(values.start_date, "2 February 2027");
   assert.equal(values.pay_rate, "$42.50");
   assert.equal(values.pay_basis, "per hour");
@@ -3893,13 +3893,13 @@ test("templates: placeholders fill from the person, values are escaped, missing 
   assert.equal(tpl.templateValues({}).position, "", "nothing is invented for a value the person does not have");
   // The owner's variable names (2026-11-11) resolve from the same record; pay_type is the pay schedule's frequency.
   assert.deepEqual([values.employee_full_name, values.employee_email, values.job_title, values.job_type, values.job_location, values.pay_type, values.today_date],
-    ["Asha Patel", "asha@example.test", "Trainer <Cookery>", "Part time", "", "Fortnightly", "10 November 2026"], "employee_*, job_* , pay_type and today_date fill from the record");
-  assert.equal(tpl.templateValues({ employmentType: "contract" }).job_type, "Contract");
+    ["Asha Patel", "asha@example.test", "Trainer <Cookery>", "Part-time contract", "", "Fortnightly", "10 November 2026"], "employee_*, job_* , pay_type and today_date fill from the record");
+  assert.equal(tpl.templateValues({ employmentType: "contract" }).job_type, "Subcontractor");
   assert.equal(tpl.templateValues({ payType: "monthly" }).pay_type, "Monthly");
   assert.equal(tpl.templateValues({ payType: "weekly" }).pay_type, "", "an unknown pay type is empty, so the renderer refuses to send it");
   const owners = tpl.renderMessage({ subject: "Agreement: {{job_title}}", bodyHtml: "<p>{{employee_full_name}} ({{employee_email}}) works {{job_type}} at {{job_location}}, paid {{pay_type}}, from {{start_date}}. Dated {{today_date}}.</p>" }, values);
   assert.deepEqual([owners.missing, owners.unknown], [["job_location"], []], "an empty record value is reported as missing (never sent as raw {{job_location}})");
-  assert.ok(owners.html.includes("Asha Patel (asha@example.test) works Part time"), "the rest is filled in");
+  assert.ok(owners.html.includes("Asha Patel (asha@example.test) works Part-time contract"), "the rest is filled in");
   for (const key of ["employee_full_name", "employee_email", "job_title", "job_location", "job_type", "pay_type", "today_date"]) assert.ok(tpl.PLACEHOLDERS.some((p) => p.key === key), `{{${key}}} is in the picker`);
 
   const letter = tpl.renderMessage({ subject: "Offer: {{position}} for {{ full_name }}", bodyHtml: "<p>Dear {{first_name}},</p><p>You start on <strong>{{start_date}}</strong> at {{pay_rate}} {{pay_basis}} ({{pay_schedule}}), {{hours_per_week}} hours. Manager: {{manager_name}}.</p>" }, values);

@@ -5,6 +5,17 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 
+## 2026-12-22 JOB-TYPES-AU (staff-admin, document-signing, frontend)
+- Owner: "use only australian job types not usa one. Fulltime-Contract, PartTime-Contract, Sub[contractor]" and "plz change as discussed"
+  (screenshot of Offer details › Job type: Full time / Part time / Contract). The job types are named Full-time contract, Part-time
+  contract and Subcontractor everywhere (drop-downs, employee pages, job ads, careers pages, letter and email variables job_type /
+  employment_type via _shared/hr-template.ts JOB_TYPE_LABEL). The stored keys (full_time, part_time, contract) and the Business Rule
+  hrms.employment_types are unchanged; no migration. Deployed staff-admin and document-signing (offer letters, templates); the other
+  functions that bundle hr-template (staff-onboarding, staff-register, cms-admin-users, notification-delivery, portal-admin-users,
+  student-application-invite, letterhead-designer) pick the names up at their next deploy (they do not print a job type today, except
+  a queued HR email drained there).
+- rules-register: none (names only; the job types and their rules are unchanged)
+
 ## 2026-12-22 STAFF-DOCS-REQUIRED (Settings value, hosted)
 - Owner: "Make passport bank and academic required for employees". Business rule hrms.applicant_document_checklist published (business_rules_admin save + publish, 05:35 UTC, audited): citizen and non-citizen = Passport, Void Cheque (bank details), Academic; driving licence stays optional; then (owner: "Yes add visa for non citizens") non-citizens also need their Visa (second publish); trainers still also need a TAE when none is on their documents. Checked: hr.staff_required_categories returns the three for both. No code or migration change.
 - rules-register: none value of an existing registered rule changed

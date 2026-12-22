@@ -31,7 +31,7 @@ export const PLACEHOLDERS: readonly PlaceholderSpec[] = [
   { key: "email", label: "Email address", sample: "asha.patel@example.com", group: "Person" },
   { key: "position", label: "Position", sample: "Trainer (Commercial Cookery)", group: "Job and pay" },
   { key: "department", label: "Department", sample: "Training", group: "Job and pay" },
-  { key: "employment_type", label: "Employment type", sample: "Full time", group: "Job and pay" },
+  { key: "employment_type", label: "Employment type", sample: "Full-time contract", group: "Job and pay" },
   { key: "start_date", label: "Start date", sample: "2 February 2027", group: "Job and pay" },
   { key: "pay_rate", label: "Pay rate", sample: "$42.50", group: "Job and pay" },
   { key: "pay_basis", label: "Pay basis", sample: "per hour", group: "Job and pay" },
@@ -44,7 +44,7 @@ export const PLACEHOLDERS: readonly PlaceholderSpec[] = [
   { key: "employee_email", label: "Employee email", sample: "asha.patel@example.com", group: "Person" },
   { key: "job_title", label: "Job title", sample: "Trainer (Commercial Cookery)", group: "Job and pay" },
   { key: "job_location", label: "Job location", sample: "Melbourne", group: "Job and pay" },
-  { key: "job_type", label: "Job type", sample: "Full time", group: "Job and pay" },
+  { key: "job_type", label: "Job type", sample: "Full-time contract", group: "Job and pay" },
   { key: "pay_type", label: "Pay type (cycle)", sample: "Fortnightly", group: "Job and pay" },
   { key: "employee_address", label: "Employee address", sample: "1 Example Street, Carlton VIC 3053", group: "Person" },
   { key: "work_location_address", label: "Work location address", sample: "Level 8, 310 King St, Melbourne VIC 3000", group: "Job and pay" },
@@ -383,10 +383,12 @@ function employmentClauses(person: TemplatePerson): Record<string, string> {
   };
   return { hours_clause: "", leave_clause: "", probation_period: "", probation_clause: "", notice_clause: "" };
 }
-/** Job types: Full time, Part time, Contract (no casual staff are employed; "casual" is read for records written before 2026-11-11). */
+/** Job types: Full-time contract, Part-time contract, Subcontractor (Australian names, owner 2026-12-22 JOB-TYPES-AU; the keys are
+ * unchanged; no casual staff are employed; "casual" is read for records written before 2026-11-11). */
 export const JOB_TYPES = ["full_time", "part_time", "contract"] as const;
 export type JobType = (typeof JOB_TYPES)[number];
-export const JOB_TYPE_LABEL: Record<string, string> = { full_time: "Full time", part_time: "Part time", contract: "Contract", casual: "Casual" };
+// rule-policy: technical job-types-au 2026-12-22 owner (JOB-TYPES-AU): the names of the job types; no configurable value.
+export const JOB_TYPE_LABEL: Record<string, string> = { full_time: "Full-time contract", part_time: "Part-time contract", contract: "Subcontractor", casual: "Casual" };
 export const isJobType = (value: unknown): value is JobType => JOB_TYPES.includes(value as JobType);
 /** Pay types are the pay schedule's frequency: Fortnightly or Monthly. */
 export const PAY_TYPE_LABEL: Record<string, string> = { fortnightly: "Fortnightly", monthly: "Monthly" };

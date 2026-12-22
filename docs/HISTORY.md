@@ -5,6 +5,11 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 
+## 2026-12-22 CERT-SIGNER (frontend)
+- Owner: "Allow SLIT to name one time so in future they can change if they want". LMS › Completion asks once for the signatory's name and title (saved on the default certificate template; changed later in Templates › Certificates); issuing stays greyed out until it is set.
+- Owner choices: certificate numbers SLIT-YYYY-NNNNN (Settings rule lms.certificate_number_format, value SLIT-{yyyy}-{#####}; not yet changed: needs an Admin in Settings & Policies, current SLIT-C-{yyyy}-{######}); verify links stay on skyline-website-cms.vercel.app; NRT logo explained, printed only once uploaded.
+- Rules added: CERT-SIGNER (fixedRules.ts).
+
 ## 2026-12-22 CERT-OFFICIAL-COPY + CERT-BULK + student certificates (migration 20261222320000 applied on hosted after a rolled-back probe, history row recorded; frontend pushed)
 - Owner: "Push and build remaining things".
 - Issuing a Certificate / Statement now stores its official PDF (default design, verification code, QR) in the private bucket "certificates" as <id>/<sha256>.pdf, logged in course_completion_files (never changed or deleted; a later copy needs a reason; none for a revoked document; Admin / RTO Manager only). Certificate page: Download PDF (latest official copy), Copy verify link, Store a new official copy.

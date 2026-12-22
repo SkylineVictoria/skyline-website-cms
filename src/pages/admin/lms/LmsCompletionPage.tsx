@@ -9,6 +9,7 @@ import { rto, type RtoCourse } from "@/pages/admin/lib/rto";
 import type { Completion } from "@/pages/CertificatePage";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 import { storeOfficialCopy } from "@/lib/certificateIssue";
+import { draftOfCertificate, listCertificateTemplates, saveCertificateTemplate, type CertificateTemplate } from "@/lib/certificateTemplates";
 
 type Unit = { code: string; name: string; outcome: string | null; date: string | null; how?: string | null; avetmiss?: string | null };
 type Row = { enrolmentId: string; studentId: string; studentName: string; enrolmentStatus: string; enrolmentType?: string; enrolledOn?: string; units: Unit[]; completions: Completion[] };
@@ -31,6 +32,26 @@ export default function LmsCompletionPage() {
   const [message, setMessage] = useState("");
   const [dues, setDues] = useState<Record<string, Dues>>({});
 
+  // CERT-SIGNER (owner 2026-12-22: "Allow SLIT to name one time so in future they can change"): before the first certificate, SLIT names who
+  // signs (name and title) once, here; it is kept on the default certificate template and changed later in Templates › Certificates.
+  // Issuing waits until a signatory is named (every testamur carries an authorised signatory).
+  const [signTemplate, setSignTemplate] = useState<CertificateTemplate | null | undefined>(undefined);
+  const [signName, setSignName] = useState("");
+  const [signTitle, setSignTitle] = useState("");
+  const loadSigner = useCallback(async () => {
+    // rule-policy: technical cert-signer 2026-12-22 owner (CERT-SIGNER): part of the rule recorded in fixedRules.ts; no configurable value.
+    try { const l = await listCertificateTemplates(); setSignTemplate(l.find((t) => t.is_default) ?? l[0] ?? null); } catch { setSignTemplate(null); }
+  }, []);
+  useEffect(() => { void loadSigner(); }, [loadSigner]);
+  useDataChanged(loadSigner);
+  // rule-policy: technical cert-signer 2026-12-22 owner (CERT-SIGNER): no certificate is issued until a signatory is named; no configurable value.
+  const noSigner = signTemplate !== undefined && !signTemplate?.signer_name;
+  const saveSigner = async () => {
+    if (!signTemplate || !signName.trim()) return;
+    setBusy("signer"); setError("");
+    try { await saveCertificateTemplate(signTemplate.id, { ...draftOfCertificate(signTemplate), signer_name: signName.trim(), signer_title: signTitle.trim() || null }); setMessage(`${signName.trim()} will sign SLIT's certificates. Change it any time in Templates › Certificates.`); await loadSigner(); }
+    catch (e) { setError(e instanceof Error ? e.message : "The signatory could not be saved."); } finally { setBusy(""); }
+  };
   const dataVersion = useDataVersion();
   useEffect(() => {
     rto<RtoCourse[]>("course_list").then((all) => splitBySetup(all)).then(({ finished: c, unfinished: u }) => { setCourses(c); setUnfinished(u); setCourseId((old) => c.some((x) => x.id === old) ? old : c[0]?.id ?? ""); }).catch((e) => setError(e.message));
@@ -102,8 +123,19 @@ export default function LmsCompletionPage() {
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="text-xs font-semibold text-foreground-500">Course<SearchableSelect className={select + " mt-1"} value={courseId} onChange={(e) => setCourseId(e.target.value)}>{courses.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}</SearchableSelect></label>
       </div>
+      {noSigner ? <section data-testid="completion-signer-setup" className="rounded-xl border border-amber-300 bg-amber-50 p-4">
+        <p className="text-sm font-semibold text-amber-900">Step 1: name who signs SLIT's certificates</p>
+        <p className="mt-0.5 text-xs text-amber-900">Every certificate carries the authorised signatory's name and title. Set it once here; you can change it, or add a signature image, any time in Templates › Certificates.</p>
+        {signTemplate ? <div className="mt-2 flex flex-wrap gap-2">
+          {/* // rule-policy: technical cert-signer 2026-12-22 owner (CERT-SIGNER): part of the rule recorded in fixedRules.ts; no configurable value. */}
+          <input aria-label="Signatory name" className="rounded-md border border-amber-300 bg-white px-2 py-1.5 text-sm" maxLength={80} placeholder="Full name, e.g. Hardik Amin" value={signName} onChange={(e) => setSignName(e.target.value)} />
+          {/* // rule-policy: technical cert-signer 2026-12-22 owner (CERT-SIGNER): part of the rule recorded in fixedRules.ts; no configurable value. */}
+          <input aria-label="Signatory title" className="rounded-md border border-amber-300 bg-white px-2 py-1.5 text-sm" maxLength={80} placeholder="Title, e.g. CEO" value={signTitle} onChange={(e) => setSignTitle(e.target.value)} />
+          <button type="button" className="rounded-md bg-primary-600 px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50" disabled={!!busy || !signName.trim()} onClick={() => void saveSigner()}>{busy === "signer" ? "Saving…" : "Save signatory"}</button>
+        </div> : <p className="mt-2 text-xs text-amber-900">Only an Admin or an RTO Manager can set it.</p>}
+      </section> : null}
       {courseId && rows?.length ? <div className="flex flex-wrap items-center gap-3">
-        <button type="button" data-testid="completion-issue-all" className="rounded-lg bg-primary-600 px-3 py-2 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50" disabled={!!busy || !ready.length} onClick={() => void issueAll()}>
+        <button type="button" data-testid="completion-issue-all" className="rounded-lg bg-primary-600 px-3 py-2 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50" disabled={!!busy || noSigner || !ready.length} onClick={() => void issueAll()}>
           {busy === "bulk" ? "Issuing…" : `Issue certificates for everyone ready (${ready.length})`}</button>
         <span className="text-xs text-foreground-500">Ready = every unit achieved, nothing owed, not withdrawn, no certificate yet.</span>
       </div> : null}
@@ -144,8 +176,8 @@ export default function LmsCompletionPage() {
                         const owedWhy = owed ? `Fees owed: ${aud(owed.totalCents)}. Clear them in Fees & payments first.` : "";
                         return <><div className="flex flex-wrap gap-2">
                         {/* // rule-policy: technical continuous-enrolment-6-3 2026-11-29 owner (CONTINUOUS-ENROLMENT 6.3): a certificate needs every unit achieved; fixed, no configurable value. */}
-                        <button type="button" className={btn} disabled={!!busy || !all || has("certificate") || r.enrolmentStatus === "withdrawn" || !!owed} title={!all ? "Every unit must be achieved" : owedWhy} onClick={() => void issue(r, "certificate")}>{busy === r.enrolmentId + "certificate" ? "Issuing…" : "Issue certificate"}</button>
-                        <button type="button" className={btn} disabled={!!busy || c === 0 || has("statement") || r.enrolmentStatus === "withdrawn" || !!owed} title={owedWhy} onClick={() => void issue(r, "statement")}>{busy === r.enrolmentId + "statement" ? "Issuing…" : "Statement of attainment"}</button>
+                        <button type="button" className={btn} disabled={!!busy || noSigner || !all || has("certificate") || r.enrolmentStatus === "withdrawn" || !!owed} title={!all ? "Every unit must be achieved" : owedWhy} onClick={() => void issue(r, "certificate")}>{busy === r.enrolmentId + "certificate" ? "Issuing…" : "Issue certificate"}</button>
+                        <button type="button" className={btn} disabled={!!busy || noSigner || c === 0 || has("statement") || r.enrolmentStatus === "withdrawn" || !!owed} title={owedWhy} onClick={() => void issue(r, "statement")}>{busy === r.enrolmentId + "statement" ? "Issuing…" : "Statement of attainment"}</button>
                       </div>
                       {owed ? <div className="mt-1 max-w-xs text-xs text-amber-800" data-testid="completion-dues">
                         <p className="font-semibold">Fees owed {aud(owed.totalCents)}: no certificate or statement until they are cleared.</p>

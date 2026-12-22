@@ -5,6 +5,14 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 
+## 2026-12-22 CERT-OFFICIAL-COPY + CERT-BULK + student certificates (migration 20261222320000 applied on hosted after a rolled-back probe, history row recorded; frontend pushed)
+- Owner: "Push and build remaining things".
+- Issuing a Certificate / Statement now stores its official PDF (default design, verification code, QR) in the private bucket "certificates" as <id>/<sha256>.pdf, logged in course_completion_files (never changed or deleted; a later copy needs a reason; none for a revoked document; Admin / RTO Manager only). Certificate page: Download PDF (latest official copy), Copy verify link, Store a new official copy.
+- LMS › Completion: "Issue certificates for everyone ready" (every unit achieved, nothing owed, not withdrawn, no certificate yet), one by one through the same database checks; refusals listed.
+- Student portal › My certificates: Download PDF and Copy share link (public /verify link).
+- Lab: student_payments 571/571 (+8 cases), avetmiss_no_junk 36/36, phase2_authorization_red 501/502 (116, known).
+- Rules added: CERT-OFFICIAL-COPY, CERT-BULK (fixedRules.ts).
+
 ## 2026-12-22 ANON-FUNCTION-GUARD (owner: a test that fails if a new database function can be called without signing in, unless it is on an approved list)
 - supabase/tests/phase2_authorization_red.sql case 502: every function a signed-out caller can run (trigger, extension and Supabase-schema functions left out) must be on the approved list = the 238 open on hosted on 2026-12-22; a new one fails the suite until it is closed (revoke ... from public, anon, authenticated) or added with its reason. Negative control: an open test function fails it.
 - Migration 20261222310000_anon_function_sync: hr_staff_document_add, intake_group_name, intake_has_group were already closed to signed-out callers on hosted but not in the migrations; the repo now matches (no change on hosted, probe: grants identical). Found: hosted hr_staff_document_add runs with owner rights, a fresh replay does not (body differs; not changed).

@@ -5,6 +5,10 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 
+## 2026-12-22 CERT-DESIGN-PREVIEW (frontend)
+- Owner: "Still don't see design preview on admin side". LMS › Completion & certificates: a "Certificate designs" bar with Preview designs (every design on the chosen course's units with a made-up student, watermarked SPECIMEN; Edit design inside) and a link to Templates › Certificates; works before any student is ready. Fixed: the preview drawer rebuilt its PDF on every render.
+- rules-register: CERT-CHOOSE
+
 ## 2026-12-22 CERT-PORTAL-PREVIEW (frontend)
 - Owner: "Add a certificate design preview on the student portal". Student portal › Learning › My certificates: Preview opens the official certificate and record of results (the stored copy, exactly as issued) in a drawer, with Download PDF; Download and Copy share link stay on each row; a revoked one shows Revoked.
 - Rules added: CERT-PORTAL-PREVIEW (fixedRules.ts).

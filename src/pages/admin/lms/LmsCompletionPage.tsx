@@ -95,6 +95,10 @@ export default function LmsCompletionPage() {
   };
   const course = courses.find((x) => x.id === courseId);
   const [bulkTemplate, setBulkTemplate] = useState("");
+  // CERT-DESIGN-PREVIEW (owner 2026-12-22: "Still don't see design preview on admin side"): Preview designs shows every certificate design on
+  // this course's units with a made-up student, before anyone is ready to be issued.
+  const [designPreview, setDesignPreview] = useState(false);
+  const sampleUnits = (rows ?? []).reduce<Row["units"]>((best, r) => (r.units.length > best.length ? r.units : best), []);
   // CERT-BULK (owner 2026-12-22): issue the certificate for every student who is ready (every unit achieved, nothing owed, not withdrawn,
   // no certificate yet), one after another; each still passes every database check and a refusal is listed without stopping the others.
   // rule-policy: technical cert-bulk 2026-12-22 owner (CERT-BULK): part of the rule recorded in fixedRules.ts; no configurable value.
@@ -127,6 +131,12 @@ export default function LmsCompletionPage() {
         <p className="text-sm text-foreground-500">When every unit is achieved (Competent, RPL granted or credit transfer), issue the certificate and record of results. A statement of attainment lists the units achieved so far. RTO Managers issue and revoke.</p>
       </header>
       <UnfinishedSetup courses={unfinished} />
+      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-background-200 bg-background-50 px-3 py-2 text-sm">
+        <i className="ri-award-line text-primary-600" aria-hidden="true" />
+        <span className="text-foreground-700">Certificate designs: see how certificates for this course will look.</span>
+        <button type="button" data-testid="completion-preview-designs" className="rounded-md border border-primary-600 px-3 py-1 text-xs font-semibold text-primary-700 hover:bg-primary-50 disabled:opacity-50" disabled={!courseId} onClick={() => setDesignPreview(true)}>Preview designs</button>
+        <Link to="/admin/staff/templates?module=certificates" className="text-xs font-semibold text-primary-700 hover:underline">Edit designs in Templates</Link>
+      </div>
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="text-xs font-semibold text-foreground-500">Course<SearchableSelect className={select + " mt-1"} value={courseId} onChange={(e) => setCourseId(e.target.value)}>{courses.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}</SearchableSelect></label>
       </div>
@@ -204,6 +214,9 @@ export default function LmsCompletionPage() {
             </div>
           )}
       </section>
+      {designPreview ? <IssueCertificateDrawer sample onClose={() => setDesignPreview(false)} title={`Certificate designs · ${course?.code ?? ""}`} issueLabel=""
+        subject={{ studentName: "ZZ Sample Student", courseCode: course?.code ?? "", courseName: course?.name ?? "", kind: "certificate",
+          units: sampleUnits.length ? sampleUnits.map((u) => ({ code: u.code, name: u.name, outcome: "C", date: u.date })) : [{ code: "UNIT001", name: "Sample unit of competency", outcome: "C", date: null }] }} /> : null}
       {issuing ? <IssueCertificateDrawer onClose={() => setIssuing(null)} onIssue={issueWith}
         title={`${issuing.kind === "certificate" ? "Issue certificate" : "Issue statement of attainment"} · ${issuing.r.studentName}`}
         issueLabel={issuing.kind === "certificate" ? "Issue certificate" : "Issue statement"}

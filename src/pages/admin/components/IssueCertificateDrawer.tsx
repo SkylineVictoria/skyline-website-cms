@@ -17,10 +17,12 @@ export interface IssueSubject {
   units: CertUnit[];
 }
 
-export default function IssueCertificateDrawer({ subject, title, issueLabel, onClose, onIssue }: {
+export default function IssueCertificateDrawer({ subject, title, issueLabel, onClose, onIssue, sample }: {
   subject: IssueSubject; title: string; issueLabel: string; onClose: () => void;
-  /** Issues with the chosen design; resolves to a message (or throws one). */
-  onIssue: (templateId: string) => Promise<void>;
+  /** Issues with the chosen design; resolves to a message (or throws one). Left out: preview only (Preview designs). */
+  onIssue?: (templateId: string) => Promise<void>;
+  /** CERT-DESIGN-PREVIEW: a made-up student (watermarked SPECIMEN), for looking at the designs before anyone is ready. */
+  sample?: boolean;
 }) {
   const [templates, setTemplates] = useState<CertificateTemplate[] | null>(null);
   const [selected, setSelected] = useState("");
@@ -39,6 +41,8 @@ export default function IssueCertificateDrawer({ subject, title, issueLabel, onC
   }, []);
   useEffect(() => { void load(); }, [load]);
   const current = templates?.find((t) => t.id === selected) ?? null;
+  // The preview is rebuilt only when the student's details or the design change (callers pass a new object on every render).
+  const subjectKey = JSON.stringify(subject);
 
   useEffect(() => {
     if (!current) return;
@@ -46,7 +50,7 @@ export default function IssueCertificateDrawer({ subject, title, issueLabel, onC
     certificatePdf({
       kind: subject.kind, certificateNo: "Given when issued", studentName: subject.studentName, studentId: null,
       courseCode: subject.courseCode, courseName: subject.courseName, units: subject.units, issuedAt: new Date().toISOString(),
-      verifyUrl: `${window.location.origin}/verify`, verifyCode: "Given when issued", specimen: true, watermark: "Preview",
+      verifyUrl: `${window.location.origin}/verify`, verifyCode: "Given when issued", specimen: true, watermark: sample ? "Specimen" : "Preview",
     }, draftOfCertificate(current)).then((bytes) => {
       if (!live) return;
       const next = URL.createObjectURL(new Blob([bytes as unknown as ArrayBuffer], { type: "application/pdf" }));
@@ -54,26 +58,27 @@ export default function IssueCertificateDrawer({ subject, title, issueLabel, onC
       urlRef.current = next; setUrl(next);
     }, (e) => { if (live) setError(e instanceof Error ? e.message : "The preview could not be made."); });
     return () => { live = false; };
-  }, [current, subject]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- subject is compared by its content (subjectKey)
+  }, [current, subjectKey, sample]);
   useEffect(() => () => { if (urlRef.current) URL.revokeObjectURL(urlRef.current); }, []);
 
   // rule-policy: technical cert-choose 2026-12-22 owner (CERT-CHOOSE): a certificate is issued only with a design that names its signatory; no configurable value.
   const blocked = !current ? "Choose a design." : !current.signer_name ? "This design has no signatory yet: press Edit design and fill in Signed by." : "";
   const issue = async () => {
-    if (!current || blocked) return;
+    if (!current || blocked || !onIssue) return;
     setBusy(true); setError("");
     try { await onIssue(current.id); } catch (e) { setError(e instanceof Error ? e.message : "It could not be issued."); setBusy(false); }
   };
 
   return <Drawer title={title} onClose={onClose} width="full" testId="issue-certificate-drawer"
-    actions={<Button size="sm" disabled={busy || !!blocked} onClick={() => void issue()}>{busy ? "Issuing…" : issueLabel}</Button>}>
+    actions={onIssue ? <Button size="sm" disabled={busy || !!blocked} onClick={() => void issue()}>{busy ? "Issuing…" : issueLabel}</Button> : undefined}>
     <div className="grid gap-5 lg:grid-cols-[20rem_1fr]">
       <div className="space-y-3 text-sm">
         {error ? <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-red-800">{error}</p> : null}
         <div className="rounded-md border border-background-200 bg-background-50 p-3">
           <p className="font-semibold text-foreground-900">{subject.studentName}</p>
           <p className="text-xs text-foreground-600">{subject.courseCode} {subject.courseName} · {subject.units.length} unit{subject.units.length === 1 ? "" : "s"}</p>
-          <p className="mt-1 text-xs text-foreground-500">These details come from the student's results and cannot be typed over. The number and verification code are given when you issue.</p>
+          <p className="mt-1 text-xs text-foreground-500">{sample ? "A made-up student on this course's units, to compare the designs. Real certificates use the student's own results." : "These details come from the student's results and cannot be typed over. The number and verification code are given when you issue."}</p>
         </div>
         <p className="font-semibold text-foreground-800">1. Choose a design</p>
         {templates === null ? <p className="text-foreground-500">Loading…</p> : !templates.length ? <p className="text-foreground-500">No certificate designs yet (Templates › Certificates).</p> : (
@@ -88,8 +93,9 @@ export default function IssueCertificateDrawer({ subject, title, issueLabel, onC
         <p className="font-semibold text-foreground-800">2. Check the preview</p>
         <p className="text-xs text-foreground-600">Want a change (colours, signatory, signature, logo)? Edit the design and the preview updates.</p>
         <Button size="sm" variant="outline" disabled={!current} onClick={() => current && setEditing(current)}>Edit design</Button>
-        <p className="font-semibold text-foreground-800">3. Issue</p>
-        <p className="text-xs text-foreground-600">{blocked || `Press “${issueLabel}”. The official PDF is stored with “${current?.name ?? ""}” and can be downloaded or shared from the certificate.`}</p>
+        {onIssue ? <><p className="font-semibold text-foreground-800">3. Issue</p>
+        {/* // rule-policy: technical cert-design-preview 2026-12-22 owner (CERT-DESIGN-PREVIEW): display only, no configurable value. */}
+        <p className="text-xs text-foreground-600">{blocked || `Press “${issueLabel}”. The official PDF is stored with “${current?.name ?? ""}” and can be downloaded or shared from the certificate.`}</p></> : <p className="text-xs text-foreground-600">To use a design, make it the default in Templates › Certificates, or pick it when you press Issue on a student.</p>}
       </div>
       <div className="flex min-h-[75vh] flex-col">
         {url ? <iframe title="Certificate preview" src={url} className="w-full flex-1 rounded-lg border border-background-200 bg-background-100" /> : <p className="text-sm text-foreground-500">Making the preview…</p>}

@@ -5,6 +5,16 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 
+## 2026-12-22 STAFF-UNREAD-NOT-WAITING (migration 20261222150000, applied hosted with history row) + STAFF-PASSPORT-OPTIONAL again (setting)
+- Owner screenshot: Visa.pdf (filed as "Bank statement or bank details", Void Cheque) stuck on "Finding your details...". Void Cheque and
+  Health Insurance are never read by staff-onboarding but were stored as 'pending', so the upload screen waited for good (the same bug
+  STAFF-OTHER-NOT-READ fixed for Other). hr.staff_other_not_read() now stores every type that is not read as 'unavailable' (read: Passport,
+  Visa, English, Driving Licence, Academic, a trainer's Other); waiting rows of those types are set the same. Rolled-back hosted probe
+  passed (function in place, nothing left waiting); lab NOT RUN (no Docker here).
+- Owner "make it optional for now" (screenshot "A passport is required before you can submit."): another session had published
+  hrms.applicant_document_checklist version 5 (Passport, Void Cheque, Academic required) at 05:35 UTC; version 6 published as data
+  (business_rules_admin save + publish) with Void Cheque and Academic required and the passport optional.
+
 ## 2026-12-22 SIGN-LIKE-DOCUSIGN (frontend only)
 Owner screenshot "make it like docusign when trainer click on initial and sign, not like this, this is clutter" (the Page 1..6 buttons
 under the letter): the contract is now drawn page by page (PdfPages) with a yellow Initial tag on each page's Initials box and a Sign tag

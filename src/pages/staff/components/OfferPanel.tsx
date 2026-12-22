@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import ContractInitials, { type InitialsState } from "@/components/signing/ContractInitials";
+import ContractSigner, { type ContractSignState } from "@/components/signing/ContractSigner";
 import LoadingState from "@/components/ui/LoadingState";
 import { Button, Field, TextInput } from "@/pages/admin/components/ui";
 import { formatSignedAt } from "@/lib/signedTime";
@@ -25,7 +25,9 @@ export default function OfferPanel({ api, onInvalid, onSigned, heading = true, a
   const [name, setName] = useState("");
   const [signature, setSignature] = useState<string | null>(null);
   const [agreed, setAgreed] = useState(false);
-  const [initialsState, setInitialsState] = useState<InitialsState>({ needed: false, initials: "", complete: true });
+  // SIGN-LIKE-DOCUSIGN: initials and signature are placed on the contract itself.
+  const [initialsState, setInitialsState] = useState<ContractSignState>({ needed: false, initials: "", complete: true, name: "", signature: null });
+  const onContract = (s: ContractSignState) => { setInitialsState(s); if (s.needed) { if (s.name) setName(s.name); setSignature(s.signature); } };
   const [busy, setBusy] = useState(false);
   const [fieldError, setFieldError] = useState<{ name?: string; consent?: string; signature?: string }>({});
   // STAFF-OFFER-FULL-PART-TIME: Accept (sign) or Decline (optional reason, confirmed once).
@@ -52,13 +54,13 @@ export default function OfferPanel({ api, onInvalid, onSigned, heading = true, a
     event.preventDefault();
     if (busy) return;
     const problems: { name?: string; consent?: string; signature?: string } = {};
-    if (!name.trim()) problems.name = "Type your full name to sign.";
-    if (!signature) problems.signature = "Type or draw your signature.";
+    if (!initialsState.needed && !name.trim()) problems.name = "Type your full name to sign.";
+    if (!initialsState.needed && !signature) problems.signature = "Type or draw your signature.";
     if (!agreed) problems.consent = "Tick the box to agree.";
     setFieldError(problems);
     if (problems.name || problems.consent || problems.signature) return;
     // SIGN-INSIDE-CONTRACT: every page initialled first.
-    if (!initialsState.complete) { setError("Initial every page of the contract before you sign."); return; }
+    if (!initialsState.complete || (initialsState.needed && !signature)) { setError("Click each yellow tag on the contract to initial every page and sign it."); return; }
     setBusy(true);
     setError("");
     try {
@@ -155,7 +157,10 @@ export default function OfferPanel({ api, onInvalid, onSigned, heading = true, a
           ) : null}
         </div>
         {pdfUrl ? (
-          <iframe title={signed ? "Signed offer letter" : "Offer letter"} src={pdfUrl} referrerPolicy="no-referrer" className="mt-3 h-[70vh] w-full rounded-md border border-background-200 bg-background-100" />
+          signed || view.readOnly
+            // rule-policy: technical sign-like-docusign 2026-12-22 owner (SIGN-LIKE-DOCUSIGN): display / design data; no configurable value.
+            ? <iframe title={signed ? "Signed offer letter" : "Offer letter"} src={pdfUrl} referrerPolicy="no-referrer" className="mt-3 h-[70vh] w-full rounded-md border border-background-200 bg-background-100" />
+            : <div className="mt-3"><ContractSigner pdfUrl={pdfUrl} name={name} onChange={onContract} testId="offer-contract" height="h-[70vh]" /></div>
         ) : (
           error ? null : <LoadingState variant="spinner" label="Loading the letter" className="mt-3" />
         )}
@@ -170,6 +175,10 @@ export default function OfferPanel({ api, onInvalid, onSigned, heading = true, a
       {signed || view.readOnly || (acceptViaWizard && !showSign) ? null : (
         <form onSubmit={(e) => void sign(e)} className="mt-6 rounded-card border border-background-200 bg-background-50 p-6" data-testid="offer-sign-form" noValidate>
           <h2 className="font-heading text-lg font-bold text-foreground-950">Sign the offer</h2>
+          {initialsState.needed ? (
+            // rule-policy: technical sign-like-docusign 2026-12-22 owner (SIGN-LIKE-DOCUSIGN): display / design data; no configurable value.
+            <p className="mt-3 text-sm text-foreground-700" data-testid="offer-contract-status">{initialsState.complete ? <>Signed as <strong>{name.trim()}</strong> on every page.</> : "Click each yellow tag on the contract above to initial every page and sign it."}</p>
+          ) : <>
           <div className="mt-4 max-w-md">
             <Field label="Your full name" required>
               <TextInput value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" maxLength={200} aria-invalid={Boolean(fieldError.name)} />
@@ -179,9 +188,9 @@ export default function OfferPanel({ api, onInvalid, onSigned, heading = true, a
           <div className="mt-4 text-sm" data-testid="offer-sign-pad">
             <span className="mb-1 block font-medium text-foreground-800">Your signature</span>
             <SignatureInput name={name} testId="offer-signature" onChange={(v) => setSignature(v?.png ?? null)} />
-            {view && !view.offer.signedAt ? <ContractInitials pdfUrl={pdfUrl} name={name} onChange={setInitialsState} testId="offer-initials" /> : null}
             {fieldError.signature ? <p className="mt-1 text-xs text-primary-700" role="alert">{fieldError.signature}</p> : null}
           </div>
+          </>}
           <label className="mt-4 flex cursor-pointer items-start gap-2.5 text-sm text-foreground-800">
             <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} className="mt-0.5 h-4 w-4 rounded border-background-400 text-primary-600 focus:ring-primary-200" />
             <span>{consentText}</span>

@@ -3954,6 +3954,21 @@ test("templates: the sanitiser keeps the formatting and drops everything unsafe"
   assert.ok(!tpl.renderMessage({ subject: "s", bodyHtml: "<p>Hi</p><script>bad()</script>" }, {}).html.includes("script"));
 });
 
+test("SIGN-LIKE-DOCUSIGN: the contract is initialled and signed on its own pages (yellow tags from the PDF's sign layout, an adopt drawer, Next)", () => {
+  const c = read("src/components/signing/ContractSigner.tsx");
+  assert.match(c, /skyline-sign=/, "the tags come from the layout the server wrote into the PDF");
+  assert.match(c, /\(p\.h - b\.y - b\.h\) \* s/, "PDF points (bottom-left) are turned into page pixels (top-left)");
+  assert.match(c, /data-sign-tag/, "every tag can be found by Next");
+  assert.match(c, /Adopt your initials and signature/, "the first click opens the adopt drawer");
+  assert.match(c, /complete = !needed \|\| Boolean\(adopted && keys\.every/, "complete only when every tag is done");
+  for (const f of ["src/pages/staff/StaffOnboardingPage.tsx", "src/pages/staff/components/OfferPanel.tsx"]) {
+    const src = read(f);
+    assert.match(src, /<ContractSigner /, `${f} shows the contract with its tags`);
+    assert.ok(!src.includes("ContractInitials"), `${f} has no separate initials buttons`);
+  }
+  assert.ok(!existsSync(path.resolve("src/components/signing/ContractInitials.tsx")), "the page buttons are gone");
+});
+
 test("SIGN-INSIDE-CONTRACT: a contract gets an Initials box on every page and a signing panel; signing stamps them and needs initials", async () => {
   const { PDFDocument } = await import("pdf-lib");
   const html = "<p>Dear Asha,</p>" + Array.from({ length: 60 }, (_, i) => `<p>${i + 1}. A clause of the contract that takes a full line or two of text on the page so the letter runs over several pages.</p>`).join("");

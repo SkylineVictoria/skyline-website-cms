@@ -5,6 +5,16 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 
+## 2026-12-22 SIGN-LIKE-DOCUSIGN (frontend only)
+Owner screenshot "make it like docusign when trainer click on initial and sign, not like this, this is clutter" (the Page 1..6 buttons
+under the letter): the contract is now drawn page by page (PdfPages) with a yellow Initial tag on each page's Initials box and a Sign tag
+on the "Accepted and signed" panel, placed from the sign layout in the PDF keywords (SIGN-INSIDE-CONTRACT). The first click opens the
+drawer "Adopt your initials and signature" (full name, initials, Type / Draw); later clicks place them (click again to remove); a sticky
+bar counts what is left with Next and Change signature. The separate name / initials / signature fields show only for a letter without
+tags; the consent tick stays. Files: src/components/signing/ContractSigner.tsx (new; ContractInitials.tsx removed), StaffOnboardingPage.tsx,
+OfferPanel.tsx; test SIGN-LIKE-DOCUSIGN. Checked in Chrome on the real 6-page contract: 7 tags, adopt, every tag placed, state complete
+with initials MM, name and signature. No migration, no function (staff-onboarding 42 already stamps the same initials and signature).
+
 ## 2026-12-22 FLYER-PHOTOS-COMMONS (frontend only)
 Owner screenshot "not able to get pics": the Flyer drawer's free photos said "The free photo library is busy". Openverse allows only 10
 anonymous searches a day (header x-ratelimit-limit-anon_search 10/day), so free photos are now searched on Wikimedia Commons first

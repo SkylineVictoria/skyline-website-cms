@@ -5,7 +5,7 @@
 // rule-policy: technical acm-ui 2026-12-10 client (ACM): display and forms; every rule is checked by the acm_* functions.
 import { Link } from "react-router-dom";
 import { REG_OUTCOME, acmDo, aud, say } from "@/lib/acm";
-import { ActionForm, Box, ErrorBox, Grid, Note, Pill, day, melbourneToday, num, str, useAcm } from "./kit";
+import { ActionForm, Box, ErrorBox, Grid, Note, Pill, day, melbourneToday, num, str, useAcm, type FieldSpec } from "./kit";
 import { needs, useRoles } from "./roles";
 
 type Row = Record<string, any>;  
@@ -14,6 +14,31 @@ const GENERIC = { pending: { label: "Pending", tone: "warn" }, approved: { label
   cancelled: { label: "Cancelled", tone: "muted" }, draft: { label: "Draft", tone: "muted" }, submitted: { label: "Submitted", tone: "accent" }, accepted: { label: "Accepted", tone: "success" },
   running: { label: "Running", tone: "accent" }, paused: { label: "Paused", tone: "warn" }, met: { label: "Met", tone: "success" }, breached: { label: "Missed", tone: "secondary" },
   verified: { label: "Verified", tone: "success" }, unverified: { label: "Unverified (no disposal)", tone: "warn" }, open: { label: "Open", tone: "warn" }, closed: { label: "Closed", tone: "success" } } as const;
+
+/**
+ * COMMISSION-BAN-TEXT (owner 2026-12-23: "Can u create these 2 things"): the Verify form of the onshore-transfer commission rule comes
+ * filled in from the authorised text of the law (National Code amendment F2026L00033, Standards 4.7 / 4.8), so the RTO Manager / CEO
+ * reads it against the source and presses Verify; their name and the time are recorded by the system. Every field stays editable.
+ */
+// rule-policy: regulatory commission-ban-text 2026-12-23 owner (COMMISSION-BAN-TEXT): wording of National Code Standards 4.7 / 4.8; source https://www.legislation.gov.au/F2026L00033/asmade/text; no configurable value.
+const STD4_TEXT = {
+  legalReference: "National Code of Practice for Providers of Education and Training to Overseas Students 2018, Standards 4.7 and 4.8, inserted by the National Code Amendment (Education Agent Commissions) Instrument 2026 (F2026L00033, registered 20/01/2026, in force 21/01/2026)",
+  // rule-policy: regulatory commission-ban-text 2026-12-23 owner (COMMISSION-BAN-TEXT): wording of the law; source https://www.legislation.gov.au/F2026L00033/asmade/text; no configurable value.
+  clause: "Standard 4.7 (prohibition); Standard 4.8.1, 4.8.2, 4.8.3 (permitted commission)",
+  criteria: "Standard 4.7: unless Standard 4.8 applies, SLIT must not give an education agent commission (money or any other benefit) for recruiting an overseas student who has commenced studying in a course with another registered provider.",
+  // rule-policy: regulatory commission-ban-text 2026-12-23 owner (COMMISSION-BAN-TEXT): wording of the law; source https://www.legislation.gov.au/F2026L00033/asmade/text; no configurable value.
+  exceptionCriteria: "Standard 4.8: commission may be given for an overseas student (4.8.1) who became an accepted student of SLIT on or before 31 March 2026; (4.8.2) for the courses delivered by SLIT as specified in the CoEs for which the student visa was granted (packaged courses); or (4.8.3) for a course that commences after the student completed their principal course with the other provider. 4.8.2 is recorded as a documented exception with the CoEs as evidence.",
+  evidence: "Read the authorised version of F2026L00033 (Schedule 1, item 1: Standards 4.7 and 4.8) at https://www.legislation.gov.au/F2026L00033/asmade/text and checked that the criteria and exceptions above match it.",
+};
+function verifyFields(code: string): FieldSpec[] {
+  const t = code === "NC-STD4-ONSHORE-TRANSFER" ? STD4_TEXT : null;
+  // rule-policy: regulatory commission-ban-text 2026-12-23 owner (COMMISSION-BAN-TEXT): legal reference and clause of the law checked; source https://www.legislation.gov.au/F2026L00033/asmade/text; no configurable value.
+  return [{ key: "legalReference", label: "Legal reference", required: true, initial: t?.legalReference }, { key: "clause", label: "Clause", required: true, initial: t?.clause },
+    { key: "effectiveFrom", label: "Effective from (acceptances from this date)", type: "date", required: true, initial: "2026-04-01" }, { key: "effectiveTo", label: "Effective to", type: "date" },
+    { key: "criteria", label: "Rule (plain words)", type: "textarea", initial: t?.criteria }, { key: "exceptionCriteria", label: "Exceptions", type: "textarea", initial: t?.exceptionCriteria },
+    // rule-policy: regulatory commission-ban-text 2026-12-23 owner (COMMISSION-BAN-TEXT): verification needs the document checked; source https://www.legislation.gov.au/F2026L00033/asmade/text; no configurable value.
+    { key: "evidence", label: "Evidence (document checked)", type: "textarea", required: true, initial: t?.evidence }];
+}
 
 export function RegulatoryView() {
   const roles = useRoles();
@@ -30,9 +55,9 @@ export function RegulatoryView() {
         { label: "Effective", render: (r) => r.effective_from ? `${day(r.effective_from)}${r.effective_to ? ` – ${day(r.effective_to)}` : ""}` : "—" }, { label: "Verified", render: (r) => r.verified_at ? `${r.verified_by_name ?? ""} ${day(r.verified_at)}` : "" },
         { label: "", render: (r) => <span className="flex flex-wrap gap-1" onClick={(e) => e.stopPropagation()}>
           {r.verification_status === "unverified" ? <ActionForm label="Verify" variant="primary" testId="acm-rule-verify" disabledWhy={who} intro="Record the legal source you checked. Verifying re-assesses every held commission."
-            fields={[{ key: "legalReference", label: "Legal reference", required: true }, { key: "clause", label: "Clause", required: true }, { key: "effectiveFrom", label: "Effective from", type: "date", required: true, initial: "2026-04-01" },
-              { key: "effectiveTo", label: "Effective to", type: "date" }, { key: "evidence", label: "Evidence (who confirmed, document)", type: "textarea", required: true }]}
-            onRun={(v) => acmDo("acm_regulatory_rule_verify", { p_id: r.id, p_data: { legalReference: str(v.legalReference), clause: str(v.clause), effectiveFrom: str(v.effectiveFrom), effectiveTo: str(v.effectiveTo), evidence: str(v.evidence) } })} /> : null}
+            fields={verifyFields(String(r.rule_code))}
+            onRun={(v) => acmDo("acm_regulatory_rule_verify", { p_id: r.id, p_data: { legalReference: str(v.legalReference), clause: str(v.clause), effectiveFrom: str(v.effectiveFrom), effectiveTo: str(v.effectiveTo), evidence: str(v.evidence),
+              criteria: str(v.criteria), exceptionCriteria: str(v.exceptionCriteria) } })} /> : null}
           {r.verification_status !== "retired" ? <ActionForm label="Retire" disabledWhy={who} fields={[{ key: "reason", label: "Reason", required: true }]} onRun={(v) => acmDo("acm_regulatory_rule_retire", { p_id: r.id, p_reason: str(v.reason) })} /> : null}
         </span> }]} />
     </Box>

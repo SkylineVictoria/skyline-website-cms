@@ -154,7 +154,7 @@ export default function CourseFlyerDrawer({ courseId, courseCode, courseName, on
         setSiteAccent(data.accent); setCourseShowsFees(data.showFees);
         const bytes = await buildCourseFlyerPdf({ ...data, accent: d?.accent ?? data.accent, showFees: d?.show_fees ?? data.showFees, intakes: d?.show_intakes === false ? [] : data.intakes },
           { regular: b64(fonts.ARIMO_REGULAR), bold: b64(fonts.ARIMO_BOLD), logo, photo },
-          { layout: d?.layout ?? "classic", dark: d?.dark ?? null, tagline: d?.tagline ?? null, showUnits: d?.show_units !== false });
+          { layout: d?.layout ?? "classic", dark: d?.dark ?? null, tagline: d?.tagline ?? null, showUnits: d?.show_units !== false, photoCredit: d?.photo_url ? d.photo_credit : null });
         if (!live) return;
         const next = URL.createObjectURL(new Blob([bytes as unknown as ArrayBuffer], { type: "application/pdf" }));
         if (urlRef.current) URL.revokeObjectURL(urlRef.current);
@@ -277,13 +277,13 @@ export default function CourseFlyerDrawer({ courseId, courseCode, courseName, on
                   <button type="submit" className={small} disabled={photos.busy}>Search</button>
                 </form>
                 <div className="mt-1.5 flex flex-wrap gap-1">{words.quick.map((w) => <button key={w} type="button" className="rounded-full border border-background-300 px-2 py-0.5 text-[11px] text-foreground-700 hover:bg-background-100" onClick={() => void searchPhotos(w)}>{w}</button>)}</div>
-                <p className="mt-1 text-[11px] text-foreground-500">Free to use (CC0 / public domain) from Openverse. The photo is copied to your media library when you save.</p>
+                <p className="mt-1 text-[11px] text-foreground-500">Free to use (public domain or Creative Commons) from Wikimedia Commons; the photo credit is printed on the flyer. The photo is copied to your media library when you save.</p>
                 {photos.error ? <p className="mt-1 text-xs text-primary-800">{photos.error}</p> : null}
                 <div className="mt-2 grid max-h-72 grid-cols-3 gap-1.5 overflow-y-auto">
                   {photos.list.map((p) => <button key={p.id} type="button" title={p.title} onClick={() => patch({ photo_url: p.full, photo_credit: freePhotoCredit(p) })}
                     className={`overflow-hidden rounded border ${draft.photo_url === p.full ? "border-primary-500 ring-2 ring-primary-200" : "border-background-200"}`}>
                     <img src={p.thumb} alt="" loading="lazy" className="h-16 w-full bg-background-100 object-cover"
-                      onError={() => setPhotos((x) => ({ ...x, list: x.list.filter((q) => q.id !== p.id) }))} /></button>)}
+                      onError={(e) => { const img = e.currentTarget; if (!img.dataset.full) { img.dataset.full = "1"; img.src = p.full; return; } setPhotos((x) => ({ ...x, list: x.list.filter((q) => q.id !== p.id) })); }} /></button>)}
                 </div>
                 {photos.busy ? <p className="mt-1 text-xs text-foreground-500">Searching…</p> : !photos.list.length && !photos.error ? <p className="mt-1 text-xs text-foreground-500">No photos yet: try another word, such as “workshop” or “office”.</p> : null}
                 {photos.more && !photos.busy ? <button type="button" className={`${small} mt-1.5`} onClick={() => void searchPhotos(photos.query, photos.page + 1)}>More photos</button> : null}

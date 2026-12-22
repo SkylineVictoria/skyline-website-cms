@@ -5,6 +5,15 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 
+## 2026-12-22 FLYER-PHOTOS-COMMONS (frontend only)
+Owner screenshot "not able to get pics": the Flyer drawer's free photos said "The free photo library is busy". Openverse allows only 10
+anonymous searches a day (header x-ratelimit-limit-anon_search 10/day), so free photos are now searched on Wikimedia Commons first
+(no key; public domain, CC0, CC BY, CC BY-SA, free-to-use first; landscape, at least 1000 px; two quiet retries on Commons' "too busy")
+and Openverse after; results are kept for the session. The photo credit (title, author, licence, source) is printed in small type just
+above the cover's footer. Checked in Chrome: "car engine" 22, "mechanic" 28, "auto repair" 33 photos, thumbnails and full photos load
+(CORS). Files: src/lib/flyerTemplates.ts, src/lib/courseFlyerPdf.ts (FlyerDesign.photoCredit), CourseFlyerDrawer.tsx; test
+FLYER-PHOTOS-COMMONS (staff-registration 184 pass). No migration, no function. Highest hosted / local migration 20261222130000.
+
 ## 2026-12-22 STUDENT-PROFILE-LOCK (migration 20261222140000 + frontend) + LAB-REPLAY-FIX
 - Owner: the induction form locked identity details, but student_profile_save still accepted them from a student's own login. A student now changes only their Australian address, mobile, phone, alternative email, preferred name and emergency contact on their profile; a save that includes title, first / middle / last name, gender, date of birth, city or country of birth, nationality or citizenship is refused whole ("This detail can only be corrected by SLIT staff. Please contact student support."). SLIT staff, agents and agency admins: unchanged (all 25 details); every change stays in student_profile_changes.
 - Migration 20261222140000_student_profile_lock.sql (hosted body of student_profile_save + the locked list and check). Frontend: src/lib/studentProfileLock.ts; StudentProfilePanel shows the locked details read-only for the student with a lock and "Ask SLIT staff to correct this" (Messages).

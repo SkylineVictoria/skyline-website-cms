@@ -30,7 +30,7 @@ export const FLYER_LAYOUTS: { id: FlyerLayout; label: string; hint: string }[] =
   { id: "clean", label: "Clean white", hint: "Light cover, framed photo" },
   { id: "split", label: "Photo split", hint: "Photo on the left, title on the right" },
 ];
-export interface FlyerDesign { layout?: FlyerLayout; dark?: string | null; tagline?: string | null; showUnits?: boolean }
+export interface FlyerDesign { layout?: FlyerLayout; dark?: string | null; tagline?: string | null; showUnits?: boolean; photoCredit?: string | null }
 
 const A4 = { w: 595.28, h: 841.89 };
 const M = 40;
@@ -304,6 +304,12 @@ export async function buildCourseFlyerPdf(data: CourseFlyerData, assets: { regul
     });
   }
   footer(p1, 1);
+  // FLYER-PHOTOS-COMMONS: a free photo's credit (licence and author) sits just above the cover's footer.
+  if (design.photoCredit && assets.photo) {
+    let credit = `Photo: ${design.photoCredit.split(": http")[0]}`;
+    while (credit.length > 12 && R.widthOfTextAtSize(credit, 6) > A4.w - 2 * M) credit = credit.slice(0, -2) + "…";
+    text(p1, credit, M, A4.h - 58, 6, R, MUTED);
+  }
 
   // ---------------- Page 2+: units, fees, apply ----------------
   let page = pdf.addPage([A4.w, A4.h]);

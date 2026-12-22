@@ -5690,6 +5690,21 @@ test("TEMPLATES-HUB: a template's variables are read from every part; a replacem
   assert.deepEqual(m.TEMPLATE_MODULES.map((x) => x.id), ["students", "agents", "hr", "documents", "messages", "flyers"]);
 });
 
+test("FLYER-PHOTOS-COMMONS: free photos come from Wikimedia Commons with Openverse as the fallback; the photo credit is printed on the cover", () => {
+  const src = read("src/lib/flyerTemplates.ts");
+  assert.match(src, /commons\.wikimedia\.org\/w\/api\.php/, "Commons is searched");
+  assert.match(src, /searchCommons\(q, page\)[\s\S]*searchOpenverse\(q, page\)/, "Commons first, Openverse after");
+  assert.match(src, /cc by\(-sa\)\? \\d/, "only public-domain and Creative Commons licences that allow a credited flyer");
+  assert.ok(!/cc by-nc|cc by-nd/i.test(src.replace(/\/\/.*$/gm, "")), "no non-commercial or no-derivatives licences");
+  // The module needs the Supabase client, so its address check and credit are read from the source.
+  const hosts = new RegExp(src.match(/const COMMONS_FILES = \/(.+)\/;/)?.[1] ?? "^$");
+  assert.ok(hosts.test("https://upload.wikimedia.org/wikipedia/commons/a/af/X.jpg") && hosts.test("https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c2/X.jpg/1280px-X.jpg"));
+  assert.ok(!hosts.test("https://example.test/x.jpg"));
+  assert.match(src, /via \$\{p\.site\}/, "the credit names the library the photo came from");
+  const pdf = read("src/lib/courseFlyerPdf.ts");
+  assert.match(pdf, /design\.photoCredit && assets\.photo/, "the credit is printed when a photo is on the cover");
+});
+
 test("COURSE-FLYER-TEMPLATES: every stored design builds (classic, bold, clean, split), with its colours and tagline; the unit list can be left out", async () => {
   const f = await load.import<typeof import("../src/lib/courseFlyerPdf.ts")>("../src/lib/courseFlyerPdf.ts");
   const fonts = await load.import<typeof import("../supabase/functions/_shared/pdf-fonts-arimo.ts")>("../supabase/functions/_shared/pdf-fonts-arimo.ts");

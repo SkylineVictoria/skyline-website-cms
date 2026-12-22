@@ -1,4 +1,5 @@
 import { RecordDrawer } from "@/router/recordDrawer";
+import StaffMfaGate from "@/components/StaffMfaGate";
 import { useEffect, useState } from "react";
 import { Link, Navigate, Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "@/pages/admin/lib/authContext";
@@ -100,6 +101,7 @@ export default function AdminLayout() {
   const connection = problem ? { tone: "bg-red-500", label: problem } : status === "loading" ? { tone: "bg-amber-500", label: "Loading content…" } : { tone: "bg-emerald-500", label: "Connected: changes are saved to your website database." };
 
   return (
+    <StaffMfaGate>
     <DraftProvider>
     <div className="min-h-screen bg-background-100 text-sm text-foreground-900" data-density={prefs.density}>
       <div className="flex">
@@ -251,5 +253,6 @@ export default function AdminLayout() {
       {picking ? <ViewAsPicker kind={picking} onClose={() => setPicking(null)} /> : null}
     </div>
     </DraftProvider>
+    </StaffMfaGate>
   );
 }

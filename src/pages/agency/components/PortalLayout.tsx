@@ -1,4 +1,5 @@
 import { RecordDrawer } from "@/router/recordDrawer";
+import StaffMfaGate from "@/components/StaffMfaGate";
 import { Link, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useEffect, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -165,6 +166,7 @@ export default function PortalLayout() {
   };
 
   return (
+    <StaffMfaGate portal>
     <WorkspaceShell
       portalLabel={isStudent ? "Student Portal" : isSlit ? "Admin · Applications" : "Agency Portal"}
       workspaceName={workspaceName}
@@ -212,5 +214,6 @@ export default function PortalLayout() {
         </div>
       </div> : null}
     </WorkspaceShell>
+    </StaffMfaGate>
   );
 }

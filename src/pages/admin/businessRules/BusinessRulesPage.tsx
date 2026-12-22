@@ -46,8 +46,9 @@ function RuleWorkspace() {
   const [snapshot, setSnapshot] = useState<Snapshot>(empty);
   const [menu, setMenu] = useState<AdminMenuItem[]>([]);
   // A page-specific Manage rules link opens Advanced with its menu filter.
-  const [tab, setTab] = useState(scope ? "rules" : "all"); // RULES-OVERVIEW: All rules opens first
-  const [search, setSearch] = useState("");
+  // MFA (2026-12-22): ?q= opens the rules list filtered (e.g. the Two-step sign-in link on Users & Permissions).
+  const [tab, setTab] = useState(scope || params.get("q") ? "rules" : "all"); // RULES-OVERVIEW: All rules opens first
+  const [search, setSearch] = useState(() => params.get("q") ?? "");
   // Owner (2026-11-22): system rules (sizes, formats, workflow steps, wording) are hidden until asked for.
   const [showSystem, setShowSystem] = useState(false);
   const [area, setArea] = useState("");

@@ -17,6 +17,7 @@ import { useSlotDraft } from "@/pages/admin/lib/useSlotDraft";
 import EmailField from "@/components/identity/EmailField";
 import { isEmailTakenError, normalizeEmail } from "@/lib/identity/email";
 import { PhoneInput } from "@/components/feature/applicationInputs";
+import TwoStepSignInPanel from "@/pages/admin/security/TwoStepSignInPanel";
 
 const PERMISSIONS: { area: string; admin: boolean; editor: boolean }[] = [
   { area: "Dashboard", admin: true, editor: true },
@@ -447,6 +448,8 @@ export default function UsersPage() {
           <code className="flex-1 truncate text-xs text-foreground-700">{inviteLink}</code>
         </div>
       </Modal>
+
+      {!readOnly ? <div className="mb-5"><h2 className="mb-2 text-base font-semibold text-foreground-900">Two-step sign-in</h2><TwoStepSignInPanel /></div> : null}
 
       <ConfirmDialog
         open={!!pendingDelete}

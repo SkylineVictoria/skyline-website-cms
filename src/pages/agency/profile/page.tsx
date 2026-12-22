@@ -4,6 +4,7 @@ import { ROLE_LABELS } from "@/pages/agency/lib/portalData";
 import { PageHeading } from "@/pages/agency/components/PortalUI";
 import { passwordProblem, MIN_PASSWORD_LENGTH } from "@/lib/passwords";
 import StudentProfilePanel from "@/components/students/StudentProfilePanel";
+import PortalMfaSection from "@/components/PortalMfaSection";
 import { PhoneInput } from "@/components/feature/applicationInputs";
 import { phoneProblem } from "../../../../supabase/functions/_shared/validation/phone";
 
@@ -203,6 +204,7 @@ export default function PortalProfilePage() {
         {passwordSaved && <p role="status" className="mt-4 rounded-md border border-secondary-200 bg-secondary-50 px-3 py-2.5 text-sm text-secondary-900">Your password has been changed.</p>}
         <button type="submit" disabled={passwordBusy} className="mt-5 inline-flex cursor-pointer items-center gap-2 rounded-md bg-primary-500 px-6 py-3 text-sm font-semibold text-background-50 disabled:opacity-70">{passwordBusy ? "Updating…" : "Change password"}</button>
       </form>
+      <PortalMfaSection />
     </div>
   );
 }

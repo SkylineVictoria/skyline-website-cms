@@ -1,4 +1,5 @@
 import { RecordDrawer } from "@/router/recordDrawer";
+import StaffMfaGate from "@/components/StaffMfaGate";
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { Link, Navigate, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -147,6 +148,7 @@ export default function StaffPortalLayout() {
   const crumbs = [{ label: portal, to: "/staff" }, ...parts.map((part, i) => ({ label: CRUMBS[part] ?? part, to: `/staff/${parts.slice(0, i + 1).join("/")}` }))];
   const roleLabel = me.role ? ROLE_LABEL[me.role] ?? me.role : "Staff";
   return (
+    <StaffMfaGate>
     <WorkspaceShell portalLabel={portal} workspaceName={me.employment?.jobTitle || portal} roleLabel={roleLabel}
       roleSuffix={me.employment?.department ? <span className="text-foreground-400">&middot; {me.employment.department}</span> : null}
       nav={nav} displayName={fullName(me) || me.profile.email} email={me.profile.email} profileTo="/staff/profile"
@@ -154,6 +156,7 @@ export default function StaffPortalLayout() {
       {error ? <p role="alert" className="mb-4 rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-primary-900">{error}</p> : null}
       <StaffContext.Provider value={{ me, team }}><Outlet /><RecordDrawer area="staff" /></StaffContext.Provider>
     </WorkspaceShell>
+    </StaffMfaGate>
   );
 }
 

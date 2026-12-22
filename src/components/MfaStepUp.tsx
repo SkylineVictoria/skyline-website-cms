@@ -7,7 +7,9 @@ import { supabase } from "@/pages/admin/lib/supabase";
 
 interface Factor { id: string; friendly_name?: string | null; factor_type: string; status: string }
 
-export default function MfaStepUp({ onDone, compact = false }: { onDone?: () => void; compact?: boolean }) {
+// MFA (owner 2026-12-22): also the staff sign-in gate, the set-up reminder and the profile set-up (title / doneText).
+// rule-policy: security staff-mfa 2026-12-22 owner (MFA): two-step sign-in for staff; stage = setting security.staff_mfa, rules in fixedRules (MFA)
+export default function MfaStepUp({ onDone, compact = false, title = "Two-step sign-in is needed for financial actions.", doneText = "Two-step sign-in confirmed. Try the action again." }: { onDone?: () => void; compact?: boolean; title?: string; doneText?: string }) {
   const [factors, setFactors] = useState<Factor[] | null>(null);
   const [enrol, setEnrol] = useState<{ id: string; qr: string; secret: string } | null>(null);
   const [code, setCode] = useState(""); const [busy, setBusy] = useState(false); const [error, setError] = useState(""); const [done, setDone] = useState(false);
@@ -38,9 +40,10 @@ export default function MfaStepUp({ onDone, compact = false }: { onDone?: () => 
       setDone(true); setEnrol(null); setCode(""); await load(); onDone?.();
     } catch (e) { setError(e instanceof Error ? e.message : "That code did not work."); } finally { setBusy(false); }
   };
-  if (done) return <p role="status" className="rounded border border-emerald-300 bg-emerald-50 p-3 text-sm text-emerald-900" data-testid="mfa-done">Two-step sign-in confirmed. Try the action again.</p>;
+  // rule-policy: security staff-mfa 2026-12-22 owner (MFA): two-step sign-in for staff; stage = setting security.staff_mfa, rules in fixedRules (MFA)
+  if (done) return <p role="status" className="rounded border border-emerald-300 bg-emerald-50 p-3 text-sm text-emerald-900" data-testid="mfa-done">{doneText}</p>;
   return <div className={`space-y-2 rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 ${compact ? "" : "max-w-xl"}`} data-testid="mfa-step-up">
-    <p className="font-semibold">Two-step sign-in is needed for financial actions.</p>
+    <p className="font-semibold">{title}</p>
     {factors === null ? <p>Checking your authenticator…</p> : enrol ? <>
       <p>Scan this code with an authenticator app (Microsoft Authenticator, Google Authenticator, 1Password…), then type the 6-digit code it shows.</p>
       <img src={enrol.qr} alt="Authenticator QR code" className="h-40 w-40 bg-white p-1" />

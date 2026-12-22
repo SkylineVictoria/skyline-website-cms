@@ -5,6 +5,7 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 
+<<<<<<< HEAD
 ## 2026-12-22 PRIVACY-REGISTERS + PRIVACY-POLICY + FORM-DESTINATION (migration 20261223000000 applied on hosted with its history row; frontend)
 - Owner: "Check all compliance need for any crm in aus". The RTO / ESOS side was already covered; the general laws (Privacy Act, data breaches, Spam Act) were not.
 - FORM-DESTINATION: /forms/:id and /become-an-agent posted visitors' answers to readdy.ai (outside service, not in ARCHITECTURE's list) and dropped attached files. A form now sends only to its approved address, else it shows SLIT's email and phone; agents download F04 and email it to SLIT. The agent form text no longer names marketing@iti.edu.au.
@@ -12,7 +13,14 @@ repeats of the same entry were kept once. New entries go at the top, under today
 - PRIVACY-REGISTERS: migration 20261223000000 (compliance_cases kinds data_breach and privacy_request, 30 days, OAIC date / reasons required; Student Visa page 6 -> 12 months transfer restriction). Six new Compliance check items.
 - Open for the owner: 13 policy links on the live site open "under maintenance"; data held by Readdy; OpenAI reads passports in the USA; no unsubscribe / STOP handling (service messages only).
 - Lab (CI, fresh replay + all SQL suites, before migrations 330000 / 340000 were merged): the same 8 failing suites and counts as main, nothing new; rolled-back hosted probe passed. Admin register screens not opened in a browser.
+- Also CERT-CHOOSE fix (type-check failed on main): the certificate design chosen at issue was ignored and the default used for the official copy; src/lib/certificateIssue.ts now uses the chosen one.
 - rules-register: PRIVACY-REGISTERS, PRIVACY-POLICY, FORM-DESTINATION
+=======
+## 2026-12-22 BOOKINGS-OWN-ITEM (frontend)
+- Owner (phone): "Booking must be seprate not under report plz". Bookings is its own LMS menu item after Reports (same access as before), no longer a Reports link.
+- rules-register: none menu placement
+
+>>>>>>> origin/main
 ## 2026-12-22 CERT-STORAGE-READ (migration 20261222340000 applied on hosted after a rolled-back probe, history row recorded)
 - Owner: "fix the certificates storage rule on hosted now, using the owner-rights helper you proposed."
 - Since CERT-OFFICIAL-COPY (20261222320000) the rules certificates_read (storage) and course_completion_files_read read course_completions, which signed-in users may not read: every signed-in storage read (any bucket) and every certificate-copy read failed with "permission denied for table course_completions" (no signed-in storage request reached hosted between the release and the fix). Both rules now ask public.certificate_student_owns (owner rights; unknown = no).

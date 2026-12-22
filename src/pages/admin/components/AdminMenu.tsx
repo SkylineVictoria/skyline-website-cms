@@ -133,6 +133,14 @@ function groupedModules(configured: Entry[], counts: Counts | null = null): Entr
     const at = lmsGroups.findIndex((entry) => entry.id === "lms-attendance");
     lmsGroups.splice(at < 0 ? lmsGroups.length : at + 1, 0, { ...inductions, label: "Inductions", icon: "ri-user-follow-line", route: "/admin/lms/inductions" });
   }
+  // BOOKINGS-OWN-ITEM (owner 2026-12-22: "Booking must be seprate not under report"): Bookings (same access as before) is its own LMS
+  // item after Reports, no longer a Reports link.
+  // rule-policy: technical bookings-own-item 2026-12-22 owner (BOOKINGS-OWN-ITEM): menu placement only; no configurable value.
+  const bookings = lmsGroups.length ? take("/admin/bookings") : null;
+  if (bookings) {
+    const at = lmsGroups.findIndex((entry) => entry.id === "lms-reports");
+    lmsGroups.splice(at < 0 ? lmsGroups.length : at + 1, 0, { ...bookings, label: "Bookings", icon: "ri-calendar-check-line" });
+  }
   const websiteNode = configured.find((item) => item.id === "website");
   const groups = OFFICE_LAYOUT.flatMap(({ id, label, icon, items, divider }): Entry[] => {
     const children = items.flatMap((slot): Entry[] => {

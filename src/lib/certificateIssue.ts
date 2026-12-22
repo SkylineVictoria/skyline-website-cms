@@ -18,11 +18,12 @@ export async function verifyCodeOf(id: string): Promise<string | null> {
   return (data as string | null) ?? null;
 }
 
-/** The PDF of a document with the default template (or the first one), its verification code and QR. */
-export async function buildDocumentPdf(c: Completion): Promise<{ bytes: Uint8Array; templateId: string | null }> {
+/** The PDF of a document with the chosen template (else the default, else the first one), its verification code and QR. */
+export async function buildDocumentPdf(c: Completion, chosenTemplate?: string | null): Promise<{ bytes: Uint8Array; templateId: string | null }> {
   const [templates, code] = await Promise.all([listCertificateTemplates(), verifyCodeOf(c.id)]);
   // rule-policy: technical cert-official-copy 2026-12-22 owner (CERT-OFFICIAL-COPY): part of the rule recorded in fixedRules.ts; no configurable value.
-  const t = templates.find((x) => x.is_default) ?? templates[0];
+  const t = chosenTemplate ? templates.find((x) => x.id === chosenTemplate) : templates.find((x) => x.is_default) ?? templates[0];
+  if (!t && chosenTemplate) throw new Error("The chosen certificate design is no longer available. Choose another one.");
   if (!t) throw new Error("There is no certificate template yet (Templates › Certificates).");
   const bytes = await certificatePdf({
     kind: c.kind, certificateNo: c.certificateNo, studentName: c.studentName, studentId: null, courseCode: c.courseCode, courseName: c.courseName,

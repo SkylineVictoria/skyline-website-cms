@@ -25,7 +25,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- permanent pay link; split (first part, in effect once received), pay link first part or more, reminders, the Issue CoE / VoE gate and override, the
 -- same rows on the Qualification, withdrawn before the CoE: unpaid cancelled and a 05D refund request.
 -- INITIAL-FEES part 2 (owner 11 Dec, section 8b): library fees invoiced at once, custom fees after the RTO Manager or CEO, Pay now, reminders (3 days, 24 h, 3 overdue, then a staff task), the three fee sections and dues.
-select plan(571);
+select plan(587);
 create function pg_temp.fx_usi_valid() returns trigger language plpgsql as $fx$ begin
   insert into public.application_usi(application_id, usi, status, environment)
   select new.id, s.details->>'usi_number', 'valid', 'test' from public.enrollment_students s
@@ -2030,5 +2030,49 @@ select throws_ok($$ select public.course_completion_file_record(pg_temp.v('zzcer
 select pg_temp.as_postgres();
 select throws_ok($$ delete from public.course_completion_files $$, '42501', null, 'CERT-OFFICIAL-COPY: official copies cannot be deleted');
 select throws_ok($$ update public.course_completion_files set bytes = 1 $$, '42501', null, 'CERT-OFFICIAL-COPY: official copies cannot be changed');
+-- DOCUMENT-ACCESS-UNKNOWN-CALLER (owner 2026-12-22): a Qualification file opens only for staff, the student, or the agency of the
+-- student's application; signed-out callers, another student, another agency and a wrong ID are refused; start options for a student
+-- or an enrolment are shown only to staff or that student (signed-out visitors may ask for a course's dates only).
+select pg_temp.as_postgres();
+set local session_replication_role = replica;
+insert into public.intake_enrolments(id, student_id, application_id, intake_id, course_id, enrolment_type, status, enrolled_on, course_start_date, planned_start_date)
+select '79300000-0000-0000-0000-000000000001', 'e9100000-0000-0000-0000-000000000011', 'b9100000-0000-0000-0000-000000000001', 'f9100000-0000-0000-0000-000000000001', 'course-sp-test', 'CoE', 'active', pg_temp.today(), pg_temp.today() + 30, pg_temp.today() + 30
+ where not exists (select 1 from public.intake_enrolments where student_id = 'e9100000-0000-0000-0000-000000000011' and course_id = 'course-sp-test');
+select pg_temp.put('dq_enr', (select id::text from public.intake_enrolments where student_id = 'e9100000-0000-0000-0000-000000000011' and course_id = 'course-sp-test' limit 1));
+insert into public.intake_enrolment_documents(id, enrolment_id, kind, title, file_name, mime_type, content, student_visible) values
+ ('79300000-0000-0000-0000-0000000000d1', pg_temp.v('dq_enr'), 'other', 'ZZ synthetic visible', 'zz-visible.txt', 'text/plain', convert_to('ZZ SYNTHETIC VISIBLE', 'UTF8'), true),
+ ('79300000-0000-0000-0000-0000000000d2', pg_temp.v('dq_enr'), 'evidence', 'ZZ synthetic hidden', 'zz-hidden.txt', 'text/plain', convert_to('ZZ SYNTHETIC HIDDEN', 'UTF8'), false);
+set local session_replication_role = origin;
+
+select pg_temp.as_postgres();
+select ok(not has_function_privilege('anon', 'public.qualification_document_get(uuid)', 'execute'), 'DOCUMENT-ACCESS-UNKNOWN-CALLER: signed-out callers cannot run qualification_document_get at all');
+select set_config('role', 'anon', true);
+select throws_ok($$ select public.qualification_document_get('79300000-0000-0000-0000-0000000000d1') $$, '42501', null, 'DOCUMENT-ACCESS-UNKNOWN-CALLER: a signed-out caller with a file ID is refused');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000013');
+select throws_ok($$ select public.qualification_document_get('79300000-0000-0000-0000-0000000000d1') $$, 'P0002', 'Document not found', 'DOCUMENT-ACCESS-UNKNOWN-CALLER: another student cannot open the file');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000022');
+select throws_ok($$ select public.qualification_document_get('79300000-0000-0000-0000-0000000000d1') $$, 'P0002', 'Document not found', 'DOCUMENT-ACCESS-UNKNOWN-CALLER: another agency cannot open the file');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000011');
+select throws_ok($$ select public.qualification_document_get('79300000-0000-0000-0000-0000000000ff') $$, 'P0002', 'Document not found', 'DOCUMENT-ACCESS-UNKNOWN-CALLER: a wrong ID is refused');
+select throws_ok($$ select public.qualification_document_get('79300000-0000-0000-0000-0000000000d2') $$, 'P0002', 'Document not found', 'DOCUMENT-ACCESS-UNKNOWN-CALLER: the student cannot open a file hidden from students');
+select is(convert_from(decode(public.qualification_document_get('79300000-0000-0000-0000-0000000000d1') ->> 'content', 'base64'), 'UTF8'), 'ZZ SYNTHETIC VISIBLE',
+  'DOCUMENT-ACCESS-UNKNOWN-CALLER: the right student still gets their file');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
+select is(public.qualification_document_get('79300000-0000-0000-0000-0000000000d2') ->> 'fileName', 'zz-hidden.txt', 'DOCUMENT-ACCESS-UNKNOWN-CALLER: staff still open any file');
+
+select pg_temp.as_postgres();
+select set_config('role', 'anon', true);
+select throws_ok(format($$ select public.student_start_options('course-sp-test', 'coe', %L) $$, pg_temp.v('dq_enr')), '42501', 'Not allowed.', 'DOCUMENT-ACCESS-UNKNOWN-CALLER: a signed-out caller cannot read a student''s start options by enrolment');
+select throws_ok($$ select public.student_start_options('course-sp-test', 'coe', null, null, 'e9100000-0000-0000-0000-000000000011') $$, '42501', 'Not allowed.', 'DOCUMENT-ACCESS-UNKNOWN-CALLER: a signed-out caller cannot read a student''s start options by student');
+select throws_ok($$ select public.student_start_options('course-sp-test', 'coe', '79300000-0000-0000-0000-0000000000ff') $$, '42501', 'Not allowed.', 'DOCUMENT-ACCESS-UNKNOWN-CALLER: a signed-out caller cannot tell whether an enrolment exists');
+select lives_ok($$ select public.student_start_options('course-sp-test', 'coe') $$, 'DOCUMENT-ACCESS-UNKNOWN-CALLER: a signed-out visitor still sees a course''s start dates');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000013');
+select throws_ok(format($$ select public.student_start_options('course-sp-test', 'coe', %L) $$, pg_temp.v('dq_enr')), '42501', 'Not allowed.', 'DOCUMENT-ACCESS-UNKNOWN-CALLER: another student cannot read the start options');
+select throws_ok($$ select public.student_start_options('course-sp-test', 'coe', null, null, 'e9100000-0000-0000-0000-000000000011') $$, '42501', 'Not allowed.', 'DOCUMENT-ACCESS-UNKNOWN-CALLER: another student cannot pass someone else''s student ID');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000022');
+select throws_ok(format($$ select public.student_start_options('course-sp-test', 'coe', %L) $$, pg_temp.v('dq_enr')), '42501', 'Not allowed.', 'DOCUMENT-ACCESS-UNKNOWN-CALLER: another agency cannot read the start options');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000011');
+select lives_ok(format($$ select public.student_start_options('course-sp-test', 'coe', %L) $$, pg_temp.v('dq_enr')), 'DOCUMENT-ACCESS-UNKNOWN-CALLER: the student still reads their own start options');
+select pg_temp.as_postgres();
 select * from finish();
 rollback;

@@ -115,6 +115,8 @@ import AssessmentsPage from "@/pages/admin/assessments/AssessmentsPage";
 import StudentAssessmentsPage from "@/pages/agency/assessments/page";
 import StudentAssessmentPage from "@/pages/agency/assessments/detail/page";
 import StudentLearningPage from "@/pages/agency/learning/page";
+import MyCertificatesPage from "@/pages/agency/certificates/page";
+import SharedCertificatesPage from "@/pages/shared/SharedCertificatesPage";
 import MyQualificationPage from "@/pages/agency/qualification/page";
 import MySchedulePage from "@/pages/agency/schedule/page";
 import { PracticeRedirect } from "@/pages/agency/practice/page";
@@ -231,6 +233,8 @@ const routes: RouteObject[] = [
   // CERT-VERIFY: the public certificate check (no account).
   { path: "/verify", element: <VerifyCertificatePage /> },
   { path: "/verify/:code", element: <VerifyCertificatePage /> },
+  // CERT-SHARE: the documents behind a student's private link (no account; the token is after the #).
+  { path: "/shared", element: <SharedCertificatesPage /> },
   // Marking keeps the whole screen for the workbook (no menu).
   { path: "/staff/assessments/attempts/:id", element: <MarkingPage /> },
   {
@@ -256,6 +260,8 @@ const routes: RouteObject[] = [
           { path: "assessments", element: <StudentAssessmentsPage /> },
           { path: "assessments/:id", element: <StudentAssessmentPage /> },
           { path: "learning", element: <StudentLearningPage /> },
+          // CERT-SHARE (owner 2026-12-22): the student's certificates and the links they share them with.
+          { path: "certificates", element: <MyCertificatesPage /> },
           { path: "qualification", element: <MyQualificationPage /> },
           // MY-SCHEDULE-BOXES (owner 2026-12-10): the student's own schedule (week / month boxes, attendance, units).
           // rule-policy: technical my-schedule-boxes 2026-12-10 owner (MY-SCHEDULE-BOXES): own schedule page and menu names; no configurable value.

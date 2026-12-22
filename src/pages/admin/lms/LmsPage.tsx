@@ -8,6 +8,7 @@ import { supabase } from "@/pages/admin/lib/supabase";
 import { LMS_MENU, LMS_WORKSPACES, type LmsArea } from "./lmsConfig";
 import LmsAttendancePage from "./LmsAttendancePage";
 import LmsCompletionPage from "./LmsCompletionPage";
+import { CertificateSharesPage, CheckCertificatePage, IssuedCertificatesPage } from "./CertificateScreens";
 import LmsResultsPage from "./LmsResultsPage";
 import AvetmissUnitsReportPage from "./AvetmissUnitsReportPage";
 import AvetmissReportsPage from "./AvetmissReportsPage";
@@ -161,6 +162,10 @@ function LmsAreaPage({ area }: { area: Area | undefined }) {
   if (area === "room-grid") return <Navigate to="/admin/lms/timetable" replace />;
   if (area === "attendance") return <LmsAttendancePage />;
   if (area === "completion") return <LmsCompletionPage />;
+  // rule-policy: technical cert-share 2026-12-22 owner (CERT-SHARE): the certificate screens; fixed, no configurable value.
+  if (area === "certificates-issued") return <IssuedCertificatesPage />;
+  if (area === "certificate-shares") return <CertificateSharesPage />;
+  if (area === "certificate-check") return <CheckCertificatePage />;
   if (area === "results") return <LmsResultsPage />;
   if (area === "avetmiss-units") return <AvetmissUnitsReportPage />;
   if (area === "avetmiss-reports") return <AvetmissReportsPage />;

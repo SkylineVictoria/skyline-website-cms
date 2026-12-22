@@ -11,7 +11,7 @@ import type { Completion } from "@/pages/CertificatePage";
  * CERT-STUDENT-PREVIEW (owner 2026-12-22: "put it with students record as preview cert so I can see cert how it looks"): the student record's
  * Certificate tab. An issued certificate / statement shows its stored official copy; before that, a preview of this student's certificate
  * and record of results with their real units and results so far, in any design (watermarked PREVIEW, not issued, no number). Pages are
- * drawn as images so they show on a phone. Issuing stays on LMS › Completion & certificates.
+ * drawn as images so they show on a phone. Issuing stays on LMS › Certificates › Issue certificates.
  */
 type Unit = { code: string; name: string; outcome: string | null; date: string | null };
 type Row = { enrolmentId: string; studentName: string; units: Unit[]; completions: Completion[] };

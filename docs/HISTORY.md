@@ -7,7 +7,7 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-22 CERT-SIGNER (frontend)
 - Owner: "Allow SLIT to name one time so in future they can change if they want". LMS › Completion asks once for the signatory's name and title (saved on the default certificate template; changed later in Templates › Certificates); issuing stays greyed out until it is set.
-- Owner choices: certificate numbers SLIT-YYYY-NNNNN (Settings rule lms.certificate_number_format, value SLIT-{yyyy}-{#####}; not yet changed: needs an Admin in Settings & Policies, current SLIT-C-{yyyy}-{######}); verify links stay on skyline-website-cms.vercel.app; NRT logo explained, printed only once uploaded.
+- Owner choices: certificate numbers SLIT-YYYY-NNNNN (Settings rule lms.certificate_number_format set to SLIT-{yyyy}-{#####} from 2026-12-22, saved and published as an Admin with the owner's approval; changeable in Settings & Policies); verify links stay on skyline-website-cms.vercel.app; NRT logo explained, printed only once uploaded.
 - Rules added: CERT-SIGNER (fixedRules.ts).
 
 ## 2026-12-22 CERT-OFFICIAL-COPY + CERT-BULK + student certificates (migration 20261222320000 applied on hosted after a rolled-back probe, history row recorded; frontend pushed)

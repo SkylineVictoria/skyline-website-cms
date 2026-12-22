@@ -5,6 +5,7 @@ import LoadingState from "@/components/ui/LoadingState";
 import { Badge, Button, Card, Modal, PageHeader, SectionTabs } from "@/pages/admin/components/ui";
 import PdfPages from "@/components/signing/PdfPages";
 import FlyerTemplatesCard from "@/pages/admin/components/FlyerTemplatesCard";
+import CertificateTemplatesCard from "@/pages/admin/components/CertificateTemplatesCard";
 import CommunicationTemplates from "@/pages/admin/components/CommunicationTemplates";
 import TemplateEditor from "@/pages/admin/components/signing/TemplateEditor";
 import TemplatePreviewDialog from "@/pages/admin/components/signing/TemplatePreviewDialog";
@@ -109,13 +110,13 @@ export default function TemplatesPage() {
   return (
     <div>
       <PageHeader title="Templates" description="Every template the system uses, by module. In use = the one used now. Replace writes a new version that keeps the same variables; the earlier version stays on file."
-        actions={active === "messages" || active === "flyers" ? undefined : <label className="flex cursor-pointer items-center gap-2 text-sm text-foreground-700"><input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} data-testid="templates-show-archived" /> Show archived</label>} />
+        actions={active === "messages" || active === "flyers" || active === "certificates" ? undefined : <label className="flex cursor-pointer items-center gap-2 text-sm text-foreground-700"><input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} data-testid="templates-show-archived" /> Show archived</label>} />
       <SectionTabs tabs={TEMPLATE_MODULES.map((m) => ({ id: m.id, label: m.label, icon: m.icon }))} active={active} onChange={setModule} />
       <p className="mb-4 mt-3 text-sm text-foreground-600">{mod.description}</p>
       {error ? <p role="alert" className={`mb-4 ${ALERT}`} data-testid="templates-error">{error}</p> : null}
       {notice ? <p role="status" className={`mb-4 ${NOTICE}`} data-testid="templates-notice">{notice}</p> : null}
 
-      {active === "messages" ? <CommunicationTemplates /> : active === "flyers" ? <FlyerTemplatesCard /> : !templates && !error ? <LoadingState variant="table" columns={4} label="Loading templates" /> : templates ? (
+      {active === "messages" ? <CommunicationTemplates /> : active === "flyers" ? <FlyerTemplatesCard /> : active === "certificates" ? <CertificateTemplatesCard /> : !templates && !error ? <LoadingState variant="table" columns={4} label="Loading templates" /> : templates ? (
         <div className="space-y-5">
           {active === "hr" ? TEMPLATE_TYPES.map((spec) => {
             const list = visible(templates.filter((t) => t.category === spec.type));

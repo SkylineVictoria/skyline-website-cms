@@ -104,13 +104,14 @@ export default function ComplianceCheckPage() {
     </div> : <p className="text-sm text-foreground-500">Checking…</p>}
     {items ? <ul className="divide-y divide-background-100 rounded-xl border border-background-200 bg-white">
       {items.map((i) => <li key={i.id} data-testid={`compliance-${i.id}`} className="flex flex-wrap items-start gap-3 px-4 py-3">
+        {/* PHONE-ROWS (owner screenshot 2026-12-22): on a narrow screen the text keeps at least 14rem and the button wraps below it, never over it. */}
         <span className={`mt-0.5 w-28 shrink-0 rounded-full px-2 py-0.5 text-center text-xs font-semibold ${PILL[i.state][1]}`}>{PILL[i.state][0]}</span>
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 basis-56">
           <p className="text-sm font-semibold text-foreground-950">{i.rule}</p>
           <p className="text-sm text-foreground-700">{i.detail}</p>
           <p className="text-xs text-foreground-500">{i.area} · {i.source}</p>
         </div>
-        <Link to={i.go} className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold ${i.state === "fix" ? "bg-primary-600 text-white hover:bg-primary-700" : "border border-background-300 bg-white text-foreground-800 hover:bg-background-100"}`}>Go to {i.goLabel}<i className="ri-arrow-right-line ml-1" /></Link>
+        <Link to={i.go} className={`ml-auto max-w-full shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold ${i.state === "fix" ? "bg-primary-600 text-white hover:bg-primary-700" : "border border-background-300 bg-white text-foreground-800 hover:bg-background-100"}`}>Go to {i.goLabel}<i className="ri-arrow-right-line ml-1" /></Link>
       </li>)}
     </ul> : null}
   </div>;

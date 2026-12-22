@@ -25,7 +25,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- permanent pay link; split (first part, in effect once received), pay link first part or more, reminders, the Issue CoE / VoE gate and override, the
 -- same rows on the Qualification, withdrawn before the CoE: unpaid cancelled and a 05D refund request.
 -- INITIAL-FEES part 2 (owner 11 Dec, section 8b): library fees invoiced at once, custom fees after the RTO Manager or CEO, Pay now, reminders (3 days, 24 h, 3 overdue, then a staff task), the three fee sections and dues.
-select plan(555);
+select plan(571);
 create function pg_temp.fx_usi_valid() returns trigger language plpgsql as $fx$ begin
   insert into public.application_usi(application_id, usi, status, environment)
   select new.id, s.details->>'usi_number', 'valid', 'test' from public.enrollment_students s
@@ -1998,5 +1998,37 @@ select is((select (g->>'status') || '|' || (g->>'canDecide') || '|' || (g->>'dec
 select is((select count(*)::int from jsonb_array_elements(public.payment_plan_changes_ceo()->'items') x where x->>'id' = '9e100000-0000-0000-0000-000000000001'), 0, 'APPROVAL-DEEP-LINK ...and leaves the Overview card');
 select pg_temp.as_postgres();
 delete from public.finance_approvals where id = '9e100000-0000-0000-0000-000000000001';
+-- CERT-TEMPLATES / CERT-VERIFY (owner 2026-12-22): one default certificate template, none for the public; the public certificate check.
+select is((select count(*)::int from public.cms_certificate_templates where is_default), 1, 'CERT-TEMPLATES: exactly one default certificate template');
+select ok(not has_table_privilege('anon', 'public.cms_certificate_templates', 'select'), 'CERT-TEMPLATES: the public cannot read certificate templates (signature images)');
+set local session_replication_role = replica;
+insert into public.course_completions (enrolment_id, student_id, course_id, kind, certificate_no, student_name, course_code, course_name, units, issued_at)
+values (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), 'certificate', 'ZZVERIFY-1', 'Zz Sample Verifyperson', 'ZZ001', 'Zz course', '[{"code":"A","name":"a","outcome":"C","date":null}]', now());
+set local session_replication_role = origin;
+select ok((select verify_code ~ '^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$' from public.course_completions where certificate_no = 'ZZVERIFY-1'), 'CERT-VERIFY: a new document gets a 12-character verification code');
+set local role anon;
+select is(public.certificate_verify(p_number := 'ZZVERIFY-1', p_family_name := 'verifyperson')->>'status', 'valid', 'CERT-VERIFY: the public finds it by number and family name');
+select ok(public.certificate_verify(p_number := 'ZZVERIFY-1', p_family_name := 'other') is null, 'CERT-VERIFY: a wrong family name finds nothing');
+select ok(public.certificate_verify(p_number := 'ZZVERIFY-1') is null, 'CERT-VERIFY: a number alone finds nothing');
+select ok(not (public.certificate_verify(p_number := 'ZZVERIFY-1', p_family_name := 'Verifyperson') ? 'units'), 'CERT-VERIFY: the public check shows no unit results');
+reset role;
+select is(public.certificate_verify(p_code := lower((select verify_code from public.course_completions where certificate_no = 'ZZVERIFY-1')))->>'holder', 'Zz Sample Verifyperson', 'CERT-VERIFY: found by its code in any case, with or without dashes');
+-- CERT-OFFICIAL-COPY (owner 2026-12-22): the stored official PDF copy of an issued document (SHA-256 named, never changed or deleted).
+select pg_temp.as_postgres();
+set local session_replication_role = replica;
+insert into storage.objects (bucket_id, name) select 'certificates', c.id::text || '/' || repeat(x, 64) || '.pdf' from public.course_completions c, unnest(array['a', 'b']) x where c.certificate_no = 'ZZVERIFY-1';
+set local session_replication_role = origin;
+select pg_temp.put('zzcert', (select id::text from public.course_completions where certificate_no = 'ZZVERIFY-1'));
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000002');
+select throws_ok($$ select public.course_completion_file_record(pg_temp.v('zzcert'), repeat('a', 64), 100) $$, '42501', null, 'CERT-OFFICIAL-COPY: an Editor cannot store an official copy');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
+select is(public.course_completion_file_record(pg_temp.v('zzcert'), repeat('a', 64), 100)->>'sha256', repeat('a', 64), 'CERT-OFFICIAL-COPY: an Admin stores the first copy without a reason');
+select is(public.course_completion_file_record(pg_temp.v('zzcert'), repeat('a', 64), 100)->>'sha256', repeat('a', 64), 'CERT-OFFICIAL-COPY: the same file recorded twice adds nothing');
+select throws_ok($$ select public.course_completion_file_record(pg_temp.v('zzcert'), repeat('b', 64), 100) $$, '23514', null, 'CERT-OFFICIAL-COPY: a later copy needs a reason');
+select is(public.course_completion_file_record(pg_temp.v('zzcert'), repeat('b', 64), 100, null, 'new signatory')->>'reason', 'new signatory', 'CERT-OFFICIAL-COPY: a later copy with a reason is kept beside the first');
+select throws_ok($$ select public.course_completion_file_record(pg_temp.v('zzcert'), repeat('c', 64), 100, null, 'xyz') $$, 'P0002', null, 'CERT-OFFICIAL-COPY: a file that was not uploaded is not recorded');
+select pg_temp.as_postgres();
+select throws_ok($$ delete from public.course_completion_files $$, '42501', null, 'CERT-OFFICIAL-COPY: official copies cannot be deleted');
+select throws_ok($$ update public.course_completion_files set bytes = 1 $$, '42501', null, 'CERT-OFFICIAL-COPY: official copies cannot be changed');
 select * from finish();
 rollback;

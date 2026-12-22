@@ -121,6 +121,7 @@ import { PracticeRedirect } from "@/pages/agency/practice/page";
 import StudentMessagesPage from "@/pages/agency/messages/page";
 import StaffTimetablePage from "@/pages/staff/TimetablePage";
 import CertificatePage from "@/pages/CertificatePage";
+import VerifyCertificatePage from "@/pages/VerifyCertificatePage";
 import StaffOnboardingPage from "@/pages/staff/StaffOnboardingPage";
 import StaffOfferPage from "@/pages/staff/StaffOfferPage";
 import StaffWelcomePage from "@/pages/staff/StaffWelcomePage";
@@ -227,6 +228,9 @@ const routes: RouteObject[] = [
     ],
   },
   { path: "/certificate/:id", element: <CertificatePage /> },
+  // CERT-VERIFY: the public certificate check (no account).
+  { path: "/verify", element: <VerifyCertificatePage /> },
+  { path: "/verify/:code", element: <VerifyCertificatePage /> },
   // Marking keeps the whole screen for the workbook (no menu).
   { path: "/staff/assessments/attempts/:id", element: <MarkingPage /> },
   {

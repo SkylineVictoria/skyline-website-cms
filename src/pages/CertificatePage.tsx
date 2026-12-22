@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import LoadingState from "@/components/ui/LoadingState";
 import { supabase } from "@/pages/admin/lib/supabase";
+import { downloadDocument, officialCopies, storeOfficialCopy, verifyCodeOf, verifyUrlFor, type OfficialCopy } from "@/lib/certificateIssue";
 
 export type Completion = { id: string; enrolmentId: string; studentId: string; kind: "certificate" | "statement"; certificateNo: string; studentName: string;
   courseCode: string; courseName: string; units: { code: string; name: string; outcome: string | null; date: string | null }[]; issuedAt: string;
@@ -31,6 +32,32 @@ export default function CertificatePage() {
     });
   }, [id]);
 
+  // CERT-TEMPLATES / CERT-OFFICIAL-COPY (owner 2026-12-22): download the stored official PDF (the latest copy), copy the public verify link;
+  // an Admin / RTO Manager can store a new official copy (with a reason) after a design or signatory change. A revoked document has none.
+  const [copies, setCopies] = useState<OfficialCopy[]>([]);
+  const [isStaff, setIsStaff] = useState(false);
+  useEffect(() => { void supabase.rpc("cms_is_staff").then(({ data }) => setIsStaff(data === true)); }, []);
+  const [pdfBusy, setPdfBusy] = useState("");
+  const [note, setNote] = useState("");
+  useEffect(() => { if (c?.id) void officialCopies(c.id).then(setCopies); }, [c?.id]);
+  const run = async (key: string, work: () => Promise<string>) => {
+    setPdfBusy(key); setError(""); setNote("");
+    try { setNote(await work()); } catch (e) { setError(e instanceof Error ? e.message : "That could not be done."); } finally { setPdfBusy(""); }
+  };
+  // rule-policy: technical cert-official-copy 2026-12-22 owner (CERT-OFFICIAL-COPY): part of the rule recorded in fixedRules.ts; no configurable value.
+  const download = () => run("pdf", async () => (await downloadDocument(c as Completion)) === "official" ? "" : "This PDF was built now with the default design (no official copy is stored yet).");
+  const copyLink = () => run("link", async () => {
+    const code = await verifyCodeOf((c as Completion).id);
+    if (!code) throw new Error("This document has no verification code.");
+    await navigator.clipboard.writeText(verifyUrlFor(code)).catch(() => undefined);
+    return `Verify link copied: ${verifyUrlFor(code)}`;
+  });
+  const newCopy = () => {
+    // rule-policy: technical cert-official-copy 2026-12-22 owner (CERT-OFFICIAL-COPY): a later official copy needs a reason; no configurable value.
+    const reason = copies.length ? window.prompt("Why is a new official copy made? (for example: new signatory)") : "";
+    if (reason === null) return;
+    void run("copy", async () => { await storeOfficialCopy(c as Completion, reason || undefined); setCopies(await officialCopies((c as Completion).id)); return "A new official copy was stored; the earlier copies are kept."; });
+  };
   if (c === undefined) return <LoadingState variant="spinner" label="Loading the document" className="p-8" />;
   if (!c) return <p role="alert" className="p-8 text-sm text-red-700">{error || "This document could not be found. Please sign in and try again."}</p>;
   const cert = c.kind === "certificate";
@@ -50,8 +77,15 @@ export default function CertificatePage() {
     <div className="min-h-screen bg-gray-100 px-4 py-4 print:bg-white print:p-0">
       <div className="mx-auto flex max-w-[200mm] flex-wrap items-center justify-between gap-3 print:hidden">
         <p className="text-sm text-gray-700">{cert ? "Certificate and record of results" : "Statement of attainment"} · {c.certificateNo}</p>
+        {!c.revokedAt ? <>
+          <button type="button" onClick={() => void download()} disabled={!!pdfBusy} className="rounded-md border border-gray-900 px-4 py-2 text-sm font-semibold text-gray-900 disabled:opacity-50"><i className="ri-download-2-line" aria-hidden="true" /> {pdfBusy === "pdf" ? "Making the PDF…" : "Download PDF"}</button>
+          <button type="button" onClick={() => void copyLink()} disabled={!!pdfBusy} className="rounded-md border border-gray-900 px-4 py-2 text-sm font-semibold text-gray-900 disabled:opacity-50"><i className="ri-links-line" aria-hidden="true" /> Copy verify link</button>
+          {isStaff ? <button type="button" onClick={newCopy} disabled={!!pdfBusy} className="rounded-md border border-gray-900 px-4 py-2 text-sm font-semibold text-gray-900 disabled:opacity-50">{pdfBusy === "copy" ? "Storing…" : copies.length ? "Store a new official copy" : "Store the official copy"}</button> : null}
+        </> : null}
         <button type="button" onClick={() => window.print()} className="rounded-md bg-gray-900 px-4 py-2 text-sm font-semibold text-white"><i className="ri-printer-line" aria-hidden="true" /> Print or save as PDF</button>
       </div>
+      {/* // rule-policy: technical cert-official-copy 2026-12-22 owner (CERT-OFFICIAL-COPY): part of the rule recorded in fixedRules.ts; no configurable value. */}
+      {note || (error && c) ? <p role={error ? "alert" : "status"} className={`mx-auto mt-3 max-w-[200mm] rounded-md border px-3 py-2 text-sm print:hidden ${error ? "border-red-300 bg-red-50 text-red-800" : "border-emerald-300 bg-emerald-50 text-emerald-800"}`}>{error || note}</p> : null}
       {c.revokedAt ? <p role="alert" className="mx-auto mt-3 max-w-[200mm] rounded-md border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800">This document was revoked on {longDate(c.revokedAt)}: {c.revokeReason}. It is not valid.</p> : null}
       <section className={page}>
         <img src={LOGO} alt={INSTITUTE} className="mx-auto h-20 object-contain" />

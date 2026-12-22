@@ -13,6 +13,33 @@ repeats of the same entry were kept once. New entries go at the top, under today
 - Open for the owner: 13 policy links on the live site open "under maintenance"; data held by Readdy; OpenAI reads passports in the USA; no unsubscribe / STOP handling (service messages only).
 - Migration tested on a local PostgreSQL 16 with stub tables only; lab replay, SQL suites and hosted probe NOT RUN.
 - rules-register: PRIVACY-REGISTERS, PRIVACY-POLICY, FORM-DESTINATION
+## 2026-12-22 CERT-OFFICIAL-COPY + CERT-BULK + student certificates (migration 20261222320000 applied on hosted after a rolled-back probe, history row recorded; frontend pushed)
+- Owner: "Push and build remaining things".
+- Issuing a Certificate / Statement now stores its official PDF (default design, verification code, QR) in the private bucket "certificates" as <id>/<sha256>.pdf, logged in course_completion_files (never changed or deleted; a later copy needs a reason; none for a revoked document; Admin / RTO Manager only). Certificate page: Download PDF (latest official copy), Copy verify link, Store a new official copy.
+- LMS › Completion: "Issue certificates for everyone ready" (every unit achieved, nothing owed, not withdrawn, no certificate yet), one by one through the same database checks; refusals listed.
+- Student portal › My certificates: Download PDF and Copy share link (public /verify link).
+- Lab: student_payments 571/571 (+8 cases), avetmiss_no_junk 36/36, phase2_authorization_red 501/502 (116, known).
+- Rules added: CERT-OFFICIAL-COPY, CERT-BULK (fixedRules.ts).
+
+## 2026-12-22 ANON-FUNCTION-GUARD (owner: a test that fails if a new database function can be called without signing in, unless it is on an approved list)
+- supabase/tests/phase2_authorization_red.sql case 502: every function a signed-out caller can run (trigger, extension and Supabase-schema functions left out) must be on the approved list = the 238 open on hosted on 2026-12-22; a new one fails the suite until it is closed (revoke ... from public, anon, authenticated) or added with its reason. Negative control: an open test function fails it.
+- Migration 20261222310000_anon_function_sync: hr_staff_document_add, intake_group_name, intake_has_group were already closed to signed-out callers on hosted but not in the migrations; the repo now matches (no change on hosted, probe: grants identical). Found: hosted hr_staff_document_add runs with owner rights, a fresh replay does not (body differs; not changed).
+- API logs 2026-12-15 10:59 UTC to 2026-12-22 (7-day retention; function call statistics are off): no call to any of the 11 blocked functions, signed in or not.
+- Fresh lab (1239 + 300000 + 310000): suites = known list; phase2_authorization_red 501/502 (known 116). rules-register: ANON-FUNCTION-BLOCK
+
+## 2026-12-22 SHAREPOINT-ERP-ISOLATION (owner: test that Skyline_ERP cannot list, read, upload, change or delete files, nor change the site or its permissions)
+- document-backup v7: isolation_check writes a sample file to _checks/ with the backup app, then tries with the Skyline_ERP token: site lists, site drive, list files, list _checks, file details, read, upload, overwrite, rename, delete, create a list, read and grant site permissions; anything it manages to create is removed and reported; the backup app removes the sample. Seeing the site name and address is allowed. Settings › Backups shows "all refused" or the actions that were not.
+- rules-register: SHAREPOINT-BACKUP-APP
+
+## 2026-12-22 CERT-TEMPLATES + CERT-VERIFY (migration 20261222300000 applied on hosted after a rolled-back probe, history row recorded; frontend pushed)
+- Owner: "Plz create something like myequals edu.au so I can generate certificate like this for students"; "Create templates for cert like flyer in course also let me know what u will build fully".
+- public.cms_certificate_templates (as cms_flyer_templates): layout classic / modern / formal / minimal, colours, signatory name and title, signature image and NRT logo as data URLs (staff-only rows, never a public bucket), show logo / QR / contact, one default, 4 built-in designs; cms_certificate_template_set_default. src/lib/certificatePdf.ts builds the testamur (Certificate or Statement of Attainment, AQF wording, signature block, issue date, number, QR to a verify address) and the record of results (code, unit, outcome C / CT / RPL-G, MM/YYYY, total, legend, page x of y). Templates › Certificates: list, Edit drawer with live SPECIMEN preview on a real course's units, Save / Save new / Make default / Copy / Delete. Certificate page: Download PDF with the default template (staff).
+- CERT-VERIFY (owner: "add something which is not implemented"): course_completions.verify_code (12 unambiguous characters, existing rows filled), printed with the QR code on every page; public /verify and /verify/:code (certificate_verify: by code, or by number with the holder's family name; shows valid / revoked, holder, qualification, issue date, unit count, issuer; no results, contact details or USI). course_completion_verify_code for staff / the student.
+- VIEW-AS-GUARD: Switch view write log added to cms_certificate_templates, cms_flyer_templates and qi_survey_invites (avetmiss_no_junk 34 failed on the last two since this morning).
+- Compliance check (phone): rows no longer squeeze the text into one word per line; the button wraps below it.
+- Lab (fresh replay + file): avetmiss_* all pass (no_junk 36/36), student_payments 563/563 (+8 cases), phase4_authorization_positive 1098/1098; continuous_enrolment 816/830 and qualification_brief 311/312 fail only on the known CLAUDE.md cases.
+- Next: stored official PDF at issue (SHA-256 copy), student portal download / share, bulk issue.
+- Rules added: CERT-TEMPLATES (3), CERT-VERIFY (1) in fixedRules.ts.
 
 ## 2026-12-22 SHAREPOINT-BACKUP-SECRET (owner: show the backup secret's expiry, email admins 30 and 7 days before)
 - Migration 20261222270000_document_backup_secret: secret_expires_on / secret_alert_level on document_backup_settings; document_backup_configure takes secretExpiresOn (admin, reason, today .. 2 years ahead); document_backup_secret_alert() at the start of the tick (also while the backup is off) emails active Admins once at 30 days or fewer and once at 7 or fewer; a new date starts again. Settings › Backups shows the date and days left (Save date).

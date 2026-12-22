@@ -2,6 +2,7 @@ import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import type { Completion } from "@/pages/CertificatePage";
+import { downloadDocument, verifyCodeOf, verifyUrlFor } from "@/lib/certificateIssue";
 import { categoryLabels, downloadResource, listResources, splitCategoryTitle, type Category, type Resource } from "@/pages/admin/lib/bulkResources";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { SectionTabs } from "@/pages/admin/components/ui";
@@ -68,6 +69,8 @@ export default function StudentLearningPage() {
   const [certs, setCerts] = useState<Completion[]>([]);
   const [progress, setProgress] = useState<ProgressCourse[] | null>(null);
   useEffect(() => { void supabase.rpc("student_my_progress").then(({ data }) => setProgress((data ?? []) as ProgressCourse[])); }, []);
+  const [certBusy, setCertBusy] = useState("");
+  const [certNote, setCertNote] = useState("");
   useEffect(() => { void supabase.rpc("my_course_completions").then(({ data }) => setCerts((data ?? []) as Completion[])); }, []);
   const load = useCallback(async () => {
     const { data, error: e } = await supabase.rpc("student_my_learning");
@@ -135,9 +138,21 @@ export default function StudentLearningPage() {
           {certs.length ? (
             <section className="rounded-card border border-green-200 bg-green-50 p-4">
               <h2 className="font-heading text-base font-semibold text-green-900">My certificates</h2>
-              <ul className="mt-2 space-y-1 text-sm">{certs.map((c) => (
-                <li key={c.id}><Link to={`/certificate/${c.id}`} target="_blank" className="font-semibold text-green-800 underline">{c.kind === "certificate" ? "Certificate" : "Statement of attainment"}: {c.courseCode} {c.courseName}</Link> <span className="text-green-900">· No. {c.certificateNo}</span></li>
+              {/* CERT-OFFICIAL-COPY / CERT-VERIFY (owner 2026-12-22): download the official PDF and share the public verify link (e.g. with an employer). */}
+              <ul className="mt-2 space-y-2 text-sm">{certs.map((c) => (
+                <li key={c.id} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <Link to={`/certificate/${c.id}`} target="_blank" className="font-semibold text-green-800 underline">{c.kind === "certificate" ? "Certificate" : "Statement of attainment"}: {c.courseCode} {c.courseName}</Link>
+                  <span className="text-green-900">No. {c.certificateNo}</span>
+                  {c.revokedAt ? <span className="font-semibold text-red-700">Revoked</span> : <>
+                    <button type="button" disabled={!!certBusy} className="rounded-md border border-green-700 px-2 py-0.5 text-xs font-semibold text-green-900 disabled:opacity-50"
+                      onClick={() => { setCertBusy(c.id); setCertNote(""); downloadDocument(c).catch((e) => setCertNote(e instanceof Error ? e.message : "The PDF could not be downloaded.")).finally(() => setCertBusy("")); }}>{certBusy === c.id ? "Downloading…" : "Download PDF"}</button>
+                    <button type="button" disabled={!!certBusy} className="rounded-md border border-green-700 px-2 py-0.5 text-xs font-semibold text-green-900 disabled:opacity-50"
+                      onClick={() => { void verifyCodeOf(c.id).then(async (code) => { if (!code) return; await navigator.clipboard.writeText(verifyUrlFor(code)).catch(() => undefined); setCertNote(`Share this link so anyone can check your ${c.kind === "certificate" ? "certificate" : "statement"}: ${verifyUrlFor(code)}`); }, () => setCertNote("The link could not be made.")); }}>Copy share link</button>
+                  </>}
+                </li>
               ))}</ul>
+              {/* // rule-policy: technical cert-official-copy 2026-12-22 owner (CERT-OFFICIAL-COPY): part of the rule recorded in fixedRules.ts; no configurable value. */}
+              {certNote ? <p role="status" className="mt-2 break-all text-xs text-green-900">{certNote}</p> : null}
             </section>
           ) : null}
         </div>

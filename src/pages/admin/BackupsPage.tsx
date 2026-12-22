@@ -120,9 +120,9 @@ export default function BackupsPage() {
         const out = await callFunction({ action }) as { made: number };
         setMessage(`${out.made} sample files created (no personal data). Back up now to copy them.`);
       } else {
-        const out = await callFunction({ action }) as { backupAppOk: boolean; skylineErpAccess: "blocked" | "siteOnly" | "open"; skylineErpRoles?: string[]; backupApp: { site: number; files: number }; skylineErp: { site?: number; files?: number; signIn?: string } };
+        const out = await callFunction({ action }) as { backupAppOk: boolean; skylineErpAccess: "blocked" | "siteOnly" | "open"; skylineErpRoles?: string[]; skylineErpTests?: Record<string, number>; skylineErpRefusedAll?: boolean; backupApp: { site: number; files: number }; skylineErp: { site?: number; files?: number; signIn?: string } };
         const erp = out.skylineErpAccess === "blocked" ? "blocked from the site and its files" : out.skylineErpAccess === "siteOnly" ? "can see the site's name and address but is refused its files" : "CAN READ THE SITE'S FILES";
-        setMessage(`Backup app: ${out.backupAppOk ? "can open the site" : "CANNOT open the site"} (${out.backupApp.site} / ${out.backupApp.files}). Skyline_ERP: ${erp} (${out.skylineErp.signIn ?? `${out.skylineErp.site} / ${out.skylineErp.files}`}); its Microsoft Graph permissions: ${(out.skylineErpRoles ?? []).join(", ") || "none"}.`);
+        setMessage(`Backup app: ${out.backupAppOk ? "can open the site" : "CANNOT open the site"} (${out.backupApp.site} / ${out.backupApp.files}). Skyline_ERP: ${erp} (${out.skylineErp.signIn ?? `${out.skylineErp.site} / ${out.skylineErp.files}`}); its Microsoft Graph permissions: ${(out.skylineErpRoles ?? []).join(", ") || "none"}. File and site actions on a sample file: ${out.skylineErpRefusedAll ? "all refused" : `NOT ALL REFUSED (${Object.entries(out.skylineErpTests ?? {}).filter(([k, v]) => !k.startsWith("sample") && v < 400).map(([k]) => k).join(", ") || "not run"})`}.`);
       }
     } catch (e) { setMessage((e as { message?: string }).message ?? "That did not work."); }
     finally { setBusy(false); void load(); }

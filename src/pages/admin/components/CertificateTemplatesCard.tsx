@@ -1,0 +1,201 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import Drawer from "@/components/ui/Drawer";
+import { Badge, Button, Card } from "@/pages/admin/components/ui";
+import { CERTIFICATE_LAYOUTS, type CertUnit } from "@/lib/certificatePdf";
+import {
+  certificatePdf, createCertificateTemplate, deleteCertificateTemplate, draftOfCertificate, imageFileToDataUrl, listCertificateTemplates,
+  saveCertificateTemplate, setDefaultCertificateTemplate, type CertificateTemplate, type CertificateTemplateDraft,
+} from "@/lib/certificateTemplates";
+import { rto, type CourseDetail, type RtoCourse } from "@/pages/admin/lib/rto";
+import { useDataChanged } from "@/lib/liveData";
+
+/**
+ * CERT-TEMPLATES (owner 2026-12-22: "Create templates for cert like flyer in course"): the certificate designs on the Templates page.
+ * Edit opens a drawer with the design beside a live specimen (a made-up student on a real course's units, watermarked SPECIMEN).
+ */
+const ALERT = "mb-3 rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-primary-900";
+const NOTICE = "mb-3 rounded-md border border-secondary-200 bg-secondary-50 px-3 py-2 text-sm text-secondary-900";
+const INPUT = "w-full rounded-md border border-background-300 bg-background-50 px-2 py-1.5 text-sm";
+
+export default function CertificateTemplatesCard() {
+  const [list, setList] = useState<CertificateTemplate[] | null>(null);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [busy, setBusy] = useState("");
+  const [editing, setEditing] = useState<CertificateTemplate | null>(null);
+  const load = useCallback(async () => {
+    try { setList(await listCertificateTemplates()); setError(""); } catch (e) { setError(e instanceof Error ? e.message : "The certificate templates could not be loaded."); }
+  }, []);
+  useEffect(() => { void load(); }, [load]);
+  useDataChanged(load);
+  const act = async (key: string, work: () => Promise<unknown>, done: string) => {
+    if (busy) return;
+    setBusy(key); setError(""); setNotice("");
+    try { await work(); await load(); setNotice(done); } catch (e) { setError(e instanceof Error ? e.message : "That could not be done."); } finally { setBusy(""); }
+  };
+  return (
+    <Card className="p-5"><section data-testid="templates-certificates">
+      <div className="mb-3">
+        <h2 className="font-heading text-base font-bold text-foreground-950">Certificates</h2>
+        {/* // rule-policy: technical cert-templates 2026-12-22 owner (CERT-TEMPLATES): part of the rule recorded in fixedRules.ts; no configurable value. */}
+        <p className="text-sm text-foreground-600">Designs for the Certificate and Statement of Attainment with their record of results. The default is used when a certificate is
+          issued. A design only changes the look: the student, qualification, units, outcomes, dates, number, RTO code and AQF wording always come from the record.</p>
+      </div>
+      {error ? <p role="alert" className={ALERT}>{error}</p> : null}
+      {/* // rule-policy: technical cert-templates 2026-12-22 owner (CERT-TEMPLATES): part of the rule recorded in fixedRules.ts; no configurable value. */}
+      {notice ? <p role="status" className={NOTICE}>{notice}</p> : null}
+      {list === null ? <p className="text-sm text-foreground-500">Loading…</p> : !list.length ? <p className="text-sm text-foreground-500">No certificate templates yet.</p> : (
+        <ul className="divide-y divide-background-200 rounded-md border border-background-200">
+          {list.map((t) => (
+            <li key={t.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5" data-testid="certificate-template-row">
+              <span className="flex h-10 w-8 shrink-0 items-center justify-center rounded border-2 text-[9px] font-bold" style={{ borderColor: t.dark ?? "#111f3b", color: t.accent ?? (t.layout === "formal" ? "#b8892d" : "#ea6619") }} aria-hidden="true">CERT</span>
+              <div className="min-w-0 flex-1 basis-48">
+                <p className="text-sm font-semibold text-foreground-950">{t.name}
+                  {/* // rule-policy: technical cert-templates 2026-12-22 owner (CERT-TEMPLATES): part of the rule recorded in fixedRules.ts; no configurable value. */}
+                  {t.is_default ? <span className="ml-2 align-middle"><Badge tone="success">Default</Badge></span> : null}
+                  {t.built_in ? <span className="ml-2 align-middle"><Badge tone="muted">Built-in</Badge></span> : null}</p>
+                <p className="truncate text-xs text-foreground-600">{CERTIFICATE_LAYOUTS.find((l) => l.id === t.layout)?.label ?? t.layout}
+                  {t.signer_name ? ` · signed by ${t.signer_name}${t.signer_title ? `, ${t.signer_title}` : ""}` : " · no signatory yet"}{t.signature_image ? " · signature added" : ""}</p>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                <Button size="sm" variant="outline" disabled={!!busy} onClick={() => setEditing(t)}>Edit</Button>
+                {/* // rule-policy: technical cert-templates 2026-12-22 owner (CERT-TEMPLATES): part of the rule recorded in fixedRules.ts; no configurable value. */}
+                {t.is_default ? null : <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void act(`default-${t.id}`, () => setDefaultCertificateTemplate(t.id), `“${t.name}” is now the default.`)}>Make default</Button>}
+                <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void act(`copy-${t.id}`, () => createCertificateTemplate({ ...draftOfCertificate(t), name: `${t.name} (copy)`.slice(0, 80) }), "A copy was made.")}>Copy</Button>
+                {/* // rule-policy: technical cert-templates 2026-12-22 owner (CERT-TEMPLATES): the built-in designs and the default cannot be deleted, as in the database; no configurable value. */}
+                {t.built_in || t.is_default ? null : <Button size="sm" variant="ghost" disabled={!!busy}
+                  onClick={() => { if (window.confirm(`Delete the certificate template “${t.name}”?`)) void act(`delete-${t.id}`, () => deleteCertificateTemplate(t.id), "The template was deleted."); }}>Delete</Button>}
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+      {editing ? <CertificateTemplateEditor template={editing} onClose={() => setEditing(null)} onSaved={(msg) => { setEditing(null); setNotice(msg); void load(); }} /> : null}
+    </section></Card>
+  );
+}
+
+/** The specimen units: a real course's active units, all Competent, dated over the last months. */
+async function specimenUnits(courseId: string): Promise<{ code: string; name: string; units: CertUnit[] }> {
+  const d = await rto<CourseDetail>("course_get", { courseId });
+  const now = new Date();
+  const units = d.units.filter((u) => u.isActive).map((u, i) => {
+    const m = new Date(now.getFullYear(), now.getMonth() - (i % 9), 15);
+    return { code: u.code, name: u.name, outcome: "C", date: `${m.getFullYear()}-${String(m.getMonth() + 1).padStart(2, "0")}-15` };
+  });
+  return { code: d.course.code, name: d.course.name, units };
+}
+
+function CertificateTemplateEditor({ template, onClose, onSaved }: { template: CertificateTemplate; onClose: () => void; onSaved: (message: string) => void }) {
+  const [draft, setDraft] = useState<CertificateTemplateDraft>(() => draftOfCertificate(template));
+  const [courses, setCourses] = useState<RtoCourse[]>([]);
+  const [courseId, setCourseId] = useState("");
+  const [kind, setKind] = useState<"certificate" | "statement">("certificate");
+  const [url, setUrl] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [newName, setNewName] = useState("");
+  const urlRef = useRef("");
+  const set = <K extends keyof CertificateTemplateDraft>(k: K, v: CertificateTemplateDraft[K]) => setDraft((d) => ({ ...d, [k]: v }));
+
+  useEffect(() => {
+    rto<RtoCourse[]>("course_list").then((list) => {
+      const usable = list.filter((c) => c.units > 0);
+      setCourses(usable);
+      setCourseId((id) => id || (usable.find((c) => c.isActive) ?? usable[0])?.id || "");
+    }).catch(() => undefined);
+  }, []);
+
+  useEffect(() => {
+    let live = true;
+    const timer = window.setTimeout(() => {
+      (async () => {
+        const course = courseId ? await specimenUnits(courseId) : { code: "ABC30120", name: "Certificate III in Sample Studies", units: [{ code: "ABCUNIT001", name: "Sample unit of competency", outcome: "C", date: null }] };
+        const bytes = await certificatePdf({
+          kind, certificateNo: "ZZ000001-0000001", studentName: "ZZ Sample Student", studentId: "ZZ000001", courseCode: course.code, courseName: course.name,
+          units: kind === "statement" ? course.units.slice(0, Math.max(1, Math.ceil(course.units.length / 3))) : course.units,
+          issuedAt: new Date().toISOString(), verifyUrl: `${window.location.origin}/verify/SPEC-IMEN-0000`, verifyCode: "SPEC-IMEN-0000", specimen: true,
+        }, draft);
+        if (!live) return;
+        const next = URL.createObjectURL(new Blob([bytes as unknown as ArrayBuffer], { type: "application/pdf" }));
+        if (urlRef.current) URL.revokeObjectURL(urlRef.current);
+        urlRef.current = next; setUrl(next); setError("");
+      })().catch((e) => { if (live) setError(e instanceof Error ? e.message : "The preview could not be made."); });
+    }, 350);
+    return () => { live = false; window.clearTimeout(timer); };
+  }, [draft, courseId, kind]);
+  useEffect(() => () => { if (urlRef.current) URL.revokeObjectURL(urlRef.current); }, []);
+
+  const pickImage = async (field: "signature_image" | "nrt_logo_image", file: File | undefined) => {
+    if (!file) return;
+    try { set(field, await imageFileToDataUrl(file)); setError(""); } catch (e) { setError(e instanceof Error ? e.message : "The image could not be used."); }
+  };
+  const save = async (asNew: boolean) => {
+    setBusy(true); setError("");
+    try {
+      if (asNew) { await createCertificateTemplate({ ...draft, name: newName }); onSaved(`“${newName.trim()}” was saved as a new template.`); }
+      else { await saveCertificateTemplate(template.id, draft); onSaved(`“${draft.name}” was saved.`); }
+    } catch (e) { setError(e instanceof Error ? e.message : "The template could not be saved."); } finally { setBusy(false); }
+  };
+
+  return <Drawer title={`Certificate design · ${template.name}`} onClose={onClose} width="full" testId="certificate-template-editor"
+    actions={<Button size="sm" disabled={busy || !draft.name.trim()} onClick={() => void save(false)}>{busy ? "Saving…" : "Save"}</Button>}>
+    <div className="grid gap-5 lg:grid-cols-[22rem_1fr]">
+      <div className="space-y-4 text-sm">
+        {error ? <p role="alert" className={ALERT}>{error}</p> : null}
+        <label className="block"><span className="mb-1 block font-semibold text-foreground-800">Name</span>
+          {/* // rule-policy: technical cert-templates 2026-12-22 owner (CERT-TEMPLATES): part of the rule recorded in fixedRules.ts; no configurable value. */}
+          <input className={INPUT} maxLength={80} value={draft.name} onChange={(e) => set("name", e.target.value)} /></label>
+        <fieldset><legend className="mb-1 font-semibold text-foreground-800">Design</legend>
+          <div className="grid gap-2">
+            {CERTIFICATE_LAYOUTS.map((l) => <label key={l.id} className={"flex cursor-pointer gap-2 rounded-md border px-3 py-2 " + (draft.layout === l.id ? "border-primary-500 bg-primary-50" : "border-background-200")}>
+              <input type="radio" name="cert-layout" checked={draft.layout === l.id} onChange={() => set("layout", l.id)} />
+              <span><span className="font-semibold text-foreground-900">{l.label}</span><span className="block text-xs text-foreground-600">{l.hint}</span></span></label>)}
+          </div></fieldset>
+        <div className="grid grid-cols-2 gap-3">
+          {(["accent", "dark"] as const).map((k) => <label key={k} className="block"><span className="mb-1 block font-semibold text-foreground-800">{k === "accent" ? "Accent colour" : "Main colour"}</span>
+            <span className="flex items-center gap-2"><input type="color" value={draft[k] ?? (k === "dark" ? "#111f3b" : draft.layout === "formal" ? "#b8892d" : "#ea6619")} onChange={(e) => set(k, e.target.value)} className="h-8 w-10 rounded border border-background-300" />
+              {/* // rule-policy: technical cert-templates 2026-12-22 owner (CERT-TEMPLATES): part of the rule recorded in fixedRules.ts; no configurable value. */}
+              {draft[k] ? <button type="button" className="text-xs text-primary-700 hover:underline" onClick={() => set(k, null)}>Default</button> : <span className="text-xs text-foreground-500">Default</span>}</span></label>)}
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <label className="block"><span className="mb-1 block font-semibold text-foreground-800">Signed by</span>
+            {/* // rule-policy: technical cert-templates 2026-12-22 owner (CERT-TEMPLATES): part of the rule recorded in fixedRules.ts; no configurable value. */}
+            <input className={INPUT} maxLength={80} placeholder="e.g. Hardik Amin" value={draft.signer_name ?? ""} onChange={(e) => set("signer_name", e.target.value || null)} /></label>
+          <label className="block"><span className="mb-1 block font-semibold text-foreground-800">Title</span>
+            {/* // rule-policy: technical cert-templates 2026-12-22 owner (CERT-TEMPLATES): part of the rule recorded in fixedRules.ts; no configurable value. */}
+            <input className={INPUT} maxLength={80} placeholder="e.g. CEO" value={draft.signer_title ?? ""} onChange={(e) => set("signer_title", e.target.value || null)} /></label>
+        </div>
+        {([["signature_image", "Signature image", "A PNG with a transparent background looks best. Kept in the template, seen by staff only."],
+          ["nrt_logo_image", "Nationally Recognised Training logo", "Upload the official logo file only if SLIT may use it on this document."]] as const).map(([k, label, hint]) =>
+          <div key={k}><span className="mb-1 block font-semibold text-foreground-800">{label}</span>
+            <div className="flex flex-wrap items-center gap-2">
+              {draft[k] ? <img src={draft[k] ?? ""} alt="" className="h-10 max-w-[10rem] rounded border border-background-200 bg-white object-contain" /> : <span className="text-xs text-foreground-500">None</span>}
+              <label className="cursor-pointer rounded-md border border-background-300 px-2 py-1 text-xs font-semibold hover:bg-background-100">Upload<input type="file" accept="image/png,image/jpeg" className="sr-only" onChange={(e) => { void pickImage(k, e.target.files?.[0]); e.target.value = ""; }} /></label>
+              {draft[k] ? <button type="button" className="text-xs text-primary-700 hover:underline" onClick={() => set(k, null)}>Remove</button> : null}
+            </div><p className="mt-1 text-xs text-foreground-500">{hint}</p></div>)}
+        <fieldset className="space-y-1.5"><legend className="mb-1 font-semibold text-foreground-800">Show</legend>
+          {([["show_logo", "Logo (from Website Settings)"], ["show_qr", "QR code to check the certificate online"], ["show_contact", "Contact details footer"]] as const).map(([k, label]) =>
+            <label key={k} className="flex items-center gap-2"><input type="checkbox" checked={draft[k]} onChange={(e) => set(k, e.target.checked)} />{label}</label>)}
+        </fieldset>
+        <div className="rounded-md border border-background-200 p-3">
+          <span className="mb-1 block font-semibold text-foreground-800">Save as a new template</span>
+          {/* // rule-policy: technical cert-templates 2026-12-22 owner (CERT-TEMPLATES): part of the rule recorded in fixedRules.ts; no configurable value. */}
+          <div className="flex gap-2"><input className={INPUT} maxLength={80} placeholder="New template name" value={newName} onChange={(e) => setNewName(e.target.value)} />
+            <Button size="sm" variant="outline" disabled={busy || !newName.trim()} onClick={() => void save(true)}>Save new</Button></div>
+        </div>
+      </div>
+      <div className="flex min-h-[75vh] flex-col gap-2">
+        <div className="flex flex-wrap items-center gap-3 text-sm">
+          <label className="flex items-center gap-2"><span className="text-foreground-700">Preview with</span>
+            <select className="rounded-md border border-background-300 bg-background-50 px-2 py-1 text-sm" value={courseId} onChange={(e) => setCourseId(e.target.value)}>
+              {courses.map((c) => <option key={c.id} value={c.id}>{c.code} {c.name}</option>)}</select></label>
+          <label className="flex items-center gap-2"><input type="radio" checked={kind === "certificate"} onChange={() => setKind("certificate")} />Certificate</label>
+          <label className="flex items-center gap-2"><input type="radio" checked={kind === "statement"} onChange={() => setKind("statement")} />Statement of Attainment</label>
+          <span className="text-xs text-foreground-500">A made-up student (ZZ Sample Student), watermarked SPECIMEN.</span>
+        </div>
+        {url ? <iframe title="Certificate preview" src={url} className="w-full flex-1 rounded-lg border border-background-200 bg-background-100" /> : <p className="text-sm text-foreground-500">Making the preview…</p>}
+      </div>
+    </div>
+  </Drawer>;
+}

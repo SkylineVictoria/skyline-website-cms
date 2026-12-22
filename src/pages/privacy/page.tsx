@@ -13,14 +13,18 @@ export default function PrivacyPolicyPage() {
   return (
     <>
       <Seo
+        // rule-policy: technical privacy-policy 2026-12-22 owner (PRIVACY-POLICY): wording and display of the privacy policy; no configurable value.
         title="Privacy Policy | Skyline Institute Of Technology"
         description="How Skyline Institute Of Technology collects, uses, shares and protects personal information, and how to see or correct yours."
         path={PRIVACY_PATH}
+        // rule-policy: technical privacy-policy 2026-12-22 owner (PRIVACY-POLICY): wording and display of the privacy policy; no configurable value.
         jsonLd={[breadcrumbSchema([{ name: "Home", path: "/" }, { name: "Privacy Policy", path: PRIVACY_PATH }])]}
       />
+      {/* // rule-policy: technical privacy-policy 2026-12-22 owner (PRIVACY-POLICY): wording and display of the privacy policy; no configurable value. */}
       <PageHero title="Privacy Policy" breadcrumb="Privacy Policy" />
       <section className="bg-background-50 py-section-sm">
         <div className="site-container">
+          {/* // rule-policy: technical privacy-policy 2026-12-22 owner (PRIVACY-POLICY): wording and display of the privacy policy; no configurable value. */}
           <div className="mx-auto max-w-4xl" data-testid="privacy-policy">
             {own ? <HtmlContent html={own} /> : (
               <>

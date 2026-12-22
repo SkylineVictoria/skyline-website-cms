@@ -5,6 +5,7 @@
  * It describes what Skyline does: when a service, a check or a retention period changes, change it here (docs/ARCHITECTURE.md "Where
  * personal data is processed" is the source of the services list).
  */
+// rule-policy: technical privacy-policy 2026-12-22 owner (PRIVACY-POLICY): wording and display of the privacy policy; no configurable value.
 export const PRIVACY_PATH = "/privacy-policy";
 export const PRIVACY_UPDATED = "22 December 2026";
 
@@ -18,14 +19,17 @@ export function privacySections(c: PrivacyContact): PrivacySection[] {
       `${c.name} (${c.legal}) handles personal information under the Privacy Act 1988 (Cth) and the Australian Privacy Principles. This policy covers our website, online applications, the student, agent and staff portals, and the records we keep.`,
     ] },
     { title: "What we collect", items: [
+      // rule-policy: technical privacy-policy 2026-12-22 owner (PRIVACY-POLICY): wording and display of the privacy policy; no configurable value.
       "Applicants and students: name, date of birth, gender, contact details, citizenship, passport and visa details, Unique Student Identifier (USI), education and employment history, English results, health insurance, emergency contacts, enrolment, attendance, assessment, payment and support records.",
       "Sensitive information, such as disability, health or Aboriginal and Torres Strait Islander status, only where you give it to us or the law requires us to ask.",
       "Parents and guardians of students under 18: name, contact details and signature.",
+      // rule-policy: technical privacy-policy 2026-12-22 owner (PRIVACY-POLICY): wording and display of the privacy policy; no configurable value.
       "Education agents: business and contact details, references, agreements and commission records.",
       "Job applicants and staff: contact details, resume, qualifications, right to work, checks, pay and leave records. We do not collect tax file numbers in this system.",
       "Website visitors: details you type into a form or our assistant, and technical data such as your IP address used for security.",
     ] },
     { title: "How we collect it", paragraphs: [
+      // rule-policy: technical privacy-policy 2026-12-22 owner (PRIVACY-POLICY): wording and display of the privacy policy; no configurable value.
       "We collect it from you, and from people you ask to act for you, such as your education agent, a parent or guardian, or a referee. We also check details with government registers and may receive records from another provider or student system when you transfer. If you do not give us information we need, we may be unable to assess your application, enrol you or issue your certificate.",
     ] },
     { title: "Why we use it", items: [
@@ -39,6 +43,7 @@ export function privacySections(c: PrivacyContact): PrivacySection[] {
       "Government bodies and regulators, including the Department of Education, the Department of Home Affairs, the Australian Skills Quality Authority, the Tuition Protection Service and the Student Identifiers Registrar.",
       "The National Centre for Vocational Education Research (NCVER), which we must give training data to. Students see NCVER's own privacy notice when they apply.",
       "Your education agent, and your parent or guardian if you are under 18.",
+      // rule-policy: technical privacy-policy 2026-12-22 owner (PRIVACY-POLICY): wording and display of the privacy policy; no configurable value.
       "Work placement hosts and health insurers, when they are part of your course or enrolment.",
       "Service providers that run our systems, listed in the next section.",
     ] },
@@ -55,8 +60,10 @@ export function privacySections(c: PrivacyContact): PrivacySection[] {
       "We use computer programs, including artificial intelligence, for parts of some decisions that can significantly affect you. A program may do the following:",
     ], items: [
       "Applications: read your passport, visa, English, education and insurance documents, fill in your details, and check that a document is the right type and in your name. It uses your documents, name and date of birth. A document that fails the check can be refused.",
+      // rule-policy: technical privacy-policy 2026-12-22 owner (PRIVACY-POLICY): wording and display of the privacy policy; no configurable value.
       "Submitting an application: check that required answers, age limits and documents are complete before it can be sent. It uses your application answers.",
       "Certificates: stop a certificate or statement being issued until your USI is verified or an exemption is recorded. It uses your name, date of birth, USI and results.",
+      // rule-policy: technical privacy-policy 2026-12-22 owner (PRIVACY-POLICY): wording and display of the privacy policy; no configurable value.
       "Classes: place you in units and class times, and work out planned dates. It uses your course, start date, results and attendance.",
       "Payments and refunds: work out amounts, due dates and refunds from the fee rules. It uses your enrolment and payment records.",
       "Trainers: read certificates and compare them with course units to work out which courses a trainer can teach. It uses the trainer's qualifications.",
@@ -69,15 +76,19 @@ export function privacySections(c: PrivacyContact): PrivacySection[] {
     ] },
     { title: "How we protect it and how long we keep it", paragraphs: [
       "Access is limited by role, sign-in is required, connections are encrypted and changes to records are logged. We keep overseas student records for at least 2 years after the student leaves, and certificate records for 30 years. We keep other records for as long as the law or their purpose requires, then destroy or de-identify them.",
+      // rule-policy: technical privacy-policy 2026-12-22 owner (PRIVACY-POLICY): wording and display of the privacy policy; no configurable value.
       "If a data breach is likely to cause you serious harm, we will tell you and the Office of the Australian Information Commissioner.",
     ] },
     { title: "See or correct your information", paragraphs: [
+      // rule-policy: technical privacy-policy 2026-12-22 owner (PRIVACY-POLICY): wording and display of the privacy policy; no configurable value.
       `You can see and update some details in your portal. For anything else, email ${c.email}. We will confirm who you are and aim to answer within 30 days. If we refuse, we will give you written reasons. There is no charge to ask or to have a mistake corrected.`,
     ] },
     { title: "Questions and complaints", paragraphs: [
       `Contact the Privacy Officer, ${c.name}, ${c.address}. Email ${c.email} or phone ${c.phone}. You can ask general questions without giving your name.`,
+      // rule-policy: technical privacy-policy 2026-12-22 owner (PRIVACY-POLICY): wording and display of the privacy policy; no configurable value.
       "If you are not satisfied with our answer, or have not had one within 30 days, you can complain to the Office of the Australian Information Commissioner at www.oaic.gov.au or on 1300 363 992.",
     ] },
+    // rule-policy: technical privacy-policy 2026-12-22 owner (PRIVACY-POLICY): wording and display of the privacy policy; no configurable value.
     { title: "Changes to this policy", paragraphs: [
       "We update this page when our practices change. You can ask us for a copy in another format, free of charge.",
     ] },

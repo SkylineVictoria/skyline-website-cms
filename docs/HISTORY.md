@@ -5,6 +5,18 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 
+## 2026-12-22 OFFER-CONTRACTS-AU (migration 20261222170000, applied hosted with history row) + frontend
+- Owner: "plz create contracts for Full-time contract, Part-time contract and Subcontractor again not basic plz with detail using same
+  variables". Three offer letter templates (hr.sign_templates, category offer_letter, signing settings copied from the trainer contract):
+  Staff Offer Letter - Full-time contract and - Part-time contract (employment under the Fair Work Act 2009, NES, {{award}}, Victorian
+  law: conditions and checks, probation, duties incl. RTO / ESOS / AVETMISS, hours (part-time: guaranteed hours in a written agreed
+  pattern), pay and super, deductions only as the law permits, leave, conduct and child safety, OHS Act 2004 (Vic), confidentiality,
+  privacy, IP and moral rights, conflicts, monitoring, 6-month non-solicitation, notice / serious misconduct, changes, e-signing) and
+  Staff Offer Letter - Subcontractor (the trainer contractor agreement made general). Existing variables only; 6 pages each.
+- offerLetterPick.ts: Send offer starts with "- Full-time contract" / "- Part-time contract" / "- Subcontractor" for the job type, then the
+  earlier names. Test OFFER-CONTRACTS-AU. Not legal advice: SLIT's lawyer should review them before wide use.
+- rules-register: OFFER-CONTRACTS-AU
+
 ## 2026-12-22 APPLICATION-IDENTITY-LOCK (migration 20261222160000, applied hosted with history row + frontend)
 - Owner: after a signed application the student, their agent and agency admins cannot change the student's name, title, gender, date and place of birth, nationality or citizenship (new applications and the student profile); only SLIT staff can. Locked = a submitted or signed application (a draft withdrawn before signing does not count) or a Qualification (e.g. imported from aXcelerate). Trigger aa_student_identity_guard on enrollment_students: a typed different value is refused (42501, never ignored); capitals / spaces, dates and countries compare as values; a blank or left-out value keeps the record; a blank record value is filled once and logged; a scanned document that differs keeps the record, is flagged (student_identity_flags) and its review shows as a conflict; an application SLIT sent back stays correctable; the USI Registry name is applied and logged as system. student_profile_changes: changed_as also 'system', new application_id; each change logged once. Staff: Student › Profile › "Change history of the student's details" (detail, old, new, who, role, when, application; document differences). Wizard and agent profile show the lock with "Ask SLIT staff to correct this".
 - Hosted before release (read-only): 21 open drafts, none hold identity values (they live on the student record); 8 belong to students now locked and still save (the wizard sends the record's values, equal after normalising).

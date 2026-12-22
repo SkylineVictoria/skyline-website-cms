@@ -6,7 +6,7 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 
 ## 2026-12-22 STAFF-DOCS-REQUIRED (Settings value, hosted)
-- Owner: "Make passport bank and academic required for employees". Business rule hrms.applicant_document_checklist published (business_rules_admin save + publish, 05:35 UTC, audited): citizen and non-citizen = Passport, Void Cheque (bank details), Academic; visa and driving licence stay optional; trainers still also need a TAE when none is on their documents. Checked: hr.staff_required_categories returns the three for both. No code or migration change.
+- Owner: "Make passport bank and academic required for employees". Business rule hrms.applicant_document_checklist published (business_rules_admin save + publish, 05:35 UTC, audited): citizen and non-citizen = Passport, Void Cheque (bank details), Academic; driving licence stays optional; then (owner: "Yes add visa for non citizens") non-citizens also need their Visa (second publish); trainers still also need a TAE when none is on their documents. Checked: hr.staff_required_categories returns the three for both. No code or migration change.
 - rules-register: none value of an existing registered rule changed
 
 ## 2026-12-22 COURSE-FLYER-MAKE (frontend)

@@ -6067,7 +6067,7 @@ test("CERT-TEMPLATES: every design builds the certificate and record of results;
 });
 
 test("CERT-SHARE: share choices, random PIN, honest email note, link keeps the token after the #, and the screens are wired", async () => {
-  const s = await import("../src/lib/certificateShare");
+  const s = await import("../src/lib/certificateShareCore");
   assert.deepEqual([s.dayChoices(90), s.dayChoices(7), s.dayChoices(45), s.dayChoices(365)], [[7, 30, 90], [7], [7, 30, 45], [7, 30, 90, 180, 365]]);
   const pins = new Set(Array.from({ length: 50 }, s.randomPin));
   assert.ok(pins.size > 45 && [...pins].every((p) => /^\d{6}$/.test(p)));
@@ -6077,7 +6077,6 @@ test("CERT-SHARE: share choices, random PIN, honest email note, link keeps the t
   assert.match(mail("failed"), /was not delivered/);
   assert.equal(mail(null, null, null), "");
   assert.equal(await s.sha256Of(new Blob(["abc"])), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
-  const read = (f: string) => readFileSync(f, "utf8");
   assert.match(read("supabase/migrations/20261223010000_certificate_sharing.sql"), /\/shared#t=/);
   const vercel = JSON.parse(read("vercel.json")) as { headers: { source: string; headers: { key: string; value: string }[] }[] };
   assert.ok(vercel.headers.find((h) => h.source === "/shared")?.headers.some((h) => h.key === "Referrer-Policy" && h.value === "no-referrer"));

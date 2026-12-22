@@ -169,7 +169,6 @@ export const LMS_WORKSPACES: readonly Workspace[] = [
     { route: "/admin/lms/avetmiss-reports", label: "AVETMISS reports" },
     { route: "/admin/lms/avetmiss-units", label: "AVETMISS units" },
     { route: "/admin/lms/setup-compliance", label: "Compliance settings" },
-    // BOOKINGS-IN-REPORTS (owner, 2026-12-01): Bookings (room and trainer availability, meetings) sits under Reports.
-    { route: "/admin/bookings", label: "Bookings", configured: true },
+    // BOOKINGS-OWN-ITEM (owner 2026-12-22: "Booking must be seprate not under report"): Bookings is its own LMS item after Reports (AdminMenu).
   ] },
 ];

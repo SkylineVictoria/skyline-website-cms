@@ -5,6 +5,10 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 
+## 2026-12-22 BOOKINGS-OWN-ITEM (frontend)
+- Owner (phone): "Booking must be seprate not under report plz". Bookings is its own LMS menu item after Reports (same access as before), no longer a Reports link.
+- rules-register: none menu placement
+
 ## 2026-12-22 CERT-STORAGE-READ (migration 20261222340000 applied on hosted after a rolled-back probe, history row recorded)
 - Owner: "fix the certificates storage rule on hosted now, using the owner-rights helper you proposed."
 - Since CERT-OFFICIAL-COPY (20261222320000) the rules certificates_read (storage) and course_completion_files_read read course_completions, which signed-in users may not read: every signed-in storage read (any bucket) and every certificate-copy read failed with "permission denied for table course_completions" (no signed-in storage request reached hosted between the release and the fix). Both rules now ask public.certificate_student_owns (owner rights; unknown = no).

@@ -4,7 +4,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- AVETMISS-NO-JUNK (20261127050517): application answers are checked on every write (changed answers only, blanks pass, old answers
 -- kept), and every AVETMISS column has a guard. The installed trigger function is exercised on a scratch copy of the table, so no real
 -- application is touched. Rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(36);
+select plan(38);
 
 -- Every AVETMISS code column has a foreign key, a check or a validating trigger: a new column added without one fails here.
 select is((select count(*)::int from public.avetmiss_guard_gaps()), 0, 'no AVETMISS column without a guard');
@@ -109,5 +109,11 @@ select ok(exists (select 1 from pg_constraint where conname = 'intake_enrolments
   'intake_enrolments.master_calendar takes only coe / voe (check constraint)');
 select ok(not exists (select 1 from public.avetmiss_guard_gaps() g where g::text like '%master_calendar%'),
   'the AVETMISS guard-gap audit has no gap for intake_enrolments.master_calendar');
+-- OVERSEAS-STUDENT-SUPPORT (20261223020000): the emergency contact on enrollment_students is National Code data (Std 3.5.2), not an AVETMISS
+-- field: no guard gap, and it keeps its own check (name and phone together, phone digits).
+select ok(not exists (select 1 from public.avetmiss_guard_gaps() g where g::text like '%emergency_contact%'),
+  'the emergency contact leaves no AVETMISS guard gap on the student record');
+select ok(exists (select 1 from pg_constraint where conname = 'enrollment_students_emergency_contact_check' and conrelid = 'public.enrollment_students'::regclass),
+  'the emergency contact has its check on the student record');
 select * from finish();
 rollback;

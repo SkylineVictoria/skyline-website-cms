@@ -1,5 +1,4 @@
--- PRIVACY-REGISTERS (2026-12-22, compliance check of the general Australian CRM laws; NOT YET APPLIED on hosted: renumber above hosted's
--- highest version at release, then probe, apply and record it).
+-- PRIVACY-REGISTERS (2026-12-22, compliance check of the general Australian CRM laws).
 -- 1. public.compliance_cases takes two more kinds:
 --    data_breach      a suspected data breach: assessed within 30 calendar days (Privacy Act 1988 s 26WH); an eligible breach is notified to
 --                     the OAIC and the people affected as soon as practicable (s 26WK, 26WL), so "notified" needs the OAIC date.

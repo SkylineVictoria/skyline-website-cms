@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import { Badge, Button, Card, Modal, PageHeader } from "@/pages/admin/components/ui";
 import PdfPages from "@/components/signing/PdfPages";
+import FlyerTemplatesCard from "@/pages/admin/components/FlyerTemplatesCard";
 import TemplateEditor from "@/pages/admin/components/signing/TemplateEditor";
 import TemplatePreviewDialog from "@/pages/admin/components/signing/TemplatePreviewDialog";
 import { isStudentLetterCategory } from "@/lib/offerLetters";
@@ -121,6 +122,7 @@ export default function TemplatesPage() {
               </ul>
             ) : <p className="text-sm text-foreground-500">No document templates yet. {Object.values(SIGN_CATEGORIES).map((c) => c.label).slice(0, 3).join(", ")} and more can be made here.</p>}
           </section></Card>
+          <FlyerTemplatesCard />
         </div>
       ) : null}
 

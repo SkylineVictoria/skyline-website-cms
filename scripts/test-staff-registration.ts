@@ -5656,3 +5656,26 @@ test("COURSE-FLYER-MAKE: a course flyer is built from the course's data (cover +
   assert.ok(long.getPageCount() >= 3, "a long unit list continues on further pages");
   assert.deepEqual(f.splitTitle("Certificate IV in Automotive Mechanical Diagnosis", "Certificate IV"), ["Certificate IV in", "Automotive Mechanical Diagnosis"]);
 });
+
+test("COURSE-FLYER-TEMPLATES: every stored design builds (classic, bold, clean, split), with its colours and tagline; the unit list can be left out", async () => {
+  const f = await load.import<typeof import("../src/lib/courseFlyerPdf.ts")>("../src/lib/courseFlyerPdf.ts");
+  const fonts = await load.import<typeof import("../supabase/functions/_shared/pdf-fonts-arimo.ts")>("../supabase/functions/_shared/pdf-fonts-arimo.ts");
+  const { PDFDocument } = await import("pdf-lib");
+  const b = (s: string) => new Uint8Array(Buffer.from(s, "base64"));
+  const base = {
+    code: "AUR30620", name: "Certificate III in Light Vehicle Mechanical Technology", level: "Certificate III", cricosCode: "112739C", durationWeeks: 60,
+    durationText: "60 weeks", mode: "Face to Face", campus: null, tuitionFee: 12000, nonTuitionFee: 500, totalCost: 12500, showFees: true,
+    description: "Service and repair light vehicles.", entryRequirements: ["Minimum 18 years of age."], careers: ["Light Vehicle Mechanic"],
+    units: Array.from({ length: 36 }, (_, i) => ({ code: `AUR${i}`, name: "A unit", core: i < 20 })), intakes: ["2027-01-11"], courseUrl: "https://example.test/courses/aur30620",
+    institution: { name: "Skyline Institute of Technology", address: null, phone: null, email: null, website: null, rto: "45989", cricos: "04114B" }, accent: "#ea6619",
+  };
+  const assets = { regular: b(fonts.ARIMO_REGULAR), bold: b(fonts.ARIMO_BOLD) };
+  assert.deepEqual(f.FLYER_LAYOUTS.map((l) => l.id), ["classic", "bold", "clean", "split"]);
+  for (const layout of f.FLYER_LAYOUTS.map((l) => l.id)) {
+    const doc = await PDFDocument.load(await f.buildCourseFlyerPdf(base, assets, { layout, dark: "#0b3d2e", tagline: "Start your career with hands-on training and a long tagline that wraps", showUnits: true }));
+    assert.ok(doc.getPageCount() >= 2, `${layout} builds`);
+  }
+  const withUnits = await PDFDocument.load(await f.buildCourseFlyerPdf(base, assets, { layout: "clean" }));
+  const without = await PDFDocument.load(await f.buildCourseFlyerPdf(base, assets, { layout: "clean", showUnits: false }));
+  assert.ok(without.getPageCount() < withUnits.getPageCount() || without.getPageCount() === 2, "leaving out the unit list shortens the flyer");
+});

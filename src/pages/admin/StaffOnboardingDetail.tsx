@@ -1,5 +1,5 @@
 import { useDataChanged } from "@/lib/liveData";
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useState, type ReactNode } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
 import { STAFF_EMPLOYEES_PATH, staffCandidatePath } from "@/pages/admin/lib/staffRoutes";
@@ -75,12 +75,12 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   if (children === null || children === undefined || children === "" || children === false) return null;
   return <div className="min-w-0"><dt className="text-xs text-foreground-500">{label}</dt><dd className="break-words text-sm text-foreground-900">{children}</dd></div>;
 }
-function Expiry({ date }: { date: string | null }) {
+function Expiry({ date, bare = false }: { date: string | null; bare?: boolean }) {
   if (!date) return null;
   const state = expiryState(date);
   return (
     <span className={state === "soon" || state === "expired" ? "font-semibold text-primary-800" : "text-foreground-600"} data-expiry={state}>
-      Expires {new Date(`${date}T00:00:00`).toLocaleDateString()}{state === "soon" ? " (expiring soon)" : state === "expired" ? " (expired)" : ""}
+      {bare ? "" : "Expires "}{new Date(`${date}T00:00:00`).toLocaleDateString()}{state === "soon" ? " (expiring soon)" : state === "expired" ? " (expired)" : ""}
     </span>
   );
 }
@@ -350,12 +350,12 @@ function StaffOnboardingDetailScreen() {
     return out;
   }, []);
   const fmtDate = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" }) : "—");
-  type DocLine = { key: string; label: string; type?: string; file: string | null; date: string | null; expiry?: string | null; badge: ReactNode; note?: string; doc?: StaffDocument; open?: () => void; muted?: boolean };
+  type DocLine = { key: string; label: string; type?: string; file: string | null; date: string | null; expiry?: string | null; badge: ReactNode; note?: string; doc?: StaffDocument; open?: () => void; muted?: boolean; required?: boolean };
   const docLines: DocLine[] = [
     ...checklist.flatMap((item): DocLine[] => {
       const rows = detail.documents.filter((d) => d.category === item.kind.category);
       // rule-policy: technical staff-docs-table 2026-12-22 owner (STAFF-DOCS-TABLE): a checklist type with no file shows as Missing / Not provided; display only.
-      if (!rows.length) return [{ key: item.kind.category, label: `${item.kind.label}${item.kind.required ? "" : " (optional)"}`, file: null, date: null, muted: true, badge: <Badge tone="muted">{item.kind.required ? "Missing" : "Not provided"}</Badge> }];
+      if (!rows.length) return [{ key: item.kind.category, label: `${item.kind.label}${item.kind.required ? "" : " (optional)"}`, file: null, date: null, muted: true, required: item.kind.required, badge: <Badge tone="muted">{item.kind.required ? "Missing" : "Not provided"}</Badge> }];
       return rows.map((d) => ({ key: d.id, label: d.title || item.kind.label, type: d.title ? item.kind.label : undefined, file: d.filename, date: d.createdAt, expiry: d.expiryDate, doc: d, note: d.status === "rejected" ? d.reviewNote : "", badge: <Badge tone={REVIEW_TONE[d.status]}>{REVIEW_LABEL[d.status]}</Badge>, open: () => void view(`${item.kind.label}: ${d.filename}`, d.storagePath, d.mimeType) }));
     }),
     ...detail.documents.filter((d) => !checklist.some((i) => i.kind.category === d.category)).map((d): DocLine => {
@@ -449,7 +449,7 @@ function StaffOnboardingDetailScreen() {
         <div className={cell}><dt className="text-xs text-foreground-500">Status</dt><dd className={big}>{STAFF_STATUS_LABEL[profile.status]}</dd></div>
         <div className={cell}><dt className="text-xs text-foreground-500">Documents in</dt><dd className="mt-1">
         {/* // rule-policy: technical staff-docs-no-approval 2026-12-21 owner (STAFF-DOCS-NO-APPROVAL): display of the documents received; no configurable value. */}
-          <button type="button" onClick={() => goTab("documents")} className="font-heading text-xl font-bold tabular-nums text-foreground-950 hover:text-primary-700">{summary.uploaded} / {summary.required}</button></dd></div>
+          <button type="button" onClick={() => goTab("documents")} className="font-heading text-xl font-bold tabular-nums text-foreground-950 hover:text-primary-700">{summary.required ? `${summary.uploaded} / ${summary.required}` : detail.documents.length}</button></dd></div>
         <div className={cell}><dt className="text-xs text-foreground-500">Offer</dt><dd className="mt-1">
           <button type="button" onClick={() => goTab("offer")} className="font-heading text-xl font-bold text-foreground-950 hover:text-primary-700">{signedOffer ? "Signed" : openOffer?.sentAt ? "Sent" : openOffer ? "Not sent" : "None yet"}</button></dd></div>
         <div className={cell}><dt className="text-xs text-foreground-500">Start date</dt><dd className={big}>{joining ? new Date(`${joining}T00:00:00`).toLocaleDateString() : "—"}</dd></div>
@@ -549,37 +549,45 @@ function StaffOnboardingDetailScreen() {
           <h2 className="mb-3 font-heading text-base font-bold text-foreground-950">Documents</h2>
           {!canReview ? <p className="mb-3 text-xs text-foreground-600">{profile.status === "applied" || profile.status === "invited" ? "Documents can be reviewed once they are submitted." : "Documents are not reviewed at this stage."}</p> : null}
           {/* // rule-policy: technical staff-docs-table 2026-12-22 owner (STAFF-DOCS-TABLE, "make documents as table format ... show all uploaded docs"): every file on the person's record in one table; display only, no configurable value. */}
-          <ul className="divide-y divide-background-200 rounded-md border border-background-200" data-testid="staff-documents">
-            {docLines.map((l) => {
+          {/* // rule-policy: technical staff-docs-compact 2026-12-22 owner (STAFF-DOCS-COMPACT, "table is coming clutter"): one line per file; optional types without a file in one line below; display only. */}
+          <div className="overflow-x-auto rounded-md border border-background-200">
+          <table className="w-full text-sm" data-testid="staff-documents">
+            <thead className="bg-background-100 text-left text-xs font-semibold text-foreground-600">
+              {/* // rule-policy: technical staff-docs-compact 2026-12-22 owner (STAFF-DOCS-COMPACT): display / design data; no configurable value. */}
+              <tr><th className="px-3 py-2">Document</th><th className="px-3 py-2">File</th><th className="px-3 py-2">Added</th><th className="px-3 py-2">Expires</th><th className="px-3 py-2">Status</th><th className="w-20 px-2 py-2"><span className="sr-only">Actions</span></th></tr>
+            </thead>
+            <tbody className="divide-y divide-background-200">
+            {docLines.filter((l) => !(l.muted && !l.required)).map((l) => {
               const d = l.doc;
               const expanded = !!d && openDocs.includes(d.id);
               return (
-                <li key={l.key} className={l.muted ? "bg-background-50" : ""} data-testid={d ? `staff-doc-row-${d.id}` : `staff-doc-line-${l.key}`}>
-                  <div className="flex items-center gap-3 px-3 py-2.5">
-                    <i className={`${l.file ? "ri-file-text-line text-primary-700" : "ri-file-forbid-line text-foreground-400"} text-lg`} aria-hidden="true" />
-                    <div className="min-w-0 flex-1">
-                      <p className={`text-sm font-medium ${l.muted ? "text-foreground-500" : "text-foreground-950"}`}>{l.label}{l.type ? <span className="ml-1.5 text-xs font-normal text-foreground-500">{l.type}</span> : null}</p>
-                      {l.file ? <p className="truncate text-xs text-foreground-500" title={l.file}>{l.file}</p> : null}
-                      {/* // rule-policy: technical staff-docs-table 2026-12-22 owner (STAFF-DOCS-TABLE): the stored upload date and expiry, display only. */}
-                      {l.date || l.expiry || l.note ? <p className="flex flex-wrap gap-x-3 text-xs text-foreground-500">{l.date ? <span>{fmtDate(l.date)}</span> : null}<Expiry date={l.expiry ?? null} />{l.note ? <span className="text-primary-900">{l.note}</span> : null}</p> : null}
-                    </div>
-                    <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
-                      {l.badge}
-                      {l.open && !application.files_purged_at ? <Button size="sm" variant="ghost" icon="ri-eye-line" onClick={l.open} aria-label={`Preview ${l.label}`} data-testid={d ? `staff-doc-view-${d.id}` : undefined} /> : null}
-                      {d ? <Button size="sm" variant="ghost" icon={expanded ? "ri-arrow-up-s-line" : "ri-arrow-down-s-line"} aria-label={expanded ? "Hide details" : "Show details"} aria-expanded={expanded}
-                        onClick={() => setOpenDocs((h) => (h.includes(d.id) ? h.filter((x) => x !== d.id) : [...h, d.id]))} data-testid={`staff-doc-details-${d.id}`} /> : null}
-                    </div>
-                  </div>
-                  {expanded && d ? <div className="space-y-2 px-3 pb-3">
+                <Fragment key={l.key}>
+                <tr className={l.muted ? "bg-background-50 text-foreground-500" : ""} data-testid={d ? `staff-doc-row-${d.id}` : `staff-doc-line-${l.key}`}>
+                  <td className="px-3 py-1.5 font-medium text-foreground-950">{l.label}{l.type ? <span className="ml-1.5 text-xs font-normal text-foreground-500">{l.type}</span> : null}{l.note ? <span className="block text-xs font-normal text-primary-900">{l.note}</span> : null}</td>
+                  <td className="max-w-[16rem] truncate px-3 py-1.5 text-xs text-foreground-600" title={l.file ?? ""}>{l.file ?? "—"}</td>
+                  <td className="whitespace-nowrap px-3 py-1.5 text-xs text-foreground-600">{l.date ? fmtDate(l.date) : "—"}</td>
+                  <td className="whitespace-nowrap px-3 py-1.5 text-xs text-foreground-600">{l.expiry ? <Expiry date={l.expiry} bare /> : "—"}</td>
+                  <td className="whitespace-nowrap px-3 py-1.5">{l.badge}</td>
+                  <td className="whitespace-nowrap px-2 py-1 text-right">
+                    {l.open && !application.files_purged_at ? <Button size="sm" variant="ghost" icon="ri-eye-line" onClick={l.open} aria-label={`Preview ${l.label}`} data-testid={d ? `staff-doc-view-${d.id}` : undefined} /> : null}
+                    {d ? <Button size="sm" variant="ghost" icon={expanded ? "ri-arrow-up-s-line" : "ri-arrow-down-s-line"} aria-label={expanded ? "Hide details" : "Show details"} aria-expanded={expanded}
+                      onClick={() => setOpenDocs((h) => (h.includes(d.id) ? h.filter((x) => x !== d.id) : [...h, d.id]))} data-testid={`staff-doc-details-${d.id}`} /> : null}
+                  </td>
+                </tr>
+                {expanded && d ? <tr><td colSpan={6} className="space-y-2 bg-background-50 px-3 pb-3 pt-1">
                     <RenameDoc doc={d} onSaved={async () => { await load(); }} onError={setError} />
                     <ExtractedDetails doc={d} held={held?.held} />
                     {/* // rule-policy: technical staff-docs-table 2026-12-22 owner (STAFF-DOCS-TABLE): Reject as before (reviewable stage, not already rejected), now inside the row's details. */}
                     {canReview && d.status !== "rejected" ? <Button size="sm" variant="outline" onClick={() => { setRejecting(d); setDocNote(""); setEmailReject(true); setDialogError(""); }} disabled={docBusy === d.id} data-testid={`staff-doc-reject-${d.id}`}>Reject and ask again</Button> : null}
-                  </div> : null}
-                </li>
+                </td></tr> : null}
+                </Fragment>
               );
             })}
-          </ul>
+            </tbody>
+          </table>
+          </div>
+          {/* // rule-policy: technical staff-docs-compact 2026-12-22 owner (STAFF-DOCS-COMPACT): display / design data; no configurable value. */}
+          {docLines.some((l) => l.muted && !l.required) ? <p className="mt-2 text-xs text-foreground-500" data-testid="staff-docs-not-provided">Not provided (optional): {docLines.filter((l) => l.muted && !l.required).map((l) => l.label.replace(/ \(optional\)$/, "")).join(", ")}</p> : null}
         </Card>
       {["documents_submitted", "offer_sent", "offer_signed"].includes(profile.status) ? (
         <StaffSignedDocuments profileId={profile.id} name={name} signing={signing} onChanged={load}

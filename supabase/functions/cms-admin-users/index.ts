@@ -17,6 +17,7 @@ import { readHrMailConfig, selectHrMailProvider } from "../_shared/hr-mail.ts";
 import { HR_MAIL_ENV } from "../_shared/hr-mail-drain.ts";
 import { normalizeMobile } from "../_shared/validation/phone.ts";
 import { heldBackMessage, sendAllowed } from "../_shared/testing-mode.ts";
+import { MFA_REQUIRED_MESSAGE, staffMfaNeeded } from "../_shared/staff-mfa.ts";
 
 const mailEnv: Record<string, string> = {};
 for (const key of HR_MAIL_ENV) mailEnv[key] = Deno.env.get(key) ?? "";
@@ -167,6 +168,9 @@ Deno.serve(async (req) => {
     if (!profile || profile.status !== "Active" || profile.role !== "Admin" || profile.must_change_password) {
       return json({ error: "Administrator access required." }, 403);
     }
+    // MFA (owner 2026-12-22): the admin check above reads cms_users with the service role, so two-step sign-in is checked here too.
+    // rule-policy: security staff-mfa 2026-12-22 owner (MFA): two-step sign-in for staff; stage = setting security.staff_mfa, rules in fixedRules (MFA)
+    if (await staffMfaNeeded(SUPABASE_URL, ANON_KEY, authHeader)) return json({ error: MFA_REQUIRED_MESSAGE, code: "mfa_required" }, 403);
 
     let parsed: Record<string, unknown> = {};
     try {

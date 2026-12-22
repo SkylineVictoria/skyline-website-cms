@@ -11,6 +11,13 @@
 export type FixedRule = { topic: string; name: string; why: string; source: "law" | "system"; ref?: string; since?: string };
 
 export const FIXED_RULES: FixedRule[] = [
+  // MFA (owner 2026-12-22, PRISMS-SECURITY part 2)
+  // rule-policy: security staff-mfa 2026-12-22 owner (MFA): display entries for the two-step sign-in rules (the stage is the setting security.staff_mfa).
+  { topic: "system", name: "Once two-step sign-in is required, no SLIT admin or staff login works without the authenticator code", why: "The database itself treats a staff session without the code as not staff, so no screen, report or server task can be used by password alone. The stage (off, set-up period, required) is the setting Two-step sign-in for SLIT staff.", source: "system", ref: "MFA", since: "2026-12-22" },
+  { topic: "system", name: "Two-step sign-in can only be required once at least two SLIT admins have set it up", why: "So that one lost phone can never lock every admin out: another admin can always reset it.", source: "system", ref: "MFA", since: "2026-12-22" },
+  { topic: "system", name: "A lost authenticator is reset by another SLIT admin, with a reason; nobody resets their own", why: "Users & Permissions › Two-step sign-in › Reset (lost phone). The reason, who reset it and when are kept in the log.", source: "system", ref: "MFA", since: "2026-12-22" },
+  // rule-policy: security staff-mfa 2026-12-22 owner (MFA): two-step sign-in for staff; stage = setting security.staff_mfa, rules in fixedRules (MFA)
+  { topic: "system", name: "Switch view never skips two-step sign-in", why: "Only a SLIT admin who has given the authenticator code (once it is required) can start Switch view; the screens viewed belong to the agent or student.", source: "system", ref: "MFA", since: "2026-12-22" },
   // AU-REGION (owner 2026-12-22, PRISMS-SECURITY)
   // rule-policy: regulatory au-region 2026-12-22 owner (AU-REGION): personal data is processed in Australia, Privacy Act APP 8 https://www.oaic.gov.au/privacy/australian-privacy-principles
   { topic: "system", name: "Every server task runs in Sydney, wherever the person using the system is", why: "Student, staff, agent and payment details are processed in Australia; calls from browsers, other server tasks, scheduled jobs and payment notices are all sent to the Sydney region.", source: "system", ref: "AU-REGION", since: "2026-12-22" },

@@ -7,7 +7,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- denial, the CEO's cross-agency reassignment (RTO Manager then CEO) and the client clarifications of 10 Dec (Q2 recovery authority,
 -- Q3 cycles and invoice terms, Q4 AUD, Q10 Standard 4 previous-study rule with its own UAT cases). Fixtures only; rolled back.
 -- Run: node scripts/lab/staff-lab.mjs sql
-select plan(408);
+select plan(430);
 
 create temp table t(k text primary key, v text);
 grant all on t to public;
@@ -1430,5 +1430,54 @@ select throws_ok($$select public.agency_branch_save(null, 'c8a00000-0000-0000-00
 select pg_temp.as_postgres();
 update public.agents set branch_id = pg_temp.v('head') where id = pg_temp.v('k3');
 select ok(not (select branch_admin from public.agents where id = pg_temp.v('k3')), 'BRANCH-ADMIN a Branch Admin moved to another branch is no longer Branch Admin');
+-- MFA (owner 2026-12-22, PRISMS-SECURITY part 2): staff two-step sign-in enforced in the database; roll-out off -> setup -> required
+-- (required only once two SLIT admins have an authenticator); a lost phone is reset by another admin with a reason, audited.
+select pg_temp.as_postgres();
+create function pg_temp.mfa_mode(p text) returns void language sql as $$
+  update public.business_rule_versions v set definition = jsonb_set(v.definition, '{value}', to_jsonb(p))
+  where v.state = 'published' and v.rule_id = (select r.id from public.business_rules r where r.identifier = 'security.staff_mfa' and r.scope_key = '') $$;
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000001', 'aal1');
+select ok(public.cms_is_staff() and public.cms_is_admin(), 'MFA off: an admin without the code is staff as today');
+select is((public.staff_mfa_status() ->> 'staff') || '|' || (public.staff_mfa_status() ->> 'needed') || '|' || (public.staff_mfa_status() ->> 'mode'), 'true|false|off', 'MFA the status call knows a staff login, nothing needed while off');
+select pg_temp.as_postgres();
+select pg_temp.mfa_mode('setup');
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000005', 'aal1');
+select is((public.staff_mfa_status() ->> 'remind') || '|' || public.cms_is_staff()::text, 'true|true', 'MFA set-up period: staff are reminded and still work');
+select pg_temp.as_postgres();
+select throws_ok($$select pg_temp.mfa_mode('required')$$, '23514', null, 'MFA required is refused until two SLIT admins have set it up');
+select is((select mode from public.staff_mfa_settings), 'setup', 'MFA the refused change left the setting as it was');
+insert into auth.mfa_factors(id, user_id, friendly_name, factor_type, status, created_at, updated_at) values
+ ('a8af0000-0000-0000-0000-000000000001', 'a8a00000-0000-0000-0000-000000000001', 'ZZ phone 1', 'totp', 'verified', now(), now()),
+ ('a8af0000-0000-0000-0000-000000000003', 'a8a00000-0000-0000-0000-000000000003', 'ZZ phone 3', 'totp', 'verified', now(), now());
+select lives_ok($$select pg_temp.mfa_mode('required')$$, 'MFA with two admins set up, required can be published');
+select is((select mode from public.staff_mfa_settings), 'required', 'MFA the checks follow the published setting');
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000001', 'aal1');
+select ok(not public.cms_is_staff() and not public.cms_is_admin() and public.cms_has_permission('finance.ceo') is not true, 'MFA required: an admin without the code is not staff in the database');
+select is((public.staff_mfa_status() ->> 'needed') || '|' || public.staff_mfa_needed()::text, 'true|true', 'MFA required: the status call (and Edge Functions) see the code is needed');
+select throws_ok($$select public.staff_mfa_overview()$$, '42501', null, 'MFA required: admin screens refuse a session without the code');
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000001', 'aal2');
+select ok(public.cms_is_staff() and public.cms_is_admin(), 'MFA required: with the code the admin works');
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000002', 'aal1');
+select ok(not public.cms_is_rto_manager() and not public.cms_is_staff(), 'MFA required: an RTO manager without the code is refused');
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000002', 'aal2');
+select ok(public.cms_is_rto_manager(), 'MFA required: with the code the RTO manager works');
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000022', 'aal1');
+select is((public.staff_mfa_status() ->> 'staff') || '|' || (public.staff_mfa_status() ->> 'needed'), 'false|false', 'MFA an agency user is not asked (optional for them)');
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000001', 'aal2');
+select throws_ok($$select public.staff_mfa_reset('a8a00000-0000-0000-0000-000000000001', 'lost my phone')$$, '42501', null, 'MFA nobody resets their own authenticator');
+select throws_ok($$select public.staff_mfa_reset('a8a00000-0000-0000-0000-000000000003', 'x')$$, '22023', null, 'MFA a reset needs a reason');
+select is(public.staff_mfa_reset('a8a00000-0000-0000-0000-000000000003', 'Phone lost on 22 Dec') ->> 'removed', '1', 'MFA another admin resets a lost authenticator');
+select pg_temp.as_postgres();
+select is((select count(*)::int from auth.mfa_factors where user_id = 'a8a00000-0000-0000-0000-000000000003'), 0, 'MFA the reset removed the authenticator');
+select is((select person_name || '|' || reset_by_name || '|' || reason from public.staff_mfa_resets where auth_user_id = 'a8a00000-0000-0000-0000-000000000003'), 'ACM Ceo|ACM Admin|Phone lost on 22 Dec', 'MFA the reset is audited: who, by whom, why');
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000005', 'aal2');
+select throws_ok($$select public.staff_mfa_reset('a8a00000-0000-0000-0000-000000000001', 'Phone lost on 22 Dec')$$, '42501', null, 'MFA only a SLIT admin resets');
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000001', 'aal2');
+select is((public.staff_mfa_overview() ->> 'adminsReady') || '|' || (public.staff_mfa_overview() -> 'people' @> '[{"name": "ACM Admin", "enrolled": true}]')::text, '1|true', 'MFA the overview shows who has set it up');
+select pg_temp.as_postgres();
+select pg_temp.mfa_mode('off');
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000001', 'aal1');
+select ok(public.cms_is_staff(), 'MFA switched off again: as before');
+select pg_temp.as_postgres();
 select * from finish();
 rollback;

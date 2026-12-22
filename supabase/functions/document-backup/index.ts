@@ -7,7 +7,8 @@
  *   restore  (SLIT admin, reason) puts one backed-up storage file back at its original place when the original is missing; never replaces a file.
  *   download (SLIT admin, reason) returns one backup copy (named by its item ID), checked by SHA-256.
  *   retention_check (SLIT admin, reason) writes a sample file to _checks/, deletes it with Skyline's own app access, then looks for it in the
- *            site's Preservation Hold Library: proves a retention policy keeps what Skyline deletes (SHAREPOINT-BACKUP-SPACE).
+ *            site's recycle bin (or the Preservation Hold Library, if a retention policy is ever added): proves what Skyline deletes can be
+ *            recovered. SLIT uses no retention policy for now (owner 2026-12-22): the recycle bin keeps a deleted file up to 93 days.
  *   restore_missing (SLIT admin, reason, optional group) full restore: puts back the latest copy of every storage file whose original is
  *            gone, in backup order, checked by SHA-256, never replacing a file; call again until remaining is 0.
  *   isolation_check (SLIT admin) proves the Skyline_ERP app cannot list, read, upload, change or delete files on the backup site, nor change the
@@ -203,15 +204,15 @@ Deno.serve(async (req) => {
       const copiedOk = (await sha256Hex(await store.get(put.itemId))) === (await sha256Hex(bytes));
       await store.removeCheckItem(put.itemId);
       let where: "hold" | "recycle-bin" | null = null;
-      for (let i = 0; i < 4 && where !== "hold"; i++) {
+      for (let i = 0; i < 4 && where === null; i++) {
         if (i) await new Promise((r) => setTimeout(r, 3000));
         where = (await store.preserved(fileName)) ?? where;
       }
-      // recoverable = kept by a retention policy (protected); in the recycle bin only = recoverable for 93 days, not yet protected.
-      const recoverable = where === "hold";
+      // recoverable = in the site's recycle bin (up to 93 days; SLIT's choice 2026-12-22, no retention policy) or kept by a retention policy.
+      const recoverable = where === "hold" || where === "recycle-bin";
       // rule-policy: security sharepoint-backup-space 2026-12-22 owner (SHAREPOINT-BACKUP-SPACE): backup site space, full-site stop and retention check; rules in fixedRules (SHAREPOINT-BACKUP-SPACE)
       const result = { fileName, copiedOk, deletedWithAppAccess: true, recoverable, where, lab: LOCAL_LAB, by: adminId, reason };
-      // rule-policy: security sharepoint-backup-retention 2026-12-22 owner (SHAREPOINT-BACKUP-SPACE): a file Skyline deletes must stay recoverable (retention policy); the result is kept.
+      // rule-policy: security sharepoint-backup-retention 2026-12-22 owner (SHAREPOINT-BACKUP-SPACE): a file Skyline deletes must stay recoverable (recycle bin, 93 days); the result is kept.
       await rpc(db, "document_backup_retention_save", { p_result: result });
       return json(result);
     }

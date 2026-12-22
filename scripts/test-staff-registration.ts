@@ -5792,3 +5792,18 @@ test("COURSE-FLYER-TEMPLATES: every stored design builds (classic, bold, clean, 
   const without = await PDFDocument.load(await f.buildCourseFlyerPdf(base, assets, { layout: "clean", showUnits: false }));
   assert.ok(without.getPageCount() < withUnits.getPageCount() || without.getPageCount() === 2, "leaving out the unit list shortens the flyer");
 });
+
+test("AVETMISS-CONTACT-CHECKS + AVETMISS-NAT-TEXT-ROW: NAT phones are digits only (+61 as 0...), bad emails / phones are problems, each file has a TXT link", async () => {
+  const nat = await load.import<typeof import("../src/lib/avetmissNatText.ts")>("../src/lib/avetmissNatText.ts");
+  assert.equal(nat.natPhone("+61412312112"), "0412312112");
+  assert.equal(nat.natPhone("(03) 9600 1234"), "0396001234");
+  const extra = { clients: {}, completed: {} };
+  const rows = [{ client_id: "SK1", email: "a@yahoo.com1", phone: "+61412312112" }, { client_id: "SK2", email: "a@b.com.au", phone: "0412 312 112" }, { client_id: "SK3", email: "c@d.com", phone: "04123" }];
+  const p = nat.natContactProblems({ NAT00085: rows }, extra);
+  assert.deepEqual(p.map((x) => x.key), ["SK1", "SK3"], "the .com1 email and the short phone are flagged, the good row is not");
+  const text = nat.natText("NAT00085", rows, extra).text;
+  assert.ok(text.includes("0412312112") && !text.includes("+61"), "the NAT file carries digits only");
+  const page = read("src/pages/admin/lms/AvetmissReportsPage.tsx");
+  assert.match(page, /data-testid=\{`avetmiss-txt-\$\{nat\}`\}/, "each file row has a TXT link");
+  assert.match(page, /const ready = data && allProblems\.length === 0/, "contact problems block Ready");
+});

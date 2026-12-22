@@ -50,6 +50,40 @@ const date = (v: unknown) => {
   return m ? `${m[3]}${m[2]}${m[1]}` : "";
 };
 
+// AVETMISS-CONTACT-CHECKS (owner 2026-12-22, "check avetmiss validation"): NCVER's AVS rejects a telephone number with anything but digits
+// (rule 4633) and an email without "@" (rule 4635). Telephone numbers go out as digits only, +61 written the Australian way (0...);
+// Skyline also flags an email whose domain does not end in a real top-level domain (e.g. ".com1") and a mobile that is not 04 + 8 digits.
+export function natPhone(v: unknown): string {
+  const d = String(v ?? "").replace(/\D/g, "");
+  return /^61[1-9]\d{8}$/.test(d) ? `0${d.slice(2)}` : d;
+}
+const PHONE_FIELDS: Record<string, string[]> = { NAT00010: ["phone", "fax"], NAT00085: ["phone_home", "phone_work", "mobile"] };
+const EMAIL_FIELDS: Record<string, string[]> = { NAT00010: ["email"], NAT00085: ["email", "alt_email"] };
+const EMAIL_OK = /^[^\s@]+@[^\s@.]+(\.[^\s@.]+)*\.[A-Za-z]{2,}$/;
+
+export interface NatContactProblem { nat: string; key: string; problem: string }
+/** Email and telephone values NCVER's validation (or a real reader) would reject, from the values the NAT files carry. */
+export function natContactProblems(files: Record<string, Row[]>, extra: NatExtra): NatContactProblem[] {
+  const out: NatContactProblem[] = [];
+  for (const nat of Object.keys(PHONE_FIELDS)) {
+    for (const raw of files[nat] ?? []) {
+      const row = prepared(nat, raw, extra);
+      const key = String(row.client_id ?? row.toid ?? "");
+      for (const f of EMAIL_FIELDS[nat]) {
+        const e = String(row[f] ?? "").trim();
+        if (e && !EMAIL_OK.test(e)) out.push({ nat, key, problem: `${f === "email" ? "Email" : "Alternative email"} "${e}" is not a valid email address` });
+      }
+      for (const f of PHONE_FIELDS[nat]) {
+        const p = natPhone(row[f]);
+        if (!p) continue;
+        if (p.length < 8 || p.length > 15) out.push({ nat, key, problem: `${f.replace("_", " ")} "${String(row[f])}" is not a valid telephone number` });
+        else if (f === "mobile" && p.startsWith("04") && p.length !== 10) out.push({ nat, key, problem: `mobile "${String(row[f])}" is not an Australian mobile (04 and 8 digits)` });
+      }
+    }
+  }
+  return out;
+}
+
 /** The record values of one NAT file with the extra fields and the fixed values release 8.0 needs. */
 function prepared(nat: string, row: Row, extra: NatExtra): Row {
   const c = extra.clients[String(row.client_id ?? "")] ?? {};
@@ -76,7 +110,7 @@ export function natText(nat: string, rows: Row[], extra: NatExtra): NatText {
   const lines = rows.map((raw) => {
     const row = prepared(nat, raw, extra);
     return layout.map(([name, len, kind]) => {
-      const v = row[name];
+      const v = PHONE_FIELDS[nat]?.includes(name) ? natPhone(row[name]) : row[name];
       if (v === null || v === undefined || v === "") return " ".repeat(len);
       if (kind === "D") return (date(v) || " ".repeat(8)).padEnd(len);
       if (kind === "N") {

@@ -2,7 +2,7 @@ import LoadingState from "@/components/ui/LoadingState";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { avetmissReport, avetmissReportSubmit, type AvetmissReport, type AvetmissNatRow } from "@/pages/admin/lib/officeUse";
-import { natText } from "@/lib/avetmissNatText";
+import { natText, natContactProblems } from "@/lib/avetmissNatText";
 import DatePicker from "@/components/ui/DatePicker";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 
@@ -74,12 +74,22 @@ export default function AvetmissReportsPage() {
     setYear(y);
     if (y) { setFrom(`${y}-01-01`); setTo(`${y}-12-31`); build(`${y}-01-01`, `${y}-12-31`); }
   };
+  // AVETMISS-CONTACT-CHECKS (owner 2026-12-22): Skyline's checks plus the email / telephone checks NCVER's AVS applies to the NAT values.
+  const allProblems = useMemo(() => {
+    if (!data) return [];
+    const ids = new Map((data.privacyMissing ?? []).map((x) => [x.client_id, x.studentId]));
+    for (const p of data.problems) if (p.studentId) ids.set(p.key, p.studentId);
+    const names = new Map(data.problems.map((p) => [p.key, p.studentName]));
+    const contact = natContactProblems(data.files, data.extra ?? { clients: {}, completed: {} })
+      .map((p) => ({ ...p, studentId: ids.get(p.key) ?? null, studentName: names.get(p.key) ?? null }));
+    return [...data.problems, ...contact];
+  }, [data]);
   const byFile = useMemo(() => {
     const m: Record<string, number> = {};
-    for (const p of data?.problems ?? []) m[p.nat] = (m[p.nat] ?? 0) + 1;
+    for (const p of allProblems) m[p.nat] = (m[p.nat] ?? 0) + 1;
     return m;
-  }, [data]);
-  const problems = (data?.problems ?? []).filter((p) => !problemFilter || p.nat === problemFilter);
+  }, [allProblems]);
+  const problems = allProblems.filter((p) => !problemFilter || p.nat === problemFilter);
   const rows = data?.files[tab] ?? [];
   const cols = columns(rows);
   const stamp = data ? `${data.from}_${data.to}` : "";
@@ -89,7 +99,7 @@ export default function AvetmissReportsPage() {
     const { zipSync, strToU8 } = await import("fflate");
     const entries: Record<string, Uint8Array> = {};
     for (const [nat] of FILES) entries[`${nat}.csv`] = strToU8(toCsv(data.files[nat] ?? []));
-    entries["problems.csv"] = strToU8(toCsv(data.problems.map((p) => ({ file: p.nat, record: p.key, student: p.studentName, problem: p.problem }))));
+    entries["problems.csv"] = strToU8(toCsv(allProblems.map((p) => ({ file: p.nat, record: p.key, student: p.studentName, problem: p.problem }))));
     const zipped = zipSync(entries);
     save(`AVETMISS_${stamp}.zip`, zipped.buffer.slice(zipped.byteOffset, zipped.byteOffset + zipped.byteLength) as ArrayBuffer, "application/zip");
   };
@@ -121,7 +131,7 @@ export default function AvetmissReportsPage() {
 
   // rule-policy: technical avetmiss-reports 2026-12-06 owner (AVETMISS-REPORTS): the years offered (this year and the three before); no configurable value.
   const years = [0, 1, 2, 3].map((n) => String(thisYear - n));
-  const ready = data && data.problems.length === 0;
+  const ready = data && allProblems.length === 0;
 
   return <div className="mx-auto max-w-[1500px] space-y-4 pb-12" data-testid="avetmiss-reports">
     <header>
@@ -167,7 +177,7 @@ export default function AvetmissReportsPage() {
         {/* // rule-policy: technical avetmiss-reports 2026-12-06 owner (AVETMISS-REPORTS): summary tiles of the NAT files; fixed, no configurable value. */}
         <div className={`rounded-xl border px-4 py-3 ${ready ? "border-emerald-200 bg-emerald-50" : "border-amber-200 bg-amber-50"}`}>
           <p className="text-xs font-semibold uppercase text-foreground-500">Status</p>
-          <p className={`text-lg font-bold ${ready ? "text-emerald-700" : "text-amber-800"}`}>{ready ? "Ready" : `${data.problems.length} to fix`}</p>
+          <p className={`text-lg font-bold ${ready ? "text-emerald-700" : "text-amber-800"}`}>{ready ? "Ready" : `${allProblems.length} to fix`}</p>
         </div>
         {/* // rule-policy: technical avetmiss-reports 2026-12-06 owner (AVETMISS-REPORTS): summary tiles of the NAT files; fixed, no configurable value. */}
         {[["Students", data.counts.NAT00080 ?? 0], ["Unit enrolments", data.counts.NAT00120 ?? 0], ["Qualifications completed", data.counts.NAT00130 ?? 0], ["Units", data.counts.NAT00060 ?? 0]].map(([label, n]) =>
@@ -185,7 +195,12 @@ export default function AvetmissReportsPage() {
               <td className="p-2 text-right tabular-nums">{data.counts[nat] ?? 0}</td>
               <td className="p-2">{n ? <button type="button" className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800" onClick={() => setProblemFilter(nat)}>{n} problem{n === 1 ? "" : "s"}</button>
                 : <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-800">OK</span>}</td>
-              <td className="p-2 text-right"><button type="button" className="text-xs font-semibold text-primary-700 hover:underline" onClick={() => save(`${nat}_${stamp}.csv`, toCsv(data.files[nat] ?? []), "text/csv")}>CSV</button></td>
+              {/* AVETMISS-NAT-TEXT-ROW (owner 2026-12-22: "need text here"): each file also downloads as its own fixed-width NAT .txt. */}
+              <td className="whitespace-nowrap p-2 text-right">
+                <button type="button" data-testid={`avetmiss-txt-${nat}`} className="mr-3 text-xs font-semibold text-primary-700 hover:underline" title="This NAT file, fixed-width text for NCVER"
+                  onClick={() => { const f = natText(nat, data.files[nat] ?? [], data.extra ?? { clients: {}, completed: {} }); save(f.name, f.text, "text/plain"); setCut(f.cut); }}>TXT</button>
+                <button type="button" className="text-xs font-semibold text-primary-700 hover:underline" onClick={() => save(`${nat}_${stamp}.csv`, toCsv(data.files[nat] ?? []), "text/csv")}>CSV</button>
+              </td>
             </tr>;
           })}</tbody>
         </table>

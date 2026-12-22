@@ -46,8 +46,8 @@ function RuleWorkspace() {
   const [snapshot, setSnapshot] = useState<Snapshot>(empty);
   const [menu, setMenu] = useState<AdminMenuItem[]>([]);
   // A page-specific Manage rules link opens Advanced with its menu filter.
-  // MFA (2026-12-22): ?q= opens the rules list filtered (e.g. the Two-step sign-in link on Users & Permissions).
-  const [tab, setTab] = useState(scope || params.get("q") ? "rules" : "all"); // RULES-OVERVIEW: All rules opens first
+  // MFA-SETTING-VISIBLE (2026-12-22): ?q= opens All rules filtered (e.g. the Two-step sign-in link on Users & Permissions).
+  const [tab, setTab] = useState(scope ? "rules" : "all"); // RULES-OVERVIEW: All rules opens first
   const [search, setSearch] = useState(() => params.get("q") ?? "");
   // Owner (2026-11-22): system rules (sizes, formats, workflow steps, wording) are hidden until asked for.
   const [showSystem, setShowSystem] = useState(false);
@@ -163,7 +163,7 @@ function RuleWorkspace() {
       <button type="button" aria-current={tab === "employee-wizard" ? "page" : undefined} onClick={() => setTab("employee-wizard")} className={`rounded-lg px-3 py-2 text-sm font-medium ${tab === "employee-wizard" ? "bg-primary-50 text-primary-800" : "border border-background-300 text-foreground-700"}`}>Employee wizard validation</button>
       {tab === "rules" && <span className="rounded-lg bg-primary-50 px-3 py-2 text-sm font-medium text-primary-800">Advanced rules</span>}
     </div>}
-    {ready && tab === "all" && <RulesOverview snapshot={snapshot} today={today} onOpen={id => setSelected(id)} />}
+    {ready && tab === "all" && <RulesOverview snapshot={snapshot} today={today} onOpen={id => setSelected(id)} initialQuery={params.get("q") ?? ""} />}
     {ready && tab === "settings" && <SimpleSettings snapshot={snapshot} publish={publishSetting} busy={busy} showAdvanced={() => setTab("rules")} />}
     {ready && tab === "wizard" && <StudentWizardRules snapshot={snapshot} publish={publishSetting} busy={busy} showAdvanced={() => setTab("rules")} />}
     {ready && tab === "employee-wizard" && <EmployeeWizardRules snapshot={snapshot} publish={publishSetting} busy={busy} showAdvanced={() => setTab("rules")} />}

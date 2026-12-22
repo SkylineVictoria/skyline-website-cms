@@ -5,6 +5,10 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 
+## 2026-12-22 MFA-SETTING-VISIBLE (frontend)
+- Owner: the setting was hidden as a system rule, so the link on Users & Permissions opened an empty list. Now: Users & Permissions › Two-step sign-in has the Stage choice (Off / Set-up period / Required, admins only) in a drawer with a reason and Confirm change; Required is greyed out with "n of 2 SLIT admins set up" until two admins have set it up; before Required is confirmed the staff not set up are listed with an "I understand" tick. Saved as a published version of the setting (same save + publish as All rules; the database refuses Required below two admins, 23514).
+- All rules: both settings (Two-step sign-in for SLIT staff, Two-step sign-in offered to agency users and students) are SLIT settings now (not developer-only), under System & security; the panel link opens All rules searched for Two-step.
+- Checks: lab rolled-back test of the exact save + publish path (Set-up period published and followed; Required refused with 0 admins, stage unchanged). Rules changed in place (fixedRules.ts, MFA): where the stage is chosen; Required greyed out and the not-set-up list. rules-register: MFA
 ## 2026-12-22 ANNUAL-REPORTING + LICENCE-EXPIRY-READ + STAFF-BANK-FROM-DOCUMENT + STAFF-LIST-DOC-COUNT + STAFF-EMAIL-FAILED-PERSON (migration 20261222200000, applied hosted with history row; staff-onboarding deployed; frontend)
 - Owner (SLIT annual reporting sheet): "need to create these all on single click". Reports › Annual reporting: Build all reports makes
   SLIT_annual_reporting_<year>.zip: 00_Checklist (7 reports, status, figures, deadline, portal), 01_AVETMISS NAT .txt + problems,

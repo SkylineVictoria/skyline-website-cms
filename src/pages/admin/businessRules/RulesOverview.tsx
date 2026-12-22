@@ -16,7 +16,7 @@ const TOPICS: { id: string; label: string; icon: string; prefixes: string[] }[] 
   { id: "staff", label: "Staff & HR", icon: "ri-team-line", prefixes: ["hrms"] },
   { id: "messages", label: "Messages, bookings & signing", icon: "ri-mail-line", prefixes: ["comms", "booking", "signing", "office365", "support"] },
   { id: "website", label: "Website", icon: "ri-global-line", prefixes: ["cms", "website"] },
-  { id: "system", label: "System & security", icon: "ri-shield-check-line", prefixes: ["auth", "ops", "admin", "general", "testing"] },
+  { id: "system", label: "System & security", icon: "ri-shield-check-line", prefixes: ["auth", "security", "ops", "admin", "general", "testing"] },
 ];
 const topicOf = (rule: Rule) => TOPICS.find(t => t.prefixes.includes(rule.identifier.split(".")[0]))?.id ?? "system";
 
@@ -38,10 +38,10 @@ function shownValue(d: Definition): string {
   return `${keys.length} settings`;
 }
 
-export default function RulesOverview({ snapshot, today, onOpen }: { snapshot: Snapshot; today: string; onOpen: (ruleId: string) => void }) {
+export default function RulesOverview({ snapshot, today, onOpen, initialQuery = "" }: { snapshot: Snapshot; today: string; onOpen: (ruleId: string) => void; initialQuery?: string }) {
   const [topic, setTopic] = useState(TOPICS[0].id);
   const [show, setShow] = useState<"all" | "edit" | "fixed">("all");
-  const [q, setQ] = useState("");
+  const [q, setQ] = useState(initialQuery);
   const [openWhy, setOpenWhy] = useState("");
 
   const rows = useMemo(() => snapshot.rules.map(rule => {

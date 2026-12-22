@@ -4,10 +4,11 @@ import MfaStepUp from "@/components/MfaStepUp";
 import Drawer from "@/components/ui/Drawer";
 import { useDataChanged } from "@/lib/liveData";
 import { supabase } from "@/pages/admin/lib/supabase";
+import MfaStageControl from "@/pages/admin/security/MfaStageControl";
 
 /**
  * MFA (owner 2026-12-22, PRISMS-SECURITY part 2): Users & Permissions › Two-step sign-in. Who has set up an authenticator app and who
- * has not, the roll-out stage (the setting security.staff_mfa on All rules), set up your own, and reset a lost phone for someone else
+ * has not, the roll-out stage (MfaStageControl: the setting security.staff_mfa, also on All rules), set up your own, and reset a lost phone for someone else
  * (reason required, logged; nobody resets their own).
  */
 interface Person { authUserId: string; name: string; email: string; kind: string; role: string; enrolled: boolean; since: string | null; lastReset: string | null }
@@ -60,7 +61,8 @@ export default function TwoStepSignInPanel() {
       <p className="mt-1 text-foreground-700">{data.people.length - missing} of {data.people.length} staff logins have set it up; {data.adminsReady} SLIT admin{data.adminsReady === 1 ? "" : "s"}.
         {data.mode !== "required" ? (data.adminsReady >= 2 ? " It can now be required." : ` It can be required once at least two SLIT admins have set it up (${2 - data.adminsReady} more).`) : ""}</p>
       {/* // rule-policy: security staff-mfa 2026-12-22 owner (MFA): two-step sign-in for staff; stage = setting security.staff_mfa, rules in fixedRules (MFA) */}
-      <p className="mt-1 text-foreground-600">Change the stage on <Link className="font-semibold text-primary-700 underline" to="/admin/business-rules?q=Two-step">All rules › Two-step sign-in for SLIT staff</Link>. Agency users and students: {data.portalOptional ? "may set it up on their profile." : "not offered (setting off)."}</p>
+      <MfaStageControl mode={data.mode} adminsReady={data.adminsReady} people={data.people} onChanged={() => void load()} />
+      <p className="mt-3 text-foreground-600">Also on <Link className="font-semibold text-primary-700 underline" to="/admin/business-rules?q=Two-step">All rules › Two-step sign-in</Link> (with its history). Agency users and students: {data.portalOptional ? "may set it up on their profile." : "not offered (setting off)."}</p>
       {!meEnrolled ? <button type="button" className="mt-3 rounded bg-primary-600 px-3 py-1.5 font-semibold text-white" onClick={() => setSetupOpen(true)} data-testid="mfa-setup-mine">Set up mine</button>
         : <p className="mt-2 text-emerald-800"><i className="ri-checkbox-circle-line mr-1" aria-hidden="true" />You have set it up.</p>}
     </div>

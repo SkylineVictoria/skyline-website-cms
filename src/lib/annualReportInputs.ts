@@ -167,3 +167,26 @@ export function adcEvidence(c: SuggestCtx): Record<string, { ok: boolean; text: 
     fit_proper: { ok: true, text: "Confirm each person in control has signed a Fit and Proper Person declaration this year" },
   };
 }
+
+export interface PersonInControl { id: string; full_name: string; role: string; declared_on: string | null; active: boolean }
+// rule-policy: regulatory persons-in-control 2026-12-22 owner (PERSONS-IN-CONTROL): who is a person in control (the table check matches); no configurable value.
+export const CONTROL_ROLES = ["CEO", "Director", "Owner / shareholder with control", "RTO Manager / high managerial agent", "Other person in control"];
+
+/** Fit and Proper evidence: every active person in control declared on or after 1 January of the reporting year. */
+export function fitProperEvidence(people: PersonInControl[], year: number): { ok: boolean; text: string } {
+  const active = people.filter((p) => p.active);
+  if (!active.length) return { ok: false, text: "Add the people in control below, with the date each signed their Fit and Proper declaration" };
+  // rule-policy: regulatory persons-in-control 2026-12-22 owner (PERSONS-IN-CONTROL): a declaration counts for the reporting year when signed on or after 1 January of it; no configurable value.
+  const late = active.filter((p) => !p.declared_on || p.declared_on < `${year}-01-01`);
+  return late.length
+    ? { ok: false, text: `No declaration since 1 January ${year} from: ${late.map((p) => p.full_name).join(", ")}` }
+    : { ok: true, text: `All ${active.length} people in control signed a Fit and Proper declaration since 1 January ${year}` };
+}
+
+/** The answers to start a report with when nothing is saved yet: every suggestion, and each declaration whose evidence is met. */
+export function startingAnswers(key: ReportKey, c: SuggestCtx, evidence: Record<string, { ok: boolean }>): Record<string, string | boolean> {
+  const out: Record<string, string | boolean> = Object.fromEntries(Object.entries(suggestions(key, c)).map(([k, g]) => [k, g.value]));
+  for (const [k, e] of Object.entries(evidence)) if (e.ok) out[k] = true;
+  if (key === "adc" && Object.values(evidence).some((e) => !e.ok)) delete out.notes;
+  return out;
+}

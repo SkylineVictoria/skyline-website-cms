@@ -5839,6 +5839,26 @@ test("ANNUAL-REPORTING: one click builds all seven reports; overseas tuition by 
   assert.match(page, /data-testid="annual-build-all"/); assert.match(page, /SLIT_annual_reporting_\$\{pack\.year\}\.zip/);
 });
 
+test("STUDENT-RECORDS-KEPT + PERSONS-IN-CONTROL: real students with records are never deleted; Fit and Proper backed by the register; answers start filled", async () => {
+  const mig = read("supabase/migrations/20261222220000_student_records_kept.sql");
+  assert.match(mig, /before delete on public\.enrollment_students/);
+  assert.match(mig, /perform public\.student_records_kept_guard\(s\.id\)/); assert.match(mig, /p_kind = ''student'' then perform public\.student_records_kept_guard/);
+  assert.match(mig, /if v_test is null or v_test then return; end if;/, "TEST students are deleted as before");
+  assert.match(mig, /'certificate', 'statement'/); assert.match(mig, /not in \('', '0', '42', '70'\)/);
+  assert.match(mig, /persons_in_control_admin/); assert.match(mig, /cannot be in the future/);
+  const lib = await import("../src/lib/annualReportInputs.ts");
+  assert.equal(lib.fitProperEvidence([], 2025).ok, false);
+  assert.equal(lib.fitProperEvidence([{ id: "1", full_name: "A B", role: "CEO", declared_on: "2025-02-01", active: true }, { id: "2", full_name: "C D", role: "Director", declared_on: "2024-05-01", active: false }], 2025).ok, true);
+  assert.equal(lib.fitProperEvidence([{ id: "1", full_name: "A B", role: "CEO", declared_on: "2024-12-01", active: true }], 2025).ok, false);
+  const ctx = { year: 2025, learners: 4, domesticEnrolments: 1, carcEnrolments: 1, nonMonetary: [], providerComplete: true, avetProblems: 0, privacyMissing: 0 };
+  const ok = { nvr_compliance: { ok: true }, records_current: { ok: true }, fit_proper: { ok: true } };
+  const start = lib.startingAnswers("adc", ctx, ok);
+  assert.equal(start.nvr_compliance, true); assert.equal(start.fit_proper, true); assert.deepEqual(lib.missingInputs("adc", { data: start, lodged_on: null, reference: null }), []);
+  const partial = lib.startingAnswers("adc", ctx, { ...ok, fit_proper: { ok: false } });
+  assert.equal(partial.fit_proper, undefined, "a declaration without evidence is left for the CEO"); assert.equal(partial.notes, undefined);
+  assert.match(read("src/pages/admin/lms/AnnualReportInputs.tsx"), /data-testid="persons-in-control"/);
+});
+
 test("ANNUAL-REPORTING-INPUTS: each report has Fill in (what to do, answers, lodged on); required answers decide Needs input; answers go into the pack", async () => {
   const lib = await import("../src/lib/annualReportInputs.ts");
   assert.equal(lib.missingInputs("adc", undefined).length, 3);

@@ -4,12 +4,13 @@
  * (one row per report and year): the CEO's ADC confirmations, the Quality Indicator survey results, the ARC / CARC invoice and payment,
  * agents' non-monetary benefits, and for every report when and with what reference it was lodged.
  */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Drawer from "@/components/ui/Drawer";
 import DatePicker from "@/components/ui/DatePicker";
+import SearchableSelect from "@/components/ui/SearchableSelect";
 import { supabase } from "@/pages/admin/lib/supabase";
 import type { ReportKey } from "@/lib/annualReports";
-import { FIELDS, CHOICES, cleanTyped, inputProblems, suggestions, adcEvidence, type ReportInput, type SuggestCtx } from "@/lib/annualReportInputs";
+import { FIELDS, CHOICES, CONTROL_ROLES, cleanTyped, inputProblems, suggestions, adcEvidence, fitProperEvidence, startingAnswers, type ReportInput, type SuggestCtx, type PersonInControl } from "@/lib/annualReportInputs";
 import { melDay } from "@/lib/annualReports";
 
 // rule-policy: technical annual-reporting-inputs 2026-12-22 owner (ANNUAL-REPORTING-INPUTS): reference length matches the table check (200); no configurable value.
@@ -28,13 +29,28 @@ export default function AnnualReportInputs({ year, report, name, input, ctx, onC
   const [error, setError] = useState("");
   useEffect(() => { setData(input?.data ?? {}); setLodged(input?.lodged_on ?? ""); setReference(input?.reference ?? ""); }, [input]);
   const spec = FIELDS[report];
-  const set = (k: string, v: string | boolean) => setData((d) => ({ ...d, [k]: v }));
+  const touched = useRef(false);
+  const set = (k: string, v: string | boolean) => { touched.current = true; setData((d) => ({ ...d, [k]: v })); };
+  // PERSONS-IN-CONTROL: the Fit and Proper register backs the ADC declaration.
+  const [people, setPeople] = useState<PersonInControl[] | null>(null);
+  const [person, setPerson] = useState({ full_name: "", role: CONTROL_ROLES[0], declared_on: "" });
+  const loadPeople = () => { void supabase.from("persons_in_control").select("id,full_name,role,declared_on,active").order("full_name").then(({ data: rows, error: e }) => { if (e) setError(e.message); else setPeople((rows ?? []) as PersonInControl[]); }); };
+  useEffect(() => { if (report === "adc") loadPeople(); }, [report]);
+  const savePerson = async (p: Partial<PersonInControl> & { id?: string }) => {
+    setError("");
+    const res = p.id ? await supabase.from("persons_in_control").update(p).eq("id", p.id) : await supabase.from("persons_in_control").insert(p);
+    if (res.error) { setError(res.error.message); return false; }
+    loadPeople(); return true;
+  };
   const today = melDay(new Date().toISOString());
   const problems = inputProblems(year, report, { data, lodged_on: lodged || null, reference: reference || null }, today);
   const blocked = Object.keys(problems).length > 0;
   // ANNUAL-REPORTING-INPUTS (owner 2026-12-22, "put default answer for user ... so user can pick"): suggested answers from Skyline's records.
   const sug = ctx ? suggestions(report, ctx) : {};
-  const evidence = ctx && report === "adc" ? adcEvidence(ctx) : {};
+  const evidence: Record<string, { ok: boolean; text: string }> = ctx && report === "adc" ? { ...adcEvidence(ctx), fit_proper: fitProperEvidence(people ?? [], year) } : {};
+  // Nothing saved yet: start from Skyline's answers (suggestions, and each declaration whose evidence is met) so nothing has to be typed.
+  const start = ctx && (report !== "adc" || people) && !input?.id ? JSON.stringify(startingAnswers(report, ctx, evidence)) : "";
+  useEffect(() => { if (start && !touched.current) setData(JSON.parse(start) as ReportInput["data"]); }, [start]);
   const empty = Object.entries(sug).filter(([k]) => !String(data[k] ?? "").trim());
   const hint = (k: string) => {
     const g = sug[k];
@@ -88,6 +104,23 @@ export default function AnnualReportInputs({ year, report, name, input, ctx, onC
             {hint(f.key)}
             {picks(f.key)}
           </label>)}
+      </section> : null}
+      {report === "adc" ? <section className="space-y-2 rounded-lg border border-background-200 p-3" data-testid="persons-in-control">
+        <h3 className="font-semibold text-foreground-950">People in control (Fit and Proper)</h3>
+        <p className="text-xs text-foreground-500">Everyone who controls or manages SLIT. Each signs a Fit and Proper Person declaration every year; record the date here.</p>
+        {(people ?? []).map((p) => <div key={p.id} className={`flex flex-wrap items-center gap-2 border-b border-background-100 py-1 text-xs ${p.active ? "" : "opacity-50"}`}>
+          <span className="min-w-0 flex-1"><b>{p.full_name}</b> · {p.role}</span>
+          <DatePicker className="rounded border border-background-300 px-2 py-1 text-xs" max={today} value={p.declared_on ?? ""} aria-label={`Declaration date for ${p.full_name}`} onChange={(e) => void savePerson({ id: p.id, declared_on: e.target.value || null })} />
+          <button type="button" className="rounded border border-background-300 px-2 py-1 font-semibold hover:bg-background-100" onClick={() => void savePerson({ id: p.id, active: !p.active })}>{p.active ? "No longer in control" : "In control again"}</button>
+        </div>)}
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_auto_auto_auto]">
+          {/* // rule-policy: technical persons-in-control 2026-12-22 owner (PERSONS-IN-CONTROL): display / record format; no configurable value. */}
+          <input className="rounded-lg border border-background-300 px-2 py-1.5 text-xs" placeholder="Full name" maxLength={120} value={person.full_name} onChange={(e) => setPerson({ ...person, full_name: e.target.value.replace(/[^A-Za-z .'-]/g, "") })} />
+          <SearchableSelect aria-label="Role" className="rounded-lg border border-background-300 px-2 py-1.5 text-xs" value={person.role} onChange={(e) => setPerson({ ...person, role: e.target.value })}>{CONTROL_ROLES.map((r) => <option key={r} value={r}>{r}</option>)}</SearchableSelect>
+          <DatePicker className="rounded-lg border border-background-300 px-2 py-1.5 text-xs" max={today} value={person.declared_on} aria-label="Declaration signed on" onChange={(e) => setPerson({ ...person, declared_on: e.target.value })} />
+          <button type="button" data-testid="persons-in-control-add" disabled={person.full_name.trim().length < 2} className="rounded-lg bg-primary-600 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
+            onClick={() => void savePerson({ full_name: person.full_name.trim(), role: person.role, declared_on: person.declared_on || null }).then((ok) => { if (ok) setPerson({ full_name: "", role: CONTROL_ROLES[0], declared_on: "" }); })}>Add</button>
+        </div>
       </section> : null}
       <section className="space-y-3 rounded-lg bg-background-50 p-3">
         <h3 className="font-semibold text-foreground-950">{report === "arc" || report === "carc" ? "Mark as paid" : "Mark as lodged"}</h3>

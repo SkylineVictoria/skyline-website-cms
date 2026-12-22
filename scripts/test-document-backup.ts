@@ -198,7 +198,7 @@ async function main() {
     const sample = await ts8.put("_checks/retention-check-abc.txt", bytesOf(64, 82), "text/plain", { uploadUrl: null, uploadOffset: 0 }, async () => {});
     await ts8.removeCheckItem(sample.itemId);
     const kept = await ts8.preserved("retention-check-abc.txt");
-    check(!gs8.files.has("_checks/retention-check-abc.txt") && kept === policy, policy ? "with SLIT's retention policy, the sample deleted with Skyline's app access is found in the Preservation Hold Library" : "without a retention policy the check reports the deleted sample as not recoverable");
+    check(!gs8.files.has("_checks/retention-check-abc.txt") && (kept === "hold") === policy, policy ? "with SLIT's retention policy, the sample deleted with Skyline's app access is found in the Preservation Hold Library" : "without a retention policy the check reports the deleted sample as not recoverable");
   }
 
   console.log(failures ? `\n${failures} check(s) failed.` : "\nDocument backup checks passed.");

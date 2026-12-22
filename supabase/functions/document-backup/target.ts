@@ -1,7 +1,7 @@
 /**
  * SHAREPOINT-BACKUP (owner 2026-12-22, PRISMS-SECURITY part 3): where backup copies go.
- * - SharePointTarget: Microsoft Graph, app-only token of the existing Microsoft 365 app (EF_MICROSOFT365_*), Sites.Selected on SLIT's
- *   one backup site. Never overwrites (conflictBehavior=fail); files over 4 MiB go through an upload session in 5 MiB chunks whose
+ * - SharePointTarget: Microsoft Graph, app-only token of SLIT's own backup app "Skyline Backup" (EF_SHAREPOINT_BACKUP_*; owner 2026-12-22:
+ *   never the Skyline_ERP app), Sites.Selected with write on the one backup site (EF_SHAREPOINT_BACKUP_SITE_ID). Never overwrites (conflictBehavior=fail); files over 4 MiB go through an upload session in 5 MiB chunks whose
  *   address and offset are saved after each chunk, so an interrupted copy resumes where it stopped.
  * - A stand-in target (the lab only) is built in index.ts from the same interface.
  * Pure TypeScript (fetch injected) so scripts/test-document-backup.ts runs it offline against a fake Graph.
@@ -21,8 +21,8 @@ export interface BackupTarget {
   space?(): Promise<SpaceInfo | null>;
   /** Retention check only: delete the item this check itself just wrote (never a backup copy). */
   removeCheckItem?(itemId: string): Promise<void>;
-  /** Retention check only: is a preserved copy of the deleted check file still there (Preservation Hold Library)? */
-  preserved?(fileName: string): Promise<boolean>;
+  /** Retention check only: where a deleted check file can still be recovered from: the Preservation Hold Library (retention policy), the recycle bin, or nowhere. */
+  preserved?(fileName: string): Promise<"hold" | "recycle-bin" | null>;
 }
 
 export const GRAPH = "https://graph.microsoft.com/v1.0";
@@ -66,15 +66,18 @@ export async function graphToken(creds: GraphCredentials, request: typeof fetch 
 
 export interface SiteInfo { siteId: string; driveId: string; dataLocation: string | null }
 
-/** Finds the backup site and its document library. Needs Sites.Selected with write on that site. */
-export async function findSite(token: string, siteUrl: string, request: typeof fetch = fetch): Promise<SiteInfo> {
-  const { host, path } = parseSiteUrl(siteUrl);
+/** Finds the backup site by its ID (the backup app's setting) and its document library; the saved address must be that site's. */
+export async function findSite(token: string, siteId: string, siteUrl: string, request: typeof fetch = fetch): Promise<SiteInfo> {
+  parseSiteUrl(siteUrl);
   const auth = { Authorization: `Bearer ${token}` };
-  const site = await request(`${GRAPH}/sites/${host}:${path}?$select=id,siteCollection`, { headers: auth });
+  const site = await request(`${GRAPH}/sites/${encodeURIComponent(siteId)}?$select=id,webUrl,siteCollection`, { headers: auth });
   // rule-policy: security sharepoint-backup 2026-12-22 owner (SHAREPOINT-BACKUP): document backup to SLIT's SharePoint site; rules in fixedRules (SHAREPOINT-BACKUP)
   if (site.status === 403 || site.status === 401) throw new BackupError("The Skyline app has no access to this site yet (Sites.Selected: grant write on the site).", "site_access");
   if (!site.ok) throw new BackupError(`The SharePoint site was not found (${site.status}).`, "site_missing");
-  const s = await site.json() as { id: string; siteCollection?: { dataLocationCode?: string } };
+  const s = await site.json() as { id: string; webUrl?: string; siteCollection?: { dataLocationCode?: string } };
+  const norm = (u: string) => u.trim().replace(/\/+$/, "").toLowerCase();
+  // rule-policy: security sharepoint-backup 2026-12-22 owner (SHAREPOINT-BACKUP): the saved site address must be the backup app's own site.
+  if (!s.webUrl || norm(s.webUrl) !== norm(siteUrl)) throw new BackupError("The saved site address is not the backup app's site (EF_SHAREPOINT_BACKUP_SITE_ID).", "site_mismatch");
   const drive = await request(`${GRAPH}/sites/${encodeURIComponent(s.id)}/drive?$select=id`, { headers: auth });
   // rule-policy: security sharepoint-backup 2026-12-22 owner (SHAREPOINT-BACKUP): document backup to SLIT's SharePoint site; rules in fixedRules (SHAREPOINT-BACKUP)
   if (!drive.ok) throw new BackupError(`The site's document library could not be opened (${drive.status}).`, "drive");
@@ -167,18 +170,23 @@ export class SharePointTarget implements BackupTarget {
   }
 
   /** Looks for the deleted check file in the site's Preservation Hold Library (where a retention policy keeps deleted files). */
-  async preserved(fileName: string): Promise<boolean> {
-    if (!this.siteId) return false;
+  async preserved(fileName: string): Promise<"hold" | "recycle-bin" | null> {
+    if (!this.siteId) return null;
     const site = `${GRAPH}/sites/${encodeURIComponent(this.siteId)}`;
-    const lists = await this.request(`${site}/lists?$select=id,name,displayName&$top=200`, { headers: this.headers() });
-    if (!lists.ok) return false;
-    const hold = ((await lists.json() as { value?: { id: string; name?: string; displayName?: string }[] }).value ?? [])
-      .find((l) => /preservation\s*hold/i.test(l.displayName ?? "") || /preservationholdlibrary/i.test(l.name ?? ""));
-    if (!hold) return false;
     const stem = fileName.replace(/\.[^.]+$/, "");
-    const items = await this.request(`${site}/lists/${encodeURIComponent(hold.id)}/items?$expand=fields($select=FileLeafRef)&$top=500`, { headers: this.headers() });
-    if (!items.ok) return false;
-    return ((await items.json() as { value?: { fields?: { FileLeafRef?: string } }[] }).value ?? []).some((i) => (i.fields?.FileLeafRef ?? "").includes(stem));
+    const lists = await this.request(`${site}/lists?$select=id,name,displayName&$top=200`, { headers: this.headers() });
+    if (lists.ok) {
+      const hold = ((await lists.json() as { value?: { id: string; name?: string; displayName?: string }[] }).value ?? [])
+        .find((l) => /preservation\s*hold/i.test(l.displayName ?? "") || /preservationholdlibrary/i.test(l.name ?? ""));
+      if (hold) {
+        const items = await this.request(`${site}/lists/${encodeURIComponent(hold.id)}/items?$expand=fields($select=FileLeafRef)&$top=500`, { headers: this.headers() });
+        if (items.ok && ((await items.json() as { value?: { fields?: { FileLeafRef?: string } }[] }).value ?? []).some((i) => (i.fields?.FileLeafRef ?? "").includes(stem))) return "hold";
+      }
+    }
+    // The site recycle bin (Graph beta): recoverable for 93 days, but not protected against permanent deletion without a retention policy.
+    const bin = await this.request(`${GRAPH.replace("/v1.0", "/beta")}/sites/${encodeURIComponent(this.siteId)}/recycleBin/items?$top=200`, { headers: this.headers() });
+    if (bin.ok && ((await bin.json() as { value?: { name?: string; title?: string }[] }).value ?? []).some((i) => (i.name ?? i.title ?? "").includes(stem))) return "recycle-bin";
+    return null;
   }
 
   async get(itemId: string): Promise<Bytes> {

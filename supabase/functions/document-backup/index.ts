@@ -10,7 +10,11 @@
  *            site's Preservation Hold Library: proves a retention policy keeps what Skyline deletes (SHAREPOINT-BACKUP-SPACE).
  *   restore_missing (SLIT admin, reason, optional group) full restore: puts back the latest copy of every storage file whose original is
  *            gone, in backup order, checked by SHA-256, never replacing a file; call again until remaining is 0.
- * The target is SharePoint; on a local lab project (not *.supabase.co) a private lab bucket stands in for it.
+ *   isolation_check (SLIT admin) proves the Skyline_ERP app cannot open the backup site (its token is used only for this read attempt).
+ *   samples_make / sample_remove (SLIT admin, sample mode only) create synthetic sample files, or delete one sample original, for the
+ *            real-site test (copy, delete, restore, compare). Only the bucket document-backup-samples is ever touched.
+ * The target is SharePoint, through SLIT's own app "Skyline Backup" (EF_SHAREPOINT_BACKUP_TENANT_ID / _CLIENT_ID / _CLIENT_SECRET / _SITE_ID;
+ * owner 2026-12-22: never the Skyline_ERP app, no fallback); on a local lab project (not *.supabase.co) a private lab bucket stands in for it.
  */
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
 import { isServiceCaller } from "../_shared/service-role.ts";
@@ -70,23 +74,33 @@ function mockTarget(db: Service): BackupTarget {
     },
     async preserved(fileName) {
       const { data } = await db.storage.from(MOCK_BUCKET).list("_preservation-hold", { search: fileName.replace(/\.[^.]+$/, "") });
-      return (data ?? []).length > 0;
+      return (data ?? []).length > 0 ? "hold" : null;
     },
   };
 }
 
 interface Settings { enabled: boolean; mode: string; site_url: string | null; site_id: string | null; drive_id: string | null }
 
+const BACKUP_ENV = ["EF_SHAREPOINT_BACKUP_TENANT_ID", "EF_SHAREPOINT_BACKUP_CLIENT_ID", "EF_SHAREPOINT_BACKUP_CLIENT_SECRET", "EF_SHAREPOINT_BACKUP_SITE_ID"] as const;
+/** The backup app's own settings; never the Skyline_ERP app's (no fallback). Only the names of missing settings are reported. */
+function backupApp(): { tenantId: string; clientId: string; clientSecret: string; siteId: string } {
+  const missing = BACKUP_ENV.filter((n) => !(Deno.env.get(n) ?? "").trim());
+  // rule-policy: security sharepoint-backup-app 2026-12-22 owner (SHAREPOINT-BACKUP): only SLIT's own backup app is used; no fallback to the Skyline_ERP app.
+  if (missing.length) throw new BackupError(`The backup app's settings are missing: ${missing.join(", ")}.`, "app_settings");
+  const v = (n: string) => Deno.env.get(n)!.trim();
+  return { tenantId: v("EF_SHAREPOINT_BACKUP_TENANT_ID"), clientId: v("EF_SHAREPOINT_BACKUP_CLIENT_ID"), clientSecret: v("EF_SHAREPOINT_BACKUP_CLIENT_SECRET"), siteId: v("EF_SHAREPOINT_BACKUP_SITE_ID") };
+}
+
 async function target(db: Service, settings: Settings): Promise<{ target: BackupTarget; dataLocation?: string | null }> {
   if (LOCAL_LAB) return { target: mockTarget(db) };
   if (!settings.site_url) throw new BackupError("No SharePoint site address is set.", "site_url");
-  const token = await graphToken({ tenantId: Deno.env.get("EF_MICROSOFT365_TENANT_ID") ?? "", clientId: Deno.env.get("EF_MICROSOFT365_CLIENT_ID") ?? "",
-    clientSecret: Deno.env.get("EF_MICROSOFT365_CLIENT_SECRET") ?? "" });
+  const app = backupApp();
+  const token = await graphToken({ tenantId: app.tenantId, clientId: app.clientId, clientSecret: app.clientSecret });
   let driveId = settings.drive_id;
-  let siteId = settings.site_id;
+  let siteId = settings.site_id ?? app.siteId;
   let dataLocation: string | null | undefined;
   if (!driveId) {
-    const site = await findSite(token, settings.site_url);
+    const site = await findSite(token, app.siteId, settings.site_url);
     await rpc(db, "document_backup_site_save", { p_site_id: site.siteId, p_drive_id: site.driveId });
     driveId = site.driveId; siteId = site.siteId; dataLocation = site.dataLocation;
   }
@@ -169,8 +183,11 @@ Deno.serve(async (req) => {
       if (!present.error && present.data) { await log("refused: the original file is still there"); return json({ error: "The original file is still there; nothing was replaced. Download the backup copy instead." }, 409); }
       const { error } = await db.storage.from(item.bucket).upload(item.object_path, bytes, { contentType: contentTypeOf(item), upsert: false });
       if (error) { await log("failed: storage refused the file"); return json({ error: "The file could not be put back." }, 500); }
-      await log("restored to its original place");
-      return json({ restored: true, sha256: item.sha256, size: bytes.length });
+      // Compare: read the restored original back and check it against the recorded SHA-256.
+      const back = await db.storage.from(item.bucket).download(item.object_path);
+      const restoredSha = back.data ? await sha256Hex(new Uint8Array(await back.data.arrayBuffer())) : null;
+      await log(restoredSha === item.sha256 ? "restored to its original place (SHA-256 matches)" : "restored, but the read-back did not match");
+      return json({ restored: true, sha256: item.sha256, restoredSha256: restoredSha, matches: restoredSha === item.sha256, size: bytes.length });
     }
     if (body.action === "retention_check") {
       const reason = (body.reason ?? "").trim();
@@ -184,16 +201,67 @@ Deno.serve(async (req) => {
       const put = await store.put(`_checks/${fileName}`, bytes, "text/plain", { uploadUrl: null, uploadOffset: 0 }, async () => {});
       const copiedOk = (await sha256Hex(await store.get(put.itemId))) === (await sha256Hex(bytes));
       await store.removeCheckItem(put.itemId);
-      let recoverable = false;
-      for (let i = 0; i < 4 && !recoverable; i++) {
+      let where: "hold" | "recycle-bin" | null = null;
+      for (let i = 0; i < 4 && where !== "hold"; i++) {
         if (i) await new Promise((r) => setTimeout(r, 3000));
-        recoverable = await store.preserved(fileName);
+        where = (await store.preserved(fileName)) ?? where;
       }
+      // recoverable = kept by a retention policy (protected); in the recycle bin only = recoverable for 93 days, not yet protected.
+      const recoverable = where === "hold";
       // rule-policy: security sharepoint-backup-space 2026-12-22 owner (SHAREPOINT-BACKUP-SPACE): backup site space, full-site stop and retention check; rules in fixedRules (SHAREPOINT-BACKUP-SPACE)
-      const result = { fileName, copiedOk, deletedWithAppAccess: true, recoverable, lab: LOCAL_LAB, by: adminId, reason };
+      const result = { fileName, copiedOk, deletedWithAppAccess: true, recoverable, where, lab: LOCAL_LAB, by: adminId, reason };
       // rule-policy: security sharepoint-backup-retention 2026-12-22 owner (SHAREPOINT-BACKUP-SPACE): a file Skyline deletes must stay recoverable (retention policy); the result is kept.
       await rpc(db, "document_backup_retention_save", { p_result: result });
       return json(result);
+    }
+    if (body.action === "isolation_check") {
+      if (LOCAL_LAB) return json({ lab: true });
+      const app = backupApp();
+      // The Skyline_ERP app's token is used ONLY to prove the backup site refuses it; it is never used to copy or read anything else.
+      const erp = { tenantId: Deno.env.get("EF_MICROSOFT365_TENANT_ID") ?? "", clientId: Deno.env.get("EF_MICROSOFT365_CLIENT_ID") ?? "", clientSecret: Deno.env.get("EF_MICROSOFT365_CLIENT_SECRET") ?? "" };
+      const probe = async (token: string) => {
+        const site = await fetch(`https://graph.microsoft.com/v1.0/sites/${encodeURIComponent(app.siteId)}?$select=id`, { headers: { Authorization: `Bearer ${token}` } });
+        const files = await fetch(`https://graph.microsoft.com/v1.0/sites/${encodeURIComponent(app.siteId)}/drive/root/children?$top=1&$select=id`, { headers: { Authorization: `Bearer ${token}` } });
+        return { site: site.status, files: files.status };
+      };
+      const backup = await probe(await graphToken(app));
+      let erpResult: { site: number; files: number } | { signIn: string };
+      try { erpResult = await probe(await graphToken(erp)); } catch { erpResult = { signIn: "the Skyline_ERP app could not get a token" }; }
+      const erpBlocked = "signIn" in erpResult || (erpResult.site >= 400 && erpResult.files >= 400);
+      return json({ backupApp: backup, backupAppOk: backup.site === 200 && backup.files === 200, skylineErp: erpResult, skylineErpBlocked: erpBlocked });
+    }
+    if (body.action === "samples_make" || body.action === "sample_remove") {
+      const settings = await settingsOf(db);
+      // rule-policy: security sharepoint-backup-approval 2026-12-22 owner (SHAREPOINT-BACKUP): the sample test runs only in sample mode and only touches the samples bucket.
+      if (settings.mode !== "samples") return json({ error: "The sample test runs only while the backup copies sample files." }, 409);
+      if (body.action === "samples_make") {
+        const made: string[] = [];
+        for (let g = 1; g <= 7; g++) {
+          const head = new TextEncoder().encode(`SKYLINE BACKUP SAMPLE FILE - NO PERSONAL DATA - group ${g} - ${new Date().toISOString()}\n`);
+          const bytes = new Uint8Array(head.length + 2048); bytes.set(head); crypto.getRandomValues(bytes.subarray(head.length));
+          const path = `g${g}/${crypto.randomUUID()}/sample-${g}.pdf`;
+          const { error } = await db.storage.from("document-backup-samples").upload(path, bytes, { contentType: "application/pdf", upsert: false });
+          if (!error) made.push(path);
+        }
+        const big = new Uint8Array(6 * 1024 * 1024 + 123);
+        for (let o = 0; o < big.length; o += 65536) crypto.getRandomValues(big.subarray(o, Math.min(o + 65536, big.length)));
+        const bigPath = `g5/${crypto.randomUUID()}/sample-large.bin`;
+        const { error: bigError } = await db.storage.from("document-backup-samples").upload(bigPath, big, { contentType: "application/octet-stream", upsert: false });
+        if (!bigError) made.push(bigPath);
+        return json({ made: made.length });
+      }
+      const reason = (body.reason ?? "").trim();
+      if (reason.length < 5) return json({ error: "Give the reason (at least 5 characters)." }, 400);
+      const item = await rpc<BackupItem | null>(db, "document_backup_item", { p_item: body.itemId ?? null });
+      // rule-policy: security sharepoint-backup-approval 2026-12-22 owner (SHAREPOINT-BACKUP): only a backed-up sample original can be deleted for the restore test.
+      if (!item?.id || item.source !== "storage" || item.bucket !== "document-backup-samples" || !item.object_path || item.status !== "copied") {
+        return json({ error: "Only a backed-up sample file can be deleted here." }, 409);
+      }
+      const { error } = await db.storage.from("document-backup-samples").remove([item.object_path]);
+      if (error) return json({ error: "The sample file could not be deleted." }, 500);
+      // rule-policy: security sharepoint-backup-app 2026-12-22 owner (SHAREPOINT-BACKUP-APP): real-site sample test and the backup app; rules in fixedRules (SHAREPOINT-BACKUP-APP, SHAREPOINT-BACKUP-SPACE)
+      await rpc(db, "document_backup_log", { p_item: item.id, p_kind: "download", p_reason: `sample original deleted for the restore test: ${reason}`, p_result: "sample original deleted (restore test)", p_by: adminId });
+      return json({ deleted: true });
     }
     if (body.action === "restore_missing") {
       const reason = (body.reason ?? "").trim();

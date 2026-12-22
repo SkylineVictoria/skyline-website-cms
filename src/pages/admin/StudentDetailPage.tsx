@@ -41,6 +41,7 @@ import StudentFormsSection from "@/pages/admin/students/StudentFormsSection";
 import StudentAxcelerateRecord from "@/components/axcelerate/StudentAxcelerateRecord";
 import StudentPhoto from "@/components/axcelerate/StudentPhoto";
 import StudentProfilePanel from "@/components/students/StudentProfilePanel";
+import StudentChangeLog from "@/components/students/StudentChangeLog";
 import CoeExceptionsCard from "@/pages/admin/students/CoeExceptionsCard";
 import EnrolmentCommission from "@/pages/admin/finance/commissions/EnrolmentCommission";
 
@@ -260,6 +261,8 @@ export function StudentRecord({ id, onClose }: { id: string; onClose?: () => voi
       : tab === null ? <LoadingState variant="panel" rows={5} label="Loading student" />
       : <>
       <div className="mb-4"><StudentProfilePanel key={`profile-${reload}`} studentId={id} /></div>
+      {/* APPLICATION-IDENTITY-LOCK (owner 2026-12-22): every change to the student's details, with who, role, when and the application. */}
+      <StudentChangeLog studentId={id} />
       {/* PROFILE-APPLICATIONS-ONE-TAB (owner 2026-12-03): the student's applications under their details. An unfinished application
           is finished in Applications, not on the student page (STUDENT-ONLY-ADD). */}
       <div className="mt-4 scroll-mt-20" id="student-applications" data-testid="student-applications"><Card className="min-w-0">

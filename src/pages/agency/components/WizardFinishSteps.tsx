@@ -18,6 +18,8 @@ import { DeclarationTicks } from "@/pages/agency/components/ApplicationHandoff";
 import type { DeclarationTick } from "@/pages/agency/lib/handoff";
 import { formatPhone } from "../../../../supabase/functions/_shared/validation/phone";
 import { emailProblem } from "../../../../supabase/functions/_shared/validation/person";
+import { Link } from "react-router-dom";
+import { STUDENT_LOCKED_FIELDS } from "@/lib/studentProfileLock";
 
 const PERSONAL_LABELS: Record<string, string> = {
   title: "Title", gender: "Gender", first_name: "Given name", middle_name: "Middle name", last_name: "Surname", dob: "Date of birth",
@@ -35,7 +37,10 @@ export const FIRST_NAME_SPACE_HINT = "Put middle names in the Middle name field;
  * (portalSections), so the wizard and the form always offer the same answers and the database's submission check accepts them.
  */
 // rule-policy: technical oshc-tick-no-certificate 2026-12-19 owner (OSHC-TICK-NO-CERTIFICATE): healthUploaded only decides whether the own-cover tick shows; no configurable value.
-export default function WizardFinishSteps({ question, answers, errors, onChange, onAddress, summary, studentRole, onEdit, version = 0, passportCountry = "", onDeclarations, extraActions, signExtras, international = false, healthUploaded = false }: {
+export default function WizardFinishSteps({ question, answers, errors, onChange, onAddress, summary, studentRole, onEdit, version = 0, passportCountry = "", onDeclarations, extraActions, signExtras, international = false, healthUploaded = false, identityLocked = false }: {
+  /** APPLICATION-IDENTITY-LOCK (owner 2026-12-22): the student already has a signed application or a Qualification; the identity details
+   * come from the student record and only SLIT staff change them (a blank one may still be filled once). The database enforces it. */
+  identityLocked?: boolean;
   /** OSHC-TICK-NO-CERTIFICATE: a health insurance certificate is uploaded on this application. */
   healthUploaded?: boolean;
   /** ACM Q10: an overseas student (student visa) answers the previous-study questions on Study details. */
@@ -79,8 +84,10 @@ export default function WizardFinishSteps({ question, answers, errors, onChange,
   // USI-FIRST-NAME (owner 2026-12-08): a given name with a space (e.g. a passport's "HIMANI GIRISHKUMAR") is shown with Middle name, so
   // middle names can be moved there: the USI Registry checks only the first given name.
   const firstHasSpace = /Ss+S/.test(String(answers.first_name ?? "").trim());
-  const ask = (name: string) => !prefilled.has(name) || Boolean(errors[name]) || !String(answers[name] ?? "").trim()
-    || (firstHasSpace && (name === "first_name" || name === "middle_name"));
+  // rule-policy: technical application-identity-lock 2026-12-22 owner (APPLICATION-IDENTITY-LOCK): locked identity details are not asked again; no configurable value.
+  const lockedHere = (name: string) => identityLocked && STUDENT_LOCKED_FIELDS.has(name) && Boolean(String(answers[name] ?? "").trim());
+  const ask = (name: string) => !lockedHere(name) && (!prefilled.has(name) || Boolean(errors[name]) || !String(answers[name] ?? "").trim()
+    || (firstHasSpace && (name === "first_name" || name === "middle_name")));
   // rule-policy: technical email-message 2026-12-21 owner (EMAIL-MESSAGE): the email check shown on leaving the field; no configurable value.
   const text = (name: string, label: string, props: { required?: boolean; placeholder?: string; maxLength?: number; upper?: boolean; type?: string } = {}) => (
     <WizardTextField id={`wizard-${name}`} name={name} label={label} value={v(name)} required={props.required ?? true} maxLength={props.maxLength ?? 200}
@@ -136,6 +143,12 @@ export default function WizardFinishSteps({ question, answers, errors, onChange,
               <i className="ri-checkbox-circle-line" aria-hidden="true" /> Nothing else is needed here. Press Next.
             </p>
           ) : null}
+          {identityLocked ? (
+            <p className="flex flex-wrap items-center gap-1.5 rounded-lg border border-background-200 bg-background-50 px-4 py-3 text-sm text-foreground-700" data-testid="wizard-identity-locked">
+              <i className="ri-lock-line" aria-hidden="true" />Name, title, gender, date and place of birth, nationality and citizenship come from the student record and can only be corrected by SLIT staff.
+              <Link to="/agency/messages" className="font-semibold text-primary-700 underline">Ask SLIT staff to correct this</Link>
+            </p>
+          ) : null}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             {/* WIZARD-TITLE (owner 2026-12-18): the title is always shown (filled from the passport's gender where known) so it can be changed.
                 PERSONAL-SKIP (owner 2026-12-21: "no need"): a title already set (from the gender) is not shown again; it stays in the summary. */}
@@ -167,7 +180,7 @@ export default function WizardFinishSteps({ question, answers, errors, onChange,
             {ask("passport_number") ? text("passport_number", "Passport number", { upper: true, maxLength: 20 }) : null}
             {ask("passport_expiry") ? text("passport_expiry", "Passport expiry date", { type: "date" }) : null}
             {/* Owner 2026-11-25: always asked; "Were you born in {passport country}?" when the passport gave its issuing country. */}
-            <BirthCountryField passportCountry={passportCountry} answers={answers} errors={errors} onChange={onChange} />
+            {lockedHere("birth_country") ? null : <BirthCountryField passportCountry={passportCountry} answers={answers} errors={errors} onChange={onChange} />}
           </div>
         </div>
       ) : null}

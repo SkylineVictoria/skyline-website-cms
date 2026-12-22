@@ -8,7 +8,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- on unit enrolments and attempts, and the portal view. The released placement path (auto at Enrolled) is kept; no student_type column
 -- or student_qualifications view (owner).
 -- Fixtures only; rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(292);
+select plan(312);
 -- USI-VERIFIED-PLACEMENT (20261207240000): these fixture students come through an application, so (as for a real student) the USI their
 -- record holds counts as verified by the USI Registry: each fixture application gets a valid application_usi row for that USI.
 create function pg_temp.fx_usi_valid() returns trigger language plpgsql as $fx$ begin
@@ -1173,6 +1173,99 @@ select set_config('qualification.system', 'on', true);
 select lives_ok($$select public.lms_audit('qb_probe', 'cohort', 'x')$$,
   'STUDENT START LOGS inside the start (qualification.system on) the batch log row is written for the student''s session');
 select set_config('qualification.system', '', true);
+-- APPLICATION-IDENTITY-LOCK (owner 2026-12-22): after a signed / submitted application or with a Qualification, students, agents and agency
+-- admins cannot change identity details (applications and the profile); blanks, left-out values and the same value written another way keep
+-- the record; a blank record value is filled once; a scanned document that differs is kept out and flagged; a sent-back application stays
+-- correctable; staff correct; every change is logged once with who, role and the application.
+create function pg_temp.claims(p uuid) returns void language plpgsql as $$
+begin perform set_config('role', 'postgres', true); perform set_config('request.jwt.claim.sub', coalesce(p::text, ''), true); end $$;
+select pg_temp.as_postgres();
+set local session_replication_role = replica;
+insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values
+ ('a8000000-0000-0000-0000-0000000000b1', 'qb.lock@example.test', now(), '{}', 'authenticated', 'authenticated'),
+ ('a8000000-0000-0000-0000-0000000000b2', 'qb.agencyadmin@example.test', now(), '{}', 'authenticated', 'authenticated');
+insert into public.portal_profiles(id, auth_user_id, full_name, email) values
+ ('d8000000-0000-0000-0000-0000000000b1', 'a8000000-0000-0000-0000-0000000000b1', 'Zz Lock Student', 'qb.lock@example.test'),
+ ('d8000000-0000-0000-0000-0000000000b2', 'a8000000-0000-0000-0000-0000000000b2', 'Zz QB Agency Admin', 'qb.agencyadmin@example.test');
+insert into public.enrollment_students(id, agency_id, agent_id, full_name, email, date_of_birth, details) values
+ ('e8000000-0000-0000-0000-0000000000b1', 'c8000000-0000-0000-0000-000000000001', 'f8000000-0000-0000-0000-0000000000a1', 'Lena Lock', 'qb.lock@example.test', '2000-03-04',
+  '{"title": "Ms", "first_name": "Lena", "last_name": "Lock", "gender": "Female", "dob": "2000-03-04", "birth_country": "India", "nationality": "India", "citizenship": "India", "place_of_birth": "Pune"}'),
+ ('e8000000-0000-0000-0000-0000000000b3', 'c8000000-0000-0000-0000-000000000001', 'f8000000-0000-0000-0000-0000000000a1', 'Una Open', 'qb.open@example.test', null, '{"first_name": "Una", "last_name": "Open"}'),
+ ('e8000000-0000-0000-0000-0000000000b6', 'c8000000-0000-0000-0000-000000000001', 'f8000000-0000-0000-0000-0000000000a1', 'Sam Back', 'qb.back@example.test', null, '{"first_name": "Sam", "last_name": "Back"}');
+insert into public.agency_memberships(user_id, agency_id, role, student_id) values
+ ('d8000000-0000-0000-0000-0000000000b1', 'c8000000-0000-0000-0000-000000000001', 'student', 'e8000000-0000-0000-0000-0000000000b1'),
+ ('d8000000-0000-0000-0000-0000000000b2', 'c8000000-0000-0000-0000-000000000001', 'agency_admin', null);
+insert into public.enrollment_applications(id, agency_id, student_id, student_name, student_email, status, data, reference, submitted_at) values
+ ('b8000000-0000-0000-0000-0000000000b1', 'c8000000-0000-0000-0000-000000000001', 'e8000000-0000-0000-0000-0000000000b1', 'Lena Lock', 'qb.lock@example.test', 'submitted', '{"values": {}}', 'ZZ-QB-L1', now()),
+ ('b8000000-0000-0000-0000-0000000000b2', 'c8000000-0000-0000-0000-000000000001', 'e8000000-0000-0000-0000-0000000000b1', 'Lena Lock', 'qb.lock@example.test', 'draft', '{"values": {}}', 'ZZ-QB-L2', null),
+ ('b8000000-0000-0000-0000-0000000000b3', 'c8000000-0000-0000-0000-000000000001', 'e8000000-0000-0000-0000-0000000000b3', 'Una Open', 'qb.open@example.test', 'withdrawn', '{"values": {}}', 'ZZ-QB-U1', null),
+ ('b8000000-0000-0000-0000-0000000000b4', 'c8000000-0000-0000-0000-000000000001', 'e8000000-0000-0000-0000-0000000000b3', 'Una Open', 'qb.open@example.test', 'draft', '{"values": {}}', 'ZZ-QB-U2', null),
+ ('b8000000-0000-0000-0000-0000000000b6', 'c8000000-0000-0000-0000-000000000001', 'e8000000-0000-0000-0000-0000000000b6', 'Sam Back', 'qb.back@example.test', 'action_required', '{"values": {}}', 'ZZ-QB-S1', now());
+insert into public.enrollment_application_documents(id, application_id, category, bucket_name, storage_path, filename, mime_type, file_size, is_current) values
+ ('b8000000-0000-0000-0000-0000000000d1', 'b8000000-0000-0000-0000-0000000000b2', 'Passport', 'enrollment-documents', 'b8000000-0000-0000-0000-0000000000b2/validated-1.pdf', 'passport.pdf', 'application/pdf', 100, true);
+set local session_replication_role = origin;
+create function pg_temp.app_values(p_app uuid, p_values jsonb) returns void language sql as $$
+  update public.enrollment_applications set data = jsonb_build_object('values', p_values) where id = p_app $$;
+-- refused for the student, the agent and the agency admin; the record is unchanged
+select pg_temp.claims('a8000000-0000-0000-0000-0000000000b1');
+select throws_ok($$select pg_temp.app_values('b8000000-0000-0000-0000-0000000000b2', '{"first_name": "Lina"}')$$, '42501',
+  'This detail can only be corrected by SLIT staff. Please contact student support.', 'IDENTITY-LOCK the student cannot change their name on a new application after a submitted one');
+select pg_temp.claims('a8000000-0000-0000-0000-0000000000a1');
+select throws_ok($$select pg_temp.app_values('b8000000-0000-0000-0000-0000000000b2', '{"dob": "2001-03-04"}')$$, '42501',
+  'This detail can only be corrected by SLIT staff. Please contact student support.', 'IDENTITY-LOCK the agent cannot change the date of birth on it');
+select pg_temp.claims('a8000000-0000-0000-0000-0000000000b2');
+select throws_ok($$select pg_temp.app_values('b8000000-0000-0000-0000-0000000000b2', '{"nationality": "Nepal"}')$$, '42501',
+  'This detail can only be corrected by SLIT staff. Please contact student support.', 'IDENTITY-LOCK the agency admin cannot change the nationality on it');
+select pg_temp.claims('a8000000-0000-0000-0000-0000000000a1');
+select throws_ok($$select public.student_profile_save('e8000000-0000-0000-0000-0000000000b1', '{"last_name": "Locke"}')$$, '42501',
+  'This detail can only be corrected by SLIT staff. Please contact student support.', 'IDENTITY-LOCK the agent cannot change it on the profile either');
+select is(public.student_profile_save('e8000000-0000-0000-0000-0000000000b1', '{"first_name": " lena ", "title": ""}')->>'changed', '0', 'IDENTITY-LOCK the agent''s profile save with the same name (other capitals) or a blank changes nothing');
+-- the same values written another way, blanks and left-out details save and keep the record
+select pg_temp.claims('a8000000-0000-0000-0000-0000000000b1');
+select lives_ok($$select pg_temp.app_values('b8000000-0000-0000-0000-0000000000b2', '{"first_name": "  LENA ", "last_name": "lock", "dob": "2000-03-04", "nationality": "7103", "gender": "F", "place_of_birth": "", "mobile": "+61412000951"}')$$,
+  'IDENTITY-LOCK other capitals and spaces, the same date, a country code, a sex code, a blank and left-out details save');
+select pg_temp.as_postgres();
+select is((select concat_ws('|', details->>'first_name', details->>'last_name', details->>'nationality', details->>'gender', details->>'place_of_birth', details->>'title', full_name, details->>'mobile')
+  from public.enrollment_students where id = 'e8000000-0000-0000-0000-0000000000b1'), 'Lena|Lock|India|Female|Pune|Ms|Lena Lock|+61412000951', 'IDENTITY-LOCK the record keeps its identity values; the mobile is saved');
+-- a blank record value is filled once (saved and logged), then locked
+select pg_temp.claims('a8000000-0000-0000-0000-0000000000b1');
+select lives_ok($$select pg_temp.app_values('b8000000-0000-0000-0000-0000000000b2', '{"middle_name": "Mae"}')$$, 'IDENTITY-LOCK a blank record value (middle name) is filled once');
+select throws_ok($$select pg_temp.app_values('b8000000-0000-0000-0000-0000000000b2', '{"middle_name": "May"}')$$, '42501', null, 'IDENTITY-LOCK ...then it is locked like the rest');
+-- a scanned passport that differs: saved, the record keeps its value, the review shows the conflict, staff get a flag
+select pg_temp.claims(null);
+select is(public.portal_apply_document_candidates('b8000000-0000-0000-0000-0000000000d1', '{"first_name": "LENNA", "last_name": "LOCK"}')->>'first_name', 'conflict', 'IDENTITY-LOCK a passport that differs is shown as a conflict');
+select is((select (select details->>'first_name' from public.enrollment_students where id = 'e8000000-0000-0000-0000-0000000000b1') || '|' ||
+  (select count(*) from public.student_identity_flags where student_id = 'e8000000-0000-0000-0000-0000000000b1' and field = 'first_name' and record_value = 'Lena' and document_value = 'LENNA' and document_id = 'b8000000-0000-0000-0000-0000000000d1')::text || '|' ||
+  (select string_agg(state, ',') from public.enrollment_document_field_reviews where document_id = 'b8000000-0000-0000-0000-0000000000d1' and field_identifier = 'first_name')),
+  'Lena|1|conflict', 'IDENTITY-LOCK ...the record keeps its name, the difference is flagged for staff and the review is a conflict');
+-- not locked: a withdrawn application that was never signed (the agent changes the name and it is logged)
+select pg_temp.claims('a8000000-0000-0000-0000-0000000000a1');
+select lives_ok($$select pg_temp.app_values('b8000000-0000-0000-0000-0000000000b4', '{"first_name": "Uma"}')$$, 'IDENTITY-LOCK a withdrawn, never-signed application does not lock');
+-- locked by a Qualification alone (no signed or submitted application)
+select pg_temp.as_postgres();
+select is((select public.student_identity_locked(id)::text || '|' || (select count(*) from public.enrollment_applications a where a.student_id = s.id and (a.submitted_at is not null or exists (select 1 from public.application_signatures g where g.application_id = a.id)))::text
+  || '|' || (select count(*) > 0 from public.intake_enrolments e where e.student_id = s.id)::text from public.enrollment_students s where s.id = 'e8000000-0000-0000-0000-000000000020'), 'true|0|true', 'IDENTITY-LOCK a student with a Qualification and no signed application is locked');
+select pg_temp.claims('a8000000-0000-0000-0000-000000000020');
+select throws_ok($$update public.enrollment_students set details = details || '{"last_name": "Zz Other"}' where id = 'e8000000-0000-0000-0000-000000000020'$$, '42501', null,
+  'IDENTITY-LOCK ...and cannot change their name');
+-- a sent-back application stays correctable (the agent corrects the name; logged with the application)
+select pg_temp.claims('a8000000-0000-0000-0000-0000000000a1');
+select lives_ok($$select pg_temp.app_values('b8000000-0000-0000-0000-0000000000b6', '{"first_name": "Samuel"}')$$, 'IDENTITY-LOCK an application SLIT sent back stays correctable');
+select is((public.identity_lock_state(null, 'b8000000-0000-0000-0000-0000000000b6')->>'locked') || '|' || (public.identity_lock_state(null, 'b8000000-0000-0000-0000-0000000000b2')->>'locked'), 'false|true',
+  'IDENTITY-LOCK the screens are told: the sent-back application is open, the new one is locked');
+-- SLIT staff correct the name; logged as staff
+select pg_temp.as_user('a8000000-0000-0000-0000-000000000001');
+select is(public.student_profile_save('e8000000-0000-0000-0000-0000000000b1', '{"first_name": "Lenna"}')->>'changed', '1', 'IDENTITY-LOCK SLIT staff correct the name');
+select pg_temp.as_postgres();
+select is((select string_agg(c.changed_as || ':' || c.field || ':' || coalesce(c.new_value, '-') || ':' || coalesce(a.reference, '-'), ', ' order by c.changed_as, c.field, c.new_value)
+  from public.student_profile_changes c left join public.enrollment_applications a on a.id = c.application_id
+  where c.student_id in ('e8000000-0000-0000-0000-0000000000b1', 'e8000000-0000-0000-0000-0000000000b3', 'e8000000-0000-0000-0000-0000000000b6') and c.field in ('first_name', 'middle_name')),
+  'agent:first_name:Samuel:ZZ-QB-S1, agent:first_name:Uma:ZZ-QB-U2, staff:first_name:Lenna:-, student:middle_name:Mae:ZZ-QB-L2', 'IDENTITY-LOCK every change is logged once with who and the application; refused and kept values are not');
+select pg_temp.as_user('a8000000-0000-0000-0000-000000000001');
+select is((select count(*) filter (where x->>'kind' = 'flag')::text || '|' || count(*) filter (where x->>'kind' = 'change' and x->>'who' = 'QB Admin')::text
+  from jsonb_array_elements(public.student_change_log('e8000000-0000-0000-0000-0000000000b1')) x), '1|1', 'IDENTITY-LOCK SLIT staff see the change history and the flag');
+select pg_temp.as_user('a8000000-0000-0000-0000-0000000000a1');
+select throws_ok($$select public.student_change_log('e8000000-0000-0000-0000-0000000000b1')$$, '42501', null, 'IDENTITY-LOCK only SLIT staff see the change history');
 select pg_temp.as_postgres();
 select * from finish();
 rollback;

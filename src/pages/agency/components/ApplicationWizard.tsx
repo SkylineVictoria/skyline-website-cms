@@ -62,6 +62,7 @@ import { formatExtractionCandidates } from "@/pages/agency/lib/documentExtractio
 import { formatExpiryDate, getDocumentExpiryStatus } from "@/pages/agency/lib/documentExpiry";
 import WizardDocumentStep from "@/components/shared/wizard/WizardDocumentStep";
 import { nameTokens } from "@/lib/nameMatch";
+import { identityLockState } from "@/lib/studentProfileLock";
 import WizardShell, { WIZARD_PRIMARY_CLASS, WizardBackButton, WizardLock, WizardNotice } from "@/components/shared/wizard/WizardShell";
 import { ConfirmDialog } from "@/components/shared/application-status/ActionDrawer";
 import WizardStages, { type WizardStage } from "@/components/shared/wizard/WizardStages";
@@ -331,6 +332,14 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
   // SWITCH-VIEW-READ-ONLY (owner 2026-12-02): an admin in Switch view as the student sees no signature pad and no Sign button.
   const switchView = signsHere && inSwitchView();
   const studentLocked = signsHere && Boolean(handoff?.state);
+  // APPLICATION-IDENTITY-LOCK (owner 2026-12-22): after a signed application or with a Qualification the identity details come from the
+  // student record (only SLIT staff change them; a sent-back application stays open). The database decides and enforces it.
+  const [identityLocked, setIdentityLocked] = useState(false);
+  useEffect(() => {
+    let live = true;
+    if (applicationId) void identityLockState(null, applicationId).then((locked) => { if (live) setIdentityLocked(locked); });
+    return () => { live = false; };
+  }, [applicationId]);
   const declarationsRef = useRef<{ ticked: Record<string, string>; complete: boolean; ticks?: Record<string, DeclarationTick> }>({ ticked: {}, complete: false });
   // A student who opened the application from the link alone creates the password at the signature (owner, 2026-11-26).
   const signPasswordRef = useRef<SignPassword>({ needed: false, password: "", valid: true });
@@ -1744,7 +1753,7 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
           <form ref={questionFormRef} noValidate onSubmit={(event) => { event.preventDefault(); clickNext(); }}>
             {finishScreen ? (
               <WizardFinishSteps question={question} answers={answers} errors={answerErrors} onChange={setAnswer} onAddress={pickAddress} summary={summary} version={hydrated} passportCountry={passportCountry} international={kind === "international"} healthUploaded={healthUploaded}
-                studentRole={role === "student"} onEdit={(id) => { const at = WIZARD_QUESTIONS.findIndex((item) => item.id === id); if (at >= 0) void goTo(DOC_STEPS + at); }}
+                studentRole={role === "student"} identityLocked={identityLocked} onEdit={(id) => { const at = WIZARD_QUESTIONS.findIndex((item) => item.id === id); if (at >= 0) void goTo(DOC_STEPS + at); }}
                 onDeclarations={(ticked, complete, ticks) => { declarationsRef.current = { ticked, complete, ticks }; if (complete) setAnswerErrors((prev) => ({ ...prev, declaration_read: "" })); }}
                 signExtras={switchView ? <SwitchViewSignStatus /> : signsHere ? <>
                   <DrawSignature onChange={(png) => { signatureRef.current = png; if (png) setAnswerErrors((prev) => ({ ...prev, declaration_read: "" })); }} />

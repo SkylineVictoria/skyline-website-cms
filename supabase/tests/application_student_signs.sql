@@ -3,7 +3,7 @@ begin;
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project (xcpydisstlvtvcsqnjob); set skyline.allow_hosted = on to override.'; end if; end $hosted_guard$;
 -- APPLICATION-STUDENT-SIGNS (20261125190517): agent fills, only the student (and, under 18, a parent / guardian) signs and submits.
 -- Synthetic fixtures, rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(325);
+select plan(326);
 
 -- Invitation settings as published on hosted (the lab has none); everything else reads the real rules.
 alter function public.business_rule_evaluate(text, text, jsonb) rename to business_rule_evaluate_t0;
@@ -695,11 +695,26 @@ select pg_temp.as_user('b5100000-0000-0000-0000-000000000001');
 select is((select (s -> 'sent' ->> 'familyName') || '|' || (s ->> 'status') || '|' || (s ->> 'detailsChanged') from (select public.usi_state('e5100000-0000-0000-0000-0000000000c1') s) x),
   'Signs|mismatch|false', 'MISMATCH-DETAIL the agent sees the values sent with the result (our own data)');
 reset role;
+-- APPLICATION-IDENTITY-LOCK (owner 2026-12-22): the fixture writes below that change a signed student's name run without a login (a system
+-- correction); the claims left from the step before are put back after them. The assertions are unchanged.
+create function pg_temp.as_system(p_on boolean) returns void language plpgsql as $f$
+begin
+  if p_on then
+    perform set_config('zz.saved_claims', coalesce(current_setting('request.jwt.claims', true), ''), true), set_config('zz.saved_sub', coalesce(current_setting('request.jwt.claim.sub', true), ''), true);
+    perform set_config('request.jwt.claims', '', true), set_config('request.jwt.claim.sub', '', true);
+  else
+    perform set_config('request.jwt.claims', current_setting('zz.saved_claims', true), true), set_config('request.jwt.claim.sub', current_setting('zz.saved_sub', true), true);
+  end if;
+end $f$;
+select pg_temp.as_system(true);
 update public.enrollment_applications set data = jsonb_set(data, '{values,last_name}', '"Sign"') where id = 'e5100000-0000-0000-0000-0000000000c1';
+select pg_temp.as_system(false);
 select pg_temp.as_user('b5100000-0000-0000-0000-000000000002');
 select is(public.usi_state('e5100000-0000-0000-0000-0000000000c1') ->> 'detailsChanged', 'true', 'MISMATCH-DETAIL a corrected family name shows as changed since the check');
 reset role;
+select pg_temp.as_system(true);
 update public.enrollment_applications set data = jsonb_set(data, '{values,last_name}', '" Signs "') where id = 'e5100000-0000-0000-0000-0000000000c1';
+select pg_temp.as_system(false);
 select is(public.usi_state('e5100000-0000-0000-0000-0000000000c1') ->> 'detailsChanged', 'false', 'MISMATCH-DETAIL spaces around a name are not a change (the values sent are compared)');
 select ok(public.usi_details_changed(jsonb_populate_record(null::public.application_usi, jsonb_build_object('person_hash', public.usi_person_hash('{"first_name":"Adult","last_name":"Signs","dob":"1999-04-02"}'))),
   '{"first_name":"Adult","last_name":"Other","dob":"1999-04-02"}'), 'MISMATCH-DETAIL a check from before the values were kept still compares its hash');
@@ -730,9 +745,11 @@ select is((select active::text from public.application_declaration_texts where k
 -- USI-REGISTRY-NAME (owner 2026-12-08, 20261208220000): Find's Registry message and the name in it are kept with the check; "Use this
 -- name for the USI" / "Name as on your USI account" are the name Verify and Find use (usi_check_values), never the passport name;
 -- Create keeps the application's name.
+select pg_temp.as_system(true);
 insert into public.enrollment_applications(id, agency_id, assigned_agent_id, created_by, student_id, status, is_test, data) values
  ('e5100000-0000-0000-0000-0000000000c3', 'a5100000-0000-0000-0000-000000000001', 'c5100000-0000-0000-0000-000000000001', 'c5100000-0000-0000-0000-000000000001',
   'd5100000-0000-0000-0000-000000000002', 'draft', true, '{"values":{"first_name":"Adult","middle_name":"Kim","last_name":"Signs","dob":"1999-04-02","place_of_birth":"Pune"}}');
+select pg_temp.as_system(false);
 select pg_temp.as_user('b5100000-0000-0000-0000-000000000001');
 select lives_ok($$select public.usi_consent_set('e5100000-0000-0000-0000-0000000000c3', true)$$, 'REGISTRY-NAME permission given');
 insert into usi_t values ('reg_locate', (public.usi_access('e5100000-0000-0000-0000-0000000000c3', 'locate')->>'callId')::bigint);
@@ -780,7 +797,9 @@ reset role;
 select is((select count(*) filter (where action = 'usi_name_set' and detail ->> 'source' = 'registry') || '/' || count(*) filter (where action = 'usi_name_set')
   || '/' || count(*) filter (where action = 'usi_name_cleared') from public.portal_audit_log where application_id = 'e5100000-0000-0000-0000-0000000000c3'), '2/3/1',
   'REGISTRY-NAME every change of the USI name is in the audit log');
+select pg_temp.as_system(true);
 update public.enrollment_students set details = details || '{"first_name":"Adulto"}' where id = 'd5100000-0000-0000-0000-000000000002';
+select pg_temp.as_system(false);
 select is((select status from public.application_usi where application_id = 'e5100000-0000-0000-0000-0000000000c3'), 'valid', 'REGISTRY-NAME a passport name change does not make a check with the USI name stale');
 select set_config('request.jwt.claim.sub', 'b5100000-0000-0000-0000-000000000004', true), set_config('request.jwt.claims', '{"sub": "b5100000-0000-0000-0000-000000000004", "role": "authenticated", "session_id": "5e510000-0000-4000-8000-000000000001"}', true), set_config('role', 'authenticated', true);
 select throws_ok($$select public.usi_name_set('e5100000-0000-0000-0000-0000000000c3', 'A', 'B', null)$$, '42501', null, 'REGISTRY-NAME refused in Switch view');
@@ -870,6 +889,10 @@ select lives_ok($$select public.usi_name_match_apply('e5100000-0000-0000-0000-00
 reset role;
 select is((select (details ->> 'first_name') || '|' || (details ->> 'middle_name') || '|' || (details ->> 'last_name') || '|' || full_name from public.enrollment_students where id = 'd5100000-0000-0000-0000-00000000000a'),
   'Rima|Giri|Zzshah|Rima Giri Zzshah', 'NAME-RETRY first name = first word, the rest moved to Middle name');
+-- APPLICATION-IDENTITY-LOCK (owner 2026-12-22): the name from the USI Registry result is a system change, logged once
+select is((select string_agg(changed_as || ':' || field || ':' || coalesce(new_value, '-'), ',' order by field) from public.student_profile_changes
+  where student_id = 'd5100000-0000-0000-0000-00000000000a' and changed_as = 'system' and field in ('first_name', 'middle_name', 'last_name')), 'system:first_name:Rima,system:middle_name:Giri',
+  'IDENTITY-LOCK the USI Registry name update is logged once, as system');
 select is((select count(*) || '|' || max(detail -> 'old' ->> 'firstName') || ' -> ' || max(detail -> 'new' ->> 'firstName') || '|' || max(jsonb_array_length(detail -> 'attempts'))
   || '|' || max(detail -> 'sent' ->> 'firstName') || '|' || max(detail ->> 'via') from public.portal_audit_log where application_id = 'e5100000-0000-0000-0000-0000000000ca' and action = 'usi_name_matched'),
   '1|Rima Giri -> Rima|2|Rima|draft', 'NAME-RETRY logged once: old -> new, the attempts and the values sent');

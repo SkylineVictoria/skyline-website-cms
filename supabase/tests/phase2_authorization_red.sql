@@ -3,7 +3,7 @@
 begin;
 -- Hosted guard: test suites run on a local stack only (set skyline.allow_hosted = on in the session to override; see scripts/lab/hosted-guard.mjs).
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project (xcpydisstlvtvcsqnjob); set skyline.allow_hosted = on to override.'; end if; end $hosted_guard$;
-select plan(502);
+select plan(547);
 -- Backend-driven admin navigation: grants, protection and fail-closed reads.
 select is(has_table_privilege('anon','public.admin_menu_items','select'),false,'menu is not public');
 select is(has_table_privilege('authenticated','public.admin_menu_items','insert'),false,'browser cannot insert menu');
@@ -1253,5 +1253,140 @@ select is(
     order by 1),
   '{}'::text[],
   'no database function can be called without signing in unless it is on the approved list');
+-- SIGNED-IN-UNKNOWN-CALLER (owner 2026-12-22): each of the 13 functions refuses another student, another agency (incl. an agency
+-- admin whose agency is not active yet), another staff member and a wrong ID; the owner still gets their own record.
+reset role;
+create function pg_temp.siu_as(p uuid) returns void language plpgsql as $$
+begin perform set_config('role', 'authenticated', true); perform set_config('request.jwt.claim.sub', p::text, true);
+  perform set_config('request.jwt.claims', json_build_object('sub', p, 'role', 'authenticated')::text, true); end $$;
+create function pg_temp.siu_pg() returns void language plpgsql as $$
+begin perform set_config('role', 'postgres', true); perform set_config('request.jwt.claim.sub', '', true); perform set_config('request.jwt.claims', '', true); end $$;
+-- refused = raises, or returns nothing (null / empty)
+create function pg_temp.siu_denied(p_sql text) returns boolean language plpgsql as $$
+declare v text; begin execute p_sql into v; return v is null or v in ('[]', 'null', '{}'); exception when others then return true; end $$;
+grant execute on function pg_temp.siu_denied(text) to authenticated;
+
+insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values
+ ('a1c00000-0000-4000-8000-000000000001', 'siu.student.a@example.test', now(), '{}', 'authenticated', 'authenticated'),
+ ('a1c00000-0000-4000-8000-000000000002', 'siu.student.b@example.test', now(), '{}', 'authenticated', 'authenticated'),
+ ('a1c00000-0000-4000-8000-000000000003', 'siu.admin.x@example.test', now(), '{}', 'authenticated', 'authenticated'),
+ ('a1c00000-0000-4000-8000-000000000004', 'siu.admin.y@example.test', now(), '{}', 'authenticated', 'authenticated'),
+ ('a1c00000-0000-4000-8000-000000000005', 'siu.admin.z@example.test', now(), '{}', 'authenticated', 'authenticated'),
+ ('a1c00000-0000-4000-8000-000000000006', 'siu.editor@example.test', now(), '{}', 'authenticated', 'authenticated'),
+ ('a1c00000-0000-4000-8000-000000000007', 'siu.employee@example.test', now(), '{}', 'authenticated', 'authenticated'),
+ ('a1c00000-0000-4000-8000-000000000008', 'siu.leave.owner@example.test', now(), '{}', 'authenticated', 'authenticated');
+set local session_replication_role = replica;
+insert into public.agencies(id, name, code, status) values
+ ('a1c10000-0000-4000-8000-00000000000a', 'SIU Agency X', 'SIU-X', 'Active'),
+ ('a1c10000-0000-4000-8000-00000000000b', 'SIU Agency Y', 'SIU-Y', 'Active'),
+ ('a1c10000-0000-4000-8000-00000000000c', 'SIU Agency Z', 'SIU-Z', 'Onboarding');
+insert into public.business_documents(business_id, kind, file_name, storage_path) values
+ ('a1c10000-0000-4000-8000-00000000000a', 'agent_agreement', 'a.pdf', 'fixtures/siu/x.pdf'),
+ ('a1c10000-0000-4000-8000-00000000000b', 'agent_agreement', 'a.pdf', 'fixtures/siu/y.pdf');
+insert into public.enrollment_students(id, agency_id, full_name, email, status) values
+ ('a1c20000-0000-4000-8000-000000000001', 'a1c10000-0000-4000-8000-00000000000a', 'Zz Siu A', 'siu.student.a@example.test', 'Active'),
+ ('a1c20000-0000-4000-8000-000000000002', 'a1c10000-0000-4000-8000-00000000000a', 'Zz Siu B', 'siu.student.b@example.test', 'Active');
+insert into public.portal_profiles(id, auth_user_id, full_name, email, status) values
+ ('a1c30000-0000-4000-8000-000000000001', 'a1c00000-0000-4000-8000-000000000001', 'Zz Siu A', 'siu.student.a@example.test', 'Active'),
+ ('a1c30000-0000-4000-8000-000000000002', 'a1c00000-0000-4000-8000-000000000002', 'Zz Siu B', 'siu.student.b@example.test', 'Active'),
+ ('a1c30000-0000-4000-8000-000000000003', 'a1c00000-0000-4000-8000-000000000003', 'SIU Admin X', 'siu.admin.x@example.test', 'Active'),
+ ('a1c30000-0000-4000-8000-000000000004', 'a1c00000-0000-4000-8000-000000000004', 'SIU Admin Y', 'siu.admin.y@example.test', 'Active'),
+ ('a1c30000-0000-4000-8000-000000000005', 'a1c00000-0000-4000-8000-000000000005', 'SIU Admin Z', 'siu.admin.z@example.test', 'Active');
+insert into public.agency_memberships(user_id, agency_id, role, student_id, status) values
+ ('a1c30000-0000-4000-8000-000000000001', 'a1c10000-0000-4000-8000-00000000000a', 'student', 'a1c20000-0000-4000-8000-000000000001', 'Active'),
+ ('a1c30000-0000-4000-8000-000000000002', 'a1c10000-0000-4000-8000-00000000000a', 'student', 'a1c20000-0000-4000-8000-000000000002', 'Active'),
+ ('a1c30000-0000-4000-8000-000000000003', 'a1c10000-0000-4000-8000-00000000000a', 'agency_admin', null, 'Active'),
+ ('a1c30000-0000-4000-8000-000000000004', 'a1c10000-0000-4000-8000-00000000000b', 'agency_admin', null, 'Active'),
+ ('a1c30000-0000-4000-8000-000000000005', 'a1c10000-0000-4000-8000-00000000000c', 'agency_admin', null, 'Active');
+insert into public.cms_users(id, name, email, role, status, auth_user_id, must_change_password, rto_manager) values
+ ('siu-editor', 'SIU Editor', 'siu.editor@example.test', 'Editor', 'Active', 'a1c00000-0000-4000-8000-000000000006', false, false);
+insert into hr.staff_profiles(id, auth_user_id, email, status) values
+ ('a1c40000-0000-4000-8000-000000000007', 'a1c00000-0000-4000-8000-000000000007', 'siu.employee@example.test', 'active'),
+ ('a1c40000-0000-4000-8000-000000000008', 'a1c00000-0000-4000-8000-000000000008', 'siu.leave.owner@example.test', 'active');
+insert into hr.leave_types(id, code, name, accrual_method) values ('a1c50000-0000-4000-8000-000000000001', 'siu_leave', 'SIU leave', 'none');
+insert into hr.leave_requests(id, profile_id, leave_type_id, start_date, end_date, unit, quantity, hours, created_by, status) values
+ ('a1c50000-0000-4000-8000-000000000002', 'a1c40000-0000-4000-8000-000000000008', 'a1c50000-0000-4000-8000-000000000001', current_date + 30, current_date + 30, 'hours', 4, 4, 'a1c00000-0000-4000-8000-000000000008', 'pending');
+insert into hr.public_holidays(id, name, holiday_date) values ('a1c50000-0000-4000-8000-000000000003', 'SIU optional day', current_date + 40);
+insert into hr.optional_holiday_requests(id, profile_id, holiday_id, created_by, status) values
+ ('a1c50000-0000-4000-8000-000000000004', 'a1c40000-0000-4000-8000-000000000008', 'a1c50000-0000-4000-8000-000000000003', 'a1c00000-0000-4000-8000-000000000008', 'pending');
+insert into public.course_completions(id, enrolment_id, student_id, course_id, kind, certificate_no, student_name) values
+ ('a1c60000-0000-4000-8000-000000000001', gen_random_uuid(), 'a1c20000-0000-4000-8000-000000000001', 'siu-course', 'certificate', 'ZZ-SIU-1', 'Zz Siu A');
+insert into public.asm_attempts(id, assignment_id, version_id, student_id) values
+ ('a1c60000-0000-4000-8000-000000000002', gen_random_uuid(), gen_random_uuid(), 'a1c20000-0000-4000-8000-000000000001');
+insert into public.intake_enrolments(id, intake_id, student_id, course_id) values
+ ('a1c60000-0000-4000-8000-000000000003', gen_random_uuid(), 'a1c20000-0000-4000-8000-000000000001', 'siu-course');
+insert into public.agency_branches(id, agency_id, name) values ('a1c70000-0000-4000-8000-000000000001', 'a1c10000-0000-4000-8000-00000000000a', 'SIU X branch');
+insert into public.agents(id, business_id, full_name, email, status, profile_id) values ('a1c70000-0000-4000-8000-000000000002', 'a1c10000-0000-4000-8000-00000000000a', 'SIU Agent X', 'siu.agent.x@example.test', 'Active', 'a1c30000-0000-4000-8000-000000000003');
+insert into public.enrollment_applications(id, agency_id, student_id, status) values
+ ('a1c70000-0000-4000-8000-000000000003', 'a1c10000-0000-4000-8000-00000000000a', 'a1c20000-0000-4000-8000-000000000001', 'draft');
+insert into public.acm_announcements(id, title, body, audience) values ('a1c70000-0000-4000-8000-000000000004', 'SIU agency admins', 'For agency admins only.', 'agency_admin');
+set local session_replication_role = origin;
+
+-- HR leave: another student, another agency, another staff member, a wrong ID
+select pg_temp.siu_as('a1c00000-0000-4000-8000-000000000002');
+select ok(pg_temp.siu_denied($$ select public.hr_leave_cancel('a1c50000-0000-4000-8000-000000000002') $$), 'SIGNED-IN-UNKNOWN-CALLER: a student cannot cancel a staff member''s leave');
+select ok(pg_temp.siu_denied($$ select public.hr_optional_holiday_cancel('a1c50000-0000-4000-8000-000000000004') $$), 'SIGNED-IN-UNKNOWN-CALLER: a student cannot cancel a staff member''s optional holiday');
+select ok(pg_temp.siu_denied($$ select public.hr_leave_balances('a1c40000-0000-4000-8000-000000000008') $$), 'SIGNED-IN-UNKNOWN-CALLER: a student cannot read a staff member''s leave balances');
+select ok(pg_temp.siu_denied($$ select public.hr_leave_evidence_set('a1c50000-0000-4000-8000-000000000002', null) $$), 'SIGNED-IN-UNKNOWN-CALLER: a student cannot change a staff member''s leave evidence');
+select pg_temp.siu_as('a1c00000-0000-4000-8000-000000000004');
+select ok(pg_temp.siu_denied($$ select public.hr_leave_cancel('a1c50000-0000-4000-8000-000000000002') $$), 'SIGNED-IN-UNKNOWN-CALLER: an agency admin cannot cancel a staff member''s leave');
+select ok(pg_temp.siu_denied($$ select public.hr_optional_holiday_cancel('a1c50000-0000-4000-8000-000000000004') $$), 'SIGNED-IN-UNKNOWN-CALLER: an agency admin cannot cancel a staff member''s optional holiday');
+select ok(pg_temp.siu_denied($$ select public.hr_leave_balances('a1c40000-0000-4000-8000-000000000008') $$), 'SIGNED-IN-UNKNOWN-CALLER: an agency admin cannot read a staff member''s leave balances');
+select ok(pg_temp.siu_denied($$ select public.hr_leave_evidence_set('a1c50000-0000-4000-8000-000000000002', null) $$), 'SIGNED-IN-UNKNOWN-CALLER: an agency admin cannot change a staff member''s leave evidence');
+select pg_temp.siu_as('a1c00000-0000-4000-8000-000000000007');
+select ok(pg_temp.siu_denied($$ select public.hr_leave_cancel('a1c50000-0000-4000-8000-000000000002') $$), 'SIGNED-IN-UNKNOWN-CALLER: another staff member cannot cancel someone''s leave');
+select ok(pg_temp.siu_denied($$ select public.hr_optional_holiday_cancel('a1c50000-0000-4000-8000-000000000004') $$), 'SIGNED-IN-UNKNOWN-CALLER: another staff member cannot cancel someone''s optional holiday');
+select ok(pg_temp.siu_denied($$ select public.hr_leave_balances('a1c40000-0000-4000-8000-000000000008') $$), 'SIGNED-IN-UNKNOWN-CALLER: another staff member cannot read someone''s leave balances');
+select ok(pg_temp.siu_denied($$ select public.hr_leave_cancel(gen_random_uuid()) $$), 'SIGNED-IN-UNKNOWN-CALLER: a wrong leave ID is refused');
+select pg_temp.siu_pg();
+select is((select status from hr.leave_requests where id = 'a1c50000-0000-4000-8000-000000000002'), 'pending', 'SIGNED-IN-UNKNOWN-CALLER: the leave is still pending after the refused calls');
+select is((select status from hr.optional_holiday_requests where id = 'a1c50000-0000-4000-8000-000000000004'), 'pending', 'SIGNED-IN-UNKNOWN-CALLER: the optional holiday is still pending after the refused calls');
+select pg_temp.siu_as('a1c00000-0000-4000-8000-000000000008');
+select ok(not pg_temp.siu_denied($$ select public.hr_leave_balances('a1c40000-0000-4000-8000-000000000008') $$), 'SIGNED-IN-UNKNOWN-CALLER: the staff member still reads their own leave balances');
+
+-- student signatures, certificates, study plan
+select pg_temp.siu_as('a1c00000-0000-4000-8000-000000000002');
+select ok(pg_temp.siu_denied($$ select public.asm_signatures('a1c60000-0000-4000-8000-000000000002') $$), 'SIGNED-IN-UNKNOWN-CALLER: another student cannot read a student''s signatures');
+select ok(pg_temp.siu_denied($$ select public.course_completion_get('a1c60000-0000-4000-8000-000000000001') $$), 'SIGNED-IN-UNKNOWN-CALLER: another student cannot read a certificate');
+select ok(pg_temp.siu_denied($$ select public.course_completion_verify_code('a1c60000-0000-4000-8000-000000000001') $$), 'SIGNED-IN-UNKNOWN-CALLER: another student cannot read a certificate code');
+select ok(pg_temp.siu_denied($$ select public.student_timeline('a1c60000-0000-4000-8000-000000000003') $$), 'SIGNED-IN-UNKNOWN-CALLER: another student cannot read a study plan');
+select pg_temp.siu_as('a1c00000-0000-4000-8000-000000000004');
+select ok(pg_temp.siu_denied($$ select public.asm_signatures('a1c60000-0000-4000-8000-000000000002') $$), 'SIGNED-IN-UNKNOWN-CALLER: another agency cannot read a student''s signatures');
+select ok(pg_temp.siu_denied($$ select public.course_completion_get('a1c60000-0000-4000-8000-000000000001') $$), 'SIGNED-IN-UNKNOWN-CALLER: another agency cannot read a certificate');
+select ok(pg_temp.siu_denied($$ select public.course_completion_verify_code('a1c60000-0000-4000-8000-000000000001') $$), 'SIGNED-IN-UNKNOWN-CALLER: another agency cannot read a certificate code');
+select ok(pg_temp.siu_denied($$ select public.student_timeline('a1c60000-0000-4000-8000-000000000003') $$), 'SIGNED-IN-UNKNOWN-CALLER: another agency cannot read a study plan');
+select pg_temp.siu_as('a1c00000-0000-4000-8000-000000000006');
+select ok(pg_temp.siu_denied($$ select public.asm_signatures('a1c60000-0000-4000-8000-000000000002') $$), 'SIGNED-IN-UNKNOWN-CALLER: a staff member who is not the trainer or an Admin cannot read a student''s signatures');
+select pg_temp.siu_as('a1c00000-0000-4000-8000-000000000001');
+select ok(pg_temp.siu_denied($$ select public.course_completion_get(gen_random_uuid()) $$), 'SIGNED-IN-UNKNOWN-CALLER: a wrong certificate ID is refused');
+select ok(pg_temp.siu_denied($$ select public.asm_signatures(gen_random_uuid()) $$), 'SIGNED-IN-UNKNOWN-CALLER: a wrong attempt ID is refused');
+select ok(not pg_temp.siu_denied($$ select public.course_completion_get('a1c60000-0000-4000-8000-000000000001') $$), 'SIGNED-IN-UNKNOWN-CALLER: the student still reads their own certificate');
+select lives_ok($$ select public.asm_signatures('a1c60000-0000-4000-8000-000000000002') $$, 'SIGNED-IN-UNKNOWN-CALLER: the student still reads their own signatures');
+
+-- agency branches and agents: an agency admin of another agency, of an agency not active yet, a student
+select pg_temp.siu_as('a1c00000-0000-4000-8000-000000000005');
+select ok(pg_temp.siu_denied($$ select public.agency_branch_save('a1c70000-0000-4000-8000-000000000001', null, '{"name": "taken over"}'::jsonb) $$), 'SIGNED-IN-UNKNOWN-CALLER: an admin of an agency not active yet cannot edit another agency''s branch');
+select ok(pg_temp.siu_denied($$ select public.agency_branch_save(null, 'a1c10000-0000-4000-8000-00000000000a', '{"name": "new branch"}'::jsonb) $$), 'SIGNED-IN-UNKNOWN-CALLER: an admin of an agency not active yet cannot add a branch to another agency');
+select ok(pg_temp.siu_denied($$ select public.agent_branch_set('a1c70000-0000-4000-8000-000000000002', 'a1c70000-0000-4000-8000-000000000001') $$), 'SIGNED-IN-UNKNOWN-CALLER: an admin of an agency not active yet cannot move another agency''s consultant');
+select ok(pg_temp.siu_denied($$ select public.agent_branch_admin_set('a1c70000-0000-4000-8000-000000000002', true) $$), 'SIGNED-IN-UNKNOWN-CALLER: an admin of an agency not active yet cannot appoint another agency''s Branch Admin');
+select ok(pg_temp.siu_denied($$ select public.agent_picker_options('a1c10000-0000-4000-8000-00000000000a') $$), 'SIGNED-IN-UNKNOWN-CALLER: an admin of an agency not active yet cannot list another agency''s consultants');
+select pg_temp.siu_as('a1c00000-0000-4000-8000-000000000004');
+select ok(pg_temp.siu_denied($$ select public.agency_branch_save('a1c70000-0000-4000-8000-000000000001', null, '{"name": "taken over"}'::jsonb) $$), 'SIGNED-IN-UNKNOWN-CALLER: another agency cannot edit a branch');
+select ok(pg_temp.siu_denied($$ select public.agent_branch_admin_set('a1c70000-0000-4000-8000-000000000002', true) $$), 'SIGNED-IN-UNKNOWN-CALLER: another agency cannot appoint a Branch Admin');
+select ok(pg_temp.siu_denied($$ select public.agent_picker_options('a1c10000-0000-4000-8000-00000000000a') $$), 'SIGNED-IN-UNKNOWN-CALLER: another agency cannot list the consultants');
+select ok(pg_temp.siu_denied($$ select public.identity_lock_state('a1c20000-0000-4000-8000-000000000001', 'a1c70000-0000-4000-8000-000000000003') $$), 'SIGNED-IN-UNKNOWN-CALLER: another agency cannot ask whether a student''s identity is locked');
+select pg_temp.siu_as('a1c00000-0000-4000-8000-000000000002');
+select ok(pg_temp.siu_denied($$ select public.identity_lock_state('a1c20000-0000-4000-8000-000000000001', 'a1c70000-0000-4000-8000-000000000003') $$), 'SIGNED-IN-UNKNOWN-CALLER: another student cannot ask whether a student''s identity is locked');
+select ok(pg_temp.siu_denied($$ select public.acm_announcement_ack('a1c70000-0000-4000-8000-000000000004') $$), 'SIGNED-IN-UNKNOWN-CALLER: a student cannot acknowledge an announcement meant for agency admins');
+select pg_temp.siu_as('a1c00000-0000-4000-8000-000000000006');
+select ok(pg_temp.siu_denied($$ select public.acm_announcement_ack('a1c70000-0000-4000-8000-000000000004') $$), 'SIGNED-IN-UNKNOWN-CALLER: a staff member cannot acknowledge an announcement meant for agency admins');
+select ok(pg_temp.siu_denied($$ select public.agent_branch_set(gen_random_uuid(), 'a1c70000-0000-4000-8000-000000000001') $$), 'SIGNED-IN-UNKNOWN-CALLER: a wrong consultant ID is refused');
+select pg_temp.siu_pg();
+select is((select name || '|' || (select count(*) from public.agency_branches where agency_id = 'a1c10000-0000-4000-8000-00000000000a')::text from public.agency_branches where id = 'a1c70000-0000-4000-8000-000000000001'), 'SIU X branch|1', 'SIGNED-IN-UNKNOWN-CALLER: the branch is unchanged and no branch was added');
+select is((select coalesce(branch_admin, false)::text || '|' || coalesce(branch_id::text, '-') from public.agents where id = 'a1c70000-0000-4000-8000-000000000002'), 'false|-', 'SIGNED-IN-UNKNOWN-CALLER: the consultant was not moved or made Branch Admin');
+select is((select count(*)::int from public.acm_announcement_acks where announcement_id = 'a1c70000-0000-4000-8000-000000000004'), 0, 'SIGNED-IN-UNKNOWN-CALLER: no acknowledgement was recorded');
+select pg_temp.siu_as('a1c00000-0000-4000-8000-000000000003');
+select ok(not pg_temp.siu_denied($$ select public.agent_picker_options('a1c10000-0000-4000-8000-00000000000a') $$), 'SIGNED-IN-UNKNOWN-CALLER: the agency''s own admin still lists its consultants');
+select pg_temp.siu_pg();
 select * from finish();
 rollback;

@@ -752,7 +752,7 @@ export const agentSections: AppSection[] = [
       { name: "staff_count", label: "Numbers of staff in your office:", type: "text", full: true },
       { name: "associations", label: "List member of Associations:", type: "text", full: true },
       { name: "services", label: "Services provided to students:", type: "text", full: true },
-      { name: "offices", label: "Number of offices (locations):", type: "text", full: true, description: "(If you have other office(s), please send email list of offices to marketing@iti.edu.au if more than one)" },
+      { name: "offices", label: "Number of offices (locations):", type: "text", full: true, description: "(If you have other office(s), please list each one)" },
       { name: "other_countries", label: "Do you recruit students to countries other than Australia, If yes, please list below", type: "text", full: true },
       { name: "represent_institutions", label: "Do you represent educational institutions in Australia? If yes, please list below:", type: "text", full: true },
     ],

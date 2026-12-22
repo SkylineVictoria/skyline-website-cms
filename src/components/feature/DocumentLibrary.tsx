@@ -1,4 +1,5 @@
 import { formsPoliciesPage } from "@/data/pages";
+import { PRIVACY_PATH } from "@/data/privacyPolicy";
 import { usePublicSite } from "@/hooks/publicSiteContext";
 
 type DocGroup = {
@@ -27,7 +28,13 @@ export default function DocumentLibrary() {
   const { data, isLive } = usePublicSite();
   // Once the database is authoritative, use it verbatim (an intentionally empty
   // document list stays empty). Static links only fill the pre-load gap.
-  const groups: DocGroup[] = isLive ? data.documentGroups : staticGroups();
+  const listed: DocGroup[] = isLive ? data.documentGroups : staticGroups();
+  // PRIVACY-POLICY: SLIT's own site always lists its privacy policy first.
+  // rule-policy: technical privacy-policy 2026-12-22 owner (PRIVACY-POLICY): link to or display of the privacy policy; no configurable value.
+  const privacy = { label: "Privacy Policy", href: PRIVACY_PATH, external: false };
+  const groups = data.tenantSite ? listed : listed.some((g) => g.title === "Policies")
+    ? listed.map((g) => g.title === "Policies" && !g.items.some((i) => i.href === PRIVACY_PATH) ? { ...g, items: [privacy, ...g.items] } : g)
+    : [...listed, { title: "Policies", items: [privacy] }];
 
   return (
     <div className="grid grid-cols-1 gap-8 lg:grid-cols-2">

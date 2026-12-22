@@ -10,11 +10,11 @@ import Drawer from "@/components/ui/Drawer";
 import DatePicker from "@/components/ui/DatePicker";
 import { melDay } from "@/lib/annualReports";
 
-type Kind = "complaint" | "appeal" | "transfer_release" | "intervention" | "provider_notice";
+type Kind = "complaint" | "appeal" | "transfer_release" | "intervention" | "provider_notice" | "data_breach" | "privacy_request";
 interface Case {
   id: string; kind: Kind; student_id: string | null; summary: string; opened_on: string; due_on: string | null; status: string;
   decided_on: string | null; outcome: string | null; outcome_note: string | null; appeal_until: string | null;
-  prisms_reported_on: string | null; external_referral: boolean;
+  prisms_reported_on: string | null; external_referral: boolean; oaic_notified_on?: string | null; people_notified_on?: string | null;
 }
 interface Student { id: string; first_name: string | null; last_name: string | null; student_number: string | null }
 
@@ -25,7 +25,12 @@ const KINDS: { id: Kind; label: string; one: string; outcomes: [string, string][
   { id: "transfer_release", label: "Transfer releases", one: "transfer-release request", outcomes: [["release_granted", "Release granted"], ["release_refused", "Release refused"], ["withdrawn", "Withdrawn"]] },
   { id: "intervention", label: "Interventions", one: "intervention", outcomes: [["resolved", "Back on track"], ["reported", "Reported in PRISMS"], ["not_reported", "Not reported"]] },
   { id: "provider_notice", label: "Provider notices", one: "suspension / cancellation notice", outcomes: [["reported", "Took effect, reported"], ["not_reported", "Not proceeded"], ["withdrawn", "Withdrawn"]] },
+  // rule-policy: technical privacy-registers 2026-12-22 owner (PRIVACY-REGISTERS): register labels and display; no configurable value.
+  { id: "data_breach", label: "Data breaches", one: "suspected data breach", outcomes: [["breach_notified", "Notifiable: OAIC and the people affected told"], ["breach_not_eligible", "Assessed: not notifiable"]] },
+  { id: "privacy_request", label: "Privacy requests", one: "privacy request", outcomes: [["request_met", "Access given or details corrected"], ["request_refused", "Refused, with written reasons"], ["withdrawn", "Withdrawn"]] },
 ];
+// rule-policy: regulatory privacy-registers 2026-12-22 owner (PRIVACY-REGISTERS): the matters under the Privacy Act (30 calendar days, no National Code appeal); source https://www.oaic.gov.au/privacy/notifiable-data-breaches; no configurable value.
+const PRIVACY_KINDS: Kind[] = ["data_breach", "privacy_request"];
 const name = (s?: Student) => s ? `${s.first_name ?? ""} ${s.last_name ?? ""}`.trim() + (s.student_number ? ` (${s.student_number})` : "") : "—";
 const box = "w-full rounded-lg border border-background-300 px-3 py-2 text-sm";
 
@@ -60,8 +65,9 @@ export default function ComplianceRegistersPage() {
   return <div className="mx-auto max-w-[1300px] space-y-4 pb-12" data-testid="compliance-registers">
     <header className="flex flex-wrap items-end justify-between gap-2">
       <div>
-        <h1 className="font-heading text-2xl font-bold text-foreground-950">Complaints, appeals and notices</h1>
-        <p className="text-sm text-foreground-500">Skyline sets the due dates and the 20-working-day appeal periods from the National Code. Record each case when it starts.</p>
+        <h1 className="font-heading text-2xl font-bold text-foreground-950">Complaints, privacy and notices</h1>
+        {/* // rule-policy: technical privacy-registers 2026-12-22 owner (PRIVACY-REGISTERS): register labels and display; no configurable value. */}
+        <p className="text-sm text-foreground-500">Skyline sets the due dates and the 20-working-day appeal periods from the National Code, and the 30 days for data breaches and privacy requests. Record each case when it starts.</p>
       </div>
       <button type="button" data-testid="case-add" onClick={() => setAdding(true)} className="rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700"><i className="ri-add-line mr-1" />Record a {spec.one}</button>
     </header>
@@ -77,12 +83,12 @@ export default function ComplianceRegistersPage() {
         {/* // rule-policy: technical compliance-registers 2026-12-22 owner (COMPLIANCE-REGISTERS): display / design data; no configurable value. */}
         <span className={`mt-0.5 w-24 shrink-0 rounded-full px-2 py-0.5 text-center text-xs font-semibold ${overdue(c) ? "bg-red-100 text-red-800" : c.status === "open" ? "bg-amber-100 text-amber-800" : "bg-emerald-100 text-emerald-800"}`}>{overdue(c) ? "Overdue" : c.status === "open" ? "Open" : "Decided"}</span>
         <div className="min-w-0 flex-1 text-sm">
-          <p className="font-semibold text-foreground-950">{name(students[c.student_id ?? ""])}</p>
+          <p className="font-semibold text-foreground-950">{!c.student_id && PRIVACY_KINDS.includes(c.kind) ? spec.one[0].toUpperCase() + spec.one.slice(1) : name(students[c.student_id ?? ""])}</p>
           <p className="text-foreground-700">{c.summary}</p>
           {/* // rule-policy: technical compliance-registers 2026-12-22 owner (COMPLIANCE-REGISTERS): display / design data; no configurable value. */}
           <p className="text-xs text-foreground-500">Opened {c.opened_on}{c.status === "open" && c.due_on ? ` · decide by ${c.due_on}` : ""}
             {c.decided_on ? ` · decided ${c.decided_on}: ${spec.outcomes.find(([v]) => v === c.outcome)?.[1] ?? c.outcome}` : ""}
-            {c.appeal_until ? ` · appeal until ${c.appeal_until}` : ""}{c.prisms_reported_on ? ` · PRISMS ${c.prisms_reported_on}` : ""}{c.external_referral ? " · referred externally" : ""}</p>
+            {c.appeal_until ? ` · appeal until ${c.appeal_until}` : ""}{c.prisms_reported_on ? ` · PRISMS ${c.prisms_reported_on}` : ""}{c.external_referral ? " · referred externally" : ""}{c.oaic_notified_on ? ` · OAIC told ${c.oaic_notified_on}` : ""}{c.people_notified_on ? ` · people told ${c.people_notified_on}` : ""}</p>
         </div>
         {/* // rule-policy: technical compliance-registers 2026-12-22 owner (COMPLIANCE-REGISTERS): display / design data; no configurable value. */}
         {c.status === "open" ? <button type="button" data-testid="case-decide" onClick={() => setDeciding(c)} className="shrink-0 rounded-lg border border-primary-300 px-3 py-1.5 text-xs font-semibold text-primary-700 hover:bg-primary-50">Record decision</button> : null}
@@ -115,7 +121,7 @@ function AddCase({ kind, spec, today, onClose, onSaved }: { kind: Kind; spec: (t
   };
   return <Drawer title={`Record a ${spec.one}`} onClose={onClose} width="narrow" testId="case-add-drawer">
     <div className="space-y-3 text-sm">
-      <label className="block font-semibold">Student
+      <label className="block font-semibold">{PRIVACY_KINDS.includes(kind) ? "Student (if it is about one)" : "Student"}
         {student ? <div className="mt-1 flex items-center justify-between rounded-lg border border-background-300 px-3 py-2 font-normal">{name(student)}<button type="button" className="text-xs text-primary-700" onClick={() => setStudent(null)}>Change</button></div>
           : <><input className={`${box} mt-1 font-normal`} placeholder="Search name or student number" value={q} onChange={(e) => setQ(e.target.value)} />
             {found.map((s) => <button key={s.id} type="button" className="block w-full rounded px-3 py-1.5 text-left font-normal hover:bg-background-100" onClick={() => setStudent(s)}>{name(s)}</button>)}</>}
@@ -124,7 +130,7 @@ function AddCase({ kind, spec, today, onClose, onSaved }: { kind: Kind; spec: (t
         {/* // rule-policy: technical compliance-registers 2026-12-22 owner (COMPLIANCE-REGISTERS): display / design data; no configurable value. */}
         <textarea className={`${box} mt-1 font-normal`} rows={4} maxLength={2000} value={summary} onChange={(e) => setSummary(e.target.value)} />
       </label>
-      <label className="block font-semibold">Received / started on
+      <label className="block font-semibold">{kind === "data_breach" ? "First suspected on" : "Received / started on"}
         {/* // rule-policy: technical compliance-registers 2026-12-22 owner (COMPLIANCE-REGISTERS): display / design data; no configurable value. */}
         <DatePicker className={`${box} mt-1 font-normal`} max={today} required value={opened} onChange={(e) => setOpened(e.target.value)} />
       </label>
@@ -141,9 +147,16 @@ function Decide({ c, spec, today, onClose, onSaved }: { c: Case; spec: (typeof K
   const [note, setNote] = useState("");
   const [prisms, setPrisms] = useState("");
   const [external, setExternal] = useState(false);
+  const [oaic, setOaic] = useState("");
+  const [people, setPeople] = useState("");
   const [error, setError] = useState("");
+  const privacy = PRIVACY_KINDS.includes(c.kind);
+  // rule-policy: regulatory privacy-registers 2026-12-22 owner (PRIVACY-REGISTERS): reasons for a refusal or a breach not notified, and the OAIC date of a notified one (the database refuses without them); source https://www.oaic.gov.au/privacy/notifiable-data-breaches; no configurable value.
+  const needsReason = outcome === "breach_not_eligible" || outcome === "request_refused", notified = outcome === "breach_notified";
+  const missing = (needsReason && note.trim().length < 3) || (notified && !oaic);
   const save = async () => {
-    const { error: e } = await supabase.from("compliance_cases").update({ outcome, decided_on: on, outcome_note: note.trim() || null, prisms_reported_on: prisms || null, external_referral: external }).eq("id", c.id);
+    const dates = notified ? { oaic_notified_on: oaic || null, people_notified_on: people || null } : {};
+    const { error: e } = await supabase.from("compliance_cases").update({ outcome, decided_on: on, outcome_note: note.trim() || null, prisms_reported_on: prisms || null, external_referral: external, ...dates }).eq("id", c.id);
     if (e) setError(e.message); else onSaved();
   };
   return <Drawer title="Record the decision" onClose={onClose} width="narrow" testId="case-decide-drawer">
@@ -152,22 +165,27 @@ function Decide({ c, spec, today, onClose, onSaved }: { c: Case; spec: (typeof K
       <fieldset className="space-y-1"><legend className="font-semibold">Outcome</legend>
         {spec.outcomes.map(([v, l]) => <label key={v} className="flex items-center gap-2"><input type="radio" name="outcome" checked={outcome === v} onChange={() => setOutcome(v)} />{l}</label>)}
       </fieldset>
-      <label className="block font-semibold">Decided on (written outcome given)
+      <label className="block font-semibold">{c.kind === "data_breach" ? "Assessment finished on" : "Decided on (written outcome given)"}
         {/* // rule-policy: technical compliance-registers 2026-12-22 owner (COMPLIANCE-REGISTERS): display / design data; no configurable value. */}
         <DatePicker className={`${box} mt-1 font-normal`} min={c.opened_on} max={today} required value={on} onChange={(e) => setOn(e.target.value)} />
       </label>
-      <label className="block font-semibold">Reasons given to the student (optional)
+      <label className="block font-semibold">{privacy ? `Reasons and what was done${needsReason ? "" : " (optional)"}` : "Reasons given to the student (optional)"}
         {/* // rule-policy: technical compliance-registers 2026-12-22 owner (COMPLIANCE-REGISTERS): display / design data; no configurable value. */}
         <textarea className={`${box} mt-1 font-normal`} rows={3} maxLength={2000} value={note} onChange={(e) => setNote(e.target.value)} />
       </label>
+      {notified ? <>
+        {/* // rule-policy: technical privacy-registers 2026-12-22 owner (PRIVACY-REGISTERS): register labels and display; no configurable value. */}
+        <label className="block font-semibold">OAIC notified on<DatePicker className={`${box} mt-1 font-normal`} min={c.opened_on} max={today} required value={oaic} onChange={(e) => setOaic(e.target.value)} /></label>
+        <label className="block font-semibold">People affected told on<DatePicker className={`${box} mt-1 font-normal`} min={c.opened_on} max={today} value={people} onChange={(e) => setPeople(e.target.value)} /></label>
+      </> : null}
       {outcome === "reported" ? <label className="block font-semibold">Reported in PRISMS on
         <DatePicker className={`${box} mt-1 font-normal`} min={c.opened_on} max={today} value={prisms} onChange={(e) => setPrisms(e.target.value)} />
       </label> : null}
       {c.kind === "complaint" || c.kind === "appeal" ? <label className="flex items-center gap-2"><input type="checkbox" checked={external} onChange={(e) => setExternal(e.target.checked)} />Student referred to the external appeal (Overseas Students Ombudsman)</label> : null}
       {/* // rule-policy: technical compliance-registers 2026-12-22 owner (COMPLIANCE-REGISTERS): display / design data; no configurable value. */}
-      <p className="text-xs text-foreground-500">A refusal or report gives the student 20 working days to appeal; Skyline works out the date.</p>
+      <p className="text-xs text-foreground-500">{c.kind === "data_breach" ? "A breach likely to cause serious harm must be reported to the OAIC and the people affected as soon as practicable; do not wait for the 30 days." : c.kind === "privacy_request" ? "A refusal needs written reasons and must tell the person they can complain to the OAIC." : "A refusal or report gives the student 20 working days to appeal; Skyline works out the date."}</p>
       {error ? <p role="alert" className="text-red-700">{error}</p> : null}
-      <button type="button" data-testid="case-decide-save" disabled={!outcome || !on} onClick={() => void save()} className="rounded-lg bg-primary-600 px-4 py-2 font-semibold text-white hover:bg-primary-700 disabled:opacity-50">Save decision</button>
+      <button type="button" data-testid="case-decide-save" disabled={!outcome || !on || missing} onClick={() => void save()} className="rounded-lg bg-primary-600 px-4 py-2 font-semibold text-white hover:bg-primary-700 disabled:opacity-50">Save decision</button>
     </div>
   </Drawer>;
 }

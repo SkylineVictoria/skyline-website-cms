@@ -5864,10 +5864,10 @@ test("COMPLIANCE-CHECK + ANNUAL-REPORTING-SYSTEM-CHECK: every obligation checked
   const cc = await import("../src/lib/complianceCheck.ts");
   const base = { today: "2026-12-22", year: 2026, provider: { legalName: "X", abn: "1", rto: "45989", cricos: "04114B" }, cricosCoursesMissing: [], peopleInControl: { active: 1, declaredThisYear: 1 },
     agenciesExpired: 0, commissionBanVerified: true, prismsOverdue: 0, certificatesOverdue: 0, under18Coe: 0, avetmissProblems: 0, deleteSwitchOn: false,
-    casesOverdue: { complaint: 0, appeal: 0, transfer_release: 0, intervention: 0, provider_notice: 0 }, qiSurveys: 1 };
+    casesOverdue: { complaint: 0, appeal: 0, transfer_release: 0, intervention: 0, provider_notice: 0, data_breach: 0, privacy_request: 0 }, qiSurveys: 1, ownPrivacyPolicy: true, policiesMissing: 0 };
   const ok = cc.complianceItems(base);
   assert.ok(ok.every((i) => i.go.startsWith("/admin")), "every item says where to go");
-  assert.ok(ok.filter((i) => i.state !== "todo").every((i) => i.state === "ok" || ["annual"].includes(i.id)));
+  assert.ok(ok.filter((i) => i.state !== "todo").every((i) => i.state === "ok" || ["annual", "overseas", "spam"].includes(i.id)));
   const bad = cc.complianceItems({ ...base, provider: { ...base.provider, abn: "" }, peopleInControl: { active: 0, declaredThisYear: 0 }, prismsOverdue: 2, commissionBanVerified: false, certificatesOverdue: 1 });
   for (const id of ["provider", "fit-proper", "prisms", "commission-ban", "certificates"]) assert.equal(bad.find((i) => i.id === id)?.state, "fix", id);
   const ar = await import("../src/lib/annualReports.ts");
@@ -6013,7 +6013,7 @@ test("COMPLIANCE-REGISTERS + QI-SURVEYS + REFUND-PROVIDER-DEFAULT-14D: National 
   const cc = await import("../src/lib/complianceCheck.ts");
   const base = { today: "2026-12-22", year: 2026, provider: { legalName: "X", abn: "1", rto: "45989", cricos: "04114B" }, cricosCoursesMissing: [], peopleInControl: { active: 1, declaredThisYear: 1 },
     agenciesExpired: 0, commissionBanVerified: true, prismsOverdue: 0, certificatesOverdue: 0, under18Coe: 0, avetmissProblems: 0, deleteSwitchOn: false,
-    casesOverdue: { complaint: 1, appeal: 0, transfer_release: 1, intervention: 1, provider_notice: 1 }, qiSurveys: 0 };
+    casesOverdue: { complaint: 1, appeal: 0, transfer_release: 1, intervention: 1, provider_notice: 1 }, qiSurveys: 0, ownPrivacyPolicy: true, policiesMissing: 0 };
   const items = cc.complianceItems(base);
   for (const id of ["complaints", "transfer", "intervention", "suspend-cancel"]) assert.equal(items.find((i) => i.id === id)?.state, "fix", id);
   assert.equal(items.find((i) => i.id === "qi-surveys")?.state, "watch");
@@ -6021,6 +6021,28 @@ test("COMPLIANCE-REGISTERS + QI-SURVEYS + REFUND-PROVIDER-DEFAULT-14D: National 
   assert.match(read("src/pages/survey/QiSurveyPage.tsx"), /qi_survey_submit/);
   assert.match(read("src/pages/admin/lms/AnnualReportInputs.tsx"), /data-testid="qi-learner-links"/);
   assert.match(read("src/pages/admin/lms/ComplianceRegistersPage.tsx"), /data-testid="case-decide"/);
+});
+
+test("PRIVACY-REGISTERS + PRIVACY-POLICY + FORM-DESTINATION: privacy policy, breach / request registers, forms never go to an outside service", async () => {
+  const mig = read("supabase/migrations/20261223000000_privacy_registers.sql");
+  assert.match(mig, /elsif new\.kind in \('data_breach', 'privacy_request'\) then new\.due_on := new\.opened_on \+ 30/);
+  assert.match(mig, /Enter the day the OAIC was notified/);
+  const pp = await import("../src/data/privacyPolicy.ts");
+  const text = JSON.stringify(pp.privacySections({ name: "SLIT", legal: "X PTY LTD", address: "1 King St", phone: "03 1", email: "p@example.com" }));
+  for (const need of ["computer programs", "United States", "Privacy Officer", "p@example.com", "www.oaic.gov.au", "NCVER", "data breach", "30 years"]) assert.ok(text.includes(need), need);
+  for (const f of ["src/pages/careers/apply/page.tsx", "src/pages/login/CompleteAgentProfile.tsx", "src/pages/login/EnrolWizard.tsx", "src/pages/login/CompleteStudentProfile.tsx", "src/pages/form/page.tsx", "src/pages/become-an-agent/page.tsx"])
+    assert.match(read(f), /\/privacy-policy|PRIVACY_PATH/, f);
+  for (const f of ["src/pages/form/page.tsx", "src/pages/become-an-agent/page.tsx"]) assert.doesNotMatch(read(f), /readdy\.ai\/api\/form/, f);
+  assert.match(read("src/router/config.tsx"), /path: "privacy-policy"/);
+  assert.doesNotMatch(read("src/data/pages.ts"), /first 6 months of your course/);
+  const cc = await import("../src/lib/complianceCheck.ts");
+  const base = { today: "2026-12-22", year: 2026, provider: { legalName: "X", abn: "1", rto: "45989", cricos: "04114B" }, cricosCoursesMissing: [], peopleInControl: { active: 1, declaredThisYear: 1 },
+    agenciesExpired: 0, commissionBanVerified: true, prismsOverdue: 0, certificatesOverdue: 0, under18Coe: 0, avetmissProblems: 0, deleteSwitchOn: false,
+    casesOverdue: { complaint: 0, appeal: 0, transfer_release: 0, intervention: 0, provider_notice: 0, data_breach: 1, privacy_request: 1 }, qiSurveys: 1, ownPrivacyPolicy: null, policiesMissing: 13 };
+  const state = (f: typeof base | object, id: string) => cc.complianceItems(f as never).find((i) => i.id === id)?.state;
+  for (const id of ["data-breach", "privacy-requests", "policies"]) assert.equal(state(base, id), "fix", id);
+  assert.equal(state(base, "privacy-policy"), "watch"); assert.equal(state({ ...base, ownPrivacyPolicy: true }, "privacy-policy"), "ok");
+  assert.equal(state({ ...base, policiesMissing: null }, "policies"), "watch"); assert.equal(state({ ...base, policiesMissing: 0 }, "policies"), "ok");
 });
 
 test("CERT-TEMPLATES: every design builds the certificate and record of results; outcomes print as C / CT / RPL-G; facts come from the record", async () => {

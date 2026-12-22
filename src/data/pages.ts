@@ -280,7 +280,7 @@ export const studentVisaPage: ContentPageData = {
         "Have enough money to cover tuition fees and living expenses while in Australia.",
         "Not work more than 48 hours during a fortnight (see below).",
         "Maintain valid Overseas Student Health Cover – OSHC (see below).",
-        "Not transfer between registered education providers within the first 6 months of your course commencement at SKYLINE INSTITUTE OF TECHNOLOGY – See Transfer of Provider Policy",
+        "Not transfer between registered education providers within the first 12 months of your principal course at SKYLINE INSTITUTE OF TECHNOLOGY (the first 6 months for a request made from 1 July 2027), unless an exception applies – See Transfer of Provider Policy",
       ],
     },
     {

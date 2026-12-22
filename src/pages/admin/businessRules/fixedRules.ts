@@ -11,6 +11,15 @@
 export type FixedRule = { topic: string; name: string; why: string; source: "law" | "system"; ref?: string; since?: string };
 
 export const FIXED_RULES: FixedRule[] = [
+  // PRIVACY-REGISTERS + PRIVACY-POLICY + FORM-DESTINATION (2026-12-22, compliance check of the general Australian laws)
+  // rule-policy: regulatory privacy-registers 2026-12-22 owner (PRIVACY-REGISTERS): plain-word entries for display; source https://www.oaic.gov.au/privacy/notifiable-data-breaches
+  { topic: "system", name: "A suspected data breach must be assessed within 30 calendar days", why: "Record it on Reports › Complaints and notices the day it is suspected. If it is likely to cause serious harm, report it to the OAIC and the people affected straight away; the OAIC date is needed to close it. If it is not notifiable, the reasons are kept.", source: "law", ref: "PRIVACY-REGISTERS", since: "2026-12-22" },
+  // rule-policy: regulatory privacy-registers 2026-12-22 owner (PRIVACY-REGISTERS): plain-word entries for display; source https://www.oaic.gov.au/privacy/australian-privacy-principles
+  { topic: "system", name: "A request to see or correct personal information is answered within 30 calendar days", why: "Record it on Reports › Complaints and notices. A refusal needs written reasons.", source: "law", ref: "PRIVACY-REGISTERS", since: "2026-12-22" },
+  // rule-policy: regulatory privacy-policy 2026-12-22 owner (PRIVACY-POLICY): plain-word entries for display; source https://www.oaic.gov.au/privacy/australian-privacy-principles
+  { topic: "website", name: "The website always shows a privacy policy, linked from the footer and every sign-up form", why: "A page published on Pages with the address /privacy-policy replaces the built-in text. It must say what is sent overseas and which decisions a computer program helps to make.", source: "law", ref: "PRIVACY-POLICY", since: "2026-12-22" },
+  // rule-policy: security form-destination 2026-12-22 owner (FORM-DESTINATION): plain-word entry for display
+  { topic: "website", name: "A website form sends answers only to an address an Admin has approved", why: "Without an approved address the form shows SLIT's email and phone instead. Agent applications are emailed to SLIT.", source: "system", ref: "FORM-DESTINATION", since: "2026-12-22" },
   // SHAREPOINT-BACKUP-SECRET (owner 2026-12-22)
   // rule-policy: security sharepoint-backup-secret 2026-12-22 owner (SHAREPOINT-BACKUP-SECRET): the backup app secret expiry date and its 30 and 7 day reminders; rules in fixedRules (SHAREPOINT-BACKUP-SECRET)
   { topic: "system", name: "Admins are emailed 30 days and 7 days before the backup app's secret expires", why: "Enter the expiry date on Settings › Backups each time SLIT adds a new secret; when the secret expires the backup stops until a new one is entered.", source: "system", ref: "SHAREPOINT-BACKUP-SECRET", since: "2026-12-22" },

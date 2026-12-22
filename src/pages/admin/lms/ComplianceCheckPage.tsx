@@ -59,11 +59,15 @@ export default function ComplianceCheckPage() {
       // rule-policy: regulatory compliance-check 2026-12-22 owner (COMPLIANCE-CHECK): under 18 = born less than 18 years before today; source https://www.asqa.gov.au/rtos/2025-standards-rtos and https://www.education.gov.au/esos-framework; no configurable value.
       const adult = `${year - 18}${today.slice(4)}`;
       const under18Coe = ids.length ? await count(supabase.from("enrollment_students").select("id", { count: "exact", head: true }).in("id", ids.slice(0, 300)).gt("date_of_birth", adult)) : 0;
-      const [{ data: open }, qiSurveys] = await Promise.all([
+      const [{ data: open }, qiSurveys, ownPolicy, missingPolicies] = await Promise.all([
         supabase.from("compliance_cases").select("kind,due_on").eq("status", "open").lt("due_on", today),
         count(supabase.from("qi_survey_invites").select("id", { count: "exact", head: true }).eq("report_year", year)),
+        // rule-policy: technical privacy-policy 2026-12-22 owner (PRIVACY-POLICY): the published policy page and the placeholder policy links; no configurable value.
+        supabase.from("cms_pages").select("id", { count: "exact", head: true }).eq("slug", "/privacy-policy").eq("status", "Published"),
+        // rule-policy: technical privacy-policy 2026-12-22 owner (PRIVACY-POLICY): published documents that open the placeholder page; no configurable value.
+        supabase.from("cms_documents").select("id", { count: "exact", head: true }).eq("status", "Published").ilike("url", "%under-maintenance%"),
       ]);
-      const casesOverdue = { complaint: 0, appeal: 0, transfer_release: 0, intervention: 0, provider_notice: 0 };
+      const casesOverdue = { complaint: 0, appeal: 0, transfer_release: 0, intervention: 0, provider_notice: 0, data_breach: 0, privacy_request: 0 };
       for (const r of (open ?? []) as Row[]) { const k = String(r.kind) as keyof typeof casesOverdue; if (k in casesOverdue) casesOverdue[k] += 1; }
       let avetmissProblems: number | null = null;
       try {
@@ -78,6 +82,8 @@ export default function ComplianceCheckPage() {
         agenciesExpired, commissionBanVerified: rule ? (rule as Row).verification_status === "verified" : null,
         prismsOverdue, certificatesOverdue, under18Coe, avetmissProblems,
         deleteSwitchOn: ruleDel.error ? null : Boolean(ruleDel.data), casesOverdue, qiSurveys,
+        // rule-policy: technical privacy-policy 2026-12-22 owner (PRIVACY-POLICY): link to or display of the privacy policy; no configurable value.
+        ownPrivacyPolicy: ownPolicy.error ? null : (ownPolicy.count ?? 0) > 0, policiesMissing: missingPolicies.error ? null : missingPolicies.count ?? 0,
       }).sort((a, b) => STATE_ORDER[a.state] - STATE_ORDER[b.state]));
     } catch (e) { setError(e instanceof Error ? e.message : "The check could not be run."); }
     finally { setBusy(false); }
@@ -89,7 +95,7 @@ export default function ComplianceCheckPage() {
     <header className="flex flex-wrap items-end justify-between gap-2">
       <div>
         <h1 className="font-heading text-2xl font-bold text-foreground-950">Compliance check</h1>
-        <p className="text-sm text-foreground-500">Every RTO and CRICOS obligation Skyline can see, checked from its records. Fix the red ones first; each has a button to the right screen.</p>
+        <p className="text-sm text-foreground-500">Every RTO, CRICOS, privacy and messaging obligation Skyline can see, checked from its records. Fix the red ones first; each has a button to the right screen.</p>
       </div>
       <button type="button" disabled={busy} onClick={() => void check()} className="rounded-lg border border-background-300 bg-white px-4 py-2 text-sm font-semibold text-foreground-800 hover:bg-background-100 disabled:opacity-50"><i className="ri-refresh-line mr-1" />{busy ? "Checking…" : "Check again"}</button>
     </header>

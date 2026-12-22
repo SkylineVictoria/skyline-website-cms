@@ -12,9 +12,11 @@ export interface MeetingType {
   buffer: number; minNoticeHours: number; maxDaysAhead: number; requiresLogin: boolean; active: boolean;
 }
 export interface BookingRow {
-  id: string; status: "confirmed" | "cancelled"; startsAt: string; endsAt: string; typeName: string; location: string; note: string; bookerName: string;
+  id: string; status: "pending" | "confirmed" | "cancelled"; startsAt: string; endsAt: string; typeName: string; location: string; note: string; bookerName: string;
   bookerEmail: string | null; bookerPhone: string | null; hostName: string; hostHandle: string; hostTimezone: string; typeSlug: string;
   cancelledBy: "host" | "booker" | null; cancelReason: string | null; side: "host" | "booker"; token?: string;
+  /** PUBLIC-FUNCTION-HARDENING: a guest booking waits for the emailed confirmation until then. */
+  confirmBy?: string;
 }
 export interface BookingMe {
   identity: BookingIdentity; origin: string;
@@ -46,7 +48,20 @@ export const freeSlots = (handle: string, type: string, token?: string) =>
   call<string[]>("booking_slots", { p_handle: handle, p_type: type, p_from: new Date().toISOString().slice(0, 10), p_days: 365, p_token: token ?? null });
 export const createBooking = (handle: string, type: string, start: string, who: { name: string; email: string; phone: string; note: string }) =>
   call<BookingRow>("booking_create", { p_handle: handle, p_type: type, p_start: start, p_name: who.name, p_email: who.email, p_phone: who.phone, p_note: who.note, p_timezone: viewerTimezone() });
-export const manageBooking = (token: string) => call<BookingRow>("booking_manage", { p_token: token }, "This booking link is not valid.");
+/** PUBLIC-FUNCTION-HARDENING (owner 2026-12-22): a guest (not signed in) books through the booking-guest function, which runs the human
+ *  check; the booking then waits for the guest to confirm it from the email (no link comes back here). */
+export async function createGuestBooking(handle: string, type: string, start: string, who: { name: string; email: string; phone: string; note: string }, captcha: string): Promise<BookingRow> {
+  const { data, error } = await supabase.functions.invoke("booking-guest", { body: { handle, type, start, ...who, timezone: viewerTimezone(), captcha } });
+  if (error) {
+    let text = "The booking could not be made. Please try again.";
+    const context = (error as { context?: unknown }).context;
+    if (context instanceof Response) { try { text = ((await context.clone().json()) as { error?: string }).error || text; } catch { /* keep */ } }
+    throw new Error(text);
+  }
+  return (data as { booking: BookingRow }).booking;
+}
+export const confirmBooking = (token: string) => call<BookingRow>("booking_confirm", { p_token: token }, "This booking link is not valid.");
+export const manageBooking = (token: string) => call<BookingRow>("booking_manage", { p_token: token }, "This booking link is no longer valid.");
 export const cancelBooking = (by: { token?: string; id?: string }, reason: string) => call<BookingRow>("booking_cancel", { p_token: by.token ?? null, p_id: by.id ?? null, p_reason: reason });
 export const rescheduleBooking = (by: { token?: string; id?: string }, start: string) => call<BookingRow>("booking_reschedule", { p_start: start, p_token: by.token ?? null, p_id: by.id ?? null });
 

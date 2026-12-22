@@ -2,11 +2,13 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import LoadingState from "@/components/ui/LoadingState";
 import { Badge, Button, Card, Field, TextArea } from "@/pages/admin/components/ui";
-import { cancelBooking, downloadIcs, formatWhen, manageBooking, rescheduleBooking, type BookingRow } from "@/lib/bookingApi";
+import { cancelBooking, confirmBooking, downloadIcs, formatWhen, manageBooking, rescheduleBooking, type BookingRow } from "@/lib/bookingApi";
 import BookingShell from "./BookingShell";
 import SlotPicker from "./SlotPicker";
 
-/** /booking#t=<token>: the link in the confirmation email. The person who booked can see, move or cancel the booking without a login. */
+/** /booking#t=<token>: the link in the confirmation email. The person who booked can see, move or cancel the booking without a login.
+ *  PUBLIC-FUNCTION-HARDENING (owner 2026-12-22): a guest's booking is confirmed here first (Confirm my booking); the link stops working when
+ *  the booking is cancelled or 30 days after the meeting. */
 export default function ManageBookingPage() {
   const [token] = useState(() => new URLSearchParams(window.location.hash.replace(/^#/, "")).get("t") ?? "");
   const [booking, setBooking] = useState<BookingRow | null | undefined>(undefined);
@@ -19,8 +21,9 @@ export default function ManageBookingPage() {
   useEffect(() => { manageBooking(token).then(setBooking).catch(() => setBooking(null)); }, [token]);
 
   if (booking === undefined) return <BookingShell><LoadingState variant="spinner" label="Loading your booking" /></BookingShell>;
-  if (!booking) return <BookingShell><Card className="p-6"><h1 className="font-heading text-lg font-bold">This booking link is not valid</h1><p className="mt-2 text-sm text-foreground-600">Open the link from your confirmation email again.</p></Card></BookingShell>;
+  if (!booking) return <BookingShell><Card className="p-6"><h1 className="font-heading text-lg font-bold">This booking link is no longer valid</h1><p className="mt-2 text-sm text-foreground-600">Links stop working when a booking is cancelled, when it was not confirmed in time, or 30 days after the meeting.</p></Card></BookingShell>;
   const upcoming = booking.status === "confirmed" && new Date(booking.startsAt).getTime() > Date.now();
+  const pending = booking.status === "pending";
   const run = async (work: () => Promise<BookingRow>, message: string) => {
     setBusy(true); setError("");
     try { setBooking(await work()); setMode("view"); setSlot(""); setNotice(message); }
@@ -33,7 +36,7 @@ export default function ManageBookingPage() {
       <Card className="p-6">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <h1 className="font-heading text-xl font-bold text-foreground-950">{booking.typeName} with {booking.hostName}</h1>
-          <Badge tone={booking.status === "cancelled" ? "muted" : upcoming ? "success" : "muted"}>{booking.status === "cancelled" ? "Cancelled" : upcoming ? "Confirmed" : "Past"}</Badge>
+          <Badge tone={pending ? "warn" : booking.status === "cancelled" ? "muted" : upcoming ? "success" : "muted"}>{pending ? "Waiting for you to confirm" : booking.status === "cancelled" ? "Cancelled" : upcoming ? "Confirmed" : "Past"}</Badge>
         </div>
         <p className="mt-3 text-sm text-foreground-800"><b>When:</b> {formatWhen(booking.startsAt)}</p>
         <p className="mt-1 text-sm text-foreground-800"><b>Where:</b> {booking.location}</p>
@@ -41,6 +44,12 @@ export default function ManageBookingPage() {
         {notice ? <p role="status" className="mt-3 rounded-md bg-green-50 px-3 py-2 text-sm text-green-800">{notice}</p> : null}
         {error ? <p role="alert" className="mt-3 text-sm font-medium text-red-700">{error}</p> : null}
 
+        {pending ? (
+          <div className="mt-4 flex flex-wrap gap-2" data-testid="booking-confirm">
+            <Button disabled={busy} onClick={() => void run(() => confirmBooking(token), "Your booking is confirmed. A confirmation was emailed.")}>{busy ? "Confirming…" : "Confirm my booking"}</Button>
+            <Button variant="ghost" disabled={busy} onClick={() => void run(() => cancelBooking({ token }, ""), "The time was released.")}>I did not ask for this</Button>
+          </div>
+        ) : null}
         {upcoming && mode === "view" ? (
           <div className="mt-4 flex flex-wrap gap-2">
             <Button variant="outline" icon="ri-calendar-line" onClick={() => downloadIcs(booking)}>Add to calendar</Button>
@@ -67,7 +76,7 @@ export default function ManageBookingPage() {
             </div>
           </div>
         ) : null}
-        {!upcoming ? <p className="mt-4 text-sm"><Link to={`/book/${booking.hostHandle}`} className="font-semibold text-primary-700 underline">Book another time with {booking.hostName}</Link></p> : null}
+        {!upcoming && !pending ? <p className="mt-4 text-sm"><Link to={`/book/${booking.hostHandle}`} className="font-semibold text-primary-700 underline">Book another time with {booking.hostName}</Link></p> : null}
       </Card>
     </BookingShell>
   );

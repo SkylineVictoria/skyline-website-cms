@@ -44,11 +44,11 @@ export default function AnnualReportInputs({ year, report, name, input, ctx, onC
   // rule-policy: technical invoice-read 2026-12-22 owner (INVOICE-READ): display / reading format; no configurable value.
   useEffect(() => { if (report === "adc") void adminListStaff(["active"], "", 500).then((r) => setStaff(r.rows.map((x) => ({ name: x.name, jobTitle: x.jobTitle ?? "" })))).catch(() => setStaff([])); }, [report]);
   // QI-SURVEYS: survey links for the year's learners and employers; the QI answers come from the replies.
-  type Invite = SurveyInvite & { token: string; student_id: string | null; employer_name: string | null };
+  type Invite = SurveyInvite & { student_id: string | null; employer_name: string | null };
   const [invites, setInvites] = useState<Invite[]>([]);
   const [employer, setEmployer] = useState("");
   const [copied, setCopied] = useState("");
-  const loadInvites = useCallback(() => { void supabase.from("qi_survey_invites").select("kind,answered_at,answers,token,student_id,employer_name").eq("report_year", year).then(({ data: rows }) => setInvites((rows ?? []) as Invite[])); }, [year]);
+  const loadInvites = useCallback(() => { void supabase.from("qi_survey_invites").select("kind,answered_at,answers,student_id,employer_name").eq("report_year", year).then(({ data: rows }) => setInvites((rows ?? []) as Invite[])); }, [year]);
   useEffect(() => { if (report === "qi") loadInvites(); }, [report, loadInvites]);
   const learnerLinks = async () => {
     const have = new Set(invites.filter((i) => i.kind === "learner").map((i) => i.student_id));
@@ -61,8 +61,11 @@ export default function AnnualReportInputs({ year, report, name, input, ctx, onC
     const { error: e } = await supabase.from("qi_survey_invites").insert({ report_year: year, kind: "employer", employer_name: employer.trim() });
     if (e) setError(e.message); else { setEmployer(""); loadInvites(); }
   };
+  // PUBLIC-FUNCTION-HARDENING (owner 2026-12-22): links are not stored; the database makes the same link again for an Admin.
   const copyLinks = async (kind: "learner" | "employer") => {
-    const text = invites.filter((i) => i.kind === kind && !i.answered_at).map((i) => `${i.employer_name ?? ""}${i.employer_name ? ": " : ""}${window.location.origin}/survey/${i.token}`).join("\n");
+    const { data: rows, error: e } = await supabase.rpc("qi_survey_links", { p_year: year, p_kind: kind });
+    if (e) { setError(e.message); return; }
+    const text = ((rows ?? []) as { employerName: string | null; token: string }[]).map((i) => `${i.employerName ?? ""}${i.employerName ? ": " : ""}${window.location.origin}/survey/${i.token}`).join("\n");
     await navigator.clipboard.writeText(text); setCopied(kind);
   };
   const [reading, setReading] = useState("");

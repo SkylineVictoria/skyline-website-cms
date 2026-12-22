@@ -15356,5 +15356,22 @@
       "f6a4062f7532949e4bbb376d5e12c65af19a6e4e0c3907e0ba42c916ae0752a0",
       "fa565f0c9ca1296b8295025c33f80c700c6500d094ecb3cee4e578210e65468b"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "public-function-hardening-screens-2026-12-22",
+    "reason": "PUBLIC-FUNCTION-HARDENING (owner 2026-12-22): display and labels of the guest booking check and confirmation, the booking link page, the certificate check by number and the survey links; the database decides every value (fixedRules.ts PUBLIC-FUNCTION-HARDENING).",
+    "fingerprints": [
+      "3e2249399bdb5bbc21b0d16a7dc2474703c32702d96a58f363d89faca0b26c50",
+      "4b5da7d96287314792b758468fd82d56489a957cc369a83921eed790f1d5c51f",
+      "59af50194d91d5f84925c73a4d1144fa424ce128ac30e5bd10cb270e9b8ce034",
+      "65636a1753a0b42e5befd1863d1ad1bd18e361b51dc26598cbbf239c2d6f65b5",
+      "8d89f91644c200a96ecbec38a098ce2bdd327d0f951bd84dfb6db970372c461b",
+      "bed67650cbbd53c1b4d58fd8baf19093c24c7f6e8866b4e62216ac15ffadffdc",
+      "d5bb784b394ef1c13385c6317e2a8620a2f6ce0217b15e5baa908a1601a318e1",
+      "dbdaeccd672ff820d1a3559eb2d9d19bd608a18724058966e735f4d79db50cac",
+      "e63a1836cd16e0754137c7cc44734daa718725577654d6624d5885797431e546",
+      "f19c3c7f1093c24eb4f68c246952e3a3b8fb1cb9829443aadfa3737fe7fb7dfe"
+    ]
   }
 ]

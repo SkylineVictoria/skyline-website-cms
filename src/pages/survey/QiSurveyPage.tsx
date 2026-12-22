@@ -12,7 +12,7 @@ const COMMENT_MAX = 1000;
 
 export default function QiSurveyPage() {
   const { token = "" } = useParams();
-  const [info, setInfo] = useState<{ kind: SurveyKind; year: number; answered: boolean; provider: string } | null | undefined>(undefined);
+  const [info, setInfo] = useState<{ kind: SurveyKind; year: number; answered: boolean; provider: string; closed?: boolean } | null | undefined>(undefined);
   const [answers, setAnswers] = useState<Record<string, number>>({});
   const [best, setBest] = useState("");
   const [improve, setImprove] = useState("");
@@ -23,6 +23,8 @@ export default function QiSurveyPage() {
 
   if (info === undefined) return <main className="mx-auto max-w-2xl p-6 text-sm text-foreground-500">Loading…</main>;
   if (!info) return <main className="mx-auto max-w-2xl p-6"><p className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">This survey link is not valid.</p></main>;
+  // PUBLIC-FUNCTION-HARDENING (owner 2026-12-22): a link works until the survey closes (30 June of the next year).
+  if (info.closed && !info.answered && !done) return <main className="mx-auto max-w-2xl p-6"><p className="rounded-lg border border-background-300 bg-background-50 p-4 text-sm text-foreground-700" data-testid="qi-survey-closed">This survey has closed. Thank you.</p></main>;
   if (info.answered || done) return <main className="mx-auto max-w-2xl p-6"><p className="rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800" data-testid="qi-survey-done">Thank you. Your answers have been received.</p></main>;
   const qs = QUESTIONS[info.kind];
   const missing = qs.filter((q) => !answers[q.key]).length;

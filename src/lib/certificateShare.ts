@@ -19,8 +19,10 @@ export type MyCertificate = Completion & { hasOfficialCopy: boolean };
 export interface MyCertificates { maxDays: number; certificates: MyCertificate[]; shares: CertificateShare[] }
 export interface SharedDocument { kind: "certificate" | "statement"; certificateNo: string; holder: string; courseCode: string; courseName: string; issuedAt: string; verifyCode: string; revoked: boolean; available: boolean }
 export interface VerifyResult {
-  status: "valid" | "revoked"; kind: "certificate" | "statement"; certificateNo: string; verifyCode: string; holder: string;
-  courseCode: string; courseName: string; issuedAt: string; unitCount: number; revokedAt: string | null; issuer: string; rto: string | null; latestCopy?: boolean;
+  status: "valid" | "revoked"; kind: "certificate" | "statement"; certificateNo: string; verifyCode?: string; holder?: string;
+  courseCode?: string; courseName?: string; issuedAt?: string; unitCount?: number; revokedAt: string | null; issuer: string; rto: string | null; latestCopy?: boolean;
+  /** PUBLIC-FUNCTION-HARDENING: found by number: only valid or revoked, the number and the issuer. */
+  limited?: boolean;
 }
 
 export const kindName = (kind: "certificate" | "statement") => (kind === "certificate" ? "Certificate" : "Statement of Attainment");

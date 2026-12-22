@@ -2,10 +2,11 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import LoadingState from "@/components/ui/LoadingState";
 import { Button, Card, Field, TextArea, TextInput } from "@/pages/admin/components/ui";
-import { createBooking, downloadIcs, formatWhen, publicHost, type BookingRow, type PublicHost } from "@/lib/bookingApi";
+import { createBooking, createGuestBooking, downloadIcs, formatWhen, publicHost, type BookingRow, type PublicHost } from "@/lib/bookingApi";
 import BookingShell from "./BookingShell";
 import SlotPicker from "./SlotPicker";
 import { PhoneInput } from "@/components/feature/applicationInputs";
+import StaffCaptcha from "@/components/feature/StaffCaptcha";
 
 /** /book/<handle> and /book/<handle>/<meeting type>: pick a meeting type, a free time, enter your details. No login needed unless the type asks for one. */
 export default function PublicBookingPage() {
@@ -18,6 +19,9 @@ export default function PublicBookingPage() {
   const [error, setError] = useState("");
   const [reload, setReload] = useState(0);
   const [done, setDone] = useState<BookingRow | null>(null);
+  // PUBLIC-FUNCTION-HARDENING (owner 2026-12-22): a guest passes the human check and then confirms the booking from the email.
+  const [captcha, setCaptcha] = useState("");
+  const [captchaKey, setCaptchaKey] = useState(0);
 
   useEffect(() => {
     setHost(undefined);
@@ -34,10 +38,25 @@ export default function PublicBookingPage() {
     e.preventDefault();
     if (!chosen || !slot) return;
     setBusy(true); setError("");
-    try { setDone(await createBooking(host.handle, chosen.slug, slot, form)); }
-    catch (err) { setError(err instanceof Error ? err.message : "The booking could not be made."); setSlot(""); setReload((n) => n + 1); }
+    try { setDone(host.viewer ? await createBooking(host.handle, chosen.slug, slot, form) : await createGuestBooking(host.handle, chosen.slug, slot, form, captcha)); }
+    catch (err) { setError(err instanceof Error ? err.message : "The booking could not be made."); setSlot(""); setReload((n) => n + 1); setCaptcha(""); setCaptchaKey((n) => n + 1); }
     finally { setBusy(false); }
   };
+
+  if (done?.status === "pending") {
+    return (
+      <BookingShell>
+        <Card className="p-6">
+          <div data-testid="booking-pending">
+            <p className="text-sm font-semibold text-amber-800"><i className="ri-mail-send-line mr-1" aria-hidden="true" />Check your email to confirm</p>
+            <h1 className="mt-1 font-heading text-xl font-bold text-foreground-950">{done.typeName} with {done.hostName}</h1>
+            <p className="mt-3 text-sm text-foreground-800"><b>When:</b> {formatWhen(done.startsAt)}</p>
+            <p className="mt-3 text-sm text-foreground-700">We emailed you a link. Open it within 30 minutes to confirm the booking; the time is held for you until then. {done.hostName} hears of it once you confirm.</p>
+          </div>
+        </Card>
+      </BookingShell>
+    );
+  }
 
   if (done) {
     return (
@@ -106,7 +125,8 @@ export default function PublicBookingPage() {
                     </Field>
                     <Field label="Phone"><PhoneInput id="booking-phone" name="booking_phone" value={form.phone} onChange={(v) => setForm((f) => ({ ...f, phone: v }))} /></Field>
                     <Field label="Anything to share before the meeting?"><TextArea rows={3} maxLength={1000} value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} /></Field>
-                    <Button type="submit" disabled={busy}>{busy ? "Booking…" : "Confirm booking"}</Button>
+                    {host.viewer ? null : <StaffCaptcha onToken={setCaptcha} resetKey={captchaKey} />}
+                    <Button type="submit" disabled={busy || (!host.viewer && !captcha)} title={!host.viewer && !captcha ? "Complete the check that you are not a robot." : undefined}>{busy ? "Booking…" : host.viewer ? "Confirm booking" : "Book"}</Button>
                   </form>
                 ) : null}
               </>

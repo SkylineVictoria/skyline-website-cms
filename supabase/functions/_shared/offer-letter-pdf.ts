@@ -2,7 +2,7 @@
 // the same Noto Sans text, letterhead header, primary colour, margins and "Page x of y" footer as the submitted application PDF). Runtime-neutral
 // (Deno Edge Function and the offline tests run the same code; pdf-lib comes from the function's import map or node_modules). Real, selectable
 // text; the signature page is added to this file later by stampSignedOffer.
-import { fitsStandardFont, PdfWriter, type Para, type Span } from "./notification/pdf-layout.ts";
+import { fitsStandardFont, PdfWriter, type Para, type SignBox, type SignPanel, type Span } from "./notification/pdf-layout.ts";
 import { formatDateOnly, resolvePrimary } from "./notification/submission-pdf.ts";
 import { templateBlocks, type TemplateBlock } from "./hr-template.ts";
 import { DEFAULT_INSTITUTION, type Letterhead } from "./letterhead.ts";
@@ -59,7 +59,9 @@ const CLOSING = /^(yours sincerely|yours faithfully|yours truly|kind regards|war
 
 export async function buildLetterPdf(input: { title: string; html: string; footer?: string; letterhead?: Letterhead | null; date?: string | null; kind?: string;
   /** The signatory's saved signature (PNG), drawn under the closing line with the date the letter was issued. */
-  signature?: Uint8Array | null }): Promise<{ bytes: Uint8Array; pages: number }> {
+  signature?: Uint8Array | null;
+  /** SIGN-INSIDE-CONTRACT: an Initials box on every page and a signing panel at the end, for the person to fill in when they sign. */
+  signBoxes?: { heading: string; note: string } | null }): Promise<{ bytes: Uint8Array; pages: number }> {
   const blocks = templateBlocks(input.html);
   if (!blocks.some((b) => b.runs.length > 0)) throw new Error("The letter is empty.");
   const institution = input.letterhead?.institution?.trim() || input.footer?.trim() || DEFAULT_INSTITUTION;
@@ -89,9 +91,28 @@ export async function buildLetterPdf(input: { title: string; html: string; foote
     }
   }
   flush();
+  const panel = input.signBoxes ? writer.signPanel(input.signBoxes.heading, input.signBoxes.note) : null;
   if (writer.pageCount > MAX_LETTER_PAGES || writer.truncated) throw new Error(`The letter is longer than ${MAX_LETTER_PAGES} pages.`);
-  writer.footers(institution, input.title);
+  const initials = writer.footers(institution, input.title, { initials: !!input.signBoxes });
+  if (input.signBoxes) writeSignLayout(writer.pdf, { initials, sign: panel });
   return { bytes: await writer.save(), pages: writer.pageCount };
 }
 
 export { letterFileName } from "./offer-rules.ts";
+
+/** SIGN-INSIDE-CONTRACT: where the signer's initials (each page) and signature (the panel) go, kept in the PDF's keywords. */
+export interface SignLayout { initials: SignBox[]; sign: SignPanel | null }
+const SIGN_KEY = "skyline-sign=";
+export function writeSignLayout(pdf: { setKeywords(k: string[]): void }, layout: SignLayout): void {
+  const r = (n: number) => Math.round(n * 100) / 100;
+  const box = (b: SignBox) => ({ page: b.page, x: r(b.x), y: r(b.y), w: r(b.w), h: r(b.h) });
+  pdf.setKeywords([SIGN_KEY + JSON.stringify({ initials: layout.initials.map(box), sign: layout.sign ? { ...box(layout.sign), nameX: r(layout.sign.nameX), nameY: r(layout.sign.nameY), dateX: r(layout.sign.dateX), dateY: r(layout.sign.dateY) } : null })]);
+}
+export function readSignLayout(keywords: string | undefined | null): SignLayout | null {
+  const at = (keywords ?? "").indexOf(SIGN_KEY);
+  if (at < 0) return null;
+  try {
+    const parsed = JSON.parse((keywords ?? "").slice(at + SIGN_KEY.length).trim()) as SignLayout;
+    return Array.isArray(parsed.initials) ? parsed : null;
+  } catch { return null; }
+}

@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { Badge, Button, Card, Field, TextInput } from "@/pages/admin/components/ui";
 import SubjectSigningPanel from "@/pages/admin/components/signing/SubjectSigningPanel";
-import { adminRemoveStaffSigned, adminUploadStaffSigned, staffSignedUrl, type StaffSigning } from "@/lib/staffApi";
+import { adminRemoveStaffSigned, adminUploadStaffSigned, staffSignedUrl, type StaffOffer, type StaffSigning } from "@/lib/staffApi";
 
 const ACCEPT = ".pdf,.png,.jpg,.jpeg,.doc,.docx";
 
@@ -9,11 +9,14 @@ const ACCEPT = ".pdf,.png,.jpg,.jpeg,.doc,.docx";
  * STAFF-SIGN: documents the person must sign before they are activated. Send them through Skyline Sign (the panel below), or
  * upload copies signed on paper. Activation is offered once something is signed and nothing sent for signature is waiting.
  */
-export default function StaffSignedDocuments({ profileId, name, signing, onChanged }: {
+export default function StaffSignedDocuments({ profileId, name, signing, onChanged, esigned = [], onView }: {
   profileId: string;
   name: string;
   signing: StaffSigning | null;
   onChanged: () => Promise<unknown>;
+  /** STAFF-SIGNED-OFFER-SHOWN (owner 2026-12-22): the offer / contract the person signed online, listed with the paper copies. */
+  esigned?: StaffOffer[];
+  onView?: (o: StaffOffer) => void;
 }) {
   const [title, setTitle] = useState("Employment contract");
   const [busy, setBusy] = useState(false);
@@ -56,6 +59,19 @@ export default function StaffSignedDocuments({ profileId, name, signing, onChang
           <Button variant="outline" icon="ri-upload-2-line" disabled={busy || !title.trim()} onClick={() => file.current?.click()}>{busy ? "Uploading…" : "Upload signed copy"}</Button>
           <input ref={file} type="file" accept={ACCEPT} className="hidden" aria-label="Signed document file" onChange={(e) => void upload(e.target.files?.[0])} />
         </div>
+        {esigned.length ? (
+          <ul className="mt-3 divide-y divide-background-200 text-sm" data-testid="staff-esigned-offers">
+            {esigned.map((o) => (
+              <li key={o.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                <button type="button" className="text-left font-medium text-primary-700 hover:underline" onClick={() => onView?.(o)}>
+                  <i className="ri-quill-pen-line mr-1" aria-hidden="true" />{o.filename.replace(/\.pdf$/i, "")}
+                </button>
+                <span className="flex items-center gap-2 text-xs text-foreground-500"><Badge tone="success">Signed online</Badge>
+                  {o.signerName ? `by ${o.signerName} ` : ""}on {new Date(o.signedAt!).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" })}</span>
+              </li>
+            ))}
+          </ul>
+        ) : null}
         {signing && signing.uploads.length ? (
           <ul className="mt-3 divide-y divide-background-200 text-sm">
             {signing.uploads.map((u) => (
@@ -70,7 +86,7 @@ export default function StaffSignedDocuments({ profileId, name, signing, onChang
               </li>
             ))}
           </ul>
-        ) : signing ? <p className="mt-3 text-sm text-foreground-600">No signed copy uploaded.</p> : null}
+        ) : signing && !esigned.length ? <p className="mt-3 text-sm text-foreground-600">No signed copy uploaded.</p> : null}
       </Card>
       <SubjectSigningPanel type="employee" id={profileId} name={name} />
     </div>

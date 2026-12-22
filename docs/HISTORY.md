@@ -5,6 +5,11 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 
+## 2026-12-22 STAFF-SIGNED-OFFER-SHOWN (frontend)
+- Owner (screenshot, Mashhood Rasul): "I still don't see uploaded sign contract". The trainer had signed "Trainer Offer and Contract" online on 21 Dec (hr.staff_offers.signed_path), but the onboarding drawer's Signed documents card listed only paper uploads ("No signed copy uploaded."). The card now lists the offer / contract signed online (Signed online, by whom, date) and opens the signed PDF; "No signed copy uploaded." shows only when neither exists.
+- Checks: type-check, lint, build, business rules PASS. Browser e2e NOT RUN.
+- rules-register: none display only (lists a document already signed)
+
 ## 2026-12-21 TRAINER-BILLABLE-SPLIT (migration 20261222080000)
 - Owner spec: billable / non-billable trainer hours move from the batch to the trainer, plus a weekly sign-off. Each week (Mon-Sun) the trainer's classes in order (date, start) count up to the trainer's billable hours as billable, the rest non-billable; a crossing class is split; no limits = all billable; same trainer, date and times count once. One shared split (public.trainer_class_split / trainer_week_split, modes booked / delivered) feeds trainer_week_booked (the cap, Resources › Trainers) and Hours delivered.
 - Removed: intake_batches.billable, batch_billable_get / _set, the batch Billable switch (no hosted batch was non-billable). Hours delivered (hr_trainer_hours / _detail / hr.trainer_hours_row, hr_my_hours): billable / non-billable / total by whole weeks, classes tagged billable / non-billable / split / joined; punches, days worked, leave and their flags removed.

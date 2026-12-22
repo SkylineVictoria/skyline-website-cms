@@ -511,7 +511,9 @@ function StaffOnboardingDetailScreen() {
           </ul>
         </Card>
       {["documents_submitted", "offer_sent", "offer_signed"].includes(profile.status) ? (
-        <StaffSignedDocuments profileId={profile.id} name={name} signing={signing} onChanged={load} />
+        <StaffSignedDocuments profileId={profile.id} name={name} signing={signing} onChanged={load}
+          esigned={detail.offers.filter((o) => o.signedAt && o.signedPath && !o.withdrawnAt)}
+          onView={(o) => void view(`Signed offer: ${o.filename}`, o.signedPath!, "application/pdf")} />
       ) : null}
       </>) : null}
 

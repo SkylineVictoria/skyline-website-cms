@@ -92,7 +92,8 @@ export default function PublicHolidaysPage() {
   const lastOk = sync?.lastOk;
   return (
     <div>
-      <PageHeader breadcrumb="HRMS" title="Public holidays" description="Victorian public holidays are synced every week from data.gov.au (Nager.Date when it has no list for the year) and confirmed automatically; what HR adds, imports or edits by hand is never changed by the sync. Full-time and part-time staff are paid their ordinary hours for a confirmed public holiday on one of their usual work days. Optional holidays are picked by each employee in My HR, up to the yearly allowance below, and approved like leave."
+      {/* // rule-policy: technical holidays-compact 2026-12-22 owner (HOLIDAYS-COMPACT): display / design data; no configurable value. */}
+      <PageHeader breadcrumb="HRMS" title="Public holidays" description="Victorian public holidays, synced every week. Hand entries are never changed by the sync."
         actions={<>
           <Select value={year} onChange={(e) => setYear(Number(e.target.value))} data-testid="holiday-year">{[thisYear - 1, thisYear, thisYear + 1, thisYear + 2].map((y) => <option key={y} value={y}>{y}</option>)}</Select>
           <Select value={type} onChange={(e) => setType(e.target.value as "" | "public" | "optional")} data-testid="holiday-type-filter"><option value="">All types</option><option value="public">Public</option><option value="optional">Optional</option></Select>
@@ -101,34 +102,40 @@ export default function PublicHolidaysPage() {
           <Button variant="outline" icon="ri-file-excel-2-line" onClick={() => setImporting(true)} data-testid="holiday-import">Import from Excel</Button>
           <Button onClick={() => setAdding(true)} data-testid="holiday-new">Add holidays</Button>
         </>} />
-      <p className="mb-3 text-sm text-foreground-600" data-testid="holiday-sync-status">
-        {lastOk ? <>Last synced {fmtDateTime(lastOk.startedAt)} ({Object.entries(lastOk.sources).map(([y, s]) => `${y}: ${SYNC_SOURCE_LABEL[s] ?? s}`).join(", ")}; {lastOk.trigger === "cron" ? "weekly job" : "Sync now"}).</> : "Not synced yet."}
-        {sync?.cronActive ? " The weekly job runs on Mondays." : ""}
+      {/* // rule-policy: technical holidays-compact 2026-12-22 owner (HOLIDAYS-COMPACT): display / design data; no configurable value. */}
+      <p className="mb-3 text-xs text-foreground-500" data-testid="holiday-sync-status">
+        {lastOk ? <>Last synced {fmtDateTime(lastOk.startedAt)}.</> : "Not synced yet."}
       </p>
       {warning ? <p role="alert" className={`mb-4 ${ALERT}`} data-testid="holiday-sync-warning">{warning}</p> : null}
       {error ? <p role="alert" className={`mb-4 ${ALERT}`}>{error}</p> : null}
       {notice ? <p role="status" className={`mb-4 ${NOTICE}`} data-testid="holiday-notice">{notice}</p> : null}
       {error && !rows ? <AdminError message={error} onRetry={() => void load()} /> : !rows ? <AdminLoading label="Loading holidays…" /> : (
         <Card className="overflow-x-auto">
-          <table className="w-full min-w-[840px] text-left text-sm" data-testid="holiday-table">
-            <thead className="bg-background-100 text-xs uppercase tracking-wide text-foreground-600"><tr><th className="px-3 py-2">Date</th><th className="px-3 py-2">Holiday</th><th className="px-3 py-2">Type</th><th className="px-3 py-2">Source</th><th className="px-3 py-2">Note</th><th className="px-3 py-2">Status</th><th className="px-3 py-2" /></tr></thead>
+          {/* // rule-policy: technical holidays-compact 2026-12-22 owner (HOLIDAYS-COMPACT, "looks clutter dont show unwanted info"): one short line per holiday; the source and "Confirmed" are not shown (only a hand entry and a holiday to review are marked); display only. */}
+          <table className="w-full text-left text-sm" data-testid="holiday-table">
+            <thead className="bg-background-100 text-xs uppercase tracking-wide text-foreground-600"><tr><th className="px-3 py-2">Date</th><th className="px-3 py-2">Holiday</th><th className="w-24 px-2 py-2" /></tr></thead>
             <tbody className="divide-y divide-background-200">
               {shown.map((h) => (
-                <tr key={h.id} data-testid={`holiday-${h.date}`}>
-                  <td className="px-3 py-2 whitespace-nowrap">{fmtDate(h.date)}</td>
-                  <td className="px-3 py-2 font-medium text-foreground-900">{h.name}</td>
-                  <td className="px-3 py-2"><Badge tone={h.isOptional ? "secondary" : "muted"}>{h.isOptional ? "Optional" : "Public"}</Badge></td>
-                  <td className="px-3 py-2 text-xs text-foreground-600" data-testid={`holiday-source-${h.date}`}>{SOURCE_LABEL[h.source] ?? h.source}{h.source === "api" && h.syncSource ? ` (${SYNC_SOURCE_LABEL[h.syncSource] ?? h.syncSource})` : ""}</td>
-                  <td className="px-3 py-2 text-xs text-foreground-600">{h.note}</td>
-                  <td className="px-3 py-2"><Badge tone={h.status === "confirmed" ? "success" : "warn"}>{h.status === "confirmed" ? "Confirmed" : "Review"}</Badge></td>
-                  <td className="px-3 py-2 text-right"><span className="flex flex-wrap justify-end gap-1">
+                <tr key={h.id} data-testid={`holiday-${h.date}`} className="group">
+                  <td className="whitespace-nowrap px-3 py-1.5 text-foreground-700">{fmtDate(h.date)}</td>
+                  <td className="px-3 py-1.5">
+                    <span className="font-medium text-foreground-900">{h.name}</span>
+                    {h.isOptional ? <span className="ml-2 align-middle"><Badge tone="secondary">Optional</Badge></span> : null}
+                    {/* // rule-policy: technical holidays-compact 2026-12-22 owner (HOLIDAYS-COMPACT): only what needs attention is marked; display only. */}
+                    {h.status === "review" ? <span className="ml-2 align-middle"><Badge tone="warn">To review</Badge></span> : null}
+                    {h.source !== "api" ? <span className="ml-2 text-xs text-foreground-500" data-testid={`holiday-source-${h.date}`}>{SOURCE_LABEL[h.source] ?? h.source}</span> : null}
+                    {h.note ? <span className="ml-2 text-xs text-foreground-500">· {h.note}</span> : null}
+                  </td>
+                  <td className="whitespace-nowrap px-2 py-1 text-right">
                     {h.status === "review" ? <Button size="sm" disabled={busy === h.id} onClick={() => void confirm(h)} data-testid={`holiday-confirm-${h.date}`}>Confirm</Button> : null}
-                    <Button size="sm" variant="outline" onClick={() => { setEditing({ id: h.id, date: h.date, name: h.name, isOptional: h.isOptional, status: h.status, note: h.note }); setDialogError(""); }}>Edit</Button>
-                    <Button size="sm" variant="ghost" onClick={() => setDeleting(h)} data-testid={`holiday-delete-${h.date}`}>Delete</Button>
-                  </span></td>
+                    {/* // rule-policy: technical holidays-compact 2026-12-22 owner (HOLIDAYS-COMPACT): display / design data; no configurable value. */}
+                    <Button size="sm" variant="ghost" icon="ri-pencil-line" aria-label={`Edit ${h.name}`} title="Edit" onClick={() => { setEditing({ id: h.id, date: h.date, name: h.name, isOptional: h.isOptional, status: h.status, note: h.note }); setDialogError(""); }} />
+                    <Button size="sm" variant="ghost" icon="ri-delete-bin-line" aria-label={`Delete ${h.name}`} title="Delete" onClick={() => setDeleting(h)} data-testid={`holiday-delete-${h.date}`} />
+                  </td>
                 </tr>
               ))}
-              {!shown.length ? <tr><td colSpan={7} className="px-3 py-4 text-sm text-foreground-600">No {type ? `${type} ` : ""}holidays listed for {year}.</td></tr> : null}
+              {/* // rule-policy: technical holidays-compact 2026-12-22 owner (HOLIDAYS-COMPACT): display / design data; no configurable value. */}
+              {!shown.length ? <tr><td colSpan={3} className="px-3 py-4 text-sm text-foreground-600">No {type ? `${type} ` : ""}holidays listed for {year}.</td></tr> : null}
             </tbody>
           </table>
         </Card>

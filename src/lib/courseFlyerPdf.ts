@@ -4,7 +4,7 @@
  * units) and Website Settings (name, logo, colour, contact details). Every value comes from the record; a section without data is left
  * out, never filled with made-up text. Pure: fonts, logo and photo come in as bytes, so the same builder runs in the browser and in tests.
  */
-import { PDFDocument, rgb, type PDFFont, type PDFImage, type PDFPage, type RGB } from "pdf-lib";
+import { PDFDocument, clip, endPath, popGraphicsState, pushGraphicsState, rectangle, rgb, type PDFFont, type PDFImage, type PDFPage, type RGB } from "pdf-lib";
 import fontkit from "@pdf-lib/fontkit";
 import qrcode from "qrcode-generator";
 
@@ -22,10 +22,20 @@ export interface CourseFlyerData {
   /** Website Settings primary colour (#rrggbb); the accent of the design. */
   accent: string | null;
 }
+/** COURSE-FLYER-TEMPLATES: the stored template's design (public.cms_flyer_templates). */
+export type FlyerLayout = "classic" | "bold" | "clean" | "split";
+export const FLYER_LAYOUTS: { id: FlyerLayout; label: string; hint: string }[] = [
+  { id: "classic", label: "Classic", hint: "Dark cover, photo behind, accent bands" },
+  { id: "bold", label: "Bold colour", hint: "Cover in the accent colour" },
+  { id: "clean", label: "Clean white", hint: "Light cover, framed photo" },
+  { id: "split", label: "Photo split", hint: "Photo on the left, title on the right" },
+];
+export interface FlyerDesign { layout?: FlyerLayout; dark?: string | null; tagline?: string | null; showUnits?: boolean; photoCredit?: string | null }
 
 const A4 = { w: 595.28, h: 841.89 };
 const M = 40;
-const NAVY = rgb(0.067, 0.122, 0.231);
+// rule-policy: technical course-flyer-templates 2026-12-22 owner (COURSE-FLYER-TEMPLATES): display / design data; no configurable value.
+const NAVY_DEFAULT = rgb(0.067, 0.122, 0.231);
 const INK = rgb(0.13, 0.15, 0.2);
 const MUTED = rgb(0.42, 0.45, 0.52);
 const LINE = rgb(0.89, 0.9, 0.93);
@@ -68,7 +78,7 @@ export function splitTitle(name: string, level: string | null): [string, string]
 const rounded = (x: number, y: number, w: number, h: number, r: number) =>
   `M ${x + r} ${y} H ${x + w - r} Q ${x + w} ${y} ${x + w} ${y + r} V ${y + h - r} Q ${x + w} ${y + h} ${x + w - r} ${y + h} H ${x + r} Q ${x} ${y + h} ${x} ${y + h - r} V ${y + r} Q ${x} ${y} ${x + r} ${y} Z`;
 
-export async function buildCourseFlyerPdf(data: CourseFlyerData, assets: { regular: Uint8Array; bold: Uint8Array; logo?: FlyerImage | null; photo?: FlyerImage | null }): Promise<Uint8Array> {
+export async function buildCourseFlyerPdf(data: CourseFlyerData, assets: { regular: Uint8Array; bold: Uint8Array; logo?: FlyerImage | null; photo?: FlyerImage | null }, design: FlyerDesign = {}): Promise<Uint8Array> {
   const pdf = await PDFDocument.create();
   pdf.registerFontkit(fontkit);
   pdf.setTitle(`${data.code} ${data.name}`);
@@ -83,6 +93,15 @@ export async function buildCourseFlyerPdf(data: CourseFlyerData, assets: { regul
   const logo = await embed(assets.logo);
   const photo = await embed(assets.photo);
   const ACC = hexColour(data.accent, rgb(0.918, 0.4, 0.098));
+  const NAVY = hexColour(design.dark ?? null, NAVY_DEFAULT);
+  /** An image filling a box, cropped to it (centre). */
+  const coverImage = (p: PDFPage, img: PDFImage, x: number, y: number, w: number, h: number) => {
+    const scale = Math.max(w / img.width, h / img.height);
+    const iw = img.width * scale, ih = img.height * scale;
+    p.pushOperators(pushGraphicsState(), rectangle(x, y, w, h), clip(), endPath());
+    p.drawImage(img, { x: x + (w - iw) / 2, y: y + (h - ih) / 2, width: iw, height: ih });
+    p.pushOperators(popGraphicsState());
+  };
   const inst = data.institution;
 
   // Drawing helpers in top-down coordinates (y = distance from the top of the page).
@@ -127,50 +146,93 @@ export async function buildCourseFlyerPdf(data: CourseFlyerData, assets: { regul
   };
 
   // ---------------- Page 1: cover ----------------
+  // COURSE-FLYER-TEMPLATES: the cover's design comes from the chosen template (classic, bold, clean, split).
   const p1 = pdf.addPage([A4.w, A4.h]);
   const heroH = 400;
-  p1.drawRectangle({ x: 0, y: A4.h - heroH, width: A4.w, height: heroH, color: NAVY });
-  if (photo) {
-    const scale = Math.max(A4.w / photo.width, heroH / photo.height);
-    const w = photo.width * scale, h = photo.height * scale;
-    p1.drawImage(photo, { x: (A4.w - w) / 2, y: A4.h - heroH + (heroH - h) / 2, width: w, height: h });
-    p1.drawRectangle({ x: 0, y: A4.h - heroH, width: A4.w, height: heroH, color: NAVY, opacity: 0.78 });
+  const factTop = heroH - 34;
+  const layout = design.layout ?? "classic";
+  const onDark = layout !== "clean";
+  let titleX = M, titleW = A4.w - 2 * M - 20;
+  if (layout === "classic" || layout === "bold") {
+    const bg = layout === "bold" ? ACC : NAVY;
+    p1.drawRectangle({ x: 0, y: A4.h - heroH, width: A4.w, height: heroH, color: bg });
+    if (photo) {
+      coverImage(p1, photo, 0, A4.h - heroH, A4.w, heroH);
+      p1.drawRectangle({ x: 0, y: A4.h - heroH, width: A4.w, height: heroH, color: bg, opacity: layout === "bold" ? 0.82 : 0.78 });
+    }
+    const ring = layout === "bold" ? WHITE : ACC, band1 = layout === "bold" ? NAVY : ACC, band2 = layout === "bold" ? tint(NAVY, 0.3) : tint(ACC, 0.35);
+    p1.drawCircle({ x: A4.w - 40, y: A4.h - 70, size: 150, color: ring, opacity: layout === "bold" ? 0.1 : 0.16 });
+    p1.drawCircle({ x: A4.w - 40, y: A4.h - 70, size: 95, color: ring, opacity: layout === "bold" ? 0.14 : 0.22 });
+    p1.drawSvgPath(`M 0 0 L ${A4.w} 0 L ${A4.w} 34 L 0 70 Z`, { x: 0, y: A4.h - heroH + 70, color: band1 });
+    p1.drawSvgPath(`M 0 0 L ${A4.w} 0 L ${A4.w} 10 L 0 46 Z`, { x: 0, y: A4.h - heroH + 46, color: band2, opacity: 0.9 });
+  } else if (layout === "clean") {
+    p1.drawRectangle({ x: 0, y: A4.h - heroH, width: A4.w, height: heroH, color: PAPER });
+    p1.drawRectangle({ x: 0, y: A4.h - 8, width: A4.w, height: 8, color: ACC });
+    if (photo) {
+      const px = 326, pw = A4.w - M - px, ptop = 112, ph = 226;
+      box(p1, px + 6, ptop + 6, pw, ph, 14, ACC, 0.9);
+      coverImage(p1, photo, px, A4.h - ptop - ph, pw, ph);
+      titleW = px - M - 18;
+    } else {
+      p1.drawCircle({ x: A4.w - 60, y: A4.h - 210, size: 120, color: ACC, opacity: 0.1 });
+      p1.drawCircle({ x: A4.w - 60, y: A4.h - 210, size: 70, color: ACC, opacity: 0.16 });
+    }
+  } else {
+    const split = Math.round(A4.w * 0.42);
+    p1.drawRectangle({ x: 0, y: A4.h - heroH, width: A4.w, height: heroH, color: NAVY });
+    if (photo) coverImage(p1, photo, 0, A4.h - heroH, split, heroH);
+    else p1.drawRectangle({ x: 0, y: A4.h - heroH, width: split, height: heroH, color: ACC });
+    p1.drawRectangle({ x: split, y: A4.h - heroH, width: 6, height: heroH, color: ACC });
+    titleX = split + 26; titleW = A4.w - titleX - M;
   }
-  // Decoration: accent rings and a diagonal band, clipped by the hero's edge visually.
-  p1.drawCircle({ x: A4.w - 40, y: A4.h - 70, size: 150, color: ACC, opacity: 0.16 });
-  p1.drawCircle({ x: A4.w - 40, y: A4.h - 70, size: 95, color: ACC, opacity: 0.22 });
-  p1.drawSvgPath(`M 0 0 L ${A4.w} 0 L ${A4.w} 34 L 0 70 Z`, { x: 0, y: A4.h - heroH + 70, color: ACC });
-  p1.drawSvgPath(`M 0 0 L ${A4.w} 0 L ${A4.w} 10 L 0 46 Z`, { x: 0, y: A4.h - heroH + 46, color: tint(ACC, 0.35), opacity: 0.9 });
+  const HT = onDark ? WHITE : NAVY;
 
   // Logo card (or the institution's name).
   let top = 34;
   if (logo) {
     const h = 46, w = Math.min(170, (logo.width / logo.height) * h);
-    box(p1, M, top, w + 20, h + 16, 10, WHITE);
+    box(p1, M, top, w + 20, h + 16, 10, WHITE, 1, onDark ? undefined : LINE);
     p1.drawImage(logo, { x: M + 10, y: A4.h - top - 8 - h, width: w, height: h });
-  } else text(p1, inst.name.toUpperCase(), M, top + 18, 14, B, WHITE);
+  } else {
+    // Without a logo the name stands in its own column (right of the photo in the split design).
+    const nameX = layout === "split" ? titleX : M, nameSize = layout === "split" ? 11 : 14;
+    text(p1, inst.name.toUpperCase(), nameX, top + (layout === "split" ? 52 : 18), nameSize, B, HT);
+  }
   // Nationally recognised badge.
   const nrt = "NATIONALLY RECOGNISED TRAINING";
   const nw = B.widthOfTextAtSize(nrt, 7.5) + 22;
-  box(p1, A4.w - M - nw, top + 18, nw, 22, 11, WHITE, 0.12, tint(ACC, 0.2));
-  text(p1, nrt, A4.w - M - nw + 11, top + 25, 7.5, B, WHITE);
+  box(p1, A4.w - M - nw, top + 18, nw, 22, 11, onDark ? WHITE : ACC, onDark ? 0.12 : 0.08, onDark ? tint(ACC, 0.2) : ACC);
+  text(p1, nrt, A4.w - M - nw + 11, top + 25, 7.5, B, onDark ? WHITE : ACC);
 
   top = 132;
   const chip = data.code;
   const cw = B.widthOfTextAtSize(chip, 11) + 24;
-  box(p1, M, top, cw, 24, 12, ACC);
-  text(p1, chip, M + 12, top + 6.5, 11, B, WHITE);
-  if (data.cricosCode) text(p1, `CRICOS COURSE CODE  ${data.cricosCode}`, M + cw + 12, top + 7.5, 9, B, tint(ACC, 0.45));
+  box(p1, titleX, top, cw, 24, 12, layout === "bold" ? NAVY : ACC);
+  text(p1, chip, titleX + 12, top + 6.5, 11, B, WHITE);
+  if (data.cricosCode) {
+    const cric = `CRICOS COURSE CODE  ${data.cricosCode}`;
+    const fitsBeside = B.widthOfTextAtSize(cric, 9) <= titleW - cw - 12;
+    text(p1, cric, fitsBeside ? titleX + cw + 12 : titleX, fitsBeside ? top + 7.5 : top + 30, 9, B, layout === "bold" ? WHITE : onDark ? tint(ACC, 0.45) : MUTED);
+    if (!fitsBeside) top += 14;
+  }
   top += 42;
   const [pre, main] = splitTitle(data.name, data.level);
-  if (pre) { text(p1, pre.toUpperCase(), M, top, 15, B, tint(ACC, 0.25)); top += 24; }
-  let size = 36;
-  let lines = wrap(main.toUpperCase(), B, size, A4.w - 2 * M - 20);
-  while (lines.length > 3 && size > 22) { size -= 2; lines = wrap(main.toUpperCase(), B, size, A4.w - 2 * M - 20); }
-  lines.forEach((l, i) => text(p1, l, M, top + i * size * 1.08, size, B, WHITE));
-  top += lines.length * size * 1.08 + 10;
+  const preColour = layout === "bold" ? WHITE : layout === "clean" ? ACC : tint(ACC, 0.25);
+  const tagLines = design.tagline ? wrap(design.tagline, B, 12, titleW).slice(0, 2) : [];
   const sub = [data.mode, data.campus].filter(Boolean).join("  ·  ");
-  if (sub) text(p1, sub, M, top, 10.5, R, WHITE, 0.85);
+  // The cover text stays above the accent bands (classic, bold) or the key-facts cards (clean, split).
+  const textFloor = layout === "classic" || layout === "bold" ? heroH - 78 : factTop - 10;
+  // The title shrinks until the title, tagline and delivery line fit above the key-facts cards.
+  let size = 36;
+  let lines = wrap(main.toUpperCase(), B, size, titleW);
+  const used = (n: number, s: number) => (pre ? 24 : 0) + n * s * 1.08 + 10 + tagLines.length * 16 + (tagLines.length ? 6 : 0) + (sub ? 14 : 0);
+  while ((lines.length > 4 || top + used(lines.length, size) > textFloor) && size > 16) { size -= 2; lines = wrap(main.toUpperCase(), B, size, titleW); }
+  if (pre) { text(p1, pre.toUpperCase(), titleX, top, 15, B, preColour); top += 24; }
+  lines.forEach((l, i) => text(p1, l, titleX, top + i * size * 1.08, size, B, HT));
+  top += lines.length * size * 1.08 + 10;
+  tagLines.forEach((l, i) => text(p1, l, titleX, top + i * 16, 12, B, layout === "bold" ? NAVY : onDark ? tint(ACC, 0.3) : ACC));
+  if (tagLines.length) top += tagLines.length * 16 + 6;
+  if (sub) text(p1, sub, titleX, top, 10.5, R, HT, 0.85);
 
   // Key facts: cards overlapping the hero's lower edge.
   const facts: [string, string, string][] = [];
@@ -180,7 +242,6 @@ export async function buildCourseFlyerPdf(data: CourseFlyerData, assets: { regul
   if (data.mode) facts.push(["DELIVERY", data.mode, data.campus ?? "on campus"]);
   const core = data.units.filter(u => u.core).length, el = data.units.length - core;
   if (data.units.length) facts.push(["UNITS", `${data.units.length} units`, `${core} core · ${el} elective`]);
-  const factTop = heroH - 34;
   if (facts.length) {
     const gap = 10, fw = (A4.w - 2 * M - gap * (facts.length - 1)) / facts.length;
     facts.forEach(([label, value, note], i) => {
@@ -243,6 +304,12 @@ export async function buildCourseFlyerPdf(data: CourseFlyerData, assets: { regul
     });
   }
   footer(p1, 1);
+  // FLYER-PHOTOS-COMMONS: a free photo's credit (licence and author) sits just above the cover's footer.
+  if (design.photoCredit && assets.photo) {
+    let credit = `Photo: ${design.photoCredit.split(": http")[0]}`;
+    while (credit.length > 12 && R.widthOfTextAtSize(credit, 6) > A4.w - 2 * M) credit = credit.slice(0, -2) + "…";
+    text(p1, credit, M, A4.h - 58, 6, R, MUTED);
+  }
 
   // ---------------- Page 2+: units, fees, apply ----------------
   let page = pdf.addPage([A4.w, A4.h]);
@@ -259,7 +326,7 @@ export async function buildCourseFlyerPdf(data: CourseFlyerData, assets: { regul
   band(page);
   top = bandH + 28;
   const footTop = A4.h - 62;
-  if (data.units.length) {
+  if (data.units.length && design.showUnits !== false) {
     top = heading(page, "What you will study", M, top);
     const note = `${data.units.length} units of competency: ${core} core and ${el} elective.`;
     text(page, note, M, top - 4, 9, R, MUTED); top += 16;

@@ -122,7 +122,9 @@ Deno.serve(async (req) => {
     // The letter carries the Website Settings letterhead (name, logo, colour): the same styling as every Skyline PDF.
     // OFFER-SIGNATURES (owner 2026-11-24): the signatory's saved CMS signature (Hardik Amin, CEO) is drawn under "Yours sincerely".
     letterPdf: async ({ signatory, ...input }) => (await letterPdfModule()).buildLetterPdf({ ...input, letterhead: await loadLetterhead(service),
-      signature: await signatorySignature(service, signatory) }),
+      signature: await signatorySignature(service, signatory),
+      // SIGN-INSIDE-CONTRACT (owner 2026-12-22): the person initials every page and signs in the panel at the end of the letter.
+      signBoxes: { heading: "Accepted and signed", note: "I have read every page of this contract, initialled each page and agree to its terms." } }),
     unsupportedText: async (texts) => (await letterPdfModule()).unsupportedText(texts),
     linkUrl: (purpose, token) => linkUrl(config.siteUrl!, purpose, token),
     drain: () => drainHrOutbox(service, env),

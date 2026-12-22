@@ -6,7 +6,7 @@ import type { CheckDocumentOwnership } from "../_shared/document-ownership.ts";
 // link that was used (submitted) is read-only. Files pass through this function: type and size are checked by content before
 // anything is stored, and the database says whether this link may upload that document type BEFORE the file is written.
 import { staffDocumentIsRead } from "./reader.ts";
-import { OFFER_CONSENT, type Signature } from "../_shared/offer-rules.ts";
+import { OFFER_CONSENT, OFFER_INITIALS_REQUIRED, type Signature } from "../_shared/offer-rules.ts";
 import { DOCUMENT_LIMITS, DOCUMENT_MAX_BYTES, DOCUMENT_MIME, bankDigits, bankProblems, documentFileProblem, sniffDocumentKind, type DocumentLimits } from "../_shared/validation/person.ts";
 import { EMPTY_STAFF_DETAILS, STAFF_FIELDS, normalizeStaffField, staffProblems, type StaffDetails, type StaffField, type StaffTextField } from "../_shared/validation/staff-onboarding.ts";
 //
@@ -496,6 +496,10 @@ async function signOffer(req: OnboardingRequest, deps: OnboardingDeps, call: Cal
   // OFFER-SIGNATURES (owner 2026-11-24): the signature the employee drew (PNG, base64, as the signature pad saves it); optional.
   const image = drawnSignature(req.fields.signature);
   if (image === false) return bad("Your signature could not be used. Clear it and draw it again.", "signature");
+  // SIGN-INSIDE-CONTRACT (owner 2026-12-22): initials for every page (1 to 6 letters); required when the contract has initials boxes.
+  const initials = String(req.fields.initials ?? "").replace(/\s+/g, " ").trim();
+  // rule-policy: technical sign-inside-contract 2026-12-22 owner (SIGN-INSIDE-CONTRACT): initials are letters (and dots), at most 6; no configurable value.
+  if (initials && !/^[\p{L}][\p{L}. -]{0,5}$/u.test(initials)) return bad("Type your initials (letters only, up to 6).", "initials");
   const offer = await call("hr_svc_offer_file");
   if (offer.error) return fromDb(offer.error);
   const file = offer.data as { profileId: string; offerId: string; path: string; sha256: string; filename: string };
@@ -506,8 +510,10 @@ async function signOffer(req: OnboardingRequest, deps: OnboardingDeps, call: Cal
   let signed: Uint8Array;
   try {
     signed = await deps.stampOffer(original, { signerName: name, signedAt, ip: req.ip, userAgent: (req.userAgent ?? "").slice(0, 500) || null, consent: OFFER_CONSENT,
-      offerFilename: file.filename, offerSha256: file.sha256, image });
-  } catch {
+      offerFilename: file.filename, offerSha256: file.sha256, image, initials: initials || null });
+  } catch (error) {
+    // rule-policy: technical sign-inside-contract 2026-12-22 owner (SIGN-INSIDE-CONTRACT): display / design data; no configurable value.
+    if (error instanceof Error && error.message === OFFER_INITIALS_REQUIRED) return bad("Add your initials to every page of the contract.", "initials");
     return { status: 500, body: { error: "The offer could not be signed. Please contact us." } };
   }
   const signedSha = await deps.sha256(signed);

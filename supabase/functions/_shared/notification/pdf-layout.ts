@@ -83,6 +83,10 @@ const IMAGE_MAX_W = 150;
 interface Piece { text: string; tone: Tone; url?: string; width: number; bold: boolean; underline?: boolean; strike?: boolean }
 interface Line { pieces: Piece[]; height: number; image?: { data: ImageData; w: number; h: number } }
 
+/** SIGN-INSIDE-CONTRACT: a box on a page (index from 0, PDF points from the bottom left). */
+export interface SignBox { page: number; x: number; y: number; w: number; h: number }
+export interface SignPanel extends SignBox { nameX: number; nameY: number; dateX: number; dateY: number }
+
 export class PdfWriter {
   readonly pages: PDFPage[] = [];
   truncated = false;
@@ -504,15 +508,54 @@ export class PdfWriter {
   }
 
   /** Footer on every page this writer added, drawn last so the total is known (pages the document already had count towards it). */
-  footers(institution: string, reference: string): void {
+  /**
+   * The footer of every page. SIGN-INSIDE-CONTRACT (owner 2026-12-22, "make sure he click on initials and sign inside contract"): with
+   * `initials`, an empty "Initials" box at the right of each footer, filled with the signer's initials when the document is signed;
+   * returns where each box is (page index, x, y, width, height).
+   */
+  footers(institution: string, reference: string, options: { initials?: boolean } = {}): SignBox[] {
     const total = this.pageCount;
+    const boxes: SignBox[] = [];
     this.pages.forEach((page, i) => {
       page.drawLine({ start: { x: MARGIN, y: MARGIN + 18 }, end: { x: PAGE_W - MARGIN, y: MARGIN + 18 }, thickness: 0.5, color: col(BORDER_COLOUR) });
       const left = this.clean(`${institution}  |  ${reference}`);
       const right = `Page ${this.existing + i + 1} of ${total}`;
       page.drawText(left, { x: MARGIN, y: MARGIN + 6, size: 8, font: this.regular, color: col(GREY) });
-      page.drawText(right, { x: PAGE_W - MARGIN - textWidth(this.regular, right, 8), y: MARGIN + 6, size: 8, font: this.regular, color: col(GREY) });
+      let rightEdge = PAGE_W - MARGIN;
+      if (options.initials) {
+        const box = { page: this.existing + i, x: PAGE_W - MARGIN - 62, y: MARGIN + 1, w: 62, h: 15 };
+        page.drawRectangle({ x: box.x, y: box.y, width: box.w, height: box.h, borderColor: col(this.palette.primary), borderWidth: 0.8 });
+        const label = "Initials";
+        page.drawText(label, { x: box.x - 5 - textWidth(this.regular, label, 7.5), y: MARGIN + 6, size: 7.5, font: this.regular, color: col(GREY) });
+        rightEdge = box.x - 5 - textWidth(this.regular, label, 7.5) - 14;
+        boxes.push(box);
+      }
+      page.drawText(right, { x: rightEdge - textWidth(this.regular, right, 8), y: MARGIN + 6, size: 8, font: this.regular, color: col(GREY) });
     });
+    return boxes;
+  }
+
+  /**
+   * SIGN-INSIDE-CONTRACT: the signing panel at the end of a contract ("Signed by the Trainer"): an empty signature box and lines for the
+   * name and the date, filled in when the document is signed. Moves to a new page when it does not fit. Returns where each part is.
+   */
+  signPanel(heading: string, note: string): SignPanel | null {
+    const panelH = 124;
+    if (this.room < panelH + 6 && !this.newPage()) return null;
+    const page = this.page, top = this.y, x = MARGIN, w = PAGE_W - 2 * MARGIN;
+    page.drawRectangle({ x, y: top - panelH, width: w, height: panelH, color: col(this.palette.tint), opacity: 0.35, borderColor: col(this.palette.primary), borderWidth: 0.8 });
+    page.drawText(this.clean(heading.toUpperCase(), true), { x: x + 12, y: top - 18, size: 9.5, font: this.bold, color: col(this.palette.primary) });
+    page.drawText(this.clean(note), { x: x + 12, y: top - 31, size: 7.5, font: this.regular, color: col(GREY) });
+    const sig = { x: x + 12, y: top - panelH + 12, w: 236, h: 66 };
+    page.drawRectangle({ x: sig.x, y: sig.y, width: sig.w, height: sig.h, color: col([1, 1, 1]), borderColor: col(BORDER_COLOUR), borderWidth: 0.8 });
+    page.drawText("Signature", { x: sig.x + 6, y: sig.y + sig.h - 11, size: 7, font: this.regular, color: col(GREY) });
+    const cx = x + 272, lineEnd = x + w - 14;
+    page.drawText("Full name", { x: cx, y: top - 50, size: 7, font: this.regular, color: col(GREY) });
+    page.drawLine({ start: { x: cx, y: top - 70 }, end: { x: lineEnd, y: top - 70 }, thickness: 0.6, color: col(BORDER_COLOUR) });
+    page.drawText("Date", { x: cx, y: top - 86, size: 7, font: this.regular, color: col(GREY) });
+    page.drawLine({ start: { x: cx, y: top - 106 }, end: { x: lineEnd, y: top - 106 }, thickness: 0.6, color: col(BORDER_COLOUR) });
+    this.y = top - panelH - 8;
+    return { page: this.existing + this.pages.length - 1, x: sig.x, y: sig.y, w: sig.w, h: sig.h, nameX: cx, nameY: top - 66, dateX: cx, dateY: top - 102 };
   }
 
   /**

@@ -67,6 +67,7 @@ export default function ApplicationReview({
   studentSigns = false,
   onePage = false,
   tiles = false,
+  openWhenLocked = [],
 }: {
   values: DraftValues;
   courses: string[];
@@ -99,6 +100,8 @@ export default function ApplicationReview({
   onePage?: boolean;
   /** ONE-PAGE cards: every step as a square card (two across) with its answers and Edit; the signature is on the next page. */
   tiles?: boolean;
+  /** Fields whose card still opens on a read-only application (staff verify a USI on a locked one: UsiPanel staffOnLocked). */
+  openWhenLocked?: string[];
 }) {
   const flat: Record<string, string> = Object.fromEntries(Object.entries(values).map(([key, value]) => [key, Array.isArray(value) ? value.join(", ") : String(value ?? "")]));
   const val = (key: string): string => {
@@ -165,9 +168,11 @@ export default function ApplicationReview({
                   </h3>
                   {studentPart ? (
                     <span className="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-2xs font-semibold text-amber-900">Signed by the student</span>
-                  ) : (
-                    <button type="button" onClick={() => onEditSection(step.index)} className="inline-flex min-h-8 shrink-0 cursor-pointer items-center gap-1 rounded-md border border-background-300 px-2.5 text-xs font-semibold text-foreground-700 hover:border-primary-300 hover:text-primary-700">
-                      <i className="ri-pencil-line" aria-hidden="true" />Edit
+                  ) : readOnly && !sections[step.index].fields.some((f) => openWhenLocked.includes(f.name)) ? null : (
+                    // SIGN-BUTTON-AWAITING (owner 2026-12-22): no Edit on a card that cannot be edited (signed, with the consultant, with the
+                    // guardian); a locked card staff may still act on (the USI) reads Open.
+                    <button type="button" onClick={() => onEditSection(step.index)} data-testid={readOnly ? "card-open" : "card-edit"} className="inline-flex min-h-8 shrink-0 cursor-pointer items-center gap-1 rounded-md border border-background-300 px-2.5 text-xs font-semibold text-foreground-700 hover:border-primary-300 hover:text-primary-700">
+                      <i className={readOnly ? "ri-eye-line" : "ri-pencil-line"} aria-hidden="true" />{readOnly ? "Open" : "Edit"}
                     </button>
                   )}
                 </div>

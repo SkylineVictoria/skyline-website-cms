@@ -710,7 +710,7 @@ export default function LmsCoursesPage() {
       </div>
     </div> : null}
     {crmImport && canEdit ? <AxcelerateRecordImport kind="courses" startOpen onClose={() => setCrmImport(false)} onDone={() => setReloadKey(k => k + 1)} /> : null}
-    {flyerFor && selected?.id === flyerFor ? <CourseFlyerDrawer courseId={flyerFor} courseCode={selected.code} onClose={() => setFlyerFor("")} /> : null}
+    {flyerFor && selected?.id === flyerFor ? <CourseFlyerDrawer courseId={flyerFor} courseCode={selected.code} courseName={selected.name} onClose={() => setFlyerFor("")} /> : null}
     <CourseFromDocuments open={fromDocs && canEdit} courses={courses} onClose={() => setFromDocs(false)}
       // Units and hours settled by the documents: straight to the CoE master calendar; otherwise the step still to do.
       onCreated={(courseId, next, message) => {

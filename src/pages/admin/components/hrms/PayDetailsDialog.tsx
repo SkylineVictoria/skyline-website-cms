@@ -37,7 +37,9 @@ export default function PayDetailsDialog({ profileId, current, onClose, onSaved,
   const [form, setForm] = useState<PayDetailsForm>({
     jobTitle: e?.jobTitle || position || "", department: e?.department ?? "", employmentType: e?.employmentType === "casual" ? "" : (e?.employmentType ?? ""), startDate: e?.joiningDate ?? "",
     locationId: e?.locationId || fixedLocation(current)?.id || "", managerId: e?.managerId ?? "", payBasis: p.payBasis ?? "", rate: p.rate === null || p.rate === undefined ? "" : String(p.rate),
-    payScheduleId: p.payScheduleId ?? "", hoursPerWeek: p.ordinaryHoursWeek === null || p.ordinaryHoursWeek === undefined ? "" : String(p.ordinaryHoursWeek),
+    // PAY-FORTNIGHTLY-DEFAULT (owner 2026-12-22, "fortnighty should be default"): a new offer starts on the fortnightly schedule; Monthly stays a choice.
+    // rule-policy: technical pay-fortnightly-default 2026-12-22 owner (PAY-FORTNIGHTLY-DEFAULT): preselected choice only; the admin can change it; no configurable value.
+    payScheduleId: p.payScheduleId ?? current.schedules.find((s) => s.frequency === "fortnightly")?.id ?? "", hoursPerWeek: p.ordinaryHoursWeek === null || p.ordinaryHoursWeek === undefined ? "" : String(p.ordinaryHoursWeek),
     award: p.award ?? "", xeroEmployeeId: p.xeroEmployeeId ?? "",
     // OFFER-NO-COURSES (owner 2026-12-21): the offer no longer sets the courses they teach (they will come from the trainer's USI);
     // no courseIds is sent, so the saved courses stay as they are.

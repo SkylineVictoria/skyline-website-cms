@@ -9,6 +9,8 @@ import { PhoneInput } from "@/components/feature/applicationInputs";
 import { phoneProblem } from "../../../supabase/functions/_shared/validation/phone";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 import DatePicker from "@/components/ui/DatePicker";
+import { studentIdPhoto } from "@/lib/induction";
+import { STUDENT_LOCKED_FIELDS, profileFieldEditable } from "@/lib/studentProfileLock";
 /** PHONE-COUNTRY (owner, 2026-12-06): the phone answers use the country-wise phone field and are checked before saving. */
 const PHONES: Record<string, { label: string; kind: "any" | "mobile" }> = { mobile: { label: "Mobile", kind: "mobile" }, phone: { label: "Phone", kind: "any" }, ec_phone: { label: "Emergency contact phone", kind: "any" } };
 
@@ -68,6 +70,10 @@ export default function StudentProfilePanel({ studentId, mode = "staff", part = 
   part?: "profile" | "application"; editable?: boolean;
 }) {
   const self = mode === "student";
+  // STUDENT-PROFILE-LOCK (owner 2026-12-22): a student edits only their contact, address, preferred name and emergency contact; the
+  // identity details are read-only for them with a lock (the database refuses them too). Staff and agents edit as before.
+  // rule-policy: technical student-profile-lock 2026-12-22 owner (STUDENT-PROFILE-LOCK): identity details a student may not change themselves; fixed, no configurable value.
+  const canEdit = (k: string) => EDITABLE.has(k) && profileFieldEditable(k, mode);
   const [editing, setEditing] = useState<{ key: string; values: Record<string, string> } | null>(null);
   const [saveError, setSaveError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -88,18 +94,20 @@ export default function StudentProfilePanel({ studentId, mode = "staff", part = 
         if (!v?.student_id) { if (live) setError("Your student record is not linked to this account yet. Please contact SLIT."); return; }
         id = v.student_id; mine = v;
       }
-      const [s, p, m] = await Promise.all([
+      const [s, p, m, ownPhoto] = await Promise.all([
         supabase.from("enrollment_students").select("id,details,student_number,residency_status,passport_number,nationality,full_name").eq("id", id).maybeSingle(),
   // rule-policy: technical student-profile-portal 2026-11-29 owner (STUDENT-PROFILE-PORTAL): a student reads only their own record; fixed, no configurable value.
         self ? Promise.resolve({ data: mine, error: null }) : supabase.from("student_external_profiles").select("profile,photo_path").eq("student_id", id).maybeSingle(),
         // AVETMISS: the same check that blocks an application (missing or invalid answers), so the card can warn.
         supabase.rpc("avetmiss_student_missing", { p_student: id }),
+        // INDUCTION-INTERACTIVE (owner 2026-12-22): the student ID photo taken at the induction comes before the aXcelerate one (staff and the student).
+        mode === "agent" ? Promise.resolve(null) : studentIdPhoto({ studentId: id }).catch(() => null),
       ]);
       if (s.error) { if (live) setError(s.error.message); return; }
       const row = (s.data ?? {}) as Record<string, unknown>;
       const prof = (p.data ?? null) as { profile?: Record<string, unknown>; photo_path?: string | null } | null;
-      let photo = "";
-      if (prof?.photo_path) {
+      let photo = ownPhoto?.image ?? "";
+      if (!photo && prof?.photo_path) {
         const { data: signed } = await supabase.storage.from("axcelerate-documents").createSignedUrl(prof.photo_path, 600);
         photo = signed?.signedUrl ?? "";
       }
@@ -109,7 +117,7 @@ export default function StudentProfilePanel({ studentId, mode = "staff", part = 
       if (live) setData({ details, columns: row, profile: prof?.profile ?? null, photo, missing: m.error ? null : ((m.data ?? []) as string[]) });
     })();
     return () => { live = false; };
-  }, [studentId, self, reload]);
+  }, [studentId, self, mode, reload]);
 
   if (error) return <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p>;
   if (!data) return <LoadingState variant="panel" rows={6} label={self ? "Loading your profile" : "Loading the student profile"} />;
@@ -135,7 +143,7 @@ export default function StudentProfilePanel({ studentId, mode = "staff", part = 
     document.getElementById(first ? `profile-${first.key}` : "student-avetmiss")?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
   type Card = { key: string; title: string; issues: string[]; rows: { key: string; label: string; value: string }[]; fields?: [string, string][] };
-  const cards: Card[] = GROUPS.filter((g) => g.part === part).map((g) => ({ fields: editable && g.fields.some(([k]) => EDITABLE.has(k)) ? g.fields : undefined,
+  const cards: Card[] = GROUPS.filter((g) => g.part === part).map((g) => ({ fields: editable && g.fields.some(([k]) => canEdit(k)) ? g.fields : undefined,
     key: g.title.toLowerCase().replace(/[^a-z]+/g, "-"), title: g.title,
     issues: problems.filter((m) => sectionOf(m) === g.title).map((m) => `AVETMISS: ${m}`),
     rows: g.fields.filter(([k]) => show(d[k]) !== "").map(([k, label]) => ({ key: k, label, value: value(k) })),
@@ -145,7 +153,7 @@ export default function StudentProfilePanel({ studentId, mode = "staff", part = 
   const notStated = Object.keys(d).filter((k) => /^@+$/.test(String(d[k] ?? "").trim()));
   const startEdit = (key: string, fields: [string, string][]) => {
     setSaveError("");
-    setEditing({ key, values: Object.fromEntries(fields.filter(([k]) => EDITABLE.has(k)).map(([k]) => [k, d[k] === null || d[k] === undefined || typeof d[k] === "object" ? "" : String(d[k])])) });
+    setEditing({ key, values: Object.fromEntries(fields.filter(([k]) => canEdit(k)).map(([k]) => [k, d[k] === null || d[k] === undefined || typeof d[k] === "object" ? "" : String(d[k])])) });
   };
   const change = (k: string, v: string) => setEditing((prev) => (prev ? { ...prev, values: { ...prev.values, [k]: v } } : prev));
   // STUDENT-PROFILE-EDIT: only the answers that changed go to student_profile_save (it checks who may edit and the AVETMISS answers).
@@ -204,7 +212,8 @@ export default function StudentProfilePanel({ studentId, mode = "staff", part = 
       </div> : null}
       {/* // rule-policy: technical student-profile 2026-11-29 owner (STUDENT-PROFILE): shows the AVETMISS check's result; fixed, no configurable value. */}
       {c.fields && editing?.key === c.key ? <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); void save(); }} data-testid={`profile-edit-${c.key}`}>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">{c.fields.filter(([k]) => EDITABLE.has(k)).map(([k, label]) => <label key={k} className="block text-xs font-semibold text-foreground-700">{label}
+        {self && c.fields.some(([k]) => STUDENT_LOCKED_FIELDS.has(k)) ? <p className="flex items-center gap-1.5 text-xs text-foreground-600" data-testid="profile-locked-note"><i className="ri-lock-line" aria-hidden="true" />Your name, title, gender, date and place of birth, nationality and citizenship can only be corrected by SLIT staff: <Link to="/agency/messages" className="font-semibold text-primary-700 underline">ask in Messages</Link>.</p> : null}
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">{c.fields.filter(([k]) => canEdit(k)).map(([k, label]) => <label key={k} className="block text-xs font-semibold text-foreground-700">{label}
           {CHOICES[k] ? <SearchableSelect value={editing.values[k] ?? ""} onChange={(e) => change(k, e.target.value)} className={INPUT}>
             <option value="">Choose…</option>{(CHOICES[k].includes(editing.values[k] ?? "") || !editing.values[k] ? CHOICES[k] : [editing.values[k], ...CHOICES[k]]).map((o) => <option key={o} value={o}>{o}</option>)}</SearchableSelect>
             // rule-policy: technical student-profile-edit 2026-11-29 owner (STUDENT-PROFILE-EDIT): input type per answer; fixed, no configurable value.
@@ -217,7 +226,8 @@ export default function StudentProfilePanel({ studentId, mode = "staff", part = 
           <button type="button" onClick={() => { setEditing(null); setSaveError(""); }} className="rounded-md border border-background-300 px-3 py-1.5 text-xs font-semibold text-foreground-700">Cancel</button></div>
       </form> : <>
       {c.rows.length ? <dl className="grid grid-cols-1 gap-x-6 gap-y-1 sm:grid-cols-2">{c.rows.map((r) => <div key={r.key} className="grid min-w-0 grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-x-3 text-label leading-5">
-        <dt className="truncate text-foreground-500" title={r.label}>{r.label}</dt><dd className="break-words text-foreground-900">{self ? r.value.replace(" (ask the student)", "") : r.value}</dd></div>)}</dl>
+        <dt className="truncate text-foreground-500" title={r.label}>{r.label}</dt><dd className="break-words text-foreground-900">{self ? r.value.replace(" (ask the student)", "") : r.value}
+          {self && STUDENT_LOCKED_FIELDS.has(r.key) ? <span className="ml-1.5 inline-flex items-center gap-1 text-2xs text-foreground-500" data-testid={`profile-locked-${r.key}`}><i className="ri-lock-line" aria-label="Locked" /><Link to="/agency/messages" className="underline hover:text-primary-700">Ask SLIT staff to correct this</Link></span> : null}</dd></div>)}</dl>
         : <p className="text-sm text-foreground-500">Not recorded</p>}
       {c.fields ? <button type="button" onClick={() => startEdit(c.key, c.fields!)} className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-primary-700 hover:underline" data-testid={`profile-edit-open-${c.key}`}>
         <i className="ri-edit-line" aria-hidden="true" />Edit</button> : null}

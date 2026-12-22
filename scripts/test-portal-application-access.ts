@@ -1171,3 +1171,49 @@ test("SCHOOL-YEAR-FROM-MARKSHEET (2026-12-21): the 12th grade marksheet gives th
   assert.equal(both.schoolYear, "2001", "the highest level's year");
   assert.equal(academicPrefill([{ category: "Academic", filename: "12th.pdf", extracted: { academic_qualification: "HSC", academic_year: "" } }]).schoolYear, "");
 });
+
+test("SIGN-BUTTON-AWAITING (2026-12-22): Draft – Awaiting Student Signature can be signed by the student; signed, with the consultant, a change asked or the guardian to sign cannot, each with its own message", async () => {
+  const { applicationLock, studentSigningView } = await import("../src/lib/studentSigning.ts");
+  const { isUnsignedStatus } = await import("../src/lib/applicationStatuses.ts");
+  const fmt = () => "21 Dec 2026";
+  // The student with an application their consultant sent: every unsigned status opens for editing and signing.
+  for (const status of ["awaiting_student_signature", "draft", "action_required"]) {
+    assert.equal(isUnsignedStatus(status), true, status);
+    const lock = applicationLock({ student: true, status, handoffState: "with_student", editable: true });
+    assert.deepEqual(lock, { signed: false, readOnly: false }, `${status}: the student edits and signs it (Next: sign)`);
+    const view = studentSigningView({ status, handoffState: "with_student" });
+    assert.equal(view.canSign, true, status);
+    assert.match(view.message, /press Next: sign/);
+  }
+  // The bug: this status was taken for signed, so the page had no Sign button.
+  assert.equal(applicationLock({ student: true, status: "awaiting_student_signature", handoffState: "with_student", editable: true }).signed, false);
+  // A draft the student started themselves (no hand-off) and Action required without one stay as they were.
+  assert.deepEqual(applicationLock({ student: true, status: "draft", handoffState: null, editable: true }), { signed: false, readOnly: false });
+  assert.deepEqual(applicationLock({ student: true, status: "action_required", handoffState: null, editable: true }), { signed: false, readOnly: false });
+  // The consultant and staff still edit while the student has it.
+  assert.deepEqual(applicationLock({ student: false, status: "awaiting_student_signature", handoffState: "with_student", editable: true }), { signed: false, readOnly: false });
+
+  // Cannot sign: each case is locked for the student and says why.
+  const cases: Array<[string, string | null, RegExp]> = [
+    ["submitted", "submitted", /You signed this application on 21 Dec 2026\. To correct anything now, contact SLIT Admissions\./],
+    ["offer_issued", null, /You signed this application/],
+    ["awaiting_student_signature", "with_agent", /Your consultant is making changes\. You will get an email when it is ready for you to sign\./],
+    ["draft", "change_requested", /You asked your consultant: “Change the intake”\. They will send it back to you to sign\./],
+    ["awaiting_student_signature", "waiting_guardian", /You have signed\. It is submitted once your parent or guardian signs\./],
+  ];
+  for (const [status, handoffState, message] of cases) {
+    const lock = applicationLock({ student: true, status, handoffState, editable: status !== "offer_issued" });
+    assert.equal(lock.readOnly, true, `${status} / ${handoffState}: no Sign button`);
+    const view = studentSigningView({ status, handoffState, signedAt: "2026-12-21T09:00:00Z", changeNote: "Change the intake", formatDate: fmt });
+    assert.equal(view.canSign, false, `${status} / ${handoffState}`);
+    assert.match(view.message, message);
+  }
+  // The message and the page agree in every combination: the student may sign exactly when the page is not read-only.
+  for (const status of ["draft", "awaiting_student_signature", "action_required", "submitted", "under_review"]) {
+    for (const handoffState of [null, "with_student", "with_agent", "change_requested", "waiting_guardian", "submitted"]) {
+      if (handoffState === "submitted" && isUnsignedStatus(status)) continue; // never both: signing submits it
+      const lock = applicationLock({ student: true, status, handoffState, editable: true });
+      assert.equal(studentSigningView({ status, handoffState }).canSign, !lock.readOnly, `${status} / ${handoffState}`);
+    }
+  }
+});

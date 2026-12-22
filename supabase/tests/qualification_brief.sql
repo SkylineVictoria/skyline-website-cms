@@ -8,7 +8,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- on unit enrolments and attempts, and the portal view. The released placement path (auto at Enrolled) is kept; no student_type column
 -- or student_qualifications view (owner).
 -- Fixtures only; rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(277);
+select plan(292);
 -- USI-VERIFIED-PLACEMENT (20261207240000): these fixture students come through an application, so (as for a real student) the USI their
 -- record holds counts as verified by the USI Registry: each fixture application gets a valid application_usi row for that USI.
 create function pg_temp.fx_usi_valid() returns trigger language plpgsql as $fx$ begin
@@ -687,6 +687,48 @@ select ok((select count(*) from public.portal_audit_log where application_id = '
 -- #20 sees the note and attends another session (scanning by code); they are confirmed there
 select pg_temp.as_user('a8000000-0000-0000-0000-000000000020');
 select ok((select m->0->>'notPresent' from (select public.induction_mine() m) x) like 'Not present at the induction session on %: attend another session.', 'SESSIONS the unticked student sees they must attend another session');
+-- INDUCTION-INTERACTIVE (owner 2026-12-22): contact details and the ID photo on the form (#20 is not signed; #16 is)
+select is(public.induction_contact_save('b8000000-0000-0000-0000-000000000010', '{"mobile": "+61412000920", "street": "2 New St", "suburb": "Carlton", "state": "vic", "postcode": "3053"}')->>'changed', '5',
+  'INTERACTIVE the student changes their mobile and address');
+select ok(pg_temp.probe($$select public.induction_contact_save('b8000000-0000-0000-0000-000000000010', '{"usi": "ZZZZZ99999"}')$$) like 'refused: That detail can only be corrected by SLIT staff%', 'INTERACTIVE a locked detail is refused');
+select ok(pg_temp.probe($$select public.induction_contact_save('b8000000-0000-0000-0000-000000000006', '{"mobile": "+61412000921"}')$$) like 'refused: %', 'INTERACTIVE another student''s form is refused');
+select ok(public.induction_photo_save('b8000000-0000-0000-0000-000000000010', jsonb_build_object('name', 'p.jpg', 'content', encode('\xffd8ffe000104a464946'::bytea, 'base64')), 'camera')->>'image' like 'data:image/jpeg;base64,%',
+  'INTERACTIVE the confirmed photo is on the student profile');
+select pg_temp.as_postgres();
+select is((select phone || '|' || (details->>'au_street') || '|' || (details->>'au_state') from public.enrollment_students where id = 'e8000000-0000-0000-0000-000000000020'), '+61412000920|2 New St|VIC', 'INTERACTIVE the student record follows');
+select is((select count(*)::int from public.student_profile_changes where student_id = 'e8000000-0000-0000-0000-000000000020' and changed_as = 'student' and field in ('mobile', 'au_street', 'au_suburb', 'au_zip'))
+  + (select count(*)::int from public.portal_audit_log where application_id = 'b8000000-0000-0000-0000-000000000010' and action in ('induction_contact_updated', 'induction_photo_saved')), 6, 'INTERACTIVE each change and the photo are logged');
+-- STUDENT-PROFILE-LOCK (owner 2026-12-22): from their own login a student changes only their Australian address, mobile, phone, alternative
+-- email, preferred name and emergency contact; a save with any identity detail is refused whole. Staff correct them; agents are unchanged.
+insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values ('a8000000-0000-0000-0000-0000000000a1', 'qb.agent@example.test', now(), '{}', 'authenticated', 'authenticated');
+insert into public.portal_profiles(id, auth_user_id, full_name, email) values ('d8000000-0000-0000-0000-0000000000a1', 'a8000000-0000-0000-0000-0000000000a1', 'Zz QB Agent', 'qb.agent@example.test');
+insert into public.agents(id, business_id, profile_id, full_name, email) values ('f8000000-0000-0000-0000-0000000000a1', 'c8000000-0000-0000-0000-000000000001', 'd8000000-0000-0000-0000-0000000000a1', 'Zz QB Agent', 'qb.agent@example.test');
+insert into public.enrollment_students(id, agency_id, agent_id, full_name, email) values ('e8000000-0000-0000-0000-0000000000a0', 'c8000000-0000-0000-0000-000000000001', 'f8000000-0000-0000-0000-0000000000a1', 'Zz Brief Agentstudent', 'qb.agentstudent@example.test');
+select pg_temp.as_user('a8000000-0000-0000-0000-000000000020');
+select is((select count(*)::int from unnest(array['title', 'first_name', 'middle_name', 'last_name', 'gender', 'dob', 'birth_city', 'birth_country', 'nationality', 'citizenship']) k
+  where pg_temp.probe(format($$select public.student_profile_save('e8000000-0000-0000-0000-000000000020', jsonb_build_object(%L, %L))$$, k,
+    case k when 'dob' then '2001-02-03' when 'gender' then 'Male' when 'title' then 'Mr' when 'birth_country' then 'India' when 'nationality' then 'India' when 'citizenship' then 'India' else 'Zz Changed' end))
+    = 'refused: This detail can only be corrected by SLIT staff. Please contact student support.'), 10,
+  'PROFILE-LOCK each identity detail (title, names, gender, date and place of birth, nationality, citizenship) is refused for the student');
+select is(public.student_profile_save('e8000000-0000-0000-0000-000000000020', '{"preferred_name": "Zz Pref", "alternative_email": "qb.alt20@example.test", "mobile": "+61412000931", "phone": "+61412000934",
+  "au_unit": "7", "ec_name": "Zz Contact", "ec_relationship": "Friend", "ec_phone": "+61412000932", "ec_email": "qb.ec20@example.test"}')->>'changed', '9', 'PROFILE-LOCK each allowed detail saves for the student');
+select throws_ok($$select public.student_profile_save('e8000000-0000-0000-0000-000000000020', '{"preferred_name": "Zz Mixed", "last_name": "Zz Other"}')$$, '42501',
+  'This detail can only be corrected by SLIT staff. Please contact student support.', 'PROFILE-LOCK a save with an identity detail is refused whole');
+select pg_temp.as_postgres();
+select is((select (details->>'preferred_name') || '|' || (details->>'ec_name') || '|' || coalesce(details->>'last_name', '-') from public.enrollment_students where id = 'e8000000-0000-0000-0000-000000000020'),
+  'Zz Pref|Zz Contact|' || coalesce((select details->>'last_name' from public.enrollment_students where id = 'e8000000-0000-0000-0000-000000000020'), '-'), 'PROFILE-LOCK the allowed details are on the student record');
+select is((select count(*) filter (where field in ('preferred_name', 'alternative_email', 'mobile', 'phone', 'au_unit', 'ec_name', 'ec_relationship', 'ec_phone', 'ec_email') and new_value in ('Zz Pref', 'qb.alt20@example.test', '+61412000931', '+61412000934', '7', 'Zz Contact', 'Friend', '+61412000932', 'qb.ec20@example.test'))::text
+    || '|' || count(*) filter (where field in ('title', 'first_name', 'middle_name', 'last_name', 'gender', 'dob', 'birth_city', 'birth_country', 'nationality', 'citizenship') or new_value = 'Zz Mixed')::text
+  from public.student_profile_changes where student_id = 'e8000000-0000-0000-0000-000000000020' and changed_as = 'student'), '9|0', 'PROFILE-LOCK each allowed change is logged; the refused saves changed and logged nothing');
+select pg_temp.as_user('a8000000-0000-0000-0000-000000000001');
+select is(public.student_profile_save('e8000000-0000-0000-0000-0000000000a0', '{"first_name": "Zz Fixed", "last_name": "Zz Agentstudent", "dob": "2000-05-06"}')->>'changed', '3', 'PROFILE-LOCK SLIT staff still correct the name and date of birth');
+select pg_temp.as_user('a8000000-0000-0000-0000-0000000000a1');
+select is(public.student_profile_save('e8000000-0000-0000-0000-0000000000a0', '{"first_name": "Zz Agentfix", "dob": "2000-07-08", "mobile": "+61412000933"}')->>'changed', '3', 'PROFILE-LOCK the agent still changes the name, date of birth and contact (unchanged)');
+select pg_temp.as_postgres();
+select is((select string_agg(changed_as || ':' || field, ',' order by changed_as, field) from public.student_profile_changes where student_id = 'e8000000-0000-0000-0000-0000000000a0'),
+  'agent:dob,agent:first_name,agent:mobile,staff:dob,staff:first_name,staff:last_name', 'PROFILE-LOCK staff and agent changes are logged with who made them');
+select is((select (details->>'first_name') || '|' || (details->>'dob') from public.enrollment_students where id = 'e8000000-0000-0000-0000-0000000000a0'), 'Zz Agentfix|2000-07-08', 'PROFILE-LOCK the corrections are on the student record');
+select pg_temp.as_user('a8000000-0000-0000-0000-000000000020');
 -- INDUCTION-COMPLETES (owner 2026-12-16): a student in no running session is told the induction has not started (no code asked, no failure counted)
 select is((select (j->>'ok') || '|' || coalesce(j->>'notStarted', '-') || '|' || (j->>'error') from (select public.induction_session_join() j) x), 'false|true|Your induction hasn''t started yet.',
   'COMPLETES a student in no running session: "Your induction hasn''t started yet"');

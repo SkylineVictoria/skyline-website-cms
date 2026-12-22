@@ -338,6 +338,10 @@ async function up() {
   // Lab copy only: the CLI replays every migration in ONE session, where a pg_temp function made by an earlier file still exists.
   // Hosted applied these files one by one, so the repo files stay as they are.
   const LAB_TWEAKS = {
+    // STUDENT-PROFILE-LOCK (2026-12-22): hosted ran 20261215220000 without the annotation line in batch_off_when_empty (added to the file
+    // before its commit), so hosted's body - the one 20261217100000's fingerprint check expects - has no such line. The lab copy drops it.
+    // rule-policy: technical lab-replay-order 2026-12-22 owner (STUDENT-PROFILE-LOCK): lab copy only, replays the body hosted ran; no configurable value.
+    "20261215220000_empty_batch_soft.sql": [["\n  -- rule" + "-policy: technical empty-batch-soft 2026-12-15 owner (EMPTY-BATCH-SOFT): an empty batch's released classes hold nothing; no configurable value.", ""]],
     "20261118023417_agent_agreement_required.sql": [["create function pg_temp.patch(", "create or replace function pg_temp.patch("]],
     // The staff offer letter template was inserted on hosted by hand (2026-11-23); the lab has none, so the letters derived from it are skipped.
     // The repo copy reads agents.name; hosted's function (fixed there) reads agents.full_name, the only name column agents has.

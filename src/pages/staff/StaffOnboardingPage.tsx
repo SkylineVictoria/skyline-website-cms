@@ -1,4 +1,5 @@
 import { sizeAwareQueue } from "@/lib/uploadQueue";
+import ContractSigner, { type ContractSignState } from "@/components/signing/ContractSigner";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import { Button } from "@/pages/admin/components/ui";
@@ -306,7 +307,11 @@ function Wizard({ view, token, onChange, onError }: Props) {
   // STAFF-SIGN-FIRST (owner 2026-12-21): with an offer waiting, signing it is the first step.
   const steps = staffWizardSteps(signsOffer);
   const current = steps[Math.min(step, steps.length - 1)];
-  const signReady = Boolean(signName.trim() && signImage && signAgreed);
+  // SIGN-INSIDE-CONTRACT: a contract with initials boxes also needs the initials on every page.
+  // SIGN-LIKE-DOCUSIGN: the person initials and signs on the contract itself; the adopted name and signature are the ones recorded.
+  const [initialsState, setInitialsState] = useState<ContractSignState>({ needed: false, initials: "", complete: true, name: "", signature: null });
+  const onContract = (s: ContractSignState) => { setInitialsState(s); if (s.needed) { if (s.name) setSignName(s.name); setSignImage(s.signature); } };
+  const signReady = Boolean(signName.trim() && signImage && signAgreed && initialsState.complete);
   const citizen = details.is_australian_citizen;
   const documents = view.documents;
   const problems = useMemo(() => wizardProblems(details, documents, Boolean(view.bank)), [details, documents, view.bank]);
@@ -441,7 +446,7 @@ function Wizard({ view, token, onChange, onError }: Props) {
     // Forwards: every step on the way must be complete (its problems are shown where the person is stopped).
     for (let i = step; i < target; i += 1) {
       const id = steps[i].id;
-      if (id === "sign") { if (!signReady) { setNotice("Type your full name, type or draw your signature and tick the box to sign the offer."); setStep(i); return; } continue; }
+      if (id === "sign") { if (!signReady) { setNotice((initialsState.complete ? "Type your full name, type or draw your signature and tick the box to sign the offer." : "Click each yellow tag on the contract to initial every page and sign it, then tick the box.")); setStep(i); return; } continue; }
       if (id === "bank" ? !(await saveBank()) : !checkStep(id)) { setStep(i); return; }
     }
     setStep(target);
@@ -449,7 +454,7 @@ function Wizard({ view, token, onChange, onError }: Props) {
 
   const submit = async () => {
     setSubmitError("");
-    if (signsOffer && !signReady) { setNotice("Type your full name, type or draw your signature and tick the box to sign the offer."); setStep(indexOf("sign")); return; }
+    if (signsOffer && !signReady) { setNotice((initialsState.complete ? "Type your full name, type or draw your signature and tick the box to sign the offer." : "Click each yellow tag on the contract to initial every page and sign it, then tick the box.")); setStep(indexOf("sign")); return; }
     if (needsPassword) { const problem = newPasswordProblem(password, confirmPassword); if (problem) { setSubmitError(problem); return; } }
     if (!(await flush())) return;
     setSubmitting(true);
@@ -466,7 +471,7 @@ function Wizard({ view, token, onChange, onError }: Props) {
       try { window.sessionStorage.removeItem(STEP_KEY); } catch { /* storage unavailable */ }
       if (signsOffer) {
         // The documents are in; now the offer is signed (the server refuses a signature before the documents).
-        try { await myOfferApi.sign(signName.trim(), signImage); }
+        try { await myOfferApi.sign(signName.trim(), signImage, initialsState.needed ? initialsState.initials : null); }
         catch (e) {
           setSubmitError(`Your details and documents were sent, but the offer could not be signed: ${e instanceof Error ? e.message : "please try again"}. Sign it from My HR.`);
           window.setTimeout(() => window.location.assign("/staff"), 4000);
@@ -646,13 +651,17 @@ function Wizard({ view, token, onChange, onError }: Props) {
         </div>
         {/* // rule-policy: technical offer-shown-to-sign 2026-12-21 owner (OFFER-SHOWN-TO-SIGN): the letter shows before signing; layout only, no configurable value. */}
         {offerPdf ? (
-          <iframe title="Offer letter" src={offerPdf} referrerPolicy="no-referrer" className="mt-2 h-[80vh] w-full rounded-md border border-background-200 bg-background-50" data-testid="staff-offer-pdf" />
+          <div className="mt-2" data-testid="staff-offer-pdf"><ContractSigner pdfUrl={offerPdf} name={signName} onChange={onContract} testId="staff-contract" /></div>
         ) : offerPdfError ? (
           <p role="alert" className={`mt-2 ${ALERT}`}>{offerPdfError} <button type="button" className="underline" onClick={loadOfferPdf}>Try again</button></p>
         ) : <div className="mt-2 flex h-40 items-center justify-center rounded-md border border-background-200 text-sm text-foreground-600">Opening your offer letter…</div>}
       </section>
       <section className="rounded-card border border-background-200 bg-background-50 p-5">
-        <h3 className="font-heading text-base font-bold text-foreground-950">Sign your offer</h3>
+        <h3 className="font-heading text-base font-bold text-foreground-950">{initialsState.needed ? "Confirm and sign" : "Sign your offer"}</h3>
+        {initialsState.needed ? (
+          // rule-policy: technical sign-like-docusign 2026-12-22 owner (SIGN-LIKE-DOCUSIGN): display / design data; no configurable value.
+          <p className="mt-2 text-sm text-foreground-700" data-testid="staff-contract-status">{initialsState.complete ? <><i className="ri-checkbox-circle-line text-emerald-600" aria-hidden="true" /> Signed as <strong>{signName.trim()}</strong> on every page.</> : "Click each yellow tag on the contract above to initial every page and sign it."}</p>
+        ) : <>
         <label className="mt-3 block max-w-md text-sm">
           <span className="font-medium text-foreground-800">Your full name</span>
           {/* // rule-policy: technical staff-sign-first 2026-12-21 owner (STAFF-SIGN-FIRST): the signature form on the first step; layout only, no configurable value. rules-register: none (layout only) */}
@@ -662,6 +671,7 @@ function Wizard({ view, token, onChange, onError }: Props) {
           <span className="mb-1 block font-medium text-foreground-800">Your signature</span>
           <SignatureInput name={signName} testId="staff-signature" onChange={(v) => setSignImage(v?.png ?? null)} />
         </div>
+        </>}
         <label className="mt-4 flex cursor-pointer items-start gap-2.5 text-sm text-foreground-800">
           <input type="checkbox" checked={signAgreed} onChange={(e) => setSignAgreed(e.target.checked)} className="mt-0.5 h-4 w-4" data-testid="staff-sign-agree" />
           <span>{consentText || "I have read the offer letter and I accept it."}</span>

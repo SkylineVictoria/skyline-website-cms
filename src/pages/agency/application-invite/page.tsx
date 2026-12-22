@@ -122,7 +122,7 @@ export default function ApplicationInvitePage() {
       <section className="w-full max-w-md space-y-4 rounded-card border border-background-200 bg-background-50 p-6" data-testid="application-invite">
         <h1 className="font-heading text-xl font-semibold">Your SLIT application</h1>
         {authLoading || token === null || (token && !check) ? <LoadingState variant="spinner" label="Checking your invitation" />
-          : !check?.valid ? <p>This invitation is invalid, expired, or no longer available. Open the newest SLIT application invitation from your email, or contact SLIT Admissions for a new link.</p>
+          : !check?.valid ? <p>This link has expired or is no longer available. Open the newest SLIT application email, or ask your consultant to send you a new link.</p>
           : signedInAsInvited ? <LoadingState variant="spinner" label="Opening your application" />
           : authUser ? (
             <>

@@ -65,7 +65,8 @@ export function readInvoiceText(lines: string[]): InvoiceRead {
 export async function pdfTextLines(file: Blob, maxPages = 5): Promise<string[]> {
   const [lib, worker] = await Promise.all([import("pdfjs-dist/legacy/build/pdf.mjs"), import("pdfjs-dist/legacy/build/pdf.worker.min.mjs?url")]);
   lib.GlobalWorkerOptions.workerSrc = worker.default;
-  const doc = await lib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+  const task = lib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) });
+  const doc = await task.promise;
   const out: string[] = [];
   try {
     // rule-policy: technical trainer-pay-invoices 2026-12-22 owner (TRAINER-PAY-INVOICES): reading an invoice; staff confirm what was read; no configurable value.
@@ -79,7 +80,7 @@ export async function pdfTextLines(file: Blob, maxPages = 5): Promise<string[]> 
       }
       for (const y of [...rows.keys()].sort((a, b) => b - a)) out.push(rows.get(y)!.sort((a, b) => a.x - b.x).map((r) => r.s).join(" "));
     }
-  } finally { void doc.destroy(); }
+  } finally { void task.destroy().catch(() => undefined); }
   return out;
 }
 

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { TEMPLATE_MODULES } from "@/pages/admin/lib/templateModules";
 import { useBatchProblems } from "@/pages/admin/lib/batchProblems";
 import LoadingState from "@/components/ui/LoadingState";
 import { Link, useLocation } from "react-router-dom";
@@ -57,12 +58,16 @@ const OFFICE_LAYOUT: MenuGroup[] = [
   { id: "admissions-records", label: "Students & Admissions", icon: "ri-team-line", divider: true, items: [
     "/admin/applications", "/admin/consultants", "/admin/agencies", "/agency/registrations"] },
   { id: "finance", label: "Finance", icon: "ri-money-dollar-circle-line", items: ["/admin/finance/payments", "/admin/finance/commissions", "/admin/finance/invoices", "/admin/finance/payment-plans"] },
-  { id: "signing", label: "Signing", icon: "ri-quill-pen-line", items: [{ route: "/admin/signing", label: "Requests" }, "/admin/signing/templates"] },
+  { id: "signing", label: "Signing", icon: "ri-quill-pen-line", items: [{ route: "/admin/signing", label: "Requests" }] },
   { id: "communications-support", label: "Communication", icon: "ri-chat-3-line", items: [
     "/admin/communication", email, "/admin/notifications", "/admin/tickets"] },
   { id: "staff", label: "HR", icon: "ri-user-star-line", items: [
     "/admin/staff/employees", "/admin/staff/candidates", "/admin/jobs", "/admin/staff/timesheets", "/admin/staff/trainer-hours", "/admin/staff/leave", "/admin/staff/pay-schedules",
-    "/admin/staff/holidays", "/admin/staff/locations", "/admin/staff/xero-export", "/admin/staff/templates"] },
+    "/admin/staff/holidays", "/admin/staff/locations", "/admin/staff/xero-export"] },
+  // TEMPLATES-HUB (owner 2026-12-22: "move templates as seprate part in menu where we can see module wise templates"): one Templates
+  // section with a link per module, all on the Templates page (?module=).
+  // rule-policy: technical templates-hub 2026-12-22 owner (TEMPLATES-HUB): sidebar layout of an existing link; no configurable value.
+  { id: "templates", label: "Templates", icon: "ri-file-copy-2-line", items: ["@templates"] },
   { id: "website", label: "Website", icon: "ri-global-line", items: ["@website"] },
   { id: "system-integrations", label: "Settings", icon: "ri-settings-3-line", items: [
     "/admin/users", "/admin/institution", "/admin/business-rules", "/admin/settings/application-statuses",
@@ -72,7 +77,7 @@ const OFFICE_LAYOUT: MenuGroup[] = [
 // rule-policy: technical simple-menu 2026-11-29 owner (SIMPLE-MENU): sidebar layout of existing links; fixed, no configurable value.
 const LATER = new Set(["/admin/settings/application-statuses"]);
 /** Not in the sidebar on purpose (see SIMPLE-MENU above); never listed under "Other". */
-const HIDDEN = new Set(["/admin/signing/sent", "/admin/signing/signed", "/admin/signing/partial", "/admin/signing/declined", "/admin/signing/expired",
+const HIDDEN = new Set(["/admin/signing/templates", "/admin/signing/sent", "/admin/signing/signed", "/admin/signing/partial", "/admin/signing/declined", "/admin/signing/expired",
   "/admin/signing/void", "/admin/courses/intakes", "/admin/intakes", "/admin/qualifications", "/admin/lms/enrolments"]);
 
 function groupedModules(configured: Entry[], counts: Counts | null = null): Entry[] {
@@ -127,6 +132,10 @@ function groupedModules(configured: Entry[], counts: Counts | null = null): Entr
   const groups = OFFICE_LAYOUT.flatMap(({ id, label, icon, items, divider }): Entry[] => {
     const children = items.flatMap((slot): Entry[] => {
       if (!slot) return [];
+      if (slot === "@templates") {
+        const hub = take("/admin/staff/templates");
+        return hub ? TEMPLATE_MODULES.map((m) => ({ ...hub, id: `templates-${m.id}`, label: m.label, icon: m.icon, route: `/admin/staff/templates?module=${m.id}` })) : [];
+      }
       if (slot === "@website") return (websiteNode?.children ?? []).flatMap((child) => { const e = child.route && !LATER.has(child.route) ? take(child.route) : null; return e ? [e] : []; });
       if (typeof slot === "string") {
         // The Communication Hub is shown wherever the configured menu shows Communications.

@@ -3954,6 +3954,40 @@ test("templates: the sanitiser keeps the formatting and drops everything unsafe"
   assert.ok(!tpl.renderMessage({ subject: "s", bodyHtml: "<p>Hi</p><script>bad()</script>" }, {}).html.includes("script"));
 });
 
+test("SIGN-LIKE-DOCUSIGN: the contract is initialled and signed on its own pages (yellow tags from the PDF's sign layout, an adopt drawer, Next)", () => {
+  const c = read("src/components/signing/ContractSigner.tsx");
+  assert.match(c, /skyline-sign=/, "the tags come from the layout the server wrote into the PDF");
+  assert.match(c, /\(p\.h - b\.y - b\.h\) \* s/, "PDF points (bottom-left) are turned into page pixels (top-left)");
+  assert.match(c, /data-sign-tag/, "every tag can be found by Next");
+  assert.match(c, /Adopt your initials and signature/, "the first click opens the adopt drawer");
+  assert.match(c, /complete = !needed \|\| Boolean\(adopted && keys\.every/, "complete only when every tag is done");
+  for (const f of ["src/pages/staff/StaffOnboardingPage.tsx", "src/pages/staff/components/OfferPanel.tsx"]) {
+    const src = read(f);
+    assert.match(src, /<ContractSigner /, `${f} shows the contract with its tags`);
+    assert.ok(!src.includes("ContractInitials"), `${f} has no separate initials buttons`);
+  }
+  assert.ok(!existsSync(path.resolve("src/components/signing/ContractInitials.tsx")), "the page buttons are gone");
+});
+
+test("SIGN-INSIDE-CONTRACT: a contract gets an Initials box on every page and a signing panel; signing stamps them and needs initials", async () => {
+  const { PDFDocument } = await import("pdf-lib");
+  const html = "<p>Dear Asha,</p>" + Array.from({ length: 60 }, (_, i) => `<p>${i + 1}. A clause of the contract that takes a full line or two of text on the page so the letter runs over several pages.</p>`).join("");
+  const made = await letterLib.buildLetterPdf({ title: "Trainer Offer and Contract", html, footer: "Skyline Institute of Technology", signBoxes: { heading: "Accepted and signed", note: "I have read every page." } });
+  assert.ok(made.pages >= 2, "the test contract runs over several pages");
+  const layout = letterLib.readSignLayout((await PDFDocument.load(made.bytes)).getKeywords());
+  assert.ok(layout, "the box positions are kept in the PDF");
+  assert.equal(layout!.initials.length, made.pages, "one Initials box per page");
+  assert.equal(layout!.sign?.page, made.pages - 1, "the signing panel is on the last page");
+  const sig = { signerName: "Asha Patel", signedAt: "2026-12-22T00:00:00Z", ip: null, userAgent: null, consent: offerPdf.OFFER_CONSENT, offerFilename: "offer.pdf", offerSha256: "a".repeat(64) };
+  await assert.rejects(() => offerPdf.stampSignedOffer(made.bytes, sig), (e: Error) => e.message === offerPdf.OFFER_INITIALS_REQUIRED);
+  const signed = await PDFDocument.load(await offerPdf.stampSignedOffer(made.bytes, { ...sig, initials: "AP" }));
+  assert.equal(signed.getPageCount(), made.pages + 1, "the signature page is still added after the contract");
+  // A letter made without boxes signs as before, without initials.
+  const plain = await letterLib.buildLetterPdf({ title: "Offer", html: "<p>Dear Asha,</p>", footer: "Skyline" });
+  assert.equal(letterLib.readSignLayout((await PDFDocument.load(plain.bytes)).getKeywords()), null);
+  assert.equal((await PDFDocument.load(await offerPdf.stampSignedOffer(plain.bytes, sig))).getPageCount(), plain.pages + 1);
+});
+
 test("offer letter PDF: made from the filled-in template, loadable, signable, and it refuses an empty or endless letter", async () => {
   const html = tpl.renderMessage({ subject: "Offer of employment", bodyHtml: "<h2>Offer: {{position}}</h2><p>Dear {{first_name}}, “welcome” — 日本</p><ul><li>Start: {{start_date}}</li><li>Pay: <strong>{{pay_rate}}</strong> {{pay_basis}}</li></ul><p style=\"text-align:center\"><em>Yours</em> <u>sincerely</u></p>" },
     tpl.templateValues(PERSON)).html;
@@ -5238,10 +5272,10 @@ test("Offer signatures (2026-11-24): CEO signature and date under the closing li
   assert.ok(read("supabase/functions/staff-admin/index.ts").includes("signature: await signatorySignature(service, signatory)"));
   assert.ok(read("supabase/functions/_shared/letterhead.ts").includes("export async function signatorySignature("));
   const onboarding = read("supabase/functions/staff-onboarding/core.ts");
-  assert.ok(onboarding.includes("const image = drawnSignature(req.fields.signature);") && onboarding.includes("offerSha256: file.sha256, image });"));
+  assert.ok(onboarding.includes("const image = drawnSignature(req.fields.signature);") && onboarding.includes("offerSha256: file.sha256, image, initials: initials || null });"));
   assert.ok(read("supabase/functions/_shared/offer-pdf.ts").includes('label: "Employee signature"'));
   assert.ok(read("src/pages/staff/StaffOnboardingPage.tsx").includes('<SignatureInput name={signName} testId="staff-signature" onChange={(v) => setSignImage(v?.png ?? null)} />')); // SIGN-DRAW-OR-TYPE 2026-12-18: typed or drawn
-  assert.ok(read("src/pages/staff/components/OfferPanel.tsx").includes("api.sign(name.trim(), signature)"));
+  assert.ok(read("src/pages/staff/components/OfferPanel.tsx").includes("api.sign(name.trim(), signature, initialsState.needed ? initialsState.initials : null)"));
   assert.ok(read("supabase/migrations/20261125003517_offer_signatory_ceo.sql").includes("('hrms.offer_signatory_name', 'Hardik Amin')"));
   // The signed copy also goes to the admin who sent the offer and to the signatory (owner: "Admin and hardik all").
   assert.ok(read("supabase/functions/_shared/hr-mail-drain.ts").includes('service.rpc("hr_svc_offer_mail_people", { p_offer: offerId })'));
@@ -5258,7 +5292,7 @@ test("Offer signed last (2026-11-24): Accept and continue opens the wizard; its 
   const panel = read("src/pages/staff/components/OfferPanel.tsx");
   assert.ok(panel.includes('data-testid="offer-accept-continue"') && panel.includes("window.location.assign(`/staff/onboard#t=${link.token}`)"));
   const wizard = read("src/pages/staff/StaffOnboardingPage.tsx");
-  assert.ok(wizard.includes('const signsOffer = view.status === "offer_sent";') && wizard.includes("await myOfferApi.sign(signName.trim(), signImage)") && wizard.includes('"Sign the offer and submit"'));
+  assert.ok(wizard.includes('const signsOffer = view.status === "offer_sent";') && wizard.includes("await myOfferApi.sign(signName.trim(), signImage, initialsState.needed ? initialsState.initials : null)") && wizard.includes('"Sign the offer and submit"'));
   assert.ok(read("src/pages/staff/StaffHomePage.tsx").includes("acceptViaWizard"));
 });
 
@@ -5655,4 +5689,56 @@ test("COURSE-FLYER-MAKE: a course flyer is built from the course's data (cover +
   const long = await PDFDocument.load(await f.buildCourseFlyerPdf({ ...base, units: many, description: null, careers: [], entryRequirements: [], intakes: [] }, assets));
   assert.ok(long.getPageCount() >= 3, "a long unit list continues on further pages");
   assert.deepEqual(f.splitTitle("Certificate IV in Automotive Mechanical Diagnosis", "Certificate IV"), ["Certificate IV in", "Automotive Mechanical Diagnosis"]);
+});
+
+test("TEMPLATES-HUB: a template's variables are read from every part; a replacement that drops one is caught; templates sort into modules", async () => {
+  const v = await load.import<typeof import("../src/lib/templateVariablesUsed.ts")>("../src/lib/templateVariablesUsed.ts");
+  const m = await load.import<typeof import("../src/pages/admin/lib/templateModules.ts")>("../src/pages/admin/lib/templateModules.ts");
+  const before = { title: "Offer for {{full_name}}", body_html: "<p>Dear {{ first_name }}, you start on [Start Date].</p>", fields: [{ role: "sender", value: "{{course.code}}" }, { role: "student", value: "{{ignored}}" }] };
+  assert.deepEqual(v.usedVariables(before), ["[Start Date]", "{{course.code}}", "{{first_name}}", "{{full_name}}"]);
+  assert.deepEqual(v.droppedVariables(v.usedVariables(before), { ...before, body_html: "<p>Hello {{first_name}}</p>" }), ["[Start Date]"]);
+  assert.deepEqual(v.droppedVariables(v.usedVariables(before), before), []);
+  assert.equal(m.templateModule({ category: "student_offer_letter", audience: "student" }), "students");
+  assert.equal(m.templateModule({ category: "offer_email", audience: "employee" }), "hr");
+  assert.equal(m.templateModule({ category: "other", audience: "agent" }), "agents");
+  assert.equal(m.templateModule({ category: "other", audience: "any" }), "documents");
+  assert.deepEqual(m.TEMPLATE_MODULES.map((x) => x.id), ["students", "agents", "hr", "documents", "messages", "flyers"]);
+});
+
+test("FLYER-PHOTOS-COMMONS: free photos come from Wikimedia Commons with Openverse as the fallback; the photo credit is printed on the cover", () => {
+  const src = read("src/lib/flyerTemplates.ts");
+  assert.match(src, /commons\.wikimedia\.org\/w\/api\.php/, "Commons is searched");
+  assert.match(src, /searchCommons\(q, page\)[\s\S]*searchOpenverse\(q, page\)/, "Commons first, Openverse after");
+  assert.match(src, /cc by\(-sa\)\? \\d/, "only public-domain and Creative Commons licences that allow a credited flyer");
+  assert.ok(!/cc by-nc|cc by-nd/i.test(src.replace(/\/\/.*$/gm, "")), "no non-commercial or no-derivatives licences");
+  // The module needs the Supabase client, so its address check and credit are read from the source.
+  const hosts = new RegExp(src.match(/const COMMONS_FILES = \/(.+)\/;/)?.[1] ?? "^$");
+  assert.ok(hosts.test("https://upload.wikimedia.org/wikipedia/commons/a/af/X.jpg") && hosts.test("https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c2/X.jpg/1280px-X.jpg"));
+  assert.ok(!hosts.test("https://example.test/x.jpg"));
+  assert.match(src, /via \$\{p\.site\}/, "the credit names the library the photo came from");
+  const pdf = read("src/lib/courseFlyerPdf.ts");
+  assert.match(pdf, /design\.photoCredit && assets\.photo/, "the credit is printed when a photo is on the cover");
+});
+
+test("COURSE-FLYER-TEMPLATES: every stored design builds (classic, bold, clean, split), with its colours and tagline; the unit list can be left out", async () => {
+  const f = await load.import<typeof import("../src/lib/courseFlyerPdf.ts")>("../src/lib/courseFlyerPdf.ts");
+  const fonts = await load.import<typeof import("../supabase/functions/_shared/pdf-fonts-arimo.ts")>("../supabase/functions/_shared/pdf-fonts-arimo.ts");
+  const { PDFDocument } = await import("pdf-lib");
+  const b = (s: string) => new Uint8Array(Buffer.from(s, "base64"));
+  const base = {
+    code: "AUR30620", name: "Certificate III in Light Vehicle Mechanical Technology", level: "Certificate III", cricosCode: "112739C", durationWeeks: 60,
+    durationText: "60 weeks", mode: "Face to Face", campus: null, tuitionFee: 12000, nonTuitionFee: 500, totalCost: 12500, showFees: true,
+    description: "Service and repair light vehicles.", entryRequirements: ["Minimum 18 years of age."], careers: ["Light Vehicle Mechanic"],
+    units: Array.from({ length: 36 }, (_, i) => ({ code: `AUR${i}`, name: "A unit", core: i < 20 })), intakes: ["2027-01-11"], courseUrl: "https://example.test/courses/aur30620",
+    institution: { name: "Skyline Institute of Technology", address: null, phone: null, email: null, website: null, rto: "45989", cricos: "04114B" }, accent: "#ea6619",
+  };
+  const assets = { regular: b(fonts.ARIMO_REGULAR), bold: b(fonts.ARIMO_BOLD) };
+  assert.deepEqual(f.FLYER_LAYOUTS.map((l) => l.id), ["classic", "bold", "clean", "split"]);
+  for (const layout of f.FLYER_LAYOUTS.map((l) => l.id)) {
+    const doc = await PDFDocument.load(await f.buildCourseFlyerPdf(base, assets, { layout, dark: "#0b3d2e", tagline: "Start your career with hands-on training and a long tagline that wraps", showUnits: true }));
+    assert.ok(doc.getPageCount() >= 2, `${layout} builds`);
+  }
+  const withUnits = await PDFDocument.load(await f.buildCourseFlyerPdf(base, assets, { layout: "clean" }));
+  const without = await PDFDocument.load(await f.buildCourseFlyerPdf(base, assets, { layout: "clean", showUnits: false }));
+  assert.ok(without.getPageCount() < withUnits.getPageCount() || without.getPageCount() === 2, "leaving out the unit list shortens the flyer");
 });

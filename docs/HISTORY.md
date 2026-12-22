@@ -5,6 +5,15 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 
+## 2026-12-22 COMPLIANCE-FACTS (migration 20261223070000 applied on hosted after a rolled-back probe + frontend)
+- Owner: "build and release all three fixes". Compliance check read acm_regulatory_rules and application_induction_submissions directly; both are closed to signed-in users, so the onshore-transfer rule and the OSHC check never had an answer and the contact checks were blank.
+- public.compliance_check_facts() (CMS staff) returns only the rule's status and the number of CoE students without cover to their course end; the tables stay closed. A check without an answer says "Could not be checked".
+- Tests: 7 cases in supabase/tests/acm.sql. rules-register: COMPLIANCE-STUDENT-DETAILS (wording: cover ending early is named).
+
+## 2026-12-22 VALIDATION-COURSE-PICKER (frontend)
+- Complaints and notices, Assessment validations: the course list asked for a column that does not exist (cms_courses.title), so the card always showed an error and no validation could be added. It now reads the course name.
+- rules-register: none a wrong column name, no rule changed.
+
 ## 2026-12-22 ANON-FUNCTION-CLOSE-23 (migration 20261223060000 applied on hosted after a rolled-back probe, history row recorded)
 - Owner: "The 23: option 1. Release the 23 after the same lab and hosted checks. Keep course_prereq_options open and on the approved list."
 - 23 internal database functions (course facts, yes / no answers, intake group titles, email branding) are closed to signed-out and signed-in callers; service_role and the owner-rights functions that use them keep working. course_prereq_options stays open: the application form reads the PreReq choices signed out (continuous_enrolment 240).

@@ -33,12 +33,12 @@ export default function ComplianceCheckPage() {
       const today = melDay(new Date().toISOString()), year = Number(today.slice(0, 4));
       // rule-policy: technical compliance-check 2026-12-22 owner (COMPLIANCE-CHECK): certificates are due 30 calendar days after completion (Credential Policy); no configurable value.
       const d30 = new Date(Date.parse(`${today}T00:00:00Z`) - 30 * 86400000).toISOString().slice(0, 10);
-      const [{ data: settings }, { data: courses }, { data: people }, { data: rule }, ruleDel] = await Promise.all([
+      const [{ data: settings }, { data: courses }, { data: people }, facts, ruleDel] = await Promise.all([
         supabase.from("cms_settings").select("*").eq("id", 1).maybeSingle(),
         supabase.from("cms_courses").select("code,cricos,cricos_registered,cricos_provider_code,cricos_duration_weeks,cricos_tuition_fee,archived_at").is("archived_at", null),
         supabase.from("persons_in_control").select("id,full_name,role,declared_on,active"),
-        // rule-policy: regulatory compliance-check 2026-12-22 owner (COMPLIANCE-CHECK): the onshore-transfer commission ban rule in ACM; source https://www.asqa.gov.au/rtos/2025-standards-rtos and https://www.education.gov.au/esos-framework; no configurable value.
-        supabase.from("acm_regulatory_rules").select("verification_status").eq("rule_code", "NC-STD4-ONSHORE-TRANSFER").order("version", { ascending: false }).limit(1).maybeSingle(),
+        // COMPLIANCE-FACTS: the onshore-transfer commission rule and OSHC to course end, from tables staff cannot open themselves.
+        supabase.rpc("compliance_check_facts"),
         supabase.rpc("rule_bool", { p_id: "testing.allow_delete_students_courses", p_default: false }),
       ]);
       const provider = providerOf(settings as Row | null);
@@ -62,27 +62,21 @@ export default function ComplianceCheckPage() {
       const adult = `${year - 18}${today.slice(4)}`;
       const under18Coe = ids.length ? await count(supabase.from("enrollment_students").select("id", { count: "exact", head: true }).in("id", ids.slice(0, 300)).gt("date_of_birth", adult)) : 0;
       // COMPLIANCE-STUDENT-DETAILS: contact details (Std 3.5) and OSHC to course end (visa condition 8501) for active CoE students.
-      let contactMissing: number | null = null, oshcShort: number | null = null, emergencyMissing: number | null = null;
+      const oshcShort: number | null = facts.error ? null : Number((facts.data as Row | null)?.oshcShort ?? 0);
+      let contactMissing: number | null = null, emergencyMissing: number | null = null;
       try {
-        // rule-policy: regulatory compliance-student-details 2026-12-23 owner (COMPLIANCE-STUDENT-DETAILS): CoE students checked for contact details and OSHC; source https://www.legislation.gov.au/F2017L01182/latest/text; no configurable value.
-        const { data: coeRows, error: ce } = await supabase.from("intake_enrolments").select("id,student_id,application_id,expected_end_date,course_end_date").is("archived_at", null).not("coe_number", "is", null).limit(2000);
+        // rule-policy: regulatory compliance-student-details 2026-12-23 owner (COMPLIANCE-STUDENT-DETAILS): CoE students checked for contact details; source https://www.legislation.gov.au/F2017L01182/latest/text; no configurable value.
+        const { data: coeRows, error: ce } = await supabase.from("intake_enrolments").select("student_id").is("archived_at", null).not("coe_number", "is", null).limit(2000);
         if (ce) throw ce;
         const rows = (coeRows ?? []) as Row[];
         const sIds = [...new Set(rows.map((r) => String(r.student_id)))].slice(0, 300);
-        const aIds = [...new Set(rows.map((r) => r.application_id).filter(Boolean).map(String))].slice(0, 300);
-        const [{ data: st, error: se }, { data: ind, error: ie }] = await Promise.all([
-          // rule-policy: regulatory compliance-student-details 2026-12-23 owner (COMPLIANCE-STUDENT-DETAILS): check of National Code Std 3.5 / visa condition 8501; source https://www.legislation.gov.au/F2017L01182/latest/text; no configurable value.
-          sIds.length ? supabase.from("enrollment_students").select("id,phone,email,address_street_name,emergency_contact_name,emergency_contact_phone").in("id", sIds) : Promise.resolve({ data: [], error: null }),
-          aIds.length ? supabase.from("application_induction_submissions").select("application_id,oshc_expiry").in("application_id", aIds) : Promise.resolve({ data: [], error: null }),
-        ]);
-        if (se || ie) throw se ?? ie;
+        // rule-policy: regulatory compliance-student-details 2026-12-23 owner (COMPLIANCE-STUDENT-DETAILS): check of National Code Std 3.5; source https://www.legislation.gov.au/F2017L01182/latest/text; no configurable value.
+        const { data: st, error: se } = sIds.length ? await supabase.from("enrollment_students").select("id,phone,email,address_street_name,emergency_contact_name,emergency_contact_phone").in("id", sIds) : { data: [], error: null };
+        if (se) throw se;
         const blank = (v: unknown) => !String(v ?? "").trim();
         contactMissing = ((st ?? []) as Row[]).filter((x) => blank(x.phone) || blank(x.email) || blank(x.address_street_name)).length;
         emergencyMissing = ((st ?? []) as Row[]).filter((x) => blank(x.emergency_contact_name) || blank(x.emergency_contact_phone)).length;
-        const cover = new Map<string, string>();
-        for (const x of (ind ?? []) as Row[]) { const d = String(x.oshc_expiry ?? ""); const k = String(x.application_id); if (d && d > (cover.get(k) ?? "")) cover.set(k, d); }
-        oshcShort = rows.filter((r) => { const ends = String(r.expected_end_date ?? r.course_end_date ?? ""); const c = cover.get(String(r.application_id ?? "")); return !c || (!!ends && c < ends); }).length;
-      } catch { contactMissing = null; oshcShort = null; emergencyMissing = null; }
+      } catch { contactMissing = null; emergencyMissing = null; }
       // rule-policy: regulatory overseas-student-support 2026-12-23 owner (OVERSEAS-STUDENT-SUPPORT): National Code Std 3.5.2 / 6.5 / 6.8; source https://www.legislation.gov.au/F2017L01182/latest/text; no configurable value.
       const officer = await supabase.from("cms_settings").select("student_contact_officer_name").limit(1).maybeSingle();
       const contactOfficer = officer.error ? null : Boolean(String((officer.data as Row | null)?.student_contact_officer_name ?? "").trim());
@@ -144,7 +138,7 @@ export default function ComplianceCheckPage() {
         cricosCoursesMissing: cricos.filter((c) => !Number(c.cricos_duration_weeks) || !Number(c.cricos_tuition_fee)).map((c) => String(c.code)),
         peopleInControl: { active: active.length, declaredThisYear: fp.ok ? active.length : active.filter((p) => p.declared_on && p.declared_on >= `${year}-01-01`).length },
         // rule-policy: technical compliance-check 2026-12-22 owner (COMPLIANCE-CHECK): display / check; no configurable value.
-        agenciesExpired, commissionBanVerified: rule ? (rule as Row).verification_status === "verified" : null,
+        agenciesExpired, commissionBanVerified: facts.error ? null : (facts.data as Row | null)?.onshoreTransferRule === "verified",
         prismsOverdue, certificatesOverdue, under18Coe, avetmissProblems,
         deleteSwitchOn: ruleDel.error ? null : Boolean(ruleDel.data), casesOverdue, qiSurveys,
         contactMissing, oshcShort, emergencyMissing, contactOfficer, validationOverdue, trainersNotCurrent, currencyMonths, governance,

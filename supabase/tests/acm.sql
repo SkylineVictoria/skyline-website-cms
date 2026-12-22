@@ -7,7 +7,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- denial, the CEO's cross-agency reassignment (RTO Manager then CEO) and the client clarifications of 10 Dec (Q2 recovery authority,
 -- Q3 cycles and invoice terms, Q4 AUD, Q10 Standard 4 previous-study rule with its own UAT cases). Fixtures only; rolled back.
 -- Run: node scripts/lab/staff-lab.mjs sql
-select plan(430);
+select plan(437);
 
 create temp table t(k text primary key, v text);
 grant all on t to public;
@@ -51,6 +51,8 @@ create function public.business_rule_evaluate(p_scope_key text, p_identifier tex
 language sql stable security definer set search_path to '' as $$
   select coalesce((select o.v from pg_temp.rule_over o where o.k = p_identifier), public.business_rule_evaluate_acm0(p_scope_key, p_identifier, p_context));
 $$;
+-- checked before the fixtures open the ACM tables for reading
+select ok(not has_table_privilege('authenticated', 'public.acm_regulatory_rules', 'select'), 'COMPLIANCE-FACTS the rules table stays closed');
 -- the suite reads the tables while signed in (the RPCs are what is tested; these read policies are rolled back with the run)
 do $$ declare r record; begin
   for r in select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relkind = 'r' and (c.relname like 'acm\_%' or c.relname in (
@@ -1479,5 +1481,25 @@ select pg_temp.mfa_mode('off');
 select pg_temp.as_user('a8a00000-0000-0000-0000-000000000001', 'aal1');
 select ok(public.cms_is_staff(), 'MFA switched off again: as before');
 select pg_temp.as_postgres();
+-- COMPLIANCE-FACTS (owner 2026-12-22): the Compliance check's two facts for CMS staff; the tables behind them stay closed
+insert into t values ('oshc0', (select count(distinct e.student_id)::text from public.intake_enrolments e left join public.application_induction_submissions i on i.application_id = e.application_id where e.archived_at is null and e.coe_number is not null and (i.oshc_expiry is null or i.oshc_expiry < coalesce(e.expected_end_date, e.course_end_date))));
+set local session_replication_role = replica;
+update public.intake_enrolments set coe_number = 'ZZCOE' || right(id::text, 1), expected_end_date = current_date + 300, archived_at = null where id::text in ('8ea00000-0000-0000-0000-000000000007', '8ea00000-0000-0000-0000-000000000008', '8ea00000-0000-0000-0000-000000000009');
+insert into public.application_induction_submissions(application_id, student_id, template_version, content, details, domestic, oshc_provider, oshc_policy_number, oshc_expiry, topics, initials, topics_confirmed, cctv_acknowledged, signature_png, signed_on, signer_user, signer_name, pdf_sha256)
+select ('b8a00000-0000-0000-0000-00000000000' || k)::uuid, ('e8a00000-0000-0000-0000-00000000000' || k)::uuid, 1, '{}', '{}', false, 'ZZ Cover', 'ZZ1', current_date + d, '[]', 'ZZ', true, true, decode(repeat('00', 100), 'hex'), current_date, 'a8a00000-0000-0000-0000-000000000001', 'Zz', 'zz'
+from (values (8, 299), (9, 300)) v(k, d);
+set local session_replication_role = origin;
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000001');
+select is((public.compliance_check_facts() ->> 'oshcShort')::int - pg_temp.s('oshc0')::int, 2, 'COMPLIANCE-FACTS no cover and cover ending a day early are counted, cover to the course end is not');
+select is(array(select jsonb_object_keys(public.compliance_check_facts()) order by 1), array['onshoreTransferRule', 'oshcShort'], 'COMPLIANCE-FACTS only the two facts are given');
+select throws_ok($$select 1 from public.application_induction_submissions$$, '42501', null, 'COMPLIANCE-FACTS the health cover table stays closed');
+select pg_temp.as_postgres();
+insert into t values ('rulestatus', (select verification_status from public.acm_regulatory_rules where rule_code = 'NC-STD4-ONSHORE-TRANSFER' order by version desc limit 1));
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000005');
+select is(public.compliance_check_facts() ->> 'onshoreTransferRule', pg_temp.s('rulestatus'), 'COMPLIANCE-FACTS the newest version of the rule, for any staff member');
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000011');
+select throws_ok($$select public.compliance_check_facts()$$, '42501', null, 'COMPLIANCE-FACTS an agent is refused');
+select pg_temp.as_postgres();
+select ok(not has_function_privilege('anon', 'public.compliance_check_facts()', 'execute'), 'COMPLIANCE-FACTS a signed-out caller is refused');
 select * from finish();
 rollback;

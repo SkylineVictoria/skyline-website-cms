@@ -29,7 +29,7 @@ export default function AssessmentValidationsCard() {
   const [open, setOpen] = useState<string | null>(null);
   const load = useCallback(async () => {
     const [c, v] = await Promise.all([
-      supabase.from("cms_courses").select("id,code,title").is("archived_at", null).order("code"),
+      supabase.from("cms_courses").select("id,code,title:name").is("archived_at", null).order("code"),
       supabase.from("assessment_validations").select("*").order("validated_on", { ascending: false }).limit(2000),
     ]);
     if (c.error || v.error) { setError((c.error ?? v.error)!.message); return; }

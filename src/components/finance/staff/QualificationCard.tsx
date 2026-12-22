@@ -21,6 +21,7 @@ import { BankTransferModal, ChargeModal, CommissionModal, FeeDecisionModal, Hold
 import { PLAN, day, errorText, methodName, money, when, type Can } from "./format";
 import { invoiceSection, ledgerInvoices } from "./ledger";
 import ScholarshipForm from "./ScholarshipForm";
+import CourseEndPanel from "./CourseEndPanel";
 import CommissionHoldNotice from "./CommissionHoldNotice";
 import { ExceptionBadge, ExceptionDrawer } from "./RefundAction";
 import { refundMenuItems } from "./refundStatus";
@@ -118,6 +119,10 @@ export default function QualificationCard({ q, studentId, can, feeTypes, invoice
       {!plan && loo?.warnings.length ? <ul className="mt-1 list-disc pl-5 text-xs text-amber-900">{loo.warnings.map((p) => <li key={p}>{p}</li>)}</ul> : null}
     </div>
 
+    {/* PLAN-LAST-INSTALMENT (owner 2026-12-22): the course end, the latest allowed date and the last instalment (the draft and change editors show their own) */}
+    {!proposing && !(plan?.status === "draft" && can.editDraft) && plan?.status !== "cancelled" ? <CourseEndPanel enrolmentId={q.enrolmentId} canExtend={can.extendEnd}
+      onChangeDates={live && can.propose && !pending && !waiting ? () => setProposing(true) : undefined} onChanged={onChanged} testId="payments-course-end" /> : null}
+
     {!plan ? <>
       <CreatePlan q={q} can={can} onDone={done} />
       {q.earlyPayments.length ? <div className="text-sm"><p className="font-semibold">Paid before the plan (Qualification credit {money(q.creditCents)})</p>
@@ -137,7 +142,7 @@ export default function QualificationCard({ q, studentId, can, feeTypes, invoice
         instalments={liveRows.length} pendingRevisedCents={pendingCeo ? pendingCeo.totalAfterCents : null} />
       <PlanMoneyLine plan={plan} />
       {pending ?<PendingVariation variation={pending} can={can} onChanged={done} /> : null}
-      {proposing ? <VariationEditor plan={plan} templates={q.templates} onCancel={() => setProposing(false)} onDone={done} />
+      {proposing ? <VariationEditor plan={plan} templates={q.templates} canExtend={can.extendEnd} onCancel={() => setProposing(false)} onDone={done} />
         : <InstalmentTable plan={plan} busy={busy} canRemind={can.remind} canNote={can.note}
           onView={(i) => pdf.view({ title: `Invoice ${i.invoiceNumber ?? ""}`, load: () => invoicePdfFile(i.invoiceId!) })}
           onPdf={(i) => void pdf.download(`pdf-${i.id}`, () => invoicePdfFile(i.invoiceId!))}

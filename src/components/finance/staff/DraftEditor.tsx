@@ -3,8 +3,9 @@
 // (the revised total equals the agreed Letter of Offer tuition, accepted letter, CoE number). Discard removes the draft.
 // PAYMENT-PLAN-ROWS (owner 2026-12-09): "Calculate by" amount or number of instalments, rows dragged / moved / edited directly (then
 // Custom), the totals against the LOO tuition under the table: a difference or a row problem blocks Save and Activate.
-// PLAN-QUAL-END (owner 2026-12-10, chart 05A): a draft whose last instalment is due after the Qualification end is not activated by the Admin:
-// "Ask for approval" sends it (Finance › Approvals) and the approval activates it, for the schedule that was asked.
+// PLAN-LAST-INSTALMENT (owner 2026-12-22, replaces PLAN-QUAL-END): the course end, the latest allowed date and the last instalment are shown
+// together; a last instalment after the latest allowed date blocks Confirm plan (no approval lets it through); the admin fits the dates (same
+// number spaced evenly, or fewer with the amounts shared out; the total never changes) or adds an extended CoE / VoE.
 // PAYMENT-PLAN-CONFIRM (owner 2026-12-17): induction makes the plan as a draft; for an In Progress Qualification it shows as "Plan awaiting
 // confirmation" and Activate is "Confirm plan" (only then the student gets the one email with the plan).
 // OFFER-TUITION (owner 2026-12-14): the draft is made at the signed offer's tuition (the last instalments cut first; $0 rows removed with
@@ -19,9 +20,11 @@ import { activatePlan, CHANGE_TYPES, PICKABLE_CHANGE_TYPES, discardDraft, draftP
 import PlanRowsEditor from "../PlanRowsEditor";
 import PlanCalcBar from "../PlanCalcBar";
 import { assessRows, scheduleSummary } from "../planRows";
-import { blankRow, byDate, nextMonth, rowFrom, toInput, type Row } from "./rows";
+import { blankRow, byDate, nextMonth, rowFrom, rowsFromFit, toInput, type Row } from "./rows";
+import CourseEndPanel from "./CourseEndPanel";
+import { fitPreview, longDay, type FitOption } from "@/lib/courseEnd";
 import { usePlanCalc } from "./usePlanCalc";
-import { day, errorText, money, today, when, type Can } from "./format";
+import { errorText, money, today, when, type Can } from "./format";
 
 // rule-policy: technical payment-plan-confirm 2026-12-17 owner (PAYMENT-PLAN-CONFIRM): fixed rule in fixedRules.ts; no configurable value.
 export default function DraftEditor({ plan, templates, can, onChanged, awaitingConfirmation = false }: {
@@ -34,6 +37,7 @@ export default function DraftEditor({ plan, templates, can, onChanged, awaitingC
   const [discarding, setDiscarding] = useState(false); const [templateId, setTemplateId] = useState("");
   const [askType, setAskType] = useState<ChangeType | "">(""); const [askReason, setAskReason] = useState(""); const [askEvidence, setAskEvidence] = useState("");
   const [askFile, setAskFile] = useState<File | null>(null);
+  const [fitNote, setFitNote] = useState("");
   const calc = usePlanCalc(plan, initial, setRows, true);
   const editable = can.editDraft;
   const dirty = JSON.stringify(toInput(rows, true)) !== JSON.stringify(toInput(initial, true)) || upfront !== plan.upfrontChoice;
@@ -60,13 +64,22 @@ export default function DraftEditor({ plan, templates, can, onChanged, awaitingC
   const ea = plan.checks?.endApproval ?? null;
   const needsRto = Boolean(ea?.needed) && ea?.status !== "approved";
   const zeroRows = plan.checks?.zeroRows ?? 0;
-  const pastEnd = ea?.pastEnd ?? (ea?.needed && !ea?.tuitionDiffers);
   const ceo = Boolean(ea?.tuitionDiffers || ea?.moreInstalments);
-  const approver = pastEnd && ceo ? "the RTO Manager, then the CEO" : ceo ? "the CEO" : "the RTO Manager";
-  const why = [pastEnd && ea ? `the last instalment (${day(ea.lastDue)}) is due after the Qualification end (${day(ea.qualificationEnd)})` : null,
+  const approver = ceo ? "the CEO" : "the RTO Manager";
+  const why = [
     ea?.tuitionDiffers ? `the total (${money(ea.planCents ?? null)}) differs from the signed offer's tuition (${money(ea.offerCents ?? null)})` : null,
     ea?.moreInstalments ? `it has ${ea.instalments} instalments, more than the library plan's ${ea.libraryInstalments}` : null].filter(Boolean).join("; ");
   const blockWhy = dirty ? "Save the draft first." : a.block ?? plan.checks?.errors[0] ?? null;
+  // PLAN-LAST-INSTALMENT: the last date being edited, and the two ways to fit the dates (from the saved draft; the total never changes)
+  const lastDue = rows.filter((r) => !r.excluded && r.dueDate).map((r) => r.dueDate).sort().pop() ?? null;
+  const fit = async (option: FitOption) => {
+    if (dirty) throw new Error("Save the draft first, then fit the dates.");
+    const f = await fitPreview(plan.id, option);
+    setRows(byDate(rowsFromFit(rows, f, false, ""))); calc.markCustom();
+    setError("");
+    setFitNote(option === "spread" ? `The same ${f.instalmentsAfter} instalments are spaced evenly up to ${longDay(f.latestAllowed)}: check them, then Save draft.`
+      : `${f.instalmentsBefore - f.instalmentsAfter} instalment(s) after ${longDay(f.latestAllowed)} removed and their amounts shared out over the other ${f.instalmentsAfter}: check them, then Save draft.`);
+  };
   const activateWhy = blockWhy ?? (needsRto ? `This plan needs approval: ask for it (the approval activates the plan).` : null);
   const askWhy = blockWhy ?? (ea?.status === "pending" || ea?.status === "waiting" ? "Already waiting for approval."
     : ceo && !askType ? "Choose the type of change." : ceo && askReason.trim().length < 3 ? "Give the reason for the change." : null);
@@ -98,6 +111,8 @@ export default function DraftEditor({ plan, templates, can, onChanged, awaitingC
       calculatedCount={rows.filter((r) => !r.excluded).length} />
     <PlanRowsEditor rows={rows} onChange={edit} totalCents={loo} totalLabel="Tuition (Letter of Offer)" checks={checks} differenceBlocks issue="edit"
       readOnly={!editable || Boolean(busy)} newRow={(last) => blankRow(last?.dueDate ? nextMonth(last.dueDate) : plan.courseStartDate ?? today())} testId="payments-row-editor" />
+    <CourseEndPanel enrolmentId={plan.enrolmentId} lastDue={lastDue} canExtend={can.extendEnd} onFit={editable ? fit : undefined} testId="payments-course-end" />
+    {fitNote ? <p role="status" className="text-xs text-primary-800" data-testid="payments-fit-note">{fitNote}</p> : null}
     {coe ? <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={upfront} disabled={!editable} onChange={(e) => setUpfront(e.target.checked)} />
       Student chose to pay more than 50% of tuition before the course starts (ESOS, CoE students only by their choice)</label> : null}
     {needsRto && ea ? <p className="rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900" data-testid="payments-end-approval">

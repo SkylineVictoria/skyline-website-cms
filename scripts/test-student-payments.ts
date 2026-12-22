@@ -215,3 +215,30 @@ test("scholarship schedule as applied: read from the plan versions when none is 
   assert.equal(p.rows[0].invoiceNumber, "INV-0");
   assert.equal(sc.scheduleFromPlan(s, { ...plan, variations: [], versions: [] } as typeof plan), null, "no versions: nothing is made up");
 });
+
+// PLAN-LAST-INSTALMENT (owner 2026-12-22): the database's wording of the limit, and what is read from an extended CoE / VoE (the admin checks it).
+const ce = await load.import<typeof import("../src/lib/courseEndText.ts")>("../src/lib/courseEndText.ts");
+test("course end: the limit message in the database's words", () => {
+  assert.equal(ce.longDay("2027-06-20"), "20 Jun 2027");
+  assert.equal(ce.longDay("2027-06-05"), "5 Jun 2027");
+  assert.equal(ce.longDay(null), "—");
+  assert.equal(ce.lastDueMessage("2027-06-20", { latestAllowed: "2027-06-13", courseEnd: "2027-06-20" }),
+    "The last instalment is 20 Jun 2027. It must be on or before 13 Jun 2027 (course ends 20 Jun 2027). Change the dates or add an extended CoE / VoE.");
+});
+test("course end: dates read from a document", () => {
+  assert.equal(ce.isoFrom("Proposed end date: 20/06/2027"), "2027-06-20");
+  assert.equal(ce.isoFrom("ends 2027-06-20"), "2027-06-20");
+  assert.equal(ce.isoFrom("20 June 2027"), "2027-06-20");
+  assert.equal(ce.isoFrom("3rd Feb. 2028"), "2028-02-03");
+  assert.equal(ce.isoFrom("31/02/2027"), null, "not a real date");
+  assert.equal(ce.isoFrom("no date here"), null);
+});
+test("course end: an extended CoE / VoE's kind, number and end date", () => {
+  const coe = ce.parseCoeText(["Confirmation of Enrolment", "CoE Code: E1234567", "Proposed Start Date 01/02/2026", "Proposed End Date 20/06/2027"]);
+  assert.deepEqual([coe.kind, coe.number, coe.endDate], ["coe", "E1234567", "2027-06-20"]);
+  const voe = ce.parseCoeText(["Variation of Enrolment", "VoE number V-778899", "Course end date", "13 June 2027"]);
+  assert.deepEqual([voe.kind, voe.number, voe.endDate], ["voe", "V-778899", "2027-06-13"]);
+  const none = ce.parseCoeText(["A letter", "Dated 01/01/2027"]);
+  assert.deepEqual([none.kind, none.number, none.endDate], [null, null, null], "an unlabelled date is not taken as the end");
+  assert.match(none.how, /type the details/);
+});

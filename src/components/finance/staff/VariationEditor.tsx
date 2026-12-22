@@ -6,9 +6,12 @@
 // CEO-PLAN-CHANGES (client 2026-12-14): replaces the routes above: every change to an active plan waits for the CEO alone (no change applies
 // at once, no RTO Manager step); nothing changes until the CEO approves, and one change waits per plan at a time.
 // OFFER-TUITION (owner 2026-12-14, answer 3) narrows it: a change that keeps the total (moves, splits, merges, dates, rebalancing) is applied at
-// once and logged; a change of the total, or a last due date after the Qualification end, waits for the CEO.
+// once and logged; a change of the total waits for the CEO (a last due date after the latest allowed date is refused: PLAN-LAST-INSTALMENT).
 // PAYMENT-PLAN-ROWS (owner 2026-12-09): "Calculate by" (the current total over the unpaid rows), rows dragged / moved / edited directly,
 // waived rows; a different total is a warning with its approval route, not a block. Rows are sent in date order.
+// PLAN-LAST-INSTALMENT (owner 2026-12-22, replaces the CEO's approval past the Qualification end): a last instalment after the latest allowed
+// date (the course end less the Business Rules days) is refused by the database; the panel shows the dates and fits them (same number spaced
+// evenly, or fewer with the amounts shared out; paid instalments never change; the total stays the same).
 import { useMemo, useState } from "react";
 import { Button, Field, Select, TextArea, TextInput } from "@/pages/admin/components/ui";
 import { financeRpc } from "@/lib/financeAdmin";
@@ -16,14 +19,16 @@ import { CHANGE_TYPES, PICKABLE_CHANGE_TYPES, proposeVariation, uploadPaymentEvi
 import PlanRowsEditor from "../PlanRowsEditor";
 import PlanCalcBar from "../PlanCalcBar";
 import { addDays, assessRows, daysBetween, scheduleSummary } from "../planRows";
-import { blankRow, byDate, nextMonth, rowCents, rowFrom, toInput, type Row } from "./rows";
+import { blankRow, byDate, nextMonth, rowCents, rowFrom, rowsFromFit, toInput, type Row } from "./rows";
+import CourseEndPanel from "./CourseEndPanel";
+import { fitPreview, longDay, type FitOption } from "@/lib/courseEnd";
 import { usePlanCalc } from "./usePlanCalc";
 import { centsToInput, day, errorText, money, today } from "./format";
 
 interface PreviewRow { seq: number; amountCents: number; dueDate: string; issueDate: string }
 
-export default function VariationEditor({ plan, templates, onCancel, onDone }: {
-  plan: StaffPlan; templates: LibraryPlanOption[]; onCancel: () => void; onDone: (message: string) => void;
+export default function VariationEditor({ plan, templates, canExtend = false, onCancel, onDone }: {
+  plan: StaffPlan; templates: LibraryPlanOption[]; canExtend?: boolean; onCancel: () => void; onDone: (message: string) => void;
 }) {
   const current = useMemo(() => byDate(plan.instalments.filter((i) => i.kind === "tuition" && !i.excluded && i.status !== "cancelled").map(rowFrom)), [plan]);
   const before = current.reduce((s, r) => s + (rowCents(r) ?? 0), 0);
@@ -43,11 +48,18 @@ export default function VariationEditor({ plan, templates, onCancel, onDone }: {
   const lib = plan.checks?.libraryInstalments ?? null;
   const moreInstalments = lib != null && kept.length > lib && kept.length > current.length;
   const lastAfter = kept.map((r) => r.dueDate).sort().pop() ?? "";
-  const pastEnd = Boolean(plan.courseEndDate) && lastAfter > (plan.courseEndDate ?? "");
-  const toCeo = totalChanges || moreInstalments || pastEnd;
+  const toCeo = totalChanges || moreInstalments;
   const route = after === null ? "" : toCeo ? `Needs the CEO's approval (${[totalChanges ? `the total goes ${after < before ? "down" : "up"}` : "",
-    moreInstalments ? `${kept.length} instalments, more than the library plan's ${lib}` : "", pastEnd ? "a due date after the Qualification end" : ""].filter(Boolean).join("; ")}). Nothing changes until the CEO approves.`
-    : `Same total: applied at once and logged${later ? " (a last due date after the Qualification end still needs the CEO)" : ""}.`;
+    moreInstalments ? `${kept.length} instalments, more than the library plan's ${lib}` : ""].filter(Boolean).join("; ")}). Nothing changes until the CEO approves.`
+    : `Same total: applied at once and logged${later ? " (a later date stays within the latest allowed date)" : ""}.`;
+  const fit = async (option: FitOption) => {
+    const f = await fitPreview(plan.id, option);
+    const reason = `Fewer instalments: shared out so the last instalment is due by ${longDay(f.latestAllowed)}`;
+    edit(byDate(rowsFromFit(current, f, true, reason)));
+    setError("");
+    setInfo(option === "spread" ? `The plan's unpaid instalments are spaced evenly up to ${longDay(f.latestAllowed)} (paid ones unchanged, same total): check them, give the reason, then apply.`
+      : `Unpaid instalments after ${longDay(f.latestAllowed)} are waived and their amounts shared out over the others (paid ones unchanged, same total): check them, give the reason, then apply.`);
+  };
   const selected = rows.filter((r) => r.selected && !r.locked && !r.excluded);
   const edit = (next: Row[]) => { setRows(next); calc.markCustom(); };
 
@@ -102,7 +114,8 @@ export default function VariationEditor({ plan, templates, onCancel, onDone }: {
       <ul className="mt-1 list-disc space-y-0.5 pl-4">
         <li>Move amounts between instalments (drag a row or use the arrows), add, split, combine or waive instalments, or change a due date.</li>
         <li>A change that keeps the total (moving amounts or dates, splitting, combining, removing $0 rows) is applied at once and logged.</li>
-        <li>A change of the total, more instalments than the library plan, or a last due date after the Qualification end, goes to the CEO with its type and reason; until the CEO approves, the current schedule, invoices and commission stay as they are.</li>
+        <li>A change of the total, or more instalments than the library plan, goes to the CEO with its type and reason; until the CEO approves, the current schedule, invoices and commission stay as they are.</li>
+        <li>The last instalment is due by the latest allowed date shown below (the course end less the set number of days); a later one is refused. Add an extended CoE / VoE to move the course end.</li>
         <li>Paid or part-paid instalments cannot change (use a credit note). One change waits for the CEO at a time.</li>
       </ul>
     </div>
@@ -113,6 +126,7 @@ export default function VariationEditor({ plan, templates, onCancel, onDone }: {
       <Button size="sm" variant="outline" disabled={!templateId || Boolean(busy)} onClick={() => void loadTemplate()}>{busy === "template" ? "Loading…" : "Load its rows"}</Button>
     </div> : null}
     {info ? <p className="text-xs text-foreground-700">{info}</p> : null}
+    <CourseEndPanel enrolmentId={plan.enrolmentId} lastDue={lastAfter || null} canExtend={canExtend} onFit={fit} testId="payments-variation-course-end" />
     <PlanCalcBar {...calc.bar} readOnly={Boolean(busy)} summary={scheduleSummary(rows)} calculatedCount={kept.length} />
     <PlanRowsEditor rows={rows} onChange={edit} totalCents={before} totalLabel="Current total" checks={checks} differenceBlocks={false} waive selectable
       readOnly={Boolean(busy)} newRow={(last) => blankRow(last?.dueDate ? nextMonth(last.dueDate) : plan.courseStartDate ?? today())} testId="payments-row-editor" />

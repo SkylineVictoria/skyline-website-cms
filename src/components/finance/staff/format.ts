@@ -34,13 +34,15 @@ export interface Can {
   hold: boolean; refund: boolean; /** REFUND-RULES-2: raise a refund exception (Admin or RTO Manager). */ refundException: boolean; decide: (role: string) => boolean;
   /** OFFER-TUITION: remove a draft's $0 instalments (Admin, RTO Manager or CEO). */
   removeZero: boolean;
+  /** PLAN-LAST-INSTALMENT: add an extended CoE / VoE or correct the course end (Admin or RTO Manager). */
+  extendEnd: boolean;
 }
 export function canFrom(r: FinanceRoles | null | undefined): Can {
   const ro = !r || Boolean(r.switchView) || !(r.admin || r.rtoManager || r.ceo || r.accountant);
   const a = !ro && r!.admin, m = !ro && r!.rtoManager, c = !ro && r!.ceo, acc = !ro && r!.accountant;
   return {
     readOnly: ro, editDraft: a, removeZero: a || m || c, note: a || acc, propose: a || m || c, recordPayment: a || acc, remind: !ro, raiseFee: a || m, waiveFee: a || m || c,
-    hold: a || m || c, refund: a || m || c, refundException: a || m,
+    hold: a || m || c, refund: a || m || c, refundException: a || m, extendEnd: a || m,
     decide: (role: string) => !ro && (role === "rto_manager" ? m : role === "ceo" ? c : role === "rto_or_ceo" ? m || c : false),
   };
 }

@@ -64,7 +64,7 @@ export interface PlanChecks {
   instalments: number; errors: string[]; warnings: string[];
   /** PLAN-CEO-CHANGES (owner 2026-12-18): the library plan's number of instalments; more than that needs the CEO. */
   libraryInstalments?: number | null;
-  /** PLAN-QUAL-END (owner 2026-12-10, chart 05A): a draft whose last instalment is due after the Qualification end needs the RTO Manager;
+  /** PLAN-LAST-INSTALMENT (owner 2026-12-22, replaces PLAN-QUAL-END): pastEnd is always false; a last instalment after the latest allowed date is an error;
    *  OFFER-TUITION (owner 2026-12-14): a draft whose total differs from the signed offer's tuition needs the CEO. */
   zeroRows?: number;
   endApproval?: { needed: boolean; pastEnd?: boolean; tuitionDiffers?: boolean; moreInstalments?: boolean; libraryInstalments?: number | null; instalments?: number;
@@ -177,7 +177,7 @@ export const restoreRows = (planId: string, ids: string[]) => admin<StaffPlan>("
 export const writeNote = (target: { planId: string } | { instalmentId: string }, note: string) => admin<StaffPlan>("note", { ...target, note });
 /** INDUCTION-SETUP-COMPLETE: pdfEmail = the plan's PDF is stored and (when ticked) sent by sendPaymentPlanPdf instead of the plain confirmation email. */
 export const activatePlan = (planId: string, pdfEmail = false) => admin<StaffPlan>("activate", { planId, pdfEmail });
-/** PLAN-QUAL-END: an Admin asks the RTO Manager to approve a draft that ends after the Qualification end (the approval activates it). */
+/** OFFER-TUITION / PLAN-CEO-CHANGES: an Admin asks the CEO to approve a draft whose total or number of instalments differs (the approval activates it). */
 export const requestActivation = (planId: string, ask?: { type: ChangeType | ""; reason: string; evidence: string }) =>
   admin<StaffPlan>("request_activation", { planId, type: ask?.type || null, reason: ask?.reason ?? null, evidence: ask?.evidence || null });
 /** OFFER-TUITION: an Admin / RTO Manager / CEO removes a draft's $0 instalments (left by fitting the plan to the offer tuition); logged. */

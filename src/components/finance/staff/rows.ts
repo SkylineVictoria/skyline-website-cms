@@ -37,3 +37,16 @@ export function commonAmount(rows: Row[]): number | null {
   rows.filter((r) => !r.locked && !r.excluded).forEach((r) => { const c = rowCents(r); if (c !== null && c > 0) counts.set(c, (counts.get(c) ?? 0) + 1); });
   return [...counts.entries()].sort((a, b) => b[1] - a[1] || b[0] - a[0])[0]?.[0] ?? null;
 }
+
+/** PLAN-LAST-INSTALMENT (owner 2026-12-22): the rows being edited, fitted to the latest allowed date by the database (payment_plan_fit_preview):
+ *  new amounts and dates by instalment id; rows dropped by "fewer instalments" are removed from a draft and waived (with the reason) on a live plan. */
+export function rowsFromFit(rows: Row[], fit: { rows: { id: string; amountCents: number; dueDate: string; excluded: boolean }[] }, live: boolean, reason: string): Row[] {
+  const byId = new Map(fit.rows.map((x) => [x.id, x]));
+  return rows.flatMap((r) => {
+    const x = r.id ? byId.get(r.id) : undefined;
+    if (!x) return [r];
+    if (x.excluded) return live ? [{ ...r, excluded: true, excludeReason: reason }] : [];
+    const moved = x.dueDate !== r.dueDate;
+    return [{ ...r, amountText: centsToInput(x.amountCents), dueDate: x.dueDate, issueDate: moved ? "" : r.issueDate }];
+  });
+}

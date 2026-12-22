@@ -1,5 +1,6 @@
 import UnitWeekPlan from "@/pages/agency/qualification/UnitWeekPlan";
 import { useLiveLocation } from "@/router/recordDrawerCore";
+import { QualificationCourseEnd } from "@/components/finance/staff/CourseEndPanel";
 import LoadingState from "@/components/ui/LoadingState";
 import { avetmissOptions, useAvetmissCodes } from "@/lib/avetmissCodes";
 import UnitStatusDrawer from "@/pages/admin/components/cohorts-simple/UnitStatusDrawer";
@@ -471,6 +472,8 @@ export function EnrolmentDetail({ id, row, onChanged, compact = false, student =
             ] as [string, React.ReactNode][]).map(([label, value]) => <div key={label}><dt className="text-xs text-foreground-500">{label}</dt><dd className="whitespace-pre-wrap text-foreground-900">{value}</dd></div>)}
           </dl>
           {q.canEditDates ? <button type="button" data-testid="qualification-edit-dates" className={btn} onClick={() => setEditingDates(true)}>Edit dates</button> : null}
+          {/* PLAN-LAST-INSTALMENT (owner 2026-12-22): the course end used for payments; Add extended CoE / VoE (Admin or RTO Manager) */}
+          {!student ? <QualificationCourseEnd enrolmentId={id} onChanged={() => void onChanged()} /> : null}
         </div> : tab === "induction" && q.applicationId ? <InductionPanel applicationId={q.applicationId} onChanged={() => void refresh("Induction updated.")} />
         : student ? <StudentFeesPanel mine /> : <StudentFeesPanel studentId={q.studentId} />}
       {changing && q ? <ChangeStatusDialog q={q} initial={changing} onClose={() => setChanging(null)} onDone={(msg) => { setChanging(null); void refresh(msg); }} /> : null}

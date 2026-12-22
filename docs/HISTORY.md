@@ -5,6 +5,14 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 
+## 2026-12-22 SIGNED-IN-UNKNOWN-CALLER (migration 20261222350000 applied on hosted after a rolled-back probe, history row recorded)
+- Owner: "Fix all 13 functions that let a signed-in user skip a check ... For each, test another student, another agency, another staff member and a wrong ID."
+- Same mistake as DOCUMENT-ACCESS-UNKNOWN-CALLER, for signed-in callers: a comparison of the record's owner with the caller's student / agency / HR identity is unknown when the caller has none, and the refusal was skipped. Coalesced to "no" in hr_leave_cancel, hr_optional_holiday_cancel, hr_leave_balances, hr_leave_evidence_set, asm_signatures, course_completion_get, course_completion_verify_code, student_timeline, agent_picker_options, identity_lock_state, agency_branch_can_manage (agency_branch_save, agent_branch_set, agent_branch_admin_set and its trigger) and acm_audience_ok (acm_announcement_ack). Hosted bodies, changed only there.
+- Tests: phase2_authorization_red.sql 45 SIGNED-IN-UNKNOWN-CALLER cases (another student, another agency, an admin of an agency not active yet, another staff member, wrong IDs refused; records unchanged; owners still get their own); old code fails 21 of them; hosted rolled-back probe: all 45 passed.
+- Logs 15-22 Dec: of the 13 only student_timeline (146 calls) and hr_leave_balances (14) were called (production CMS and local dev servers); none of the write functions. The logs hold no caller or record, so misuse cannot be ruled out from them; nothing points to it.
+- Noted, unchanged: students of an agency can list that agency's consultants (agent_picker_options); every active CMS user counts as a leave manager (hr.leave_manager), owner to confirm.
+- rules-register: none same rules, the refusal now also applies when the caller has no student / agency / HR identity
+
 ## 2026-12-22 BOOKINGS-OWN-ITEM (frontend)
 - Owner (phone): "Booking must be seprate not under report plz". Bookings is its own LMS menu item after Reports (same access as before), no longer a Reports link.
 - rules-register: none menu placement

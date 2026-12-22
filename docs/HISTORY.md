@@ -5,6 +5,10 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 
+## 2026-12-22 STAFF-DOCS-REQUIRED (Settings value, hosted)
+- Owner: "Make passport bank and academic required for employees". Business rule hrms.applicant_document_checklist published (business_rules_admin save + publish, 05:35 UTC, audited): citizen and non-citizen = Passport, Void Cheque (bank details), Academic; visa and driving licence stay optional; trainers still also need a TAE when none is on their documents. Checked: hr.staff_required_categories returns the three for both. No code or migration change.
+- rules-register: none value of an existing registered rule changed
+
 ## 2026-12-22 COURSE-FLYER-MAKE (frontend)
 - Owner: "After onboarding course allow system to create flyer with preview and download make look wow not attached plz with dynamic content".
 - New "Flyer" button at the top of a course (Courses): CourseFlyerDrawer previews and downloads a new branded A4 PDF built in the browser (src/lib/courseFlyerPdf.ts, pdf-lib + Arimo, lazy chunks): cover (navy hero, accent from Website Settings, logo, code / CRICOS chip, title, key-fact cards, about, entry requirements, careers, upcoming open intakes) and units page(s) (core / elective table, fees and duration cards, Apply now with a QR code to the public course page, RTO / CRICOS footer). All content comes from the course record (website text, Training.gov.au, CRICOS fees / weeks, active units, open intakes) and Website Settings; empty sections are left out. Show fees (default: the course's show-fees setting) and Show upcoming intakes switches. Flyer onboarding's result points to it. Test test-staff-registration COURSE-FLYER-MAKE (180/180). Not checked in a browser (no lab running).

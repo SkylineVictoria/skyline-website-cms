@@ -5,13 +5,14 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 
-## 2026-12-22 CERT-SHARE + CERT-CHECK-FILE (built and tested on the branch; migration 20261223010000, function certificate-share and frontend NOT released)
+## 2026-12-22 CERT-SHARE + CERT-CHECK-FILE (migration 20261223010000 applied on hosted after a rolled-back probe, history row; function certificate-share 1; frontend)
 - Owner: "build all seven secure sharing features now and proper screens too if needed create seprate drop-down for certificates" (after the comparison with My eQuals).
 - Student portal › My certificates: view, download, share 1-10 documents in one link with a PIN (on by default), an end date (longest time: setting "certificate_share_max_days", 90 days), an optional email, and Stop sharing. The link /shared#t=... opens the stored official PDF through the Edge Function certificate-share.
 - Public /verify: Check a PDF (the fingerprint is worked out on the device and compared with the stored official copies; the file is never sent).
 - LMS › Certificates (new group, replaces the Completion & certificates link): Issue certificates, Issued certificates, Shared links (Admin / RTO Manager can stop one), Check a certificate, Certificate designs.
-- Rules added on All rules: five CERT-SHARE / CERT-CHECK-FILE entries. Tables certificate_shares and certificate_share_items have row security on and no table rights; every read goes through a function.
-- Release order: migration (after its rolled-back probe), function, then frontend. In testing mode the share email is not sent; the screen says so and the student copies the link.
+- rules-register: CERT-SHARE and CERT-CHECK-FILE (fixedRules.ts, in commit A). Rules added on All rules: five CERT-SHARE / CERT-CHECK-FILE entries. Tables certificate_shares and certificate_share_items have row security on and no table rights; every read goes through a function.
+- In testing mode the share email is not sent; the screen says so and the student copies the link.
+- Lab (CI, fresh replay + all SQL suites): the same 8 failing suites and counts as main, nothing new; phase2_storage_policy 112/112 (39 new). Hosted probe, rolled back: student, admin open their own / any certificate file, another student and an agent are refused; share, wrong / right PIN, PDF check and stop as designed. Browser checks used sample data and a local stub; no certificate exists on hosted yet, so not checked there with a real one.
 
 ## 2026-12-23 COMMISSION-BAN-TEXT (frontend)
 - Owner: "Can u create these 2 things" (commission ban verification, AVETMISS 8.1). Read the authorised text of F2026L00033 (National Code Standards 4.7 / 4.8, in force 21/01/2026): the commission engine already matches it (4.8.1 accepted on or before 31/03/2026 and 4.8.3 principal course completed decided automatically; 4.8.2 packaged CoE courses through a documented exception). Finance › Commissions › Compliance: the rule's Verify form now comes filled in with the law's reference, clause, rule, exceptions and the document checked; the RTO Manager / CEO reviews and presses Verify (their name and time are recorded). Not verified by Claude. AVETMISS 8.1: NCVER's site cannot be reached from the build environment; known changes (OSCA replaces ANZSCO, a Fee-Free TAFE funding code, Vocational Degree level) need the spec PDF before the builder changes.

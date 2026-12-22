@@ -26,6 +26,9 @@ export interface ComplianceFacts {
   ownPrivacyPolicy: boolean | null;        // SLIT published its own /privacy-policy page (null: could not be read)
   policiesMissing: number | null;          // published policies whose link opens the "under maintenance" page
   qiSurveys: number;                       // QI survey links created for this year
+  // COMPLIANCE-STUDENT-DETAILS (owner 2026-12-23: "Check compliance again ... find and implement it")
+  contactMissing?: number | null;          // CoE students without a mobile, email or residential address (National Code Std 3.5)
+  oshcShort?: number | null;               // CoE students with no OSHC on file, or cover ending before their course ends
 }
 
 const R = "/admin/lms/compliance-registers";
@@ -88,6 +91,18 @@ export function complianceItems(f: ComplianceFacts): ComplianceItem[] {
     // rule-policy: regulatory qi-surveys 2026-12-22 owner (QI-SURVEYS): learner and employer QI surveys each year; source https://www.asqa.gov.au/rtos/quality-indicators; no configurable value.
     { id: "qi-surveys", area: "Reporting", rule: "Learner and employer Quality Indicator surveys run every year (summary due 30 June)", source: "ASQA Quality Indicators",
       state: f.qiSurveys ? "ok" : "watch", detail: f.qiSurveys ? `${plural(f.qiSurveys, "survey link")} for ${f.year}` : `No survey links for ${f.year} yet: create them in the QI answers`, go: "/admin/lms/annual-reporting", goLabel: "Annual reporting › QI" },
+    // rule-policy: regulatory compliance-student-details 2026-12-23 owner (COMPLIANCE-STUDENT-DETAILS): National Code 2018 Std 3.5, 6.5, 6.8 and visa condition 8501; source https://www.legislation.gov.au/F2017L01182/latest/text and https://immi.homeaffairs.gov.au/visas/getting-a-visa/visa-listing/student-500; no configurable value.
+    { id: "contact-details", area: "CRICOS", rule: "Each overseas student's residential address, mobile and email are on file and kept current (changes within 7 days)", source: "National Code 2018 Std 3.5",
+      state: f.contactMissing == null ? "watch" : f.contactMissing ? "fix" : "ok", detail: f.contactMissing == null ? "Could not be checked" : f.contactMissing ? `${plural(f.contactMissing, "CoE student")} missing a mobile, email or residential address` : "Every CoE student has a mobile, email and address", go: "/admin/students", goLabel: "Students" },
+    { id: "emergency-contact", area: "CRICOS", rule: "Each overseas student's emergency contact is on file", source: "National Code 2018 Std 3.5.2",
+      state: "todo", detail: "Not collected yet: the application and student record need an emergency contact (name, relationship, phone)", go: "/admin/students", goLabel: "Students" },
+    { id: "oshc", area: "CRICOS", rule: "Overseas students hold health cover (OSHC) for their whole stay", source: "Student visa condition 8501; National Code 2018 Std 2 and 6",
+      // rule-policy: regulatory compliance-student-details 2026-12-23 owner (COMPLIANCE-STUDENT-DETAILS): check of National Code Std 3.5 / visa condition 8501; source https://www.legislation.gov.au/F2017L01182/latest/text; no configurable value.
+      state: f.oshcShort == null ? "watch" : f.oshcShort ? "fix" : "ok", detail: f.oshcShort == null ? "Could not be checked" : f.oshcShort ? `${plural(f.oshcShort, "CoE student")} with no OSHC on file, or cover ending before their course ends: ask for the renewed policy` : "Every CoE student's OSHC runs to their course end", go: "/admin/students", goLabel: "Students" },
+    { id: "critical-incidents", area: "CRICOS", rule: "A written record of every critical incident and the action taken, kept 2 years after the student leaves", source: "National Code 2018 Std 6.8",
+      state: "todo", detail: "Register not built yet: until then keep critical incidents in Complaints and notices with the student named", go: R, goLabel: "Complaints and notices" },
+    { id: "contact-officer", area: "CRICOS", rule: "A named staff member is the official point of contact for overseas students", source: "National Code 2018 Std 6.5",
+      state: "todo", detail: "Not recorded in Skyline yet: name the student contact officer in Settings once the field is added", go: "/admin/settings", goLabel: "Settings" },
     { id: "avetmiss-81", area: "Reporting", rule: "AVETMISS release 8.1 for training from 1 January 2027", source: "NCVER AVETMISS 8.1",
       state: "todo", detail: "Builder is still release 8.0; to be finished before the first 2027 export", go: "/admin/lms/avetmiss-reports", goLabel: "AVETMISS reports" },
     // PRIVACY-REGISTERS + PRIVACY-POLICY: the general laws every Australian CRM is under (Privacy Act 1988, Spam Act 2003).

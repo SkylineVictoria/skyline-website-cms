@@ -5,6 +5,10 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 
+## 2026-12-23 COMPLIANCE-STUDENT-DETAILS (frontend)
+- Owner: "Check compliance again ... find and implement it". Hosted re-check: NAT 2026 0 problems, audit errors 0, guard gaps 0; open: commission rule unverified (Verify form ready), Aussizz Group and Test Agency active without a signed agreement, 1 overdue place-manually task, delete switch on (owner: until go-live). Read the current National Code compilation F2026C01096: new Compliance check items: Std 3.5 contact details of CoE students (checked), OSHC to course end (visa condition 8501, checked: all 3 CoE students fail today, two covers end May 2027 and one has none recorded, courses end 2028), and to-build items Std 3.5.2 emergency contact (not collected), Std 6.8 critical incident register, Std 6.5 student contact officer. Those three need database changes, held while another session was releasing on hosted.
+- Rules added: COMPLIANCE-STUDENT-DETAILS (fixedRules.ts).
+
 ## 2026-12-23 COMMISSION-BAN-TEXT (frontend)
 - Owner: "Can u create these 2 things" (commission ban verification, AVETMISS 8.1). Read the authorised text of F2026L00033 (National Code Standards 4.7 / 4.8, in force 21/01/2026): the commission engine already matches it (4.8.1 accepted on or before 31/03/2026 and 4.8.3 principal course completed decided automatically; 4.8.2 packaged CoE courses through a documented exception). Finance › Commissions › Compliance: the rule's Verify form now comes filled in with the law's reference, clause, rule, exceptions and the document checked; the RTO Manager / CEO reviews and presses Verify (their name and time are recorded). Not verified by Claude. AVETMISS 8.1: NCVER's site cannot be reached from the build environment; known changes (OSCA replaces ANZSCO, a Fee-Free TAFE funding code, Vocational Degree level) need the spec PDF before the builder changes.
 - Rules added: COMMISSION-BAN-TEXT (fixedRules.ts).

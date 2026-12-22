@@ -41,7 +41,7 @@ function_region_pin; scripts/test-function-region.ts fails on an unpinned call).
 | Postmark | Names, email addresses, email content (offers, signing links, notices) | USA |
 | ClickSend | Mobile numbers, SMS text | Australia |
 | Stripe | Payer name, email, amounts, invoices | USA (Stripe Payments Australia; global processing) |
-| Microsoft 365 / Graph (SLIT tenant) | Student and staff names, emails, groups, Teams messages | The tenant's data location (owner to confirm Australia) |
+| Microsoft 365 / Graph (SLIT tenant) | Student and staff names, emails, groups, Teams messages; the document backup (SharePoint site SLIT-Backup, Sites.Selected, SHAREPOINT-BACKUP: off until the data location is confirmed and the owner approves) | The tenant's data location (owner to confirm Australia) |
 | Google Maps Places | Address text typed in address search | USA / global |
 | USI Registry (Department of Education) | Student name, date of birth, USI | Australia |
 | aXcelerate | Student identifiers when importing | Australia |

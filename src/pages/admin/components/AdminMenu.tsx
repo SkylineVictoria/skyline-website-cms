@@ -71,7 +71,8 @@ const OFFICE_LAYOUT: MenuGroup[] = [
   { id: "website", label: "Website", icon: "ri-global-line", items: ["@website"] },
   { id: "system-integrations", label: "Settings", icon: "ri-settings-3-line", items: [
     "/admin/users", "/admin/institution", "/admin/business-rules", "/admin/settings/application-statuses",
-    { route: "/admin/integrations", label: "Integrations" }, "/admin/activity", "/agency/audit-log", "/admin/knowledge"] },
+    { route: "/admin/integrations", label: "Integrations" }, { id: "settings-backups", label: "Backups", icon: "ri-cloud-line", route: "/admin/backups" }, // SHAREPOINT-BACKUP
+    "/admin/activity", "/agency/audit-log", "/admin/knowledge"] },
 ];
 /** Website links shown under Settings instead. */
 // rule-policy: technical simple-menu 2026-11-29 owner (SIMPLE-MENU): sidebar layout of existing links; fixed, no configurable value.

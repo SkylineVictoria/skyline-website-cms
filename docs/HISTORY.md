@@ -5,6 +5,14 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 
+## 2026-12-22 CERT-STORAGE-READ (migration 20261222340000 applied on hosted after a rolled-back probe, history row recorded)
+- Owner: "fix the certificates storage rule on hosted now, using the owner-rights helper you proposed."
+- Since CERT-OFFICIAL-COPY (20261222320000) the rules certificates_read (storage) and course_completion_files_read read course_completions, which signed-in users may not read: every signed-in storage read (any bucket) and every certificate-copy read failed with "permission denied for table course_completions" (no signed-in storage request reached hosted between the release and the fix). Both rules now ask public.certificate_student_owns (owner rights; unknown = no).
+- Hosted rolled-back probe: an Admin opens every certificate copy; a student opens their own and not another student's; an agent opens their own application's file, no other agency's file and no certificate.
+- Tests: phase2_storage_policy.sql 73/73 (was 2/67): new guard "no storage or table access rule reads a table signed-in users cannot read" (pg_depend of every rule for signed-in users) plus student / agent / staff certificate cases; assessment_management and hr_staff_registration back to their known counts.
+- CLAUDE.md hard rule (owner): a storage or access-rule change runs phase2_storage_policy and a rolled-back signed-in file read on hosted before release; one session releases at a time.
+- rules-register: none same rule as CERT-OFFICIAL-COPY, read through a helper
+
 ## 2026-12-22 MENU-REPORTS-FIX (frontend)
 - Owner (phone): "Where r reports". The LMS Reports menu group had disappeared since CERT-MENU: it opened Compliance check, one of its own links, and the menu hid any entry that appears as a link (including its own). Now an entry is hidden only when another entry lists it; only Reports was affected. Follow-up (owner: "Links r now duplicates"): its own Compliance check link is kept as a plain link instead of nesting the Reports group inside itself.
 - rules-register: none menu placement fix

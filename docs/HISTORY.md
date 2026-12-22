@@ -4,6 +4,11 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-22 STATEMENT-UNITS (migration 20261223090000 applied on hosted after a rolled-back probe + frontend)
+- Owner: "yes, build it": choose which achieved units go on a Statement of Attainment, and a new statement no longer needs the old one revoked.
+- course_completion_issue takes p_units (left out = every achieved unit); the one-current index covers certificates only; the same units twice are refused. The live screen keeps working between the migration and the frontend.
+- Issue drawer: "Choose the units" for statements, naming the statements a unit is already on. Lists show the unit code, or the number of units, beside each statement.
+- Rule added: STATEMENT-UNITS (All rules). Tests: 15 cases in phase2_storage_policy.sql, one offline test.
 
 ## 2026-12-22 PLAN-LAST-INSTALMENT (migration 20261223080000 applied on hosted after a rolled-back probe, history row recorded; frontend)
 - Owner: "A student's last instalment must be due at least 7 days before their course end date. Put the 7 days in Settings ... Use Melbourne dates." Answers 2026-12-22: the block replaces the end-date approvals; extensions are a separate record; course end = latest extended CoE / VoE, else the end saved on the plan at first Confirm plan, else the earlier of the projected and recorded end; only an extension moves it later.
@@ -13,6 +18,7 @@ repeats of the same entry were kept once. New entries go at the top, under today
 - Existing plans: none of the 5 draft / active plans on hosted breaks the rule (nothing changed).
 - AVETMISS: no NAT impact (register AVM-PAY-04).
 - Rules: fixedRules.ts PLAN-LAST-INSTALMENT (4 entries) and the registered setting.
+
 ## 2026-12-22 COMPLIANCE-FACTS (migration 20261223070000 applied on hosted after a rolled-back probe + frontend)
 - Owner: "build and release all three fixes". Compliance check read acm_regulatory_rules and application_induction_submissions directly; both are closed to signed-in users, so the onshore-transfer rule and the OSHC check never had an answer and the contact checks were blank.
 - public.compliance_check_facts() (CMS staff) returns only the rule's status and the number of CoE students without cover to their course end; the tables stay closed. A check without an answer says "Could not be checked".

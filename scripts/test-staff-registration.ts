@@ -6133,3 +6133,14 @@ test("CERT-SIGNED-PDF / CERT-BADGE (2026-12-22): SLIT's signature covers the who
   assert.match(config, /\[functions\.certificate-sign\][^[]*verify_jwt = true/); assert.match(open, /request\.method !== "GET"/);
   assert.ok(!open.includes("student") && !open.includes(".from("), "the open function reads only the public facts");
 });
+
+test("STATEMENT-UNITS: a statement lists the chosen units; earlier statements stay valid and are named beside their units", async () => {
+  const core = await import("../src/lib/certificateShareCore.ts"), u = (code: string) => ({ code });
+  assert.equal(core.unitsOnIt({ units: [u("A1")] }), "A1"); assert.equal(core.unitsOnIt({ units: [u("A1"), u("B2")] }), "2 units");
+  assert.deepEqual(core.listedOn([
+    { kind: "statement", certificateNo: "S1", units: [u("A1")] }, { kind: "statement", certificateNo: "S2", units: [u("A1"), u("B2")] },
+    { kind: "statement", certificateNo: "S0", revokedAt: "2026-12-01", units: [u("B2")] }, { kind: "certificate", certificateNo: "C1", units: [u("A1")] },
+  ]), { A1: ["S1", "S2"], B2: ["S2"] });
+  const mig = read("supabase/migrations/20261223090000_statement_units.sql");
+  assert.match(mig, /where revoked_at is null and kind = 'certificate'/, "still one current certificate");
+});

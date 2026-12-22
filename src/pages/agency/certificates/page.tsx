@@ -5,6 +5,7 @@ import { useToast } from "@/components/shared/application-form/useToast";
 import { PageHeading, PortalEmpty, PortalError, PortalLoading } from "@/pages/agency/components/PortalUI";
 import { documentPdfBlob, fileNameOf } from "@/lib/certificateIssue";
 import { emailNote, kindName, myCertificates, shareDay, stopShare, type CertificateShare, type MyCertificate, type MyCertificates } from "@/lib/certificateShare";
+import { unitsOnIt } from "@/lib/certificateShareCore";
 import PdfDrawer from "@/components/certificates/PdfDrawer";
 import ShareStatePill from "@/components/certificates/ShareStatePill";
 import ShareCertificatesDrawer from "./ShareCertificatesDrawer";
@@ -58,7 +59,7 @@ export default function MyCertificatesPage() {
         <i className="ri-award-line text-2xl text-primary-600" aria-hidden="true" />
         <div className="min-w-0 flex-1 basis-56">
           <p className="font-semibold text-foreground-950">{c.courseCode} {c.courseName}</p>
-          <p className="text-foreground-600">{kindName(c.kind)} · {shareDay(c.issuedAt)}</p>
+          <p className="text-foreground-600">{kindName(c.kind)}{c.kind === "statement" ? ` · ${unitsOnIt(c)}` : ""} · {shareDay(c.issuedAt)}</p>
           {c.revokedAt ? <p className="font-semibold text-red-700">Revoked: this document is not valid</p> : !c.hasOfficialCopy ? <p className="text-amber-800">You can share it once the college stores the official PDF.</p> : null}
         </div>
         {!c.revokedAt ? <div className="flex gap-2">

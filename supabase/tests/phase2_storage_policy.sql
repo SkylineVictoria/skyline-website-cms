@@ -4,7 +4,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- Policy-only test: native Storage's API sets this transaction-local context.
 -- RLS remains enabled; real byte/API deletion is covered by native-auth-storage.
 set local storage.allow_delete_query = 'true';
-select plan(125);
+select plan(140);
 -- UPLOAD-PATHS fixture: an Admin and a unit, for the unit-content bucket (files go only through unit-content-upload).
 insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values
  ('35000000-0000-0000-0000-000000000009', 'storage.admin@example.test', now(), '{}', 'authenticated', 'authenticated');
@@ -406,5 +406,40 @@ select is(public.certificate_badge_data('65000000-0000-0000-0000-0000000000c2')-
 select throws_ok($$ select public.certificate_badge_data('65000000-0000-0000-0000-0000000000c1') $$, '23514', null, 'CERT-BADGE: a revoked certificate has no badge');
 reset role;
 select is(public.certificate_trust_public()->'revoked', (select jsonb_agg(status_index) from public.certificate_badges where completion_id = '65000000-0000-0000-0000-0000000000c1'), 'CERT-BADGE: only the revoked certificate is on the public list');
+-- STATEMENT-UNITS (owner 2026-12-22): a statement lists the chosen achieved units; earlier ones stay valid; one current certificate
+reset role;
+set local session_replication_role = replica;
+insert into public.course_intakes(id, course_id, start_date, label, study_load) values ('76000000-0000-0000-0000-0000000000c1', 'course-p2-storage', current_date - 10, 'ZZ statement intake', 'coe');
+insert into public.intake_enrolments(id, intake_id, student_id, course_id, enrolment_type, status, enrolled_on) values
+ ('75000000-0000-0000-0000-0000000000c1', '76000000-0000-0000-0000-0000000000c1', '55000000-0000-0000-0000-0000000000c1', 'course-p2-storage', 'CoE', 'active', current_date);
+set local session_replication_role = origin;
+create or replace function public.course_completion_units(p_enrolment uuid) returns jsonb language sql stable security definer set search_path = public as $$
+  select coalesce(nullif(current_setting('zz.units', true), ''), '[]')::jsonb $$;
+select set_config('zz.units', '[{"code":"ZZU1","name":"One","outcome":"C"},{"code":"ZZU2","name":"Two","outcome":"C"},{"code":"ZZU3","name":"Three","outcome":null}]', true);
+update public.cms_users set rto_manager = true where auth_user_id = '35000000-0000-0000-0000-000000000009';
+create function pg_temp.issue(p_kind text, p_units text[] default null) returns text language sql as $$
+  select string_agg(u->>'code', ',' order by o) from jsonb_array_elements(public.course_completion_issue('75000000-0000-0000-0000-0000000000c1', p_kind, p_units)->'units') with ordinality x(u, o) $$;
+set local role authenticated;
+set local request.jwt.claim.sub = '35000000-0000-0000-0000-0000000000c1';
+select throws_ok($$ select public.course_completion_issue('75000000-0000-0000-0000-0000000000c1', 'statement', array['ZZU1']) $$, '42501', null, 'STATEMENT-UNITS a student cannot issue');
+set local request.jwt.claim.sub = '35000000-0000-0000-0000-000000000009';
+select is(pg_temp.issue('statement', array['ZZU1']), 'ZZU1', 'STATEMENT-UNITS one chosen unit');
+select is(pg_temp.issue('statement'), 'ZZU1,ZZU2', 'STATEMENT-UNITS without a choice: every achieved unit, the first statement not revoked');
+select is(pg_temp.issue('statement', array['ZZU2']), 'ZZU2', 'STATEMENT-UNITS a third statement for another unit');
+select throws_ok($$ select pg_temp.issue('statement', array['ZZU2', 'ZZU1']) $$, '23505', null, 'STATEMENT-UNITS the same units again are refused, in any order');
+select throws_ok($$ select pg_temp.issue('statement', array['ZZU1', 'ZZU3']) $$, '22023', 'Only achieved units can go on a statement. Not achieved: ZZU3', 'STATEMENT-UNITS a unit not achieved is refused and named');
+select throws_ok($$ select pg_temp.issue('statement', array['NOPE']) $$, '22023', null, 'STATEMENT-UNITS a unit of another course is refused');
+select throws_ok($$ select pg_temp.issue('statement', array[null]::text[]) $$, '22023', null, 'STATEMENT-UNITS a blank unit is refused');
+select throws_ok($$ select pg_temp.issue('statement', array[]::text[]) $$, '22023', null, 'STATEMENT-UNITS no units is refused');
+select throws_ok($$ select pg_temp.issue('certificate') $$, '22023', null, 'STATEMENT-UNITS a certificate still needs every unit');
+select throws_ok($$ select pg_temp.issue('certificate', array['ZZU1']) $$, '22023', 'A certificate always lists every unit', 'STATEMENT-UNITS a certificate takes no choice');
+reset role;
+select is((select count(*)::int from public.course_completions where enrolment_id = '75000000-0000-0000-0000-0000000000c1' and revoked_at is null), 3, 'STATEMENT-UNITS three current statements');
+update public.course_completions set revoked_at = now() where enrolment_id = '75000000-0000-0000-0000-0000000000c1' and units->0->>'code' = 'ZZU1' and jsonb_array_length(units) = 1;
+set local role authenticated;
+select is(pg_temp.issue('statement', array['ZZU1']), 'ZZU1', 'STATEMENT-UNITS a revoked statement can be issued again');
+reset role;
+select throws_ok($$ insert into public.course_completions(enrolment_id, student_id, course_id, kind, certificate_no, student_name) select '75000000-0000-0000-0000-0000000000c1', '55000000-0000-0000-0000-0000000000c1', 'course-p2-storage', 'certificate', 'ZZ-DUP-' || k, 'Zz' from generate_series(1, 2) k $$, '23505', null, 'STATEMENT-UNITS two current certificates are refused');
+select ok(not has_function_privilege('anon', 'public.course_completion_issue(uuid, text, text[])', 'execute') and to_regprocedure('public.course_completion_issue(uuid, text)') is null, 'STATEMENT-UNITS closed to signed-out callers; one version only');
 select * from finish();
 rollback;

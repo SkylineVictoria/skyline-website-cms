@@ -1,6 +1,7 @@
 import { useState } from "react";
 import Drawer from "@/components/ui/Drawer";
 import { createShare, dayChoices, emailNote, kindName, randomPin, shareDay, type CertificateShare, type MyCertificate } from "@/lib/certificateShare";
+import { unitsOnIt } from "@/lib/certificateShareCore";
 
 const field = "mt-1 w-full rounded-md border border-background-300 bg-white px-3 py-2 text-sm";
 
@@ -44,7 +45,7 @@ export default function ShareCertificatesDrawer({ certificates, first, maxDays, 
       <fieldset><legend className="font-semibold text-foreground-950">Documents</legend>
         <div className="mt-1 space-y-2">{certificates.map((c) => <label key={c.id} className="flex items-start gap-2 rounded-md border border-background-200 p-2">
           <input type="checkbox" className="mt-0.5" checked={ids.includes(c.id)} onChange={(e) => setIds((l) => (e.target.checked ? [...l, c.id] : l.filter((x) => x !== c.id)))} />
-          <span>{kindName(c.kind)}: {c.courseCode} {c.courseName}</span></label>)}</div></fieldset>
+          <span>{kindName(c.kind)}: {c.courseCode} {c.courseName}{c.kind === "statement" ? ` (${unitsOnIt(c)})` : ""}</span></label>)}</div></fieldset>
       <label className="block font-semibold text-foreground-950">The link works for
         <select className={field + " font-normal"} value={days} onChange={(e) => setDays(Number(e.target.value))}>{choices.map((d) => <option key={d} value={d}>{d} days</option>)}</select></label>
       <div><label className="flex items-center gap-2 font-semibold text-foreground-950">

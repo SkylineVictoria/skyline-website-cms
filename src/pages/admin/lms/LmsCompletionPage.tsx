@@ -9,6 +9,7 @@ import { rto, type RtoCourse } from "@/pages/admin/lib/rto";
 import type { Completion } from "@/pages/CertificatePage";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 import { storeOfficialCopy } from "@/lib/certificateIssue";
+import { listedOn, unitsOnIt } from "@/lib/certificateShareCore";
 import IssueCertificateDrawer from "@/pages/admin/components/IssueCertificateDrawer";
 import { draftOfCertificate, listCertificateTemplates, saveCertificateTemplate, type CertificateTemplate } from "@/lib/certificateTemplates";
 
@@ -72,9 +73,9 @@ export default function LmsCompletionPage() {
   useDataChanged(load);
 
   // CERT-OFFICIAL-COPY (owner 2026-12-22): issuing stores the official PDF (default design, verification code, QR) at once.
-  const issueOne = async (r: Row, kind: "certificate" | "statement", templateId?: string): Promise<string> => {
+  const issueOne = async (r: Row, kind: "certificate" | "statement", templateId?: string, units?: string[]): Promise<string> => {
     // rule-policy: technical cert-bulk 2026-12-22 owner (CERT-BULK): part of the rule recorded in fixedRules.ts; no configurable value.
-    const { data, error: e } = await supabase.rpc("course_completion_issue", { p_enrolment: r.enrolmentId, p_kind: kind });
+    const { data, error: e } = await supabase.rpc("course_completion_issue", { p_enrolment: r.enrolmentId, p_kind: kind, ...(kind === "statement" && units ? { p_units: units } : {}) });
     if (e) throw new Error(`${r.studentName}: ${e.message}`);
     const doc = data as Completion;
     try { await storeOfficialCopy(doc, undefined, templateId); } catch (x) {
@@ -85,10 +86,10 @@ export default function LmsCompletionPage() {
   // CERT-CHOOSE (owner 2026-12-22): Issue opens a drawer to pick the design and check the student's real certificate before issuing.
   const [issuing, setIssuing] = useState<{ r: Row; kind: "certificate" | "statement" } | null>(null);
   const issue = (r: Row, kind: "certificate" | "statement") => { setError(""); setMessage(""); setIssuing({ r, kind }); };
-  const issueWith = async (templateId: string) => {
+  const issueWith = async (templateId: string, units: string[]) => {
     if (!issuing) return;
     const { r, kind } = issuing;
-    const warn = await issueOne(r, kind, templateId);
+    const warn = await issueOne(r, kind, templateId, units);
     setIssuing(null);
     setMessage(warn || `${kind === "certificate" ? "Certificate" : "Statement of attainment"} issued for ${r.studentName}; its official PDF is stored.`);
     void load();
@@ -128,7 +129,7 @@ export default function LmsCompletionPage() {
     <div className="mx-auto max-w-[1300px] space-y-5 pb-12">
       <header>
         <h1 className="font-heading text-2xl font-bold text-foreground-950">Issue certificates</h1>
-        <p className="text-sm text-foreground-500">When every unit is achieved (Competent, RPL granted or credit transfer), issue the certificate and record of results. A statement of attainment lists the units achieved so far. RTO Managers issue and revoke.</p>
+        <p className="text-sm text-foreground-500">When every unit is achieved (Competent, RPL granted or credit transfer), issue the certificate and record of results. A statement of attainment lists the achieved units you choose. RTO Managers issue and revoke.</p>
       </header>
       <UnfinishedSetup courses={unfinished} />
       <div className="flex flex-wrap items-center gap-2 rounded-xl border border-background-200 bg-background-50 px-3 py-2 text-sm">
@@ -189,6 +190,7 @@ export default function LmsCompletionPage() {
                       <td className="px-3 py-2">{r.completions.length ? r.completions.map((x) => (
                         <div key={x.id} className="mb-1 flex flex-wrap items-center gap-2">
                           <Link to={`/certificate/${x.id}`} target="_blank" className="font-semibold text-primary-700 hover:underline">{x.kind === "certificate" ? "Certificate" : "Statement"} {x.certificateNo}</Link>
+                          {x.kind === "statement" ? <span className="text-xs text-foreground-500" title={x.units.map((u) => u.code).join(", ")}>{unitsOnIt(x)}</span> : null}
                           <button type="button" className={btn} disabled={!!busy} onClick={() => void revoke(r, x)}>Revoke</button>
                         </div>)) : <span className="text-xs text-foreground-500">None</span>}</td>
                       <td className="px-3 py-2">{(() => {
@@ -198,7 +200,7 @@ export default function LmsCompletionPage() {
                         return <><div className="flex flex-wrap gap-2">
                         {/* // rule-policy: technical continuous-enrolment-6-3 2026-11-29 owner (CONTINUOUS-ENROLMENT 6.3): a certificate needs every unit achieved; fixed, no configurable value. */}
                         <button type="button" className={btn} disabled={!!busy || noSigner || !all || has("certificate") || r.enrolmentStatus === "withdrawn" || !!owed} title={!all ? "Every unit must be achieved" : owedWhy} onClick={() => void issue(r, "certificate")}>{busy === r.enrolmentId + "certificate" ? "Issuing…" : "Issue certificate"}</button>
-                        <button type="button" className={btn} disabled={!!busy || noSigner || c === 0 || has("statement") || r.enrolmentStatus === "withdrawn" || !!owed} title={owedWhy} onClick={() => void issue(r, "statement")}>{busy === r.enrolmentId + "statement" ? "Issuing…" : "Statement of attainment"}</button>
+                        <button type="button" className={btn} disabled={!!busy || noSigner || c === 0 || r.enrolmentStatus === "withdrawn" || !!owed} title={owedWhy} onClick={() => void issue(r, "statement")}>{busy === r.enrolmentId + "statement" ? "Issuing…" : "Statement of attainment"}</button>
                       </div>
                       {owed ? <div className="mt-1 max-w-xs text-xs text-amber-800" data-testid="completion-dues">
                         <p className="font-semibold">Fees owed {aud(owed.totalCents)}: no certificate or statement until they are cleared.</p>
@@ -217,7 +219,7 @@ export default function LmsCompletionPage() {
       {designPreview ? <IssueCertificateDrawer sample onClose={() => setDesignPreview(false)} title={`Certificate designs · ${course?.code ?? ""}`} issueLabel=""
         subject={{ studentName: "ZZ Sample Student", courseCode: course?.code ?? "", courseName: course?.name ?? "", kind: "certificate",
           units: sampleUnits.length ? sampleUnits.map((u) => ({ code: u.code, name: u.name, outcome: "C", date: u.date })) : [{ code: "UNIT001", name: "Sample unit of competency", outcome: "C", date: null }] }} /> : null}
-      {issuing ? <IssueCertificateDrawer onClose={() => setIssuing(null)} onIssue={issueWith}
+      {issuing ? <IssueCertificateDrawer listedOn={listedOn(issuing.r.completions)} onClose={() => setIssuing(null)} onIssue={issueWith}
         title={`${issuing.kind === "certificate" ? "Issue certificate" : "Issue statement of attainment"} · ${issuing.r.studentName}`}
         issueLabel={issuing.kind === "certificate" ? "Issue certificate" : "Issue statement"}
         subject={{ studentName: issuing.r.studentName, courseCode: course?.code ?? "", courseName: course?.name ?? "", kind: issuing.kind,

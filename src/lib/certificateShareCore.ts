@@ -30,3 +30,13 @@ export function linkedInUrl(c: { kind: string; courseCode: string; courseName: s
   return `https://www.linkedin.com/profile/add?${new URLSearchParams({ startTask: "CERTIFICATION_NAME", name: `${c.kind === "certificate" ? "" : "Statement of Attainment: "}${c.courseCode} ${c.courseName}`,
     organizationName: "Skyline Institute of Technology", issueYear: year, issueMonth: String(Number(month)), certUrl: verifyUrl, certId: c.certificateNo })}`;
 }
+
+/** STATEMENT-UNITS: what tells one statement from another: its unit when there is one, else how many it lists. */
+export const unitsOnIt = (c: { units: { code: string }[] }) => (c.units.length === 1 ? c.units[0].code : `${c.units.length} units`);
+/** STATEMENT-UNITS: by unit code, the numbers of the student's current statements that already list it. */
+export function listedOn(completions: { kind: string; certificateNo: string; revokedAt?: string | null; units: { code: string }[] }[]): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  // rule-policy: technical statement-units 2026-12-22 owner (STATEMENT-UNITS): current statements only; no configurable value.
+  for (const c of completions) if (c.kind === "statement" && !c.revokedAt) for (const u of c.units) (out[u.code] ??= []).push(c.certificateNo);
+  return out;
+}

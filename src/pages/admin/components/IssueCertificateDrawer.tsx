@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import PdfPages from "@/components/signing/PdfPages";
 import Drawer from "@/components/ui/Drawer";
 import { Badge, Button } from "@/pages/admin/components/ui";
@@ -18,13 +18,22 @@ export interface IssueSubject {
   units: CertUnit[];
 }
 
-export default function IssueCertificateDrawer({ subject, title, issueLabel, onClose, onIssue, sample }: {
+export default function IssueCertificateDrawer({ subject: given, title, issueLabel, onClose, onIssue, sample, listedOn }: {
   subject: IssueSubject; title: string; issueLabel: string; onClose: () => void;
   /** Issues with the chosen design; resolves to a message (or throws one). Left out: preview only (Preview designs). */
-  onIssue?: (templateId: string) => Promise<void>;
+  onIssue?: (templateId: string, units: string[]) => Promise<void>;
+  /** STATEMENT-UNITS: the student's current statements that already list a unit, by unit code. */
+  listedOn?: Record<string, string[]>;
   /** CERT-DESIGN-PREVIEW: a made-up student (watermarked SPECIMEN), for looking at the designs before anyone is ready. */
   sample?: boolean;
 }) {
+  // STATEMENT-UNITS (owner 2026-12-22): a statement lists the achieved units ticked here (all to begin with); a certificate always lists every unit.
+  // rule-policy: technical statement-units 2026-12-22 owner (STATEMENT-UNITS): the choice is for statements only, as the database checks; no configurable value.
+  const choosing = given.kind === "statement" && !!onIssue;
+  const [left, setLeft] = useState<string[]>([]);
+  const subject = useMemo(() => (choosing ? { ...given, units: given.units.filter((u) => !left.includes(u.code)) } : given), [given, choosing, left]);
+  const step = choosing ? 1 : 0;
+  const choose = (next: string[]) => { setLeft(next); setError(""); };
   const [templates, setTemplates] = useState<CertificateTemplate[] | null>(null);
   const [selected, setSelected] = useState("");
   const [url, setUrl] = useState("");
@@ -46,7 +55,7 @@ export default function IssueCertificateDrawer({ subject, title, issueLabel, onC
   const subjectKey = JSON.stringify(subject);
 
   useEffect(() => {
-    if (!current) return;
+    if (!current || !subject.units.length) return;
     let live = true;
     certificatePdf({
       kind: subject.kind, certificateNo: "Given when issued", studentName: subject.studentName, studentId: null,
@@ -64,11 +73,11 @@ export default function IssueCertificateDrawer({ subject, title, issueLabel, onC
   useEffect(() => () => { if (urlRef.current) URL.revokeObjectURL(urlRef.current); }, []);
 
   // rule-policy: technical cert-choose 2026-12-22 owner (CERT-CHOOSE): a certificate is issued only with a design that names its signatory; no configurable value.
-  const blocked = !current ? "Choose a design." : !current.signer_name ? "This design has no signatory yet: press Edit design and fill in Signed by." : "";
+  const blocked = !subject.units.length ? "Tick at least one unit." : !current ? "Choose a design." : !current.signer_name ? "This design has no signatory yet: press Edit design and fill in Signed by." : "";
   const issue = async () => {
     if (!current || blocked || !onIssue) return;
     setBusy(true); setError("");
-    try { await onIssue(current.id); } catch (e) { setError(e instanceof Error ? e.message : "It could not be issued."); setBusy(false); }
+    try { await onIssue(current.id, subject.units.map((u) => u.code)); } catch (e) { setError(e instanceof Error ? e.message : "It could not be issued."); setBusy(false); }
   };
 
   return <Drawer title={title} onClose={onClose} width="full" testId="issue-certificate-drawer"
@@ -81,7 +90,18 @@ export default function IssueCertificateDrawer({ subject, title, issueLabel, onC
           <p className="text-xs text-foreground-600">{subject.courseCode} {subject.courseName} · {subject.units.length} unit{subject.units.length === 1 ? "" : "s"}</p>
           <p className="mt-1 text-xs text-foreground-500">{sample ? "A made-up student on this course's units, to compare the designs. Real certificates use the student's own results." : "These details come from the student's results and cannot be typed over. The number and verification code are given when you issue."}</p>
         </div>
-        <p className="font-semibold text-foreground-800">1. Choose a design</p>
+        {choosing ? <fieldset data-testid="statement-units">
+          <legend className="font-semibold text-foreground-800">1. Choose the units</legend>
+          {given.units.length > 1 ? <div className="mt-1 flex gap-3 text-xs font-semibold text-primary-700">
+            <button type="button" className="hover:underline" onClick={() => choose([])}>All</button>
+            <button type="button" className="hover:underline" onClick={() => choose(given.units.map((u) => u.code))}>None</button></div> : null}
+          <div className="mt-1 max-h-72 space-y-1 overflow-y-auto rounded-md border border-background-200 p-2">{given.units.map((u) => <label key={u.code} className="flex cursor-pointer gap-2 py-0.5">
+            <input type="checkbox" className="mt-0.5" checked={!left.includes(u.code)} disabled={busy} onChange={(e) => choose(e.target.checked ? left.filter((x) => x !== u.code) : [...left, u.code])} />
+            <span className="min-w-0 text-xs"><span className="font-semibold text-foreground-900">{u.code}</span> {u.name}
+              {listedOn?.[u.code]?.length ? <span className="block text-foreground-500">Already on {listedOn[u.code].join(", ")}</span> : null}</span></label>)}</div>
+          <p className="mt-1 text-xs text-foreground-600">Earlier statements stay valid.</p>
+        </fieldset> : null}
+        <p className="font-semibold text-foreground-800">{1 + step}. Choose a design</p>
         {templates === null ? <p className="text-foreground-500">Loading…</p> : !templates.length ? <p className="text-foreground-500">No certificate designs yet (Templates › Certificates).</p> : (
           <div className="grid gap-2">{templates.map((t) => (
             <label key={t.id} data-testid="issue-design" className={"flex cursor-pointer gap-2 rounded-md border px-3 py-2 " + (t.id === selected ? "border-primary-500 bg-primary-50" : "border-background-200")}>
@@ -91,10 +111,10 @@ export default function IssueCertificateDrawer({ subject, title, issueLabel, onC
                 {t.is_default ? <span className="ml-1.5 align-middle"><Badge tone="success">Default</Badge></span> : null}
                 <span className="block text-xs text-foreground-600">{CERTIFICATE_LAYOUTS.find((l) => l.id === t.layout)?.label}{t.signer_name ? ` · signed by ${t.signer_name}` : " · no signatory yet"}</span></span>
             </label>))}</div>)}
-        <p className="font-semibold text-foreground-800">2. Check the preview</p>
+        <p className="font-semibold text-foreground-800">{2 + step}. Check the preview</p>
         <p className="text-xs text-foreground-600">Want a change (colours, signatory, signature, logo)? Edit the design and the preview updates.</p>
         <Button size="sm" variant="outline" disabled={!current} onClick={() => current && setEditing(current)}>Edit design</Button>
-        {onIssue ? <><p className="font-semibold text-foreground-800">3. Issue</p>
+        {onIssue ? <><p className="font-semibold text-foreground-800">{3 + step}. Issue</p>
         {/* // rule-policy: technical cert-design-preview 2026-12-22 owner (CERT-DESIGN-PREVIEW): display only, no configurable value. */}
         <p className="text-xs text-foreground-600">{blocked || `Press “${issueLabel}”. The official PDF is stored with “${current?.name ?? ""}” and can be downloaded or shared from the certificate.`}</p></> : <p className="text-xs text-foreground-600">To use a design, make it the default in Templates › Certificates, or pick it when you press Issue on a student.</p>}
       </div>

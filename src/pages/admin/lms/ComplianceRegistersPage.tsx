@@ -9,6 +9,7 @@ import { supabase } from "@/pages/admin/lib/supabase";
 import Drawer from "@/components/ui/Drawer";
 import DatePicker from "@/components/ui/DatePicker";
 import { melDay } from "@/lib/annualReports";
+import AssessmentValidationsCard from "./AssessmentValidationsCard";
 
 type Kind = "complaint" | "appeal" | "transfer_release" | "intervention" | "provider_notice" | "data_breach" | "privacy_request" | "critical_incident";
 interface Case {
@@ -98,6 +99,7 @@ export default function ComplianceRegistersPage() {
     </ul> : <p className="rounded-xl border border-dashed border-background-300 bg-white px-4 py-6 text-center text-sm text-foreground-500">No {spec.label.toLowerCase()} recorded.</p>}
     {adding ? <AddCase kind={kind} spec={spec} today={today} onClose={() => setAdding(false)} onSaved={() => { setAdding(false); void load(); }} /> : null}
     {deciding ? <Decide c={deciding} spec={spec} today={today} onClose={() => setDeciding(null)} onSaved={() => { setDeciding(null); void load(); }} /> : null}
+    <AssessmentValidationsCard />
   </div>;
 }
 

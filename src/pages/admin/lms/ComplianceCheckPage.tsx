@@ -10,7 +10,8 @@ import { avetmissReport } from "@/pages/admin/lib/officeUse";
 import { natContactProblems } from "@/lib/avetmissNatText";
 import { providerOf, melDay } from "@/lib/annualReports";
 import { fitProperEvidence, type PersonInControl } from "@/lib/annualReportInputs";
-import { complianceItems, STATE_ORDER, type ComplianceItem, type CheckState } from "@/lib/complianceCheck";
+import { complianceItems, validationDue, STATE_ORDER, type ComplianceItem, type CheckState } from "@/lib/complianceCheck";
+import { ruleNumber } from "@/lib/businessRules";
 
 type Row = Record<string, unknown>;
 // rule-policy: technical compliance-check 2026-12-22 owner (COMPLIANCE-CHECK): display; no configurable value.
@@ -84,6 +85,24 @@ export default function ComplianceCheckPage() {
       // rule-policy: regulatory overseas-student-support 2026-12-23 owner (OVERSEAS-STUDENT-SUPPORT): National Code Std 3.5.2 / 6.5 / 6.8; source https://www.legislation.gov.au/F2017L01182/latest/text; no configurable value.
       const officer = await supabase.from("cms_settings").select("student_contact_officer_name").limit(1).maybeSingle();
       const contactOfficer = officer.error ? null : Boolean(String((officer.data as Row | null)?.student_contact_officer_name ?? "").trim());
+      // VALIDATION-AND-CURRENCY: courses past their 5-yearly validation; active trainers without recent development of both kinds.
+      let validationOverdue: number | null = null, trainersNotCurrent: number | null = null;
+      const currencyMonths = ruleNumber("hrms.trainer_currency_months", 12);
+      try {
+        const [vc, vv, tc] = await Promise.all([
+          supabase.from("cms_courses").select("id").is("archived_at", null),
+          // rule-policy: regulatory validation-and-currency 2026-12-23 owner (VALIDATION-AND-CURRENCY): Outcome Standards 2025 Standards 1.5 / 3.2 / 3.3; source https://www.legislation.gov.au/F2025L00354/asmade/text; no configurable value.
+          supabase.from("assessment_validations").select("course_id,validated_on").order("validated_on", { ascending: false }).limit(5000),
+          supabase.rpc("trainer_currency_status"),
+        ]);
+        if (vc.error || vv.error || tc.error) throw vc.error ?? vv.error ?? tc.error;
+        const last = new Map<string, string>();
+        for (const r of (vv.data ?? []) as Row[]) if (!last.has(String(r.course_id))) last.set(String(r.course_id), String(r.validated_on));
+        validationOverdue = ((vc.data ?? []) as Row[]).filter((c) => { const due = validationDue(last.get(String(c.id)) ?? null); return !due || due < today; }).length;
+        const since = new Date(`${today}T00:00:00`); since.setMonth(since.getMonth() - currencyMonths);
+        const cut = since.toISOString().slice(0, 10);
+        trainersNotCurrent = ((tc.data ?? []) as Row[]).filter((t) => !t.last_vet_pd || String(t.last_vet_pd) < cut || !t.last_industry || String(t.last_industry) < cut).length;
+      } catch { validationOverdue = null; trainersNotCurrent = null; }
       const [{ data: open }, qiSurveys, ownPolicy, missingPolicies] = await Promise.all([
         supabase.from("compliance_cases").select("kind,due_on").eq("status", "open").lt("due_on", today),
         count(supabase.from("qi_survey_invites").select("id", { count: "exact", head: true }).eq("report_year", year)),
@@ -107,7 +126,7 @@ export default function ComplianceCheckPage() {
         agenciesExpired, commissionBanVerified: rule ? (rule as Row).verification_status === "verified" : null,
         prismsOverdue, certificatesOverdue, under18Coe, avetmissProblems,
         deleteSwitchOn: ruleDel.error ? null : Boolean(ruleDel.data), casesOverdue, qiSurveys,
-        contactMissing, oshcShort, emergencyMissing, contactOfficer,
+        contactMissing, oshcShort, emergencyMissing, contactOfficer, validationOverdue, trainersNotCurrent, currencyMonths,
         // rule-policy: technical privacy-policy 2026-12-22 owner (PRIVACY-POLICY): link to or display of the privacy policy; no configurable value.
         ownPrivacyPolicy: ownPolicy.error ? null : (ownPolicy.count ?? 0) > 0, policiesMissing: missingPolicies.error ? null : missingPolicies.count ?? 0,
       }).sort((a, b) => STATE_ORDER[a.state] - STATE_ORDER[b.state]));

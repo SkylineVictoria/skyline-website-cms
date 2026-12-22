@@ -5,6 +5,14 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 
+## 2026-12-23 VALIDATION-AND-CURRENCY (migration 20261223040000 + frontend)
+- Owner: "Find more compliance gaps and implement them". Gaps found in the Outcome Standards for NVR RTOs 2025 (F2025L00354):
+  - Standard 1.5 assessment validation: public.assessment_validations (course, date, why, what and sample, validators, independence ticks, outcome, changes); refused when no validator is independent of the training's design / delivery (1.5(2)(f)) and a first-cohort validation without an independent validator (1.5(2)(d)). Complaints and notices › Assessment validations lists each active course with its last validation and the 5-year due date.
+  - Standards 3.2(2)(c) / 3.3(2)(a)(ii) trainer currency: public.trainer_development (training-and-assessment development or industry currency, date, hours, what); employee page card "Professional development and industry currency"; public.trainer_currency_status() for the check; HRMS setting hrms.trainer_currency_months (default 12, 6-36).
+  - Compliance check: new items "validation" and "trainer-currency" (today: 4 courses never validated, 7 active trainers with no activity: both red until recorded).
+  - Records are kept: no delete or truncate for signed-in users on either table.
+- Lab replay NOT RUN (no Docker). Hosted rolled-back probes: rules 10/10 (validation independence, first cohort, future dates, kinds, setting, switch-view log, anon refused, guard gaps 0); signed-in check: admin sees / adds and cannot delete, student and agent see nothing and cannot add.
+- AVETMISS impact: none. Rules added: VALIDATION-AND-CURRENCY (2 fixedRules.ts entries; setting hrms.trainer_currency_months registered).
 ## 2026-12-22 CERT-SIGNED-PDF + CERT-BADGE (migration 20261223030000, applied on hosted after a rolled-back probe, history row; functions certificate-sign 1 and certificate-badge 1; frontend)
 - Owner: "now build the remaining two, signed PDF and digital badges" (the last two gaps against My eQuals).
 - Signed PDF: every official copy is signed by certificate-sign (PAdES, certified, no changes allowed) before it is stored; the browser can no longer record a copy. The keys are made on first use and kept in Vault; back up the secrets named certificate_signing_* with hr_bank_details_key.

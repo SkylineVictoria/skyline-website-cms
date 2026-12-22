@@ -31,9 +31,22 @@ export interface ComplianceFacts {
   oshcShort?: number | null;               // CoE students with no OSHC on file, or cover ending before their course ends
   emergencyMissing?: number | null;        // CoE students without an emergency contact (Std 3.5.2; OVERSEAS-STUDENT-SUPPORT)
   contactOfficer?: boolean | null;         // a student contact officer is named in Settings (Std 6.5)
+  // VALIDATION-AND-CURRENCY (owner 2026-12-23): Outcome Standards 2025, Standards 1.5, 3.2 and 3.3
+  validationOverdue?: number | null;       // active courses never validated, or last validated over 5 years ago
+  trainersNotCurrent?: number | null;      // active trainers without both development kinds within hrms.trainer_currency_months
+  currencyMonths?: number;
 }
 
 const R = "/admin/lms/compliance-registers";
+
+/** VALIDATION-AND-CURRENCY: the day a course's next validation is due, five years after the last (Standard 1.5(2)(b)); null if never validated. */
+// rule-policy: regulatory validation-and-currency 2026-12-23 owner (VALIDATION-AND-CURRENCY): every training product is validated at least once every five years; source https://www.legislation.gov.au/F2025L00354/asmade/text; no configurable value.
+export function validationDue(last: string | null): string | null {
+  if (!last) return null;
+  const [y, m, d] = last.split("-").map(Number);
+  const due = new Date(Date.UTC(y + 5, m - 1, d));
+  return due.toISOString().slice(0, 10);
+}
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 // rule-policy: regulatory compliance-check 2026-12-22 owner (COMPLIANCE-CHECK): the obligations, their sources and where each is fixed; source https://www.asqa.gov.au/rtos/2025-standards-rtos and https://www.education.gov.au/esos-framework; no configurable value.
@@ -106,6 +119,11 @@ export function complianceItems(f: ComplianceFacts): ComplianceItem[] {
       state: f.casesOverdue.critical_incident ? "fix" : "ok", detail: f.casesOverdue.critical_incident ? `${plural(f.casesOverdue.critical_incident, "critical incident")} without the action taken after 2 working days` : "Critical incidents are recorded with the action taken; records are never deleted", go: R, goLabel: "Critical incidents" },
     { id: "contact-officer", area: "CRICOS", rule: "A named staff member is the official point of contact for overseas students", source: "National Code 2018 Std 6.5",
       state: f.contactOfficer == null ? "watch" : f.contactOfficer ? "ok" : "fix", detail: f.contactOfficer == null ? "Could not be checked" : f.contactOfficer ? "Student contact officer named in Settings" : "Name the student contact officer in Settings › AVETMISS / NCVER", go: "/admin/settings", goLabel: "Settings" },
+    // rule-policy: regulatory validation-and-currency 2026-12-23 owner (VALIDATION-AND-CURRENCY): Outcome Standards 2025 Standards 1.5, 3.2 and 3.3; source https://www.legislation.gov.au/F2025L00354/asmade/text; no configurable value.
+    { id: "validation", area: "RTO", rule: "Every course on scope has its assessment validated at least once every 5 years", source: "Outcome Standards 2025, Standard 1.5",
+      state: f.validationOverdue == null ? "watch" : f.validationOverdue ? "fix" : "ok", detail: f.validationOverdue == null ? "Could not be checked" : f.validationOverdue ? `${plural(f.validationOverdue, "course")} never validated in Skyline, or last validated over 5 years ago` : "Every active course was validated in the last 5 years", go: R, goLabel: "Assessment validations" },
+    { id: "trainer-currency", area: "RTO", rule: "Trainers keep current in training and assessment and in their industry", source: "Outcome Standards 2025, Standards 3.2 and 3.3",
+      state: f.trainersNotCurrent == null ? "watch" : f.trainersNotCurrent ? "fix" : "ok", detail: f.trainersNotCurrent == null ? "Could not be checked" : f.trainersNotCurrent ? `${plural(f.trainersNotCurrent, "active trainer")} without both a development and an industry-currency activity in ${f.currencyMonths ?? 12} months: add them on the employee page` : `Every active trainer has both within ${f.currencyMonths ?? 12} months`, go: "/admin/staff/employees", goLabel: "Employees" },
     { id: "avetmiss-81", area: "Reporting", rule: "AVETMISS release 8.1 for training from 1 January 2027", source: "NCVER AVETMISS 8.1",
       state: "todo", detail: "Builder is still release 8.0; to be finished before the first 2027 export", go: "/admin/lms/avetmiss-reports", goLabel: "AVETMISS reports" },
     // PRIVACY-REGISTERS + PRIVACY-POLICY: the general laws every Australian CRM is under (Privacy Act 1988, Spam Act 2003).

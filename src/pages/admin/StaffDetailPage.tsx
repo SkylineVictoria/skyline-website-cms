@@ -16,6 +16,7 @@ import StaffOnboardingDetail from "@/pages/admin/StaffOnboardingDetail";
 import EmployeeDocumentsUpload from "@/pages/admin/components/EmployeeDocumentsUpload";
 import EmploymentDialog from "@/pages/admin/components/hrms/EmploymentDialog";
 import StaffCoursesCard from "@/pages/admin/components/hrms/StaffCoursesCard";
+import TrainerDevelopmentCard from "@/pages/admin/components/hrms/TrainerDevelopmentCard";
 import { StaffAdminError, staffAdminActions, type StaffEmployment } from "@/lib/staffApi";
 import { EMPLOYMENT_TYPE_LABEL } from "@/lib/jobs";
 import { PAY_TYPE_LABEL } from "../../../supabase/functions/_shared/hr-template";
@@ -173,6 +174,7 @@ function SimpleEmployeePage({ onStatus }: { onStatus: (status: string) => void }
             ) : <p className="text-sm text-foreground-500">No employment details yet: job title, job type, work location and manager.</p>}
           </div></Card>
           <StaffCoursesCard profileId={employee.id} onSaved={(m) => { setNotice(m); setError(""); }} />
+          <TrainerDevelopmentCard profileId={employee.id} />
         </div>
       ) : null}
 

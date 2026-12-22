@@ -5864,12 +5864,13 @@ test("COMPLIANCE-CHECK + ANNUAL-REPORTING-SYSTEM-CHECK: every obligation checked
   const cc = await import("../src/lib/complianceCheck.ts");
   const base = { today: "2026-12-22", year: 2026, provider: { legalName: "X", abn: "1", rto: "45989", cricos: "04114B" }, cricosCoursesMissing: [], peopleInControl: { active: 1, declaredThisYear: 1 },
     agenciesExpired: 0, commissionBanVerified: true, prismsOverdue: 0, certificatesOverdue: 0, under18Coe: 0, avetmissProblems: 0, deleteSwitchOn: false,
-    casesOverdue: { complaint: 0, appeal: 0, transfer_release: 0, intervention: 0, provider_notice: 0, data_breach: 0, privacy_request: 0, critical_incident: 0 }, qiSurveys: 1, ownPrivacyPolicy: true, policiesMissing: 0, contactMissing: 0, oshcShort: 0, emergencyMissing: 0, contactOfficer: true };
+    casesOverdue: { complaint: 0, appeal: 0, transfer_release: 0, intervention: 0, provider_notice: 0, data_breach: 0, privacy_request: 0, critical_incident: 0 }, qiSurveys: 1, ownPrivacyPolicy: true, policiesMissing: 0, contactMissing: 0, oshcShort: 0, emergencyMissing: 0, contactOfficer: true, validationOverdue: 0, trainersNotCurrent: 0 };
   const ok = cc.complianceItems(base);
   assert.ok(ok.every((i) => i.go.startsWith("/admin")), "every item says where to go");
   assert.ok(ok.filter((i) => i.state !== "todo").every((i) => i.state === "ok" || ["annual", "overseas", "spam"].includes(i.id)));
-  const bad = cc.complianceItems({ ...base, provider: { ...base.provider, abn: "" }, peopleInControl: { active: 0, declaredThisYear: 0 }, prismsOverdue: 2, commissionBanVerified: false, certificatesOverdue: 1, contactMissing: 1, oshcShort: 2, emergencyMissing: 3, contactOfficer: false, casesOverdue: { ...base.casesOverdue, critical_incident: 1 } });
-  for (const id of ["provider", "fit-proper", "prisms", "commission-ban", "certificates", "contact-details", "oshc", "emergency-contact", "contact-officer", "critical-incidents"]) assert.equal(bad.find((i) => i.id === id)?.state, "fix", id);
+  const bad = cc.complianceItems({ ...base, provider: { ...base.provider, abn: "" }, peopleInControl: { active: 0, declaredThisYear: 0 }, prismsOverdue: 2, commissionBanVerified: false, certificatesOverdue: 1, contactMissing: 1, oshcShort: 2, emergencyMissing: 3, contactOfficer: false, validationOverdue: 2, trainersNotCurrent: 1, casesOverdue: { ...base.casesOverdue, critical_incident: 1 } });
+  for (const id of ["provider", "fit-proper", "prisms", "commission-ban", "certificates", "contact-details", "oshc", "emergency-contact", "contact-officer", "critical-incidents", "validation", "trainer-currency"]) assert.equal(bad.find((i) => i.id === id)?.state, "fix", id);
+  assert.equal(cc.validationDue("2022-03-15"), "2027-03-15"); assert.equal(cc.validationDue(null), null);
   const ar = await import("../src/lib/annualReports.ts");
   const scope = ar.buildScope([{ code: "A", cricos: "112739C", cricos_registered: true, cricos_provider_code: "04114B" }, { code: "B", cricos: "", cricos_registered: false }], "2026-12-22");
   assert.equal(scope.cricos.length, 1); assert.equal(scope.providerCode, "04114B");

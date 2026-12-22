@@ -6,7 +6,7 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 
 ## 2026-12-22 MENU-REPORTS-FIX (frontend)
-- Owner (phone): "Where r reports". The LMS Reports menu group had disappeared since CERT-MENU: it opened Compliance check, one of its own links, and the menu hid any entry that appears as a link (including its own). Now an entry is hidden only when another entry lists it; only Reports was affected.
+- Owner (phone): "Where r reports". The LMS Reports menu group had disappeared since CERT-MENU: it opened Compliance check, one of its own links, and the menu hid any entry that appears as a link (including its own). Now an entry is hidden only when another entry lists it; only Reports was affected. Follow-up (owner: "Links r now duplicates"): its own Compliance check link is kept as a plain link instead of nesting the Reports group inside itself.
 - rules-register: none menu placement fix
 
 ## 2026-12-22 CERT-STUDENT-PREVIEW (frontend)

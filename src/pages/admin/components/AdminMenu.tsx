@@ -113,7 +113,8 @@ function groupedModules(configured: Entry[], counts: Counts | null = null): Entr
   const nestedIn = (entry: Entry) => lmsEntries.some((other) => other !== entry && (other.related ?? []).some((link) => link.route === entry.route));
   const lmsGroups: Entry[] = lmsEntries.filter((entry) => !nestedIn(entry)).map((entry) => ({
     ...entry,
-    related: entry.related?.map((link) => workspacesByRoute.get(link.route) ?? link),
+    // a group's link to its own page stays a plain link (Reports › Compliance check), never the group inside itself
+    related: entry.related?.map((link) => { const w = workspacesByRoute.get(link.route); return w && w !== entry ? w : link; }),
   }));
   // MENU-EDITOR (owner, 2026-12-04: "move student as seprate menu under learning management system under cources and above master calenders").
   // STUDENTS-ONE-LIST (owner, 2026-12-02): Students holds the Qualification / Enrolment list, so it carries that badge (pending enrolments).

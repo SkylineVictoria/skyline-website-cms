@@ -25,7 +25,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- permanent pay link; split (first part, in effect once received), pay link first part or more, reminders, the Issue CoE / VoE gate and override, the
 -- same rows on the Qualification, withdrawn before the CoE: unpaid cancelled and a 05D refund request.
 -- INITIAL-FEES part 2 (owner 11 Dec, section 8b): library fees invoiced at once, custom fees after the RTO Manager or CEO, Pay now, reminders (3 days, 24 h, 3 overdue, then a staff task), the three fee sections and dues.
-select plan(555);
+select plan(563);
 create function pg_temp.fx_usi_valid() returns trigger language plpgsql as $fx$ begin
   insert into public.application_usi(application_id, usi, status, environment)
   select new.id, s.details->>'usi_number', 'valid', 'test' from public.enrollment_students s
@@ -1998,5 +1998,20 @@ select is((select (g->>'status') || '|' || (g->>'canDecide') || '|' || (g->>'dec
 select is((select count(*)::int from jsonb_array_elements(public.payment_plan_changes_ceo()->'items') x where x->>'id' = '9e100000-0000-0000-0000-000000000001'), 0, 'APPROVAL-DEEP-LINK ...and leaves the Overview card');
 select pg_temp.as_postgres();
 delete from public.finance_approvals where id = '9e100000-0000-0000-0000-000000000001';
+-- CERT-TEMPLATES / CERT-VERIFY (owner 2026-12-22): one default certificate template, none for the public; the public certificate check.
+select is((select count(*)::int from public.cms_certificate_templates where is_default), 1, 'CERT-TEMPLATES: exactly one default certificate template');
+select ok(not has_table_privilege('anon', 'public.cms_certificate_templates', 'select'), 'CERT-TEMPLATES: the public cannot read certificate templates (signature images)');
+set local session_replication_role = replica;
+insert into public.course_completions (enrolment_id, student_id, course_id, kind, certificate_no, student_name, course_code, course_name, units, issued_at)
+values (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), 'certificate', 'ZZVERIFY-1', 'Zz Sample Verifyperson', 'ZZ001', 'Zz course', '[{"code":"A","name":"a","outcome":"C","date":null}]', now());
+set local session_replication_role = origin;
+select ok((select verify_code ~ '^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$' from public.course_completions where certificate_no = 'ZZVERIFY-1'), 'CERT-VERIFY: a new document gets a 12-character verification code');
+set local role anon;
+select is(public.certificate_verify(p_number := 'ZZVERIFY-1', p_family_name := 'verifyperson')->>'status', 'valid', 'CERT-VERIFY: the public finds it by number and family name');
+select ok(public.certificate_verify(p_number := 'ZZVERIFY-1', p_family_name := 'other') is null, 'CERT-VERIFY: a wrong family name finds nothing');
+select ok(public.certificate_verify(p_number := 'ZZVERIFY-1') is null, 'CERT-VERIFY: a number alone finds nothing');
+select ok(not (public.certificate_verify(p_number := 'ZZVERIFY-1', p_family_name := 'Verifyperson') ? 'units'), 'CERT-VERIFY: the public check shows no unit results');
+reset role;
+select is(public.certificate_verify(p_code := lower((select verify_code from public.course_completions where certificate_no = 'ZZVERIFY-1')))->>'holder', 'Zz Sample Verifyperson', 'CERT-VERIFY: found by its code in any case, with or without dashes');
 select * from finish();
 rollback;

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import LoadingState from "@/components/ui/LoadingState";
 import { supabase } from "@/pages/admin/lib/supabase";
+import { certificatePdf, draftOfCertificate, listCertificateTemplates, type CertificateTemplate } from "@/lib/certificateTemplates";
 
 export type Completion = { id: string; enrolmentId: string; studentId: string; kind: "certificate" | "statement"; certificateNo: string; studentName: string;
   courseCode: string; courseName: string; units: { code: string; name: string; outcome: string | null; date: string | null }[]; issuedAt: string;
@@ -31,6 +32,24 @@ export default function CertificatePage() {
     });
   }, [id]);
 
+  // CERT-TEMPLATES (owner 2026-12-22): staff download the designed PDF (the default certificate template); a revoked document has none.
+  const [template, setTemplate] = useState<CertificateTemplate | null>(null);
+  const [pdfBusy, setPdfBusy] = useState(false);
+  // rule-policy: technical cert-templates 2026-12-22 owner (CERT-TEMPLATES): part of the rule recorded in fixedRules.ts; no configurable value.
+  useEffect(() => { listCertificateTemplates().then((l) => setTemplate(l.find((t) => t.is_default) ?? l[0] ?? null), () => undefined); }, []);
+  const downloadPdf = async () => {
+    if (!c || !template) return;
+    setPdfBusy(true);
+    try {
+      // CERT-VERIFY: the document's public verification code, printed with its QR code.
+      const { data: code } = await supabase.rpc("course_completion_verify_code", { p_id: c.id });
+      const bytes = await certificatePdf({ kind: c.kind, certificateNo: c.certificateNo, studentName: c.studentName, studentId: null, courseCode: c.courseCode,
+        courseName: c.courseName, units: c.units, issuedAt: c.issuedAt, verifyUrl: code ? `${window.location.origin}/verify/${code}` : null, verifyCode: code }, draftOfCertificate(template));
+      const href = URL.createObjectURL(new Blob([bytes as unknown as ArrayBuffer], { type: "application/pdf" }));
+      const a = document.createElement("a"); a.href = href; a.download = `${c.certificateNo.replace(/[^A-Za-z0-9-]/g, "")}-${c.kind}.pdf`;
+      document.body.appendChild(a); a.click(); a.remove(); window.setTimeout(() => URL.revokeObjectURL(href), 10_000);
+    } catch (e) { setError(e instanceof Error ? e.message : "The PDF could not be made."); } finally { setPdfBusy(false); }
+  };
   if (c === undefined) return <LoadingState variant="spinner" label="Loading the document" className="p-8" />;
   if (!c) return <p role="alert" className="p-8 text-sm text-red-700">{error || "This document could not be found. Please sign in and try again."}</p>;
   const cert = c.kind === "certificate";
@@ -50,6 +69,7 @@ export default function CertificatePage() {
     <div className="min-h-screen bg-gray-100 px-4 py-4 print:bg-white print:p-0">
       <div className="mx-auto flex max-w-[200mm] flex-wrap items-center justify-between gap-3 print:hidden">
         <p className="text-sm text-gray-700">{cert ? "Certificate and record of results" : "Statement of attainment"} · {c.certificateNo}</p>
+        {template && !c.revokedAt ? <button type="button" onClick={() => void downloadPdf()} disabled={pdfBusy} className="rounded-md border border-gray-900 px-4 py-2 text-sm font-semibold text-gray-900 disabled:opacity-50"><i className="ri-download-2-line" aria-hidden="true" /> {pdfBusy ? "Making the PDF…" : `Download PDF (${template.name})`}</button> : null}
         <button type="button" onClick={() => window.print()} className="rounded-md bg-gray-900 px-4 py-2 text-sm font-semibold text-white"><i className="ri-printer-line" aria-hidden="true" /> Print or save as PDF</button>
       </div>
       {c.revokedAt ? <p role="alert" className="mx-auto mt-3 max-w-[200mm] rounded-md border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800">This document was revoked on {longDate(c.revokedAt)}: {c.revokeReason}. It is not valid.</p> : null}

@@ -5752,7 +5752,7 @@ test("TEMPLATES-HUB: a template's variables are read from every part; a replacem
   assert.equal(m.templateModule({ category: "offer_email", audience: "employee" }), "hr");
   assert.equal(m.templateModule({ category: "other", audience: "agent" }), "agents");
   assert.equal(m.templateModule({ category: "other", audience: "any" }), "documents");
-  assert.deepEqual(m.TEMPLATE_MODULES.map((x) => x.id), ["students", "agents", "hr", "documents", "messages", "flyers"]);
+  assert.deepEqual(m.TEMPLATE_MODULES.map((x) => x.id), ["students", "agents", "hr", "documents", "messages", "flyers", "certificates"]);
 });
 
 test("FLYER-PHOTOS-COMMONS: free photos come from Wikimedia Commons with Openverse as the fallback; the photo credit is printed on the cover", () => {
@@ -6021,4 +6021,25 @@ test("COMPLIANCE-REGISTERS + QI-SURVEYS + REFUND-PROVIDER-DEFAULT-14D: National 
   assert.match(read("src/pages/survey/QiSurveyPage.tsx"), /qi_survey_submit/);
   assert.match(read("src/pages/admin/lms/AnnualReportInputs.tsx"), /data-testid="qi-learner-links"/);
   assert.match(read("src/pages/admin/lms/ComplianceRegistersPage.tsx"), /data-testid="case-decide"/);
+});
+
+test("CERT-TEMPLATES: every design builds the certificate and record of results; outcomes print as C / CT / RPL-G; facts come from the record", async () => {
+  const c = await load.import<typeof import("../src/lib/certificatePdf.ts")>("../src/lib/certificatePdf.ts");
+  const A = await load.import<typeof import("../supabase/functions/_shared/pdf-fonts-arimo.ts")>("../supabase/functions/_shared/pdf-fonts-arimo.ts");
+  const T = await load.import<typeof import("../supabase/functions/_shared/pdf-fonts-tinos.ts")>("../supabase/functions/_shared/pdf-fonts-tinos.ts");
+  const { PDFDocument } = await import("pdf-lib");
+  const b = (s: string) => new Uint8Array(Buffer.from(s, "base64"));
+  const fonts = { sans: b(A.ARIMO_REGULAR), sansBold: b(A.ARIMO_BOLD), serif: b(T.TINOS_REGULAR), serifBold: b(T.TINOS_BOLD), serifItalic: b(T.TINOS_ITALIC) };
+  const units = Array.from({ length: 34 }, (_, i) => ({ code: `ZZU${String(i).padStart(4, "0")}`, name: "A unit of competency with a long title that wraps onto a second line in the table", outcome: "20", date: "2026-11-15" }));
+  const data = { kind: "certificate" as const, certificateNo: "ZZ1-1", studentName: "ZZ Sample Student", studentId: "ZZ1", courseCode: "CPC30220", courseName: "Certificate III in Carpentry",
+    units, issuedAt: "2026-12-22", verifyUrl: "https://example.test/verify/X", institution: { name: "Skyline Institute of Technology", legalName: null, address: null, phone: null, email: null, website: null, rto: "45989", cricos: "04114B", abn: null } };
+  for (const layout of ["classic", "modern", "formal", "minimal"] as const) {
+    const doc = await PDFDocument.load(await c.buildCertificatePdf(data, { layout, accent: null, dark: null, signerName: "ZZ Signer", signerTitle: "CEO", showLogo: true, showQr: true, showContact: true }, fonts));
+    assert.ok(doc.getPageCount() >= 3, `${layout}: the testamur plus a record of results running over two pages`);
+    assert.equal(doc.getTitle(), "Certificate ZZ1-1 ZZ Sample Student");
+  }
+  const st = await PDFDocument.load(await c.buildCertificatePdf({ ...data, kind: "statement", units: units.slice(0, 3) }, { layout: "classic", accent: null, dark: null, signerName: null, signerTitle: null, showLogo: false, showQr: false, showContact: false }, fonts));
+  assert.equal(st.getPageCount(), 2);
+  assert.deepEqual(["20", "C", "60", "CT", "51", "RPL", null].map(c.outcomeLabel), ["C", "C", "CT", "CT", "RPL-G", "RPL-G", "-"]);
+  assert.equal(c.monthYear("2026-03-09"), "03/2026");
 });

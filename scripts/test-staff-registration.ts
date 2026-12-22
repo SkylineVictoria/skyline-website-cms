@@ -5839,6 +5839,15 @@ test("ANNUAL-REPORTING: one click builds all seven reports; overseas tuition by 
   assert.match(page, /data-testid="annual-build-all"/); assert.match(page, /SLIT_annual_reporting_\$\{pack\.year\}\.zip/);
 });
 
+test("TRANSFER-RESTRICTION-12M + USI-BEFORE-CERTIFICATE: the written agreement and induction say 12 months; no certificate without a verified USI", () => {
+  const mig = read("supabase/migrations/20261222240000_transfer_12m_usi_certificate.sql");
+  assert.match(mig, /twelve \(12\) months of their principal course \(six \(6\) months for a request made from 1 July 2027\)/);
+  assert.match(mig, /insert into hr\.sign_template_versions/, "the letter change is a new version");
+  assert.match(mig, /is no longer active after the update/, "the letter must stay active");
+  assert.match(mig, /before insert on public\.intake_enrolment_documents/); assert.match(mig, /public\.student_usi_verified\(v_student\)/);
+  assert.match(mig, /'INTOFF', 'INDIV'/); assert.match(mig, /\^\[2-9A-HJ-NP-Z\]\{10\}\$/);
+});
+
 test("INVOICE-READ: invoice number, amount payable and due date are read from the invoice text; people picked from staff", async () => {
   const inv = await import("../src/lib/invoiceRead.ts");
   assert.deepEqual(inv.parseInvoice("Australian Skills Quality Authority TAX INVOICE Invoice Number: ARC-2026-004512 Due Date: 17 September 2026 Subtotal $4,911.00 GST $491.00 Total Amount Due $5,402.00"),
@@ -5857,7 +5866,7 @@ test("COMPLIANCE-CHECK + ANNUAL-REPORTING-SYSTEM-CHECK: every obligation checked
     agenciesExpired: 0, commissionBanVerified: true, prismsOverdue: 0, certificatesOverdue: 0, under18Coe: 0, avetmissProblems: 0, deleteSwitchOn: false };
   const ok = cc.complianceItems(base);
   assert.ok(ok.every((i) => i.go.startsWith("/admin")), "every item says where to go");
-  assert.ok(ok.filter((i) => i.state !== "todo").every((i) => i.state === "ok" || i.id === "annual"));
+  assert.ok(ok.filter((i) => i.state !== "todo").every((i) => i.state === "ok" || ["annual", "transfer"].includes(i.id)));
   const bad = cc.complianceItems({ ...base, provider: { ...base.provider, abn: "" }, peopleInControl: { active: 0, declaredThisYear: 0 }, prismsOverdue: 2, commissionBanVerified: false, certificatesOverdue: 1 });
   for (const id of ["provider", "fit-proper", "prisms", "commission-ban", "certificates"]) assert.equal(bad.find((i) => i.id === id)?.state, "fix", id);
   const ar = await import("../src/lib/annualReports.ts");

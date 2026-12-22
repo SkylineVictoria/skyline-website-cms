@@ -64,7 +64,7 @@ export function complianceItems(f: ComplianceFacts): ComplianceItem[] {
     // Not built yet (from the compliance audit): shown so nothing is forgotten.
     // rule-policy: technical compliance-check 2026-12-22 owner (COMPLIANCE-CHECK): display / check; no configurable value.
     { id: "transfer", area: "CRICOS", rule: "Transfer restriction: 12 months of the principal course until 30 June 2027 (then 6), release decision in writing with 20 working days to appeal", source: "National Code Std 7 (F2026L01351)",
-      state: "todo", detail: "The offer letter and induction still say six months; no release-request record yet", go: "/admin/lms/setup-compliance", goLabel: "Compliance settings" },
+      state: "watch", detail: "The offer letter and induction say 12 months (6 for a request from 1 July 2027). Record each release decision and its 20-working-day appeal period on the student's record until the release register is built", go: "/admin/students", goLabel: "Students" },
     // rule-policy: technical compliance-check 2026-12-22 owner (COMPLIANCE-CHECK): display / check; no configurable value.
     { id: "intervention", area: "CRICOS", rule: "Course progress and attendance: intervention strategy, notice and 20 working days to appeal before reporting", source: "National Code Std 8",
       state: "todo", detail: "The 50% / 80% settings exist; intervention tasks are not created yet", go: "/admin/lms/setup-compliance", goLabel: "Compliance settings" },
@@ -75,7 +75,7 @@ export function complianceItems(f: ComplianceFacts): ComplianceItem[] {
     { id: "complaints", area: "Students", rule: "Complaints and appeals: start within 10 working days, written outcome, external appeal", source: "National Code Std 10; Outcome Standards 2025",
       state: "todo", detail: "No complaints register yet", go: "/admin/lms/setup-compliance", goLabel: "Compliance settings" },
     { id: "usi", area: "Certification", rule: "No certificate without a verified USI (or a recorded exemption)", source: "Student Identifiers Act 2014 s53",
-      state: "todo", detail: "Checked before placement for Skyline applications; not yet checked at certificate issue", go: "/admin/lms/completion", goLabel: "Completion" },
+      state: "ok", detail: "A certificate or statement is refused without a verified USI (or a recorded exemption)", go: "/admin/lms/completion", goLabel: "Completion" },
     // rule-policy: technical compliance-check 2026-12-22 owner (COMPLIANCE-CHECK): display / check; no configurable value.
     { id: "refunds", area: "Fees", rule: "Refunds: provider default within 14 days; visa refusal refund (less the lesser of 5% or $500)", source: "ESOS Pt 5; refund rules",
       state: "todo", detail: "Refund reasons and due dates are not calculated yet", go: "/admin/finance/payments", goLabel: "Payments" },

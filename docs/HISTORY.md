@@ -5,6 +5,9 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 
+## 2026-12-22 TRANSFER-RESTRICTION-12M + USI-BEFORE-CERTIFICATE (migration 20261222240000, applied hosted with history row; frontend)
+- Owner: "implement all so no exception happen" (compliance audit items 2 and 7). The active Student Offer Letter gets version 6 (12 months of the principal course, 6 for a request from 1 July 2027; National Code Std 7 temporary period to 30 June 2027) and the induction template version 3 says the same; signed letters keep their text. A certificate / statement is refused (23514) for a real student without a verified USI, unless an aXcelerate / direct student holds a USI in the Registry's format or an exemption (INTOFF / INDIV) is recorded.
+- Checks: rolled-back hosted probe (letter still active, version 6, no six-month wording left; induction v3; a real student with an invalid USI refused). Compliance check: USI Met; transfer "Check" (release register still to build). Lab NOT RUN. rules-register: TRANSFER-RESTRICTION-12M, USI-BEFORE-CERTIFICATE
 ## 2026-12-22 INVOICE-READ (frontend)
 - Owner: "i really dont want text boxes ... let system generate functionality in such a way its filled easily". ARC / CARC: upload the invoice PDF; src/lib/invoiceRead.ts reads invoice number, amount payable and due date from its text in the browser (pdf.js), Paid today / paid date marks it paid (lodged = paid); typing only when the PDF cannot be read. ADC: people in control picked from the active staff list (or someone not on staff), declaration date today by default; the note box only when a declaration is not ticked. QI still needs the surveys (next: learner / employer surveys in Skyline). rules-register: INVOICE-READ
 ## 2026-12-22 COMPLIANCE-CHECK + ANNUAL-REPORTING-SYSTEM-CHECK (frontend)

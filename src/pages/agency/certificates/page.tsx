@@ -7,6 +7,7 @@ import { documentPdfBlob, downloadDocument } from "@/lib/certificateIssue";
 import { emailNote, kindName, myCertificates, shareDay, stopShare, type CertificateShare, type MyCertificate, type MyCertificates } from "@/lib/certificateShare";
 import ShareStatePill from "@/components/certificates/ShareStatePill";
 import ShareCertificatesDrawer from "./ShareCertificatesDrawer";
+import BadgeDrawer from "./BadgeDrawer";
 
 const small = "rounded-md border border-background-300 bg-white px-3 py-1.5 text-sm font-semibold text-foreground-800 hover:bg-background-100 disabled:opacity-50";
 
@@ -17,6 +18,7 @@ export default function MyCertificatesPage() {
   const [busy, setBusy] = useState("");
   const [note, setNote] = useState("");
   const [preview, setPreview] = useState<{ c: MyCertificate; url: string } | null>(null);
+  const [badge, setBadge] = useState<MyCertificate | null>(null);
   const [sharing, setSharing] = useState<{ first: string | null } | null>(null);
   const load = useCallback(async () => {
     try { setData(await myCertificates()); setError(""); } catch (e) { setError(e instanceof Error ? e.message : "Your certificates could not be loaded."); }
@@ -38,7 +40,7 @@ export default function MyCertificatesPage() {
   // rule-policy: technical cert-share 2026-12-22 owner (CERT-SHARE): a valid certificate with its official copy can be shared, as the database checks; no configurable value.
   const shareable = (data?.certificates ?? []).filter((c) => !c.revokedAt && c.hasOfficialCopy);
   return <div className="space-y-6" data-testid="my-certificates">
-    <PageHeading eyebrow="Certificates" title="My certificates" description="Your official certificates and statements. Download them, or share them safely with an employer."
+    <PageHeading eyebrow="Certificates" title="My certificates" description="Your official certificates and statements. Download them, share them safely with an employer, or get a digital badge for LinkedIn."
       action={shareable.length ? <button type="button" data-testid="share-open" className="rounded-md bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700" onClick={() => setSharing({ first: null })}><i className="ri-share-forward-line mr-1" aria-hidden="true" />Share</button> : undefined} />
     {error ? <PortalError message={error} onRetry={() => void load()} /> : data === null ? <PortalLoading label="Loading your certificates…" /> : <>
       {note ? <p role="status" className="break-all rounded-md border border-background-200 bg-background-50 px-3 py-2 text-sm">{note}</p> : null}
@@ -53,6 +55,7 @@ export default function MyCertificatesPage() {
           <button type="button" className={small} disabled={!!busy} onClick={() => void run(`v${c.id}`, async () => { setPreview({ c, url: URL.createObjectURL(await documentPdfBlob(c)) }); })}>{busy === `v${c.id}` ? "Opening…" : "View"}</button>
           <button type="button" className={small} disabled={!!busy} onClick={() => void run(`d${c.id}`, async () => { await downloadDocument(c); })}>{busy === `d${c.id}` ? "Downloading…" : "Download"}</button>
           <button type="button" className={small} disabled={!!busy || !c.hasOfficialCopy} onClick={() => setSharing({ first: c.id })}>Share</button>
+          <button type="button" data-testid="badge-open" className={small} disabled={!!busy} onClick={() => setBadge(c)}>Digital badge</button>
         </div> : null}
       </li>)}</ul> : <PortalEmpty icon="ri-award-line" title="No certificates yet" message="Your certificate appears here when the college issues it." />}
       {data.certificates.length ? <section>
@@ -75,5 +78,6 @@ export default function MyCertificatesPage() {
       actions={<button type="button" className="rounded-md bg-primary-600 px-3 py-1.5 text-sm font-semibold text-white" onClick={() => void run("d", async () => { await downloadDocument(preview.c); })}>Download PDF</button>}>
       <div className="mt-4 space-y-3 rounded-lg border border-background-200 bg-background-100 p-2"><PdfPages source={preview.url} maxWidth={900} /></div></Drawer> : null}
     {sharing && data ? <ShareCertificatesDrawer certificates={shareable} first={sharing.first} maxDays={data.maxDays} onClose={() => setSharing(null)} onMade={() => void load()} /> : null}
+    {badge ? <BadgeDrawer certificate={badge} onClose={() => setBadge(null)} /> : null}
   </div>;
 }

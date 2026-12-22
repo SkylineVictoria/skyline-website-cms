@@ -11,12 +11,12 @@ import { avetmissReport } from "@/pages/admin/lib/officeUse";
 import { natText, natContactProblems } from "@/lib/avetmissNatText";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 import AnnualReportInputs from "./AnnualReportInputs";
-import { missingInputs, inputRows, type Inputs, type ReportInput, type SuggestCtx } from "@/lib/annualReportInputs";
+import { missingInputs, inputRows, startingAnswers, adcEvidence, fitProperEvidence, type Inputs, type ReportInput, type SuggestCtx, type PersonInControl } from "@/lib/annualReportInputs";
 import { REPORTS, type ReportKey, buildTps, buildCommissions, buildScope, providerOf, providerRows, toCsv, dollars, melDay } from "@/lib/annualReports";
 
 type Row = Record<string, unknown>;
 // rule-policy: technical annual-reporting 2026-12-22 owner (ANNUAL-REPORTING): display / design data; no configurable value.
-type Status = { state: "ready" | "input" | "error"; figures: string; note: string };
+type Status = { state: "ready" | "input" | "waiting" | "error"; figures: string; note: string };
 // rule-policy: technical annual-reporting 2026-12-22 owner (ANNUAL-REPORTING): NAT file list of AVETMISS release 8.0; no configurable value.
 const NAT = ["NAT00010", "NAT00020", "NAT00030", "NAT00060", "NAT00080", "NAT00085", "NAT00090", "NAT00100", "NAT00120", "NAT00130"];
 const PAGE = 1000;
@@ -71,6 +71,9 @@ export default function AnnualReportingPage() {
   const [inputs, setInputs] = useState<Inputs>({});
   const [editing, setEditing] = useState<ReportKey | null>(null);
   useEffect(() => { setInputs({}); loadInputs(year).then(setInputs).catch((e) => setError(e instanceof Error ? e.message : "Your saved answers could not be read.")); }, [year]);
+  // ANNUAL-REPORTING-SYSTEM-CHECK (owner 2026-12-22, "fill in need to be checked by system first"): the people in control back the ADC.
+  const [people, setPeople] = useState<PersonInControl[]>([]);
+  useEffect(() => { void supabase.from("persons_in_control").select("id,full_name,role,declared_on,active").then(({ data }) => setPeople((data ?? []) as PersonInControl[])); }, [year, editing]);
 
   const buildAll = useCallback(async (year: number) => {
     const me = ++run.current;
@@ -143,8 +146,9 @@ export default function AnnualReportingPage() {
       let scope: ReturnType<typeof buildScope> | null = null;
       try {
         // rule-policy: technical annual-reporting 2026-12-22 owner (ANNUAL-REPORTING): display / design data; no configurable value.
-        const courses = await all(() => supabase.from("cms_courses").select("id,code,name,archived_at,tga_on_scope,tga_scope_end_date,tga_scope_status,cricos_course_code,cricos_duration_weeks,cricos_tuition_fee,cricos_non_tuition_fee,cricos_total_cost"));
+        const courses = await all(() => supabase.from("cms_courses").select("id,code,name,archived_at,tga_on_scope,tga_scope_end_date,tga_scope_status,cricos,cricos_registered,cricos_provider_code,cricos_duration_weeks,cricos_tuition_fee,cricos_non_tuition_fee,cricos_total_cost"));
         scope = buildScope(courses, today);
+        if (!provider.cricos && scope.providerCode) provider.cricos = scope.providerCode;
       } catch (e) { st.arc = fail(e); st.carc = fail(e); }
       const invoiceRows = [{ item: "Invoice number", value: "" }, { item: "Amount payable (AUD)", value: "" }, { item: "Due date (from the invoice)", value: "" }, { item: "Payment date", value: "" }, { item: "Receipt reference", value: "" }];
       if (scope) {
@@ -239,7 +243,7 @@ export default function AnnualReportingPage() {
     const { zipSync } = await import("fflate");
     const { strToU8 } = await import("fflate");
     const files = { ...pack.files };
-    for (const k of Object.keys(FOLDER) as ReportKey[]) files[`${FOLDER[k]}your_answers.csv`] = strToU8(toCsv(inputRows(k, inputs[k]), ["item", "value"]));
+    for (const k of Object.keys(FOLDER) as ReportKey[]) files[`${FOLDER[k]}your_answers.csv`] = strToU8(toCsv(inputRows(k, answers(k)), ["item", "value"]));
     const picked = Object.fromEntries(Object.entries(files).filter(([name]) => !key || name.startsWith(FOLDER[key]) || name === "00_Provider_details.csv"));
     const zipped = zipSync(picked);
     const name = key ? `SLIT_${FOLDER[key].replace(/^\d+_|\/$/g, "")}_${pack.year}.zip` : `SLIT_annual_reporting_${pack.year}.zip`;
@@ -247,16 +251,24 @@ export default function AnnualReportingPage() {
   };
 
   // ANNUAL-REPORTING-INPUTS: the status with what was typed: lodged (date), the answers still missing, or ready.
+  const evidenceFor = (key: ReportKey): Record<string, { ok: boolean; text: string }> => pack && key === "adc" ? { ...adcEvidence(pack.ctx), fit_proper: fitProperEvidence(people, pack.year) } : {};
+  /** The saved answers, or (nothing saved) the answers Skyline works out from its records. */
+  const answers = (key: ReportKey): ReportInput | undefined => inputs[key] ?? (pack ? { data: startingAnswers(key, pack.ctx, evidenceFor(key)), lodged_on: null, reference: null } : undefined);
   const effective = (key: ReportKey, s?: Status): Status | undefined => {
     if (!s || s.state === "error") return s;
-    const missing = missingInputs(key, inputs[key]);
-    if (missing.length) return { ...s, state: "input", note: `${missing.length} answer${missing.length === 1 ? "" : "s"} to fill in: click Fill in` };
+    // rule-policy: regulatory annual-reporting 2026-12-22 owner (ANNUAL-REPORTING-SYSTEM-CHECK): no QI summary when no training was reported (AVETMISS nil return); source https://www.asqa.gov.au/rtos/2025-standards-rtos and https://www.education.gov.au/esos-framework; no configurable value.
+    if (key === "qi" && pack?.ctx.learners === 0) return { ...s, state: "ready", figures: "Not required", note: `No training reported in ${pack.year} (AVETMISS nil return): ASQA does not need a QI summary` };
+    const missing = missingInputs(key, answers(key));
+    // rule-policy: technical annual-reporting 2026-12-22 owner (ANNUAL-REPORTING-SYSTEM-CHECK): an invoice charge waits for its invoice; no configurable value.
+    if ((key === "arc" || key === "carc") && missing.length && !inputs[key]?.lodged_on) return { ...s, state: "waiting", note: key === "arc" ? "Nothing to do until ASQA's invoice arrives (mid to late August); then click Enter invoice" : `Nothing to do until the Department's notice arrives (from late November)${pack?.ctx.carcEnrolments !== null && pack?.ctx.carcEnrolments !== undefined ? `; estimate $${(222 + 321 + 5 * pack.ctx.carcEnrolments).toFixed(2)}` : ""}` };
+    if (missing.length) return { ...s, state: "input", note: `Skyline cannot work out ${missing.length} answer${missing.length === 1 ? "" : "s"}: ${missing.slice(0, 2).join("; ")}${missing.length > 2 ? "…" : ""}` };
     if (key === "avetmiss" && s.state === "input") return s;
     return { ...s, state: "ready" };
   };
   // rule-policy: technical annual-reporting 2026-12-22 owner (ANNUAL-REPORTING): display / design data; no configurable value.
   const chip = (key: ReportKey, s?: Status) => inputs[key]?.lodged_on && s ? <span className="whitespace-nowrap rounded-full bg-sky-100 px-2 py-0.5 text-xs font-semibold text-sky-800">{key === "arc" || key === "carc" ? "Paid" : "Lodged"} {inputs[key]?.lodged_on}</span> : !s ? null : s.state === "ready" ? <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-800">Ready</span>
     : s.state === "error" ? <span className="rounded-full bg-red-100 px-2 py-0.5 text-xs font-semibold text-red-800">Could not be built</span>
+    : s.state === "waiting" ? <span className="whitespace-nowrap rounded-full bg-background-100 px-2 py-0.5 text-xs font-semibold text-foreground-700">Waiting for invoice</span>
     : <span className="whitespace-nowrap rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">Needs input</span>;
 
   return <div className="mx-auto max-w-[1500px] space-y-4 pb-12" data-testid="annual-reporting">
@@ -298,7 +310,7 @@ export default function AnnualReportingPage() {
             {/* // rule-policy: technical annual-reporting 2026-12-22 owner (ANNUAL-REPORTING): display / design data; no configurable value. */}
             <td className="p-2 text-xs">{r.deadline}</td>
             <td className="p-2 text-xs"><a href={r.url} target="_blank" rel="noreferrer" className="font-semibold text-primary-700 hover:underline">{r.portal}</a></td>
-            <td className="whitespace-nowrap p-2 text-right"><button type="button" data-testid={`annual-fill-${r.key}`} className={`mr-1 rounded-lg px-3 py-1.5 text-xs font-semibold ${s?.state === "input" && r.key !== "avetmiss" ? "bg-primary-600 text-white hover:bg-primary-700" : "border border-background-300 bg-white text-foreground-800 hover:bg-background-100"}`} onClick={() => setEditing(r.key)}><i className="ri-edit-line mr-1" />{s?.state === "input" && r.key !== "avetmiss" ? "Fill in" : "Answers & lodged"}</button><button type="button" data-testid={`annual-download-${r.key}`} className="rounded-lg border border-background-300 bg-white px-3 py-1.5 text-xs font-semibold text-foreground-800 hover:bg-background-100 disabled:opacity-50" disabled={!pack || s?.state === "error"} onClick={() => void download(r.key)}><i className="ri-download-2-line mr-1" />Download</button></td>
+            <td className="whitespace-nowrap p-2 text-right"><button type="button" data-testid={`annual-fill-${r.key}`} className={`mr-1 rounded-lg px-3 py-1.5 text-xs font-semibold ${s?.state === "input" && r.key !== "avetmiss" ? "bg-primary-600 text-white hover:bg-primary-700" : "border border-background-300 bg-white text-foreground-800 hover:bg-background-100"}`} onClick={() => setEditing(r.key)}><i className="ri-edit-line mr-1" />{s?.state === "input" && r.key !== "avetmiss" ? "Fill in" : s?.state === "waiting" ? "Enter invoice" : "Check answers"}</button><button type="button" data-testid={`annual-download-${r.key}`} className="rounded-lg border border-background-300 bg-white px-3 py-1.5 text-xs font-semibold text-foreground-800 hover:bg-background-100 disabled:opacity-50" disabled={!pack || s?.state === "error"} onClick={() => void download(r.key)}><i className="ri-download-2-line mr-1" />Download</button></td>
           </tr>,
           shown ? <tr key={`${r.key}-detail`} className="bg-background-50"><td />
             <td colSpan={6} className="p-2 pb-4">

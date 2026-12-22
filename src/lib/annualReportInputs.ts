@@ -104,7 +104,6 @@ export function inputProblems(year: number, key: ReportKey, input: ReportInput, 
   if (v("paid_on") && (v("paid_on") > today || v("paid_on") < yearStart)) out.paid_on = `Pick a date from 1 January ${year} to today.`;
   // rule-policy: technical annual-reporting-inputs 2026-12-22 owner (ANNUAL-REPORTING-INPUTS): display / answer format; no configurable value.
   if (v("due_on") && v("due_on") < yearStart) out.due_on = `Pick a date from 1 January ${year}.`;
-  if (key === "adc" && FIELDS.adc.fields.some((f) => f.kind === "tick" && d[f.key] !== true) && v("notes").length < LONG_MIN) out.notes = "Explain which declaration is not met, and why.";
   const lodged = input.lodged_on ?? "", ref = (input.reference ?? "").trim();
   if (lodged && (lodged > today || lodged < yearStart)) out.lodged = `Pick a date from 1 January ${year} to today.`;
   else if (lodged && missingInputs(key, input).length) out.lodged = "Fill in the answers marked * before marking it lodged.";

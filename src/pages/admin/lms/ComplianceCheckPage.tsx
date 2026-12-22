@@ -1,0 +1,105 @@
+/**
+ * COMPLIANCE-CHECK (owner 2026-12-22, "check all compliance for all and give proper place where to go for all"): Reports › Compliance
+ * check lists every obligation Skyline can see, checked from its records when the page opens, problems first, each with a button to
+ * the screen where it is fixed. Read-only.
+ */
+import { useCallback, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
+import { supabase } from "@/pages/admin/lib/supabase";
+import { avetmissReport } from "@/pages/admin/lib/officeUse";
+import { natContactProblems } from "@/lib/avetmissNatText";
+import { providerOf, melDay } from "@/lib/annualReports";
+import { fitProperEvidence, type PersonInControl } from "@/lib/annualReportInputs";
+import { complianceItems, STATE_ORDER, type ComplianceItem, type CheckState } from "@/lib/complianceCheck";
+
+type Row = Record<string, unknown>;
+// rule-policy: technical compliance-check 2026-12-22 owner (COMPLIANCE-CHECK): display; no configurable value.
+const PILL: Record<CheckState, [string, string]> = {
+  fix: ["Fix now", "bg-red-100 text-red-800"], watch: ["Check", "bg-amber-100 text-amber-800"],
+  todo: ["Not built yet", "bg-background-100 text-foreground-700"], ok: ["Met", "bg-emerald-100 text-emerald-800"],
+};
+const count = async (q: PromiseLike<{ count: number | null; error: unknown }>) => { const r = await q; return r.error ? 0 : r.count ?? 0; };
+
+export default function ComplianceCheckPage() {
+  const [items, setItems] = useState<ComplianceItem[] | null>(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const check = useCallback(async () => {
+    setBusy(true); setError("");
+    try {
+      const today = melDay(new Date().toISOString()), year = Number(today.slice(0, 4));
+      // rule-policy: technical compliance-check 2026-12-22 owner (COMPLIANCE-CHECK): certificates are due 30 calendar days after completion (Credential Policy); no configurable value.
+      const d30 = new Date(Date.parse(`${today}T00:00:00Z`) - 30 * 86400000).toISOString().slice(0, 10);
+      const [{ data: settings }, { data: courses }, { data: people }, { data: rule }, ruleDel] = await Promise.all([
+        supabase.from("cms_settings").select("*").eq("id", 1).maybeSingle(),
+        supabase.from("cms_courses").select("code,cricos,cricos_registered,cricos_provider_code,cricos_duration_weeks,cricos_tuition_fee,archived_at").is("archived_at", null),
+        supabase.from("persons_in_control").select("id,full_name,role,declared_on,active"),
+        // rule-policy: regulatory compliance-check 2026-12-22 owner (COMPLIANCE-CHECK): the onshore-transfer commission ban rule in ACM; source https://www.asqa.gov.au/rtos/2025-standards-rtos and https://www.education.gov.au/esos-framework; no configurable value.
+        supabase.from("acm_regulatory_rules").select("verification_status").eq("rule_code", "NC-STD4-ONSHORE-TRANSFER").order("version", { ascending: false }).limit(1).maybeSingle(),
+        supabase.rpc("rule_bool", { p_id: "testing.allow_delete_students_courses", p_default: false }),
+      ]);
+      const provider = providerOf(settings as Row | null);
+      const cricos = ((courses ?? []) as Row[]).filter((c) => c.cricos_registered === true || String(c.cricos ?? "").trim());
+      if (!provider.cricos) provider.cricos = String(cricos.find((c) => c.cricos_provider_code)?.cricos_provider_code ?? "");
+      const pic = (people ?? []) as PersonInControl[];
+      const active = pic.filter((p) => p.active);
+      const fp = fitProperEvidence(pic, year);
+      const [agenciesExpired, prismsOverdue, certificatesOverdue] = await Promise.all([
+        // rule-policy: technical compliance-check 2026-12-22 owner (COMPLIANCE-CHECK): an active agency whose agreement ended; no configurable value.
+        count(supabase.from("agencies").select("id", { count: "exact", head: true }).eq("status", "Active").lt("agreement_expiry_date", today)),
+        // rule-policy: technical compliance-check 2026-12-22 owner (COMPLIANCE-CHECK): an open task past its due date; no configurable value.
+        count(supabase.from("qualification_tasks").select("id", { count: "exact", head: true }).eq("status", "open").lt("due_on", today)),
+        count(supabase.from("intake_enrolments").select("id", { count: "exact", head: true }).is("archived_at", null).is("award_issued_date", null).lt("actual_completion_date", d30)),
+      ]);
+      // rule-policy: technical compliance-check 2026-12-22 owner (COMPLIANCE-CHECK): display / check; no configurable value.
+      const { data: coe } = await supabase.from("intake_enrolments").select("student_id").is("archived_at", null).not("coe_number", "is", null).limit(2000);
+      const ids = [...new Set(((coe ?? []) as Row[]).map((r) => String(r.student_id)))];
+      // rule-policy: regulatory compliance-check 2026-12-22 owner (COMPLIANCE-CHECK): under 18 = born less than 18 years before today; source https://www.asqa.gov.au/rtos/2025-standards-rtos and https://www.education.gov.au/esos-framework; no configurable value.
+      const adult = `${year - 18}${today.slice(4)}`;
+      const under18Coe = ids.length ? await count(supabase.from("enrollment_students").select("id", { count: "exact", head: true }).in("id", ids.slice(0, 300)).gt("date_of_birth", adult)) : 0;
+      let avetmissProblems: number | null = null;
+      try {
+        const r = await avetmissReport(`${year}-01-01`, `${year}-12-31`);
+        avetmissProblems = r.problems.length + natContactProblems(r.files, r.extra ?? { clients: {}, completed: {} }).length;
+      } catch { avetmissProblems = null; }
+      setItems(complianceItems({
+        today, year, provider,
+        cricosCoursesMissing: cricos.filter((c) => !Number(c.cricos_duration_weeks) || !Number(c.cricos_tuition_fee)).map((c) => String(c.code)),
+        peopleInControl: { active: active.length, declaredThisYear: fp.ok ? active.length : active.filter((p) => p.declared_on && p.declared_on >= `${year}-01-01`).length },
+        // rule-policy: technical compliance-check 2026-12-22 owner (COMPLIANCE-CHECK): display / check; no configurable value.
+        agenciesExpired, commissionBanVerified: rule ? (rule as Row).verification_status === "verified" : null,
+        prismsOverdue, certificatesOverdue, under18Coe, avetmissProblems,
+        deleteSwitchOn: ruleDel.error ? null : Boolean(ruleDel.data),
+      }).sort((a, b) => STATE_ORDER[a.state] - STATE_ORDER[b.state]));
+    } catch (e) { setError(e instanceof Error ? e.message : "The check could not be run."); }
+    finally { setBusy(false); }
+  }, []);
+  useEffect(() => { void check(); }, [check]);
+
+  const counts = (items ?? []).reduce<Record<CheckState, number>>((m, i) => ({ ...m, [i.state]: m[i.state] + 1 }), { fix: 0, watch: 0, todo: 0, ok: 0 });
+  return <div className="mx-auto max-w-[1300px] space-y-4 pb-12" data-testid="compliance-check">
+    <header className="flex flex-wrap items-end justify-between gap-2">
+      <div>
+        <h1 className="font-heading text-2xl font-bold text-foreground-950">Compliance check</h1>
+        <p className="text-sm text-foreground-500">Every RTO and CRICOS obligation Skyline can see, checked from its records. Fix the red ones first; each has a button to the right screen.</p>
+      </div>
+      <button type="button" disabled={busy} onClick={() => void check()} className="rounded-lg border border-background-300 bg-white px-4 py-2 text-sm font-semibold text-foreground-800 hover:bg-background-100 disabled:opacity-50"><i className="ri-refresh-line mr-1" />{busy ? "Checking…" : "Check again"}</button>
+    </header>
+    {error ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p> : null}
+    {items ? <div className="flex flex-wrap gap-2 text-xs font-semibold">
+      {(Object.keys(PILL) as CheckState[]).map((k) => <span key={k} className={`rounded-full px-3 py-1 ${PILL[k][1]}`}>{counts[k]} {PILL[k][0].toLowerCase()}</span>)}
+    </div> : <p className="text-sm text-foreground-500">Checking…</p>}
+    {items ? <ul className="divide-y divide-background-100 rounded-xl border border-background-200 bg-white">
+      {items.map((i) => <li key={i.id} data-testid={`compliance-${i.id}`} className="flex flex-wrap items-start gap-3 px-4 py-3">
+        <span className={`mt-0.5 w-28 shrink-0 rounded-full px-2 py-0.5 text-center text-xs font-semibold ${PILL[i.state][1]}`}>{PILL[i.state][0]}</span>
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-semibold text-foreground-950">{i.rule}</p>
+          <p className="text-sm text-foreground-700">{i.detail}</p>
+          <p className="text-xs text-foreground-500">{i.area} · {i.source}</p>
+        </div>
+        <Link to={i.go} className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold ${i.state === "fix" ? "bg-primary-600 text-white hover:bg-primary-700" : "border border-background-300 bg-white text-foreground-800 hover:bg-background-100"}`}>Go to {i.goLabel}<i className="ri-arrow-right-line ml-1" /></Link>
+      </li>)}
+    </ul> : null}
+  </div>;
+}

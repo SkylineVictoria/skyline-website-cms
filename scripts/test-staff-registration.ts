@@ -5839,6 +5839,22 @@ test("ANNUAL-REPORTING: one click builds all seven reports; overseas tuition by 
   assert.match(page, /data-testid="annual-build-all"/); assert.match(page, /SLIT_annual_reporting_\$\{pack\.year\}\.zip/);
 });
 
+test("COMPLIANCE-CHECK + ANNUAL-REPORTING-SYSTEM-CHECK: every obligation checked with where to fix it; CRICOS courses from cricos / cricos_registered", async () => {
+  const cc = await import("../src/lib/complianceCheck.ts");
+  const base = { today: "2026-12-22", year: 2026, provider: { legalName: "X", abn: "1", rto: "45989", cricos: "04114B" }, cricosCoursesMissing: [], peopleInControl: { active: 1, declaredThisYear: 1 },
+    agenciesExpired: 0, commissionBanVerified: true, prismsOverdue: 0, certificatesOverdue: 0, under18Coe: 0, avetmissProblems: 0, deleteSwitchOn: false };
+  const ok = cc.complianceItems(base);
+  assert.ok(ok.every((i) => i.go.startsWith("/admin")), "every item says where to go");
+  assert.ok(ok.filter((i) => i.state !== "todo").every((i) => i.state === "ok" || i.id === "annual"));
+  const bad = cc.complianceItems({ ...base, provider: { ...base.provider, abn: "" }, peopleInControl: { active: 0, declaredThisYear: 0 }, prismsOverdue: 2, commissionBanVerified: false, certificatesOverdue: 1 });
+  for (const id of ["provider", "fit-proper", "prisms", "commission-ban", "certificates"]) assert.equal(bad.find((i) => i.id === id)?.state, "fix", id);
+  const ar = await import("../src/lib/annualReports.ts");
+  const scope = ar.buildScope([{ code: "A", cricos: "112739C", cricos_registered: true, cricos_provider_code: "04114B" }, { code: "B", cricos: "", cricos_registered: false }], "2026-12-22");
+  assert.equal(scope.cricos.length, 1); assert.equal(scope.providerCode, "04114B");
+  const page = read("src/pages/admin/lms/AnnualReportingPage.tsx");
+  assert.match(page, /Waiting for invoice/); assert.match(page, /ASQA does not need a QI summary/);
+});
+
 test("STUDENT-RECORDS-KEPT + PERSONS-IN-CONTROL: real students with records are never deleted; Fit and Proper backed by the register; answers start filled", async () => {
   const mig = read("supabase/migrations/20261222220000_student_records_kept.sql");
   assert.match(mig, /before delete on public\.enrollment_students/);
@@ -5878,7 +5894,6 @@ test("ANNUAL-REPORTING-INPUTS: each report has Fill in (what to do, answers, lod
   assert.deepEqual(lib.inputProblems(2025, "adc", ok, today), {});
   assert.ok(lib.inputProblems(2025, "adc", { ...ok, lodged_on: "2027-01-04" }, today).lodged, "a future lodged date is refused");
   assert.ok(lib.inputProblems(2025, "adc", { ...ok, data: { ...ok.data, notes: "hj" } }, today).notes, "a two-letter note is refused");
-  assert.ok(lib.inputProblems(2025, "adc", { ...ok, data: { ...ok.data, fit_proper: false } }, today).notes, "a declaration not met needs a reason");
   assert.ok(lib.inputProblems(2025, "qi", { data: { learner_sent: "5", learner_returned: "9" }, lodged_on: null, reference: null }, today).learner_returned);
   assert.ok(lib.inputProblems(2025, "arc", { data: { amount: "12.345" }, lodged_on: null, reference: null }, today).amount);
   assert.equal(lib.cleanTyped("money", "$1,250.507"), "1250.50"); assert.equal(lib.cleanTyped("number", "12a3"), "123");

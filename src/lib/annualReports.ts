@@ -179,9 +179,12 @@ export function buildCommissions(from: string, to: string, d: { commissions: Row
 export function buildScope(courses: Row[], today: string) {
   const live = courses.filter((c) => !c.archived_at && c.tga_on_scope !== false && !(c.tga_scope_end_date && String(c.tga_scope_end_date) < today));
   // rule-policy: technical annual-reporting 2026-12-22 owner (ANNUAL-REPORTING): display / design data; no configurable value.
-  const scope = live.map((c) => ({ code: c.code ?? "", name: c.name ?? c.title ?? "", scope_status: c.tga_scope_status ?? "", scope_end: c.tga_scope_end_date ?? "", cricos_code: c.cricos_course_code ?? "" }));
-  const cricos = live.filter((c) => c.cricos_course_code).map((c) => ({ code: c.code ?? "", name: c.name ?? c.title ?? "", cricos_code: c.cricos_course_code,
+  const scope = live.map((c) => ({ code: c.code ?? "", name: c.name ?? c.title ?? "", scope_status: c.tga_scope_status ?? "", scope_end: c.tga_scope_end_date ?? "", cricos_code: String(c.cricos ?? c.cricos_course_code ?? "") }));
+  // ANNUAL-REPORTING-SYSTEM-CHECK: a CRICOS course is one registered on CRICOS (cms_courses.cricos_registered / cricos code).
+  const cricosCode = (c: Row) => String(c.cricos ?? c.cricos_course_code ?? "").trim();
+  const cricos = live.filter((c) => c.cricos_registered === true || cricosCode(c)).map((c) => ({ code: c.code ?? "", name: c.name ?? c.title ?? "", cricos_code: cricosCode(c),
     // rule-policy: technical annual-reporting 2026-12-22 owner (ANNUAL-REPORTING): display / design data; no configurable value.
     duration_weeks: c.cricos_duration_weeks ?? "", tuition_fee: c.cricos_tuition_fee ?? "", non_tuition_fee: c.cricos_non_tuition_fee ?? "", total_cost: c.cricos_total_cost ?? "" }));
-  return { scope, cricos };
+  const providerCode = String(live.find((c) => c.cricos_provider_code)?.cricos_provider_code ?? "");
+  return { scope, cricos, providerCode };
 }

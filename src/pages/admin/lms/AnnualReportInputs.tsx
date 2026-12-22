@@ -51,10 +51,12 @@ export default function AnnualReportInputs({ year, report, name, input, ctx, onC
   // Nothing saved yet: start from Skyline's answers (suggestions, and each declaration whose evidence is met) so nothing has to be typed.
   const start = ctx && (report !== "adc" || people) && !input?.id ? JSON.stringify(startingAnswers(report, ctx, evidence)) : "";
   useEffect(() => { if (start && !touched.current) setData(JSON.parse(start) as ReportInput["data"]); }, [start]);
-  const empty = Object.entries(sug).filter(([k]) => !String(data[k] ?? "").trim());
+  // Every suggestion for an empty answer, and every declaration Skyline's records back that is not ticked yet.
+  const empty: [string, { value: string | boolean }][] = [...Object.entries(sug).filter(([k]) => !String(data[k] ?? "").trim() && (k !== "notes" || Object.values(evidence).every((e) => e.ok))),
+    ...Object.entries(evidence).filter(([k, e]) => e.ok && data[k] !== true).map(([k]): [string, { value: boolean }] => [k, { value: true }])];
   const hint = (k: string) => {
     const g = sug[k];
-    if (!g || String(data[k] ?? "") === g.value) return null;
+    if (!g || String(data[k] ?? "") === g.value || (k === "notes" && Object.values(evidence).some((e) => !e.ok))) return null;
     return <span className="mt-1 flex items-start gap-2 rounded-md bg-sky-50 px-2 py-1.5 font-normal text-sky-900" data-testid={`annual-suggest-${k}`}>
       <i className="ri-lightbulb-line mt-0.5" /><span className="min-w-0 flex-1"><b className="line-clamp-2">{g.value}</b><span className="block text-[11px] text-sky-800">{g.why}</span></span>
       <button type="button" className="shrink-0 rounded border border-sky-300 bg-white px-2 py-0.5 text-xs font-semibold text-sky-800 hover:bg-sky-100" onClick={() => set(k, g.value)}>Use</button>

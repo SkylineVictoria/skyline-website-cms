@@ -5,6 +5,16 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 
+## 2026-12-22 ANON-FUNCTION-GUARD (owner: a test that fails if a new database function can be called without signing in, unless it is on an approved list)
+- supabase/tests/phase2_authorization_red.sql case 502: every function a signed-out caller can run (trigger, extension and Supabase-schema functions left out) must be on the approved list = the 238 open on hosted on 2026-12-22; a new one fails the suite until it is closed (revoke ... from public, anon, authenticated) or added with its reason. Negative control: an open test function fails it.
+- Migration 20261222310000_anon_function_sync: hr_staff_document_add, intake_group_name, intake_has_group were already closed to signed-out callers on hosted but not in the migrations; the repo now matches (no change on hosted, probe: grants identical). Found: hosted hr_staff_document_add runs with owner rights, a fresh replay does not (body differs; not changed).
+- API logs 2026-12-15 10:59 UTC to 2026-12-22 (7-day retention; function call statistics are off): no call to any of the 11 blocked functions, signed in or not.
+- Fresh lab (1239 + 300000 + 310000): suites = known list; phase2_authorization_red 501/502 (known 116). rules-register: ANON-FUNCTION-BLOCK
+
+## 2026-12-22 SHAREPOINT-ERP-ISOLATION (owner: test that Skyline_ERP cannot list, read, upload, change or delete files, nor change the site or its permissions)
+- document-backup v7: isolation_check writes a sample file to _checks/ with the backup app, then tries with the Skyline_ERP token: site lists, site drive, list files, list _checks, file details, read, upload, overwrite, rename, delete, create a list, read and grant site permissions; anything it manages to create is removed and reported; the backup app removes the sample. Seeing the site name and address is allowed. Settings › Backups shows "all refused" or the actions that were not.
+- rules-register: SHAREPOINT-BACKUP-APP
+
 ## 2026-12-22 CERT-TEMPLATES + CERT-VERIFY (migration 20261222300000 applied on hosted after a rolled-back probe, history row recorded; frontend pushed)
 - Owner: "Plz create something like myequals edu.au so I can generate certificate like this for students"; "Create templates for cert like flyer in course also let me know what u will build fully".
 - public.cms_certificate_templates (as cms_flyer_templates): layout classic / modern / formal / minimal, colours, signatory name and title, signature image and NRT logo as data URLs (staff-only rows, never a public bucket), show logo / QR / contact, one default, 4 built-in designs; cms_certificate_template_set_default. src/lib/certificatePdf.ts builds the testamur (Certificate or Statement of Attainment, AQF wording, signature block, issue date, number, QR to a verify address) and the record of results (code, unit, outcome C / CT / RPL-G, MM/YYYY, total, legend, page x of y). Templates › Certificates: list, Edit drawer with live SPECIMEN preview on a real course's units, Save / Save new / Make default / Copy / Delete. Certificate page: Download PDF with the default template (staff).

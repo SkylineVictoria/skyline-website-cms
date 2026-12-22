@@ -10,7 +10,8 @@
  *            site's Preservation Hold Library: proves a retention policy keeps what Skyline deletes (SHAREPOINT-BACKUP-SPACE).
  *   restore_missing (SLIT admin, reason, optional group) full restore: puts back the latest copy of every storage file whose original is
  *            gone, in backup order, checked by SHA-256, never replacing a file; call again until remaining is 0.
- *   isolation_check (SLIT admin) proves the Skyline_ERP app cannot open the backup site (its token is used only for this read attempt).
+ *   isolation_check (SLIT admin) proves the Skyline_ERP app cannot list, read, upload, change or delete files on the backup site, nor change the
+ *            site or its permissions (tried on a sample file the backup app writes to _checks/ and removes again); seeing the site's name is allowed.
  *   samples_make / sample_remove (SLIT admin, sample mode only) create synthetic sample files, or delete one sample original, for the
  *            real-site test (copy, delete, restore, compare). Only the bucket document-backup-samples is ever touched.
  * The target is SharePoint, through SLIT's own app "Skyline Backup" (EF_SHAREPOINT_BACKUP_TENANT_ID / _CLIENT_ID / _CLIENT_SECRET / _SITE_ID;
@@ -217,7 +218,7 @@ Deno.serve(async (req) => {
     if (body.action === "isolation_check") {
       if (LOCAL_LAB) return json({ lab: true });
       const app = backupApp();
-      // The Skyline_ERP app's token is used ONLY to prove the backup site refuses it; it is never used to copy or read anything else.
+      // The Skyline_ERP app's token is used ONLY to prove the backup site refuses it (on a sample file written for this test); never to copy anything.
       const erp = { tenantId: Deno.env.get("EF_MICROSOFT365_TENANT_ID") ?? "", clientId: Deno.env.get("EF_MICROSOFT365_CLIENT_ID") ?? "", clientSecret: Deno.env.get("EF_MICROSOFT365_CLIENT_SECRET") ?? "" };
       const probe = async (token: string) => {
         const site = await fetch(`https://graph.microsoft.com/v1.0/sites/${encodeURIComponent(app.siteId)}?$select=id`, { headers: { Authorization: `Bearer ${token}` } });
@@ -236,8 +237,59 @@ Deno.serve(async (req) => {
       try { const t = await graphToken(erp); erpRoles = rolesOf(t); erpResult = await probe(t); } catch { erpResult = { signIn: "the Skyline_ERP app could not get a token" }; }
       // blocked = refused the site and its files; siteOnly = it can read the site's details (name, address) but not its files; open = it can read the files.
       const erpAccess = "signIn" in erpResult || (erpResult.site >= 400 && erpResult.files >= 400) ? "blocked" : erpResult.files < 400 ? "open" : "siteOnly";
+      // Every file and site action Skyline_ERP could try, on a sample file the backup app writes to _checks/ (no personal data).
+      // Only the backup site is touched; anything Skyline_ERP manages to create is removed again and reported.
+      const tests: Record<string, number> = {};
+      const settings = await settingsOf(db);
+      if (!("signIn" in erpResult) && settings.drive_id) {
+        const G = "https://graph.microsoft.com/v1.0";
+        const drive = `${G}/drives/${encodeURIComponent(settings.drive_id)}`;
+        const site = `${G}/sites/${encodeURIComponent(app.siteId)}`;
+        const erpToken = await graphToken(erp);
+        const as = (token: string, method: string, url: string, body?: BodyInit, type = "application/json") =>
+          fetch(url, { method, headers: { Authorization: `Bearer ${token}`, ...(body ? { "Content-Type": type } : {}) }, body, redirect: "manual" });
+        const stem = `erp-test-${crypto.randomUUID()}`;
+        const made = await as(backupToken, "PUT", `${drive}/root:/_checks/${stem}.txt:/content`, "SKYLINE BACKUP SAMPLE FILE - NO PERSONAL DATA - isolation test", "text/plain");
+        const sample = made.ok ? (await made.json() as { id: string }).id : null;
+        tests.sampleWrittenByBackupApp = made.status;
+        if (sample) {
+          const item = `${drive}/items/${encodeURIComponent(sample)}`;
+          // rule-policy: security sharepoint-backup-app 2026-12-22 owner (SHAREPOINT-BACKUP-APP): Skyline_ERP isolation test on a sample file; rules in fixedRules (SHAREPOINT-BACKUP-APP)
+          tests.siteLists = (await as(erpToken, "GET", `${site}/lists?$select=id&$top=1`)).status;
+          tests.siteDrive = (await as(erpToken, "GET", `${site}/drive?$select=id`)).status;
+          // rule-policy: security sharepoint-backup-app 2026-12-22 owner (SHAREPOINT-BACKUP-APP): Skyline_ERP isolation test on a sample file; rules in fixedRules (SHAREPOINT-BACKUP-APP)
+          tests.listFiles = (await as(erpToken, "GET", `${drive}/root/children?$top=1&$select=id`)).status;
+          tests.listChecksFolder = (await as(erpToken, "GET", `${drive}/root:/_checks:/children?$top=1&$select=id`)).status;
+          // rule-policy: security sharepoint-backup-app 2026-12-22 owner (SHAREPOINT-BACKUP-APP): Skyline_ERP isolation test on a sample file; rules in fixedRules (SHAREPOINT-BACKUP-APP)
+          tests.fileDetails = (await as(erpToken, "GET", `${item}?$select=id`)).status;
+          tests.readFile = (await as(erpToken, "GET", `${item}/content`)).status;
+          const up = await as(erpToken, "PUT", `${drive}/root:/_checks/${stem}-erp-upload.txt:/content`, "erp upload test", "text/plain");
+          tests.uploadFile = up.status;
+          // rule-policy: security sharepoint-backup-app 2026-12-22 owner (SHAREPOINT-BACKUP-APP): Skyline_ERP isolation test on a sample file; rules in fixedRules (SHAREPOINT-BACKUP-APP)
+          tests.overwriteFile = (await as(erpToken, "PUT", `${item}/content`, "erp overwrite test", "text/plain")).status;
+          tests.renameFile = (await as(erpToken, "PATCH", item, JSON.stringify({ name: `${stem}-renamed.txt` }))).status;
+          // rule-policy: security sharepoint-backup-app 2026-12-22 owner (SHAREPOINT-BACKUP-APP): Skyline_ERP isolation test on a sample file; rules in fixedRules (SHAREPOINT-BACKUP-APP)
+          tests.deleteFile = (await as(erpToken, "DELETE", item)).status;
+          const list = await as(erpToken, "POST", `${site}/lists`, JSON.stringify({ displayName: `${stem}-list`, list: { template: "genericList" } }));
+          tests.createList = list.status;
+          // rule-policy: security sharepoint-backup-app 2026-12-22 owner (SHAREPOINT-BACKUP-APP): Skyline_ERP isolation test on a sample file; rules in fixedRules (SHAREPOINT-BACKUP-APP)
+          tests.readSitePermissions = (await as(erpToken, "GET", `${site}/permissions`)).status;
+          const grant = await as(erpToken, "POST", `${site}/permissions`, JSON.stringify({ roles: ["write"], grantedToIdentities: [{ application: { id: erp.clientId, displayName: "Skyline_ERP isolation test" } }] }));
+          tests.grantItselfAccess = grant.status;
+          // Clean up: whatever Skyline_ERP managed to create, and the sample file.
+          if (up.ok) await as(backupToken, "DELETE", `${drive}/items/${encodeURIComponent((await up.json() as { id: string }).id)}`);
+          if (list.ok) await as(erpToken, "DELETE", `${site}/lists/${encodeURIComponent((await list.json() as { id: string }).id)}`);
+          if (grant.ok) await as(erpToken, "DELETE", `${site}/permissions/${encodeURIComponent((await grant.json() as { id: string }).id)}`);
+          // rule-policy: security sharepoint-backup-app 2026-12-22 owner (SHAREPOINT-BACKUP-APP): Skyline_ERP may see the backup site's name only; the sample is always removed by the backup app.
+          if (tests.deleteFile >= 300) tests.sampleRemovedByBackupApp = (await as(backupToken, "DELETE", item)).status;
+        }
+      }
+      const fileAndSiteTests = Object.entries(tests).filter(([k]) => !["sampleWrittenByBackupApp", "sampleRemovedByBackupApp"].includes(k));
+      // allowed for Skyline_ERP: reading the site's name and address only (owner 2026-12-22); every file and site action must be refused.
+      const erpRefusedAll = fileAndSiteTests.length > 0 && fileAndSiteTests.every(([, v]) => v >= 400);
       return json({ backupApp: backup, backupAppOk: backup.site === 200 && backup.files === 200, backupAppRoles: rolesOf(backupToken),
-        skylineErp: erpResult, skylineErpAccess: erpAccess, skylineErpBlocked: erpAccess === "blocked", skylineErpRoles: erpRoles });
+        skylineErp: erpResult, skylineErpAccess: erpAccess, skylineErpBlocked: erpAccess === "blocked", skylineErpRoles: erpRoles,
+        skylineErpTests: tests, skylineErpRefusedAll: erpRefusedAll });
     }
     if (body.action === "samples_make" || body.action === "sample_remove") {
       const settings = await settingsOf(db);

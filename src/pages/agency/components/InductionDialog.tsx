@@ -1,5 +1,5 @@
 // INDUCTION-ONLINE (owner 2026-12-08): the student's online induction. 1 Your details (read-only, "Something's wrong?" asks staff for a
-// change), 2 Health insurance (OSHC, international only), 3 Photo for the student ID card (optional), 4 Checklist (one tick), 5 CCTV and
+// change), 2 Health insurance (OSHC, international only), 3 Photo for the student ID card (optional), 4 Checklist (each topic), 5 CCTV and
 // the media consent (owner change 2026-12-08: both boxes pre-ticked, "Optional: untick if you don't agree..."), 6 Sign once. The database
 // checks everything again (public.induction_submit) and records the induction; the signed PDF is built here from its values.
 // INDUCTION-OSHC (owner 2026-12-09: "same look and AI scanning as the application document upload"): the dialog is the application
@@ -9,8 +9,14 @@
 // INDUCTION-SESSIONS (owner 2026-12-09): the student signs only with the pass of an open induction session (scanned on campus), and then
 // waits for staff to confirm attendance; or the student signs on a staff screen ("Start induction on this device") with that staff
 // member ticking that they witnessed it in person (recorded at once).
+// INDUCTION-INTERACTIVE (owner 2026-12-22): the contact details are changed here (InductionContactCard), the ID photo is taken with the camera and
+// saved to the profile when confirmed (PhotoCapture), and each checklist topic opens and is acknowledged on its own (InductionChecklist).
 // rule-policy: technical induction-online 2026-12-08 owner (INDUCTION-ONLINE): the induction dialog's steps and checks; the database checks again; no configurable value.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import InductionChecklist from "@/components/shared/induction/InductionChecklist";
+import InductionContactCard from "@/components/shared/induction/InductionContactCard";
+import PhotoCapture from "@/components/shared/induction/PhotoCapture";
+import { allAcknowledged, type InductionContact } from "@/lib/inductionInteractive";
 import DrawSignature from "@/pages/agency/components/DrawSignature";
 import WizardShell, { WIZARD_PRIMARY_CLASS, WizardBackButton, WizardLock, WizardNotice } from "@/components/shared/wizard/WizardShell";
 import WizardStepper from "@/components/shared/wizard/WizardStepper";
@@ -19,7 +25,7 @@ import type { PendingUpload, WizardDoc, WizardExtractionState, WizardStep } from
 import { openQualificationDocument } from "@/lib/qualification";
 import { getDocumentSignedUrl, listApplicationDocuments } from "@/pages/agency/lib/portalApplications";
 import {
-  auDate, buildInductionPdf, fileToInductionFile, inductionForm, readOshcCertificate, requestInductionChange, submitInduction,
+  auDate, buildInductionPdf, fileToInductionFile, inductionContact, inductionForm, readOshcCertificate, requestInductionChange, saveInductionContact, saveInductionPhoto, studentIdPhoto, submitInduction,
   type InductionFile, type InductionForm, type InductionMedia,
 } from "@/lib/induction";
 import { CAMPUS_MESSAGE, DONE_MESSAGE, WAITING_MESSAGE, type SessionPass } from "@/lib/inductionSession";
@@ -35,11 +41,6 @@ const OSHC_STEP: WizardStep = {
   id: "health", title: "Health insurance (OSHC)", short: "OSHC", icon: "ri-heart-pulse-line", category: "Health Insurance", noun: "OSHC certificate", skipLabel: "", required: true,
   subtitle: "Required. Overseas Student Health Cover is a condition of your student visa (8501). Upload your OSHC certificate or card; we read the details for you to check.",
 };
-const PHOTO_STEP: WizardStep = {
-  id: "photo", title: "Photo for your student ID card", short: "Photo", icon: "ri-user-3-line", category: "Photo", noun: "photo", skipLabel: "", unread: true,
-  subtitle: "Optional. A recent passport-size photo of your face on a plain background (JPG or PNG).",
-};
-
 type Step = "details" | "oshc" | "photo" | "checklist" | "consent" | "sign";
 const STEP_META: Record<Step, { short: string; icon: string; title: string }> = {
   details: { short: "Details", icon: "ri-user-line", title: "Your details" },
@@ -69,10 +70,12 @@ export default function InductionDialog({ applicationId, onClose, onDone, sessio
   const [oshc, setOshc] = useState<OshcValues>({ provider: "", policyNumber: "", memberName: "", coverType: "", start: "", expiry: "" });
   const [card, setCard] = useState<LocalFile | null>(null);
   const [cardPending, setCardPending] = useState<PendingUpload[]>([]);
-  const [photo, setPhoto] = useState<LocalFile | null>(null);
-  const [photoPending, setPhotoPending] = useState<PendingUpload[]>([]);
+  const [photo, setPhoto] = useState<string | null>(null);
+  const [photoPending, setPhotoPending] = useState(false);
+  const [contact, setContact] = useState<InductionContact | null>(null);
+  const [editingContact, setEditingContact] = useState(false);
+  const [acknowledged, setAcknowledged] = useState<Set<string>>(new Set());
   const [dismissed, setDismissed] = useState<Set<string>>(new Set());
-  const [confirmed, setConfirmed] = useState(false);
   // Owner 2026-12-08: the two media consent boxes start ticked; the student may untick either one.
   const [media, setMedia] = useState<InductionMedia>({ publications: true, events: true });
   const [signature, setSignature] = useState<string | null>(null);
@@ -89,7 +92,9 @@ export default function InductionDialog({ applicationId, onClose, onDone, sessio
       if (!live) return;
       setForm(f);
       setOshc({ provider: f.oshc.provider ?? "", policyNumber: f.oshc.policyNumber ?? "", memberName: f.oshc.memberName ?? "", coverType: f.oshc.coverType ?? "", start: f.oshc.start ?? "", expiry: f.oshc.expiry ?? "" });
-      if (f.submission || f.inducted) setStep("done");
+      if (f.submission || f.inducted) { setStep("done"); return; }
+      inductionContact(applicationId).then((x) => { if (live) setContact(x); }, (e) => { if (live) setError(e instanceof Error ? e.message : String(e)); });
+      studentIdPhoto({ applicationId }).then((x) => { if (live && x) setPhoto(x.image); }, () => undefined);
     }, (e) => { if (live) setError(e instanceof Error ? e.message : String(e)); });
     return () => { live = false; };
   }, [applicationId]);
@@ -128,8 +133,9 @@ export default function InductionDialog({ applicationId, onClose, onDone, sessio
   const index = step === "done" ? steps.length : steps.indexOf(step);
   const c = form?.template.content;
   const studentName = form?.details.fullName ?? "";
+  const confirmed = !!c && allAcknowledged(c.topics, acknowledged);
   const checks = form ? oshcProblems(oshc, { today: form.today, courseEnd: form.courseEnd, studentName }) : { errors: [], warnings: [] };
-  const reading = card?.extraction === "processing" || cardPending.length > 0 || photoPending.length > 0;
+  const reading = card?.extraction === "processing" || cardPending.length > 0;
   // rule-policy: technical induction-sessions 2026-12-09 owner (INDUCTION-SESSIONS): the dialog goes on only with a session pass (student) or as a witnessing staff member (device); no configurable value.
   const canGo = !!form && (device ? !!form.canDevice : form.canSign && !!session);
   // The OSHC details are shown once the certificate has been read (or its reading failed and the student chose to type them).
@@ -163,24 +169,25 @@ export default function InductionDialog({ applicationId, onClose, onDone, sessio
     }
   };
 
-  const pickFile = (files: FileList | null, which: "oshc" | "photo") => {
+  const pickFile = (files: FileList | null) => {
     const file = files?.[0];
     if (!file) return;
     setFieldError("");
-    const types = which === "photo" ? ["image/jpeg", "image/png"] : ["application/pdf", "image/jpeg", "image/png"];
-    if (!okType(file, types)) { setFieldError(which === "photo" ? "The photo must be a JPG or PNG image." : "Upload the certificate as a PDF, JPG or PNG."); return; }
+    if (!okType(file, ["application/pdf", "image/jpeg", "image/png"])) { setFieldError("Upload the certificate as a PDF, JPG or PNG."); return; }
     if (file.size > MAX_FILE) { setFieldError(`${file.name} is larger than 10 MB.`); return; }
-    const pending: PendingUpload = { key: `${which}-${Date.now()}`, category: which === "photo" ? PHOTO_STEP.category : OSHC_STEP.category, file };
-    setDismissed((s) => { const next = new Set(s); next.delete(which); return next; });
-    // The same stages as the application upload: the file is taken (uploading), then read; the photo is only kept.
-    if (which === "photo") {
-      setPhotoPending([pending]);
-      window.setTimeout(() => { setPhotoPending([]); setPhoto({ file, extraction: "empty" }); }, 350);
-    } else {
-      setCardPending([pending]);
-      window.setTimeout(() => { setCardPending([]); void readCard(file); }, 350);
-    }
+    setDismissed((d) => { const left = new Set(d); left.delete("oshc"); return left; });
+    // The same stages as the application upload: the file is taken (uploading), then read.
+    setCardPending([{ key: `oshc-${Date.now()}`, category: OSHC_STEP.category, file }]);
+    window.setTimeout(() => { setCardPending([]); void readCard(file); }, 350);
   };
+
+  const saveContact = async (changes: Partial<InductionContact>) => {
+    const saved = await saveInductionContact(applicationId, changes);
+    setContact(saved);
+    setForm(await inductionForm(applicationId)); // the signed form prints the new details
+  };
+  const savePhoto = async (file: File, source: "camera" | "upload") => { setPhoto((await saveInductionPhoto(applicationId, file, source)).image); setFieldError(""); };
+  const photoWaiting = useCallback((on: boolean) => setPhotoPending(on), []);
 
   const next = () => {
     setFieldError("");
@@ -190,7 +197,9 @@ export default function InductionDialog({ applicationId, onClose, onDone, sessio
       if (!cardSettled) return setFieldError(card.extraction === "failed" ? "Try reading the certificate again, or choose Fill manually and enter the details." : "Wait until your certificate has been read.");
       if (checks.errors.length) return setFieldError(checks.errors[0]);
     }
-    if (step === "checklist" && !confirmed) return setFieldError("Tick the box to confirm you received and understood each topic.");
+    if (step === "details" && editingContact) return setFieldError("Save or cancel your contact details first.");
+    if (step === "photo" && photoPending) return setFieldError("Choose Use this photo or Retake first.");
+    if (step === "checklist" && !confirmed) return setFieldError("Open and confirm every topic to continue.");
     setStep(steps[index + 1]);
   };
 
@@ -207,11 +216,12 @@ export default function InductionDialog({ applicationId, onClose, onDone, sessio
     setBusy(true); setFieldError("");
     try {
       const values = { provider: oshc.provider.trim(), policyNumber: oshc.policyNumber.trim(), expiry: oshc.expiry || null, memberName: oshc.memberName.trim(), coverType: normaliseCoverType(oshc.coverType) || null, start: oshc.start || null };
-      const answers = { oshc: form.domestic ? { provider: null, policyNumber: null, expiry: null } : values, topicsConfirmed: confirmed, cctvAcknowledged: true, media };
+      // rule-policy: technical induction-interactive 2026-12-22 owner (INDUCTION-INTERACTIVE): layout, wording or size only; no configurable value.
+      const answers = { oshc: form.domestic ? { provider: null, policyNumber: null, expiry: null } : values, topicsConfirmed: confirmed, topics: [...acknowledged], cctvAcknowledged: true, media };
       const office = device ? { smsBy: null, smsOn: null, prismsBy: null, prismsOn: null, inPerson: { witness: device.witnessName, date: form.today } } : null;
       const pdf = await buildInductionPdf({ form, signedOn: form.today, signature, oshc: answers.oshc, media, office });
-      const files: [InductionFile | null, InductionFile | null] = [card && !form.domestic ? await fileToInductionFile(card.file) : null, photo ? await fileToInductionFile(photo.file) : null];
-      await submitInduction({ form, answers, signature, pdf, oshcCard: files[0], photo: files[1],
+      const oshcCard: InductionFile | null = card && !form.domestic ? await fileToInductionFile(card.file) : null;
+      await submitInduction({ form, answers, signature, pdf, oshcCard, photo: null, // the photo was saved to the profile when it was confirmed
         session: session ? { sessionId: session.sessionId, pass: session.pass } : null,
         device: device ? { witness: true } : null });
       setForm(await inductionForm(applicationId));
@@ -230,9 +240,9 @@ export default function InductionDialog({ applicationId, onClose, onDone, sessio
 
   const d = form?.details;
   const detailRows: [string, string][] = d ? [
-    ["Name", d.fullName], ["Student ID", d.studentId], ["Email", d.email], ["Mobile", d.mobile], ["Course", d.course], ["Date of birth", auDate(d.dob)],
+    ["Name", d.fullName], ["Student ID", d.studentId], ["Course", d.course], ["Date of birth", auDate(d.dob)],
     ["Gender", d.gender], ...(form?.domestic ? [] : [["Passport number", d.passportNumber], ["Visa number", d.visaNumber], ["Visa expiry", auDate(d.visaExpiry)]] as [string, string][]),
-    ["Address", d.address], ["USI", d.usi], ["Emergency contact", [d.emergencyName, d.emergencyRelationship, d.emergencyPhone].filter(Boolean).join(" · ")],
+    ["USI", d.usi],
   ] : [];
 
   const done = step === "done";
@@ -268,11 +278,17 @@ export default function InductionDialog({ applicationId, onClose, onDone, sessio
           {form.canSign && !session && !device ? CAMPUS_MESSAGE : form.qualificationReady ? `Your induction is not open (your application is ${form.statusLabel}).` : "Your enrolment is still being set up, so the induction cannot be signed yet. Please contact student support."}</p> : null}
 
         {form && step === "details" && d ? <>
-          <p>Check your details. They come from your application and student record.</p>
+          {contact ? <InductionContactCard value={contact} canEdit={canGo} editing={editingContact} onEditing={(on) => { setEditingContact(on); setFieldError(""); }} onSave={saveContact} />
+            : error ? null : <p className="text-foreground-600"><i className="ri-loader-4-line animate-spin" aria-hidden="true" /> Loading your contact details…</p>}
+          <div>
+            <h3 className="font-heading font-semibold text-foreground-950"><i className="ri-lock-line mr-1" aria-hidden="true" />Locked details</h3>
+            <p className="text-xs text-foreground-600">These come from your passport, USI and student record. Only SLIT staff can correct them.</p>
+          </div>
           <dl className="divide-y divide-background-200 rounded-md border border-background-200" data-testid="induction-details">
             {detailRows.map(([label, value]) => <div key={label} className="grid grid-cols-3 gap-2 px-3 py-1.5"><dt className="text-xs text-foreground-500">{label}</dt><dd className="col-span-2 break-words">{value || "—"}</dd></div>)}
           </dl>
-          {problem.sent ? <p role="status" className="rounded-md bg-green-50 px-3 py-2 text-green-800">Sent to student support. You can still complete your induction; staff will correct your record.</p> : null}
+          {/* // rule-policy: technical induction-interactive 2026-12-22 owner (INDUCTION-INTERACTIVE): layout, wording or size only; no configurable value. */}
+          {problem.sent ? <p role="status" className="rounded-md bg-green-50 px-3 py-2 text-green-800">Sent to student support. You can still complete your induction. Staff will check it and correct your record.</p> : null}
           {problem.open ? <div className="space-y-2 rounded-md border border-background-300 p-3">
             <label htmlFor="induction-problem" className="block text-xs font-semibold text-foreground-700">What is wrong?</label>
             <textarea id="induction-problem" rows={3} maxLength={1000} className={INPUT} value={problem.note} onChange={(e) => setProblem({ ...problem, note: e.target.value })} />
@@ -280,13 +296,13 @@ export default function InductionDialog({ applicationId, onClose, onDone, sessio
               <button type="button" className={WIZARD_PRIMARY_CLASS} disabled={busy || problem.note.trim().length < 5} onClick={() => void sendProblem()}>Send to staff</button>
               <button type="button" className="rounded-md border border-background-300 px-3.5 py-2 text-sm font-semibold" onClick={() => setProblem({ ...problem, open: false })}>Cancel</button>
             </div>
-          </div> : <button type="button" className="text-sm font-semibold text-primary-700 underline" onClick={() => setProblem({ ...problem, open: true })} data-testid="induction-something-wrong">Something&apos;s wrong?</button>}
+          </div> : <button type="button" className="text-sm font-semibold text-primary-700 underline" onClick={() => setProblem({ ...problem, open: true })} data-testid="induction-something-wrong">Ask staff to correct a locked detail</button>}
         </> : null}
 
         {form && step === "oshc" ? <div data-testid="induction-oshc">
           {fromApplication && card?.file.name === fromApplication ? <WizardNotice tone="info"><span data-testid="induction-oshc-from-application">We took {fromApplication} from your enrolment form. Check the details below, or remove it and upload another.</span></WizardNotice> : null}
           <WizardDocumentStep step={OSHC_STEP} docs={asDoc("oshc", card, OSHC_STEP.category)} pending={cardPending} dismissed={dismissed} dropzone camera
-            onPickFiles={(files) => pickFile(files, "oshc")}
+            onPickFiles={pickFile}
             onRetryUpload={(item) => { setCardPending([]); void readCard(item.file); }}
             onDropUpload={() => setCardPending([])}
             onRetryDoc={() => { if (card) void readCard(card.file); }}
@@ -315,29 +331,15 @@ export default function InductionDialog({ applicationId, onClose, onDone, sessio
         </div> : null}
 
         {form && step === "photo" ? <div data-testid="induction-photo">
-          <WizardDocumentStep step={PHOTO_STEP} docs={asDoc("photo", photo, PHOTO_STEP.category)} pending={photoPending} dismissed={dismissed} dropzone camera
-            onPickFiles={(files) => pickFile(files, "photo")}
-            onRetryUpload={() => setPhotoPending([])}
-            onDropUpload={() => setPhotoPending([])}
-            onRetryDoc={() => undefined}
-            onDismissDoc={() => undefined}
-            onRemoveDoc={async () => setPhoto(null)}
-            signedUrl={() => objectUrl(photo)}
-            deleteText={(name) => `Remove ${name}? It has not been sent yet; you can upload another photo.`} />
+          <p className="mb-3">Take a photo now with the camera of this phone or computer. Face the camera on a plain background, with nothing covering your face.</p>
+          <PhotoCapture saved={photo} disabled={!canGo} onSave={savePhoto} onPending={photoWaiting} />
+          {!photo && !photoPending ? <p className="mt-3 text-center text-xs text-foreground-600">You can go on without a photo, but your student ID card needs one.</p> : null}
         </div> : null}
 
         {form && step === "checklist" && c ? <>
-          <p>Read each topic. Open the policy or handbook where there is a link.</p>
-          <ul className="max-h-72 divide-y divide-background-200 overflow-y-auto rounded-md border border-background-200" data-testid="induction-topics">
-            {c.topics.map((t) => <li key={t.key} className="px-3 py-1.5">
-              {t.link ? <a href={t.link} target="_blank" rel="noopener noreferrer" className="font-semibold text-primary-700 underline">{t.label}<i className="ri-external-link-line ml-1" aria-hidden="true" /></a> : <span className="font-semibold">{t.label}</span>}
-              {t.details?.length ? <ul className="mt-0.5 text-xs text-foreground-600">{t.details.map((x) => <li key={x}>→ {x}</li>)}</ul> : null}
-            </li>)}
-          </ul>
-          <label className="flex items-start gap-2 rounded-md bg-background-100 p-3 font-semibold">
-            <input type="checkbox" className="mt-0.5 h-4 w-4" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} data-testid="induction-confirm-topics" />
-            <span>{c.checklistConfirm}</span>
-          </label>
+          <InductionChecklist topics={c.topics} done={acknowledged} onChange={(next) => { setAcknowledged(next); setFieldError(""); }} />
+          {/* // rule-policy: technical induction-interactive 2026-12-22 owner (INDUCTION-INTERACTIVE): layout, wording or size only; no configurable value. */}
+          {confirmed ? <p role="status" className="rounded-md bg-green-50 p-3 font-semibold text-green-800" data-testid="induction-topics-done"><i className="ri-check-double-line mr-1" aria-hidden="true" />{c.checklistConfirm}</p> : null}
         </> : null}
 
         {form && step === "consent" && c ? <>

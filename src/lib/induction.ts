@@ -5,6 +5,8 @@
 import { supabase } from "@/pages/admin/lib/supabase";
 import { buildInductionPdf, toBase64, witnessLabel, type InductionContent, type InductionDetails, type InductionForm, type InductionInPerson, type InductionMedia, type InductionOffice, type InductionOshc, type InductionSession, type InductionStep } from "@/lib/inductionPdf";
 
+import type { InductionContact, PublishedDocument } from "@/lib/inductionInteractive";
+
 export * from "@/lib/inductionPdf";
 
 export interface InductionMine { applicationId: string; reference: string | null; status: string; course: string | null; todo: boolean; done: boolean; signedAt: string | null; afterSteps: InductionStep[] | null;
@@ -32,7 +34,26 @@ export const withdrawMediaConsent = (applicationId: string, choice: "publication
   rpc<{ choice: string }>("induction_media_consent_withdraw", { p_application: applicationId, p_choice: choice, p_notice_on: noticeOn, p_note: note || null });
 export const closeInductionTask = (taskId: string, note: string) => rpc<void>("qualification_task_close", { p_task: taskId, p_reference: null, p_note: note || null });
 
-export interface InductionAnswers { oshc: InductionOshc; topicsConfirmed: boolean; cctvAcknowledged: boolean; media: InductionMedia }
+/* INDUCTION-INTERACTIVE (owner 2026-12-22, migration 20261222100000) */
+export const inductionContact = (applicationId: string) => rpc<InductionContact>("induction_contact_get", { p_application: applicationId });
+export const saveInductionContact = (applicationId: string, changes: Partial<InductionContact>) =>
+  rpc<InductionContact & { changed: number }>("induction_contact_save", { p_application: applicationId, p_values: changes });
+export interface StudentIdPhoto { id: string; at: string; image: string }
+export const studentIdPhoto = (of: { studentId?: string; applicationId?: string }) =>
+  rpc<StudentIdPhoto | null>("student_id_photo", { p_student: of.studentId ?? null, p_application: of.applicationId ?? null });
+export const saveInductionPhoto = async (applicationId: string, file: File, source: "camera" | "upload") =>
+  rpc<StudentIdPhoto>("induction_photo_save", { p_application: applicationId, p_photo: await fileToInductionFile(file), p_source: source });
+/** Published website documents (Website › Documents), all or the ones named. */
+export async function publishedDocuments(ids?: string[]): Promise<PublishedDocument[]> {
+  // rule-policy: technical induction-interactive 2026-12-22 owner (INDUCTION-INTERACTIVE): layout, wording or size only; no configurable value.
+  let query = supabase.from("cms_documents").select("id,name,url,category").eq("status", "Published").order("category", { ascending: false }).order("display_order");
+  if (ids) query = query.in("id", ids);
+  const { data, error } = await query;
+  if (error) throw new Error(error.message);
+  return (data ?? []) as PublishedDocument[];
+}
+
+export interface InductionAnswers { /** The topics acknowledged one by one. */ topics?: string[]; oshc: InductionOshc; topicsConfirmed: boolean; cctvAcknowledged: boolean; media: InductionMedia }
 /** INDUCTION-SESSIONS: the student signs with the pass of an open session; staff sign on their device only as the in-person witness. */
 export interface DeviceWitness { witness: true }
 export function submitInduction(input: { form: InductionForm; answers: InductionAnswers; signature: string; pdf: Uint8Array; oshcCard: InductionFile | null; photo: InductionFile | null;

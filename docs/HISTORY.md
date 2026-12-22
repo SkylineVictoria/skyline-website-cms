@@ -5,6 +5,17 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 
+## 2026-12-22 INDUCTION-INTERACTIVE (migration 20261222100000 + frontend)
+- Owner: live camera photo for the Student ID card on the induction form (preview, retake, confirm; phone or laptop; student or authorised staff); interactive checklist with policy links and expandable information; the student updates address, mobile, email and emergency contact there, everything else read-only; audit trail and sync with the student profile.
+- Migration 20261222100000_induction_interactive.sql: induction_contact_get / induction_contact_save (contact keys only, until signed; student record + student_profile_changes + portal_audit_log induction_contact_updated; relationship included, it belongs to the named contact), induction_photo_save (stored at confirmation as kind photo, audit induction_photo_saved with camera / upload) and student_id_photo (student and SLIT staff only), induction_submit checks every topic when the list is sent, topic info / documents / links in the template check, a new form version with the information of the 17 topics. Switch view is read-only for these.
+- Frontend: InductionContactCard, PhotoCapture (camera, switch camera, picked photo only when no camera opens), InductionChecklist (one topic open at a time, confirm opens the next); the template editor edits each topic's information, documents and links; the student profile shows the ID photo first, then the aXcelerate one.
+- Open for the owner: all 13 policies on Website › Documents still point to slit.edu.au/under-maintenance, so topics say "Not online yet, ask staff" until each gets its file (the link then appears by itself). The topic information was written for this release: SLIT to review it (Inductions › form template).
+- Fixed on the way: src/lib/invoiceHours.ts called PDFDocumentProxy.destroy, which pdfjs-dist 6.5.438 does not have (type-check failed on main; reading a trainer's invoice threw).
+- AVETMISS: the residential address goes through the student record's own triggers (state, postcode, address split); no NAT change.
+- Tests: hosted rolled-back probe passed (locked details, bad postcode, used email or mobile, another user, a non-photo and a partial topic list refused; student and staff saves logged; signing works), form driven in a browser with a simulated camera (phone) and without one (laptop); test:induction-session +3; qualification_brief +6 written, NOT RUN (no Docker here, and a fresh lab stops at 20261217100000).
+- Rules added: INDUCTION-INTERACTIVE (3, fixedRules.ts).
+
+
 ## 2026-12-22 SIGN-BUTTON-AWAITING (frontend)
 - Owner: a student who got the "complete your signing" email (SLIT-2026-0374) found no Sign button. Cause: the application page took Draft – Awaiting Student Signature (AWAITING-STUDENT-SIGNATURE-STATUS, 21 Dec) for signed, so the form was read-only and the cards' "Next: sign" never showed; nobody could sign since. The database side was right (editable status, submit move, finalize accept it).
 - Fix: one rule for who may edit / sign the page (src/lib/studentSigning.ts applicationLock, isUnsignedStatus in applicationStatuses.ts); the application PDF no longer prints an old signature as current on such an application (applicationPdf.ts signedNow).

@@ -121,3 +121,31 @@ test("date and time pickers: local date + HH:MM; the default start is now, to th
   assert.equal(s.defaultSessionStart(mel(2026, 11, 16, 0, 3)), "00:00");
   assert.equal(s.NOT_STARTED_MESSAGE, "Your induction opens when staff start your session at college.");
 });
+
+// INDUCTION-INTERACTIVE (owner 2026-12-22): contact details, checklist topics and the ID photo on the induction form
+const x = await load.import<typeof import("../src/lib/inductionInteractive.ts")>("../src/lib/inductionInteractive.ts");
+const contact = { street: "1 King Street", line2: "", suburb: "MELBOURNE", state: "VIC", postcode: "3000", mobile: "+61412345678", email: "a@example.com", emergencyName: "Ann Lee", emergencyPhone: "0412", emergencyRelationship: "" };
+test("contact: only changed answers are sent and checked; an untouched old answer never blocks", () => {
+  assert.deepEqual(x.contactChanges(contact, { ...contact, email: " A@Example.com ", state: "vic" }), {});
+  assert.deepEqual(x.contactChanges(contact, { ...contact, email: "New@Example.com" }), { email: "new@example.com" });
+  assert.deepEqual(x.contactProblems(contact, { ...contact, email: "new@example.com" }), {}); // the old emergency number is not good, but not touched
+  assert.deepEqual(Object.keys(x.contactProblems(contact, { ...contact, email: "nope", postcode: "30", mobile: "", emergencyName: "" })).sort(), ["email", "emergencyName", "mobile", "postcode"]);
+  assert.equal(x.contactAddress(contact), "1 King Street, MELBOURNE VIC 3000");
+});
+test("checklist: links open only real documents; the others are named to ask staff; every topic is confirmed on its own", () => {
+  const topics = [{ key: "refund", label: "2) Refund policy", documents: ["p", "f", "gone"] }, { key: "visa", label: "21) Visa", link: "https://a.test/v.pdf", links: [{ label: "Same", url: "https://a.test/v.pdf" }] }];
+  const docs = [{ id: "p", name: "Refund Policy", url: "https://slit.edu.au/under-maintenance/" }, { id: "f", name: "Refund Form", url: "https://slit.edu.au/f.pdf" }];
+  assert.deepEqual(x.topicLinks(topics[0], docs), { links: [{ label: "Refund Form", url: "https://slit.edu.au/f.pdf" }], notOnline: ["Refund Policy"] });
+  assert.deepEqual(x.topicLinks(topics[1], docs).links, [{ label: "Visa", url: "https://a.test/v.pdf" }]);
+  assert.equal(x.canOpenDocument("javascript:alert(1)"), false);
+  assert.equal(x.allAcknowledged(topics, new Set(["refund"])), false);
+  assert.equal(x.nextTopic(topics, new Set(["visa"]), "visa"), "refund");
+  assert.equal(x.nextTopic(topics, new Set(["visa", "refund"]), "refund"), null);
+  assert.equal(x.allAcknowledged(topics, new Set(["visa", "refund"])), true);
+});
+test("ID photo: a centred 3:4 portrait, never enlarged; camera problems say what to do", () => {
+  assert.deepEqual(x.photoCrop(1920, 1440), { x: 420, y: 0, w: 1080, h: 1440, outW: 900, outH: 1200 });
+  assert.deepEqual(x.photoCrop(480, 640), { x: 0, y: 0, w: 480, h: 640, outW: 480, outH: 640 });
+  assert.match(x.cameraProblem("NotAllowedError"), /Allow the camera/);
+  assert.match(x.cameraProblem("NotFoundError"), /No camera/);
+});

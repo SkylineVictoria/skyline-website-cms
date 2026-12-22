@@ -8,7 +8,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- on unit enrolments and attempts, and the portal view. The released placement path (auto at Enrolled) is kept; no student_type column
 -- or student_qualifications view (owner).
 -- Fixtures only; rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(277);
+select plan(283);
 -- USI-VERIFIED-PLACEMENT (20261207240000): these fixture students come through an application, so (as for a real student) the USI their
 -- record holds counts as verified by the USI Registry: each fixture application gets a valid application_usi row for that USI.
 create function pg_temp.fx_usi_valid() returns trigger language plpgsql as $fx$ begin
@@ -687,6 +687,18 @@ select ok((select count(*) from public.portal_audit_log where application_id = '
 -- #20 sees the note and attends another session (scanning by code); they are confirmed there
 select pg_temp.as_user('a8000000-0000-0000-0000-000000000020');
 select ok((select m->0->>'notPresent' from (select public.induction_mine() m) x) like 'Not present at the induction session on %: attend another session.', 'SESSIONS the unticked student sees they must attend another session');
+-- INDUCTION-INTERACTIVE (owner 2026-12-22): contact details and the ID photo on the form (#20 is not signed; #16 is)
+select is(public.induction_contact_save('b8000000-0000-0000-0000-000000000010', '{"mobile": "+61412000920", "street": "2 New St", "suburb": "Carlton", "state": "vic", "postcode": "3053"}')->>'changed', '5',
+  'INTERACTIVE the student changes their mobile and address');
+select ok(pg_temp.probe($$select public.induction_contact_save('b8000000-0000-0000-0000-000000000010', '{"usi": "ZZZZZ99999"}')$$) like 'refused: That detail can only be corrected by SLIT staff%', 'INTERACTIVE a locked detail is refused');
+select ok(pg_temp.probe($$select public.induction_contact_save('b8000000-0000-0000-0000-000000000006', '{"mobile": "+61412000921"}')$$) like 'refused: %', 'INTERACTIVE another student''s form is refused');
+select ok(public.induction_photo_save('b8000000-0000-0000-0000-000000000010', jsonb_build_object('name', 'p.jpg', 'content', encode('\xffd8ffe000104a464946'::bytea, 'base64')), 'camera')->>'image' like 'data:image/jpeg;base64,%',
+  'INTERACTIVE the confirmed photo is on the student profile');
+select pg_temp.as_postgres();
+select is((select phone || '|' || (details->>'au_street') || '|' || (details->>'au_state') from public.enrollment_students where id = 'e8000000-0000-0000-0000-000000000020'), '+61412000920|2 New St|VIC', 'INTERACTIVE the student record follows');
+select is((select count(*)::int from public.student_profile_changes where student_id = 'e8000000-0000-0000-0000-000000000020' and changed_as = 'student' and field in ('mobile', 'au_street', 'au_suburb', 'au_zip'))
+  + (select count(*)::int from public.portal_audit_log where application_id = 'b8000000-0000-0000-0000-000000000010' and action in ('induction_contact_updated', 'induction_photo_saved')), 6, 'INTERACTIVE each change and the photo are logged');
+select pg_temp.as_user('a8000000-0000-0000-0000-000000000020');
 -- INDUCTION-COMPLETES (owner 2026-12-16): a student in no running session is told the induction has not started (no code asked, no failure counted)
 select is((select (j->>'ok') || '|' || coalesce(j->>'notStarted', '-') || '|' || (j->>'error') from (select public.induction_session_join() j) x), 'false|true|Your induction hasn''t started yet.',
   'COMPLETES a student in no running session: "Your induction hasn''t started yet"');

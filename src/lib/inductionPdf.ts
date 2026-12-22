@@ -2,7 +2,9 @@
 // CCTV acknowledgement and media consent), built from the values public.induction_form returns. No Supabase client here (tests load it).
 import type { LetterValue, LetterVariable } from "../../supabase/functions/_shared/letter-variables";
 
-export interface InductionTopic { key: string; label: string; details?: string[]; link?: string | null }
+export interface InductionTopic { key: string; label: string; details?: string[]; link?: string | null;
+  /** INDUCTION-INTERACTIVE (owner 2026-12-22): shown when the topic is opened (not printed): the information, the ids of published documents, other links. */
+  info?: string; documents?: string[]; links?: { label: string; url: string }[] }
 export interface InductionStep { title: string; text?: string; link?: string | null }
 export interface InductionContent {
   instructionTitle: string; instructionIntro?: string; afterSteps: InductionStep[]; importantInfo: string[];

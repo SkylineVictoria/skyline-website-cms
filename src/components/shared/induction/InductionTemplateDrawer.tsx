@@ -5,7 +5,8 @@
 // rule-policy: technical induction-online 2026-12-08 owner (INDUCTION-ONLINE): the induction template editor; the database checks the shape again; no configurable value.
 import { useEffect, useState } from "react";
 import Drawer from "@/components/ui/Drawer";
-import { buildInductionPdf, inductionTemplate, initialsOf, SAMPLE_DETAILS, saveInductionTemplate, type InductionContent, type InductionTemplate, type InductionTopic } from "@/lib/induction";
+import { canOpenDocument, type PublishedDocument } from "@/lib/inductionInteractive";
+import { publishedDocuments, buildInductionPdf, inductionTemplate, initialsOf, SAMPLE_DETAILS, saveInductionTemplate, type InductionContent, type InductionTemplate, type InductionTopic } from "@/lib/induction";
 
 const INPUT = "w-full rounded-md border border-background-300 bg-white px-2.5 py-1.5 text-sm";
 const LABEL = "mb-1 block text-xs font-semibold text-foreground-700";
@@ -31,6 +32,8 @@ export default function InductionTemplateDrawer({ onClose }: { onClose: () => vo
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState("");
+  const [documents, setDocuments] = useState<PublishedDocument[]>([]);
+  useEffect(() => { publishedDocuments().then(setDocuments, () => undefined); }, []);
 
   const take = (t: InductionTemplate) => { setTpl(t); setC(structuredClone(t.content)); setHeader(t.headerHtml ?? ""); setFooter(t.footerHtml ?? ""); };
   useEffect(() => { inductionTemplate().then(take, (e) => setError(e instanceof Error ? e.message : String(e))); }, []);
@@ -85,6 +88,21 @@ export default function InductionTemplateDrawer({ onClose }: { onClose: () => vo
                 <button type="button" aria-label="Move down" className="rounded border px-1" onClick={() => moveTopic(i, 1)}><i className="ri-arrow-down-line" aria-hidden="true" /></button>
                 <button type="button" aria-label="Remove topic" className="rounded border px-1 text-red-700" onClick={() => set("topics", c.topics.filter((_, k) => k !== i))}><i className="ri-delete-bin-line" aria-hidden="true" /></button>
               </div>
+              {/* INDUCTION-INTERACTIVE (owner 2026-12-22): what the student reads when they open the topic (not printed on the form) */}
+              <details className="sm:col-span-12" data-testid={`induction-template-topic-${t.key}`}>
+                <summary className="cursor-pointer text-xs font-semibold text-primary-700">Information and documents ({(t.documents?.length ?? 0) + (t.links?.length ?? 0)} linked)</summary>
+                <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                  {/* // rule-policy: technical induction-interactive 2026-12-22 owner (INDUCTION-INTERACTIVE): layout, wording or size only; no configurable value. */}
+                  <div><label className={LABEL} htmlFor={`topic-info-${t.key}`}>Information the student reads</label><textarea id={`topic-info-${t.key}`} rows={9} maxLength={4000} className={INPUT} value={t.info ?? ""} onChange={(e) => setTopic(i, { info: e.target.value })} />
+                    {/* // rule-policy: technical induction-interactive 2026-12-22 owner (INDUCTION-INTERACTIVE): layout, wording or size only; no configurable value. */}
+                    <label className={`${LABEL} mt-2`} htmlFor={`topic-links-${t.key}`}>Other links (one per line: Name | https://…)</label><textarea id={`topic-links-${t.key}`} rows={2} className={INPUT} defaultValue={(t.links ?? []).map((l) => `${l.label} | ${l.url}`).join("\n")}
+                      onBlur={(e) => setTopic(i, { links: lines(e.target.value).map((x) => { const at = x.lastIndexOf("|"); return { label: x.slice(0, Math.max(at, 0)).trim(), url: x.slice(at + 1).trim() }; }) })} /></div>
+                  <fieldset><legend className={LABEL}>Published documents (Website › Documents)</legend>
+                    <div className="max-h-64 space-y-1 overflow-y-auto rounded-md border border-background-200 p-2">{documents.map((d) => <label key={d.id} className="flex items-start gap-2 text-xs">
+                      <input type="checkbox" className="mt-0.5" checked={(t.documents ?? []).includes(d.id)} onChange={(e) => setTopic(i, { documents: e.target.checked ? [...(t.documents ?? []), d.id] : (t.documents ?? []).filter((x) => x !== d.id) })} />
+                      <span>{d.name}{canOpenDocument(d.url) ? "" : <span className="text-amber-800"> (no file online yet)</span>}</span></label>)}</div></fieldset>
+                </div>
+              </details>
             </li>)}</ol>
             <button type="button" className={`${BTN} mt-2 border-background-300`} onClick={() => set("topics", [...c.topics, { key: `topic_${Date.now().toString(36)}`, label: "New topic", details: [], link: null }])}><i className="ri-add-line" aria-hidden="true" />Add topic</button>
           </section>

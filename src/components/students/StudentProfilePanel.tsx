@@ -9,6 +9,7 @@ import { PhoneInput } from "@/components/feature/applicationInputs";
 import { phoneProblem } from "../../../supabase/functions/_shared/validation/phone";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 import DatePicker from "@/components/ui/DatePicker";
+import { studentIdPhoto } from "@/lib/induction";
 /** PHONE-COUNTRY (owner, 2026-12-06): the phone answers use the country-wise phone field and are checked before saving. */
 const PHONES: Record<string, { label: string; kind: "any" | "mobile" }> = { mobile: { label: "Mobile", kind: "mobile" }, phone: { label: "Phone", kind: "any" }, ec_phone: { label: "Emergency contact phone", kind: "any" } };
 
@@ -88,18 +89,20 @@ export default function StudentProfilePanel({ studentId, mode = "staff", part = 
         if (!v?.student_id) { if (live) setError("Your student record is not linked to this account yet. Please contact SLIT."); return; }
         id = v.student_id; mine = v;
       }
-      const [s, p, m] = await Promise.all([
+      const [s, p, m, ownPhoto] = await Promise.all([
         supabase.from("enrollment_students").select("id,details,student_number,residency_status,passport_number,nationality,full_name").eq("id", id).maybeSingle(),
   // rule-policy: technical student-profile-portal 2026-11-29 owner (STUDENT-PROFILE-PORTAL): a student reads only their own record; fixed, no configurable value.
         self ? Promise.resolve({ data: mine, error: null }) : supabase.from("student_external_profiles").select("profile,photo_path").eq("student_id", id).maybeSingle(),
         // AVETMISS: the same check that blocks an application (missing or invalid answers), so the card can warn.
         supabase.rpc("avetmiss_student_missing", { p_student: id }),
+        // INDUCTION-INTERACTIVE (owner 2026-12-22): the student ID photo taken at the induction comes before the aXcelerate one (staff and the student).
+        mode === "agent" ? Promise.resolve(null) : studentIdPhoto({ studentId: id }).catch(() => null),
       ]);
       if (s.error) { if (live) setError(s.error.message); return; }
       const row = (s.data ?? {}) as Record<string, unknown>;
       const prof = (p.data ?? null) as { profile?: Record<string, unknown>; photo_path?: string | null } | null;
-      let photo = "";
-      if (prof?.photo_path) {
+      let photo = ownPhoto?.image ?? "";
+      if (!photo && prof?.photo_path) {
         const { data: signed } = await supabase.storage.from("axcelerate-documents").createSignedUrl(prof.photo_path, 600);
         photo = signed?.signedUrl ?? "";
       }
@@ -109,7 +112,7 @@ export default function StudentProfilePanel({ studentId, mode = "staff", part = 
       if (live) setData({ details, columns: row, profile: prof?.profile ?? null, photo, missing: m.error ? null : ((m.data ?? []) as string[]) });
     })();
     return () => { live = false; };
-  }, [studentId, self, reload]);
+  }, [studentId, self, mode, reload]);
 
   if (error) return <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p>;
   if (!data) return <LoadingState variant="panel" rows={6} label={self ? "Loading your profile" : "Loading the student profile"} />;

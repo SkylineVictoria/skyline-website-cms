@@ -1,6 +1,7 @@
 // OpenAI Responses adapter: the extraction behaviour that previously lived inside
 // portal-document-extract, moved behind DocumentExtractionProvider without changing
 // the upstream request, error codes, messages or retry classification.
+import { Buffer } from "node:buffer";
 import {
   EXTRACTION_FIELD_NAMES, failure, type DocumentExtractionProvider, type ExtractionEvidence, type ExtractionOutcome, type ExtractionRequest,
 } from "./contract.ts";
@@ -17,7 +18,9 @@ const extractionSchema = {
   }
 };
 
-const b64 = (bytes: Uint8Array) => { let out = ""; for (let i = 0; i < bytes.length; i += 0x8000) out += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(out); };
+// UPLOAD-ONE-BIG (owner 2026-12-22): the runtime's own base64 encoder; building a binary string of an 8 MB file first used most of
+// the worker's CPU time.
+const b64 = (bytes: Uint8Array) => Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("base64");
 
 export function documentInput(bytes: Uint8Array, mime: string, filename: string, image: boolean) {
   const inputMime = mime === "image/jpg" ? "image/jpeg" : mime;

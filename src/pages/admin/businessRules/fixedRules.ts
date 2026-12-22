@@ -269,6 +269,8 @@ export const FIXED_RULES: FixedRule[] = [
   { topic: "staff", name: "Leave can be taken as a half day, which counts as half of the person's daily work hours", why: "Choose Half day when requesting or entering leave; it covers one day.", source: "system", ref: "EMPLOYEE-PAY-HOURS", since: "2026-12-22" },
   // rule-policy: technical staff-role-wording 2026-12-22 owner (STAFF-ROLE-WORDING): display
   { topic: "staff", name: "Only trainers are asked for a USI transcript, TAE and trainer matrix during onboarding", why: "Other staff see the general document list.", source: "system", ref: "STAFF-ROLE-WORDING", since: "2026-12-22" },
+  // rule-policy: technical upload-one-big 2026-12-22 owner (UPLOAD-ONE-BIG): display
+  { topic: "staff", name: "Documents uploaded together are sent two at a time, and a file of 3 MB or more is sent on its own", why: "Large academic records no longer fail when several files are uploaded at once; they just take a little longer.", source: "system", ref: "UPLOAD-ONE-BIG", since: "2026-12-22" },
   // rule-policy: technical staff-other-many 2026-12-22 owner (STAFF-OTHER-MANY): display
   { topic: "staff", name: "A staff member can upload several Other documents (trainer matrix, resume, certificates); other document types keep one current file each, except academic records", why: "Uploading several Other files at once keeps all of them.", source: "system", ref: "STAFF-OTHER-MANY", since: "2026-12-22" },
   // rule-policy: technical staff-doc-rename 2026-12-22 owner (STAFF-DOC-RENAME): display

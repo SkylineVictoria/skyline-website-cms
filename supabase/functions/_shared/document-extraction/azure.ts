@@ -8,6 +8,7 @@
 // never follows a URL supplied by the service, and never puts credentials, the endpoint or
 // document text into an error message. No live call is made unless a caller supplies real
 // configuration and fetch; tests inject both.
+import { Buffer } from "node:buffer";
 import {
   EXTRACTION_FIELD_NAMES, failure, validConfidence,
   type DocumentExtractionProvider, type ExtractionCategory, type ExtractionEvidence, type ExtractionOutcome, type ExtractionRequest,
@@ -47,7 +48,9 @@ export interface AzureProviderOptions {
 
 type Json = Record<string, unknown>;
 const isObject = (value: unknown): value is Json => !!value && typeof value === "object" && !Array.isArray(value);
-const b64 = (bytes: Uint8Array) => { let out = ""; for (let i = 0; i < bytes.length; i += 0x8000) out += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(out); };
+// UPLOAD-ONE-BIG (owner 2026-12-22): the runtime's own base64 encoder; building a binary string of an 8 MB file first used most of
+// the worker's CPU time.
+const b64 = (bytes: Uint8Array) => Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("base64");
 
 const defaultSleep = (ms: number, signal: AbortSignal) => new Promise<void>((resolve) => {
   if (signal.aborted) return resolve();

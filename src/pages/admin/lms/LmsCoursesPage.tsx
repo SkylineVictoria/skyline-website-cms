@@ -158,6 +158,8 @@ export default function LmsCoursesPage() {
   const [editing, setEditing] = useState(false);
   const [bulkSync, setBulkSync] = useState(false);
   const [fromDocs, setFromDocs] = useState(false);
+  /** COURSE-FLYER: the from-documents reader in flyer mode (one flyer, its units; the flyer is not filed on a unit). */
+  const [fromFlyer, setFromFlyer] = useState(false);
   // CRM-COURSE-IMPORT (owner, 2026-12-01: "allow importing a course and its units as the student import from the CRM does"): aXcelerate's
   // course import (the course, its units, classes and trainers; a missing course is created as a Draft), from the Add course menu.
   const [crmImport, setCrmImport] = useState(false);
@@ -607,13 +609,17 @@ export default function LmsCoursesPage() {
   const allAddWays = [
     { icon: "ri-search-line", label: "Add manually", hint: "Search Training.gov.au by code or name and add one qualification.", detail: "Search by code or name; the core units, packaging rules and nominal hours come with it.", run: () => setAddingCourse("tga") },
     { icon: "ri-refresh-line", label: "Sync from Training.gov.au", hint: "Import one qualification from SLIT's scope of registration.", detail: "Pick from the qualifications SLIT is registered to deliver.", run: () => setBulkSync(true) },
+    // rule-policy: technical course-flyer 2026-12-22 owner (COURSE-FLYER): flyer wording on the add-a-course screen; no configurable value.
+    { icon: "ri-file-list-3-line", label: "Add from course flyer", hint: "Upload the course flyer; the qualification and the units listed on it are read.", detail: "The units on the flyer are checked against Training.gov.au (core or elective) and added with their hours.", run: () => setFromFlyer(true) },
     { icon: "ri-file-upload-line", label: "Add from documents", hint: "Upload course documents; the qualification and units are found in them.", detail: "Drop in training and assessment documents; each file is filed under its unit.", run: () => setFromDocs(true) },
     ...(crmAllowed ? [{ icon: "ri-download-cloud-2-line", label: "Import from aXcelerate (CRM)", hint: "Bring in a course with its units, as the student import does.", detail: "Search aXcelerate by code or name; the course comes with its units, classes and trainers (a new course is a Draft).", run: () => setCrmImport(true) }] : []),
   ];
   // ADD-MANUAL (owner 2026-12-18: "open manual from here"): Add manually (search Training.gov.au by code or name and add one qualification) is
   // offered again beside Sync; Add from documents and Import from aXcelerate stay hidden (SYNC-ONLY).
   // rule-policy: technical add-manual 2026-12-18 owner (ADD-MANUAL): which ways to add a course are offered; no configurable value.
-  const addWays = allAddWays.filter(w => w.label === "Sync from Training.gov.au" || w.label === "Add manually");
+  // COURSE-FLYER (owner 2026-12-22: "in onboarding course add functionality to add course with flyer by reading units"): Add from course flyer is offered too.
+  // rule-policy: technical course-flyer 2026-12-22 owner (COURSE-FLYER): which ways to add a course are offered; no configurable value.
+  const addWays = allAddWays.filter(w => w.label === "Sync from Training.gov.au" || w.label === "Add manually" || w.label === "Add from course flyer");
   const noCourses = !loading && !error && courses.length === 0;
   // COURSE-DRAWERS (owner 2026-12-10: "convert all these popups to drawers for course"): every popup of the Courses page (the setup steps,
   // dialogs and the screens they open) slides in from the right (SidePopups).
@@ -707,6 +713,18 @@ export default function LmsCoursesPage() {
       // Units and hours settled by the documents: straight to the CoE master calendar; otherwise the step still to do.
       onCreated={(courseId, next, message) => {
         setFromDocs(false);
+        if (next === "units") { reloadAfterAdd(courseId, "units"); setSyncNote([message]); return; }
+        reloadAfterAdd(courseId, "none"); setSyncNote([message]);
+        void acquireLock(courseId).then(ok => {
+          if (!ok) return;
+          if (next === "master") setTab("master");
+          setWizard({ courseId, step: next });
+        }).catch(() => undefined);
+      }} />
+    <CourseFromDocuments flyer open={fromFlyer && canEdit} courses={courses} onClose={() => setFromFlyer(false)}
+      // Units and hours settled by the documents: straight to the CoE master calendar; otherwise the step still to do.
+      onCreated={(courseId, next, message) => {
+        setFromFlyer(false);
         if (next === "units") { reloadAfterAdd(courseId, "units"); setSyncNote([message]); return; }
         reloadAfterAdd(courseId, "none"); setSyncNote([message]);
         void acquireLock(courseId).then(ok => {

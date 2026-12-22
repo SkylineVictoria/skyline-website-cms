@@ -6,6 +6,10 @@
 // rules checked by the function), each mapped document saved to its unit's Learning content (staff only, not shown to
 // students), and the units' RTO hours confirmed from the nominal hours (40 / 40 / 20). The course then needs only its
 // weekly and daily calendars; units or hours open only when the documents could not settle them.
+// COURSE-FLYER (owner 2026-12-22: "Allow system to add course with flyer by reading units"): with `flyer`, the same reader takes
+// the course flyer (PDF or Word): the qualification code and the units listed on it are read, Training.gov.au says which are core
+// and elective, and the course gets exactly the flyer's electives (the packaging-rule pick fills in only when they fall short).
+// The flyer itself is not filed under a unit.
 import { useEffect, useMemo, useState } from "react";
 import { Button, Modal } from "@/pages/admin/components/ui";
 import { invokeTga } from "@/pages/admin/lib/tga";
@@ -138,8 +142,11 @@ function guessUnit(file: ReadFile, units: Set<string>): string {
   return ranked[0][1] >= 2 && ranked[0][1] >= 2 * ranked[1][1] ? ranked[0][0] : NONE;
 }
 
-export default function CourseFromDocuments({ open, courses, onClose, onCreated }: {
+// rule-policy: technical course-flyer 2026-12-22 owner (COURSE-FLYER): part of the rule recorded in fixedRules.ts; no configurable value.
+export default function CourseFromDocuments({ open, courses, onClose, onCreated, flyer = false }: {
   open: boolean; courses: RtoCourse[]; onClose: () => void;
+  /** COURSE-FLYER: read one course flyer for its qualification and units; the flyer is not filed under a unit. */
+  flyer?: boolean;
   /** The course was created or updated: open it on the next screen it needs. */
   onCreated: (courseId: string, next: FromDocsNext, message: string) => void;
 }) {
@@ -222,12 +229,14 @@ export default function CourseFromDocuments({ open, courses, onClose, onCreated 
       try { read.push(...await readFile(file)); }
       catch (e) { read.push({ name: file.name, path: file.name, text: "", error: e instanceof Error ? e.message : "Could not be read." }); }
     }
-    const all = [...files, ...read];
+    // COURSE-FLYER: a new flyer replaces the one read before (and its qualification).
+    const all = flyer ? read : [...files, ...read];
+    if (flyer) { setQualification(""); setReview(null); setMapping({}); }
     setFiles(all);
     setReading(false);
     const found = [...new Set(codesIn(all.map(f => `${f.path}\n${f.text}`).join("\n"), QUAL))];
-    if (!qualification && found.length) await check(found[0]);
-    else if (!found.length && !qualification) setNote("No qualification code (like CPC30220) was found. Type it below.");
+    if ((flyer || !qualification) && found.length) await check(found[0]);
+    else if (!found.length && (flyer || !qualification)) setNote("No qualification code (like CPC30220) was found. Type it below.");
   }
 
   async function check(code: string) {
@@ -341,7 +350,11 @@ export default function CourseFromDocuments({ open, courses, onClose, onCreated 
         const current: ElectiveUnit[] = before.units.filter(u => u.isActive && u.unitType !== "core")
           .map(u => ({ code: norm(u.code), groups: official.get(norm(u.code))?.groups ?? null }));
         const rules = parseElectiveRules(review.packagingRules, review.requiredElectives, Object.keys(review.groups ?? {}), groupSizes(review.electives));
-        if (!checkElectives(rules, current).complete) {
+        // rule-policy: technical course-flyer 2026-12-22 owner (COURSE-FLYER): a flyer's electives are taken as listed when, with those already on the course, they meet the packaging rules; no configurable value.
+        const fromFlyer = flyer ? sorted.electives.map(u => u.code).filter(c => !isActive(c)) : [];
+        const flyerSet = fromFlyer.map(code => ({ code, groups: official.get(code)?.groups ?? null }));
+        if (flyer && fromFlyer.length && checkElectives(rules, [...current, ...flyerSet]).complete) codes = fromFlyer;
+        else if (!checkElectives(rules, current).complete) {
           setSyncing("Reading the units' prerequisites…");
           const prereqs = await readPrerequisites(review.electives.map(u => norm(u.code)));
           const found = sorted.electives.map(u => u.code);
@@ -381,7 +394,8 @@ export default function CourseFromDocuments({ open, courses, onClose, onCreated 
       }
       const detail = await rto<CourseDetail>("course_get", { courseId });
       let outcomes: Outcome[] = [];
-      if (docs.length) {
+      // rule-policy: technical course-flyer 2026-12-22 owner (COURSE-FLYER): the flyer is a course document, not filed under a unit; no configurable value.
+      if (docs.length && !flyer) {
         setSyncing("Saving the documents to their units…");
         outcomes = await saveDocuments(detail);
         const count = (st: Outcome["status"]) => outcomes.filter(o => o.status === st).length;
@@ -411,13 +425,14 @@ export default function CourseFromDocuments({ open, courses, onClose, onCreated 
   const STATUS_LABEL: Record<Outcome["status"], string> = { saved: "Saved", already: "Already on the unit", failed: "Not saved", unmatched: "No unit found" };
   const busy = !!syncing || checking || reading;
 
-  return <Modal open={open} title="Add a course from documents" width="max-w-5xl" onClose={close}
+  return <Modal open={open} title={flyer ? "Add a course from its flyer" : "Add a course from documents"} width="max-w-5xl" onClose={close}
     footer={<div className="flex flex-wrap items-center justify-end gap-2">
       {syncing ? <span className="mr-auto text-sm text-foreground-600">{syncing}</span> : null}
       {done ? <Button onClick={finish}>{NEXT_LABEL[done.next]}</Button> : <>
       <Button variant="outline" disabled={!!syncing} onClick={close}>Cancel</Button>
       <Button disabled={!review || busy} onClick={() => void sync()}
-        title="Saves the course with its units, the documents on their units and the unit hours; then only the weekly and daily calendars remain">
+        // rule-policy: technical course-flyer 2026-12-22 owner (COURSE-FLYER): flyer wording on the add-a-course screen; no configurable value.
+        title={flyer ? "Saves the course with the flyer's units and the unit hours; then only the weekly and daily calendars remain" : "Saves the course with its units, the documents on their units and the unit hours; then only the weekly and daily calendars remain"}>
         {syncing ? "Syncing…" : existing ? `Sync into ${existing.code}` : review ? `Sync: save ${review.code}` : "Sync"}</Button></>}
     </div>}>
     {done ? <div className="space-y-3 text-sm">
@@ -432,15 +447,19 @@ export default function CourseFromDocuments({ open, courses, onClose, onCreated 
           </tr>)}</tbody>
         </table>
       </div> : null}
-      <p className="text-foreground-600">Saved documents are on each unit's Learning content, titled with their category (students see only Learning Materials and Self-Assessment). They show in LMS › Units › Documents.</p>
+      {flyer ? null : <p className="text-foreground-600">Saved documents are on each unit's Learning content, titled with their category (students see only Learning Materials and Self-Assessment). They show in LMS › Units › Documents.</p>}
     </div> : <div className="space-y-4 text-sm">
-      <p className="text-foreground-600">Upload the course documents (training plan, unit list, learner guides, assessment tools; a ZIP folder works).
+      {flyer ? <p className="text-foreground-600">Upload the course flyer (PDF or Word). The qualification code and the units listed on it are read and checked
+        against Training.gov.au (core or elective). <strong>Sync</strong> saves the course with those units and their hours; then only the weekly and daily calendars are left.
+        The flyer itself is not saved on a unit.</p>
+      : <p className="text-foreground-600">Upload the course documents (training plan, unit list, learner guides, assessment tools; a ZIP folder works).
         The qualification and its units are found in them and checked against Training.gov.au, and each document is matched to its unit.
-        <strong> Sync</strong> saves the course with its units and hours and puts each document on its unit; then only the weekly and daily calendars are left.</p>
+        <strong> Sync</strong> saves the course with its units and hours and puts each document on its unit; then only the weekly and daily calendars are left.</p>}
       <label className="flex cursor-pointer flex-col items-center gap-1 rounded-lg border-2 border-dashed border-background-300 p-5 text-center hover:bg-background-50">
-        <span className="font-semibold text-foreground-800">{reading ? "Reading…" : files.length ? "Add more files" : "Choose files"}</span>
-        <span className="text-xs text-foreground-500">PDF, Word, PowerPoint, Excel, text, CSV, images or a ZIP folder of them · up to {MAX_MB} MB each, ZIP up to {ZIP_MAX_MB} MB</span>
-        <input type="file" multiple className="sr-only" accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.csv,.png,.jpg,.jpeg,.webp,.zip"
+        <span className="font-semibold text-foreground-800">{reading ? "Reading…" : flyer ? (files.length ? "Choose another flyer" : "Choose the flyer") : files.length ? "Add more files" : "Choose files"}</span>
+        {/* // rule-policy: technical course-flyer 2026-12-22 owner (COURSE-FLYER): flyer wording on the add-a-course screen; no configurable value. */}
+        <span className="text-xs text-foreground-500">{flyer ? `PDF or Word (.docx) · up to ${MAX_MB} MB` : `PDF, Word, PowerPoint, Excel, text, CSV, images or a ZIP folder of them · up to ${MAX_MB} MB each, ZIP up to ${ZIP_MAX_MB} MB`}</span>
+        <input type="file" multiple={!flyer} className="sr-only" accept={flyer ? ".pdf,.docx" : ".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.csv,.png,.jpg,.jpeg,.webp,.zip"}
           disabled={busy} onChange={e => { void addFiles(e.target.files); e.target.value = ""; }} />
       </label>
 
@@ -453,6 +472,7 @@ export default function CourseFromDocuments({ open, courses, onClose, onCreated 
       </div> : null}
 
       {error ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-red-700">{error}</p> : null}
+      {flyer && files[0]?.error ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-red-700">{files[0].name}: {files[0].error}</p> : null}
       {rtoManager === false && files.length ? <p role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-amber-900">
         Your account is neither an <b>Admin</b> nor an <b>RTO Manager</b>, so the documents cannot be saved onto the units.
         An admin turns on <b>Users › edit › RTO Manager</b> for you; then press Sync again (saved files are not added twice).</p> : null}
@@ -460,7 +480,9 @@ export default function CourseFromDocuments({ open, courses, onClose, onCreated 
 
       {review ? <div className="space-y-3">
         <p><strong>{review.code}</strong> {review.name} · {existing ? <span className="text-emerald-700">already in the CMS: Sync adds the electives and documents found</span> : <span>new course</span>}</p>
-        <p className="text-foreground-600">{review.core.length} core units ({sorted.core.length} named in the documents), {sorted.electives.length} electives found, {sorted.outside.length} from outside the qualification · {mappedCount} of {docs.length} documents matched to a unit.</p>
+        <p className="text-foreground-600">{flyer
+          ? `${review.core.length} core unit${review.core.length === 1 ? "" : "s"} (${sorted.core.length} on the flyer), ${sorted.electives.length} elective${sorted.electives.length === 1 ? "" : "s"} on the flyer, ${sorted.outside.length} from outside the qualification.`
+          : `${review.core.length} core units (${sorted.core.length} named in the documents), ${sorted.electives.length} electives found, ${sorted.outside.length} from outside the qualification · ${mappedCount} of ${docs.length} documents matched to a unit.`}</p>
         <div className="max-h-80 overflow-y-auto rounded-lg border border-background-200">
           <table className="w-full text-left">
             <thead className="sticky top-0 bg-background-50"><tr className="text-xs text-foreground-500"><th className="px-3 py-2">Unit</th><th className="px-3 py-2">Name</th><th className="px-3 py-2">Type</th><th className="px-3 py-2">Documents</th></tr></thead>
@@ -478,7 +500,7 @@ export default function CourseFromDocuments({ open, courses, onClose, onCreated 
           <span>Part of the packaging rules cannot be checked automatically ({uncheckedRules.join(" ")}). I confirm the electives follow the official packaging rules.</span></label> : null}
       </div> : null}
 
-      {files.length ? <div className="space-y-1">
+      {files.length && !flyer ? <div className="space-y-1">
         <p className="text-xs font-semibold text-foreground-600">Documents and their units</p>
         <ul className="max-h-64 space-y-1 overflow-y-auto">{files.map(f => <li key={f.name} className="flex flex-wrap items-center justify-between gap-2">
           <span className="min-w-0 flex-1 break-all">{f.name}</span>

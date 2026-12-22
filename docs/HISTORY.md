@@ -5,6 +5,11 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 
+## 2026-12-22 COURSE-FLYER (frontend)
+- Owner: "Allow system to add course with flyer by reading units so in onboarding course add functionality to add course with flyer by reading units in it" (sample: AUR40216 flyer, 4 pages, 10 units).
+- Courses › Add course › Add from course flyer (offered beside Sync and Add manually): CourseFromDocuments with `flyer`: one PDF / Word flyer, read in the browser; the first qualification code on it (AUR40216; others found, e.g. the prerequisite AUR30620 and pathway AUR50216, are offered as buttons) checked on Training.gov.au; the course is created as a Draft with every core unit and exactly the flyer's electives when they meet the packaging rules (else the existing pick fills in, or Add units opens); unit hours confirmed from nominal hours; the flyer is not filed under a unit. Checked offline: the AUR40216 flyer gives AUR40216 first and all 10 unit codes. Not run: the browser flow against Training.gov.au.
+- Rules added: COURSE-FLYER (fixedRules.ts).
+
 ## 2026-12-22 UPLOAD-ONE-BIG (8 MB academic uploads)
 - Owner: "Fix the 8 MB academic file upload timeout". Cause (hosted logs, 21 Dec 07:55, 08:11, 09:23, 09:56 UTC): 3-4 staff-onboarding requests (scan / upload) running together in one worker all ended with 546 "CPU Time exceeded"; the file was base64-encoded by building a binary string (String.fromCharCode + btoa: about 310 ms per 8.5 MB, done for the scan, the upload check and the reading) and the bulk upload sent every file at once.
 - Commit A (_shared/document-extraction openai.ts, azure.ts): base64 by the runtime's encoder (node:buffer), about 5 ms per 8.5 MB. Takes effect when staff-onboarding (and the other document readers: document-classify, portal-document-extract) are next deployed; not deployed yet.

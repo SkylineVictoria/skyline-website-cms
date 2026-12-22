@@ -228,11 +228,17 @@ select pg_temp.as_user('a8000000-0000-0000-0000-000000000001');
 select lives_ok(format($$select public.qualification_set_status('%s', 'completed')$$, pg_temp.v('q1')), 'COMPLETE every unit has a result: Completed, no reason needed');
 select is((select status || '|' || (actual_completion_date = public.course_intake_today())::text from public.intake_enrolments where id = pg_temp.v('q1')), 'completed|true', 'COMPLETE stored with its actual completion date');
 select pg_temp.as_postgres();
+set local session_replication_role = replica;
+update public.enrollment_students set details = coalesce(details, '{}'::jsonb) || '{"usi_exemption":"INTOFF"}' where id = 'e8000000-0000-0000-0000-000000000011'; -- CERT-ISSUE-USI fixture
+set local session_replication_role = origin;
 insert into public.course_completions(enrolment_id, student_id, course_id, kind, certificate_no, student_name, issued_at)
  values (pg_temp.v('q1'), 'e8000000-0000-0000-0000-000000000011', 'course-qb-test', 'certificate', 'QB-CERT-1', 'Zz Brief One', now());
 select is((select award_issued_date from public.intake_enrolments where id = pg_temp.v('q1')), (now() at time zone public.institution_tz())::date, 'AWARD issuing the certificate sets the award issued date');
 update public.course_completions set revoked_at = now(), revoked_by = 'a8000000-0000-0000-0000-000000000001', revoke_reason = 'test' where enrolment_id = pg_temp.v('q1') and kind = 'certificate';
 select is((select award_issued_date from public.intake_enrolments where id = pg_temp.v('q1')), null, 'AWARD revoking it clears the date');
+set local session_replication_role = replica;
+update public.enrollment_students set details = coalesce(details, '{}'::jsonb) - 'usi_exemption' where id = 'e8000000-0000-0000-0000-000000000011'; -- CERT-ISSUE-USI fixture
+set local session_replication_role = origin;
 
 -- ---------------------------------------------------------------- the daily start and the no-show
 select pg_temp.as_postgres();

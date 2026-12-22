@@ -1688,6 +1688,9 @@ select is(public.course_completion_dues(array[pg_temp.v('cd_e')]), '{}'::jsonb, 
 select pg_temp.as_postgres();
 select pg_temp.put('cd_ok', (select e.id::text from public.intake_enrolments e where e.student_id = 'e9100000-0000-0000-0000-000000000014'
   and (public.student_award_dues(e.student_id)->>'totalCents')::bigint = 0 limit 1));
+set local session_replication_role = replica;
+update public.enrollment_students set details = coalesce(details, '{}'::jsonb) || '{"usi_exemption":"INTOFF"}' where id = 'e9100000-0000-0000-0000-000000000014'; -- CERT-ISSUE-USI fixture
+set local session_replication_role = origin;
 select is(pg_temp.award(pg_temp.v('cd_ok'), 'statement'), 'statement', 'CERT-DUES nothing owed: the award is issued');
 -- ---------------------------------------------------------------- 13. OFFER-TUITION (owner 2026-12-14): the tuition on the offer (agency scholarship, promo code,
 -- CEO-approved override), the "Scholarships & promo codes" role, the offer send guard, and the plan following the signed offer's tuition.

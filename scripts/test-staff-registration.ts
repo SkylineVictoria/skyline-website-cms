@@ -5846,6 +5846,9 @@ test("TRANSFER-RESTRICTION-12M + USI-BEFORE-CERTIFICATE: the written agreement a
   assert.match(mig, /is no longer active after the update/, "the letter must stay active");
   assert.match(mig, /before insert on public\.intake_enrolment_documents/); assert.match(mig, /public\.student_usi_verified\(v_student\)/);
   assert.match(mig, /'INTOFF', 'INDIV'/); assert.match(mig, /\^\[2-9A-HJ-NP-Z\]\{10\}\$/);
+  const issue = read("supabase/migrations/20261223110000_certificate_issue_usi.sql");
+  assert.match(issue, /before insert on public\.course_completions/, "CERT-ISSUE-USI: issuing checks the USI too");
+  assert.doesNotMatch(issue, /student_usi_needs_verified|rule_value/, "a placement setting never switches the certificate check");
 });
 
 test("INVOICE-READ: invoice number, amount payable and due date are read from the invoice text; people picked from staff", async () => {

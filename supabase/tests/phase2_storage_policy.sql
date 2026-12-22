@@ -4,7 +4,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- Policy-only test: native Storage's API sets this transaction-local context.
 -- RLS remains enabled; real byte/API deletion is covered by native-auth-storage.
 set local storage.allow_delete_query = 'true';
-select plan(140);
+select plan(148);
 -- UPLOAD-PATHS fixture: an Admin and a unit, for the unit-content bucket (files go only through unit-content-upload).
 insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values
  ('35000000-0000-0000-0000-000000000009', 'storage.admin@example.test', now(), '{}', 'authenticated', 'authenticated');
@@ -423,6 +423,31 @@ set local role authenticated;
 set local request.jwt.claim.sub = '35000000-0000-0000-0000-0000000000c1';
 select throws_ok($$ select public.course_completion_issue('75000000-0000-0000-0000-0000000000c1', 'statement', array['ZZU1']) $$, '42501', null, 'STATEMENT-UNITS a student cannot issue');
 set local request.jwt.claim.sub = '35000000-0000-0000-0000-000000000009';
+-- CERT-ISSUE-USI (owner 2026-12-22): no certificate or statement without a verified USI, from the screen as from a file
+select is(public.course_completion_usi(array['75000000-0000-0000-0000-0000000000c1']::uuid[]), '["75000000-0000-0000-0000-0000000000c1"]'::jsonb, 'CERT-ISSUE-USI the screen is told which enrolment has no USI');
+select throws_ok($$ select pg_temp.issue('statement', array['ZZU1']) $$, '23514', 'A certificate or statement needs the student''s verified USI (Student Identifiers Act 2014 s53). Verify the USI on the student record first.', 'CERT-ISSUE-USI no USI: refused');
+reset role;
+set local session_replication_role = replica;
+update public.enrollment_students set details = '{"usi_number":"ABC"}' where id = '55000000-0000-0000-0000-0000000000c1';
+set local session_replication_role = origin;
+set local role authenticated;
+select throws_ok($$ select pg_temp.issue('statement', array['ZZU1']) $$, '23514', null, 'CERT-ISSUE-USI a malformed USI: refused');
+set local request.jwt.claim.sub = '35000000-0000-0000-0000-0000000000c1';
+select is(public.course_completion_usi(array['75000000-0000-0000-0000-0000000000c1']::uuid[]), '[]'::jsonb, 'CERT-ISSUE-USI a student gets no answer');
+set local request.jwt.claim.sub = '35000000-0000-0000-0000-000000000009';
+reset role;
+set local session_replication_role = replica;
+update public.enrollment_students set details = '{"usi_number":"ABCDEFGH23"}' where id = '55000000-0000-0000-0000-0000000000c1';
+insert into public.enrollment_applications(id, agency_id, student_id, student_name, status) values ('77000000-0000-0000-0000-0000000000c1', '15000000-0000-0000-0000-000000000001', '55000000-0000-0000-0000-0000000000c1', 'Zz Cert One', 'draft');
+set local session_replication_role = origin;
+select is(public.student_award_usi_message('55000000-0000-0000-0000-0000000000c1') is null, false, 'CERT-ISSUE-USI a Skyline application: a USI that only looks right is refused, whatever the placement setting');
+set local session_replication_role = replica;
+update public.enrollment_applications set source = 'direct enrolment' where id = '77000000-0000-0000-0000-0000000000c1';
+set local session_replication_role = origin;
+select is(public.student_award_usi_message('55000000-0000-0000-0000-0000000000c1'), null, 'CERT-ISSUE-USI a direct enrolment: a USI in the Registry format is accepted, as before');
+select ok(not has_function_privilege('authenticated', 'public.student_award_usi_message(uuid)', 'execute') and not has_function_privilege('anon', 'public.course_completion_usi(uuid[])', 'execute'), 'CERT-ISSUE-USI the inner answer is closed');
+set local role authenticated;
+select is(public.course_completion_usi(array['75000000-0000-0000-0000-0000000000c1']::uuid[]), '[]'::jsonb, 'CERT-ISSUE-USI cleared on the screen');
 select is(pg_temp.issue('statement', array['ZZU1']), 'ZZU1', 'STATEMENT-UNITS one chosen unit');
 select is(pg_temp.issue('statement'), 'ZZU1,ZZU2', 'STATEMENT-UNITS without a choice: every achieved unit, the first statement not revoked');
 select is(pg_temp.issue('statement', array['ZZU2']), 'ZZU2', 'STATEMENT-UNITS a third statement for another unit');

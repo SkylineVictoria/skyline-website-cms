@@ -33,6 +33,8 @@ export default function LmsCompletionPage() {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [dues, setDues] = useState<Record<string, Dues>>({});
+  // CERT-ISSUE-USI (owner 2026-12-22): the enrolments whose student has no verified USI; the database refuses their documents.
+  const [usiMissing, setUsiMissing] = useState<string[]>([]);
 
   // CERT-SIGNER (owner 2026-12-22: "Allow SLIT to name one time so in future they can change"): before the first certificate, SLIT names who
   // signs (name and title) once, here; it is kept on the default certificate template and changed later in Templates › Certificates.
@@ -65,9 +67,11 @@ export default function LmsCompletionPage() {
     const { data, error: e } = await supabase.rpc("course_completion_list_course", { p_course: courseId });
     if (e) { setError(e.message); return; }
     const list = (data ?? []) as Row[];
+    const ids = { p_enrolments: list.map((x) => x.enrolmentId) };
+    // rule-policy: regulatory usi-before-certificate 2026-12-22 owner (CERT-ISSUE-USI): part of the rule recorded in fixedRules.ts (Student Identifiers Act 2014 s53, https://www.legislation.gov.au/C2014A00036); no configurable value.
+    const [{ data: owed }, { data: noUsi }] = await Promise.all([supabase.rpc("course_completion_dues", ids), supabase.rpc("course_completion_usi", ids)]);
+    setDues((owed ?? {}) as Record<string, Dues>); setUsiMissing(Array.isArray(noUsi) ? noUsi as string[] : []);
     setRows(list);
-    const { data: owed } = await supabase.rpc("course_completion_dues", { p_enrolments: list.map((x) => x.enrolmentId) });
-    setDues((owed ?? {}) as Record<string, Dues>);
   }, [courseId]);
   useEffect(() => { setRows(null); void load(); }, [load]);
   useDataChanged(load);
@@ -105,7 +109,7 @@ export default function LmsCompletionPage() {
   // rule-policy: technical cert-bulk 2026-12-22 owner (CERT-BULK): part of the rule recorded in fixedRules.ts; no configurable value.
   const owedOf = (r: Row) => (dues[r.enrolmentId]?.totalCents ?? 0) > 0;
   // rule-policy: technical cert-bulk 2026-12-22 owner (CERT-BULK): who is ready for a certificate, as the single Issue button; no configurable value.
-  const ready = (rows ?? []).filter((r) => r.units.length > 0 && r.units.every((u) => u.outcome === "C") && !r.completions.some((x) => x.kind === "certificate") && r.enrolmentStatus !== "withdrawn" && !owedOf(r));
+  const ready = (rows ?? []).filter((r) => r.units.length > 0 && r.units.every((u) => u.outcome === "C") && !r.completions.some((x) => x.kind === "certificate") && r.enrolmentStatus !== "withdrawn" && !owedOf(r) && !usiMissing.includes(r.enrolmentId));
   const issueAll = async () => {
     if (!ready.length || !window.confirm(`Issue the certificate and record of results for ${ready.length} student${ready.length === 1 ? "" : "s"}?`)) return;
     setBusy("bulk"); setError(""); setMessage("");
@@ -159,7 +163,7 @@ export default function LmsCompletionPage() {
             {allTemplates.map((t) => <option key={t.id} value={t.id}>{t.name}{t.is_default ? " (default)" : ""}</option>)}</select></label>
         <button type="button" data-testid="completion-issue-all" className="rounded-lg bg-primary-600 px-3 py-2 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50" disabled={!!busy || noSigner || !ready.length} onClick={() => void issueAll()}>
           {busy === "bulk" ? "Issuing…" : `Issue certificates for everyone ready (${ready.length})`}</button>
-        <span className="text-xs text-foreground-500">Ready = every unit achieved, nothing owed, not withdrawn, no certificate yet.</span>
+        <span className="text-xs text-foreground-500">Ready = every unit achieved, USI verified, nothing owed, not withdrawn, no certificate yet.</span>
       </div> : null}
       {error ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 whitespace-pre-line">{error}</p> : null}
       {message ? <p role="status" className="rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800">{message}</p> : null}
@@ -197,17 +201,22 @@ export default function LmsCompletionPage() {
                         // rule-policy: technical cert-dues CERT-DUES (client 2026-12-14): nothing may be owed when an award is issued; no configurable value.
                         const owed = (dues[r.enrolmentId]?.totalCents ?? 0) > 0 ? dues[r.enrolmentId] : null;
                         const owedWhy = owed ? `Fees owed: ${aud(owed.totalCents)}. Clear them in Fees & payments first.` : "";
+                        // rule-policy: regulatory usi-before-certificate 2026-12-22 owner (CERT-ISSUE-USI): as the database checks (Student Identifiers Act 2014 s53, https://www.legislation.gov.au/C2014A00036); no configurable value.
+                        const noUsi = usiMissing.includes(r.enrolmentId), usiWhy = noUsi ? "The student's USI is not verified." : "";
                         return <><div className="flex flex-wrap gap-2">
                         {/* // rule-policy: technical continuous-enrolment-6-3 2026-11-29 owner (CONTINUOUS-ENROLMENT 6.3): a certificate needs every unit achieved; fixed, no configurable value. */}
-                        <button type="button" className={btn} disabled={!!busy || noSigner || !all || has("certificate") || r.enrolmentStatus === "withdrawn" || !!owed} title={!all ? "Every unit must be achieved" : owedWhy} onClick={() => void issue(r, "certificate")}>{busy === r.enrolmentId + "certificate" ? "Issuing…" : "Issue certificate"}</button>
-                        <button type="button" className={btn} disabled={!!busy || noSigner || c === 0 || r.enrolmentStatus === "withdrawn" || !!owed} title={owedWhy} onClick={() => void issue(r, "statement")}>{busy === r.enrolmentId + "statement" ? "Issuing…" : "Statement of attainment"}</button>
+                        <button type="button" className={btn} disabled={!!busy || noSigner || !all || has("certificate") || r.enrolmentStatus === "withdrawn" || !!owed || noUsi} title={!all ? "Every unit must be achieved" : owedWhy || usiWhy} onClick={() => void issue(r, "certificate")}>{busy === r.enrolmentId + "certificate" ? "Issuing…" : "Issue certificate"}</button>
+                        <button type="button" className={btn} disabled={!!busy || noSigner || c === 0 || r.enrolmentStatus === "withdrawn" || !!owed || noUsi} title={owedWhy || usiWhy} onClick={() => void issue(r, "statement")}>{busy === r.enrolmentId + "statement" ? "Issuing…" : "Statement of attainment"}</button>
                       </div>
                       {owed ? <div className="mt-1 max-w-xs text-xs text-amber-800" data-testid="completion-dues">
                         <p className="font-semibold">Fees owed {aud(owed.totalCents)}: no certificate or statement until they are cleared.</p>
                         <ul className="list-disc pl-4">{owed.items.slice(0, 5).map((x, k) => <li key={k}>{x.label} {aud(x.amountCents)}{x.dueDate ? ` due ${new Date(`${x.dueDate}T00:00:00`).toLocaleDateString("en-AU")}` : ""}</li>)}
                           {owed.items.length > 5 ? <li>and {owed.items.length - 5} more</li> : null}</ul>
                         <Link to={`/admin/students/${r.studentId}?tab=payments`} className="font-semibold text-primary-700 hover:underline">Open Fees &amp; payments</Link>
-                      </div> : null}</>;
+                      </div> : null}
+                      {/* // rule-policy: regulatory usi-before-certificate 2026-12-22 owner (CERT-ISSUE-USI): part of the rule recorded in fixedRules.ts (Student Identifiers Act 2014 s53, https://www.legislation.gov.au/C2014A00036); no configurable value. */}
+                      {noUsi && c > 0 && r.enrolmentStatus !== "withdrawn" ? <p className="mt-1 max-w-xs text-xs text-amber-800" data-testid="completion-usi"><span className="font-semibold">USI not verified: no certificate or statement until it is.</span>{" "}
+                        <Link to={`/admin/students/${r.studentId}`} className="font-semibold text-primary-700 hover:underline">Open the student</Link></p> : null}</>;
                       })()}</td>
                     </tr>
                   );

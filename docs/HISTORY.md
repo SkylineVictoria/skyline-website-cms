@@ -4,6 +4,12 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-22 CERT-ISSUE-USI (migration 20261223110000 applied on hosted after a rolled-back probe + frontend)
+- Owner: "yes, build the USI check fix". Issue certificates did not check the USI (only a file added to a Qualification did; the STATEMENT-UNITS migration comment "the USI is checked as before" was wrong). Both now use student_award_usi_message.
+- The check no longer follows the placement setting lms.placement_needs_verified_usi (No on hosted), which had let a Skyline-application student through with any well-formed USI.
+- Screen: the buttons are grey with "USI not verified" and a link to the student; such students are left out of "everyone ready".
+- Rule changed: "No certificate or statement without the student's verified USI" (ref CERT-ISSUE-USI). Tests: 8 cases in phase2_storage_policy.sql; fixtures of qualification_brief and student_payments hold an exemption.
+
 ## 2026-12-22 PUBLIC-FUNCTION-HARDENING (migration 20261223100000 applied on hosted after a rolled-back probe; new function booking-guest; frontend)
 - Owner (PRISMS-SECURITY message 3 item 4): "The 6 weaker functions, approved as proposed."
 - certificate_verify: by number (with the family name) answers only valid / revoked, the number and the issuer; the name and qualification need the 12-character code.
@@ -434,7 +440,6 @@ FLYER-PHOTOS-COMMONS (staff-registration 184 pass). No migration, no function. H
 - Tests: hosted rolled-back probe passed (locked details, bad postcode, used email or mobile, another user, a non-photo and a partial topic list refused; student and staff saves logged; signing works), form driven in a browser with a simulated camera (phone) and without one (laptop); test:induction-session +3; qualification_brief +6 written, NOT RUN (no Docker here, and a fresh lab stops at 20261217100000).
 - Rules added: INDUCTION-INTERACTIVE (3, fixedRules.ts).
 
-
 ## 2026-12-22 SIGN-BUTTON-AWAITING (frontend)
 - Owner: a student who got the "complete your signing" email (SLIT-2026-0374) found no Sign button. Cause: the application page took Draft – Awaiting Student Signature (AWAITING-STUDENT-SIGNATURE-STATUS, 21 Dec) for signed, so the form was read-only and the cards' "Next: sign" never showed; nobody could sign since. The database side was right (editable status, submit move, finalize accept it).
 - Fix: one rule for who may edit / sign the page (src/lib/studentSigning.ts applicationLock, isUnsignedStatus in applicationStatuses.ts); the application PDF no longer prints an old signature as current on such an application (applicationPdf.ts signedNow).
@@ -443,7 +448,6 @@ FLYER-PHOTOS-COMMONS (staff-registration 184 pass). No migration, no function. H
 - Expired visa / English test date: not a blocker (warning labels only; no form, submit or database check reads those dates).
 - Tests: test:portal-application-access (SIGN-BUTTON-AWAITING, 86/86); e2e regression.spec "SIGN-BUTTON-AWAITING" added, NOT RUN (a fresh lab stops at 20261217100000_move_fast_off_releases: batch_off_when_empty md5 guard; CI "AVETMISS compliance" fails the same on main).
 - rules-register: AWAITING-STUDENT-SIGNATURE-STATUS (the page now follows it: an unsigned draft the student signs)
-
 
 ## 2026-12-22 COURSE-FLYER-MAKE (frontend)
 - Owner: "After onboarding course allow system to create flyer with preview and download make look wow not attached plz with dynamic content".

@@ -5,6 +5,15 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 
+## 2026-12-22 PRIVACY-REGISTERS + PRIVACY-POLICY + FORM-DESTINATION (branch claude/affectionate-darwin-3avoo8; NOT RELEASED: migration 20261223000000 not applied, nothing pushed to main)
+- Owner: "Check all compliance need for any crm in aus". The RTO / ESOS side was already covered; the general laws (Privacy Act, data breaches, Spam Act) were not.
+- FORM-DESTINATION: /forms/:id and /become-an-agent posted visitors' answers to readdy.ai (outside service, not in ARCHITECTURE's list) and dropped attached files. A form now sends only to its approved address, else it shows SLIT's email and phone; agents download F04 and email it to SLIT. The agent form text no longer names marketing@iti.edu.au.
+- PRIVACY-POLICY: forms asked people to agree to a privacy policy that did not exist. New /privacy-policy (src/data/privacyPolicy.ts; a CMS page with that address replaces it), linked from the footer, Forms & Policies and the sign-up forms; includes overseas services and the automated-decision disclosure (APP 1.7, since 10 Dec 2026). Text needs SLIT's review.
+- PRIVACY-REGISTERS: migration 20261223000000 (compliance_cases kinds data_breach and privacy_request, 30 days, OAIC date / reasons required; Student Visa page 6 -> 12 months transfer restriction). Six new Compliance check items. Release order: migration first, then frontend; renumber if hosted has passed the version.
+- Open for the owner: 13 policy links on the live site open "under maintenance"; data held by Readdy; OpenAI reads passports in the USA; no unsubscribe / STOP handling (service messages only).
+- Migration tested on a local PostgreSQL 16 with stub tables only; lab replay, SQL suites and hosted probe NOT RUN.
+- rules-register: PRIVACY-REGISTERS, PRIVACY-POLICY, FORM-DESTINATION
+
 ## 2026-12-22 SHAREPOINT-BACKUP-SECRET (owner: show the backup secret's expiry, email admins 30 and 7 days before)
 - Migration 20261222270000_document_backup_secret: secret_expires_on / secret_alert_level on document_backup_settings; document_backup_configure takes secretExpiresOn (admin, reason, today .. 2 years ahead); document_backup_secret_alert() at the start of the tick (also while the backup is off) emails active Admins once at 30 days or fewer and once at 7 or fewer; a new date starts again. Settings › Backups shows the date and days left (Save date).
 - document-backup v4: isolation_check reports Skyline_ERP as blocked / sees the site only / can read files, with both apps' Microsoft Graph permission names.

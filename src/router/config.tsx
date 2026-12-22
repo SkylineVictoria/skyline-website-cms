@@ -104,6 +104,7 @@ import SigningPage from "@/pages/SigningPage";
 import PayLinkPage from "@/pages/pay/PayLinkPage";
 import GuardianSignPage from "@/pages/guardian-sign/page";
 import TextInvitePage from "@/pages/TextInvitePage";
+import PrivacyPolicyPage from "@/pages/privacy/page";
 import QiSurveyPage from "@/pages/survey/QiSurveyPage";
 import { LegacyCandidateRedirect, LegacyEmployeeRedirect, LegacyStaffDetailRedirect } from "@/pages/admin/staffRoutes";
 import CandidatesPage, { CandidateDetailPage } from "@/pages/admin/CandidatesPage";
@@ -154,6 +155,8 @@ const routes: RouteObject[] = [
       { path: "student-visa", element: <ContentPageRoute data={contentPages["student-visa"]} /> },
       { path: "oshc", element: <ContentPageRoute data={contentPages.oshc} /> },
       { path: "forms-policies", element: <FormsPoliciesPage /> },
+      // rule-policy: technical privacy-policy 2026-12-22 owner (PRIVACY-POLICY): link to or display of the privacy policy; no configurable value.
+      { path: "privacy-policy", element: <PrivacyPolicyPage /> },
       { path: "forms/:id", element: <CmsFormPage /> },
       { path: "agents", element: <AgentsPage /> },
       { path: "become-an-agent", element: <BecomeAnAgentPage /> },

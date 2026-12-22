@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import FormFieldControl from "@/components/feature/FormFieldControl";
 import PageHero from "@/components/feature/PageHero";
 import Seo from "@/components/feature/Seo";
+import { PRIVACY_PATH } from "@/data/privacyPolicy";
 import { breadcrumbSchema } from "@/data/seo";
 import { usePublicSite } from "@/hooks/publicSiteContext";
 
@@ -10,14 +11,15 @@ import { usePublicSite } from "@/hooks/publicSiteContext";
  * Public renderer for CMS-authored forms (cms_forms + cms_form_fields).
  * A form is reachable at /forms/:id exactly when it is Published in Supabase;
  * it renders with the SAME field-type rules as the CMS preview.
+ * FORM-DESTINATION: answers go only to the address an Admin approved on the form (never to a built-in outside service); without one the
+ * page gives SLIT's email and phone instead of asking for details it cannot deliver.
  */
-const SUBMIT_ADDR = "https://readdy.ai/api/form/db6vsjecdv04m4p4ge4g";
 
 export default function CmsFormPage() {
   const { id } = useParams();
   const { data } = usePublicSite();
   const form = data.forms.find((item) => item.id === id);
-  const submitUrl = data.tenantSite ? (form?.submissionApproved ? form.submitUrl : undefined) : SUBMIT_ADDR;
+  const submitUrl = form?.submissionApproved ? form.submitUrl : undefined;
 
   const [status, setStatus] = useState<"idle" | "submitting" | "success" | "error">("idle");
   const [message, setMessage] = useState("");
@@ -143,7 +145,14 @@ export default function CmsFormPage() {
               <p className="mt-3 whitespace-pre-line text-sm leading-relaxed text-foreground-600">{form.description}</p>
             ) : null}
 
-            <form id={formDomId} data-readdy-form onSubmit={handleSubmit} className="mt-6 space-y-5">
+            {!submitUrl ? (
+              // rule-policy: technical form-destination 2026-12-22 owner (FORM-DESTINATION): form answers go only to an approved address; no configurable value.
+              <p role="status" data-testid="form-not-online" className="mt-5 rounded-md border border-accent-200 bg-accent-50 px-4 py-3 text-sm text-accent-900">
+                This form can&apos;t be sent online at the moment. Please email{" "}
+                <a href={data.settings.emailHref} className="font-semibold underline">{data.settings.email}</a> or call{" "}
+                <a href={data.settings.phoneHref} className="font-semibold underline">{data.settings.phone}</a>.
+              </p>
+            ) : <form id={formDomId} onSubmit={handleSubmit} className="mt-6 space-y-5">
               <div className="field-antispam-website" aria-hidden="true">
                 <label htmlFor={`${formDomId}-website_alt`}>Website</label>
                 <input
@@ -180,6 +189,8 @@ export default function CmsFormPage() {
                 </div>
               )}
 
+              {/* // rule-policy: technical form-destination 2026-12-22 owner (FORM-DESTINATION): form answers go only to an approved address; no configurable value. */}
+              {data.tenantSite ? null : <p className="text-xs text-foreground-600">We use your details to answer you. See our <Link to={PRIVACY_PATH} className="font-medium text-primary-700 underline">Privacy Policy</Link>.</p>}
               <div>
                 <button
                   type="submit"
@@ -190,7 +201,7 @@ export default function CmsFormPage() {
                   <i className="ri-arrow-right-line" aria-hidden="true" />
                 </button>
               </div>
-            </form>
+            </form>}
 
             {status === "success" ? (
               <p className="mt-5 rounded-md border border-accent-200 bg-accent-50 px-4 py-3 text-sm text-accent-900" role="status">

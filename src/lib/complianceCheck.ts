@@ -22,7 +22,9 @@ export interface ComplianceFacts {
   avetmissProblems: number | null;         // this year's AVETMISS problems
   deleteSwitchOn: boolean | null;          // testing.allow_delete_students_courses
   // rule-policy: technical compliance-registers 2026-12-22 owner (COMPLIANCE-REGISTERS): open register cases past their due date, per kind; no configurable value.
-  casesOverdue: Record<"complaint" | "appeal" | "transfer_release" | "intervention" | "provider_notice", number>;
+  casesOverdue: Record<"complaint" | "appeal" | "transfer_release" | "intervention" | "provider_notice" | "data_breach" | "privacy_request", number>;
+  ownPrivacyPolicy: boolean | null;        // SLIT published its own /privacy-policy page (null: could not be read)
+  policiesMissing: number | null;          // published policies whose link opens the "under maintenance" page
   qiSurveys: number;                       // QI survey links created for this year
 }
 
@@ -88,6 +90,25 @@ export function complianceItems(f: ComplianceFacts): ComplianceItem[] {
       state: f.qiSurveys ? "ok" : "watch", detail: f.qiSurveys ? `${plural(f.qiSurveys, "survey link")} for ${f.year}` : `No survey links for ${f.year} yet: create them in the QI answers`, go: "/admin/lms/annual-reporting", goLabel: "Annual reporting › QI" },
     { id: "avetmiss-81", area: "Reporting", rule: "AVETMISS release 8.1 for training from 1 January 2027", source: "NCVER AVETMISS 8.1",
       state: "todo", detail: "Builder is still release 8.0; to be finished before the first 2027 export", go: "/admin/lms/avetmiss-reports", goLabel: "AVETMISS reports" },
+    // PRIVACY-REGISTERS + PRIVACY-POLICY: the general laws every Australian CRM is under (Privacy Act 1988, Spam Act 2003).
+    // rule-policy: regulatory privacy-policy 2026-12-22 owner (PRIVACY-POLICY): the privacy policy, its automated-decision disclosure and overseas services; source https://www.oaic.gov.au/privacy/australian-privacy-principles; no configurable value.
+    { id: "privacy-policy", area: "Privacy", rule: "A current privacy policy is on the website, including decisions made with the help of computer programs (since 10 December 2026)", source: "Privacy Act 1988, APP 1",
+      state: f.ownPrivacyPolicy ? "ok" : "watch", detail: f.ownPrivacyPolicy === null ? "Could not be checked" : f.ownPrivacyPolicy ? "SLIT's own policy is published at /privacy-policy" : "The built-in policy is shown at /privacy-policy. Have it reviewed, then publish the approved text as a page with that address", go: "/admin/pages", goLabel: "Pages" },
+    // rule-policy: regulatory privacy-registers 2026-12-22 owner (PRIVACY-REGISTERS): suspected breaches assessed in 30 days; source https://www.oaic.gov.au/privacy/notifiable-data-breaches; no configurable value.
+    { id: "data-breach", area: "Privacy", rule: "A suspected data breach is assessed within 30 days; a serious one is reported to the OAIC and the people affected", source: "Privacy Act 1988, Part IIIC",
+      state: f.casesOverdue.data_breach ? "fix" : "ok", detail: f.casesOverdue.data_breach ? `${plural(f.casesOverdue.data_breach, "suspected breach", "suspected breaches")} past 30 days` : "No recorded breach is past its 30 days", go: R, goLabel: "Data breaches" },
+    // rule-policy: regulatory privacy-registers 2026-12-22 owner (PRIVACY-REGISTERS): access and correction requests answered in 30 days; source https://www.oaic.gov.au/privacy/australian-privacy-principles; no configurable value.
+    { id: "privacy-requests", area: "Privacy", rule: "A request to see or correct personal information is answered within 30 days", source: "Privacy Act 1988, APP 12 and 13",
+      state: f.casesOverdue.privacy_request ? "fix" : "ok", detail: f.casesOverdue.privacy_request ? `${plural(f.casesOverdue.privacy_request, "privacy request")} past 30 days` : "No recorded request is past its 30 days", go: R, goLabel: "Privacy requests" },
+    // rule-policy: regulatory privacy-policy 2026-12-22 owner (PRIVACY-POLICY): overseas services; source https://www.oaic.gov.au/privacy/australian-privacy-principles; no configurable value.
+    { id: "overseas", area: "Privacy", rule: "Personal information sent overseas is protected and listed in the privacy policy", source: "Privacy Act 1988, APP 8",
+      state: "watch", detail: "Passports and visas may be read by OpenAI in the United States. Keep a signed data agreement with each overseas service, or move document reading to Azure in Australia", go: "/admin/integrations", goLabel: "Integrations" },
+    // rule-policy: regulatory privacy-policy 2026-12-22 owner (PRIVACY-POLICY): marketing needs consent and an unsubscribe; source https://www.acma.gov.au/avoid-sending-spam; no configurable value.
+    { id: "spam", area: "Messages", rule: "Marketing email and texts need consent, SLIT's name and a working unsubscribe", source: "Spam Act 2003",
+      state: "watch", detail: "Skyline has no unsubscribe link and does not read STOP replies, so use it for service messages only, never promotions", go: "/admin/communication", goLabel: "Communication Hub" },
+    // rule-policy: regulatory privacy-policy 2026-12-22 owner (PRIVACY-POLICY): policies students must be able to read; source https://www.education.gov.au/esos-framework; no configurable value.
+    { id: "policies", area: "Students", rule: "Refund, complaints, transfer, deferral and other policies can be read before enrolling", source: "National Code Std 2, 3, 7, 9 and 10; Outcome Standards 2025",
+      state: f.policiesMissing === null ? "watch" : f.policiesMissing ? "fix" : "ok", detail: f.policiesMissing === null ? "Could not be checked" : f.policiesMissing ? `${plural(f.policiesMissing, "policy", "policies")} on the website open an "under maintenance" page: upload the real documents` : "Every published policy has a document", go: "/admin/documents", goLabel: "Documents" },
   ];
   return items;
 }

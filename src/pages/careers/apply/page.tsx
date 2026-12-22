@@ -174,7 +174,8 @@ export default function CareerApplyPage() {
           </div>
           <label className="flex cursor-pointer items-start gap-2.5 text-sm text-foreground-700">
             <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} className="mt-0.5 h-4 w-4 rounded border-background-400" data-testid="job-apply-agree" />
-            <span>I agree to the <Link to="/forms-policies" target="_blank" rel="noopener" className="font-medium text-primary-700 hover:underline">terms</Link> and <Link to="/forms-policies" target="_blank" rel="noopener" className="font-medium text-primary-700 hover:underline">privacy policy</Link>.</span>
+            {/* // rule-policy: technical privacy-policy 2026-12-22 owner (PRIVACY-POLICY): link to or display of the privacy policy; no configurable value. */}
+            <span>I agree to the <Link to="/forms-policies" target="_blank" rel="noopener" className="font-medium text-primary-700 hover:underline">terms</Link> and <Link to="/privacy-policy" target="_blank" rel="noopener" className="font-medium text-primary-700 hover:underline">privacy policy</Link>.</span>
           </label>
           {problem(errors.agreed)}
           <StaffCaptcha onToken={setCaptchaToken} resetKey={captchaReset} />

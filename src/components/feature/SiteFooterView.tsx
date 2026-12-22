@@ -11,6 +11,8 @@ export interface FooterViewModel {
   logoAlt: string;
   social: { label: string; href: string; icon: string }[];
   legal: string;
+  /** The privacy policy page (PRIVACY-POLICY); left out on another institution's site. */
+  privacyTo?: string;
   contact: { address: string; phone: string; phoneHref: string; email: string; emailHref: string };
 }
 
@@ -95,6 +97,8 @@ export default function SiteFooterView({ model, preview = false }: { model: Foot
         <div className="border-t border-background-50/10">
           <div className="site-container flex flex-col items-center justify-center gap-2 py-5 md:flex-row">
             <p className="text-xs text-background-300">{footer.copyright}</p>
+            {/* // rule-policy: technical privacy-policy 2026-12-22 owner (PRIVACY-POLICY): link to or display of the privacy policy; no configurable value. */}
+            {model.privacyTo ? anchor(model.privacyTo, "Privacy Policy", "text-xs text-background-300 underline underline-offset-2 hover:text-primary-300") : null}
           </div>
         </div>
       </div>

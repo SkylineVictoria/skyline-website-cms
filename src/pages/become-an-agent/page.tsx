@@ -1,11 +1,14 @@
-import ApplicationForm from "@/components/feature/ApplicationForm";
+import { Link } from "react-router-dom";
 import PageHero from "@/components/feature/PageHero";
 import Seo from "@/components/feature/Seo";
-import { agentSections } from "@/data/applicationForms";
+import { PRIVACY_PATH } from "@/data/privacyPolicy";
 import { breadcrumbSchema } from "@/data/seo";
+import { usePublicSite } from "@/hooks/publicSiteContext";
 
 const ethicsUrl =
   "https://internationaleducation.gov.au/News/Latest-News/Documents/Australian%20International%20Education%20and%20Training%20-%20Agent%20Code%20of%20Ethics.pdf";
+
+const AGENT_FORM = "https://slit.edu.au/wp-content/uploads/2024/11/F04_AGENT-APPLICATION-FORM.pdf";
 
 const declaration = [
   "I am interested in representing INDOPACIFIC GLOBAL PTY LTD T/A SKYLINE INSTITUTE OF TECHNOLOGY (SLIT) as an education agent and I agree to do so in an honest and professional manner. I agree to:",
@@ -17,6 +20,7 @@ const declaration = [
 ];
 
 export default function BecomeAnAgentPage() {
+  const { data: { settings } } = usePublicSite();
   return (
     <>
       <Seo
@@ -36,7 +40,7 @@ export default function BecomeAnAgentPage() {
           <div className="lg:col-span-4">
             <h2 className="font-heading text-xl font-bold text-ink md:text-2xl">AGENT APPLICATION FORM</h2>
             <p className="mt-4 text-base leading-relaxed text-foreground-700">
-              Complete the agent application form and our partnerships team will be in touch.
+              Send us the completed agent application form and our partnerships team will be in touch.
             </p>
 
             <div className="mt-8 rounded-sm border border-background-200 bg-background-50 p-6">
@@ -62,27 +66,25 @@ export default function BecomeAnAgentPage() {
           </div>
 
           <div className="lg:col-span-8">
-            <ApplicationForm
-              formId="skyline-agent-form"
-              submitAddr="https://readdy.ai/api/form/db31t96oc082o2i1kl90"
-              title="AGENT APPLICATION FORM"
-              sections={agentSections}
-              submitLabel="Submit"
-              beforeSubmit={
-                <p className="text-xs leading-relaxed text-foreground-600">
-                  By submitting this application you confirm you have read and understood the
-                  <a
-                    href={ethicsUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="ml-1 font-semibold text-primary-600 underline underline-offset-2 hover:text-primary-700"
-                  >
-                    Australian International Education & Training Agent Code of Ethics (PDF)
-                  </a>
-                  .
-                </p>
-              }
-            />
+            {/* FORM-DESTINATION: the application goes to SLIT's own mailbox, never to an outside form service. */}
+            <div className="rounded-card border border-background-200 bg-background-50 p-6 md:p-8" data-testid="agent-apply">
+              <h2 className="font-heading text-xl font-semibold text-ink md:text-2xl">How to apply</h2>
+              <ol className="mt-4 list-decimal space-y-3 pl-5 text-base leading-relaxed text-foreground-700">
+                <li>Download the Agent Application Form and complete every section.</li>
+                <li>Attach your business registration, and your organisational chart and business profile if you have them.</li>
+                <li>Email everything to <a href={settings.emailHref} className="font-semibold text-primary-700 underline">{settings.email}</a>. SLIT will check your application and contact you.</li>
+              </ol>
+              <div className="mt-6 flex flex-wrap gap-3">
+                <a href={AGENT_FORM} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 rounded-md bg-primary-500 px-5 py-2.5 text-sm font-semibold text-background-50 hover:bg-primary-600">
+                  <i className="ri-download-2-line" aria-hidden="true" />Agent Application Form (PDF)
+                </a>
+                <a href={`${settings.emailHref}?subject=Agent%20application`} className="inline-flex items-center gap-2 rounded-md border border-primary-300 bg-primary-50 px-5 py-2.5 text-sm font-semibold text-primary-700">
+                  <i className="ri-mail-line" aria-hidden="true" />Email your application
+                </a>
+              </div>
+              {/* // rule-policy: technical form-destination 2026-12-22 owner (FORM-DESTINATION): form answers go only to an approved address; no configurable value. */}
+              <p className="mt-5 text-xs text-foreground-600">Applying confirms you have read the Agent Code of Ethics. We use your details to assess your application: see our <Link to={PRIVACY_PATH} className="font-medium text-primary-700 underline">Privacy Policy</Link>.</p>
+            </div>
           </div>
         </div>
       </section>

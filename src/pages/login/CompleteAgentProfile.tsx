@@ -93,7 +93,8 @@ export default function CompleteAgentProfile({ user, onDone }: { user: User; onD
         {errors.form ? <div className="rounded-md border border-primary-200 bg-primary-50 px-3 py-2.5 text-label text-primary-900" role="alert">{errors.form}</div> : null}
         <Button type="submit" className="w-full" disabled={busy}>{busy ? "Submitting…" : "Submit application"}</Button>
         <p className="text-center text-xs text-foreground-500">
-          By submitting you agree to the <a href="/forms-policies" target="_blank" rel="noopener" className="font-medium text-primary-700 hover:underline">terms</a> and <a href="/forms-policies" target="_blank" rel="noopener" className="font-medium text-primary-700 hover:underline">privacy policy</a>.
+          {/* // rule-policy: technical privacy-policy 2026-12-22 owner (PRIVACY-POLICY): link to or display of the privacy policy; no configurable value. */}
+          By submitting you agree to the <a href="/forms-policies" target="_blank" rel="noopener" className="font-medium text-primary-700 hover:underline">terms</a> and <a href="/privacy-policy" target="_blank" rel="noopener" className="font-medium text-primary-700 hover:underline">privacy policy</a>.
         </p>
       </div>
       <ContactConflictPopup message={conflict} onClose={() => setConflict("")} />

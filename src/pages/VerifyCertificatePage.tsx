@@ -11,6 +11,8 @@ import CheckPdf from "@/components/certificates/CheckPdf";
 import VerifyResultCard from "@/components/certificates/VerifyResultCard";
 import type { VerifyResult } from "@/lib/certificateShare";
 
+type Way = "code" | "number" | "file";
+const WAYS: [Way, string][] = [["code", "Code"], ["number", "Number"], ["file", "PDF or badge"]];
 const INPUT = "w-full rounded-md border border-gray-300 px-3 py-2 text-sm";
 
 export default function VerifyCertificatePage() {
@@ -21,6 +23,7 @@ export default function VerifyCertificatePage() {
   const [family, setFamily] = useState("");
   const [result, setResult] = useState<VerifyResult | null | undefined>(undefined);
   const [busy, setBusy] = useState(false);
+  const [way, setWay] = useState<Way>("code");
 
   const check = async (args: { p_code?: string; p_number?: string; p_family_name?: string }) => {
     setBusy(true);
@@ -32,25 +35,29 @@ export default function VerifyCertificatePage() {
   return <main className="min-h-screen bg-gray-50 px-4 py-10">
     <div className="mx-auto max-w-xl space-y-5">
       <header><h1 className="text-2xl font-bold text-gray-900">Check a certificate</h1>
-        <p className="mt-1 text-sm text-gray-600">Check a Certificate or Statement of Attainment issued by Skyline Institute of Technology. Enter the verification code printed on it, scan its QR code, or check the PDF itself.</p></header>
-      <form className="space-y-2 rounded-xl border border-gray-200 bg-white p-4" onSubmit={(e) => { e.preventDefault(); if (code.trim()) navigate(`/verify/${encodeURIComponent(code.trim().toUpperCase())}`); }}>
-        <label className="block text-sm font-semibold text-gray-800" htmlFor="vcode">Verification code</label>
-        <div className="flex gap-2"><input id="vcode" className={INPUT} placeholder="e.g. ABCD-EFGH-JKLM" value={code} onChange={(e) => setCode(e.target.value)} />
-          <button type="submit" disabled={busy || !code.trim()} className="rounded-md bg-gray-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">Check</button></div>
-      </form>
-      <form className="space-y-2 rounded-xl border border-gray-200 bg-white p-4" onSubmit={(e) => { e.preventDefault(); void check({ p_number: number, p_family_name: family }); }}>
-        <p className="text-sm font-semibold text-gray-800">Or by certificate number</p>
-        <div className="grid gap-2 sm:grid-cols-2">
-          <input aria-label="Certificate number" className={INPUT} placeholder="Certificate number" value={number} onChange={(e) => setNumber(e.target.value)} />
-          <input aria-label="Holder's family name" className={INPUT} placeholder="Holder's family name" value={family} onChange={(e) => setFamily(e.target.value)} /></div>
-        <button type="submit" disabled={busy || !number.trim() || family.trim().length < 2} className="rounded-md border border-gray-900 px-4 py-2 text-sm font-semibold text-gray-900 disabled:opacity-50">Check</button>
-      </form>
-      {busy ? <p className="text-sm text-gray-500">Checking…</p> : result === null ? (
-        <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800" data-testid="verify-not-found">No document matches these details. Check the code or number and try again, or contact the issuer.</p>
-      ) : result ? (
-        <VerifyResultCard result={result} />
-      ) : null}
-      <CheckPdf />
+        <p className="mt-1 text-sm text-gray-600">Is a Skyline certificate genuine? Choose what you have.</p></header>
+      {/* CERT-CALM (owner 2026-12-22: "no jumps on screens, no clutter"): one way at a time, in a box that keeps its height; the answer comes below it. */}
+      <div role="group" aria-label="What do you have?" className="grid grid-cols-3 gap-1 rounded-lg bg-gray-200 p-1">{WAYS.map(([w, label]) => <button key={w} type="button" aria-pressed={way === w} data-testid={`verify-by-${w}`}
+        onClick={() => { setWay(w); setResult(undefined); }} className={`rounded-md px-2 py-2 text-sm font-semibold ${way === w ? "bg-white text-gray-900 shadow-sm" : "text-gray-700 hover:text-gray-900"}`}>{label}</button>)}</div>
+      {way === "file" ? <CheckPdf /> : <form className="flex min-h-[11.5rem] flex-col gap-3 rounded-xl border border-gray-200 bg-white p-5" onSubmit={(e) => {
+        e.preventDefault();
+        if (way === "number") { void check({ p_number: number, p_family_name: family }); return; }
+        const wanted = code.trim().toUpperCase();
+        if (wanted === routeCode) void check({ p_code: wanted }); else if (wanted) navigate(`/verify/${encodeURIComponent(wanted)}`);
+      }}>
+        {way === "code" ? <><label className="block text-sm font-semibold text-gray-800" htmlFor="vcode">Verification code</label>
+          <input id="vcode" className={INPUT} placeholder="e.g. ABCD-EFGH-JKLM" value={code} onChange={(e) => setCode(e.target.value)} />
+          <p className="text-xs text-gray-600">Printed on the document, next to the QR code.</p></>
+          : <><p className="text-sm font-semibold text-gray-800">Certificate number and family name</p>
+            <div className="grid grid-cols-2 gap-2">
+              <input aria-label="Certificate number" className={INPUT} placeholder="Certificate number" value={number} onChange={(e) => setNumber(e.target.value)} />
+              <input aria-label="Holder's family name" className={INPUT} placeholder="Family name" value={family} onChange={(e) => setFamily(e.target.value)} /></div>
+            <p className="text-xs text-gray-600">Both are printed on the document.</p></>}
+        <button type="submit" disabled={busy || (way === "code" ? !code.trim() : !number.trim() || family.trim().length < 2)} className="mt-auto w-full rounded-md bg-gray-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{busy ? "Checking…" : "Check"}</button>
+      </form>}
+      {way === "file" ? null : result === null ? (
+        <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800" data-testid="verify-not-found">No document matches these details. Check them and try again, or contact Skyline.</p>
+      ) : result ? <VerifyResultCard result={result} /> : null}
     </div>
   </main>;
 }

@@ -5,6 +5,14 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 
+## 2026-12-22 CERT-CALM (frontend; released on the owner's approval)
+- Owner: "No jumps on screens plz and no clutter design plz".
+- Every screen: the scrollbar keeps its place (`scrollbar-gutter: stable`), so opening a drawer no longer shifts the page sideways.
+- Every drawer starts at the top edge (screens that space their contents pushed it down by 24 px).
+- Certificates: a PDF opens straight in a drawer and loads there (components/certificates/PdfDrawer.tsx), messages float (Toast), the badge drawer keeps its places while the badge is made.
+- My certificates: View and Share per row; Download and Digital badge are in the opened document; ended links are folded. /verify: one box with Code, Number, PDF or badge. Shorter texts.
+- rules-register: none display only, no rule changed.
+
 ## 2026-12-23 GOVERNANCE-REGISTERS (migration 20261223050000 + frontend)
 - Owner: "Find more compliance gaps and implement them". Outcome Standards for NVR RTOs 2025 (F2025L00354) Quality Area 4 had no registers:
   - public.governance_items, kinds risk (Standard 4.3(2)(a): affects, likelihood x consequence 1-5, controls, owner, review date; Review moves it on), conflict_of_interest (4.3(2)(c): person, nothing to declare or how the conflict is managed) and improvement (4.4: source, action, due date; closed only with its result). Items are closed, never deleted; admins only.

@@ -41,7 +41,8 @@ export default function Drawer({ title, onClose, children, actions, width = "wid
     window.addEventListener("keydown", key);
     return () => { openDrawers.splice(openDrawers.indexOf(me), 1); window.cancelAnimationFrame(frame); document.body.style.overflow = overflow; releasePull(); window.removeEventListener("keydown", key); };
   }, []);
-  return <div className={`fixed inset-0 ${layer}`} data-testid={`${testId}-layer`}>
+  // !m-0: a screen that spaces its children (space-y-*) must not push the drawer down
+  return <div className={`fixed inset-0 !m-0 ${layer}`} data-testid={`${testId}-layer`}>
     {/* // rule-policy: technical drawer-close-fix 2026-12-07 owner (DRAWER-CLOSE-FIX): close with no arguments, a click event is not a message for the screen; no configurable value. */}
     <div aria-hidden="true" onClick={() => onClose()} className={`absolute inset-0 bg-foreground-950/55 backdrop-blur-[3px] transition-opacity duration-200 ${shown ? "opacity-100" : "opacity-0"}`} />
     <section role="dialog" aria-modal="true" aria-label={typeof title === "string" ? title : undefined} data-drawer data-testid={testId}

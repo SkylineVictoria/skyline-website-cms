@@ -205,6 +205,9 @@
 
 @layer base {
   html {
+    /* CERT-CALM (owner 2026-12-22: "no jumps on screens"): the scrollbar keeps its place, so nothing shifts sideways when a drawer opens
+       (it stops the page behind from scrolling) or between a short and a long page. */
+    scrollbar-gutter: stable;
     scroll-behavior: smooth;
     -webkit-text-size-adjust: 100%;
   }

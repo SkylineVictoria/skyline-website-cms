@@ -2,13 +2,14 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import LoadingState from "@/components/ui/LoadingState";
-import Drawer from "@/components/ui/Drawer";
-import PdfPages from "@/components/signing/PdfPages";
+import Toast from "@/components/shared/application-form/Toast";
+import { useToast } from "@/components/shared/application-form/useToast";
 import CheckPdf from "@/components/certificates/CheckPdf";
+import PdfDrawer from "@/components/certificates/PdfDrawer";
 import ShareStatePill from "@/components/certificates/ShareStatePill";
 import { useDataChanged } from "@/lib/liveData";
 import { supabase } from "@/pages/admin/lib/supabase";
-import { documentPdfBlob, downloadDocument } from "@/lib/certificateIssue";
+import { documentPdfBlob, fileNameOf } from "@/lib/certificateIssue";
 import { emailNote, kindName, shareDay, staffShares, stopShare, type CertificateShare } from "@/lib/certificateShare";
 import type { Completion } from "@/pages/CertificatePage";
 
@@ -37,26 +38,16 @@ export function IssuedCertificatesPage() {
   const [error, setError] = useState("");
   const [q, setQ] = useState("");
   const [show, setShow] = useState("all");
-  const [busy, setBusy] = useState("");
-  const [open, setOpen] = useState<{ c: Completion; url: string } | null>(null);
+  const [open, setOpen] = useState<Issued | null>(null);
   const load = useCallback(async () => {
     const { data, error: e } = await supabase.rpc("certificate_issued_list");
     if (e) setError(e.message); else { setRows((data ?? []) as Issued[]); setError(""); }
   }, []);
   useEffect(() => { void load(); }, [load]);
   useDataChanged(load);
-  useEffect(() => () => { if (open) URL.revokeObjectURL(open.url); }, [open]);
-  const view = async (id: string) => {
-    setBusy(id); setError("");
-    try {
-      const { data, error: e } = await supabase.rpc("course_completion_get", { p_id: id });
-      if (e || !data) throw new Error(e?.message ?? "This certificate could not be found.");
-      setOpen({ c: data as Completion, url: URL.createObjectURL(await documentPdfBlob(data as Completion)) });
-    } catch (x) { setError(x instanceof Error ? x.message : "The certificate could not be opened."); } finally { setBusy(""); }
-  };
   // rule-policy: technical cert-share 2026-12-22 owner (CERT-SHARE): filters of the issued certificates list; no configurable value.
   const list = (rows ?? []).filter((r) => has(q, r.studentName, r.certificateNo, r.courseCode, r.courseName) && (show === "all" || (show === "revoked" ? !!r.revokedAt : show === "nocopy" ? !r.revokedAt && !r.copies : r.kind === show && !r.revokedAt)));
-  return <Screen testId="certificates-issued" title="Issued certificates" text="Every certificate and statement of attainment Skyline has issued." error={error}>
+  return <Screen testId="certificates-issued" title="Issued certificates" text="Every certificate and statement of attainment Skyline has issued." error={rows ? "" : error}>
     <Filter q={q} setQ={setQ} value={show} setValue={setShow} options={[["all", "All"], ["certificate", "Certificates"], ["statement", "Statements of attainment"], ["nocopy", "Official PDF missing"], ["revoked", "Revoked"]]} />
     {rows === null ? (error ? null : <LoadingState variant="table" rows={6} columns={5} label="Loading certificates" />) : !list.length ? <p className={empty}>{rows.length ? "Nothing matches your search." : <>No certificates issued yet. <Link to="/admin/lms/completion" className="font-semibold text-primary-700 hover:underline">Issue certificates</Link></>}</p>
       : <div className="overflow-x-auto rounded-xl border border-background-200 bg-white"><table className="phone-cards phone-cards-nonum w-full text-left text-sm">
@@ -67,12 +58,15 @@ export function IssuedCertificatesPage() {
           <td className={th} data-label="Issued">{shareDay(r.issuedAt)}</td>
           <td className={th} data-label="Status">{r.revokedAt ? <span className="font-semibold text-red-700" title={r.revokeReason ?? ""}>Revoked {shareDay(r.revokedAt)}</span> : r.copies ? <span className="text-emerald-700">Valid</span> : <span className="text-amber-800">Official PDF missing</span>}
             {r.activeShares ? <span className="block text-xs text-foreground-500">{r.activeShares} open link{r.activeShares === 1 ? "" : "s"}</span> : null}</td>
-          <td className={th}>{!r.revokedAt ? <button type="button" className={btn} disabled={!!busy} onClick={() => void view(r.id)}>{busy === r.id ? "Opening…" : "View"}</button> : null}</td>
+          <td className={th}>{!r.revokedAt ? <button type="button" className={btn} onClick={() => setOpen(r)}>View</button> : null}</td>
         </tr>)}</tbody></table></div>}
-    {open ? <Drawer title={`${open.c.studentName} · ${open.c.certificateNo}`} onClose={() => setOpen(null)} width="full" testId="issued-certificate-drawer"
-      actions={<><button type="button" className="rounded-md bg-primary-600 px-3 py-1.5 text-sm font-semibold text-white" onClick={() => void downloadDocument(open.c).catch(() => setError("The PDF could not be downloaded."))}>Download PDF</button>
-        <a href={`/certificate/${open.c.id}`} target="_blank" rel="noreferrer" className="px-2 text-sm font-semibold text-primary-700 hover:underline">New official copy</a></>}>
-      <div className="mt-4 space-y-3 rounded-lg border border-background-200 bg-background-100 p-2"><PdfPages source={open.url} maxWidth={900} /></div></Drawer> : null}
+    {open ? <PdfDrawer title={`${open.studentName} · ${open.certificateNo}`} fileName={fileNameOf({ ...open, units: [] })} onClose={() => setOpen(null)} testId="issued-certificate-drawer"
+      load={async () => {
+        const { data, error: e } = await supabase.rpc("course_completion_get", { p_id: open.id });
+        if (e || !data) throw new Error(e?.message ?? "This certificate could not be found.");
+        return documentPdfBlob(data as Completion);
+      }}
+      more={<a href={`/certificate/${open.id}`} target="_blank" rel="noreferrer" className="px-2 text-sm font-semibold text-primary-700 hover:underline">New official copy</a>} /> : null}
   </Screen>;
 }
 
@@ -81,6 +75,7 @@ export function CertificateSharesPage() {
   const [error, setError] = useState("");
   const [q, setQ] = useState("");
   const [show, setShow] = useState("active");
+  const { message, show: say, dismiss } = useToast();
   const [busy, setBusy] = useState("");
   const load = useCallback(async () => { try { setData(await staffShares()); setError(""); } catch (e) { setError(e instanceof Error ? e.message : "The links could not be loaded."); } }, []);
   useEffect(() => { void load(); }, [load]);
@@ -88,10 +83,10 @@ export function CertificateSharesPage() {
   const stop = async (s: CertificateShare) => {
     if (!window.confirm(`Stop ${s.studentName ?? "this student"}'s link? It stops working at once and cannot be turned on again.`)) return;
     setBusy(s.id);
-    try { await stopShare(s.id); await load(); } catch (e) { setError(e instanceof Error ? e.message : "The link could not be stopped."); } finally { setBusy(""); }
+    try { await stopShare(s.id); await load(); say("Link stopped"); } catch (e) { say(e instanceof Error ? e.message : "The link could not be stopped."); } finally { setBusy(""); }
   };
   const list = (data?.shares ?? []).filter((s) => (show === "all" || s.state === show) && has(q, s.studentName, s.recipientName, s.recipientEmail, ...s.documents.map((d) => `${d.certificateNo} ${d.courseCode} ${d.courseName}`)));
-  return <Screen testId="certificate-shares" title="Shared links" text="Links students made to show their certificates to employers and others. Students make them in their portal, under My certificates." error={error}>
+  return <Screen testId="certificate-shares" title="Shared links" text="Links students made to show their certificates to employers." error={data ? "" : error}>
     <Filter q={q} setQ={setQ} value={show} setValue={setShow} options={[["active", "Active"], ["expired", "Expired"], ["stopped", "Stopped"], ["all", "All"]]} />
     {data === null ? (error ? null : <LoadingState variant="table" rows={6} columns={5} label="Loading shared links" />) : !list.length ? <p className={empty}>{data.shares.length ? "No links match." : "No student has shared a certificate yet."}</p>
       : <div className="overflow-x-auto rounded-xl border border-background-200 bg-white"><table className="phone-cards phone-cards-nonum w-full text-left text-sm">
@@ -104,12 +99,14 @@ export function CertificateSharesPage() {
           <td className={th} data-label="Opened">{s.openCount ? `${s.openCount} time${s.openCount === 1 ? "" : "s"}, last ${shareDay(s.lastOpenedAt ?? s.createdAt)}` : "Not yet"}</td>
           <td className={th}>{s.state === "active" && data.canStop ? <button type="button" className="rounded-md border border-red-300 bg-white px-2.5 py-1 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50" disabled={!!busy} onClick={() => void stop(s)}>Stop</button> : null}</td>
         </tr>)}</tbody></table></div>}
+    <Toast message={message} onDismiss={dismiss} />
   </Screen>;
 }
 
 export function CheckCertificatePage() {
   return <Screen testId="certificate-check" title="Check a certificate" text="Someone sent you a Skyline certificate? Check here that it is genuine.">
-    <div className="max-w-2xl space-y-3"><CheckPdf />
-      <p className="text-sm text-foreground-600">No PDF, only a code or a number? <a href="/verify" target="_blank" rel="noreferrer" className="font-semibold text-primary-700 hover:underline">Open the public check page</a>. Employers use the same page.</p></div>
+    <div className="max-w-2xl space-y-3">
+      <p className="text-sm text-foreground-600">Only a code or a number? <a href="/verify" target="_blank" rel="noreferrer" className="font-semibold text-primary-700 hover:underline">Open the public check page</a></p>
+      <CheckPdf /></div>
   </Screen>;
 }

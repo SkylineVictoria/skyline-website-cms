@@ -11,7 +11,7 @@ repeats of the same entry were kept once. New entries go at the top, under today
 - PRIVACY-POLICY: forms asked people to agree to a privacy policy that did not exist. New /privacy-policy (src/data/privacyPolicy.ts; a CMS page with that address replaces it), linked from the footer, Forms & Policies and the sign-up forms; includes overseas services and the automated-decision disclosure (APP 1.7, since 10 Dec 2026). Text needs SLIT's review.
 - PRIVACY-REGISTERS: migration 20261223000000 (compliance_cases kinds data_breach and privacy_request, 30 days, OAIC date / reasons required; Student Visa page 6 -> 12 months transfer restriction). Six new Compliance check items.
 - Open for the owner: 13 policy links on the live site open "under maintenance"; data held by Readdy; OpenAI reads passports in the USA; no unsubscribe / STOP handling (service messages only).
-- Lab (CI, fresh replay + all SQL suites, before migrations 330000 / 340000 were merged): the same 8 failing suites and counts as main, nothing new; rolled-back hosted probe passed. Admin register screens not opened in a browser.
+- Lab (CI, fresh replay + all SQL suites, before migrations 330000 / 340000 / 350000 were merged): the same 8 failing suites and counts as main, nothing new; rolled-back hosted probe passed. Admin register screens not opened in a browser.
 - Also CERT-CHOOSE fix (type-check failed on main): the certificate design chosen at issue was ignored and the default used for the official copy; src/lib/certificateIssue.ts now uses the chosen one.
 - rules-register: PRIVACY-REGISTERS, PRIVACY-POLICY, FORM-DESTINATION
 ## 2026-12-22 SIGNED-IN-UNKNOWN-CALLER (migration 20261222350000 applied on hosted after a rolled-back probe, history row recorded)

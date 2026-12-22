@@ -19,6 +19,8 @@ import { bulkAdmin, categories, categoryLabel, type BulkPolicy, type Category } 
 import { sendUnitFile } from "@/pages/admin/lms/unitFileUpload";
 import { defaultRtoHours, loadUnitHours, rto, saveUnitHours, suggestHours, weeksForHours, type CourseDetail, type RtoCourse } from "@/pages/admin/lib/rto";
 import SearchableSelect from "@/components/ui/SearchableSelect";
+import { loadCricos, lookupCricos, lookupCricosByQualification, saveCricos, siteProviderCode, type CricosFields, type CricosLookup } from "@/pages/admin/lib/cricos";
+import { readFlyerDetails, type FlyerDetails } from "@/lib/courseFlyer";
 
 interface Review {
   code: string; name: string; core: { code: string; name: string }[]; electives: { code: string; name: string; groups: string[] }[];
@@ -35,6 +37,16 @@ const UNIT = /(?<![A-Z0-9])[A-Z]{5,8}\d{3,4}[A-Z]?(?![A-Z0-9])/g;
 const norm = (value: string | null | undefined) => (value ?? "").trim().toUpperCase();
 const codesIn = (value: string, re: RegExp) => value.toUpperCase().match(re) ?? [];
 const MAX_MB = 20;
+// rule-policy: technical course-flyer-fill 2026-12-22 owner (COURSE-FLYER-FILL): part of the rule recorded in fixedRules.ts; no configurable value.
+const aud = (n: number) => n.toLocaleString("en-AU", { style: "currency", currency: "AUD", maximumFractionDigits: 2 });
+/** COURSE-FLYER-FILL: what was read from the flyer, in one line. */
+// rule-policy: technical course-flyer-fill 2026-12-22 owner (COURSE-FLYER-FILL): part of the rule recorded in fixedRules.ts; no configurable value.
+const flyerLine = (f: FlyerDetails) => [f.cricosCode ? `CRICOS ${f.cricosCode}` : "", f.durationWeeks ? `${f.durationWeeks} weeks` : "",
+  f.tuitionFee !== null ? `tuition ${aud(f.tuitionFee)}` : "", f.nonTuitionFee !== null ? `non-tuition ${aud(f.nonTuitionFee)}` : "",
+  f.totalCost !== null ? `total ${aud(f.totalCost)}` : "", f.mode ?? ""].filter(Boolean).join(" · ");
+/** COURSE-FLYER-FILL: how each value read from a flyer is named in the result. */
+// rule-policy: technical course-flyer-fill 2026-12-22 owner (COURSE-FLYER-FILL): part of the rule recorded in fixedRules.ts; no configurable value.
+const FLYER_LABEL: Record<string, string> = { cricos_course_code: "CRICOS code", cricos_duration_weeks: "duration", cricos_tuition_fee: "tuition fee", cricos_non_tuition_fee: "non-tuition fee", cricos_total_cost: "total cost" };
 /** Text is read from these (to find unit codes); every ACCEPTED file is kept and mapped by its file / folder name too. */
 const READABLE = /\.(pdf|docx|txt|csv)$/i;
 const ACCEPTED = /\.(pdf|docx?|pptx?|xlsx?|txt|csv|png|jpe?g|webp)$/i;
@@ -183,6 +195,7 @@ export default function CourseFromDocuments({ open, courses, onClose, onCreated,
   const qualCodes = useMemo(() => [...new Set(codesIn(allText, QUAL))], [allText]);
   const unitCodes = useMemo(() => [...new Set(codesIn(allText, UNIT))], [allText]);
   const existing = courses.find(c => norm(c.code) === norm(qualification)) ?? null;
+  const flyerDetails = useMemo(() => readFlyerDetails(allText), [allText]);
 
   const sorted = useMemo(() => {
     const core = new Map((review?.core ?? []).map(u => [norm(u.code), u.name]));
@@ -323,6 +336,62 @@ export default function CourseFromDocuments({ open, courses, onClose, onCreated,
     return true;
   }
 
+  /** COURSE-FLYER-FILL (owner 2026-12-22: "if u find from flyer fill all stuff if not call cricos and training.gov and fill other
+   *  stuff"): the course details. Training.gov.au fills its details (sync); the CRICOS register entry (by the flyer's CRICOS code,
+   *  else by the qualification code under SLIT's provider code) fills the CRICOS fields that are empty; then what the flyer states
+   *  (CRICOS code, duration, fees, delivery mode) is written over them. Each source that fails is reported and the rest still fill. */
+  async function fillDetails(courseId: string, code: string, name: string, f: FlyerDetails): Promise<string[]> {
+    const out: string[] = [];
+    try { await tga({ action: "sync", courseId }); out.push("Training.gov.au details filled."); }
+    catch (e) { out.push(`Training.gov.au details not filled (${e instanceof Error ? e.message : "error"}); use Sync on the course.`); }
+    // The register entry: by the flyer's CRICOS code when it is this qualification's; else by the qualification code under SLIT's
+    // provider code (a flyer can carry a wrong CRICOS code: the AUR40216 flyer says 112740C, the register 112740K).
+    let lookup: CricosLookup | null = null;
+    const ofThisCourse = (l: CricosLookup) => norm(String(l.fields.cricos_vet_national_code ?? "")) === norm(code);
+    if (f.cricosCode) lookup = await lookupCricos(f.cricosCode).then(l => (ofThisCourse(l) ? l : null), () => null);
+    if (!lookup) {
+      try { lookup = await lookupCricosByQualification(await siteProviderCode(), code, name); }
+      catch (e) { out.push(`CRICOS register not read (${e instanceof Error ? e.message : "error"}).`); }
+    }
+    const registerCode = typeof lookup?.fields.cricos_course_code === "string" ? norm(lookup.fields.cricos_course_code) : "";
+    // rule-policy: technical course-flyer-fill 2026-12-22 owner (COURSE-FLYER-FILL): the CRICOS code is the register's; a different code on the flyer is reported, not saved; no configurable value.
+    const flyerCode = f.cricosCode && (!registerCode || registerCode === f.cricosCode) ? f.cricosCode : null;
+    if (f.cricosCode && registerCode && registerCode !== f.cricosCode) out.push(`The flyer's CRICOS code ${f.cricosCode} is not on the CRICOS register for ${code}; the register's ${registerCode} is used. Correct the flyer.`);
+    const fromFlyer: [string, string | number | null][] = [
+      ["cricos_course_code", flyerCode], ["cricos_duration_weeks", f.durationWeeks], ["cricos_tuition_fee", f.tuitionFee],
+      ["cricos_non_tuition_fee", f.nonTuitionFee], ["cricos_total_cost", f.totalCost],
+    ];
+    const flyerFilled = fromFlyer.filter(([, v]) => v !== null);
+    if (lookup || flyerFilled.length) {
+      try {
+        const current = await loadCricos(courseId);
+        const fields: CricosFields = { ...current.fields };
+        const empty = (v: unknown) => v === null || v === undefined || v === "";
+        // rule-policy: technical course-flyer-fill 2026-12-22 owner (COURSE-FLYER-FILL): the register fills empty fields; the flyer's values win; no configurable value.
+        if (lookup) for (const [k, v] of Object.entries(lookup.fields)) if (empty(fields[k]) && !empty(v)) fields[k] = v;
+        for (const [k, v] of flyerFilled) fields[k] = v;
+        await saveCricos(courseId, {
+          fields, locations: current.locations.length ? current.locations : lookup?.locations ?? [],
+          snapshot: lookup?.snapshot ?? current.snapshot, fetchedAt: lookup?.fetched_at ?? current.fetchedAt, edited: [],
+        });
+        out.push(`CRICOS details filled${lookup ? " from the CRICOS register" : ""}${flyerFilled.length ? `${lookup ? " and" : ""} from the flyer (${flyerFilled.map(([k]) => FLYER_LABEL[k]).join(", ")})` : ""}.`);
+      } catch (e) { out.push(`CRICOS details not saved (${e instanceof Error ? e.message : "error"}).`); }
+    }
+    try {
+      const detail = await rto<CourseDetail>("course_get", { courseId });
+      // rule-policy: technical course-flyer-fill 2026-12-22 owner (COURSE-FLYER-FILL): part of the rule recorded in fixedRules.ts; no configurable value.
+      const weeks = f.durationWeeks ?? (typeof lookup?.fields.cricos_duration_weeks === "number" ? lookup.fields.cricos_duration_weeks : null);
+      const cricos = registerCode || flyerCode;
+      const patch: Record<string, unknown> = {};
+      // rule-policy: technical course-flyer-fill 2026-12-22 owner (COURSE-FLYER-FILL): duration, delivery mode and CRICOS code are written when the course has none, or the flyer states them; no configurable value.
+      if (weeks && (f.durationWeeks || !detail.course.duration?.trim())) patch.duration = `${weeks} weeks`;
+      if (f.mode && !detail.course.mode?.trim()) patch.mode = f.mode;
+      if (cricos && (registerCode || !detail.course.cricos?.trim())) patch.cricos = cricos;
+      if (Object.keys(patch).length) await rto("course_save", { courseId, ...patch });
+    } catch (e) { out.push(`Duration / mode not saved (${e instanceof Error ? e.message : "error"}).`); }
+    return out;
+  }
+
   /** Create the course (when new) with its core units, add the documents' electives, save the documents to their units and
    *  confirm the hours; then the course needs only its weekly and daily calendars. */
   async function sync() {
@@ -408,6 +477,10 @@ export default function CourseFromDocuments({ open, courses, onClose, onCreated,
           else { next = "hours"; lines.push("Some units have no nominal hours: enter them in the hours step."); }
         } catch (e) { next = "hours"; lines.push(`Unit hours not confirmed: ${e instanceof Error ? e.message : "error"}.`); }
       }
+      if (flyer) {
+        setSyncing("Filling the course details (flyer, CRICOS, Training.gov.au)…");
+        lines.push(...await fillDetails(courseId, review.code, review.name, readFlyerDetails(allText)));
+      }
       setSyncing("");
       // The result per document stays on screen until Continue (problems first).
       const order = { failed: 0, unmatched: 1, saved: 2, already: 3 } as const;
@@ -483,6 +556,9 @@ export default function CourseFromDocuments({ open, courses, onClose, onCreated,
         <p className="text-foreground-600">{flyer
           ? `${review.core.length} core unit${review.core.length === 1 ? "" : "s"} (${sorted.core.length} on the flyer), ${sorted.electives.length} elective${sorted.electives.length === 1 ? "" : "s"} on the flyer, ${sorted.outside.length} from outside the qualification.`
           : `${review.core.length} core units (${sorted.core.length} named in the documents), ${sorted.electives.length} electives found, ${sorted.outside.length} from outside the qualification · ${mappedCount} of ${docs.length} documents matched to a unit.`}</p>
+        {flyer ? <p className="rounded-lg border border-background-200 bg-background-50 p-3 text-foreground-700" data-testid="flyer-details">
+          <strong>From the flyer:</strong> {flyerLine(flyerDetails) || "no course details (CRICOS code, duration, fees)"}.
+          {" "}What the flyer does not state is filled from the CRICOS register and Training.gov.au at Sync.</p> : null}
         <div className="max-h-80 overflow-y-auto rounded-lg border border-background-200">
           <table className="w-full text-left">
             <thead className="sticky top-0 bg-background-50"><tr className="text-xs text-foreground-500"><th className="px-3 py-2">Unit</th><th className="px-3 py-2">Name</th><th className="px-3 py-2">Type</th><th className="px-3 py-2">Documents</th></tr></thead>

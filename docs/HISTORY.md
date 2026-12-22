@@ -5,6 +5,12 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 
+## 2026-12-22 COURSE-FLYER-FILL (frontend)
+- Owner: "For those if u find from flyer fill all stuff if not call cricos and training .gov and fill other stuff".
+- src/lib/courseFlyer.ts readFlyerDetails: CRICOS code, duration (weeks), tuition / non-tuition / total fees and delivery mode from the flyer text (AUR40216 flyer: 112740C, 36 weeks, $9,000 / $500 / $9,500, Face to Face). Add from course flyer shows them before Sync; at Sync (flyer mode) fillDetails: Training.gov.au sync (details), the CRICOS register entry (by the flyer's CRICOS code when it is this qualification's, else by qualification code under SLIT's provider code) fills empty CRICOS fields, the flyer's duration / fees win (recorded as changed from the register), course duration / mode / CRICOS code saved when empty or stated. The CRICOS code is always the register's: the AUR40216 flyer says 112740C, the register (data.gov.au, provider 04114B) 112740K; the mismatch is reported. test-staff-registration COURSE-FLYER-FILL (179/179).
+- Seen on hosted: a course deleted 2026-12-22 01:55:41 UTC (course-ccb11def…, AUR40226 120351A no longer listed) and AUR40216 created from the flyer at 01:56 as Draft with 10 units (TGA status Non-Current; superseded by AUR40226).
+- Rules added: COURSE-FLYER-FILL (fixedRules.ts).
+
 ## 2026-12-22 COURSE-FLYER (frontend)
 - Owner: "Allow system to add course with flyer by reading units so in onboarding course add functionality to add course with flyer by reading units in it" (sample: AUR40216 flyer, 4 pages, 10 units).
 - Courses › Add course › Add from course flyer (offered beside Sync and Add manually): CourseFromDocuments with `flyer`: one PDF / Word flyer, read in the browser; the first qualification code on it (AUR40216; others found, e.g. the prerequisite AUR30620 and pathway AUR50216, are offered as buttons) checked on Training.gov.au; the course is created as a Draft with every core unit and exactly the flyer's electives when they meet the packaging rules (else the existing pick fills in, or Add units opens); unit hours confirmed from nominal hours; the flyer is not filed under a unit. Checked offline: the AUR40216 flyer gives AUR40216 first and all 10 unit codes. Not run: the browser flow against Training.gov.au.

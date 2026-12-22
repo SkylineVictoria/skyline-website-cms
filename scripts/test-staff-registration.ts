@@ -5622,3 +5622,14 @@ test("UPLOAD-ONE-BIG: small files go two at a time, a big file (3 MB or more) al
   await assert.rejects(run(10, async () => { throw new Error("refused"); }), /refused/, "a refused upload keeps its error");
   assert.equal(await run(4 * MB, async () => "after"), "after", "the queue keeps going after a failure");
 });
+
+test("COURSE-FLYER-FILL: CRICOS code, duration, fees and mode are read from a course flyer's text", async () => {
+  const f = await load.import<typeof import("../src/lib/courseFlyer.ts")>("../src/lib/courseFlyer.ts");
+  const flyer = f.readFlyerDetails(`AUR40216 CRICOS COURSE CODE: 112740C CERTIFICATE IV IN AUTOMOTIVE MECHANICAL DIAGNOSIS
+    Classroom-based: Face-to-face lectures. 36 Weeks of Course duration consisting of: 30 Weeks of scheduled study/tuition (3 Terms of 10 Weeks)
+    6 Weeks of scheduled breaks/holidays. • Total Course Cost: AUD $9,500.00 Tuition: $9,000.00 Non-tuition (Materials, Resources,…): $500.00`);
+  assert.deepEqual(flyer, { cricosCode: "112740C", durationWeeks: 36, tuitionFee: 9000, nonTuitionFee: 500, totalCost: 9500, mode: "Face to Face" });
+  const bare = f.readFlyerDetails("BSB50120 Diploma of Business. Course duration: 52 weeks. Tuition fee $12,000");
+  assert.deepEqual([bare.cricosCode, bare.durationWeeks, bare.tuitionFee, bare.nonTuitionFee, bare.totalCost, bare.mode], [null, 52, 12000, null, null, null],
+    "what the flyer does not state stays empty, for CRICOS and Training.gov.au to fill");
+});

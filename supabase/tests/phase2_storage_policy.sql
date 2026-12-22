@@ -4,7 +4,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- Policy-only test: native Storage's API sets this transaction-local context.
 -- RLS remains enabled; real byte/API deletion is covered by native-auth-storage.
 set local storage.allow_delete_query = 'true';
-select plan(73);
+select plan(112);
 -- UPLOAD-PATHS fixture: an Admin and a unit, for the unit-content bucket (files go only through unit-content-upload).
 insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values
  ('35000000-0000-0000-0000-000000000009', 'storage.admin@example.test', now(), '{}', 'authenticated', 'authenticated');
@@ -317,6 +317,71 @@ select is((select count(*)::int from storage.objects where bucket_id = 'certific
 select lives_ok($$ select count(*) from storage.objects where bucket_id = 'enrollment-documents' $$, 'CERT-STORAGE-READ: a signed-in agent can read storage again');
 set local request.jwt.claim.sub = '35000000-0000-0000-0000-000000000009';
 select is((select count(*)::int from storage.objects where bucket_id = 'certificates' and name like '65000000-0000-0000-0000-0000000000c_/%'), 2, 'CERT-STORAGE-READ: staff open every certificate copy');
+reset role;
+-- CERT-SHARE (owner 2026-12-22): a student shares only their own certificates; the PIN, expiry and Stop hold; staff see links without the link itself.
+set local role authenticated;
+set local request.jwt.claim.sub = '35000000-0000-0000-0000-0000000000c1';
+create temp table cert_share_t on commit drop as select public.certificate_share_create(array['65000000-0000-0000-0000-0000000000c1']::uuid[], 30, '123456', 'employer@example.test', 'Zz Employer') j;
+select is((select j->>'state' || ' ' || (j->>'hasPin') || ' ' || jsonb_array_length(j->'documents') from cert_share_t), 'active true 1', 'CERT-SHARE: a student makes a link with a PIN');
+select ok((select j->>'link' ~ '/shared#t=[A-Za-z0-9_-]{43}$' from cert_share_t), 'CERT-SHARE: the link carries a private 43-character token after #');
+select ok((select not (j ? 'pinHash') and j::text not like '%123456%' from cert_share_t), 'CERT-SHARE: the PIN is never given back');
+select throws_ok($$ select public.certificate_share_create(array['65000000-0000-0000-0000-0000000000c2']::uuid[], 30) $$, '42501', null, 'CERT-SHARE: another student''s certificate cannot be shared');
+select throws_ok($$ select public.certificate_share_create(array['65000000-0000-0000-0000-0000000000c1','65000000-0000-0000-0000-0000000000c2']::uuid[], 30) $$, '42501', null, 'CERT-SHARE: nor together with an own one');
+select throws_ok($$ select public.certificate_share_create('{}'::uuid[], 30) $$, '23514', null, 'CERT-SHARE: at least one document');
+select throws_ok($$ select public.certificate_share_create(array['65000000-0000-0000-0000-0000000000c1']::uuid[], 91) $$, '23514', null, 'CERT-SHARE: no longer than the setting (90 days)');
+select throws_ok($$ select public.certificate_share_create(array['65000000-0000-0000-0000-0000000000c1']::uuid[], 30, '1234') $$, '23514', null, 'CERT-SHARE: a PIN is 6 numbers');
+select throws_ok($$ select public.certificate_share_create(array['65000000-0000-0000-0000-0000000000c1']::uuid[], 30, null, 'not-an-email') $$, '23514', null, 'CERT-SHARE: the email is checked');
+select throws_ok($$ select public.certificate_share_create(array['65000000-0000-0000-0000-0000000000c1']::uuid[], 30, null, 'a@example.test', 'see http://evil.test') $$, '23514', null, 'CERT-SHARE: no web address in the name');
+select throws_ok($$ select * from public.certificate_shares $$, '42501', null, 'CERT-SHARE: the table itself is closed');
+select throws_ok($$ select public.certificate_share_open('x') $$, '42501', null, 'CERT-SHARE: a signed-in user cannot open links in the database');
+select throws_ok($$ select public.certificate_share_staff_list() $$, '42501', null, 'CERT-SHARE: a student cannot list everyone''s links');
+select throws_ok($$ select public.certificate_issued_list() $$, '42501', null, 'CERT-SHARE: a student cannot list issued certificates');
+set local request.jwt.claim.sub = '35000000-0000-0000-0000-0000000000c2';
+select is(jsonb_array_length(public.certificate_share_mine()->'shares'), 0, 'CERT-SHARE: another student does not see the link');
+select throws_ok(format($$ select public.certificate_share_stop(%L) $$, (select j->>'id' from cert_share_t)), '42501', null, 'CERT-SHARE: another student cannot stop it');
+set local request.jwt.claim.sub = '35000000-0000-0000-0000-000000000001';
+select throws_ok($$ select public.certificate_share_mine() $$, '42501', null, 'CERT-SHARE: an agent has no certificates to share');
+select throws_ok($$ select public.certificate_share_create(array['65000000-0000-0000-0000-0000000000c1']::uuid[], 30) $$, '42501', null, 'CERT-SHARE: an agent cannot share a student''s certificate');
+reset role;
+select is((select d.recipient_email || ' ' || d.event from public.notification_deliveries d join public.certificate_shares s on s.email_delivery_id = d.id where s.id = (select (j->>'id')::uuid from cert_share_t)),
+  'employer@example.test certificate_share', 'CERT-SHARE: the email is queued to the recipient');
+select ok((select d.body not like '%123456%' and d.body like '%PIN separately%' from public.notification_deliveries d where d.event = 'certificate_share' order by d.created_at desc limit 1), 'CERT-SHARE: the email says a PIN is needed and never contains it');
+create temp table cert_token_t on commit drop as select split_part(j->>'link', '#t=', 2) t from cert_share_t;
+select is(public.certificate_share_open((select t from cert_token_t))->>'status', 'pin', 'CERT-SHARE: the PIN is asked for');
+select is(public.certificate_share_open((select t from cert_token_t), '000000')->>'status', 'bad_pin', 'CERT-SHARE: a wrong PIN opens nothing');
+select is(public.certificate_share_open((select t from cert_token_t), '123456')->'documents'->0->>'path', '65000000-0000-0000-0000-0000000000c1/' || repeat('a', 64) || '.pdf', 'CERT-SHARE: the right PIN gives the stored official copy');
+select is((select public.certificate_share_open((select t from cert_token_t), '123456', false)->>'status' || ' ' || (select open_count from public.certificate_shares where token = (select t from cert_token_t))), 'ok 1', 'CERT-SHARE: opening is counted once, reading the file is not');
+do $$ begin for i in 1..4 loop perform public.certificate_share_open((select t from cert_token_t), '000000'); end loop; end $$;
+select is(public.certificate_share_open((select t from cert_token_t), '123456')->>'status', 'locked', 'CERT-SHARE: after 5 wrong PINs even the right one waits');
+do $$ begin for i in 1..15 loop update public.certificate_shares set pin_locked_until = null where token = (select t from cert_token_t); perform public.certificate_share_open((select t from cert_token_t), '000000'); end loop; end $$;
+select is((select stop_note from public.certificate_shares where token = (select t from cert_token_t)), 'Stopped: too many wrong PINs', 'CERT-SHARE: the 20th wrong PIN stops the link');
+select is(public.certificate_share_open('unknown')->>'status', 'gone', 'CERT-SHARE: an unknown link opens nothing');
+set local role authenticated;
+set local request.jwt.claim.sub = '35000000-0000-0000-0000-0000000000c1';
+create temp table cert_share2_t on commit drop as select public.certificate_share_create(array['65000000-0000-0000-0000-0000000000c1']::uuid[], 7) j;
+reset role;
+select is(public.certificate_share_open((select split_part(j->>'link', '#t=', 2) from cert_share2_t))->>'status', 'ok', 'CERT-SHARE: a link without a PIN opens');
+update public.certificate_shares set expires_at = now() - interval '1 minute' where id = (select (j->>'id')::uuid from cert_share2_t);
+select is(public.certificate_share_open((select split_part(j->>'link', '#t=', 2) from cert_share2_t))->>'status', 'gone', 'CERT-SHARE: an expired link opens nothing');
+update public.certificate_shares set expires_at = now() + interval '1 day' where id = (select (j->>'id')::uuid from cert_share2_t);
+set local session_replication_role = replica;
+update public.course_completions set revoked_at = now() where id = '65000000-0000-0000-0000-0000000000c1';
+set local session_replication_role = origin;
+select is((select (d->>'revoked') || ' ' || coalesce(d->>'path', 'no file') from (select public.certificate_share_open((select split_part(j->>'link', '#t=', 2) from cert_share2_t))->'documents'->0 d) x), 'true no file', 'CERT-SHARE: a revoked certificate shows as revoked and its file is not given');
+select is(public.certificate_check_file(repeat('a', 64))->>'status', 'revoked', 'CERT-CHECK-FILE: a revoked certificate''s PDF says revoked');
+set local role authenticated;
+set local request.jwt.claim.sub = '35000000-0000-0000-0000-0000000000c1';
+select throws_ok($$ select public.certificate_share_create(array['65000000-0000-0000-0000-0000000000c1']::uuid[], 7) $$, '42501', null, 'CERT-SHARE: a revoked certificate cannot be shared');
+set local request.jwt.claim.sub = '35000000-0000-0000-0000-000000000009';
+select ok((select l::text not like '%#t=%' and jsonb_array_length(l->'shares') >= 2 and (l->>'canStop')::boolean from public.certificate_share_staff_list() l), 'CERT-SHARE: staff see every link without the link itself');
+select is(public.certificate_share_stop((select (j->>'id')::uuid from cert_share2_t))->>'stopNote', 'Stopped by the college', 'CERT-SHARE: an RTO Manager stops a link');
+select ok(jsonb_array_length(public.certificate_issued_list()) >= 2, 'CERT-SHARE: staff list the issued certificates');
+reset role;
+select is(public.certificate_share_open((select split_part(j->>'link', '#t=', 2) from cert_share2_t))->>'status', 'gone', 'CERT-SHARE: a stopped link opens nothing');
+set local role anon;
+select is(public.certificate_check_file(repeat('B', 64))->>'status', 'valid', 'CERT-CHECK-FILE: anyone can check an official copy');
+select ok(public.certificate_check_file(repeat('d', 64)) is null, 'CERT-CHECK-FILE: a changed file matches nothing');
+select throws_ok($$ select public.certificate_share_mine() $$, '42501', null, 'CERT-SHARE: signed-out callers cannot list links');
 reset role;
 select * from finish();
 rollback;

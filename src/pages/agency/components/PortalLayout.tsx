@@ -39,6 +39,8 @@ const STUDENT_NAV: NavEntry[] = [
   { to: "/agency/hours", label: "My hours & classes", icon: "ri-timer-line" },
   { to: "/agency/learning", label: "My learning", icon: "ri-book-open-line" },
   { to: "/agency/assessments", label: "My assessments", icon: "ri-edit-box-line" },
+  // rule-policy: technical cert-share 2026-12-22 owner (CERT-SHARE): menu link to the student's certificates; no configurable value.
+  { to: "/agency/certificates", label: "My certificates", icon: "ri-award-line" },
   { to: "/agency/documents", label: "My documents", icon: "ri-folder-3-line" },
   { to: "/agency/messages", label: "Messages", icon: "ri-chat-3-line" },
   { to: "/agency/bookings", label: "Bookings", icon: "ri-calendar-check-line" },
@@ -68,6 +70,7 @@ const CRUMB_LABELS: Record<string, string> = {
   documents: "Documents",
   assessments: "Assessments",
   learning: "My learning",
+  certificates: "My certificates",
   qualification: "My Qualification",
   fees: "Fees & payments",
   // rule-policy: technical portal-menu-split 2026-12-04 owner (PORTAL-MENU-SPLIT): portal menu and page names; no configurable value.

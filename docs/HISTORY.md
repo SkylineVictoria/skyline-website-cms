@@ -5,6 +5,14 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 
+## 2026-12-22 CERT-SHARE + CERT-CHECK-FILE (built and tested on the branch; migration 20261223010000, function certificate-share and frontend NOT released)
+- Owner: "build all seven secure sharing features now and proper screens too if needed create seprate drop-down for certificates" (after the comparison with My eQuals).
+- Student portal › My certificates: view, download, share 1-10 documents in one link with a PIN (on by default), an end date (longest time: setting "certificate_share_max_days", 90 days), an optional email, and Stop sharing. The link /shared#t=... opens the stored official PDF through the Edge Function certificate-share.
+- Public /verify: Check a PDF (the fingerprint is worked out on the device and compared with the stored official copies; the file is never sent).
+- LMS › Certificates (new group, replaces the Completion & certificates link): Issue certificates, Issued certificates, Shared links (Admin / RTO Manager can stop one), Check a certificate, Certificate designs.
+- Rules added on All rules: five CERT-SHARE / CERT-CHECK-FILE entries. Tables certificate_shares and certificate_share_items have row security on and no table rights; every read goes through a function.
+- Release order: migration (after its rolled-back probe), function, then frontend. In testing mode the share email is not sent; the screen says so and the student copies the link.
+
 ## 2026-12-22 PRIVACY-REGISTERS + PRIVACY-POLICY + FORM-DESTINATION (migration 20261223000000 applied on hosted with its history row; frontend)
 - Owner: "Check all compliance need for any crm in aus". The RTO / ESOS side was already covered; the general laws (Privacy Act, data breaches, Spam Act) were not.
 - FORM-DESTINATION: /forms/:id and /become-an-agent posted visitors' answers to readdy.ai (outside service, not in ARCHITECTURE's list) and dropped attached files. A form now sends only to its approved address, else it shows SLIT's email and phone; agents download F04 and email it to SLIT. The agent form text no longer names marketing@iti.edu.au.

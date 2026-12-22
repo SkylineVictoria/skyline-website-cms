@@ -6065,3 +6065,23 @@ test("CERT-TEMPLATES: every design builds the certificate and record of results;
   assert.deepEqual(["20", "C", "60", "CT", "51", "RPL", null].map(c.outcomeLabel), ["C", "C", "CT", "CT", "RPL-G", "RPL-G", "-"]);
   assert.equal(c.monthYear("2026-03-09"), "03/2026");
 });
+
+test("CERT-SHARE: share choices, random PIN, honest email note, link keeps the token after the #, and the screens are wired", async () => {
+  const s = await import("../src/lib/certificateShare");
+  assert.deepEqual([s.dayChoices(90), s.dayChoices(7), s.dayChoices(45), s.dayChoices(365)], [[7, 30, 90], [7], [7, 30, 45], [7, 30, 90, 180, 365]]);
+  const pins = new Set(Array.from({ length: 50 }, s.randomPin));
+  assert.ok(pins.size > 45 && [...pins].every((p) => /^\d{6}$/.test(p)));
+  const mail = (emailState: string | null, emailReason: string | null = null, recipientEmail: string | null = "a@example.test") => s.emailNote({ recipientEmail, emailState, emailReason });
+  assert.match(mail("suppressed", "testing_mode"), /^Not emailed .* testing mode/);
+  assert.match(mail("sent"), /^Emailed to/);
+  assert.match(mail("failed"), /was not delivered/);
+  assert.equal(mail(null, null, null), "");
+  assert.equal(await s.sha256Of(new Blob(["abc"])), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+  const read = (f: string) => readFileSync(f, "utf8");
+  assert.match(read("supabase/migrations/20261223010000_certificate_sharing.sql"), /\/shared#t=/);
+  const vercel = JSON.parse(read("vercel.json")) as { headers: { source: string; headers: { key: string; value: string }[] }[] };
+  assert.ok(vercel.headers.find((h) => h.source === "/shared")?.headers.some((h) => h.key === "Referrer-Policy" && h.value === "no-referrer"));
+  for (const route of ['path: "/shared"', 'path: "certificates"']) assert.ok(read("src/router/config.tsx").includes(route), route);
+  const menu = read("src/pages/admin/lms/lmsConfig.ts"), page = read("src/pages/admin/lms/LmsPage.tsx");
+  for (const area of ["certificates-issued", "certificate-shares", "certificate-check"]) assert.ok(menu.includes(`/admin/lms/${area}`) && page.includes(`area === "${area}"`), area);
+});

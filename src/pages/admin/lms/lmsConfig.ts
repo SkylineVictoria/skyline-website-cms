@@ -3,7 +3,7 @@
  * All references resolve through existing authoritative APIs.
  */
 // rule-policy: technical unit-completion-exceptions 2026-12-02 owner (UNIT-COMPLETION-EXCEPTIONS): the office-use unit activity screen; no value of its own.
-export type LmsArea = "resource-calendar" | "slot-availability" | "resources" | "rooms" | "trainers" | "holidays" | "courses" | "units" | "master-calendar" | "weekly-calendar" | "intakes" | "batches" | "unit-batches" | "enrolments" | "master-timetable" | "cohorts" | "setup-course-master" | "setup-slots" | "setup-holidays" | "setup-rooms" | "setup-compliance" | "attendance" | "completion" | "assessments" | "timetable" | "timetable-create" | "timetable-settings" | "room-availability" | "trainer-availability" | "timetable-templates" | "term-breaks" | "locations" | "results" | "avetmiss-units" | "avetmiss-reports" | "annual-reporting" | "compliance-check" | "compliance-registers" | "hours-delivered" | "reschedule" | "approvals"
+export type LmsArea = "certificates-issued" | "certificate-shares" | "certificate-check" | "resource-calendar" | "slot-availability" | "resources" | "rooms" | "trainers" | "holidays" | "courses" | "units" | "master-calendar" | "weekly-calendar" | "intakes" | "batches" | "unit-batches" | "enrolments" | "master-timetable" | "cohorts" | "setup-course-master" | "setup-slots" | "setup-holidays" | "setup-rooms" | "setup-compliance" | "attendance" | "completion" | "assessments" | "timetable" | "timetable-create" | "timetable-settings" | "room-availability" | "trainer-availability" | "timetable-templates" | "term-breaks" | "locations" | "results" | "avetmiss-units" | "avetmiss-reports" | "annual-reporting" | "compliance-check" | "compliance-registers" | "hours-delivered" | "reschedule" | "approvals"
   // Timetable views (LMS > Timetable tabs, ?view=), listed under Timetable in the sidebar.
   | "tt-calendar" | "tt-trainers" | "tt-rooms" | "tt-students" | "tt-intakes" | "tt-setup";
 export type LmsDependency = "course" | "intake" | "unit" | "unitDelivery" | "session";
@@ -45,6 +45,10 @@ export const LMS_MENU: readonly LmsMenuEntry[] = [
   // AVETMISS-UI (2026-11-25): each student's AVETMISS outcome per unit (outcome, actual dates, delivery, location, RPL evidence).
   { id: "results", label: "Results", route: "/admin/lms/results", icon: "ri-medal-line", dependencies: ["course", "intake", "unit"] },
   { id: "completion", label: "Completion", route: "/admin/lms/completion", icon: "ri-award-line", dependencies: ["course", "intake"] },
+  // rule-policy: technical cert-share 2026-12-22 owner (CERT-SHARE): the certificate screens; fixed, no configurable value.
+  { id: "certificates-issued", label: "Issued certificates", route: "/admin/lms/certificates-issued", icon: "ri-award-line", dependencies: [] },
+  { id: "certificate-shares", label: "Shared links", route: "/admin/lms/certificate-shares", icon: "ri-share-forward-line", dependencies: [] },
+  { id: "certificate-check", label: "Check a certificate", route: "/admin/lms/certificate-check", icon: "ri-shield-check-line", dependencies: [] },
   // UNIT-COMPLETION-EXCEPTIONS (owner 2026-12-02): every unit's AVETMISS status and NAT problems.
   { id: "avetmiss-units", label: "AVETMISS units", route: "/admin/lms/avetmiss-units", icon: "ri-file-shield-2-line", dependencies: [] },
   // AVETMISS-REPORTS (owner 2026-12-06): the NAT files for a collection year, their checks and downloads.
@@ -157,7 +161,15 @@ export const LMS_WORKSPACES: readonly Workspace[] = [
     { route: "/admin/lms/results", label: "Results" },
   ] },
   // rule-policy: technical cert-menu 2026-12-22 owner (CERT-MENU): menu link to Completion & certificates (owner: "Where is completion page"); fixed, no configurable value.
-  { id: "completion", label: "Completion & certificates", icon: "ri-award-line", route: "/admin/lms/completion" },
+  // CERT-SHARE (owner 2026-12-22: "create seprate drop-down for certificates"): one Certificates group; it opens Issue certificates.
+  // rule-policy: technical cert-share 2026-12-22 owner (CERT-SHARE): menu links to the certificate screens; fixed, no configurable value.
+  { id: "completion", label: "Certificates", icon: "ri-award-line", route: "/admin/lms/completion", links: [
+    { route: "/admin/lms/completion", label: "Issue certificates" },
+    { route: "/admin/lms/certificates-issued", label: "Issued certificates" },
+    { route: "/admin/lms/certificate-shares", label: "Shared links" },
+    { route: "/admin/lms/certificate-check", label: "Check a certificate" },
+    { route: "/admin/staff/templates?module=certificates", label: "Certificate designs" },
+  ] },
   { id: "reports", label: "Reports", icon: "ri-bar-chart-box-line", route: "/admin/lms/compliance-check", links: [
     // rule-policy: technical avetmiss-reports 2026-12-06 owner (AVETMISS-REPORTS): menu link to AVETMISS reports; fixed, no configurable value.
     // rule-policy: technical annual-reporting 2026-12-22 owner (ANNUAL-REPORTING): menu link to Annual reporting; fixed, no configurable value.

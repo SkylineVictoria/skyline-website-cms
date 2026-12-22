@@ -8,6 +8,7 @@ import { supabase } from "@/pages/admin/lib/supabase";
 import { rto, type RtoCourse } from "@/pages/admin/lib/rto";
 import type { Completion } from "@/pages/CertificatePage";
 import SearchableSelect from "@/components/ui/SearchableSelect";
+import { storeOfficialCopy } from "@/lib/certificateIssue";
 
 type Unit = { code: string; name: string; outcome: string | null; date: string | null; how?: string | null; avetmiss?: string | null };
 type Row = { enrolmentId: string; studentId: string; studentName: string; enrolmentStatus: string; enrolmentType?: string; enrolledOn?: string; units: Unit[]; completions: Completion[] };
@@ -47,12 +48,39 @@ export default function LmsCompletionPage() {
   useEffect(() => { setRows(null); void load(); }, [load]);
   useDataChanged(load);
 
+  // CERT-OFFICIAL-COPY (owner 2026-12-22): issuing stores the official PDF (default design, verification code, QR) at once.
+  const issueOne = async (r: Row, kind: "certificate" | "statement"): Promise<string> => {
+    // rule-policy: technical cert-bulk 2026-12-22 owner (CERT-BULK): part of the rule recorded in fixedRules.ts; no configurable value.
+    const { data, error: e } = await supabase.rpc("course_completion_issue", { p_enrolment: r.enrolmentId, p_kind: kind });
+    if (e) throw new Error(`${r.studentName}: ${e.message}`);
+    const doc = data as Completion;
+    try { await storeOfficialCopy(doc); } catch (x) {
+      return `${doc.certificateNo} issued for ${r.studentName}, but its official PDF was not stored (${x instanceof Error ? x.message : "unknown"}): open it and press Store the official copy.`;
+    }
+    return "";
+  };
   const issue = async (r: Row, kind: "certificate" | "statement") => {
     setBusy(r.enrolmentId + kind); setError(""); setMessage("");
-    const { data, error: e } = await supabase.rpc("course_completion_issue", { p_enrolment: r.enrolmentId, p_kind: kind });
-    setBusy("");
-    if (e) { setError(e.message); return; }
-    setMessage(`${kind === "certificate" ? "Certificate" : "Statement of attainment"} ${(data as Completion).certificateNo} issued for ${r.studentName}.`);
+    try {
+      const warn = await issueOne(r, kind);
+      setMessage(warn || `${kind === "certificate" ? "Certificate" : "Statement of attainment"} issued for ${r.studentName}; its official PDF is stored.`);
+    } catch (e) { setError(e instanceof Error ? e.message : "It could not be issued."); }
+    setBusy(""); void load();
+  };
+  // CERT-BULK (owner 2026-12-22): issue the certificate for every student who is ready (every unit achieved, nothing owed, not withdrawn,
+  // no certificate yet), one after another; each still passes every database check and a refusal is listed without stopping the others.
+  // rule-policy: technical cert-bulk 2026-12-22 owner (CERT-BULK): part of the rule recorded in fixedRules.ts; no configurable value.
+  const owedOf = (r: Row) => (dues[r.enrolmentId]?.totalCents ?? 0) > 0;
+  // rule-policy: technical cert-bulk 2026-12-22 owner (CERT-BULK): who is ready for a certificate, as the single Issue button; no configurable value.
+  const ready = (rows ?? []).filter((r) => r.units.length > 0 && r.units.every((u) => u.outcome === "C") && !r.completions.some((x) => x.kind === "certificate") && r.enrolmentStatus !== "withdrawn" && !owedOf(r));
+  const issueAll = async () => {
+    if (!ready.length || !window.confirm(`Issue the certificate and record of results for ${ready.length} student${ready.length === 1 ? "" : "s"}?`)) return;
+    setBusy("bulk"); setError(""); setMessage("");
+    const problems: string[] = []; let done = 0;
+    for (const r of ready) {
+      try { const warn = await issueOne(r, "certificate"); done++; if (warn) problems.push(warn); } catch (e) { problems.push(e instanceof Error ? e.message : r.studentName); }
+    }
+    setBusy(""); setMessage(`${done} of ${ready.length} certificates issued.`); if (problems.length) setError(problems.join("\n"));
     void load();
   };
   const revoke = async (r: Row, c: Completion) => {
@@ -74,7 +102,12 @@ export default function LmsCompletionPage() {
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="text-xs font-semibold text-foreground-500">Course<SearchableSelect className={select + " mt-1"} value={courseId} onChange={(e) => setCourseId(e.target.value)}>{courses.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}</SearchableSelect></label>
       </div>
-      {error ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p> : null}
+      {courseId && rows?.length ? <div className="flex flex-wrap items-center gap-3">
+        <button type="button" data-testid="completion-issue-all" className="rounded-lg bg-primary-600 px-3 py-2 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50" disabled={!!busy || !ready.length} onClick={() => void issueAll()}>
+          {busy === "bulk" ? "Issuing…" : `Issue certificates for everyone ready (${ready.length})`}</button>
+        <span className="text-xs text-foreground-500">Ready = every unit achieved, nothing owed, not withdrawn, no certificate yet.</span>
+      </div> : null}
+      {error ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 whitespace-pre-line">{error}</p> : null}
       {message ? <p role="status" className="rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800">{message}</p> : null}
       <section className="rounded-2xl border border-background-200 bg-background-50 p-4 shadow-sm">
         {/* // rule-policy: technical continuous-enrolment-6-3 2026-11-29 owner (CONTINUOUS-ENROLMENT 6.3): the completion list is per course enrolment; fixed, no configurable value. */}

@@ -19,11 +19,11 @@ interface Overview {
   space?: { total: number | null; used: number | null; checkedAt: string | null; fullSince: string | null; percent: number | null };
   growth?: { month: string; files: number; bytes: number; videoBytes: number }[];
   video?: { files: number; bytes: number }; videoWaiting?: { files: number; bytes: number };
-  retentionCheck?: { at: string; recoverable: boolean; copiedOk: boolean; lab?: boolean; reason?: string } | null;
+  retentionCheck?: { at: string; recoverable: boolean; where?: "hold" | "recycle-bin" | null; copiedOk: boolean; lab?: boolean; reason?: string } | null;
 }
 // rule-policy: security sharepoint-backup 2026-12-22 owner (SHAREPOINT-BACKUP): document backup to SLIT's SharePoint site; rules in fixedRules (SHAREPOINT-BACKUP)
 interface MapRow { id: string; targetPath: string; status: string; source: string; from: string; recordType: string; recordId: string | null; studentNumber: string | null; size: number | null; sha256: string | null; discoveredAt: string; copiedAt: string | null; originalGoneAt: string | null }
-type Pending = { kind: "settings"; changes: Record<string, unknown>; title: string; text: string } | { kind: "file"; action: "restore" | "download"; row: MapRow } | { kind: "full" } | { kind: "retention" };
+type Pending = { kind: "settings"; changes: Record<string, unknown>; title: string; text: string } | { kind: "file"; action: "restore" | "download"; row: MapRow } | { kind: "full" } | { kind: "retention" } | { kind: "sampleDelete"; row: MapRow };
 
 const when = (v: string | null | undefined) => v ? new Date(v).toLocaleString("en-AU", { timeZone: "Australia/Melbourne", dateStyle: "medium", timeStyle: "short" }) : "never";
 const mb = (n: number) => `${(n / 1048576).toFixed(1)} MB`;
@@ -70,15 +70,21 @@ export default function BackupsPage() {
         if (failed) throw failed;
         setMessage("Saved.");
       } else if (pending.kind === "retention") {
-        const out = await callFunction({ action: "retention_check", reason: reason.trim() }) as { recoverable: boolean; copiedOk: boolean };
+        const out = await callFunction({ action: "retention_check", reason: reason.trim() }) as { recoverable: boolean; where: string | null; copiedOk: boolean };
         // rule-policy: security sharepoint-backup-space 2026-12-22 owner (SHAREPOINT-BACKUP-SPACE): backup site space, full-site stop and retention check; rules in fixedRules (SHAREPOINT-BACKUP-SPACE)
-        setMessage(out.recoverable ? "Retention check passed: the sample file Skyline deleted is still recoverable." : "Retention check: the sample file Skyline deleted is NOT recoverable yet. Ask SLIT's Microsoft 365 admin to finish the retention policy (it can take up to 7 days to apply).");
+        setMessage(out.recoverable ? "Retention check passed: the sample file Skyline deleted is kept by the retention policy (Preservation Hold Library)."
+          : out.where === "recycle-bin" ? "Retention check: the deleted sample is in the site's recycle bin (recoverable for 93 days) but NOT yet protected by a retention policy. Finish the retention policy (it can take up to 7 days to apply)."
+          // rule-policy: security sharepoint-backup-app 2026-12-22 owner (SHAREPOINT-BACKUP-APP): real-site sample test and the backup app; rules in fixedRules (SHAREPOINT-BACKUP-APP, SHAREPOINT-BACKUP-SPACE)
+          : "Retention check: the sample file Skyline deleted is NOT recoverable yet. Ask SLIT's Microsoft 365 admin to finish the retention policy (it can take up to 7 days to apply).");
+      } else if (pending.kind === "sampleDelete") {
+        await callFunction({ action: "sample_remove", itemId: pending.row.id, reason: reason.trim() });
+        setMessage("The sample original was deleted. Back up now (or wait for the next run) so it shows as gone, then restore it.");
       } else if (pending.kind === "full") {
         const out = await callFunction({ action: "restore_missing", reason: reason.trim() }) as { restored: number; failed: number; remaining: number };
         setMessage(`Full restore: ${out.restored} file(s) put back, ${out.failed} failed${out.remaining ? `, more remain: run it again` : ""}.`);
       } else if (pending.action === "restore") {
-        await callFunction({ action: "restore", itemId: pending.row.id, reason: reason.trim() });
-        setMessage("The file is back at its original place.");
+        const out = await callFunction({ action: "restore", itemId: pending.row.id, reason: reason.trim() }) as { matches?: boolean; sha256?: string };
+        setMessage(out.matches ? `The file is back at its original place; read back, its SHA-256 matches the backup (${(out.sha256 ?? "").slice(0, 12)}…).` : "The file was put back, but reading it back did not match: check it.");
       } else {
         const { data: blob, error: failed } = await supabase.functions.invoke("document-backup", { body: { action: "download", itemId: pending.row.id, reason: reason.trim() } });
         if (failed) throw failed;
@@ -103,6 +109,19 @@ export default function BackupsPage() {
       const out = await callFunction({ action: "check" }) as { ok: boolean; problem?: string; dataLocation?: string | null; lab?: boolean };
       setMessage(out.ok ? (out.lab ? "Lab: the stand-in target is used." : `Connected to the site.${out.dataLocation ? ` Microsoft reports its data location as ${out.dataLocation}.` : " Microsoft does not report the data location for this site: confirm it in the Microsoft 365 admin center."}`) : out.problem ?? "Not connected.");
     } catch (e) { setMessage((e as { message?: string }).message ?? "Not connected."); }
+    finally { setBusy(false); void load(); }
+  };
+  const sampleTest = async (action: "samples_make" | "isolation_check") => {
+    setBusy(true); setMessage("");
+    try {
+      if (action === "samples_make") {
+        const out = await callFunction({ action }) as { made: number };
+        setMessage(`${out.made} sample files created (no personal data). Back up now to copy them.`);
+      } else {
+        const out = await callFunction({ action }) as { backupAppOk: boolean; skylineErpBlocked: boolean; backupApp: { site: number; files: number }; skylineErp: { site?: number; files?: number; signIn?: string } };
+        setMessage(`Backup app: ${out.backupAppOk ? "can open the site" : "CANNOT open the site"} (${out.backupApp.site} / ${out.backupApp.files}). Skyline_ERP: ${out.skylineErpBlocked ? "blocked" : "CAN OPEN THE SITE"} (${out.skylineErp.signIn ?? `${out.skylineErp.site} / ${out.skylineErp.files}`}).`);
+      }
+    } catch (e) { setMessage((e as { message?: string }).message ?? "That did not work."); }
     finally { setBusy(false); void load(); }
   };
   const find = async () => {
@@ -167,8 +186,12 @@ export default function BackupsPage() {
       <h2 className="font-semibold">Protection against deletion</h2>
       {/* // rule-policy: security sharepoint-backup-space 2026-12-22 owner (SHAREPOINT-BACKUP-SPACE): backup site space, full-site stop and retention check; rules in fixedRules (SHAREPOINT-BACKUP-SPACE) */}
       <p>SLIT's retention policy on the site keeps every file, even one deleted with Skyline's own access. The check writes a sample file (no personal data), deletes it with Skyline's access and looks for it in the site's Preservation Hold Library.</p>
-      <p>{data.retentionCheck ? <>Last check {when(data.retentionCheck.at)}: {data.retentionCheck.recoverable ? <span className="font-semibold text-green-800">the deleted sample is still recoverable</span> : <span className="font-semibold text-red-800">the deleted sample is NOT recoverable</span>}{data.retentionCheck.lab ? " (lab)" : ""}.</> : "Not checked yet."}</p>
-      <button type="button" disabled={busy || !s.siteConnected} title={s.siteConnected ? undefined : "Check the connection to the site first"} className="rounded border border-background-300 px-3 py-2 disabled:opacity-50" onClick={() => open({ kind: "retention" })} data-testid="backup-retention-check">Run the retention check</button>
+      <p>{data.retentionCheck ? <>Last check {when(data.retentionCheck.at)}: {data.retentionCheck.recoverable ? <span className="font-semibold text-green-800">the deleted sample is kept by the retention policy</span> : data.retentionCheck.where === "recycle-bin" ? <span className="font-semibold text-amber-800">the deleted sample is only in the recycle bin (93 days); not yet protected by a retention policy</span> : <span className="font-semibold text-red-800">the deleted sample is NOT recoverable</span>}{data.retentionCheck.lab ? " (lab)" : ""}.</> : "Not checked yet."}</p>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" disabled={busy || !s.siteConnected} title={s.siteConnected ? undefined : "Check the connection to the site first"} className="rounded border border-background-300 px-3 py-2 disabled:opacity-50" onClick={() => open({ kind: "retention" })} data-testid="backup-retention-check">Run the retention check</button>
+        <button type="button" disabled={busy || !s.siteConnected} title={s.siteConnected ? undefined : "Check the connection to the site first"} className="rounded border border-background-300 px-3 py-2 disabled:opacity-50" onClick={() => void sampleTest("isolation_check")} data-testid="backup-isolation-check">Check that Skyline_ERP cannot open the site</button>
+        {s.mode === "samples" ? <button type="button" disabled={busy} className="rounded border border-background-300 px-3 py-2 disabled:opacity-50" onClick={() => void sampleTest("samples_make")} data-testid="backup-samples-make">Create sample files</button> : null}
+      </div>
     </section>
 
     <section className="rounded-lg border border-background-200 bg-white p-4 text-sm space-y-3">
@@ -230,6 +253,7 @@ export default function BackupsPage() {
               className="rounded border border-background-300 px-2 py-1 text-xs disabled:opacity-50" onClick={() => open({ kind: "file", action: "restore", row: r })}>Restore</button>
             {/* // rule-policy: security sharepoint-backup 2026-12-22 owner (SHAREPOINT-BACKUP): document backup to SLIT's SharePoint site; rules in fixedRules (SHAREPOINT-BACKUP) */}
             <button type="button" disabled={r.status !== "copied"} className="rounded border border-background-300 px-2 py-1 text-xs disabled:opacity-50" onClick={() => open({ kind: "file", action: "download", row: r })}>Download</button>
+            {s.mode === "samples" && r.from.startsWith("document-backup-samples/") && r.status === "copied" && !r.originalGoneAt ? <button type="button" className="rounded border border-red-300 px-2 py-1 text-xs text-red-800" onClick={() => open({ kind: "sampleDelete", row: r })} data-testid="backup-sample-delete">Delete original (sample)</button> : null}
           </td></tr>)}</tbody></table> : <p className="text-foreground-600">No backup file matches.</p>) : null}
     </section>
 
@@ -241,10 +265,12 @@ export default function BackupsPage() {
         <ul className="mt-2 space-y-1">{data.restores.map((r, i) => <li key={i}>{when(r.at)}: {r.kind} of <code className="text-xs">{r.targetPath}</code> by {r.by ?? "an admin"}: {r.result} ({r.reason})</li>)}</ul></> : null}
     </section>
 
-    {pending ? <Drawer title={pending.kind === "settings" ? pending.title : pending.kind === "retention" ? "Retention check" : pending.kind === "full" ? "Full restore" : pending.action === "restore" ? "Restore one file" : "Download one backup copy"} width="narrow" onClose={() => setPending(null)} testId="backup-drawer"
+    {pending ? <Drawer title={pending.kind === "settings" ? pending.title : pending.kind === "retention" ? "Retention check" : pending.kind === "sampleDelete" ? "Delete a sample original" : pending.kind === "full" ? "Full restore" : pending.action === "restore" ? "Restore one file" : "Download one backup copy"} width="narrow" onClose={() => setPending(null)} testId="backup-drawer"
       actions={<button type="button" disabled={busy || reason.trim().length < 5} onClick={() => void confirm()} className="rounded bg-primary-600 px-3 py-1.5 font-semibold text-white disabled:opacity-50" data-testid="backup-confirm">{busy ? "Working…" : "Confirm"}</button>}>
       <div className="space-y-3 text-sm">
-        <p>{pending.kind === "settings" ? pending.text : pending.kind === "retention"
+        <p>{pending.kind === "settings" ? pending.text : pending.kind === "sampleDelete"
+          ? `Deletes the original of the sample file ${pending.row.targetPath} (sample data only) so the restore can be tested. Its backup copy is kept.`
+          : pending.kind === "retention"
           ? "Writes a sample file (no personal data) to the backup site, deletes it with Skyline's own access, and checks it can still be recovered. No backup copy is touched."
           : pending.kind === "full"
           ? "Puts back the latest backup copy of every stored file whose original is missing, starting with identity, visa and application documents. Each copy is checked by SHA-256. Nothing that exists is replaced. Documents stored in the database are not written back: download their copies from Find a file."

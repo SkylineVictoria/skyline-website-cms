@@ -5,6 +5,10 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 
+## 2026-12-22 SHAREPOINT-BACKUP-APP (owner: the backup uses its own app "Skyline Backup")
+- document-backup v3: Graph token from EF_SHAREPOINT_BACKUP_TENANT_ID / _CLIENT_ID / _CLIENT_SECRET, site from EF_SHAREPOINT_BACKUP_SITE_ID (address checked against it); never the Skyline_ERP app (no fallback). New admin actions: isolation_check, samples_make / sample_remove (sample mode only); restore compares the restored file's SHA-256; retention_check reports "recycle bin only" separately. Settings › Backups: Create sample files, Delete original (sample), Check that Skyline_ERP cannot open the site. No migration.
+- rules-register: SHAREPOINT-BACKUP-APP (2 fixed rules)
+
 ## 2026-12-22 SHAREPOINT-BACKUP-SPACE (owner: storage safety before real documents)
 - Migration 20261222250000_document_backup_space + document-backup v2 + Settings › Backups: each run reads the SharePoint site's space; the page shows space used, growth per month and video size separately; admins are emailed at 70%, 90% and when full; when the next file would not fit (100 MB kept free) the run stops, the file waits and nothing is deleted; while full the backup re-checks once an hour. Retention check: a sample file written and deleted with Skyline's own app access must be found again in the site's Preservation Hold Library (only files in _checks can be deleted by it).
 - docs/SUPABASE.md: site instructions changed (private site, guests blocked, no "anyone" / "whole organisation" links, only the two SLIT owners, 100 GB limit, Purview retention policy "retain forever" until the periods are confirmed) and the weekly encrypted database export design (approved to design only).

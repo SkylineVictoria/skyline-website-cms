@@ -16,17 +16,22 @@ import PaymentOptions from "@/pages/admin/finance/CourseInstalments";
 
 // RESOURCES-FOLLOW-STUDENTS (owner 2026-12-08): this step is fees and payments only. Trainers come from staff onboarding (the courses
 // they teach) and rooms from Locations; a batch gets its room and trainer when students join.
-type Part = "fees" | "payments";
+export type ExtrasPart = "fees" | "payments";
+type Part = ExtrasPart;
 const PARTS: { id: Part; label: string; icon: string; hint: string }[] = [
-  { id: "fees", label: "Fees", icon: "ri-money-dollar-circle-line", hint: "Type the tuition fee and the non-tuition fees." },
+  { id: "fees", label: "Course fees", icon: "ri-money-dollar-circle-line", hint: "Type the tuition fee and the non-tuition fees." },
   // COURSE-PAYMENT-OPTIONS (owner 2026-12-08): right after Fees, the course's payment options (instalment plans) the admin offers students.
-  { id: "payments", label: "Payments", icon: "ri-bank-card-line", hint: "Non-tuition fees are paid with the offer letter. Add a plan for the tuition fee." },
+  { id: "payments", label: "Payment plan", icon: "ri-bank-card-line", hint: "Non-tuition fees are paid with the offer letter. Add a plan for the tuition fee." },
 ];
 
-export default function CourseExtrasStep({ courseId, courseCode, stepLabel, onClose, onBack, onFinish, later }: {
+export default function CourseExtrasStep({ courseId, courseCode, stepLabel, onClose, onBack, onFinish, later, part: shown, onPart }: {
   courseId: string; courseCode: string; stepLabel: string; onClose: () => void; onBack: () => void; onFinish: () => void; later?: () => void;
+  /** COURSE-FEES-PAYMENTS-STEPS (owner 2026-12-22): fees are setup step 5 and payments step 6; the course page keeps which one shows. */
+  part?: Part; onPart?: (part: Part) => void;
 }) {
-  const [part, setPart] = useState<Part>("fees");
+  const [own, setOwn] = useState<Part>("fees");
+  const part = shown ?? own;
+  const setPart = (next: Part) => { if (onPart) onPart(next); else setOwn(next); };
   // MANUAL-ROOM-TRAINER (owner 2026-12-09: "don't auto assign trainer and room for now, admin does it manually"): no note about automatic trainers.
   const at = PARTS.findIndex((p) => p.id === part);
   // FEE-BEFORE-SETUP (owner 2026-12-12: "Without course fee don't allow wizard to go ahead"): Next and Finish wait for a tuition fee above 0.
@@ -72,19 +77,14 @@ export default function CourseExtrasStep({ courseId, courseCode, stepLabel, onCl
       {feeMissing ? <span className="text-xs font-medium text-amber-800" data-testid="extras-fee-missing">{feeHint}</span> : null}
       {nextPart ? <Button icon="ri-arrow-right-line" disabled={feeMissing} title={feeMissing ? feeHint : undefined} onClick={() => setPart(nextPart.id)}>Next: {nextPart.label}</Button>
         : <>{planMissing && !feeMissing ? <span className="text-xs font-medium text-amber-800" data-testid="extras-plan-missing">Save and activate a payment plan for this course to publish it.</span> : null}
-          <Button icon="ri-rocket-line" disabled={feeMissing || planMissing} title={feeMissing ? feeHint : planMissing ? "Save and activate a payment plan first." : "Step 6 of 6: make the course live on the website and the enrolment form"} onClick={onFinish} data-testid="extras-publish">Publish the course</Button></>}
+          {/* // rule-policy: technical course-fees-payments-steps 2026-12-22 owner (COURSE-FEES-PAYMENTS-STEPS): display / design data; no configurable value. */}
+          <Button icon="ri-rocket-line" disabled={feeMissing || planMissing} title={feeMissing ? feeHint : planMissing ? "Save and activate a payment plan first." : "Step 7 of 7: make the course live on the website and the enrolment form"} onClick={onFinish} data-testid="extras-publish">Publish the course</Button></>}
     </div>}>
     <div className="space-y-3" data-testid="course-extras-step">
-      <div role="tablist" aria-label="Fees and payments" className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-1">
-        {PARTS.map((p, i) => <button key={p.id} type="button" role="tab" aria-selected={part === p.id} disabled={p.id !== "fees" && feeMissing} onClick={() => setPart(p.id)} data-testid={`extras-tab-${p.id}`}
-          className={`flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold sm:text-sm ${part === p.id ? "border-primary-600 bg-primary-600 text-white" : i < at ? "border-primary-200 bg-primary-50 text-primary-800" : "border-background-300 bg-white text-foreground-600 hover:bg-background-100"}`}>
-          {i < at ? <i className="ri-check-line" aria-hidden="true" /> : <span className="tabular-nums">{i + 1}</span>}
-          <span>{p.label}</span></button>)}
-      </div>
       <p className="text-xs text-foreground-500"><i className={`${PARTS[at].icon} mr-1 text-primary-600`} aria-hidden="true" />{PARTS[at].hint} It saves on its own; change it later on the course page.</p>
       {filled ? <p role="status" data-testid="extras-default-fees" className="rounded-md border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800">{filled}</p> : null}
       {fillError ? <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{fillError}</p> : null}
-      <div role="tabpanel">
+      <div>
         {part === "fees" ? (hasFee === false && !filled && !fillError ? <LoadingState variant="spinner" label="Filling in the default fees" tips={["Adding the $10,000 tuition fee…", "Adding the application and material fees…", "Almost there…"]} /> : <CourseFeesPage key={feesKey} courseId={courseId} />)
           : <PaymentOptions fixedCourseId={courseId} compact />}
       </div>

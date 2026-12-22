@@ -28,7 +28,7 @@ import CourseFlyerDrawer from "@/pages/admin/components/rto/CourseFlyerDrawer";
 import LmsUnitsPage from "./LmsUnitsPage";
 import CourseTrainersTab from "./CourseTrainersTab";
 import CourseRoomsTab from "./CourseRoomsTab";
-import CourseExtrasStep from "./CourseExtrasStep";
+import CourseExtrasStep, { type ExtrasPart } from "./CourseExtrasStep";
 import CourseEnrolmentControl from "./CourseEnrolmentControl";
 import CourseDefaultStaffDialog from "./CourseDefaultStaffDialog";
 import { enrolmentTag, pauseEnrolments } from "@/pages/admin/lib/enrolmentPause";
@@ -179,7 +179,7 @@ export default function LmsCoursesPage() {
   // ?setup=1 (Cohorts › Finish setup, owner 2026-11-30): open the setup wizard at the step the course is on.
   const [autoSetup, setAutoSetup] = useState(false);
   // rule-policy: technical wizard-steps The course setup wizard steps (screens in order), including the CoE / VoE PreReq master calendars.
-  const [wizard, setWizard] = useState<{ courseId: string; step: "units" | "hours" | "extras" | "master" | "voe" | "classes" | "quick"; intakeId?: string; startDate?: string; cycles?: number; hidden?: boolean; load?: StudyLoad; review?: boolean } | null>(null);
+  const [wizard, setWizard] = useState<{ courseId: string; step: "units" | "hours" | "extras" | "master" | "voe" | "classes" | "quick"; intakeId?: string; startDate?: string; cycles?: number; hidden?: boolean; load?: StudyLoad; review?: boolean; part?: ExtrasPart } | null>(null);
   // QUICK-REMEMBER (owner, 2026-12-01): the start date and cycles picked on the quick screen, per course, for the Master CoE calendar.
   const [quickPick, setQuickPick] = useState<Record<string, { start: string; cycles: number }>>({});
   const rememberPick = useCallback((courseId: string, start: string, cycles: number) =>
@@ -515,7 +515,34 @@ export default function LmsCoursesPage() {
   const slit = units.map(u => shownHours(u.id ? unitHours[u.id] : undefined, u.nominalHours));
   const slitHours = slit.reduce((sum, h) => sum + (h?.slitHours ?? 0), 0);
   const slitPending = slit.some(h => h && !h.confirmed);
-  const slitDuration = detail && slitHours > 0 ? courseWeeksLabel(slitHours) : "";
+  // COURSE-CARD-CRICOS (owner 2026-12-22: "in place of this duration use CRICOS hours", "hide RTO hours", "make it editable for weeks"):
+  // the card shows the CRICOS duration in weeks (cms_courses.cricos_duration_weeks, from the CRICOS register); while the course is being
+  // edited the weeks can be changed there (saved as an edited CRICOS field, like the CRICOS tab).
+  // rule-policy: technical course-card-cricos 2026-12-22 owner (COURSE-CARD-CRICOS): which facts the course card shows; no configurable value.
+  const [cricosWeeks, setCricosWeeks] = useState<number | null | undefined>(undefined);
+  const [weeksDraft, setWeeksDraft] = useState("");
+  const [weeksError, setWeeksError] = useState("");
+  useEffect(() => {
+    let live = true;
+    setCricosWeeks(undefined); setWeeksError("");
+    if (!selectedId) return;
+    // rule-policy: technical course-fees-payments-steps 2026-12-22 owner (COURSE-FEES-PAYMENTS-STEPS): display / design data; no configurable value.
+    void supabase.from("cms_courses").select("cricos_duration_weeks").eq("id", selectedId).maybeSingle<{ cricos_duration_weeks: number | null }>()
+      .then(({ data }) => { if (live) { setCricosWeeks(data?.cricos_duration_weeks ?? null); setWeeksDraft(data?.cricos_duration_weeks ? String(data.cricos_duration_weeks) : ""); } });
+    return () => { live = false; };
+  }, [selectedId, reloadKey]);
+  const saveWeeks = async (courseId: string, text: string) => {
+    const weeks = text.trim() === "" ? null : Number(text);
+    // rule-policy: technical course-card-cricos 2026-12-22 owner (COURSE-CARD-CRICOS): whole weeks from 1 to 520; no configurable value.
+    if (weeks !== null && (!Number.isInteger(weeks) || weeks < 1 || weeks > 520)) { setWeeksError("Whole weeks from 1 to 520."); return; }
+    if (weeks === (cricosWeeks ?? null)) { setWeeksError(""); return; }
+    try {
+      const record = await loadCricos(courseId);
+      await saveCricos(courseId, { ...record, fields: { ...record.fields, cricos_duration_weeks: weeks } });
+      setCricosWeeks(weeks); setWeeksError("");
+    // rule-policy: technical course-fees-payments-steps 2026-12-22 owner (COURSE-FEES-PAYMENTS-STEPS): display / design data; no configurable value.
+    } catch (e) { setWeeksError(e instanceof Error ? e.message : "The weeks could not be saved."); }
+  };
 
   const pick = (id: string) => { setSelectedId(id); setTab("overview"); setSavedAt(""); setEditing(false); setSyncNote([]); setMenuOpen(false); };
   /** next: "units" opens Add units (then the first intake), "intake" opens New intake (units already chosen), "none" just shows it. */
@@ -542,12 +569,16 @@ export default function LmsCoursesPage() {
   const UNITS_PENDING_NOTE = "Choose the units first in Course setup · Units. The units and their hours show here once they are added.";
   const unitsPending = setupStep === "units" || (wizard?.courseId === selectedId && wizard?.step === "units");
   // rule-policy: technical course-wizard-extras 2026-12-08 owner (COURSE-WIZARD-EXTRAS): the setup steps are numbered of 4 (course, units, hours, fees / trainers / locations); no configurable value.
-  const SETUP_TEXT = { units: "Step 2 of 6 · Units", hours: "Step 3 of 6 · Hours", master: "Step 4 of 6 · Calendar", fees: "Step 5 of 6 · Payment plan", classes: "Step 6 of 6 · Publish" } as const;
+  const SETUP_TEXT = { units: "Step 2 of 7 · Units", hours: "Step 3 of 7 · Hours", master: "Step 4 of 7 · Calendar", fees: "Step 5 of 7 · Course fees", classes: "Step 7 of 7 · Publish" } as const;
   // COURSE-SETUP-ORDER: the step bar at the top of each setup drawer; a step is opened only once the ones before it are finished.
-  const REACHED: Record<string, number> = { units: 2, hours: 3, master: 4, fees: 5, classes: 5, done: 5 };
+  // COURSE-FEES-PAYMENTS-STEPS (owner 2026-12-22): 5 Course fees, 6 Payment plan, 7 Publish.
+  // rule-policy: technical course-fees-payments-steps 2026-12-22 owner (COURSE-FEES-PAYMENTS-STEPS): display / design data; no configurable value.
+  const REACHED: Record<string, number> = { units: 2, hours: 3, master: 4, fees: 5, classes: 6, done: 6 };
   const WIZARD_AT: Record<string, number> = { units: 2, hours: 3, quick: 4, master: 4, voe: 4, extras: 5 };
+  const wizardAt = (w: { step: string; part?: ExtrasPart }) => (w.step === "extras" && w.part === "payments" ? 6 : WIZARD_AT[w.step]);
   const stepBar = (courseId: string, current: number) => <CourseSetupSteps current={current} reached={Math.max(current, setupStep ? REACHED[setupStep] ?? current : current)}
-    onGo={(n) => { if (n === 2) setTab("units"); setWizard({ courseId, step: n === 2 ? "units" : n === 3 ? "hours" : n === 4 ? "quick" : "extras", review: n === 4 && !!masterSaved }); setReloadKey(k => k + 1); }} />;
+    // rule-policy: technical course-fees-payments-steps 2026-12-22 owner (COURSE-FEES-PAYMENTS-STEPS): display / design data; no configurable value.
+    onGo={(n) => { if (n === 2) setTab("units"); setWizard({ courseId, step: n === 2 ? "units" : n === 3 ? "hours" : n === 4 ? "quick" : "extras", review: n === 4 && !!masterSaved, part: n === 6 ? "payments" : n === 5 ? "fees" : undefined }); setReloadKey(k => k + 1); }} />;
   const continueSetup = async () => {
     if (!selected || !setupStep || setupStep === "done") return;
     const courseId = selected.id;
@@ -583,10 +614,9 @@ export default function LmsCoursesPage() {
   // rule-policy: technical overview-until-hours 2026-12-08 owner (OVERVIEW-UNTIL-HOURS): until the units and hours are set, the course shows only its Overview; no configurable value.
   const setupBeforeHours = setupStep === "units" || setupStep === "hours" || (wizard?.courseId === selectedId && (wizard?.step === "units" || wizard?.step === "hours"));
   const facts: [string, string][] = selected ? [
-    ["Duration", detailLoading ? "…" : slitDuration || "—"], ["Delivery", selected.mode || "—"],
+    // rule-policy: technical course-fees-payments-steps 2026-12-22 owner (COURSE-FEES-PAYMENTS-STEPS): display / design data; no configurable value.
+    ["CRICOS duration", cricosWeeks === undefined ? "…" : cricosWeeks ? `${cricosWeeks} weeks` : "—"], ["Delivery", selected.mode || "—"],
     ["Units", detail ? String(units.length) : "…"],
-    // rule-policy: technical overview-until-hours 2026-12-08 owner (OVERVIEW-UNTIL-HOURS): only the Overview tab and no RTO hours until the units and hours are set; no configurable value.
-    ...(setupBeforeHours ? [] : [["Your RTO hours", detailLoading ? "…" : detail ? slitHours.toLocaleString() + (slitPending ? " (to review)" : "") : "—"] as [string, string]]),
   ] : [];
   /** The wizard is unfinished until both master calendars are saved and the weekly classes are booked. */
   const wizardUnfinished = !!(canEdit && selected && detail && masterSaved !== null && (masterSaved === false || voeSaved === false || !classesDone));
@@ -740,9 +770,9 @@ export default function LmsCoursesPage() {
       onDone={() => { setReloadKey(k => k + 1); void load(selectedId || undefined); }}
       onAddUnits={courseId => { setBulkSync(false); reloadAfterAdd(courseId, "units"); }} />
     </WizardBarContext.Provider>
-    <WizardBarContext.Provider value={wizard && WIZARD_AT[wizard.step] ? stepBar(wizard.courseId, WIZARD_AT[wizard.step]) : null}>
+    <WizardBarContext.Provider value={wizard && wizardAt(wizard) ? stepBar(wizard.courseId, wizardAt(wizard)) : null}>
     {wizard?.step === "units" && !wizard.hidden && canEdit && detail?.course.id === wizard.courseId
-      ? <AddUnitsFromTga course={detail.course} units={detail.units} stepLabel="Step 2 of 6 · Units" later={saveLater}
+      ? <AddUnitsFromTga course={detail.course} units={detail.units} stepLabel="Step 2 of 7 · Units" later={saveLater}
         // The course reloads when the popup closes: reloading earlier would close it before its result and next step show.
         // Closing keeps the wizard: the bar at the top of the page opens the step again.
         onClose={() => { setWizard(w => (w ? { ...w, hidden: true } : w)); setReloadKey(k => k + 1); }} onDone={() => undefined}
@@ -752,7 +782,7 @@ export default function LmsCoursesPage() {
         backStep={{ label: "Back: course details", onClick: () => { setWizard(w => (w ? { ...w, hidden: true } : w)); setTab("overview"); setEditing(true); setReloadKey(k => k + 1); } }} /> : null}
     {wizard?.step === "hours" && !wizard.hidden && canEdit && selected?.id === wizard.courseId
       // rule-policy: technical save-later 2026-12-02 owner (SAVE-LATER): each setup screen can be saved and finished later; fixed, no configurable value.
-      ? <UnitHoursEditor course={selected} stepLabel="Step 3 of 6 · Hours" later={saveLater} onClose={() => { setWizard(w => (w ? { ...w, hidden: true } : w)); setReloadKey(k => k + 1); }} onSaved={() => undefined}
+      ? <UnitHoursEditor course={selected} stepLabel="Step 3 of 7 · Hours" later={saveLater} onClose={() => { setWizard(w => (w ? { ...w, hidden: true } : w)); setReloadKey(k => k + 1); }} onSaved={() => undefined}
         // The wizard ends here (owner, 2026-11-21: "the course is finished after step 3"). The CoE and VoE master calendars and
         // the weekly classes follow from the course page (Continue setup and the calendar tabs).
         // FINISH-ASK (owner, 2026-12-01): finishing asks whether to go on to the calendars and batches now or later.
@@ -762,14 +792,15 @@ export default function LmsCoursesPage() {
         backStep={{ label: "Back: units", onClick: () => { setWizard({ courseId: wizard.courseId, step: "units" }); setTab("units"); setReloadKey(k => k + 1); } }} /> : null}
     {wizard?.step === "extras" && !wizard.hidden && canEdit && selected?.id === wizard.courseId
       // rule-policy: technical course-wizard-extras 2026-12-08 owner (COURSE-WIZARD-EXTRAS): step 4 of 4 shows fees and payments; no configurable value.
-      ? <CourseExtrasStep courseId={wizard.courseId} courseCode={selected.code} stepLabel="Step 5 of 6 · Payment plan" later={saveLater}
+      ? <CourseExtrasStep courseId={wizard.courseId} courseCode={selected.code} stepLabel={wizard.part === "payments" ? "Step 6 of 7 · Payment plan" : "Step 5 of 7 · Course fees"} later={saveLater}
+        part={wizard.part ?? "fees"} onPart={(part) => setWizard(w => (w ? { ...w, part } : w))}
         onClose={() => { setWizard(w => (w ? { ...w, hidden: true } : w)); setReloadKey(k => k + 1); }}
         // rule-policy: technical course-wizard-extras 2026-12-08 owner (COURSE-WIZARD-EXTRAS): Back from step 4 returns to the hours step; no configurable value.
         // COURSE-SETUP-ORDER: Back returns to the calendar (its unit schedule); Publish makes the course live (step 6).
         onBack={() => { setWizard({ courseId: wizard.courseId, step: "quick", review: true }); setReloadKey(k => k + 1); }}
         onFinish={() => { setReloadKey(k => k + 1); void finishFromWeekly(wizard.courseId); }} /> : null}
     {wizard?.step === "quick" && canEdit && selected?.id === wizard.courseId
-      ? <QuickCalendarsSetup course={selected} stepLabel="Step 4 of 6 · Calendar" clashes={clashNote?.courseId === wizard.courseId ? clashNote.lines : []} later={saveLater} picked={quickPick[wizard.courseId]} onPick={(s, c) => rememberPick(wizard.courseId, s, c)}
+      ? <QuickCalendarsSetup course={selected} stepLabel="Step 4 of 7 · Calendar" clashes={clashNote?.courseId === wizard.courseId ? clashNote.lines : []} later={saveLater} picked={quickPick[wizard.courseId]} onPick={(s, c) => rememberPick(wizard.courseId, s, c)}
         onClose={() => { setWizard(null); setReloadKey(k => k + 1); }}
         // rule-policy: technical wizard-steps Back from the master calendars screen returns to the unit hours step of the course setup wizard.
         backStep={{ label: "Back: hours", onClick: () => { setWizard({ courseId: wizard.courseId, step: "hours" }); setReloadKey(k => k + 1); } }}
@@ -957,7 +988,19 @@ export default function LmsCoursesPage() {
 
           <dl className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
             {facts.map(([label, value]) => <div key={label} className="rounded-lg bg-background-100 px-3 py-2">
-              <dt className="text-[11px] font-medium uppercase tracking-wide text-foreground-500">{label}</dt><dd className="text-sm font-semibold text-foreground-950">{value}</dd>
+              <dt className="text-[11px] font-medium uppercase tracking-wide text-foreground-500">{label}</dt>
+              {/* // rule-policy: technical course-fees-payments-steps 2026-12-22 owner (COURSE-FEES-PAYMENTS-STEPS): display / design data; no configurable value. */}
+              {label === "CRICOS duration" && editing && canEdit && selected && cricosWeeks !== undefined
+                ? <dd className="flex items-center gap-1.5 text-sm font-semibold text-foreground-950">
+                    {/* // rule-policy: technical course-fees-payments-steps 2026-12-22 owner (COURSE-FEES-PAYMENTS-STEPS): display / design data; no configurable value. */}
+                    <input type="number" min={1} max={520} step={1} inputMode="numeric" aria-label="CRICOS duration in weeks" value={weeksDraft}
+                      onChange={(e) => setWeeksDraft(e.target.value)} onBlur={() => void saveWeeks(selected.id, weeksDraft)}
+                      onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }}
+                      // rule-policy: technical course-fees-payments-steps 2026-12-22 owner (COURSE-FEES-PAYMENTS-STEPS): display / design data; no configurable value.
+                      className="w-20 rounded-md border border-background-300 bg-white px-2 py-0.5 text-sm" data-testid="course-cricos-weeks" /> weeks
+                    {/* // rule-policy: technical course-fees-payments-steps 2026-12-22 owner (COURSE-FEES-PAYMENTS-STEPS): display / design data; no configurable value. */}
+                    {weeksError ? <span role="alert" className="text-xs font-medium text-red-700">{weeksError}</span> : null}</dd>
+                : <dd className="text-sm font-semibold text-foreground-950">{value}</dd>}
             </div>)}
           </dl>
 

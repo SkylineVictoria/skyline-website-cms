@@ -3954,6 +3954,19 @@ test("templates: the sanitiser keeps the formatting and drops everything unsafe"
   assert.ok(!tpl.renderMessage({ subject: "s", bodyHtml: "<p>Hi</p><script>bad()</script>" }, {}).html.includes("script"));
 });
 
+test("COURSE-FEES-PAYMENTS-STEPS + COURSE-CARD-CRICOS: setup step 5 Course fees, 6 Payment plan, 7 Publish; the course card shows the CRICOS weeks (editable while editing), no RTO hours", () => {
+  const names = [...read("src/pages/admin/lms/CourseSetupSteps.tsx").matchAll(/\{ n: \d, name: "([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(names, ["Import", "Units", "Hours", "Calendar", "Course fees", "Payment plan", "Publish"]);
+  const page = read("src/pages/admin/lms/LmsCoursesPage.tsx");
+  assert.match(page, /w\.step === "extras" && w\.part === "payments" \? 6/, "the payment plan is step 6");
+  assert.match(page, /\["CRICOS duration", /, "the card shows the CRICOS duration");
+  assert.ok(!page.includes('["Your RTO hours"'), "no RTO hours on the card");
+  assert.ok(!page.includes('["Duration"'), "no computed duration on the card");
+  assert.match(page, /cricos_duration_weeks: weeks/, "the weeks save as the CRICOS field");
+  const extras = read("src/pages/admin/lms/CourseExtrasStep.tsx");
+  assert.ok(!extras.includes('role="tablist" aria-label="Fees and payments"'), "no second row of Fees / Payments tabs");
+});
+
 test("OFFER-CONTRACTS-AU: a detailed contract per job type, with known variables only, picked by its name", async () => {
   const sql = read("supabase/migrations/20261222170000_offer_contracts_au.sql");
   const tpl = await load.import<typeof import("../supabase/functions/_shared/hr-template.ts")>("../supabase/functions/_shared/hr-template.ts");

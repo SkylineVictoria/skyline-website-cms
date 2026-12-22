@@ -5,6 +5,16 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 
+## 2026-12-22 COURSE-FEES-PAYMENTS-STEPS + COURSE-CARD-CRICOS (frontend only)
+- Owner: "make it step 5 as course fees and step 6 as course payments and publish", then "change name to payment plan": the course setup
+  has 7 steps (Import, Units, Hours, Calendar, Course fees, Payment plan, Publish); the Fees / Payments row inside the step is gone, the
+  step bar is the only one (CourseSetupSteps.tsx, CourseExtrasStep.tsx part / onPart, LmsCoursesPage.tsx wizard.part).
+- Owner: "in place of this duration use CRICOS hours", "hide RTO hours", "make it editable for weeks": the course card shows CRICOS
+  duration (cms_courses.cricos_duration_weeks: the CRICOS register gives the duration in weeks, not hours) instead of the duration worked
+  out from Your RTO hours, and no Your RTO hours tile; while editing, the weeks are a number box saved with saveCricos (an edited CRICOS
+  field). Test COURSE-FEES-PAYMENTS-STEPS + COURSE-CARD-CRICOS.
+- rules-register: COURSE-FEES-PAYMENTS-STEPS, COURSE-CARD-CRICOS
+
 ## 2026-12-22 OFFER-CONTRACTS-AU (migration 20261222170000, applied hosted with history row) + frontend
 - Owner: "plz create contracts for Full-time contract, Part-time contract and Subcontractor again not basic plz with detail using same
   variables". Three offer letter templates (hr.sign_templates, category offer_letter, signing settings copied from the trainer contract):

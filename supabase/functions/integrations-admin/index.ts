@@ -5,6 +5,7 @@ import { testProvider } from '../_shared/integrations/provider.ts';
 import { microsoft365Status } from '../_shared/microsoft365.ts';
 import { serverSecretStatus } from '../_shared/integrations/server-secrets.ts';
 import { axcelerateClient, axcelerateFields } from '../_shared/integrations/axcelerate.ts';
+import { functionUrl } from "../_shared/function-region.ts";
 const cors={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'authorization, apikey, content-type, x-client-info, x-tenant-domain','Access-Control-Allow-Methods':'POST, OPTIONS'};
 const json=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{...cors,'Content-Type':'application/json'}});
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -96,7 +97,7 @@ Deno.serve(async(req:Request)=>{
    const token=await accessToken(c,(name,args)=>admin.rpc(name,args),n=>Deno.env.get(n));
    if(token.stripeAccount)return json({error:'This Stripe sign-in grants read-only access. Use a restricted API key with webhook permissions to register webhooks.'},409);
    if(!token.token)return json({error:'Stripe credential missing.'},409);
-   const endpoint=`${url}/functions/v1/integrations-webhook?connection=${c.id}`;
+   const endpoint=functionUrl(url,`integrations-webhook?connection=${c.id}`);
    const events=['invoice.paid','invoice.payment_failed','customer.subscription.updated','customer.subscription.deleted'];
    const payload=new URLSearchParams({url:endpoint});events.forEach(e=>payload.append('enabled_events[]',e));
    const response=await fetch('https://api.stripe.com/v1/webhook_endpoints',{method:'POST',headers:{Authorization:`Bearer ${token.token}`,'Content-Type':'application/x-www-form-urlencoded','Idempotency-Key':`crm-webhook-${c.id}`},body:payload,signal:AbortSignal.timeout(15000),redirect:'error'});

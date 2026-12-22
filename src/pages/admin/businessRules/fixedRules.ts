@@ -11,6 +11,9 @@
 export type FixedRule = { topic: string; name: string; why: string; source: "law" | "system"; ref?: string; since?: string };
 
 export const FIXED_RULES: FixedRule[] = [
+  // AU-REGION (owner 2026-12-22, PRISMS-SECURITY)
+  // rule-policy: regulatory au-region 2026-12-22 owner (AU-REGION): personal data is processed in Australia, Privacy Act APP 8 https://www.oaic.gov.au/privacy/australian-privacy-principles
+  { topic: "system", name: "Every server task runs in Sydney, wherever the person using the system is", why: "Student, staff, agent and payment details are processed in Australia; calls from browsers, other server tasks, scheduled jobs and payment notices are all sent to the Sydney region.", source: "system", ref: "AU-REGION", since: "2026-12-22" },
   // rule-policy: technical wizard-intake-field 2026-12-21 owner (WIZARD-INTAKE-FIELD, SCAN-PROGRESS): display entries for the fixed rules below.
   { topic: "admissions", name: "The enrolment form shows the Intake, taken from the LMS intakes and never typed", why: "The Intake is shown with its start date: the student's PreReq start when the course has PreReq units, else the regular start. The consultant picks it; once the application is sent to the student it is read-only for them, and they use Request a change to ask for another.", source: "system", ref: "WIZARD-INTAKE-FIELD", since: "2026-12-21" },
   { topic: "admissions", name: "A document that could not be read never stops the enrolment form", why: "When several documents are uploaded, the top of the form shows how many are read; a file that could not be read is listed with the reason, and can be read again, replaced, or its details typed in by hand.", source: "system", ref: "SCAN-PROGRESS", since: "2026-12-21" },

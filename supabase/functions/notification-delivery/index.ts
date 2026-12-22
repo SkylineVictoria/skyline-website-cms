@@ -9,6 +9,7 @@ import { loadRules, ruleNumber } from "../_shared/business-rules.ts";
 import { setInstitutionTimeZoneFrom, TIME_ZONE_RULE } from "../_shared/time-zone.ts";
 import { setDocumentExpiryRules } from "../_shared/validation/document-expiry.ts";
 import { loadEmailBranding } from "../_shared/email-html.ts";
+import { functionUrl } from "../_shared/function-region.ts";
 
 const url = Deno.env.get("SUPABASE_URL") ?? "";
 const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
@@ -157,7 +158,7 @@ Deno.serve(async (request) => {
 
 /** Starts the worker again in a new request (same service-role authorization) without waiting for it. */
 function continueInFreshRun(authorization: string) {
-  const next = fetch(`${url}/functions/v1/notification-delivery`, { method: "POST", headers: { Authorization: authorization, "Content-Type": "application/json" }, body: "{}" })
+  const next = fetch(functionUrl(url, "notification-delivery"), { method: "POST", headers: { Authorization: authorization, "Content-Type": "application/json" }, body: "{}" })
     .then((r) => r.body?.cancel()).catch(() => undefined);
   const runtime = (globalThis as { EdgeRuntime?: { waitUntil(p: Promise<unknown>): void } }).EdgeRuntime;
   if (runtime) runtime.waitUntil(next);

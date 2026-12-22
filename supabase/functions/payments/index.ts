@@ -27,6 +27,7 @@
 // Secrets come from Vault through integration_credential_read and never leave this function. Amounts come only from public.payments.
 import { createClient } from "npm:@supabase/supabase-js@2.57.4";
 import { isServiceCaller } from "../_shared/service-role.ts";
+import { functionUrl } from "../_shared/function-region.ts";
 
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info, x-tenant-domain",
   "Access-Control-Allow-Methods": "POST, OPTIONS" };
@@ -569,13 +570,15 @@ Deno.serve(async (req) => {
       if (!connection) throw new Fail("Connect and test Stripe first.", 409);
       const { key, account } = await stripeKey(connection.id);
       if (account || !key) throw new Fail("Webhooks need a Stripe secret or restricted API key on this connection.", 409);
-      const endpoint = `${url}/functions/v1/integrations-webhook?connection=${connection.id}`;
+      const endpoint = functionUrl(url, `integrations-webhook?connection=${connection.id}`);
       const { data: existing } = await db.from("integration_webhook_registrations").select("id,provider_id").eq("connection_id", connection.id).maybeSingle();
       const events = new URLSearchParams(); WEBHOOK_EVENTS.forEach((e) => events.append("enabled_events[]", e));
       if (existing?.provider_id) {
         try {
-          await stripe(connection.id, "POST", `webhook_endpoints/${encodeURIComponent(existing.provider_id)}`, events);
-          await db.from("integration_webhook_registrations").update({ event_types: WEBHOOK_EVENTS }).eq("id", existing.id);
+          // AU-REGION: registering again also moves the endpoint to its Sydney address.
+          const update = new URLSearchParams(events); update.set("url", endpoint);
+          await stripe(connection.id, "POST", `webhook_endpoints/${encodeURIComponent(existing.provider_id)}`, update);
+          await db.from("integration_webhook_registrations").update({ event_types: WEBHOOK_EVENTS, endpoint_url: endpoint }).eq("id", existing.id);
           await db.from("integration_logs").insert({ connection_id: connection.id, connector_id: "stripe", severity: "info", code: "webhook_events_updated", correlation_id: crypto.randomUUID() });
           return json({ ok: true, updated: true, events: WEBHOOK_EVENTS });
         } catch { await db.from("integration_webhook_registrations").delete().eq("id", existing.id); /* endpoint gone at Stripe: create a new one below */ }

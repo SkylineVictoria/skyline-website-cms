@@ -11,6 +11,7 @@ import {
 import { runGuestUpload, type UploadPort } from "../_shared/guest-upload.ts";
 import { loadRules, ruleList, ruleNumber, ruleObject } from "../_shared/business-rules.ts";
 import { documentLimitProblem, documentLimits } from "../_shared/validation/person.ts";
+import { functionUrl } from "../_shared/function-region.ts";
 
 // Supabase's background-task API is supplied by the Edge runtime, not Deno CLI.
 declare const EdgeRuntime: { waitUntil(task: Promise<unknown>): void };
@@ -103,7 +104,7 @@ Deno.serve(async (request) => {
   const dispatch = (job: { id?: string; tenant_id?: string | null }) => {
     if (!job?.id || !workerSecret) { console.log(JSON.stringify({ event: "guest_extraction_queued", trigger: "recovery_cron_only" })); return; }
     console.log(JSON.stringify({ event: "guest_extraction_queued", trigger: "worker_secret" }));
-    EdgeRuntime.waitUntil(fetch(`${url}/functions/v1/portal-document-extract`, {
+    EdgeRuntime.waitUntil(fetch(functionUrl(url, "portal-document-extract"), {
       method: "POST", headers: { "Content-Type": "application/json", apikey: serviceKey, Authorization: `Bearer ${serviceKey}`, "x-worker-secret": workerSecret },
       body: JSON.stringify(job.tenant_id ? { jobId: job.id, tenantId: job.tenant_id } : {}),
     }).then((response) => response.body?.cancel()).catch(() => console.error(JSON.stringify({ event: "guest_extraction_dispatch_failed" }))));

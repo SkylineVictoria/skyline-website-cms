@@ -614,12 +614,11 @@ export default function LmsCoursesPage() {
     { icon: "ri-file-upload-line", label: "Add from documents", hint: "Upload course documents; the qualification and units are found in them.", detail: "Drop in training and assessment documents; each file is filed under its unit.", run: () => setFromDocs(true) },
     ...(crmAllowed ? [{ icon: "ri-download-cloud-2-line", label: "Import from aXcelerate (CRM)", hint: "Bring in a course with its units, as the student import does.", detail: "Search aXcelerate by code or name; the course comes with its units, classes and trainers (a new course is a Draft).", run: () => setCrmImport(true) }] : []),
   ];
-  // ADD-MANUAL (owner 2026-12-18: "open manual from here"): Add manually (search Training.gov.au by code or name and add one qualification) is
-  // offered again beside Sync; Add from documents and Import from aXcelerate stay hidden (SYNC-ONLY).
-  // rule-policy: technical add-manual 2026-12-18 owner (ADD-MANUAL): which ways to add a course are offered; no configurable value.
-  // COURSE-FLYER (owner 2026-12-22: "in onboarding course add functionality to add course with flyer by reading units"): Add from course flyer is offered too.
-  // rule-policy: technical course-flyer 2026-12-22 owner (COURSE-FLYER): which ways to add a course are offered; no configurable value.
-  const addWays = allAddWays.filter(w => w.label === "Sync from Training.gov.au" || w.label === "Add manually" || w.label === "Add from course flyer");
+  // Offered (Add from documents and Import from aXcelerate stay hidden, SYNC-ONLY): Sync from Training.gov.au, and Add from course flyer
+  // (COURSE-FLYER, owner 2026-12-22). FLYER-NOT-MANUAL (owner 2026-12-22: "Hide manual stuff if we need manual we will add with flyer"):
+  // Add manually (ADD-MANUAL, 2026-12-18) is hidden again; a course that needs entering by hand is added from its flyer.
+  // rule-policy: technical flyer-not-manual 2026-12-22 owner (FLYER-NOT-MANUAL): which ways to add a course are offered; no configurable value.
+  const addWays = allAddWays.filter(w => w.label === "Sync from Training.gov.au" || w.label === "Add from course flyer");
   const noCourses = !loading && !error && courses.length === 0;
   // COURSE-DRAWERS (owner 2026-12-10: "convert all these popups to drawers for course"): every popup of the Courses page (the setup steps,
   // dialogs and the screens they open) slides in from the right (SidePopups).
@@ -834,7 +833,7 @@ export default function LmsCoursesPage() {
             ? "No courses yet. Add your first qualification and Skyline fills in its Training.gov.au and CRICOS details for you."
             : "No courses yet. An RTO Manager adds them; they will appear here as soon as they do."}</p>
         </div>
-        {canEdit ? <div className={"mx-auto mt-8 grid gap-4 " + (addWays.length > 1 ? "max-w-5xl md:grid-cols-3" : "max-w-md")}>
+        {canEdit ? <div className={"mx-auto mt-8 grid gap-4 " + (addWays.length > 2 ? "max-w-5xl md:grid-cols-3" : addWays.length === 2 ? "max-w-3xl md:grid-cols-2" : "max-w-md")}>
           {addWays.map((way) => <button key={way.label} type="button" onClick={way.run}
             className={"group flex flex-col rounded-xl border p-5 text-left transition-all hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 "
               + (way.label === "Sync from Training.gov.au" ? "border-primary-300 bg-primary-50/60 hover:border-primary-400" : "border-background-200 bg-background-50 hover:border-primary-300")}>

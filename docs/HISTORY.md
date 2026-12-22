@@ -5,6 +5,9 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 
+## 2026-12-22 FLYER-NOT-MANUAL (frontend)
+- Owner: "Hide manual stuff if we need manual we will add with flyer so don't open that part yet". Courses › Add course (and the empty page's cards) offer only Sync from Training.gov.au and Add from course flyer; Add manually (ADD-MANUAL, 18 Dec) is hidden again (kept in code). Rules added: FLYER-NOT-MANUAL (fixedRules.ts).
+
 ## 2026-12-22 COURSE-FLYER-FILL (frontend)
 - Owner: "For those if u find from flyer fill all stuff if not call cricos and training .gov and fill other stuff".
 - src/lib/courseFlyer.ts readFlyerDetails: CRICOS code, duration (weeks), tuition / non-tuition / total fees and delivery mode from the flyer text (AUR40216 flyer: 112740C, 36 weeks, $9,000 / $500 / $9,500, Face to Face). Add from course flyer shows them before Sync; at Sync (flyer mode) fillDetails: Training.gov.au sync (details), the CRICOS register entry (by the flyer's CRICOS code when it is this qualification's, else by qualification code under SLIT's provider code) fills empty CRICOS fields, the flyer's duration / fees win (recorded as changed from the register), course duration / mode / CRICOS code saved when empty or stated. The CRICOS code is always the register's: the AUR40216 flyer says 112740C, the register (data.gov.au, provider 04114B) 112740K; the mismatch is reported. test-staff-registration COURSE-FLYER-FILL (179/179).

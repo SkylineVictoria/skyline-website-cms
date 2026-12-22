@@ -1,3 +1,4 @@
+import { sizeAwareQueue } from "@/lib/uploadQueue";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import { Button } from "@/pages/admin/components/ui";
@@ -29,6 +30,9 @@ import {
 } from "../../../supabase/functions/_shared/validation/staff-onboarding";
 import DatePicker from "@/components/ui/DatePicker";
 import SignatureInput from "@/components/signing/SignatureInput";
+
+/** UPLOAD-ONE-BIG: every document upload from this page goes through one queue (a big file alone). */
+const staffUploads = sizeAwareQueue(2);
 
 /**
  * /staff/onboard#t=<token>: a new staff member's onboarding wizard, opened from the emailed link. No login; the link is the
@@ -142,7 +146,8 @@ const toWizardDocument = (d: StaffDocument): WizardDocument => ({
 
 function linkAdapter(token: string, onChange: (v: OnboardingView) => void): DocumentAdapter {
   return {
-    upload: async (kind, file, expiryDate, replaces, onProgress) => { onChange(await onboarding.upload(token, kind.category as StaffDocCategory, file, expiryDate, replaces, onProgress)); },
+    // UPLOAD-ONE-BIG: two small files at a time, a big one (3 MB or more) alone.
+    upload: async (kind, file, expiryDate, replaces, onProgress) => { onChange(await staffUploads(file.size, () => onboarding.upload(token, kind.category as StaffDocCategory, file, expiryDate, replaces, onProgress))); },
     remove: async (doc) => { onChange(await onboarding.remove(token, doc.id)); },
     signedUrl: (doc) => onboarding.viewUrl(token, doc.id),
     setExpiry: async (doc, expiryDate) => { onChange(await onboarding.setExpiry(token, doc.id, expiryDate)); },

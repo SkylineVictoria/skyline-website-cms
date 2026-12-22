@@ -5600,3 +5600,25 @@ test("TRAINER-PAY-INVOICES: hours, invoice number and total are read from an inv
   const none = inv.readInvoiceText(["Thank you for your business"]);
   assert.equal(none.hours, null, "nothing found: staff type the hours");
 });
+
+test("UPLOAD-ONE-BIG: small files go two at a time, a big file (3 MB or more) alone", async () => {
+  const q = await load.import<typeof import("../src/lib/uploadQueue.ts")>("../src/lib/uploadQueue.ts");
+  const run = q.sizeAwareQueue(2);
+  let now = 0, most = 0, bigWithOthers = false, bigNow = false;
+  const job = (size: number) => run(size, async () => {
+    now++; most = Math.max(most, now);
+    const big = size >= q.BIG_FILE_BYTES;
+    if (big) { if (now > 1) bigWithOthers = true; bigNow = true; } else if (bigNow) bigWithOthers = true;
+    await new Promise((r) => setTimeout(r, 5));
+    if (big) bigNow = false;
+    now--;
+    return size;
+  });
+  const MB = 1024 * 1024;
+  const out = await Promise.all([job(1 * MB), job(8 * MB), job(2 * MB), job(9 * MB), job(1), job(2)]);
+  assert.deepEqual(out, [MB, 8 * MB, 2 * MB, 9 * MB, 1, 2], "every file is sent and answers for itself");
+  assert.equal(most, 2, "at most two at a time");
+  assert.equal(bigWithOthers, false, "a big file never runs beside another");
+  await assert.rejects(run(10, async () => { throw new Error("refused"); }), /refused/, "a refused upload keeps its error");
+  assert.equal(await run(4 * MB, async () => "after"), "after", "the queue keeps going after a failure");
+});

@@ -1,3 +1,4 @@
+import { sizeAwareQueue } from "@/lib/uploadQueue";
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
 import type { PendingUpload, WizardDoc, WizardStep } from "@/pages/agency/lib/wizardConfig";
 import { DOCUMENT_ACCEPT } from "../../../../supabase/functions/_shared/validation/person";
@@ -94,12 +95,15 @@ export default function BulkDocumentUpload({ steps, onUpload, onRemove, residenc
     const added: Staged[] = Array.from(files).map((file) => ({ key: crypto.randomUUID(), file, origin, status: "scanning", type: "" }));
     for (const item of added) picked.current.set(item.file.name, item.file);
     setStaged((prev) => [...prev, ...added]);
-    // Three at a time, so a big batch does not flood the scanner.
+    // Three small files at a time, so a big batch does not flood the scanner; a big file (3 MB or more) is scanned alone
+    // (UPLOAD-ONE-BIG: several big files at once ran the server out of CPU time and all of them failed).
     const queue = [...added];
+    const scan = sizeAwareQueue(3);
     const worker = async () => {
       for (let item = queue.shift(); item; item = queue.shift()) {
+        const file = item.file;
         try {
-          const found = await classify(item.file, named);
+          const found = await scan(file.size, () => classify(file, named));
           if (found.type === "Unclear") update(item.key, { status: "unclear", detected: found.type });
           else if (found.nameMatch === false) update(item.key, { status: "notMine", detected: found.type, nameMatch: false });
           else if (found.step && known.has(found.step)) update(item.key, { status: "ready", type: found.step, detected: found.type, nameMatch: found.nameMatch });

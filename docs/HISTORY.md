@@ -4,6 +4,15 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-23 DIGITAL-ID (migration 20261223130000 + new Edge Function digital-id-check + frontend; NOT RELEASED, waits for the owner's approval)
+- Owner: "Build DIGITAL-ID: a photo ID on the phone for SLIT students, staff and trainers, with a QR anyone can scan to check it." Business cards dropped by the owner.
+- Students: My ID in the student portal while a Qualification is active (the one ending last; valid to its end incl. extensions). Staff / trainers: My ID in the staff portal while the profile is active (valid to 31 Dec next year). Worked out live when opened (no job); no photo = no ID, with what is missing and how to add it.
+- Staff number (ST0001...) automatic, unique, never reused, backfilled; staff photo in private bucket id-photos (own or admin); append-only ID history.
+- Screen QR signed on the server every 30 s, accepted for at most 60 s; printed ID (PDF 85.6 x 54 mm) has its own random code, a reprint or a lost report cancels the old one. Public page /check-id/<code> (no sign-in, noindex, no-store, rate limited) shows only valid + photo, name, type, or the same Not valid page.
+- Admin: ID cards (sidebar, Students & agents group): search, filter, turn off with a reason / back on (admin only), print one or many, history in a drawer.
+- Release order: migration (probe first), then deploy digital-id-check, then the frontend. No AVETMISS data change.
+- rules-register: DIGITAL-ID (8 fixed rules in fixedRules.ts: who gets an ID, valid to, photo, QR life, printed code, public check fields, staff number, turn back on).
+
 ## 2026-12-23 AXCELERATE-DOCUMENT-IDS (Edge Function axcelerate-import + rule text; NOT RELEASED, waits for the owner's approval)
 - Owner: "Let's fix axelerate student import with doc why it's not coming". Every portfolio file download was refused (1,130 calls, all HTTP 412; 0 documents in Skyline).
 - Cause: aXcelerate names a file's id PORTFOLIODOCID; the import looked for FILEID / PORTFOLIOFILEID / ATTACHMENTID / DOCUMENTID, so no file id was ever sent (all 77 logged errors hold PORTFOLIODOCID).

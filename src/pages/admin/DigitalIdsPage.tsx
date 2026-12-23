@@ -1,0 +1,182 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import Drawer from "@/components/ui/Drawer";
+import LoadingState from "@/components/ui/LoadingState";
+import PdfDrawer from "@/components/certificates/PdfDrawer";
+import PhotoCapture from "@/components/shared/induction/PhotoCapture";
+import { IdCardView } from "@/components/digitalId/DigitalIdScreen";
+import { useDataChanged } from "@/lib/liveData";
+import {
+  buildIdCardsPdf, once, idAdminList, idAdminOpen, idDate, idPhotoUrl, idReportLost, idStaffPhotoSave, idTurn, melbourneClock, melbourneStamp, preparePrint,
+  useInstitution, type IdKind, type IdState,
+} from "@/lib/digitalId";
+
+/**
+ * DIGITAL-ID (owner 2026-12-23): the admin ID cards page. Search, filter (students, staff, trainers, stopped, photo missing), turn an ID off
+ * with a reason (only an admin turns it back on), print one or many, history in a drawer (?open=<kind>:<person>).
+ */
+const FILTERS: [string, string][] = [["all", "Everyone"], ["students", "Students"], ["staff", "Staff"], ["trainers", "Trainers"], ["stopped", "Stopped"], ["photo_missing", "Photo missing"]];
+const ACTIONS: Record<string, string> = { issued: "ID issued", turned_off: "Turned off", turned_on: "Turned back on", printed: "Printed", reprinted: "Printed again (earlier card cancelled)", reported_lost: "Printed ID reported lost", photo_added: "Photo added" };
+const keyOf = (r: IdState) => `${r.kind}:${r.holder}`;
+// The holder's own sentence ("You have no Qualification in progress. Your ID starts …") read in the third person: "Stopped: no Qualification in progress".
+const idStatus = (r: IdState) => r.valid ? "On" : r.off ? "Stopped: turned off" : !r.photo && !r.stopped ? "Photo missing"
+  : `Stopped: ${(r.stopped ?? "").split(". ")[0].replace(/^You have /, "").replace(/^Your /, "").replace(/\.$/, "")}`;
+const typeLine = (r: IdState) => [r.kind === "student" ? "Student" : r.label, r.line && r.line !== r.label ? r.line : ""].filter(Boolean).join(" · ");
+
+export default function DigitalIdsPage() {
+  const inst = useInstitution();
+  const [params, setParams] = useSearchParams();
+  const [search, setSearch] = useState("");
+  const [filter, setFilter] = useState(params.get("show") ?? "all");
+  const [rows, setRows] = useState<IdState[] | null>(null);
+  const [more, setMore] = useState(false);
+  const [error, setError] = useState("");
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [printing, setPrintingState] = useState<{ list: IdState[]; load: () => Promise<Blob> } | null>(null);
+  const setPrinting = (list: IdState[] | null) => setPrintingState(list ? {
+    list,
+    load: once(async () => { const cards = []; for (const s of list) cards.push(await preparePrint(s.id ?? (await idAdminOpen(s.kind, s.holder)).id!)); return buildIdCardsPdf(cards, inst); }),
+  } : null);
+  const open = params.get("open");
+  const load = useCallback(async () => {
+    try { const r = await idAdminList(search.trim(), filter); setRows(r.rows); setMore(r.more); setError(""); }
+    catch (e) { setError(e instanceof Error ? e.message : "The list could not be loaded."); }
+  }, [search, filter]);
+  useEffect(() => { const t = setTimeout(() => void load(), search ? 300 : 0); return () => clearTimeout(t); }, [load, search]);
+  useDataChanged(load);
+  const setOpen = (k: string | null) => setParams((p) => { const n = new URLSearchParams(p); if (k) n.set("open", k); else n.delete("open"); return n; }, { replace: true });
+  const printable = useMemo(() => (rows ?? []).filter((r) => picked.has(keyOf(r)) && r.valid), [rows, picked]);
+  const toggle = (r: IdState) => setPicked((p) => { const n = new Set(p); if (n.has(keyOf(r))) n.delete(keyOf(r)); else n.add(keyOf(r)); return n; });
+
+  return (
+    <div className="mx-auto max-w-6xl space-y-4 p-4 sm:p-6">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div><h1 className="text-2xl font-bold text-foreground-900">ID cards</h1><p className="text-sm text-foreground-600">IDs switch on and off with each person's status in Skyline.</p></div>
+        <button type="button" disabled={!printable.length} onClick={() => setPrinting(printable)} data-testid="ids-print-many"
+          className="min-h-[44px] rounded-lg bg-primary-600 px-4 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
+          title={printable.length ? undefined : "Tick people with a valid ID first"}>Print IDs{printable.length ? ` (${printable.length})` : ""}</button>
+      </div>
+      <div className="flex flex-col gap-3 sm:flex-row">
+        <label className="flex flex-1 flex-col gap-1 text-sm font-medium text-foreground-700">Search
+          <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Name, student ID or staff number" className="min-h-[44px] rounded-lg border border-background-300 px-3" />
+        </label>
+        <label className="flex flex-col gap-1 text-sm font-medium text-foreground-700 sm:w-56">Show
+          <select value={filter} onChange={(e) => { setFilter(e.target.value); setParams((p) => { const n = new URLSearchParams(p); n.set("show", e.target.value); return n; }, { replace: true }); }} className="min-h-[44px] rounded-lg border border-background-300 px-3">
+            {FILTERS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+          </select>
+        </label>
+      </div>
+      {error ? <p role="alert" className="text-sm text-red-700">{error}</p> : null}
+      {!rows ? <LoadingState variant="panel" label="Loading IDs" /> : !rows.length ? <p className="rounded-lg bg-background-100 p-4 text-sm text-foreground-700">Nobody matches.</p> : (
+        <>
+          {/* phone: cards */}
+          <ul className="space-y-2 md:hidden" data-testid="ids-cards">
+            {rows.map((r) => (
+              <li key={keyOf(r)} className="flex items-start gap-3 rounded-xl border border-background-200 bg-white p-3">
+                <input type="checkbox" aria-label={`Select ${r.name}`} checked={picked.has(keyOf(r))} disabled={!r.valid} onChange={() => toggle(r)} className="mt-1 h-5 w-5" />
+                <button type="button" onClick={() => setOpen(keyOf(r))} className="min-w-0 flex-1 text-left">
+                  <span className="block font-semibold text-foreground-900">{r.name}</span>
+                  <span className="block text-sm text-foreground-600">{typeLine(r)}</span>
+                  <span className={`mt-1 block text-sm font-medium ${r.valid ? "text-secondary-800" : "text-primary-800"}`}>{idStatus(r)}{r.valid ? ` · to ${idDate(r.validTo)}` : ""}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          {/* desktop: table */}
+          <div className="hidden overflow-x-auto rounded-xl border border-background-200 bg-white md:block">
+            <table className="w-full text-left text-sm" data-testid="ids-table">
+              <thead className="bg-background-50 text-foreground-600"><tr>
+                <th scope="col" className="w-10 p-3"><span className="sr-only">Select</span></th><th scope="col" className="p-3">Person</th><th scope="col" className="p-3">Type</th>
+                <th scope="col" className="p-3">Digital ID</th><th scope="col" className="p-3">Valid to</th><th scope="col" className="p-3">Action</th>
+              </tr></thead>
+              <tbody>{rows.map((r) => (
+                <tr key={keyOf(r)} className="border-t border-background-100">
+                  <td className="p-3"><input type="checkbox" aria-label={`Select ${r.name}`} checked={picked.has(keyOf(r))} disabled={!r.valid} onChange={() => toggle(r)} className="h-4 w-4" /></td>
+                  <td className="p-3"><span className="block font-semibold text-foreground-900">{r.name}</span><span className="block text-foreground-600">{r.line}</span></td>
+                  <td className="p-3">{r.kind === "student" ? "Student" : r.label}</td>
+                  <td className={`p-3 font-medium ${r.valid ? "text-secondary-800" : "text-primary-800"}`}>{idStatus(r)}</td>
+                  <td className="p-3">{r.validTo ? idDate(r.validTo) : "—"}</td>
+                  <td className="p-3"><button type="button" onClick={() => setOpen(keyOf(r))} className="min-h-[36px] rounded-lg border border-background-300 px-3 font-semibold">{r.valid ? "Open" : "View reason"}</button></td>
+                </tr>
+              ))}</tbody>
+            </table>
+          </div>
+          {more ? <p className="text-sm text-foreground-600">Showing the first 300. Search to narrow the list.</p> : null}
+        </>
+      )}
+      {open ? <IdDrawer k={open} logo={inst?.logo ?? ""} onClose={() => setOpen(null)} onPrint={(s) => setPrinting([s])} onChanged={() => void load()} /> : null}
+      {printing ? (
+        <PdfDrawer title={printing.list.length === 1 ? `Printed ID: ${printing.list[0].name}` : `Printed IDs (${printing.list.length})`} fileName={printing.list.length === 1 ? "ID-card.pdf" : "ID-cards.pdf"}
+          testId="ids-pdf-drawer" onClose={() => { setPrinting(null); void load(); }} load={printing.load} />
+      ) : null}
+    </div>
+  );
+}
+
+function IdDrawer({ k, logo, onClose, onPrint, onChanged }: { k: string; logo: string; onClose: () => void; onPrint: (s: IdState) => void; onChanged: () => void }) {
+  const [kind, holder] = k.split(":") as [IdKind, string];
+  const [s, setS] = useState<IdState | null>(null);
+  const [photo, setPhoto] = useState<string | null>(null);
+  const [error, setError] = useState("");
+  const [mode, setMode] = useState<"" | "off" | "on" | "photo" | "lost">("");
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(async () => {
+    try { const x = await idAdminOpen(kind, holder); setS(x); setPhoto(await idPhotoUrl(x.photoSource)); setError(""); }
+    catch (e) { setError(e instanceof Error ? e.message : "The ID could not be opened."); }
+  }, [kind, holder]);
+  useEffect(() => { void load(); }, [load]);
+  const act = async (fn: () => Promise<unknown>) => {
+    setBusy(true); setError("");
+    try { await fn(); setMode(""); setReason(""); await load(); onChanged(); }
+    catch (e) { setError(e instanceof Error ? e.message : "That did not work."); }
+    finally { setBusy(false); }
+  };
+  return (
+    <Drawer title={s ? s.name : "ID"} onClose={onClose} width="narrow" testId="id-admin-drawer">
+      {!s ? (error ? <p role="alert" className="py-4 text-sm text-red-700">{error}</p> : <LoadingState variant="panel" label="Opening the ID" />) : (
+        <div className="space-y-4 py-4">
+          <p className={`rounded-lg p-3 text-sm font-semibold ${s.valid ? "bg-secondary-50 text-secondary-900" : "bg-primary-50 text-primary-900"}`} data-testid="id-admin-status">
+            {idStatus(s) === "Photo missing" ? (s.kind === "staff" ? "Photo missing: take it below." : "Photo missing: it is taken at induction.") : idStatus(s)}{s.off && s.offReason ? `: ${s.offReason}` : ""}
+          </p>
+          {s.missing.length && idStatus(s) !== "Photo missing" ? <ul className="list-disc pl-5 text-sm text-foreground-700">{s.missing.map((m) => <li key={m.key}>{m.key === "photo" ? (s.kind === "staff" ? "Photo missing: take it below." : "Photo missing: it is taken at induction.") : m.text}</li>)}</ul> : null}
+          <div className="max-w-[390px]"><IdCardView state={s} photo={photo} qr={null} logo={logo} clock={melbourneClock()} preview /></div>
+          {error ? <p role="alert" className="text-sm text-red-700">{error}</p> : null}
+          <div className="flex flex-wrap gap-2">
+            {s.off
+              ? <button type="button" onClick={() => setMode("on")} className="min-h-[44px] rounded-lg bg-secondary-700 px-4 text-sm font-semibold text-white">Turn back on</button>
+              : <button type="button" onClick={() => setMode("off")} className="min-h-[44px] rounded-lg bg-primary-600 px-4 text-sm font-semibold text-white">Turn off</button>}
+            <button type="button" disabled={!s.valid} onClick={() => onPrint(s)} title={s.valid ? undefined : "Only a valid ID can be printed"}
+              className="min-h-[44px] rounded-lg border border-background-300 px-4 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50">Print ID</button>
+            {s.printed ? <button type="button" onClick={() => setMode("lost")} className="min-h-[44px] rounded-lg border border-background-300 px-4 text-sm font-semibold">Printed ID lost</button> : null}
+            {s.kind === "staff" ? <button type="button" onClick={() => setMode("photo")} className="min-h-[44px] rounded-lg border border-background-300 px-4 text-sm font-semibold">{s.photo ? "Change photo" : "Take photo"}</button> : null}
+          </div>
+          {mode === "off" || mode === "on" ? (
+            <div className="space-y-2 rounded-lg border border-background-200 p-3">
+              <label className="block text-sm font-medium text-foreground-700">{mode === "off" ? "Why is this ID being turned off?" : "Note (optional)"}
+                <textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={3} className="mt-1 w-full rounded-lg border border-background-300 p-2" />
+              </label>
+              <button type="button" disabled={busy || (mode === "off" && reason.trim().length < 3)} onClick={() => void act(() => idTurn(s.id!, mode === "on", reason))}
+                className="min-h-[44px] rounded-lg bg-foreground-900 px-4 text-sm font-semibold text-white disabled:opacity-50">{mode === "off" ? "Turn the ID off" : "Turn the ID back on"}</button>
+            </div>
+          ) : null}
+          {mode === "lost" ? (
+            <div className="space-y-2 rounded-lg border border-background-200 p-3 text-sm">
+              <p>The printed card stops working at once. The phone ID keeps working.</p>
+              <button type="button" disabled={busy} onClick={() => void act(() => idReportLost(s.id!))} className="min-h-[44px] rounded-lg bg-foreground-900 px-4 font-semibold text-white disabled:opacity-50">Cancel the printed ID</button>
+            </div>
+          ) : null}
+          {mode === "photo" ? <div className="rounded-lg border border-background-200 p-3"><PhotoCapture saved={photo} onSave={(file) => act(() => idStaffPhotoSave(s.holder, file))} /></div> : null}
+          <div>
+            <h3 className="mb-2 text-sm font-semibold text-foreground-900">History</h3>
+            <ol className="space-y-2 text-sm" data-testid="id-history">
+              {(s.history ?? []).map((h, i) => (
+                <li key={i} className="rounded-lg bg-background-50 p-2"><span className="font-medium">{ACTIONS[h.action] ?? h.action}</span> · {melbourneStamp(h.at)} · {h.by}{h.reason ? <span className="block text-foreground-600">{h.reason}</span> : null}</li>
+              ))}
+            </ol>
+          </div>
+        </div>
+      )}
+    </Drawer>
+  );
+}

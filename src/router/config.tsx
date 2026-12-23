@@ -124,6 +124,10 @@ import StudentMessagesPage from "@/pages/agency/messages/page";
 import StaffTimetablePage from "@/pages/staff/TimetablePage";
 import CertificatePage from "@/pages/CertificatePage";
 import VerifyCertificatePage from "@/pages/VerifyCertificatePage";
+import DigitalIdCheckPage from "@/pages/DigitalIdCheckPage";
+import MyIdPage from "@/pages/agency/my-id/page";
+import StaffDigitalIdPage from "@/pages/staff/StaffDigitalIdPage";
+import DigitalIdsPage from "@/pages/admin/DigitalIdsPage";
 import StaffOnboardingPage from "@/pages/staff/StaffOnboardingPage";
 import StaffOfferPage from "@/pages/staff/StaffOfferPage";
 import StaffWelcomePage from "@/pages/staff/StaffWelcomePage";
@@ -222,6 +226,8 @@ const routes: RouteObject[] = [
       { path: "leave", element: <StaffLeavePage /> },
       { path: "documents", element: <StaffDocumentsPage /> },
       { path: "profile", element: <StaffProfilePage /> },
+      // DIGITAL-ID: a staff member's photo ID.
+      { path: "my-id", element: <StaffDigitalIdPage /> },
       { path: "bookings", element: <StaffBookingsPage /> },
       // HRMS: a manager's view of their reports (outside the admin shell).
       { path: "team/timesheets", element: <TeamTimesheetsPage /> },
@@ -233,6 +239,8 @@ const routes: RouteObject[] = [
   // CERT-VERIFY: the public certificate check (no account).
   { path: "/verify", element: <VerifyCertificatePage /> },
   { path: "/verify/:code", element: <VerifyCertificatePage /> },
+  // DIGITAL-ID (owner 2026-12-23): the page an ID's QR opens (no sign-in).
+  { path: "/check-id/:code", element: <DigitalIdCheckPage /> },
   // CERT-SHARE: the documents behind a student's private link (no account; the token is after the #).
   { path: "/shared", element: <SharedCertificatesPage /> },
   // Marking keeps the whole screen for the workbook (no menu).
@@ -262,6 +270,8 @@ const routes: RouteObject[] = [
           { path: "learning", element: <StudentLearningPage /> },
           // CERT-SHARE (owner 2026-12-22): the student's certificates and the links they share them with.
           { path: "certificates", element: <MyCertificatesPage /> },
+          // DIGITAL-ID: the student's photo ID.
+          { path: "my-id", element: <MyIdPage /> },
           { path: "qualification", element: <MyQualificationPage /> },
           // MY-SCHEDULE-BOXES (owner 2026-12-10): the student's own schedule (week / month boxes, attendance, units).
           // rule-policy: technical my-schedule-boxes 2026-12-10 owner (MY-SCHEDULE-BOXES): own schedule page and menu names; no configurable value.
@@ -412,6 +422,7 @@ const routes: RouteObject[] = [
           { path: "notifications", element: <RequireAdmin><NotificationLogPage /></RequireAdmin> },
           { path: "users", element: <RequireAdmin><UsersPage /></RequireAdmin> },
           { path: "backups", element: <RequireAdmin><BackupsPage /></RequireAdmin> }, // SHAREPOINT-BACKUP
+          { path: "id-cards", element: <RequireAdmin><DigitalIdsPage /></RequireAdmin> }, // DIGITAL-ID
           { path: "business-rules", element: <RequireAdmin><BusinessRulesPage /></RequireAdmin> },
           { path: "institution", element: <RequireAdmin><InstitutionPage /></RequireAdmin> },
           { path: "activity", element: <ActivityPage /> },

@@ -10,15 +10,19 @@ export type CheckDeps = {
   signPhoto: (bucket: string, path: string) => Promise<string | null>;
   now?: () => Date;
 };
+// rule-policy: security digital-id 2026-12-23 owner (DIGITAL-ID): the public ID check shows only valid / not valid, name, type and photo; no configurable value.
 export type CheckAnswer = { status: "valid"; name: string; label: string; photo: string | null; checkedAt: string } | { status: "invalid" | "busy"; checkedAt: string };
 const LABELS = new Set(["Current student", "Staff", "Trainer"]);
 
 export async function checkCode(raw: unknown, deps: CheckDeps): Promise<CheckAnswer> {
   const checkedAt = (deps.now?.() ?? new Date()).toISOString();
+  // rule-policy: security digital-id 2026-12-23 owner (DIGITAL-ID): the public ID check shows only valid / not valid, name, type and photo; no configurable value.
   if (!(await deps.rateOk())) return { status: "busy", checkedAt };
   const code = typeof raw === "string" ? raw.trim() : "";
+  // rule-policy: security digital-id 2026-12-23 owner (DIGITAL-ID): the public ID check shows only valid / not valid, name, type and photo; no configurable value.
   if (!CODE.test(code)) return { status: "invalid", checkedAt };
   const r = await deps.check(code);
+  // rule-policy: security digital-id 2026-12-23 owner (DIGITAL-ID): the public ID check shows only valid / not valid, name, type and photo; no configurable value.
   if (!r?.valid || !r.name || !r.label || !LABELS.has(r.label)) return { status: "invalid", checkedAt };
   let photo: string | null = null;
   if (r.photo?.type === "data" && typeof r.photo.data === "string" && /^data:image\/(jpeg|png);base64,/.test(r.photo.data)) photo = r.photo.data;

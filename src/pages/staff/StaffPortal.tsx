@@ -47,7 +47,7 @@ const TONE = { ok: "bg-secondary-50 text-secondary-900", soon: "bg-amber-50 text
 const CRUMBS: Record<string, string> = {
   // rule-policy: technical reschedule-board 2026-12-06 owner (CLASS-NEVER-CANCELLED / RESCHEDULE-BOARD): classes only rescheduled, never cancelled; trainers and admins reschedule; no configurable value.
   workspace: "Trainer workspace", units: "My units", timetable: "My schedule", cohorts: "Intake / Batches", reschedule: "Reschedule classes", assessments: "Assessments", timesheet: "Punch in / out", leave: "Leave", documents: "Documents",
-  profile: "My profile", bookings: "Bookings", team: "My team", timesheets: "Team timesheets",
+  profile: "My profile", "my-id": "My ID", bookings: "Bookings", team: "My team", timesheets: "Team timesheets",
 };
 
 function expiryState(date: string | null): { label: string; tone: keyof typeof TONE } {
@@ -142,6 +142,7 @@ export default function StaffPortalLayout() {
       { to: "/staff/team/timesheets", label: "Team timesheets", icon: "ri-team-line" },
       { to: "/staff/team/leave", label: pending ? `Leave approvals (${pending})` : "Leave approvals", icon: "ri-checkbox-circle-line" },
     ] : []),
+    { to: "/staff/my-id", label: "My ID", icon: "ri-id-card-line" }, // DIGITAL-ID
     { to: "/staff/profile", label: "My profile", icon: "ri-user-3-line" },
   ];
   const parts = location.pathname.replace(/^\/staff\/?/, "").split("/").filter(Boolean);

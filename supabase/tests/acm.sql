@@ -7,7 +7,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- denial, the CEO's cross-agency reassignment (RTO Manager then CEO) and the client clarifications of 10 Dec (Q2 recovery authority,
 -- Q3 cycles and invoice terms, Q4 AUD, Q10 Standard 4 previous-study rule with its own UAT cases). Fixtures only; rolled back.
 -- Run: node scripts/lab/staff-lab.mjs sql
-select plan(437);
+select plan(453);
 
 create temp table t(k text primary key, v text);
 grant all on t to public;
@@ -1501,5 +1501,30 @@ select pg_temp.as_user('a8a00000-0000-0000-0000-000000000011');
 select throws_ok($$select public.compliance_check_facts()$$, '42501', null, 'COMPLIANCE-FACTS an agent is refused');
 select pg_temp.as_postgres();
 select ok(not has_function_privilege('anon', 'public.compliance_check_facts()', 'execute'), 'COMPLIANCE-FACTS a signed-out caller is refused');
+-- COMPLIANCE-MODULE section 1 (owner 2026-12-23): Mark reviewed and the daily score; admins only, nothing changed or deleted.
+insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values ('a8a00000-0000-0000-0000-000000000099', 'acm.plain@example.test', now(), '{}', 'authenticated', 'authenticated');
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000001');
+select is(public.compliance_review_add('validation', 'Checked the plan with the Academic Manager', 'fix') ->> 'by', 'ACM Admin', 'COMPLIANCE-MODULE an admin marks a check reviewed, with their name');
+select throws_ok($$select public.compliance_review_add('validation', 'ok')$$, '22023', 'Write a short note on what you checked.', 'COMPLIANCE-MODULE a review needs a note');
+select throws_ok($$select public.compliance_review_add('Not A Check!', 'Looked at it')$$, '22023', 'Unknown compliance check.', 'COMPLIANCE-MODULE an unknown check is refused');
+select is((select count(*)::int from public.compliance_check_reviews where check_id = 'validation'), 1, 'COMPLIANCE-MODULE an admin reads the reviews');
+select throws_ok($$update public.compliance_check_reviews set note = 'changed later'$$, '42501', null, 'COMPLIANCE-MODULE a review cannot be changed');
+select is((public.compliance_score_save('{"validation":"fix","oshc":"ok","usi":"ok","spam":"watch"}'::jsonb) ->> 'ok')::int, 2, 'COMPLIANCE-MODULE the day''s score counts the checks that are OK');
+select is((public.compliance_score_save('{"validation":"ok","oshc":"ok","usi":"ok","spam":"watch"}'::jsonb) ->> 'ok')::int, 3, 'COMPLIANCE-MODULE a later open the same day brings the day up to date');
+select is((select count(*)::int from public.compliance_daily_scores where day = (now() at time zone 'Australia/Melbourne')::date), 1, 'COMPLIANCE-MODULE one row per day');
+select throws_ok($$select public.compliance_score_save('{"validation":"great"}'::jsonb)$$, '22023', 'The check results are not valid.', 'COMPLIANCE-MODULE an unknown state is refused');
+select pg_temp.as_postgres();
+insert into public.compliance_daily_scores(day, ok_count, total, states) values ((now() at time zone 'Australia/Melbourne')::date - 3, 1, 2, '{"usi":"ok","oshc":"fix"}');
+select throws_ok($$update public.compliance_daily_scores set ok_count = 2 where day < (now() at time zone 'Australia/Melbourne')::date$$, '42501', null, 'COMPLIANCE-MODULE a past day''s score never changes');
+select throws_ok($$delete from public.compliance_check_reviews$$, '42501', null, 'COMPLIANCE-MODULE a review cannot be deleted');
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000005');
+select throws_ok($$select public.compliance_review_add('validation', 'Looked at it')$$, '42501', null, 'COMPLIANCE-MODULE a CMS editor cannot mark a check reviewed');
+select is((select count(*)::int from public.compliance_check_reviews) + (select count(*)::int from public.compliance_daily_scores), 0, 'COMPLIANCE-MODULE a CMS editor sees no reviews or scores');
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000011');
+select throws_ok($$select public.compliance_score_save('{"usi":"ok"}'::jsonb)$$, '42501', null, 'COMPLIANCE-MODULE an agent is refused');
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000099');
+select throws_ok($$select public.compliance_review_add('usi', 'Looked at it')$$, '42501', null, 'COMPLIANCE-MODULE a signed-in person with no staff role (a student) is refused');
+select pg_temp.as_postgres();
+select ok(not has_function_privilege('anon', 'public.compliance_review_add(text, text, text)', 'execute') and not has_function_privilege('anon', 'public.compliance_score_save(jsonb)', 'execute'), 'COMPLIANCE-MODULE a signed-out caller is refused');
 select * from finish();
 rollback;

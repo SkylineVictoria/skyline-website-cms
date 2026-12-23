@@ -12,7 +12,6 @@ import LmsResultsPage from "./LmsResultsPage";
 import AvetmissUnitsReportPage from "./AvetmissUnitsReportPage";
 import AvetmissReportsPage from "./AvetmissReportsPage";
 import AnnualReportingPage from "./AnnualReportingPage";
-import ComplianceCheckPage from "./ComplianceCheckPage";
 import ComplianceRegistersPage from "./ComplianceRegistersPage";
 import HoursDeliveredPage from "./HoursDeliveredPage";
 import { TrainerHoursReport } from "@/pages/admin/TrainerHoursPage";
@@ -170,7 +169,8 @@ function LmsAreaPage({ area }: { area: Area | undefined }) {
   if (area === "avetmiss-units") return <AvetmissUnitsReportPage />;
   if (area === "avetmiss-reports") return <AvetmissReportsPage />;
   if (area === "annual-reporting") return <AnnualReportingPage />;
-  if (area === "compliance-check") return <ComplianceCheckPage />;
+  // COMPLIANCE-MODULE (owner 2026-12-23): the compliance check lives in Compliance › Overview; the old address goes there.
+  if (area === "compliance-check") return <Navigate to="/admin/compliance?tab=overview" replace />;
   if (area === "compliance-registers") return <ComplianceRegistersPage />;
   // rule-policy: technical class-delivery 2026-12-02 owner (CLASS-DELIVERY): the Hours delivered page; fixed, no configurable value.
   // TRAINER-BILLABLE-SPLIT (owner 2026-12-21): Hours delivered has a Units tab (the class delivery screen) and a Trainer hours tab (weekly sign-off).

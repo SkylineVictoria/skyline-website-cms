@@ -61,6 +61,9 @@ const OFFICE_LAYOUT: MenuGroup[] = [
     { id: "id-cards", label: "ID cards", icon: "ri-id-card-line", route: "/admin/id-cards" },
     // rule-policy: technical student-letters 2026-12-23 owner (STUDENT-LETTERS): sidebar link to letter requests; no configurable value.
     { id: "letter-requests", label: "Letter requests", icon: "ri-mail-open-line", route: "/admin/letter-requests" }] },
+  // COMPLIANCE-MODULE (owner 2026-12-23): Compliance is its own menu item (Overview, policies, calendar, pack, registers, auditor access).
+  // rule-policy: technical compliance-module 2026-12-23 owner (COMPLIANCE-MODULE): sidebar link to the Compliance module; no configurable value.
+  { id: "compliance", label: "Compliance", icon: "ri-shield-check-line", items: [{ id: "compliance-home", label: "Overview", icon: "ri-shield-check-line", route: "/admin/compliance" }] },
   { id: "finance", label: "Finance", icon: "ri-money-dollar-circle-line", items: ["/admin/finance/payments", "/admin/finance/commissions", "/admin/finance/invoices", "/admin/finance/payment-plans"] },
   { id: "signing", label: "Signing", icon: "ri-quill-pen-line", items: [{ route: "/admin/signing", label: "Requests" }] },
   { id: "communications-support", label: "Communication", icon: "ri-chat-3-line", items: [

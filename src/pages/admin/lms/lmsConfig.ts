@@ -163,11 +163,12 @@ export const LMS_WORKSPACES: readonly Workspace[] = [
   // CERT-ONE-SCREEN (owner 2026-12-23: "unwanted drop down and extra screens are there need to fix it"): one plain link, no sub-links.
   // rule-policy: technical cert-one-screen 2026-12-23 owner (CERT-ONE-SCREEN): menu link to the one Certificates screen; fixed, no configurable value.
   { id: "completion", label: "Certificates", icon: "ri-award-line", route: "/admin/lms/completion" },
-  { id: "reports", label: "Reports", icon: "ri-bar-chart-box-line", route: "/admin/lms/compliance-check", links: [
+  { id: "reports", label: "Reports", icon: "ri-bar-chart-box-line", route: "/admin/lms/compliance-registers", links: [
     // rule-policy: technical avetmiss-reports 2026-12-06 owner (AVETMISS-REPORTS): menu link to AVETMISS reports; fixed, no configurable value.
     // rule-policy: technical annual-reporting 2026-12-22 owner (ANNUAL-REPORTING): menu link to Annual reporting; fixed, no configurable value.
     // rule-policy: technical compliance-check 2026-12-22 owner (COMPLIANCE-CHECK): menu link to Compliance check; fixed, no configurable value.
-    { route: "/admin/lms/compliance-check", label: "Compliance check" },
+    // COMPLIANCE-MODULE (owner 2026-12-23): the check moved to the Compliance menu item; the old address redirects there.
+    { route: "/admin/lms/compliance-check", label: "Compliance check", hidden: true },
     // rule-policy: technical compliance-registers 2026-12-22 owner (COMPLIANCE-REGISTERS): menu link to the registers; fixed, no configurable value.
     { route: "/admin/lms/compliance-registers", label: "Complaints and notices" },
     { route: "/admin/lms/annual-reporting", label: "Annual reporting" },

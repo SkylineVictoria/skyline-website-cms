@@ -128,6 +128,7 @@ import DigitalIdCheckPage from "@/pages/DigitalIdCheckPage";
 import BusinessCardPage from "@/pages/BusinessCardPage";
 import MyIdPage from "@/pages/agency/my-id/page";
 import StaffDigitalIdPage from "@/pages/staff/StaffDigitalIdPage";
+import CompliancePage from "@/pages/admin/compliance/CompliancePage";
 import DigitalIdsPage from "@/pages/admin/DigitalIdsPage";
 import LetterCheckPage from "@/pages/LetterCheckPage";
 import MyLettersPage from "@/pages/agency/letters/page";
@@ -436,6 +437,7 @@ const routes: RouteObject[] = [
           { path: "users", element: <RequireAdmin><UsersPage /></RequireAdmin> },
           { path: "backups", element: <RequireAdmin><BackupsPage /></RequireAdmin> }, // SHAREPOINT-BACKUP
           { path: "id-cards", element: <RequireAdmin><DigitalIdsPage /></RequireAdmin> }, // DIGITAL-ID
+          { path: "compliance", element: <RequireAdmin><CompliancePage /></RequireAdmin> }, // COMPLIANCE-MODULE
           // rule-policy: technical student-letters 2026-12-23 owner (STUDENT-LETTERS): letter request steps, words and display; no configurable value.
           { path: "letter-requests", element: <RequireStaff><LetterRequestsPage /></RequireStaff> }, // STUDENT-LETTERS
           { path: "business-rules", element: <RequireAdmin><BusinessRulesPage /></RequireAdmin> },
@@ -501,6 +503,18 @@ registerDrawerRoutes("admin", [
   { path: "/admin/finance/commissions", element: <RequireStaff><DrawerScreen area="admin"><FinanceCommissionsPage /></DrawerScreen></RequireStaff> },
   { path: "/admin/signing/:view", element: <RequireAdmin><DrawerScreen area="admin"><AdminSigningPage /></DrawerScreen></RequireAdmin> },
   { path: "/admin/qualifications/:id", element: <RequireAdmin><QualificationsRedirect /></RequireAdmin> },
+  // COMPLIANCE-MODULE (owner 2026-12-23): a compliance check's screen opens in the drawer over Compliance (?from=compliance)
+  // rule-policy: technical compliance-module 2026-12-23 owner (COMPLIANCE-MODULE): drawer routes for screens opened from Compliance; no configurable value.
+  { path: "/admin/agencies", element: <RequireAdmin><DrawerScreen area="admin"><BusinessesPage /></DrawerScreen></RequireAdmin> },
+  { path: "/admin/business-rules", element: <RequireAdmin><DrawerScreen area="admin"><BusinessRulesPage /></DrawerScreen></RequireAdmin> },
+  { path: "/admin/communication", element: <RequireAdmin><DrawerScreen area="admin"><CommunicationHubPage /></DrawerScreen></RequireAdmin> },
+  { path: "/admin/documents", element: <RequireAdmin><DrawerScreen area="admin"><DocumentsPage /></DrawerScreen></RequireAdmin> },
+  { path: "/admin/integrations", element: <RequireAdmin><DrawerScreen area="admin"><IntegrationConnectionsPage /></DrawerScreen></RequireAdmin> },
+  // rule-policy: technical compliance-module 2026-12-23 owner (COMPLIANCE-MODULE): drawer route opened from Compliance; no configurable value.
+  { path: "/admin/pages", element: <RequireAdmin><DrawerScreen area="admin"><AdminPagesPage /></DrawerScreen></RequireAdmin> },
+  { path: "/admin/settings", element: <RequireAdmin><DrawerScreen area="admin"><SettingsPage /></DrawerScreen></RequireAdmin> },
+  { path: "/admin/staff/employees", element: <RequireAdmin><DrawerScreen area="admin"><StaffPage /></DrawerScreen></RequireAdmin> },
+  { path: "/admin/students", element: <RequireAdmin><DrawerScreen area="admin"><StudentsPage /></DrawerScreen></RequireAdmin> },
   markingRoute,
 ]);
 registerDrawerRoutes("agency", [

@@ -59,6 +59,10 @@ const KINDS: Kind[] = [
   { areas: ["admin"], pattern: /^\/admin\/finance\/commissions$/, item: (q) => q.has("open"), title: () => "Commissions", list: "/admin/finance/commissions", ownList: "/admin/finance/commissions" },
   { areas: ["admin"], pattern: /^\/admin\/signing\/templates$/, item: (q) => q.has("new"), title: () => "New template", list: "/admin/signing/templates", ownList: "/admin/signing/templates" },
   { areas: ["admin"], pattern: /^\/admin\/qualifications\/[^/]+$/, title: () => "Student", list: "/admin/students" },
+  // COMPLIANCE-MODULE (owner 2026-12-23): the screen where a compliance check is fixed, opened from Compliance, stays over Compliance
+  // rule-policy: technical compliance-module 2026-12-23 owner (COMPLIANCE-MODULE): screens opened from Compliance stay in the drawer; no configurable value.
+  { areas: ["admin"], pattern: /^\/admin\/(?:lms\/[a-z-]+|agencies|business-rules|communication|documents|finance\/(?:commissions|payments)|integrations|pages|settings|staff\/employees|students)$/,
+    item: (q) => q.get("from") === "compliance", title: () => "From Compliance", list: "/admin/compliance" },
   { areas: ["agency"], pattern: /^\/agency\/users$/, item: (q) => q.has("add"), title: () => "Add user", list: "/agency/users", ownList: "/agency/users" },
   { areas: ["agency"], pattern: /^\/agency\/commissions$/, item: (q) => q.has("open"), title: () => "Commission batch", list: "/agency/commissions", ownList: "/agency/commissions" },
   { areas: ["agency"], pattern: /^\/agency\/applications\/[^/]+$/, title: (p) => (p.endsWith("/new") ? "New application" : "Application"), list: "/agency/applications" },

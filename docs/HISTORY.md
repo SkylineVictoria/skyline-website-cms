@@ -4,6 +4,15 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-23 COMPLIANCE-MODULE section 1: Compliance menu item + Overview (local only, not released; waits for the owner's OK)
+- Menu: Compliance (own group, between Students & Admissions and Finance), /admin/compliance?tab=overview. The old Compliance check address (/admin/lms/compliance-check) goes to the Overview; its Reports link is hidden. ComplianceCheckPage removed: its loader is src/lib/complianceLoad.ts.
+- Overview: 4 tiles (Overall %, To fix now, To check, Auditor links greyed until step 7), 6 quality-area cards (QA1-QA4, Registration / reporting / law, CRICOS), 12-month score chart, Needs action table (cards on phones). Tabs of steps 2-8 and the header actions are greyed with their step.
+- Drawers in the address (?open=list:<fix|watch|all> | area:<id> | check:<id>); Back closes them; a check's "Open <screen>" opens that screen in the record drawer over Compliance (?from=compliance; new drawer routes for agencies, business rules, communication, documents, integrations, pages, settings, staff, students).
+- Migration 20261223180000 compliance_overview (lab only): compliance_check_reviews (Mark reviewed, append-only) and compliance_daily_scores (one row per Melbourne day, past days locked), RPCs compliance_review_add / compliance_score_save (admin only, Switch view refused / skipped), RLS read for admins.
+- Tests: acm.sql 453/453 (16 COMPLIANCE-MODULE cases: admin, CMS editor, agent, signed-in non-staff, signed-out, no change / delete, past day locked); test-staff-registration 209/209; lab browser 18/18.
+- Rules added (fixedRules.ts): admin-only Compliance and Mark reviewed; score saved once a day, past days never change; every check has a quality area and owner.
+- rules-register: COMPLIANCE-MODULE
+
 ## 2026-12-23 RELEASE: BUSINESS-CARD (owner "yes apply and push business card")
 - Hosted: rolled-back probe (14 staff: 1 card on, trainers off, no hidden field sent), then migration 20261223170000 business_card applied with history row (function source equal to the lab). Commit A 27b7d217; digital-id-check 2 deployed (MCP) and answering { card }. Commit B = the screens.
 - Migration 20261223170000 business_card: business_cards / business_card_events (append-only), business_card_mine / _save / _admin_set / _admin_get / _admin_list, business_card_public (service role only).

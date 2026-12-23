@@ -6027,6 +6027,36 @@ test("COMPLIANCE-REGISTERS + QI-SURVEYS + REFUND-PROVIDER-DEFAULT-14D: National 
   assert.match(read("src/pages/admin/lms/ComplianceRegistersPage.tsx"), /data-testid="case-decide"/);
 });
 
+test("COMPLIANCE-MODULE section 1: Compliance menu item, Overview tabs and drawers, every check has a quality area and owner, score history", async () => {
+  const cc = await import("../src/lib/complianceCheck.ts");
+  const ca = await import("../src/lib/complianceAreas.ts");
+  const base = { today: "2026-12-22", year: 2026, provider: { legalName: "X", abn: "1", rto: "45989", cricos: "04114B" }, cricosCoursesMissing: [], peopleInControl: { active: 1, declaredThisYear: 1 },
+    agenciesExpired: 0, commissionBanVerified: true, prismsOverdue: 0, certificatesOverdue: 0, under18Coe: 0, avetmissProblems: 0, deleteSwitchOn: false,
+    casesOverdue: { complaint: 2, appeal: 0, transfer_release: 0, intervention: 0, provider_notice: 0, data_breach: 0, privacy_request: 0, critical_incident: 0 }, qiSurveys: 1, ownPrivacyPolicy: true } as unknown as Parameters<typeof cc.complianceItems>[0];
+  const items = cc.complianceItems(base).map(ca.withArea);
+  const mapSrc = read("src/lib/complianceAreas.ts");
+  for (const i of items) assert.match(mapSrc, new RegExp(`(^|[{ ,])"?${i.id}"?: \\["(qa1|qa2|qa3|qa4|req|cricos)", "`), `${i.id} has a quality area and owner`);
+  assert.equal(new Set(items.map((i) => i.qa)).size, 6, "all six areas are used");
+  assert.ok(items.every((i) => i.source.trim().length > 3), "every check names its source");
+  const s = ca.scoreOf([{ state: "ok" }, { state: "ok" }, { state: "fix" }, { state: "todo" }]);
+  assert.deepEqual(s, { ok: 2, total: 3, pct: 67 }, "checks not built yet are left out of the score");
+  assert.deepEqual(ca.stateChanges([{ day: "2026-12-01", states: { usi: "fix" } }, { day: "2026-12-02", states: { usi: "fix" } }, { day: "2026-12-03", states: { usi: "ok" } }], "usi"),
+    [{ day: "2026-12-03", state: "ok" }, { day: "2026-12-01", state: "fix" }], "history keeps only the days a check changed, newest first");
+  assert.equal(ca.fixAddress("/admin/lms/compliance-registers?kind=complaint"), "/admin/lms/compliance-registers?kind=complaint&from=compliance");
+  const page = read("src/pages/admin/compliance/CompliancePage.tsx");
+  assert.match(page, /tab=<name>|n\.set\("tab"/, "tabs live in the address");
+  assert.match(page, /useDataChanged\(load\)/, "updates in place after a save");
+  assert.match(page, /compliance_review_add/); assert.match(page, /compliance_score_save/);
+  assert.doesNotMatch(page, /window\.confirm|alert\(|[Rr]efresh|[Rr]eload/, "no popups and no refresh wording");
+  assert.match(page, /Arrives in step 7/, "later steps are greyed with the step that brings them");
+  assert.match(read("src/pages/admin/components/AdminMenu.tsx"), /route: "\/admin\/compliance"/);
+  assert.match(read("src/router/config.tsx"), /path: "compliance", element: <RequireAdmin><CompliancePage/);
+  assert.match(read("src/pages/admin/lms/LmsPage.tsx"), /Navigate to="\/admin\/compliance\?tab=overview"/, "the old address goes to the Overview");
+  assert.match(read("src/router/recordDrawerCore.ts"), /q\.get\("from"\) === "compliance"/);
+  const sql = read("supabase/migrations/20261223180000_compliance_overview.sql");
+  assert.match(sql, /enable row level security/); assert.match(sql, /cannot be changed or deleted/); assert.match(sql, /admin_view_current\(\) is not null/);
+});
+
 test("PRIVACY-REGISTERS + PRIVACY-POLICY + FORM-DESTINATION: privacy policy, breach / request registers, forms never go to an outside service", async () => {
   const mig = read("supabase/migrations/20261223000000_privacy_registers.sql");
   assert.match(mig, /elsif new\.kind in \('data_breach', 'privacy_request'\) then new\.due_on := new\.opened_on \+ 30/);

@@ -206,6 +206,14 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 
 
+## 2026-12-23 COMPLIANCE-MODULE released (migrations 20261224400000-470000 applied on hosted with history rows; compliance-pack 1, compliance-auditor 1; frontend)
+- Owner: "go ahead release the compliance module" (other sessions done; SOCIAL still working: "u go ahead plz"). Migrations renumbered 180000-250000 -> 20261224400000-470000 after the multi-course, career and social releases.
+- Fresh lab: 1288 migrations, all 26 suites at the known list (acm 815/815, social 30/30, phase2_storage_policy 528/529 = case 177 of another session, phase2_authorization_red 584/585 = 116 known; the rest as listed in CLAUDE.md). type-check, lint, build, offline tests, deno check, AVETMISS and rules gates PASS.
+- Hosted rolled-back probe (nothing kept: no compliance tables or buckets after it): migrations ran; a signed-in admin reads and opens a register file, a student and an agent open no compliance file, read no record, cannot save; no delete; calendar 17 items; tick task compliance-calendar (no new cron job, still 1); files outside compliance before / after the same (admin 193/193, student 7/7, agent 6/6).
+- Applied in one transaction with history rows (statements = the files); migration sync PASS 1288 = 1288. Commit A 20767de4 pushed, then compliance-pack 1 and compliance-auditor 1 deployed from that clean main (both answer). Commit B = screens.
+- Note: compliance emails follow the testing-mode setting; the daily calendar email runs from the system tick (task compliance-calendar).
+- rules-register: COMPLIANCE-MODULE
+
 ## 2026-12-23 COMPLIANCE-MODULE release prep (work branch; not released)
 - Merged main (MULTI-COURSE MC-1..MC-6, cards, career) into the branch; compliance migrations renumbered 20261223180000-250000 -> 20261223310000-380000 (after hosted 20261223300000). LMS menu keeps main's Compliance / Reports split; its Compliance check link opens Compliance › Overview.
 - Fresh lab: 1284 migrations replayed; all 25 suites at the known list: acm 815/815, phase2_storage_policy 504/505 (177 COMPLETION-LETTER, the other session's), phase2_authorization_red 584/585 (116 known; the two public policy-page functions added to the signed-out approved list), qualification / qualification_brief cancel-undo-history (run after 13:00 UTC) and SESSIONS as listed, continuous_enrolment, assessment_management, application_student_signs, hr_staff_registration, hrms_time_leave as listed. Lab edge runtime could not reach jsr.io (network), functions checked with deno.

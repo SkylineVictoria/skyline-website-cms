@@ -9,8 +9,6 @@ repeats of the same entry were kept once. New entries go at the top, under today
 - The private PDF link with a PIN stays as a second choice inside the drawer; its list is now "Private links".
 - Rule added: CERT-CARD. No database or function change.
 
-## 2026-12-23 MULTI-COURSE MC-3: fees with several courses (migration 20261223270000, local, not released; waits for the owner's yes)
-
 ## 2026-12-23 MULTI-COURSE MC-4: induction and start of a later course (migration 20261223280000, applied on hosted with history row; frontend)
 - Owner: a completed induction counts for every later course (no second induction, reminder or induction task); the induction starts the first course only. When the course before is completed and paid, staff get one Next course ready task listing what is left (material fee, payment plan, training plan, batch, CoE). Only an Admin / RTO Manager starts a later course (Change status › Start next course): payment plan confirmed and training plan allocated required, an unpaid material fee needs a reason; the start scheduler never starts it. If the course before is extended, deferred, cancelled or withdrawn the later course stays Tentative and a Review the dates task is made; nothing moves by itself. The last-instalment rule already uses each course's own plan.
 - Changed tests: qualification MC-1 cases (a later course now has its plans and starts through Start next course); student_payments: the induction of a two-course package starts the first course only (+1 case).

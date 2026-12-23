@@ -13,7 +13,7 @@ Owner's choices: direct connections; new Meta app (not the WhatsApp one); one sy
 | S2 Accounts, Post, Facebook and Instagram (social-publish) | DONE, released 2026-12-23 (tested with pretend platforms; the real ones wait for the owner's Meta app) |
 | S3 Planner | DONE, released 2026-12-23 |
 | S4 Short upload | DONE, released 2026-12-23 (three lines made into a video comes with S13) |
-| S5 Leads and enquiry page (social-enquiry) | TODO |
+| S5 Leads and enquiry page (social-enquiry) | DONE, released 2026-12-23 (real text and email NOT RUN: testing mode is on) |
 | S6 Inbox (social-inbox, social-webhook) | TODO |
 | S7 Campaigns | TODO |
 | S8 Library | TODO |

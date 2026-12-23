@@ -58,3 +58,13 @@ export const addDays = (day: string, n: number) => { const d = new Date(`${day}T
 export const mondayOf = (day: string) => addDays(day, -((new Date(`${day}T12:00:00Z`).getUTCDay() + 6) % 7));
 export const dayName = (day: string, long = false) => new Intl.DateTimeFormat("en-AU", { timeZone: "UTC", weekday: long ? "long" : "short", day: "numeric", month: "short" }).format(new Date(`${day}T12:00:00Z`));
 export const clock = (time: string | null) => { if (!time) return ""; const [h, m] = time.split(":").map(Number); return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "am" : "pm"}`; };
+/** How long someone has been waiting, in plain words. */
+export function waited(since: string, now = Date.now()): string {
+  const m = Math.max(0, Math.floor((now - new Date(since).getTime()) / 60000));
+  // rule-policy: technical social SOCIAL: fixed; no configurable value.
+  if (m < 60) return m < 2 ? "just now" : `${m} minutes`;
+  // rule-policy: technical social SOCIAL: fixed; no configurable value.
+  const h = Math.floor(m / 60); if (h < 24) return h === 1 ? "1 hour" : `${h} hours`;
+  // rule-policy: technical social SOCIAL: fixed; no configurable value.
+  const d = Math.floor(h / 24); return d === 1 ? "1 day" : `${d} days`;
+}

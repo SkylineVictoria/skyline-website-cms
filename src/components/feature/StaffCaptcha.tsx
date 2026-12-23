@@ -33,7 +33,8 @@ function loadTurnstile(): Promise<TurnstileApi> {
 }
 
 /** Calls onToken with a fresh token, or "" when it expires or fails. Bump `resetKey` to ask for a new check after a failed send. */
-export default function StaffCaptcha({ onToken, resetKey = 0 }: { onToken: (token: string) => void; resetKey?: number }) {
+// rule-policy: technical social SOCIAL: fixed; no configurable value.
+export default function StaffCaptcha({ onToken, resetKey = 0, missing = "Staff applications are not available right now. Please try again later." }: { onToken: (token: string) => void; resetKey?: number; /** Words when the check is not set up. */ missing?: string }) {
   const box = useRef<HTMLDivElement>(null);
   const [failed, setFailed] = useState(false);
   const [mockChecked, setMockChecked] = useState(false);
@@ -58,7 +59,7 @@ export default function StaffCaptcha({ onToken, resetKey = 0 }: { onToken: (toke
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resetKey]);
 
-  if (!SITE_KEY) return <p role="alert" className="text-label text-primary-900">Staff applications are not available right now. Please try again later.</p>;
+  if (!SITE_KEY) return <p role="alert" className="text-label text-primary-900">{missing}</p>;
   if (SITE_KEY === CAPTCHA_LOCAL_MOCK) {
     return (
       <label className="flex items-center gap-2 rounded-md border border-dashed border-background-400 px-3 py-2 text-sm text-foreground-700">

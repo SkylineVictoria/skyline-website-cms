@@ -7,7 +7,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- denial, the CEO's cross-agency reassignment (RTO Manager then CEO) and the client clarifications of 10 Dec (Q2 recovery authority,
 -- Q3 cycles and invoice terms, Q4 AUD, Q10 Standard 4 previous-study rule with its own UAT cases). Fixtures only; rolled back.
 -- Run: node scripts/lab/staff-lab.mjs sql
-select plan(560);
+select plan(604);
 
 create temp table t(k text primary key, v text);
 grant all on t to public;
@@ -1684,6 +1684,7 @@ select is((select item_count from public.compliance_calendar_emails where kind =
 select ok((select d.body like '%ZZ Calendar risk new%' and d.body not like '%ZZ Calendar risk overdue%' and d.body like '%/admin/lms/compliance-registers?from=compliance&item=ca100000-0000-4000-8000-000000000004%'
   from public.compliance_calendar_emails e join public.notification_deliveries d on d.id = e.delivery_id where e.kind = 'daily' limit 1), 'CALENDAR each item has its link; the old one is not repeated');
 select is((select d.event from public.compliance_calendar_emails e join public.notification_deliveries d on d.id = e.delivery_id where e.kind = 'daily' limit 1), 'ops_compliance_overdue', 'CALENDAR the email goes through the email queue');
+select ok((select d.body like '%Decide complaint (%' and d.body not like '%ZZ Calendar complaint%' from public.compliance_calendar_emails e join public.notification_deliveries d on d.id = e.delivery_id where e.kind = 'daily' limit 1), 'CALENDAR a complaint is named by its kind only, never its summary');
 select is((select recipient || ':' || item_count from public.compliance_calendar_emails where kind = 'owner'), 'acm.admin@example.test:1', 'CALENDAR the owner gets one email for their item');
 select is((public.compliance_calendar_tick(pg_temp.at(3)) #>> '{daily,emails}')::int, 0, 'CALENDAR nothing new = no email');
 select set_config('zz.compliance_daily_email_on', 'false', true);
@@ -1715,6 +1716,73 @@ select throws_ok($$select public.compliance_calendar_tick(now())$$, '42501', nul
 select pg_temp.as_postgres();
 select ok(not has_function_privilege('anon', 'public.compliance_calendar(date, date)', 'execute') and not has_function_privilege('authenticated', 'public.compliance_calendar_tick(timestamptz)', 'execute'), 'CALENDAR signed-out callers and signed-in users cannot run it');
 select ok(position('compliance-calendar' in pg_get_functiondef('public.system_tick()'::regprocedure)) > 0 and exists (select 1 from public.system_tick_tasks where task = 'compliance-calendar' and kind = 'tick'), 'CALENDAR the run is a system-tick task (no new cron job)');
+-- COMPLIANCE-MODULE section 4: Self-assurance pack (the PDF is made by the compliance-pack function; here: requests, facts, storing, approval, history)
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000001');
+select pg_temp.put('pk1', public.compliance_pack_request(jsonb_build_object('from', pg_temp.s('d0')::date - 100, 'to', pg_temp.s('d0'), 'areas', '["qa1", "qa4", "registers", "validation", "policies"]'::jsonb, 'notes', 'ZZ pack'))::text);
+select is((select state from public.compliance_packs where id = pg_temp.s('pk1')::uuid), 'building', 'PACK an Admin starts a pack; it is building');
+select is((select string_agg(action, ',') from public.compliance_pack_events where pack_id = pg_temp.s('pk1')::uuid), 'requested', 'PACK the start is logged');
+select throws_ok($$select public.compliance_pack_request(jsonb_build_object('from', current_date - 10, 'to', current_date + 400, 'areas', '["qa1"]'::jsonb))$$, '22023', 'The period cannot end after today.', 'PACK a period cannot end after today');
+select throws_ok($$select public.compliance_pack_request(jsonb_build_object('from', current_date - 1, 'to', current_date - 5, 'areas', '["qa1"]'::jsonb))$$, '22023', 'Choose the period''s first and last day.', 'PACK the last day cannot be before the first');
+select throws_ok($$select public.compliance_pack_request(jsonb_build_object('from', current_date - 1200, 'to', current_date - 1, 'areas', '["qa1"]'::jsonb))$$, '22023', 'A pack covers at most three years.', 'PACK a pack covers at most three years');
+select throws_ok($$select public.compliance_pack_request(jsonb_build_object('from', current_date - 10, 'to', current_date - 1, 'areas', '[]'::jsonb))$$, '22023', 'Choose at least one part to include.', 'PACK at least one part is needed');
+select throws_ok($$select public.compliance_pack_request(jsonb_build_object('from', current_date - 10, 'to', current_date - 1, 'areas', '["students"]'::jsonb))$$, '22023', 'Unknown part of a pack.', 'PACK only known parts');
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000002');
+select throws_ok($$select public.compliance_pack_request(jsonb_build_object('from', current_date - 10, 'to', current_date - 1, 'areas', '["qa1"]'::jsonb))$$, '22023', 'Another pack is being built. Try again in a minute.', 'PACK an RTO Manager may build, one pack at a time');
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000003');
+select throws_ok($$select public.compliance_pack_request(jsonb_build_object('from', current_date - 10, 'to', current_date - 1, 'areas', '["qa1"]'::jsonb))$$, '42501', 'Only an Admin or RTO Manager can build a self-assurance pack.', 'PACK the CEO does not build packs');
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000005');
+select throws_ok($$select public.compliance_pack_request(jsonb_build_object('from', current_date - 10, 'to', current_date - 1, 'areas', '["qa1"]'::jsonb))$$, '42501', null, 'PACK a CMS editor is refused');
+select is((select count(*)::int from public.compliance_packs), 0, 'PACK a CMS editor sees no pack');
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000011');
+select throws_ok($$select public.compliance_pack_request(jsonb_build_object('from', current_date - 10, 'to', current_date - 1, 'areas', '["qa1"]'::jsonb))$$, '42501', null, 'PACK an agent is refused');
+select is((select count(*)::int from public.compliance_pack_events), 0, 'PACK an agent sees no pack history');
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000099');
+select throws_ok($$select public.compliance_pack_request(jsonb_build_object('from', current_date - 10, 'to', current_date - 1, 'areas', '["qa1"]'::jsonb))$$, '42501', null, 'PACK a student is refused');
+select throws_ok($$select public.compliance_pack_source(gen_random_uuid())$$, '42501', null, 'PACK nobody signed in reads a pack''s facts');
+-- The facts (service role)
+select pg_temp.as_postgres();
+select pg_temp.put('src', public.compliance_pack_source(pg_temp.s('pk1')::uuid)::text);
+select ok(pg_temp.s('src')::jsonb ?& array['pack', 'provider', 'reviews', 'scores', 'gaps', 'registers', 'validation', 'policies'], 'PACK the facts hold every chosen part');
+select ok(pg_temp.s('src')::jsonb #> '{registers,openItems}' @> '[{"title": "ZZ Calendar risk overdue"}]', 'PACK open risks are listed');
+select ok(pg_temp.s('src') not like '%ZZ Calendar complaint%' and pg_temp.s('src') not like '%student_id%' and pg_temp.s('src')::jsonb #> '{registers,cases}' @> '[{"kind": "complaint"}]', 'PACK complaints appear only as counts, never their summary or a student');
+select ok(pg_temp.s('src') not like '%ZZ Calendar risk closed%', 'PACK closed items are left out unless chosen');
+select ok(pg_temp.s('src')::jsonb #> '{gaps}' @> '[{"title": "Review risk: ZZ Calendar risk overdue"}]', 'PACK overdue calendar dates are the open gaps');
+select throws_ok(format($$select public.compliance_pack_store(null, %L, '{}', '[]', %L, 10, null, 1, 2)$$, pg_temp.s('pk1'), repeat('a', 64)), '22023', 'The pack file is not stored.', 'PACK a pack is ready only once its file is stored');
+insert into storage.objects(bucket_id, name) values ('compliance-packs', pg_temp.s('pk1') || '/' || repeat('a', 64) || '.pdf'), ('compliance-packs', pg_temp.s('pk1') || '/' || repeat('b', 64) || '.pdf');
+select is(public.compliance_pack_store('a8a00000-0000-0000-0000-000000000001', pg_temp.s('pk1')::uuid, '{"checks": []}', '[{"title": "Governance", "page": 3}]', repeat('a', 64), 10, null, 1, 2), pg_temp.s('pk1') || '/' || repeat('a', 64) || '.pdf', 'PACK the file is named by its SHA-256 under the pack');
+select is((select state from public.compliance_packs where id = pg_temp.s('pk1')::uuid), 'ready', 'PACK a stored pack is ready');
+select throws_ok(format($$select public.compliance_pack_store(null, %L, '{}', '[]', %L, 10, null, 1, 2)$$, pg_temp.s('pk1'), repeat('b', 64)), '22023', 'This pack is not being built.', 'PACK a ready pack is never overwritten');
+select throws_ok(format($$update public.compliance_packs set file_path = 'x' where id = %L$$, pg_temp.s('pk1')), '42501', null, 'PACK a stored file cannot be swapped');
+select throws_ok($$delete from public.compliance_packs$$, '42501', null, 'PACK a pack cannot be deleted');
+select throws_ok($$update public.compliance_pack_events set note = 'changed'$$, '42501', null, 'PACK the pack history cannot be changed');
+select ok((select not public from storage.buckets where id = 'compliance-packs'), 'PACK pack files are private');
+select ok(not has_function_privilege('authenticated', 'public.compliance_pack_store(uuid, uuid, jsonb, jsonb, text, integer, uuid, integer, integer)', 'execute')
+  and not has_function_privilege('authenticated', 'public.compliance_pack_source(uuid)', 'execute') and not has_function_privilege('anon', 'public.compliance_pack_request(jsonb)', 'execute'), 'PACK only the server stores packs and reads their facts');
+-- Try again
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000002');
+select throws_ok(format($$select public.compliance_pack_retry(%L)$$, pg_temp.s('pk1')), '22023', 'Only a pack that failed can be tried again.', 'PACK a ready pack is not built again');
+select pg_temp.put('pk2', public.compliance_pack_request(jsonb_build_object('from', pg_temp.s('d0')::date - 30, 'to', pg_temp.s('d0'), 'areas', '["cricos"]'::jsonb))::text);
+select pg_temp.as_postgres();
+select public.compliance_pack_fail(null, pg_temp.s('pk2')::uuid, 'The PDF could not be made.');
+select is((select state || ':' || failure from public.compliance_packs where id = pg_temp.s('pk2')::uuid), 'failed:The PDF could not be made.', 'PACK a failed pack keeps its reason');
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000002');
+select public.compliance_pack_retry(pg_temp.s('pk2')::uuid);
+select is((select state || ':' || attempts from public.compliance_packs where id = pg_temp.s('pk2')::uuid), 'building:2', 'PACK Try again builds it again');
+-- Approval
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000001');
+select throws_ok(format($$select public.compliance_pack_approve_check(%L)$$, pg_temp.s('pk1')), '42501', 'Only the CEO can approve a self-assurance pack.', 'PACK an Admin does not approve');
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000003');
+select throws_ok(format($$select public.compliance_pack_approve_check(%L)$$, pg_temp.s('pk2')), '22023', 'Only a ready pack can be approved.', 'PACK a pack still building cannot be approved');
+select is(public.compliance_pack_approve_check(pg_temp.s('pk1')::uuid) -> 'snapshot', '{"checks": []}'::jsonb, 'PACK the CEO approves from the same snapshot');
+select ok((select count(*) from public.compliance_packs) >= 2, 'PACK the CEO reads the packs');
+select public.compliance_pack_downloaded(pg_temp.s('pk1')::uuid, 'ready');
+select pg_temp.as_postgres();
+select is(public.compliance_pack_approved_store('a8a00000-0000-0000-0000-000000000003', pg_temp.s('pk1')::uuid, 'ACM Ceo', pg_temp.s('d0')::date, repeat('b', 64), 12), pg_temp.s('pk1') || '/' || repeat('b', 64) || '.pdf', 'PACK the approved copy is a new file');
+select is((select state || ':' || file_path from public.compliance_packs where id = pg_temp.s('pk1')::uuid), 'approved:' || pg_temp.s('pk1') || '/' || repeat('a', 64) || '.pdf', 'PACK the built copy is kept');
+select is((select string_agg(action, ',' order by action) from public.compliance_pack_events where pack_id = pg_temp.s('pk1')::uuid), 'approved,built,downloaded,requested', 'PACK every step is logged');
+select throws_ok(format($$select public.compliance_pack_approved_store(null, %L, 'X', current_date, %L, 12)$$, pg_temp.s('pk1'), repeat('b', 64)), '22023', 'Only a ready pack can be approved.', 'PACK an approved pack is not approved again');
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000005');
+select throws_ok(format($$select public.compliance_pack_downloaded(%L, 'ready')$$, pg_temp.s('pk1')), '42501', null, 'PACK a CMS editor cannot open a pack');
 -- Switch view: an admin viewing as the RTO Manager cannot change anything
 select pg_temp.as_postgres();
 insert into public.admin_view_events(admin_auth_user, admin_name, kind, target_auth_user, target_name, target_type)
@@ -1728,6 +1796,8 @@ select throws_ok($$select public.compliance_policy_save('{"title": "ZZ Switch Po
 select throws_ok($$select public.compliance_review_add('usi', 'Looked at it')$$, '42501', 'Switch view is read-only here.', 'COMPLIANCE-MODULE Switch view cannot mark a check reviewed');
 select ok(jsonb_array_length(public.compliance_calendar(current_date - 30, current_date + 30) -> 'items') > 0, 'CALENDAR Switch view reads the calendar');
 select is(public.compliance_access() ->> 'admin', 'false', 'CALENDAR Switch view cannot change the email settings');
+select throws_ok($$select public.compliance_pack_request(jsonb_build_object('from', current_date - 10, 'to', current_date - 1, 'areas', '["qa1"]'::jsonb))$$, '42501', 'Switch view is read-only here.', 'PACK Switch view cannot build a pack');
+select ok((select count(*) from public.compliance_packs) >= 2, 'PACK Switch view reads the packs');
 select pg_temp.as_postgres();
 select * from finish();
 rollback;

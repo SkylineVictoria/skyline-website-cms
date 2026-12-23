@@ -6,6 +6,15 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 
 
+
+## 2026-12-23 COMPLIANCE-MODULE section 4: Self-assurance pack (local, work branch; not released)
+- Compliance › Self-assurance pack (?tab=pack): every pack built (search, state filter, count, empty / loading / error + Try again; cards on phone). "Build the pack" drawer (?open=pack:build): period, parts (QA1-4, CRICOS, Registration and law, registers, validation plan, policies), closed items, cover notes; Discard changes? inside the drawer. A pack opens in its drawer (?open=pack:<id>): what it holds with page numbers, both files with SHA-256, history, Try again when failed, Approve and sign for the CEO. The header's "Build self-assurance pack" button now opens it.
+- New Edge Function compliance-pack (JWT on; NOT deployed): the caller's own sign-in starts the build (compliance_pack_request) or approves (compliance_pack_approve_check); it reads the facts (compliance_pack_source), makes the PDF (_shared/compliance-pack-pdf.ts: cover with SLIT details from Website Settings, contents, one section per quality area with each check's rule, source, state, evidence, owner and last review, open gaps, registers as counts, validation plan, policies with versions, 12-month score chart, sign-off), signs it with SLIT's document key and stores it in the private bucket compliance-packs as <pack>/<sha256>.pdf (never replaced). The CEO's approval makes a second signed file with their Signing signature; the first is kept.
+- Privacy fix (section 3, local migration 20261223200000 edited before release): calendar emails and the pack name complaints, appeals and CRICOS cases by their kind only, never their summary.
+- Migration 20261223210000_compliance_packs (local only). acm 604/604; phase2_storage_policy 406/411 (6 new pack-file cases pass; 215, 227-229, 231 are the known lab leftovers, same on origin/main); offline 212/212; browser 26/26 (function run locally with deno: the lab has no Edge runtime).
+- Rules added (fixedRules): only an Admin or RTO Manager builds and only the CEO approves a pack; a pack is kept and its signed files never replaced; packs and compliance emails show students only as counts.
+- rules-register: COMPLIANCE-MODULE
+
 ## 2026-12-23 COMPLIANCE-MODULE section 3: Calendar + daily email (local, work branch; not released)
 - Compliance › Calendar (?tab=calendar): List (default) and Month views; search, state / area / owner / source filters, "Only mine", count, empty, loading, error + Try again; cards on phone. Each row opens that record's own screen in the drawer (policy, register item marked, employee, course, Annual reporting for the year). "Download calendar" = .ics of the shown items.
 - Sources today: policy reviews and approvals waiting, risk reviews, improvement due dates, conflict declarations (31 Jan), course validation (5 yearly), trainer currency, AVETMISS / NAT (28 Feb) and QI (30 Jun) from Annual reporting, open complaint / appeal / CRICOS cases. Auditor links, validation plan, 30-day checks and meeting actions join with their sections.

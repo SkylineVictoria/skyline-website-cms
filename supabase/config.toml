@@ -160,3 +160,7 @@ verify_jwt = true
 [functions.certificate-badge]
 # CERT-BADGE: public, read-only facts (issuer, public keys, cancelled badges). Badge checkers are other companies' programs and send no key.
 verify_jwt = false
+
+[functions.compliance-pack]
+# COMPLIANCE-MODULE section 4: builds and approves self-assurance packs (Admin / RTO Manager build, the CEO approves), checked with the caller's token.
+verify_jwt = true

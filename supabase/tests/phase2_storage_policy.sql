@@ -4,7 +4,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- Policy-only test: native Storage's API sets this transaction-local context.
 -- RLS remains enabled; real byte/API deletion is covered by native-auth-storage.
 set local storage.allow_delete_query = 'true';
-select plan(405);
+select plan(411);
 -- UPLOAD-PATHS fixture: an Admin and a unit, for the unit-content bucket (files go only through unit-content-upload).
 insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values
  ('35000000-0000-0000-0000-000000000009', 'storage.admin@example.test', now(), '{}', 'authenticated', 'authenticated');
@@ -1066,6 +1066,28 @@ select ok(not ((select pid::text from zz_pol) = any(public.compliance_policy_unp
 reset role; set local role anon;
 select is(public.compliance_policy_public('zz-storage-policy')->>'state', 'current', 'POLICIES: the public link finds the current version');
 select throws_ok($$ select public.compliance_policy_save('{"title": "ZZ Anon"}') $$, '42501', null, 'POLICIES: the public cannot add a policy');
+reset role;
+-- COMPLIANCE-MODULE section 4: self-assurance pack files (bucket compliance-packs, stored only by the server)
+reset role; select set_config('request.jwt.claims', '', true);
+create temp table zz_pack on commit drop as select gen_random_uuid() as id;
+grant select on zz_pack to authenticated, anon;
+insert into public.compliance_packs(id, period_from, period_to, areas, built_by_name) select id, current_date - 30, current_date, array['qa1'], 'ZZ' from zz_pack;
+insert into storage.objects(bucket_id, name, metadata) select 'compliance-packs', id || '/' || repeat('c', 64) || '.pdf', '{"mimetype":"application/pdf","size":900}' from zz_pack;
+set local role authenticated;
+set local request.jwt.claim.sub = '35000000-0000-0000-0000-000000000009';
+select is((select count(*)::int from storage.objects where bucket_id = 'compliance-packs' and name like (select id::text from zz_pack) || '/%'), 1, 'PACK: an admin opens a pack file');
+select throws_ok($$ insert into storage.objects(bucket_id, name) select 'compliance-packs', id || '/' || repeat('d', 64) || '.pdf' from zz_pack $$, '42501', null, 'PACK: only the server stores pack files');
+reset role; set local role authenticated;
+set local request.jwt.claim.sub = '35000000-0000-0000-0000-0000000000d1';
+select is((select count(*)::int from storage.objects where bucket_id = 'compliance-packs'), 0, 'PACK: a student opens no pack file');
+reset role; set local role authenticated;
+set local request.jwt.claim.sub = '35000000-0000-0000-0000-0000000000d2';
+select is((select count(*)::int from storage.objects where bucket_id = 'compliance-packs'), 0, 'PACK: other staff open no pack file');
+reset role; set local role authenticated;
+set local request.jwt.claim.sub = '35000000-0000-0000-0000-0000000000c1';
+select is((select count(*)::int from storage.objects where bucket_id = 'compliance-packs'), 0, 'PACK: an agent opens no pack file');
+reset role; set local role anon;
+select throws_ok($$ select count(*) from storage.objects where bucket_id = 'compliance-packs' $$, '42501', null, 'PACK: the public opens no pack file');
 reset role;
 -- Switch view
 reset role;

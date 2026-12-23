@@ -6057,6 +6057,79 @@ test("COMPLIANCE-MODULE section 1: Compliance menu item, Overview tabs and drawe
   assert.match(sql, /enable row level security/); assert.match(sql, /cannot be changed or deleted/); assert.match(sql, /admin_view_current\(\) is not null/);
 });
 
+test("COMPLIANCE-MODULE section 4: pack form checks, states, list filter, the PDF (contents, same snapshot = same pages, sign-off), wiring", async () => {
+  const pk = await load.import<typeof import("../src/lib/compliancePack.ts")>("../src/lib/compliancePack.ts");
+  const pdf = await import("../supabase/functions/_shared/compliance-pack-pdf.ts");
+  const { PDFDocument } = await import("pdf-lib");
+  const today = "2026-12-23", edit = { edit: true, switchView: false, building: false };
+  const f = pk.defaultForm(today);
+  assert.deepEqual([f.from, f.to, f.areas.length, f.includeClosed], ["2026-01-01", today, 9, false], "this year to today, every part, closed items left out");
+  assert.equal(pk.buildReason(f, today, edit), "");
+  assert.equal(pk.buildReason(f, today, { ...edit, edit: false }), "Only an Admin or RTO Manager builds a pack; the CEO approves it.");
+  assert.equal(pk.buildReason(f, today, { ...edit, switchView: true }), "Switch view is read-only.");
+  assert.equal(pk.buildReason(f, today, { ...edit, building: true }), "Another pack is being built. Wait for it to finish.");
+  assert.equal(pk.buildReason({ ...f, to: "2026-12-24" }, today, edit), "The period cannot end after today.");
+  assert.equal(pk.buildReason({ ...f, from: "2026-12-24", to: "2026-12-01" }, today, edit), "The last day is before the first day.");
+  assert.equal(pk.buildReason({ ...f, from: "2023-01-01" }, today, edit), "A pack covers at most three years.");
+  assert.equal(pk.buildReason({ ...f, areas: [] }, today, edit), "Choose at least one part to include.");
+  assert.equal(pk.approveReason({ state: "ready" }, { ceo: true, switchView: false }), "");
+  assert.equal(pk.approveReason({ state: "ready" }, { ceo: false, switchView: false }), "Only the CEO approves a pack.");
+  assert.equal(pk.approveReason({ state: "building" }, { ceo: true, switchView: false }), "Only a ready pack can be approved.");
+  assert.equal(pk.approveReason({ state: "approved" }, { ceo: true, switchView: false }), "This pack is already approved.");
+  const now = Date.parse("2026-12-23T10:00:00Z");
+  assert.equal(pk.retryReason({ state: "failed", started_at: "2026-12-23T09:59:00Z" }, edit, now), "");
+  assert.equal(pk.retryReason({ state: "building", started_at: "2026-12-23T09:55:00Z" }, edit, now), "Only a pack that failed can be tried again.");
+  assert.equal(pk.retryReason({ state: "building", started_at: "2026-12-23T09:45:00Z" }, edit, now), "", "a pack stuck building for 10 minutes can be tried again");
+  const row = (id: string, state: string, by: string) => ({ id, period_from: "2026-01-01", period_to: "2026-06-30", state, built_by_name: by, approver_name: null, cover_notes: null }) as never;
+  const rows = [row("a", "ready", "Lab Admin"), row("b", "failed", "ZZ Rto")];
+  assert.deepEqual(pk.filterPacks(rows, "rto", "", (d) => d).map((r: { id: string }) => r.id), ["b"]);
+  assert.deepEqual(pk.filterPacks(rows, "", "ready", (d) => d).map((r: { id: string }) => r.id), ["a"]);
+  assert.equal(pk.packScoreText({ score_ok: 3, score_total: 4 }), "75% (3 of 4)");
+  assert.equal(pk.packFileName({ period_from: "2026-01-01", period_to: "2026-06-30" }, true), "Self-assurance pack 2026-01-01 to 2026-06-30 (approved).pdf");
+  // the PDF
+  assert.equal(pdf.packDate("2027-01-14"), "14 Jan 2027");
+  assert.equal(pdf.printable("Ngô 李 – ok"), "Ngô ? – ok", "only what the standard fonts can print");
+  assert.deepEqual(pdf.packScore([{ state: "ok" }, { state: "fix" }, { state: "todo" }]), { ok: 1, total: 2, pct: 50 }, "checks not built yet are left out of the score");
+  const snapshot = { checks: [
+      { id: "validation", qa: "qa1", rule: "Every course is validated", source: "Outcome Standards", state: "fix" as const, detail: "1 course never validated", owner: "Academic Manager" },
+      { id: "risk-register", qa: "qa4", rule: "Risks are reviewed", source: "Outcome Standards", state: "ok" as const, detail: "3 open", owner: "CEO" }],
+    source: { pack: { id: "p", from: "2026-01-01", to: "2026-12-23", areas: ["qa1", "qa4", "registers", "validation", "policies"], includeClosed: false, notes: "ZZ", builtBy: "Lab Admin", builtOn: today },
+      provider: { name: "ZZ Institute", rto: "00000", cricos: "00000X" }, reviews: { validation: { on: "2026-12-01", by: "Lab Admin" } },
+      scores: [{ day: "2026-06-01", ok: 1, total: 2 }, { day: "2026-12-01", ok: 2, total: 2 }],
+      gaps: [{ title: "Decide complaint", date: "2026-12-01", owner: null, source: "case", area: "qa2" }],
+      registers: { governance: [{ kind: "risk", open: 2, raised: 2, closed: 0, overdue: 1 }], openItems: [], cases: [{ kind: "complaint", opened: 1, open: 1, overdue: 1, decided: 0 }] },
+      validation: [{ code: "ZZC301", name: "Cert III", last: null, due: null, inPeriod: 0, state: "overdue" }],
+      policies: [{ title: "ZZ Policy", area: "qa2", retired: false, current: { no: 2, approvedOn: "2026-03-01", by: "ZZ Ceo", nextReview: "2027-03-01" }, versions: [{ no: 1, state: "superseded", approvedOn: "2025-03-01" }, { no: 2, state: "current", approvedOn: "2026-03-01" }] }] } };
+  const a = await pdf.buildPackPdf(snapshot), b = await pdf.buildPackPdf(snapshot);
+  assert.deepEqual(a.contents.map((c) => c.title), ["Training and assessment", "Governance", "Open gaps and actions", "Registers summary", "Validation plan", "Policies", "Score history", "Sign-off"],
+    "cover, contents, each chosen area, gaps, registers, validation plan, policies, score history, sign-off");
+  assert.equal(a.contents[0].page, 3, "the contents page comes second");
+  assert.equal((await PDFDocument.load(a.bytes)).getPageCount(), 10);
+  assert.deepEqual(a.bytes, b.bytes, "the same snapshot gives the same file");
+  const png = Uint8Array.from(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64"));
+  const signed = await pdf.buildPackPdf(snapshot, null, { name: "ZZ Ceo", on: today, png });
+  assert.equal((await PDFDocument.load(signed.bytes)).getPageCount(), 10, "the approved copy has the same pages");
+  assert.ok(Buffer.from(signed.bytes).includes("/Subtype /Image") && !Buffer.from(a.bytes).includes("/Subtype /Image"), "the CEO's signature is on the approved copy only");
+  const only = await pdf.buildPackPdf({ ...snapshot, source: { ...snapshot.source, pack: { ...snapshot.source.pack, areas: ["cricos"] } } });
+  assert.deepEqual(only.contents.map((c) => c.title), ["CRICOS", "Open gaps and actions", "Score history", "Sign-off"], "only the chosen parts");
+  // wiring
+  const sql = read("supabase/migrations/20261223210000_compliance_packs.sql");
+  assert.match(sql, /'cases', coalesce\(\(select jsonb_agg\(jsonb_build_object\('kind', c\.kind, 'opened'/, "cases are counts");
+  assert.match(sql, /when b\.source = 'case' then split_part\(b\.title, ':', 1\)/, "a case in the gaps is named by its kind only");
+  assert.doesNotMatch(sql.replace(/--[^\n]*/g, ""), /date_of_birth|passport|visa|\busi\b|bank|student_id/i, "the pack reads no personal details");
+  assert.match(read("supabase/migrations/20261223200000_compliance_calendar.sql"), /when i->>'key' like 'case:%' then split_part/, "calendar emails name a case by its kind only");
+  const fn = read("supabase/functions/compliance-pack/index.ts");
+  assert.match(fn, /caller\.rpc\("compliance_pack_request"/, "the caller's own sign-in starts the build");
+  assert.match(fn, /caller\.rpc\("compliance_pack_approve_check"/, "the caller's own sign-in approves");
+  assert.match(fn, /upsert: false/, "a stored file is never replaced");
+  assert.match(read("supabase/config.toml"), /\[functions\.compliance-pack\]\n#[^\n]*\nverify_jwt = true/);
+  const tab = read("src/pages/admin/compliance/PackTab.tsx");
+  for (const s of ["Build the pack", "Discard changes?", "Try again", "Approve and sign", "What it holds", "History", "SHA-256"]) assert.ok(tab.includes(s), s);
+  assert.match(tab, /createSignedUrl\(path, 300/);
+  assert.doesNotMatch(tab, /window\.confirm|alert\(|[Rr]efresh|[Rr]eload/);
+  assert.match(read("src/pages/admin/compliance/CompliancePage.tsx"), /\{ id: "pack", label: "Self-assurance pack" \}/, "the pack tab is open");
+});
+
 test("COMPLIANCE-MODULE section 3: calendar filters, count, month grid, .ics file, addresses, due-soon days, screen wiring", async () => {
   const cal = await load.import<typeof import("../src/lib/complianceCalendar.ts")>("../src/lib/complianceCalendar.ts");
   const cp = await load.import<typeof import("../src/lib/compliancePolicyState.ts")>("../src/lib/compliancePolicyState.ts");

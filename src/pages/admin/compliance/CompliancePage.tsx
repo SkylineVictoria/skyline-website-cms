@@ -13,6 +13,7 @@ import { supabase } from "@/pages/admin/lib/supabase";
 import { useDataChanged } from "@/lib/liveData";
 import PoliciesTab, { type Access } from "./PoliciesTab";
 import CalendarTab from "./CalendarTab";
+import PackTab from "./PackTab";
 import { loadComplianceItems } from "@/lib/complianceLoad";
 import { STATE_ORDER, type CheckState } from "@/lib/complianceCheck";
 import { AREAS, STATE_TEXT, byArea, fixAddress, scoreOf, stateChanges, withArea, type AreaItem } from "@/lib/complianceAreas";
@@ -22,7 +23,7 @@ type Day = { day: string; ok_count: number; total: number; states: Record<string
 
 // rule-policy: technical compliance-module 2026-12-23 owner (COMPLIANCE-MODULE): the module's tabs and the step that brings each; no configurable value.
 const TABS: { id: string; label: string; step?: number }[] = [
-  { id: "overview", label: "Overview" }, { id: "pack", label: "Self-assurance pack", step: 4 }, { id: "policies", label: "Policies" },
+  { id: "overview", label: "Overview" }, { id: "pack", label: "Self-assurance pack" }, { id: "policies", label: "Policies" },
   { id: "calendar", label: "Calendar" }, { id: "registers", label: "Registers", step: 5 }, { id: "validation", label: "Validation plan", step: 6 },
   { id: "auditor", label: "Auditor access", step: 7 }, { id: "more", label: "More", step: 8 },
 ];
@@ -100,8 +101,9 @@ export default function CompliancePage() {
           {/* rule-policy: technical compliance-module 2026-12-23 owner (COMPLIANCE-MODULE): actions of later steps are greyed with the step that brings them; no configurable value. */}
           {/* // rule-policy: technical compliance-module 2026-12-23 owner (COMPLIANCE-MODULE): screen display rule; no configurable value. */}
           <button type="button" disabled title="Arrives in step 7 (Auditor access)" className="min-h-[44px] cursor-not-allowed rounded-lg border border-background-300 bg-white px-4 text-sm font-semibold text-foreground-400">Give an auditor access <span className="text-xs font-normal">(step 7)</span></button>
-          {/* // rule-policy: technical compliance-module 2026-12-23 owner (COMPLIANCE-MODULE): screen display rule; no configurable value. */}
-          <button type="button" disabled title="Arrives in step 4 (Self-assurance pack)" className="min-h-[44px] cursor-not-allowed rounded-lg bg-primary-200 px-4 text-sm font-semibold text-white">Build self-assurance pack <span className="text-xs font-normal">(step 4)</span></button>
+          {access?.edit && !access.switchView
+            ? <button type="button" onClick={() => setParams((p) => { const n = new URLSearchParams(p); n.set("tab", "pack"); n.set("open", "pack:build"); return n; }, { state: { complianceDrawer: true } })} className="min-h-[44px] rounded-lg bg-primary-600 px-4 text-sm font-semibold text-white hover:bg-primary-700" data-testid="compliance-build-pack">Build self-assurance pack</button>
+            : <button type="button" disabled title={access?.switchView ? "Switch view is read-only." : "Only an Admin or RTO Manager builds a pack; the CEO approves it."} className="min-h-[44px] cursor-not-allowed rounded-lg bg-primary-200 px-4 text-sm font-semibold text-white" data-testid="compliance-build-pack">Build self-assurance pack</button>}
         </div>
       </header>
 
@@ -116,7 +118,7 @@ export default function CompliancePage() {
       {error ? <div role="alert" className="flex flex-wrap items-center gap-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}
         <button type="button" onClick={() => void load()} className="rounded-md border border-red-300 bg-white px-3 py-1 font-semibold">Try again</button></div> : null}
 
-      {tab === "policies" ? (access ? <PoliciesTab access={access} open={open} onOpen={setOpen} onClose={close} /> : <LoadingState variant="panel" label="Loading policies" />) : tab === "calendar" ? (access ? <CalendarTab access={access} open={open} onOpen={setOpen} onClose={close} /> : <LoadingState variant="panel" label="Loading the calendar" />) : !items ? <LoadingState variant="panel" label="Checking compliance" /> : <>
+      {tab === "policies" ? (access ? <PoliciesTab access={access} open={open} onOpen={setOpen} onClose={close} /> : <LoadingState variant="panel" label="Loading policies" />) : tab === "calendar" ? (access ? <CalendarTab access={access} open={open} onOpen={setOpen} onClose={close} /> : <LoadingState variant="panel" label="Loading the calendar" />) : tab === "pack" ? (access ? <PackTab access={access} open={open} onOpen={setOpen} onClose={close} /> : <LoadingState variant="panel" label="Loading the packs" />) : !items ? <LoadingState variant="panel" label="Checking compliance" /> : <>
         {/* // rule-policy: technical compliance-module 2026-12-23 owner (COMPLIANCE-MODULE): screen display rule; no configurable value. */}
         <section className="grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-3" data-testid="compliance-tiles">
           <button type="button" onClick={() => setOpen("list:all")} className="rounded-xl border border-background-200 bg-white p-4 text-left hover:border-primary-300" data-testid="tile-overall">

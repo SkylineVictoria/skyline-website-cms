@@ -247,7 +247,9 @@ create or replace function skyline_private.compliance_calendar_mail(p_to text, p
 language plpgsql security definer set search_path = public, pg_temp as $$
 declare v_id uuid; v_body text;
 begin
-  select p_intro || E'\n\n' || string_agg(format('- %s (%s, %s)%s%s', i->>'title', to_char((i->>'date')::date, 'FMDD Mon YYYY'),
+  -- A complaint, appeal or CRICOS case is named by its kind only: its summary can name a student and never leaves Skyline.
+  -- rule-policy: security compliance-calendar 2026-12-23 owner (COMPLIANCE-MODULE): an email names a case by its kind only, never its summary; no configurable value.
+  select p_intro || E'\n\n' || string_agg(format('- %s (%s, %s)%s%s', case when i->>'key' like 'case:%' then split_part(i->>'title', ':', 1) else i->>'title' end, to_char((i->>'date')::date, 'FMDD Mon YYYY'),
       case i->>'state' when 'overdue' then 'overdue' when 'due' then 'due soon' else i->>'state' end,
       coalesce(E'\n  Owner: ' || nullif(i->>'owner', ''), ''), E'\n  ' || public.support_site_origin() || (i->>'link')), E'\n' order by i->>'date', i->>'title')
     || E'\n\nAll compliance dates: ' || public.support_site_origin() || '/admin/compliance?tab=calendar'
@@ -299,7 +301,7 @@ begin
       for it in select * from jsonb_array_elements(v_new) loop
         select lower(btrim(u.email)) into v_owner from public.cms_users u where u.auth_user_id = nullif(it->>'ownerUser', '')::uuid and u.status = 'Active' and u.email like '%@%';
         if v_owner is not null then
-          v_mail := skyline_private.compliance_calendar_mail(v_owner, 'ops_compliance_owner', 'Compliance item overdue: ' || (it->>'title'), jsonb_build_array(it),
+          v_mail := skyline_private.compliance_calendar_mail(v_owner, 'ops_compliance_owner', 'Compliance item overdue: ' || case when it->>'key' like 'case:%' then split_part(it->>'title', ':', 1) else it->>'title' end, jsonb_build_array(it),
             'A compliance item you look after is now overdue:');
           insert into public.compliance_calendar_emails(run_id, kind, recipient, item_count, items, delivery_id) values (v_run, 'owner', v_owner, 1, jsonb_build_array(it), v_mail);
           v_mails := v_mails + 1;

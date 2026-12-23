@@ -13,7 +13,7 @@
 --     trainer, a batch's trainer or a unit's trainer: Standard 1.5(2)(f)); an outside validator is added by name;
 --   * recording a validation (the existing form, which keeps its own rules) closes the plan item: planned date, sample and validators
 --     are cleared and the history says "Validation recorded";
---   * the calendar and the pack use the risk-based due date (skyline_private.compliance_validation_rows, defined in 20261223420000 as
+--   * the calendar and the pack use the risk-based due date (skyline_private.compliance_validation_rows, defined in 20261224420000 as
 --     every 5 years), and the compliance check counts the overdue courses;
 --   * improvements from an audit finding can name the course they are about (governance_items.course_id).
 -- Access: an Admin or RTO Manager changes the plan, the CEO reads, Switch view never changes anything. RTO Managers can now record a
@@ -191,7 +191,7 @@ begin
 end $$;
 revoke all on function skyline_private.compliance_validation_risk(text, date) from public, anon, authenticated;
 
--- Replaces the 5-yearly version of 20261223420000 (the calendar and the pack read it): the risk-based due date and the planned day.
+-- Replaces the 5-yearly version of 20261224420000 (the calendar and the pack read it): the risk-based due date and the planned day.
 create or replace function skyline_private.compliance_validation_rows()
 returns table(course_id text, code text, name text, last date, risk text, due date, planned_on date)
 language sql stable security definer set search_path = public as $$

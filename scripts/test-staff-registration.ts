@@ -6053,7 +6053,7 @@ test("COMPLIANCE-MODULE section 1: Compliance menu item, Overview tabs and drawe
   assert.match(read("src/router/config.tsx"), /path: "compliance", element: <RequireStaff><CompliancePage/);
   assert.match(read("src/pages/admin/lms/LmsPage.tsx"), /Navigate to="\/admin\/compliance\?tab=overview"/, "the old address goes to the Overview");
   assert.match(read("src/router/recordDrawerCore.ts"), /q\.get\("from"\) === "compliance"/);
-  const sql = read("supabase/migrations/20261223400000_compliance_overview.sql");
+  const sql = read("supabase/migrations/20261224400000_compliance_overview.sql");
   assert.match(sql, /enable row level security/); assert.match(sql, /cannot be changed or deleted/); assert.match(sql, /admin_view_current\(\) is not null/);
 });
 
@@ -6113,11 +6113,11 @@ test("COMPLIANCE-MODULE section 4: pack form checks, states, list filter, the PD
   const only = await pdf.buildPackPdf({ ...snapshot, source: { ...snapshot.source, pack: { ...snapshot.source.pack, areas: ["cricos"] } } });
   assert.deepEqual(only.contents.map((c) => c.title), ["CRICOS", "Open gaps and actions", "Score history", "Sign-off"], "only the chosen parts");
   // wiring
-  const sql = read("supabase/migrations/20261223430000_compliance_packs.sql");
+  const sql = read("supabase/migrations/20261224430000_compliance_packs.sql");
   assert.match(sql, /'cases', coalesce\(\(select jsonb_agg\(jsonb_build_object\('kind', c\.kind, 'opened'/, "cases are counts");
   assert.match(sql, /when b\.source = 'case' then split_part\(b\.title, ':', 1\)/, "a case in the gaps is named by its kind only");
   assert.doesNotMatch(sql.replace(/--[^\n]*/g, ""), /date_of_birth|passport|visa|\busi\b|bank|student_id/i, "the pack reads no personal details");
-  assert.match(read("supabase/migrations/20261223420000_compliance_calendar.sql"), /when i->>'key' like 'case:%' then split_part/, "calendar emails name a case by its kind only");
+  assert.match(read("supabase/migrations/20261224420000_compliance_calendar.sql"), /when i->>'key' like 'case:%' then split_part/, "calendar emails name a case by its kind only");
   const fn = read("supabase/functions/compliance-pack/index.ts");
   assert.match(fn, /caller\.rpc\("compliance_pack_request"/, "the caller's own sign-in starts the build");
   assert.match(fn, /caller\.rpc\("compliance_pack_approve_check"/, "the caller's own sign-in approves");
@@ -6167,7 +6167,7 @@ test("COMPLIANCE-MODULE section 5: registers, drawer addresses, row states, grey
   assert.equal(rg.addDays("2027-01-31", 30), "2027-03-02");
   assert.equal(rg.countsText({ open: 2, dueSoon: 1, overdue: 0 }), "2 open · 1 due soon · 0 overdue");
   // wiring
-  const sql = read("supabase/migrations/20261223440000_compliance_registers.sql");
+  const sql = read("supabase/migrations/20261224440000_compliance_registers.sql");
   for (const fn of ["compliance_gov_save", "compliance_gov_review", "compliance_gov_close", "compliance_improvement_check", "compliance_case_save", "compliance_case_decide",
     "compliance_wellbeing_save", "compliance_wellbeing_close", "compliance_third_party_save", "compliance_third_party_file", "compliance_third_party_end"]) {
     const body = sql.slice(sql.indexOf(`function public.${fn}(`), sql.indexOf("end $$;", sql.indexOf(`function public.${fn}(`)));
@@ -6176,7 +6176,7 @@ test("COMPLIANCE-MODULE section 5: registers, drawer addresses, row states, grey
   assert.match(sql, /split_part\(objects\.name, '\/', 1\)/, "the upload rule reads the file's own folder");
   assert.match(sql, /'under18', s\.date_of_birth is not null/, "the list says under 18 only");
   assert.doesNotMatch(sql.slice(sql.indexOf("function public.compliance_student_pick"), sql.indexOf("end $$;", sql.indexOf("function public.compliance_student_pick"))), /email|phone|date_of_birth|\busi\b|visa|passport/i);
-  assert.match(read("supabase/migrations/20261223420000_compliance_calendar.sql"), /'improvement-check:' \|\| g\.id/, "the check is on the calendar");
+  assert.match(read("supabase/migrations/20261224420000_compliance_calendar.sql"), /'improvement-check:' \|\| g\.id/, "the check is on the calendar");
   const tab = read("src/pages/admin/compliance/RegistersTab.tsx");
   for (const s of ["Discard changes?", "Try again", "History", "Did it work?", "Add improvement", "From an audit finding", "no medical detail", "Only Student Support and Admins", "under 18", "never copied"]) assert.ok(tab.includes(s), s);
   assert.doesNotMatch(tab, /window\.confirm|alert\(|[Rr]efresh|[Rr]eload/);
@@ -6220,7 +6220,7 @@ test("COMPLIANCE-MODULE section 3: calendar filters, count, month grid, .ics fil
   const cur = { id: "v1", policy_id: "p1", version_no: 1, state: "current", approved_on: "2026-03-01", file_path: null, file_name: null, file_mime: null, file_size: null, change_summary: null, sent_at: null, returned_note: null, approver_name: null, approved_at: null, created_at: "" } as never;
   assert.equal(cp.policyRow(pol, [cur], "2027-01-14").state, "current");
   assert.equal(cp.policyRow(pol, [cur], "2027-01-14", 60).state, "due", "the due-soon days setting moves due soon");
-  const sql = read("supabase/migrations/20261223420000_compliance_calendar.sql");
+  const sql = read("supabase/migrations/20261224420000_compliance_calendar.sql");
   for (const s of ["compliance.due_soon_days", "compliance.daily_email_on", "compliance.daily_email_to", "compliance.weekly_summary_on"]) assert.match(sql, new RegExp(`business_rule_add_setting\\('${s.replace(".", "\\.")}'`), s);
   for (const [k] of cal.SOURCES) assert.match(sql, new RegExp(`'${k}'`), `${k} comes from the database`);
   assert.match(sql, /insert into public\.system_tick_tasks\(task, kind\) values \('compliance-calendar', 'tick'\)/, "a system-tick task, no new cron");
@@ -6249,7 +6249,7 @@ test("COMPLIANCE-MODULE section 2: policy states and review dates, file limits, 
   assert.equal(cp.policyFileProblem({ type: "application/pdf", size: 10 * 1024 * 1024 + 1 }), "The file is larger than 10 MB.");
   assert.equal(cp.policyFileProblem({ type: "application/pdf", size: 1000 }), null);
   assert.equal(cp.STANDARDS.length, 18);
-  const sql = read("supabase/migrations/20261223410000_compliance_policies.sql");
+  const sql = read("supabase/migrations/20261224410000_compliance_policies.sql");
   for (const [k] of cp.STANDARDS) assert.match(sql, new RegExp(`'${k}'`), `${k} is allowed by the database`);
   const base = { today: "2026-12-22", year: 2026, provider: { legalName: "X", abn: "1", rto: "1", cricos: "1" }, cricosCoursesMissing: [], peopleInControl: { active: 1, declaredThisYear: 1 }, agenciesExpired: 0, commissionBanVerified: true, prismsOverdue: 0, certificatesOverdue: 0, under18Coe: 0, avetmissProblems: 0, deleteSwitchOn: false, casesOverdue: { complaint: 0, appeal: 0, transfer_release: 0, intervention: 0, provider_notice: 0, data_breach: 0, privacy_request: 0, critical_incident: 0 }, qiSurveys: 1, ownPrivacyPolicy: true, policiesMissing: 0 } as unknown as Parameters<typeof cc.complianceItems>[0];
   const st = (pr: unknown, id: string) => cc.complianceItems({ ...base, policyRegister: pr as never }).find((i) => i.id === id)?.state;
@@ -6564,7 +6564,7 @@ test("COMPLIANCE-MODULE section 8: More registers: addresses, row states and fil
   assert.equal(m.rowState({ ...row, kind: "marketing", result: "fix", fixed_on: null } as typeof row, [], today).key, "fix");
   assert.match(read("src/pages/admin/compliance/CompliancePage.tsx"), /\{ id: "more", label: "More" \}/, "the More tab is open");
   assert.doesNotMatch(read("src/pages/admin/compliance/MoreTab.tsx"), /\b(refresh|reload)\b/i);
-  assert.match(read("supabase/migrations/20261223470000_compliance_more.sql"), /'meeting-action:' \|\| a\.id/, "meeting actions join the calendar");
+  assert.match(read("supabase/migrations/20261224470000_compliance_more.sql"), /'meeting-action:' \|\| a\.id/, "meeting actions join the calendar");
 });
 
 test("BUSINESS-CARD-ADMIN-EDIT: an admin edits a staff member's card (card-only name, title, email)", () => {

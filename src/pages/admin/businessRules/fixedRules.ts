@@ -367,6 +367,14 @@ export const FIXED_RULES: FixedRule[] = [
   { topic: "admissions", name: "Every active agency that recruits students must have a signed agreement in force", why: "The Compliance check flags an active agency whose agreement is not signed, has no end date, or has ended (SLIT's own direct students are not an agency); upload and sign the agreement, or set the agency inactive.", source: "law", ref: "COMPLIANCE-AGENTS", since: "2026-12-22" },
   // rule-policy: technical cert-student-preview 2026-12-22 owner (CERT-STUDENT-PREVIEW): display
   { topic: "assessments", name: "The student record shows a preview of the student's certificate before it is issued", why: "The preview uses the default design and the student's real units and results so far, is marked PREVIEW and has no number. One button issues it, or the tab says why it cannot be issued yet; once issued, the tab shows the official copy and its actions.", source: "system", ref: "CERT-ONE-SCREEN", since: "2026-12-23" },
+  // rule-policy: technical social 2026-12-23 owner (SOCIAL): display
+  { topic: "website", name: "The Social module does nothing while it is switched off", why: "An Admin turns it on in Website Settings. While it is off nobody sees it in the menu and it refuses every action.", source: "system", ref: "SOCIAL", since: "2026-12-23" },
+  // rule-policy: technical social 2026-12-23 owner (SOCIAL): display
+  { topic: "website", name: "In Social an Admin does everything, an Approver does all except connect accounts and change the team, and a Writer writes and sends for approval", why: "An Admin chooses the Approvers and Writers from the staff accounts. Agents, trainers and students have no access.", source: "system", ref: "SOCIAL", since: "2026-12-23" },
+  // rule-policy: technical social 2026-12-23 owner (SOCIAL): display
+  { topic: "website", name: "The Social history is never changed or deleted", why: "It keeps who switched the module, changed the team or the brand kit, and when.", source: "system", ref: "SOCIAL", since: "2026-12-23" },
+  // rule-policy: technical social 2026-12-23 owner (SOCIAL): display
+  { topic: "website", name: "SLIT's logo, name, RTO number and CRICOS code on a poster always come from Website Settings", why: "They cannot be typed or changed inside Social.", source: "system", ref: "SOCIAL", since: "2026-12-23" },
   // rule-policy: technical share-cards 2026-12-23 owner (SHARE-CARDS): display
   { topic: "system", name: "What people share is a picture card with a code to scan, not a link", why: "This covers certificates, business cards, booking pages, the pay page and the WhatsApp group of an intake. Emails show a button. Only links made for one person to sign in, set a password, sign, upload or answer a survey stay links, because that person must tap them.", source: "system", ref: "SHARE-CARDS", since: "2026-12-23" },
   // rule-policy: technical cert-card 2026-12-23 owner (CERT-CARD): display

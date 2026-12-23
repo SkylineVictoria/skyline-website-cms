@@ -132,6 +132,7 @@ import PolicyPublicPage from "@/pages/PolicyPublicPage";
 import MyIdPage from "@/pages/agency/my-id/page";
 import StaffDigitalIdPage from "@/pages/staff/StaffDigitalIdPage";
 import CompliancePage from "@/pages/admin/compliance/CompliancePage";
+import SocialPage from "@/pages/admin/social/SocialPage";
 import DigitalIdsPage from "@/pages/admin/DigitalIdsPage";
 import LetterCheckPage from "@/pages/LetterCheckPage";
 import MyLettersPage from "@/pages/agency/letters/page";
@@ -445,6 +446,8 @@ const routes: RouteObject[] = [
           { path: "notifications", element: <RequireAdmin><NotificationLogPage /></RequireAdmin> },
           { path: "users", element: <RequireAdmin><UsersPage /></RequireAdmin> },
           { path: "backups", element: <RequireAdmin><BackupsPage /></RequireAdmin> }, // SHAREPOINT-BACKUP
+          // rule-policy: security social 2026-12-23 owner (SOCIAL): every staff member may open the address; the database decides what they see; no configurable value.
+          { path: "social", element: <RequireStaff><SocialPage /></RequireStaff> },
           { path: "id-cards", element: <RequireAdmin><DigitalIdsPage /></RequireAdmin> }, // DIGITAL-ID
           // rule-policy: technical compliance-module 2026-12-23 owner (COMPLIANCE-MODULE): screen wording or display; no configurable value.
           { path: "compliance", element: <RequireStaff><CompliancePage /></RequireStaff> }, // COMPLIANCE-MODULE: the database decides (Admin, RTO Manager, CEO)

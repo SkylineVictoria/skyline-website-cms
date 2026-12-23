@@ -9,7 +9,7 @@ repeats of the same entry were kept once. New entries go at the top, under today
 - Students: My ID in the student portal while a Qualification is active (the one ending last; valid to its end incl. extensions). Staff / trainers: My ID in the staff portal while the profile is active (valid to 31 Dec next year). Worked out live when opened (no job); no photo = no ID, with what is missing and how to add it.
 - Staff number (ST0001...) automatic, unique, never reused, backfilled; staff photo in private bucket id-photos (own or admin); append-only ID history.
 - Screen QR signed on the server every 30 s, accepted for at most 60 s; printed ID (PDF 85.6 x 54 mm) has its own random code, a reprint or a lost report cancels the old one. Public page /check-id/<code> (no sign-in, noindex, no-store, rate limited) shows only valid + photo, name, type, or the same Not valid page.
-- Admin: ID cards (sidebar, Students & agents group): search, filter, turn off with a reason / back on (admin only), print one or many, history in a drawer.
+- Admin: ID cards (sidebar, Students & Admissions): search, filter, turn off with a reason / back on (admin only), print one or many, history in a drawer.
 - Release order: migration (probe first), then deploy digital-id-check, then the frontend. No AVETMISS data change.
 - rules-register: DIGITAL-ID (8 fixed rules in fixedRules.ts: who gets an ID, valid to, photo, QR life, printed code, public check fields, staff number, turn back on).
 

@@ -20,6 +20,7 @@ end $f$;
 
 -- has this Qualification ever run (now In Progress / Suspended / Completed, or one of those in its history)?
 create function skyline_private.mc_started(p_enrolment uuid) returns boolean language sql stable security definer set search_path to '' as $$
+  -- rule-policy: technical multi-course 2026-12-23 owner (MC-5): AVETMISS, refunds and CoE per Qualification; no configurable value.
   select exists (select 1 from public.intake_enrolments e where e.id = p_enrolment and e.status in ('active', 'suspended', 'completed'))
       or exists (select 1 from public.intake_enrolment_status_history h where h.enrolment_id = p_enrolment and h.to_status in ('active', 'suspended', 'completed'));
 $$;
@@ -54,23 +55,29 @@ select pg_temp.mc_patch('public.avetmiss_nat_build(date,date)',
 -- 2. Refunds per Qualification
 alter table public.finance_refunds drop constraint finance_refunds_stage_check;
 alter table public.finance_refunds add constraint finance_refunds_stage_check
+  -- rule-policy: technical multi-course 2026-12-23 owner (MC-5): AVETMISS, refunds and CoE per Qualification; no configurable value.
   check (stage is null or stage = any (array['before_induction', 'after_induction', 'before_course_start']));
 
 select pg_temp.mc_patch('public.finance_refund_breakdown(uuid,uuid,uuid,uuid)',
   'x public.finance_refund_exceptions;',
+  -- rule-policy: technical multi-course 2026-12-23 owner (MC-5): AVETMISS, refunds and CoE per Qualification; no configurable value.
   'x public.finance_refund_exceptions; v_mc boolean := false; v_later boolean := false; /* MC-5 */');
 select pg_temp.mc_patch('public.finance_refund_breakdown(uuid,uuid,uuid,uuid)',
   '  select coalesce(sum(public.payment_net_cents(y)), 0),',
+  -- rule-policy: technical multi-course 2026-12-23 owner (MC-5): AVETMISS, refunds and CoE per Qualification; no configurable value.
   '  v_mc := p_enrolment is not null and e.id is not null and skyline_private.mc_student_has_later(e.student_id); /* MC-5: money per Qualification */' || chr(10) ||
   '  v_later := v_mc and skyline_private.mc_later_not_started(e.id);' || chr(10) ||
   '  select coalesce(sum(public.payment_net_cents(y)), 0),');
 select pg_temp.mc_patch('public.finance_refund_breakdown(uuid,uuid,uuid,uuid)',
+  -- rule-policy: technical multi-course 2026-12-23 owner (MC-5): AVETMISS, refunds and CoE per Qualification; no configurable value.
   '     and ((v_app is not null and y.application_id = v_app) or (e.id is not null and y.intake_enrolment_id = e.id))',
   '     and ((v_app is not null and y.application_id = v_app) or (e.id is not null and y.intake_enrolment_id = e.id) or (v_mc and y.student_id = e.student_id))' || chr(10) ||
   '     and (not v_mc or skyline_private.mc_payment_course(y.id) = e.id)');
 select pg_temp.mc_patch('public.finance_refund_breakdown(uuid,uuid,uuid,uuid)',
+  -- rule-policy: technical multi-course 2026-12-23 owner (MC-5): AVETMISS, refunds and CoE per Qualification; no configurable value.
   '     and ((v_app is not null and f.application_id = v_app) or (e.id is not null and f.enrolment_id = e.id));',
   '     and ((v_app is not null and f.application_id = v_app) or (e.id is not null and f.enrolment_id = e.id))' || chr(10) ||
+  -- rule-policy: technical multi-course 2026-12-23 owner (MC-5): AVETMISS, refunds and CoE per Qualification; no configurable value.
   '     and (not v_mc or f.enrolment_id = e.id);');
 select pg_temp.mc_patch('public.finance_refund_breakdown(uuid,uuid,uuid,uuid)',
   '  if v_inducted is null then',
@@ -80,17 +87,21 @@ select pg_temp.mc_patch('public.finance_refund_breakdown(uuid,uuid,uuid,uuid)',
   '    v_rule := ''This course has not started: everything paid for it is refunded (the application fee stays with the first course).'';' || chr(10) ||
   '  elsif v_inducted is null then');
 select pg_temp.mc_patch('public.finance_refund_breakdown(uuid,uuid,uuid,uuid)',
+  -- rule-policy: technical multi-course 2026-12-23 owner (MC-5): AVETMISS, refunds and CoE per Qualification; no configurable value.
   'case when v_stage = ''before_induction'' then',
   'case when v_stage in (''before_induction'', ''before_course_start'') then');
 
 -- the student's refund request and the refund form treat a later course that has not started like a refund before the induction
 select pg_temp.mc_patch('public.portal_refund_options()',
+  -- rule-policy: technical multi-course 2026-12-23 owner (MC-5): AVETMISS, refunds and CoE per Qualification; no configurable value.
   '''canRequest'', b->>''stage'' = ''before_induction'' and not s.pending',
   '''canRequest'', b->>''stage'' in (''before_induction'', ''before_course_start'') and not s.pending');
 select pg_temp.mc_patch('public.portal_refund_request(uuid,uuid)',
+  -- rule-policy: technical multi-course 2026-12-23 owner (MC-5): AVETMISS, refunds and CoE per Qualification; no configurable value.
   'if b->>''stage'' <> ''before_induction'' then',
   'if b->>''stage'' not in (''before_induction'', ''before_course_start'') then');
 select pg_temp.mc_patch('public.finance_refund_form_open(uuid,uuid,uuid,text)',
+  -- rule-policy: technical multi-course 2026-12-23 owner (MC-5): AVETMISS, refunds and CoE per Qualification; no configurable value.
   'if b->>''stage'' is distinct from ''before_induction'' then return null; end if;',
   'if coalesce(b->>''stage'', '''') not in (''before_induction'', ''before_course_start'') then return null; end if;');
 
@@ -117,16 +128,20 @@ begin
   if not skyline_private.mc_is_later(e.id) then
     raise exception '% is not a later course: its CoE comes from the application (Issue CoE / VoE).', coalesce(v_code, e.course_id) using errcode = '22023';
   end if;
+  -- rule-policy: technical multi-course 2026-12-23 owner (MC-5): AVETMISS, refunds and CoE per Qualification; no configurable value.
   if e.status <> 'tentative' then
     raise exception 'The CoE number of % is recorded while it is Tentative (it is %).', coalesce(v_code, e.course_id), e.status using errcode = '22023';
   end if;
+  -- rule-policy: technical multi-course 2026-12-23 owner (MC-5): AVETMISS, refunds and CoE per Qualification; no configurable value.
   if v_number !~ '^[A-Z0-9-]{6,20}$' then raise exception 'A CoE number of 6-20 letters, digits or hyphens is required.' using errcode = '22023'; end if;
   if char_length(btrim(coalesce(p_reason, ''))) < 5 then raise exception 'Say where the CoE number comes from (at least 5 characters).' using errcode = '22023'; end if;
   if v_number is not distinct from upper(btrim(coalesce(e.coe_number, ''))) then raise exception 'The CoE number is unchanged.' using errcode = '22023'; end if;
+  -- rule-policy: technical multi-course 2026-12-23 owner (MC-5): AVETMISS, refunds and CoE per Qualification; no configurable value.
   if exists (select 1 from public.intake_enrolments o where o.id <> e.id and o.archived_at is null and upper(btrim(coalesce(o.coe_number, ''))) = v_number) then
     raise exception 'CoE % is already on another Qualification: each course has its own CoE.', v_number using errcode = '23505';
   end if;
   update public.intake_enrolments set coe_number = v_number where id = e.id;
+  -- rule-policy: technical multi-course 2026-12-23 owner (MC-5): AVETMISS, refunds and CoE per Qualification; no configurable value.
   perform public.lms_audit('qualification_coe_recorded', 'intake_enrolment', e.id::text, btrim(p_reason),
     jsonb_build_object('coeNumber', e.coe_number), jsonb_build_object('coeNumber', v_number));
   return jsonb_build_object('ok', true, 'coeNumber', v_number);

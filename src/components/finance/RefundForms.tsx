@@ -19,6 +19,7 @@ const REFUND_STATUS: Record<string, string> = { requested: "Being assessed", ret
   completed: "Paid", rejected: "Not approved", cancelled: "Cancelled" };
 const input = "mt-1 block w-full rounded-md border border-background-300 bg-white px-3 py-2 text-sm";
 
+// rule-policy: technical multi-course 2026-12-23 owner (MC-5): AVETMISS, refunds and CoE per Qualification; no configurable value.
 interface RefundOption { enrolmentId: string | null; applicationId: string | null; label: string; stage: "before_induction" | "after_induction" | "before_course_start"; rule: string; paidCents: number; keptCents: number;
   suggestedCents: number; pending: boolean; canRequest: boolean }
 

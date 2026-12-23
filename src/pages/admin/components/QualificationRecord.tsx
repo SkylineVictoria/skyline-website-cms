@@ -378,8 +378,10 @@ export function CoeDialog({ q, onClose, onDone }: { q: QualificationDetail; onCl
       footer={<><Button variant="outline" onClick={onClose} disabled={busy}>Cancel</Button><Button onClick={() => void save()} disabled={busy || !valid} data-testid="qualification-coe-save">Save</Button></>}>
       <p className="mb-3 text-sm text-foreground-700">Each course has its own CoE. This is a later course: record the CoE number PRISMS issued for it. {q.coeNumber ? <>It is now <b>{q.coeNumber}</b>.</> : "It has none yet."}</p>
       <label className={LABEL} htmlFor="q-coe">CoE number</label>
+      {/* // rule-policy: technical multi-course 2026-12-23 owner (MC-5): AVETMISS, refunds and CoE per Qualification; no configurable value. */}
       <input id="q-coe" className={INPUT} maxLength={20} value={number} onChange={(e) => setNumber(e.target.value)} data-testid="qualification-coe-number" />
       <label className={LABEL + " mt-3"} htmlFor="q-coe-reason">Where it comes from</label>
+      {/* // rule-policy: technical multi-course 2026-12-23 owner (MC-5): AVETMISS, refunds and CoE per Qualification; no configurable value. */}
       <textarea id="q-coe-reason" rows={2} maxLength={300} className={INPUT} value={reason} onChange={(e) => setReason(e.target.value)} data-testid="qualification-coe-reason" />
       {error ? <p role="alert" className="mt-2 text-sm text-red-700">{error}</p> : null}
     </Modal>

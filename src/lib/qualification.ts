@@ -214,6 +214,7 @@ export const startNextQualification = (input: { id: string; reason?: string; not
 
 /** MC-5: an Admin / RTO Manager records the CoE number of a later course while it is Tentative. */
 export const setQualificationCoe = (id: string, coeNumber: string, reason: string) =>
+  // rule-policy: technical multi-course 2026-12-23 owner (MC-5): AVETMISS, refunds and CoE per Qualification; no configurable value.
   rpc<{ ok: boolean; coeNumber: string }>("qualification_set_coe", { p_enrolment: id, p_number: coeNumber, p_reason: reason });
 
 export const startQualificationLater = (input: { id: string; reason?: string; override: string; note?: string; effectiveOn?: string }) =>

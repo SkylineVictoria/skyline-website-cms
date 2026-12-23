@@ -4,7 +4,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- Policy-only test: native Storage's API sets this transaction-local context.
 -- RLS remains enabled; real byte/API deletion is covered by native-auth-storage.
 set local storage.allow_delete_query = 'true';
-select plan(362);
+select plan(386);
 -- UPLOAD-PATHS fixture: an Admin and a unit, for the unit-content bucket (files go only through unit-content-upload).
 insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values
  ('35000000-0000-0000-0000-000000000009', 'storage.admin@example.test', now(), '{}', 'authenticated', 'authenticated');
@@ -828,6 +828,59 @@ select throws_ok($$ select public.digital_id_student_photo_save(pg_temp.v('ids1'
 reset role;
 select throws_ok($$ update public.digital_id_events set reason = 'x' $$, '42501', null, 'DIGITAL-ID: the ID history cannot be changed');
 select throws_ok($$ delete from public.digital_id_events $$, '42501', null, 'DIGITAL-ID: ...or deleted');
+
+-- BUSINESS-CARD: staff by default, trainers only when an admin turns it on; the public card sends only what the person turned on.
+reset role;
+insert into auth.users(id, email, email_confirmed_at, raw_app_meta_data, aud, role) values
+ ('35000000-0000-0000-0000-0000000000e1', 'card.staff@example.test', now(), '{}', 'authenticated', 'authenticated'),
+ ('35000000-0000-0000-0000-0000000000e2', 'card.trainer@example.test', now(), '{}', 'authenticated', 'authenticated');
+do $$ begin perform set_config('hr.actor_kind', 'admin', true); end $$;
+insert into hr.staff_profiles(id, auth_user_id, first_name, last_name, email, phone_e164, status) values
+ ('45000000-0000-0000-0000-0000000000e1', '35000000-0000-0000-0000-0000000000e1', 'Zz', 'Cardstaff', 'card.staff@example.test', '+61400000001', 'active'),
+ ('45000000-0000-0000-0000-0000000000e2', '35000000-0000-0000-0000-0000000000e2', 'Zz', 'Cardtrainer', 'card.trainer@example.test', '+61400000002', 'active');
+insert into hr.employment(profile_id, job_title) values ('45000000-0000-0000-0000-0000000000e1', 'Student Support Officer');
+insert into hr.staff_roles(profile_id, role, granted_by) values ('45000000-0000-0000-0000-0000000000e2', 'trainer', '35000000-0000-0000-0000-000000000009');
+select ok(not has_function_privilege('anon', 'public.business_card_public(text)', 'execute'), 'BUSINESS-CARD: the public card is read only through the check function');
+set local role authenticated;
+set local request.jwt.claim.sub = '35000000-0000-0000-0000-0000000000e2';
+select is(public.business_card_mine()->>'on', 'false', 'BUSINESS-CARD: a trainer has no business card until an admin turns it on');
+set local request.jwt.claim.sub = '35000000-0000-0000-0000-0000000000e1';
+select is(public.business_card_mine()->>'on', 'true', 'BUSINESS-CARD: an active employee has a business card');
+select is(public.business_card_mine()->'show'->>'mobile', 'false', 'BUSINESS-CARD: the personal mobile is hidden by default');
+select is((select count(*)::int from public.business_cards), 1, 'BUSINESS-CARD: a staff member reads only their own card');
+select throws_ok($$ select public.business_card_save('{"whatsapp": "call me"}'::jsonb) $$, '23514', null, 'BUSINESS-CARD: a WhatsApp number must be a phone number');
+select throws_ok($$ select public.business_card_admin_set('45000000-0000-0000-0000-0000000000e2', 'on', null) $$, '42501', null, 'BUSINESS-CARD: only an admin turns a card on');
+select pg_temp.put('bc1', (select slug from public.business_cards where profile_id = '45000000-0000-0000-0000-0000000000e1'));
+reset role;
+create function pg_temp.bc(k text) returns jsonb language sql as $f$ select public.business_card_public((select v from zz_kv where zz_kv.k = bc.k)) $f$;
+select is(pg_temp.bc('bc1')->>'name', 'Zz Cardstaff', 'BUSINESS-CARD: the public card shows the name');
+select ok(not (pg_temp.bc('bc1') ? 'mobile'), 'BUSINESS-CARD: a hidden personal mobile is never sent to the public card');
+select ok(not (pg_temp.bc('bc1') ?| array['date_of_birth', 'staffNumber', 'profile', 'slug', 'values']), 'BUSINESS-CARD: the public card holds only the allowed fields');
+set local role authenticated;
+set local request.jwt.claim.sub = '35000000-0000-0000-0000-0000000000e1';
+select is(public.business_card_save('{"show": {"mobile": true, "email": false}, "whatsapp": "0400 000 003"}'::jsonb)->'show'->>'mobile', 'true', 'BUSINESS-CARD: the person turns their mobile on');
+reset role;
+select is(pg_temp.bc('bc1')->>'mobile', '+61400000001', 'BUSINESS-CARD: a mobile turned on is shown');
+select ok(not (pg_temp.bc('bc1') ? 'email'), 'BUSINESS-CARD: an email turned off is not sent');
+select is(pg_temp.bc('bc1')->>'whatsapp', '0400 000 003', 'BUSINESS-CARD: the work WhatsApp number is shown');
+select is(public.business_card_public('nope-not-a-card')->>'active', 'false', 'BUSINESS-CARD: an unknown card is not active');
+set local role authenticated;
+set local request.jwt.claim.sub = '35000000-0000-0000-0000-000000000009';
+select is(public.business_card_admin_set('45000000-0000-0000-0000-0000000000e2', 'on', null)->>'on', 'true', 'BUSINESS-CARD: an admin turns a trainer''s card on');
+select throws_ok($$ select public.business_card_admin_set('45000000-0000-0000-0000-0000000000e1', 'off', '') $$, '22023', null, 'BUSINESS-CARD: turning a card off needs a reason');
+select is(public.business_card_admin_set('45000000-0000-0000-0000-0000000000e1', 'off', 'Left SLIT (ZZ test)')->>'on', 'false', 'BUSINESS-CARD: an admin turns a card off');
+reset role;
+select is(pg_temp.bc('bc1')->>'active', 'false', 'BUSINESS-CARD: a card that is off shows no longer active');
+select ok(not (pg_temp.bc('bc1') ? 'name'), 'BUSINESS-CARD: ...without the person''s name, only SLIT''s contact');
+select is(pg_temp.bc('bc1')->>'active', 'false', 'BUSINESS-CARD: the same link keeps working after a change');
+set local role authenticated;
+set local request.jwt.claim.sub = '35000000-0000-0000-0000-000000000009';
+select is(public.business_card_admin_set('45000000-0000-0000-0000-0000000000e1', 'default', null)->>'on', 'true', 'BUSINESS-CARD: an admin turns it back on');
+reset role;
+do $$ begin perform set_config('hr.actor_kind', 'admin', true); end $$;
+update hr.staff_profiles set status = 'inactive' where id = '45000000-0000-0000-0000-0000000000e1';
+select is(pg_temp.bc('bc1')->>'active', 'false', 'BUSINESS-CARD: when someone leaves, the card is no longer active at once');
+select throws_ok($$ update public.business_card_events set reason = 'x' $$, '42501', null, 'BUSINESS-CARD: the card history cannot be changed');
 -- STUDENT-LETTERS: requests, approval, making, the public check, cancelling, one email each, and that nobody reads another student's letters.
 reset role;
 set local session_replication_role = replica;

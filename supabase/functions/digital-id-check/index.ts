@@ -1,5 +1,7 @@
 // digital-id-check (DIGITAL-ID, owner 2026-12-23): the public check behind an ID's QR (no account; the gateway verifies the anon JWT the
 // browser sends). { code } -> { status: "valid", name, label, photo, checkedAt } | { status: "invalid" | "busy", checkedAt }.
+// BUSINESS-CARD (owner 2026-12-23): { card } -> the public business card (only the fields its owner turned on; business_card_public) with a
+// 60-second photo link, or { active: false, institution } for a card that is off or unknown.
 // The code is checked in the database (digital_id_check, service role only); the signing secrets never leave the database.
 // Rate limited per address; answers are no-store and noindex; a staff photo is a 60-second signed link, a student photo the induction image.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
@@ -27,6 +29,21 @@ Deno.serve(async (request) => {
   try {
     const body = await request.json().catch(() => ({})) as Record<string, unknown>;
     const address = (request.headers.get("x-forwarded-for") ?? "").split(",")[0].trim() || "unknown";
+    if (typeof body.card === "string") {
+      // rule-policy: security business-card 2026-12-23 owner (BUSINESS-CARD): 120 card opens per address in 10 minutes; no configurable value.
+      const { data: ok, error: rateError } = await admin.rpc("guest_rate_hit", { p_bucket: `bcard:${(await sha256Hex(address)).slice(0, 32)}`, p_limit: 120, p_window_seconds: 600 });
+      if (rateError) throw new Error("rate limit unavailable");
+      if (ok !== true) return reply({ active: false, busy: true });
+      const { data, error } = await admin.rpc("business_card_public", { p_slug: body.card.slice(0, 60) });
+      if (error) throw new Error(`card failed: ${error.code ?? "unknown"}`);
+      const card = (data ?? { active: false }) as Record<string, unknown>;
+      if (typeof card.photoPath === "string") {
+        const { data: signed } = await admin.storage.from("id-photos").createSignedUrl(card.photoPath, 60);
+        card.photo = signed?.signedUrl ?? null;
+      }
+      delete card.photoPath;
+      return reply(card);
+    }
     const answer = await checkCode(body.code, {
       // rule-policy: security digital-id 2026-12-23 owner (DIGITAL-ID): 60 checks per address in 10 minutes; no configurable value.
       rateOk: async () => {

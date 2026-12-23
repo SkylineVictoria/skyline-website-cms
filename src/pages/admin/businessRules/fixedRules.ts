@@ -736,4 +736,6 @@ export const FIXED_RULES: FixedRule[] = [
   { topic: "admissions", name: "Once the package offer is signed, its courses cannot be changed from the form", why: "A change needs a new offer letter or a signed change.", source: "system", ref: "MC-7", since: "2026-12-23" },
   // rule-policy: technical multi-course 2026-12-23 owner (MC-7): package applications and offer letter (study order, blocks, first-course fees, scheduled later fees, leaving the package); no configurable value.
   { topic: "admissions", name: "A student who leaves the package before a later course starts has that course cancelled", why: "Its scheduled material fee is removed and the refund rule for a course not started applies; only an Admin or RTO Manager records it.", source: "system", ref: "MC-7", since: "2026-12-23" },
+  // rule-policy: technical multi-course 2026-12-24 owner (MC-7): known limit: a course added on the student page has no offer letter yet; no configurable value.
+  { topic: "admissions", name: "A course added later on the student page waits for a signed offer before its material fee is scheduled", why: "Known limit: such a course has no offer letter yet, so its material fee stays Waiting for the signed offer (no invoice, pay link, email or reminder) until one is signed.", source: "system", ref: "MC-7", since: "2026-12-24" },
 ];

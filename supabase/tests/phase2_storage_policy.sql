@@ -622,6 +622,11 @@ set local role authenticated;
 set local request.jwt.claim.sub = '35000000-0000-0000-0000-0000000000c1';
 select throws_ok($$ select public.cert_test_students_make('course-p2-storage') $$, '42501', null, 'CERT-TEST-DATA: only an Admin makes test students');
 select throws_ok($$ select public.cert_test_cleanup() $$, '42501', null, 'CERT-TEST-DATA: only an Admin removes test certificates');
+reset role;
+-- A course ready for enrolments (units with RTO hours and field of education) and a training location, as the test students need.
+update public.cms_course_units set slit_hours = 40, field_of_education_code = '040399', vet_flag = 'Y' where course_id = 'course-p2-storage';
+insert into public.locations(name, kind, address, suburb, postcode, state_code, avetmiss_location_id) values ('ZZ storage campus', 'theory', '1 Test St', 'Melbourne', '3000', '02', 'ZZST1');
+set local role authenticated;
 set local request.jwt.claim.sub = '35000000-0000-0000-0000-000000000009';
 select is(public.cert_test_students_make('course-p2-storage')->>'made', '5', 'CERT-TEST-DATA: the test students are made');
 select is(public.cert_test_students_make('course-p2-storage')->>'made', '0', 'CERT-TEST-DATA: running it again makes nothing twice');

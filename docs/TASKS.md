@@ -40,6 +40,21 @@ Owner's choices: clean-up is one daily system-tick task; board Admins are Admins
 | B9 Clean-up (system tick, board-photo sweep) | DONE (lab) |
 | B10 Full test (student_board.sql, storage policy, photo tests, phone and computer screens) | DONE (lab) |
 
+## COMPLIANCE RULES (owner 2026-12-23; all five start on Warn; Block only when the CEO signs; released in a quiet gap)
+
+Choices: OSHC before the CoE is a new record (the induction's OSHC comes after the CoE); trainer months and PRISMS days stay where they are kept (one place); no new system-tick row (the calendar's daily email carries the dates)
+
+| Part | Status |
+|---|---|
+| R1 Rules, versions, CEO signature, log, overrides (compliance_rules.sql) | DONE (lab) |
+| R2 Move to CoE (in the Issue CoE drawer's check) | DONE (lab) |
+| R3 Make an agent active | DONE (lab) |
+| R4 Give a trainer a class | DONE (lab) |
+| R5 Finish a deferral, suspension or cancellation | DONE (lab) |
+| R6 Put a policy on the website (storage rule) | DONE (lab) |
+| R7 Compliance › Rules screens, calendar dates | DONE (lab) |
+| R8 Release (probe, apply, push, live check) | TODO |
+
 Phase order (ADR-012, 2026-10-26): 5 Azure, 6 RTO administration, 7 Postmark, 8 PRISMS, 9 multi-tenant RAG chatbot, 10 Stripe, 11 hardening.
 
 | Phase | Tasks | DONE | Open | Hosted |

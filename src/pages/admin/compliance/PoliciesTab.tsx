@@ -8,6 +8,8 @@ import Drawer from "@/components/ui/Drawer";
 import LoadingState from "@/components/ui/LoadingState";
 import PdfPages from "@/components/signing/PdfPages";
 import SignatureInput from "@/components/signing/SignatureInput";
+import RuleGate from "@/components/compliance/RuleGate";
+import { ruleLets, useRuleCheck } from "@/lib/complianceRules";
 import { useDataChanged } from "@/lib/liveData";
 import {
   POLICY_AREAS, POLICY_STATE, STANDARDS, approvePolicy, loadPolicies, mySavedSignature, policyFileBlob, policyFileProblem, retirePolicy, returnPolicy,
@@ -187,6 +189,9 @@ function PolicyDrawer({ row, rows, unpublished, events, access, onClose, onChang
   const [drawn, setDrawn] = useState<string | null>(null);
   const [preview, setPreview] = useState<{ url: string; name: string; pdf: boolean } | null>(null);
   const [previewError, setPreviewError] = useState("");
+  // COMPLIANCE-RULES (owner 2026-12-23): Put a policy on the website needs its file, signed approval and next review date.
+  const publishRule = useRuleCheck("policy_publish", unpublished && row.current?.file_path && !row.retired_at ? row.current.id : null, "publish");
+  const [publishGoOn, setPublishGoOn] = useState(false);
   useEffect(() => { setSummary(row.open?.change_summary ?? ""); }, [row.open?.id, row.open?.change_summary]);
   useEffect(() => { if (row.open?.state === "awaiting" && access.approve) void mySavedSignature().then(setSaved); }, [row.open?.state, access.approve]);
   const shownFile = row.current?.file_path ? row.current : row.open?.file_path ? row.open : null;
@@ -218,7 +223,8 @@ function PolicyDrawer({ row, rows, unpublished, events, access, onClose, onChang
         {error ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-red-700">{error}</p> : null}
         {unpublished && row.current?.file_path && !row.retired_at ? <div className="flex flex-wrap items-center gap-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-amber-900" data-testid="policy-unpublished">
           <span>The website does not show version {row.current.version_no} yet.</span>
-          <button type="button" className={secondary} disabled={!(canEdit || canApprove) || !!busy} onClick={() => void run("publish", () => publishPolicyFile(row.current?.file_path as string))} data-testid="policy-publish">Put on the website</button>
+          <button type="button" className={secondary} disabled={!(canEdit || canApprove) || !!busy || !ruleLets(publishRule.check, publishGoOn)} onClick={() => void run("publish", () => publishPolicyFile(row.current?.file_path as string))} data-testid="policy-publish">Put on the website</button>
+          <div className="w-full"><RuleGate check={publishRule.check} recheck={publishRule.recheck} goOn={publishGoOn} setGoOn={setPublishGoOn} testId="policy-rule" /></div>
         </div> : null}
         {row.retired_at ? <p className="rounded-lg bg-background-100 p-3 text-foreground-800" data-testid="policy-retired">Retired on {fmt(row.retired_at)}: {row.retired_reason}{replacement ? ` Replaced by ${replacement.title}.` : ""} The website shows it as no longer in use.</p> : null}
 

@@ -5,6 +5,7 @@
 // the batch's week (batch_week_save, which lays its classes out again and checks the CoE / VoE hours).
 // rule-policy: technical slot-planner 2026-12-10 owner (SLOT-PLANNER): display, batch_slot_check and batch_week_save; the database checks the week; no configurable value.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { TrainerRules } from "@/components/compliance/RuleGate";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { Button } from "@/pages/admin/components/ui";
 import LoadingState from "@/components/ui/LoadingState";
@@ -345,6 +346,9 @@ export default function BatchSlotPlanner({ batchId, courseId, from, onSaved, onP
     const t = usage("t")[0], r = usage("r")[0];
     onPick({ trainer: t?.id ?? "", room: r?.id ?? "", trainerName: t?.name ?? "", roomName: r?.name ?? "" });
   };
+  // COMPLIANCE-RULES (owner 2026-12-23): a trainer newly given this batch needs current training and industry activity and a qualification on file.
+  const newTrainers = [...new Set(Object.values(assign).map((x) => x.t).filter((t) => t && !Object.values(savedAs).some((x) => x.t === t)))];
+  const [trainersOk, setTrainersOk] = useState(true);
   const save = async (as: Record<string, { t: string; r: string }> = assign): Promise<boolean> => {
     // OFF-COURSE-NOT-SENT (owner 2026-12-10: "Gourav already left, why is there a connection"): a trainer / room no longer on the course is
     // never sent back; that class is left empty (filled from the course when the database update is released)
@@ -474,14 +478,15 @@ export default function BatchSlotPlanner({ batchId, courseId, from, onSaved, onP
     </table></div>
     {error ? <p role="alert" className="text-xs font-semibold text-red-700">{error}</p> : null}
     {notice ? <p role="status" className="text-xs font-semibold text-emerald-800">{notice}</p> : null}
+    <TrainerRules batchId={batchId} trainerIds={newTrainers} onOk={setTrainersOk} />
     {onPick ? <div className="flex flex-wrap items-center gap-2">
-      <Button icon="ri-arrow-right-line" disabled={saving || !allOk || overlap || (target != null && hours !== target)} onClick={() => void next()} data-testid="slot-next">
+      <Button icon="ri-arrow-right-line" disabled={saving || !allOk || !trainersOk || overlap || (target != null && hours !== target)} onClick={() => void next()} data-testid="slot-next">
         {saving ? "Saving the week…" : keyOf(picked, starts, assign) !== savedKey ? "Save these times and pick the students" : "Next: pick the students"}</Button>
       {target != null && hours !== target ? <span className="text-xs text-foreground-600">Pick boxes adding up to {target} h ({week.calendar === "coe" ? "CoE" : "VoE"} week).</span>
         : !allOk && picked.size ? <span className="text-xs text-amber-800">Give every picked box a free trainer and room.</span> : null}
     </div> : <div className="flex flex-wrap items-center gap-2">
       {/* // rule-policy: technical one-click-confirm 2026-12-11 owner (ONE-CLICK-CONFIRM): the button says when the shown week is the saved one; display only. */}
-      <Button icon={keyOf(picked, starts, assign) === savedKey && !saving ? "ri-check-line" : "ri-save-line"} disabled={saving || !allOk || overlap || (target != null && hours !== target) || keyOf(picked, starts, assign) === savedKey}
+      <Button icon={keyOf(picked, starts, assign) === savedKey && !saving ? "ri-check-line" : "ri-save-line"} disabled={saving || !allOk || !trainersOk || overlap || (target != null && hours !== target) || keyOf(picked, starts, assign) === savedKey}
         onClick={() => void save()} data-testid="slot-save">{saving ? "Saving…" : keyOf(picked, starts, assign) === savedKey ? "Times saved" : "Use these times"}</Button>
       {target != null && hours !== target ? <span className="text-xs text-foreground-600">Pick boxes adding up to {target} h ({week.calendar === "coe" ? "CoE" : "VoE"} week).</span> : null}
     </div>}

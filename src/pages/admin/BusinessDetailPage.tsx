@@ -13,6 +13,8 @@ import ActivateAgentDialog from "@/pages/admin/components/ActivateAgentDialog";
 import BusinessOnboarding from "@/pages/admin/components/BusinessOnboarding";
 import AgentStatusBadge from "@/pages/admin/components/AgentStatusBadge";
 import { toActivate, type AgentToActivate } from "@/pages/admin/lib/agentActivation";
+import RuleGate from "@/components/compliance/RuleGate";
+import { ruleLets, useRuleCheck } from "@/lib/complianceRules";
 import { useToast } from "@/pages/admin/components/toastContext";
 import { ApplicationsTab, DetailsTab } from "@/pages/admin/AgencyDetailPage";
 import { portalLoginState, type PortalLoginState } from "@/pages/admin/lib/businessData";
@@ -83,6 +85,9 @@ export default function BusinessDetailPage() {
     return () => { cancelled = true; };
   }, [isAdmin, business]);
 
+  // COMPLIANCE-RULES (owner 2026-12-23): Make an agent active needs a signed agreement, its end date and a checked ABN (Warn: "Go on anyway").
+  const agentRule = useRuleCheck("agent_active", business && business.status !== "Active" ? business.id : null, "make_active");
+  const [ruleGoOn, setRuleGoOn] = useState(false);
   const change = async (next: BusinessStatus) => {
     if (!business) return;
     setBusy(true);
@@ -161,12 +166,14 @@ export default function BusinessDetailPage() {
             {deletable ? <Button variant="outline" icon="ri-delete-bin-line" onClick={() => setDeleting(true)} data-testid="delete-business">Delete agency</Button> : null}
             {business.status === "Active"
               ? <Button variant="outline" disabled={busy} onClick={() => setConfirm(true)}>Deactivate agency</Button>
-              : <Button disabled={busy || !business.onboarding?.agreementReady} title={business.onboarding?.agreementReady ? undefined : "Needs the signed agent agreement"}
+              : <Button disabled={busy || !business.onboarding?.agreementReady || !ruleLets(agentRule.check, ruleGoOn)}
+                title={!business.onboarding?.agreementReady ? "Needs the signed agent agreement" : !ruleLets(agentRule.check, ruleGoOn) ? "See the compliance rule below" : undefined}
                 onClick={() => void change("Active")} data-testid="activate-business">{busy ? "Activating…" : business.status === "Onboarding" ? "Activate" : "Activate & invite"}</Button>}
           </>
         }
       />
 
+      {business.status !== "Active" ? <div className="mb-4"><RuleGate check={agentRule.check} recheck={agentRule.recheck} goOn={ruleGoOn} setGoOn={setRuleGoOn} testId="agent-rule" /></div> : null}
       {onboardingOpen ? (
         <BusinessOnboarding business={business} onChanged={load} />
       ) : null}

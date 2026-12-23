@@ -407,6 +407,15 @@ export const FIXED_RULES: FixedRule[] = [
   { topic: "website", name: "Only an Admin or an Approver sees leads", why: "A Writer sees posts but no phone numbers or emails of people.", source: "system", ref: "SOCIAL", since: "2026-12-23" },
   // rule-policy: technical social 2026-12-23 owner (SOCIAL): display
   { topic: "website", name: "Someone under 18 needs a parent's or guardian's name on the enquiry page", why: "We contact the parent or guardian, not the young person.", source: "system", ref: "SOCIAL", since: "2026-12-23" },
+  { topic: "website", name: "Every reply in the Inbox is written and sent by a person, and one press sends one reply", why: "If the platform does not answer, Skyline says it could not tell and never sends it again by itself.", source: "system", ref: "SOCIAL", since: "2026-12-23" },
+  // rule-policy: technical social SOCIAL: fixed; no configurable value.
+  { topic: "website", name: "A private message on Facebook or Instagram can be answered for 24 hours", why: "This is the platform's rule. After that, wait until the person writes again.", source: "system", ref: "SOCIAL", since: "2026-12-23" },
+  // rule-policy: technical social SOCIAL: fixed; no configurable value.
+  { topic: "website", name: "A visa question is answered with Home Affairs or a registered migration agent", why: "A reply to a visa question cannot be sent without naming one of them. We do not give visa advice.", source: "system", ref: "SOCIAL", since: "2026-12-23" },
+  { topic: "website", name: "A public reply never says or hints that someone is a student", why: "Everyone can read a reply to a comment or a review. Write to the person privately about their course.", source: "system", ref: "SOCIAL", since: "2026-12-23" },
+  // rule-policy: technical social SOCIAL: fixed; no configurable value.
+  { topic: "website", name: "Only an Admin or an Approver sees the Inbox", why: "It holds people's names and private messages. A Writer does not see it.", source: "system", ref: "SOCIAL", since: "2026-12-23" },
+  { topic: "website", name: "Inbox conversations are removed 12 months after the last contact", why: "The name and the words go, only the counts stay. Deleting a lead's details also removes their conversation.", source: "system", ref: "SOCIAL", since: "2026-12-23" },
   // rule-policy: technical share-cards 2026-12-23 owner (SHARE-CARDS): display
   { topic: "system", name: "What people share is a picture card with a code to scan, not a link", why: "This covers certificates, business cards, booking pages, the pay page and the WhatsApp group of an intake. Emails show a button. Only links made for one person to sign in, set a password, sign, upload or answer a survey stay links, because that person must tap them.", source: "system", ref: "SHARE-CARDS", since: "2026-12-23" },
   // rule-policy: technical cert-card 2026-12-23 owner (CERT-CARD): display

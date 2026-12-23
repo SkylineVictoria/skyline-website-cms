@@ -166,6 +166,10 @@ verify_jwt = true
 # CERT-BADGE: public, read-only facts (issuer, public keys, cancelled badges). Badge checkers are other companies' programs and send no key.
 verify_jwt = false
 
+[functions.social-publish]
+# SOCIAL: "run" is for the service role only (checked inside); "setup" / "find" / "check" are for an Admin while the module is on. Keys only in the Vault.
+verify_jwt = true
+
 [functions.compliance-pack]
 # COMPLIANCE-MODULE section 4: builds and approves self-assurance packs (Admin / RTO Manager build, the CEO approves), checked with the caller's token.
 verify_jwt = true

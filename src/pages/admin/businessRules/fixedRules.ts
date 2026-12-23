@@ -368,6 +368,8 @@ export const FIXED_RULES: FixedRule[] = [
   // rule-policy: technical cert-student-preview 2026-12-22 owner (CERT-STUDENT-PREVIEW): display
   { topic: "assessments", name: "The student record shows a preview of the student's certificate before it is issued", why: "The preview uses the default design and the student's real units and results so far, is marked PREVIEW and has no number. One button issues it, or the tab says why it cannot be issued yet; once issued, the tab shows the official copy and its actions.", source: "system", ref: "CERT-ONE-SCREEN", since: "2026-12-23" },
   // rule-policy: technical social 2026-12-23 owner (SOCIAL): display
+  { topic: "website", name: "A Short is a tall video of 3 to 90 seconds", why: "Film with the phone upright. Other videos go out as a Post.", source: "system", ref: "SOCIAL", since: "2026-12-23" },
+  // rule-policy: technical social 2026-12-23 owner (SOCIAL): display
   { topic: "website", name: "The Social module does nothing while it is switched off", why: "An Admin turns it on in Website Settings. While it is off nobody sees it in the menu and it refuses every action.", source: "system", ref: "SOCIAL", since: "2026-12-23" },
   // rule-policy: technical social 2026-12-23 owner (SOCIAL): display
   { topic: "website", name: "In Social an Admin does everything, an Approver does all except connect accounts and change the team, and a Writer writes and sends for approval", why: "An Admin chooses the Approvers and Writers from the staff accounts. Agents, trainers and students have no access.", source: "system", ref: "SOCIAL", since: "2026-12-23" },
@@ -375,6 +377,22 @@ export const FIXED_RULES: FixedRule[] = [
   { topic: "website", name: "The Social history is never changed or deleted", why: "It keeps who switched the module, changed the team or the brand kit, and when.", source: "system", ref: "SOCIAL", since: "2026-12-23" },
   // rule-policy: technical social 2026-12-23 owner (SOCIAL): display
   { topic: "website", name: "SLIT's logo, name, RTO number and CRICOS code on a poster always come from Website Settings", why: "They cannot be typed or changed inside Social.", source: "system", ref: "SOCIAL", since: "2026-12-23" },
+  // rule-policy: technical social 2026-12-23 owner (SOCIAL): display
+  { topic: "website", name: "A social post goes out only when an Admin or an Approver approved exactly these words", why: "A changed post needs approval again. A post not approved in time does not go out.", source: "system", ref: "SOCIAL", since: "2026-12-23" },
+  // rule-policy: technical social 2026-12-23 owner (SOCIAL): display
+  { topic: "website", name: "A social post is never sent twice to the same place", why: "Each place keeps its own result. Try again works only where it failed. When we cannot tell, a person looks at the page first.", source: "system", ref: "SOCIAL", since: "2026-12-23" },
+  // rule-policy: technical social 2026-12-23 owner (SOCIAL): display
+  { topic: "website", name: "A social post that shows or names a student needs their saved written permission", why: "A parent or guardian signs for a student under 18. When permission is taken back, waiting posts stop and the live ones are listed.", source: "system", ref: "SOCIAL", since: "2026-12-23" },
+  // rule-policy: technical social 2026-12-23 owner (SOCIAL): display
+  { topic: "website", name: "A course post is stopped unless the course is published, on our scope, not paused and has a coming intake", why: "Skyline adds our name, RTO, CRICOS and the course's CRICOS code. If one is missing the post is stopped.", source: "system", ref: "SOCIAL", since: "2026-12-23" },
+  // rule-policy: technical social 2026-12-23 owner (SOCIAL): display
+  { topic: "website", name: "A social post that promises PR, a visa, a job or a result is stopped", why: "Change the words. An unfilled [gap], or a word the brand kit says we never use, also stops it.", source: "system", ref: "SOCIAL", since: "2026-12-23" },
+  // rule-policy: technical social 2026-12-23 owner (SOCIAL): display
+  { topic: "website", name: "Social posts always use Melbourne time, and an old post never goes out late by surprise", why: "A post that could not go out within six hours of its time fails and asks for a new time.", source: "system", ref: "SOCIAL", since: "2026-12-23" },
+  // rule-policy: technical social 2026-12-23 owner (SOCIAL): display
+  { topic: "website", name: "In testing mode no social post goes out", why: "The post says that nothing was sent.", source: "system", ref: "SOCIAL", since: "2026-12-23" },
+  // rule-policy: technical social 2026-12-23 owner (SOCIAL): display
+  { topic: "website", name: "Only an Admin connects or disconnects a social account", why: "The keys are kept in the Vault and never reach the browser.", source: "system", ref: "SOCIAL", since: "2026-12-23" },
   // rule-policy: technical share-cards 2026-12-23 owner (SHARE-CARDS): display
   { topic: "system", name: "What people share is a picture card with a code to scan, not a link", why: "This covers certificates, business cards, booking pages, the pay page and the WhatsApp group of an intake. Emails show a button. Only links made for one person to sign in, set a password, sign, upload or answer a survey stay links, because that person must tap them.", source: "system", ref: "SHARE-CARDS", since: "2026-12-23" },
   // rule-policy: technical cert-card 2026-12-23 owner (CERT-CARD): display

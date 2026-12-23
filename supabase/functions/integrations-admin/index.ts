@@ -132,7 +132,7 @@ Deno.serve(async(req:Request)=>{
     return json({url:authorizeUrl(config,state,await pkceChallenge(verifier)),state,verifier});
    }
    if(typeof body.state!=='string'||typeof body.code!=='string'||body.state.length>200||body.code.length>4000)return json({error:'Invalid authorization response.'},400);
-   if(c.connector_id==='calendly' && (typeof body.verifier!=='string'||!/^[a-zA-Z0-9_-]{43,128}$/.test(body.verifier)||!body.state.endsWith('.'+await stateHash(body.verifier))))return json({error:'Sign-in session could not be verified. Reconnect.'},409);
+   if(['calendly','social_x'].includes(c.connector_id) && (typeof body.verifier!=='string'||!/^[a-zA-Z0-9_-]{43,128}$/.test(body.verifier)||!body.state.endsWith('.'+await stateHash(body.verifier))))return json({error:'Sign-in session could not be verified. Reconnect.'},409);
    const r=await admin.rpc('integration_oauth_state',{p_hash:await stateHash(body.state),p_connection:c.id,p_user:user.user.id,p_consume:true});check(r.error);
    if(!r.data)return json({error:'Authorization expired, already used, or belongs to a different session. Reconnect.'},409);
    let token;try{token=await exchange(config,body.code,typeof body.verifier==='string'?body.verifier:undefined);}catch{return json({error:'Provider authorization failed. Start Reconnect again.'},409);}

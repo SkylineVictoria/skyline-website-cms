@@ -1197,6 +1197,7 @@ select is(
     ('public.rule_text(text, text)'),
     ('public.rule_value(text, jsonb)'),
     ('public.session_hours(time without time zone, time without time zone)'),
+    ('public.social_link_open(text)'), -- SOCIAL: a tapped link in a post; answers only the post's own https address while the module is on
     ('public.staff_mfa_needed()'),
     ('public.staff_mfa_ok()'),
     ('public.staff_mfa_overview()'),

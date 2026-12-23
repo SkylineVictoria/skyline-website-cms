@@ -4,7 +4,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- Policy-only test: native Storage's API sets this transaction-local context.
 -- RLS remains enabled; real byte/API deletion is covered by native-auth-storage.
 set local storage.allow_delete_query = 'true';
-select plan(386);
+select plan(394);
 -- UPLOAD-PATHS fixture: an Admin and a unit, for the unit-content bucket (files go only through unit-content-upload).
 insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values
  ('35000000-0000-0000-0000-000000000009', 'storage.admin@example.test', now(), '{}', 'authenticated', 'authenticated');
@@ -1025,8 +1025,19 @@ insert into auth.sessions(id, user_id, created_at, updated_at) values ('5e550000
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub": "35000000-0000-0000-0000-0000000000d1", "role": "authenticated", "session_id": "5e550000-0000-4000-8000-0000000000c1"}', true);
 set local request.jwt.claim.sub = '35000000-0000-0000-0000-0000000000d1';
-select is(public.career_profile_mine()->>'readOnly', 'true', 'CAREER-BUILDER: Switch view shows the profile read-only');
-select throws_ok($$ select public.career_profile_save('{"about": {"text": "changed"}}') $$, '42501', null, 'CAREER-BUILDER: Switch view cannot change it');
+-- CAREER-WRITER (owner 2026-12-23: "allow me to edit full resume"): an admin in Switch view edits the profile; the write is logged.
+select is(public.career_profile_mine()->>'readOnly', 'false', 'CAREER-WRITER: Switch view may edit the profile');
+select is(public.career_profile_mine()->>'switchView', 'true', 'CAREER-WRITER: ...and the screen says it is Switch view');
+select is(public.career_profile_save('{"about": {"text": "changed"}, "design": "site", "linkedin": {"headline": "Carpentry student"}}')->>'saved', 'true', 'CAREER-WRITER: Switch view saves, with design and LinkedIn');
+select throws_ok($ select public.career_profile_save('{"design": "fancy"}') $, '23514', null, 'CAREER-WRITER: only the three resume designs');
+select is(public.career_ai_context()->'profile'->'about'->>'text', 'changed', 'CAREER-WRITER: the AI context holds the profile');
+select ok(not (public.career_ai_context()->'profile' ?| array['contact', 'referees', 'linkedin', 'design', 'hiddenCourses']), 'CAREER-WRITER: ...never contact details or referees');
+select ok(jsonb_array_length(public.career_ai_context()->'courses') >= 1, 'CAREER-WRITER: ...and the student''s SLIT course');
+select is((public.career_ai_context()->>'usesLeft')::int, 16, 'CAREER-WRITER: each AI write counts (20 a day)');
+select throws_ok($ select public.career_ai_context() from generate_series(1, 20) $, '54000', null, 'CAREER-WRITER: the 21st AI write in a day is refused');
+reset role;
+select ok(exists (select 1 from public.admin_view_writes w where w.table_name = 'public.career_profiles'), 'CAREER-WRITER: the Switch view edit is logged');
+set local role authenticated;
 reset role;
 select set_config('request.jwt.claims', '', true);
 select * from finish();

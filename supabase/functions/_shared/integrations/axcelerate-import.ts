@@ -112,6 +112,7 @@ export type ImportClient = {
   // rule-policy: technical axcelerate-documents 2026-11-28 owner (AXCELERATE-DOCUMENTS): imported document types, size limit and access; fixed, no configurable value.
   getFile?(path: string, params?: Record<string, unknown>): Promise<{ status: number; contentType: string; bytes?: Uint8Array; fileName?: string; data?: unknown; tooLarge?: boolean }>;
   /** A portfolio file through its TEMPORARYACCESSURL (AXCELERATE-DOCUMENT-IDS). */
+  // rule-policy: technical axcelerate-document-ids 2026-12-23 owner (AXCELERATE-DOCUMENT-IDS): how an imported document is read (size, redirects, answers kept); fixed, no configurable value.
   getLink?(url: string): Promise<{ status: number; contentType: string; bytes?: Uint8Array; tooLarge?: boolean }>;
   /** The contact's photo on aXcelerate's file server (AXCELERATE-STUDENT-EXTRAS); absent: no photo. */
   // rule-policy: technical axcelerate-student-extras 2026-11-29 owner (AXCELERATE-STUDENT-EXTRAS): keep every aXcelerate contact field, photo and notes; fixed, no configurable value.
@@ -345,6 +346,7 @@ export async function importStudentDocuments(deps: ImportDeps, c: Cursor, contac
       let why = '';
       try {
         // One way of reading the file: its bytes, or why they cannot be kept.
+        // rule-policy: technical axcelerate-document-ids 2026-12-23 owner (AXCELERATE-DOCUMENT-IDS): how an imported document is read (size, redirects, answers kept); fixed, no configurable value.
         type Got = { status: number; contentType: string; bytes?: Uint8Array; fileName?: string; data?: unknown; tooLarge?: boolean };
         const read = async (way: 'api' | 'link') => {
           try {

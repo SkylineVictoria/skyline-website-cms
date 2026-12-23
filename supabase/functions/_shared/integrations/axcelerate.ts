@@ -181,6 +181,7 @@ export function axcelerateClient(fields: AxcelerateFields, opts: { fetch?: typeo
     let r: AxcelerateFile;
     try { r = await axcelerateGetLink(url, fields, { fetch: opts.fetch, timeoutMs: opts.timeoutMs }); }
     catch (e) { if (!(e instanceof AxcelerateBlocked)) await opts.onCall?.('/showDoc.cfm', null); throw e; }
+    // rule-policy: technical axcelerate-document-ids 2026-12-23 owner (AXCELERATE-DOCUMENT-IDS): how an imported document is read (size, redirects, answers kept); fixed, no configurable value.
     await opts.onCall?.('/showDoc.cfm', r.status);
     return r;
   }
@@ -222,6 +223,7 @@ const LINK_HOSTS = /^([a-z0-9-]+\.)+(axcelerate\.com|axcelerate\.com\.au|amazona
  * minutes. Only https://{subdomain}.app.axcelerate.com/showDoc.cfm (or .stg.) of this connection is opened, GET, at most 3 redirects and
  * only to LINK_HOSTS, at most maxBytes. The API tokens are never sent there, and the link (it holds an access code) is never in an error.
  */
+// rule-policy: technical axcelerate-document-ids 2026-12-23 owner (AXCELERATE-DOCUMENT-IDS): how an imported document is read (size, redirects, answers kept); fixed, no configurable value.
 export async function axcelerateGetLink(url: string, f: Pick<AxcelerateFields, 'environment' | 'subdomain'>, opts: { fetch?: typeof fetch; timeoutMs?: number; maxBytes?: number } = {}): Promise<AxcelerateFile> {
   const refuse = (why: string) => new AxcelerateBlocked('path_not_allowed', 'GET', '/showDoc.cfm', why);
   let at: URL;
@@ -233,6 +235,7 @@ export async function axcelerateGetLink(url: string, f: Pick<AxcelerateFields, '
     let res: Response;
     try { res = await (opts.fetch ?? fetch)(at.href, { method: 'GET', redirect: 'manual', headers: { Accept: '*/*' }, signal: AbortSignal.timeout(opts.timeoutMs ?? 60000) }); }
     catch { throw new Error('The aXcelerate file link could not be reached.'); }
+    // rule-policy: technical axcelerate-document-ids 2026-12-23 owner (AXCELERATE-DOCUMENT-IDS): how an imported document is read (size, redirects, answers kept); fixed, no configurable value.
     const next = res.status >= 300 && res.status < 400 ? res.headers.get('Location') : null;
     if (next) {
       await res.body?.cancel();
@@ -242,9 +245,11 @@ export async function axcelerateGetLink(url: string, f: Pick<AxcelerateFields, '
       continue;
     }
     const contentType = (res.headers.get('Content-Type') ?? '').split(';')[0].trim().toLowerCase();
+    // rule-policy: technical axcelerate-document-ids 2026-12-23 owner (AXCELERATE-DOCUMENT-IDS): how an imported document is read (size, redirects, answers kept); fixed, no configurable value.
     if (res.status >= 300) { await res.body?.cancel(); return { status: res.status, contentType }; }
     if (Number(res.headers.get('Content-Length') ?? '0') > max) { await res.body?.cancel(); return { status: res.status, contentType, tooLarge: true }; }
     const bytes = new Uint8Array(await res.arrayBuffer());
+    // rule-policy: technical axcelerate-document-ids 2026-12-23 owner (AXCELERATE-DOCUMENT-IDS): how an imported document is read (size, redirects, answers kept); fixed, no configurable value.
     if (bytes.byteLength > max) return { status: res.status, contentType, tooLarge: true };
     return { status: res.status, contentType, bytes };
   }

@@ -6220,3 +6220,14 @@ test("STUDENT-LETTER-STAFF-NEW: staff make a student letter from Letter requests
   assert.match(page, /data-testid="letter-new"/); assert.match(page, /data-testid="letter-new-make"/);
   assert.match(page, /await letterMake\(r\.id\)/, "made at once");
 });
+
+test("STUDENT-LETTERS-SWITCH-VIEW + CARD-PHONES: letters in Switch view name the admin; card phones validated", () => {
+  const mig = read("supabase/migrations/20261223200000_student_letters_switch_view.sql");
+  assert.match(mig, /'Asked by ' \|\| coalesce\(nullif\(v_view->>'adminName', ''\), 'an admin'\) \|\| ' in Switch view'/);
+  assert.doesNotMatch(mig.split("do $patch$")[0], /Switch view is read-only/);
+  assert.match(mig, /'student_letter_data: anchor not found'/);
+  assert.doesNotMatch(read("src/pages/agency/letters/page.tsx"), /disabled=\{!c\.available \|\| readOnly\}/);
+  const card = read("src/components/digitalId/MyCards.tsx");
+  assert.match(card, /phoneProblem\(wa, "mobile"\)/); assert.match(card, /disabled=\{busy \|\| !!officeProblem \|\| !!waProblem\}/);
+  assert.match(card, /bookingUrl\.trim\(\) === defaultBooking \? ""/);
+});

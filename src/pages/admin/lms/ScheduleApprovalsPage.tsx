@@ -49,7 +49,8 @@ function RejectDrawer({ title, onClose, onReject }: { title: string; onClose: ()
 // staff leave (LeaveApprovals: a trainer's classes on the leave days get their new time there), and open in the Resource calendar's
 // Requests drawer (embedded: no page heading).
 // rule-policy: technical resource-calendar-requests 2026-12-10 owner (RESOURCE-CALENDAR-REQUESTS): requests and exceptions shown and approved from the Resource calendar; server checks every decision; no configurable value.
-export default function ScheduleApprovalsPage({ embedded = false, onChanged }: { embedded?: boolean; onChanged?: () => void } = {}) {
+/** waitingOnly (Overview, SCHEDULE-APPROVALS-OVERVIEW): only trainer reschedules and student leave, only when something waits; nothing otherwise. */
+export default function ScheduleApprovalsPage({ embedded = false, onChanged, waitingOnly = false }: { embedded?: boolean; onChanged?: () => void; waitingOnly?: boolean } = {}) {
   const [moves, setMoves] = useState<RescheduleRequest[] | null>(null);
   const [leave, setLeave] = useState<AbsenceRequest[] | null>(null);
   const [defers, setDefers] = useState<DeferralRequest[] | null>(null);
@@ -93,10 +94,11 @@ export default function ScheduleApprovalsPage({ embedded = false, onChanged }: {
   };
   const run = (p: Promise<void>) => { p.then(() => onChanged?.(), (e: Error) => setError(e.message)); };
 
+  if (waitingOnly && !moves?.length && !leave?.length) return null;
   return (
     // rule-policy: technical resource-calendar-requests 2026-12-10 owner (RESOURCE-CALENDAR-REQUESTS): requests and exceptions shown and approved from the Resource calendar; server checks every decision; no configurable value.
     <div className={embedded ? "space-y-5" : "mx-auto max-w-5xl space-y-6 pb-10"} data-testid="schedule-approvals">
-      {embedded ? null : <div>
+      {embedded || waitingOnly ? null : <div>
         <p className="text-xs font-semibold uppercase tracking-wide text-primary-700">Learning</p>
         <h1 className="font-heading text-2xl font-semibold text-foreground-950">Schedule approvals</h1>
         <p className="mt-1 max-w-3xl text-sm text-foreground-600">Trainers' class reschedules and students' leave wait here for an Admin. Nothing changes until you approve.</p>
@@ -104,7 +106,8 @@ export default function ScheduleApprovalsPage({ embedded = false, onChanged }: {
       {error ? <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p> : null}
       {notice ? <p role="status" className="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-900">{notice}</p> : null}
 
-      <section className="rounded-xl border border-background-200 bg-white p-4 sm:p-5" data-testid="approvals-moves">
+      {/* // rule-policy: technical schedule-approvals-overview 2026-12-23 owner (SCHEDULE-APPROVALS-OVERVIEW): business card editor fields and display; no configurable value. */}
+      {waitingOnly && !moves?.length ? null : <section className="rounded-xl border border-background-200 bg-white p-4 sm:p-5" data-testid="approvals-moves">
         <h2 className="font-heading text-base font-semibold text-foreground-950">Class reschedules from trainers {moves?.length ? <span className="ml-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-900">{moves.length}</span> : null}</h2>
         {moves === null ? <LoadingState variant="list" label="Loading reschedules" /> : !moves.length ? <p className="mt-2 text-sm text-foreground-500">Nothing waiting.</p>
           : <ul className="mt-2 divide-y divide-background-100">{moves.map((r) => (
@@ -120,9 +123,10 @@ export default function ScheduleApprovalsPage({ embedded = false, onChanged }: {
                 <button type="button" disabled={!!busy} data-testid="approval-move-reject" onClick={() => setRejecting({ kind: "move", id: r.id, title: "Reject the reschedule" })} className={`${btn} border border-red-200 bg-white text-red-700 hover:bg-red-50`}>Reject</button>
               </div>
             </li>))}</ul>}
-      </section>
+      </section>}
 
-      <section className="rounded-xl border border-background-200 bg-white p-4 sm:p-5" data-testid="approvals-leave">
+      {/* // rule-policy: technical schedule-approvals-overview 2026-12-23 owner (SCHEDULE-APPROVALS-OVERVIEW): business card editor fields and display; no configurable value. */}
+      {waitingOnly && !leave?.length ? null : <section className="rounded-xl border border-background-200 bg-white p-4 sm:p-5" data-testid="approvals-leave">
         <h2 className="font-heading text-base font-semibold text-foreground-950">Student leave {leave?.length ? <span className="ml-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-900">{leave.length}</span> : null}</h2>
         {leave === null ? <LoadingState variant="list" label="Loading leave" /> : !leave.length ? <p className="mt-2 text-sm text-foreground-500">Nothing waiting.</p>
           : <ul className="mt-2 divide-y divide-background-100">{leave.map((a) => (
@@ -137,10 +141,10 @@ export default function ScheduleApprovalsPage({ embedded = false, onChanged }: {
                 <button type="button" disabled={!!busy} onClick={() => setRejecting({ kind: "leave", id: a.id, title: "Reject the leave" })} className={`${btn} border border-red-200 bg-white text-red-700 hover:bg-red-50`}>Reject</button>
               </div>
             </li>))}</ul>}
-      </section>
+      </section>}
 
       {/* // rule-policy: technical resource-calendar-requests 2026-12-10 owner (RESOURCE-CALENDAR-REQUESTS): requests and exceptions shown and approved from the Resource calendar; server checks every decision; no configurable value. */}
-      <section className="rounded-xl border border-background-200 bg-white p-4 sm:p-5" data-testid="approvals-defer">
+      {waitingOnly ? null : <section className="rounded-xl border border-background-200 bg-white p-4 sm:p-5" data-testid="approvals-defer">
         <h2 className="font-heading text-base font-semibold text-foreground-950">Student deferrals {defers?.length ? <span className="ml-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-900">{defers.length}</span> : null}</h2>
         {defers === null ? <LoadingState variant="list" label="Loading deferrals" /> : !defers.length ? <p className="mt-2 text-sm text-foreground-500">Nothing waiting.</p>
           : <ul className="mt-2 divide-y divide-background-100">{defers.map((d) => (
@@ -157,15 +161,15 @@ export default function ScheduleApprovalsPage({ embedded = false, onChanged }: {
                 <button type="button" disabled={!!busy} onClick={() => setRejecting({ kind: "defer", id: d.id, title: "Reject the deferral" })} className={`${btn} border border-red-200 bg-white text-red-700 hover:bg-red-50`}>Reject</button>
               </div>
             </li>))}</ul>}
-      </section>
+      </section>}
 
       {/* // rule-policy: technical resource-calendar-requests 2026-12-10 owner (RESOURCE-CALENDAR-REQUESTS): requests and exceptions shown and approved from the Resource calendar; server checks every decision; no configurable value. */}
-      <section className="rounded-xl border border-background-200 bg-white p-4 sm:p-5" data-testid="approvals-staff-leave">
+      {waitingOnly ? null : <section className="rounded-xl border border-background-200 bg-white p-4 sm:p-5" data-testid="approvals-staff-leave">
         <h2 className="mb-2 font-heading text-base font-semibold text-foreground-950">Staff leave</h2>
         {/* // rule-policy: technical resource-calendar-requests 2026-12-10 owner (RESOURCE-CALENDAR-REQUESTS): requests and exceptions shown and approved from the Resource calendar; server checks every decision; no configurable value. */}
         <p className="mb-3 text-sm text-foreground-600">A trainer's classes on the leave days get their new time here before the leave is approved.</p>
         <LeaveApprovals />
-      </section>
+      </section>}
 
       {rejecting ? <RejectDrawer title={rejecting.title} onClose={() => setRejecting(null)}
         onReject={async (note) => { await (rejecting.kind === "move" ? decideMove(rejecting.id, false, note) : rejecting.kind === "defer" ? decideDefer(rejecting.id, false, note) : decideLeave(rejecting.id, false, note)); setRejecting(null); onChanged?.(); }} /> : null}

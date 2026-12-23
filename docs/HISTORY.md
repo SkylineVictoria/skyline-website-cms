@@ -4,6 +4,17 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-23 BOOKING-READY + SCHEDULE-APPROVALS-OVERVIEW + COMPLIANCE-REPORTS-MENUS (frontend)
+- Owner: "create booking page for all with availability they just need to approve or modify". Bookings: the booking page arrives filled in (name, link, Australia/Melbourne, the standard hours editable on the card) and Approve and turn on creates it with a 30-minute meeting type, so it can be booked at once.
+- Owner: "no need" (Schedule approvals in the menu). The menu link is gone; trainer reschedules and student leave show on Overview only while something waits (ScheduleApprovalsPage waitingOnly); every request stays in the Resource calendar; deferrals were already on Overview, staff leave in HR.
+- Owner: "in place of reports only create two modules compliance and second reports". Menu: Compliance (Compliance check, Complaints and notices, Compliance settings) and Reports (Annual reporting, AVETMISS reports, AVETMISS units).
+
+## 2026-12-23 STUDENT-LETTERS-SWITCH-VIEW + CARD-PHONES (migration 20261223200000, applied hosted with history row; frontend)
+- Owner: "allow student properly use this" (student Letters in Switch view: every letter locked). In Switch view the admin asks for the student: student_letter_request no longer refuses Switch view and its history notes "Asked by <admin> in Switch view"; student_letter_data lets the student's own approved letter be made in Switch view. Signing, marking, sign-off, office use unchanged.
+- Owner: "take default link from booking plz. Put phone validation for phone and whatsapp number also". Business card editor: the booking link starts as the Skyline booking page (not stored while unchanged); office phone (any number) and WhatsApp (mobile) use the shared PhoneInput / phoneProblem check (libphonenumber) and block Save with the message; the public card shows phones formatted.
+- Checks: rolled-back hosted probe (request no longer blocks Switch view and names the admin; student_letter_data patched; anon cannot execute). Lab NOT RUN (no Docker).
+- rules-register: STUDENT-LETTERS-SWITCH-VIEW
+
 ## 2026-12-23 STUDENT-LETTER-STAFF-NEW (migration 20261223190000, applied hosted with history row; frontend)
 - Owner: "make it work properly" (Letter requests showed "Nothing to answer": no student had asked yet; staff could not make a letter). New letter: student search, the letter types with the reason a type is not available now (student_letter_staff_choices, the student's own rules in staff words), an optional note, the text of an "other" letter; student_letter_staff_new records it approved by its maker (history: requested "Made by SLIT staff", approved) and certificate-sign makes it at once, then it opens in the request drawer.
 - Checks: rolled-back hosted probe as a signed-in staff member (choices; new = approved with history; a second open one refused "already waiting"; other without text refused; anon cannot execute). Lab NOT RUN (no Docker).

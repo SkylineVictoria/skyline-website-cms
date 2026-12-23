@@ -13,11 +13,12 @@ import {
 /**
  * STUDENT-LETTERS (owner 2026-12-23): Letters in the student portal. The student asks for a letter; enrolment, holiday / term break and
  * bank or address letters are made at once when Skyline has every detail, the others after SLIT approves them. Each request shows its
- * progress and history in a drawer (?open=<id>). Switch view is read-only.
+ * progress and history in a drawer (?open=<id>). In Switch view the admin asks for the student (STUDENT-LETTERS-SWITCH-VIEW).
  */
 export default function MyLettersPage() {
   const [params, setParams] = useSearchParams();
-  const readOnly = inSwitchView();
+  // STUDENT-LETTERS-SWITCH-VIEW: in Switch view the admin asks for the student; the history names the admin.
+  const acting = inSwitchView();
   const [data, setData] = useState<{ choices: LetterChoice[]; requests: LetterRequest[] } | null>(null);
   const [error, setError] = useState("");
   const [asking, setAsking] = useState<LetterChoice | null>(null);
@@ -48,7 +49,7 @@ export default function MyLettersPage() {
             <ul className="space-y-2">
               {data.choices.map((c) => (
                 <li key={c.type}>
-                  <button type="button" disabled={!c.available || readOnly} onClick={() => setAsking(c)} data-testid={`ask-${c.type}`}
+                  <button type="button" disabled={!c.available} onClick={() => setAsking(c)} data-testid={`ask-${c.type}`}
                     // rule-policy: technical student-letters 2026-12-23 owner (STUDENT-LETTERS): letter request steps, words and display; no configurable value.
                     className="flex min-h-[56px] w-full items-center justify-between gap-3 rounded-xl border border-background-200 bg-white px-4 py-3 text-left disabled:cursor-not-allowed disabled:bg-background-50">
                     <span className="min-w-0">
@@ -56,12 +57,12 @@ export default function MyLettersPage() {
                       {/* // rule-policy: technical student-letters 2026-12-23 owner (STUDENT-LETTERS): letter request steps, words and display; no configurable value. */}
                       <span className="block text-sm text-foreground-600">{c.available ? (c.needsApproval ? "SLIT checks it first" : "Ready straight away") : c.why}</span>
                     </span>
-                    {c.available && !readOnly ? <i className="ri-arrow-right-s-line text-xl text-foreground-500" aria-hidden="true" /> : <i className="ri-lock-line text-foreground-400" aria-hidden="true" />}
+                    {c.available ? <i className="ri-arrow-right-s-line text-xl text-foreground-500" aria-hidden="true" /> : <i className="ri-lock-line text-foreground-400" aria-hidden="true" />}
                   </button>
                 </li>
               ))}
             </ul>
-            {readOnly ? <p className="text-sm text-foreground-600">Switch view is read-only: requests cannot be sent here.</p> : null}
+            {acting ? <p className="text-sm text-foreground-600" data-testid="letters-switch-note">You are asking for this student in Switch view; the letter's history shows your name.</p> : null}
           </section>
           {/* // rule-policy: technical student-letters 2026-12-23 owner (STUDENT-LETTERS): letter request steps, words and display; no configurable value. */}
           <section aria-labelledby="mine-h" className="space-y-2">

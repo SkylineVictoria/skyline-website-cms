@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import { useInstitution } from "@/lib/digitalId";
+import { formatPhone } from "../../supabase/functions/_shared/validation/phone";
 import { bookingAddress, cardPublic, cardVcf, hoursText, telHref, waHref, type PublicCard } from "@/lib/businessCard";
 
 /**
@@ -74,8 +75,8 @@ export default function BusinessCardPage() {
       {card.whatsapp ? <a href={waHref(card.whatsapp)} target="_blank" rel="noreferrer" className={action} data-testid="card-whatsapp"><i className="ri-whatsapp-line text-2xl" aria-hidden="true" />WhatsApp</a> : null}
     </div>
     <dl className="m-0 flex flex-col divide-y divide-[#DFE2E5] rounded-2xl bg-white px-5 text-[15px]" data-testid="card-details">
-      {card.office ? <Row k="Office" v={card.office} /> : null}
-      {card.mobile ? <Row k="Mobile" v={card.mobile} /> : null}
+      {card.office ? <Row k="Office" v={formatPhone(card.office)} /> : null}
+      {card.mobile ? <Row k="Mobile" v={formatPhone(card.mobile)} /> : null}
       {card.email ? <Row k="Email" v={card.email} /> : null}
       {i.address ? <Row k="Campus" v={i.address} /> : null}
     </dl>

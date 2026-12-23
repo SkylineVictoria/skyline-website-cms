@@ -117,7 +117,7 @@ function groupedModules(configured: Entry[], counts: Counts | null = null): Entr
   const nestedIn = (entry: Entry) => lmsEntries.some((other) => other !== entry && (other.related ?? []).some((link) => link.route === entry.route));
   const lmsGroups: Entry[] = lmsEntries.filter((entry) => !nestedIn(entry)).map((entry) => ({
     ...entry,
-    // a group's link to its own page stays a plain link (Reports › Compliance check), never the group inside itself
+    // a group's link to its own page stays a plain link (Compliance › Compliance check), never the group inside itself
     related: entry.related?.map((link) => { const w = workspacesByRoute.get(link.route); return w && w !== entry ? w : link; }),
   }));
   // MENU-EDITOR (owner, 2026-12-04: "move student as seprate menu under learning management system under cources and above master calenders").

@@ -91,6 +91,8 @@ create trigger compliance_auditor_links_keep before delete on public.compliance_
 drop trigger if exists compliance_auditor_events_keep on public.compliance_auditor_events;
 create trigger compliance_auditor_events_keep before update or delete on public.compliance_auditor_events for each row execute function skyline_private.compliance_auditor_keep();
 select public.admin_view_attach('public.compliance_auditor_links');
+select public.admin_view_attach('public.compliance_auditor_events');
+select public.admin_view_attach('public.compliance_auditor_sessions');
 
 create or replace function skyline_private.compliance_auditor_log(p_link uuid, p_action text, p_what text default null) returns void
 language sql security definer set search_path = public as $$

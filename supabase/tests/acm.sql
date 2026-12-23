@@ -7,7 +7,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- denial, the CEO's cross-agency reassignment (RTO Manager then CEO) and the client clarifications of 10 Dec (Q2 recovery authority,
 -- Q3 cycles and invoice terms, Q4 AUD, Q10 Standard 4 previous-study rule with its own UAT cases). Fixtures only; rolled back.
 -- Run: node scripts/lab/staff-lab.mjs sql
-select plan(773);
+select plan(815);
 
 create temp table t(k text primary key, v text);
 grant all on t to public;
@@ -2039,6 +2039,69 @@ select throws_ok(format($$select public.compliance_auditor_stop(%L)$$, pg_temp.s
 select pg_temp.as_postgres();
 select is(public.compliance_auditor_public('view', pg_temp.s('aud_h'), pg_temp.s('aud_s'), '{"part": "policies"}') ->> 'state', 'ended', 'AUDITOR a stopped link ends at once');
 select ok(exists (select 1 from public.compliance_auditor_events where link_id = pg_temp.s('aud_id')::uuid and action = 'after_end'), 'AUDITOR a try after the end is logged');
+-- COMPLIANCE-MODULE section 8: MORE registers (strategies, industry engagement, marketing review, workforce plan, governance meetings)
+select pg_temp.as_user(pg_temp.v('u_editor'));
+select throws_ok($$select public.compliance_more_save('{"kind": "meeting", "onDate": "2026-12-01", "attendees": "ZZ"}')$$, '42501', null, 'MORE a CMS editor cannot add a record');
+select is((select count(*)::int from public.compliance_more_records), 0, 'MORE a CMS editor sees no record');
+select pg_temp.as_user(pg_temp.v('ua_admin'));
+select throws_ok($$select public.compliance_more_save('{"kind": "meeting", "onDate": "2026-12-01", "attendees": "ZZ"}')$$, '42501', null, 'MORE an agent cannot add a record');
+select is((select count(*)::int from public.compliance_more_records), 0, 'MORE an agent sees no record');
+select pg_temp.as_user(pg_temp.v('u_ceo'));
+select throws_ok($$select public.compliance_more_save('{"kind": "meeting", "onDate": "2026-12-01", "attendees": "ZZ"}')$$, '42501', null, 'MORE the CEO reads but does not add');
+select pg_temp.as_user(pg_temp.v('u_admin'));
+-- engagement
+select throws_ok($$select public.compliance_more_save('{"kind": "engagement", "onDate": "2099-01-01", "organisation": "ZZ Builders", "how": "meeting", "whatSaid": "More site safety"}')$$, '22023', 'Choose the date (not in the future).', 'MORE an engagement date is not in the future');
+select throws_ok($$select public.compliance_more_save('{"kind": "engagement", "onDate": "2026-12-01", "organisation": "ZZ Builders", "how": "carrier pigeon", "whatSaid": "More site safety"}')$$, '22023', 'Choose how it happened.', 'MORE an engagement says how it happened');
+select pg_temp.put('mo_eng', public.compliance_more_save(jsonb_build_object('kind', 'engagement', 'onDate', current_date - 5, 'organisation', 'ZZ Builders', 'person', 'ZZ Site Lead', 'how', 'meeting',
+  'whatSaid', 'Add more site safety practice', 'whatChanged', 'Added a practice session', 'courseIds', '["course-acm"]'::jsonb))::text);
+select is((select organisation || ':' || array_to_string(course_ids, ',') from public.compliance_more_records where id = pg_temp.v('mo_eng')), 'ZZ Builders:course-acm', 'MORE an Admin records an industry engagement with its courses');
+-- strategy
+select throws_ok($$select public.compliance_more_save('{"kind": "tas", "courseId": "course-acm", "version": "1"}')$$, '22023', 'Choose the delivery mode.', 'MORE a strategy needs a delivery mode');
+select throws_ok($$select public.compliance_more_save('{"kind": "tas", "courseId": "course-acm", "version": "1", "deliveryMode": "classroom", "engagementIds": ["00000000-0000-4000-8000-000000000000"]}')$$, '22023', 'A linked engagement record was not found.', 'MORE industry input links only to engagement records');
+select pg_temp.put('mo_tas', public.compliance_more_save(jsonb_build_object('kind', 'tas', 'courseId', 'course-acm', 'version', '1', 'deliveryMode', 'classroom', 'engagementIds', jsonb_build_array(pg_temp.s('mo_eng'))))::text);
+select is((select state from public.compliance_more_records where id = pg_temp.v('mo_tas')), 'draft', 'MORE a new strategy is a draft');
+select throws_ok($$select public.compliance_more_save('{"kind": "tas", "courseId": "course-acm", "version": " 1 ", "deliveryMode": "online"}')$$, '22023', 'This course version already has a strategy.', 'MORE one strategy per course and version');
+select throws_ok(format($$select public.compliance_tas_approve(%L)$$, pg_temp.s('mo_tas')), '42501', 'Only the CEO approves a training and assessment strategy.', 'MORE an Admin cannot approve a strategy');
+select pg_temp.as_user(pg_temp.v('u_rto'));
+select lives_ok(format($$select public.compliance_more_save(jsonb_build_object('id', %L, 'kind', 'tas', 'courseId', 'course-acm', 'version', '1', 'deliveryMode', 'blended', 'cohort', 'ZZ adults',
+  'duration', '12 months', 'resources', 'ZZ workshop', 'trainers', 'ZZ Trainer', 'assessment', 'ZZ observation', 'engagementIds', jsonb_build_array(%L)))$$, pg_temp.s('mo_tas'), pg_temp.s('mo_eng')), 'MORE an RTO Manager completes the strategy');
+select pg_temp.as_user(pg_temp.v('u_ceo'));
+select throws_ok(format($$select public.compliance_tas_approve(%L)$$, pg_temp.s('mo_tas')), '22023', 'Sign to approve: draw your signature or save one in My signature.', 'MORE approval needs the CEO''s signature');
+select lives_ok(format($$select public.compliance_tas_approve(%L, 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==')$$, pg_temp.s('mo_tas')), 'MORE the CEO approves a strategy with a signature');
+select is((select state || ':' || (approved_on is not null) from public.compliance_more_records where id = pg_temp.v('mo_tas')), 'approved:true', 'MORE the approved strategy keeps who and when');
+select pg_temp.as_user(pg_temp.v('u_admin'));
+select throws_ok(format($$select public.compliance_more_save(jsonb_build_object('id', %L, 'kind', 'tas', 'courseId', 'course-acm', 'version', '1', 'deliveryMode', 'online'))$$, pg_temp.s('mo_tas')), '22023', 'An approved strategy is kept as it is. Add a new version to change it.', 'MORE an approved strategy cannot be changed');
+select lives_ok($$select public.compliance_more_save('{"kind": "tas", "courseId": "course-acm", "version": "2", "deliveryMode": "online"}')$$, 'MORE a new version is a new strategy');
+-- marketing
+select throws_ok($$select public.compliance_more_save(jsonb_build_object('kind', 'marketing', 'onDate', current_date - 3, 'itemKind', 'website', 'item', 'ZZ course page', 'result', 'fix'))$$, '22023', 'Write what needs fixing.', 'MORE an item to fix says what to fix');
+select throws_ok($$select public.compliance_more_save(jsonb_build_object('kind', 'marketing', 'onDate', current_date - 3, 'itemKind', 'website', 'item', 'ZZ course page', 'result', 'fix', 'fixNote', 'Old fee', 'fixedOn', current_date - 10))$$, '22023', 'The fix day is on or after the review day and not in the future.', 'MORE the fix day is after the review');
+select pg_temp.put('mo_mkt', public.compliance_more_save(jsonb_build_object('kind', 'marketing', 'onDate', current_date - 3, 'itemKind', 'website', 'item', 'ZZ course page', 'result', 'fix', 'fixNote', 'Old fee shown'))::text);
+select lives_ok(format($$select public.compliance_more_save(jsonb_build_object('id', %L, 'kind', 'marketing', 'onDate', current_date - 3, 'itemKind', 'website', 'item', 'ZZ course page', 'result', 'fix', 'fixNote', 'Old fee shown', 'fixedOn', current_date - 1))$$, pg_temp.s('mo_mkt')), 'MORE the fix is recorded');
+select ok(exists (select 1 from public.compliance_register_events where record_id = pg_temp.v('mo_mkt') and register = 'more' and action = 'Fix done'), 'MORE the fix is in the history');
+-- workforce
+select throws_ok($$select public.compliance_more_save(jsonb_build_object('kind', 'workforce', 'courseId', 'course-acm', 'year', extract(year from current_date)::int + 1, 'studentsExpected', 40, 'trainersNeeded', 3, 'trainersAvailable', 1))$$, '22023', 'Write the action for the gap.', 'MORE a workforce gap needs an action');
+select throws_ok($$select public.compliance_more_save(jsonb_build_object('kind', 'workforce', 'courseId', 'course-acm', 'year', 2020, 'studentsExpected', 40, 'trainersNeeded', 3, 'trainersAvailable', 3))$$, '22023', 'Choose a year from this year to five years ahead.', 'MORE a workforce plan is for this year or later');
+select pg_temp.put('mo_wf', public.compliance_more_save(jsonb_build_object('kind', 'workforce', 'courseId', 'course-acm', 'year', extract(year from current_date)::int + 1, 'studentsExpected', 40, 'trainersNeeded', 3, 'trainersAvailable', 1, 'action', 'Recruit two trainers'))::text);
+select is((select gap from public.compliance_more_records where id = pg_temp.v('mo_wf')), 2, 'MORE the gap is trainers needed minus available');
+select throws_ok($$select public.compliance_more_save(jsonb_build_object('kind', 'workforce', 'courseId', 'course-acm', 'year', extract(year from current_date)::int + 1, 'studentsExpected', 10, 'trainersNeeded', 1, 'trainersAvailable', 1))$$, '22023', 'This course already has a plan for that year.', 'MORE one workforce plan per course and year');
+select ok(public.compliance_more_course_trainers('course-acm') >= 0, 'MORE the trainers-now hint answers');
+-- meetings and actions
+select pg_temp.put('mo_mtg', public.compliance_more_save(jsonb_build_object('kind', 'meeting', 'onDate', current_date - 2, 'attendees', 'ZZ CEO, ZZ RTO Manager', 'decisions', 'Adopt the new validation plan'))::text);
+select throws_ok(format($$select public.compliance_meeting_action_add(%L, '{"action": "x", "owner": "ZZ", "dueOn": "2027-01-01"}')$$, pg_temp.s('mo_mtg')), '22023', 'Write the action.', 'MORE an action needs words');
+select pg_temp.put('mo_act', public.compliance_meeting_action_add(pg_temp.v('mo_mtg'), jsonb_build_object('action', 'Book the validation session', 'owner', 'ZZ RTO Manager', 'dueOn', current_date + 10))::text);
+select ok(exists (select 1 from jsonb_array_elements(public.compliance_calendar(current_date, current_date + 30) -> 'items') x where x->>'key' = 'meeting-action:' || pg_temp.s('mo_act')), 'MORE an open meeting action joins the calendar');
+select throws_ok(format($$select public.compliance_meeting_action_done(%L, current_date + 5)$$, pg_temp.s('mo_act')), '22023', 'The done day cannot be in the future.', 'MORE the done day is not in the future');
+select lives_ok(format($$select public.compliance_meeting_action_done(%L, current_date)$$, pg_temp.s('mo_act')), 'MORE an action is marked done');
+select is((select x->>'state' from jsonb_array_elements(public.compliance_calendar(current_date - 30, current_date + 30) -> 'items') x where x->>'key' = 'meeting-action:' || pg_temp.s('mo_act')), 'done', 'MORE a done action shows done in the calendar');
+select ok(exists (select 1 from public.compliance_register_events where record_id = pg_temp.v('mo_mtg') and action = 'Action done'), 'MORE the meeting history shows the action done');
+select throws_ok(format($$select public.compliance_more_file(%L, %L, 'x.pdf')$$, pg_temp.s('mo_mtg'), pg_temp.s('mo_mtg') || '/missing.pdf'), '22023', 'Upload the file first.', 'MORE a file must be uploaded first');
+select pg_temp.as_postgres();
+select throws_ok(format($$delete from public.compliance_more_records where id = %L$$, pg_temp.s('mo_eng')), '42501', null, 'MORE a record is never deleted');
+select throws_ok(format($$delete from public.compliance_meeting_actions where id = %L$$, pg_temp.s('mo_act')), '42501', null, 'MORE an action is never deleted');
+select throws_ok($$update public.compliance_register_events set action = 'x' where register = 'more'$$, '42501', null, 'MORE the history cannot be changed');
+select pg_temp.as_user(pg_temp.v('u_ceo'));
+select ok((select count(*) from public.compliance_more_records) >= 6, 'MORE the CEO reads every register');
+select ok((select count(*) from public.compliance_register_events where register = 'more') >= 6, 'MORE the CEO reads the history');
 -- Switch view: an admin viewing as the RTO Manager cannot change anything
 select pg_temp.as_postgres();
 insert into public.admin_view_events(admin_auth_user, admin_name, kind, target_auth_user, target_name, target_type)
@@ -2061,6 +2124,8 @@ select throws_ok($$select public.compliance_validation_override('course-acm', 'h
 select ok(jsonb_array_length(public.compliance_validation_list()) >= 1, 'VALIDATION Switch view reads the plan');
 select throws_ok($$select public.compliance_auditor_create(jsonb_build_object('name', 'ZZ Switch', 'email', 'zz.sw@blackhole.postmarkapp.com', 'organisation', 'ZZ', 'endsOn', current_date + 5, 'parts', '["policies"]'::jsonb))$$, '42501', 'Switch view is read-only here.', 'AUDITOR Switch view cannot give auditor access');
 select ok(jsonb_array_length(public.compliance_auditor_list()) >= 2, 'AUDITOR Switch view reads auditor access');
+select throws_ok($$select public.compliance_more_save('{"kind": "meeting", "onDate": "2026-12-01", "attendees": "ZZ Switch"}')$$, '42501', 'Switch view is read-only here.', 'MORE Switch view cannot change the registers');
+select ok((select count(*) from public.compliance_more_records) >= 6, 'MORE Switch view reads the registers');
 select pg_temp.as_postgres();
 select * from finish();
 rollback;

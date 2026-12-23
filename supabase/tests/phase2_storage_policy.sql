@@ -4,7 +4,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- Policy-only test: native Storage's API sets this transaction-local context.
 -- RLS remains enabled; real byte/API deletion is covered by native-auth-storage.
 set local storage.allow_delete_query = 'true';
-select plan(419);
+select plan(428);
 -- UPLOAD-PATHS fixture: an Admin and a unit, for the unit-content bucket (files go only through unit-content-upload).
 insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values
  ('35000000-0000-0000-0000-000000000009', 'storage.admin@example.test', now(), '{}', 'authenticated', 'authenticated');
@@ -1112,6 +1112,32 @@ set local request.jwt.claim.sub = '35000000-0000-0000-0000-0000000000c1';
 select is((select count(*)::int from storage.objects where bucket_id = 'compliance-third-parties'), 0, 'THIRD-PARTIES: an agent opens no agreement file');
 reset role; set local role anon;
 select throws_ok($$ select count(*) from storage.objects where bucket_id = 'compliance-third-parties' $$, '42501', null, 'THIRD-PARTIES: the public opens no agreement file');
+reset role;
+-- COMPLIANCE-MODULE section 8: More register files (bucket compliance-more, the record's own folder, Admin / RTO Manager add)
+reset role; select set_config('request.jwt.claims', '', true);
+create temp table zz_mo on commit drop as select gen_random_uuid() as id;
+grant select on zz_mo to authenticated, anon;
+insert into public.compliance_more_records(id, kind, on_date, attendees) select id, 'meeting', current_date, 'ZZ Storage attendees' from zz_mo;
+insert into storage.objects(bucket_id, name, metadata) select 'compliance-more', id || '/minutes.pdf', '{"mimetype":"application/pdf","size":900}' from zz_mo;
+set local role authenticated;
+set local request.jwt.claim.sub = '35000000-0000-0000-0000-000000000009';
+select is((select count(*)::int from storage.objects where bucket_id = 'compliance-more' and name like (select id::text from zz_mo) || '/%'), 1, 'MORE: an admin opens a register file');
+select lives_ok($$ insert into storage.objects(bucket_id, name, owner) select 'compliance-more', id || '/b.pdf', auth.uid() from zz_mo $$, 'MORE: an admin adds a file in the record''s folder');
+select throws_ok($$ insert into storage.objects(bucket_id, name) values ('compliance-more', gen_random_uuid() || '/c.pdf') $$, '42501', null, 'MORE: no file outside a record''s folder');
+update storage.objects set name = name || '.x' where bucket_id = 'compliance-more';
+select is((select count(*)::int from storage.objects where bucket_id = 'compliance-more' and name like '%.x'), 0, 'MORE: a file is never renamed or replaced');
+reset role; set local role authenticated;
+set local request.jwt.claim.sub = '35000000-0000-0000-0000-0000000000d1';
+select is((select count(*)::int from storage.objects where bucket_id = 'compliance-more'), 0, 'MORE: a student opens no register file');
+select throws_ok($$ insert into storage.objects(bucket_id, name) select 'compliance-more', id || '/d.pdf' from zz_mo $$, '42501', null, 'MORE: a student adds no register file');
+reset role; set local role authenticated;
+set local request.jwt.claim.sub = '35000000-0000-0000-0000-0000000000d2';
+select is((select count(*)::int from storage.objects where bucket_id = 'compliance-more'), 0, 'MORE: other staff open no register file');
+reset role; set local role authenticated;
+set local request.jwt.claim.sub = '35000000-0000-0000-0000-0000000000c1';
+select is((select count(*)::int from storage.objects where bucket_id = 'compliance-more'), 0, 'MORE: an agent opens no register file');
+reset role; set local role anon;
+select throws_ok($$ select count(*) from storage.objects where bucket_id = 'compliance-more' $$, '42501', null, 'MORE: the public opens no register file');
 reset role;
 -- Switch view
 reset role;

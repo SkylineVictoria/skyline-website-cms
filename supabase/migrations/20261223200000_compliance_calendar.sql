@@ -70,6 +70,12 @@ revoke all on function skyline_private.compliance_validation_rows() from public,
 -- ------------------------------------------------------------------------------------------------ the items
 -- One row per dated item. key is stable per item and date (a new due date = a new key); state: overdue / due / upcoming / done.
 -- rule-policy: regulatory compliance-calendar 2026-12-23 owner (COMPLIANCE-MODULE): the compliance dates Skyline already holds (AVETMISS / NAT 28 February and the Quality Indicator summary 30 June from Annual reporting; validation every 5 years; conflict declarations each January); source https://www.legislation.gov.au/F2025L00354/asmade/text; no configurable value.
+-- Items added by later sections (COMPLIANCE-MODULE section 8: governance meeting actions): none until a later migration replaces this.
+create or replace function skyline_private.compliance_calendar_extra(p_today date)
+returns table(key text, on_date date, title text, source text, area text, owner_user uuid, owner_name text, done boolean, link text, detail text)
+language sql stable security definer set search_path = public, pg_temp as $$ select null::text, null::date, null::text, null::text, null::text, null::uuid, null::text, false, null::text, null::text where false $$;
+revoke all on function skyline_private.compliance_calendar_extra(date) from public, anon, authenticated;
+
 create or replace function skyline_private.compliance_calendar_build(p_today date, p_from date, p_to date)
 returns table(key text, on_date date, title text, source text, area text, owner_user uuid, owner_name text, state text, link text, detail text)
 language plpgsql stable security definer set search_path = public, hr, pg_temp as $$
@@ -148,6 +154,8 @@ begin
     cross join lateral (select (select max(d.activity_on) from public.trainer_development d where d.profile_id = p.id and d.kind = 'vet_pd') as vet,
                                (select max(d.activity_on) from public.trainer_development d where d.profile_id = p.id and d.kind = 'industry_currency') as ind) t
     where p.status = 'active' and hr.staff_is_trainer(p.id)
+    union all
+    select x.key, x.on_date, x.title, x.source, x.area, x.owner_user, x.owner_name, x.done, x.link, x.detail from skyline_private.compliance_calendar_extra(p_today) x
   )
   select r.key, r.on_date, r.title, r.source, r.area, r.owner_user, r.owner_name,
     case when r.done then 'done' when r.on_date < p_today then 'overdue' when r.on_date <= p_today + v_soon then 'due' else 'upcoming' end,

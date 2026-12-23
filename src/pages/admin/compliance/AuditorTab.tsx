@@ -68,8 +68,8 @@ export default function AuditorTab({ access, open, onOpen, onClose }: { access: 
     {error ? <div role="alert" className="flex flex-wrap items-center gap-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700" data-testid="auditor-error">{error}
       <button type="button" onClick={() => void load()} className="rounded-md border border-red-300 bg-white px-3 py-1 font-semibold">Try again</button></div> : null}
     <div className="flex flex-wrap gap-2">
-      <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search name, email or organisation" aria-label="Search" className={`${input} max-w-xs`} data-testid="auditor-search" />
-      <select value={filter} onChange={(e) => setFilter(e.target.value)} aria-label="State" className={`${input} w-auto`} data-testid="auditor-state">{LINK_FILTERS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+      <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search name, email or organisation" aria-label="Search" className={`${input.replace("w-full", "w-full sm:w-72")}`} data-testid="auditor-search" />
+      <select value={filter} onChange={(e) => setFilter(e.target.value)} aria-label="State" className={`${input.replace("w-full", "w-auto")}`} data-testid="auditor-state">{LINK_FILTERS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
       <span className="self-center text-sm text-foreground-600" data-testid="auditor-count">{shown.length} of {links?.length ?? 0}</span>
     </div>
     {!links && !error ? <LoadingState variant="panel" label="Loading auditor access" />

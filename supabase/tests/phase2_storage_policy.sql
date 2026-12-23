@@ -4,7 +4,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- Policy-only test: native Storage's API sets this transaction-local context.
 -- RLS remains enabled; real byte/API deletion is covered by native-auth-storage.
 set local storage.allow_delete_query = 'true';
-select plan(394);
+select plan(396);
 -- UPLOAD-PATHS fixture: an Admin and a unit, for the unit-content bucket (files go only through unit-content-upload).
 insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values
  ('35000000-0000-0000-0000-000000000009', 'storage.admin@example.test', now(), '{}', 'authenticated', 'authenticated');
@@ -902,6 +902,8 @@ select pg_temp.put('lt1', public.student_letter_request('enrolment', 'For my ban
 select is((select status from public.student_letter_requests where id = pg_temp.v('lt1')), 'approved', 'STUDENT-LETTERS: an enrolment letter needs no approval');
 select throws_ok($$ select public.student_letter_request('enrolment', null) $$, '23514', null, 'STUDENT-LETTERS: one open request per letter type');
 select throws_ok($$ select public.student_letter_request('other', 'x') $$, '23514', null, 'STUDENT-LETTERS: an other letter needs what it should say');
+select throws_ok($$ select public.student_letter_request('leave', 'x') $$, '23514', null, 'STUDENT-LETTERS-MORE: a leave letter needs its dates and reason');
+select is((select c->>'label' from jsonb_array_elements(public.student_letters_mine()->'choices') c where c->>'type' = 'transcript'), 'Transcript of Competency Record', 'STUDENT-LETTERS-MORE: the transcript is offered');
 select pg_temp.put('lt2', public.student_letter_request('attendance', null)->>'id');
 select is((select status from public.student_letter_requests where id = pg_temp.v('lt2')), 'requested', 'STUDENT-LETTERS: an attendance letter waits for staff');
 select throws_ok($$ select public.student_letter_decide(pg_temp.v('lt2'), true, null, null) $$, '42501', null, 'STUDENT-LETTERS: a student cannot approve a letter');

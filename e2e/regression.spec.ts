@@ -2528,11 +2528,11 @@ test("offer letter: a packaged application (2 courses): a course row and a fee b
   const all = (await pdfPages(Uint8Array.from(Buffer.from(sql(`select encode(content, 'base64') from public.enrollment_offer_letters where application_id = '${id}'`).replace(/\s+/g, ""), "base64")))).join(" ");
   for (const c of courses) expect(all, `${c.code} in the course table and its fee block`).toMatch(new RegExp(`${c.code}[^]*${c.code}`));
   expect(all).toContain("AUD$14,750.00"); // first course total (tuition + application + material)
-  expect(all).toContain("AUD$16,750.00"); // second course total
+  expect(all).toContain("AUD$16,500.00"); // second course total (MC-7: the application fee is paid with the first course only)
   expect(all).toContain("Combined total");
-  expect(all.replace(/\s+/g, ""), "the combined total (bold, so the text comes out in pieces)").toContain("AUD$31,500.00");
+  expect(all.replace(/\s+/g, ""), "the combined total (bold, so the text comes out in pieces)").toContain("AUD$31,250.00");
   expect(all.split("Initial Deposit").length - 1, "the deposit is shown once").toBe(1);
-  expect(sql(`select payment_amount_cents from public.enrollment_offer_letters where application_id = '${id}'`), "the initial fees of both courses ($750 each; nothing is paid at signing)").toBe("150000");
+  expect(sql(`select payment_amount_cents from public.enrollment_offer_letters where application_id = '${id}'`), "MC-7: the first course's initial fees only ($750; the later course's material fee is Scheduled after signing)").toBe("75000");
   expect(all, "first start and last end across the courses").toContain("01/02/2027");
   expect(all).toContain("02/02/2029");
 });
@@ -4128,4 +4128,224 @@ test("MC-6: Add another course, agency files on its own course, cancel a course 
   await page.getByTestId("course-added-cancel-save").click();
   await expect.poll(() => sql(`select (archived_at is not null)::text from public.intake_enrolments where id = '${later}'`), { timeout: 30_000 }).toBe("true");
   expect(sql(`select state from public.qualification_later_fees where enrolment_id = '${later}'`)).toBe("cancelled");
+});
+
+// MULTI-COURSE MC-7 (owner 2026-12-23): several courses in the enrolment form ("Add another course to this application", study order by AQF
+// level, each with its own intake, gaps, Pay now / Later), and the package offer letter (one letter and one signature, a row and a fee box per
+// course, the application fee and deposit with the first course only, later material fees Scheduled after signing). Example amounts:
+// Certificate III 13,000 + Certificate IV 9,500 + Graduate Diploma 7,000 = 29,500; 1,000 paid now. Made-up students only (example.test).
+const mc7Courses = (tag: string, from: "dates" | "today") => {
+  const list = [{ id: `m7a-${tag}`, code: `M7A${tag}`, name: "Certificate III in Package Testing", level: "Certificate III", tuition: 12000, material: 750, start: "2027-02-01", end: "2027-12-17", days: [20, 300] },
+    { id: `m7b-${tag}`, code: `M7B${tag}`, name: "Certificate IV in Package Testing", level: "Certificate IV", tuition: 9000, material: 500, start: "2028-01-31", end: "2028-12-15", days: [310, 600] },
+    { id: `m7c-${tag}`, code: `M7C${tag}`, name: "Graduate Diploma of Package Testing", level: "Graduate Diploma", tuition: 6000, material: 1000, start: "2029-02-05", end: "2029-12-14", days: [610, 900] }];
+  return list.map((c) => {
+    sql(`insert into public.cms_courses(id, slug, code, name, cricos, duration, mode, status, tga_field_of_education_code, tga_anzsco_code, tga_qualification_level)
+      values ('${c.id}', '${c.id}', '${c.code}', '${c.name}', '0${tag}M', '52 Weeks', 'Face-to-Face', 'Published', '0803', '511111', '${c.level}')`);
+    staffCourse(c.id);
+    // Lab fixture: the course row without its AVETMISS import is saved as Draft; the form lists Published courses only.
+    if (from === "today") sql(`set session_replication_role = replica; update public.cms_courses set status = 'Published' where id = '${c.id}'; set session_replication_role = origin;`);
+    const dates = from === "dates" ? `'${c.start}', '${c.end}'` : `current_date + ${c.days[0]}, current_date + ${c.days[1]}`;
+    const intake = sql(`insert into public.course_intakes(course_id, start_date, end_date, label, study_load, is_active) values ('${c.id}', ${dates}, '${c.code} intake', 'coe', true) returning id`).split("\n")[0];
+    sql(`insert into public.course_fee_setups(course_id, intake_id, tuition_fee, enrolment_fee, material_fee, deposit, orientation, hours_per_week, campus)
+      values ('${c.id}', null, ${c.tuition}, 250, ${c.material}, 3000, 'The Monday before the start, 9:30 am', '20', 'Level 8, 310 King Street, Melbourne VIC 3000')`);
+    return { ...c, intake, label: `${c.code} - ${c.name}` };
+  });
+};
+
+test("MC-7: the enrolment form: one course as before; Add another course to this application (study order, own intakes, gaps, Pay now / Later)", async ({ page }) => {
+  test.setTimeout(420_000);
+  const tag = String(Date.now()).slice(-6);
+  const list = mc7Courses(tag, "today");
+  const student = person(`mc7-form-${tag}`);
+  await page.goto("/login?mode=enroll&as=student");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByTestId("enrol-first-name").fill("Pax");
+  await page.getByTestId("enrol-last-name").fill("Kage");
+  await page.getByPlaceholder("you@example.com").fill(student.email);
+  await page.locator('input[type="password"]').fill(PASSWORD);
+  await page.getByRole("checkbox").check();
+  await page.getByRole("button", { name: "Create student account" }).click();
+  const alone = page.getByRole("button", { name: /I am applying by myself/ });
+  await expect(alone.or(page.locator("#wizard-title"))).toBeVisible();
+  if (await alone.isVisible()) await alone.click();
+  await expect(page.locator("#wizard-title")).toBeVisible();
+  const applicationId = sql(`select a.id from public.enrollment_applications a join public.enrollment_students s on s.id = a.student_id where lower(s.email) = lower('${student.email}') order by a.created_at desc limit 1`);
+  const docs: Array<[string, Record<string, string>]> = [["Passport", { first_name: "PAX", last_name: "KAGE", dob: "1999-04-05", passport_number: "PM7123456", passport_expiry: "2034-01-01", nationality: "India" }],
+    ["Visa", { visa_subclass: "500", visa_grant_number: "0012345678907", visa_stay_until: "2034-01-01" }], ["English Test", { english_type: "IELTS Academic", english_score: "7.0" }],
+    ["Academic", { academic_institution: "Example University", academic_qualification: "Bachelor of Science" }]];
+  for (const [category, read] of docs) {
+    const path = `${applicationId}/${category.replace(/\s/g, "-").toLowerCase()}.pdf`;
+    sql(`insert into storage.objects(bucket_id, name) values ('enrollment-documents', '${path}') on conflict do nothing;
+      select public.record_passport_matched_document('enrollment-documents', '${path}', '${category}', (public.current_upload_passport('enrollment-documents', '${applicationId}'::uuid)->>'id')::uuid);
+      insert into public.enrollment_application_documents(application_id, category, storage_path, filename) values ('${applicationId}', '${category}', '${path}', '${category}.pdf');`);
+    markStudentDocumentRead(applicationId, category, read);
+  }
+  await page.reload();
+  const resume = page.getByRole("button", { name: /Continue my application|Resume|Open the wizard|Continue/ }).first();
+  if (!(await page.locator("#wizard-title").isVisible()) && await resume.isVisible()) await resume.click();
+  await expect(page.locator("#wizard-title")).toBeVisible();
+  const wizard = page.getByRole("dialog");
+  const residency = wizard.getByRole("group", { name: /Australian permanent resident/ });
+  await expect(wizard.getByRole("button", { name: "Next" })).toBeEnabled({ timeout: 30_000 });
+  // Through the document screens (each confirmed with Next) to the first answer screen.
+  const answers = wizard.getByRole("heading", { name: "Personal details", level: 3 });
+  for (let i = 0; i < 12 && !(await answers.isVisible()); i++) {
+    await page.waitForTimeout(1200);
+    if (await residency.isVisible() && !(await residency.getByRole("radio", { checked: true }).count())) await residency.getByText("No", { exact: true }).click();
+    if (await wizard.getByRole("button", { name: "Continue without licence" }).isVisible()) await wizard.getByRole("button", { name: "Continue without licence" }).click();
+    else await wizard.getByRole("button", { name: "Next" }).click();
+  }
+  await expect(answers).toBeVisible({ timeout: 30_000 });
+  // The answer screens before the course are not what this test is about: the stepper opens the Course screen.
+  await wizard.getByRole("button", { name: "Course", exact: true }).click();
+  await expect(wizard.locator("#wizard-course")).toBeVisible({ timeout: 30_000 });
+
+  // One course: the course and its Intake, as before; the only new thing is the "Add another course to this application" link.
+  await choose(wizard.locator("#wizard-course"), list[0].label);
+  const pickIntake = async (scope: import("@playwright/test").Locator) => { const radio = scope.getByTestId("intake-start-option").first().locator("input"); await expect(async () => { await radio.click({ force: true }); await expect(radio).toBeChecked({ timeout: 2_000 }); }).toPass({ timeout: 30_000 }); };
+  await pickIntake(wizard.locator("#wizard-course").locator("xpath=ancestor::div[contains(@class,'grid')][1]").locator("> div").nth(1));
+  await expect(wizard.getByTestId("wizard-package")).toHaveCount(0);
+  await expect(wizard.getByTestId("wizard-add-course")).toHaveText(/Add another course to this application/);
+  await expect(wizard.getByText(/start date/i)).toHaveCount(0);
+  await mc6Shot(page, "mc7-form-one-course", wizard.locator("#wizard-course"));
+
+  // A Graduate Diploma, then a Certificate IV: each goes into study order by AQF level (the Certificate IV before the Graduate Diploma).
+  await wizard.getByTestId("wizard-add-course").click();
+  await choose(wizard.locator("#wizard-package-course-2"), list[2].label);
+  await pickIntake(wizard.getByTestId("wizard-package-row-2"));
+  await wizard.getByTestId("wizard-add-course").click();
+  await choose(wizard.locator("#wizard-package-course-3"), list[1].label);
+  await expect(wizard.locator("#wizard-package-course-2")).toHaveValue(list[1].label, { timeout: 15_000 });
+  await expect(wizard.locator("#wizard-package-course-3")).toHaveValue(list[2].label);
+  await pickIntake(wizard.getByTestId("wizard-package-row-2"));
+  const pay = wizard.getByTestId("wizard-package-pay");
+  await expect(pay).toContainText("Pay now: $1,000.00", { timeout: 15_000 });
+  await expect(pay).toContainText(`${list[1].code}: material fee $500.00. Due when ${list[0].code} is completed or when ${list[1].code} starts, whichever is later.`);
+  await expect(pay).toContainText(`${list[2].code}: material fee $1,000.00`);
+  await expect(pay).toContainText("All courses together: $29,500.00.");
+  await expect(wizard.getByTestId("wizard-package-info-2")).toContainText("Gap: 9 days after the course before.");
+  await expect(wizard.getByTestId("wizard-package-blocks")).toHaveCount(0);
+  await expect(wizard.getByTestId("wizard-add-course"), "at most three courses").toHaveCount(0);
+  await mc6Shot(page, "mc7-form-three-courses", wizard.getByTestId("wizard-package"));
+  await mc6Shot(page, "mc7-form-pay-now-later", pay);
+
+  // Reordered by hand: the Graduate Diploma before the Certificate IV overlaps nothing but is a lower AQF level after it -> a warning; back again.
+  await wizard.getByTestId("wizard-package-up-3").click();
+  await expect(wizard.getByTestId("wizard-package-blocks")).toContainText(`The intake of ${list[1].code} starts on`);
+  await expect(wizard.getByTestId("wizard-package-warnings")).toContainText(`${list[1].code} is a lower AQF level than ${list[2].code} before it.`);
+  await mc6Shot(page, "mc7-form-blocked-order", wizard.getByTestId("wizard-package"));
+  await wizard.getByTestId("wizard-package-down-2").click();
+  await expect(wizard.getByTestId("wizard-package-blocks")).toHaveCount(0);
+
+  // Next saves the three courses in study order, each with its own intake.
+  await wizard.getByTestId("wizard-next").click();
+  await expect(wizard.getByRole("heading", { name: "Study details", level: 3 })).toBeVisible({ timeout: 30_000 });
+  await expect.poll(() => sql(`select string_agg(course_id || ':' || sort_order || ':' || (intake_id = (select i.id from public.course_intakes i where i.course_id = x.course_id))::text, ',' order by sort_order)
+    from public.enrollment_application_courses x where application_id = '${applicationId}'`)).toBe(`${list[0].id}:1:true,${list[1].id}:2:true,${list[2].id}:3:true`);
+  expect(sql(`select count(*) from public.notification_deliveries where recipient_email ilike '%${tag}%'`), "no email").toBe("0");
+});
+
+test("MC-7: the package offer letter (3 courses): one letter and one signature, 29,500 in total, 1,000 now; later material fees Scheduled after signing", async ({ page, browser }) => {
+  test.setTimeout(420_000);
+  activateNotifications();
+  const admin = await createAdmin("mc7-letter");
+  const standard = seedSlitLetter();
+  const agency = wfAgency("mc7 letter");
+  const tag = String(Date.now()).slice(-6);
+  const list = mc7Courses(tag, "dates");
+  const values = { title: "Ms", first_name: "Paige", last_name: "Kidge", dob: "2000-01-31", nationality: "India", passport_number: "P7777777", mobile: "+61400000000", gender: "Female",
+    au_street: "1 Example St", au_suburb: "Melbourne", au_state: "VIC", au_zip: "3000", birth_country: "India", ec_name: "Em Contact", ec_phone: "+61411111111" };
+  const email = `paige.${tag}@example.test`;
+  const id = wfApplication(agency, "submitted", `Paige ${tag}`, { student_email: email, data: JSON.stringify({ values }) });
+  sql(`begin; select set_config('portal.draft_command', '${id}', true);
+    insert into public.enrollment_application_courses(application_id, course_id, course_code, course_title, intake_id, sort_order) values
+      ${list.map((c, n) => `('${id}', '${c.id}', '${c.code}', '${c.name}', '${c.intake}', ${n + 1})`).join(", ")}; commit;`);
+  await signInThroughTheForm(page, admin.email);
+  await expect(page).toHaveURL(/\/admin/);
+  await openIssueOffer(page, id);
+  const drawer = page.getByTestId("offer-letter-drawer");
+  await expect(drawer.getByTestId("offer-template-locked")).toContainText("SLIT Letter of Offer and Written Agreement"); void standard;
+  await expect(drawer.getByTestId("offer-letter-preview")).not.toHaveAttribute("data-pages", "0", { timeout: 30_000 });
+  await expect(drawer.getByTestId("offer-missing")).toHaveCount(0);
+  await expect(drawer.getByTestId("offer-later-fee")).toHaveCount(2);
+  await drawer.getByTestId("offer-orientation").fill(orientationDay());
+  await drawer.getByLabel(/Note to issue anyway/).fill("Package offer checked");
+  await expect(drawer.getByTestId("offer-letter-preview")).toHaveAttribute("data-missing", "", { timeout: 30_000 });
+  await expect(drawer.getByTestId("offer-deposit-line")).toContainText("$1,000.00");
+  await mc6Shot(page, "mc7-letter-drawer", drawer.getByTestId("offer-initial-fees"));
+  await drawer.getByTestId("send-offer-letter").click();
+  await expect.poll(() => sql(`select status from public.enrollment_applications where id = '${id}'`)).toBe("offer_issued");
+  const bytes = letterBytes(id);
+  if (process.env.E2E_SHOTS_DIR) (await import("node:fs")).writeFileSync(`${process.env.E2E_SHOTS_DIR}/mc7-package-letter-3-courses.pdf`, bytes);
+  const pages = await pdfPages(bytes);
+  const all = pages.join(" ");
+  const flat = all.replace(/\s+/g, "");
+  for (const c of list) expect(all, `${c.code} in the course table and its fee box`).toMatch(new RegExp(`${c.code}[^]*${c.code}`));
+  expect(all, "the first course: tuition + application + material").toContain("AUD$13,000.00");
+  expect(all, "the Certificate IV: tuition + material").toContain("AUD$9,500.00");
+  expect(all, "the Graduate Diploma: tuition + material").toContain("AUD$7,000.00");
+  expect(flat, "the package total").toContain("AUD$29,500.00");
+  expect(flat.split("Notcharged(paidwiththefirstcourse)").length - 1, "no application fee on the later courses").toBe(2);
+  expect(flat, "each later course's material fee says when it is due").toContain("whenthiscoursestarts,whicheverislater");
+  expect(all.split("Initial Deposit").length - 1, "the deposit is shown once").toBe(1);
+  expect(all, "first commencement and last expected end").toContain("01/02/2027");
+  expect(all).toContain("14/12/2029");
+  expect(sql(`select payment_amount_cents from public.enrollment_offer_letters where application_id = '${id}'`), "the pay link takes the first course's 1,000 only").toBe("100000");
+
+  // One signature for the three courses. This lab sends no email (no signing link), so the offer is accepted through the database step the
+  // signing service runs after the student signs (offer_letter_accept_apply); the signing page itself is covered by the offer signing test.
+  expect(sql(`select public.offer_letter_accept_apply((select id from public.enrollment_offer_letters where application_id = '${id}' order by issued_at desc limit 1), 'Paige ${tag}', 'signing', 'Signed online', '{}'::jsonb)::text`)).toBe("true");
+  expect(sql(`select status from public.enrollment_applications where id = '${id}'`)).toBe("offer_accepted");
+  await expect.poll(() => sql(`select coalesce(string_agg(v.total_cents::text, ','), '') from public.student_invoices v where v.application_id = '${id}' and v.initial_fee`), { timeout: 30_000 }).toBe("100000");
+
+  // After signing: a Qualification per course in study order (made at CoE issue; here directly), the later ones Tentative; their material fees Scheduled.
+  const student = sql(`select student_id from public.enrollment_applications where id = '${id}'`);
+  sql(`set session_replication_role = replica;
+    insert into public.intake_enrolments(intake_id, student_id, course_id, enrolment_type, status, enrolled_on, application_id, course_start_date, course_end_date)
+    select i.id, '${student}', i.course_id, 'CoE', 'tentative', current_date, '${id}', i.start_date, i.end_date from public.course_intakes i where i.id in (${list.map((c) => `'${c.intake}'`).join(", ")});
+    set session_replication_role = origin;
+    select skyline_private.mc_later_fee_prepare(e.id) from public.intake_enrolments e where e.application_id = '${id}';`);
+  expect(sql(`select string_agg(c.code || ':' || l.state || ':' || l.amount_cents, ',' order by c.code) from public.qualification_later_fees l join public.cms_courses c on c.id = l.course_id join public.intake_enrolments e on e.id = l.enrolment_id where e.application_id = '${id}'`))
+    .toBe(`${list[1].code}:scheduled:50000,${list[2].code}:scheduled:100000`);
+});
+
+test("MC-7: a one-course offer letter is unchanged (before / after copies)", async ({ page }) => {
+  test.setTimeout(240_000);
+  const admin = await createAdmin("mc7-one");
+  const standard = seedSlitLetter();
+  const agency = wfAgency("mc7 one");
+  // The same made-up student and course on every run, so the before and after letters can be compared.
+  const c = { id: "m7one-course", code: "M7ONE01", name: "Certificate III in One Course Testing" };
+  sql(`insert into public.cms_courses(id, slug, code, name, cricos, duration, mode, status, tga_field_of_education_code, tga_anzsco_code, tga_qualification_level)
+    values ('${c.id}', '${c.id}', '${c.code}', '${c.name}', '012345A', '52 Weeks', 'Face-to-Face', 'Published', '0803', '511111', 'Certificate III') on conflict (id) do nothing`);
+  staffCourse(c.id);
+  const intake = sql(`with old as (select id from public.course_intakes where course_id = '${c.id}' and start_date = '2027-02-01' limit 1), ins as (insert into public.course_intakes(course_id, start_date, end_date, label) select '${c.id}', '2027-02-01', '2027-12-17', '2027-02' where not exists (select 1 from old) returning id) select id from old union all select id from ins`).split("\n")[0];
+  sql(`insert into public.course_fee_setups(course_id, intake_id, tuition_fee, enrolment_fee, material_fee, deposit, orientation, hours_per_week, campus)
+    select '${c.id}', null, 12000, 250, 750, 3000, 'The Monday before the start, 9:30 am', '20', 'Level 8, 310 King Street, Melbourne VIC 3000' where not exists (select 1 from public.course_fee_setups where course_id = '${c.id}')`);
+  const values = { title: "Mr", first_name: "Solo", last_name: "Course", dob: "2000-01-31", nationality: "India", passport_number: "P1234567", mobile: "+61400000000", gender: "Male",
+    au_street: "1 Example St", au_suburb: "Melbourne", au_state: "VIC", au_zip: "3000", birth_country: "India", ec_name: "Em Contact", ec_phone: "+61411111111" };
+  const id = wfApplication(agency, "submitted", "Solo Course", { student_email: `solo.${Date.now()}@example.test`, data: JSON.stringify({ values }) });
+  sql(`begin; select set_config('portal.draft_command', '${id}', true);
+    insert into public.enrollment_application_courses(application_id, course_id, course_code, course_title, intake_id) values ('${id}', '${c.id}', '${c.code}', '${c.name}', '${intake}'); commit;`);
+  await signInThroughTheForm(page, admin.email);
+  await expect(page).toHaveURL(/\/admin/);
+  await openIssueOffer(page, id);
+  const drawer = page.getByTestId("offer-letter-drawer");
+  await expect(drawer.getByTestId("offer-template-locked")).toContainText("SLIT Letter of Offer and Written Agreement"); void standard;
+  await expect(drawer.getByTestId("offer-letter-preview")).not.toHaveAttribute("data-pages", "0", { timeout: 30_000 });
+  await drawer.getByTestId("offer-orientation").fill("2027-01-25");
+  await drawer.getByLabel(/Note to issue anyway/).fill("One course checked");
+  await expect(drawer.getByTestId("offer-letter-preview")).toHaveAttribute("data-missing", "", { timeout: 30_000 });
+  await expect(drawer.getByTestId("offer-later-fee")).toHaveCount(0);
+  await drawer.getByTestId("send-offer-letter").click();
+  await expect.poll(() => sql(`select status from public.enrollment_applications where id = '${id}'`)).toBe("offer_issued");
+  const bytes = letterBytes(id);
+  const label = process.env.E2E_MC7_LABEL ?? "after";
+  const fs = await import("node:fs");
+  if (process.env.E2E_SHOTS_DIR) {
+    fs.writeFileSync(`${process.env.E2E_SHOTS_DIR}/mc7-one-course-letter-${label}.pdf`, bytes);
+    fs.writeFileSync(`${process.env.E2E_SHOTS_DIR}/mc7-one-course-letter-${label}.txt`, (await pdfPages(bytes)).join("\n\f\n"));
+    fs.writeFileSync(`${process.env.E2E_SHOTS_DIR}/mc7-one-course-values-${label}.json`, sql(`select jsonb_pretty(variable_values) from public.enrollment_offer_letters where application_id = '${id}'`));
+  }
+  expect(sql(`select payment_amount_cents from public.enrollment_offer_letters where application_id = '${id}'`)).toBe("100000");
 });

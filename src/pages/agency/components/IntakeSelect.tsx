@@ -3,8 +3,8 @@ import { intakeKey, openIntakes, type OpenIntake } from "@/pages/agency/lib/inta
 import { supabase } from "@/pages/admin/lib/supabase";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 
-export const NO_INTAKES_MESSAGE = "This course has no start dates open at the moment, so the application cannot be submitted for it yet. Contact admissions, or choose another course.";
-export const FALLBACK_MESSAGE = "No start dates are published for this course yet: choose the month you would like to start. Admissions will confirm the date.";
+export const NO_INTAKES_MESSAGE = "This course has no intakes open at the moment, so the application cannot be submitted for it yet. Contact admissions, or choose another course.";
+export const FALLBACK_MESSAGE = "No intakes are published for this course yet: choose the month you would like to start. Admissions will confirm the date.";
 /** The dropdown value of "+ Add new intake…" (RTO Managers only); never a stored answer. */
 export const ADD_INTAKE_VALUE = "__add_intake__";
 
@@ -41,7 +41,7 @@ const plusMonths = (k: string, n: number) => { const [y, m] = k.split("-").map(N
 // PREREQ-START-SHOWN (owner 2026-12-14: "Still see 15 feb u can't show"): a start whose student begins with a PreReq batch and that has no Regular
 // batch yet shows the PreReq start as its date (filed under that month), with the Regular start after it.
 // rule-policy: technical prereq-start-shown 2026-12-14 owner (PREREQ-START-SHOWN): display only; the runs and batches come from the database. No configurable value.
-function StartCalendar({ options, value, onPick, disabled, keyOf, hours, prereqStart }: { options: OpenIntake[]; value: string; onPick: (o: OpenIntake) => void; disabled?: boolean; keyOf: (o: OpenIntake) => string; hours?: number | null;
+function StartCalendar({ name = "intake-start", options, value, onPick, disabled, keyOf, hours, prereqStart }: { name?: string; options: OpenIntake[]; value: string; onPick: (o: OpenIntake) => void; disabled?: boolean; keyOf: (o: OpenIntake) => string; hours?: number | null;
   prereqStart?: (o: OpenIntake) => string | null }) {
   const [patterns, setPatterns] = useState<Record<string, WeekSlot[]> | null>(null);
   const ids = [...new Set(options.map((o) => o.id).filter((x): x is string => !!x))];
@@ -62,7 +62,7 @@ function StartCalendar({ options, value, onPick, disabled, keyOf, hours, prereqS
   // rule-policy: technical start-radios 2026-12-14 owner (START-RADIOS): display only; every start the database offers; no configurable value.
   // START-NEXT-THREE (owner 2026-12-14: "give only upcoming 3 not these many options"): the next three starts, and a saved later one stays shown.
   const datedShown = dated.filter((x, i) => i < 3 || keyOf(x.o) === value);
-  if (datedShown.length === 0) return <p className="text-sm text-foreground-500">No start dates are published for this study type yet.</p>;
+  if (datedShown.length === 0) return <p className="text-sm text-foreground-500">No intakes are published for this study type yet.</p>;
   const groups = new Map<string, { slots: WeekSlot[]; dates: string[] }>();
   for (const { o, date, pre } of datedShown) {
     if (pre) continue;
@@ -76,13 +76,13 @@ function StartCalendar({ options, value, onPick, disabled, keyOf, hours, prereqS
     <div className="max-h-[32rem] space-y-2 overflow-y-auto rounded-lg border border-background-200 bg-background-50 p-3" data-testid="intake-calendar">
       {hours ? <p className="text-sm font-semibold text-foreground-800" data-testid="intake-hours-a-week">{hours} hours a week</p> : null}
       {patterns && !Object.values(patterns).some((x) => x.length) ? <p className="text-xs text-foreground-600" data-testid="intake-times-later">Class times are confirmed when you are placed in a class.</p> : null}
-      <div className="divide-y divide-background-200 rounded-lg border border-background-200 bg-white" role="radiogroup" aria-label="Start date">
+      <div className="divide-y divide-background-200 rounded-lg border border-background-200 bg-white" role="radiogroup" aria-label="Intake">
         {datedShown.map(({ o, date, pre }) => {
           const on = keyOf(o) === value;
           const note = pre ? "" : o.firstDay ? "Day one of the course" : [o.unitCode, o.unitName].filter(Boolean).join(" ");
           return (
             <label key={keyOf(o)} className={`flex cursor-pointer items-center gap-3 px-3 py-2.5 text-sm ${on ? "bg-primary-50 text-primary-900" : "hover:bg-background-100"} ${disabled ? "cursor-not-allowed opacity-60" : ""}`} data-testid="intake-start-option">
-              <input type="radio" name="intake-start" className="h-4 w-4 accent-primary-600" checked={on} disabled={disabled} onChange={() => onPick(o)} />
+              <input type="radio" name={name} className="h-4 w-4 accent-primary-600" checked={on} disabled={disabled} onChange={() => onPick(o)} />
               <span className="min-w-0">
                 <span className="block font-semibold">{day(date)}</span>
                 {note ? <span className="block text-xs text-foreground-600">{note}</span> : null}
@@ -274,7 +274,7 @@ export default function IntakeSelect({ id, courseId, value, onChange, onLoaded, 
   const calendarMode = loadsOffered.length > 0 && !fallbackOnly(intakes);
   const addable = canAdd && Boolean(courseId) && !loading && !state.failed && Boolean(onAdd);
   const onlyMissing = Boolean(onlyLoad && loadsOffered.length > 0 && !loadsOffered.includes(onlyLoad!));
-  const help = state.failed || (onlyMissing ? `No ${LOAD_LABEL[onlyLoad!]} intake is open for this course for ${onlyLoad === "coe" ? "student visa holders" : "this student (VoE)"}. Contact admissions.` : none ? NO_INTAKES_MESSAGE : fallback ? FALLBACK_MESSAGE : calendarMode ? (needsLoad ? "Select the intake to see the start dates." : "Pick the start date.") : courseId ? "The next three start dates of each intake are shown; each is when the student can start: the next units of the class running now, or day one of the next intake. Any prerequisite units missed are done first." : "The start dates of the course you choose are listed here.");
+  const help = state.failed || (onlyMissing ? `No ${LOAD_LABEL[onlyLoad!]} intake is open for this course for ${onlyLoad === "coe" ? "student visa holders" : "this student (VoE)"}. Contact admissions.` : none ? NO_INTAKES_MESSAGE : fallback ? FALLBACK_MESSAGE : calendarMode ? (needsLoad ? "Select CoE or VoE to see the intakes." : "Pick the intake.") : courseId ? "The next three intakes are shown; each is when the student can start: the next units of the class running now, or day one of the next intake. Any prerequisite units missed are done first." : "The intakes of the course you choose are listed here.");
   return (
     <div>
       {loadsOffered.length > 0 && !fallbackOnly(intakes) ? (
@@ -294,10 +294,10 @@ export default function IntakeSelect({ id, courseId, value, onChange, onLoaded, 
         </div>
       ) : null}
       {/* // rule-policy: technical prereq-start-shown 2026-12-18 owner (START-SHOWN-FIRST-DAY): a loader until the PreReq runs are read; display only, no configurable value. */}
-      {calendarMode ? (needsLoad ? null : load && runsLoading ? <p className="flex items-center gap-1.5 text-sm text-foreground-500" data-testid="intake-starts-loading"><i className="ri-loader-4-line animate-spin" aria-hidden="true" /> Loading the start dates&hellip;</p> : load ? <StartCalendar options={intakes.filter((i) => i.studyLoad === load && afterPre(i))} value={value} disabled={disabled} keyOf={keyOf} onPick={(o) => pick(o)} hours={weekHoursFor} prereqStart={prereqStart} /> : null) : <SearchableSelect id={id} value={shown.some((i) => keyOf(i) === value) ? value : ""} disabled={disabled || !courseId || loading || needsLoad || (none && !addable)} aria-invalid={Boolean(error) || none}
+      {calendarMode ? (needsLoad ? null : load && runsLoading ? <p className="flex items-center gap-1.5 text-sm text-foreground-500" data-testid="intake-starts-loading"><i className="ri-loader-4-line animate-spin" aria-hidden="true" /> Loading the intakes&hellip;</p> : load ? <StartCalendar name={id === "wizard-preferred_intake" ? "intake-start" : `${id}-start`} options={intakes.filter((i) => i.studyLoad === load && afterPre(i))} value={value} disabled={disabled} keyOf={keyOf} onPick={(o) => pick(o)} hours={weekHoursFor} prereqStart={prereqStart} /> : null) : <SearchableSelect id={id} value={shown.some((i) => keyOf(i) === value) ? value : ""} disabled={disabled || !courseId || loading || needsLoad || (none && !addable)} aria-invalid={Boolean(error) || none}
         aria-describedby={`${id}-help`} className={className} data-testid="intake-select"
         onChange={(e) => { if (e.target.value === ADD_INTAKE_VALUE) { onAdd?.(); return; } pick(intakes.find((i) => keyOf(i) === e.target.value) ?? null); }}>
-        <option value="">{!courseId ? "Choose the course first" : loading ? "Loading intakes…" : none ? "No open intakes" : needsLoad ? "Select the intake first" : fallback ? "Select a start month" : "Select a start date"}</option>
+        <option value="">{!courseId ? "Choose the course first" : loading ? "Loading intakes…" : none ? "No open intakes" : needsLoad ? "Select CoE or VoE first" : fallback ? "Select a start month" : "Select an intake"}</option>
         {(() => {
           const optionOf = (intake: OpenIntake) => <option key={keyOf(intake)} value={keyOf(intake)}>{intake.option ?? `${intakeDates(intake)}${intake.running ? " (running now)" : ""}`}</option>;
           const groups = [...new Set(shown.map((i) => i.id ?? i.name))];

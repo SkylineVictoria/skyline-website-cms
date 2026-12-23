@@ -398,7 +398,7 @@ export default function NewApplicationPage() {
           {noBlocked ? <p className="mt-4 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">You are recorded with {current?.businessName}{current?.agentName ? ` (${current.agentName})` : ""}. To apply without a consultant, <Link to="/agency/messages" className="font-semibold underline">message SLIT</Link>, or choose Yes.</p> : null}
 
           {withAgency !== null && !yesBlocked && !noBlocked ? (
-            <p className="mt-6 border-t border-background-200 pt-5 text-sm text-foreground-600">Continue opens the application wizard: upload your passport and documents, choose your course and start date, then tick the declarations and sign.</p>
+            <p className="mt-6 border-t border-background-200 pt-5 text-sm text-foreground-600">Continue opens the application wizard: upload your passport and documents, choose your course and intake, then tick the declarations and sign.</p>
           ) : null}
 
           {error ? <div className="mt-4"><PortalError message={error} /></div> : null}

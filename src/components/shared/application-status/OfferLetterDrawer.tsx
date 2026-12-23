@@ -199,7 +199,8 @@ export default function OfferLetterDrawer({ application, onClose, onSent, review
   const discountPct = Number(String(values?.courses?.[0]?.["fees.discount_percent"]?.raw ?? values?.values["fees.discount_percent"]?.raw ?? "0").replace("%", "")) || 0;
   // PAYMENT-CHARTS (client clarification 1, 2026-12-09): the initial fees paid through Stripe after signing = the Application / Enrolment fee
   // plus the Material fee of each qualification (fees.deposit, computed by the database from Course setup › Fees; never typed). A packaged
-  // offer pays the sum over its courses; the database computes the same sum and refuses a different amount.
+  // offer (MC-7) pays the first course's initial fees only: a later course has no deposit, its material fee is Scheduled after signing and
+  // invoiced when due. The database computes the same amount and refuses a different one.
   const feeCourses = useMemo(() => {
     const list = values?.courses?.length ? values.courses : values ? [flat] : [];
     return list.map((course, n) => ({
@@ -529,15 +530,22 @@ export default function OfferLetterDrawer({ application, onClose, onSent, review
                     {feeCourses.map((c) => (
                       <div key={c.n} className="px-2.5 py-1.5">
                         {feeCourses.length > 1 ? <p className="text-xs font-semibold text-foreground-800">{c.title}</p> : null}
+                        {c.n > 0 ? (
+                          // rule-policy: technical multi-course 2026-12-23 owner (MC-7): package applications and offer letter (study order, blocks, first-course fees, scheduled later fees, leaving the package); no configurable value.
+                          <div className="flex items-center justify-between gap-3" data-testid="offer-later-fee"><dt className="text-foreground-700">Material fee, later (Scheduled after signing, invoiced when due)</dt><dd className="font-medium">{c.material != null ? formatMoney(c.material, "AUD") : "not set"}</dd></div>
+                        ) : <>
                         <div className="flex items-center justify-between gap-3"><dt className="text-foreground-700">Application / Enrolment fee</dt><dd className="font-medium">{c.enrolment != null ? formatMoney(c.enrolment, "AUD") : "not set"}</dd></div>
                         <div className="flex items-center justify-between gap-3"><dt className="text-foreground-700">Material fee</dt><dd className="font-medium">{c.material != null ? formatMoney(c.material, "AUD") : "not set"}</dd></div>
+                        </>}
                         {c.plan ? <p className="mt-1 text-xs text-foreground-600" data-testid="offer-plan-summary">Payment plan: {c.plan}</p> : null}
                       </div>
                     ))}
-                    {depositOk ? <div className="flex items-center justify-between bg-background-100 px-2.5 py-1.5"><dt className="font-semibold text-foreground-950">Initial fees{feeCourses.length > 1 ? " (all courses)" : ""}</dt><dd className="font-semibold text-foreground-950">{formatMoney(depositCents!, "AUD")}</dd></div> : null}
+                    {/* // rule-policy: technical multi-course 2026-12-23 owner (MC-7): package applications and offer letter (study order, blocks, first-course fees, scheduled later fees, leaving the package); no configurable value. */}
+                    {depositOk ? <div className="flex items-center justify-between bg-background-100 px-2.5 py-1.5"><dt className="font-semibold text-foreground-950">Initial fees{feeCourses.length > 1 ? " (first course, paid now)" : ""}</dt><dd className="font-semibold text-foreground-950">{formatMoney(depositCents!, "AUD")}</dd></div> : null}
                   </dl>
                   {depositOk
-                    ? <p className="mt-1 text-xs text-foreground-800" data-testid="offer-deposit-line">Student pays <strong>{formatMoney(depositCents!, "AUD")}</strong> (initial fees{feeCourses.length > 1 ? " of every course on the offer" : ""}). Signing takes no payment: when the offer is accepted an invoice per qualification is made on the application and emailed with the pay link (Initial fees on the application: split, payments, reminders).</p>
+                    // rule-policy: technical multi-course 2026-12-23 owner (MC-7): package applications and offer letter (study order, blocks, first-course fees, scheduled later fees, leaving the package); no configurable value.
+                    ? <p className="mt-1 text-xs text-foreground-800" data-testid="offer-deposit-line">Student pays <strong>{formatMoney(depositCents!, "AUD")}</strong> (initial fees{feeCourses.length > 1 ? " of the first course; each later course's material fee is invoiced when it is due" : ""}). Signing takes no payment: when the offer is accepted an invoice per qualification is made on the application and emailed with the pay link (Initial fees on the application: split, payments, reminders).</p>
                     : <p className="mt-1 text-xs text-amber-900" data-testid="offer-deposit-missing">No initial fees for this intake. Set the Application / Enrolment fee and the Material fee in the course's fees{inCms && values.context.courseId ? <> (<Link className="font-medium underline underline-offset-2" to={`/admin/lms/courses?course=${encodeURIComponent(values.context.courseId)}`}>Open course setup</Link>)</> : null}.</p>}
                 </section>
               ) : null}

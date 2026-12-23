@@ -52,7 +52,7 @@ export default function WorkspaceIntakeField({ formId, courseField, courseIdOf, 
     <div>
       <IntakeSelect id={`${formId}-preferred_intake`} courseId={course ? courseIdOf(course) : null} value={intakeKey(intake.id, intake.label, intake.joinDate)} onChange={choose} disabled={disabled} className={className}
         prereqValue={prereq} onPrereq={setPrereq} />
-      {shown.loading && intake.joinDate ? <p className="mt-1.5 flex items-center gap-1 text-xs text-foreground-500" data-testid="workspace-start-loading"><i className="ri-loader-4-line animate-spin" aria-hidden="true" /> Loading the start date&hellip;</p> : null}
+      {shown.loading && intake.joinDate ? <p className="mt-1.5 flex items-center gap-1 text-xs text-foreground-500" data-testid="workspace-start-loading"><i className="ri-loader-4-line animate-spin" aria-hidden="true" /> Loading the intake&hellip;</p> : null}
       {shown.prereq ? <p className="mt-1.5 rounded-md bg-primary-50 px-2.5 py-1.5 text-xs text-primary-900" data-testid="workspace-start-prereq">Intake: <b>{shown.text}</b></p> : null}
       <input type="hidden" name="intake_id" value={intake.id} readOnly />
       <input type="hidden" name="preferred_intake" value={intake.label} readOnly />

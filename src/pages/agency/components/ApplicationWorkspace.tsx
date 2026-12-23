@@ -619,7 +619,9 @@ export default function ApplicationWorkspace({
         data: {
           // INT-01: the intake goes with the course row (the server checks it belongs to the course and writes its label).
           values: Object.fromEntries(Object.entries(snapshot.values).filter(([key]) => key !== "intake_id")),
-          courses: snapshot.courses.map(resolveCourse).map((course, index) => index === 0 && String(snapshot.values.intake_id ?? "") ? { ...course, intakeId: String(snapshot.values.intake_id) } : course),
+          // MC-7: a later course of a package keeps its own intake (the page edits the first course's intake only).
+          courses: snapshot.courses.map(resolveCourse).map((course, index) => index === 0 && String(snapshot.values.intake_id ?? "") ? { ...course, intakeId: String(snapshot.values.intake_id) }
+            : index > 0 && !course.intakeId ? { ...course, intakeId: application.courses?.find((saved) => saved.courseId === course.courseId)?.intakeId } : course),
           progress: progressRef.current,
           savedAt: new Date().toISOString(),
           preparedBy: agentName,
@@ -650,7 +652,7 @@ export default function ApplicationWorkspace({
       setSaveError(error instanceof Error ? error.message : "We could not save your draft.");
       throw error;
     }
-  }, [application.id, collectSnapshot, agentName, onSaved, resolveCourse, syncWithServer]);
+  }, [application.id, application.courses, collectSnapshot, agentName, onSaved, resolveCourse, syncWithServer]);
 
   /** Serialises saves so an older save can never overwrite a newer change. */
   const enqueueSave = useCallback(() => {

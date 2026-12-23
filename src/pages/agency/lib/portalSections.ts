@@ -154,7 +154,7 @@ export const portalSections: AppSection[] = reshapeLaterSections(regroupStudentS
     if (field.name === "preferred_intake") {
       // INT-01: the intakes come from the database for the chosen course (IntakeSelect); none are listed here.
       // WIZARD-INTAKE-FIELD (owner 2026-12-21): "Start date" becomes "Intake".
-      return { ...field, label: "Intake", type: "select" as const, options: [], placeholder: "Choose the course first", description: "The intakes of the chosen course from today are listed, each with its start date." };
+      return { ...field, label: "Intake", type: "select" as const, options: [], placeholder: "Choose the course first", description: "The intakes of the chosen course from today are listed." };
     }
     return field;
   }),

@@ -104,6 +104,7 @@ export interface QualificationDetail extends QualificationRow {
   // rule-policy: technical multi-course 2026-12-23 owner (MC-3): fees with several courses; no configurable value.
   /** MC-4: the start checklist of a later course while it is Tentative. */
   nextStart?: { course: string; previousDone: boolean; waitMessage: string | null; paymentPlan: boolean; trainingPlan: boolean; batch: boolean; coe: boolean; materialFeeCents: number | null; materialFeeMissing: boolean; materialFeeUnpaid: boolean; left: string[]; canStart: boolean; allowed: boolean } | null;
+  // rule-policy: technical multi-course 2026-12-23 owner (MC-4): an Admin starts the next course with its plans in place; no configurable value.
   laterFee?: { state: "waiting_offer" | "scheduled" | "invoiced" | "cancelled"; amountCents: number | null; missing: boolean; previousCourse: string | null; previousCompleted: boolean | null; dueDate: string | null; invoiceId: string | null; invoiceNumber: string | null; note: string | null } | null;
   agency?: { id: string | null; name: string | null; direct: boolean; agentId: string | null; agentName: string | null; reason: string | null; changedAt: string | null; canChange: boolean; confirmed?: boolean } | null;
   startCheck?: { message: string | null; kind?: "running" | "earlier" | "withdrawn"; owedCents?: number; studyDone?: boolean; canOverride?: boolean } | null;
@@ -208,6 +209,7 @@ export const setQualificationAgency = (id: string, agencyId: string, agentId: st
 
 /** MC-4: an Admin / RTO Manager starts a later course (payment plan and training plan required; an unpaid material fee needs a reason). */
 export const startNextQualification = (input: { id: string; reason?: string; note?: string; effectiveOn?: string; feeReason?: string }) =>
+  // rule-policy: technical multi-course 2026-12-23 owner (MC-4): an Admin starts the next course with its plans in place; no configurable value.
   rpc<QualificationRow>("qualification_start_next", { p_enrolment: input.id, p_reason: input.reason || null, p_note: input.note || null, p_effective_on: input.effectiveOn || null, p_fee_reason: input.feeReason || null });
 
 export const startQualificationLater = (input: { id: string; reason?: string; override: string; note?: string; effectiveOn?: string }) =>

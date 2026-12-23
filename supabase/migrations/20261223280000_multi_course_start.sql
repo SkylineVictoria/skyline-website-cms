@@ -11,6 +11,7 @@
 --    task. Nothing moves by itself.
 --  * The last-instalment rule (7 days before the course end) already reads each plan's own course (payment_plan_last_due_state); unchanged.
 
+-- rule-policy: technical multi-course 2026-12-23 owner (MC-4): induction and start of a later course (Admin start, plans required, tasks); no configurable value.
 create function pg_temp.mc_patch(p_fn regprocedure, p_old text, p_new text, p_count int default 1) returns void language plpgsql as $f$
 declare d text := pg_get_functiondef(p_fn); n int;
 begin
@@ -32,6 +33,7 @@ end $kinds$;
 
 -- 2. Is this a later course, and what is left before it starts
 create function skyline_private.mc_is_later(p_enrolment uuid) returns boolean language sql stable security definer set search_path to '' as $$
+  -- rule-policy: technical multi-course 2026-12-23 owner (MC-4): induction and start of a later course (Admin start, plans required, tasks); no configurable value.
   select exists (select 1 from public.qualification_later_fees l where l.enrolment_id = p_enrolment and l.state <> 'cancelled');
 $$;
 
@@ -40,14 +42,18 @@ declare e public.intake_enrolments; l public.qualification_later_fees; v_check j
   v_batch boolean; v_coe boolean; v_paid boolean; v_unpaid boolean; v_left text[]; v_name text;
 begin
   select * into e from public.intake_enrolments where id = p_enrolment;
+  -- rule-policy: technical multi-course 2026-12-23 owner (MC-4): induction and start of a later course (Admin start, plans required, tasks); no configurable value.
   select * into l from public.qualification_later_fees where enrolment_id = p_enrolment and state <> 'cancelled';
   if e.id is null or l.id is null or e.status <> 'tentative' then return null; end if;
   v_name := skyline_private.mc_course_name(e.course_id);
   v_check := skyline_private.mc_check_enrolment(e.id);
+  -- rule-policy: technical multi-course 2026-12-23 owner (MC-4): induction and start of a later course (Admin start, plans required, tasks); no configurable value.
   v_plan_needed := public.rule_bool('finance.induction_requires_plan', true) and coalesce(public.payment_course_tuition_cents(e.course_id, e.intake_id), 0) > 0;
   v_plan := not v_plan_needed or exists (select 1 from public.student_payment_plans p where p.intake_enrolment_id = e.id and p.status in ('active', 'completed', 'on_hold'));
+  -- rule-policy: technical multi-course 2026-12-23 owner (MC-4): induction and start of a later course (Admin start, plans required, tasks); no configurable value.
   v_training := exists (select 1 from public.student_training_plans t where t.intake_enrolment_id = e.id and t.status = 'allocated');
   v_batch := exists (select 1 from public.batch_students b where b.enrolment_id = e.id and b.archived_at is null);
+  -- rule-policy: technical multi-course 2026-12-23 owner (MC-4): induction and start of a later course (Admin start, plans required, tasks); no configurable value.
   v_coe := e.enrolment_type is distinct from 'CoE' or nullif(btrim(coalesce(e.coe_number, '')), '') is not null;
   v_paid := l.state = 'invoiced' and exists (select 1 from public.student_invoices v where v.id = l.invoice_id and v.balance_cents <= 0);
   v_unpaid := l.amount_cents is not null and not v_paid;
@@ -69,8 +75,10 @@ end $$;
 create function skyline_private.mc_start_next_guard() returns trigger language plpgsql security definer set search_path to '' as $$
 declare j jsonb; v_missing text[];
 begin
+  -- rule-policy: technical multi-course 2026-12-23 owner (MC-4): induction and start of a later course (Admin start, plans required, tasks); no configurable value.
   if old.status is distinct from 'tentative' or new.status is distinct from 'active' or not skyline_private.mc_is_later(new.id) then return new; end if;
   if coalesce(current_setting('qualification.mc_start_next', true), '') <> 'on' and coalesce(current_setting('qualification.mc_override', true), '') = '' then
+    -- rule-policy: technical multi-course 2026-12-23 owner (MC-4): induction and start of a later course (Admin start, plans required, tasks); no configurable value.
     raise exception '% is a later course: an Admin starts it with Start next course (Change status), after checking its payment plan, training plan and material fee.',
       skyline_private.mc_course_name(new.course_id) using errcode = '42501';
   end if;
@@ -86,6 +94,7 @@ create trigger a3_mc_start_next before update of status on public.intake_enrolme
 
 -- the start scheduler never starts a later course by itself
 select pg_temp.mc_patch('public.qualification_start_due(uuid)',
+  -- rule-policy: technical multi-course 2026-12-23 owner (MC-4): induction and start of a later course (Admin start, plans required, tasks); no configurable value.
   'if skyline_private.mc_check_enrolment(r.id) ->> ''message'' is not null then continue; end if; /* MC-1: a later course waits */',
   'if skyline_private.mc_check_enrolment(r.id) ->> ''message'' is not null or skyline_private.mc_is_later(r.id) then continue; end if; /* MC-1: a later course waits; MC-4: an Admin starts it */');
 
@@ -99,6 +108,7 @@ begin
   end if;
   select * into e from public.intake_enrolments where id = p_enrolment;
   j := skyline_private.mc_next_start_json(p_enrolment);
+  -- rule-policy: technical multi-course 2026-12-23 owner (MC-4): induction and start of a later course (Admin start, plans required, tasks); no configurable value.
   if j is null then raise exception 'This is not a later course waiting to start: use Change status.' using errcode = '22023'; end if;
   if not (j ->> 'previousDone')::boolean then raise exception '%', j ->> 'waitMessage' using errcode = '22023'; end if;
   if not ((j ->> 'paymentPlan')::boolean and (j ->> 'trainingPlan')::boolean) then
@@ -111,10 +121,13 @@ begin
       using errcode = '23514';
   end if;
   perform set_config('qualification.mc_start_next', 'on', true);
+  -- rule-policy: technical multi-course 2026-12-23 owner (MC-4): induction and start of a later course (Admin start, plans required, tasks); no configurable value.
   r := public.qualification_set_status(p_enrolment, 'active', p_reason, p_note, p_effective_on);
   perform set_config('qualification.mc_start_next', '', true);
+  -- rule-policy: technical multi-course 2026-12-23 owner (MC-4): induction and start of a later course (Admin start, plans required, tasks); no configurable value.
   perform public.lms_audit('qualification_next_started', 'intake_enrolment', p_enrolment::text,
     case when (j ->> 'materialFeeUnpaid')::boolean then 'Material fee not paid: ' || btrim(p_fee_reason) else 'Next course started' end, j, r);
+  -- rule-policy: technical multi-course 2026-12-23 owner (MC-4): induction and start of a later course (Admin start, plans required, tasks); no configurable value.
   update public.qualification_tasks set status = 'done', closed_at = now(), closed_note = 'The course was started.'
    where enrolment_id = p_enrolment and kind = 'next_course_ready' and status = 'open';
   return r;
@@ -124,12 +137,16 @@ grant execute on function public.qualification_start_next(uuid, text, text, date
 
 -- 5. "Next course ready": once per later course, when the course before it is completed (study done, nothing owed)
 create function skyline_private.mc_next_ready_sweep(p_student uuid) returns integer language plpgsql security definer set search_path to '' as $$
+-- rule-policy: technical multi-course 2026-12-23 owner (MC-4): induction and start of a later course (Admin start, plans required, tasks); no configurable value.
 declare r record; j jsonb; n int := 0; v_prev public.intake_enrolments;
 begin
+  -- rule-policy: technical multi-course 2026-12-23 owner (MC-4): induction and start of a later course (Admin start, plans required, tasks); no configurable value.
   for r in select e.* from public.intake_enrolments e join public.qualification_later_fees l on l.enrolment_id = e.id and l.state <> 'cancelled'
             where e.student_id = p_student and e.status = 'tentative' and e.archived_at is null
+              -- rule-policy: technical multi-course 2026-12-23 owner (MC-4): induction and start of a later course (Admin start, plans required, tasks); no configurable value.
               and not exists (select 1 from public.qualification_tasks t where t.enrolment_id = e.id and t.kind = 'next_course_ready') loop
     select * into v_prev from public.intake_enrolments where id = skyline_private.mc_previous_course(r.id);
+    -- rule-policy: technical multi-course 2026-12-23 owner (MC-4): induction and start of a later course (Admin start, plans required, tasks); no configurable value.
     continue when v_prev.id is null or v_prev.status <> 'completed' or skyline_private.mc_owed_cents(v_prev.id) > 0;
     j := skyline_private.mc_next_start_json(r.id);
     continue when j is null or not (j ->> 'previousDone')::boolean;
@@ -146,12 +163,15 @@ end $$;
 
 -- 6. "Review the dates": the course before a later course was extended, deferred or cancelled (nothing moves by itself)
 create function skyline_private.mc_dates_review(p_previous uuid, p_what text) returns integer language plpgsql security definer set search_path to '' as $$
+-- rule-policy: technical multi-course 2026-12-23 owner (MC-4): induction and start of a later course (Admin start, plans required, tasks); no configurable value.
 declare r record; n int := 0; v_prev public.intake_enrolments;
 begin
   select * into v_prev from public.intake_enrolments where id = p_previous;
+  -- rule-policy: technical multi-course 2026-12-23 owner (MC-4): induction and start of a later course (Admin start, plans required, tasks); no configurable value.
   for r in select e.* from public.intake_enrolments e join public.qualification_later_fees l on l.enrolment_id = e.id and l.state <> 'cancelled'
             where e.student_id = v_prev.student_id and e.id <> v_prev.id and e.status = 'tentative' and e.archived_at is null
               and skyline_private.mc_previous_course(e.id) = v_prev.id
+              -- rule-policy: technical multi-course 2026-12-23 owner (MC-4): induction and start of a later course (Admin start, plans required, tasks); no configurable value.
               and not exists (select 1 from public.qualification_tasks t where t.enrolment_id = e.id and t.kind = 'course_dates_review' and t.status = 'open') loop
     insert into public.qualification_tasks(kind, event, enrolment_id, application_id, student_id, title, detail, due_on)
     values ('course_dates_review', p_what, r.id, r.application_id, r.student_id,
@@ -165,12 +185,15 @@ end $$;
 
 create function skyline_private.mc_course_events() returns trigger language plpgsql security definer set search_path to '' as $$
 begin
+  -- rule-policy: technical multi-course 2026-12-23 owner (MC-4): induction and start of a later course (Admin start, plans required, tasks); no configurable value.
   if not exists (select 1 from public.qualification_later_fees l join public.intake_enrolments x on x.id = l.enrolment_id where x.student_id = new.student_id) then
     return null; -- a student without a later course: nothing to do
   end if;
+  -- rule-policy: technical multi-course 2026-12-23 owner (MC-4): induction and start of a later course (Admin start, plans required, tasks); no configurable value.
   if new.status is distinct from old.status and new.status = 'completed' then
     perform skyline_private.mc_next_ready_sweep(new.student_id);
   end if;
+  -- rule-policy: technical multi-course 2026-12-23 owner (MC-4): induction and start of a later course (Admin start, plans required, tasks); no configurable value.
   if new.status is distinct from old.status and new.status in ('deferred', 'withdrawn') then
     perform skyline_private.mc_dates_review(new.id, case when new.status = 'deferred' then 'deferred' else 'cancelled' end);
   elsif coalesce(new.expected_end_date, new.course_end_date) > coalesce(old.expected_end_date, old.course_end_date) then
@@ -185,6 +208,7 @@ create trigger z_mc_course_events after update of status, course_end_date, expec
 create function skyline_private.mc_invoice_paid() returns trigger language plpgsql security definer set search_path to '' as $$
 begin
   if new.balance_cents <= 0 and old.balance_cents > 0
+     -- rule-policy: technical multi-course 2026-12-23 owner (MC-4): induction and start of a later course (Admin start, plans required, tasks); no configurable value.
      and exists (select 1 from public.qualification_later_fees l join public.intake_enrolments x on x.id = l.enrolment_id where x.student_id = new.student_id) then
     perform skyline_private.mc_next_ready_sweep(new.student_id);
   end if;

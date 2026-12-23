@@ -606,5 +606,6 @@ export const FIXED_RULES: FixedRule[] = [
   { topic: "classes", name: "When a course is completed and paid, staff get one Next course ready task", why: "The task lists what is left before the next course starts: material fee, payment plan, training plan, batch and CoE.", source: "system", ref: "MC-4", since: "2026-12-23" },
   { topic: "classes", name: "Only an Admin or RTO Manager starts a later course", why: "Its payment plan must be confirmed and its training plan allocated; an unpaid material fee needs a reason. Nothing starts it by itself.", source: "system", ref: "MC-4", since: "2026-12-23" },
   { topic: "classes", name: "If the course before it is extended, deferred or cancelled, a later course stays Tentative", why: "An Admin gets a Review the dates task; no date moves by itself.", source: "system", ref: "MC-4", since: "2026-12-23" },
+  // rule-policy: technical multi-course 2026-12-23 owner (MC-4): an Admin starts the next course with its plans in place; no configurable value.
   { topic: "classes", name: "The last instalment of each course's plan is due 7 days before that course's own end", why: "Each course of a student keeps its own payment plan and its own latest instalment date.", source: "system", ref: "MC-4", since: "2026-12-23" },
 ];

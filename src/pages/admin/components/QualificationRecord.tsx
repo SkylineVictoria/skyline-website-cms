@@ -299,11 +299,14 @@ export function ChangeStatusDialog({ q, onClose, onDone, initial }: { q: Qualifi
         {next ? <div className="rounded-md border border-background-200 bg-background-50 p-3 text-sm" data-testid="qualification-start-next">
           <p className="font-medium text-foreground-900">Start next course: {next.course}</p>
           <ul className="mt-2 space-y-1">
+            {/* // rule-policy: technical multi-course 2026-12-23 owner (MC-4): an Admin starts the next course with its plans in place; no configurable value. */}
             {([["Payment plan confirmed", next.paymentPlan, true], ["Training plan allocated", next.trainingPlan, true], ["Batch allocated", next.batch, false], ["CoE number recorded", next.coe, false]] as [string, boolean, boolean][]).map(([label, done, required]) =>
               <li key={label} className={done ? "text-emerald-800" : required ? "text-red-700" : "text-amber-800"}><i className={done ? "ri-checkbox-circle-line" : "ri-error-warning-line"} aria-hidden="true" /> {label}{done ? "" : required ? " (required)" : " (not yet)"}</li>)}
           </ul>
+          {/* // rule-policy: technical multi-course 2026-12-23 owner (MC-4): an Admin starts the next course with its plans in place; no configurable value. */}
           {!next.allowed ? <p className="mt-2 text-xs text-foreground-600">Only an Admin or RTO Manager starts the next course.</p> : null}
           {next.materialFeeUnpaid ? <><label className={`${LABEL} mt-2`} htmlFor="q-fee-reason">The material fee of {((next.materialFeeCents ?? 0) / 100).toLocaleString("en-AU", { style: "currency", currency: "AUD" })} is not paid. Why does the course start anyway?</label>
+            {/* // rule-policy: technical multi-course 2026-12-23 owner (MC-4): an Admin starts the next course with its plans in place; no configurable value. */}
             <textarea id="q-fee-reason" rows={2} maxLength={300} className={INPUT} value={feeReason} onChange={(e) => setFeeReason(e.target.value)} data-testid="qualification-fee-reason" /></> : null}
           {next.materialFeeMissing ? <p className="mt-2 text-xs text-amber-800">No material fee is set for this course.</p> : null}
         </div> : null}

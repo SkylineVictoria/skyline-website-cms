@@ -6307,3 +6307,37 @@ test("CAREER-WRITER: the AI answer is checked, the student's approval merges onl
   const long = { ...full, work: Array.from({ length: 30 }, (_, i) => ({ role: `Job ${i}`, duties: "Did a lot of careful work\n".repeat(4) })) };
   assert.ok((await PdfLib.PDFDocument.load(await pdf.buildResumePdf(long, sky, "modern"))).getPageCount() > 1, "a long resume flows onto more pages");
 });
+
+test("CAREER-QUESTIONS: Skyline's questions are checked, answers go into the prompt, and jobs, licences and languages from the answers are added", async () => {
+  const w = await import("../supabase/functions/_shared/career-writer.ts");
+  const ctx = { courses: [{ code: "CPC30220", name: "Certificate III in Carpentry", status: "in_progress" as const, finishedUnits: ["Use carpentry tools"] }],
+    profile: { work: [{ role: "Kitchen hand", employer: "Cafe" }], licences: [{ name: "White Card" }], languages: [{ name: "English" }] } };
+  assert.match(w.questionsPrompt(ctx), /Never ask for a name/);
+  assert.match(w.questionsPrompt(ctx), /Already known: work Kitchen hand; licences White Card/);
+  const qs = w.normaliseQuestions({ questions: [
+    { id: "Goal!", question: "What job do you want?", hint: "h", options: ["A", "A", "B"], multi: false },
+    { id: "goal", question: "Any work before?", hint: "", options: ["None"], multi: true },
+    { id: "visa", question: "What is your visa type?", hint: "", options: [], multi: false },
+    { id: "lic", question: "Which tickets do you hold?", hint: "", options: ["White Card"], multi: true },
+  ] })!;
+  assert.deepEqual(qs.map((q) => q.id), ["goal", "goal2", "lic"], "ids cleaned and unique; private questions dropped");
+  assert.deepEqual(qs[0].options, ["A", "B"]);
+  assert.equal(w.normaliseQuestions({ questions: [{ id: "a", question: "x", options: [] }] }), null, "fewer than 3: the standard questions are used");
+  assert.equal(w.defaultQuestions("Carpentry").length, 6);
+  const answers = w.cleanAnswers([{ question: "Any work before?", answer: "Kitchen hand; Delivery driver at Uber Eats 2025" }, { question: "Empty", answer: " " }, ...Array.from({ length: 12 }, (_, i) => ({ question: `Q${i}`, answer: "x".repeat(900) }))]);
+  assert.equal(answers.length, 10);
+  assert.equal(answers[1].answer.length, 400);
+  assert.match(w.careerPrompt(ctx, answers), /- Any work before\? => Kitchen hand; Delivery driver/);
+  const d = w.normaliseDraft({ about: "a", skills: ["s"], projects: [], work: [], linkedin: { headline: "h", about: "", skills: [] },
+    newWork: [{ role: "Kitchen hand", employer: "Cafe", place: "", from: "", to: "", kind: "", duties: "dup" }, { role: "Delivery driver", employer: "Uber Eats", place: "", from: "2025", to: "", kind: "weird", duties: "Delivered orders" }],
+    licences: [{ name: "white card", detail: "" }, { name: "Driver licence", detail: "Class C" }], languages: [{ name: "Hindi", level: "Fluent" }, { name: "english", level: "Native" }] }, ctx)!;
+  assert.deepEqual(d.newWork.map((x) => [x.role, x.kind]), [["Delivery driver", ""]], "jobs already listed are not added twice; unknown kinds cleared");
+  assert.deepEqual(d.licences, [{ name: "Driver licence", detail: "Class C" }]);
+  assert.deepEqual(d.languages, [{ name: "Hindi", level: "Fluent" }]);
+  const lines = await load.import<typeof import("../src/lib/careerLines.ts")>("../src/lib/careerLines.ts");
+  const merged = lines.applyDraft({ work: [{ role: "Kitchen hand" }], languages: [{ name: "English" }] }, d, ["newWork", "languages"]);
+  assert.deepEqual(merged.work?.map((x) => x.role), ["Kitchen hand", "Delivery driver"]);
+  assert.equal(merged.work?.[1].kind, undefined);
+  assert.deepEqual(merged.languages?.map((x) => x.name), ["English", "Hindi"]);
+  assert.equal(merged.licences, undefined, "unticked: not added");
+});

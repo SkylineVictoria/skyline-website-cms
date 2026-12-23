@@ -4,6 +4,16 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+
+## 2026-12-23 COMPLIANCE-MODULE section 2: Policies register (local, work branch; not released)
+- Compliance › Policies (?tab=policies): list (search, state / owner / area filters, count, empty, loading, error + Try again; cards on phone), Add policy drawer (Save = Draft), policy drawer (details, inline PDF, versions with Download, History, edit, retire). Steps: Draft -> Send for approval -> Approve (signature: saved one from the signing module or drawn; date; logged) -> Current; Return with note; Start review makes a new Draft, approving it supersedes the old (kept, downloadable); Retire with reason and optional replacement, never delete.
+- Access per spec (section 1 fixed too): Admin / RTO Manager edit; the CEO reads and approves only; everyone else sees nothing; Switch view read-only.
+- Public link /policies/<slug> serves the current version (website copy in public bucket compliance-policies-public, made on approval; "Put on the website" if missing); retired = "no longer in use" + replacement. The website's Forms and policies list links an approved policy to it. Seed: a Draft (title + address only) per Published website policy + the Privacy Policy.
+- Compliance check: "policies overdue for review" and "website policy link points to a retired or missing file".
+- Migration 20261223190000_compliance_policies (local only; 20261223180000 edited in place, also unreleased). acm 513/513; phase2_storage_policy 400/405, the 5 failing (215, 227-229, 231) fail the same on origin/main's suite in this lab (lab leftovers; fresh lab before release). Browser 21/21.
+- Rules added: 4 Policies rules in fixedRules.ts (version steps, review dates, retire never delete, public link = current version); section 1 access rule changed.
+- rules-register: COMPLIANCE-MODULE
+
 ## 2026-12-23 COMPLIANCE-MODULE section 1: Compliance menu item + Overview (local only, not released; waits for the owner's OK)
 - Menu: Compliance (own group, between Students & Admissions and Finance), /admin/compliance?tab=overview. The old Compliance check address (/admin/lms/compliance-check) goes to the Overview; its Reports link is hidden. ComplianceCheckPage removed: its loader is src/lib/complianceLoad.ts.
 - Overview: 4 tiles (Overall %, To fix now, To check, Auditor links greyed until step 7), 6 quality-area cards (QA1-QA4, Registration / reporting / law, CRICOS), 12-month score chart, Needs action table (cards on phones). Tabs of steps 2-8 and the header actions are greyed with their step.

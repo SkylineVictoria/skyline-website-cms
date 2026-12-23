@@ -132,7 +132,7 @@ export interface PublicPageContent {
 
 export interface PublicDocumentGroup {
   title: string;
-  items: { label: string; href: string; external: boolean }[];
+  items: { label: string; href: string; external: boolean; id?: string }[];
 }
 
 export interface PublicForm {
@@ -456,7 +456,7 @@ function buildDocumentGroups(rows: Row[]): PublicDocumentGroup[] {
       const title = str(row.category) || "Documents";
       const group = groups.get(title) ?? { title, items: [] };
     const url = safeContentUrl(str(row.url));
-      group.items.push({ label: str(row.name), href: url, external: /^https?:/i.test(url) });
+      group.items.push({ label: str(row.name), href: url, external: /^https?:/i.test(url), id: str(row.id) });
       groups.set(title, group);
     });
 

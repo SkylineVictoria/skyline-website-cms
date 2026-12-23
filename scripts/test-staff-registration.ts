@@ -6050,11 +6050,48 @@ test("COMPLIANCE-MODULE section 1: Compliance menu item, Overview tabs and drawe
   assert.doesNotMatch(page, /window\.confirm|alert\(|[Rr]efresh|[Rr]eload/, "no popups and no refresh wording");
   assert.match(page, /Arrives in step 7/, "later steps are greyed with the step that brings them");
   assert.match(read("src/pages/admin/components/AdminMenu.tsx"), /route: "\/admin\/compliance"/);
-  assert.match(read("src/router/config.tsx"), /path: "compliance", element: <RequireAdmin><CompliancePage/);
+  assert.match(read("src/router/config.tsx"), /path: "compliance", element: <RequireStaff><CompliancePage/);
   assert.match(read("src/pages/admin/lms/LmsPage.tsx"), /Navigate to="\/admin\/compliance\?tab=overview"/, "the old address goes to the Overview");
   assert.match(read("src/router/recordDrawerCore.ts"), /q\.get\("from"\) === "compliance"/);
   const sql = read("supabase/migrations/20261223180000_compliance_overview.sql");
   assert.match(sql, /enable row level security/); assert.match(sql, /cannot be changed or deleted/); assert.match(sql, /admin_view_current\(\) is not null/);
+});
+
+test("COMPLIANCE-MODULE section 2: policy states and review dates, file limits, policy checks, public link, website list", async () => {
+  const cp = await load.import<typeof import("../src/lib/compliancePolicyState.ts")>("../src/lib/compliancePolicyState.ts");
+  const cc = await import("../src/lib/complianceCheck.ts");
+  const pol = { id: "p1", slug: "x", title: "X", area: "qa2", owner_user: null, owner_name: "O", review_months: 12, website_url: null, source_document_id: null, standards: [], retired_at: null, retired_reason: null, replaced_by: null, created_at: "" };
+  const ver = (n: number, state: string, approved_on: string | null = null) => ({ id: `v${n}`, policy_id: "p1", version_no: n, state, approved_on, file_path: null, file_name: null, file_mime: null, file_size: null, change_summary: null, sent_at: null, returned_note: null, approver_name: null, approved_at: null, created_at: "" }) as never;
+  assert.equal(cp.policyRow(pol, [ver(1, "draft")], "2027-01-14").state, "draft");
+  assert.equal(cp.policyRow(pol, [ver(1, "awaiting")], "2027-01-14").state, "awaiting");
+  assert.equal(cp.policyRow(pol, [ver(1, "current", "2026-03-01")], "2027-01-14").state, "current", "next review 1 Mar 2027 is 46 days away");
+  assert.equal(cp.policyRow(pol, [ver(1, "current", "2026-02-10")], "2027-01-14").state, "due", "within 30 days = due soon");
+  assert.equal(cp.policyRow(pol, [ver(1, "current", "2026-01-13")], "2027-01-14").state, "overdue");
+  assert.equal(cp.policyRow(pol, [ver(1, "current", "2024-02-29")], "2025-01-01").nextReview, "2025-02-28", "a review date never lands on a day the month does not have");
+  const both = cp.policyRow(pol, [ver(1, "superseded", "2025-01-01"), ver(2, "current", "2026-06-01"), ver(3, "draft")], "2027-01-14");
+  assert.equal(both.current?.version_no, 2); assert.equal(both.open?.version_no, 3); assert.equal(both.state, "current", "a review in progress keeps the current state");
+  assert.equal(cp.policyRow({ ...pol, retired_at: "2026-12-01" }, [ver(1, "current", "2020-01-01")], "2027-01-14").state, "retired");
+  assert.equal(cp.policyFileProblem({ type: "image/png", size: 10 }), "Choose a PDF or Word (.docx) file.");
+  assert.equal(cp.policyFileProblem({ type: "application/pdf", size: 10 * 1024 * 1024 + 1 }), "The file is larger than 10 MB.");
+  assert.equal(cp.policyFileProblem({ type: "application/pdf", size: 1000 }), null);
+  assert.equal(cp.STANDARDS.length, 18);
+  const sql = read("supabase/migrations/20261223190000_compliance_policies.sql");
+  for (const [k] of cp.STANDARDS) assert.match(sql, new RegExp(`'${k}'`), `${k} is allowed by the database`);
+  const base = { today: "2026-12-22", year: 2026, provider: { legalName: "X", abn: "1", rto: "1", cricos: "1" }, cricosCoursesMissing: [], peopleInControl: { active: 1, declaredThisYear: 1 }, agenciesExpired: 0, commissionBanVerified: true, prismsOverdue: 0, certificatesOverdue: 0, under18Coe: 0, avetmissProblems: 0, deleteSwitchOn: false, casesOverdue: { complaint: 0, appeal: 0, transfer_release: 0, intervention: 0, provider_notice: 0, data_breach: 0, privacy_request: 0, critical_incident: 0 }, qiSurveys: 1, ownPrivacyPolicy: true, policiesMissing: 0 } as unknown as Parameters<typeof cc.complianceItems>[0];
+  const st = (pr: unknown, id: string) => cc.complianceItems({ ...base, policyRegister: pr as never }).find((i) => i.id === id)?.state;
+  assert.equal(cc.complianceItems(base).some((i) => i.id === "policies-review"), false, "no policy check until the register is loaded");
+  assert.equal(st({ total: 3, current: 3, overdue: 1, dueSoon: 0, noCurrent: 0, linkProblems: 0 }, "policies-review"), "fix");
+  assert.equal(st({ total: 3, current: 2, overdue: 0, dueSoon: 0, noCurrent: 1, linkProblems: 0 }, "policies-review"), "watch");
+  assert.equal(st({ total: 3, current: 3, overdue: 0, dueSoon: 0, noCurrent: 0, linkProblems: 0 }, "policies-review"), "ok");
+  assert.equal(st({ total: 3, current: 3, overdue: 0, dueSoon: 0, noCurrent: 0, linkProblems: 2 }, "policy-links"), "fix");
+  assert.equal(st(null, "policy-links"), "watch");
+  const tab = read("src/pages/admin/compliance/PoliciesTab.tsx");
+  for (const s of ["Send for approval", "Return with note", "Approve", "Start review", "Retire", "Discard changes?", "Save as draft"]) assert.ok(tab.includes(s), s);
+  assert.doesNotMatch(tab, /window\.confirm|alert\(|[Rr]efresh|[Rr]eload/);
+  assert.match(read("src/pages/admin/compliance/CompliancePage.tsx"), /\{ id: "policies", label: "Policies" \}/, "the Policies tab is open");
+  assert.match(read("src/router/config.tsx"), /path: "\/policies\/:slug", element: <PolicyPublicPage/);
+  assert.match(read("src/components/feature/DocumentLibrary.tsx"), /compliance_policy_links/, "the website list links approved policies to their current version");
+  assert.match(sql, /compliance_policy_seed/); assert.doesNotMatch(sql, /delete from public\.compliance_polic/);
 });
 
 test("PRIVACY-REGISTERS + PRIVACY-POLICY + FORM-DESTINATION: privacy policy, breach / request registers, forms never go to an outside service", async () => {

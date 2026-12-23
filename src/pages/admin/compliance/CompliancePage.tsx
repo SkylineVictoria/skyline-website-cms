@@ -11,7 +11,7 @@ import Drawer from "@/components/ui/Drawer";
 import LoadingState from "@/components/ui/LoadingState";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { useDataChanged } from "@/lib/liveData";
-import { inSwitchView } from "@/lib/viewAs";
+import PoliciesTab, { type Access } from "./PoliciesTab";
 import { loadComplianceItems } from "@/lib/complianceLoad";
 import { STATE_ORDER, type CheckState } from "@/lib/complianceCheck";
 import { AREAS, STATE_TEXT, byArea, fixAddress, scoreOf, stateChanges, withArea, type AreaItem } from "@/lib/complianceAreas";
@@ -21,7 +21,7 @@ type Day = { day: string; ok_count: number; total: number; states: Record<string
 
 // rule-policy: technical compliance-module 2026-12-23 owner (COMPLIANCE-MODULE): the module's tabs and the step that brings each; no configurable value.
 const TABS: { id: string; label: string; step?: number }[] = [
-  { id: "overview", label: "Overview" }, { id: "pack", label: "Self-assurance pack", step: 4 }, { id: "policies", label: "Policies", step: 2 },
+  { id: "overview", label: "Overview" }, { id: "pack", label: "Self-assurance pack", step: 4 }, { id: "policies", label: "Policies" },
   { id: "calendar", label: "Calendar", step: 3 }, { id: "registers", label: "Registers", step: 5 }, { id: "validation", label: "Validation plan", step: 6 },
   { id: "auditor", label: "Auditor access", step: 7 }, { id: "more", label: "More", step: 8 },
 ];
@@ -45,6 +45,8 @@ export default function CompliancePage() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const saved = useRef("");
+  const [access, setAccess] = useState<Access | null>(null);
+  useEffect(() => { void supabase.rpc("compliance_access").then(({ data }) => setAccess((data as Access | null) ?? { read: false, edit: false, approve: false, ceo: false, switchView: false })); }, []);
 
   const load = useCallback(async () => {
     setBusy(true);
@@ -54,7 +56,9 @@ export default function CompliancePage() {
       const states = Object.fromEntries(list.map((i) => [i.id, i.state]));
       const key = JSON.stringify(states);
       // the day's score: saved when it differs from what this page saved last (the save itself announces a change)
-      if (key !== saved.current && !inSwitchView()) { saved.current = key; await supabase.rpc("compliance_score_save", { p_states: states }); }
+      const { data: acc } = await supabase.rpc("compliance_access");
+      const a = acc as Access | null;
+      if (key !== saved.current && a?.edit && !a.switchView) { saved.current = key; await supabase.rpc("compliance_score_save", { p_states: states }); }
       const since = new Date(Date.now() - 366 * 86400000).toISOString().slice(0, 10);
       const [d, r] = await Promise.all([
         supabase.from("compliance_daily_scores").select("day,ok_count,total,states").gte("day", since).order("day"),
@@ -81,6 +85,8 @@ export default function CompliancePage() {
   const fix = sorted.filter((i) => i.state === "fix"), watch = sorted.filter((i) => i.state === "watch");
   const areas = byArea(items ?? []);
 
+  // rule-policy: security compliance-module 2026-12-23 owner (COMPLIANCE-MODULE): only Admins, RTO Managers and the CEO open Compliance; no configurable value.
+  if (access && !access.read) return <div className="mx-auto max-w-xl p-6" data-testid="compliance-no-access"><h1 className="font-heading text-2xl font-bold text-foreground-950">Compliance</h1><p className="mt-2 text-sm text-foreground-700">Compliance is open to Admins, RTO Managers and the CEO. Ask an Admin if you need it.</p></div>;
   return (
     <div className="mx-auto min-w-0 max-w-[1300px] space-y-5 pb-12" data-testid="compliance-module">
       <header className="flex flex-wrap items-end justify-between gap-3">
@@ -109,7 +115,7 @@ export default function CompliancePage() {
       {error ? <div role="alert" className="flex flex-wrap items-center gap-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}
         <button type="button" onClick={() => void load()} className="rounded-md border border-red-300 bg-white px-3 py-1 font-semibold">Try again</button></div> : null}
 
-      {!items ? <LoadingState variant="panel" label="Checking compliance" /> : <>
+      {tab === "policies" ? (access ? <PoliciesTab access={access} open={open} onOpen={setOpen} onClose={close} /> : <LoadingState variant="panel" label="Loading policies" />) : !items ? <LoadingState variant="panel" label="Checking compliance" /> : <>
         {/* // rule-policy: technical compliance-module 2026-12-23 owner (COMPLIANCE-MODULE): screen display rule; no configurable value. */}
         <section className="grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-3" data-testid="compliance-tiles">
           <button type="button" onClick={() => setOpen("list:all")} className="rounded-xl border border-background-200 bg-white p-4 text-left hover:border-primary-300" data-testid="tile-overall">
@@ -189,7 +195,7 @@ export default function CompliancePage() {
         {busy ? <p className="text-xs text-foreground-500" aria-live="polite">Checking again…</p> : null}
       </>}
 
-      {open && items ? <OpenDrawer open={open} items={sorted} days={days} reviews={reviews} onOpen={setOpen} onClose={close} onSaved={load}
+      {tab === "overview" && open && items ? <OpenDrawer open={open} items={sorted} days={days} reviews={reviews} access={access} onOpen={setOpen} onClose={close} onSaved={load}
         onFix={(go) => navigate(fixAddress(go))} /> : null}
     </div>
   );
@@ -214,14 +220,14 @@ function ScoreHistory({ days }: { days: Day[] }) {
   );
 }
 
-function OpenDrawer({ open, items, days, reviews, onOpen, onClose, onSaved, onFix }: {
-  open: string; items: AreaItem[]; days: Day[]; reviews: Review[]; onOpen: (v: string) => void; onClose: () => void; onSaved: () => unknown; onFix: (go: string) => void;
+function OpenDrawer({ open, items, days, reviews, access, onOpen, onClose, onSaved, onFix }: {
+  open: string; items: AreaItem[]; days: Day[]; reviews: Review[]; access: Access | null; onOpen: (v: string) => void; onClose: () => void; onSaved: () => unknown; onFix: (go: string) => void;
 }) {
   const [kind, value] = open.split(":");
   if (kind === "check") {
     const item = items.find((i) => i.id === value);
     if (!item) return <Drawer title="Check" onClose={onClose} width="narrow" testId="check-drawer"><p className="text-sm text-foreground-700">This check is no longer listed.</p></Drawer>;
-    return <CheckDrawer item={item} days={days} reviews={reviews.filter((r) => r.check_id === item.id)} onClose={onClose} onSaved={onSaved} onFix={onFix} />;
+    return <CheckDrawer item={item} access={access} days={days} reviews={reviews.filter((r) => r.check_id === item.id)} onClose={onClose} onSaved={onSaved} onFix={onFix} />;
   }
   const area = AREAS.find((a) => a.id === value);
   const list = kind === "area" ? items.filter((i) => i.qa === value) : value === "fix" ? items.filter((i) => i.state === "fix") : value === "watch" ? items.filter((i) => i.state === "watch") : items;
@@ -244,15 +250,15 @@ function OpenDrawer({ open, items, days, reviews, onOpen, onClose, onSaved, onFi
   );
 }
 
-function CheckDrawer({ item, days, reviews, onClose, onSaved, onFix }: {
-  item: AreaItem; days: Day[]; reviews: Review[]; onClose: () => void; onSaved: () => unknown; onFix: (go: string) => void;
+function CheckDrawer({ item, access, days, reviews, onClose, onSaved, onFix }: {
+  item: AreaItem; access: Access | null; days: Day[]; reviews: Review[]; onClose: () => void; onSaved: () => unknown; onFix: (go: string) => void;
 }) {
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const area = AREAS.find((a) => a.id === item.qa);
   const changes = stateChanges(days, item.id);
-  const readOnly = inSwitchView();
+  const readOnly = !access?.edit || access.switchView;
   const save = async () => {
     setSaving(true); setError("");
     const { error: e } = await supabase.rpc("compliance_review_add", { p_check: item.id, p_note: note, p_state: item.state });
@@ -288,7 +294,7 @@ function CheckDrawer({ item, days, reviews, onClose, onSaved, onFix }: {
           <button type="button" onClick={() => void save()} disabled={readOnly || saving || note.trim().length < 3} data-testid="review-save"
             // rule-policy: technical compliance-module 2026-12-23 owner (COMPLIANCE-MODULE): screen display rule; no configurable value.
             className="mt-2 min-h-[44px] rounded-lg border border-background-300 bg-white px-4 font-semibold text-foreground-900 disabled:cursor-not-allowed disabled:text-foreground-400">{saving ? "Saving…" : "Mark reviewed"}</button>
-          {readOnly ? <p className="mt-1 text-xs text-foreground-500">Switch view is read-only.</p> : note.trim().length < 3 ? <p className="mt-1 text-xs text-foreground-500">Write a short note first.</p> : null}
+          {readOnly ? <p className="mt-1 text-xs text-foreground-500">{access?.switchView ? "Switch view is read-only." : "Only an Admin or RTO Manager marks a check reviewed."}</p> : note.trim().length < 3 ? <p className="mt-1 text-xs text-foreground-500">Write a short note first.</p> : null}
         </section>
         <section>
           <h3 className="font-semibold text-foreground-950">History</h3>

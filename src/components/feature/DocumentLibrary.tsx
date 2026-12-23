@@ -1,10 +1,12 @@
 import { formsPoliciesPage } from "@/data/pages";
 import { PRIVACY_PATH } from "@/data/privacyPolicy";
+import { useEffect, useState } from "react";
 import { usePublicSite } from "@/hooks/publicSiteContext";
+import { supabase } from "@/pages/admin/lib/supabase";
 
 type DocGroup = {
   title: string;
-  items: { label: string; href: string; external: boolean }[];
+  items: { label: string; href: string; external: boolean; id?: string }[];
 };
 
 /** Static fallback used only until the database responds or if it has no documents. */
@@ -26,9 +28,22 @@ function staticGroups(): DocGroup[] {
 
 export default function DocumentLibrary() {
   const { data, isLive } = usePublicSite();
+  // COMPLIANCE-MODULE section 2 (owner 2026-12-23): a website policy that has an approved version in Compliance › Policies opens its public
+  // link (/policies/<slug>: the current version, or "no longer in use" once retired). Until then the document's own link is kept.
+  // rule-policy: technical compliance-module 2026-12-23 owner (COMPLIANCE-MODULE): approved policies link to their current version; no configurable value.
+  const [policyLinks, setPolicyLinks] = useState<Record<string, string>>({});
+  useEffect(() => {
+    if (data.tenantSite) return;
+    let live = true;
+    void supabase.rpc("compliance_policy_links").then(({ data: rows }) => {
+      if (live && Array.isArray(rows)) setPolicyLinks(Object.fromEntries((rows as { documentId: string; slug: string }[]).map((r) => [r.documentId, `/policies/${r.slug}`])));
+    });
+    return () => { live = false; };
+  }, [data.tenantSite]);
   // Once the database is authoritative, use it verbatim (an intentionally empty
   // document list stays empty). Static links only fill the pre-load gap.
-  const listed: DocGroup[] = isLive ? data.documentGroups : staticGroups();
+  const listed: DocGroup[] = (isLive ? data.documentGroups : staticGroups())
+    .map((g) => ({ ...g, items: g.items.map((i) => (i.id && policyLinks[i.id] ? { ...i, href: policyLinks[i.id], external: false } : i)) }));
   // PRIVACY-POLICY: SLIT's own site always lists its privacy policy first.
   // rule-policy: technical privacy-policy 2026-12-22 owner (PRIVACY-POLICY): link to or display of the privacy policy; no configurable value.
   const privacy = { label: "Privacy Policy", href: PRIVACY_PATH, external: false };

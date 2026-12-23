@@ -37,6 +37,8 @@ export interface ComplianceFacts {
   currencyMonths?: number;
   // GOVERNANCE-REGISTERS (owner 2026-12-23): Outcome Standards 2025, Standards 4.3 and 4.4
   governance?: { risksOpen: number; risksOverdue: number; declarationsMissing: number; improvementsThisYear: number; improvementsOverdue: number } | null;
+  // COMPLIANCE-MODULE section 2 (owner 2026-12-23): the policy register (compliance_policy_facts); undefined = not loaded (no check shown)
+  policyRegister?: { total: number; current: number; overdue: number; dueSoon: number; noCurrent: number; linkProblems: number } | null;
 }
 
 const R = "/admin/lms/compliance-registers";
@@ -155,6 +157,26 @@ export function complianceItems(f: ComplianceFacts): ComplianceItem[] {
     { id: "policies", area: "Students", rule: "Refund, complaints, transfer, deferral and other policies can be read before enrolling", source: "National Code Std 2, 3, 7, 9 and 10; Outcome Standards 2025",
       state: f.policiesMissing === null ? "watch" : f.policiesMissing ? "fix" : "ok", detail: f.policiesMissing === null ? "Could not be checked" : f.policiesMissing ? `${plural(f.policiesMissing, "policy", "policies")} on the website open an "under maintenance" page: upload the real documents` : "Every published policy has a document", go: "/admin/documents", goLabel: "Documents" },
   ];
+  if (f.policyRegister !== undefined) {
+    const pr = f.policyRegister;
+    const P = "/admin/compliance?tab=policies";
+    items.push(
+      // rule-policy: regulatory compliance-module 2026-12-23 owner (COMPLIANCE-MODULE): policies are approved and reviewed on time; source https://www.legislation.gov.au/F2025L00354/asmade/text; no configurable value.
+      { id: "policies-review", area: "Governance", rule: "Every policy is approved and reviewed by its review date", source: "Outcome Standards 2025 (Quality Area 4); National Code 2018",
+        state: pr === null ? "watch" : pr.overdue ? "fix" : pr.noCurrent || pr.dueSoon ? "watch" : "ok",
+        // rule-policy: technical compliance-module 2026-12-23 owner (COMPLIANCE-MODULE): fixed value or display; no configurable value.
+        detail: pr === null ? "Could not be checked" : pr.overdue ? `${plural(pr.overdue, "policy", "policies")} past the review date`
+          // rule-policy: technical compliance-module 2026-12-23 owner (COMPLIANCE-MODULE): fixed value or display; no configurable value.
+          : pr.noCurrent ? `${plural(pr.noCurrent, "policy", "policies")} not approved yet${pr.dueSoon ? `; ${pr.dueSoon} due for review within 30 days` : ""}`
+          // rule-policy: technical compliance-module 2026-12-23 owner (COMPLIANCE-MODULE): fixed value or display; no configurable value.
+          : pr.dueSoon ? `${plural(pr.dueSoon, "policy", "policies")} due for review within 30 days` : `All ${pr.current} policies current`, go: P, goLabel: "Policies" },
+      // rule-policy: regulatory compliance-module 2026-12-23 owner (COMPLIANCE-MODULE): the website's policy links open the policy in use; source https://www.legislation.gov.au/F2017L01182/latest/text; no configurable value.
+      { id: "policy-links", area: "Students", rule: "Every policy link on the website opens the policy that is in use", source: "National Code 2018 Std 2; ESOS Act 2000",
+        state: pr === null ? "watch" : pr.linkProblems ? "fix" : "ok",
+        // rule-policy: technical compliance-module 2026-12-23 owner (COMPLIANCE-MODULE): fixed value or display; no configurable value.
+        detail: pr === null ? "Could not be checked" : pr.linkProblems ? `${plural(pr.linkProblems, "website link")} open a missing file or a retired policy` : "Every website policy link works", go: P, goLabel: "Policies" },
+    );
+  }
   return items;
 }
 

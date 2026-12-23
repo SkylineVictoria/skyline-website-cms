@@ -7,7 +7,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- denial, the CEO's cross-agency reassignment (RTO Manager then CEO) and the client clarifications of 10 Dec (Q2 recovery authority,
 -- Q3 cycles and invoice terms, Q4 AUD, Q10 Standard 4 previous-study rule with its own UAT cases). Fixtures only; rolled back.
 -- Run: node scripts/lab/staff-lab.mjs sql
-select plan(453);
+select plan(513);
 
 create temp table t(k text primary key, v text);
 grant all on t to public;
@@ -1526,5 +1526,122 @@ select pg_temp.as_user('a8a00000-0000-0000-0000-000000000099');
 select throws_ok($$select public.compliance_review_add('usi', 'Looked at it')$$, '42501', null, 'COMPLIANCE-MODULE a signed-in person with no staff role (a student) is refused');
 select pg_temp.as_postgres();
 select ok(not has_function_privilege('anon', 'public.compliance_review_add(text, text, text)', 'execute') and not has_function_privilege('anon', 'public.compliance_score_save(jsonb)', 'execute'), 'COMPLIANCE-MODULE a signed-out caller is refused');
+-- COMPLIANCE-MODULE access (owner 2026-12-23 "yes follow spec"): Admin and RTO Manager edit, the CEO reads (and approves policies).
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000002');
+select is(public.compliance_access() - 'switchView', '{"read": true, "edit": true, "ceo": false, "approve": false}'::jsonb, 'COMPLIANCE-MODULE an RTO Manager who is not an Admin uses Compliance');
+select is(public.compliance_review_add('usi', 'Checked by the RTO Manager') ->> 'by', 'ACM Rto', 'COMPLIANCE-MODULE an RTO Manager marks a check reviewed');
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000003');
+select is(public.compliance_access() - 'switchView', '{"read": true, "edit": false, "ceo": true, "approve": true}'::jsonb, 'COMPLIANCE-MODULE the CEO reads Compliance and approves policies');
+select ok((select count(*) from public.compliance_check_reviews) >= 2, 'COMPLIANCE-MODULE the CEO reads the reviews');
+select throws_ok($$select public.compliance_review_add('usi', 'Looked at it')$$, '42501', null, 'COMPLIANCE-MODULE the CEO cannot mark a check reviewed');
+select throws_ok($$select public.compliance_score_save('{"usi":"ok"}'::jsonb)$$, '42501', null, 'COMPLIANCE-MODULE the CEO does not save the score');
+
+-- COMPLIANCE-MODULE section 2: Policies
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000001');
+select pg_temp.put('pol1', public.compliance_policy_save('{"title": "ZZ Complaints and Appeals Policy", "area": "qa2", "ownerName": "ZZ Owner", "reviewMonths": 12, "standards": ["qa2", "nc10"]}')::text);
+select is((select slug from public.compliance_policies where id = pg_temp.s('pol1')::uuid), 'zz-complaints-and-appeals-policy', 'POLICIES a new policy gets its web address from the title');
+select pg_temp.put('pv1', (select id::text from public.compliance_policy_versions where policy_id = pg_temp.s('pol1')::uuid));
+select is((select state from public.compliance_policy_versions where id = pg_temp.s('pv1')::uuid), 'draft', 'POLICIES a new policy is saved as a Draft');
+select throws_ok($$select public.compliance_policy_save('{"title": "ZZ", "standards": ["made-up"]}')$$, '22023', null, 'POLICIES a short title is refused');
+select throws_ok($$select public.compliance_policy_save('{"title": "ZZ Made up standard", "standards": ["iso9001"]}')$$, '23514', null, 'POLICIES only standards from the list are accepted');
+select throws_ok(format($$select public.compliance_policy_send(%L)$$, pg_temp.s('pv1')), '22023', 'Add the policy file first.', 'POLICIES a draft without its file cannot be sent');
+select pg_temp.as_postgres();
+insert into storage.objects(bucket_id, name, metadata) values ('compliance-policies', pg_temp.s('pol1') || '/' || pg_temp.s('pv1') || '/v1.pdf', '{"mimetype":"application/pdf","size":1200}');
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000001');
+select throws_ok(format($$select public.compliance_policy_draft_set(%L, %L, 'x')$$, pg_temp.s('pv1'), gen_random_uuid() || '/' || pg_temp.s('pv1') || '/v1.pdf'), '22023', 'That file belongs to another policy.', 'POLICIES a file from another policy is refused');
+select lives_ok(format($$select public.compliance_policy_draft_set(%L, %L, 'First version')$$, pg_temp.s('pv1'), pg_temp.s('pol1') || '/' || pg_temp.s('pv1') || '/v1.pdf'), 'POLICIES the draft gets its file and summary');
+select is((select file_mime || ' ' || file_size from public.compliance_policy_versions where id = pg_temp.s('pv1')::uuid), 'application/pdf 1200', 'POLICIES the file type and size come from the stored file');
+select lives_ok(format($$select public.compliance_policy_send(%L)$$, pg_temp.s('pv1')), 'POLICIES the draft is sent for approval');
+select throws_ok(format($$select public.compliance_policy_draft_set(%L, null, 'changed')$$, pg_temp.s('pv1')), '22023', 'Only a draft can be changed.', 'POLICIES a policy awaiting approval cannot be changed');
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000002');
+select throws_ok(format($$select public.compliance_policy_approve(%L, %L)$$, pg_temp.s('pv1'), repeat('A', 200)), '42501', null, 'POLICIES an RTO Manager who is not an Admin cannot approve');
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000003');
+select throws_ok(format($$select public.compliance_policy_return(%L, 'no')$$, pg_temp.s('pv1')), '22023', 'Write what needs to change.', 'POLICIES returning needs a note');
+select lives_ok(format($$select public.compliance_policy_return(%L, 'Add the appeal timeframe')$$, pg_temp.s('pv1')), 'POLICIES the CEO returns it with a note');
+select is((select state || ':' || returned_note from public.compliance_policy_versions where id = pg_temp.s('pv1')::uuid), 'draft:Add the appeal timeframe', 'POLICIES a returned policy is a Draft again, with the note');
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000001');
+select lives_ok(format($$select public.compliance_policy_send(%L)$$, pg_temp.s('pv1')), 'POLICIES sent again');
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000003');
+select throws_ok(format($$select public.compliance_policy_approve(%L)$$, pg_temp.s('pv1')), '22023', 'Sign to approve: draw your signature or save one in My signature.', 'POLICIES approving needs a signature');
+select is(public.compliance_policy_approve(pg_temp.s('pv1')::uuid, repeat('A', 200)) ->> 'superseded', null, 'POLICIES the CEO approves with a signature');
+select is((select state || ':' || approver_name || ':' || approved_on from public.compliance_policy_versions where id = pg_temp.s('pv1')::uuid), 'current:ACM Ceo:' || (now() at time zone 'Australia/Melbourne')::date, 'POLICIES the approved version is current, with who and when');
+select throws_ok(format($$select public.compliance_policy_start_review(%L)$$, pg_temp.s('pol1')), '42501', null, 'POLICIES the CEO cannot start a review');
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000002');
+select pg_temp.put('pv2', public.compliance_policy_start_review(pg_temp.s('pol1')::uuid)::text);
+select is((select version_no || ':' || state from public.compliance_policy_versions where id = pg_temp.s('pv2')::uuid), '2:draft', 'POLICIES Start review makes version 2 as a draft');
+select throws_ok(format($$select public.compliance_policy_start_review(%L)$$, pg_temp.s('pol1')), '22023', 'This policy already has a draft.', 'POLICIES one open draft at a time');
+select pg_temp.as_postgres();
+insert into storage.objects(bucket_id, name, metadata) values ('compliance-policies', pg_temp.s('pol1') || '/' || pg_temp.s('pv2') || '/v2.pdf', '{"mimetype":"application/pdf","size":1300}');
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000002');
+select lives_ok(format($$select public.compliance_policy_draft_set(%L, %L, 'Appeal timeframe added'); select public.compliance_policy_send(%L)$$, pg_temp.s('pv2'), pg_temp.s('pol1') || '/' || pg_temp.s('pv2') || '/v2.pdf', pg_temp.s('pv2')), 'POLICIES the RTO Manager sends version 2');
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000001');
+select is(public.compliance_policy_approve(pg_temp.s('pv2')::uuid, repeat('B', 200)) ->> 'superseded', pg_temp.s('pv1'), 'POLICIES approving version 2 supersedes version 1');
+select is((select string_agg(version_no || ':' || state, ',' order by version_no) from public.compliance_policy_versions where policy_id = pg_temp.s('pol1')::uuid), '1:superseded,2:current', 'POLICIES the old version is kept as superseded');
+select is(public.compliance_policy_public('zz-complaints-and-appeals-policy') ->> 'state', 'none', 'POLICIES the public link waits until the approved file is on the website');
+select ok(pg_temp.s('pol1') = any(public.compliance_policy_unpublished()), 'POLICIES Compliance staff see that the website copy is missing');
+reset role; insert into storage.objects(bucket_id, name) values ('compliance-policies-public', pg_temp.s('pol1') || '/' || pg_temp.s('pv2') || '/v2.pdf');
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000001');
+select is(public.compliance_policy_public('zz-complaints-and-appeals-policy') ->> 'path', pg_temp.s('pol1') || '/' || pg_temp.s('pv2') || '/v2.pdf', 'POLICIES the public link serves the current version');
+select is((public.compliance_policy_facts() ->> 'overdue')::int, 0, 'POLICIES a policy approved today is not overdue');
+select pg_temp.as_postgres();
+set local session_replication_role = replica;
+update public.compliance_policy_versions set approved_on = (now() at time zone 'Australia/Melbourne')::date - interval '12 months' - interval '1 day' where id = pg_temp.s('pv2')::uuid;
+set local session_replication_role = origin;
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000001');
+select is((public.compliance_policy_facts() ->> 'overdue')::int, 1, 'POLICIES a policy past its review period is overdue');
+select pg_temp.as_postgres();
+set local session_replication_role = replica;
+update public.compliance_policy_versions set approved_on = (now() at time zone 'Australia/Melbourne')::date - interval '12 months' + interval '10 days' where id = pg_temp.s('pv2')::uuid;
+set local session_replication_role = origin;
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000001');
+select is((public.compliance_policy_facts() ->> 'dueSoon')::int, 1, 'POLICIES a review within 30 days is due soon');
+-- retire, replacement, public link
+select pg_temp.put('pol2', public.compliance_policy_save('{"title": "ZZ Old Appeals Policy", "area": "qa2", "ownerName": "ZZ Owner"}')::text);
+select throws_ok(format($$select public.compliance_policy_retire(%L, 'x')$$, pg_temp.s('pol2')), '22023', 'Write why the policy is retired.', 'POLICIES retiring needs a reason');
+select lives_ok(format($$select public.compliance_policy_retire(%L, 'Merged into the complaints policy', %L)$$, pg_temp.s('pol2'), pg_temp.s('pol1')), 'POLICIES a policy is retired with its replacement');
+select is(public.compliance_policy_public('zz-old-appeals-policy') - 'title', '{"found": true, "state": "retired", "replacement": {"slug": "zz-complaints-and-appeals-policy", "title": "ZZ Complaints and Appeals Policy"}}'::jsonb, 'POLICIES a retired policy says it is no longer in use, with the replacement');
+select throws_ok(format($$select public.compliance_policy_save(%L::jsonb)$$, jsonb_build_object('id', pg_temp.s('pol2'), 'title', 'ZZ Old Appeals Policy')), '22023', 'A retired policy cannot be changed.', 'POLICIES a retired policy cannot be changed');
+select throws_ok($$delete from public.compliance_policies$$, '42501', null, 'POLICIES a policy cannot be deleted');
+select throws_ok($$update public.compliance_policy_versions set state = 'current'$$, '42501', null, 'POLICIES versions change only through the steps');
+select ok((select count(*) from public.compliance_policy_events where policy_id = pg_temp.s('pol1')::uuid and action in ('created', 'file', 'sent', 'returned', 'approved', 'superseded', 'review_started')) >= 9, 'POLICIES every step is in the history');
+select pg_temp.as_postgres();
+select throws_ok($$delete from public.compliance_policy_events$$, '42501', null, 'POLICIES the history cannot be deleted');
+select throws_ok($$update public.compliance_policy_events set note = 'x'$$, '42501', null, 'POLICIES the history cannot be changed');
+-- seed from the website list and the link check
+insert into public.cms_documents(id, name, category, url, status) values ('zz-doc-pol-1', 'ZZ Refund Policy', 'Policies', '/docs/zz-refund.pdf', 'Published'), ('zz-doc-form-1', 'ZZ Form', 'Forms', '/docs/zz-form.pdf', 'Published');
+select is(skyline_private.compliance_policy_seed(), 1, 'POLICIES the seed adds a draft for each policy the website lists, not forms');
+select is(skyline_private.compliance_policy_seed(), 0, 'POLICIES the seed never adds the same policy twice');
+select is((select title || ' ' || website_url || ' ' || (select state from public.compliance_policy_versions v where v.policy_id = p.id) || ' ' || (select count(*) from public.compliance_policy_versions v where v.policy_id = p.id and v.file_path is not null) from public.compliance_policies p where source_document_id = 'zz-doc-pol-1'), 'ZZ Refund Policy /docs/zz-refund.pdf draft 0', 'POLICIES a seeded policy has its title and address only, no content');
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000001');
+select pg_temp.put('links0', public.compliance_policy_facts() ->> 'linkProblems');
+select pg_temp.as_postgres();
+update public.cms_documents set status = 'Draft' where id = 'zz-doc-pol-1';
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000001');
+select is((public.compliance_policy_facts() ->> 'linkProblems')::int - pg_temp.s('links0')::int, 1, 'POLICIES a website policy link to a missing file is found');
+-- who
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000005');
+select throws_ok($$select public.compliance_policy_save('{"title": "ZZ Editor Policy"}')$$, '42501', null, 'POLICIES a CMS editor cannot add a policy');
+select is((select count(*)::int from public.compliance_policies) + (select count(*)::int from public.compliance_policy_versions), 0, 'POLICIES a CMS editor reads no policies');
+select throws_ok($$select public.compliance_policy_facts()$$, '42501', null, 'POLICIES a CMS editor sees no policy facts');
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000011');
+select is((select count(*)::int from public.compliance_policies), 0, 'POLICIES an agent reads no policies');
+select throws_ok($$select public.compliance_policy_save('{"title": "ZZ Agent Policy"}')$$, '42501', null, 'POLICIES an agent cannot add a policy');
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000099');
+select is((select count(*)::int from public.compliance_policies), 0, 'POLICIES a signed-in person with no staff role reads no policies');
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000003');
+select ok((select count(*) from public.compliance_policies) >= 2, 'POLICIES the CEO reads the policies');
+select throws_ok($$select public.compliance_policy_save('{"title": "ZZ CEO Policy"}')$$, '42501', null, 'POLICIES the CEO cannot add a policy');
+-- Switch view: an admin viewing as the RTO Manager cannot change anything
+select pg_temp.as_postgres();
+insert into public.admin_view_events(admin_auth_user, admin_name, kind, target_auth_user, target_name, target_type)
+values ('a8a00000-0000-0000-0000-000000000001', 'ACM Admin', 'staff', 'a8a00000-0000-0000-0000-000000000002', 'ACM Rto', 'staff');
+insert into auth.sessions(id, user_id, created_at, updated_at) values ('5e550000-0000-4000-8000-0000000000a2', 'a8a00000-0000-0000-0000-000000000002', now(), now());
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub": "a8a00000-0000-0000-0000-000000000002", "role": "authenticated", "aal": "aal1", "session_id": "5e550000-0000-4000-8000-0000000000a2"}', true);
+select set_config('request.jwt.claim.sub', 'a8a00000-0000-0000-0000-000000000002', true);
+select is(public.compliance_access() ->> 'switchView', 'true', 'COMPLIANCE-MODULE Switch view is seen');
+select throws_ok($$select public.compliance_policy_save('{"title": "ZZ Switch Policy"}')$$, '42501', 'Switch view is read-only here.', 'POLICIES Switch view cannot change policies');
+select throws_ok($$select public.compliance_review_add('usi', 'Looked at it')$$, '42501', 'Switch view is read-only here.', 'COMPLIANCE-MODULE Switch view cannot mark a check reviewed');
+select pg_temp.as_postgres();
 select * from finish();
 rollback;

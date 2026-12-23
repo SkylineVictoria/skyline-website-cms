@@ -38,6 +38,8 @@ const MAP: Record<string, [AreaId, string]> = {
   "suspend-cancel": ["cricos", "RTO Manager"], refunds: ["cricos", "Finance"], "contact-details": ["cricos", "Student Support"],
   "emergency-contact": ["cricos", "Student Support"], oshc: ["cricos", "Admissions"], "critical-incidents": ["cricos", "Student Support"],
   "contact-officer": ["cricos", "CEO"],
+  // rule-policy: technical compliance-module 2026-12-23 owner (COMPLIANCE-MODULE): fixed value or display; no configurable value.
+  "policies-review": ["qa4", "RTO Manager"], "policy-links": ["req", "RTO Manager"],
 };
 
 export interface AreaItem extends ComplianceItem { qa: AreaId; owner: string }

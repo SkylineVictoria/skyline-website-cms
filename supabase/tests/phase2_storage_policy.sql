@@ -4,7 +4,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- Policy-only test: native Storage's API sets this transaction-local context.
 -- RLS remains enabled; real byte/API deletion is covered by native-auth-storage.
 set local storage.allow_delete_query = 'true';
-select plan(386);
+select plan(405);
 -- UPLOAD-PATHS fixture: an Admin and a unit, for the unit-content bucket (files go only through unit-content-upload).
 insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values
  ('35000000-0000-0000-0000-000000000009', 'storage.admin@example.test', now(), '{}', 'authenticated', 'authenticated');
@@ -1017,6 +1017,56 @@ set local request.jwt.claim.sub = '35000000-0000-0000-0000-000000000009';
 select is((select count(*)::int from public.career_profiles), 0, 'CAREER-BUILDER: staff read none of it (private until shared)');
 reset role; set local role anon;
 select throws_ok($$ select public.career_profile_mine() $$, '42501', null, 'CAREER-BUILDER: the public has no access');
+-- COMPLIANCE-MODULE section 2: policy files (bucket compliance-policies)
+reset role; select set_config('request.jwt.claims', '', true);
+set local role authenticated;
+set local request.jwt.claim.sub = '35000000-0000-0000-0000-000000000009';
+create temp table zz_pol on commit drop as select public.compliance_policy_save('{"title": "ZZ Storage Policy", "area": "qa2", "ownerName": "ZZ Owner"}') as pid;
+grant select on zz_pol to authenticated, anon;
+create temp table zz_polv on commit drop as select id as vid, policy_id as pid from public.compliance_policy_versions where policy_id = (select pid from zz_pol);
+grant select on zz_polv to authenticated, anon;
+select lives_ok($$ insert into storage.objects(bucket_id, name, metadata) select 'compliance-policies', pid || '/' || vid || '/p.pdf', '{"mimetype":"application/pdf","size":900}' from zz_polv $$, 'POLICIES: an admin adds a file to a draft');
+select throws_ok($$ insert into storage.objects(bucket_id, name) select 'compliance-policies', pid || '/' || gen_random_uuid() || '/p.pdf' from zz_polv $$, '42501', null, 'POLICIES: a file goes only into a draft''s own folder');
+select lives_ok($$ select public.compliance_policy_draft_set((select vid from zz_polv), (select pid || '/' || vid || '/p.pdf' from zz_polv), 'First') $$, 'POLICIES: the draft takes the file');
+select is((select count(*)::int from storage.objects where bucket_id = 'compliance-policies' and name like (select pid::text from zz_pol) || '/%'), 1, 'POLICIES: Compliance staff read the draft file');
+update storage.objects set name = name || 'x' where bucket_id = 'compliance-policies';
+select is((select count(*)::int from storage.objects where bucket_id = 'compliance-policies' and name like (select pid::text from zz_pol) || '/%x'), 0, 'POLICIES: nobody renames or replaces a policy file');
+reset role;
+set local role authenticated;
+set local request.jwt.claim.sub = '35000000-0000-0000-0000-0000000000d1';
+select is((select count(*)::int from storage.objects where bucket_id = 'compliance-policies' and name like (select pid::text from zz_pol) || '/%'), 0, 'POLICIES: a student reads no draft policy file');
+select throws_ok($$ insert into storage.objects(bucket_id, name) select 'compliance-policies', pid || '/' || vid || '/s.pdf' from zz_polv $$, '42501', null, 'POLICIES: a student cannot add a policy file');
+reset role;
+set local role authenticated;
+set local request.jwt.claim.sub = '35000000-0000-0000-0000-0000000000d2';
+select is((select count(*)::int from storage.objects where bucket_id = 'compliance-policies' and name like (select pid::text from zz_pol) || '/%'), 0, 'POLICIES: other staff read no draft policy file');
+select throws_ok($$ insert into storage.objects(bucket_id, name) select 'compliance-policies', pid || '/' || vid || '/t.pdf' from zz_polv $$, '42501', null, 'POLICIES: other staff cannot add a policy file');
+reset role;
+set local role authenticated;
+set local request.jwt.claim.sub = '35000000-0000-0000-0000-0000000000c1';
+select is((select count(*)::int from storage.objects where bucket_id = 'compliance-policies' and name like (select pid::text from zz_pol) || '/%'), 0, 'POLICIES: an agent reads no draft policy file');
+reset role; set local role anon;
+reset role;
+set local role authenticated;
+set local request.jwt.claim.sub = '35000000-0000-0000-0000-000000000009';
+select throws_ok($$ insert into storage.objects(bucket_id, name) select 'compliance-policies-public', pid || '/' || vid || '/p.pdf' from zz_polv $$, '42501', null, 'POLICIES: a draft never goes on the website');
+select lives_ok($$ select public.compliance_policy_send((select vid from zz_polv)); select public.compliance_policy_approve((select vid from zz_polv), repeat('A', 200)) $$, 'POLICIES: the admin sends and approves it');
+reset role; set local role anon;
+select is(public.compliance_policy_public('zz-storage-policy')->>'state', 'none', 'POLICIES: the public link waits for the website copy');
+reset role;
+set local role authenticated;
+set local request.jwt.claim.sub = '35000000-0000-0000-0000-0000000000d1';
+select throws_ok($$ insert into storage.objects(bucket_id, name) select 'compliance-policies-public', pid || '/' || vid || '/p.pdf' from zz_polv $$, '42501', null, 'POLICIES: a student cannot put a file on the website');
+reset role;
+set local role authenticated;
+set local request.jwt.claim.sub = '35000000-0000-0000-0000-000000000009';
+select throws_ok($$ insert into storage.objects(bucket_id, name) select 'compliance-policies-public', pid || '/' || vid || '/other.pdf' from zz_polv $$, '42501', null, 'POLICIES: only the current version''s own file goes on the website');
+select lives_ok($$ insert into storage.objects(bucket_id, name, metadata) select 'compliance-policies-public', pid || '/' || vid || '/p.pdf', '{"mimetype":"application/pdf","size":900}' from zz_polv $$, 'POLICIES: the approver puts the current version on the website');
+select ok(not ((select pid::text from zz_pol) = any(public.compliance_policy_unpublished())), 'POLICIES: once copied, the policy no longer waits for its website copy');
+reset role; set local role anon;
+select is(public.compliance_policy_public('zz-storage-policy')->>'state', 'current', 'POLICIES: the public link finds the current version');
+select throws_ok($$ select public.compliance_policy_save('{"title": "ZZ Anon"}') $$, '42501', null, 'POLICIES: the public cannot add a policy');
+reset role;
 -- Switch view
 reset role;
 insert into public.admin_view_events(admin_auth_user, admin_name, kind, target_auth_user, target_name, target_type)

@@ -126,6 +126,7 @@ import CertificatePage from "@/pages/CertificatePage";
 import VerifyCertificatePage from "@/pages/VerifyCertificatePage";
 import DigitalIdCheckPage from "@/pages/DigitalIdCheckPage";
 import BusinessCardPage from "@/pages/BusinessCardPage";
+import PolicyPublicPage from "@/pages/PolicyPublicPage";
 import MyIdPage from "@/pages/agency/my-id/page";
 import StaffDigitalIdPage from "@/pages/staff/StaffDigitalIdPage";
 import CompliancePage from "@/pages/admin/compliance/CompliancePage";
@@ -249,6 +250,8 @@ const routes: RouteObject[] = [
   { path: "/check-id/:code", element: <DigitalIdCheckPage /> },
   // BUSINESS-CARD (owner 2026-12-23): the public business card a QR or shared link opens (no sign-in).
   { path: "/card/:slug", element: <BusinessCardPage /> },
+  // rule-policy: technical compliance-module 2026-12-23 owner (COMPLIANCE-MODULE): screen wording or display; no configurable value.
+  { path: "/policies/:slug", element: <PolicyPublicPage /> }, // COMPLIANCE-MODULE: the current version of a policy
   // STUDENT-LETTERS (owner 2026-12-23): the page a letter's QR opens (no sign-in).
   { path: "/check-letter/:code", element: <LetterCheckPage /> },
   // CERT-SHARE: the documents behind a student's private link (no account; the token is after the #).
@@ -437,7 +440,8 @@ const routes: RouteObject[] = [
           { path: "users", element: <RequireAdmin><UsersPage /></RequireAdmin> },
           { path: "backups", element: <RequireAdmin><BackupsPage /></RequireAdmin> }, // SHAREPOINT-BACKUP
           { path: "id-cards", element: <RequireAdmin><DigitalIdsPage /></RequireAdmin> }, // DIGITAL-ID
-          { path: "compliance", element: <RequireAdmin><CompliancePage /></RequireAdmin> }, // COMPLIANCE-MODULE
+          // rule-policy: technical compliance-module 2026-12-23 owner (COMPLIANCE-MODULE): screen wording or display; no configurable value.
+          { path: "compliance", element: <RequireStaff><CompliancePage /></RequireStaff> }, // COMPLIANCE-MODULE: the database decides (Admin, RTO Manager, CEO)
           // rule-policy: technical student-letters 2026-12-23 owner (STUDENT-LETTERS): letter request steps, words and display; no configurable value.
           { path: "letter-requests", element: <RequireStaff><LetterRequestsPage /></RequireStaff> }, // STUDENT-LETTERS
           { path: "business-rules", element: <RequireAdmin><BusinessRulesPage /></RequireAdmin> },

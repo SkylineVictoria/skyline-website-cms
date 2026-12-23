@@ -105,13 +105,14 @@ export async function loadComplianceItems(): Promise<ComplianceItem[]> {
         improvementsOverdue: g.filter((x) => x.kind === "improvement" && x.status === "open" && x.due_on && String(x.due_on) < today).length,
       };
     } catch { governance = null; }
-    const [{ data: open }, qiSurveys, ownPolicy, missingPolicies] = await Promise.all([
+    const [{ data: open }, qiSurveys, ownPolicy, missingPolicies, policyFacts] = await Promise.all([
       supabase.from("compliance_cases").select("kind,due_on").eq("status", "open").lt("due_on", today),
       count(supabase.from("qi_survey_invites").select("id", { count: "exact", head: true }).eq("report_year", year)),
       // rule-policy: technical privacy-policy 2026-12-22 owner (PRIVACY-POLICY): the published policy page and the placeholder policy links; no configurable value.
       supabase.from("cms_pages").select("id", { count: "exact", head: true }).eq("slug", "/privacy-policy").eq("status", "Published"),
       // rule-policy: technical privacy-policy 2026-12-22 owner (PRIVACY-POLICY): published documents that open the placeholder page; no configurable value.
       supabase.from("cms_documents").select("id", { count: "exact", head: true }).eq("status", "Published").ilike("url", "%under-maintenance%"),
+      supabase.rpc("compliance_policy_facts"),
     ]);
     const casesOverdue = { complaint: 0, appeal: 0, transfer_release: 0, intervention: 0, provider_notice: 0, data_breach: 0, privacy_request: 0, critical_incident: 0 };
     for (const r of (open ?? []) as Row[]) { const k = String(r.kind) as keyof typeof casesOverdue; if (k in casesOverdue) casesOverdue[k] += 1; }
@@ -131,5 +132,6 @@ export async function loadComplianceItems(): Promise<ComplianceItem[]> {
       contactMissing, oshcShort, emergencyMissing, contactOfficer, validationOverdue, trainersNotCurrent, currencyMonths, governance,
       // rule-policy: technical privacy-policy 2026-12-22 owner (PRIVACY-POLICY): link to or display of the privacy policy; no configurable value.
       ownPrivacyPolicy: ownPolicy.error ? null : (ownPolicy.count ?? 0) > 0, policiesMissing: missingPolicies.error ? null : missingPolicies.count ?? 0,
+      policyRegister: policyFacts.error ? null : (policyFacts.data as ComplianceFacts["policyRegister"]),
     }).sort((a, b) => STATE_ORDER[a.state] - STATE_ORDER[b.state]);
 }

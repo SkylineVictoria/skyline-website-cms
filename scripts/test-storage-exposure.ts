@@ -19,6 +19,7 @@ const PUBLIC_BUCKETS: Record<string, string> = {
   "cms-media": "website images (logos, flags, photos); checked 2026-12-22: no signatures or personal documents",
   "template-assets": "letter and template images; checked 2026-12-22: the 4 files are the Skyline logo, no signature",
   "tenant-public-media": "tenant website images (empty on 2026-12-22)",
+  "compliance-policies-public": "COMPLIANCE-MODULE (2026-12-23): copies of approved, current SLIT policies shown on the public website; only a current version's own file can be placed there (storage rule), never student files",
 };
 
 /**

@@ -4,7 +4,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- Policy-only test: native Storage's API sets this transaction-local context.
 -- RLS remains enabled; real byte/API deletion is covered by native-auth-storage.
 set local storage.allow_delete_query = 'true';
-select plan(452);
+select plan(463);
 -- UPLOAD-PATHS fixture: an Admin and a unit, for the unit-content bucket (files go only through unit-content-upload).
 insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values
  ('35000000-0000-0000-0000-000000000009', 'storage.admin@example.test', now(), '{}', 'authenticated', 'authenticated');
@@ -1164,6 +1164,29 @@ select is(jsonb_array_length(public.portal_qualifications('4a000000-0000-0000-00
 select is(pg_temp.mc_try($$select public.qualification_document_get('7daa0000-0000-0000-0000-0000000000e1')$$), 'ok', 'MC-2 admin: opens any course file');
 select is(public.application_cc_default('4a000000-0000-0000-0000-0000000000e1') ->> 'agentEmail', 'mc.agentb@example.test', 'MC-2 email: the copy about the moved course goes to its agent (agency B)');
 
+-- MULTI-COURSE MC-6 (20261223300000): an agency uploads files on its own course; only that agency, SLIT staff and the student open them
+select pg_temp.mc_as('3a000000-0000-0000-0000-0000000000b2');
+select is(pg_temp.mc_try($$select public.qualification_agency_document_add('79aa0000-0000-0000-0000-0000000000e2', 'ZZ B offer letter', 'zz.pdf', 'application/pdf', encode('%PDF-1.4 zz'::bytea, 'base64'))$$), 'ok', 'MC-6 agency B: uploads a file on its own course');
+select is(pg_temp.mc_try($$select public.qualification_agency_document_add('79aa0000-0000-0000-0000-0000000000e1', 'ZZ B on A', 'zz.pdf', 'application/pdf', encode('%PDF-1.4 zz'::bytea, 'base64'))$$), 'refused 42501', 'MC-6 agency B: cannot upload on agency A''s course');
+select pg_temp.mc_as('35000000-0000-0000-0000-000000000001');
+select is(pg_temp.mc_try($$select public.qualification_agency_document_add('79aa0000-0000-0000-0000-0000000000e1', 'ZZ A visa copy', 'zz.pdf', 'application/pdf', encode('%PDF-1.4 zz'::bytea, 'base64'))$$), 'ok', 'MC-6 agency A: uploads a file on its own course');
+select is(pg_temp.mc_try($$select public.qualification_agency_document_add('79aa0000-0000-0000-0000-0000000000e2', 'ZZ A on B', 'zz.pdf', 'application/pdf', encode('%PDF-1.4 zz'::bytea, 'base64'))$$), 'refused 42501', 'MC-6 agency A: cannot upload on agency B''s course');
+reset role;
+insert into mc_ids select 'DOCA', id from public.intake_enrolment_documents where title = 'ZZ A visa copy';
+insert into mc_ids select 'DOCB', id from public.intake_enrolment_documents where title = 'ZZ B offer letter';
+create function pg_temp.mc6_open(k text) returns text language sql as $f$ select pg_temp.mc_try(format($q$select public.qualification_document_get('%s')$q$, (select v from mc_ids where mc_ids.k = $1))) $f$;
+select pg_temp.mc_as('35000000-0000-0000-0000-000000000001');
+select is(pg_temp.mc6_open('DOCA') || '|' || pg_temp.mc6_open('DOCB'), 'ok|refused P0002', 'MC-6 agency A: opens its own file, refused agency B''s');
+select ok(public.portal_agency_courses()::text like '%ZZ A visa copy%' and public.portal_agency_courses()::text not like '%ZZ B offer letter%', 'MC-6 agency A: its Courses list shows its own file only');
+select pg_temp.mc_as('3a000000-0000-0000-0000-0000000000b2');
+select is(pg_temp.mc6_open('DOCB') || '|' || pg_temp.mc6_open('DOCA'), 'ok|refused P0002', 'MC-6 agency B: opens its own file, refused agency A''s');
+select ok(public.portal_agency_courses()::text like '%ZZ B offer letter%' and public.portal_agency_courses()::text not like '%ZZ A visa copy%', 'MC-6 agency B: its Courses list shows its own file only');
+select pg_temp.mc_as('3a000000-0000-0000-0000-0000000000e1');
+select is(pg_temp.mc6_open('DOCA') || '|' || pg_temp.mc6_open('DOCB'), 'ok|ok', 'MC-6 student: opens both agencies'' files on their own courses');
+select is(pg_temp.mc_try($$select public.qualification_agency_document_add('79aa0000-0000-0000-0000-0000000000e1', 'ZZ student', 'zz.pdf', 'application/pdf', encode('%PDF-1.4 zz'::bytea, 'base64'))$$), 'refused 42501', 'MC-6 student: the agency upload is for agencies only');
+select pg_temp.mc_as('35000000-0000-0000-0000-000000000009');
+select is(pg_temp.mc6_open('DOCA') || '|' || pg_temp.mc6_open('DOCB'), 'ok|ok', 'MC-6 admin: opens both files');
+reset role;
 -- Commission: the agency on the course on the day the payment was received; a later change does not move earned commission
 reset role;
 select is(public.acm_payment_agency('7baa0000-0000-0000-0000-0000000000e1'), '15000000-0000-0000-0000-000000000001'::uuid, 'MC-2 commission: before any course change, course 1 pays agency A');

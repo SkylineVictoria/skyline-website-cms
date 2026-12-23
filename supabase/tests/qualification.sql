@@ -6,7 +6,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- Enrolled application through the placement path (tentative, CoE copied), In Progress sets the application Active, no Active by hand,
 -- Admin undo, paused attendance, the portal view without notes, the daily start and no-show. Fixtures only; rolled back.
 -- Run: node scripts/lab/staff-lab.mjs sql
-select plan(180);
+select plan(200);
 -- USI-VERIFIED-PLACEMENT (20261207240000): these fixture students come through an application, so (as for a real student) the USI their
 -- record holds counts as verified by the USI Registry: each fixture application gets a valid application_usi row for that USI.
 create function pg_temp.fx_usi_valid() returns trigger language plpgsql as $fx$ begin
@@ -633,5 +633,107 @@ select is((select status || ':' || course_start_date::text from public.intake_en
 -- the last-instalment rule reads each course's own end
 select ok((public.qualification_course_end_info('d6000000-0000-0000-0000-0000000004a1') ->> 'latestAllowed') is distinct from (public.qualification_course_end_info('d6000000-0000-0000-0000-0000000004b1') ->> 'latestAllowed'),
   'MC-4: each course''s plan has its own last-instalment date (its own course end)');
+-- MULTI-COURSE MC-6 (owner 2026-12-23): Add another course (Admin / RTO Manager): summary, blocks, warnings, no application, no email;
+-- cancel a course added by mistake.
+select pg_temp.as_postgres();
+set local session_replication_role = replica;
+insert into public.agencies(id, name, code, status) values ('c6000000-0000-0000-0000-000000000062', 'Q Agency No Agreement', 'Q-AG-NA', 'Active');
+update public.agencies set status = 'Active' where id = 'c6000000-0000-0000-0000-000000000001';
+insert into public.acm_agreements(agency_id, version, base_status, start_date) values ('c6000000-0000-0000-0000-000000000001', 99, 'active', current_date - 30);
+insert into public.agents(id, business_id, full_name, email, status) values ('b6000000-0000-0000-0000-0000000006a1', 'c6000000-0000-0000-0000-000000000001', 'Q Agent Six', 'q.agent6@example.test', 'Active');
+insert into public.course_intakes(id, course_id, start_date, end_date, label) values
+ ('f6000000-0000-0000-0000-0000000006b2', 'course-q-mc3b', current_date + 100, current_date + 400, 'Q3B early'),
+ ('f6000000-0000-0000-0000-0000000006a2', 'course-q-mc3a', current_date + 700, current_date + 1000, 'Q3A late');
+insert into public.enrollment_students(id, agency_id, full_name, email) values
+ ('e6000000-0000-0000-0000-0000000006e1', 'c6000000-0000-0000-0000-000000000001', 'Zz Add Course', 'q.mc6@example.test'),
+ ('e6000000-0000-0000-0000-0000000006e2', 'c6000000-0000-0000-0000-000000000001', 'Zz Add Lower', 'q.mc6b@example.test');
+insert into public.intake_enrolments(id, intake_id, student_id, course_id, enrolment_type, status, enrolled_on, course_start_date, course_end_date, agency_id) values
+ ('d6000000-0000-0000-0000-0000000006a1', 'f6000000-0000-0000-0000-0000000003a1', 'e6000000-0000-0000-0000-0000000006e1', 'course-q-mc3a', 'CoE', 'active', current_date - 10, current_date - 10, current_date + 300, 'c6000000-0000-0000-0000-000000000001'),
+ ('d6000000-0000-0000-0000-0000000006a2', 'f6000000-0000-0000-0000-0000000003b1', 'e6000000-0000-0000-0000-0000000006e2', 'course-q-mc3b', 'CoE', 'active', current_date - 10, current_date - 10, current_date + 600, 'c6000000-0000-0000-0000-000000000001');
+update public.enrollment_students set sex_code = 'M', birth_country_code = '1101', home_language_code = '1201', indigenous_status_code = '4', residency_status = 'international',
+  school_level_code = '12', school_level_year = '2017', at_school_flag = 'N', labour_force_code = '01', disability_flag = 'N', prior_education_flag = 'N',
+  details = coalesce(details, '{}'::jsonb) || '{"first_name": "Zz", "last_name": "Add", "dob": "2000-01-01", "usi_number": "ABCDE12345", "au_street": "1 Test St", "au_suburb": "Melbourne", "au_zip": "3000", "au_state": "VIC"}'::jsonb
+ where id = 'e6000000-0000-0000-0000-0000000006e1';
+update public.intake_enrolments set study_reason_code = '01' where id = 'd6000000-0000-0000-0000-0000000006a1';
+set local session_replication_role = origin;
+create temp table mc6_counts as select (select count(*) from public.enrollment_applications where student_id = 'e6000000-0000-0000-0000-0000000006e1') apps,
+  (select count(*) from public.notification_deliveries) deliveries, (select count(*) from public.qualification_tasks where student_id = 'e6000000-0000-0000-0000-0000000006e1' and kind ~ 'induction') induction_tasks;
+grant select on mc6_counts to public;
+create function pg_temp.mc6_preview(p_student uuid, p_course text, p_intake uuid, p_agency uuid, p_agent uuid) returns jsonb language sql as $$
+  select public.qualification_add_course_preview(p_student, p_course, 'coe', p_intake, p_agency, p_agent) $$;
+select pg_temp.as_user('a6000000-0000-0000-0000-000000000002');
+select ok(pg_temp.try($$select public.qualification_add_course_preview('e6000000-0000-0000-0000-0000000006e1', 'course-q-mc3b', 'coe', 'f6000000-0000-0000-0000-0000000003b1', null, null)$$)
+  like 'refused%Only an Admin or RTO Manager adds a course.%', 'MC-6: only an Admin or RTO Manager adds a course');
+select pg_temp.as_user('a6000000-0000-0000-0000-000000000001');
+select is((select (j -> 'waitsFor' ->> 'code') || '|' || (j ->> 'gapDays') || '|' || (j -> 'materialFee' ->> 'cents') || '|' || (j ->> 'canSave') || '|' || (j -> 'commission' ->> 'text')
+           from (select pg_temp.mc6_preview('e6000000-0000-0000-0000-0000000006e1', 'course-q-mc3b', 'f6000000-0000-0000-0000-0000000003b1', 'c6000000-0000-0000-0000-000000000001', 'b6000000-0000-0000-0000-0000000006a1') j) z),
+  'Q3A|9|50000|true|Q Agency (Q Agent Six) gets commission on this course under its agreement.',
+  'MC-6: the summary shows the course it waits for, the gap, the material fee and who gets commission');
+select ok((select (j -> 'materialFee' ->> 'due') like '$500.00, due when Q3A is completed or when Q3B starts%whichever is later. It waits for the signed offer%'
+           from (select pg_temp.mc6_preview('e6000000-0000-0000-0000-0000000006e1', 'course-q-mc3b', 'f6000000-0000-0000-0000-0000000003b1', null, null) j) z),
+  'MC-6: the material fee and when it is due');
+select is((select j -> 'blocks' ->> 0 from (select pg_temp.mc6_preview('e6000000-0000-0000-0000-0000000006e1', 'course-q-mc3a', 'f6000000-0000-0000-0000-0000000006a2', null, null) j) z),
+  'Q3A is already open for this student.', 'MC-6: the same course twice while one is open is blocked');
+select ok((select j -> 'blocks' ->> 0 like 'The intake starts on %, before Q3A ends (%).' from (select pg_temp.mc6_preview('e6000000-0000-0000-0000-0000000006e1', 'course-q-mc3b', 'f6000000-0000-0000-0000-0000000006b2', null, null) j) z),
+  'MC-6: an intake that starts before the earlier course ends is blocked');
+select is((select j -> 'blocks' ->> 0 from (select pg_temp.mc6_preview('e6000000-0000-0000-0000-0000000006e1', 'course-q-mc3b', 'f6000000-0000-0000-0000-0000000003b1', 'c6000000-0000-0000-0000-000000000062', null) j) z),
+  'Q Agency No Agreement has no signed agreement in force: choose Direct or another agency.', 'MC-6: an agency without a signed agreement is blocked');
+select ok((select j -> 'warnings' @> '["The student has no USI.", "No passport expiry date is recorded.", "No visa end date is recorded."]'::jsonb and (j -> 'blocks' ->> 0) like 'The student record is missing AVETMISS details:%'
+           from (select pg_temp.mc6_preview('e6000000-0000-0000-0000-0000000006e2', 'course-q-mc3a', 'f6000000-0000-0000-0000-0000000006a2', null, null) j) z),
+  'MC-6: a missing USI, passport or visa date is a warning; missing AVETMISS details block');
+select pg_temp.as_postgres();
+set local session_replication_role = replica;
+update public.enrollment_students set details = coalesce(details, '{}'::jsonb) || jsonb_build_object('passport_expiry', (current_date + 400)::text, 'visa_stay_until', (current_date + 900)::text)
+ where id = 'e6000000-0000-0000-0000-0000000006e1';
+set local session_replication_role = origin;
+select pg_temp.as_user('a6000000-0000-0000-0000-000000000001');
+select is((select j -> 'warnings' from (select pg_temp.mc6_preview('e6000000-0000-0000-0000-0000000006e1', 'course-q-mc3b', 'f6000000-0000-0000-0000-0000000003b1', null, null) j) z),
+  jsonb_build_array(format('The passport expires on %s, before the course ends (%s).', to_char(current_date + 400, 'DD Mon YYYY'), to_char(current_date + 600, 'DD Mon YYYY'))),
+  'MC-6: a passport ending before the course ends is a warning');
+select ok((select (j -> 'warnings' ->> 0) like 'Q3A is a lower AQF level (3) than a course the student already has (level 4).'
+           from (select pg_temp.mc6_preview('e6000000-0000-0000-0000-0000000006e2', 'course-q-mc3a', 'f6000000-0000-0000-0000-0000000006a2', null, null) j) z),
+  'MC-6: a lower AQF level is a warning');
+select lives_ok($$select public.qualification_add_course('e6000000-0000-0000-0000-0000000006e1', 'course-q-mc3b', 'coe', 'f6000000-0000-0000-0000-0000000003b1',
+  'c6000000-0000-0000-0000-000000000001', 'b6000000-0000-0000-0000-0000000006a1', 'Student asked for Cert IV after Cert III')$$, 'MC-6: the Admin adds the course');
+select pg_temp.as_postgres();
+select is((select e.status || '|' || e.enrolment_type || '|' || (e.application_id is null)::text || '|' || e.agency_id::text || '|' || e.agent_id::text || '|' || e.agency_confirmed::text
+           from public.intake_enrolments e where e.student_id = 'e6000000-0000-0000-0000-0000000006e1' and e.course_id = 'course-q-mc3b'),
+  'tentative|CoE|true|c6000000-0000-0000-0000-000000000001|b6000000-0000-0000-0000-0000000006a1|true', 'MC-6: the new course is Tentative, without an application, with its agency and agent');
+select is((select f.state || '|' || f.amount_cents from public.qualification_later_fees f join public.intake_enrolments e on e.id = f.enrolment_id
+           where e.student_id = 'e6000000-0000-0000-0000-0000000006e1' and e.course_id = 'course-q-mc3b'), 'waiting_offer|50000', 'MC-6: its material fee waits for the signed offer');
+select is((select (select count(*) from public.enrollment_applications where student_id = 'e6000000-0000-0000-0000-0000000006e1') - apps
+               + (select count(*) from public.notification_deliveries) - deliveries
+               + (select count(*) from public.qualification_tasks where student_id = 'e6000000-0000-0000-0000-0000000006e1' and kind ~ 'induction') - induction_tasks from mc6_counts), 0::bigint,
+  'MC-6: no application, no email, no induction');
+select ok((select skyline_private.mc_next_start_json(e.id) ->> 'waitMessage' like '%Q Cert III is not finished%' from public.intake_enrolments e where e.student_id = 'e6000000-0000-0000-0000-0000000006e1' and e.course_id = 'course-q-mc3b'),
+  'MC-6: the new course says what it waits for');
+select pg_temp.as_user('a6000000-0000-0000-0000-000000000001');
+select ok(pg_temp.try($$select public.qualification_add_course('e6000000-0000-0000-0000-0000000006e1', 'course-q-mc3b', 'coe', 'f6000000-0000-0000-0000-0000000003b1', null, null, null)$$)
+  like 'refused%Q3B is already open for this student.%', 'MC-6: the same course cannot be added twice');
+create temp table mc6_e as select id from public.intake_enrolments where student_id = 'e6000000-0000-0000-0000-0000000006e1' and course_id = 'course-q-mc3b';
+grant select on mc6_e to public;
+select pg_temp.as_user('a6000000-0000-0000-0000-000000000002');
+select ok(pg_temp.try(format($$select public.qualification_cancel_added('%s', 'Added to the wrong student')$$, (select id from mc6_e))) like 'refused%Only an Admin or RTO Manager%',
+  'MC-6: only an Admin or RTO Manager cancels a course added by mistake');
+select pg_temp.as_user('a6000000-0000-0000-0000-000000000001');
+select ok(pg_temp.try(format($$select public.qualification_cancel_added('%s', 'no')$$, (select id from mc6_e))) like 'refused%Give the reason%', 'MC-6: a reason is required');
+select pg_temp.as_postgres();
+set local session_replication_role = replica;
+insert into public.student_invoices(id, student_id, intake_enrolment_id, course_id, kind, total_cents, paid_cents, balance_cents, due_date, invoice_number)
+ select 'e6000000-0000-0000-0000-0000000006f1', 'e6000000-0000-0000-0000-0000000006e1', id, 'course-q-mc3b', 'tuition', 10000, 10000, 0, current_date, 'ZZ-MC-6' from mc6_e;
+set local session_replication_role = origin;
+select pg_temp.as_user('a6000000-0000-0000-0000-000000000001');
+select ok(pg_temp.try(format($$select public.qualification_cancel_added('%s', 'Added to the wrong student')$$, (select id from mc6_e))) like 'refused%Money was paid for this course%',
+  'MC-6: a course with money paid is not cancelled this way');
+select pg_temp.as_postgres();
+set local session_replication_role = replica;
+delete from public.student_invoices where id = 'e6000000-0000-0000-0000-0000000006f1';
+set local session_replication_role = origin;
+select pg_temp.as_user('a6000000-0000-0000-0000-000000000001');
+select is(pg_temp.try(format($$select public.qualification_cancel_added('%s', 'Added to the wrong student')$$, (select id from mc6_e))), 'ok', 'MC-6: the Admin cancels a course added by mistake');
+select pg_temp.as_postgres();
+select is((select (e.archived_at is not null)::text || '|' || f.state || '|' || x.cancel_reason from public.intake_enrolments e join public.qualification_later_fees f on f.enrolment_id = e.id
+             join public.qualification_added_courses x on x.enrolment_id = e.id where e.id = (select id from mc6_e)),
+  'true|cancelled|Added to the wrong student', 'MC-6: it is archived with the reason and its material fee cancelled');
 select * from finish();
 rollback;

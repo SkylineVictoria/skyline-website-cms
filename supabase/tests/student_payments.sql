@@ -28,7 +28,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- PLAN-LAST-INSTALMENT (owner 2026-12-22, 20261223080000; replaces PLAN-QUAL-END's approvals): the last tuition instalment is due by the course end less
 -- 7 days (Business Rules); the course end = the latest extended CoE / VoE, else the end saved on the plan at first Confirm plan, else the Qualification's;
 -- the two ways to fit the dates (spread / fewer, the total to the cent), the induction draft spread, extensions, corrections, timetable moves, direct changes.
-select plan(641);
+select plan(647);
 create function pg_temp.fx_usi_valid() returns trigger language plpgsql as $fx$ begin
   insert into public.application_usi(application_id, usi, status, environment)
   select new.id, s.details->>'usi_number', 'valid', 'test' from public.enrollment_students s
@@ -222,12 +222,21 @@ select pg_temp.put('q3b', (select id::text from public.intake_enrolments where a
 select is(coalesce((select coe_number from public.intake_enrolments where id = pg_temp.v('q3')::uuid), 'none') || '|' || coalesce((select coe_number from public.intake_enrolments where id = pg_temp.v('q3b')::uuid), 'none'),
   'E9100003|none', 'MC-5 the application''s CoE goes on the first course only');
 select pg_temp.as_user('a9100000-0000-0000-0000-000000000002');
-select is(pg_temp.probe(format($$select public.qualification_set_coe('%s', 'E91LATER1', 'PRISMS CoE for the second course')$$, pg_temp.v('q3b'))), 'refused: Only an Admin or RTO Manager records a CoE number.', 'MC-5 only an Admin or RTO Manager records a CoE number');
+select is(pg_temp.probe(format($$select public.qualification_set_coe('%s', 'E91LATER1', 'PRISMS CoE for the second course', current_date + 310, current_date + 600, 'coe.pdf', 'application/pdf', 'JVBERi0xLjQgeno=')$$, pg_temp.v('q3b'))), 'refused: Only an Admin or RTO Manager records a CoE number.', 'MC-5 only an Admin or RTO Manager records a CoE number');
 select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
-select is(pg_temp.probe(format($$select public.qualification_set_coe('%s', 'E9100003', 'PRISMS CoE for the second course')$$, pg_temp.v('q3b'))), 'refused: CoE E9100003 is already on another Qualification: each course has its own CoE.', 'MC-5 two Qualifications never share a CoE number');
-select is(pg_temp.probe(format($$select public.qualification_set_coe('%s', 'E91FIRST1', 'PRISMS CoE')$$, pg_temp.v('q3'))), 'refused: SP101 is not a later course: its CoE comes from the application (Issue CoE / VoE).', 'MC-5 the first course''s CoE comes from the application');
-select lives_ok(format($$select public.qualification_set_coe('%s', 'e91later1', 'PRISMS CoE for the second course')$$, pg_temp.v('q3b')), 'MC-5 the Admin records the later course''s own CoE number while it is Tentative');
+select is(pg_temp.probe(format($$select public.qualification_set_coe('%s', 'E9100003', 'PRISMS CoE for the second course', current_date + 310, current_date + 600, 'coe.pdf', 'application/pdf', 'JVBERi0xLjQgeno=')$$, pg_temp.v('q3b'))), 'refused: CoE E9100003 is already on another Qualification: each course has its own CoE.', 'MC-5 two Qualifications never share a CoE number');
+select is(pg_temp.probe(format($$select public.qualification_set_coe('%s', 'E91FIRST1', 'PRISMS CoE', current_date + 310, current_date + 600, 'coe.pdf', 'application/pdf', 'JVBERi0xLjQgeno=')$$, pg_temp.v('q3'))), 'refused: SP101 is not a later course: its CoE comes from the application (Issue CoE / VoE).', 'MC-5 the first course''s CoE comes from the application');
+select lives_ok(format($$select public.qualification_set_coe('%s', 'e91later1', 'PRISMS CoE for the second course', current_date + 310, current_date + 600, 'coe.pdf', 'application/pdf', 'JVBERi0xLjQgeno=')$$, pg_temp.v('q3b')), 'MC-5 the Admin records the later course''s own CoE number while it is Tentative');
 select is((select coe_number from public.intake_enrolments where id = pg_temp.v('q3b')::uuid), 'E91LATER1', 'MC-5 the CoE number is stored in capitals');
+-- MC-6: the CoE comes with its document and the course dates on it; earlier versions are kept
+select is(pg_temp.probe(format($$select public.qualification_set_coe('%s', 'E91LATER2', 'PRISMS CoE corrected dates', current_date + 310, current_date + 600, 'coe2.pdf', 'application/pdf', '')$$, pg_temp.v('q3b'))), 'refused: Attach the CoE document.', 'MC-6 the CoE document is required');
+select is(pg_temp.probe(format($$select public.qualification_set_coe('%s', 'E91LATER2', 'PRISMS CoE corrected dates', current_date + 600, current_date + 310, 'coe2.pdf', 'application/pdf', 'JVBERi0xLjQgeno=')$$, pg_temp.v('q3b'))), 'refused: The CoE end date is before its start date.', 'MC-6 the CoE dates keep their order');
+select is(pg_temp.probe(format($$select public.qualification_set_coe('%s', 'E91LATER2', 'PRISMS CoE corrected dates', null, current_date + 600, 'coe2.pdf', 'application/pdf', 'JVBERi0xLjQgeno=')$$, pg_temp.v('q3b'))), 'refused: Enter the course start and end dates shown on the CoE.', 'MC-6 the CoE start and end dates are required');
+select lives_ok(format($$select public.qualification_set_coe('%s', 'E91LATER2', 'PRISMS CoE corrected dates', current_date + 312, current_date + 602, 'coe2.pdf', 'application/pdf', 'JVBERi0xLjQgeno=')$$, pg_temp.v('q3b')), 'MC-6 the Admin records a corrected CoE');
+select is((select coe_number from public.intake_enrolments where id = pg_temp.v('q3b')::uuid) || '|' || jsonb_array_length(public.qualification_get(pg_temp.v('q3b')::uuid) -> 'coeVersions'), 'E91LATER2|2', 'MC-6 the course shows the latest CoE and both versions');
+select pg_temp.as_postgres();
+select is((select string_agg(v.coe_number || ':' || (v.coe_start - current_date) || ':' || (d.id is not null)::text, ',' order by v.recorded_at, v.coe_number) from public.qualification_coe_versions v left join public.intake_enrolment_documents d on d.id = v.document_id and d.kind = 'coe' where v.enrolment_id = pg_temp.v('q3b')::uuid),
+  'E91LATER1:310:true,E91LATER2:312:true', 'MC-6 the old CoE version and its document are kept');
 select pg_temp.as_postgres();
 update public.intake_enrolments set coe_number = coalesce(nullif(btrim(coe_number), ''), 'E91' || substr(md5(id::text), 1, 5)) where id in (pg_temp.v('q1'), pg_temp.v('q2'), pg_temp.v('q3'), pg_temp.v('q3b'));
 insert into public.cms_permissions(user_id, permission) values ('a9100000-0000-0000-0000-000000000004', 'finance.ceo'), ('a9100000-0000-0000-0000-000000000005', 'finance.accountant');

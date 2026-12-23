@@ -307,7 +307,8 @@ export default function NewApplicationPage() {
 
   if (phase === "details") {
     return (
-      <EnrolmentFirstStep area={paths.area} businessId={params.get("business")} agentId={params.get("agent")} profileId={profile?.id ?? null}
+      // rule-policy: technical social SOCIAL: fixed; no configurable value.
+      <EnrolmentFirstStep area={paths.area} businessId={params.get("business")} agentId={params.get("agent")} leadId={params.get("lead")} profileId={profile?.id ?? null}
         onStarted={(id) => { navigate(paths.create, { replace: true }); openWizard(id); }} onCancel={handleCancel} />
     );
   }

@@ -103,6 +103,7 @@ import FinanceCommissionsPage from "@/pages/admin/finance/CommissionsPage";
 import AgencyCommissionsPage from "@/pages/agency/commissions/page";
 import SigningPage from "@/pages/SigningPage";
 import GoPage from "@/pages/go/GoPage";
+import EnquirePage, { StopPage } from "@/pages/enquire/EnquirePage";
 import PayLinkPage from "@/pages/pay/PayLinkPage";
 import GuardianSignPage from "@/pages/guardian-sign/page";
 import TextInvitePage from "@/pages/TextInvitePage";
@@ -207,6 +208,9 @@ const routes: RouteObject[] = [
   { path: "/sign", element: <SigningPage /> },
   // PAYMENT-CHARTS (2026-12-09): a Qualification's permanent pay link (no account): what is overdue now, paid by card.
   { path: "/go/:code", element: <GoPage /> }, // SOCIAL: a tracked link in a post
+  { path: "/enquire", element: <EnquirePage /> }, // SOCIAL: the public enquiry page, one address per campaign
+  { path: "/enquire/:code", element: <EnquirePage /> },
+  { path: "/stop/:code", element: <StopPage /> }, // SOCIAL: the stop link in every message to a lead
   { path: "/pay/:token", element: <PayLinkPage /> },
   // QI-SURVEYS: a learner / employer Quality Indicator survey opened from its link (no account).
   { path: "/survey/:token", element: <QiSurveyPage /> },

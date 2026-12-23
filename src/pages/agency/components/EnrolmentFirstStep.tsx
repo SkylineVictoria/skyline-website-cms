@@ -8,8 +8,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import EmailField from "@/components/identity/EmailField";
 import EmailWhereLink from "@/components/identity/EmailWhereLink";
 import { activateAgent, getBusiness, setBusinessStatus } from "@/pages/admin/lib/businessData";
-import { agentPickable, createApplicationForStudent, findAgentByProfile, findStudentByEmail, listAgentsOfBusiness, saveStudent, saveWizardDraft, type BusinessAgentOption } from "@/pages/agency/lib/portalApplications";
+import { agentPickable, createApplicationForStudent, findAgentByProfile, findStudentByEmail, listAgentsOfBusiness, listInstitutionCourses, saveStudent, saveWizardDraft, type BusinessAgentOption } from "@/pages/agency/lib/portalApplications";
 import { isEmailTakenError, normalizeEmail, type EmailAvailability, type EmailWhere } from "@/lib/identity/email";
+import { leadForEnrolment, leadEnrolmentStarted, type LeadStart } from "@/pages/admin/social/leadStart";
 import { validateEmail } from "@/pages/agency/lib/userValidation";
 
 function newClientKey(): string {
@@ -18,8 +19,9 @@ function newClientKey(): string {
 }
 const TAKEN = "A student with this email already exists. Start their application from Applications.";
 
-export default function EnrolmentFirstStep({ area, businessId, agentId, profileId, onStarted, onCancel }: {
+export default function EnrolmentFirstStep({ area, businessId, agentId, profileId, leadId = null, onStarted, onCancel }: {
   area: "cms" | "portal"; businessId: string | null; agentId: string | null; profileId: string | null;
+  /** SOCIAL: a lead's enrolment form opens filled in. */ leadId?: string | null;
   onStarted: (applicationId: string) => void; onCancel: () => void;
 }) {
   const [business, setBusiness] = useState<{ id: string; name: string; status: string; direct: boolean } | null>(null);
@@ -61,6 +63,15 @@ export default function EnrolmentFirstStep({ area, businessId, agentId, profileI
     return () => { live = false; };
   }, [area, businessId, agentId, profileId]);
 
+  const lead = useRef<LeadStart | null>(null);
+  useEffect(() => {
+    if (!leadId || area !== "cms") return;
+    let live = true;
+    leadForEnrolment(leadId).then((l) => { if (!live) return; lead.current = l; setFirstName((v) => v || l.firstName); setLastName((v) => v || l.lastName); setEmail((v) => v || l.email); setMobile((v) => v || l.phone); })
+      .catch((e) => { if (live) setError(e instanceof Error ? e.message : "The lead could not be opened. Fill in the form by hand."); });
+    return () => { live = false; };
+  }, [leadId, area]);
+
   const checkEmail = useCallback(async (value: string): Promise<EmailAvailability> => {
     const result = await findStudentByEmail(value);
     // rule-policy: technical email-in-use-where 2026-12-08 owner (EMAIL-IN-USE-WHERE): one email one role; a student's sign-in goes with them; where an email is used, for Admin / RTO Manager only; no configurable value.
@@ -95,6 +106,11 @@ export default function EnrolmentFirstStep({ area, businessId, agentId, profileI
       }
       const { id } = await createApplicationForStudent(clientKey.current, studentId);
       if (mobile.trim()) await saveWizardDraft(id, { values: { mobile: mobile.trim() } }).catch(() => undefined);
+      if (leadId) {
+        const course = lead.current?.courseId ? (await listInstitutionCourses().catch(() => [])).find((c) => c.courseId === lead.current?.courseId) : undefined;
+        if (course) { const choice = `${course.code} - ${course.title}`; await saveWizardDraft(id, { values: { courses_of_interest: [choice] }, courses: [course], wizard: { courseChoice: choice } }).catch(() => undefined); }
+        await leadEnrolmentStarted(leadId).catch(() => undefined);
+      }
       onStarted(id);
     } catch (e) {
       if (isEmailTakenError(e)) { setEmailError(e); return; }

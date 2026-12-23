@@ -14,6 +14,8 @@ import Preview, { type Shown } from "./Preview";
 
 // rule-policy: technical social 2026-12-23 owner (SOCIAL): fixed module rule; no configurable value.
 type Words = Pick<Post, "title" | "body" | "bigWords" | "look" | "alt" | "firstComment" | "linkUrl" | "courseId" | "people" | "permissionIds" | "overrides" | "platforms"> & { shape: Shape; photo: string | null; video: { id: string; path: string } | null; id?: string; version?: number; status?: Post["status"]; note?: string | null };
+/** The tapped link brings the person here and the lead keeps which post it came from. */
+const ENQUIRE = "https://skyline-website-cms.vercel.app/enquire";
 const EMPTY: Words = { title: "", body: "", bigWords: "", look: "orange", alt: "", firstComment: "", linkUrl: null, courseId: null, people: null, permissionIds: [], overrides: {}, platforms: [], shape: "4:5", photo: null, video: null };
 const KEY = { post: "social-post-draft", short: "social-short-draft" };
 const kept = (kind: Post["kind"], id: string): Words | null => { try { const w = JSON.parse(window.localStorage.getItem(KEY[kind]) ?? "null") as Words | null; return w && (w.id ?? "") === id ? { ...EMPTY, ...w } : null; } catch { return null; } };
@@ -75,7 +77,7 @@ export default function PostEditor({ role, kind }: { role: SocialRole; kind: Pos
         <div className="mt-3 flex flex-wrap gap-2">
           <Btn kind="quiet" icon="ri-hashtag" data-testid="add-hashtags" disabled={!brand.hashtags.length} title={brand.hashtags.length ? undefined : "Add your usual hashtags in Accounts › Brand kit"} onClick={() => { const add = brand.hashtags.filter((h) => !w.body.toLowerCase().includes(h.toLowerCase())); if (add.length) set({ body: `${w.body.trim()}\n\n${add.join(" ")}`.trim() }); }}>Add hashtags</Btn>
           <Btn kind="quiet" icon="ri-link" data-testid="add-link" onClick={() => set({ linkUrl: w.linkUrl === null ? course ? `${window.location.origin}/courses/${course.slug}` : "https://" : null })}>{w.linkUrl === null ? "Add tracked link" : "Take the link out"}</Btn></div>
-        {w.linkUrl !== null ? <label className="mt-3 block text-sm font-semibold">Where the link goes<input className={input} value={w.linkUrl} onChange={(e) => set({ linkUrl: e.target.value })} data-testid="link-url" /><span className="font-normal text-[#55595E]">Skyline counts the taps for each place.</span></label> : null}
+        {w.linkUrl !== null ? <div className="mt-3"><label className="block text-sm font-semibold">Where the link goes<input className={input} value={w.linkUrl} onChange={(e) => set({ linkUrl: e.target.value })} data-testid="link-url" /><span className="font-normal text-[#55595E]">Skyline counts the taps for each place.</span></label><Btn kind="quiet" className="mt-2" data-testid="link-enquire" onClick={() => set({ linkUrl: ENQUIRE })}>Use our enquiry page</Btn></div> : null}
         <label className="mt-3 block text-sm font-semibold">About a course?<Select value={w.courseId ?? ""} onChange={(e) => set({ courseId: e.target.value || null })} aria-label="Course"><option value="">No</option>{courses.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select></label>
       </Panel>
       <Panel title={short ? "Your video" : "Picture or video"}>

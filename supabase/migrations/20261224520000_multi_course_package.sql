@@ -199,6 +199,7 @@ select pg_temp.mc_patch('skyline_private.mc_later_fee_prepare(uuid)',
   -- rule-policy: technical multi-course 2026-12-23 owner (MC-7): package applications and offer letter (study order, blocks, first-course fees, scheduled later fees, leaving the package); no configurable value.
   'if e.application_id is not null and exists (select 1 from public.qualification_later_fees where enrolment_id = e.id and state = ''waiting_offer'')
      and exists (select 1 from public.enrollment_offer_letters o where o.application_id = e.application_id and o.accepted_at is not null) then
+    -- rule-policy: technical multi-course 2026-12-23 owner (MC-7): package applications and offer letter (study order, blocks, first-course fees, scheduled later fees, leaving the package); no configurable value.
     return skyline_private.mc_later_fees_schedule(array[e.id]) > 0; /* MC-7: the signed package offer (fee row made before the link) */
   end if;
   -- rule-policy: technical multi-course 2026-12-23 owner (MC-3): fees with several courses (first course at the start, later material fees when due); no configurable value.

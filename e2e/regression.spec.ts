@@ -3943,3 +3943,47 @@ test("MC-3: later course material fee on the Fees tab (waiting for the signed of
     await shot(page, `mc3-later-fee-${k}`);
   }
 });
+
+// MULTI-COURSE MC-4 (owner 2026-12-23): an Admin starts a later course with Start next course: payment plan and training plan required,
+// an unpaid material fee needs a reason; the Next course ready task closes. Test data only.
+test("MC-4: Start next course (checklist, material fee reason)", async ({ page }) => {
+  test.setTimeout(300_000);
+  const admin = await createAdmin("mc4-start");
+  const tag = String(Date.now()).slice(-6);
+  const agency = wfAgency(`mc4 ${tag}`);
+  const student = sql(`insert into public.enrollment_students(agency_id, full_name, email) values ('${agency}', 'ZZ Next${tag} Student', 'zznext${tag}@blackhole.postmarkapp.com') returning id`).split("\n")[0];
+  const later = sql(`set session_replication_role = replica;
+    insert into public.cms_courses(id, slug, code, name, status, mode) values ('course-mc4a-${tag}', 'mc4a-${tag}', 'N4A${tag}', 'ZZ First ${tag}', 'Published', 'Face to Face'),
+      ('course-mc4b-${tag}', 'mc4b-${tag}', 'N4B${tag}', 'ZZ Next ${tag}', 'Published', 'Face to Face');
+    insert into public.course_fee_items(course_id, item_type, label, amount_cents, gst_treatment, included_in_total, refundable) values ('course-mc4b-${tag}', 'material', 'Material fee', 50000, 'gst_free', true, false);
+    with i as (insert into public.course_intakes(course_id, start_date, label, study_load) values ('course-mc4a-${tag}', current_date - 200, 'A', 'coe'), ('course-mc4b-${tag}', current_date - 1, 'B', 'coe') returning id, course_id, start_date)
+    insert into public.intake_enrolments(intake_id, student_id, course_id, enrolment_type, status, enrolled_on, course_start_date, actual_completion_date, coe_number)
+      select i.id, '${student}', i.course_id, 'CoE', case when i.course_id like 'course-mc4a%' then 'completed' else 'tentative' end, current_date - 200, i.start_date,
+             case when i.course_id like 'course-mc4a%' then current_date - 2 end, 'ZZ' || left(md5(i.id::text), 6) from i;
+    set session_replication_role = origin;
+    select e.id from public.intake_enrolments e where e.student_id = '${student}' and e.course_id like 'course-mc4b%'`).split("\n").find((l) => /^[0-9a-f-]{36}$/.test(l))!;
+  sql(`select skyline_private.mc_later_fee_prepare('${later}'); select skyline_private.mc_next_ready_sweep('${student}');
+    insert into public.student_payment_plans(student_id, intake_enrolment_id, course_id, plan_name, total_cents, commencement_date, status)
+      values ('${student}', '${later}', 'course-mc4b-${tag}', 'ZZ plan', 0, current_date, 'active');
+    insert into public.student_training_plans(intake_enrolment_id, student_id, version, status, units, change_note) values ('${later}', '${student}', 1, 'allocated', '[]', 'ZZ e2e')`);
+  expect(sql(`select count(*) from public.qualification_tasks where enrolment_id = '${later}' and kind = 'next_course_ready' and status = 'open'`)).toBe("1");
+  await signInThroughTheForm(page, admin.email);
+  await expect(page).toHaveURL(/\/admin/);
+  await page.goto(`/admin/students/${student}?enrolment=${later}`);
+  await expect(page.getByTestId("folder-qualifications")).toHaveAttribute("aria-selected", "true", { timeout: 60_000 });
+  await page.getByRole("button", { name: "Start next course" }).click({ timeout: 60_000 });
+  const box = page.getByTestId("qualification-start-next");
+  await expect(box).toContainText("Payment plan confirmed");
+  await expect(box).toContainText("Training plan allocated");
+  await expect(box).toContainText("Batch allocated (not yet)");
+  const reasons = page.getByTestId("qualification-change-reason");
+  if (await reasons.count()) await choose(reasons, { index: 1 });
+  await expect(page.getByTestId("qualification-change-save")).toBeDisabled();
+  await page.getByTestId("qualification-fee-reason").fill("Paying the material fee at orientation");
+  await shot(page, "mc4-start-next");
+  await expect(page.getByTestId("qualification-change-save")).toBeEnabled({ timeout: 30_000 });
+  await page.getByTestId("qualification-change-save").click();
+  await expect.poll(() => sql(`select status from public.intake_enrolments where id = '${later}'`), { timeout: 30_000 }).toBe("active");
+  expect(sql(`select status from public.qualification_tasks where enrolment_id = '${later}' and kind = 'next_course_ready'`)).toBe("done");
+  await shot(page, "mc4-started");
+});

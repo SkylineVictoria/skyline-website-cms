@@ -79,7 +79,7 @@ export interface QualificationDocument {
 export interface QualificationTask {
   id: string;
   // rule-policy: technical multi-course 2026-12-23 owner (MC-1): one course runs at a time; the later one waits for the one before it; no configurable value.
-  kind: "place_manually" | "prisms_report" | "refund_check" | "resume_check" | "induction_change" | "induction_placement" | "payment_plan" | "course_waiting";
+  kind: "place_manually" | "prisms_report" | "refund_check" | "resume_check" | "induction_change" | "induction_placement" | "payment_plan" | "course_waiting" | "next_course_ready" | "course_dates_review";
   event: string | null;
   title: string;
   detail: string | null;
@@ -102,6 +102,8 @@ export interface QualificationDetail extends QualificationRow {
   /** MULTI-COURSE (MC-2): the agency and agent of this Qualification (direct = Direct, no agency, no commission). */
   /** MC-3: a later course's material fee (absent for a first or only course). */
   // rule-policy: technical multi-course 2026-12-23 owner (MC-3): fees with several courses; no configurable value.
+  /** MC-4: the start checklist of a later course while it is Tentative. */
+  nextStart?: { course: string; previousDone: boolean; waitMessage: string | null; paymentPlan: boolean; trainingPlan: boolean; batch: boolean; coe: boolean; materialFeeCents: number | null; materialFeeMissing: boolean; materialFeeUnpaid: boolean; left: string[]; canStart: boolean; allowed: boolean } | null;
   laterFee?: { state: "waiting_offer" | "scheduled" | "invoiced" | "cancelled"; amountCents: number | null; missing: boolean; previousCourse: string | null; previousCompleted: boolean | null; dueDate: string | null; invoiceId: string | null; invoiceNumber: string | null; note: string | null } | null;
   agency?: { id: string | null; name: string | null; direct: boolean; agentId: string | null; agentName: string | null; reason: string | null; changedAt: string | null; canChange: boolean; confirmed?: boolean } | null;
   startCheck?: { message: string | null; kind?: "running" | "earlier" | "withdrawn"; owedCents?: number; studyDone?: boolean; canOverride?: boolean } | null;
@@ -204,6 +206,10 @@ export const setQualificationAgency = (id: string, agencyId: string, agentId: st
   // rule-policy: security multi-course 2026-12-23 owner (MC-2): an agency sees only its own courses of a student; no configurable value.
   rpc<{ ok: boolean; direct: boolean; agreementInForce: boolean }>("qualification_set_agency", { p_enrolment: id, p_agency: agencyId, p_agent: agentId, p_reason: reason });
 
+/** MC-4: an Admin / RTO Manager starts a later course (payment plan and training plan required; an unpaid material fee needs a reason). */
+export const startNextQualification = (input: { id: string; reason?: string; note?: string; effectiveOn?: string; feeReason?: string }) =>
+  rpc<QualificationRow>("qualification_start_next", { p_enrolment: input.id, p_reason: input.reason || null, p_note: input.note || null, p_effective_on: input.effectiveOn || null, p_fee_reason: input.feeReason || null });
+
 export const startQualificationLater = (input: { id: string; reason?: string; override: string; note?: string; effectiveOn?: string }) =>
   rpc<QualificationRow>("qualification_start_later", { p_enrolment: input.id, p_reason: input.reason || null, p_override: input.override, p_note: input.note || null, p_effective_on: input.effectiveOn || null });
 
@@ -297,6 +303,8 @@ export const TASK_KIND_LABELS: Record<QualificationTask["kind"], string> = {
   induction_placement: "Induction done: placement needs attention",
   payment_plan: "Set up the payment plan",
   course_waiting: "Course waiting",
+  next_course_ready: "Next course ready",
+  course_dates_review: "Review the later course's dates",
 };
 
 export const formatQualificationDate = (iso: string | null | undefined) =>

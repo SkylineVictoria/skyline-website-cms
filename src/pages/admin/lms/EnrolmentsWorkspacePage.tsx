@@ -369,7 +369,8 @@ export function EnrolmentDetail({ id, row, onChanged, compact = false, student =
   const paused = q?.status === "suspended" || q?.status === "deferred";
   const confirmMove = q?.canChange && q.status === "tentative" ? q.moves.find((m) => m.status === "active") : undefined;
   const primary = q && paused ? { label: "Start return", run: () => setReturning(true) }
-    : confirmMove ? { label: ACTION_LABEL.active, run: () => setChanging("active") } : null;
+    // rule-policy: technical multi-course 2026-12-23 owner (MC-4): an Admin starts the next course with its plans in place; no configurable value.
+    : confirmMove ? { label: q.nextStart ? "Start next course" : ACTION_LABEL.active, run: () => setChanging("active") } : null;
   const moreActions: { label: string; run?: () => void; to?: string; disabled?: boolean; title?: string; danger?: boolean }[] = q ? [
     ...(q.canChange ? q.moves.filter((m) => m !== confirmMove).map((m) => ({ label: m.status === "active" && paused ? "Resume (without the return wizard)" : ACTION_LABEL[m.status] ?? m.label,
       run: () => setChanging(m.status), danger: m.status === "withdrawn" })) : []),

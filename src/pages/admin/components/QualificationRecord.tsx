@@ -6,7 +6,7 @@ import MissedClassesBox, { useDeferralMissed } from "@/components/qualification/
 import { Button, Card, Modal } from "@/pages/admin/components/ui";
 import {
   addQualificationDocument, closeQualificationTask, DOCUMENT_KIND_LABELS, formatQualificationDate,
-  decideDeferral, deferralReturnOptions, startQualificationLater, qualificationAgencyOptions, setQualificationAgency, type QualificationAgencyOption, listDeferralRequests, requestDeferral, returnOptionLabel, type ReturnOption, setQualificationDates, setQualificationStatus, TASK_KIND_LABELS, undoQualification,
+  decideDeferral, deferralReturnOptions, startQualificationLater, startNextQualification, qualificationAgencyOptions, setQualificationAgency, type QualificationAgencyOption, listDeferralRequests, requestDeferral, returnOptionLabel, type ReturnOption, setQualificationDates, setQualificationStatus, TASK_KIND_LABELS, undoQualification,
   type DeferralRequest, type QualificationDetail, type QualificationTask,
 } from "@/lib/qualification";
 import DatePicker from "@/components/ui/DatePicker";
@@ -225,6 +225,11 @@ export function ChangeStatusDialog({ q, onClose, onDone, initial }: { q: Qualifi
   // rule-policy: technical multi-course 2026-12-23 owner (MC-1): one course runs at a time; the later one waits for the one before it; no configurable value.
   const waits = to === "active" && q.status === "tentative" && q.startCheck?.message ? q.startCheck : null;
   const [override, setOverride] = useState("");
+  // MULTI-COURSE (MC-4): a later course is started by an Admin / RTO Manager: payment plan confirmed and training plan allocated; an unpaid
+  // material fee needs a reason.
+  // rule-policy: technical multi-course 2026-12-23 owner (MC-4): an Admin starts the next course with its plans in place; no configurable value.
+  const next = to === "active" && q.status === "tentative" && !waits && q.nextStart ? q.nextStart : null;
+  const [feeReason, setFeeReason] = useState("");
   const showsMissed = ["deferred", "suspended", "withdrawn", "cancelled"].includes(to);
   useEffect(() => {
     setAck(false);
@@ -246,7 +251,8 @@ export function ChangeStatusDialog({ q, onClose, onDone, initial }: { q: Qualifi
   const ready = Boolean(to) && (!reasons.length || (reason && (!reason.isOther || note.trim()))) && (!needsResume || resumeDate)
     // rule-policy: technical multi-course 2026-12-23 owner (MC-1): one course runs at a time; the later one waits for the one before it; no configurable value.
     && !checking && !problems.length && (!showsMissed || missedHours === 0 || ack)
-    && (!waits || (Boolean(waits.canOverride) && override.trim().length >= 5));
+    && (!waits || (Boolean(waits.canOverride) && override.trim().length >= 5))
+    && (!next || (next.canStart && (!next.materialFeeUnpaid || feeReason.trim().length >= 5)));
   // DEFERRAL-GUARDS (owner, 2026-12-04: "Deferred should not allow dates which are already deferred; the first break can't be changed"):
   // dates before the last break started or ended are greyed out (the database refuses them too: qualification_status_date_problems).
   // rule-policy: technical deferral-guards 2026-12-04 owner (DEFERRAL-GUARDS): no change dated inside an earlier break; no configurable value.
@@ -258,7 +264,8 @@ export function ChangeStatusDialog({ q, onClose, onDone, initial }: { q: Qualifi
     setBusy(true); setError("");
     try {
       const evidenceId = evidence ? await addQualificationDocument({ id: q.id, kind: "evidence", title: `Evidence: ${q.moves.find((m) => m.status === to)?.label ?? to}`, file: evidence, studentVisible: false }) : undefined;
-      const row = waits ? await startQualificationLater({ id: q.id, reason: reason ? reason.label : undefined, override: override.trim(), note: note.trim(), effectiveOn })
+      const row = next ? await startNextQualification({ id: q.id, reason: reason ? reason.label : undefined, note: note.trim(), effectiveOn, feeReason: feeReason.trim() })
+        : waits ? await startQualificationLater({ id: q.id, reason: reason ? reason.label : undefined, override: override.trim(), note: note.trim(), effectiveOn })
         : await setQualificationStatus({ id: q.id, status: to, reason: reason ? reason.label : undefined,
         note: note.trim(), effectiveOn, resumeDate: needsResume ? resumeDate : undefined, evidenceId });
       onDone(`Qualification is now ${row.label}.`);
@@ -288,6 +295,17 @@ export function ChangeStatusDialog({ q, onClose, onDone, initial }: { q: Qualifi
             {/* // rule-policy: technical multi-course 2026-12-23 owner (MC-1): one course runs at a time; the later one waits for the one before it; no configurable value. */}
             <textarea id="q-override" rows={2} maxLength={300} className={INPUT} value={override} onChange={(e) => setOverride(e.target.value)} data-testid="qualification-override" /></>
             : <p className="mt-1 text-xs">{waits.kind === "withdrawn" ? "Only an RTO Manager can start it, with a reason." : "It can start once the course before it is finished: study done and nothing owed."}</p>}
+        </div> : null}
+        {next ? <div className="rounded-md border border-background-200 bg-background-50 p-3 text-sm" data-testid="qualification-start-next">
+          <p className="font-medium text-foreground-900">Start next course: {next.course}</p>
+          <ul className="mt-2 space-y-1">
+            {([["Payment plan confirmed", next.paymentPlan, true], ["Training plan allocated", next.trainingPlan, true], ["Batch allocated", next.batch, false], ["CoE number recorded", next.coe, false]] as [string, boolean, boolean][]).map(([label, done, required]) =>
+              <li key={label} className={done ? "text-emerald-800" : required ? "text-red-700" : "text-amber-800"}><i className={done ? "ri-checkbox-circle-line" : "ri-error-warning-line"} aria-hidden="true" /> {label}{done ? "" : required ? " (required)" : " (not yet)"}</li>)}
+          </ul>
+          {!next.allowed ? <p className="mt-2 text-xs text-foreground-600">Only an Admin or RTO Manager starts the next course.</p> : null}
+          {next.materialFeeUnpaid ? <><label className={`${LABEL} mt-2`} htmlFor="q-fee-reason">The material fee of {((next.materialFeeCents ?? 0) / 100).toLocaleString("en-AU", { style: "currency", currency: "AUD" })} is not paid. Why does the course start anyway?</label>
+            <textarea id="q-fee-reason" rows={2} maxLength={300} className={INPUT} value={feeReason} onChange={(e) => setFeeReason(e.target.value)} data-testid="qualification-fee-reason" /></> : null}
+          {next.materialFeeMissing ? <p className="mt-2 text-xs text-amber-800">No material fee is set for this course.</p> : null}
         </div> : null}
         {problems.length ? <ul role="alert" className="list-disc rounded-md bg-red-50 py-2 pl-6 pr-3 text-xs text-red-800" data-testid="qualification-date-problems">{problems.map((x) => <li key={x}>{x}</li>)}</ul> : null}
         {showsMissed && !problems.length && missed ? <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950" data-testid="qualification-missed-hours">

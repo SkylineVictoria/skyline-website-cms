@@ -4,6 +4,11 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-23 COMPLIANCE-MENU (Compliance screens and sub-menus tidied)
+- Sidebar: Compliance lists every section (Overview, Calendar, Policies, Registers, Validation plan, Plans and reviews, Self-assurance pack, Auditor access, Complaints and notices, Compliance settings); the section open is highlighted. The duplicate Compliance group under Learning Management is gone (its addresses still work).
+- Compliance page: tabs in the menu order, one row that scrolls sideways on a phone; shorter header buttons on a phone; Overview cards show real numbers (checks to fix, to check, compliance dates overdue / due soon, auditor links open) with no "arrives in step" placeholders; Registers opens its first register.
+- Frontend only, no database or function change. rules-register: none screen layout and menu only
+
 ## 2026-12-23 SOCIAL part 1: switch, team, brand kit (migration 20261224010000, frontend; the module is OFF)
 - Owner: "Build the SOCIAL module" with a one-time approval for its own migrations, functions and pushes. Choices: direct connections; a new Meta app; one task on system-tick for due posts; leads from SLIT's own campaigns are direct (no agency, consultant or commission) unless the person already has an agent; leads and messages kept 12 months after the last contact; video made in the browser; TikTok sends to drafts; X built but off (it costs per post).
 - Website Settings has the on / off switch (Admins). While off every function refuses and the menu does not show it. Website › Social shows the finished tabs only; now Accounts with Brand kit and Team. Progress: docs/TASKS.md, "SOCIAL".

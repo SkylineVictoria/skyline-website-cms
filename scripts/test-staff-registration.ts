@@ -6048,8 +6048,9 @@ test("COMPLIANCE-MODULE section 1: Compliance menu item, Overview tabs and drawe
   assert.match(page, /useDataChanged\(load\)/, "updates in place after a save");
   assert.match(page, /compliance_review_add/); assert.match(page, /compliance_score_save/);
   assert.doesNotMatch(page, /window\.confirm|alert\(|[Rr]efresh|[Rr]eload/, "no popups and no refresh wording");
-  assert.match(page, /Arrives in step 7/, "later steps are greyed with the step that brings them");
-  assert.match(read("src/pages/admin/components/AdminMenu.tsx"), /route: "\/admin\/compliance"/);
+  assert.doesNotMatch(page, /Arrives in step/, "no placeholder of a later step is left");
+  assert.match(page, /data-testid="tile-auditors"/, "the auditor links card shows the open links");
+  assert.match(read("src/pages/admin/components/AdminMenu.tsx"), /route: "\/admin\/compliance\?tab=overview"/);
   assert.match(read("src/router/config.tsx"), /path: "compliance", element: <RequireStaff><CompliancePage/);
   assert.match(read("src/pages/admin/lms/LmsPage.tsx"), /Navigate to="\/admin\/compliance\?tab=overview"/, "the old address goes to the Overview");
   assert.match(read("src/router/recordDrawerCore.ts"), /q\.get\("from"\) === "compliance"/);
@@ -6562,7 +6563,7 @@ test("COMPLIANCE-MODULE section 8: More registers: addresses, row states and fil
   assert.equal(m.matchesFilter({ key: "overdue", label: "", chip: "" }, "open"), true);
   assert.equal(m.rowState({ ...row, kind: "workforce", gap: 2 } as typeof row, [], today).label, "Gap of 2");
   assert.equal(m.rowState({ ...row, kind: "marketing", result: "fix", fixed_on: null } as typeof row, [], today).key, "fix");
-  assert.match(read("src/pages/admin/compliance/CompliancePage.tsx"), /\{ id: "more", label: "More" \}/, "the More tab is open");
+  assert.match(read("src/pages/admin/compliance/CompliancePage.tsx"), /\{ id: "more", label: "Plans and reviews" \}/, "the More tab is open");
   assert.doesNotMatch(read("src/pages/admin/compliance/MoreTab.tsx"), /\b(refresh|reload)\b/i);
   assert.match(read("supabase/migrations/20261224470000_compliance_more.sql"), /'meeting-action:' \|\| a\.id/, "meeting actions join the calendar");
 });
@@ -7084,4 +7085,13 @@ test("CAREER-GUIDED step 3: a first cover letter says only what the student said
     assert.deepEqual(t.factWords(text).filter((w) => !known.has(w)), [], text);
     assert.doesNotMatch(text, /Not mine|undefined|\s{3,}|\.\./); assert.ok(text.length < 2000);
   }
+});
+
+test("COMPLIANCE-MENU: every Compliance section is a sub-menu link; the LMS Compliance group is gone", () => {
+  const menu = read("src/pages/admin/components/AdminMenu.tsx");
+  for (const t of ["overview", "calendar", "policies", "registers", "validation", "more", "pack", "auditor"]) assert.match(menu, new RegExp(`route: "/admin/compliance\\?tab=${t}"`), t);
+  assert.match(menu, /route: "\/admin\/lms\/compliance-registers"/);
+  assert.match(menu, /if \(path === "\/admin\/compliance"\) return expected\.get\("tab"\) === \(actual\.get\("tab"\) \|\| "overview"\)/);
+  assert.doesNotMatch(read("src/pages/admin/lms/lmsConfig.ts"), /\{ id: "compliance", label: "Compliance"/);
+  assert.match(read("src/pages/admin/compliance/RegistersTab.tsx"), /access\.read \? REGISTERS\[0\]\?\.id/, "the first register opens by default");
 });

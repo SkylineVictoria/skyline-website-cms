@@ -106,7 +106,8 @@ export default function RegistersTab({ access, open, onOpen, onClose }: { access
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
   const [state, setState] = useState("active");
-  const reg = (REGISTERS.find((r) => r.id === params.get("reg"))?.id ?? (onlyWellbeing ? "wellbeing" : null)) as RegId | null;
+  // COMPLIANCE-MENU: no register chosen = the first one this person may see (never an empty box).
+  const reg = (REGISTERS.find((r) => r.id === params.get("reg"))?.id ?? (onlyWellbeing ? "wellbeing" : access.read ? REGISTERS[0]?.id : null) ?? null) as RegId | null;
   const load = useCallback(async () => {
     try { setData(await loadAll(wellbeingAllowed, access.read)); setError(""); } catch (e) { setError(e instanceof Error ? e.message : "The registers could not be loaded."); }
   }, [wellbeingAllowed, access.read]);
@@ -133,7 +134,7 @@ export default function RegistersTab({ access, open, onOpen, onClose }: { access
         <span className="flex items-center gap-2 text-sm font-semibold text-foreground-900"><i className={`${r.icon} text-primary-600`} aria-hidden />{r.label}</span>
         {c ? <span className="mt-2 grid grid-cols-3 gap-1 text-center text-xs">
           <span><b className="block text-lg text-foreground-950">{c.open}</b>open</span>
-          <span><b className={`block text-lg ${c.dueSoon ? "text-amber-700" : "text-foreground-950"}`}>{c.dueSoon}</b>due soon</span>
+          <span><b className={`block text-lg ${c.dueSoon ? "text-amber-700" : "text-foreground-950"}`}>{c.dueSoon}</b>due<span className="hidden sm:inline"> soon</span></span>
           <span><b className={`block text-lg ${c.overdue ? "text-red-700" : "text-foreground-950"}`}>{c.overdue}</b>overdue</span>
         </span> : <span className="mt-2 block text-xs text-foreground-500">{data ? countsText(c) : "Loading…"}</span>}
       </button>; })}
@@ -151,8 +152,8 @@ export default function RegistersTab({ access, open, onOpen, onClose }: { access
       {why ? <p className="text-xs text-foreground-500" data-testid="register-add-why">{why}</p> : null}
       {reg === "wellbeing" ? <p className="rounded-lg bg-sky-50 p-3 text-xs text-sky-900">Only Student Support and Admins see these records. Write what was done and who helped; no medical detail beyond what is needed to support the student.</p> : null}
       <div className="flex flex-wrap gap-2">
-        <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search" aria-label="Search" className={`${input} max-w-xs`} data-testid="register-search" />
-        <select value={state} onChange={(e) => setState(e.target.value)} aria-label="State" className={`${input} w-auto`} data-testid="register-state">
+        <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search" aria-label="Search" className={input.replace("w-full", "w-full sm:w-72")} data-testid="register-search" />
+        <select value={state} onChange={(e) => setState(e.target.value)} aria-label="State" className={input.replace("w-full", "w-auto")} data-testid="register-state">
           {STATE_FILTERS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
         </select>
         <span className="self-center text-sm text-foreground-600" data-testid="register-count">{shown.length} of {rows.length}</span>

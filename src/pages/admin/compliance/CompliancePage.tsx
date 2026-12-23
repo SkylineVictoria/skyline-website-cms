@@ -27,9 +27,9 @@ type Day = { day: string; ok_count: number; total: number; states: Record<string
 
 // rule-policy: technical compliance-module 2026-12-23 owner (COMPLIANCE-MODULE): the module's tabs and the step that brings each; no configurable value.
 const TABS: { id: string; label: string; step?: number }[] = [
-  { id: "overview", label: "Overview" }, { id: "pack", label: "Self-assurance pack" }, { id: "policies", label: "Policies" },
-  { id: "calendar", label: "Calendar" }, { id: "registers", label: "Registers" }, { id: "validation", label: "Validation plan" },
-  { id: "auditor", label: "Auditor access" }, { id: "more", label: "More" },
+  { id: "overview", label: "Overview" }, { id: "calendar", label: "Calendar" }, { id: "policies", label: "Policies" },
+  { id: "registers", label: "Registers" }, { id: "validation", label: "Validation plan" }, { id: "more", label: "Plans and reviews" },
+  { id: "pack", label: "Self-assurance pack" }, { id: "auditor", label: "Auditor access" },
 ];
 const fmt = (d: string) => new Date(d.length === 10 ? `${d}T00:00:00` : d).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric", timeZone: "Australia/Melbourne" });
 // rule-policy: technical compliance-module 2026-12-23 owner (COMPLIANCE-MODULE): screen display rule; no configurable value.
@@ -51,6 +51,8 @@ export default function CompliancePage() {
   const [items, setItems] = useState<AreaItem[] | null>(null);
   const [days, setDays] = useState<Day[]>([]);
   const [reviews, setReviews] = useState<Review[]>([]);
+  const [dates, setDates] = useState<{ overdue: number; due: number } | null>(null);
+  const [auditors, setAuditors] = useState<number | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const saved = useRef("");
@@ -74,6 +76,16 @@ export default function CompliancePage() {
         supabase.from("compliance_check_reviews").select("id,check_id,note,state,reviewer_name,at").order("at", { ascending: false }).limit(500),
       ]);
       setDays((d.data ?? []) as Day[]); setReviews((r.data ?? []) as Review[]);
+      // the Overview cards: compliance dates overdue / due soon (the calendar) and auditor links still open
+      const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Australia/Melbourne" }).format(new Date());
+      const ahead = new Date(Date.now() + 366 * 86400000).toISOString().slice(0, 10);
+      const [cal, aud] = await Promise.all([
+        supabase.rpc("compliance_calendar", { p_from: since, p_to: ahead }),
+        a?.read ? supabase.rpc("compliance_auditor_list") : Promise.resolve({ data: null, error: null }),
+      ]);
+      const calItems = ((cal.data as { items?: { state: string; date: string }[] } | null)?.items ?? []);
+      setDates(cal.error ? null : { overdue: calItems.filter((i) => i.state === "overdue").length, due: calItems.filter((i) => i.state === "due" && i.date >= today).length });
+      setAuditors(aud.error || !aud.data ? null : (aud.data as { state: string }[]).filter((l) => l.state === "active").length);
     } catch (e) { setError(e instanceof Error ? e.message : "The compliance check could not be run."); }
     finally { setBusy(false); }
   }, []);
@@ -97,30 +109,27 @@ export default function CompliancePage() {
   if (access && !access.read && !access.studentSupport) return <div className="mx-auto max-w-xl p-6" data-testid="compliance-no-access"><h1 className="font-heading text-2xl font-bold text-foreground-950">Compliance</h1><p className="mt-2 text-sm text-foreground-700">Compliance is open to Admins, RTO Managers and the CEO. Ask an Admin if you need it.</p></div>;
   return (
     <div className="mx-auto min-w-0 max-w-[1300px] space-y-5 pb-12" data-testid="compliance-module">
-      <header className="flex flex-wrap items-end justify-between gap-3">
+      <header className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between">
         <div>
           <h1 className="font-heading text-2xl font-bold text-foreground-950">Compliance</h1>
           <p className="text-sm text-foreground-600">Everything ASQA and CRICOS can ask for, checked against Skyline's own records.</p>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
           {/* // rule-policy: technical compliance-module 2026-12-23 owner (COMPLIANCE-MODULE): screen display rule; no configurable value. */}
           {/* rule-policy: technical compliance-module 2026-12-23 owner (COMPLIANCE-MODULE): actions of later steps are greyed with the step that brings them; no configurable value. */}
           {/* // rule-policy: technical compliance-module 2026-12-23 owner (COMPLIANCE-MODULE): screen display rule; no configurable value. */}
           {access?.edit && !access.switchView
-            ? <button type="button" onClick={() => setParams((p) => { const n = new URLSearchParams(p); n.set("tab", "auditor"); n.set("open", "auditor:new"); return n; }, { state: { complianceDrawer: true } })} className="min-h-[44px] rounded-lg border border-primary-300 bg-white px-4 text-sm font-semibold text-primary-700 hover:bg-primary-50" data-testid="compliance-give-auditor">Give an auditor access</button>
-            : <button type="button" disabled title={access?.switchView ? "Switch view is read-only." : "Only an Admin or RTO Manager gives an auditor access."} className="min-h-[44px] cursor-not-allowed rounded-lg border border-background-300 bg-white px-4 text-sm font-semibold text-foreground-400" data-testid="compliance-give-auditor">Give an auditor access</button>}
+            ? <button type="button" onClick={() => setParams((p) => { const n = new URLSearchParams(p); n.set("tab", "auditor"); n.set("open", "auditor:new"); return n; }, { state: { complianceDrawer: true } })} className="min-h-[44px] rounded-lg border border-primary-300 bg-white px-3 text-sm leading-tight sm:px-4 font-semibold text-primary-700 hover:bg-primary-50" data-testid="compliance-give-auditor"><span className="sm:hidden">Auditor access</span><span className="hidden sm:inline">Give an auditor access</span></button>
+            : <button type="button" disabled title={access?.switchView ? "Switch view is read-only." : "Only an Admin or RTO Manager gives an auditor access."} className="min-h-[44px] cursor-not-allowed rounded-lg border border-background-300 bg-white px-3 text-sm leading-tight sm:px-4 font-semibold text-foreground-400" data-testid="compliance-give-auditor"><span className="sm:hidden">Auditor access</span><span className="hidden sm:inline">Give an auditor access</span></button>}
           {access?.edit && !access.switchView
-            ? <button type="button" onClick={() => setParams((p) => { const n = new URLSearchParams(p); n.set("tab", "pack"); n.set("open", "pack:build"); return n; }, { state: { complianceDrawer: true } })} className="min-h-[44px] rounded-lg bg-primary-600 px-4 text-sm font-semibold text-white hover:bg-primary-700" data-testid="compliance-build-pack">Build self-assurance pack</button>
-            : <button type="button" disabled title={access?.switchView ? "Switch view is read-only." : "Only an Admin or RTO Manager builds a pack; the CEO approves it."} className="min-h-[44px] cursor-not-allowed rounded-lg bg-primary-200 px-4 text-sm font-semibold text-white" data-testid="compliance-build-pack">Build self-assurance pack</button>}
+            ? <button type="button" onClick={() => setParams((p) => { const n = new URLSearchParams(p); n.set("tab", "pack"); n.set("open", "pack:build"); return n; }, { state: { complianceDrawer: true } })} className="min-h-[44px] rounded-lg bg-primary-600 px-3 text-sm leading-tight sm:px-4 font-semibold text-white hover:bg-primary-700" data-testid="compliance-build-pack"><span className="sm:hidden">Build pack</span><span className="hidden sm:inline">Build self-assurance pack</span></button>
+            : <button type="button" disabled title={access?.switchView ? "Switch view is read-only." : "Only an Admin or RTO Manager builds a pack; the CEO approves it."} className="min-h-[44px] cursor-not-allowed rounded-lg bg-primary-200 px-3 text-sm leading-tight sm:px-4 font-semibold text-white" data-testid="compliance-build-pack"><span className="sm:hidden">Build pack</span><span className="hidden sm:inline">Build self-assurance pack</span></button>}
         </div>
       </header>
 
-      <div role="tablist" aria-label="Compliance" className="flex flex-wrap gap-x-5 border-b border-background-200" data-testid="compliance-tabs">
-        {TABS.filter((t) => !supportOnly || t.id === "registers").map((t) => t.step
-          // rule-policy: technical compliance-module 2026-12-23 owner (COMPLIANCE-MODULE): screen display rule; no configurable value.
-          ? <button key={t.id} type="button" role="tab" aria-selected="false" aria-disabled="true" disabled title={`Arrives in step ${t.step}`} className="cursor-not-allowed border-b-2 border-transparent py-3 text-sm text-foreground-400">{t.label} <span className="text-xs">· step {t.step}</span></button>
-          : <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)} data-testid={`compliance-tab-${t.id}`}
-              className={`border-b-2 py-3 text-sm ${tab === t.id ? "border-primary-600 font-semibold text-primary-700" : "border-transparent text-foreground-700 hover:text-foreground-950"}`}>{t.label}</button>)}
+      <div role="tablist" aria-label="Compliance" className="-mx-4 flex gap-x-5 overflow-x-auto whitespace-nowrap border-b border-background-200 px-4 [scrollbar-width:none] sm:mx-0 sm:px-0" data-testid="compliance-tabs">
+        {TABS.filter((t) => !supportOnly || t.id === "registers").map((t) => <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)} data-testid={`compliance-tab-${t.id}`}
+              className={`shrink-0 border-b-2 py-3 text-sm ${tab === t.id ? "border-primary-600 font-semibold text-primary-700" : "border-transparent text-foreground-700 hover:text-foreground-950"}`}>{t.label}</button>)}
       </div>
 
       {error && !supportOnly ? <div role="alert" className="flex flex-wrap items-center gap-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}
@@ -137,18 +146,23 @@ export default function CompliancePage() {
           <button type="button" onClick={() => setOpen("list:fix")} className="rounded-xl border border-background-200 bg-white p-4 text-left hover:border-primary-300" data-testid="tile-fix">
             <span className="block text-sm text-foreground-600">To fix now</span>
             <span className="mt-1 block text-3xl font-bold text-red-700">{fix.length}</span>
-            <span className="block truncate text-sm text-foreground-600">{fix.length ? fix.slice(0, 2).map((i) => i.rule.split(" ").slice(0, 4).join(" ")).join(", ") : "Nothing to fix"}</span>
+            <span className="block text-sm text-foreground-600">{fix.length ? `${fix.length === 1 ? "check needs" : "checks need"} fixing. Open the list.` : "Nothing to fix"}</span>
           </button>
           <button type="button" onClick={() => setOpen("list:watch")} className="rounded-xl border border-background-200 bg-white p-4 text-left hover:border-primary-300" data-testid="tile-watch">
             <span className="block text-sm text-foreground-600">To check</span>
             <span className="mt-1 block text-3xl font-bold text-amber-700">{watch.length}</span>
-            <span className="block text-sm text-foreground-600">Due dates arrive with the Calendar (step 3)</span>
+            <span className="block text-sm text-foreground-600">{watch.length ? `${watch.length === 1 ? "check" : "checks"} to look at soon` : "Nothing to look at"}</span>
           </button>
-          <div className="rounded-xl border border-dashed border-background-300 bg-background-50 p-4" aria-disabled="true" title="Arrives in step 7">
-            <span className="block text-sm text-foreground-500">Auditor links open</span>
-            <span className="mt-1 block text-3xl font-bold text-foreground-400">—</span>
-            <span className="block text-sm text-foreground-500">Arrives in step 7</span>
-          </div>
+          <button type="button" onClick={() => setTab("calendar")} className="rounded-xl border border-background-200 bg-white p-4 text-left hover:border-primary-300" data-testid="tile-dates">
+            <span className="block text-sm text-foreground-600">Compliance dates</span>
+            <span className={`mt-1 block text-3xl font-bold ${dates?.overdue ? "text-red-700" : "text-foreground-950"}`}>{dates ? dates.overdue : "…"}</span>
+            <span className="block text-sm text-foreground-600">{dates ? `overdue · ${dates.due} due soon` : "Loading the calendar"}</span>
+          </button>
+          <button type="button" onClick={() => setTab("auditor")} className="rounded-xl border border-background-200 bg-white p-4 text-left hover:border-primary-300" data-testid="tile-auditors">
+            <span className="block text-sm text-foreground-600">Auditor links open</span>
+            <span className="mt-1 block text-3xl font-bold text-foreground-950">{auditors ?? "…"}</span>
+            <span className="block text-sm text-foreground-600">{auditors === null ? "Loading" : auditors ? "Each ends on its date or when stopped" : "No auditor has access now"}</span>
+          </button>
         </section>
 
         <section>

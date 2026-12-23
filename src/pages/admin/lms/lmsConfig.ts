@@ -160,16 +160,8 @@ export const LMS_WORKSPACES: readonly Workspace[] = [
   // CERT-ONE-SCREEN (owner 2026-12-23: "unwanted drop down and extra screens are there need to fix it"): one plain link, no sub-links.
   // rule-policy: technical cert-one-screen 2026-12-23 owner (CERT-ONE-SCREEN): menu link to the one Certificates screen; fixed, no configurable value.
   { id: "completion", label: "Certificates", icon: "ri-award-line", route: "/admin/lms/completion" },
-  // COMPLIANCE-REPORTS-MENUS (owner 2026-12-23: "in place of reports only create two modules compliance and second reports"): Compliance holds
-  // the checks, registers and settings; Reports holds what is lodged (AVETMISS, annual reports).
-  // rule-policy: technical compliance-check 2026-12-22 owner (COMPLIANCE-CHECK): menu link to Compliance check; fixed, no configurable value.
-  { id: "compliance", label: "Compliance", icon: "ri-shield-check-line", route: "/admin/lms/compliance-check", links: [
-    // COMPLIANCE-MODULE (owner 2026-12-23): the check moved to Compliance › Overview; this address opens it.
-    { route: "/admin/lms/compliance-check", label: "Compliance check" },
-    // rule-policy: technical compliance-registers 2026-12-22 owner (COMPLIANCE-REGISTERS): menu link to the registers; fixed, no configurable value.
-    { route: "/admin/lms/compliance-registers", label: "Complaints and notices" },
-    { route: "/admin/lms/setup-compliance", label: "Compliance settings" },
-  ] },
+  // COMPLIANCE-MENU (owner 2026-12-23): the compliance check, complaints and notices and compliance settings moved to the Compliance menu
+  // (AdminMenu); Reports holds what is lodged (AVETMISS, annual reports).
   // rule-policy: technical avetmiss-reports 2026-12-06 owner (AVETMISS-REPORTS): menu link to AVETMISS reports; fixed, no configurable value.
   // rule-policy: technical annual-reporting 2026-12-22 owner (ANNUAL-REPORTING): menu link to Annual reporting; fixed, no configurable value.
   { id: "reports", label: "Reports", icon: "ri-bar-chart-box-line", route: "/admin/lms/annual-reporting", links: [

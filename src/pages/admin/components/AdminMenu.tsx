@@ -64,7 +64,19 @@ const OFFICE_LAYOUT: MenuGroup[] = [
     { id: "letter-requests", label: "Letter requests", icon: "ri-mail-open-line", route: "/admin/letter-requests" }] },
   // COMPLIANCE-MODULE (owner 2026-12-23): Compliance is its own menu item (Overview, policies, calendar, pack, registers, auditor access).
   // rule-policy: technical compliance-module 2026-12-23 owner (COMPLIANCE-MODULE): sidebar link to the Compliance module; no configurable value.
-  { id: "compliance", label: "Compliance", icon: "ri-shield-check-line", items: [{ id: "compliance-home", label: "Overview", icon: "ri-shield-check-line", route: "/admin/compliance" }] },
+  // COMPLIANCE-MENU (owner 2026-12-23: "compliance and sub menus fix proper ui"): every Compliance section is its own sub-menu link (the
+  // page's tab in the address), with the complaints / notices register and the compliance settings that sat under LMS before.
+  { id: "compliance", label: "Compliance", icon: "ri-shield-check-line", items: [
+    { id: "compliance-home", label: "Overview", icon: "ri-dashboard-line", route: "/admin/compliance?tab=overview" },
+    { id: "compliance-calendar", label: "Calendar", icon: "ri-calendar-event-line", route: "/admin/compliance?tab=calendar" },
+    { id: "compliance-policies", label: "Policies", icon: "ri-file-shield-2-line", route: "/admin/compliance?tab=policies" },
+    { id: "compliance-registers", label: "Registers", icon: "ri-list-check-3", route: "/admin/compliance?tab=registers" },
+    { id: "compliance-validation", label: "Validation plan", icon: "ri-checkbox-multiple-line", route: "/admin/compliance?tab=validation" },
+    { id: "compliance-more", label: "Plans and reviews", icon: "ri-briefcase-4-line", route: "/admin/compliance?tab=more" },
+    { id: "compliance-pack", label: "Self-assurance pack", icon: "ri-file-list-3-line", route: "/admin/compliance?tab=pack" },
+    { id: "compliance-auditor", label: "Auditor access", icon: "ri-user-shared-line", route: "/admin/compliance?tab=auditor" },
+    { id: "compliance-notices", label: "Complaints and notices", icon: "ri-scales-3-line", route: "/admin/lms/compliance-registers" },
+    { id: "compliance-settings", label: "Compliance settings", icon: "ri-settings-3-line", route: "/admin/lms/setup-compliance" }] },
   { id: "finance", label: "Finance", icon: "ri-money-dollar-circle-line", items: ["/admin/finance/payments", "/admin/finance/commissions", "/admin/finance/invoices", "/admin/finance/payment-plans"] },
   { id: "signing", label: "Signing", icon: "ri-quill-pen-line", items: [{ route: "/admin/signing", label: "Requests" }] },
   { id: "communications-support", label: "Communication", icon: "ri-chat-3-line", items: [
@@ -238,6 +250,8 @@ function isCurrent(entry: Entry, pathname: string, search: string): boolean {
   if (!query) return true;
   const expected = new URLSearchParams(query);
   if (path === "/admin/email-management") return expected.get("section") === (actual.get("section") || "accounts");
+  // COMPLIANCE-MENU: one Compliance section is highlighted at a time; no tab = Overview.
+  if (path === "/admin/compliance") return expected.get("tab") === (actual.get("tab") || "overview");
   // TEMPLATES-ONE-ACTIVE (owner 2026-12-23: "one at time"): only the chosen template module is highlighted; no module = the first one.
   if (path === "/admin/staff/templates") return expected.get("module") === (actual.get("module") || "students");
   return Array.from(expected).every(([key, value]) => actual.get(key) === value);

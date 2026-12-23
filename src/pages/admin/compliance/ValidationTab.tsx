@@ -69,8 +69,8 @@ export default function ValidationTab({ access, open, onOpen, onClose }: { acces
     {rows ? <p className="text-sm text-foreground-700" data-testid="validation-summary"><b className={counts.overdue ? "text-red-700" : ""}>{counts.overdue}</b> overdue · <b className={counts.soon ? "text-amber-700" : ""}>{counts.soon}</b> due soon · <b>{counts.high}</b> high risk</p> : null}
     {why ? <p className="text-xs text-foreground-500" data-testid="validation-why">{why}</p> : null}
     <div className="flex flex-wrap gap-2">
-      <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search course or validator" aria-label="Search" className={`${input} max-w-xs`} data-testid="validation-search" />
-      <select value={filter} onChange={(e) => setFilter(e.target.value)} aria-label="State" className={`${input} w-auto`} data-testid="validation-state">
+      <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search course or validator" aria-label="Search" className={input.replace("w-full", "w-full sm:w-72")} data-testid="validation-search" />
+      <select value={filter} onChange={(e) => setFilter(e.target.value)} aria-label="State" className={input.replace("w-full", "w-auto")} data-testid="validation-state">
         {PLAN_FILTERS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
       </select>
       <span className="self-center text-sm text-foreground-600" data-testid="validation-count">{shown.length} of {rows?.length ?? 0}</span>

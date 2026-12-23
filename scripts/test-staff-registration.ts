@@ -6262,14 +6262,14 @@ test("STUDENT-FOUR-FOLDERS: old links land on the right folder and section; the 
   assert.deepEqual(c.filterComms(items, "email", "visa"), []);
 });
 
-test("CAREER-WRITER: the AI answer is checked, the student's approval merges only the ticked parts, and the resume PDF has three designs", async () => {
+test("CAREER-WRITER: the AI answer is checked, the student's approval merges only the ticked parts, and the resume PDF is made", async () => {
   const w = await import("../supabase/functions/_shared/career-writer.ts");
   const ctx = { courses: [{ code: "CPC30220", name: "Certificate III in Carpentry", status: "in_progress" as const, finishedUnits: ["Use carpentry tools"] }],
     profile: { work: [{ role: "Kitchen hand", employer: "Cafe" }] } };
   const prompt = w.careerPrompt(ctx);
   assert.match(prompt, /CPC30220 Certificate III in Carpentry \(in progress\)/);
-  assert.match(prompt, /Never invent employers/);
-  assert.match(prompt, /0: Kitchen hand, Cafe/);
+  assert.match(w.CAREER_RULES, /Never add a task, tool, licence/);
+  assert.deepEqual(JSON.parse(prompt).savedText.jobs, [{ index: 0, role: "Kitchen hand", from: "", to: "", notes: "" }], "CAREER-GUIDED: the job, not where it was");
   const ok = w.normaliseDraft({ about: "  Keen student. ", skills: ["A", "A", "B", ""], projects: [{ title: "Wall", detail: "Built it" }],
     work: [{ index: 0, duties: "Cleaned" }, { index: 5, duties: "nope" }, { index: 0, duties: "twice" }], linkedin: { headline: "Carpentry student", about: "x", skills: ["A"] } }, ctx)!;
   assert.equal(ok.about, "Keen student.");
@@ -6298,14 +6298,11 @@ test("CAREER-WRITER: the AI answer is checked, the student's approval merges onl
   assert.deepEqual(blocks.main.map((b) => b.heading), ["About me", "Education", "Work experience", "Referees"]);
   assert.match(blocks.main[1].items[0].sub!, /Currently studying, finishing 2027/);
   assert.ok(!JSON.stringify(blocks).match(/passport|visa|date of birth/i));
-  for (const d of pdf.RESUME_DESIGNS) {
-    const bytes = await pdf.buildResumePdf(full, sky, d.id);
-    const doc = await PdfLib.PDFDocument.load(bytes);
-    assert.equal(doc.getPageCount(), 1, d.id);
-    assert.equal(doc.getTitle(), "Resume - ZZ Resume");
-  }
+  const made = await PdfLib.PDFDocument.load(await pdf.buildResumePdf(full, sky));
+  assert.equal(made.getPageCount(), 1);
+  assert.equal(made.getTitle(), "Resume - ZZ Resume");
   const long = { ...full, work: Array.from({ length: 30 }, (_, i) => ({ role: `Job ${i}`, duties: "Did a lot of careful work\n".repeat(4) })) };
-  assert.ok((await PdfLib.PDFDocument.load(await pdf.buildResumePdf(long, sky, "modern"))).getPageCount() > 1, "a long resume flows onto more pages");
+  assert.ok((await PdfLib.PDFDocument.load(await pdf.buildResumePdf(long, sky))).getPageCount() > 1, "a long resume flows onto more pages");
 });
 
 test("CAREER-QUESTIONS: Skyline's questions are checked, answers go into the prompt, and jobs, licences and languages from the answers are added", async () => {
@@ -6327,7 +6324,7 @@ test("CAREER-QUESTIONS: Skyline's questions are checked, answers go into the pro
   const answers = w.cleanAnswers([{ question: "Any work before?", answer: "Kitchen hand; Delivery driver at Uber Eats 2025" }, { question: "Empty", answer: " " }, ...Array.from({ length: 12 }, (_, i) => ({ question: `Q${i}`, answer: "x".repeat(900) }))]);
   assert.equal(answers.length, 10);
   assert.equal(answers[1].answer.length, 400);
-  assert.match(w.careerPrompt(ctx, answers), /- Any work before\? => Kitchen hand; Delivery driver/);
+  assert.deepEqual(JSON.parse(w.careerPrompt(ctx, answers)).answers[0], { question: "Any work before?", answer: "Kitchen hand; Delivery driver at Uber Eats 2025" });
   const d = w.normaliseDraft({ about: "a", skills: ["s"], projects: [], work: [], linkedin: { headline: "h", about: "", skills: [] },
     newWork: [{ role: "Kitchen hand", employer: "Cafe", place: "", from: "", to: "", kind: "", duties: "dup" }, { role: "Delivery driver", employer: "Uber Eats", place: "", from: "2025", to: "", kind: "weird", duties: "Delivered orders" }],
     licences: [{ name: "white card", detail: "" }, { name: "Driver licence", detail: "Class C" }], languages: [{ name: "Hindi", level: "Fluent" }, { name: "english", level: "Native" }] }, ctx)!;

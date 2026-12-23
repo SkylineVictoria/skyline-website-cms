@@ -3,7 +3,7 @@ begin;
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project (xcpydisstlvtvcsqnjob); set skyline.allow_hosted = on to override.'; end if; end $hosted_guard$;
 -- AVETMISS-NAT (20261127060517): the NAT files build from the database's own data and a valid set passes the checker; every kind of
 -- break (code, required field, cross-file link, outcome date) is reported. Rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(55);
+select plan(57);
 
 -- The NAT files build from this database (every file present, JSON arrays).
 select ok((select bool_and(public.avetmiss_nat_build() ? f) from unnest(array['NAT00010','NAT00020','NAT00030','NAT00060','NAT00080',
@@ -110,6 +110,13 @@ select set_config('student.test_sync', 'on', true);
 select throws_ok($$update public.enrollment_students set is_test = true where student_number = 'ZZNATM1'$$,
   '23514', 'This student has a real (not TEST) application, so they cannot be marked TEST.', 'a student with a real application is never marked TEST');
 select set_config('student.test_sync', '', true);
+-- CERT-TEST-DATA (owner 2026-12-23, 20261223120000): a certificate copies the student's TEST flag, takes a ZZTEST number and is in no NAT00130.
+insert into public.course_completions(id, enrolment_id, student_id, course_id, kind, certificate_no, student_name) values
+  ('7f000000-0000-0000-0000-00000000000a', '7d000000-0000-0000-0000-00000000000a', '7b000000-0000-0000-0000-00000000000a', 'zz-nat-c', 'certificate', public.course_completion_test_number(), 'ZZ Test');
+select is((select is_test::text || '/' || (certificate_no like 'ZZTEST-____-____')::text from public.course_completions where id = '7f000000-0000-0000-0000-00000000000a'),
+  'true/true', 'CERT-TEST-DATA a TEST student''s certificate is TEST with a ZZTEST number');
+select is((select count(*)::int from jsonb_array_elements(public.avetmiss_nat_build('2026-01-01', '2026-12-31') -> 'NAT00130') x where x->>'client_id' = 'ZZNATT1'), 0,
+  'CERT-TEST-DATA a TEST certificate is in no NAT00130');
 -- USI-REGISTRY-NAME (owner 2026-12-08, 20261208220000): NAT00080 / NAT00085 given and family names are the name the USI was verified with
 -- (the latest valid check that used the name as on the USI account, for the USI in the student's details); otherwise the student's details.
 set local session_replication_role = replica;

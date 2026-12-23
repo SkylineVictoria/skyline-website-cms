@@ -4,6 +4,11 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-23 SHARE-CARDS (frontend)
+- Owner: "check whole app if links is shared anywhere change it": one card screen (PictureCardDrawer, src/lib/shareCard.ts) now replaces Copy link for: business card (its message has no links; the WhatsApp page no longer opens), booking page and each meeting type, a certificate on staff screens (was Copy verify link), the student's private PDF share, the pay page (Overdue panel; no name or amount on the card), the WhatsApp group of an intake.
+- Stay as links (one person must tap them): staff / agent sign-in and password links, document upload and signing links, survey links, ClickSend and Microsoft set-up addresses. Emails already show a button, with the address in small print below it.
+- Rules: SHARE-CARDS added, CERT-CARD changed. No database or function change.
+
 ## 2026-12-23 MULTI-COURSE MC-5: AVETMISS, refunds and CoE per Qualification (migration 20261223290000, applied on hosted with history row; frontend)
 - Owner: a later course that has not started is not reported to NCVER (its units join NAT00120 once an Admin starts it; never if it is cancelled before it ran). Refunds per Qualification: each course counts only its own money (the application fee and first material fee belong to the first course); a later course that has not started refunds everything paid for it, even after the induction (owner confirmed; stage "Later course not started", approved the usual way: RTO Manager, then CEO); a started course keeps the existing rules. CoE per Qualification: the application's CoE goes on the first course only; an Admin / RTO Manager records a later course's own CoE number while it is Tentative (More actions › Record CoE number), never shared by two Qualifications. A later course of an application is known as soon as its Qualification is made (not only when the initial fees are issued).
 - Tests: avetmiss_nat +2 (59/59), student_payments +11 (641/641), qualification 180/180; lab e2e "MC-5: Record CoE number on a later Tentative course".

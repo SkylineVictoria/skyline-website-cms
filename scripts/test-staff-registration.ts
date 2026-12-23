@@ -6348,6 +6348,14 @@ test("CERT-CARD: a certificate is shared as a picture card, the message has no l
   const fits = (t: string) => t.length <= 12;
   assert.deepEqual(core.cardLines("one two three four", 2, fits), ["one two", "three four"]);
   assert.deepEqual(core.cardLines("one two three four five six", 2, fits), ["one two", "three four…"]);
-  const page = read("src/pages/agency/certificates/page.tsx"), drawer = read("src/pages/agency/certificates/CertificateCardDrawer.tsx");
+  const page = read("src/pages/agency/certificates/page.tsx"), drawer = read("src/components/ui/PictureCardDrawer.tsx");
   assert.match(page, /onClick=\{\(\) => setCarding\(c\)\}>Share/); assert.doesNotMatch(drawer, /navigator\.share\(\{[^}]*url/);
+});
+
+test("SHARE-CARDS: people share picture cards, and no shared message or button copies a link", async () => {
+  const files = ["src/components/digitalId/MyCards.tsx", "src/lib/cardShare.ts", "src/pages/bookings/BookingsHub.tsx", "src/pages/bookings/BookingCardDrawer.tsx", "src/components/finance/staff/OverduePanel.tsx",
+    "src/pages/admin/components/rto/IntakeGroupPanel.tsx", "src/components/certificates/CertificateDocument.tsx", "src/pages/agency/certificates/page.tsx"];
+  for (const f of files) { assert.doesNotMatch(read(f), /Copy (verify )?link|wa\.me\/\?text|writeText\((link|url|g\.|s\.link|overdue|`)/, f); assert.match(read(f), /PictureCardDrawer|BookingCardDrawer|CertificateCardDrawer|cardShareText/, f); }
+  const core = await import("../src/lib/certificateShareCore.ts");
+  assert.match(core.cardMessage({ kind: "certificate", courseCode: "A", courseName: "B", studentName: "Sam" }, true), /^Sam, certificate: A B/);
 });

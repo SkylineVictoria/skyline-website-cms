@@ -13,7 +13,7 @@ import type { Completion } from "@/pages/CertificatePage";
 /**
  * CERT-ONE-SCREEN (owner 2026-12-23): the student record's Certificate tab. Before issue: a preview in the default design (watermarked
  * PREVIEW, no number) and ONE button that opens the same issue drawer as the Certificates screen, or the short reason it cannot be issued yet.
- * After issue: the document drawer's content (official PDF, Download, Copy verify link, More). Statements of attainment are issued here too.
+ * After issue: the document drawer's content (official PDF, Download, Share card, More). Statements of attainment are issued here too.
  */
 type Unit = { code: string; name: string; outcome: string | null; date: string | null };
 type Row = { enrolmentId: string; studentName: string; enrolmentStatus: string; units: Unit[]; completions: Completion[] };

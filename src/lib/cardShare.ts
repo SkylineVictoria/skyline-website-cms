@@ -1,6 +1,6 @@
 // CARD-SHARE (owner 2026-12-23: "we cant send link it should send ask book meeting and card like this"): sharing a business card sends a
-// picture of the card (logo, name, title, phones, email, "Book a meeting" and a QR to the card) with a message that holds the booking link
-// and the card link. Built in the browser on a canvas; the logo is left out when its server does not allow it to be drawn.
+// picture of the card (logo, name, title, phones, email, "Book a meeting" and a QR to the card) with a message without links
+// (SHARE-CARDS): the QR opens the card page. Built in the browser on a canvas; the logo is left out when its server does not allow it to be drawn.
 import { formatPhone } from "../../supabase/functions/_shared/validation/phone";
 import { hoursText } from "./cardHours";
 import { bookingAddress, type MyCard } from "./businessCard";
@@ -9,12 +9,12 @@ import { bookingAddress, type MyCard } from "./businessCard";
 // rule-policy: technical card-share 2026-12-23 owner (CARD-SHARE): a shared card carries the booking link only when the card shows booking; no configurable value.
 export const cardBookingLink = (c: MyCard) => (c.show.booking ? (c.values.bookingUrl || (c.values.booking ? bookingAddress(c.values.booking) : "")) : "");
 
-/** The message sent with the picture. */
-export function cardShareText(c: MyCard, url: string): string {
-  const book = cardBookingLink(c);
+/** The message sent with the picture; the card's page and booking are behind the QR code, never as links (SHARE-CARDS). */
+export const cardShareText = (c: MyCard): string => {
   // rule-policy: technical card-share 2026-12-23 owner (CARD-SHARE): the words of a shared card; no configurable value.
-  return [`${c.name}, ${c.title}`, c.institution.name, book ? `Book a meeting with me: ${book}` : "", `My business card: ${url}`].filter(Boolean).join("\n");
-}
+  const what = cardBookingLink(c) ? "save my contact or book a meeting" : "save my contact";
+  return `${c.name}, ${c.title}\n${c.institution.name}\nScan the code on the card to ${what}.`;
+};
 
 const loadImage = (src: string) => new Promise<HTMLImageElement | null>((resolve) => {
   const img = new Image(); img.crossOrigin = "anonymous"; img.onload = () => resolve(img); img.onerror = () => resolve(null); img.src = src;

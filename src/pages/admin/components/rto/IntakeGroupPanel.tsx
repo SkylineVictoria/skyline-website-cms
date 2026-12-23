@@ -3,6 +3,8 @@
 import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
+import PictureCardDrawer from "@/components/ui/PictureCardDrawer";
+import { drawShareCard } from "@/lib/shareCard";
 import { Badge, Button, Select, TextArea, TextInput, Toggle } from "@/pages/admin/components/ui";
 import { useToast } from "@/pages/admin/components/toastContext";
 import { rto, type StaffOption } from "@/pages/admin/lib/rto";
@@ -19,6 +21,7 @@ export default function IntakeGroupPanel({ intakeId }: { intakeId: string }) {
   const [busy, setBusy] = useState(false);
   const [staff, setStaff] = useState<StaffOption[]>([]);
   const [addStaff, setAddStaff] = useState("");
+  const [sharing, setSharing] = useState(false);
   const [channels, setChannels] = useState<{ email: boolean; sms: boolean }>({ email: true, sms: false });
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
@@ -175,9 +178,13 @@ export default function IntakeGroupPanel({ intakeId }: { intakeId: string }) {
             {g.canManage && !closed ? <div className="mt-2 flex gap-2">
               <TextInput placeholder="https://chat.whatsapp.com/…" value={link} onChange={(e) => setLink(e.target.value)} />
               <Button size="sm" variant="outline" disabled={busy || link.trim() === (g.whatsappLink ?? "")} onClick={() => void act("settings", { whatsappLink: link.trim() }, link.trim() ? "Link saved and sent to everyone not joined." : "Link removed.")}>Save</Button>
-            </div> : g.whatsappLink ? <p className="mt-2 break-all rounded bg-background-100 p-2 font-mono text-xs">{g.whatsappLink}</p> : null}
+            </div> : null}
             {g.whatsappLink ? <div className="mt-2 flex flex-wrap gap-2">
-              <Button size="sm" variant="outline" onClick={() => void navigator.clipboard.writeText(g.whatsappLink ?? "").then(() => push("Link copied."))}>Copy link</Button>
+              <Button size="sm" variant="outline" data-testid="group-share" onClick={() => setSharing(true)}>Share card</Button>
+              {sharing ? <PictureCardDrawer testId="group-card-drawer" onClose={() => setSharing(false)} alt={`Card: join the WhatsApp group of ${g.title}`}
+                message={`Join the WhatsApp group of ${g.title}. Scan the code on the card.`}
+                make={(inst) => drawShareCard({ kind: "WhatsApp group", title: "Join your group", main: g.title, url: g.whatsappLink!, scan: "Scan to join", fileName: "WhatsApp group" }, inst)}>
+                <p>Send it only to this intake. Anyone who scans the code can join the group.</p></PictureCardDrawer> : null}
               {g.canManage && !closed && notJoined.length ? <Button size="sm" variant="outline" disabled={busy} onClick={() => void act("invite", {}, `Invite sent to ${notJoined.length}.`)}>Resend to not joined ({notJoined.length})</Button> : null}
             </div> : null}
           </section>

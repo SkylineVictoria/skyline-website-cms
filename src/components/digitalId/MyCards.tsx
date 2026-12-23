@@ -5,7 +5,8 @@ import PdfDrawer from "@/components/certificates/PdfDrawer";
 import DigitalIdScreen from "@/components/digitalId/DigitalIdScreen";
 import { useDataChanged } from "@/lib/liveData";
 import { idPhotoUrl, qrSvg, useInstitution } from "@/lib/digitalId";
-import { cardPicture, cardShareText } from "@/lib/cardShare";
+import PictureCardDrawer from "@/components/ui/PictureCardDrawer";
+import { cardBookingLink, cardPicture, cardShareText } from "@/lib/cardShare";
 import { bookingAddress, buildBusinessCardPdf, cardAddress, cardAdminSave, cardMine, cardSave, cardSignature, type CardShow, type MyCard } from "@/lib/businessCard";
 import { bookingMe, saveBookingHost, saveTrainerAvailability, trainerAvailability, type AvailabilityRow, type BookingMe, type TimeOffRow } from "@/lib/bookingApi";
 import { HoursCard } from "@/pages/bookings/AvailabilityCards";
@@ -41,6 +42,7 @@ function BusinessCardPanel() {
   const [note, setNote] = useState("");
   const [editing, setEditing] = useState(false);
   const [printing, setPrinting] = useState(false);
+  const [sharing, setSharing] = useState(false);
   const load = useCallback(async () => {
     // rule-policy: technical digital-id 2026-12-23 owner (DIGITAL-ID): photo ID screens, codes and display; no configurable value.
     try { setC(await cardMine()); setError(""); } catch (e) { setError(e instanceof Error ? e.message : "Your card could not be opened."); }
@@ -50,20 +52,8 @@ function BusinessCardPanel() {
   const url = c ? cardAddress(c.slug) : "";
   const qr = useMemo(() => (url ? qrSvg(url) : ""), [url]);
   const flash = (t: string) => { setNote(t); window.setTimeout(() => setNote(""), 4000); };
-  const share = async () => {
-    if (!c) return;
-    try {
-      // CARD-SHARE: the card picture with "Book a meeting" and the links; without picture sharing (most computers) the picture is saved
-      // and WhatsApp opens with the message ready to send with it.
-      const text = cardShareText(c, url);
-      const file = new File([await cardPicture(c, qr, inst?.logo ?? null)], `${c.name.replace(/[^A-Za-z0-9 ]/g, "").trim() || "Business"} card.png`, { type: "image/png" });
-      if (navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file], text, title: `${c.name}, ${c.institution.name}` }); return; }
-      const a = document.createElement("a"); a.href = URL.createObjectURL(file); a.download = file.name; a.click(); window.setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-      await navigator.clipboard.writeText(text).catch(() => undefined);
-      window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank", "noopener");
-      flash("Your card picture is saved and WhatsApp is open with the message. Attach the picture, choose who to send it to, and send.");
-    } catch (e) { if ((e as { name?: string })?.name !== "AbortError") flash("The card could not be shared. Please try again."); }
-  };
+  // CARD-SHARE / SHARE-CARDS: the card picture; its QR opens the card page with Book a meeting. No links in the message.
+  const picture = async (logo: string) => new File([await cardPicture(c!, qr, logo || null)], `${c!.name.replace(/[^A-Za-z0-9 ]/g, "").trim() || "Business"} card.png`, { type: "image/png" });
   const signature = async () => {
     if (!c) return;
     const s = cardSignature(c, url);
@@ -86,7 +76,7 @@ function BusinessCardPanel() {
         <span className="text-base text-foreground-700">{c.title}</span>
       </div>
       {/* // rule-policy: technical business-card 2026-12-23 owner (BUSINESS-CARD): sharing works only while the card is on; no configurable value. */}
-      <button type="button" disabled={!c.on} onClick={() => void share()} data-testid="card-share"
+      <button type="button" disabled={!c.on} onClick={() => setSharing(true)} data-testid="card-share"
         className="min-h-[52px] rounded-xl bg-primary-700 text-base font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50">Share my card</button>
       <div className="grid grid-cols-2 gap-3">
         <button type="button" disabled={!c.on} onClick={() => setPrinting(true)} data-testid="card-print"
@@ -100,6 +90,8 @@ function BusinessCardPanel() {
       <button type="button" onClick={() => setEditing(true)} data-testid="card-edit" className="min-h-[44px] text-[15px] font-semibold text-primary-800">Choose what to show</button>
       {/* // rule-policy: technical digital-id 2026-12-23 owner (DIGITAL-ID): photo ID screens, codes and display; no configurable value. */}
       {note ? <p role="status" className="rounded-lg bg-secondary-50 px-3 py-2 text-center text-sm text-secondary-900">{note}</p> : null}
+      {sharing ? <PictureCardDrawer title="Share my card" testId="business-card-drawer" onClose={() => setSharing(false)} make={(i) => picture(i.logo)} message={cardShareText(c)} alt={`Business card of ${c.name}`}>
+        <p>The person scans the code to save your contact{cardBookingLink(c) ? " or book a meeting" : ""}.</p></PictureCardDrawer> : null}
       {editing ? <EditCard c={c} onClose={() => setEditing(false)} onSaved={(n) => { setC(n); setEditing(false); flash("Saved. Your QR and link stay the same."); }} /> : null}
       {printing ? <PdfDrawer title="Printed business card" fileName="business-card.pdf" testId="card-pdf-drawer" onClose={() => setPrinting(false)}
         load={() => buildBusinessCardPdf(c, inst)} /> : null}

@@ -2,13 +2,15 @@
 // urgent RTO Manager review), the late fees so far, the one combined payment request and the permanent pay link, and the holds that pause
 // warnings and new late fees. Release a hold here (Admin, RTO Manager or CEO; the database checks it).
 import { useState } from "react";
+import PictureCardDrawer from "@/components/ui/PictureCardDrawer";
+import { drawShareCard } from "@/lib/shareCard";
 import { Badge, Button } from "@/pages/admin/components/ui";
 import { financeRpc } from "@/lib/financeAdmin";
 import type { OverdueCase } from "@/lib/studentPayments";
 import { STAGE, day, errorText, linkButton, money, when, type Can } from "./format";
 
 export default function OverduePanel({ overdue, can, onChanged }: { overdue: OverdueCase | null; can: Can; onChanged: (message: string) => void }) {
-  const [busy, setBusy] = useState(""); const [error, setError] = useState(""); const [copied, setCopied] = useState(false);
+  const [busy, setBusy] = useState(""); const [error, setError] = useState(""); const [paying, setPaying] = useState(false);
   if (!overdue) return null;
   const k = overdue.case; const r = overdue.request;
   const holds = overdue.holds ?? [];
@@ -17,10 +19,6 @@ export default function OverduePanel({ overdue, can, onChanged }: { overdue: Ove
     setBusy(id); setError("");
     try { await financeRpc("finance_hold_admin", "release", { holdId: id }); onChanged("Hold released: warnings resume with the remaining working days."); }
     catch (e) { setError(errorText(e, "The hold could not be released.")); } finally { setBusy(""); }
-  };
-  const copy = async () => {
-    if (!overdue.payLink) return;
-    try { await navigator.clipboard.writeText(overdue.payLink); setCopied(true); window.setTimeout(() => setCopied(false), 2000); } catch { setError("The link could not be copied: select it and copy it."); }
   };
   return <section className="space-y-2 rounded-lg border border-amber-300 bg-amber-50/50 p-3" data-testid="payments-overdue">
     <div className="flex flex-wrap items-center gap-2">
@@ -35,9 +33,12 @@ export default function OverduePanel({ overdue, can, onChanged }: { overdue: Ove
       <ul className="mt-1 text-xs text-foreground-700">{r.items.map((x) => <li key={x.invoiceId}>{x.invoiceNumber} · {x.kind === "late_fee" ? "Late fee" : x.description ?? "Tuition"}{x.dueDate ? ` · due ${day(x.dueDate)}` : ""} · {money(x.amountCents)}</li>)}</ul>
     </div> : null}
     {overdue.payLink ? <div className="flex flex-wrap items-center gap-2 text-sm">
-      <span className="text-foreground-700">Pay link (permanent, always the current amount):</span>
-      <code className="max-w-full truncate rounded bg-background-100 px-1.5 py-0.5 text-xs" data-testid="payments-pay-link">{overdue.payLink}</code>
-      <Button size="sm" variant="outline" icon="ri-file-copy-line" onClick={() => void copy()}>{copied ? "Copied" : "Copy"}</Button>
+      <span className="text-foreground-700">Pay page (always the current amount)</span>
+      <Button size="sm" variant="outline" icon="ri-share-forward-line" data-testid="payments-pay-card" onClick={() => setPaying(true)}>Share pay card</Button>
+      {paying ? <PictureCardDrawer testId="pay-card-drawer" onClose={() => setPaying(false)} alt="Card that opens the student's pay page"
+        message="Your Skyline Institute of Technology fees. Scan the code on the card to see the amount and pay."
+        make={(inst) => drawShareCard({ kind: "Fees", title: "Pay your fees", lead: "See the current amount and pay online", url: overdue.payLink!, scan: "Scan to pay", fileName: "Pay fees" }, inst)}>
+        <p>Send it only to this student. The card shows no name or amount; the page always shows what is owed now.</p></PictureCardDrawer> : null}
     </div> : null}
     {holds.length ? <div className="text-sm">
       <p className="font-semibold">Holds</p>

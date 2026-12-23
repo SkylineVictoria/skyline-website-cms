@@ -42,9 +42,9 @@ export function listedOn(completions: { kind: string; certificateNo: string; rev
 }
 
 /** CERT-CARD: the words sent with the card; never a link. */
-export const cardMessage = (c: { kind: string; courseCode: string; courseName: string }) =>
+export const cardMessage = (c: { kind: string; courseCode: string; courseName: string; studentName?: string }, byStaff = false) =>
   // rule-policy: technical cert-card 2026-12-23 owner (CERT-CARD): the words of a shared card; no configurable value.
-  `My ${c.kind === "certificate" ? "certificate" : "Statement of Attainment"}: ${c.courseCode} ${c.courseName}, Skyline Institute of Technology. Scan the code on the card to check it.`;
+  `${byStaff ? `${c.studentName},` : "My"} ${c.kind === "certificate" ? "certificate" : "Statement of Attainment"}: ${c.courseCode} ${c.courseName}, Skyline Institute of Technology. Scan the code on the card to check it.`;
 /** CERT-CARD: text in at most `max` lines that fit; what is left over ends in "…". */
 export function cardLines(text: string, max: number, fits: (t: string) => boolean): string[] {
   const out: string[] = [], words = text.trim().split(/\s+/);

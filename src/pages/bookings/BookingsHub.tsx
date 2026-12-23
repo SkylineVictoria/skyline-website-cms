@@ -6,6 +6,7 @@ import {
   bookingDirectory, bookingMe, bookingRooms, bookingTrainers, roomAvailability, saveRoomAvailability, saveTrainerAvailability, trainerAvailability, cancelBooking, deleteMeetingType, downloadIcs, formatWhen, rescheduleBooking, saveBookingHost, saveMeetingType, suggestHandle, timezones, viewerTimezone,
   type AvailabilityRow, type BookingMe, type BookingRoom, type BookingTrainer, type BookingRow, type DirectoryHost, type MeetingType, type TimeOffRow,
 } from "@/lib/bookingApi";
+import BookingCardDrawer from "./BookingCardDrawer";
 import SlotPicker from "./SlotPicker";
 import { ruleNumber, ruleObject } from "@/lib/businessRules";
 import ResourceAvailability, { type ResourceKind } from "./ResourceAvailability";
@@ -58,6 +59,7 @@ export default function BookingsHub() {
   const [trainers, setTrainers] = useState<{ canEdit: boolean; trainers: BookingTrainer[] } | null>(null);
   const load = useCallback(async () => { try { setMe(await bookingMe()); setError(""); } catch (e) { setError(e instanceof Error ? e.message : "Bookings could not be loaded."); } }, []);
   useEffect(() => { void load(); bookingRooms().then(setRooms).catch(() => setRooms(null)); bookingTrainers().then(setTrainers).catch(() => setTrainers(null)); }, [load]);
+  const [sharing, setSharing] = useState(false);
   const done = (next: BookingMe, message: string) => { setMe(next); setNotice(message); setError(""); };
   const fail = useCallback((e: unknown) => { setNotice(""); setError(e instanceof Error ? e.message : "That did not work. Please try again."); }, []);
   const roomSaved = useCallback((message: string) => { setNotice(message); setError(""); void bookingRooms().then(setRooms).catch(() => undefined); void bookingTrainers().then(setTrainers).catch(() => undefined); }, []);
@@ -90,11 +92,12 @@ export default function BookingsHub() {
         </div>
         {me.host ? (
           <div className="flex flex-wrap items-center gap-2 text-sm">
-            <a href={link} target="_blank" rel="noreferrer" className="font-medium text-primary-700 underline">{link.replace(/^https:\/\//, "")}</a>
-            <Button size="sm" variant="outline" icon="ri-file-copy-line" onClick={() => void navigator.clipboard.writeText(link).then(() => setNotice("Your booking link was copied."), () => setNotice(link))}>Copy link</Button>
+            <a href={link} target="_blank" rel="noreferrer" className="font-medium text-primary-700 underline">See my booking page</a>
+            <Button size="sm" variant="outline" icon="ri-share-forward-line" data-testid="booking-share" onClick={() => setSharing(true)}>Share card</Button>
           </div>
         ) : null}
       </div>
+      {sharing && me.host ? <BookingCardDrawer me={me} onClose={() => setSharing(false)} /> : null}
       {error ? <p role="alert" className={`mb-4 ${ALERT}`}>{error}</p> : null}
       {notice ? <p role="status" className={`mb-4 ${NOTICE}`}>{notice}</p> : null}
       {/* // rule-policy: technical booking-ready 2026-12-23 owner (BOOKING-READY): business card editor fields and display; no configurable value. */}
@@ -235,7 +238,7 @@ function BookingsTab({ me, onChanged, onError }: { me: BookingMe; onChanged: (me
 function TypesTab({ me, onDone, onError }: { me: BookingMe; onDone: (next: BookingMe, message: string) => void; onError: (e: unknown) => void }) {
   const [editing, setEditing] = useState<MeetingType | null>(null);
   const [busy, setBusy] = useState(false);
-  const base = `${me.origin}/book/${me.host!.handle}`;
+  const [sharing, setSharing] = useState<MeetingType | null>(null);
   const save = async () => {
     if (!editing) return;
     setBusy(true);
@@ -249,7 +252,7 @@ function TypesTab({ me, onDone, onError }: { me: BookingMe; onDone: (next: Booki
   return (
     <Card>
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-background-200 px-4 py-3">
-        <p className="text-sm text-foreground-600">Each meeting type has its own length, place and link.</p>
+        <p className="text-sm text-foreground-600">Each meeting type has its own length, place and card to share.</p>
         <Button size="sm" icon="ri-add-line" onClick={() => setEditing(newType(me))}>Add meeting type</Button>
       </div>
       {me.types.length === 0 ? <p className="p-4 text-sm text-foreground-600">No meeting types yet. Add one, for example “Intro call, 30 minutes”.</p> : (
@@ -258,10 +261,10 @@ function TypesTab({ me, onDone, onError }: { me: BookingMe; onDone: (next: Booki
             <li key={t.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
               <div className="min-w-0">
                 <p className="font-semibold text-foreground-950">{t.name} {!t.active ? <Badge tone="muted">Off</Badge> : null} {t.requiresLogin ? <Badge tone="secondary">Sign-in needed</Badge> : null}</p>
-                <p className="text-xs text-foreground-600">{t.duration} min · {t.locationKind === "phone" ? "Phone call" : t.locationKind === "video" ? "Video call" : "In person"} · <span className="break-all">{base.replace(/^https:\/\//, "")}/{t.slug}</span></p>
+                <p className="text-xs text-foreground-600">{t.duration} min · {t.locationKind === "phone" ? "Phone call" : t.locationKind === "video" ? "Video call" : "In person"}</p>
               </div>
               <div className="flex gap-1.5">
-                <Button size="sm" variant="outline" icon="ri-file-copy-line" onClick={() => void navigator.clipboard.writeText(`${base}/${t.slug}`).then(() => onDone(me, "The link was copied."), () => undefined)}>Copy link</Button>
+                <Button size="sm" variant="outline" icon="ri-share-forward-line" data-testid="booking-type-share" onClick={() => setSharing(t)}>Share card</Button>
                 <Button size="sm" variant="outline" onClick={() => setEditing({ ...t })}>Edit</Button>
                 <Button size="sm" variant="ghost" onClick={() => void remove(t)}>Remove</Button>
               </div>
@@ -269,6 +272,7 @@ function TypesTab({ me, onDone, onError }: { me: BookingMe; onDone: (next: Booki
           ))}
         </ul>
       )}
+      {sharing ? <BookingCardDrawer me={me} type={sharing} onClose={() => setSharing(null)} /> : null}
       <Modal closable={!busy} open={Boolean(editing)} title={editing?.id ? "Edit meeting type" : "Add meeting type"} onClose={() => { if (!busy) setEditing(null); }} width="max-w-2xl"
         footer={<><Button variant="ghost" disabled={busy} onClick={() => setEditing(null)}>Cancel</Button><Button disabled={busy || !editing || editing.name.trim().length < 2} onClick={() => void save()}>{busy ? "Saving…" : "Save"}</Button></>}>
         {editing ? (

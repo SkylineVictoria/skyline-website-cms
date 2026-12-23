@@ -4344,6 +4344,9 @@ test("MC-7: the package offer letter (3 courses): one letter and one signature, 
   console.log(`MC7-REFUND-FIRST ${refund}`);
   if (process.env.E2E_SHOTS_DIR) (await import("node:fs")).writeFileSync(`${process.env.E2E_SHOTS_DIR}/mc7-leave-package-refund.json`, refund);
   for (const e of later) console.log(`MC7-REFUND-LATER ${sql(`select (public.finance_refund_breakdown(null, '${e}', null) - 'calculatedAt')::text`)}`);
+  const r = JSON.parse(refund) as Record<string, unknown>;
+  expect([r.stage, r.paidCents, r.keptCents, r.suggestedCents], "the first course: today's rule before induction: 1,000 paid, the 250 enrolment fee kept, 750 refunded").toEqual(["before_induction", 100000, 25000, 75000]);
+  for (const e of later) expect(sql(`select (j->>'stage') || ':' || (j->>'paidCents') || ':' || (j->>'suggestedCents') from (select public.finance_refund_breakdown(null, '${e}', null) j) z`), "a later course not started: nothing paid, nothing to refund").toBe("before_course_start:0:0");
 });
 
 const mc7SignerName = (id: string) => sql(`select c.name from hr.sign_recipients c join public.enrollment_offer_letters l on l.signing_request_id = c.request_id where l.application_id = '${id}' order by l.issued_at desc limit 1`);

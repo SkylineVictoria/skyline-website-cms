@@ -32,6 +32,7 @@ import ResetPasswordPage from "@/pages/ResetPasswordPage";
 import AcceptInvitePage from "@/pages/agency/accept-invite/page";
 import ApplicationInvitePage from "@/pages/agency/application-invite/page";
 import MyFeesPage from "@/pages/agency/fees/page";
+import AgencyCoursesPage from "@/pages/agency/courses/page";
 import MyAttendancePage from "@/pages/agency/attendance/page";
 import MyHoursPage from "@/pages/agency/hours/page";
 import ForgotPasswordPage from "@/pages/ForgotPasswordPage";
@@ -273,6 +274,8 @@ const routes: RouteObject[] = [
           // STUDENTS-APPLICATIONS-MERGED (owner 2026-12-18): Students is part of the applications list.
           { path: "students", element: <Navigate to="/agency/applications" replace /> },
           { path: "documents", element: <PortalDocumentsPage /> },
+          // MULTI-COURSE (MC-2): the courses of my business (an agency sees only its own courses of a student).
+          { path: "courses", element: <AgencyCoursesPage /> },
           // Assessment Management for students (ASM-01): my assessments, the form, results, calendar.
           { path: "assessments", element: <StudentAssessmentsPage /> },
           { path: "assessments/:id", element: <StudentAssessmentPage /> },

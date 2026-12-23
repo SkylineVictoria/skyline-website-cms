@@ -43,7 +43,7 @@ import { ChangePlacementDrawer } from "@/pages/admin/components/StudentPlace";
 import { PriorUnitsDrawer, ProofLink } from "@/pages/admin/components/priorUnits/PriorUnitsStep";
 import { PROOF_ACCEPT } from "@/pages/admin/components/priorUnits/priorUnits";
 import { sendOutcomeEvidence } from "@/pages/admin/lms/unitFileUpload";
-import { ChangeStatusDialog, CloseTaskDialog, DatesDialog, UndoDialog, UploadDialog } from "@/pages/admin/components/QualificationRecord";
+import { AgencyDialog, ChangeStatusDialog, CloseTaskDialog, DatesDialog, UndoDialog, UploadDialog } from "@/pages/admin/components/QualificationRecord";
 import InductionPanel from "@/components/shared/induction/InductionPanel";
 import { copyPendingDocuments, formatQualificationDate, getQualification, listQualifications,
   openQualificationTasks, qualificationTone, type OpenQualificationTask, type QualificationDetail, type QualificationRow, type QualificationTask } from "@/lib/qualification";
@@ -290,6 +290,7 @@ export function EnrolmentDetail({ id, row, onChanged, compact = false, student =
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [changing, setChanging] = useState<string | null>(null);
+  const [agencyOpen, setAgencyOpen] = useState(false);
   const [undoing, setUndoing] = useState(false);
   const [editingDates, setEditingDates] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -466,16 +467,21 @@ export function EnrolmentDetail({ id, row, onChanged, compact = false, student =
               ["Enrolment type", q.type], ["CoE number", q.coeNumber ?? "—"], ["VoE number", q.voeNumber ?? "—"],
               ["Start", fmt(q.startDate)], ["Expected end", fmt(row?.expectedEnd ?? q.endDate)], ["Joined", fmt(q.enrolledOn)], ["Resumes", fmt(q.resumeDate)],
               ["Cancelled on", fmt(q.withdrawnOn)], ["Actual completion", fmt(q.actualCompletionDate)], ["Award issued", fmt(q.awardIssuedDate)],
-              ["Study reason", q.studyReason ?? "—"], ["Funding", q.fundingSource ?? "—"], ["Consultant", row?.agentName ?? "—"],
+              ["Study reason", q.studyReason ?? "—"], ["Funding", q.fundingSource ?? "—"],
+              // MULTI-COURSE (MC-2): the agency and agent of this Qualification
+              ["Agency", q.agency ? (q.agency.direct ? "Direct (no agency)" : q.agency.name ?? "—") : "—"], ["Agent", q.agency ? q.agency.agentName ?? "—" : row?.agentName ?? "—"],
               ["Application", q.applicationId ? <Link key="app" className="text-primary-700 hover:underline" to={`/admin/applications/${q.applicationId}`}>{q.applicationReference || "Open application"}</Link> : "—"],
               ["Status reason", q.reason ?? "—"], ["Internal note", q.note ?? "—"],
             ] as [string, React.ReactNode][]).map(([label, value]) => <div key={label}><dt className="text-xs text-foreground-500">{label}</dt><dd className="whitespace-pre-wrap text-foreground-900">{value}</dd></div>)}
           </dl>
           {q.canEditDates ? <button type="button" data-testid="qualification-edit-dates" className={btn} onClick={() => setEditingDates(true)}>Edit dates</button> : null}
+          {/* // rule-policy: technical multi-course 2026-12-23 owner (MC-2): only an Admin or RTO Manager changes a Qualification agency, with a reason; no configurable value. */}
+          {q.agency?.canChange ? <button type="button" data-testid="qualification-change-agency" className={btn + " ml-2"} onClick={() => setAgencyOpen(true)}>Change agency</button> : null}
           {/* PLAN-LAST-INSTALMENT (owner 2026-12-22): the course end used for payments; Add extended CoE / VoE (Admin or RTO Manager) */}
           {!student ? <QualificationCourseEnd enrolmentId={id} onChanged={() => void onChanged()} /> : null}
         </div> : tab === "induction" && q.applicationId ? <InductionPanel applicationId={q.applicationId} onChanged={() => void refresh("Induction updated.")} />
         : student ? <StudentFeesPanel mine /> : <StudentFeesPanel studentId={q.studentId} />}
+      {agencyOpen && q ? <AgencyDialog q={q} onClose={() => setAgencyOpen(false)} onDone={(msg) => { setAgencyOpen(false); void refresh(msg); }} /> : null}
       {changing && q ? <ChangeStatusDialog q={q} initial={changing} onClose={() => setChanging(null)} onDone={(msg) => { setChanging(null); void refresh(msg); }} /> : null}
       {/* // rule-policy: technical prereq-on-demand 2026-12-09 owner (RESOURCES-FOLLOW-STUDENTS + PREREQ-ON-DEMAND): the timeline drawer and Change start / batch; the rules are server-side (student_place). */}
       {timeline ? <StudentTimelineDrawer staff enrolmentId={id} title={`Timeline · ${studentName}`} onClose={() => setTimeline(false)} /> : null}

@@ -4,6 +4,17 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-23 MULTI-COURSE MC-2: agency per qualification (migration 20261223235000, local, not released; waits for the owner's yes)
+- Owner: each course (Qualification) has its own agency and agent; Direct = no agency, no commission (the direct-students business). Backfill: every existing course got its application's agency and agent (else the student's); nothing else changed.
+- Change: Admin / RTO Manager only, with a reason (qualification_set_agency; Change agency drawer on the course's Details tab); logged (lms_audit_log) and kept in the commission history (acm_attributions.enrolment_id, source qualification; one open row per application and one per course).
+- Commission: the agency on the course on the day the payment was received (acm_evaluate_allocation, acm_payment_agency and 8 readers use the course's attribution first); earned commission never moves; the new agency's own agreement decides when its commission starts.
+- Agencies see only their own courses (portal_can_access_qualification): an unchanged course exactly as before (through its application); a course of another agency only by that agency (admin, its agent, branch admin). Course list, course files, payment plans and payment summary follow it; new agency page Courses (portal_agency_courses: student name and contact details, course, status, dates, own files, own payments).
+- Files: a student-level file belongs to the business of its application (else the uploader's, else the student's); an agency reads only its own (policy student_documents_read and the storage read check). Search counts only the caller's own applications; refusals no longer say "belongs to another business".
+- Emails: when an application's course moved to another agency, copies about it go to that course's agent and agency (application_cc_default). Offer letters and initial-fee emails stay with the application.
+- Tests: phase2_storage_policy +45 MC-2 cases (431/431): admin, student, agency A, agency B (files, courses, payments, search, record, application, commission history), Direct, a change in the middle of a course, one agency with both courses, commission before / after.
+- Hosted rolled-back probe: what 9 agency / student logins see is identical before and after; commission identical (37 attributions, 279 payments, 0 transactions); 6 of 6 courses have an agency (5 match their application), 5 have an agent; a made-up agency B gets the moved course only.
+- rules-register: MC-2 (fixedRules.ts: six rules under Agents).
+
 ## 2026-12-23 CARD-SHARE (frontend)
 - Owner: "we cant send link it should send ask book meeting and card like this": Share my card now sends a picture of the card (logo, name, title, phones, email, a "Book a meeting" button with the booking hours, a QR to the card, RTO / CRICOS) with the message "Book a meeting with me: <booking link>" and "My business card: <link>". Where the device cannot share pictures (most computers) the picture is saved, the message is copied and WhatsApp opens with it ready. Drawn in the browser (src/lib/cardShare.ts); checked by rendering a sample card in Edge.
 - rules-register: none (how a card is shared; no rule changes)

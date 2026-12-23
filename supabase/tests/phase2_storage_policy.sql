@@ -4,7 +4,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- Policy-only test: native Storage's API sets this transaction-local context.
 -- RLS remains enabled; real byte/API deletion is covered by native-auth-storage.
 set local storage.allow_delete_query = 'true';
-select plan(396);
+select plan(441);
 -- UPLOAD-PATHS fixture: an Admin and a unit, for the unit-content bucket (files go only through unit-content-upload).
 insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values
  ('35000000-0000-0000-0000-000000000009', 'storage.admin@example.test', now(), '{}', 'authenticated', 'authenticated');
@@ -1040,6 +1040,149 @@ select throws_ok($ select public.career_ai_context() from generate_series(1, 20)
 reset role;
 select ok(exists (select 1 from public.admin_view_writes w where w.table_name = 'public.career_profiles'), 'CAREER-WRITER: the Switch view edit is logged');
 set local role authenticated;
+reset role;
+select set_config('request.jwt.claims', '', true);
+-- ---------------------------------------------------------------- MULTI-COURSE MC-2 (20261223235000): agency per Qualification
+-- Two made-up agencies (A = the storage fixture business, B = ZZ Agency B), one made-up student with two courses of one application.
+reset role;
+select set_config('request.jwt.claims', '', true);
+create function pg_temp.mc_as(p uuid) returns void language plpgsql as $f$
+begin
+  perform set_config('request.jwt.claims', json_build_object('sub', p, 'role', 'authenticated', 'aal', 'aal1')::text, true);
+  perform set_config('request.jwt.claim.sub', p::text, true);
+  execute 'set local role authenticated';
+end $f$;
+create function pg_temp.mc_try(p_sql text) returns text language plpgsql as $f$
+begin execute p_sql; return 'ok'; exception when others then return 'refused ' || sqlstate; end $f$;
+insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values
+ ('3a000000-0000-0000-0000-0000000000b2', 'mc.agentb@example.test', now(), '{}', 'authenticated', 'authenticated'),
+ ('3a000000-0000-0000-0000-0000000000e1', 'mc.student@example.test', now(), '{}', 'authenticated', 'authenticated');
+insert into public.agencies(id, name, code, status) values ('1a000000-0000-0000-0000-0000000000b2', 'ZZ Agency B', 'P2-MCB', 'Active');
+insert into public.business_documents(business_id, kind, file_name, storage_path)
+  select id, 'agent_agreement', 'fixture-agreement.pdf', 'fixtures/' || id::text || '/agreement.pdf' from public.agencies
+   where id = '1a000000-0000-0000-0000-0000000000b2' and not exists (select 1 from public.business_documents d where d.business_id = '1a000000-0000-0000-0000-0000000000b2');
+insert into public.portal_profiles(id, auth_user_id, full_name, email) values
+ ('2a000000-0000-0000-0000-0000000000b2', '3a000000-0000-0000-0000-0000000000b2', 'ZZ Agent B', 'mc.agentb@example.test'),
+ ('2a000000-0000-0000-0000-0000000000e1', '3a000000-0000-0000-0000-0000000000e1', 'ZZ MC Student', 'mc.student@example.test');
+insert into public.agency_memberships(user_id, agency_id, role) values ('2a000000-0000-0000-0000-0000000000b2', '1a000000-0000-0000-0000-0000000000b2', 'agent');
+set local session_replication_role = replica;
+insert into public.agents(business_id, profile_id, full_name, email, status) values
+ ('15000000-0000-0000-0000-000000000001', '25000000-0000-0000-0000-000000000001', 'Storage agent', 'storage@example.test', 'Active'),
+ ('1a000000-0000-0000-0000-0000000000b2', '2a000000-0000-0000-0000-0000000000b2', 'ZZ Agent B', 'mc.agentb@example.test', 'Active') on conflict (profile_id) do nothing;
+create temp table mc_ids on commit drop as select 'A'::text k, (select id from public.agents where profile_id = '25000000-0000-0000-0000-000000000001') v
+  union all select 'B', (select id from public.agents where profile_id = '2a000000-0000-0000-0000-0000000000b2');
+grant select on mc_ids to public;
+insert into public.enrollment_students(id, agency_id, agent_id, full_name, email, phone) values
+ ('5a000000-0000-0000-0000-0000000000e1', '15000000-0000-0000-0000-000000000001', (select v from mc_ids where k = 'A'), 'ZZ MC Student', 'mc.student@example.test', '0400000001');
+insert into public.agency_memberships(user_id, agency_id, role, student_id, status) values
+ ('2a000000-0000-0000-0000-0000000000e1', '15000000-0000-0000-0000-000000000001', 'student', '5a000000-0000-0000-0000-0000000000e1', 'Active');
+insert into public.enrollment_applications(id, agency_id, assigned_agent_id, student_id, status) values
+ ('4a000000-0000-0000-0000-0000000000e1', '15000000-0000-0000-0000-000000000001', '25000000-0000-0000-0000-000000000001', '5a000000-0000-0000-0000-0000000000e1', 'enrolled');
+insert into public.acm_attributions(application_id, agency_id, consultant_profile_id, source, assigned_at) values
+ ('4a000000-0000-0000-0000-0000000000e1', '15000000-0000-0000-0000-000000000001', '25000000-0000-0000-0000-000000000001', 'application', now() - interval '30 days');
+insert into public.cms_courses(id, slug, code, name, status, mode) values ('course-p2-mc2', 'p2-mc2', 'P2M201', 'ZZ Second Course', 'Published', 'Face to Face');
+insert into public.course_intakes(id, course_id, start_date, label, study_load) values
+ ('7aaa0000-0000-0000-0000-0000000000e1', 'course-p2-storage', current_date - 10, 'ZZ MC intake 1', 'coe'),
+ ('7aaa0000-0000-0000-0000-0000000000e2', 'course-p2-mc2', current_date + 300, 'ZZ MC intake 2', 'coe');
+insert into public.intake_enrolments(id, intake_id, student_id, course_id, enrolment_type, status, enrolled_on, application_id, agency_id, agent_id) values
+ ('79aa0000-0000-0000-0000-0000000000e1', '7aaa0000-0000-0000-0000-0000000000e1', '5a000000-0000-0000-0000-0000000000e1', 'course-p2-storage', 'CoE', 'active', current_date, '4a000000-0000-0000-0000-0000000000e1', '15000000-0000-0000-0000-000000000001', (select v from mc_ids where k = 'A')),
+ ('79aa0000-0000-0000-0000-0000000000e2', '7aaa0000-0000-0000-0000-0000000000e2', '5a000000-0000-0000-0000-0000000000e1', 'course-p2-mc2', 'CoE', 'tentative', current_date, '4a000000-0000-0000-0000-0000000000e1', '15000000-0000-0000-0000-000000000001', (select v from mc_ids where k = 'A'));
+insert into public.intake_enrolment_documents(id, enrolment_id, kind, title, file_name, mime_type, content, copy_state, student_visible) values
+ ('7daa0000-0000-0000-0000-0000000000e1', '79aa0000-0000-0000-0000-0000000000e1', 'coe', 'CoE course 1', 'coe1.pdf', 'application/pdf', '\x25504446', 'copied', true),
+ ('7daa0000-0000-0000-0000-0000000000e2', '79aa0000-0000-0000-0000-0000000000e2', 'coe', 'CoE course 2', 'coe2.pdf', 'application/pdf', '\x25504446', 'copied', true);
+insert into storage.objects(bucket_id, name) values ('enrollment-documents', '4a000000-0000-0000-0000-0000000000e1/passport.pdf');
+insert into public.enrollment_application_documents(id, application_id, student_id, category, bucket_name, storage_path, filename, uploaded_by, is_current) values
+ ('7eaa0000-0000-0000-0000-0000000000e1', '4a000000-0000-0000-0000-0000000000e1', '5a000000-0000-0000-0000-0000000000e1', 'Passport', 'enrollment-documents', '4a000000-0000-0000-0000-0000000000e1/passport.pdf', 'passport.pdf', '25000000-0000-0000-0000-000000000001', true);
+insert into public.student_payment_plans(id, student_id, intake_enrolment_id, course_id, plan_name, total_cents, commencement_date, status) values
+ ('7faa0000-0000-0000-0000-0000000000e1', '5a000000-0000-0000-0000-0000000000e1', '79aa0000-0000-0000-0000-0000000000e1', 'course-p2-storage', 'ZZ plan course 1', 100000, current_date, 'active'),
+ ('7faa0000-0000-0000-0000-0000000000e2', '5a000000-0000-0000-0000-0000000000e1', '79aa0000-0000-0000-0000-0000000000e2', 'course-p2-mc2', 'ZZ plan course 2', 50000, current_date + 300, 'active');
+insert into public.student_invoices(id, student_id, intake_enrolment_id, course_id, total_cents, paid_cents, balance_cents, application_id) values
+ ('7caa0000-0000-0000-0000-0000000000e1', '5a000000-0000-0000-0000-0000000000e1', '79aa0000-0000-0000-0000-0000000000e1', 'course-p2-storage', 20000, 20000, 0, '4a000000-0000-0000-0000-0000000000e1');
+insert into public.payments(id, subject_type, subject_id, description, amount_cents, status, paid_at, student_id, intake_enrolment_id) values
+ ('7baa0000-0000-0000-0000-0000000000e1', 'other', '7baa0000-0000-0000-0000-0000000000e1', 'ZZ before the change', 10000, 'paid', now() - interval '2 days', '5a000000-0000-0000-0000-0000000000e1', '79aa0000-0000-0000-0000-0000000000e1'),
+ ('7baa0000-0000-0000-0000-0000000000e2', 'other', '7baa0000-0000-0000-0000-0000000000e2', 'ZZ after the change', 10000, 'paid', now() + interval '1 minute', '5a000000-0000-0000-0000-0000000000e1', '79aa0000-0000-0000-0000-0000000000e1');
+insert into public.payment_allocations(payment_id, invoice_id, amount_cents) values
+ ('7baa0000-0000-0000-0000-0000000000e1', '7caa0000-0000-0000-0000-0000000000e1', 10000), ('7baa0000-0000-0000-0000-0000000000e2', '7caa0000-0000-0000-0000-0000000000e1', 10000);
+set local session_replication_role = origin;
+
+-- Before any change: agency A sees both courses (as today); agency B sees nothing
+select pg_temp.mc_as('35000000-0000-0000-0000-000000000001');
+select is(jsonb_array_length(public.portal_qualifications('4a000000-0000-0000-0000-0000000000e1')), 2, 'MC-2 before: agency A sees both courses of its application (unchanged)');
+select is(pg_temp.mc_try($$select public.qualification_set_agency('79aa0000-0000-0000-0000-0000000000e2', '1a000000-0000-0000-0000-0000000000b2', null, 'Moved to B for the second course')$$), 'refused 42501', 'MC-2: an agent cannot change a course''s agency');
+select pg_temp.mc_as('3a000000-0000-0000-0000-0000000000b2');
+select is((public.portal_agency_courses() ->> 'total')::int, 0, 'MC-2 before: agency B has no course');
+select is(public.portal_can_access_qualification('79aa0000-0000-0000-0000-0000000000e2'), false, 'MC-2 before: agency B cannot open the course');
+reset role;
+select is((select agency_id from public.intake_enrolments where id = '79aa0000-0000-0000-0000-0000000000e1'), '15000000-0000-0000-0000-000000000001'::uuid, 'MC-2: the course carries its application''s agency');
+
+-- An Admin / RTO Manager moves course 2 to agency B, with a reason
+select pg_temp.mc_as('35000000-0000-0000-0000-000000000009');
+select is(pg_temp.mc_try($$select public.qualification_set_agency('79aa0000-0000-0000-0000-0000000000e2', '1a000000-0000-0000-0000-0000000000b2', null, 'no')$$), 'refused 23514', 'MC-2: a reason is required');
+select is(pg_temp.mc_try($$select public.qualification_set_agency('79aa0000-0000-0000-0000-0000000000e2', '1a000000-0000-0000-0000-0000000000b2', (select v from mc_ids where k = 'A'), 'Second course through agency B')$$), 'refused 23514', 'MC-2: the agent must work for the new agency');
+select ok(public.qualification_set_agency('79aa0000-0000-0000-0000-0000000000e2', '1a000000-0000-0000-0000-0000000000b2', (select v from mc_ids where k = 'B'), 'Second course through agency B') ->> 'ok' = 'true', 'MC-2: an Admin / RTO Manager sets agency B on course 2');
+select is(public.qualification_get('79aa0000-0000-0000-0000-0000000000e2') -> 'agency' ->> 'name', 'ZZ Agency B', 'MC-2: the staff record shows the course''s agency');
+reset role;
+select ok(exists (select 1 from public.lms_audit_log where action = 'qualification_agency_changed' and entity_id = '79aa0000-0000-0000-0000-0000000000e2'), 'MC-2: the change is logged');
+select ok(exists (select 1 from public.acm_attributions where enrolment_id = '79aa0000-0000-0000-0000-0000000000e2' and agency_id = '1a000000-0000-0000-0000-0000000000b2' and source = 'qualification'), 'MC-2: commission history gets the course''s own row');
+
+-- Agency A: its course only
+select pg_temp.mc_as('35000000-0000-0000-0000-000000000001');
+select is((select string_agg(x ->> 'courseCode', ',') from jsonb_array_elements(public.portal_qualifications('4a000000-0000-0000-0000-0000000000e1')) x), 'P2S101', 'MC-2 agency A: sees its own course only');
+select is(pg_temp.mc_try($$select public.qualification_document_get('7daa0000-0000-0000-0000-0000000000e2')$$), 'refused P0002', 'MC-2 agency A: refused agency B''s course file');
+select is(pg_temp.mc_try($$select public.qualification_document_get('7daa0000-0000-0000-0000-0000000000e1')$$), 'ok', 'MC-2 agency A: opens its own course file');
+select is((select string_agg(coalesce(x ->> 'id', x -> 'plan' ->> 'id'), ',') from jsonb_array_elements(public.portal_student_payments('5a000000-0000-0000-0000-0000000000e1') -> 'plans') x), '7faa0000-0000-0000-0000-0000000000e1', 'MC-2 agency A: sees the payments of its own course only');
+select is((select count(*)::int from storage.objects where bucket_id = 'enrollment-documents' and name = '4a000000-0000-0000-0000-0000000000e1/passport.pdf'), 1, 'MC-2 agency A: opens the passport it uploaded');
+select is((public.portal_agency_courses() ->> 'total')::int, 1, 'MC-2 agency A: one course on its Courses list');
+
+-- Agency B: the student's name and contact details and its own course only
+select pg_temp.mc_as('3a000000-0000-0000-0000-0000000000b2');
+select is((public.portal_agency_courses() ->> 'total')::int, 1, 'MC-2 agency B: one course on its Courses list');
+select is(public.portal_agency_courses() -> 'rows' -> 0 ->> 'studentName', 'ZZ MC Student', 'MC-2 agency B: sees the student''s name');
+select is(public.portal_agency_courses() -> 'rows' -> 0 ->> 'email', 'mc.student@example.test', 'MC-2 agency B: sees the student''s contact details');
+select ok(public.portal_agency_courses()::text not like '%Storage fixture%' and public.portal_agency_courses()::text not like '%P2S101%' and public.portal_agency_courses()::text not like '%Storage agent%',
+  'MC-2 agency B: nothing names agency A, its agent or its course');
+select is(pg_temp.mc_try($$select public.portal_qualifications('4a000000-0000-0000-0000-0000000000e1')$$), 'refused P0002', 'MC-2 agency B: cannot open agency A''s application');
+select is(pg_temp.mc_try($$select public.qualification_document_get('7daa0000-0000-0000-0000-0000000000e2')$$), 'ok', 'MC-2 agency B: opens its own course file');
+select is(pg_temp.mc_try($$select public.qualification_document_get('7daa0000-0000-0000-0000-0000000000e1')$$), 'refused P0002', 'MC-2 agency B: refused agency A''s course file');
+select is((select string_agg(coalesce(x ->> 'id', x -> 'plan' ->> 'id'), ',') from jsonb_array_elements(public.portal_student_payments('5a000000-0000-0000-0000-0000000000e1') -> 'plans') x), '7faa0000-0000-0000-0000-0000000000e2', 'MC-2 agency B: sees the payments of its own course only');
+select is((select count(*)::int from storage.objects where bucket_id = 'enrollment-documents' and name = '4a000000-0000-0000-0000-0000000000e1/passport.pdf'), 0, 'MC-2 agency B: refused agency A''s passport file');
+select is((select count(*)::int from public.enrollment_application_documents where id = '7eaa0000-0000-0000-0000-0000000000e1'), 0, 'MC-2 agency B: refused agency A''s passport record');
+select is((select count(*)::int from public.enrollment_students where id = '5a000000-0000-0000-0000-0000000000e1'), 0, 'MC-2 agency B: no access to the full student record');
+select is((select count(*)::int from public.enrollment_applications where id = '4a000000-0000-0000-0000-0000000000e1'), 0, 'MC-2 agency B: no access to agency A''s application');
+select is(jsonb_array_length(coalesce(public.portal_student_search('ZZ MC', 10) -> 'rows', public.portal_student_search('ZZ MC', 10))), 0, 'MC-2 agency B: search does not show the student as its own');
+select is(pg_temp.mc_try($$select public.portal_create_student_application('5a000000-0000-0000-0000-0000000000e1')$$) like 'refused%', true, 'MC-2 agency B: cannot start an application for the student');
+select is(pg_temp.mc_try('select count(*) from public.acm_attributions'), 'refused 42501', 'MC-2 agency B: no direct access to commission history');
+
+-- The student still sees all their own courses
+select pg_temp.mc_as('3a000000-0000-0000-0000-0000000000e1');
+select is(jsonb_array_length(public.portal_my_qualifications()), 2, 'MC-2 student: sees both of their courses');
+select is(pg_temp.mc_try($$select public.qualification_document_get('7daa0000-0000-0000-0000-0000000000e2')$$), 'ok', 'MC-2 student: opens a file of either course');
+
+-- SLIT staff see everything; emails about the moved course copy agency B's agent
+select pg_temp.mc_as('35000000-0000-0000-0000-000000000009');
+select is(jsonb_array_length(public.portal_qualifications('4a000000-0000-0000-0000-0000000000e1')), 2, 'MC-2 admin: sees both courses');
+select is(pg_temp.mc_try($$select public.qualification_document_get('7daa0000-0000-0000-0000-0000000000e1')$$), 'ok', 'MC-2 admin: opens any course file');
+select is(public.application_cc_default('4a000000-0000-0000-0000-0000000000e1') ->> 'agentEmail', 'mc.agentb@example.test', 'MC-2 email: the copy about the moved course goes to its agent (agency B)');
+
+-- Commission: the agency on the course on the day the payment was received; a later change does not move earned commission
+reset role;
+select is(public.acm_payment_agency('7baa0000-0000-0000-0000-0000000000e1'), '15000000-0000-0000-0000-000000000001'::uuid, 'MC-2 commission: before any course change, course 1 pays agency A');
+select pg_temp.mc_as('35000000-0000-0000-0000-000000000009');
+select ok(public.qualification_set_agency('79aa0000-0000-0000-0000-0000000000e1', '1a000000-0000-0000-0000-0000000000b2', (select v from mc_ids where k = 'B'), 'Agency changed in the middle of the course') ->> 'ok' = 'true',
+  'MC-2: an agency change in the middle of course 1');
+reset role;
+select is(public.acm_payment_agency('7baa0000-0000-0000-0000-0000000000e1'), '15000000-0000-0000-0000-000000000001'::uuid, 'MC-2 commission: a payment received before the change stays with agency A');
+select is(public.acm_payment_agency('7baa0000-0000-0000-0000-0000000000e2'), '1a000000-0000-0000-0000-0000000000b2'::uuid, 'MC-2 commission: a payment received after the change goes to agency B');
+-- one agency with both courses
+select pg_temp.mc_as('3a000000-0000-0000-0000-0000000000b2');
+select is((public.portal_agency_courses() ->> 'total')::int, 2, 'MC-2 one agency with both courses: agency B sees both');
+select pg_temp.mc_as('35000000-0000-0000-0000-000000000001');
+select is(jsonb_array_length(public.portal_qualifications('4a000000-0000-0000-0000-0000000000e1')), 0, 'MC-2 one agency with both courses: agency A sees neither course any more');
+-- Direct: no agency, no commission
+select pg_temp.mc_as('35000000-0000-0000-0000-000000000009');
+select ok(public.qualification_set_agency('79aa0000-0000-0000-0000-0000000000e2', null, null, 'The student now deals with SLIT directly') ->> 'direct' = 'true', 'MC-2 Direct: a course can be Direct');
+select pg_temp.mc_as('3a000000-0000-0000-0000-0000000000b2');
+select is((public.portal_agency_courses() ->> 'total')::int, 1, 'MC-2 Direct: agency B no longer sees the Direct course');
 reset role;
 select set_config('request.jwt.claims', '', true);
 select * from finish();

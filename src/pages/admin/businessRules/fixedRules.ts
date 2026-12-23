@@ -580,4 +580,16 @@ export const FIXED_RULES: FixedRule[] = [
   { topic: "classes", name: "An induction starts only the student's first course", why: "Later courses stay Tentative and the same induction counts for them; an Admin starts each one when the course before it is finished.", source: "system", ref: "MC-1", since: "2026-12-23" },
   // rule-policy: technical multi-course 2026-12-23 owner (MC-1): one course runs at a time; no configurable value.
   { topic: "classes", name: "An aXcelerate import never starts a second course at the same time", why: "The student is imported, the later course is kept Tentative and a \"Course waiting\" task is added; the import does not fail.", source: "system", ref: "MC-1", since: "2026-12-23" },
+  // rule-policy: technical multi-course 2026-12-23 owner (MC-2): agency per qualification; no configurable value.
+  { topic: "agents", name: "Each course of a student has its own agency and agent", why: "A course can also be Direct (no agency, no commission). Existing courses kept the agency and agent of their application.", source: "system", ref: "MC-2", since: "2026-12-23" },
+  // rule-policy: technical multi-course 2026-12-23 owner (MC-2): agency per qualification; no configurable value.
+  { topic: "agents", name: "Only an Admin or RTO Manager can change the agency of a course, with a reason", why: "Only that course moves; the change and its reason are kept in the log.", source: "system", ref: "MC-2", since: "2026-12-23" },
+  // rule-policy: technical multi-course 2026-12-23 owner (MC-2): agency per qualification; no configurable value.
+  { topic: "agents", name: "Commission goes to the agency on the course on the day the payment was received", why: "Changing the agency later does not move commission already earned; the new agency earns commission only once its agreement is signed and in force.", source: "system", ref: "MC-2", since: "2026-12-23" },
+  // rule-policy: technical multi-course 2026-12-23 owner (MC-2): agency per qualification; no configurable value.
+  { topic: "agents", name: "An agency sees only its own courses of a student", why: "Another agency on a different course of the same student sees the student's name and contact details and its own course only, never the other agency, its course, fees, payments, commission, messages, notes or files.", source: "system", ref: "MC-2", since: "2026-12-23" },
+  // rule-policy: technical multi-course 2026-12-23 owner (MC-2): agency per qualification; no configurable value.
+  { topic: "agents", name: "Files belong to a course or to the agency that uploaded them", why: "An agency that needs a document another agency already gave (for example a passport) uploads its own copy. SLIT staff see every file.", source: "system", ref: "MC-2", since: "2026-12-23" },
+  // rule-policy: technical multi-course 2026-12-23 owner (MC-2): agency per qualification; no configurable value.
+  { topic: "agents", name: "Emails about a course copy only that course's agent", why: "Emails about the student in general copy the agent of the student's current course.", source: "system", ref: "MC-2", since: "2026-12-23" },
 ];

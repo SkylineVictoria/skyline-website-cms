@@ -99,6 +99,8 @@ export interface QualificationDetail extends QualificationRow {
   studyReason: string | null;
   fundingSource: string | null;
   /** MULTI-COURSE (MC-1): why a Tentative course can't start yet (null message = it may start); canOverride = this RTO Manager may start it with a reason. */
+  /** MULTI-COURSE (MC-2): the agency and agent of this Qualification (direct = Direct, no agency, no commission). */
+  agency?: { id: string | null; name: string | null; direct: boolean; agentId: string | null; agentName: string | null; reason: string | null; changedAt: string | null; canChange: boolean } | null;
   startCheck?: { message: string | null; kind?: "running" | "earlier" | "withdrawn"; owedCents?: number; studyDone?: boolean; canOverride?: boolean } | null;
   canChange: boolean;
   canUndo: boolean;
@@ -191,6 +193,14 @@ export const setQualificationStatus = (input: { id: string; status: string; reas
 
 // MULTI-COURSE (MC-1): an RTO Manager starts a course after a cancelled one, with a reason (the status reason from the list stays).
 // rule-policy: technical multi-course 2026-12-23 owner (MC-1): after a cancelled course only an RTO Manager starts the next, with a reason; no configurable value.
+// MULTI-COURSE (MC-2): an Admin or RTO Manager sets the agency of one Qualification (or Direct), with a reason; commission already earned stays.
+// rule-policy: technical multi-course 2026-12-23 owner (MC-2): agency per qualification; Admin / RTO Manager change with a reason; no configurable value.
+export type QualificationAgencyOption = { id: string; name: string; direct: boolean; agreementInForce: boolean; agents: { id: string; name: string }[] };
+export const qualificationAgencyOptions = () => rpc<QualificationAgencyOption[]>("qualification_agency_options", {});
+export const setQualificationAgency = (id: string, agencyId: string, agentId: string | null, reason: string) =>
+  // rule-policy: security multi-course 2026-12-23 owner (MC-2): an agency sees only its own courses of a student; no configurable value.
+  rpc<{ ok: boolean; direct: boolean; agreementInForce: boolean }>("qualification_set_agency", { p_enrolment: id, p_agency: agencyId, p_agent: agentId, p_reason: reason });
+
 export const startQualificationLater = (input: { id: string; reason?: string; override: string; note?: string; effectiveOn?: string }) =>
   rpc<QualificationRow>("qualification_start_later", { p_enrolment: input.id, p_reason: input.reason || null, p_override: input.override, p_note: input.note || null, p_effective_on: input.effectiveOn || null });
 

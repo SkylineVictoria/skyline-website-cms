@@ -6,7 +6,7 @@ import MissedClassesBox, { useDeferralMissed } from "@/components/qualification/
 import { Button, Card, Modal } from "@/pages/admin/components/ui";
 import {
   addQualificationDocument, closeQualificationTask, DOCUMENT_KIND_LABELS, formatQualificationDate,
-  decideDeferral, deferralReturnOptions, startQualificationLater, listDeferralRequests, requestDeferral, returnOptionLabel, type ReturnOption, setQualificationDates, setQualificationStatus, TASK_KIND_LABELS, undoQualification,
+  decideDeferral, deferralReturnOptions, startQualificationLater, qualificationAgencyOptions, setQualificationAgency, type QualificationAgencyOption, listDeferralRequests, requestDeferral, returnOptionLabel, type ReturnOption, setQualificationDates, setQualificationStatus, TASK_KIND_LABELS, undoQualification,
   type DeferralRequest, type QualificationDetail, type QualificationTask,
 } from "@/lib/qualification";
 import DatePicker from "@/components/ui/DatePicker";
@@ -339,6 +339,55 @@ export function UndoDialog({ q, onClose, onDone }: { q: QualificationDetail; onC
     </Modal>
   );
 }
+
+/** MULTI-COURSE (MC-2): an Admin or RTO Manager sets the agency of this Qualification (or Direct), with a reason. Commission already earned stays. */
+// rule-policy: technical multi-course 2026-12-23 owner (MC-2): agency per qualification; Admin / RTO Manager change with a reason; no configurable value.
+export function AgencyDialog({ q, onClose, onDone }: { q: QualificationDetail; onClose: () => void; onDone: (msg: string) => void }) {
+  const [options, setOptions] = useState<QualificationAgencyOption[] | null>(null);
+  const [agencyId, setAgencyId] = useState(q.agency?.id ?? "");
+  const [agentId, setAgentId] = useState(q.agency?.agentId ?? "");
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => { qualificationAgencyOptions().then(setOptions, (e) => setError(e instanceof Error ? e.message : String(e))); }, []);
+  const agency = options?.find((o) => o.id === agencyId);
+  const same = agencyId === (q.agency?.id ?? "") && (agentId || null) === (q.agency?.agentId ?? null);
+  const save = async () => {
+    setBusy(true); setError("");
+    try {
+      const r = await setQualificationAgency(q.id, agencyId, agency?.direct ? null : agentId || null, reason.trim());
+      // rule-policy: security multi-course 2026-12-23 owner (MC-2): an agency sees only its own courses of a student; no configurable value.
+      onDone(r.direct ? "This Qualification is now Direct (no agency, no commission)." : r.agreementInForce ? "Agency changed." : "Agency changed. Its commission starts once its agreement is signed and in force.");
+    } catch (e) { setError(e instanceof Error ? e.message : String(e)); setBusy(false); }
+  };
+  return (
+    <Modal open title="Change the agency of this Qualification" onClose={onClose}
+      footer={<><Button variant="outline" onClick={onClose} disabled={busy}>Cancel</Button>
+        <Button onClick={() => void save()} disabled={busy || !agencyId || same || reason.trim().length < 5} data-testid="qualification-agency-save">Save</Button></>}>
+      {/* // rule-policy: security multi-course 2026-12-23 owner (MC-2): an agency sees only its own courses of a student; no configurable value. */}
+      <p className="mb-3 text-sm text-foreground-700">Only this course moves. The new agency sees this course only; commission already earned stays with the agency it was earned by.</p>
+      <label className={LABEL} htmlFor="q-agency">Agency</label>
+      <SearchableSelect id="q-agency" className={INPUT} value={agencyId} onChange={(e) => { setAgencyId(e.target.value); setAgentId(""); }} data-testid="qualification-agency">
+        <option value="">{options ? "Choose an agency" : "Loading…"}</option>
+        {/* // rule-policy: security multi-course 2026-12-23 owner (MC-2): an agency sees only its own courses of a student; no configurable value. */}
+        {(options ?? []).map((o) => <option key={o.id} value={o.id}>{o.direct ? "Direct (no agency, no commission)" : o.name}</option>)}
+      </SearchableSelect>
+      {agency && !agency.direct ? <>
+        <label className={LABEL + " mt-3"} htmlFor="q-agent">Agent</label>
+        <SearchableSelect id="q-agent" className={INPUT} value={agentId} onChange={(e) => setAgentId(e.target.value)} data-testid="qualification-agent">
+          <option value="">No agent</option>{agency.agents.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+        </SearchableSelect>
+        {/* // rule-policy: security multi-course 2026-12-23 owner (MC-2): an agency sees only its own courses of a student; no configurable value. */}
+        {!agency.agreementInForce ? <p className="mt-2 rounded-md bg-amber-50 p-2 text-xs text-amber-900" data-testid="qualification-agency-no-agreement">This agency has no signed agreement in force: no commission until it has one.</p> : null}
+      </> : null}
+      {/* // rule-policy: security multi-course 2026-12-23 owner (MC-2): an agency sees only its own courses of a student; no configurable value. */}
+      <label className={LABEL + " mt-3"} htmlFor="q-agency-reason">Reason (required)</label>
+      <textarea id="q-agency-reason" rows={2} maxLength={500} className={INPUT} value={reason} onChange={(e) => setReason(e.target.value)} data-testid="qualification-agency-reason" />
+      {error ? <p role="alert" className="mt-2 text-sm text-red-700">{error}</p> : null}
+    </Modal>
+  );
+}
+
 
 /** QUALIFICATION-BRIEF: an Admin changes commencement and expected completion; the change is kept in the history. */
 export function DatesDialog({ q, onClose, onDone }: { q: QualificationDetail; onClose: () => void; onDone: () => void }) {

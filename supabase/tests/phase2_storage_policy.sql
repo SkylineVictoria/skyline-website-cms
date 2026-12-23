@@ -4,7 +4,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- Policy-only test: native Storage's API sets this transaction-local context.
 -- RLS remains enabled; real byte/API deletion is covered by native-auth-storage.
 set local storage.allow_delete_query = 'true';
-select plan(333);
+select plan(358);
 -- UPLOAD-PATHS fixture: an Admin and a unit, for the unit-content bucket (files go only through unit-content-upload).
 insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values
  ('35000000-0000-0000-0000-000000000009', 'storage.admin@example.test', now(), '{}', 'authenticated', 'authenticated');
@@ -918,5 +918,58 @@ reset role;
 select is((select count(*)::int from public.notification_deliveries where event like 'student_letter_%' and recipient_email = 'zz.letter1@blackhole.postmarkapp.com'), 2, 'STUDENT-LETTERS: cancelling sends no email');
 select throws_ok($$ update public.student_letter_events set note = 'x' $$, '42501', null, 'STUDENT-LETTERS: the letter history cannot be changed');
 select throws_ok($$ delete from public.student_letter_events $$, '42501', null, 'STUDENT-LETTERS: ...or deleted');
+reset role;
+select pg_temp.put('ids1name', (select btrim(concat_ws(' ', coalesce(nullif(btrim(details->>'preferred_name'), ''), nullif(btrim(details->>'first_name'), '')), nullif(btrim(details->>'last_name'), ''))) from public.enrollment_students where id = pg_temp.v('ids1')));
+-- CAREER-BUILDER: the career profile is the student's own, filled from Skyline, never holds private identity data; Switch view cannot change it.
+reset role; set local role authenticated;
+set local request.jwt.claim.sub = '35000000-0000-0000-0000-0000000000d1';
+select is(public.career_profile_mine()->'skyline'->'contact'->>'name', pg_temp.v_text('ids1name'), 'CAREER-BUILDER: the name comes from Skyline (first and last name)');
+select ok(jsonb_array_length(public.career_profile_mine()->'skyline'->'courses') >= 1, 'CAREER-BUILDER: the student''s SLIT course is filled in');
+select is((select c->>'status' from jsonb_array_elements(public.career_profile_mine()->'skyline'->'courses') c where c->>'enrolmentId' = pg_temp.v_text('ide1')), 'in_progress',
+  'CAREER-BUILDER: the current course is in progress');
+select ok((select bool_and(u ? 'code' and u ? 'name' and not (u ? 'outcome')) from jsonb_array_elements(public.career_profile_mine()->'skyline'->'courses') c, jsonb_array_elements(c->'finishedUnits') u) is not false,
+  'CAREER-BUILDER: finished units show only their code and name');
+select is(public.career_profile_mine()->'profile', '{}'::jsonb, 'CAREER-BUILDER: a new profile starts empty');
+select is(public.career_profile_save('{"about": {"text": "Keen carpentry student."}, "skills": [{"name": "Measuring"}], "contact": {"suburb": "Footscray"}}')->>'saved', 'true',
+  'CAREER-BUILDER: the student saves their profile');
+select is(public.career_profile_mine()->'profile'->'about'->>'text', 'Keen carpentry student.', 'CAREER-BUILDER: ...and reads it back');
+select is((select count(*)::int from public.career_profiles), 1, 'CAREER-BUILDER: the student reads only their own row');
+select throws_ok($$ select public.career_profile_save('{"contact": {"dob": "2000-01-01"}}') $$, '23514', null, 'CAREER-BUILDER: a date of birth is refused');
+select throws_ok($$ select public.career_profile_save('{"work": [{"role": "x", "visa_status": "500"}]}') $$, '23514', null, 'CAREER-BUILDER: a visa is refused, even deep inside');
+select throws_ok($$ select public.career_profile_save('{"contact": {"USI": "ABC"}}') $$, '23514', null, 'CAREER-BUILDER: a USI is refused');
+select throws_ok($$ select public.career_profile_save('{"extra": 1}') $$, '22023', null, 'CAREER-BUILDER: unknown parts are refused');
+select throws_ok($$ select public.career_profile_save(jsonb_build_object('skills', (select jsonb_agg(jsonb_build_object('name', 'S' || g)) from generate_series(1, 31) g))) $$, '23514', null,
+  'CAREER-BUILDER: at most 30 entries in a list');
+select throws_ok($$ select public.career_profile_save(jsonb_build_object('about', jsonb_build_object('text', repeat('a', 2001)))) $$, '23514', null, 'CAREER-BUILDER: one text is at most 2,000 characters');
+select throws_ok($$ insert into public.career_profiles(student_id, data) values (pg_temp.v('ids1'), '{}') $$, '42501', null, 'CAREER-BUILDER: no direct writes');
+select throws_ok($$ update public.career_profiles set data = '{}' $$, '42501', null, 'CAREER-BUILDER: ...and no direct changes');
+reset role;
+select is((select details->>'au_suburb' is distinct from 'Footscray' from public.enrollment_students where id = pg_temp.v('ids1')), true,
+  'CAREER-BUILDER: the official student record is untouched by a profile save');
+set local role authenticated;
+set local request.jwt.claim.sub = '35000000-0000-0000-0000-0000000000d4';
+select is((select count(*)::int from public.career_profiles), 0, 'CAREER-BUILDER: another student reads none of it');
+select is(public.career_profile_mine()->'profile', '{}'::jsonb, 'CAREER-BUILDER: another student gets only their own (empty) profile');
+reset role; set local role authenticated;
+set local request.jwt.claim.sub = '35000000-0000-0000-0000-000000000001';
+select is((select count(*)::int from public.career_profiles), 0, 'CAREER-BUILDER: an agent reads none of it');
+select throws_ok($$ select public.career_profile_mine() $$, '42501', null, 'CAREER-BUILDER: an agent has no career builder');
+reset role; set local role authenticated;
+set local request.jwt.claim.sub = '35000000-0000-0000-0000-000000000009';
+select is((select count(*)::int from public.career_profiles), 0, 'CAREER-BUILDER: staff read none of it (private until shared)');
+reset role; set local role anon;
+select throws_ok($$ select public.career_profile_mine() $$, '42501', null, 'CAREER-BUILDER: the public has no access');
+-- Switch view
+reset role;
+insert into public.admin_view_events(admin_auth_user, admin_name, kind, target_auth_user, target_name, target_type)
+values ('35000000-0000-0000-0000-000000000009', 'Storage Admin', 'student', '35000000-0000-0000-0000-0000000000d1', 'ZZ Cert Partial', 'student');
+insert into auth.sessions(id, user_id, created_at, updated_at) values ('5e550000-0000-4000-8000-0000000000c1', '35000000-0000-0000-0000-0000000000d1', now(), now());
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub": "35000000-0000-0000-0000-0000000000d1", "role": "authenticated", "session_id": "5e550000-0000-4000-8000-0000000000c1"}', true);
+set local request.jwt.claim.sub = '35000000-0000-0000-0000-0000000000d1';
+select is(public.career_profile_mine()->>'readOnly', 'true', 'CAREER-BUILDER: Switch view shows the profile read-only');
+select throws_ok($$ select public.career_profile_save('{"about": {"text": "changed"}}') $$, '42501', null, 'CAREER-BUILDER: Switch view cannot change it');
+reset role;
+select set_config('request.jwt.claims', '', true);
 select * from finish();
 rollback;

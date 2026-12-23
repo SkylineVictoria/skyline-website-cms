@@ -4,6 +4,16 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-23 CAREER-BUILDER A: career profile (migration 20261223150000 + frontend; NOT RELEASED, waits for the owner's OK)
+- Owner: CAREER-BUILDER (replaces the "Resume builder" line of STUDENT-SERVICES feature 8), step A "Career profile", design "Career builder" page (My details screen).
+- Student portal › Career builder: My details (contact, about me, skills, education, course projects, work, licences and tickets, volunteering, languages, referees), each part in a drawer. Skyline fills name, email, mobile, suburb, the SLIT courses (current one "In progress") and finished units only (competent, recognised, credit transfer); changes never touch the official record (public.career_profiles, private row per student).
+- Beginner friendly (part-time, casual, volunteer, overseas work count); example wording per SLIT course group (CPC, MSF, AUR, RII, BSB, ICT, else general), marked as an example until edited; downloads (step B) wait while any remains.
+- Privacy: the student reads their own profile only; staff, agents and the public none; Switch view read-only; date of birth, passport, visa, USI, gender, nationality refused on save; lists max 30, texts max 2,000 characters. No AVETMISS data changes.
+- Tests: phase2_storage_policy 25 CAREER-BUILDER cases (358/358 on the lab).
+- Rules added (fixedRules.ts, CAREER-BUILDER): 4 entries (private; filled from Skyline, record unchanged; no identity data; examples edited before download).
+- Next: B, the first 6 templates (Site ready, Warm start, Classic, One pager, Night panel, Photo card) with PDF and Word.
+- rules-register: CAREER-BUILDER
+
 ## 2026-12-23 STUDENT-SERVICES feature 1: STUDENT-LETTERS (migration 20261223140000 + certificate-sign action student_letter + frontend; NOT RELEASED, waits for the owner's OK)
 - Owner: "REQUEST A LETTER" (STUDENT-SERVICES feature 1). Student portal › Letters: enrolment, attendance, completion, holiday / term break, bank or address, other (free text). Built from five new staff-managed templates (Templates › Students, SLIT letterhead, group "Student letter" of letter variables) with the existing student-letter builder; the completion letter uses the existing completion letter template.
 - Enrolment, holiday / term break and bank or address letters are made at once when every detail is there; otherwise they wait for staff, who see what is missing and where to add it. Attendance, completion and other letters need staff approval (Letter requests, Students & Admissions; Needs attention "Answer letter request"); completion only with a valid Certificate (Admin / RTO Manager); one open request per type; refusing needs a reason.

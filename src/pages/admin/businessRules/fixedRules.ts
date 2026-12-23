@@ -537,4 +537,12 @@ export const FIXED_RULES: FixedRule[] = [
   { topic: "admissions", name: "A letter request sends one email when the letter is ready and one when it is refused", why: "Nothing else is emailed. Testing mode holds these emails like every other email.", source: "system", ref: "STUDENT-LETTERS", since: "2026-12-23" },
   // rule-policy: technical student-letters 2026-12-23 owner (STUDENT-LETTERS): display; no configurable value.
   { topic: "admissions", name: "A student sees only their own letter requests and letters; agents see none", why: "Staff see every request. Every request keeps a history that cannot be changed.", source: "system", ref: "STUDENT-LETTERS", since: "2026-12-23" },
+  // rule-policy: technical career-builder 2026-12-23 owner (CAREER-BUILDER): display; no configurable value.
+  { topic: "admissions", name: "A student's career profile, resumes and letters are private to them", why: "Staff see them only when the student shares them for feedback; agents never do. Switch view cannot change them.", source: "system", ref: "CAREER-BUILDER", since: "2026-12-23" },
+  // rule-policy: technical career-builder 2026-12-23 owner (CAREER-BUILDER): display; no configurable value.
+  { topic: "admissions", name: "The career builder fills in the student's name, contact details, SLIT course and finished units from Skyline", why: "Only finished units are listed and the current course says In progress. Changes the student makes there never change their official SLIT record.", source: "system", ref: "CAREER-BUILDER", since: "2026-12-23" },
+  // rule-policy: technical career-builder 2026-12-23 owner (CAREER-BUILDER): display; no configurable value.
+  { topic: "admissions", name: "A resume or career profile never holds date of birth, passport, visa, USI, gender or nationality", why: "Saving one of these is refused, and they are never printed, downloaded or copied.", source: "system", ref: "CAREER-BUILDER", since: "2026-12-23" },
+  // rule-policy: technical career-builder 2026-12-23 owner (CAREER-BUILDER): display; no configurable value.
+  { topic: "admissions", name: "Example wording in the career builder must be changed before a download", why: "Examples are offered for each SLIT course and marked as examples until the student edits them.", source: "system", ref: "CAREER-BUILDER", since: "2026-12-23" },
 ];

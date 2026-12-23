@@ -521,4 +521,20 @@ export const FIXED_RULES: FixedRule[] = [
   { topic: "system", name: "Scanning an ID shows only the photo, name and Current student, Staff or Trainer, or Not valid", why: "An expired, stopped or unknown code shows the same Not valid page with no name, photo or reason. No date of birth, USI, visa, email, phone or ID numbers are ever shown.", source: "system", ref: "DIGITAL-ID", since: "2026-12-23" },
   // rule-policy: technical digital-id 2026-12-23 owner (DIGITAL-ID): display; no configurable value.
   { topic: "system", name: "Only an admin can turn an ID off, with a reason, and only an admin can turn it back on", why: "Every ID keeps a history that cannot be changed: issued, printed, reported lost, turned off or on, and by whom.", source: "system", ref: "DIGITAL-ID", since: "2026-12-23" },
+  // rule-policy: technical student-letters 2026-12-23 owner (STUDENT-LETTERS): display; no configurable value.
+  { topic: "admissions", name: "A student can ask for an enrolment, attendance, completion, holiday or term break, bank or address, or other letter in the student portal", why: "Enrolment, holiday or term break and bank or address letters are made at once from the student's record when every detail is there; if one is missing, staff finish it from Letter requests.", source: "system", ref: "STUDENT-LETTERS", since: "2026-12-23" },
+  // rule-policy: technical student-letters 2026-12-23 owner (STUDENT-LETTERS): display; no configurable value.
+  { topic: "admissions", name: "Attendance, completion and other letters are made only after SLIT staff approve them", why: "Staff approve or refuse with a reason in Letter requests. An other letter needs staff to write its text. A completion letter is approved only by an Admin or an RTO Manager.", source: "system", ref: "STUDENT-LETTERS", since: "2026-12-23" },
+  // rule-policy: technical student-letters 2026-12-23 owner (STUDENT-LETTERS): display; no configurable value.
+  { topic: "admissions", name: "A completion letter can be asked for only once the course is completed", why: "The student needs an issued Certificate that is not revoked.", source: "system", ref: "STUDENT-LETTERS", since: "2026-12-23" },
+  // rule-policy: technical student-letters 2026-12-23 owner (STUDENT-LETTERS): display; no configurable value.
+  { topic: "admissions", name: "A student can have only one open request for each type of letter", why: "Once it is ready, refused or cancelled they can ask again.", source: "system", ref: "STUDENT-LETTERS", since: "2026-12-23" },
+  // rule-policy: technical student-letters 2026-12-23 owner (STUDENT-LETTERS): display; no configurable value.
+  { topic: "admissions", name: "Every requested letter has a number and a QR code to a public check page", why: "The check shows only valid or not valid, the letter type, the date issued and the student's name. A cancelled, altered or unknown letter shows Not valid.", source: "system", ref: "STUDENT-LETTERS", since: "2026-12-23" },
+  // rule-policy: technical student-letters 2026-12-23 owner (STUDENT-LETTERS): display; no configurable value.
+  { topic: "admissions", name: "Staff can cancel a letter, with a reason; it then checks as Not valid", why: "The student can no longer open it; staff still can. Its history keeps who cancelled it and why.", source: "system", ref: "STUDENT-LETTERS", since: "2026-12-23" },
+  // rule-policy: technical student-letters 2026-12-23 owner (STUDENT-LETTERS): display; no configurable value.
+  { topic: "admissions", name: "A letter request sends one email when the letter is ready and one when it is refused", why: "Nothing else is emailed. Testing mode holds these emails like every other email.", source: "system", ref: "STUDENT-LETTERS", since: "2026-12-23" },
+  // rule-policy: technical student-letters 2026-12-23 owner (STUDENT-LETTERS): display; no configurable value.
+  { topic: "admissions", name: "A student sees only their own letter requests and letters; agents see none", why: "Staff see every request. Every request keeps a history that cannot be changed.", source: "system", ref: "STUDENT-LETTERS", since: "2026-12-23" },
 ];

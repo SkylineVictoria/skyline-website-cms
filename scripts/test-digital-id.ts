@@ -3,10 +3,13 @@
  * Checks: only allowed fields leave the function (valid: name, type, photo, time; not valid: time only), the same "invalid" answer for a
  * malformed, unknown, expired or stopped code, a database answer with extra fields never passes them on, the rate limit, a staff photo
  * as a 60-second signed link and a student photo as the induction image only when it is a JPEG / PNG image.
+ * STUDENT-LETTERS (owner 2026-12-23): the letter stamp (supabase/functions/_shared/letter-stamp.ts) adds the number and the check QR to page 1 only.
  * Run: npm run test:digital-id
  */
 import assert from "node:assert/strict";
 import { checkCode, CODE, type CheckDeps } from "../supabase/functions/digital-id-check/core";
+import { PDFDocument } from "pdf-lib";
+import { letterCheckAddress, stampLetter } from "../supabase/functions/_shared/letter-stamp";
 
 const now = () => new Date("2026-12-23T02:05:00Z");
 const screen = "AbCdEfGhIjKlMnOpQrStUvWx.59963412." + "0123456789abcdef0123456789abcdef";
@@ -54,5 +57,19 @@ await t("rate limited: busy, and the database is not asked", async () => {
   calls = 0;
   assert.equal((await checkCode(screen, deps({ valid: true, name: "Zz", label: "Staff" }, { rateOk: async () => false }))).status, "busy");
   assert.equal(calls, 0);
+});
+await t("STUDENT-LETTERS: the stamp adds the number and the QR to page 1 and keeps the pages", async () => {
+  const doc = await PDFDocument.create();
+  doc.addPage([595, 842]); doc.addPage([595, 842]);
+  const before = await doc.save();
+  const url = letterCheckAddress("https://example.test/", "AbCdEfGhIjKlMnOpQrStUvWx");
+  assert.equal(url, "https://example.test/check-letter/AbCdEfGhIjKlMnOpQrStUvWx");
+  const after = await stampLetter(before, "SL-2026-00001", url);
+  const read = await PDFDocument.load(after);
+  assert.equal(read.getPageCount(), 2);
+  const first = read.getPage(0).node.Contents(), second = read.getPage(1).node.Contents();
+  assert.ok(first, "page 1 has the stamp");
+  assert.ok(!second, "page 2 is left as it was");
+  assert.ok(after.length > before.length + 500);
 });
 console.log(`# ${passed} passed`);

@@ -16,7 +16,8 @@ export const TEMPLATE_MODULES: { id: TemplateModule; label: string; icon: string
   { id: "certificates", label: "Certificates", icon: "ri-award-line", description: "Designs for the Certificate and Statement of Attainment with the record of results (LMS › Completion)." },
 ];
 // rule-policy: technical templates-hub 2026-12-22 owner (TEMPLATES-HUB): which module lists a template; display only.
-const STUDENT_CATEGORIES = new Set(["student_offer_letter", "scholarship_letter", "application_form", "enrolment_agreement", "consent_form", "fee_agreement"]);
+const STUDENT_CATEGORIES = new Set(["student_offer_letter", "scholarship_letter", "application_form", "enrolment_agreement", "consent_form", "fee_agreement",
+  "completion_letter", "enrolment_letter", "attendance_letter", "holiday_letter", "bank_address_letter", "other_letter"]);
 // rule-policy: technical templates-hub 2026-12-22 owner (TEMPLATES-HUB): which module lists a template; display only.
 const AGENT_CATEGORIES = new Set(["agency_agreement", "commission_agreement", "individual_agent_agreement"]);
 // rule-policy: technical templates-hub 2026-12-22 owner (TEMPLATES-HUB): which module lists a template; display only.

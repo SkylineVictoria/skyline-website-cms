@@ -128,6 +128,9 @@ import DigitalIdCheckPage from "@/pages/DigitalIdCheckPage";
 import MyIdPage from "@/pages/agency/my-id/page";
 import StaffDigitalIdPage from "@/pages/staff/StaffDigitalIdPage";
 import DigitalIdsPage from "@/pages/admin/DigitalIdsPage";
+import LetterCheckPage from "@/pages/LetterCheckPage";
+import MyLettersPage from "@/pages/agency/letters/page";
+import LetterRequestsPage from "@/pages/admin/LetterRequestsPage";
 import StaffOnboardingPage from "@/pages/staff/StaffOnboardingPage";
 import StaffOfferPage from "@/pages/staff/StaffOfferPage";
 import StaffWelcomePage from "@/pages/staff/StaffWelcomePage";
@@ -241,6 +244,8 @@ const routes: RouteObject[] = [
   { path: "/verify/:code", element: <VerifyCertificatePage /> },
   // DIGITAL-ID (owner 2026-12-23): the page an ID's QR opens (no sign-in).
   { path: "/check-id/:code", element: <DigitalIdCheckPage /> },
+  // STUDENT-LETTERS (owner 2026-12-23): the page a letter's QR opens (no sign-in).
+  { path: "/check-letter/:code", element: <LetterCheckPage /> },
   // CERT-SHARE: the documents behind a student's private link (no account; the token is after the #).
   { path: "/shared", element: <SharedCertificatesPage /> },
   // Marking keeps the whole screen for the workbook (no menu).
@@ -272,6 +277,8 @@ const routes: RouteObject[] = [
           { path: "certificates", element: <MyCertificatesPage /> },
           // DIGITAL-ID: the student's photo ID.
           { path: "my-id", element: <MyIdPage /> },
+          // STUDENT-LETTERS: the student asks for letters.
+          { path: "letters", element: <MyLettersPage /> },
           { path: "qualification", element: <MyQualificationPage /> },
           // MY-SCHEDULE-BOXES (owner 2026-12-10): the student's own schedule (week / month boxes, attendance, units).
           // rule-policy: technical my-schedule-boxes 2026-12-10 owner (MY-SCHEDULE-BOXES): own schedule page and menu names; no configurable value.
@@ -423,6 +430,8 @@ const routes: RouteObject[] = [
           { path: "users", element: <RequireAdmin><UsersPage /></RequireAdmin> },
           { path: "backups", element: <RequireAdmin><BackupsPage /></RequireAdmin> }, // SHAREPOINT-BACKUP
           { path: "id-cards", element: <RequireAdmin><DigitalIdsPage /></RequireAdmin> }, // DIGITAL-ID
+          // rule-policy: technical student-letters 2026-12-23 owner (STUDENT-LETTERS): letter request steps, words and display; no configurable value.
+          { path: "letter-requests", element: <RequireStaff><LetterRequestsPage /></RequireStaff> }, // STUDENT-LETTERS
           { path: "business-rules", element: <RequireAdmin><BusinessRulesPage /></RequireAdmin> },
           { path: "institution", element: <RequireAdmin><InstitutionPage /></RequireAdmin> },
           { path: "activity", element: <ActivityPage /> },

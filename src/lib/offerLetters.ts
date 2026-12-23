@@ -14,13 +14,20 @@ export const TEMPLATE_ASSETS_BUCKET = "template-assets";
 /** SCHOLARSHIPS (client 2026-12-10): the scholarship letter, edited like the offer letter, made by the server when a scholarship is approved. */
 export const SCHOLARSHIP_LETTER_CATEGORY = "scholarship_letter";
 /** Student letters: sectioned templates with {{variables}}, an Active switch and never sent for signing from Documents & Signatures. */
-export const STUDENT_LETTER_CATEGORIES: readonly string[] = [LETTER_CATEGORY, SCHOLARSHIP_LETTER_CATEGORY];
+/** STUDENT-LETTERS (owner 2026-12-23): the completion letter and the letters students ask for (Letters in the student portal). */
+// rule-policy: technical student-letters 2026-12-23 owner (STUDENT-LETTERS): letter request steps, words and display; no configurable value.
+export const REQUESTED_LETTER_CATEGORIES: readonly string[] = ["enrolment_letter", "attendance_letter", "holiday_letter", "bank_address_letter", "other_letter"];
+export const STUDENT_LETTER_CATEGORIES: readonly string[] = [LETTER_CATEGORY, SCHOLARSHIP_LETTER_CATEGORY, "completion_letter", ...REQUESTED_LETTER_CATEGORIES];
 export const isStudentLetterCategory = (category: string | null | undefined) => STUDENT_LETTER_CATEGORIES.includes(category ?? "");
 // rule-policy: technical scholarships 2026-12-10 client (SCHOLARSHIPS): which variable groups each student letter offers; no configurable value.
 const SCHOLARSHIP_GROUPS: readonly LetterGroup[] = ["Student", "Course", "Institute", "Scholarship", "Page"];
 /** The variable groups a letter's editor offers: the scholarship letter its own five, every other letter all but Scholarship. */
+// rule-policy: technical student-letters 2026-12-23 owner (STUDENT-LETTERS): the completion letter offers its own values, a requested letter the student-letter values; no configurable value.
 export const letterGroupsFor = (category: string | null | undefined): readonly LetterGroup[] =>
-  category === SCHOLARSHIP_LETTER_CATEGORY ? SCHOLARSHIP_GROUPS : LETTER_GROUPS.filter((g) => g !== "Scholarship");
+  category === SCHOLARSHIP_LETTER_CATEGORY ? SCHOLARSHIP_GROUPS
+    : category === "completion_letter" ? ["Completion", "Institute", "Page"]
+    : REQUESTED_LETTER_CATEGORIES.includes(category ?? "") ? ["Student letter", "Institute", "Page"]
+    : LETTER_GROUPS.filter((g) => g !== "Scholarship" && g !== "Completion" && g !== "Student letter");
 
 async function rpc<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {
   const { data, error } = await supabase.rpc(name, args);

@@ -4,7 +4,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- Policy-only test: native Storage's API sets this transaction-local context.
 -- RLS remains enabled; real byte/API deletion is covered by native-auth-storage.
 set local storage.allow_delete_query = 'true';
-select plan(283);
+select plan(333);
 -- UPLOAD-PATHS fixture: an Admin and a unit, for the unit-content bucket (files go only through unit-content-upload).
 insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values
  ('35000000-0000-0000-0000-000000000009', 'storage.admin@example.test', now(), '{}', 'authenticated', 'authenticated');
@@ -823,5 +823,100 @@ select throws_ok($$ select public.digital_id_admin_list(null, 'all') $$, '42501'
 reset role;
 select throws_ok($$ update public.digital_id_events set reason = 'x' $$, '42501', null, 'DIGITAL-ID: the ID history cannot be changed');
 select throws_ok($$ delete from public.digital_id_events $$, '42501', null, 'DIGITAL-ID: ...or deleted');
+-- STUDENT-LETTERS: requests, approval, making, the public check, cancelling, one email each, and that nobody reads another student's letters.
+reset role;
+set local session_replication_role = replica;
+update public.intake_enrolments set status = 'active', archived_at = null where id = pg_temp.v('ide1');
+update public.enrollment_students set email = 'zz.letter1@blackhole.postmarkapp.com', status = 'Active' where id = pg_temp.v('ids1');
+set local session_replication_role = origin;
+insert into public.certificate_signing_keys(id, kind, certificate, public_jwk, secret_id) select '5e000000-0000-0000-0000-0000000000a1', 'document', 'test', '{}', gen_random_uuid()
+ where not exists (select 1 from public.certificate_signing_keys where kind = 'document' and retired_at is null);
+select pg_temp.put('lcert', (exists (select 1 from public.course_completions c where c.student_id = pg_temp.v('ids1') and c.kind = 'certificate' and c.revoked_at is null))::text);
+select pg_temp.put('lkey', (select id::text from public.certificate_signing_keys where kind = 'document' and retired_at is null limit 1));
+set local role authenticated;
+set local request.jwt.claim.sub = '35000000-0000-0000-0000-0000000000d1';
+select ok((select bool_and((c->>'available')::boolean) from jsonb_array_elements(public.student_letters_mine()->'choices') c where c->>'type' in ('enrolment', 'holiday', 'bank_address', 'attendance', 'other')),
+  'STUDENT-LETTERS: an enrolled student can ask for the standard letters');
+select is((select (c->>'available')::boolean from jsonb_array_elements(public.student_letters_mine()->'choices') c where c->>'type' = 'completion'),
+  pg_temp.v_text('lcert')::boolean,
+  'STUDENT-LETTERS: a completion letter only once the course is completed (a valid Certificate)');
+select pg_temp.put('lt1', public.student_letter_request('enrolment', 'For my bank')->>'id');
+select is((select status from public.student_letter_requests where id = pg_temp.v('lt1')), 'approved', 'STUDENT-LETTERS: an enrolment letter needs no approval');
+select throws_ok($$ select public.student_letter_request('enrolment', null) $$, '23514', null, 'STUDENT-LETTERS: one open request per letter type');
+select throws_ok($$ select public.student_letter_request('other', 'x') $$, '23514', null, 'STUDENT-LETTERS: an other letter needs what it should say');
+select pg_temp.put('lt2', public.student_letter_request('attendance', null)->>'id');
+select is((select status from public.student_letter_requests where id = pg_temp.v('lt2')), 'requested', 'STUDENT-LETTERS: an attendance letter waits for staff');
+select throws_ok($$ select public.student_letter_decide(pg_temp.v('lt2'), true, null, null) $$, '42501', null, 'STUDENT-LETTERS: a student cannot approve a letter');
+select throws_ok($$ select public.student_letter_cancel(pg_temp.v('lt1'), 'no reason') $$, '42501', null, 'STUDENT-LETTERS: a student cannot cancel a letter');
+select throws_ok($$ insert into public.student_letter_requests(student_id, type, status) values (pg_temp.v('ids1'), 'enrolment', 'ready') $$, '42501', null, 'STUDENT-LETTERS: no direct writes');
+select throws_ok($$ select public.student_letter_data(pg_temp.v('lt2')) $$, '23514', null, 'STUDENT-LETTERS: a letter waiting for approval cannot be made');
+select pg_temp.put('ld1', public.student_letter_data(pg_temp.v('lt1'))::text);
+select ok((pg_temp.v_text('ld1')::jsonb->>'letterNo') ~ '^SL-[0-9]{4}-[0-9]{5}$', 'STUDENT-LETTERS: the letter gets its number');
+select ok((pg_temp.v_text('ld1')::jsonb->>'checkCode') ~ '^[A-Za-z0-9_-]{24}$', 'STUDENT-LETTERS: ...and an unguessable check code');
+select ok((pg_temp.v_text('ld1')::jsonb->>'checkUrl') like '%/check-letter/' || (pg_temp.v_text('ld1')::jsonb->>'checkCode'), 'STUDENT-LETTERS: the QR address is the public check page');
+select is((pg_temp.v_text('ld1')::jsonb->'values'->'letter.student_name'->>'value'), 'ZZ Cert Partial', 'STUDENT-LETTERS: the letter fills from the student record');
+select ok(not (pg_temp.v_text('ld1')::jsonb->'values') ?| array['letter.date_of_birth', 'letter.usi', 'letter.visa'], 'STUDENT-LETTERS: no date of birth, USI or visa');
+select is((public.student_letter_data(pg_temp.v('lt1'))->>'letterNo'), pg_temp.v_text('ld1')::jsonb->>'letterNo', 'STUDENT-LETTERS: making it again keeps the same number');
+-- another student and an agent
+reset role; set local role authenticated;
+set local request.jwt.claim.sub = '35000000-0000-0000-0000-0000000000d4';
+select is((select count(*)::int from public.student_letter_requests), 0, 'STUDENT-LETTERS: another student reads none of these requests');
+select is((select count(*)::int from public.student_letter_events), 0, 'STUDENT-LETTERS: ...nor their history');
+select throws_ok($$ select public.student_letter_data(pg_temp.v('lt1')) $$, 'P0002', null, 'STUDENT-LETTERS: ...cannot make their letter');
+select throws_ok($$ select public.student_letter_get(pg_temp.v('lt1')) $$, 'P0002', null, 'STUDENT-LETTERS: ...cannot open their letter');
+reset role; set local role authenticated;
+set local request.jwt.claim.sub = '35000000-0000-0000-0000-000000000001';
+select is((select count(*)::int from public.student_letter_requests), 0, 'STUDENT-LETTERS: an agent reads none of these');
+select throws_ok($$ select public.student_letters_mine() $$, '42501', null, 'STUDENT-LETTERS: an agent has no Letters');
+select throws_ok($$ select public.student_letters_staff('all', null) $$, '42501', null, 'STUDENT-LETTERS: an agent cannot list letter requests');
+-- the signing function stores it
+reset role; set local role service_role;
+select throws_ok($$ select public.student_letter_store('35000000-0000-0000-0000-0000000000d1', pg_temp.v('lt2'), encode(convert_to('%PDF-1.4 ' || repeat('x', 200), 'utf8'), 'base64'), encode(sha256(convert_to('%PDF-1.4 ' || repeat('x', 200), 'utf8')), 'hex'), pg_temp.v('lkey')::uuid) $$,
+  '23514', null, 'STUDENT-LETTERS: an unapproved letter cannot be stored');
+select throws_ok($$ select public.student_letter_store('35000000-0000-0000-0000-0000000000d1', pg_temp.v('lt1'), encode(convert_to('%PDF-1.4 ' || repeat('x', 200), 'utf8'), 'base64'), repeat('0', 64), pg_temp.v('lkey')::uuid) $$,
+  '22023', null, 'STUDENT-LETTERS: a file that does not match its SHA-256 is refused');
+select ok((public.student_letter_store('35000000-0000-0000-0000-0000000000d1', pg_temp.v('lt1'), encode(convert_to('%PDF-1.4 ' || repeat('x', 200), 'utf8'), 'base64'), encode(sha256(convert_to('%PDF-1.4 ' || repeat('x', 200), 'utf8')), 'hex'), pg_temp.v('lkey')::uuid)->>'stored')::boolean,
+  'STUDENT-LETTERS: the signed letter is stored');
+reset role;
+select is((select status from public.student_letter_requests where id = pg_temp.v('lt1')), 'ready', 'STUDENT-LETTERS: the letter is ready');
+select is((select count(*)::int from public.notification_deliveries where event = 'student_letter_ready' and recipient_email = 'zz.letter1@blackhole.postmarkapp.com'), 1, 'STUDENT-LETTERS: exactly one email when it is ready');
+select is((select string_agg(action, ',' order by at, id) from public.student_letter_events where request_id = pg_temp.v('lt1')), 'requested,made,emailed', 'STUDENT-LETTERS: the history keeps every step');
+-- the public check
+set local role anon;
+select is((select array_agg(k order by k) from jsonb_object_keys(public.student_letter_check(pg_temp.v_text('ld1')::jsonb->>'checkCode')) k), array['issued', 'name', 'type', 'valid'],
+  'STUDENT-LETTERS: the public check returns only valid, type, date issued and name');
+select is(public.student_letter_check(pg_temp.v_text('ld1')::jsonb->>'checkCode')->>'valid', 'true', 'STUDENT-LETTERS: a ready letter checks valid');
+select is(public.student_letter_check(overlay(pg_temp.v_text('ld1')::jsonb->>'checkCode' placing (case when substr(pg_temp.v_text('ld1')::jsonb->>'checkCode', 1, 1) = 'A' then 'B' else 'A' end) from 1 for 1)), '{"valid": false}'::jsonb,
+  'STUDENT-LETTERS: an altered code is Not valid, with nothing else');
+select is(public.student_letter_check('AAAAAAAAAAAAAAAAAAAAAAAA'), '{"valid": false}'::jsonb, 'STUDENT-LETTERS: a guessed code is Not valid');
+select is(public.student_letter_check(pg_temp.v_text('ld1')::jsonb->>'letterNo'), '{"valid": false}'::jsonb, 'STUDENT-LETTERS: the printed number alone does not check');
+select throws_ok($$ select public.student_letter_get(pg_temp.v('lt1')) $$, '42501', null, 'STUDENT-LETTERS: the public cannot open a letter');
+reset role; set local role authenticated;
+set local request.jwt.claim.sub = '35000000-0000-0000-0000-0000000000d1';
+select ok(length(public.student_letter_get(pg_temp.v('lt1'))->>'content') > 100, 'STUDENT-LETTERS: the student opens their own ready letter');
+-- staff: refuse, approve, cancel
+reset role; set local role authenticated;
+set local request.jwt.claim.sub = '35000000-0000-0000-0000-000000000009';
+select ok(pg_temp.v('ids1')::uuid = any (public.student_letters_waiting()), 'STUDENT-LETTERS: a waiting request is in staff Needs attention');
+select throws_ok($$ select public.student_letter_decide(pg_temp.v('lt2'), false, '', null) $$, '23514', null, 'STUDENT-LETTERS: a refusal needs a reason');
+select is(public.student_letter_decide(pg_temp.v('lt2'), false, 'No classes recorded yet', null)->>'status', 'refused', 'STUDENT-LETTERS: staff refuse with a reason');
+reset role;
+select is((select count(*)::int from public.notification_deliveries where event = 'student_letter_refused' and recipient_email = 'zz.letter1@blackhole.postmarkapp.com'), 1, 'STUDENT-LETTERS: exactly one email when refused');
+set local role authenticated;
+set local request.jwt.claim.sub = '35000000-0000-0000-0000-000000000009';
+select throws_ok($$ select public.student_letter_decide(pg_temp.v('lt2'), true, null, null) $$, '23514', null, 'STUDENT-LETTERS: an answered request cannot be answered again');
+select throws_ok($$ select public.student_letter_cancel(pg_temp.v('lt1'), '') $$, '23514', null, 'STUDENT-LETTERS: cancelling needs a reason');
+select is(public.student_letter_cancel(pg_temp.v('lt1'), 'Issued with the wrong course')->>'status', 'cancelled', 'STUDENT-LETTERS: staff cancel a letter');
+select ok(length(public.student_letter_get(pg_temp.v('lt1'))->>'content') > 100, 'STUDENT-LETTERS: staff still open a cancelled letter');
+reset role; set local role anon;
+select is(public.student_letter_check(pg_temp.v_text('ld1')::jsonb->>'checkCode'), '{"valid": false}'::jsonb, 'STUDENT-LETTERS: a cancelled letter is Not valid');
+reset role; set local role authenticated;
+set local request.jwt.claim.sub = '35000000-0000-0000-0000-0000000000d1';
+select throws_ok($$ select public.student_letter_get(pg_temp.v('lt1')) $$, 'P0002', null, 'STUDENT-LETTERS: the student cannot open a cancelled letter');
+select ok(public.student_my_attendance() ? 'counts', 'STUDENT-LETTERS: My attendance still answers (one shared calculation)');
+reset role;
+select is((select count(*)::int from public.notification_deliveries where event like 'student_letter_%' and recipient_email = 'zz.letter1@blackhole.postmarkapp.com'), 2, 'STUDENT-LETTERS: cancelling sends no email');
+select throws_ok($$ update public.student_letter_events set note = 'x' $$, '42501', null, 'STUDENT-LETTERS: the letter history cannot be changed');
+select throws_ok($$ delete from public.student_letter_events $$, '42501', null, 'STUDENT-LETTERS: ...or deleted');
 select * from finish();
 rollback;

@@ -13,6 +13,7 @@ import { badgeBase, signingKey } from "../_shared/certificate-keys.ts";
 import { badgeAddress, badgeCredential, signCredential, type BadgeFacts, type BadgeIssuer } from "../_shared/open-badge.ts";
 import { importPrivateKey, sha256, signBytes, signPdf, toHex } from "../_shared/pdf-signature.ts";
 import { buildStudentLetterPdf, studentLetterImages, type StudentLetterSource } from "../_shared/student-letter.ts";
+import { stampLetter } from "../_shared/letter-stamp.ts";
 
 const url = Deno.env.get("SUPABASE_URL") ?? "", serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "", anonKey = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
 const headers = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-tenant-domain", "Cache-Control": "no-store" };
@@ -59,6 +60,25 @@ Deno.serve(async (request) => {
 
     if (!(request.headers.get("content-type") ?? "").startsWith("multipart/form-data")) {
       const body = await request.json().catch(() => ({})) as Record<string, unknown>, id = String(body.completionId ?? "");
+      const requestId = String(body.requestId ?? "");
+      if (body.action === "student_letter" && UUID.test(requestId)) {
+        // STUDENT-LETTERS (owner 2026-12-23): the caller's own sign-in reads the source: student_letter_data lets in the letter's own student
+        // (an approved request) or staff, and refuses anyone else.
+        const { data, error } = await caller.rpc("student_letter_data", { p_request: requestId });
+        if (error) { const r = refusal(error); if (r) return r; throw new Error(`student letter data: ${error.code}`); }
+        const source = data as StudentLetterSource & { missing: string[]; letterNo: string; checkCode: string; checkUrl: string; isTest?: boolean };
+        // rule-policy: technical student-letters 2026-12-23 owner (STUDENT-LETTERS): a missing value stops the letter and is named for staff; no configurable value.
+        if (source.missing?.length) return reply({ error: "Some details are missing, so SLIT staff will finish this letter.", missing: source.missing }, 400);
+        const made = await buildStudentLetterPdf(source, await letterImages(admin, studentLetterImages(source)));
+        if (made.missing.length || made.unsupported) return reply({ error: "Some details are missing, so SLIT staff will finish this letter.", missing: made.missing }, 400);
+        // The check address comes from the database (the site's own address), never from the request.
+        const stamped = await stampLetter(made.bytes, source.letterNo, source.checkUrl);
+        const key = await signingKey(admin, "document");
+        const signed = await signPdf(stamped, key, { name: "Skyline Institute of Technology", reason: `Letter ${source.letterNo} issued by Skyline Institute of Technology` });
+        const stored = await admin.rpc("student_letter_store", { p_actor: user.id, p_request: requestId, p_content: toBase64(signed), p_sha256: toHex(await sha256(signed)), p_key: key.id });
+        if (stored.error) { const r = refusal(stored.error); if (r) return r; throw new Error(`student letter store: ${stored.error.code}`); }
+        return reply(stored.data);
+      }
       if (body.action === "completion_letter" && UUID.test(id)) {
         // The caller's own sign-in reads the source: completion_letter_data refuses anyone but an Admin / RTO Manager, and any document
         // that is not an issued, valid Certificate.

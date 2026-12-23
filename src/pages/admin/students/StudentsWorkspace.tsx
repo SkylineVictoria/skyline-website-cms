@@ -4,6 +4,7 @@
 // (course, cohort / intake, agent, business, sign-in, application stage), the to-do chips (Needs attention, No intake, Needs placement,
 // PRISMS to report) with their lists, sort, group and pages of 50. A row opens the student page (Qualification tab); the row menu keeps every
 // Students-list action (Edit, Change application status, Invite, Open application, Disable / Enable, Delete).
+import { lettersWaiting } from "@/lib/studentLetters";
 import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Drawer from "@/components/ui/Drawer";
 // STUDENTS-BATCH-DRAWER: the Cohorts screen, loaded when a batch is opened
@@ -70,7 +71,7 @@ type SortKey = "student" | "course" | "status" | "units" | "todo" | "access" | "
 type Group = "none" | "course" | "intake" | "status" | "agent";
 
 // NEEDS-ATTENTION-ONE (owner 2026-12-21): the Needs attention groups, each named by the action to take.
-type AttentionId = "induction" | "setup" | "plan" | "batch" | "problems" | "tasks" | "outside";
+type AttentionId = "induction" | "setup" | "plan" | "batch" | "problems" | "tasks" | "outside" | "letters";
 const ATTENTION: { id: AttentionId; action: string; why: string; icon: string; tone: string }[] = [
   { id: "induction", action: "Start induction", why: "Awaiting induction", icon: "ri-qr-code-line", tone: "bg-sky-100 text-sky-800" },
   // INDUCTION-SETUP-COMPLETE (owner 2026-12-21): signed, payment plan / training plan still to do (the induction completes when both are done)
@@ -80,6 +81,8 @@ const ATTENTION: { id: AttentionId; action: string; why: string; icon: string; t
   { id: "problems", action: "Fix problems", why: "The Qualification has problems to fix", icon: "ri-error-warning-line", tone: "bg-red-100 text-red-800" },
   { id: "tasks", action: "Finish open tasks", why: "Open tasks on the Qualification", icon: "ri-task-line", tone: "bg-secondary-100 text-secondary-900" },
   { id: "outside", action: "Decide outside units", why: "Units from elsewhere waiting for a decision", icon: "ri-git-merge-line", tone: "bg-background-200 text-foreground-700" },
+  // STUDENT-LETTERS (owner 2026-12-23): a letter the student asked for waits for staff (Letter requests)
+  { id: "letters", action: "Answer letter request", why: "A letter the student asked for waits for SLIT", icon: "ri-mail-open-line", tone: "bg-amber-100 text-amber-800" },
 ];
 const todoOf = (e: EnrolmentRow | null) => (e ? e.problems + e.openTasks + (e.outsidePending ?? 0) : 0);
 const nameOf = (i: Item) => i.student?.name || i.enrolment?.studentName || "";
@@ -215,6 +218,7 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
   const [planToConfirm, setPlanToConfirm] = useState<Set<string>>(new Set());
   // INDUCTION-SETUP-COMPLETE: signed inductions whose setup is not finished, by student
   const [setupPending, setSetupPending] = useState<Map<string, InductionSetup>>(new Map());
+  const [lettersOpen, setLettersOpen] = useState<Set<string>>(new Set());
   const [trainingFor, setTrainingFor] = useState("");
   // NEEDS-ATTENTION-ONE: the students who have a payment plan (null: not known, for roles without Finance, so "no plan" is never guessed)
   const [withPlan, setWithPlan] = useState<Set<string> | null>(null);
@@ -254,6 +258,7 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
     void loadPlacements().then((m) => { if (mine === request.current) { setPlacements(m); setPlacementsLoaded(true); } }, () => undefined);
     // rule-policy: technical induction-done-setup 2026-12-18 owner (INDUCTION-DONE-SETUP): plans waiting for Confirm plan (finance roles only; others see none); no configurable value.
     // NEEDS-ATTENTION-ONE (owner 2026-12-21): the same read also says who has no payment plan at all (Attach payment plan)
+    void lettersWaiting().then((ids) => { if (mine === request.current) setLettersOpen(new Set(ids)); });
     void inductionSetupPending().then((rows) => { if (mine === request.current) setSetupPending(new Map(rows.filter((r) => r.studentId).map((r) => [r.studentId!, r]))); }, () => undefined);
     void financeBalances({}).then((rows) => { if (mine === request.current) { setPlanToConfirm(new Set((rows ?? []).filter((x) => (x.plansToConfirm ?? 0) > 0).map((x) => x.studentId))); setWithPlan(new Set((rows ?? []).map((x) => x.studentId))); } }, () => undefined);
     // rule-policy: technical catch-up-from-list 2026-12-07 owner (CATCH-UP-FROM-LIST): units missed during a deferral, shown on the list; no configurable value.
@@ -322,6 +327,7 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
     if (e?.problems) out.push("problems");
     if (e?.openTasks) out.push("tasks");
     if (e?.outsidePending) out.push("outside");
+    if (lettersOpen.has(i.studentId)) out.push("letters");
     return out;
   };
   const needsAttention = (i: Item) => attentionOf(i).length > 0;
@@ -347,7 +353,7 @@ export default function StudentsWorkspace({ refreshKey = 0, routeStudentId = "" 
       e?.qualification?.coeNumber, e?.qualification?.voeNumber, ...(s?.applicationRows ?? []).flatMap((a) => [a.reference, a.course])]
       .some((v) => (v ?? "").toLowerCase().includes(term));
   // eslint-disable-next-line react-hooks/exhaustive-deps -- setupOf reads placements / planToConfirm, listed below
-  }), [placements, placementsLoaded, planToConfirm, setupPending, withPlan, items, tab, attentionKey, lonely, taskIds, course, cohort, agent, business, access, stage, term, returns, alerts, usedEx, exCounts]);
+  }), [placements, placementsLoaded, planToConfirm, setupPending, lettersOpen, withPlan, items, tab, attentionKey, lonely, taskIds, course, cohort, agent, business, access, stage, term, returns, alerts, usedEx, exCounts]);
 
   const value = (i: Item, k: SortKey): string | number => k === "student" ? nameOf(i).toLowerCase() : k === "course" ? courseOf(i) ?? "~"
     : k === "status" ? (i.enrolment?.label ?? "~" + (i.student?.enrolment?.label ?? "")) : k === "units" ? (i.enrolment?.unitsTotal ? i.enrolment.unitsDone / i.enrolment.unitsTotal : -1)

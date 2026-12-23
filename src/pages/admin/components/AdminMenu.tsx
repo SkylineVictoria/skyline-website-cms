@@ -58,7 +58,9 @@ const OFFICE_LAYOUT: MenuGroup[] = [
   { id: "admissions-records", label: "Students & Admissions", icon: "ri-team-line", divider: true, items: [
     "/admin/applications", "/admin/consultants", "/admin/agencies", "/agency/registrations",
     // rule-policy: technical digital-id 2026-12-23 owner (DIGITAL-ID): sidebar link to the ID cards page; no configurable value.
-    { id: "id-cards", label: "ID cards", icon: "ri-id-card-line", route: "/admin/id-cards" }] },
+    { id: "id-cards", label: "ID cards", icon: "ri-id-card-line", route: "/admin/id-cards" },
+    // rule-policy: technical student-letters 2026-12-23 owner (STUDENT-LETTERS): sidebar link to letter requests; no configurable value.
+    { id: "letter-requests", label: "Letter requests", icon: "ri-mail-open-line", route: "/admin/letter-requests" }] },
   { id: "finance", label: "Finance", icon: "ri-money-dollar-circle-line", items: ["/admin/finance/payments", "/admin/finance/commissions", "/admin/finance/invoices", "/admin/finance/payment-plans"] },
   { id: "signing", label: "Signing", icon: "ri-quill-pen-line", items: [{ route: "/admin/signing", label: "Requests" }] },
   { id: "communications-support", label: "Communication", icon: "ri-chat-3-line", items: [

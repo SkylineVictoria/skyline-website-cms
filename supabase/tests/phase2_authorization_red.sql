@@ -1207,6 +1207,7 @@ select is(
     ('public.student_identity_keys()'),
     ('public.student_phone_key(text)'),
     ('public.student_start_options(text, text, uuid, uuid, uuid)'),
+    ('public.student_letter_check(text)'), -- STUDENT-LETTERS: the public letter check (an unguessable code; valid, type, date issued, name only)
     ('public.student_values(jsonb)'),
     ('public.support_category_label(text)'),
     ('public.support_html(text)'),

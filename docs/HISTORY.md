@@ -6,7 +6,7 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-23 MULTI-COURSE MC-5: AVETMISS, refunds and CoE per Qualification (migration 20261223290000, local, not released; waits for the owner's yes)
 - Owner: a later course that has not started is not reported to NCVER (its units join NAT00120 once an Admin starts it; never if it is cancelled before it ran). Refunds per Qualification: each course counts only its own money (the application fee and first material fee belong to the first course); a later course that has not started refunds everything paid for it (stage "Later course not started"); a started course keeps the existing rules. CoE per Qualification: the application's CoE goes on the first course only; an Admin / RTO Manager records a later course's own CoE number while it is Tentative (More actions › Record CoE number), never shared by two Qualifications. A later course of an application is known as soon as its Qualification is made (not only when the initial fees are issued).
-- Tests: avetmiss_nat +2 (59/59), student_payments +10 (640/640), qualification 180/180; lab e2e "MC-5: Record CoE number on a later Tentative course".
+- Tests: avetmiss_nat +2 (59/59), student_payments +11 (641/641), qualification 180/180; lab e2e "MC-5: Record CoE number on a later Tentative course".
 - Hosted rolled-back proof: NAT build 2024-2027 identical (md5) before and after, every refund calculation (per Qualification and per application) identical, every CoE number identical; 0 later courses on hosted.
 - rules-register: MC-5 (fixedRules.ts: four rules).
 

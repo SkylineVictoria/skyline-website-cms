@@ -28,7 +28,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- PLAN-LAST-INSTALMENT (owner 2026-12-22, 20261223080000; replaces PLAN-QUAL-END's approvals): the last tuition instalment is due by the course end less
 -- 7 days (Business Rules); the course end = the latest extended CoE / VoE, else the end saved on the plan at first Confirm plan, else the Qualification's;
 -- the two ways to fit the dates (spread / fewer, the total to the cent), the induction draft spread, extensions, corrections, timetable moves, direct changes.
-select plan(640);
+select plan(641);
 create function pg_temp.fx_usi_valid() returns trigger language plpgsql as $fx$ begin
   insert into public.application_usi(application_id, usi, status, environment)
   select new.id, s.details->>'usi_number', 'valid', 'test' from public.enrollment_students s
@@ -907,6 +907,11 @@ select is((select (public.finance_refund_breakdown(null, pg_temp.v('q3')::uuid, 
   (select coalesce(sum(public.payment_net_cents(y)), 0)::bigint from public.payments y where y.status in ('paid', 'refunded') and (y.ledger or y.subject_type = 'sign_request')
      and (y.application_id = 'b9100000-0000-0000-0000-000000000003' or y.intake_enrolment_id in (pg_temp.v('q3')::uuid, pg_temp.v('q3b')::uuid))),
   'MC-5 each course counts its own money: the two courses add up to what was paid, nothing twice');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
+select is(pg_temp.probe(format($q$do $x$ declare r jsonb; begin r := public.finance_refund_admin('create', jsonb_build_object('enrolmentId', '%s', 'reason', 'ZZ withdraws before the course starts'));
+  if r->>'status' <> 'requested' or r->>'stage' <> 'before_course_start' then raise exception 'got %%', coalesce(r->>'status', '') || '/' || coalesce(r->>'stage', ''); end if; end $x$$q$, pg_temp.v('q3b'))), 'accepted',
+  'MC-5 the full refund of a later course not started is approved the usual way: it starts as a request for the RTO Manager and CEO');
+select pg_temp.as_postgres();
 select is(public.finance_refund_breakdown(null, pg_temp.v('q3')::uuid, null)->>'stage', 'after_induction', 'MC-5 the first course has started: the existing rules (no refund after the induction)');
 -- the rest of this block is about a course that has started: the later course is set as started directly (not what these cases test)
 set local session_replication_role = replica;

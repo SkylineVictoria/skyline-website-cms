@@ -115,17 +115,25 @@ export const WORK_KIND_LABEL: Record<WorkKind, string> = { full_time: "Full time
 
 // ---- CAREER-WRITER (owner 2026-12-23: "no manual thinking at all only approval"): Skyline writes the text, the student approves each part ----
 export type CareerDraft = { about: string; skills: string[]; projects: { title: string; detail: string }[]; work: { index: number; duties: string }[];
+  // CAREER-QUESTIONS: jobs, licences and languages taken from the student's answers.
+  newWork?: { role: string; employer: string; place: string; from: string; to: string; kind: "" | WorkKind; duties: string }[];
+  licences?: { name: string; detail: string }[]; languages?: { name: string; level: string }[];
   linkedin: { headline: string; about: string; skills: string[] } };
-export type DraftPart = "about" | "skills" | "projects" | "work" | "linkedin";
+export type DraftPart = "about" | "skills" | "projects" | "work" | "newWork" | "licences" | "languages" | "linkedin";
+export type CareerQuestion = { id: string; question: string; hint: string; options: string[]; multi: boolean };
+export type CareerAnswer = { question: string; answer: string };
 
-/** Asks the career-writer function for the student's resume and LinkedIn text (nothing is saved until the student approves). */
-export async function careerWrite(): Promise<{ draft: CareerDraft; usesLeft: number | null }> {
-  const { data, error } = await supabase.functions.invoke("career-writer", { body: { action: "write" } });
+async function callWriter<T>(body: Record<string, unknown>): Promise<T> {
+  const { data, error } = await supabase.functions.invoke("career-writer", { body });
   if (error) {
     let message = "";
     try { message = ((await (error as { context?: Response }).context?.json?.()) as { error?: string } | undefined)?.error ?? ""; } catch { message = ""; }
     throw new Error(message || "Skyline could not write it this time. Please try again.");
   }
-  return data as { draft: CareerDraft; usesLeft: number | null };
+  return data as T;
 }
+/** CAREER-QUESTIONS: the questions Skyline asks before it writes (made for the student's course). */
+export const careerQuestions = () => callWriter<{ questions: CareerQuestion[]; usesLeft: number | null }>({ action: "questions" });
+/** Asks the career-writer function for the student's resume and LinkedIn text (nothing is saved until the student approves). */
+export const careerWrite = (answers: CareerAnswer[] = []) => callWriter<{ draft: CareerDraft; usesLeft: number | null }>({ action: "write", answers });
 export { applyDraft } from "./careerLines";

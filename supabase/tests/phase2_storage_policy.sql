@@ -1042,7 +1042,7 @@ select ok(exists (select 1 from public.admin_view_writes w where w.table_name = 
 set local role authenticated;
 reset role;
 select set_config('request.jwt.claims', '', true);
--- ---------------------------------------------------------------- MULTI-COURSE MC-2 (20261223235000): agency per Qualification
+-- ---------------------------------------------------------------- MULTI-COURSE MC-2 (20261223260000): agency per Qualification
 -- Two made-up agencies (A = the storage fixture business, B = ZZ Agency B), one made-up student with two courses of one application.
 reset role;
 select set_config('request.jwt.claims', '', true);

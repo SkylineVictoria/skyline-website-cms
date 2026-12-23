@@ -4,7 +4,7 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
-## 2026-12-23 MULTI-COURSE MC-2: agency per qualification (migration 20261223235000, local, not released; waits for the owner's yes)
+## 2026-12-23 MULTI-COURSE MC-2: agency per qualification (migration 20261223260000, local, not released; waits for the owner's yes)
 - Owner: each course (Qualification) has its own agency and agent; Direct = no agency, no commission (the direct-students business). Backfill: every existing course got its application's agency and agent (else the student's); nothing else changed.
 - Change: Admin / RTO Manager only, with a reason (qualification_set_agency; Change agency drawer on the course's Details tab); logged (lms_audit_log) and kept in the commission history (acm_attributions.enrolment_id, source qualification; one open row per application and one per course).
 - Commission: the agency on the course on the day the payment was received (acm_evaluate_allocation, acm_payment_agency and 8 readers use the course's attribution first); earned commission never moves; the new agency's own agreement decides when its commission starts.

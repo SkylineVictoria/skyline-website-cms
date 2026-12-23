@@ -4,6 +4,16 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-23 COMPLIANCE RULES released (migrations 20261224700000, 20261224710000; no function; every rule on Warn)
+- Compliance › Rules: five rules, one database check each, run in the same save as the change and shown on the screen where staff work: Move to CoE (inside the Issue CoE drawer's check), Make an agent active (business page, and any import or direct change), Give a trainer a class (batch times), Finish a deferral / suspension / cancellation (the PRISMS task stays open until the PRISMS date, proof and student letter are added; saving, starting and reporting are never stopped), Put a policy on the website (the website storage rule).
+- All five start on Warn. An Admin or RTO Manager asks, the CEO signs (the asker cannot), one rule at a time; every version is kept. Admin override = one record, one action, reason of 10 letters or more. Every block, warning and override is logged and cannot be changed or deleted. Law rules have no Off; PRISMS days at most 14.
+- Old records are not changed; they sit on each rule's To fix list. Hosted at release: Move to CoE 0, agents 4, trainers 3, PRISMS 1, policies 0. Dates in the Compliance calendar (PRISMS days 3 / 7 / 10, OSHC 60 days before, agreement and trainer activity 90 / 30 / 7 days before).
+- Choices: OSHC before the CoE is kept in its own record (start, end, policy file); trainer months and PRISMS days stay where they were kept; no new system-tick row (the calendar's daily email carries the dates); the agent pause reuses the existing "agreement ended" block (current students, login and commission unaffected).
+- Checks: fresh lab replay 1295 migrations; compliance_rules.sql 84/84; storage policy and all suites (CLAUDE.md known list only, continuous_enrolment 14 known); hosted rolled-back probe (5 rules, all Warn, no log rows, no record changed) and signed-in file read (admin 193, agent 6, student 7 of 522 files, same before and after).
+- AVETMISS: no exporter or reportable data change. Release 8.1 (activity from 1 Jan 2027): OSCA occupation codes (not reported through AVETMISS) and a Specific Funding Identifier; no new student questions found; NCVER's own pages could not be opened directly (answer from NCVER's bulletin and search results).
+- Rules: 11 fixedRules.ts entries (ref COMPLIANCE-RULES).
+- rules-register: COMPLIANCE-RULES
+
 ## 2026-12-23 SOCIAL part 6: the Inbox (migration 20261224540000, social-inbox and social-webhook new; the module is OFF)
 - Social › Inbox (Admins and Approvers): comments and private messages of Facebook and Instagram, who waits and how long, ready replies, Reply, Hide, No reply needed, Add to Leads, Delete. Reviews opens with part 11 (Google).
 - Messages come in through social-webhook: public address, every call must carry Meta's HMAC-SHA256 signature. Replies go through social-inbox: one press = one send; no clear answer = "Not sure", never sent again by itself. Private messages only within 24 hours (Meta's rule; the 7-day human agent tag needs Meta's review and is not used).

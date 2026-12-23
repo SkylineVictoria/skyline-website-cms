@@ -201,6 +201,7 @@ select pg_temp.mc_patch('skyline_private.mc_later_fee_prepare(uuid)',
      and exists (select 1 from public.enrollment_offer_letters o where o.application_id = e.application_id and o.accepted_at is not null) then
     return skyline_private.mc_later_fees_schedule(array[e.id]) > 0; /* MC-7: the signed package offer (fee row made before the link) */
   end if;
+  -- rule-policy: technical multi-course 2026-12-23 owner (MC-3): fees with several courses (first course at the start, later material fees when due); no configurable value.
   if exists (select 1 from public.qualification_later_fees where enrolment_id = e.id) then return false; end if;');
 
 -- 6. The student leaves the package before a later course starts

@@ -4292,22 +4292,140 @@ test("MC-7: the package offer letter (3 courses): one letter and one signature, 
   expect(all).toContain("14/12/2029");
   expect(sql(`select payment_amount_cents from public.enrollment_offer_letters where application_id = '${id}'`), "the pay link takes the first course's 1,000 only").toBe("100000");
 
-  // One signature for the three courses. This lab sends no email (no signing link), so the offer is accepted through the database step the
-  // signing service runs after the student signs (offer_letter_accept_apply); the signing page itself is covered by the offer signing test.
-  expect(sql(`select public.offer_letter_accept_apply((select id from public.enrollment_offer_letters where application_id = '${id}' order by issued_at desc limit 1), 'Paige ${tag}', 'signing', 'Signed online', '{}'::jsonb)::text`)).toBe("true");
-  expect(sql(`select status from public.enrollment_applications where id = '${id}'`)).toBe("offer_accepted");
+  // One signature for the three courses: the student opens the link on a computer and a phone, reads every page, signs once.
+  await mc7SignFromLink(browser, id, bytes, "mc7-sign-3-courses", "100000");
+  const signed = await pdfPages(letterBytes(id, "signed_content"));
+  if (process.env.E2E_SHOTS_DIR) (await import("node:fs")).writeFileSync(`${process.env.E2E_SHOTS_DIR}/mc7-package-letter-3-courses-signed.pdf`, letterBytes(id, "signed_content"));
+  expect(signed.length, "the signed letter has every page").toBe(pages.length);
+  for (const c of list) expect(signed.join(" "), `${c.code} in the signed letter`).toContain(c.code);
+  expect(signed.find((p) => /Student Signature/.test(p)) ?? "", "the signature block carries the student's name").toContain("Paige Kidge");
+  expect(sql(`select count(*) from hr.sign_fields f join public.enrollment_offer_letters l on l.signing_request_id = f.request_id where l.application_id = '${id}' and f.type = 'signature'`), "one signature").toBe("1");
   await expect.poll(() => sql(`select coalesce(string_agg(v.total_cents::text, ','), '') from public.student_invoices v where v.application_id = '${id}' and v.initial_fee`), { timeout: 30_000 }).toBe("100000");
 
-  // After signing: a Qualification per course in study order (made at CoE issue; here directly), the later ones Tentative; their material fees Scheduled.
+  // The CoE as today: the first course is placed as one course is today; the later ones are Tentative and wait; their material fees Scheduled.
+  const student = await mc7IssueCoe(page, admin.id, id, tag);
+  const rows = sql(`select string_agg(c.code || ':' || e.status || ':' || (e.coe_number is not null)::text, ',' order by e.course_start_date) from public.intake_enrolments e join public.cms_courses c on c.id = e.course_id where e.application_id = '${id}' and e.archived_at is null`);
+  expect(rows, "one Qualification per course; only the first has the CoE number").toBe(`${list[0].code}:tentative:true,${list[1].code}:tentative:false,${list[2].code}:tentative:false`);
+  const first = sql(`select id from public.intake_enrolments where application_id = '${id}' and course_id = '${list[0].id}'`);
+  const later = list.slice(1).map((c) => sql(`select id from public.intake_enrolments where application_id = '${id}' and course_id = '${c.id}'`));
+  expect(sql(`select skyline_private.mc7_plain('${later[0]}')`)).toMatch(new RegExp(`^Waiting: starts after ${list[0].name} is finished`));
+  expect(sql(`select skyline_private.mc7_plain('${later[1]}')`)).toMatch(new RegExp(`^Waiting: starts after ${list[1].name} is finished`));
+  expect(sql(`select count(*) from public.qualification_later_fees where enrolment_id = '${first}'`), "the first course has no later fee").toBe("0");
+  expect(sql(`select string_agg(c.code || ':' || l.state || ':' || l.amount_cents || ':' || (l.invoice_id is null)::text, ',' order by c.code) from public.qualification_later_fees l join public.cms_courses c on c.id = l.course_id join public.intake_enrolments e on e.id = l.enrolment_id where e.application_id = '${id}'`))
+    .toBe(`${list[1].code}:scheduled:50000:true,${list[2].code}:scheduled:100000:true`);
+  expect(sql(`select count(*) from public.student_invoices where student_id = '${student}'`), "no invoice for a later course: only the initial fees").toBe("1");
+  expect(sql(`select count(*) from public.initial_fee_links where application_id = '${id}'`), "one pay link").toBe("1");
+  expect(sql(`select coalesce(string_agg(distinct event, ','), '') from public.notification_deliveries where application_id = '${id}' and (event ilike '%later%' or event ilike '%material%' or event ilike '%remind%')`), "no email or reminder for a later fee").toBe("");
+  // Locked after signing: a change of the courses needs a new letter or a signed change.
+  expect(sql(`create function pg_temp.mc7_try() returns text language plpgsql as $$ begin perform skyline_private.mc7_signed_lock('${id}', '[${[1, 0, 2].map((n) => `{"courseId":"${list[n].id}","intakeId":"${list[n].intake}"}`).join(",")}]'::jsonb); return 'allowed'; exception when others then return sqlerrm; end $$; select pg_temp.mc7_try();`).split("\n").pop())
+    .toContain("a change needs a new letter or a signed change");
+
+  // The student leaves the package before the later courses start: the first course is cancelled on its page with "The student leaves the package".
+  await page.goto(`/admin/students/${student}?enrolment=${first}`);
+  await expect(page.getByTestId("qualification-detail")).toBeVisible({ timeout: 60_000 });
+  await page.getByRole("button", { name: /More actions/ }).click();
+  await page.getByRole("menuitem", { name: "Cancel", exact: true }).or(page.getByRole("button", { name: "Cancel", exact: true })).first().click();
+  const leave = page.getByTestId("qualification-leave-package");
+  await expect(leave).toContainText(`${list[1].code}, ${list[2].code}`, { timeout: 30_000 });
+  const reasons = page.getByTestId("qualification-change-reason");
+  if (await reasons.count()) await choose(reasons, { index: 1 });
+  await leave.locator("input[type=checkbox]").check();
+  const ack = page.getByTestId("qualification-missed-ack");
+  if (await ack.count()) await ack.check();
+  await mc6Shot(page, "mc7-leave-package", leave);
+  await expect(page.getByTestId("qualification-change-save")).toBeEnabled({ timeout: 30_000 });
+  await page.getByTestId("qualification-change-save").click();
+  await expect.poll(() => sql(`select string_agg(c.code || ':' || e.status, ',' order by e.course_start_date) from public.intake_enrolments e join public.cms_courses c on c.id = e.course_id where e.application_id = '${id}'`), { timeout: 30_000 })
+    .toBe(`${list[0].code}:withdrawn,${list[1].code}:withdrawn,${list[2].code}:withdrawn`);
+  expect(sql(`select string_agg(c.code || ':' || l.state, ',' order by c.code) from public.qualification_later_fees l join public.cms_courses c on c.id = l.course_id join public.intake_enrolments e on e.id = l.enrolment_id where e.application_id = '${id}'`), "their scheduled fees removed")
+    .toBe(`${list[1].code}:cancelled,${list[2].code}:cancelled`);
+  expect(sql(`select count(*) from public.student_invoices where student_id = '${student}'`), "nothing invoiced for them").toBe("1");
+  const refund = sql(`select (public.finance_refund_breakdown(null, '${first}', null) - 'calculatedAt')::text`);
+  console.log(`MC7-REFUND-FIRST ${refund}`);
+  if (process.env.E2E_SHOTS_DIR) (await import("node:fs")).writeFileSync(`${process.env.E2E_SHOTS_DIR}/mc7-leave-package-refund.json`, refund);
+  for (const e of later) console.log(`MC7-REFUND-LATER ${sql(`select (public.finance_refund_breakdown(null, '${e}', null) - 'calculatedAt')::text`)}`);
+});
+
+/** The lab sends no email: the student's signing link is minted by the lab database's own link function (notification_delivery_offer_signing,
+ *  the step email-sender runs before it sends); the delivery is then marked suppressed, so nothing is sent. */
+async function mc7OfferLink(id: string, bytes: Uint8Array, pageCount: number): Promise<string> {
+  await expect.poll(() => sql(`select (sign_layout is not null)::text from public.enrollment_offer_letters where application_id = '${id}' order by issued_at desc limit 1`), { timeout: 60_000 }).toBe("true");
+  let delivery = "";
+  await expect.poll(() => (delivery = sql(`select id from public.notification_deliveries where application_id = '${id}' and event = 'offer_letter_issued' and signing order by created_at limit 1`)), { timeout: 30_000 }).toMatch(/^[0-9a-f-]{36}$/);
+  const lease = () => sql(`update public.notification_deliveries set state = 'sending', lease_token = gen_random_uuid(), lease_expires_at = now() + interval '5 minutes' where id = '${delivery}' returning lease_token`).split("\n")[0];
+  const call = (stored: boolean) => JSON.parse(sql(`select public.notification_delivery_offer_signing('${delivery}', '${lease()}', ${pageCount}, ${stored}, 'http://127.0.0.1:${E2E_PORT}')::text`) || "null") as Record<string, string> | null;
+  let link = call(false);
+  if (link?.needs_original) {
+    const put = await fetch(`${E2E_API_URL}/storage/v1/object/signing-documents/${link.path}`, { method: "POST", headers: { Authorization: `Bearer ${E2E_SERVICE_KEY}`, apikey: E2E_SERVICE_KEY, "Content-Type": "application/pdf", "x-upsert": "true" }, body: Buffer.from(bytes) });
+    expect(put.status, await put.clone().text()).toBeLessThan(300);
+    link = call(true);
+  }
+  sql(`update public.notification_deliveries set state = 'suppressed', state_reason = 'lab test: link minted, not sent', lease_token = null where id = '${delivery}'`);
+  expect(link?.token ?? "", "a personal link").toMatch(/^[a-f0-9]{64}$/);
+  return link!.token;
+}
+
+/** The student opens the link on a computer and on a phone, reads every page, signs once (on the phone); the pay step asks for `nowCents` only. */
+async function mc7SignFromLink(browser: import("@playwright/test").Browser, id: string, bytes: Uint8Array, name: string, nowCents: string) {
+  const pageCount = (await pdfPages(bytes)).length;
+  const token = await mc7OfferLink(id, bytes, pageCount);
+  const dir = process.env.E2E_SHOTS_DIR;
+  const devices = [["desktop", { viewport: { width: 1440, height: 1000 } }], ["phone", { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 }]] as const;
+  const opened: import("@playwright/test").Page[] = [];
+  for (const [label, options] of devices) {
+    const visitor = await (await browser.newContext({ ...options, baseURL: `http://127.0.0.1:${E2E_PORT}` })).newPage();
+    await visitor.goto(`/sign#t=${token}`);
+    await expect(visitor.getByTestId("offer-summary")).toBeVisible({ timeout: 60_000 });
+    await expect(visitor.getByTestId("page-count")).toHaveText(`${pageCount} pages`, { timeout: 60_000 });
+    for (let n = 1; n <= pageCount; n++) {
+      const sheet = visitor.locator(`[data-pdf-page="${n}"]`);
+      await sheet.scrollIntoViewIfNeeded();
+      await expect(sheet.locator("canvas"), `page ${n} drawn on the ${label}`).toBeVisible({ timeout: 30_000 });
+      await expect.poll(() => sheet.locator("canvas").evaluate((c: HTMLCanvasElement) => { if (!c.width) return false; const d = c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data; for (let i = 0; i < d.length; i += 64) if (d[i] < 200) return true; return false; }), { timeout: 30_000 }).toBe(true);
+      if (dir && (n === 1 || n === pageCount)) await visitor.screenshot({ path: `${dir}/${name}-${label}-page-${n}.png` });
+    }
+    opened.push(visitor);
+  }
+  const [desktop, phone] = opened;
+  await phone.getByTestId("consent").check();
+  await phone.getByTestId("sign-submit").click();
+  await expect(phone.getByTestId("offer-signed")).toBeVisible({ timeout: 60_000 });
+  const step = phone.getByTestId("pay-step");
+  await expect(step).toBeVisible({ timeout: 30_000 });
+  await expect(step.getByTestId("pay-step-now")).toHaveText(`$${(Number(nowCents) / 100).toLocaleString("en-AU", { minimumFractionDigits: 2 })}`);
+  await expect(step.getByTestId("pay-step-after"), "nothing else to pay now").toHaveCount(0);
+  if (dir) await phone.screenshot({ path: `${dir}/${name}-phone-pay-step.png`, fullPage: false });
+  await desktop.reload();
+  await expect(desktop.getByTestId("pay-step-now")).toHaveText(`$${(Number(nowCents) / 100).toLocaleString("en-AU", { minimumFractionDigits: 2 })}`, { timeout: 60_000 });
+  if (dir) await desktop.screenshot({ path: `${dir}/${name}-desktop-pay-step.png` });
+  expect(sql(`select status from public.enrollment_applications where id = '${id}'`)).toBe("offer_accepted");
+  expect(sql(`select accepted_via from public.enrollment_offer_letters where application_id = '${id}' order by issued_at desc limit 1`)).toBe("signing");
+  for (const p of opened) await p.context().close();
+}
+
+/** Today's CoE step: the initial fees received (recorded by an Admin), the registration verified, then Issue CoE / VoE on the application. */
+async function mc7IssueCoe(page: import("@playwright/test").Page, adminAuth: string, id: string, tag: string): Promise<string> {
   const student = sql(`select student_id from public.enrollment_applications where id = '${id}'`);
   sql(`set session_replication_role = replica;
-    insert into public.intake_enrolments(intake_id, student_id, course_id, enrolment_type, status, enrolled_on, application_id, course_start_date, course_end_date)
-    select i.id, '${student}', i.course_id, 'CoE', 'tentative', current_date, '${id}', i.start_date, i.end_date from public.course_intakes i where i.id in (${list.map((c) => `'${c.intake}'`).join(", ")});
-    set session_replication_role = origin;
-    select skyline_private.mc_later_fee_prepare(e.id) from public.intake_enrolments e where e.application_id = '${id}';`);
-  expect(sql(`select string_agg(c.code || ':' || l.state || ':' || l.amount_cents, ',' order by c.code) from public.qualification_later_fees l join public.cms_courses c on c.id = l.course_id join public.intake_enrolments e on e.id = l.enrolment_id where e.application_id = '${id}'`))
-    .toBe(`${list[1].code}:scheduled:50000,${list[2].code}:scheduled:100000`);
-});
+    update public.enrollment_students set sex_code = 'F', birth_country_code = '7103', home_language_code = '1201', indigenous_status_code = '4', school_level_code = '12',
+      school_level_year = '2017', at_school_flag = 'N', labour_force_code = '01', disability_flag = 'N', prior_education_flag = 'N', residency_status = 'international' where id = '${student}';
+    set session_replication_role = origin;`);
+  sql(`begin; select set_config('request.jwt.claims', json_build_object('sub', '${adminAuth}', 'role', 'authenticated', 'aal', 'aal2')::text, true); select set_config('request.jwt.claim.sub', '${adminAuth}', true); set local role authenticated;
+    select public.initial_fees_admin('${id}', 'record_received', jsonb_build_object('amountCents', (select sum(balance_cents) from public.student_invoices where application_id = '${id}' and initial_fee), 'method', 'bank_transfer', 'reference', 'BT-MC7-${tag}', 'receivedOn', public.course_intake_today()::text)) is not null; commit;`);
+  expect(sql(`select (public.initial_fee_gate('${id}')->>'ok')`), "the initial fees are received").toBe("true");
+  sql(`insert into public.enrollment_registrations(application_id, state, coe_number, created_by, lodged_at, lodged_by, verified_at, verified_by) values ('${id}', 'verified', 'COE${tag}', '${adminAuth}', now(), '${adminAuth}', now(), '${adminAuth}')`);
+  await page.goto(`/admin/applications/${id}`);
+  await page.getByTestId("status-select").first().click();
+  await page.getByTestId("take-action-menu").getByRole("menuitem", { name: /CoE/ }).first().click();
+  const coe = page.getByTestId("coe-drawer");
+  await coe.getByTestId("coe-number").fill(`COE${tag}`);
+  await coe.locator("#coe-upload").setInputFiles({ name: "CoE.pdf", mimeType: "application/pdf", buffer: PDF });
+  await expect(coe.getByTestId("coe-missing")).toHaveCount(0);
+  await coe.getByTestId("coe-confirm").click();
+  await page.getByTestId("enrol-mailbox-close").click({ timeout: 60_000 });
+  await expect.poll(() => sql(`select status from public.enrollment_applications where id = '${id}'`), { timeout: 30_000 }).toBe("awaiting_induction");
+  return student;
+}
 
 test("MC-7: a one-course offer letter is unchanged (before / after copies)", async ({ page }) => {
   test.setTimeout(240_000);
@@ -4348,4 +4466,45 @@ test("MC-7: a one-course offer letter is unchanged (before / after copies)", asy
     fs.writeFileSync(`${process.env.E2E_SHOTS_DIR}/mc7-one-course-values-${label}.json`, sql(`select jsonb_pretty(variable_values) from public.enrollment_offer_letters where application_id = '${id}'`));
   }
   expect(sql(`select payment_amount_cents from public.enrollment_offer_letters where application_id = '${id}'`)).toBe("100000");
+});
+
+test("MC-7: a one-course letter is signed from the link as today (desktop and phone), then the CoE makes one Qualification", async ({ page, browser }) => {
+  test.setTimeout(420_000);
+  activateNotifications();
+  const admin = await createAdmin("mc7-one-sign");
+  const standard = seedSlitLetter();
+  const agency = wfAgency("mc7 one sign");
+  const tag = String(Date.now()).slice(-6);
+  const [c] = mc7Courses(tag, "dates");
+  const values = { title: "Mr", first_name: "Uno", last_name: "Signer", dob: "2000-01-31", nationality: "India", passport_number: "P2222222", mobile: "+61400000000", gender: "Male",
+    au_street: "1 Example St", au_suburb: "Melbourne", au_state: "VIC", au_zip: "3000", birth_country: "India", ec_name: "Em Contact", ec_phone: "+61411111111" };
+  const id = wfApplication(agency, "submitted", `Uno ${tag}`, { student_email: `uno.${tag}@example.test`, data: JSON.stringify({ values }) });
+  sql(`begin; select set_config('portal.draft_command', '${id}', true);
+    insert into public.enrollment_application_courses(application_id, course_id, course_code, course_title, intake_id) values ('${id}', '${c.id}', '${c.code}', '${c.name}', '${c.intake}'); commit;`);
+  expect(sql(`select coalesce(sort_order::text, 'none') from public.enrollment_application_courses where application_id = '${id}'`), "one course: no study order stored").toBe("none");
+  await signInThroughTheForm(page, admin.email);
+  await expect(page).toHaveURL(/\/admin/);
+  await openIssueOffer(page, id);
+  const drawer = page.getByTestId("offer-letter-drawer");
+  await expect(drawer.getByTestId("offer-template-locked")).toContainText("SLIT Letter of Offer and Written Agreement"); void standard;
+  await expect(drawer.getByTestId("offer-letter-preview")).not.toHaveAttribute("data-pages", "0", { timeout: 30_000 });
+  await drawer.getByTestId("offer-orientation").fill(orientationDay());
+  await drawer.getByLabel(/Note to issue anyway/).fill("One course checked");
+  await expect(drawer.getByTestId("offer-letter-preview")).toHaveAttribute("data-missing", "", { timeout: 30_000 });
+  await expect(drawer.getByTestId("offer-later-fee")).toHaveCount(0);
+  await drawer.getByTestId("send-offer-letter").click();
+  await expect.poll(() => sql(`select status from public.enrollment_applications where id = '${id}'`)).toBe("offer_issued");
+  const bytes = letterBytes(id);
+  const pages = await pdfPages(bytes);
+  expect(pages.join(" ")).not.toContain("Not charged");
+  await mc7SignFromLink(browser, id, bytes, "mc7-sign-1-course", "100000");
+  const signed = await pdfPages(letterBytes(id, "signed_content"));
+  if (process.env.E2E_SHOTS_DIR) (await import("node:fs")).writeFileSync(`${process.env.E2E_SHOTS_DIR}/mc7-one-course-letter-signed.pdf`, letterBytes(id, "signed_content"));
+  expect(signed.length).toBe(pages.length);
+  expect(signed.join(" ")).toContain(c.code);
+  expect(signed.find((p) => /Student Signature/.test(p)) ?? "").toContain("Uno Signer");
+  await expect.poll(() => sql(`select coalesce(string_agg(v.total_cents::text, ','), '') from public.student_invoices v where v.application_id = '${id}' and v.initial_fee`), { timeout: 30_000 }).toBe("100000");
+  await mc7IssueCoe(page, admin.id, id, tag);
+  expect(sql(`select string_agg(e.status || ':' || (e.coe_number is not null)::text, ',') from public.intake_enrolments e where e.application_id = '${id}' and e.archived_at is null`), "one Qualification, Tentative, with the CoE number").toBe("tentative:true");
+  expect(sql(`select count(*) from public.qualification_later_fees l join public.intake_enrolments e on e.id = l.enrolment_id where e.application_id = '${id}'`), "no later fee").toBe("0");
 });

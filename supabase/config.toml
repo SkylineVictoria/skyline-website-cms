@@ -177,3 +177,7 @@ verify_jwt = true
 [functions.compliance-auditor]
 # COMPLIANCE-MODULE section 7: an auditor's read-only link (no account; the gateway verifies the anon JWT the browser sends); the link and code are checked in the database.
 verify_jwt = true
+
+[functions.board-photo]
+# STUDENT-BOARD: "upload" is for a signed-in person allowed to change the ad (checked in the database with their own login); "sweep" is for the service role only (checked inside).
+verify_jwt = true

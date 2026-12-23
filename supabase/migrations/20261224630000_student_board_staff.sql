@@ -680,3 +680,8 @@ begin
     else execute format('grant execute on function %s to authenticated', f.sig); end if;
   end loop;
 end $g$;
+
+-- The new board-photo function may report its own server errors (added to whatever list is live).
+do $do$ declare names text[] := public.edge_function_names(); begin
+  names := array(select distinct x from unnest(names || array['board-photo']) x order by x);
+  execute format('create or replace function public.edge_function_names() returns text[] language sql immutable as $f$ select %L::text[] $f$', names); end $do$;

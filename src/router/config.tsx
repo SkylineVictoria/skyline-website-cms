@@ -134,10 +134,12 @@ import MyIdPage from "@/pages/agency/my-id/page";
 import StaffDigitalIdPage from "@/pages/staff/StaffDigitalIdPage";
 import CompliancePage from "@/pages/admin/compliance/CompliancePage";
 import SocialPage from "@/pages/admin/social/SocialPage";
+import BoardAdminPage from "@/pages/admin/board/BoardAdminPage";
 import DigitalIdsPage from "@/pages/admin/DigitalIdsPage";
 import LetterCheckPage from "@/pages/LetterCheckPage";
 import MyLettersPage from "@/pages/agency/letters/page";
 import CareerBuilderPage from "@/pages/agency/career/page";
+import StudentBoardPage from "@/pages/agency/board/page";
 import LetterRequestsPage from "@/pages/admin/LetterRequestsPage";
 import StaffOnboardingPage from "@/pages/staff/StaffOnboardingPage";
 import StaffOfferPage from "@/pages/staff/StaffOfferPage";
@@ -298,6 +300,8 @@ const routes: RouteObject[] = [
           { path: "letters", element: <MyLettersPage /> },
           // CAREER-BUILDER: the student's career profile, resumes, cover letters and LinkedIn.
           { path: "career", element: <CareerBuilderPage /> },
+          // STUDENT-BOARD: the Student board (the page itself shows nothing while the board is off or the person has no access).
+          { path: "board", element: <StudentBoardPage /> },
           { path: "qualification", element: <MyQualificationPage /> },
           // MY-SCHEDULE-BOXES (owner 2026-12-10): the student's own schedule (week / month boxes, attendance, units).
           // rule-policy: technical my-schedule-boxes 2026-12-10 owner (MY-SCHEDULE-BOXES): own schedule page and menu names; no configurable value.
@@ -450,6 +454,8 @@ const routes: RouteObject[] = [
           { path: "backups", element: <RequireAdmin><BackupsPage /></RequireAdmin> }, // SHAREPOINT-BACKUP
           // rule-policy: security social 2026-12-23 owner (SOCIAL): every staff member may open the address; the database decides what they see; no configurable value.
           { path: "social", element: <RequireStaff><SocialPage /></RequireStaff> },
+          // rule-policy: security student-board 2026-12-23 owner (STUDENT-BOARD): every staff member may open the address; the database decides what they see; no configurable value.
+          { path: "board", element: <RequireStaff><BoardAdminPage /></RequireStaff> },
           { path: "id-cards", element: <RequireAdmin><DigitalIdsPage /></RequireAdmin> }, // DIGITAL-ID
           // rule-policy: technical compliance-module 2026-12-23 owner (COMPLIANCE-MODULE): screen wording or display; no configurable value.
           { path: "compliance", element: <RequireStaff><CompliancePage /></RequireStaff> }, // COMPLIANCE-MODULE: the database decides (Admin, RTO Manager, CEO)

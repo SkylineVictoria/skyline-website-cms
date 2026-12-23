@@ -61,7 +61,7 @@ begin
   select to_jsonb(x) into v_news from (select n.id, n.kind, n.heading, n.message from public.board_news n
     where skyline_private.board_news_for(n, v_me) and not exists (select 1 from public.board_news_reads r where r.news_id = n.id and r.student_id = v_me)
     order by n.pinned desc, n.starts_at desc limit 1) x;
-  return jsonb_build_object('ads', v_ads, 'news', v_news, 'categoriesOff', to_jsonb((skyline_private.board_cfg()).categories_off),
+  return jsonb_build_object('ads', v_ads, 'news', v_news, 'categoriesOff', to_jsonb((skyline_private.board_cfg()).categories_off), 'adDays', (skyline_private.board_cfg()).ad_days,
     'saved', (select coalesce(jsonb_agg(ad_id), '[]'::jsonb) from public.board_saves where student_id = v_me));
 end $$;
 

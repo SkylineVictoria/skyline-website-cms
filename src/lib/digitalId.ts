@@ -127,11 +127,11 @@ export function useInstitution(): Institution | null {
 
 // ------------------------------------------------------------------------------------------------ printed card
 // rule-policy: technical digital-id 2026-12-23 owner (DIGITAL-ID): a printed ID is 85.6 x 54 mm and carries its own code; no configurable value.
-const MM = 72 / 25.4;
+export const MM = 72 / 25.4;
 export const CARD_W = 85.6 * MM, CARD_H = 54 * MM;
 export type PrintCard = { state: IdState; code: string; photo: Uint8Array | null; photoType: "png" | "jpeg" | null };
 
-async function bytesOf(url: string): Promise<{ bytes: Uint8Array; type: "png" | "jpeg" | null } | null> {
+export async function bytesOf(url: string): Promise<{ bytes: Uint8Array; type: "png" | "jpeg" | null } | null> {
   try {
     const res = await fetch(url);
     if (!res.ok) return null;
@@ -148,7 +148,7 @@ export async function preparePrint(id: string): Promise<PrintCard> {
   return { state: s, code: s.printCode, photo: photo?.bytes ?? null, photoType: photo?.type ?? null };
 }
 
-function drawQr(page: PDFPage, text: string, x: number, y: number, size: number) {
+export function drawQr(page: PDFPage, text: string, x: number, y: number, size: number) {
   const qr = qrcode(0, "M");
   qr.addData(text);
   qr.make();
@@ -158,7 +158,7 @@ function drawQr(page: PDFPage, text: string, x: number, y: number, size: number)
     if (qr.isDark(r, c)) page.drawRectangle({ x: x + (c + quiet) * cell, y: y + size - (r + quiet + 1) * cell, width: cell + 0.05, height: cell + 0.05, color: rgb(0, 0, 0) });
   }
 }
-function fit(font: PDFFont, text: string, size: number, max: number): string {
+export function fit(font: PDFFont, text: string, size: number, max: number): string {
   let t = text;
   while (t.length > 1 && font.widthOfTextAtSize(t, size) > max) t = t.slice(0, -1);
   return t === text ? t : `${t.slice(0, -1)}…`;

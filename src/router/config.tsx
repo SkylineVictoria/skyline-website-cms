@@ -125,6 +125,7 @@ import StaffTimetablePage from "@/pages/staff/TimetablePage";
 import CertificatePage from "@/pages/CertificatePage";
 import VerifyCertificatePage from "@/pages/VerifyCertificatePage";
 import DigitalIdCheckPage from "@/pages/DigitalIdCheckPage";
+import BusinessCardPage from "@/pages/BusinessCardPage";
 import MyIdPage from "@/pages/agency/my-id/page";
 import StaffDigitalIdPage from "@/pages/staff/StaffDigitalIdPage";
 import DigitalIdsPage from "@/pages/admin/DigitalIdsPage";
@@ -245,6 +246,8 @@ const routes: RouteObject[] = [
   { path: "/verify/:code", element: <VerifyCertificatePage /> },
   // DIGITAL-ID (owner 2026-12-23): the page an ID's QR opens (no sign-in).
   { path: "/check-id/:code", element: <DigitalIdCheckPage /> },
+  // BUSINESS-CARD (owner 2026-12-23): the public business card a QR or shared link opens (no sign-in).
+  { path: "/card/:slug", element: <BusinessCardPage /> },
   // STUDENT-LETTERS (owner 2026-12-23): the page a letter's QR opens (no sign-in).
   { path: "/check-letter/:code", element: <LetterCheckPage /> },
   // CERT-SHARE: the documents behind a student's private link (no account; the token is after the #).

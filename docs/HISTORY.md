@@ -4,6 +4,19 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-23 RELEASE: BUSINESS-CARD (owner "yes apply and push business card")
+- Hosted: rolled-back probe (14 staff: 1 card on, trainers off, no hidden field sent), then migration 20261223170000 business_card applied with history row (function source equal to the lab). Commit A 27b7d217; digital-id-check 2 deployed (MCP) and answering { card }. Commit B = the screens.
+- Migration 20261223170000 business_card: business_cards / business_card_events (append-only), business_card_mine / _save / _admin_set / _admin_get / _admin_list, business_card_public (service role only).
+- digital-id-check gains { card } (public card, only the fields the person turned on, 60-second photo link, rate limited).
+- Screens: staff portal "My cards" (Staff ID | Business card: share, print PDF 90 x 55 mm + 3 mm bleed front and back, email signature, choose what to show), CMS name menu "My cards", public /card/:slug (Save contact .vcf, Call, Email, WhatsApp, Book a meeting), ID cards: Business card column and drawer section (turn on for a trainer, off with a reason).
+- Lab: phase2_storage_policy 386/386 (24 BUSINESS-CARD cases); screen QR decodes to the card link; .vcf checked; type-check, lint, build, offline tests, deno check all functions, AVETMISS gate, rules check pass.
+- Rules added (fixedRules.ts, BUSINESS-CARD): who has a card; only what the owner turned on is shown (mobile hidden by default); link and QR never change.
+
+## 2026-12-23 RELEASE: DIGITAL-ID-FIX (owner "push ID fix")
+- ID cards drawer: "To fix" list with the fix for each problem (Add photo for staff and students, Open staff / student record in its drawer, Turn back on); "Choose a photo file" always offered; CMS name menu opens the signed-in person's own cards.
+- Migration 20261223160000 digital_id_student_photo (admin adds a student's ID photo after induction): fresh lab replay + all 25 suites (failures only the known list, storage policy 362/362), rolled-back hosted probe (Abhijit's ID turns valid with a photo), applied with history row, function source equal to the lab. Pushed d518f0a0, Vercel READY.
+- Rules added: "Only an admin adds or changes a student's ID photo from the ID cards screen" (DIGITAL-ID-FIX).
+
 ## 2026-12-23 RELEASE: DIGITAL-ID, STUDENT-LETTERS, CAREER-BUILDER A, Certificates screens (owner "Push all to main what is in ur repo plz")
 - Fresh lab: replay + all 25 suites, failures only the known list (storage policy 358/358, authorization red 573/574, positive 1098/1098).
 - Hosted: rolled-back probes, then migrations 20261223130000 digital_id, 20261223140000 student_letters, 20261223150000 career_profile applied with history rows; all 61 new functions / checks / policies compared equal with the lab. 14 staff got numbers ST0001-ST0014.

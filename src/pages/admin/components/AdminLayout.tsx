@@ -13,7 +13,7 @@ import { useUiPrefs, type Density } from "@/pages/admin/lib/uiPrefs";
 import { VIEW_LABELS, type ViewKind } from "@/lib/viewAs";
 import ViewAsPicker from "@/components/base/ViewAsPicker";
 import Drawer from "@/components/ui/Drawer";
-import DigitalIdScreen from "@/components/digitalId/DigitalIdScreen";
+import MyCards from "@/components/digitalId/MyCards";
 import ManageRulesLink from "@/pages/admin/businessRules/ManageRulesLink";
 import CommPopup from "@/pages/admin/components/CommPopup";
 import MasterTimetableDue from "@/pages/admin/components/MasterTimetableDue";
@@ -194,7 +194,7 @@ export default function AdminLayout() {
                   </div>
                   <button type="button" data-testid="my-id-open" onClick={() => { setUserMenu(false); setMyId(true); }}
                     className="flex w-full items-center gap-2 border-b border-background-200 px-3 py-2 text-label text-foreground-700 hover:bg-background-100">
-                    <i className="ri-id-card-line text-base" aria-hidden="true" />My ID card
+                    <i className="ri-id-card-line text-base" aria-hidden="true" />My cards (ID and business card)
                   </button>
                   {user.role === "Admin" ? (
                     <div className="border-b border-background-200 px-3 py-2.5" data-testid="switch-view">
@@ -259,7 +259,7 @@ export default function AdminLayout() {
       <RecordDrawer area="admin" />
       {adminAssistant ? <AdminAssistant /> : null}
       {picking ? <ViewAsPicker kind={picking} onClose={() => setPicking(null)} /> : null}
-      {myId ? <Drawer title="My ID card" onClose={() => setMyId(false)} width="narrow" testId="my-id-drawer"><div className="py-3"><DigitalIdScreen kind="staff" /></div></Drawer> : null}
+      {myId ? <Drawer title="My cards" onClose={() => setMyId(false)} width="narrow" testId="my-id-drawer"><div className="py-3"><MyCards /></div></Drawer> : null}
     </div>
     </DraftProvider>
     </StaffMfaGate>

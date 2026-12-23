@@ -6565,6 +6565,8 @@ test("COMPLIANCE-MODULE section 8: More registers: addresses, row states and fil
   assert.match(read("src/pages/admin/compliance/CompliancePage.tsx"), /\{ id: "more", label: "More" \}/, "the More tab is open");
   assert.doesNotMatch(read("src/pages/admin/compliance/MoreTab.tsx"), /\b(refresh|reload)\b/i);
   assert.match(read("supabase/migrations/20261223380000_compliance_more.sql"), /'meeting-action:' \|\| a\.id/, "meeting actions join the calendar");
+});
+
 test("BUSINESS-CARD-ADMIN-EDIT: an admin edits a staff member's card (card-only name, title, email)", () => {
   const mig = read("supabase/migrations/20261223180000_business_card_admin_edit.sql");
   assert.match(mig, /create or replace function public\.business_card_admin_save\(p_profile uuid, p jsonb\)/);

@@ -192,6 +192,16 @@ select pg_temp.mc_patch('skyline_private.mc_later_fee_prepare(uuid)',
     perform skyline_private.mc_later_fees_schedule(array[e.id]); /* MC-7: the signed package offer */
     return true;
   end if;');
+-- Issuing the CoE places each course before it is linked to its application, so its fee row may already wait for the offer: the signed
+-- package offer schedules it then too.
+select pg_temp.mc_patch('skyline_private.mc_later_fee_prepare(uuid)',
+  'if exists (select 1 from public.qualification_later_fees where enrolment_id = e.id) then return false; end if;',
+  -- rule-policy: technical multi-course 2026-12-23 owner (MC-7): package applications and offer letter (study order, blocks, first-course fees, scheduled later fees, leaving the package); no configurable value.
+  'if e.application_id is not null and exists (select 1 from public.qualification_later_fees where enrolment_id = e.id and state = ''waiting_offer'')
+     and exists (select 1 from public.enrollment_offer_letters o where o.application_id = e.application_id and o.accepted_at is not null) then
+    return skyline_private.mc_later_fees_schedule(array[e.id]) > 0; /* MC-7: the signed package offer (fee row made before the link) */
+  end if;
+  if exists (select 1 from public.qualification_later_fees where enrolment_id = e.id) then return false; end if;');
 
 -- 6. The student leaves the package before a later course starts
 -- rule-policy: technical multi-course 2026-12-23 owner (MC-7): package applications and offer letter (study order, blocks, first-course fees, scheduled later fees, leaving the package); no configurable value.

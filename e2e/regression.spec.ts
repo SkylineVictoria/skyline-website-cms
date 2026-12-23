@@ -4293,12 +4293,12 @@ test("MC-7: the package offer letter (3 courses): one letter and one signature, 
   expect(sql(`select payment_amount_cents from public.enrollment_offer_letters where application_id = '${id}'`), "the pay link takes the first course's 1,000 only").toBe("100000");
 
   // One signature for the three courses: the student opens the link on a computer and a phone, reads every page, signs once.
-  await mc7SignFromLink(browser, id, bytes, "mc7-sign-3-courses", "100000");
+  await mc7SignFromLink(browser, id, "mc7-sign-3-courses", "100000");
   const signed = await pdfPages(letterBytes(id, "signed_content"));
   if (process.env.E2E_SHOTS_DIR) (await import("node:fs")).writeFileSync(`${process.env.E2E_SHOTS_DIR}/mc7-package-letter-3-courses-signed.pdf`, letterBytes(id, "signed_content"));
   expect(signed.length, "the signed letter has every page").toBe(pages.length);
   for (const c of list) expect(signed.join(" "), `${c.code} in the signed letter`).toContain(c.code);
-  expect(signed.find((p) => /Student Signature/.test(p)) ?? "", "the signature block carries the student's name").toContain("Paige Kidge");
+  expect(signed.find((p) => /Student Signature/.test(p)) ?? "", "the signature block carries the student's name").toContain(mc7SignerName(id));
   expect(sql(`select count(*) from hr.sign_fields f join public.enrollment_offer_letters l on l.signing_request_id = f.request_id where l.application_id = '${id}' and f.type = 'signature'`), "one signature").toBe("1");
   await expect.poll(() => sql(`select coalesce(string_agg(v.total_cents::text, ','), '') from public.student_invoices v where v.application_id = '${id}' and v.initial_fee`), { timeout: 30_000 }).toBe("100000");
 
@@ -4346,6 +4346,8 @@ test("MC-7: the package offer letter (3 courses): one letter and one signature, 
   for (const e of later) console.log(`MC7-REFUND-LATER ${sql(`select (public.finance_refund_breakdown(null, '${e}', null) - 'calculatedAt')::text`)}`);
 });
 
+const mc7SignerName = (id: string) => sql(`select c.name from hr.sign_recipients c join public.enrollment_offer_letters l on l.signing_request_id = c.request_id where l.application_id = '${id}' order by l.issued_at desc limit 1`);
+
 /** The lab sends no email: the student's signing link is minted by the lab database's own link function (notification_delivery_offer_signing,
  *  the step email-sender runs before it sends); the delivery is then marked suppressed, so nothing is sent. */
 async function mc7OfferLink(id: string, bytes: Uint8Array, pageCount: number): Promise<string> {
@@ -4366,14 +4368,18 @@ async function mc7OfferLink(id: string, bytes: Uint8Array, pageCount: number): P
 }
 
 /** The student opens the link on a computer and on a phone, reads every page, signs once (on the phone); the pay step asks for `nowCents` only. */
-async function mc7SignFromLink(browser: import("@playwright/test").Browser, id: string, bytes: Uint8Array, name: string, nowCents: string) {
-  const pageCount = (await pdfPages(bytes)).length;
-  const token = await mc7OfferLink(id, bytes, pageCount);
+async function mc7SignFromLink(browser: import("@playwright/test").Browser, id: string, name: string, nowCents: string) {
+  // fresh copies: pdf.js takes over (detaches) the bytes it reads
+  const pageCount = (await pdfPages(letterBytes(id))).length;
+  const token = await mc7OfferLink(id, letterBytes(id), pageCount);
   const dir = process.env.E2E_SHOTS_DIR;
   const devices = [["desktop", { viewport: { width: 1440, height: 1000 } }], ["phone", { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 }]] as const;
   const opened: import("@playwright/test").Page[] = [];
   for (const [label, options] of devices) {
-    const visitor = await (await browser.newContext({ ...options, baseURL: `http://127.0.0.1:${E2E_PORT}` })).newPage();
+    const context = await browser.newContext({ ...options, baseURL: `http://127.0.0.1:${E2E_PORT}` });
+    // Lab only: the lab's functions sign file addresses with the Docker-internal host (kong:8000); the browser reaches the same API on the lab port.
+    await context.route("http://kong:8000/**", (route) => route.continue({ url: route.request().url().replace("http://kong:8000", E2E_API_URL) }));
+    const visitor = await context.newPage();
     await visitor.goto(`/sign#t=${token}`);
     await expect(visitor.getByTestId("offer-summary")).toBeVisible({ timeout: 60_000 });
     await expect(visitor.getByTestId("page-count")).toHaveText(`${pageCount} pages`, { timeout: 60_000 });
@@ -4388,7 +4394,8 @@ async function mc7SignFromLink(browser: import("@playwright/test").Browser, id: 
   }
   const [desktop, phone] = opened;
   await phone.getByTestId("consent").check();
-  await phone.getByTestId("sign-submit").click();
+  // on a phone the one next action sits in the bottom bar
+  await phone.getByTestId("bottom-bar").getByRole("button", { name: "Sign and accept" }).click();
   await expect(phone.getByTestId("offer-signed")).toBeVisible({ timeout: 60_000 });
   const step = phone.getByTestId("pay-step");
   await expect(step).toBeVisible({ timeout: 30_000 });
@@ -4408,7 +4415,7 @@ async function mc7IssueCoe(page: import("@playwright/test").Page, adminAuth: str
   const student = sql(`select student_id from public.enrollment_applications where id = '${id}'`);
   sql(`set session_replication_role = replica;
     update public.enrollment_students set sex_code = 'F', birth_country_code = '7103', home_language_code = '1201', indigenous_status_code = '4', school_level_code = '12',
-      school_level_year = '2017', at_school_flag = 'N', labour_force_code = '01', disability_flag = 'N', prior_education_flag = 'N', residency_status = 'international' where id = '${student}';
+      school_level_year = '2017', at_school_flag = 'N', labour_force_code = '01', disability_flag = 'N', prior_education_flag = 'N', residency_status = 'international', is_test = true /* a made-up student: no USI needed */ where id = '${student}';
     set session_replication_role = origin;`);
   sql(`begin; select set_config('request.jwt.claims', json_build_object('sub', '${adminAuth}', 'role', 'authenticated', 'aal', 'aal2')::text, true); select set_config('request.jwt.claim.sub', '${adminAuth}', true); set local role authenticated;
     select public.initial_fees_admin('${id}', 'record_received', jsonb_build_object('amountCents', (select sum(balance_cents) from public.student_invoices where application_id = '${id}' and initial_fee), 'method', 'bank_transfer', 'reference', 'BT-MC7-${tag}', 'receivedOn', public.course_intake_today()::text)) is not null; commit;`);
@@ -4497,12 +4504,12 @@ test("MC-7: a one-course letter is signed from the link as today (desktop and ph
   const bytes = letterBytes(id);
   const pages = await pdfPages(bytes);
   expect(pages.join(" ")).not.toContain("Not charged");
-  await mc7SignFromLink(browser, id, bytes, "mc7-sign-1-course", "100000");
+  await mc7SignFromLink(browser, id, "mc7-sign-1-course", "100000");
   const signed = await pdfPages(letterBytes(id, "signed_content"));
   if (process.env.E2E_SHOTS_DIR) (await import("node:fs")).writeFileSync(`${process.env.E2E_SHOTS_DIR}/mc7-one-course-letter-signed.pdf`, letterBytes(id, "signed_content"));
   expect(signed.length).toBe(pages.length);
   expect(signed.join(" ")).toContain(c.code);
-  expect(signed.find((p) => /Student Signature/.test(p)) ?? "").toContain("Uno Signer");
+  expect(signed.find((p) => /Student Signature/.test(p)) ?? "").toContain(mc7SignerName(id));
   await expect.poll(() => sql(`select coalesce(string_agg(v.total_cents::text, ','), '') from public.student_invoices v where v.application_id = '${id}' and v.initial_fee`), { timeout: 30_000 }).toBe("100000");
   await mc7IssueCoe(page, admin.id, id, tag);
   expect(sql(`select string_agg(e.status || ':' || (e.coe_number is not null)::text, ',') from public.intake_enrolments e where e.application_id = '${id}' and e.archived_at is null`), "one Qualification, Tentative, with the CoE number").toBe("tentative:true");

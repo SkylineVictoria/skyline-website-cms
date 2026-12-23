@@ -6,7 +6,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- Enrolled application through the placement path (tentative, CoE copied), In Progress sets the application Active, no Active by hand,
 -- Admin undo, paused attendance, the portal view without notes, the daily start and no-show. Fixtures only; rolled back.
 -- Run: node scripts/lab/staff-lab.mjs sql
-select plan(221);
+select plan(223);
 -- USI-VERIFIED-PLACEMENT (20261207240000): these fixture students come through an application, so (as for a real student) the USI their
 -- record holds counts as verified by the USI Registry: each fixture application gets a valid application_usi row for that USI.
 create function pg_temp.fx_usi_valid() returns trigger language plpgsql as $fx$ begin
@@ -799,6 +799,12 @@ set local session_replication_role = origin;
 select is((select count(*)::int from (select skyline_private.mc_later_fee_prepare(id) from public.intake_enrolments where student_id = 'e6000000-0000-0000-0000-0000000007e2') z), 3, 'MC-7: the package''s courses are prepared');
 select is((select string_agg(c.code || ':' || l.state, ',' order by c.code) from public.qualification_later_fees l join public.cms_courses c on c.id = l.course_id where l.student_id = 'e6000000-0000-0000-0000-0000000007e2'),
   'Q3B:scheduled,Q3C:scheduled', 'MC-7: after the package offer is signed, each later course''s material fee is Scheduled (the first course is paid through the initial fees)');
+-- Issuing the CoE places a course before it is linked to its application, so its fee row may already wait for the offer when it is prepared again.
+set local session_replication_role = replica;
+update public.qualification_later_fees set state = 'waiting_offer', scheduled_at = null where enrolment_id = 'd6000000-0000-0000-0000-0000000007c1';
+set local session_replication_role = origin;
+select is(skyline_private.mc_later_fee_prepare('d6000000-0000-0000-0000-0000000007c1'), true, 'MC-7: a fee row made before the course was linked to its signed application is prepared again');
+select is((select state from public.qualification_later_fees where enrolment_id = 'd6000000-0000-0000-0000-0000000007c1'), 'scheduled', 'MC-7: ... and is Scheduled (the CoE order of steps)');
 select throws_ok($$select skyline_private.mc7_signed_lock('a6000000-0000-0000-0000-0000000007e2', pg_temp.mc7_items('b', 'a', 'c'))$$, '23514',
   'The student signed the offer letter for these courses: a change needs a new letter or a signed change.', 'MC-7: after signing, the package''s courses cannot be reordered or removed from the form');
 select lives_ok($$select skyline_private.mc7_signed_lock('a6000000-0000-0000-0000-0000000007e2', pg_temp.mc7_items('a', 'b', 'c'))$$, 'MC-7: saving the signed package unchanged is fine');

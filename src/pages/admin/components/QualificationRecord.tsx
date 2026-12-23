@@ -351,7 +351,7 @@ export function AgencyDialog({ q, onClose, onDone }: { q: QualificationDetail; o
   const [error, setError] = useState("");
   useEffect(() => { qualificationAgencyOptions().then(setOptions, (e) => setError(e instanceof Error ? e.message : String(e))); }, []);
   const agency = options?.find((o) => o.id === agencyId);
-  const same = agencyId === (q.agency?.id ?? "") && (agentId || null) === (q.agency?.agentId ?? null);
+  const same = q.agency?.confirmed !== false && agencyId === (q.agency?.id ?? "") && (agentId || null) === (q.agency?.agentId ?? null);
   const save = async () => {
     setBusy(true); setError("");
     try {
@@ -361,7 +361,7 @@ export function AgencyDialog({ q, onClose, onDone }: { q: QualificationDetail; o
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); setBusy(false); }
   };
   return (
-    <Modal open title="Change the agency of this Qualification" onClose={onClose}
+    <Modal open title={q.agency?.confirmed === false ? "Confirm the agency of this Qualification" : "Change the agency of this Qualification"} onClose={onClose}
       footer={<><Button variant="outline" onClick={onClose} disabled={busy}>Cancel</Button>
         <Button onClick={() => void save()} disabled={busy || !agencyId || same || reason.trim().length < 5} data-testid="qualification-agency-save">Save</Button></>}>
       {/* // rule-policy: security multi-course 2026-12-23 owner (MC-2): an agency sees only its own courses of a student; no configurable value. */}

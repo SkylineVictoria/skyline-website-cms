@@ -3811,3 +3811,103 @@ test("student record: four folders, old links, Back, keyboard and phone width", 
     expect(await page.evaluate(() => document.documentElement.scrollWidth), `no sideways scrolling in ${f}`).toBeLessThanOrEqual(390);
   }
 });
+
+// MULTI-COURSE MC-2 (owner 2026-12-23): each course has its own agency. An Admin moves one course to agency B in the Change agency drawer; agency B
+// sees that course only (Courses page, its file, its payments) and nothing of agency A; agency A keeps its application and its own course; the
+// student sees both courses. Test data only (E2E agencies, blackhole addresses).
+test("MC-2: Change agency drawer, agency Courses page, agency A's application and payments, student portal", async ({ page, browser }) => {
+  test.setTimeout(600_000);
+  const admin = await createAdmin("mc2-agency");
+  const tag = String(Date.now()).slice(-6);
+  const agencyA = wfAgency(`mc2 A ${tag}`);
+  const agencyB = wfAgency(`mc2 B ${tag}`);
+  const agentA = await wfPortalUser(`mc2-agent-a-${tag}`, agencyA, "agent");
+  const agentB = await wfPortalUser(`mc2-agent-b-${tag}`, agencyB, "agent");
+  const agentRowA = sql(`select id from public.agents where profile_id = '${agentA.profile}'`).split("\n")[0];
+  const student = sql(`insert into public.enrollment_students(agency_id, agent_id, full_name, email, phone) values ('${agencyA}', ${agentRowA ? `'${agentRowA}'` : "null"}, 'ZZ Multi${tag} Student', 'zzmulti${tag}@blackhole.postmarkapp.com', '0413' || lpad('${tag}', 6, '0')) returning id`).split("\n")[0];
+  const studentLogin = await wfPortalUser(`mc2-student-${tag}`, agencyA, "student", student);
+  const app = sql(`set session_replication_role = replica;
+    insert into public.enrollment_applications(agency_id, assigned_agent_id, created_by, student_id, student_name, student_email, status, data)
+    values ('${agencyA}', '${agentA.profile}', '${agentA.profile}', '${student}', 'ZZ Multi${tag} Student', 'zzmulti${tag}@blackhole.postmarkapp.com', 'awaiting_induction', '{"values": {}}') returning id`).split("\n").find((l) => /^[0-9a-f-]{36}$/.test(l))!;
+  const ids = sql(`set session_replication_role = replica;
+    insert into public.cms_courses(id, slug, code, name, status, mode) values ('course-mc2a-${tag}', 'mc2a-${tag}', 'MCA${tag}', 'ZZ First Course ${tag}', 'Published', 'Face to Face'),
+      ('course-mc2b-${tag}', 'mc2b-${tag}', 'MCB${tag}', 'ZZ Second Course ${tag}', 'Published', 'Face to Face');
+    with i as (insert into public.course_intakes(course_id, start_date, label, study_load) values ('course-mc2a-${tag}', current_date - 10, 'ZZ MC A', 'coe'), ('course-mc2b-${tag}', current_date + 300, 'ZZ MC B', 'coe') returning id, course_id),
+    e as (insert into public.intake_enrolments(intake_id, student_id, course_id, enrolment_type, status, enrolled_on, application_id, agency_id, agent_id)
+      select i.id, '${student}', i.course_id, 'CoE', case when i.course_id like 'course-mc2a%' then 'active' else 'tentative' end, current_date, '${app}', '${agencyA}', ${agentRowA ? `'${agentRowA}'` : "null"} from i returning id, course_id),
+    d as (insert into public.intake_enrolment_documents(enrolment_id, kind, title, file_name, mime_type, content, copy_state, student_visible)
+      select e.id, 'coe', case when e.course_id like 'course-mc2a%' then 'ZZ CoE first' else 'ZZ CoE second' end, 'coe.pdf', 'application/pdf', '\\x25504446', 'copied', true from e returning id),
+    p as (insert into public.student_payment_plans(student_id, intake_enrolment_id, course_id, plan_name, total_cents, commencement_date, status)
+      select '${student}', e.id, e.course_id, case when e.course_id like 'course-mc2a%' then 'ZZ Plan First' else 'ZZ Plan Second' end, 100000, current_date, 'active' from e returning id)
+    select string_agg(e.id::text || '=' || e.course_id, ',') from e`).split("\n").find((l) => l.includes("="))!;
+  const first = ids.split(",").find((x) => x.includes("course-mc2a"))!.split("=")[0];
+  const second = ids.split(",").find((x) => x.includes("course-mc2b"))!.split("=")[0];
+
+  // 1. Admin: Change agency drawer on the second course
+  await signInThroughTheForm(page, admin.email);
+  await expect(page).toHaveURL(/\/admin/);
+  await page.goto(`/admin/students/${student}?enrolment=${second}`);
+  await expect(page.getByTestId("folder-qualifications")).toHaveAttribute("aria-selected", "true", { timeout: 60_000 });
+  const units = page.getByTestId("section-units");
+  await units.getByText("Details", { exact: true }).first().click({ timeout: 60_000 });
+  await expect(page.getByText(`E2E mc2 A ${tag}`).first()).toBeVisible({ timeout: 60_000 });
+  await page.getByTestId("qualification-change-agency").click();
+  await choose(page.getByTestId("qualification-agency"), agencyB);
+  await choose(page.getByTestId("qualification-agent"), { index: 1 });
+  await expect(page.getByTestId("qualification-agency-save")).toBeDisabled();
+  await page.getByTestId("qualification-agency-reason").fill("Second course through agency B");
+  await shot(page, "mc2-change-agency-drawer");
+  await page.getByTestId("qualification-agency-save").click();
+  await expect(page.getByText(`E2E mc2 B ${tag}`).first()).toBeVisible({ timeout: 30_000 });
+  await shot(page, "mc2-course-agency-changed");
+
+  // 2. Agency B: its Courses page holds the second course only, nothing of agency A
+  const bPage = await (await browser.newContext({ baseURL: `http://127.0.0.1:${E2E_PORT}` })).newPage();
+  await signInThroughTheForm(bPage, agentB.email);
+  await expect(bPage).toHaveURL(/\/agency/, { timeout: 60_000 });
+  await bPage.goto("/agency/courses");
+  await expect(bPage.getByTestId("agency-course-row")).toHaveCount(1, { timeout: 60_000 });
+  await expect(bPage.getByTestId("agency-courses")).toContainText(`ZZ Multi${tag} Student`);
+  await expect(bPage.getByTestId("agency-courses")).toContainText(`ZZ Second Course ${tag}`);
+  await expect(bPage.getByTestId("agency-courses")).not.toContainText(`ZZ First Course ${tag}`);
+  await expect(bPage.getByTestId("agency-courses")).not.toContainText(`E2E mc2 A ${tag}`);
+  await bPage.getByTestId("agency-course-row").click();
+  const drawerB = bPage.getByTestId("agency-course-drawer");
+  await expect(drawerB).toContainText("ZZ CoE second");
+  await expect(drawerB).not.toContainText("ZZ CoE first");
+  await shot(bPage, "mc2-agency-b-courses");
+  await drawerB.getByTestId("agency-course-payments").click();
+  await expect(bPage.getByTestId("agent-payments-drawer")).toContainText(/ZZ Plan Second|ZZ Second Course/, { timeout: 30_000 });
+  await expect(bPage.getByTestId("agent-payments-drawer")).not.toContainText("ZZ Plan First");
+  await shot(bPage, "mc2-agency-b-payments");
+  await bPage.goto(`/agency/applications/${app}`);
+  await expect(bPage.getByText(`ZZ First Course ${tag}`)).toHaveCount(0);
+  await bPage.goto("/agency/applications");
+  await expect(bPage.getByText(`ZZ Multi${tag} Student`)).toHaveCount(0, { timeout: 30_000 });
+
+  // 3. Agency A: its existing application and its own course; not agency B's
+  const aPage = await (await browser.newContext({ baseURL: `http://127.0.0.1:${E2E_PORT}` })).newPage();
+  await signInThroughTheForm(aPage, agentA.email);
+  await expect(aPage).toHaveURL(/\/agency/, { timeout: 60_000 });
+  await aPage.goto(`/agency/applications/${app}`);
+  await expect(aPage.getByTestId("qualification-card")).toContainText(`ZZ First Course ${tag}`, { timeout: 60_000 });
+  await expect(aPage.getByTestId("qualification-card")).not.toContainText(`ZZ Second Course ${tag}`);
+  await shot(aPage, "mc2-agency-a-application");
+  await aPage.goto("/agency/courses");
+  await expect(aPage.getByTestId("agency-course-row")).toHaveCount(1, { timeout: 60_000 });
+  await aPage.getByTestId("agency-course-row").click();
+  await aPage.getByTestId("agency-course-payments").click();
+  await expect(aPage.getByTestId("agent-payments-drawer")).toContainText(/ZZ Plan First|ZZ First Course/, { timeout: 30_000 });
+  await expect(aPage.getByTestId("agent-payments-drawer")).not.toContainText("ZZ Plan Second");
+  await shot(aPage, "mc2-agency-a-payments");
+
+  // 4. The student sees both courses
+  const sPage = await (await browser.newContext({ baseURL: `http://127.0.0.1:${E2E_PORT}` })).newPage();
+  await signInThroughTheForm(sPage, studentLogin.email);
+  await expect(sPage).toHaveURL(/\/agency/, { timeout: 60_000 });
+  await sPage.goto(`/agency/applications/${app}`);
+  await expect(sPage.getByTestId("qualification-card")).toContainText(`ZZ First Course ${tag}`, { timeout: 60_000 });
+  await expect(sPage.getByTestId("qualification-card")).toContainText(`ZZ Second Course ${tag}`);
+  await shot(sPage, "mc2-student-both-courses");
+  expect(first).not.toBe(second);
+});

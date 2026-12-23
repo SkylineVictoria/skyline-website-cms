@@ -4,7 +4,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- Policy-only test: native Storage's API sets this transaction-local context.
 -- RLS remains enabled; real byte/API deletion is covered by native-auth-storage.
 set local storage.allow_delete_query = 'true';
-select plan(441);
+select plan(452);
 -- UPLOAD-PATHS fixture: an Admin and a unit, for the unit-content bucket (files go only through unit-content-upload).
 insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values
  ('35000000-0000-0000-0000-000000000009', 'storage.admin@example.test', now(), '{}', 'authenticated', 'authenticated');
@@ -1183,6 +1183,46 @@ select pg_temp.mc_as('35000000-0000-0000-0000-000000000009');
 select ok(public.qualification_set_agency('79aa0000-0000-0000-0000-0000000000e2', null, null, 'The student now deals with SLIT directly') ->> 'direct' = 'true', 'MC-2 Direct: a course can be Direct');
 select pg_temp.mc_as('3a000000-0000-0000-0000-0000000000b2');
 select is((public.portal_agency_courses() ->> 'total')::int, 1, 'MC-2 Direct: agency B no longer sees the Direct course');
+reset role;
+select set_config('request.jwt.claims', '', true);
+-- MC-2 (owner 2026-12-23): agency B gets nothing about agency A in reports, exports, notifications, messages and notes
+reset role;
+set local session_replication_role = replica;
+insert into public.acm_transactions(code, allocation_id, component, payment_id, invoice_id, enrolment_id, student_id, course_id, application_id, agency_id, gross_basis, reconciled_at, eligibility_status)
+values ('CT-ZZMC2A', gen_random_uuid(), 'tuition', '7baa0000-0000-0000-0000-0000000000e1', '7caa0000-0000-0000-0000-0000000000e1', '79aa0000-0000-0000-0000-0000000000e1', '5a000000-0000-0000-0000-0000000000e1', 'course-p2-storage', '4a000000-0000-0000-0000-0000000000e1', '15000000-0000-0000-0000-000000000001', 10000, now(), 'eligible');
+insert into public.portal_notifications(recipient, application_id, event, title, message) values ('35000000-0000-0000-0000-000000000001', '4a000000-0000-0000-0000-0000000000e1', 'status_changed', 'ZZ MC notice for A', 'ZZ MC message for agency A');
+insert into public.enrollment_application_messages(application_id, author, author_name, body, visibility) values ('4a000000-0000-0000-0000-0000000000e1', '35000000-0000-0000-0000-000000000001', 'Storage agent', 'ZZ MC message from agency A', 'agency');
+insert into public.student_external_notes(student_id, source_key, body) values ('5a000000-0000-0000-0000-0000000000e1', 'zz-mc-note', 'ZZ MC internal note');
+-- a course without an application: Agency to confirm
+insert into public.course_intakes(id, course_id, start_date, label, study_load) values ('7aaa0000-0000-0000-0000-0000000000e3', 'course-p2-mc2', current_date + 700, 'ZZ MC intake 3', 'coe');
+insert into public.intake_enrolments(id, intake_id, student_id, course_id, enrolment_type, status, enrolled_on, agency_id, agency_confirmed) values
+ ('79aa0000-0000-0000-0000-0000000000e3', '7aaa0000-0000-0000-0000-0000000000e3', '5a000000-0000-0000-0000-0000000000e1', 'course-p2-mc2', 'CoE', 'tentative', current_date, '15000000-0000-0000-0000-000000000001', false);
+insert into public.intake_enrolment_documents(id, enrolment_id, kind, title, file_name, mime_type, content, copy_state, student_visible) values
+ ('7daa0000-0000-0000-0000-0000000000e3', '79aa0000-0000-0000-0000-0000000000e3', 'coe', 'CoE course 3', 'coe3.pdf', 'application/pdf', '\x25504446', 'copied', true);
+set local session_replication_role = origin;
+create temp table mc_codes on commit drop as select code from public.acm_report_catalog;
+grant select on mc_codes to public;
+create function pg_temp.mc_reports() returns text language plpgsql as $f$
+declare c record; out text := ''; begin
+  for c in select code from mc_codes loop
+    begin out := out || coalesce(public.acm_report_build(c.code, '{}'::jsonb)::text, ''); exception when others then out := out || ' refused'; end;
+  end loop; return out; end $f$;
+select pg_temp.mc_as('3a000000-0000-0000-0000-0000000000b2');
+select ok(pg_temp.mc_reports() !~ '(Storage fixture|CT-ZZMC2A|15000000-0000-0000-0000-000000000001|P2S101)', 'MC-2 agency B: commission reports hold nothing of agency A');
+select is(pg_temp.mc_try($$select public.portal_registration_export(array['4a000000-0000-0000-0000-0000000000e1']::uuid[])$$) like 'refused%', true, 'MC-2 agency B: cannot export agency A''s application');
+select is((select count(*)::int from public.portal_notifications where application_id = '4a000000-0000-0000-0000-0000000000e1'), 0, 'MC-2 agency B: no notification about agency A''s application');
+select is((select count(*)::int from public.enrollment_application_messages where application_id = '4a000000-0000-0000-0000-0000000000e1'), 0, 'MC-2 agency B: no message of agency A');
+select is((select count(*)::int from public.student_external_notes where student_id = '5a000000-0000-0000-0000-0000000000e1'), 0, 'MC-2 agency B: no notes about the student');
+select is(pg_temp.mc_try($$select public.application_mailbox_log('4a000000-0000-0000-0000-0000000000e1', 'sent', '{}'::jsonb)$$) like 'refused%', true, 'MC-2 agency B: cannot read or write agency A''s mailbox log');
+select pg_temp.mc_as('35000000-0000-0000-0000-000000000001');
+select is((select count(*)::int from public.enrollment_application_messages where application_id = '4a000000-0000-0000-0000-0000000000e1'), 1, 'MC-2 agency A: still reads its own message');
+-- Agency to confirm: no agency access and no commission until an Admin confirms it
+select is(pg_temp.mc_try($$select public.qualification_document_get('7daa0000-0000-0000-0000-0000000000e3')$$), 'refused P0002', 'MC-2 Agency to confirm: the agency cannot open the course before it is confirmed');
+select pg_temp.mc_as('35000000-0000-0000-0000-000000000009');
+select is(public.qualification_get('79aa0000-0000-0000-0000-0000000000e3') -> 'agency' ->> 'confirmed', 'false', 'MC-2 Agency to confirm: the staff record says so');
+select ok(public.qualification_set_agency('79aa0000-0000-0000-0000-0000000000e3', '15000000-0000-0000-0000-000000000001', (select v from mc_ids where k = 'A'), 'Confirmed with the student: agency A') ->> 'ok' = 'true', 'MC-2 Agency to confirm: an Admin confirms the same agency');
+select pg_temp.mc_as('35000000-0000-0000-0000-000000000001');
+select is(pg_temp.mc_try($$select public.qualification_document_get('7daa0000-0000-0000-0000-0000000000e3')$$), 'ok', 'MC-2 Agency to confirm: once confirmed the agency opens the course');
 reset role;
 select set_config('request.jwt.claims', '', true);
 select * from finish();

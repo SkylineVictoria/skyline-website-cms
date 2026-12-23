@@ -282,7 +282,8 @@ type StudentView = { unitStatus: Record<string, unknown>; missed: Missed | null 
 export function EnrolmentDetail({ id, row, onChanged, compact = false, student = false, statusControl }: { id: string; row?: Row; onChanged: () => Promise<void>; compact?: boolean; student?: boolean;
   /** The student view's status as a drop-down in place of the status badge (CHANGE-STATUS-PORTAL). */ statusControl?: React.ReactNode }) {
   const [params, setParams] = useSearchParams();
-  const tabKey = student ? "qtab" : "tab";
+  // STUDENT-FOUR-FOLDERS fix: inside the student record (compact) "tab" is the record's old-link key (details -> Profile, fees -> Payments)
+  const tabKey = student || compact ? "qtab" : "tab";
   const [studentView, setStudentView] = useState<StudentView | null>(null);
   const [q, setQ] = useState<QualificationDetail | null>(null);
   const [extra, setExtra] = useState<Extra | null>(null);
@@ -469,14 +470,14 @@ export function EnrolmentDetail({ id, row, onChanged, compact = false, student =
               ["Cancelled on", fmt(q.withdrawnOn)], ["Actual completion", fmt(q.actualCompletionDate)], ["Award issued", fmt(q.awardIssuedDate)],
               ["Study reason", q.studyReason ?? "—"], ["Funding", q.fundingSource ?? "—"],
               // MULTI-COURSE (MC-2): the agency and agent of this Qualification
-              ["Agency", q.agency ? (q.agency.direct ? "Direct (no agency)" : q.agency.name ?? "—") : "—"], ["Agent", q.agency ? q.agency.agentName ?? "—" : row?.agentName ?? "—"],
+              ["Agency", q.agency ? (q.agency.confirmed === false ? `Agency to confirm (from the student record: ${q.agency.name ?? "—"}); no commission until an Admin confirms it` : q.agency.direct ? "Direct (no agency)" : q.agency.name ?? "—") : "—"], ["Agent", q.agency ? q.agency.agentName ?? "—" : row?.agentName ?? "—"],
               ["Application", q.applicationId ? <Link key="app" className="text-primary-700 hover:underline" to={`/admin/applications/${q.applicationId}`}>{q.applicationReference || "Open application"}</Link> : "—"],
               ["Status reason", q.reason ?? "—"], ["Internal note", q.note ?? "—"],
             ] as [string, React.ReactNode][]).map(([label, value]) => <div key={label}><dt className="text-xs text-foreground-500">{label}</dt><dd className="whitespace-pre-wrap text-foreground-900">{value}</dd></div>)}
           </dl>
           {q.canEditDates ? <button type="button" data-testid="qualification-edit-dates" className={btn} onClick={() => setEditingDates(true)}>Edit dates</button> : null}
           {/* // rule-policy: technical multi-course 2026-12-23 owner (MC-2): only an Admin or RTO Manager changes a Qualification agency, with a reason; no configurable value. */}
-          {q.agency?.canChange ? <button type="button" data-testid="qualification-change-agency" className={btn + " ml-2"} onClick={() => setAgencyOpen(true)}>Change agency</button> : null}
+          {q.agency?.canChange ? <button type="button" data-testid="qualification-change-agency" className={btn + " ml-2"} onClick={() => setAgencyOpen(true)}>{q.agency.confirmed === false ? "Confirm agency" : "Change agency"}</button> : null}
           {/* PLAN-LAST-INSTALMENT (owner 2026-12-22): the course end used for payments; Add extended CoE / VoE (Admin or RTO Manager) */}
           {!student ? <QualificationCourseEnd enrolmentId={id} onChanged={() => void onChanged()} /> : null}
         </div> : tab === "induction" && q.applicationId ? <InductionPanel applicationId={q.applicationId} onChanged={() => void refresh("Induction updated.")} />

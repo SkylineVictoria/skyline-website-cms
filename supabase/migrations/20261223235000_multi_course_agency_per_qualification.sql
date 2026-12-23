@@ -14,7 +14,9 @@ alter table public.intake_enrolments
   add column if not exists agency_id uuid references public.agencies(id) on delete restrict,
   add column if not exists agent_id uuid references public.agents(id) on delete set null,
   add column if not exists agency_changed_at timestamptz,
-  add column if not exists agency_reason text check (agency_reason is null or char_length(agency_reason) <= 500);
+  add column if not exists agency_reason text check (agency_reason is null or char_length(agency_reason) <= 500),
+  add column if not exists agency_confirmed boolean not null default true;
+comment on column public.intake_enrolments.agency_confirmed is 'MC-2: false = Agency to confirm (taken from the student record because the course has no application): no commission and no agency access to the course until an Admin confirms it.';
 -- rule-policy: security multi-course 2026-12-23 owner (MC-2): agency per qualification; an agency sees only its own courses, files and payments; no configurable value.
 comment on column public.intake_enrolments.agency_id is 'MC-2: the agency of this Qualification (the direct-students agency = Direct). Decides what an agency sees and who earns commission from now on.';
 comment on column public.intake_enrolments.agent_id is 'MC-2: the agent (agents.id) of this Qualification; emails about this course copy this agent.';
@@ -34,6 +36,8 @@ revoke all on function skyline_private.mc_application_agent(uuid) from public, a
 set local session_replication_role = replica;
 update public.intake_enrolments e set agency_id = s.agency_id, agent_id = s.agent_id
 from public.enrollment_students s where s.id = e.student_id and e.application_id is null and e.agency_id is null;
+-- owner 2026-12-23: a course without an application has no certain agency: Agency to confirm
+update public.intake_enrolments set agency_confirmed = false where application_id is null;
 update public.intake_enrolments e set
   agency_id = a.agency_id,
   agent_id = coalesce(skyline_private.mc_application_agent(a.id), case when s.agency_id = a.agency_id then s.agent_id end)
@@ -47,7 +51,10 @@ language plpgsql security definer set search_path = public as $$
 begin
   if new.agency_id is null then
     select a.agency_id, skyline_private.mc_application_agent(a.id) into new.agency_id, new.agent_id from public.enrollment_applications a where a.id = new.application_id;
-    if new.agency_id is null then select s.agency_id, s.agent_id into new.agency_id, new.agent_id from public.enrollment_students s where s.id = new.student_id; end if;
+    if new.agency_id is null then
+      select s.agency_id, s.agent_id into new.agency_id, new.agent_id from public.enrollment_students s where s.id = new.student_id;
+      new.agency_confirmed := false; -- taken from the student record: Agency to confirm
+    end if;
     if new.agent_id is null then
       select s.agent_id into new.agent_id from public.enrollment_students s where s.id = new.student_id and s.agency_id = new.agency_id;
     end if;
@@ -104,11 +111,11 @@ begin
   if p_agent is not null and not exists (select 1 from public.agents g where g.id = p_agent and g.business_id = v_agency) then
     raise exception 'That agent does not work for this agency.' using errcode = '23514';
   end if;
-  if e.agency_id is not distinct from v_agency and e.agent_id is not distinct from p_agent then
+  if e.agency_confirmed and e.agency_id is not distinct from v_agency and e.agent_id is not distinct from p_agent then
     raise exception 'This Qualification already has that agency and agent.' using errcode = '23514';
   end if;
   v_before := jsonb_build_object('agency', e.agency_id, 'agent', e.agent_id);
-  update public.intake_enrolments set agency_id = v_agency, agent_id = p_agent, agency_changed_at = now(), agency_reason = btrim(p_reason) where id = e.id;
+  update public.intake_enrolments set agency_id = v_agency, agent_id = p_agent, agency_changed_at = now(), agency_reason = btrim(p_reason), agency_confirmed = true where id = e.id;
   -- commission from now on (history kept; already earned commission stays)
   if e.application_id is not null then
     select profile_id into v_profile from public.agents where id = p_agent;
@@ -157,6 +164,10 @@ select pg_temp.mc_patch('public.acm_evaluate_allocation(uuid, text)',
   -- rule-policy: security multi-course 2026-12-23 owner (MC-2): agency per qualification; an agency sees only its own courses, files and payments; no configurable value.
   'if att.id is null then select * into att from public.acm_attributions x where x.application_id = v_app order by x.assigned_at limit 1; end if;',
   'if att.id is null then select * into att from public.acm_attributions x where x.application_id = v_app and x.enrolment_id is null order by x.assigned_at limit 1; end if;');
+select pg_temp.mc_patch('public.acm_evaluate_allocation(uuid, text)',
+  'if v_app is null then return 0; end if;',
+  'if v_app is null then return 0; end if;
+  if not coalesce(e.agency_confirmed, true) then return 0; end if; /* MC-2: Agency to confirm: no commission until an Admin confirms it */');
 select pg_temp.mc_patch('public.acm_payment_agency(uuid)',
   -- rule-policy: security multi-course 2026-12-23 owner (MC-2): agency per qualification; an agency sees only its own courses, files and payments; no configurable value.
   '(select x.agency_id from public.acm_attributions x where x.application_id = e.application_id and x.assigned_at <= coalesce(p.paid_at, now()) order by x.assigned_at desc limit 1),',
@@ -198,7 +209,7 @@ select pg_temp.mc_patch('public.qualification_get(uuid)',
   '''startCheck'', case when e.status = ''tentative''',
   '''agency'', (select jsonb_build_object(''id'', e.agency_id, ''name'', g.name, ''direct'', coalesce(g.is_direct, false), ''agentId'', e.agent_id,
        ''agentName'', (select t.full_name from public.agents t where t.id = e.agent_id), ''reason'', e.agency_reason, ''changedAt'', e.agency_changed_at,
-       ''canChange'', public.qualification_can_change()) from public.agencies g where g.id = e.agency_id), /* MC-2 */
+       ''canChange'', public.qualification_can_change(), ''confirmed'', e.agency_confirmed) from public.agencies g where g.id = e.agency_id), /* MC-2 */
     -- rule-policy: security multi-course 2026-12-23 owner (MC-2): agency per qualification; an agency sees only its own courses, files and payments; no configurable value.
     ''startCheck'', case when e.status = ''tentative''');
 
@@ -230,7 +241,7 @@ language sql stable security definer set search_path = public as $$
         or (public.portal_student_id() is not null and e.student_id = public.portal_student_id())
         or (public.portal_student_id() is null and case
               when a.id is not null and e.agency_id is not distinct from a.agency_id then public.portal_can_access_application(a.id)
-              else public.portal_agency_id() is not null and e.agency_id = public.portal_agency_id()
+              else e.agency_confirmed and public.portal_agency_id() is not null and e.agency_id = public.portal_agency_id()
                    and (public.portal_is_agency_admin()
                         or exists (select 1 from public.agents g where g.id = e.agent_id and g.profile_id = public.portal_profile_id())
                         -- rule-policy: security multi-course 2026-12-23 owner (MC-2): agency per qualification; an agency sees only its own courses, files and payments; no configurable value.

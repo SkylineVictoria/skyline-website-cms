@@ -105,6 +105,9 @@ export async function loadComplianceItems(): Promise<ComplianceItem[]> {
         improvementsOverdue: g.filter((x) => x.kind === "improvement" && x.status === "open" && x.due_on && String(x.due_on) < today).length,
       };
     } catch { governance = null; }
+    // COMPLIANCE-MODULE section 5: active third parties past their next review (the register's own counts).
+    const regSum = await supabase.rpc("compliance_register_summary");
+    const thirdPartiesOverdue = regSum.error ? null : Number(((regSum.data as Row | null)?.thirdParties as Row | null)?.overdue ?? 0);
     const [{ data: open }, qiSurveys, ownPolicy, missingPolicies, policyFacts] = await Promise.all([
       supabase.from("compliance_cases").select("kind,due_on").eq("status", "open").lt("due_on", today),
       count(supabase.from("qi_survey_invites").select("id", { count: "exact", head: true }).eq("report_year", year)),
@@ -129,7 +132,7 @@ export async function loadComplianceItems(): Promise<ComplianceItem[]> {
       agenciesExpired, commissionBanVerified: facts.error ? null : (facts.data as Row | null)?.onshoreTransferRule === "verified",
       prismsOverdue, certificatesOverdue, under18Coe, avetmissProblems,
       deleteSwitchOn: ruleDel.error ? null : Boolean(ruleDel.data), casesOverdue, qiSurveys,
-      contactMissing, oshcShort, emergencyMissing, contactOfficer, validationOverdue, trainersNotCurrent, currencyMonths, governance,
+      contactMissing, oshcShort, emergencyMissing, contactOfficer, validationOverdue, trainersNotCurrent, currencyMonths, governance, thirdPartiesOverdue,
       // rule-policy: technical privacy-policy 2026-12-22 owner (PRIVACY-POLICY): link to or display of the privacy policy; no configurable value.
       ownPrivacyPolicy: ownPolicy.error ? null : (ownPolicy.count ?? 0) > 0, policiesMissing: missingPolicies.error ? null : missingPolicies.count ?? 0,
       policyRegister: policyFacts.error ? null : (policyFacts.data as ComplianceFacts["policyRegister"]),

@@ -7,7 +7,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- denial, the CEO's cross-agency reassignment (RTO Manager then CEO) and the client clarifications of 10 Dec (Q2 recovery authority,
 -- Q3 cycles and invoice terms, Q4 AUD, Q10 Standard 4 previous-study rule with its own UAT cases). Fixtures only; rolled back.
 -- Run: node scripts/lab/staff-lab.mjs sql
-select plan(604);
+select plan(679);
 
 create temp table t(k text primary key, v text);
 grant all on t to public;
@@ -1528,10 +1528,10 @@ select pg_temp.as_postgres();
 select ok(not has_function_privilege('anon', 'public.compliance_review_add(text, text, text)', 'execute') and not has_function_privilege('anon', 'public.compliance_score_save(jsonb)', 'execute'), 'COMPLIANCE-MODULE a signed-out caller is refused');
 -- COMPLIANCE-MODULE access (owner 2026-12-23 "yes follow spec"): Admin and RTO Manager edit, the CEO reads (and approves policies).
 select pg_temp.as_user('a8a00000-0000-0000-0000-000000000002');
-select is(public.compliance_access() - 'switchView' - 'admin' - 'dueSoonDays', '{"read": true, "edit": true, "ceo": false, "approve": false}'::jsonb, 'COMPLIANCE-MODULE an RTO Manager who is not an Admin uses Compliance');
+select is(public.compliance_access() - 'switchView' - 'admin' - 'dueSoonDays', '{"read": true, "edit": true, "ceo": false, "approve": false, "studentSupport": false}'::jsonb, 'COMPLIANCE-MODULE an RTO Manager who is not an Admin uses Compliance');
 select is(public.compliance_review_add('usi', 'Checked by the RTO Manager') ->> 'by', 'ACM Rto', 'COMPLIANCE-MODULE an RTO Manager marks a check reviewed');
 select pg_temp.as_user('a8a00000-0000-0000-0000-000000000003');
-select is(public.compliance_access() - 'switchView' - 'admin' - 'dueSoonDays', '{"read": true, "edit": false, "ceo": true, "approve": true}'::jsonb, 'COMPLIANCE-MODULE the CEO reads Compliance and approves policies');
+select is(public.compliance_access() - 'switchView' - 'admin' - 'dueSoonDays', '{"read": true, "edit": false, "ceo": true, "approve": true, "studentSupport": false}'::jsonb, 'COMPLIANCE-MODULE the CEO reads Compliance and approves policies');
 select ok((select count(*) from public.compliance_check_reviews) >= 2, 'COMPLIANCE-MODULE the CEO reads the reviews');
 select throws_ok($$select public.compliance_review_add('usi', 'Looked at it')$$, '42501', null, 'COMPLIANCE-MODULE the CEO cannot mark a check reviewed');
 select throws_ok($$select public.compliance_score_save('{"usi":"ok"}'::jsonb)$$, '42501', null, 'COMPLIANCE-MODULE the CEO does not save the score');
@@ -1655,7 +1655,7 @@ select pg_temp.as_user('a8a00000-0000-0000-0000-000000000001');
 select pg_temp.put('cal', public.compliance_calendar(pg_temp.s('d0')::date - 366, pg_temp.s('d0')::date + 366)::text);
 create or replace function pg_temp.cal_item(p_key text) returns jsonb language sql as $$ select i from jsonb_array_elements(pg_temp.s('cal')::jsonb -> 'items') i where i->>'key' like p_key limit 1 $$;
 select is(pg_temp.cal_item('risk-review:ca100000-0000-4000-8000-000000000001:%') ->> 'state', 'overdue', 'CALENDAR a risk past its review date is overdue');
-select is(pg_temp.cal_item('risk-review:ca100000-0000-4000-8000-000000000001:%') ->> 'link', '/admin/lms/compliance-registers?from=compliance&item=ca100000-0000-4000-8000-000000000001', 'CALENDAR a row opens the record itself');
+select is(pg_temp.cal_item('risk-review:ca100000-0000-4000-8000-000000000001:%') ->> 'link', '/admin/compliance?tab=registers&reg=risks&open=risk:ca100000-0000-4000-8000-000000000001', 'CALENDAR a row opens the record itself');
 select ok(pg_temp.cal_item('risk-review:ca100000-0000-4000-8000-000000000002:%') is null, 'CALENDAR a closed risk is not listed');
 select is(pg_temp.cal_item('improvement:ca100000-0000-4000-8000-000000000003:%') ->> 'state', 'due', 'CALENDAR an improvement due within 30 days is due soon');
 select is(pg_temp.cal_item('policy-review:' || pg_temp.s('pol1') || ':%') ->> 'link', '/admin/compliance?tab=policies&open=policy:' || pg_temp.s('pol1'), 'CALENDAR the current policy''s next review is listed and opens the policy');
@@ -1681,7 +1681,7 @@ select is((public.compliance_calendar_tick(pg_temp.at(2)) #>> '{daily,new}')::in
 select is((select count(*)::int from public.compliance_calendar_emails where kind = 'daily'), 2, 'CALENDAR one daily email per valid address');
 select is((select string_agg(recipient, ',' order by recipient) from public.compliance_calendar_emails where kind = 'daily'), 'zz.cal.one@blackhole.postmarkapp.com,zz.cal.two@blackhole.postmarkapp.com', 'CALENDAR an address that is not an email is skipped');
 select is((select item_count from public.compliance_calendar_emails where kind = 'daily' limit 1), 2, 'CALENDAR the email lists only the newly overdue items');
-select ok((select d.body like '%ZZ Calendar risk new%' and d.body not like '%ZZ Calendar risk overdue%' and d.body like '%/admin/lms/compliance-registers?from=compliance&item=ca100000-0000-4000-8000-000000000004%'
+select ok((select d.body like '%ZZ Calendar risk new%' and d.body not like '%ZZ Calendar risk overdue%' and d.body like '%/admin/compliance?tab=registers&reg=risks&open=risk:ca100000-0000-4000-8000-000000000004%'
   from public.compliance_calendar_emails e join public.notification_deliveries d on d.id = e.delivery_id where e.kind = 'daily' limit 1), 'CALENDAR each item has its link; the old one is not repeated');
 select is((select d.event from public.compliance_calendar_emails e join public.notification_deliveries d on d.id = e.delivery_id where e.kind = 'daily' limit 1), 'ops_compliance_overdue', 'CALENDAR the email goes through the email queue');
 select ok((select d.body like '%Decide complaint (%' and d.body not like '%ZZ Calendar complaint%' from public.compliance_calendar_emails e join public.notification_deliveries d on d.id = e.delivery_id where e.kind = 'daily' limit 1), 'CALENDAR a complaint is named by its kind only, never its summary');
@@ -1783,6 +1783,124 @@ select is((select string_agg(action, ',' order by action) from public.compliance
 select throws_ok(format($$select public.compliance_pack_approved_store(null, %L, 'X', current_date, %L, 12)$$, pg_temp.s('pk1'), repeat('b', 64)), '22023', 'Only a ready pack can be approved.', 'PACK an approved pack is not approved again');
 select pg_temp.as_user('a8a00000-0000-0000-0000-000000000005');
 select throws_ok(format($$select public.compliance_pack_downloaded(%L, 'ready')$$, pg_temp.s('pk1')), '42501', null, 'PACK a CMS editor cannot open a pack');
+-- COMPLIANCE-MODULE section 5: Registers (risks, improvements and the "did it work?" check, complaints, wellbeing, third parties)
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000001');
+select is(public.compliance_access() ->> 'studentSupport', 'true', 'REGISTERS an Admin sees student wellbeing');
+select pg_temp.put('rk', public.compliance_gov_save(jsonb_build_object('kind', 'risk', 'title', 'ZZ Reg risk', 'ownerName', 'ZZ Owner', 'likelihood', 5, 'consequence', 4, 'affects', 'students', 'controls', 'ZZ controls', 'reviewDueOn', pg_temp.s('d0')::date + 60))::text);
+select is((select kind || ':' || status from public.governance_items where id = pg_temp.s('rk')::uuid), 'risk:open', 'REGISTERS an Admin adds a risk');
+select is((select string_agg(action, ',') from public.compliance_register_events where record_id = pg_temp.s('rk')::uuid), 'Added', 'REGISTERS adding a risk is in its history');
+select throws_ok($$select public.compliance_gov_save('{"kind": "risk", "title": "ZZ Reg risk without controls"}')$$, '23514', null, 'REGISTERS a risk without its rating, controls, owner and review is refused');
+select public.compliance_gov_review(pg_temp.s('rk')::uuid, jsonb_build_object('on', pg_temp.s('d0'), 'nextReview', pg_temp.s('d0')::date + 90, 'likelihood', 4));
+select is((select review_due_on::text || ':' || likelihood from public.governance_items where id = pg_temp.s('rk')::uuid), (pg_temp.s('d0')::date + 90)::text || ':4', 'REGISTERS a review sets the next review and the rating');
+select throws_ok(format($$select public.compliance_gov_review(%L, jsonb_build_object('on', %L, 'nextReview', %L))$$, pg_temp.s('rk'), pg_temp.s('d0'), pg_temp.s('d0')), '22023', 'The next review is after the review day.', 'REGISTERS the next review is after the review day');
+select ok(exists (select 1 from public.compliance_register_events where record_id = pg_temp.s('rk')::uuid and action = 'Reviewed' and fields @> '{review_due_on}'), 'REGISTERS the review is in the history');
+select pg_temp.put('im', public.compliance_gov_save(jsonb_build_object('kind', 'improvement', 'title', 'ZZ Reg improvement', 'source', 'complaint', 'action', 'ZZ change the induction', 'dueOn', pg_temp.s('d0')::date + 20, 'fromKind', 'complaint', 'fromRef', 'ca100000-0000-4000-8000-000000000005'))::text);
+select is((select from_kind || ':' || status from public.governance_items where id = pg_temp.s('im')::uuid), 'complaint:open', 'REGISTERS an improvement keeps what it came from (added by staff)');
+select throws_ok(format($$select public.compliance_gov_close(%L, %L, 'short')$$, pg_temp.s('im'), pg_temp.s('d0')), '22023', 'Write what changed (at least 10 characters).', 'REGISTERS a closed improvement says what changed');
+select public.compliance_gov_close(pg_temp.s('im')::uuid, pg_temp.s('d0')::date, 'ZZ the induction now covers it');
+select is((select check_due_on from public.governance_items where id = pg_temp.s('im')::uuid), pg_temp.s('d0')::date + 30, 'REGISTERS closing an improvement sets its check 30 days later');
+select is((select closed_by from public.governance_items where id = pg_temp.s('im')::uuid), 'a8a00000-0000-0000-0000-000000000001'::uuid, 'REGISTERS the person who closed it owns the check');
+select ok(exists (select 1 from jsonb_array_elements(public.compliance_calendar(pg_temp.s('d0')::date, pg_temp.s('d0')::date + 40) -> 'items') i where i->>'key' like 'improvement-check:' || pg_temp.s('im') || ':%' and i->>'source' = 'improvement_check'), 'REGISTERS the check is on the calendar');
+select throws_ok(format($$select public.compliance_improvement_check(%L, true, null)$$, pg_temp.s('im')), '22023', null, 'REGISTERS the check opens on its day');
+select pg_temp.as_postgres();
+update public.governance_items set check_due_on = pg_temp.s('d0')::date where id = pg_temp.s('im')::uuid;
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000001');
+select throws_ok(format($$select public.compliance_improvement_check(%L, false, 'no')$$, pg_temp.s('im')), '22023', 'Write what still needs doing (at least 10 characters).', 'REGISTERS No needs what still needs doing');
+select pg_temp.put('fu', public.compliance_improvement_check(pg_temp.s('im')::uuid, false, 'ZZ students still miss it')::text);
+select is((select follow_up_of::text || ':' || due_on::text || ':' || status from public.governance_items where id = pg_temp.s('fu')::uuid), pg_temp.s('im') || ':' || (pg_temp.s('d0')::date + 30)::text || ':open', 'REGISTERS No opens a follow-up linked to the first, due in 30 days');
+select is((select check_answer from public.governance_items where id = pg_temp.s('im')::uuid), 'no', 'REGISTERS the answer is kept on the first improvement');
+select is((select action from public.compliance_register_events where record_id = pg_temp.s('fu')::uuid), 'Follow-up added', 'REGISTERS the follow-up history says where it came from');
+select throws_ok(format($$select public.compliance_improvement_check(%L, true, null)$$, pg_temp.s('im')), '22023', 'This check is already answered.', 'REGISTERS a check is answered once');
+select public.compliance_gov_close(pg_temp.s('fu')::uuid, pg_temp.s('d0')::date, 'ZZ added a reminder email');
+select pg_temp.as_postgres();
+update public.governance_items set check_due_on = pg_temp.s('d0')::date where id = pg_temp.s('fu')::uuid;
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000001');
+select ok(public.compliance_improvement_check(pg_temp.s('fu')::uuid, true, null) is null, 'REGISTERS Yes closes the check without a follow-up');
+select is((select check_answer || ':' || (select count(*) from public.governance_items x where x.follow_up_of = pg_temp.s('fu')::uuid)::text from public.governance_items where id = pg_temp.s('fu')::uuid), 'yes:0', 'REGISTERS Yes is kept and opens nothing');
+select throws_ok($$select public.compliance_gov_save('{"kind": "improvement", "title": "ZZ sneaky", "followUpOf": "ca100000-0000-4000-8000-000000000003"}')$$, '22023', null, 'REGISTERS a follow-up only comes from the check');
+-- check-day email to whoever closed it (one email, through the queue)
+select pg_temp.as_postgres();
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000001');
+select pg_temp.put('im2', public.compliance_gov_save(jsonb_build_object('kind', 'improvement', 'title', 'ZZ Reg improvement two', 'source', 'staff', 'action', 'ZZ change the form', 'dueOn', pg_temp.s('d0')::date + 5))::text);
+select public.compliance_gov_close(pg_temp.s('im2')::uuid, pg_temp.s('d0')::date, 'ZZ the form is shorter now');
+select pg_temp.as_postgres();
+update public.governance_items set check_due_on = pg_temp.s('d0')::date + 20 where id = pg_temp.s('im2')::uuid;
+select set_config('zz.compliance_daily_email_on', 'true', true);
+select public.compliance_calendar_tick(pg_temp.at(20));
+select is((select count(*)::int from public.compliance_calendar_emails e join public.notification_deliveries d on d.id = e.delivery_id where e.kind = 'owner' and d.subject = 'Did it work? ZZ Reg improvement two'), 1, 'REGISTERS on its day the check is emailed once to whoever closed the improvement');
+select is((select recipient from public.compliance_calendar_emails e join public.notification_deliveries d on d.id = e.delivery_id where d.subject = 'Did it work? ZZ Reg improvement two'), 'acm.admin@example.test', 'REGISTERS the check email goes to that person');
+select set_config('zz.compliance_daily_email_on', 'false', true);
+select throws_ok(format($$delete from public.governance_items where id = %L$$, pg_temp.s('rk')), '42501', null, 'REGISTERS a register record is never deleted');
+select throws_ok($$update public.compliance_register_events set action = 'Changed'$$, '42501', null, 'REGISTERS the history cannot be changed');
+-- complaints and appeals
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000001');
+select pg_temp.put('cs', public.compliance_case_save(jsonb_build_object('kind', 'complaint', 'studentId', 'e8a00000-0000-0000-0000-000000000001', 'summary', 'ZZ Reg complaint about the timetable', 'openedOn', pg_temp.s('d0')))::text);
+select ok((select due_on is not null from public.compliance_cases where id = pg_temp.s('cs')::uuid), 'REGISTERS a recorded complaint gets its decide-by date');
+select throws_ok($$select public.compliance_case_save('{"kind": "transfer_release", "summary": "ZZ not here"}')$$, '22023', 'Choose complaint or appeal.', 'REGISTERS only complaints and appeals are recorded here');
+select public.compliance_case_decide(pg_temp.s('cs')::uuid, jsonb_build_object('outcome', 'resolved', 'decidedOn', pg_temp.s('d0'), 'note', 'ZZ fixed'));
+select is((select status <> 'open' from public.compliance_cases where id = pg_temp.s('cs')::uuid), true, 'REGISTERS a decision closes the complaint');
+select ok(exists (select 1 from public.compliance_register_events where record_id = pg_temp.s('cs')::uuid and action = 'Decision recorded'), 'REGISTERS the decision is in the complaint history');
+select throws_ok(format($$select public.compliance_case_decide(%L, '{"outcome": "upheld", "decidedOn": "2026-01-01"}')$$, pg_temp.s('cs')), '22023', 'This case is already decided.', 'REGISTERS a decided case is not decided again');
+-- who reads and who changes
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000002');
+select ok((select count(*) from public.compliance_cases where id = pg_temp.s('cs')::uuid) = 1 and (select count(*) from public.governance_items where id = pg_temp.s('rk')::uuid) = 1, 'REGISTERS the RTO Manager reads the registers');
+select ok(public.compliance_gov_save('{"kind": "improvement", "title": "ZZ Reg RTO improvement", "source": "staff", "action": "ZZ RTO action", "dueOn": "2099-01-01"}') is not null, 'REGISTERS the RTO Manager changes the registers');
+select throws_ok($$select public.compliance_wellbeing_list()$$, '42501', 'Only Student Support and Admins can see student wellbeing records.', 'REGISTERS the RTO Manager does not see wellbeing');
+select is(public.compliance_register_summary() -> 'wellbeing', 'null'::jsonb, 'REGISTERS the wellbeing card is not counted for the RTO Manager');
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000003');
+select ok((select count(*) from public.governance_items where id = pg_temp.s('rk')::uuid) = 1, 'REGISTERS the CEO reads the registers');
+select throws_ok($$select public.compliance_gov_save('{"kind": "risk", "title": "ZZ CEO risk"}')$$, '42501', 'Only an Admin or RTO Manager can change the registers.', 'REGISTERS the CEO cannot change a register');
+select throws_ok($$select public.compliance_wellbeing_list()$$, '42501', null, 'REGISTERS the CEO does not see wellbeing');
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000005');
+select is((select count(*)::int from public.governance_items) + (select count(*)::int from public.compliance_third_parties) + (select count(*)::int from public.compliance_register_events), 0, 'REGISTERS a plain staff member sees no register');
+select throws_ok($$select public.compliance_gov_save('{"kind": "risk", "title": "ZZ Editor risk"}')$$, '42501', null, 'REGISTERS a plain staff member cannot change a register');
+select throws_ok($$select public.compliance_student_pick('Zz')$$, '42501', null, 'REGISTERS a plain staff member cannot look up students here');
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000011');
+select throws_ok($$select public.compliance_third_party_list()$$, '42501', null, 'REGISTERS an agent cannot see third parties');
+select throws_ok($$select public.compliance_case_save('{"kind": "complaint", "summary": "ZZ agent complaint"}')$$, '42501', null, 'REGISTERS an agent cannot record a complaint here');
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000099');
+select throws_ok($$select public.compliance_register_summary()$$, '42501', null, 'REGISTERS a student cannot see the registers');
+select throws_ok($$select public.compliance_wellbeing_save('{"studentId": "e8a00000-0000-0000-0000-000000000001", "occurredOn": "2026-01-01", "kind": "personal", "action": "ZZ"}')$$, '42501', null, 'REGISTERS a student cannot write a wellbeing record');
+-- student wellbeing
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000001');
+select pg_temp.put('wb', public.compliance_wellbeing_save(jsonb_build_object('studentId', 'e8a00000-0000-0000-0000-000000000002', 'occurredOn', pg_temp.s('d0'), 'kind', 'study_support', 'action', 'ZZ talked through the timetable', 'followUpOn', pg_temp.s('d0')::date + 10))::text);
+select is((select status from public.compliance_wellbeing where id = pg_temp.s('wb')::uuid), 'open', 'REGISTERS an Admin adds a wellbeing record');
+select throws_ok(format($$select public.compliance_wellbeing_save(jsonb_build_object('studentId', 'e8a00000-0000-0000-0000-000000000002', 'occurredOn', %L, 'kind', 'personal', 'action', 'ZZ later'))$$, pg_temp.s('d0')::date + 3), '22023', 'The date cannot be after today.', 'REGISTERS a wellbeing date is not in the future');
+select throws_ok(format($$select public.compliance_wellbeing_save(jsonb_build_object('studentId', 'e8a00000-0000-0000-0000-000000000001', 'occurredOn', %L, 'kind', 'critical_incident', 'action', 'ZZ linked', 'caseId', %L))$$, pg_temp.s('d0'), pg_temp.s('cs')), '22023', 'Link a critical incident of this student.', 'REGISTERS only a critical incident of the student is linked');
+select ok((select bool_and(not (i ? 'dateOfBirth') and not (i ? 'email') and i ? 'under18') from jsonb_array_elements(public.compliance_wellbeing_list()) i), 'REGISTERS the wellbeing list says under 18, never the date of birth or contact details');
+select throws_ok(format($$select public.compliance_wellbeing_close(%L, %L, '')$$, pg_temp.s('wb'), pg_temp.s('d0')), '23514', null, 'REGISTERS a wellbeing record closes with its outcome');
+select public.compliance_wellbeing_close(pg_temp.s('wb')::uuid, pg_temp.s('d0')::date, 'ZZ back on track');
+select throws_ok(format($$select public.compliance_wellbeing_save(jsonb_build_object('id', %L, 'studentId', 'e8a00000-0000-0000-0000-000000000002', 'occurredOn', %L, 'kind', 'personal', 'action', 'ZZ changed'))$$, pg_temp.s('wb'), pg_temp.s('d0')), '22023', 'A closed record is kept as it is.', 'REGISTERS a closed wellbeing record is kept as it is');
+select is(public.compliance_student_support_admin('set', 'acm-editor', true) ->> 'studentSupport', 'true', 'REGISTERS an Admin gives Student Support on Users');
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000005');
+select ok(jsonb_array_length(public.compliance_wellbeing_list()) >= 1, 'REGISTERS Student Support sees wellbeing');
+select is(public.compliance_register_summary() ->> 'wellbeingOnly', 'true', 'REGISTERS Student Support without Compliance access gets only the wellbeing card');
+select is((select count(*)::int from public.governance_items), 0, 'REGISTERS Student Support still sees no other register');
+select ok((select bool_and(not (i ? 'email') and not (i ? 'dateOfBirth')) from jsonb_array_elements(public.compliance_student_pick('Zz Acm')) i) and jsonb_array_length(public.compliance_student_pick('Zz Acm')) > 0, 'REGISTERS the student picker gives name and number only');
+select throws_ok($$select public.compliance_student_support_admin('set', 'acm-editor', false)$$, '42501', 'Only an Admin can change this.', 'REGISTERS only an Admin gives or takes Student Support');
+select ok(public.compliance_wellbeing_save(jsonb_build_object('studentId', 'e8a00000-0000-0000-0000-000000000003', 'occurredOn', pg_temp.s('d0'), 'kind', 'referral', 'action', 'ZZ referred to counselling', 'referredTo', 'ZZ service')) is not null, 'REGISTERS Student Support adds a wellbeing record');
+select pg_temp.as_postgres();
+select throws_ok(format($$delete from public.compliance_wellbeing where id = %L$$, pg_temp.s('wb')), '42501', null, 'REGISTERS a wellbeing record is never deleted');
+-- third parties
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000001');
+select pg_temp.put('tpa', public.compliance_third_party_save(jsonb_build_object('kind', 'agent', 'agencyId', 'c8a00000-0000-0000-0000-000000000001', 'services', 'ZZ recruits students', 'monitorName', 'ZZ Monitor', 'nextReviewOn', pg_temp.s('d0')::date + 100))::text);
+select is((select i->>'name' from jsonb_array_elements(public.compliance_third_party_list()) i where i->>'id' = pg_temp.s('tpa')), 'ZZ ACM Agency A', 'REGISTERS an agent is its agency record (the name is read, not copied)');
+select is((select name from public.compliance_third_parties where id = pg_temp.s('tpa')::uuid), null, 'REGISTERS no second copy of the agent''s name');
+select throws_ok($$select public.compliance_third_party_save('{"kind": "agent", "services": "ZZ x", "monitorName": "ZZ M", "nextReviewOn": "2099-01-01"}')$$, '22023', 'Choose the agent from the agency records.', 'REGISTERS an agent needs its agency record');
+select throws_ok(format($$select public.compliance_third_party_save(jsonb_build_object('kind', 'agent', 'agencyId', 'c8a00000-0000-0000-0000-000000000001', 'services', 'ZZ again', 'monitorName', 'ZZ M', 'nextReviewOn', %L))$$, pg_temp.s('d0')::date + 5), '23505', null, 'REGISTERS an agency is listed once while active');
+select throws_ok($$select public.compliance_third_party_save('{"kind": "marketing", "name": "ZZ Ads", "abn": "123", "services": "ZZ ads", "monitorName": "ZZ M", "nextReviewOn": "2099-01-01"}')$$, '23514', null, 'REGISTERS an ABN is 11 digits');
+select throws_ok($$select public.compliance_third_party_save('{"kind": "marketing", "name": "ZZ Ads", "services": "ZZ ads", "monitorName": "ZZ M", "lastReviewOn": "2026-06-01", "nextReviewOn": "2026-05-01"}')$$, '22023', 'The next review is on or after the last review.', 'REGISTERS the next review is on or after the last');
+select pg_temp.put('tp', public.compliance_third_party_save(jsonb_build_object('kind', 'delivery_partner', 'name', 'ZZ Partner College', 'abn', '51 824 753 556', 'services', 'ZZ delivers the practical units', 'monitorName', 'ZZ Monitor', 'lastReviewOn', pg_temp.s('d0')::date - 400, 'nextReviewOn', pg_temp.s('d0')::date - 1))::text);
+select is((select abn from public.compliance_third_parties where id = pg_temp.s('tp')::uuid), '51824753556', 'REGISTERS an ABN typed with spaces is kept as digits');
+select ok((public.compliance_register_summary() #>> '{thirdParties,overdue}')::int >= 1, 'REGISTERS a third party past its review is overdue on the card');
+select ok(exists (select 1 from jsonb_array_elements(public.compliance_calendar(pg_temp.s('d0')::date - 10, pg_temp.s('d0')::date + 10) -> 'items') i where i->>'key' like 'third-party-review:' || pg_temp.s('tp') || ':%' and i->>'state' = 'overdue'), 'REGISTERS a third-party review is on the calendar');
+select throws_ok(format($$select public.compliance_third_party_file(%L, %L, 'a.pdf')$$, pg_temp.s('tp'), pg_temp.s('tp') || '/a.pdf'), '22023', 'Upload the agreement first.', 'REGISTERS an agreement is attached only once uploaded');
+select throws_ok(format($$select public.compliance_third_party_end(%L, %L, '')$$, pg_temp.s('tp'), pg_temp.s('d0')), '22023', 'Write why the arrangement ended.', 'REGISTERS ending an arrangement says why');
+select public.compliance_third_party_end(pg_temp.s('tp')::uuid, pg_temp.s('d0')::date, 'ZZ contract finished');
+select throws_ok(format($$select public.compliance_third_party_save(jsonb_build_object('id', %L, 'kind', 'delivery_partner', 'name', 'ZZ Partner', 'services', 'ZZ x', 'monitorName', 'ZZ M', 'nextReviewOn', '2099-01-01'))$$, pg_temp.s('tp')), '22023', 'An ended arrangement is kept as it is.', 'REGISTERS an ended arrangement is kept as it is');
+select is((select string_agg(action, ',' order by action) from public.compliance_register_events where record_id = pg_temp.s('tp')::uuid), 'Added,Closed', 'REGISTERS a third party''s history');
+select pg_temp.as_postgres();
+select throws_ok(format($$delete from public.compliance_third_parties where id = %L$$, pg_temp.s('tp')), '42501', null, 'REGISTERS a third party is never deleted');
 -- Switch view: an admin viewing as the RTO Manager cannot change anything
 select pg_temp.as_postgres();
 insert into public.admin_view_events(admin_auth_user, admin_name, kind, target_auth_user, target_name, target_type)
@@ -1798,6 +1916,9 @@ select ok(jsonb_array_length(public.compliance_calendar(current_date - 30, curre
 select is(public.compliance_access() ->> 'admin', 'false', 'CALENDAR Switch view cannot change the email settings');
 select throws_ok($$select public.compliance_pack_request(jsonb_build_object('from', current_date - 10, 'to', current_date - 1, 'areas', '["qa1"]'::jsonb))$$, '42501', 'Switch view is read-only here.', 'PACK Switch view cannot build a pack');
 select ok((select count(*) from public.compliance_packs) >= 2, 'PACK Switch view reads the packs');
+select throws_ok($$select public.compliance_gov_save('{"kind": "risk", "title": "ZZ Switch risk"}')$$, '42501', 'Switch view is read-only here.', 'REGISTERS Switch view cannot change a register');
+select throws_ok($$select public.compliance_third_party_end('ca100000-0000-4000-8000-000000000001', current_date, 'ZZ reason')$$, '42501', 'Switch view is read-only here.', 'REGISTERS Switch view cannot end a third party');
+select ok((public.compliance_register_summary() -> 'risks') is not null, 'REGISTERS Switch view reads the register cards');
 select pg_temp.as_postgres();
 select * from finish();
 rollback;

@@ -87,10 +87,23 @@ begin
       case g.kind when 'risk' then g.review_due_on else g.due_on end,
       case g.kind when 'risk' then 'Review risk: ' else 'Improvement due: ' end || g.title,
       case g.kind when 'risk' then 'risk_review' else 'improvement' end, 'qa4', null::uuid, g.owner_name, false,
-      '/admin/lms/compliance-registers?from=compliance&item=' || g.id, null::text
+      '/admin/compliance?tab=registers&reg=' || case g.kind when 'risk' then 'risks&open=risk:' else 'improvements&open=improvement:' end || g.id, null::text
     from public.governance_items g
     where g.status = 'open' and g.kind in ('risk', 'improvement') and public.tenant_scope(g.tenant_id)
       and case g.kind when 'risk' then g.review_due_on else g.due_on end is not null
+    union all
+    -- COMPLIANCE-MODULE section 5: the "did it work?" check, 30 days after an improvement is closed (owner = who closed it).
+    select 'improvement-check:' || g.id || ':' || g.check_due_on, g.check_due_on, 'Did it work? ' || g.title, 'improvement_check', 'qa4', g.closed_by, g.owner_name,
+      g.check_answer is not null, '/admin/compliance?tab=registers&reg=improvements&open=improvement:' || g.id, 'Answer Yes or No in the improvement'
+    from public.governance_items g
+    where g.kind = 'improvement' and g.status = 'closed' and g.check_due_on is not null and public.tenant_scope(g.tenant_id)
+    union all
+    -- COMPLIANCE-MODULE section 5: third-party reviews (active arrangements).
+    select 'third-party-review:' || t.id || ':' || t.next_review_on, t.next_review_on, 'Review third party: ' || coalesce(a.name, t.name), 'third_party_review', 'qa4',
+      null::uuid, t.monitor_name, false, '/admin/compliance?tab=registers&reg=third-parties&open=party:' || t.id,
+      case when t.last_review_on is null then 'Not reviewed yet' else 'Last reviewed ' || to_char(t.last_review_on, 'FMDD Mon YYYY') end
+    from public.compliance_third_parties t left join public.agencies a on a.id = t.agency_id
+    where t.status = 'active' and public.tenant_scope(t.tenant_id)
     union all
     -- Open complaints, appeals and CRICOS / PRISMS cases with a decide-by date.
     select 'case:' || c.id || ':' || c.due_on, c.due_on,
@@ -98,7 +111,8 @@ begin
         when 'intervention' then 'Intervention strategy' when 'provider_notice' then 'Provider notice' when 'data_breach' then 'Assess data breach'
         when 'privacy_request' then 'Answer privacy request' else 'Critical incident' end) || ': ' || left(c.summary, 80),
       'case', case when c.kind in ('complaint', 'appeal') then 'qa2' when c.kind in ('data_breach', 'privacy_request') then 'req' else 'cricos' end,
-      c.created_by, null::text, false, '/admin/lms/compliance-registers?from=compliance&case=' || c.id, null::text
+      c.created_by, null::text, false,
+      case when c.kind in ('complaint', 'appeal') then '/admin/compliance?tab=registers&reg=complaints&open=case:' || c.id else '/admin/lms/compliance-registers?from=compliance&case=' || c.id end, null::text
     from public.compliance_cases c where c.status = 'open' and c.due_on is not null and public.tenant_scope(c.tenant_id)
     union all
     -- Course validation: every course on scope at least once every 5 years.
@@ -139,7 +153,7 @@ begin
                     and coalesce(pc.declared_on, date '1900-01-01') < make_date(y, 1, 1)
                     and not exists (select 1 from public.governance_items g where g.kind = 'conflict_of_interest' and public.tenant_scope(g.tenant_id)
                                     and lower(btrim(g.person_name)) = lower(btrim(pc.full_name)) and g.raised_on >= make_date(y, 1, 1))) as done,
-        '/admin/lms/compliance-registers?from=compliance&kind=conflict_of_interest' as link, 'One declaration a year from each person in control' as detail
+        '/admin/compliance?tab=registers&reg=conflicts' as link, 'One declaration a year from each person in control' as detail
       union all
       select 'nat:' || (y - 1), make_date(y, 2, 28), 'Submit AVETMISS (NAT files) for ' || (y - 1), 'nat', 'req', 'RTO Manager',
         exists (select 1 from public.annual_report_inputs a where a.report = 'avetmiss' and a.report_year = y - 1 and a.lodged_on is not null and public.tenant_scope(a.tenant_id)),
@@ -308,8 +322,21 @@ begin
         end if;
       end loop;
     end if;
+    -- COMPLIANCE-MODULE section 5: on its day, the "did it work?" check is emailed to whoever closed the improvement (one email per check).
+    if not v_first and v_on then
+      for it in select jsonb_build_object('key', b.key, 'title', b.title, 'date', b.on_date, 'state', b.state, 'link', b.link, 'ownerUser', b.owner_user, 'owner', b.owner_name)
+                  from skyline_private.compliance_calendar_build(v_today, v_today, v_today) b where b.source = 'improvement_check' and b.on_date = v_today and b.state <> 'done' loop
+        select lower(btrim(u.email)) into v_owner from public.cms_users u where u.auth_user_id = nullif(it->>'ownerUser', '')::uuid and u.status = 'Active' and u.email like '%@%';
+        if v_owner is not null then
+          v_mail := skyline_private.compliance_calendar_mail(v_owner, 'ops_compliance_owner', it->>'title', jsonb_build_array(it),
+            'An improvement you closed 30 days ago needs its check: did it work?');
+          insert into public.compliance_calendar_emails(run_id, kind, recipient, item_count, items, delivery_id) values (v_run, 'owner', v_owner, 1, jsonb_build_array(it), v_mail);
+          v_mails := v_mails + 1;
+        end if;
+      end loop;
+    end if;
     update public.compliance_calendar_runs set newly_overdue = v_n, emails = v_mails,
-      result = case when v_first then 'First run: what was already overdue was noted, no email' when not v_on then 'Email off' when v_n = 0 then 'Nothing new, no email'
+      result = case when v_first then 'First run: what was already overdue was noted, no email' when not v_on then 'Email off' when v_n = 0 and v_mails = 0 then 'Nothing new, no email'
                     when cardinality(v_to) = 0 and v_mails = 0 then 'No address set' else v_mails || ' email(s) queued' end
      where id = v_run;
     v_res := v_res || jsonb_build_object('daily', jsonb_build_object('new', v_n, 'emails', v_mails, 'first', v_first));

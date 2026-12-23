@@ -15667,5 +15667,17 @@
       "a29527a85b4c53f649e4c261b72765a8d90c99450ad0373243b28c3f26723b64",
       "aafc197f064bfc108b1f03975567bdd54a91ba5ff856c116eb03d4fc56d6e6a8"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "compliance-module-registers",
+    "reason": "COMPLIANCE-MODULE section 5: register links, calendar sources and display of the Registers tab; the rules are in fixedRules.ts (COMPLIANCE-MODULE).",
+    "fingerprints": [
+      "02bcea22f370964b61282bf54d22297f9f9d59cd1285b13c2fa5d66e9df034c1",
+      "5b157fbb2a70cbca00c083e2a7fe48bc5ccb61d8888180126fbbdef8fff5fd92",
+      "73ae15768bc156261d0ca022d920064848a1526a2285d42d13888f99a79062ca",
+      "a4462f8ea818a6d66c098eeb001c42e2656c420feda7883e9a8a83034201ecc7",
+      "e49b4ee99a63fab775ad7f74b62dc21332684a227983f71251b544e5ae7e3a77"
+    ]
   }
 ]

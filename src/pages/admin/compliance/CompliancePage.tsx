@@ -14,6 +14,7 @@ import { useDataChanged } from "@/lib/liveData";
 import PoliciesTab, { type Access } from "./PoliciesTab";
 import CalendarTab from "./CalendarTab";
 import PackTab from "./PackTab";
+import RegistersTab from "./RegistersTab";
 import { loadComplianceItems } from "@/lib/complianceLoad";
 import { STATE_ORDER, type CheckState } from "@/lib/complianceCheck";
 import { AREAS, STATE_TEXT, byArea, fixAddress, scoreOf, stateChanges, withArea, type AreaItem } from "@/lib/complianceAreas";
@@ -24,7 +25,7 @@ type Day = { day: string; ok_count: number; total: number; states: Record<string
 // rule-policy: technical compliance-module 2026-12-23 owner (COMPLIANCE-MODULE): the module's tabs and the step that brings each; no configurable value.
 const TABS: { id: string; label: string; step?: number }[] = [
   { id: "overview", label: "Overview" }, { id: "pack", label: "Self-assurance pack" }, { id: "policies", label: "Policies" },
-  { id: "calendar", label: "Calendar" }, { id: "registers", label: "Registers", step: 5 }, { id: "validation", label: "Validation plan", step: 6 },
+  { id: "calendar", label: "Calendar" }, { id: "registers", label: "Registers" }, { id: "validation", label: "Validation plan", step: 6 },
   { id: "auditor", label: "Auditor access", step: 7 }, { id: "more", label: "More", step: 8 },
 ];
 const fmt = (d: string) => new Date(d.length === 10 ? `${d}T00:00:00` : d).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric", timeZone: "Australia/Melbourne" });
@@ -39,7 +40,10 @@ export default function CompliancePage() {
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
   const location = useLocation();
-  const tab = TABS.some((t) => t.id === params.get("tab") && !t.step) ? (params.get("tab") as string) : "overview";
+  const [access, setAccess] = useState<(Access & { studentSupport?: boolean }) | null>(null);
+  // Student Support without Compliance access sees only Registers › Student wellbeing.
+  const supportOnly = Boolean(access && !access.read && access.studentSupport);
+  const tab = supportOnly ? "registers" : TABS.some((t) => t.id === params.get("tab") && !t.step) ? (params.get("tab") as string) : "overview";
   const open = params.get("open");
   const [items, setItems] = useState<AreaItem[] | null>(null);
   const [days, setDays] = useState<Day[]>([]);
@@ -47,7 +51,6 @@ export default function CompliancePage() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const saved = useRef("");
-  const [access, setAccess] = useState<Access | null>(null);
   useEffect(() => { void supabase.rpc("compliance_access").then(({ data }) => setAccess((data as Access | null) ?? { read: false, edit: false, approve: false, ceo: false, switchView: false })); }, []);
 
   const load = useCallback(async () => {
@@ -88,7 +91,7 @@ export default function CompliancePage() {
   const areas = byArea(items ?? []);
 
   // rule-policy: security compliance-module 2026-12-23 owner (COMPLIANCE-MODULE): only Admins, RTO Managers and the CEO open Compliance; no configurable value.
-  if (access && !access.read) return <div className="mx-auto max-w-xl p-6" data-testid="compliance-no-access"><h1 className="font-heading text-2xl font-bold text-foreground-950">Compliance</h1><p className="mt-2 text-sm text-foreground-700">Compliance is open to Admins, RTO Managers and the CEO. Ask an Admin if you need it.</p></div>;
+  if (access && !access.read && !access.studentSupport) return <div className="mx-auto max-w-xl p-6" data-testid="compliance-no-access"><h1 className="font-heading text-2xl font-bold text-foreground-950">Compliance</h1><p className="mt-2 text-sm text-foreground-700">Compliance is open to Admins, RTO Managers and the CEO. Ask an Admin if you need it.</p></div>;
   return (
     <div className="mx-auto min-w-0 max-w-[1300px] space-y-5 pb-12" data-testid="compliance-module">
       <header className="flex flex-wrap items-end justify-between gap-3">
@@ -108,17 +111,17 @@ export default function CompliancePage() {
       </header>
 
       <div role="tablist" aria-label="Compliance" className="flex flex-wrap gap-x-5 border-b border-background-200" data-testid="compliance-tabs">
-        {TABS.map((t) => t.step
+        {TABS.filter((t) => !supportOnly || t.id === "registers").map((t) => t.step
           // rule-policy: technical compliance-module 2026-12-23 owner (COMPLIANCE-MODULE): screen display rule; no configurable value.
           ? <button key={t.id} type="button" role="tab" aria-selected="false" aria-disabled="true" disabled title={`Arrives in step ${t.step}`} className="cursor-not-allowed border-b-2 border-transparent py-3 text-sm text-foreground-400">{t.label} <span className="text-xs">· step {t.step}</span></button>
           : <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)} data-testid={`compliance-tab-${t.id}`}
               className={`border-b-2 py-3 text-sm ${tab === t.id ? "border-primary-600 font-semibold text-primary-700" : "border-transparent text-foreground-700 hover:text-foreground-950"}`}>{t.label}</button>)}
       </div>
 
-      {error ? <div role="alert" className="flex flex-wrap items-center gap-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}
+      {error && !supportOnly ? <div role="alert" className="flex flex-wrap items-center gap-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}
         <button type="button" onClick={() => void load()} className="rounded-md border border-red-300 bg-white px-3 py-1 font-semibold">Try again</button></div> : null}
 
-      {tab === "policies" ? (access ? <PoliciesTab access={access} open={open} onOpen={setOpen} onClose={close} /> : <LoadingState variant="panel" label="Loading policies" />) : tab === "calendar" ? (access ? <CalendarTab access={access} open={open} onOpen={setOpen} onClose={close} /> : <LoadingState variant="panel" label="Loading the calendar" />) : tab === "pack" ? (access ? <PackTab access={access} open={open} onOpen={setOpen} onClose={close} /> : <LoadingState variant="panel" label="Loading the packs" />) : !items ? <LoadingState variant="panel" label="Checking compliance" /> : <>
+      {tab === "policies" ? (access ? <PoliciesTab access={access} open={open} onOpen={setOpen} onClose={close} /> : <LoadingState variant="panel" label="Loading policies" />) : tab === "calendar" ? (access ? <CalendarTab access={access} open={open} onOpen={setOpen} onClose={close} /> : <LoadingState variant="panel" label="Loading the calendar" />) : tab === "registers" ? (access ? <RegistersTab access={access} open={open} onOpen={setOpen} onClose={close} /> : <LoadingState variant="panel" label="Loading the registers" />) : tab === "pack" ? (access ? <PackTab access={access} open={open} onOpen={setOpen} onClose={close} /> : <LoadingState variant="panel" label="Loading the packs" />) : !items ? <LoadingState variant="panel" label="Checking compliance" /> : <>
         {/* // rule-policy: technical compliance-module 2026-12-23 owner (COMPLIANCE-MODULE): screen display rule; no configurable value. */}
         <section className="grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-3" data-testid="compliance-tiles">
           <button type="button" onClick={() => setOpen("list:all")} className="rounded-xl border border-background-200 bg-white p-4 text-left hover:border-primary-300" data-testid="tile-overall">
@@ -199,7 +202,8 @@ export default function CompliancePage() {
       </>}
 
       {tab === "overview" && open && items ? <OpenDrawer open={open} items={sorted} days={days} reviews={reviews} access={access} onOpen={setOpen} onClose={close} onSaved={load}
-        onFix={(go) => navigate(fixAddress(go))} /> : null}
+        onFix={(go) => navigate(fixAddress(go))}
+        onImprove={(id: string) => setParams((p) => { const n = new URLSearchParams(p); n.set("tab", "registers"); n.set("reg", "improvements"); n.set("open", `improvement:from:check:${id}`); return n; }, { state: { complianceDrawer: true } })} /> : null}
     </div>
   );
 }
@@ -223,14 +227,14 @@ function ScoreHistory({ days }: { days: Day[] }) {
   );
 }
 
-function OpenDrawer({ open, items, days, reviews, access, onOpen, onClose, onSaved, onFix }: {
-  open: string; items: AreaItem[]; days: Day[]; reviews: Review[]; access: Access | null; onOpen: (v: string) => void; onClose: () => void; onSaved: () => unknown; onFix: (go: string) => void;
+function OpenDrawer({ open, items, days, reviews, access, onOpen, onClose, onSaved, onFix, onImprove }: {
+  open: string; items: AreaItem[]; days: Day[]; reviews: Review[]; access: Access | null; onOpen: (v: string) => void; onClose: () => void; onSaved: () => unknown; onFix: (go: string) => void; onImprove: (id: string) => void;
 }) {
   const [kind, value] = open.split(":");
   if (kind === "check") {
     const item = items.find((i) => i.id === value);
     if (!item) return <Drawer title="Check" onClose={onClose} width="narrow" testId="check-drawer"><p className="text-sm text-foreground-700">This check is no longer listed.</p></Drawer>;
-    return <CheckDrawer item={item} access={access} days={days} reviews={reviews.filter((r) => r.check_id === item.id)} onClose={onClose} onSaved={onSaved} onFix={onFix} />;
+    return <CheckDrawer item={item} access={access} days={days} reviews={reviews.filter((r) => r.check_id === item.id)} onClose={onClose} onSaved={onSaved} onFix={onFix} onImprove={onImprove} />;
   }
   const area = AREAS.find((a) => a.id === value);
   const list = kind === "area" ? items.filter((i) => i.qa === value) : value === "fix" ? items.filter((i) => i.state === "fix") : value === "watch" ? items.filter((i) => i.state === "watch") : items;
@@ -253,8 +257,8 @@ function OpenDrawer({ open, items, days, reviews, access, onOpen, onClose, onSav
   );
 }
 
-function CheckDrawer({ item, access, days, reviews, onClose, onSaved, onFix }: {
-  item: AreaItem; access: Access | null; days: Day[]; reviews: Review[]; onClose: () => void; onSaved: () => unknown; onFix: (go: string) => void;
+function CheckDrawer({ item, access, days, reviews, onClose, onSaved, onFix, onImprove }: {
+  item: AreaItem; access: Access | null; days: Day[]; reviews: Review[]; onClose: () => void; onSaved: () => unknown; onFix: (go: string) => void; onImprove: (id: string) => void;
 }) {
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
@@ -286,6 +290,11 @@ function CheckDrawer({ item, access, days, reviews, onClose, onSaved, onFix }: {
           <p className="text-foreground-700">{item.state === "ok" ? "Nothing now. Skyline checks this again every time Compliance opens." : `${item.owner} fixes it on ${item.goLabel}; the check updates here as soon as it is saved.`}</p>
           <button type="button" onClick={() => onFix(item.go)} data-testid="check-fix" className="mt-2 min-h-[44px] rounded-lg bg-primary-600 px-4 font-semibold text-white hover:bg-primary-700">Open {item.goLabel}</button>
           <p className="mt-1 text-xs text-foreground-500">Opens over this screen; close it to come back here.</p>
+          {item.state === "fix" ? <>
+            <button type="button" onClick={() => onImprove(item.id)} disabled={readOnly} title={readOnly ? (access?.switchView ? "Switch view is read-only." : "Only an Admin or RTO Manager adds an improvement.") : undefined} data-testid="check-add-improvement"
+              className="mt-2 min-h-[44px] rounded-lg border border-background-300 bg-white px-4 font-semibold text-foreground-900 disabled:cursor-not-allowed disabled:text-foreground-400">Add improvement</button>
+            <p className="mt-1 text-xs text-foreground-500">{readOnly ? (access?.switchView ? "Switch view is read-only." : "Only an Admin or RTO Manager adds an improvement.") : "Opens the improvement form filled in from this check; nothing is added until you save."}</p>
+          </> : null}
         </section>
         <section>
           <h3 className="font-semibold text-foreground-950">Mark reviewed</h3>

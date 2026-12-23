@@ -4,7 +4,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- Policy-only test: native Storage's API sets this transaction-local context.
 -- RLS remains enabled; real byte/API deletion is covered by native-auth-storage.
 set local storage.allow_delete_query = 'true';
-select plan(411);
+select plan(419);
 -- UPLOAD-PATHS fixture: an Admin and a unit, for the unit-content bucket (files go only through unit-content-upload).
 insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values
  ('35000000-0000-0000-0000-000000000009', 'storage.admin@example.test', now(), '{}', 'authenticated', 'authenticated');
@@ -1088,6 +1088,30 @@ set local request.jwt.claim.sub = '35000000-0000-0000-0000-0000000000c1';
 select is((select count(*)::int from storage.objects where bucket_id = 'compliance-packs'), 0, 'PACK: an agent opens no pack file');
 reset role; set local role anon;
 select throws_ok($$ select count(*) from storage.objects where bucket_id = 'compliance-packs' $$, '42501', null, 'PACK: the public opens no pack file');
+reset role;
+-- COMPLIANCE-MODULE section 5: third-party agreement files (bucket compliance-third-parties, the party's own folder, Admin / RTO Manager add)
+reset role; select set_config('request.jwt.claims', '', true);
+create temp table zz_tp on commit drop as select gen_random_uuid() as id;
+grant select on zz_tp to authenticated, anon;
+insert into public.compliance_third_parties(id, kind, name, services, monitor_name, next_review_on) select id, 'delivery_partner', 'ZZ Storage Partner', 'ZZ delivers', 'ZZ Monitor', current_date + 30 from zz_tp;
+insert into storage.objects(bucket_id, name, metadata) select 'compliance-third-parties', id || '/a.pdf', '{"mimetype":"application/pdf","size":900}' from zz_tp;
+set local role authenticated;
+set local request.jwt.claim.sub = '35000000-0000-0000-0000-000000000009';
+select is((select count(*)::int from storage.objects where bucket_id = 'compliance-third-parties' and name like (select id::text from zz_tp) || '/%'), 1, 'THIRD-PARTIES: an admin opens an agreement file');
+select lives_ok($$ insert into storage.objects(bucket_id, name, owner) select 'compliance-third-parties', id || '/b.pdf', auth.uid() from zz_tp $$, 'THIRD-PARTIES: an admin adds an agreement in the party''s folder');
+select throws_ok($$ insert into storage.objects(bucket_id, name) values ('compliance-third-parties', gen_random_uuid() || '/c.pdf') $$, '42501', null, 'THIRD-PARTIES: no file outside a third party''s folder');
+reset role; set local role authenticated;
+set local request.jwt.claim.sub = '35000000-0000-0000-0000-0000000000d1';
+select is((select count(*)::int from storage.objects where bucket_id = 'compliance-third-parties'), 0, 'THIRD-PARTIES: a student opens no agreement file');
+select throws_ok($$ insert into storage.objects(bucket_id, name) select 'compliance-third-parties', id || '/d.pdf' from zz_tp $$, '42501', null, 'THIRD-PARTIES: a student adds no agreement file');
+reset role; set local role authenticated;
+set local request.jwt.claim.sub = '35000000-0000-0000-0000-0000000000d2';
+select is((select count(*)::int from storage.objects where bucket_id = 'compliance-third-parties'), 0, 'THIRD-PARTIES: other staff open no agreement file');
+reset role; set local role authenticated;
+set local request.jwt.claim.sub = '35000000-0000-0000-0000-0000000000c1';
+select is((select count(*)::int from storage.objects where bucket_id = 'compliance-third-parties'), 0, 'THIRD-PARTIES: an agent opens no agreement file');
+reset role; set local role anon;
+select throws_ok($$ select count(*) from storage.objects where bucket_id = 'compliance-third-parties' $$, '42501', null, 'THIRD-PARTIES: the public opens no agreement file');
 reset role;
 -- Switch view
 reset role;

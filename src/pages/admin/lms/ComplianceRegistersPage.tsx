@@ -5,13 +5,12 @@
  * records, lists and decides them. Overdue open cases show on Reports › Compliance check.
  */
 import { useCallback, useEffect, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { supabase } from "@/pages/admin/lib/supabase";
 import Drawer from "@/components/ui/Drawer";
 import DatePicker from "@/components/ui/DatePicker";
 import { melDay } from "@/lib/annualReports";
 import AssessmentValidationsCard from "./AssessmentValidationsCard";
-import GovernanceRegistersCard from "./GovernanceRegistersCard";
 
 type Kind = "complaint" | "appeal" | "transfer_release" | "intervention" | "provider_notice" | "data_breach" | "privacy_request" | "critical_incident";
 interface Case {
@@ -34,6 +33,8 @@ const KINDS: { id: Kind; label: string; one: string; outcomes: [string, string][
   { id: "data_breach", label: "Data breaches", one: "suspected data breach", outcomes: [["breach_notified", "Notifiable: OAIC and the people affected told"], ["breach_not_eligible", "Assessed: not notifiable"]] },
   { id: "privacy_request", label: "Privacy requests", one: "privacy request", outcomes: [["request_met", "Access given or details corrected"], ["request_refused", "Refused, with written reasons"], ["withdrawn", "Withdrawn"]] },
 ];
+// COMPLIANCE-MODULE section 5: complaints and appeals are kept in Compliance › Registers; this page keeps the other matters.
+const SHOWN = KINDS.filter((k) => k.id !== "complaint" && k.id !== "appeal");
 // rule-policy: regulatory privacy-registers 2026-12-22 owner (PRIVACY-REGISTERS): the matters under the Privacy Act (30 calendar days, no National Code appeal); source https://www.oaic.gov.au/privacy/notifiable-data-breaches; no configurable value.
 const PRIVACY_KINDS: Kind[] = ["data_breach", "privacy_request"];
 const name = (s?: Student) => s ? `${s.first_name ?? ""} ${s.last_name ?? ""}`.trim() + (s.student_number ? ` (${s.student_number})` : "") : "—";
@@ -41,7 +42,8 @@ const box = "w-full rounded-lg border border-background-300 px-3 py-2 text-sm";
 
 export default function ComplianceRegistersPage() {
   const today = melDay(new Date().toISOString());
-  const [kind, setKind] = useState<Kind>("complaint");
+  const navigate = useNavigate();
+  const [kind, setKind] = useState<Kind>("transfer_release");
   const [cases, setCases] = useState<Case[]>([]);
   const [students, setStudents] = useState<Record<string, Student>>({});
   const [error, setError] = useState("");
@@ -52,9 +54,11 @@ export default function ComplianceRegistersPage() {
   useEffect(() => {
     const c = focus ? cases.find((x) => x.id === focus) : undefined;
     if (!c) return;
+    // COMPLIANCE-MODULE section 5: complaints and appeals moved to Compliance › Registers; an old link opens the case there.
+    if (c.kind === "complaint" || c.kind === "appeal") { navigate(`/admin/compliance?tab=registers&reg=complaints&open=case:${c.id}`, { replace: true }); return; }
     setKind(c.kind);
     requestAnimationFrame(() => document.querySelector(`[data-case-id="${focus}"]`)?.scrollIntoView({ block: "center" }));
-  }, [focus, cases]);
+  }, [focus, cases, navigate]);
 
   const load = useCallback(async () => {
     // rule-policy: technical compliance-registers 2026-12-22 owner (COMPLIANCE-REGISTERS): display / design data; no configurable value.
@@ -71,7 +75,7 @@ export default function ComplianceRegistersPage() {
   }, []);
   useEffect(() => { void load(); }, [load]);
 
-  const spec = KINDS.find((k) => k.id === kind)!;
+  const spec = SHOWN.find((k) => k.id === kind) ?? SHOWN[0];
   const list = cases.filter((c) => c.kind === kind);
   // rule-policy: technical compliance-registers 2026-12-22 owner (COMPLIANCE-REGISTERS): an open case past its due date is overdue; no configurable value.
   const overdue = (c: Case) => c.status === "open" && !!c.due_on && c.due_on < today;
@@ -87,7 +91,7 @@ export default function ComplianceRegistersPage() {
     {error ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p> : null}
     <nav className="flex flex-wrap gap-2">
       {/* // rule-policy: technical compliance-registers 2026-12-22 owner (COMPLIANCE-REGISTERS): display / design data; no configurable value. */}
-      {KINDS.map((k) => { const n = cases.filter((c) => c.kind === k.id && overdue(c)).length; const open = cases.filter((c) => c.kind === k.id && c.status === "open").length; return <button key={k.id} type="button" data-testid={`case-tab-${k.id}`} onClick={() => setKind(k.id)}
+      {SHOWN.map((k) => { const n = cases.filter((c) => c.kind === k.id && overdue(c)).length; const open = cases.filter((c) => c.kind === k.id && c.status === "open").length; return <button key={k.id} type="button" data-testid={`case-tab-${k.id}`} onClick={() => setKind(k.id)}
         className={`rounded-full px-3 py-1 text-sm font-semibold ${kind === k.id ? "bg-primary-600 text-white" : "border border-background-300 bg-white text-foreground-800 hover:bg-background-100"}`}>
         {k.label} {open ? <span className="ml-1 text-xs opacity-80">{open} open</span> : null}{n ? <span className="ml-1 rounded-full bg-red-600 px-1.5 text-xs text-white">{n} overdue</span> : null}</button>; })}
     </nav>
@@ -109,8 +113,9 @@ export default function ComplianceRegistersPage() {
     </ul> : <p className="rounded-xl border border-dashed border-background-300 bg-white px-4 py-6 text-center text-sm text-foreground-500">No {spec.label.toLowerCase()} recorded.</p>}
     {adding ? <AddCase kind={kind} spec={spec} today={today} onClose={() => setAdding(false)} onSaved={() => { setAdding(false); void load(); }} /> : null}
     {deciding ? <Decide c={deciding} spec={spec} today={today} onClose={() => setDeciding(null)} onSaved={() => { setDeciding(null); void load(); }} /> : null}
+    <p className="rounded-xl border border-background-200 bg-white px-4 py-3 text-sm text-foreground-700" data-testid="moved-to-compliance">Complaints and appeals, risks, improvements and conflicts of interest are now in{" "}
+      <button type="button" className="font-semibold text-primary-700 underline" onClick={() => navigate("/admin/compliance?tab=registers")}>Compliance › Registers</button>.</p>
     <AssessmentValidationsCard />
-    <GovernanceRegistersCard />
   </div>;
 }
 

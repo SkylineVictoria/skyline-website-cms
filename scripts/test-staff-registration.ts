@@ -5867,12 +5867,12 @@ test("COMPLIANCE-CHECK + ANNUAL-REPORTING-SYSTEM-CHECK: every obligation checked
   const cc = await import("../src/lib/complianceCheck.ts");
   const base = { today: "2026-12-22", year: 2026, provider: { legalName: "X", abn: "1", rto: "45989", cricos: "04114B" }, cricosCoursesMissing: [], peopleInControl: { active: 1, declaredThisYear: 1 },
     agenciesExpired: 0, commissionBanVerified: true, prismsOverdue: 0, certificatesOverdue: 0, under18Coe: 0, avetmissProblems: 0, deleteSwitchOn: false,
-    casesOverdue: { complaint: 0, appeal: 0, transfer_release: 0, intervention: 0, provider_notice: 0, data_breach: 0, privacy_request: 0, critical_incident: 0 }, qiSurveys: 1, ownPrivacyPolicy: true, policiesMissing: 0, contactMissing: 0, oshcShort: 0, emergencyMissing: 0, contactOfficer: true, validationOverdue: 0, trainersNotCurrent: 0, governance: { risksOpen: 4, risksOverdue: 0, declarationsMissing: 0, improvementsThisYear: 2, improvementsOverdue: 0 } };
+    casesOverdue: { complaint: 0, appeal: 0, transfer_release: 0, intervention: 0, provider_notice: 0, data_breach: 0, privacy_request: 0, critical_incident: 0 }, qiSurveys: 1, ownPrivacyPolicy: true, policiesMissing: 0, contactMissing: 0, oshcShort: 0, emergencyMissing: 0, contactOfficer: true, validationOverdue: 0, trainersNotCurrent: 0, governance: { risksOpen: 4, risksOverdue: 0, declarationsMissing: 0, improvementsThisYear: 2, improvementsOverdue: 0 }, thirdPartiesOverdue: 0 };
   const ok = cc.complianceItems(base);
   assert.ok(ok.every((i) => i.go.startsWith("/admin")), "every item says where to go");
   assert.ok(ok.filter((i) => i.state !== "todo").every((i) => i.state === "ok" || ["annual", "overseas", "spam"].includes(i.id)));
-  const bad = cc.complianceItems({ ...base, provider: { ...base.provider, abn: "" }, peopleInControl: { active: 0, declaredThisYear: 0 }, prismsOverdue: 2, commissionBanVerified: false, certificatesOverdue: 1, contactMissing: 1, oshcShort: 2, emergencyMissing: 3, contactOfficer: false, validationOverdue: 2, trainersNotCurrent: 1, governance: { risksOpen: 0, risksOverdue: 0, declarationsMissing: 1, improvementsThisYear: 0, improvementsOverdue: 0 }, casesOverdue: { ...base.casesOverdue, critical_incident: 1 } });
-  for (const id of ["provider", "fit-proper", "prisms", "commission-ban", "certificates", "contact-details", "oshc", "emergency-contact", "contact-officer", "critical-incidents", "validation", "trainer-currency", "risk-register", "conflicts", "improvement"]) assert.equal(bad.find((i) => i.id === id)?.state, "fix", id);
+  const bad = cc.complianceItems({ ...base, provider: { ...base.provider, abn: "" }, peopleInControl: { active: 0, declaredThisYear: 0 }, prismsOverdue: 2, commissionBanVerified: false, certificatesOverdue: 1, contactMissing: 1, oshcShort: 2, emergencyMissing: 3, contactOfficer: false, validationOverdue: 2, trainersNotCurrent: 1, governance: { risksOpen: 0, risksOverdue: 0, declarationsMissing: 1, improvementsThisYear: 0, improvementsOverdue: 0 }, casesOverdue: { ...base.casesOverdue, critical_incident: 1 }, thirdPartiesOverdue: 2 });
+  for (const id of ["provider", "fit-proper", "prisms", "commission-ban", "certificates", "contact-details", "oshc", "emergency-contact", "contact-officer", "critical-incidents", "validation", "third-parties", "trainer-currency", "risk-register", "conflicts", "improvement"]) assert.equal(bad.find((i) => i.id === id)?.state, "fix", id);
   assert.equal(cc.validationDue("2022-03-15"), "2027-03-15"); assert.equal(cc.validationDue(null), null);
   const ar = await import("../src/lib/annualReports.ts");
   const scope = ar.buildScope([{ code: "A", cricos: "112739C", cricos_registered: true, cricos_provider_code: "04114B" }, { code: "B", cricos: "", cricos_registered: false }], "2026-12-22");
@@ -6128,6 +6128,62 @@ test("COMPLIANCE-MODULE section 4: pack form checks, states, list filter, the PD
   assert.match(tab, /createSignedUrl\(path, 300/);
   assert.doesNotMatch(tab, /window\.confirm|alert\(|[Rr]efresh|[Rr]eload/);
   assert.match(read("src/pages/admin/compliance/CompliancePage.tsx"), /\{ id: "pack", label: "Self-assurance pack" \}/, "the pack tab is open");
+});
+
+test("COMPLIANCE-MODULE section 5: registers, drawer addresses, row states, greyed reasons, prefill, wiring", async () => {
+  const rg = await load.import<typeof import("../src/lib/complianceRegisters.ts")>("../src/lib/complianceRegisters.ts");
+  assert.deepEqual(rg.REGISTERS.map((r) => r.id), ["risks", "improvements", "complaints", "conflicts", "wellbeing", "third-parties"]);
+  const id = "11111111-1111-4111-8111-111111111111";
+  assert.deepEqual(rg.parseOpen(`risk:${id}`), { reg: "risks", mode: "record", id });
+  assert.deepEqual(rg.parseOpen("party:new"), { reg: "third-parties", mode: "new" });
+  assert.deepEqual(rg.parseOpen(`improvement:from:complaint:${id}`), { reg: "improvements", mode: "new", from: { kind: "complaint", ref: id } });
+  assert.equal(rg.parseOpen("risk:from:complaint:x"), null, "only an improvement is prefilled");
+  assert.equal(rg.parseOpen("risk:not-an-id"), null);
+  assert.equal(rg.parseOpen("pack:build"), null, "another tab's drawer is not a register");
+  assert.equal(rg.regOf(`wellbeing:${id}`), "wellbeing");
+  const today = "2027-01-14";
+  assert.equal(rg.rowState(true, "2027-01-13", today, 30), "overdue");
+  assert.equal(rg.rowState(true, "2027-02-13", today, 30), "due", "30 days ahead is due soon");
+  assert.equal(rg.rowState(true, "2027-02-14", today, 30), "open");
+  assert.equal(rg.rowState(true, null, today, 30), "open");
+  assert.equal(rg.rowState(false, "2027-01-20", today, 30, true), "check", "a closed improvement waiting for its check");
+  assert.equal(rg.rowState(false, "2027-01-10", today, 30, true), "overdue", "a check past its day is overdue");
+  assert.equal(rg.rowState(false, null, today, 30), "closed");
+  assert.ok(rg.matchesState("check", "due") && rg.matchesState("overdue", "active") && !rg.matchesState("closed", "active") && rg.matchesState("closed", ""));
+  assert.ok(rg.matchesSearch("time", "ZZ timetable") && !rg.matchesSearch("zzz", "abc", null));
+  assert.equal(rg.riskLevel(5, 3).label, "High"); assert.equal(rg.riskLevel(2, 4).label, "Medium"); assert.equal(rg.riskLevel(2, 3).label, "Low");
+  assert.equal(rg.editReason({ edit: true, switchView: false }, "risks"), "");
+  assert.equal(rg.editReason({ edit: true, switchView: true }, "risks"), "Switch view is read-only.");
+  assert.equal(rg.editReason({ edit: false, switchView: false, ceo: true }, "risks"), "The CEO reads the registers; an Admin or RTO Manager changes them.");
+  assert.equal(rg.editReason({ edit: true, switchView: false, studentSupport: false }, "wellbeing"), "Only Student Support and Admins can see student wellbeing records.");
+  assert.equal(rg.editReason({ edit: false, switchView: false, studentSupport: true }, "wellbeing"), "");
+  assert.equal(rg.checkReason({ status: "open", check_due_on: null, check_answer: null }, today), "The check comes 30 days after the improvement is closed.");
+  assert.equal(rg.checkReason({ status: "closed", check_due_on: "2027-01-20", check_answer: null }, today), "The check opens on its day.");
+  assert.equal(rg.checkReason({ status: "closed", check_due_on: "2027-01-14", check_answer: null }, today), "");
+  assert.equal(rg.checkReason({ status: "closed", check_due_on: "2027-01-01", check_answer: "yes" }, today), "This check is already answered.");
+  assert.deepEqual(rg.improvementPrefill("complaint", "Complaint of 2 Jan 2027"), { title: "Improve after complaint: Complaint of 2 Jan 2027", source: "complaint" });
+  assert.equal(rg.improvementPrefill("audit", "").source, "audit");
+  assert.ok(rg.abnOk("51 824 753 556") && rg.abnOk("") && !rg.abnOk("123"));
+  assert.equal(rg.addDays("2027-01-31", 30), "2027-03-02");
+  assert.equal(rg.countsText({ open: 2, dueSoon: 1, overdue: 0 }), "2 open · 1 due soon · 0 overdue");
+  // wiring
+  const sql = read("supabase/migrations/20261223220000_compliance_registers.sql");
+  for (const fn of ["compliance_gov_save", "compliance_gov_review", "compliance_gov_close", "compliance_improvement_check", "compliance_case_save", "compliance_case_decide",
+    "compliance_wellbeing_save", "compliance_wellbeing_close", "compliance_third_party_save", "compliance_third_party_file", "compliance_third_party_end"]) {
+    const body = sql.slice(sql.indexOf(`function public.${fn}(`), sql.indexOf("end $$;", sql.indexOf(`function public.${fn}(`)));
+    assert.match(body, /compliance_(register|wellbeing)_guard\(\)/, `${fn} checks who may change it and Switch view`);
+  }
+  assert.match(sql, /split_part\(objects\.name, '\/', 1\)/, "the upload rule reads the file's own folder");
+  assert.match(sql, /'under18', s\.date_of_birth is not null/, "the list says under 18 only");
+  assert.doesNotMatch(sql.slice(sql.indexOf("function public.compliance_student_pick"), sql.indexOf("end $$;", sql.indexOf("function public.compliance_student_pick"))), /email|phone|date_of_birth|\busi\b|visa|passport/i);
+  assert.match(read("supabase/migrations/20261223200000_compliance_calendar.sql"), /'improvement-check:' \|\| g\.id/, "the check is on the calendar");
+  const tab = read("src/pages/admin/compliance/RegistersTab.tsx");
+  for (const s of ["Discard changes?", "Try again", "History", "Did it work?", "Add improvement", "From an audit finding", "no medical detail", "Only Student Support and Admins", "under 18", "never copied"]) assert.ok(tab.includes(s), s);
+  assert.doesNotMatch(tab, /window\.confirm|alert\(|[Rr]efresh|[Rr]eload/);
+  assert.match(tab, /useDataChanged\(load\)/);
+  assert.match(read("src/pages/admin/compliance/CompliancePage.tsx"), /\{ id: "registers", label: "Registers" \}/, "the registers tab is open");
+  assert.match(read("src/lib/complianceCheck.ts"), /id: "third-parties"/, "an overdue third-party review joins the compliance check");
+  assert.ok(!read("src/pages/admin/lms/ComplianceRegistersPage.tsx").includes("GovernanceRegistersCard"), "the governance registers moved, not copied");
 });
 
 test("COMPLIANCE-MODULE section 3: calendar filters, count, month grid, .ics file, addresses, due-soon days, screen wiring", async () => {

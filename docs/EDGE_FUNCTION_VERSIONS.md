@@ -3,6 +3,8 @@
 Moved out of CLAUDE.md on 2026-11-27. Newest first. This is the "recorded version" the deploy hard rule in CLAUDE.md compares with:
 before a deploy, if the live version (Supabase get_edge_function / list_edge_functions) is newer than the last one recorded here
 (or deployed by this session), STOP and tell the owner. After every deploy, add a "Checked 2026-11-28 after DOCUMENT-FINDER: document-classify 2 (optional firstName / lastName: also nameMatch yes / no / unknown; JWT on), deployed by MCP with the files of main cb512ea (the same 14 files; live was 1 = recorded); answers 401 own message with the anon key. No migration.
+Checked 2026-12-23 after CAREER-WRITER commit A (owner "finish remaining plz" 2026-12-23; CLI deploy from clean pushed main aa890f1a, after migration 20261223240000 + history row; new function, no earlier version): career-writer 1 (JWT on; no sign-in 401; action write asks OpenAI with OPENAI_API_KEY, model EF_CAREER_MODEL default gpt-4.1-mini; a signed-in call NOT RUN here, no student sign-in).
+
 Checked 2026-12-23 after LETTER-RETRY (owner "push adn finish what missed" 2026-12-23; CLI deploy, files of clean main 1eec940b, function files equal to main 60df6662): certificate-sign 2 (JWT on; adds student_letter and completion_letter; was 1 since CERT-SIGNED-PDF; no sign-in 401). axcelerate-import still 20 (not part of this release).
 
 Checked 2026-12-23 after BUSINESS-CARD commit A (owner "yes apply and push business card" 2026-12-23; deployed by MCP with the files of clean pushed main 27b7d217, after migration 20261223170000 + history row): digital-id-check 2 ({ card } answers: unknown card -> active false with SLIT's contact; { code } still answers invalid for a bad code). Others unchanged.

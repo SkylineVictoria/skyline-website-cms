@@ -151,7 +151,7 @@ function groupedModules(configured: Entry[], counts: Counts | null = null): Entr
       if (!slot) return [];
       if (slot === "@templates") {
         const hub = take("/admin/staff/templates");
-        return hub ? TEMPLATE_MODULES.map((m) => ({ ...hub, id: `templates-${m.id}`, label: m.label, icon: m.icon, route: `/admin/staff/templates?module=${m.id}` })) : [];
+        return hub ? TEMPLATE_MODULES.map((m) => ({ ...hub, configured: undefined, id: `templates-${m.id}`, label: m.label, icon: m.icon, route: `/admin/staff/templates?module=${m.id}` })) : [];
       }
       if (slot === "@website") return (websiteNode?.children ?? []).flatMap((child) => { const e = child.route && !LATER.has(child.route) ? take(child.route) : null; return e ? [e] : []; });
       if (typeof slot === "string") {
@@ -232,6 +232,8 @@ function isCurrent(entry: Entry, pathname: string, search: string): boolean {
   if (!query) return true;
   const expected = new URLSearchParams(query);
   if (path === "/admin/email-management") return expected.get("section") === (actual.get("section") || "accounts");
+  // TEMPLATES-ONE-ACTIVE (owner 2026-12-23: "one at time"): only the chosen template module is highlighted; no module = the first one.
+  if (path === "/admin/staff/templates") return expected.get("module") === (actual.get("module") || "students");
   return Array.from(expected).every(([key, value]) => actual.get(key) === value);
 }
 

@@ -6261,3 +6261,49 @@ test("STUDENT-FOUR-FOLDERS: old links land on the right folder and section; the 
   assert.deepEqual(c.filterComms(items, "all", "VISA").map((i) => i.id), ["Phoned"]);
   assert.deepEqual(c.filterComms(items, "email", "visa"), []);
 });
+
+test("CAREER-WRITER: the AI answer is checked, the student's approval merges only the ticked parts, and the resume PDF has three designs", async () => {
+  const w = await import("../supabase/functions/_shared/career-writer.ts");
+  const ctx = { courses: [{ code: "CPC30220", name: "Certificate III in Carpentry", status: "in_progress" as const, finishedUnits: ["Use carpentry tools"] }],
+    profile: { work: [{ role: "Kitchen hand", employer: "Cafe" }] } };
+  const prompt = w.careerPrompt(ctx);
+  assert.match(prompt, /CPC30220 Certificate III in Carpentry \(in progress\)/);
+  assert.match(prompt, /Never invent employers/);
+  assert.match(prompt, /0: Kitchen hand, Cafe/);
+  const ok = w.normaliseDraft({ about: "  Keen student. ", skills: ["A", "A", "B", ""], projects: [{ title: "Wall", detail: "Built it" }],
+    work: [{ index: 0, duties: "Cleaned" }, { index: 5, duties: "nope" }, { index: 0, duties: "twice" }], linkedin: { headline: "Carpentry student", about: "x", skills: ["A"] } }, ctx)!;
+  assert.equal(ok.about, "Keen student.");
+  assert.deepEqual(ok.skills, ["A", "B"]);
+  assert.deepEqual(ok.work, [{ index: 0, duties: "Cleaned" }], "only jobs the student listed, once each");
+  assert.equal(w.normaliseDraft({ about: "", skills: ["A"], linkedin: { headline: "x" } }, ctx), null, "no About me: unusable");
+  assert.equal(w.normaliseDraft("nonsense", ctx), null);
+  assert.equal(w.normaliseDraft({ about: "x".repeat(5000), skills: Array.from({ length: 20 }, (_, i) => `S${i}`), linkedin: { headline: "h" } }, ctx)!.about.length, 1200);
+
+  const lines = await load.import<typeof import("../src/lib/careerLines.ts")>("../src/lib/careerLines.ts");
+  const profile = { about: { text: "old", example: true }, skills: [{ name: "old", example: true }], work: [{ role: "Kitchen hand", duties: "old", example: true }, { role: "Other", duties: "keep" }] };
+  const merged = lines.applyDraft(profile, { about: "new", skills: ["S1", "S2"], projects: [], work: [{ index: 0, duties: "Cleaned" }], linkedin: { headline: "H", about: "A", skills: [] } }, ["about", "work", "linkedin"]);
+  assert.deepEqual(merged.about, { text: "new" }, "approved text is the student's own (no example mark)");
+  assert.deepEqual(merged.skills, profile.skills, "unticked parts stay as they were");
+  assert.deepEqual(merged.work, [{ role: "Kitchen hand", duties: "Cleaned" }, { role: "Other", duties: "keep" }]);
+  assert.equal(merged.linkedin?.headline, "H");
+  assert.equal(profile.about.text, "old", "the profile on screen is not changed in place");
+
+  const pdf = await load.import<typeof import("../src/lib/resumePdf.ts")>("../src/lib/resumePdf.ts");
+  assert.equal(pdf.pdfSafe("Café “quote” – ok… 漢字"), "Café \"quote\" - ok... ");
+  const sky = { contact: { name: "ZZ Resume", email: "zz@example.com", mobile: "0412 345 678", suburb: "Footscray" }, courses: [{ enrolmentId: "e1", code: "CPC30220", name: "Certificate III in Carpentry",
+    status: "in_progress" as const, start: "2026-02-01", end: "2027-06-30", trade: true, unitsTotal: 30, finishedUnits: [{ code: "U1", name: "Use carpentry tools" }] }] };
+  const full = { ...merged, skills: [{ name: "Site safety" }], referees: { onRequest: true } };
+  const blocks = pdf.resumeBlocks(full, sky);
+  assert.equal(blocks.name, "ZZ Resume");
+  assert.deepEqual(blocks.main.map((b) => b.heading), ["About me", "Education", "Work experience", "Referees"]);
+  assert.match(blocks.main[1].items[0].sub!, /Currently studying, finishing 2027/);
+  assert.ok(!JSON.stringify(blocks).match(/passport|visa|date of birth/i));
+  for (const d of pdf.RESUME_DESIGNS) {
+    const bytes = await pdf.buildResumePdf(full, sky, d.id);
+    const doc = await PdfLib.PDFDocument.load(bytes);
+    assert.equal(doc.getPageCount(), 1, d.id);
+    assert.equal(doc.getTitle(), "Resume - ZZ Resume");
+  }
+  const long = { ...full, work: Array.from({ length: 30 }, (_, i) => ({ role: `Job ${i}`, duties: "Did a lot of careful work\n".repeat(4) })) };
+  assert.ok((await PdfLib.PDFDocument.load(await pdf.buildResumePdf(long, sky, "modern"))).getPageCount() > 1, "a long resume flows onto more pages");
+});

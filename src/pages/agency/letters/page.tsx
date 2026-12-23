@@ -47,20 +47,34 @@ export default function MyLettersPage() {
           <section aria-labelledby="ask-h" className="space-y-2">
             <h2 id="ask-h" className="text-lg font-semibold text-foreground-900">Ask for a letter</h2>
             <ul className="space-y-2">
-              {data.choices.map((c) => (
-                <li key={c.type}>
-                  <button type="button" disabled={!c.available} onClick={() => setAsking(c)} data-testid={`ask-${c.type}`}
+              {data.choices.map((c) => {
+                // LETTER-OPEN (owner 2026-12-23: "after request allow to download in case u need"): a letter already asked for opens its request
+                // (progress, and the download once it is ready); the latest ready letter of the kind can be downloaded from here too.
+                // rule-policy: technical letter-open 2026-12-23 owner (LETTER-OPEN): a letter already asked for opens its request and its download; no configurable value.
+                const pending = data.requests.find((r) => r.type === c.type && (r.status === "requested" || r.status === "approved"));
+                // rule-policy: technical letter-open 2026-12-23 owner (LETTER-OPEN): a letter already asked for opens its request and its download; no configurable value.
+                const ready = data.requests.find((r) => r.type === c.type && r.status === "ready" && r.hasFile);
+                const clickable = c.available || !!pending;
+                const st = pending ? STATUS_TEXT[pending.status] : null;
+                return (
+                <li key={c.type} className="overflow-hidden rounded-xl border border-background-200 bg-white">
+                  <button type="button" disabled={!clickable} onClick={() => (pending ? setOpen(pending.id) : setAsking(c))} data-testid={`ask-${c.type}`}
                     // rule-policy: technical student-letters 2026-12-23 owner (STUDENT-LETTERS): letter request steps, words and display; no configurable value.
-                    className="flex min-h-[56px] w-full items-center justify-between gap-3 rounded-xl border border-background-200 bg-white px-4 py-3 text-left disabled:cursor-not-allowed disabled:bg-background-50">
+                    className="flex min-h-[56px] w-full items-center justify-between gap-3 px-4 py-3 text-left disabled:cursor-not-allowed disabled:bg-background-50">
                     <span className="min-w-0">
-                      <span className={`block font-semibold ${c.available ? "text-foreground-900" : "text-foreground-500"}`}>{c.label}</span>
+                      <span className={`block font-semibold ${clickable ? "text-foreground-900" : "text-foreground-500"}`}>{c.label}</span>
                       {/* // rule-policy: technical student-letters 2026-12-23 owner (STUDENT-LETTERS): letter request steps, words and display; no configurable value. */}
-                      <span className="block text-sm text-foreground-600">{c.available ? (c.needsApproval ? "SLIT checks it first" : "Ready straight away") : c.why}</span>
+                      <span className="block text-sm text-foreground-600">{pending ? "Asked for: open it to see its progress" : c.available ? (c.needsApproval ? "SLIT checks it first" : "Ready straight away") : c.why}</span>
                     </span>
-                    {c.available ? <i className="ri-arrow-right-s-line text-xl text-foreground-500" aria-hidden="true" /> : <i className="ri-lock-line text-foreground-400" aria-hidden="true" />}
+                    {st ? <span className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-sm font-semibold ${st.tone}`}><i className={st.icon} aria-hidden="true" />{st.label}</span>
+                      : c.available ? <i className="ri-arrow-right-s-line text-xl text-foreground-500" aria-hidden="true" /> : <i className="ri-lock-line text-foreground-400" aria-hidden="true" />}
                   </button>
+                  {ready ? <button type="button" onClick={() => setPdf(ready)} data-testid={`download-${c.type}`}
+                    className="flex min-h-[44px] w-full items-center gap-2 border-t border-background-100 px-4 text-left text-sm font-semibold text-primary-700">
+                    <i className="ri-download-2-line" aria-hidden="true" />Download your letter {ready.letterNo ?? ""} ({letterWhen(ready.readyAt ?? ready.createdAt)})</button> : null}
                 </li>
-              ))}
+                );
+              })}
             </ul>
             {acting ? <p className="text-sm text-foreground-600" data-testid="letters-switch-note">You are asking for this student in Switch view; the letter's history shows your name.</p> : null}
           </section>

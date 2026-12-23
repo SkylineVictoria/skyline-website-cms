@@ -3,17 +3,19 @@ import { useSearchParams } from "react-router-dom";
 import Drawer from "@/components/ui/Drawer";
 import LoadingState from "@/components/ui/LoadingState";
 import { useDataChanged } from "@/lib/liveData";
-import { inSwitchView } from "@/lib/viewAs";
+import PdfDrawer from "@/components/certificates/PdfDrawer";
+import { RESUME_DESIGNS, buildResumePdf, type ResumeDesign } from "@/lib/resumePdf";
 import {
-  WORK_KIND_LABEL, careerMine, careerSave, contactLines, examplesFor, examplesLeft,
-  type CareerMine, type CareerProfile, type CareerReferee, type SkylineFacts,
+  WORK_KIND_LABEL, applyDraft, careerMine, careerSave, careerWrite, contactLines, examplesFor, examplesLeft, isTradeStudent,
+  type CareerDraft, type CareerMine, type DraftPart, type CareerProfile, type CareerReferee, type SkylineFacts,
 } from "@/lib/careerProfile";
 
 /**
  * CAREER-BUILDER A (owner 2026-12-23): Career builder in the student portal, step A: "My details", the career profile entered once and
  * used by the resume, the cover letter and LinkedIn. Each part opens in a drawer (?open=<part>). Skyline fills in the name, contact
  * details and SLIT courses; editing here never changes the official student record. Example wording is marked and must be edited
- * before a download. Switch view is read-only.
+ * before a download. CAREER-WRITER (owner 2026-12-23): Skyline writes the text (?open=write) and the student approves it; three resume designs
+ * to download; LinkedIn text to copy; an admin in Switch view may edit (logged).
  */
 type Part = "contact" | "about" | "skills" | "education" | "projects" | "work" | "licences" | "volunteering" | "languages" | "referees";
 const PARTS: { id: Part; label: string }[] = [
@@ -50,21 +52,34 @@ export default function CareerBuilderPage() {
   }, []);
   useEffect(() => { void load(); }, [load]);
   useDataChanged(load);
-  const open = params.get("open") as Part | null;
-  const setOpen = (id: Part | null) => setParams((p) => { const n = new URLSearchParams(p); if (id) n.set("open", id); else n.delete("open"); return n; }, { replace: true });
-  const readOnly = inSwitchView() || !!data?.readOnly;
+  const open = params.get("open") as Part | "write" | null;
+  const setOpen = (id: Part | "write" | null) => setParams((p) => { const n = new URLSearchParams(p); if (id) n.set("open", id); else n.delete("open"); return n; }, { replace: true });
+  const readOnly = !!data?.readOnly;
   const left = data ? examplesLeft(data.profile) : [];
 
   return (
     <div className="mx-auto max-w-2xl space-y-4 p-3 sm:p-6">
       <div>
         <h1 className="text-2xl font-bold text-foreground-900">Career builder</h1>
-        <p className="mt-1 text-[15px] text-foreground-700">Your SLIT course is already filled in. Enter the rest once: your resume, cover letters and LinkedIn all use it.</p>
+        {/* // rule-policy: technical career-writer 2026-12-23 owner (CAREER-WRITER): career builder writing, resume and LinkedIn steps and display; no configurable value. */}
+        <p className="mt-1 text-[15px] text-foreground-700">Skyline writes your resume and LinkedIn from your SLIT course. You check it, approve it and download.</p>
       </div>
       {error ? <p role="alert" className="rounded-xl bg-red-50 p-4 text-[15px] text-red-800">{error} <button type="button" className="font-semibold underline" onClick={() => void load()}>Try again</button></p> : null}
       {!data && !error ? <LoadingState variant="panel" label="Loading your details" /> : null}
       {data ? (
         <>
+          {!readOnly ? (
+            <div className="rounded-2xl bg-primary-600 p-4 text-white shadow-sm" data-testid="career-write-card">
+              <p className="text-lg font-semibold">{data.profile.about?.text ? "Want Skyline to rewrite it?" : "Let Skyline write it for you"}</p>
+              {/* // rule-policy: technical career-writer 2026-12-23 owner (CAREER-WRITER): career builder writing, resume and LinkedIn steps and display; no configurable value. */}
+              <p className="mt-1 text-[15px] text-white/90">About me, skills, course projects, work duties and your LinkedIn profile, in about 20 seconds. You approve each part.</p>
+              <button type="button" onClick={() => setOpen("write")} data-testid="career-write-open" className="mt-3 min-h-[48px] w-full rounded-xl bg-white font-semibold text-primary-800">Let Skyline write it</button>
+            </div>
+          ) : null}
+          {/* // rule-policy: technical career-writer 2026-12-23 owner (CAREER-WRITER): career builder writing, resume and LinkedIn steps and display; no configurable value. */}
+          <ResumeSection mine={data} readOnly={readOnly} onSaved={load} onWrite={() => setOpen("write")} />
+          {/* // rule-policy: technical career-writer 2026-12-23 owner (CAREER-WRITER): career builder writing, resume and LinkedIn steps and display; no configurable value. */}
+          <LinkedInSection mine={data} readOnly={readOnly} onWrite={() => setOpen("write")} />
           {/* // rule-policy: technical career-builder 2026-12-23 owner (CAREER-BUILDER): career profile steps, words and display; no configurable value. */}
           <section aria-labelledby="mine-h" className="space-y-2">
             {/* // rule-policy: technical career-builder 2026-12-23 owner (CAREER-BUILDER): career profile steps, words and display; no configurable value. */}
@@ -89,13 +104,15 @@ export default function CareerBuilderPage() {
               })}
             </ul>
             {left.length ? <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900" data-testid="career-examples-left">Example wording is still in: {left.join(", ")}. Change it to your own words before you download a resume or letter.</p> : null}
-            {readOnly ? <p className="text-sm text-foreground-600">Switch view is read-only: nothing can be changed here.</p> : null}
+            {data.switchView ? <p className="text-sm text-foreground-600">You are editing for this student in Switch view. Every change is logged with your name.</p> : null}
             <p className="text-sm text-foreground-600">Private to you. Changing these never changes your official SLIT record.</p>
           </section>
         </>
       ) : null}
+      {/* // rule-policy: technical career-writer 2026-12-23 owner (CAREER-WRITER): career builder writing, resume and LinkedIn steps and display; no configurable value. */}
+      {data && open === "write" ? <WriteDrawer mine={data} onClose={() => setOpen(null)} onSaved={async () => { await load(); setOpen(null); }} /> : null}
       {data && open && PARTS.some((p) => p.id === open) ? (
-        <PartDrawer part={open} mine={data} readOnly={readOnly} onClose={() => setOpen(null)}
+        <PartDrawer part={open as Part} mine={data} readOnly={readOnly} onClose={() => setOpen(null)}
           onSaved={async () => { await load(); setOpen(null); }} />
       ) : null}
     </div>
@@ -342,3 +359,175 @@ function ListEditor({ part, items, onChange, readOnly, example, fields, blank }:
   );
 }
 
+
+// ---------------------------------------------------------------- CAREER-WRITER (owner 2026-12-23: "no manual thinking at all only approval")
+const DRAFT_PARTS: { id: DraftPart; label: string }[] = [
+  { id: "about", label: "About me" }, { id: "skills", label: "Skills" }, { id: "projects", label: "Course projects" },
+  { id: "work", label: "Work duties" }, { id: "linkedin", label: "LinkedIn profile" },
+];
+
+/** Step 1: Skyline writes everything; the student ticks what to keep and approves. */
+function WriteDrawer({ mine, onClose, onSaved }: { mine: CareerMine; onClose: () => void; onSaved: () => Promise<void> }) {
+  const [draft, setDraft] = useState<CareerDraft | null>(null);
+  const [keep, setKeep] = useState<DraftPart[]>([]);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(true);
+  const [left, setLeft] = useState<number | null>(null);
+  const run = useCallback(async () => {
+    setBusy(true); setError("");
+    try {
+      const r = await careerWrite(); setDraft(r.draft); setLeft(r.usesLeft);
+      setKeep(DRAFT_PARTS.map((p) => p.id).filter((id) => id !== "work" || r.draft.work.length > 0));
+    } catch (e) { setError(e instanceof Error ? e.message : "Skyline could not write it this time."); }
+    finally { setBusy(false); }
+  }, []);
+  useEffect(() => { void run(); }, [run]);
+  const edit = (patch: Partial<CareerDraft>) => setDraft((d) => (d ? { ...d, ...patch } : d));
+  const approve = async () => {
+    if (!draft) return;
+    setBusy(true); setError("");
+    try { await careerSave(applyDraft(mine.profile, draft, keep)); await onSaved(); }
+    catch (e) { setError(e instanceof Error ? e.message : "It could not be saved."); setBusy(false); }
+  };
+  const toggle = (id: DraftPart) => setKeep((k) => (k.includes(id) ? k.filter((x) => x !== id) : [...k, id]));
+  const jobs = mine.profile.work ?? [];
+  const box = (id: DraftPart, label: string, body: React.ReactNode) => (
+    <section key={id} className={`space-y-2 rounded-xl border p-3 ${keep.includes(id) ? "border-primary-300 bg-white" : "border-background-200 bg-background-50 opacity-70"}`} data-testid={`career-draft-${id}`}>
+      <label className="flex items-center justify-between gap-2 font-semibold"><span>{label}</span>
+        <span className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" className="h-5 w-5" checked={keep.includes(id)} onChange={() => toggle(id)} />Use this</span></label>
+      {body}
+    </section>
+  );
+  return (
+    <Drawer title="Skyline writes it for you" onClose={onClose} width="narrow" testId="career-write">
+      <div className="space-y-4 py-4 text-[15px] text-foreground-800">
+        {busy && !draft ? <LoadingState variant="panel" label="Skyline is writing your resume and LinkedIn (about 20 seconds)" /> : null}
+        {error ? <p role="alert" className="rounded-lg bg-red-50 p-3 text-red-800">{error} {!draft ? <button type="button" className="font-semibold underline" onClick={() => void run()}>Try again</button> : null}</p> : null}
+        {draft ? (
+          <>
+            {/* // rule-policy: technical career-writer 2026-12-23 owner (CAREER-WRITER): the student approves AI text before it is saved; no configurable value. */}
+            <p className="rounded-lg bg-secondary-50 p-3 text-sm text-secondary-900">Written from your SLIT course and what you entered. Read it, change anything that is not true, untick what you do not want, then approve.</p>
+            {box("about", "About me", <textarea value={draft.about} rows={5} maxLength={1200} className={input} onChange={(e) => edit({ about: e.target.value })} />)}
+            {box("skills", "Skills", <textarea value={draft.skills.join("\n")} rows={Math.min(10, draft.skills.length + 1)} className={input} aria-label="Skills, one per line"
+              onChange={(e) => edit({ skills: e.target.value.split("\n").map((x) => x.trimStart()).filter((x, i, a) => x || i === a.length - 1).slice(0, 15) })} />)}
+            {draft.projects.length ? box("projects", "Course projects", draft.projects.map((p, i) => (
+              <div key={i} className="space-y-1">
+                {/* // rule-policy: technical career-writer 2026-12-23 owner (CAREER-WRITER): career builder writing, resume and LinkedIn steps and display; no configurable value. */}
+                <input value={p.title} maxLength={120} className={input} aria-label={`Project ${i + 1}`} onChange={(e) => edit({ projects: draft.projects.map((x, j) => (j === i ? { ...x, title: e.target.value } : x)) })} />
+                {/* // rule-policy: technical career-writer 2026-12-23 owner (CAREER-WRITER): career builder writing, resume and LinkedIn steps and display; no configurable value. */}
+                <textarea value={p.detail} rows={3} maxLength={600} className={input} aria-label={`Project ${i + 1} detail`} onChange={(e) => edit({ projects: draft.projects.map((x, j) => (j === i ? { ...x, detail: e.target.value } : x)) })} />
+              </div>
+            ))) : null}
+            {draft.work.length ? box("work", "Work duties", draft.work.map((w) => (
+              <label key={w.index} className="block text-sm font-medium">{[jobs[w.index]?.role, jobs[w.index]?.employer].filter(Boolean).join(", ")}
+                {/* // rule-policy: technical career-writer 2026-12-23 owner (CAREER-WRITER): career builder writing, resume and LinkedIn steps and display; no configurable value. */}
+                <textarea value={w.duties} rows={4} maxLength={1200} className={input} onChange={(e) => edit({ work: draft.work.map((x) => (x.index === w.index ? { ...x, duties: e.target.value } : x)) })} /></label>
+            ))) : null}
+            {box("linkedin", "LinkedIn profile", <>
+              {/* // rule-policy: technical career-writer 2026-12-23 owner (CAREER-WRITER): career builder writing, resume and LinkedIn steps and display; no configurable value. */}
+              <label className="block text-sm font-medium">Headline<input value={draft.linkedin.headline} maxLength={220} className={input} onChange={(e) => edit({ linkedin: { ...draft.linkedin, headline: e.target.value } })} /></label>
+              {/* // rule-policy: technical career-writer 2026-12-23 owner (CAREER-WRITER): career builder writing, resume and LinkedIn steps and display; no configurable value. */}
+              <label className="block text-sm font-medium">About<textarea value={draft.linkedin.about} rows={6} maxLength={2000} className={input} onChange={(e) => edit({ linkedin: { ...draft.linkedin, about: e.target.value } })} /></label>
+            </>)}
+            <div className="sticky bottom-0 space-y-2 bg-white pt-2">
+              {/* // rule-policy: technical career-writer 2026-12-23 owner (CAREER-WRITER): career builder writing, resume and LinkedIn steps and display; no configurable value. */}
+              <button type="button" disabled={busy || !keep.length} onClick={() => void approve()} data-testid="career-approve"
+                // rule-policy: technical career-writer 2026-12-23 owner (CAREER-WRITER): career builder writing, resume and LinkedIn steps and display; no configurable value.
+                className="min-h-[48px] w-full rounded-xl bg-primary-600 font-semibold text-white disabled:opacity-50">{busy ? "Saving…" : `Approve and save (${keep.length})`}</button>
+              <button type="button" disabled={busy} onClick={() => void run()} className="min-h-[44px] w-full rounded-xl border border-background-300 font-semibold disabled:opacity-50">Write it again</button>
+              {left !== null ? <p className="text-center text-xs text-foreground-500">{left} more today</p> : null}
+            </div>
+          </>
+        ) : null}
+      </div>
+    </Drawer>
+  );
+}
+
+/** Step 2: pick a design and download. */
+function ResumeSection({ mine, readOnly, onSaved, onWrite }: { mine: CareerMine; readOnly: boolean; onSaved: () => Promise<void>; onWrite: () => void }) {
+  // rule-policy: technical career-writer 2026-12-23 owner (CAREER-WRITER): career builder writing, resume and LinkedIn steps and display; no configurable value.
+  const design: ResumeDesign = mine.profile.design ?? (isTradeStudent(mine.skyline) ? "site" : "classic");
+  const [preview, setPreview] = useState<ResumeDesign | null>(null);
+  const [error, setError] = useState("");
+  const left = examplesLeft(mine.profile);
+  // rule-policy: technical career-writer 2026-12-23 owner (CAREER-WRITER): a resume downloads once it has About me and skills and no example wording; no configurable value.
+  const blocker = left.length ? `Change the example wording first: ${left.join(", ")}.` : !mine.profile.about?.text || !mine.profile.skills?.length ? "Add About me and skills first (Skyline can write them)." : "";
+  const pick = async (d: ResumeDesign) => {
+    if (readOnly) return;
+    // rule-policy: technical career-writer 2026-12-23 owner (CAREER-WRITER): career builder writing, resume and LinkedIn steps and display; no configurable value.
+    try { setError(""); await careerSave({ ...mine.profile, design: d }); await onSaved(); } catch (e) { setError(e instanceof Error ? e.message : "It could not be saved."); }
+  };
+  // rule-policy: technical career-writer 2026-12-23 owner (CAREER-WRITER): career builder writing, resume and LinkedIn steps and display; no configurable value.
+  const name = contactLines(mine.profile, mine.skyline).name.replace(/[^A-Za-z0-9 -]/g, "").trim() || "My";
+  return (
+    <section aria-labelledby="resume-h" className="space-y-2" data-testid="career-resume">
+      <h2 id="resume-h" className="text-lg font-semibold text-foreground-900">My resume</h2>
+      <div className="grid gap-2 sm:grid-cols-3">
+        {RESUME_DESIGNS.map((d) => (
+          <button key={d.id} type="button" onClick={() => void pick(d.id)} aria-pressed={design === d.id} data-testid={`career-design-${d.id}`}
+            className={`rounded-2xl border-2 bg-white p-3 text-left shadow-sm ${design === d.id ? "border-primary-600" : "border-transparent"}`}>
+            <DesignThumb id={d.id} />
+            <span className="mt-2 flex items-center justify-between font-semibold text-foreground-900">{d.label}{design === d.id ? <i className="ri-check-line text-primary-700" aria-label="Chosen" /> : null}</span>
+            <span className="block text-sm text-foreground-600">{d.text}</span>
+          </button>
+        ))}
+      </div>
+      {error ? <p role="alert" className="text-sm text-red-700">{error}</p> : null}
+      {blocker ? <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">{blocker} {!readOnly ? <button type="button" className="font-semibold underline" onClick={onWrite}>Let Skyline write it</button> : null}</p> : null}
+      <button type="button" disabled={!!blocker} onClick={() => setPreview(design)} data-testid="career-download" title={blocker || undefined}
+        // rule-policy: technical career-writer 2026-12-23 owner (CAREER-WRITER): career builder writing, resume and LinkedIn steps and display; no configurable value.
+        className="min-h-[48px] w-full rounded-xl bg-foreground-900 font-semibold text-white disabled:cursor-not-allowed disabled:opacity-40">See and download my resume</button>
+      {preview ? <PdfDrawer title={`Resume · ${RESUME_DESIGNS.find((d) => d.id === preview)!.label}`} fileName={`${name} resume.pdf`} testId="career-resume-pdf" onClose={() => setPreview(null)}
+        // rule-policy: technical career-writer 2026-12-23 owner (CAREER-WRITER): career builder writing, resume and LinkedIn steps and display; no configurable value.
+        load={async () => new Blob([(await buildResumePdf(mine.profile, mine.skyline, preview)) as Uint8Array<ArrayBuffer>], { type: "application/pdf" })} /> : null}
+    </section>
+  );
+}
+
+function DesignThumb({ id }: { id: ResumeDesign }) {
+  const bar = (w: string, c = "bg-background-300") => <span className={`block h-1.5 rounded ${c}`} style={{ width: w }} />;
+  if (id === "modern") return (
+    <span className="flex h-24 overflow-hidden rounded-lg border border-background-200" aria-hidden="true">
+      <span className="w-1/3 space-y-1 bg-[#1c4554] p-2">{bar("80%", "bg-white")}{bar("60%", "bg-white/60")}{bar("70%", "bg-white/60")}</span>
+      <span className="flex-1 space-y-1.5 p-2">{bar("50%", "bg-[#1c6b80]")}{bar("90%")}{bar("80%")}{bar("50%", "bg-[#1c6b80]")}{bar("85%")}</span>
+    </span>);
+  if (id === "site") return (
+    <span className="block h-24 overflow-hidden rounded-lg border border-background-200" aria-hidden="true">
+      <span className="block space-y-1 bg-[#29292e] p-2">{bar("60%", "bg-white")}{bar("40%", "bg-orange-500")}</span>
+      <span className="block h-1 bg-orange-500" />
+      <span className="block space-y-1.5 p-2">{bar("35%", "bg-foreground-700")}{bar("90%")}{bar("75%")}</span>
+    </span>);
+  return (
+    <span className="block h-24 space-y-1.5 rounded-lg border border-background-200 p-2" aria-hidden="true">
+      <span className="mx-auto block h-2 w-1/2 rounded bg-foreground-700" /><span className="mx-auto block h-1.5 w-2/3 rounded bg-background-300" />
+      <span className="block h-px bg-foreground-700" />{bar("30%", "bg-foreground-700")}{bar("95%")}{bar("85%")}{bar("30%", "bg-foreground-700")}
+    </span>);
+}
+
+/** Step 3: LinkedIn, ready to copy. */
+function LinkedInSection({ mine, onWrite, readOnly }: { mine: CareerMine; onWrite: () => void; readOnly: boolean }) {
+  const li = mine.profile.linkedin;
+  const [copied, setCopied] = useState("");
+  const copy = (key: string, text: string) => { void navigator.clipboard?.writeText(text).then(() => { setCopied(key); setTimeout(() => setCopied(""), 2000); }); };
+  const row = (key: string, label: string, text: string) => (
+    <div key={key} className="space-y-1 py-3">
+      <div className="flex items-center justify-between gap-2"><span className="font-semibold text-foreground-900">{label}</span>
+        <button type="button" onClick={() => copy(key, text)} className="min-h-[40px] rounded-lg border border-background-300 px-3 text-sm font-semibold" data-testid={`career-copy-${key}`}>{copied === key ? "Copied" : "Copy"}</button></div>
+      <p className="whitespace-pre-line text-[15px] text-foreground-700">{text}</p>
+    </div>
+  );
+  return (
+    <section aria-labelledby="li-h" className="space-y-2" data-testid="career-linkedin">
+      <h2 id="li-h" className="text-lg font-semibold text-foreground-900">My LinkedIn</h2>
+      {li?.headline ? (
+        <div className="divide-y divide-background-200 rounded-2xl bg-white px-4 shadow-sm">
+          {row("headline", "Headline", li.headline)}
+          {li.about ? row("about", "About", li.about) : null}
+          {li.skills?.length ? row("skills", "Skills", li.skills.join(", ")) : null}
+          <p className="py-3 text-sm text-foreground-600">On LinkedIn: open your profile, choose the pencil next to each part, and paste.</p>
+        </div>
+      ) : <p className="rounded-2xl bg-white p-4 text-[15px] text-foreground-700 shadow-sm">Not written yet. {!readOnly ? <button type="button" className="font-semibold text-primary-700 underline" onClick={onWrite}>Let Skyline write it</button> : null}</p>}
+    </section>
+  );
+}

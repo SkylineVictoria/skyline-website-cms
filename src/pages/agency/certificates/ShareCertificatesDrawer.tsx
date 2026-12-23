@@ -29,7 +29,7 @@ export default function ShareCertificatesDrawer({ certificates, first, maxDays, 
     try { await navigator.clipboard.writeText(text); setCopied(`${what} copied`); } catch { setCopied(`Select the ${what.toLowerCase()} above and copy it`); }
   };
   const note = made ? emailNote(made) : "";
-  return <Drawer title={made ? "Your link is ready" : "Share certificates"} onClose={onClose} width="narrow" testId="certificate-share-drawer">
+  return <Drawer title={made ? "Your link is ready" : "Private link to the PDF"} onClose={onClose} width="narrow" testId="certificate-share-drawer">
     {made ? <div className="space-y-4 pt-4 text-sm">
       <div><p className="font-semibold text-foreground-950">Link</p>
         <p data-testid="share-link" className="mt-1 break-all rounded-md border border-background-200 bg-background-100 p-2">{made.link}</p>
@@ -38,7 +38,7 @@ export default function ShareCertificatesDrawer({ certificates, first, maxDays, 
         <p className="mt-1 font-mono text-2xl tracking-[0.3em]" data-testid="share-pin">{pin}</p>
         <button type="button" onClick={() => void copy("PIN", pin)} className="mt-1 rounded-md border border-background-300 px-3 py-1.5 text-sm font-semibold">Copy PIN</button>
         <p className="mt-2 rounded-md border border-amber-300 bg-amber-50 p-2 text-amber-900">Write the PIN down now: it is not shown again. Give it to the person yourself, not in the same message as the link.</p></div> : null}
-      <p className="text-foreground-600">The link works until {shareDay(made.expiresAt)}. You can stop it any time under Shared links.</p>
+      <p className="text-foreground-600">The link works until {shareDay(made.expiresAt)}. You can stop it any time under Private links.</p>
       {note ? <p role="status">{note}</p> : null}
       {copied ? <p role="status" className="font-semibold text-green-800">{copied}</p> : null}
     </div> : <form className="space-y-5 pt-4 text-sm" onSubmit={(e) => { e.preventDefault(); void make(); }}>

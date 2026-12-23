@@ -4,6 +4,13 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-23 CERT-CARD (frontend)
+- Owner: "make sure it's not links while share it's getting shared as card": My certificates › Share makes a picture card (logo, name, qualification, issue date, number, a code to scan that opens the public check) and sends the picture through the phone's share screen; on a computer Copy card or Save picture. The message holds no link.
+- The private PDF link with a PIN stays as a second choice inside the drawer; its list is now "Private links".
+- Rule added: CERT-CARD. No database or function change.
+
+## 2026-12-23 MULTI-COURSE MC-3: fees with several courses (migration 20261223270000, local, not released; waits for the owner's yes)
+
 ## 2026-12-23 MULTI-COURSE MC-4: induction and start of a later course (migration 20261223280000, applied on hosted with history row; frontend)
 - Owner: a completed induction counts for every later course (no second induction, reminder or induction task); the induction starts the first course only. When the course before is completed and paid, staff get one Next course ready task listing what is left (material fee, payment plan, training plan, batch, CoE). Only an Admin / RTO Manager starts a later course (Change status › Start next course): payment plan confirmed and training plan allocated required, an unpaid material fee needs a reason; the start scheduler never starts it. If the course before is extended, deferred, cancelled or withdrawn the later course stays Tentative and a Review the dates task is made; nothing moves by itself. The last-instalment rule already uses each course's own plan.
 - Changed tests: qualification MC-1 cases (a later course now has its plans and starts through Start next course); student_payments: the induction of a two-course package starts the first course only (+1 case).
@@ -13,6 +20,7 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 ## 2026-12-23 MULTI-COURSE MC-3: fees with several courses (migration 20261223270000, applied on hosted with history row; frontend f8c47d88)
 - Released: invoices (277), invoice items (322), initial fees of the 6 applications and the 5 pay links identical before and after; 0 later material fees on hosted; production READY on f8c47d88.
+
 - Owner: the fees paid at the start cover the first course only (application + material; first = earliest intake start). Each later course's material fee is prepared once (public.qualification_later_fees), due when the course before it is completed or when it starts, whichever is later; it waits for the signed offer (no invoice, pay link, email or reminder) until MC-7's package letter schedules it; the daily task later-material-fees (system_tick, 20:10 UTC) invoices it on its due date, prices fees set later, and cancels fees of cancelled courses. No $0 invoice: the course's Fees tab says the material fee is not set.
 - Changed test: student_payments 58/59 (a packaged two-course offer paid both courses' initial fees at the start) now expect the first course only (owner rule).
 - Tests: qualification +22 MC-3 cases (156/156, the owner's Cert III / Cert IV / Graduate Diploma example); lab e2e "MC-3: later course material fee on the Fees tab" passes. Fresh lab 1273 migrations: every suite at the known list (storage 451/452: case 177 is the other session's; qualification_brief 76 flaky, passes on rerun).

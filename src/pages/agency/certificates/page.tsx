@@ -11,6 +11,7 @@ import PdfDrawer from "@/components/certificates/PdfDrawer";
 import ShareStatePill from "@/components/certificates/ShareStatePill";
 import ShareCertificatesDrawer from "./ShareCertificatesDrawer";
 import BadgeDrawer from "./BadgeDrawer";
+import CertificateCardDrawer from "./CertificateCardDrawer";
 
 const small = "rounded-md border border-background-300 bg-white px-3 py-1.5 text-sm font-semibold text-foreground-800 hover:bg-background-100 disabled:opacity-50";
 const card = "flex flex-wrap items-center gap-3 rounded-card border border-background-200 bg-background-50 p-4 text-sm";
@@ -24,6 +25,8 @@ export default function MyCertificatesPage() {
   const [preview, setPreview] = useState<MyCertificate | null>(null);
   const [badge, setBadge] = useState<MyCertificate | null>(null);
   const [sharing, setSharing] = useState<string | null>(null);
+  // CERT-CARD (owner 2026-12-23): Share opens the picture card; the private link is a second choice inside it.
+  const [carding, setCarding] = useState<MyCertificate | null>(null);
   const [letter, setLetter] = useState<string | null>(null);
   const { message, show, dismiss } = useToast();
   const load = useCallback(async () => {
@@ -69,11 +72,11 @@ export default function MyCertificatesPage() {
         </div>
         {!c.revokedAt ? <div className="flex gap-2">
           <button type="button" data-testid="certificate-view" className={small} onClick={() => setPreview(c)}>View</button>
-          <button type="button" data-testid="share-open" className={small} disabled={!c.hasOfficialCopy} onClick={() => setSharing(c.id)}>Share</button>
+          <button type="button" data-testid="share-open" className={small} disabled={!c.hasOfficialCopy} onClick={() => setCarding(c)}>Share</button>
         </div> : null}
       </li>)}</ul> : <PortalEmpty icon="ri-award-line" title="No certificates yet" message="Your certificate appears here when the college issues it." />}
       {data.shares.length ? <section className="space-y-3">
-        <h2 className="font-heading text-lg font-semibold text-foreground-950">Shared links</h2>
+        <h2 className="font-heading text-lg font-semibold text-foreground-950">Private links</h2>
         {active.length ? <ul className="space-y-3">{active.map(link)}</ul> : null}
         {ended.length ? <details data-testid="ended-shares"><summary className="cursor-pointer text-sm font-semibold text-foreground-700">Ended links ({ended.length})</summary><ul className="mt-3 space-y-3">{ended.map(link)}</ul></details> : null}
       </section> : null}
@@ -81,6 +84,7 @@ export default function MyCertificatesPage() {
     {preview ? <PdfDrawer title={`${kindName(preview.kind)} · ${preview.certificateNo}`} fileName={fileNameOf(preview)} load={() => documentPdfBlob(preview)} onClose={() => setPreview(null)} testId="my-certificate-drawer"
       more={<button type="button" data-testid="badge-open" className={`${small} py-2`} onClick={() => setBadge(preview)}>Digital badge</button>} /> : null}
     {letter ? <PdfDrawer title="Completion letter" fileName="Completion-letter.pdf" load={async () => (await letterBlob(letter)).blob} onClose={() => setLetter(null)} testId="my-letter-drawer" /> : null}
+    {carding ? <CertificateCardDrawer certificate={carding} onClose={() => setCarding(null)} onLink={() => { setSharing(carding.id); setCarding(null); }} /> : null}
     {sharing && data ? <ShareCertificatesDrawer certificates={shareable} first={sharing} maxDays={data.maxDays} onClose={() => setSharing(null)} onMade={() => void load()} /> : null}
     {badge ? <BadgeDrawer certificate={badge} onClose={() => setBadge(null)} /> : null}
     <Toast message={message} onDismiss={dismiss} />

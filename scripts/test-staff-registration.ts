@@ -6341,3 +6341,13 @@ test("CAREER-QUESTIONS: Skyline's questions are checked, answers go into the pro
   assert.deepEqual(merged.languages?.map((x) => x.name), ["English", "Hindi"]);
   assert.equal(merged.licences, undefined, "unticked: not added");
 });
+
+test("CERT-CARD: a certificate is shared as a picture card, the message has no link, long course names fit", async () => {
+  const core = await import("../src/lib/certificateShareCore.ts");
+  for (const kind of ["certificate", "statement"]) assert.doesNotMatch(core.cardMessage({ kind, courseCode: "CPC30220", courseName: "Certificate III in Carpentry" }), /https?:|www\.|\.(com|au|app)\b/);
+  const fits = (t: string) => t.length <= 12;
+  assert.deepEqual(core.cardLines("one two three four", 2, fits), ["one two", "three four"]);
+  assert.deepEqual(core.cardLines("one two three four five six", 2, fits), ["one two", "three four…"]);
+  const page = read("src/pages/agency/certificates/page.tsx"), drawer = read("src/pages/agency/certificates/CertificateCardDrawer.tsx");
+  assert.match(page, /onClick=\{\(\) => setCarding\(c\)\}>Share/); assert.doesNotMatch(drawer, /navigator\.share\(\{[^}]*url/);
+});

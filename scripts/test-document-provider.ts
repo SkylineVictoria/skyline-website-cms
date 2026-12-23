@@ -556,7 +556,7 @@ test('aXcelerate client (AXCELERATE-IMPORT): read only: GET on the allow-list, e
  const fake=(async(url:RequestInfo|URL,init?:RequestInit)=>{seen.push(`${init?.method} ${String(url)}`);const off=Number(new URL(String(url)).searchParams.get('offset'));
   return new Response(JSON.stringify(off===0?[{ID:1},{ID:2}]:[{ID:3}]),{status:200});}) as typeof fetch;
  const client=axcelerateClient(f!,{fetch:fake,onCall:(p,s)=>{calls.push([p,s]);}});
- assert.deepEqual(Object.keys(client).sort(),['get','getAll','getFile','getPhoto']);
+ assert.deepEqual(Object.keys(client).sort(),['get','getAll','getFile','getLink','getPhoto']);
  const rows=await client.getAll('/courses',{type:'p'},{pageSize:2});
  assert.equal(rows.length,3);assert.ok(seen.every(x=>x.startsWith('GET https://skyline.app.axcelerate.com/api/courses?')));
  assert.deepEqual(calls,[['/courses',200],['/courses',200]]);assert.ok(!JSON.stringify(calls).includes('api-1234567890'));
@@ -599,6 +599,46 @@ test('aXcelerate student documents (AXCELERATE-DOCUMENTS): portfolio files store
  assert.ok((c as {notes:string[]}).notes[0].startsWith('aXcelerate portfolio: 3 item(s)'));
  assert.equal(rpcs.filter(n=>n==='axcelerate_import_error').length,1,'the first unreadable file is logged once');
  const again=await importStudentDocuments(deps,c,'C1','S1');assert.equal(again.kept,1);assert.equal(again.imported,0);assert.equal(stored.length,1,'a second Refresh downloads nothing new');
+});
+test('aXcelerate document ids (AXCELERATE-DOCUMENT-IDS): asked for by PORTFOLIODOCID, then by the link; no web page stored, no link logged',async()=>{
+ const {importStudentDocuments}=await import('../supabase/functions/_shared/integrations/axcelerate-import.ts');
+ const pdf=new Uint8Array([0x25,0x50,0x44,0x46,1,2,3]);const html=new TextEncoder().encode('\n<!DOCTYPE html><title>Sign in</title>');
+ // The shape aXcelerate really sends (Import centre errors, December 2026).
+ const file=(id:number)=>({PORTFOLIODOCID:id,FILENAME:`doc ${id}.pdf`,FOLDER:'other',ACCESSMIN:30,TEMPORARYACCESSURL:`https://slit.app.axcelerate.com/showDoc.cfm?cdoc=${id}&accessCode=SECRET`});
+ const portfolio=[{PORTFOLIOID:3994061,PORTFOLIOTYPE:'Other',PORTFOLIOTYPENAME:'Academic History',FILES:[file(11),file(12),file(13)]}];
+ const run=async(api:(id:string)=>unknown,link?:(id:string)=>unknown)=>{
+  const calls:string[]=[],recs:Record<string,unknown>[]=[],errors:Record<string,unknown>[]=[];
+  const client={get:async()=>({status:200,data:portfolio}),getAll:async()=>[],
+   getFile:async(_p:string,q?:Record<string,unknown>)=>{calls.push(`api ${q?.portfolioDocID}`);return api(String(q?.portfolioDocID));},
+   ...(link?{getLink:async(u:string)=>{const id=new URL(u).searchParams.get('cdoc')!;calls.push(`link ${id}`);return link(id);}}:{})};
+  const rpc=async(n:string,a:Record<string,unknown>)=>{if(n==='axcelerate_document_status')return {data:'new',error:null};
+   if(n==='axcelerate_import_document')recs.push(a.p_rec as Record<string,unknown>);if(n==='axcelerate_import_error')errors.push(a);return {data:{},error:null};};
+  const deps={client,rpc,store:async()=>true,connection:'k',run:'r',actor:'a',counts:{}} as never;
+  return {r:await importStudentDocuments(deps,{notes:[]} as never,'C1','S1'),calls,recs,errors};};
+ const good={status:200,contentType:'application/pdf',bytes:pdf},bad={status:412,contentType:'application/json',data:{ERROR:true,MESSAGES:'Missing id, see https://x.test/?a=1'}};
+ const byId=await run(()=>good,()=>good);
+ assert.equal(byId.r.imported,3);assert.deepEqual(byId.calls,['api 11','api 12','api 13'],'the file id is sent; the link is not needed');
+ assert.equal(byId.recs[0].fileId,'11');assert.equal(byId.recs[0].type,'Academic History','the document keeps its own type name, not "Other"');
+ const byLink=await run(()=>bad,()=>good);
+ assert.equal(byLink.r.imported,3);assert.deepEqual(byLink.calls,['api 11','link 11','link 12','link 13'],'after one refusal the links are used first');
+ const page=await run(()=>bad,()=>({status:200,contentType:'application/pdf',bytes:html}));
+ assert.deepEqual([page.r.imported,page.r.failed,page.recs.length],[0,3,0],'a sign-in page is never stored as a PDF');
+ assert.match(String(page.errors[0].p_message),/HTTP 412 \(Missing id, see …\); by its link: aXcelerate sent a web page/);
+ assert.ok(!JSON.stringify(page.errors).includes('SECRET'),'the access code is not kept');
+});
+test('aXcelerate file link (AXCELERATE-DOCUMENT-IDS): only this college\'s showDoc link, no tokens, redirects only to aXcelerate or its storage',async()=>{
+ const {axcelerateGetLink,AxcelerateBlocked}=await import('../supabase/functions/_shared/integrations/axcelerate.ts');
+ const f={environment:'production' as const,subdomain:'slit',apiToken:'api-1234567890',wsToken:'ws-1234567890'};const ok='https://slit.app.axcelerate.com/showDoc.cfm?cdoc=1&accessCode=SECRET';
+ const pdf=new Uint8Array([0x25,0x50,0x44,0x46]);let seen:string[]=[];let go='';
+ const fake=(async(u:RequestInfo|URL,init?:RequestInit)=>{seen.push(String(u));assert.equal(init?.redirect,'manual');assert.ok(!JSON.stringify(init?.headers).includes('1234567890'),'no tokens');
+  return go&&seen.length===1?new Response(null,{status:302,headers:{Location:go}}):new Response(pdf,{status:200,headers:{'Content-Type':'application/pdf'}});}) as typeof fetch;
+ assert.deepEqual([...(await axcelerateGetLink(ok,f,{fetch:fake})).bytes!],[...pdf]);
+ for(const u of ['http://slit.app.axcelerate.com/showDoc.cfm?a=1','https://other.app.axcelerate.com/showDoc.cfm','https://slit.app.axcelerate.com/api/contact/1','https://slit.app.axcelerate.com.evil.test/showDoc.cfm','https://u:p@slit.app.axcelerate.com/showDoc.cfm','']){
+  seen=[];await assert.rejects(axcelerateGetLink(u,f,{fetch:fake}),AxcelerateBlocked,u);assert.equal(seen.length,0,u);}
+ seen=[];go='https://files.s3.ap-southeast-2.amazonaws.com/doc.pdf';assert.equal((await axcelerateGetLink(ok,f,{fetch:fake})).status,200);assert.equal(seen.length,2);
+ for(const to of ['https://evil.test/x','http://slit.app.axcelerate.com/x','https://127.0.0.1/x','https://evilaxcelerate.com/x']){seen=[];go=to;
+  await assert.rejects(axcelerateGetLink(ok,f,{fetch:fake}),(e:Error)=>e instanceof AxcelerateBlocked&&!e.message.includes('SECRET'));assert.equal(seen.length,1,to);}
+ seen=[];go='';assert.equal((await axcelerateGetLink(ok,f,{fetch:fake,maxBytes:2})).tooLarge,true);
 });
 test('aXcelerate student extras (AXCELERATE-STUDENT-EXTRAS): only student photos from the file server, no tokens there; every field, comment and notes kept',async()=>{
  const {axcelerateGetPhoto,AxcelerateBlocked}=await import('../supabase/functions/_shared/integrations/axcelerate.ts');

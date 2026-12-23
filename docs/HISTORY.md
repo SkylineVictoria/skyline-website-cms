@@ -150,6 +150,11 @@ repeats of the same entry were kept once. New entries go at the top, under today
 
 
 
+## 2026-12-23 COMPLIANCE-MODULE release prep (work branch; not released)
+- Merged main (MULTI-COURSE MC-1..MC-6, cards, career) into the branch; compliance migrations renumbered 20261223180000-250000 -> 20261223310000-380000 (after hosted 20261223300000). LMS menu keeps main's Compliance / Reports split; its Compliance check link opens Compliance › Overview.
+- Fresh lab: 1284 migrations replayed; all 25 suites at the known list: acm 815/815, phase2_storage_policy 504/505 (177 COMPLETION-LETTER, the other session's), phase2_authorization_red 584/585 (116 known; the two public policy-page functions added to the signed-out approved list), qualification / qualification_brief cancel-undo-history (run after 13:00 UTC) and SESSIONS as listed, continuous_enrolment, assessment_management, application_student_signs, hr_staff_registration, hrms_time_leave as listed. Lab edge runtime could not reach jsr.io (network), functions checked with deno.
+- Hosted rolled-back probe prepared (not run): migrations, then admin / student / agent signed-in checks, files before and after, no delete, calendar, tick task, one cron job. rules-register: none release prep
+
 ## 2026-12-23 COMPLIANCE-MODULE section 8: More (local, work branch; not released)
 - Compliance › More (?tab=more&more=<register>): five simple registers, each a list (search, state filter, count, empty / loading / error + Try again) and drawers (?open=<kind>:new | <kind>:<id>) with Discard changes? inside, a file and the history.
   - Training and assessment strategies: one per course and version (cohort, delivery mode, duration, resources, trainers, assessment, industry input linked to engagement records); the CEO approves with a signature (saved or drawn); an approved strategy is kept as it is, a change is a new version.

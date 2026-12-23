@@ -4,7 +4,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- Policy-only test: native Storage's API sets this transaction-local context.
 -- RLS remains enabled; real byte/API deletion is covered by native-auth-storage.
 set local storage.allow_delete_query = 'true';
-select plan(463);
+select plan(505);
 -- UPLOAD-PATHS fixture: an Admin and a unit, for the unit-content bucket (files go only through unit-content-upload).
 insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values
  ('35000000-0000-0000-0000-000000000009', 'storage.admin@example.test', now(), '{}', 'authenticated', 'authenticated');

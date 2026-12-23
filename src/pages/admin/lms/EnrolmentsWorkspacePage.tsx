@@ -43,7 +43,7 @@ import { ChangePlacementDrawer } from "@/pages/admin/components/StudentPlace";
 import { PriorUnitsDrawer, ProofLink } from "@/pages/admin/components/priorUnits/PriorUnitsStep";
 import { PROOF_ACCEPT } from "@/pages/admin/components/priorUnits/priorUnits";
 import { sendOutcomeEvidence } from "@/pages/admin/lms/unitFileUpload";
-import { AgencyDialog, ChangeStatusDialog, CloseTaskDialog, DatesDialog, UndoDialog, UploadDialog } from "@/pages/admin/components/QualificationRecord";
+import { AgencyDialog, ChangeStatusDialog, CoeDialog, CloseTaskDialog, DatesDialog, UndoDialog, UploadDialog } from "@/pages/admin/components/QualificationRecord";
 import InductionPanel from "@/components/shared/induction/InductionPanel";
 import { copyPendingDocuments, formatQualificationDate, getQualification, listQualifications,
   openQualificationTasks, qualificationTone, type OpenQualificationTask, type QualificationDetail, type QualificationRow, type QualificationTask } from "@/lib/qualification";
@@ -294,6 +294,7 @@ export function EnrolmentDetail({ id, row, onChanged, compact = false, student =
   const [agencyOpen, setAgencyOpen] = useState(false);
   const [undoing, setUndoing] = useState(false);
   const [editingDates, setEditingDates] = useState(false);
+  const [recordingCoe, setRecordingCoe] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [closing, setClosing] = useState<QualificationTask | null>(null);
   const [returning, setReturning] = useState(false);
@@ -376,6 +377,8 @@ export function EnrolmentDetail({ id, row, onChanged, compact = false, student =
       run: () => setChanging(m.status), danger: m.status === "withdrawn" })) : []),
     ...(q.canUndo ? [{ label: "Undo last change", run: () => setUndoing(true) }] : []),
     ...(q.canEditDates ? [{ label: "Edit dates", run: () => setEditingDates(true) }] : []),
+    // rule-policy: technical multi-course 2026-12-23 owner (MC-5): AVETMISS, refunds and CoE per Qualification; no configurable value.
+    ...(q.nextStart?.allowed ? [{ label: "Record CoE number", run: () => setRecordingCoe(true) }] : []),
     // PREREQ-ON-DEMAND (owner, 2026-12-09): one timeline (PreReq, waiting, Regular, catch-up) and the PreReq move.
     { label: "Timeline", run: () => setTimeline(true) },
     // STUDENT-PLACE screens (owner 2026-12-16): one Change start / batch drawer (student_place) replaces Move PreReq and Change placement.
@@ -492,6 +495,7 @@ export function EnrolmentDetail({ id, row, onChanged, compact = false, student =
         onClose={(n) => { setRecordingPrior(false); if (n) void refresh(`${n} unit${n === 1 ? "" : "s"} recorded as finished`); }} /> : null}
       {placing ? <ChangePlacementDrawer enrolmentId={id} title={`Change start / batch · ${studentName}`} onClose={() => setPlacing(false)} onDone={(msg) => { setPlacing(false); void refresh(msg); }} /> : null}
       {undoing && q ? <UndoDialog q={q} onClose={() => setUndoing(false)} onDone={() => { setUndoing(false); void refresh("Last change undone."); }} /> : null}
+      {recordingCoe && q ? <CoeDialog q={q} onClose={() => setRecordingCoe(false)} onDone={(msg) => { setRecordingCoe(false); void refresh(msg); }} /> : null}
       {editingDates && q ? <DatesDialog q={q} onClose={() => setEditingDates(false)} onDone={() => { setEditingDates(false); void refresh("Dates saved."); }} /> : null}
       {uploading ? <UploadDialog id={id} onClose={() => setUploading(false)} onDone={() => { setUploading(false); void refresh("Document added."); }} /> : null}
       {/* // rule-policy: technical return-rejoin-first 2026-12-04 owner (RETURN-REJOIN-FIRST): the CoE week cap (lms.coe_weekly_study_hours) shown for the catch-up plan; checked again by the database. */}

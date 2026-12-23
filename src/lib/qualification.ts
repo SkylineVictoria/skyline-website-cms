@@ -212,6 +212,10 @@ export const startNextQualification = (input: { id: string; reason?: string; not
   // rule-policy: technical multi-course 2026-12-23 owner (MC-4): an Admin starts the next course with its plans in place; no configurable value.
   rpc<QualificationRow>("qualification_start_next", { p_enrolment: input.id, p_reason: input.reason || null, p_note: input.note || null, p_effective_on: input.effectiveOn || null, p_fee_reason: input.feeReason || null });
 
+/** MC-5: an Admin / RTO Manager records the CoE number of a later course while it is Tentative. */
+export const setQualificationCoe = (id: string, coeNumber: string, reason: string) =>
+  rpc<{ ok: boolean; coeNumber: string }>("qualification_set_coe", { p_enrolment: id, p_number: coeNumber, p_reason: reason });
+
 export const startQualificationLater = (input: { id: string; reason?: string; override: string; note?: string; effectiveOn?: string }) =>
   rpc<QualificationRow>("qualification_start_later", { p_enrolment: input.id, p_reason: input.reason || null, p_override: input.override, p_note: input.note || null, p_effective_on: input.effectiveOn || null });
 

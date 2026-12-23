@@ -4,7 +4,9 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
-## 2026-12-23 MULTI-COURSE MC-6: Add another course (migration 20261223300000, LOCAL, not applied, not pushed; waits for the owner's yes)
+## 2026-12-23 MULTI-COURSE MC-6: Add another course (migration 20261223300000, applied on hosted with history row; frontend)
+- Released (owner: "Yes, release MC-6"): migration applied with its history row (hosted 1276, migration sync PASS 1276 = 1276), then pushed a6c28d34..f15730d6; Vercel dpl_AMRkcbiyRwvopcMJb91AE6euwTra READY; production serves the new Record CoE drawer and Add another course. Rolled-back hosted check after release: the old 3-argument Record CoE call is refused, the new one records the CoE and keeps its version.
+- Before / after on hosted: courses 6, later fees 0, initial fees 6, pay links 5, invoices 277, invoice items 322, tasks 7, emails 236, course documents 21 and NAT 2024-2027 all identical.
 - Student page > Qualifications > Add another course (Admin / RTO Manager): course, CoE / VoE / Domestic, Intake, agency and agent (or Direct), note. No application, induction, application fee or email. The summary before saving shows the course it waits for, the dates and gap, the material fee and when it is due (waits for the signed offer), and who gets commission.
 - Blocks: the same course open twice; an intake starting before the earlier course ends; an agency without an agreement in force; a student record missing AVETMISS details (the database refuses the enrolment otherwise). Warnings: lower AQF level, the course's entry requirement, passport / visa / USI missing or ending before the course ends.
 - The new course is Tentative, says what it waits for and who added it; Cancel (added by mistake): Admin / RTO Manager, Tentative, nothing paid, a reason; archived with its history, material fee cancelled.

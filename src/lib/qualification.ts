@@ -100,6 +100,8 @@ export interface QualificationDetail extends QualificationRow {
   fundingSource: string | null;
   /** MULTI-COURSE (MC-1): why a Tentative course can't start yet (null message = it may start); canOverride = this RTO Manager may start it with a reason. */
   /** MULTI-COURSE (MC-2): the agency and agent of this Qualification (direct = Direct, no agency, no commission). */
+  /** MC-3: a later course's material fee (absent for a first or only course). */
+  laterFee?: { state: "waiting_offer" | "scheduled" | "invoiced" | "cancelled"; amountCents: number | null; missing: boolean; previousCourse: string | null; previousCompleted: boolean | null; dueDate: string | null; invoiceId: string | null; invoiceNumber: string | null; note: string | null } | null;
   agency?: { id: string | null; name: string | null; direct: boolean; agentId: string | null; agentName: string | null; reason: string | null; changedAt: string | null; canChange: boolean; confirmed?: boolean } | null;
   startCheck?: { message: string | null; kind?: "running" | "earlier" | "withdrawn"; owedCents?: number; studyDone?: boolean; canOverride?: boolean } | null;
   canChange: boolean;

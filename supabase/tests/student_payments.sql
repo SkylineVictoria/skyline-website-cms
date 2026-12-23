@@ -372,11 +372,11 @@ select is((select plan_templates->>'course-sp-test' from public.enrollment_offer
 insert into public.payments(id, subject_type, subject_id, description, amount_cents, amount_paid_cents, currency, timing, status, paid_at, source, student_id, fee_type)
  values ('97100000-0000-0000-0000-000000000003', 'sign_request', '99100000-0000-0000-0000-000000000003', 'Initial fees (enrolment and material)', 225000, 225000, 'aud', 'after_sign', 'paid', now(), 'stripe',
    'e9100000-0000-0000-0000-000000000013', 'tuition');
-select is(public.payment_initial_fees_invoice('96100000-0000-0000-0000-000000000003', '97100000-0000-0000-0000-000000000003'), 2, 'INITIAL one paid invoice per qualification');
+select is(public.payment_initial_fees_invoice('96100000-0000-0000-0000-000000000003', '97100000-0000-0000-0000-000000000003'), 1, 'INITIAL (MC-3) one paid invoice: the first course only');
 select is((select string_agg(v.description || ':' || v.kind || ':' || v.total_cents || ':' || v.balance_cents || ':' ||
              (select string_agg(it.description || '=' || it.total_cents, '+' order by it.sort) from public.student_invoice_items it where it.invoice_id = v.id), ' | ' order by v.description)
            from public.student_invoices v where v.student_id = 'e9100000-0000-0000-0000-000000000013' and v.description like 'Initial fees%'),
-  'Initial fees · SP101:non_tuition:100000:0:Enrolment fee=25000+Material fee=75000 | Initial fees · SP102:non_tuition:125000:0:Enrolment fee=25000+Material fee=100000',
+  'Initial fees · SP101:non_tuition:100000:0:Enrolment fee=25000+Material fee=75000',
   'INITIAL two lines (enrolment, material), non-tuition, paid');
 
 -- ---------------------------------------------------------------- 4. the student plan (03)

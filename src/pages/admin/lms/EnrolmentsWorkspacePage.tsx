@@ -482,7 +482,7 @@ export function EnrolmentDetail({ id, row, onChanged, compact = false, student =
           {/* PLAN-LAST-INSTALMENT (owner 2026-12-22): the course end used for payments; Add extended CoE / VoE (Admin or RTO Manager) */}
           {!student ? <QualificationCourseEnd enrolmentId={id} onChanged={() => void onChanged()} /> : null}
         </div> : tab === "induction" && q.applicationId ? <InductionPanel applicationId={q.applicationId} onChanged={() => void refresh("Induction updated.")} />
-        : student ? <StudentFeesPanel mine /> : <StudentFeesPanel studentId={q.studentId} />}
+        : student ? <StudentFeesPanel mine /> : <>{q.laterFee ? <LaterFeeNotice fee={q.laterFee} courseName={courseName} /> : null}<StudentFeesPanel studentId={q.studentId} /></>}
       {agencyOpen && q ? <AgencyDialog q={q} onClose={() => setAgencyOpen(false)} onDone={(msg) => { setAgencyOpen(false); void refresh(msg); }} /> : null}
       {changing && q ? <ChangeStatusDialog q={q} initial={changing} onClose={() => setChanging(null)} onDone={(msg) => { setChanging(null); void refresh(msg); }} /> : null}
       {/* // rule-policy: technical prereq-on-demand 2026-12-09 owner (RESOURCES-FOLLOW-STUDENTS + PREREQ-ON-DEMAND): the timeline drawer and Change start / batch; the rules are server-side (student_place). */}
@@ -1330,4 +1330,18 @@ function ExtensionLine({ rows, unitId, unitEnd }: { rows: ExtensionSource[]; uni
   const { text, hover } = extensionLabel(e, rows.filter((r) => r.unitId === unitId).length > 1);
   return <div className="mt-1 inline-flex cursor-help items-center gap-1 rounded bg-amber-50 px-1.5 py-0.5 font-semibold text-amber-900" title={hover} data-testid="unit-assessment-extended">
     <i className="ri-time-line" aria-hidden="true" />{text}<span className="sr-only"> ({hover})</span><InheritSign sign={sign("changed", "Extended", hover)} /></div>;
+}
+
+/** MC-3: the material fee of a later course: waiting for the signed offer, scheduled, invoiced or cancelled; or not set (no $0 invoice). */
+function LaterFeeNotice({ fee, courseName }: { fee: NonNullable<QualificationDetail["laterFee"]>; courseName: string }) {
+  const money = (c: number) => (c / 100).toLocaleString("en-AU", { style: "currency", currency: "AUD" });
+  const when = fee.previousCourse ? `when ${fee.previousCourse} is completed, or when ${courseName || "this course"} starts, whichever is later` : `when ${courseName || "this course"} starts`;
+  const state = fee.state === "waiting_offer" ? "Waiting for the signed offer: no invoice, pay link, email or reminder yet."
+    : fee.state === "scheduled" ? (fee.dueDate ? `Scheduled: invoiced on ${fee.dueDate.split("-").reverse().join("/")}.` : "Scheduled: invoiced once its due date is known.")
+    : fee.state === "invoiced" ? `Invoiced${fee.invoiceNumber ? ` (${fee.invoiceNumber})` : ""}.` : fee.note ?? "Cancelled.";
+  return <div data-testid="qualification-later-fee" className={`mb-3 rounded-card border p-3 text-sm ${fee.missing ? "border-amber-300 bg-amber-50 text-amber-900" : "border-background-200 bg-background-50 text-foreground-800"}`}>
+    {fee.missing ? <p><span className="font-medium">Material fee not set for this course.</span> No invoice is made for $0; add the material fee in the course fees and it is picked up the next day.</p>
+      : <p><span className="font-medium">Material fee of {money(fee.amountCents ?? 0)}</span> is due {when}.</p>}
+    <p className="mt-1 text-xs">{state}</p>
+  </div>;
 }

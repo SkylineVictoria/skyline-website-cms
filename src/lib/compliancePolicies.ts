@@ -1,5 +1,5 @@
 /**
- * COMPLIANCE-MODULE section 2 (owner 2026-12-23): Compliance › Policies, the calls to the database (migration 20261223320000_compliance_policies).
+ * COMPLIANCE-MODULE section 2 (owner 2026-12-23): Compliance › Policies, the calls to the database (migration 20261223410000_compliance_policies).
  * States, standards and file limits: compliancePolicyState.ts.
  */
 import { supabase } from "@/pages/admin/lib/supabase";

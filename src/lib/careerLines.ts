@@ -37,7 +37,7 @@ export function applyDraft(p: CareerProfile, d: CareerDraft, approved: DraftPart
   }
   // CAREER-QUESTIONS: jobs, licences and languages from the answers are added after the student's own (at most 30 in a list).
   // rule-policy: technical career-questions 2026-12-23 owner (CAREER-QUESTIONS): career builder questions, resume and LinkedIn steps and display; no configurable value.
-  if (approved.includes("newWork") && d.newWork?.length) next.work = [...(next.work ?? []), ...d.newWork.map((w) => ({ ...w, kind: w.kind || undefined }))].slice(0, 30);
+  if (approved.includes("newWork") && d.newWork?.length) next.work = [...(next.work ?? []), ...d.newWork.filter((w) => w.role.trim()).map((w) => ({ ...w, kind: w.kind || undefined }))].slice(0, 30);
   // rule-policy: technical career-questions 2026-12-23 owner (CAREER-QUESTIONS): career builder questions, resume and LinkedIn steps and display; no configurable value.
   if (approved.includes("licences") && d.licences?.length) next.licences = [...(next.licences ?? []), ...d.licences].slice(0, 30);
   // rule-policy: technical career-questions 2026-12-23 owner (CAREER-QUESTIONS): career builder questions, resume and LinkedIn steps and display; no configurable value.

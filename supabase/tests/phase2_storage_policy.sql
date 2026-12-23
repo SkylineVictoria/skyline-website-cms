@@ -4,7 +4,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- Policy-only test: native Storage's API sets this transaction-local context.
 -- RLS remains enabled; real byte/API deletion is covered by native-auth-storage.
 set local storage.allow_delete_query = 'true';
-select plan(505);
+select plan(529);
 -- UPLOAD-PATHS fixture: an Admin and a unit, for the unit-content bucket (files go only through unit-content-upload).
 insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values
  ('35000000-0000-0000-0000-000000000009', 'storage.admin@example.test', now(), '{}', 'authenticated', 'authenticated');
@@ -1003,6 +1003,23 @@ select throws_ok($$ select public.career_profile_save(jsonb_build_object('skills
 select throws_ok($$ select public.career_profile_save(jsonb_build_object('about', jsonb_build_object('text', repeat('a', 2001)))) $$, '23514', null, 'CAREER-BUILDER: one text is at most 2,000 characters');
 select throws_ok($$ insert into public.career_profiles(student_id, data) values (pg_temp.v('ids1'), '{}') $$, '42501', null, 'CAREER-BUILDER: no direct writes');
 select throws_ok($$ update public.career_profiles set data = '{}' $$, '42501', null, 'CAREER-BUILDER: ...and no direct changes');
+-- CAREER-GUIDED (owner 2026-12-23): no AI use before the student's own yes.
+select is(public.career_profile_mine()->'aiHelp', 'null'::jsonb, 'CAREER-GUIDED: AI help is not chosen yet');
+select throws_ok($$ select public.career_ai_context() $$, '55000', null, 'CAREER-GUIDED: nothing goes to AI before the student says yes');
+select is(public.career_ai_choice_set(false)->>'aiHelp', 'false', 'CAREER-GUIDED: No thanks is remembered');
+select throws_ok($$ select public.career_ai_context() $$, '55000', null, 'CAREER-GUIDED: ...and nothing goes to AI after No thanks');
+select is(public.career_ai_choice_set(true)->>'aiHelp', 'true', 'CAREER-GUIDED: the student can change their mind');
+select is(public.career_profile_mine()->>'aiHelp', 'true', 'CAREER-GUIDED: ...and the screen knows');
+select throws_ok($$ select * from public.career_ai_choices $$, '42501', null, 'CAREER-GUIDED: the choices are not read directly');
+select is(public.career_profile_mine()->'answers', '{}'::jsonb, 'CAREER-GUIDED: no answers yet');
+select is(public.career_answers_draft('{"had": "no", "at": {"step": "had", "job": 0}}')->>'kept', 'true', 'CAREER-GUIDED: an answer is kept');
+select is(public.career_answers_draft('{"tools": {"pick": ["Drill"], "own": ""}}')->>'kept', 'true', 'CAREER-GUIDED: ...and the next one');
+select is(public.career_profile_mine()->'answers'->>'had', 'no', 'CAREER-GUIDED: ...without wiping the first (another device reads both)');
+select is(public.career_profile_mine()->'profile'->'about'->>'text', 'Keen carpentry student.', 'CAREER-GUIDED: answers do not change the saved profile');
+select throws_ok($$ select public.career_answers_draft('{"visa": "500"}') $$, '22023', null, 'CAREER-GUIDED: only the resume questions');
+select throws_ok($$ select public.career_answers_draft('{"jobs": [{}, {}, {}, {}, {}]}') $$, '23514', null, 'CAREER-GUIDED: at most four jobs');
+select throws_ok($$ select public.career_answers_draft(jsonb_build_object('course', jsonb_build_object('text', repeat('a', 2001)))) $$, '23514', null, 'CAREER-GUIDED: one answer is at most 2,000 characters');
+select throws_ok($$ select * from public.career_answers $$, '42501', null, 'CAREER-GUIDED: the answers are not read directly');
 reset role;
 select is((select details->>'au_suburb' is distinct from 'Footscray' from public.enrollment_students where id = pg_temp.v('ids1')), true,
   'CAREER-BUILDER: the official student record is untouched by a profile save');
@@ -1153,11 +1170,19 @@ set local request.jwt.claim.sub = '35000000-0000-0000-0000-0000000000d1';
 select is(public.career_profile_mine()->>'readOnly', 'false', 'CAREER-WRITER: Switch view may edit the profile');
 select is(public.career_profile_mine()->>'switchView', 'true', 'CAREER-WRITER: ...and the screen says it is Switch view');
 select is(public.career_profile_save('{"about": {"text": "changed"}, "design": "site", "linkedin": {"headline": "Carpentry student"}}')->>'saved', 'true', 'CAREER-WRITER: Switch view saves, with design and LinkedIn');
-select throws_ok($$ select public.career_profile_save('{"design": "fancy"}') $$, '23514', null, 'CAREER-WRITER: only the three resume designs');
+select throws_ok($$ select public.career_profile_save('{"design": "fancy"}') $$, '23514', null, 'CAREER-WRITER: only the known resume designs');
+select is(public.career_profile_save('{"about": {"text": "changed"}, "design": "nightpanel", "colour": "blue", "letters": [{"id": "1", "job": "Cook", "text": "x", "design": "warmstart"}]}')->>'saved', 'true', 'CAREER-GUIDED: a new design, a colour and a cover letter are saved');
+select throws_ok($$ select public.career_profile_save('{"colour": "pink"}') $$, '23514', null, 'CAREER-GUIDED: only the known colours');
+select throws_ok($$ select public.career_profile_save('{"letters": [{"design": "fancy"}]}') $$, '23514', null, 'CAREER-GUIDED: only the known letter designs');
+select throws_ok($$ select public.career_profile_save(jsonb_build_object('letters', (select jsonb_agg(jsonb_build_object('id', g)) from generate_series(1, 11) g))) $$, '23514', null, 'CAREER-GUIDED: at most 10 cover letters');
+select throws_ok($$ select public.career_profile_save('{"letters": [{"passport": "x"}]}') $$, '23514', null, 'CAREER-GUIDED: no identity details in a letter');
+select throws_ok($$ select public.career_ai_choice_set(true) $$, '42501', null, 'CAREER-GUIDED: an admin in Switch view never answers for the student');
 select is(public.career_ai_context()->'profile'->'about'->>'text', 'changed', 'CAREER-WRITER: the AI context holds the profile');
-select ok(not (public.career_ai_context()->'profile' ?| array['contact', 'referees', 'linkedin', 'design', 'hiddenCourses']), 'CAREER-WRITER: ...never contact details or referees');
+select ok(not (public.career_ai_context()->'profile' ?| array['contact', 'referees', 'linkedin', 'design', 'hiddenCourses', 'letters', 'colour']), 'CAREER-WRITER: ...never contact details or referees');
+select ok(public.career_profile_mine()->'profile' ? 'letters', 'CAREER-GUIDED: the letters are kept with the profile');
 select ok(jsonb_array_length(public.career_ai_context()->'courses') >= 1, 'CAREER-WRITER: ...and the student''s SLIT course');
 select is((public.career_ai_context()->>'usesLeft')::int, 16, 'CAREER-WRITER: each AI write counts (20 a day)');
+select ok(public.career_ai_context()->'names' ? pg_temp.v_text('ids1name'), 'CAREER-GUIDED: the function gets the names it must take out of typed text');
 select throws_ok($$ select public.career_ai_context() from generate_series(1, 20) $$, '54000', null, 'CAREER-WRITER: the 21st AI write in a day is refused');
 reset role;
 select ok(exists (select 1 from public.admin_view_writes w where w.table_name = 'public.career_profiles'), 'CAREER-WRITER: the Switch view edit is logged');

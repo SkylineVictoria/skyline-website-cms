@@ -4,6 +4,13 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-24 SKYLINE-DESKTOP: the Windows app is built and tested, not uploaded (private repository SkylineVictoria/Skyline-Desktop; no change on hosted)
+- Test installer 1.0.0 (3.9 MB, signed for updates, no code-signing certificate, so Windows says "unknown publisher"). Upload it with its .sig in Settings › Attendance › Desktop app; until then staff see "Not available yet".
+- Run for real against a local lab: notice before first use, tray punches and breaks, no picture on a break or while idle, offline punch sent late, another person signing in, a cancelled computer, no double entries, the page refused files and commands, and the Skyline window black in a picture. Old pictures (30 days) and activity (90 days) were deleted by the clean-up.
+- NOT RUN: the app against the live site, a real location from Windows, and an update installing itself (its signature check is tested).
+- Picture size measured with the app's own code: 56 KB on average, up to 118 KB for a full page of text; the settings screen estimates with 110 KB until real pictures exist.
+- rules-register: none (docs only; the rules went out with STAFF-ATTENDANCE)
+
 ## 2026-12-24 STAFF-ATTENDANCE released (migration 20261224800000; attendance-agent 1 and attendance-files 1 new; all four switches OFF)
 - Settings › Attendance (Admin): switches (attendance, desktop agent, screenshots, download link), divisions with address, map point, radius and time zone, departments, work hours, breaks, location rule, per-person changes, notice, computers, installer versions. Rules start on a chosen date; every day keeps the rules it ran under, so past days never change.
 - Staff: punch in, the Admin's breaks and punch out on the website and phone; My attendance; corrections and "no location" requests go to the manager. HR › Attendance (Admin): today's board, filters, day drawer with timeline and screenshots, month view. A manager sees only their team; every screenshot view is logged.

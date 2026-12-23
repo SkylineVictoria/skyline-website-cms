@@ -3,7 +3,7 @@
 import { supabase } from "@/pages/admin/lib/supabase";
 
 // rule-policy: technical student-letters 2026-12-23 owner (STUDENT-LETTERS): letter request steps, words and display; no configurable value.
-export type LetterType = "enrolment" | "attendance" | "completion" | "holiday" | "bank_address" | "other";
+export type LetterType = "enrolment" | "attendance" | "completion" | "holiday" | "bank_address" | "other" | "transcript" | "leave";
 export type LetterStatus = "requested" | "approved" | "ready" | "refused" | "cancelled";
 export type LetterChoice = { type: LetterType; label: string; needsApproval: boolean; available: boolean; why: string | null };
 export type LetterRequest = {
@@ -43,6 +43,9 @@ const MISSING_WHERE: Record<string, string> = {
   "letter.attendance_percent": "the student's attendance: no classes are marked yet (Attendance)",
   // rule-policy: technical student-letters 2026-12-23 owner (STUDENT-LETTERS): the attendance hint is shown once for both attendance values; no configurable value.
   "letter.attendance_classes": "",
+  // STUDENT-LETTERS-MORE: a transcript needs at least one unit achieved.
+  "letter.units_record": "the units achieved: no unit is Competent, recognised or credited yet (Qualification)",
+  "letter.units_summary": "",
 };
 export const missingText = (keys: string[]) => keys.map((k) => MISSING_WHERE[k] ?? k.replace(/^[a-z]+\./, "").replace(/_/g, " ")).filter(Boolean).join("; ");
 /** Makes an approved letter (the student's own standard letter, or staff for any). A missing detail leaves it with staff. */

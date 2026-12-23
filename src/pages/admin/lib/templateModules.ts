@@ -17,7 +17,7 @@ export const TEMPLATE_MODULES: { id: TemplateModule; label: string; icon: string
 ];
 // rule-policy: technical templates-hub 2026-12-22 owner (TEMPLATES-HUB): which module lists a template; display only.
 const STUDENT_CATEGORIES = new Set(["student_offer_letter", "scholarship_letter", "application_form", "enrolment_agreement", "consent_form", "fee_agreement",
-  "completion_letter", "enrolment_letter", "attendance_letter", "holiday_letter", "bank_address_letter", "other_letter"]);
+  "completion_letter", "enrolment_letter", "attendance_letter", "holiday_letter", "bank_address_letter", "other_letter", "transcript_letter", "leave_letter"]);
 // rule-policy: technical templates-hub 2026-12-22 owner (TEMPLATES-HUB): which module lists a template; display only.
 const AGENT_CATEGORIES = new Set(["agency_agreement", "commission_agreement", "individual_agent_agreement"]);
 // rule-policy: technical templates-hub 2026-12-22 owner (TEMPLATES-HUB): which module lists a template; display only.

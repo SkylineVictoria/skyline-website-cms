@@ -131,14 +131,14 @@ function NewLetterDrawer({ onClose, onMade }: { onClose: () => void; onMade: (id
             <span><span className="block font-semibold">{c.label}</span>{c.available ? null : <span className="block text-foreground-600">{c.why}</span>}</span>
           </label>)}
         </fieldset> : null}
-        {type === "other" ? <label className="block font-medium">The letter text (printed under "To Whom It May Concern")
+        {type === "other" || type === "leave" ? <label className="block font-medium">{type === "leave" ? "What the letter confirms (e.g. \"has been granted leave from 1/02/2027 to 28/02/2027; studies resume on 1/03/2027.\")" : "The letter text (printed under \"To Whom It May Concern\")"}
           {/* // rule-policy: technical student-letter-staff-new 2026-12-23 owner (STUDENT-LETTER-STAFF-NEW): business card editor fields and display; no configurable value. */}
           <textarea value={text} onChange={(e) => setText(e.target.value)} rows={6} maxLength={4000} className="mt-1 w-full rounded-lg border border-background-300 p-2 font-normal" /></label> : null}
         {type ? <label className="block font-medium">Note on the request (optional, not printed)
           {/* // rule-policy: technical student-letter-staff-new 2026-12-23 owner (STUDENT-LETTER-STAFF-NEW): business card editor fields and display; no configurable value. */}
           <textarea value={details} onChange={(e) => setDetails(e.target.value)} rows={2} maxLength={1000} className="mt-1 w-full rounded-lg border border-background-300 p-2 font-normal" /></label> : null}
         {error ? <p role="alert" className="text-red-700">{error}</p> : null}
-        <button type="button" disabled={busy || !student || !type || (type === "other" && text.trim().length < 5)} onClick={() => void make()} data-testid="letter-new-make"
+        <button type="button" disabled={busy || !student || !type || ((type === "other" || type === "leave") && text.trim().length < 5)} onClick={() => void make()} data-testid="letter-new-make"
           className="min-h-[44px] rounded-lg bg-primary-600 px-4 font-semibold text-white disabled:opacity-50">{busy ? "Making the letter…" : "Make the letter"}</button>
         <p className="text-foreground-600">The letter is made from the student's record with its template, numbered, signed and stored; the student is emailed once.</p>
       </div>
@@ -205,11 +205,11 @@ function StaffDrawer({ id, onClose, onChanged }: { id: string; onClose: () => vo
           {/* // rule-policy: technical student-letters 2026-12-23 owner (STUDENT-LETTERS): letter request steps, words and display; no configurable value. */}
           {mode === "approve" ? (
             <div className="space-y-2 rounded-lg border border-background-200 p-3">
-              {r.type === "other" ? <label className="block font-medium">The letter text (printed under "To Whom It May Concern")
+              {r.type === "other" || r.type === "leave" ? <label className="block font-medium">{r.type === "leave" ? "What the letter confirms (from the student's dates, e.g. \"has been granted leave from 1/02/2027 to 28/02/2027; studies resume on 1/03/2027.\")" : "The letter text (printed under \"To Whom It May Concern\")"}
                 {/* // rule-policy: technical student-letters 2026-12-23 owner (STUDENT-LETTERS): letter request steps, words and display; no configurable value. */}
                 <textarea value={text} onChange={(e) => setText(e.target.value)} rows={6} maxLength={4000} className="mt-1 w-full rounded-lg border border-background-300 p-2" /></label>
                 : <p>The letter is made from the student's record with its template.</p>}
-              <button type="button" disabled={busy || (r.type === "other" && text.trim().length < 5)}
+              <button type="button" disabled={busy || ((r.type === "other" || r.type === "leave") && text.trim().length < 5)}
                 // rule-policy: technical student-letters 2026-12-23 owner (STUDENT-LETTERS): letter request steps, words and display; no configurable value.
                 onClick={() => void act(async () => { await letterDecide(r.id, true, "", text.trim()); await make(r.id); }, "Approved and made. The student was emailed once.")}
                 className="min-h-[44px] rounded-lg bg-foreground-900 px-4 font-semibold text-white disabled:opacity-50">Approve and make the letter</button>

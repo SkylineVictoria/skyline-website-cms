@@ -6057,6 +6057,51 @@ test("COMPLIANCE-MODULE section 1: Compliance menu item, Overview tabs and drawe
   assert.match(sql, /enable row level security/); assert.match(sql, /cannot be changed or deleted/); assert.match(sql, /admin_view_current\(\) is not null/);
 });
 
+test("COMPLIANCE-MODULE section 3: calendar filters, count, month grid, .ics file, addresses, due-soon days, screen wiring", async () => {
+  const cal = await load.import<typeof import("../src/lib/complianceCalendar.ts")>("../src/lib/complianceCalendar.ts");
+  const cp = await load.import<typeof import("../src/lib/compliancePolicyState.ts")>("../src/lib/compliancePolicyState.ts");
+  const it = (key: string, date: string, state: "overdue" | "due" | "upcoming" | "done", extra: Record<string, unknown> = {}) =>
+    ({ key, date, title: `ZZ ${key}`, source: "risk_review", area: "qa4", ownerUser: null, owner: "ZZ Owner", state, link: `/admin/x?id=${key}`, detail: null, ...extra });
+  const items = [it("a", "2027-01-02", "overdue"), it("b", "2027-01-20", "due", { source: "policy_review", ownerUser: "me", owner: "Me" }), it("c", "2027-06-01", "upcoming", { area: "qa1" }), it("d", "2026-12-01", "done")];
+  const none = { search: "", state: "", area: "", owner: "", source: "", mine: false, me: "me", until: null };
+  assert.equal(cal.filterItems(items, none).length, 4);
+  assert.deepEqual(cal.filterItems(items, { ...none, mine: true }).map((i) => i.key), ["b"], "Only mine");
+  assert.deepEqual(cal.filterItems(items, { ...none, area: "qa1" }).map((i) => i.key), ["c"]);
+  assert.deepEqual(cal.filterItems(items, { ...none, source: "policy_review" }).map((i) => i.key), ["b"]);
+  assert.deepEqual(cal.filterItems(items, { ...none, until: "2027-01-31" }).map((i) => i.key), ["a", "b", "d"], "an overdue item always stays in the list");
+  assert.deepEqual(cal.filterItems([it("x", "2026-01-01", "overdue")], { ...none, until: "2025-01-01" }).map((i) => i.key), ["x"]);
+  assert.deepEqual(cal.filterItems(items, { ...none, search: "zz c" }).map((i) => i.key), ["c"]);
+  assert.equal(cal.countLine(items), "4 items, 1 overdue, 1 due soon");
+  assert.equal(cal.countLine([]), "0 items");
+  const g = cal.monthGrid("2027-02-01", items);
+  assert.equal(g[0][0].date, "2027-02-01", "February 2027 starts on a Monday");
+  assert.equal(g.length, 4);
+  assert.ok(g.every((w) => w.length === 7));
+  const j = cal.monthGrid("2027-01-01", items);
+  assert.equal(j[0][0].date, "2026-12-28", "weeks start on Monday");
+  assert.deepEqual(j.flat().find((c) => c.date === "2027-01-20")?.items.map((i) => i.key), ["b"]);
+  const ics = cal.calendarIcs([it("risk-review:1:2027-01-02", "2027-01-02", "overdue", { title: "Review risk: fees, refunds; and more" })], "https://example.test", "20261223T000000Z");
+  assert.match(ics, /^BEGIN:VCALENDAR\r\n/);
+  assert.match(ics, /DTSTART;VALUE=DATE:20270102\r\nDTEND;VALUE=DATE:20270103/);
+  assert.match(ics, /SUMMARY:Review risk: fees\\, refunds\\; and more/);
+  assert.ok(ics.split("\r\n").every((l) => new TextEncoder().encode(l).length <= 75), "lines are folded at 75 octets");
+  assert.match(ics, /END:VCALENDAR\r\n$/);
+  assert.deepEqual(cal.parseAddresses("a@x.au, B@X.au; bad  a@x.au"), { ok: ["a@x.au", "b@x.au"], bad: ["bad"] });
+  const pol = { id: "p1", slug: "x", title: "X", area: "qa2", owner_user: null, owner_name: "O", review_months: 12, website_url: null, source_document_id: null, standards: [], retired_at: null, retired_reason: null, replaced_by: null, created_at: "" };
+  const cur = { id: "v1", policy_id: "p1", version_no: 1, state: "current", approved_on: "2026-03-01", file_path: null, file_name: null, file_mime: null, file_size: null, change_summary: null, sent_at: null, returned_note: null, approver_name: null, approved_at: null, created_at: "" } as never;
+  assert.equal(cp.policyRow(pol, [cur], "2027-01-14").state, "current");
+  assert.equal(cp.policyRow(pol, [cur], "2027-01-14", 60).state, "due", "the due-soon days setting moves due soon");
+  const sql = read("supabase/migrations/20261223200000_compliance_calendar.sql");
+  for (const s of ["compliance.due_soon_days", "compliance.daily_email_on", "compliance.daily_email_to", "compliance.weekly_summary_on"]) assert.match(sql, new RegExp(`business_rule_add_setting\\('${s.replace(".", "\\.")}'`), s);
+  for (const [k] of cal.SOURCES) assert.match(sql, new RegExp(`'${k}'`), `${k} comes from the database`);
+  assert.match(sql, /insert into public\.system_tick_tasks\(task, kind\) values \('compliance-calendar', 'tick'\)/, "a system-tick task, no new cron");
+  assert.doesNotMatch(sql, /cron\.schedule/);
+  const tab = read("src/pages/admin/compliance/CalendarTab.tsx");
+  for (const s of ["Download calendar", "Only mine", "Discard changes?", "Email log", "Try again", "Only an Admin can change the email settings.", "Switch view is read-only."]) assert.ok(tab.includes(s), s);
+  assert.doesNotMatch(tab, /window\.confirm|alert\(|[Rr]efresh|[Rr]eload/);
+  assert.match(read("src/pages/admin/compliance/CompliancePage.tsx"), /\{ id: "calendar", label: "Calendar" \}/, "the Calendar tab is open");
+});
+
 test("COMPLIANCE-MODULE section 2: policy states and review dates, file limits, policy checks, public link, website list", async () => {
   const cp = await load.import<typeof import("../src/lib/compliancePolicyState.ts")>("../src/lib/compliancePolicyState.ts");
   const cc = await import("../src/lib/complianceCheck.ts");

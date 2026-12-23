@@ -5,6 +5,7 @@
  * records, lists and decides them. Overdue open cases show on Reports › Compliance check.
  */
 import { useCallback, useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { supabase } from "@/pages/admin/lib/supabase";
 import Drawer from "@/components/ui/Drawer";
 import DatePicker from "@/components/ui/DatePicker";
@@ -46,6 +47,14 @@ export default function ComplianceRegistersPage() {
   const [error, setError] = useState("");
   const [adding, setAdding] = useState(false);
   const [deciding, setDeciding] = useState<Case | null>(null);
+  // COMPLIANCE-MODULE section 3: a case opened from Compliance › Calendar (?case=<id>) shows its register with the case marked.
+  const focus = useSearchParams()[0].get("case");
+  useEffect(() => {
+    const c = focus ? cases.find((x) => x.id === focus) : undefined;
+    if (!c) return;
+    setKind(c.kind);
+    requestAnimationFrame(() => document.querySelector(`[data-case-id="${focus}"]`)?.scrollIntoView({ block: "center" }));
+  }, [focus, cases]);
 
   const load = useCallback(async () => {
     // rule-policy: technical compliance-registers 2026-12-22 owner (COMPLIANCE-REGISTERS): display / design data; no configurable value.
@@ -83,7 +92,7 @@ export default function ComplianceRegistersPage() {
         {k.label} {open ? <span className="ml-1 text-xs opacity-80">{open} open</span> : null}{n ? <span className="ml-1 rounded-full bg-red-600 px-1.5 text-xs text-white">{n} overdue</span> : null}</button>; })}
     </nav>
     {list.length ? <ul className="divide-y divide-background-100 rounded-xl border border-background-200 bg-white">
-      {list.map((c) => <li key={c.id} data-testid="case-row" className="flex flex-wrap items-start gap-3 px-4 py-3">
+      {list.map((c) => <li key={c.id} data-testid="case-row" data-case-id={c.id} className={`flex flex-wrap items-start gap-3 px-4 py-3 ${c.id === focus ? "bg-primary-50 ring-2 ring-inset ring-primary-400" : ""}`}>
         {/* // rule-policy: technical compliance-registers 2026-12-22 owner (COMPLIANCE-REGISTERS): display / design data; no configurable value. */}
         <span className={`mt-0.5 w-24 shrink-0 rounded-full px-2 py-0.5 text-center text-xs font-semibold ${overdue(c) ? "bg-red-100 text-red-800" : c.status === "open" ? "bg-amber-100 text-amber-800" : "bg-emerald-100 text-emerald-800"}`}>{overdue(c) ? "Overdue" : c.status === "open" ? "Open" : "Decided"}</span>
         <div className="min-w-0 flex-1 text-sm">

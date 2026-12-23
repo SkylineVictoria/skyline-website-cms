@@ -14,7 +14,7 @@ import {
   publishPolicyFile, savePolicy, sendForApproval, setDraft, staffOptions, startReview, unpublishedPolicies, uploadPolicyFile, type PolicyEvent, type PolicyRow, type PolicyState, type StaffOption,
 } from "@/lib/compliancePolicies";
 
-export interface Access { read: boolean; edit: boolean; approve: boolean; ceo: boolean; switchView: boolean }
+export interface Access { read: boolean; edit: boolean; approve: boolean; ceo: boolean; switchView: boolean; admin?: boolean; dueSoonDays?: number }
 const fmt = (d: string | null) => d ? new Date(d.length === 10 ? `${d}T00:00:00` : d).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric", timeZone: "Australia/Melbourne" }) : "—";
 const fmtTime = (d: string) => new Date(d).toLocaleString("en-AU", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: "Australia/Melbourne" });
 const areaName = (id: string | null) => POLICY_AREAS.find(([k]) => k === id)?.[1] ?? "Not set";
@@ -39,9 +39,9 @@ export default function PoliciesTab({ access, open, onOpen, onClose }: { access:
   const [owner, setOwner] = useState("all");
   const [area, setArea] = useState("all");
   const load = useCallback(async () => {
-    try { const [r, u] = await Promise.all([loadPolicies(), unpublishedPolicies()]); setRows(r.rows); setEvents(r.events); setUnpublished(u); setError(""); }
+    try { const [r, u] = await Promise.all([loadPolicies(access.dueSoonDays), unpublishedPolicies()]); setRows(r.rows); setEvents(r.events); setUnpublished(u); setError(""); }
     catch (e) { setError(e instanceof Error ? e.message : "The policies could not be loaded."); }
-  }, []);
+  }, [access.dueSoonDays]);
   useEffect(() => { void load(); }, [load]);
   useDataChanged(load);
   const owners = useMemo(() => [...new Set((rows ?? []).map((r) => r.owner_name).filter(Boolean) as string[])].sort(), [rows]);

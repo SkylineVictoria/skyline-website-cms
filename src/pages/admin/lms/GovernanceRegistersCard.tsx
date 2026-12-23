@@ -4,6 +4,7 @@
  * risk (sets the next review date) and close items; the database enforces the required fields. Items are closed, never deleted.
  */
 import { useCallback, useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { supabase } from "@/pages/admin/lib/supabase";
 import Drawer from "@/components/ui/Drawer";
 import DatePicker from "@/components/ui/DatePicker";
@@ -37,6 +38,14 @@ export default function GovernanceRegistersCard() {
   const [error, setError] = useState("");
   const [adding, setAdding] = useState(false);
   const [acting, setActing] = useState<{ item: Item; mode: "review" | "close" } | null>(null);
+  // COMPLIANCE-MODULE section 3: an item opened from Compliance › Calendar (?item=<id>, or ?kind=) shows its register with the item marked.
+  const [params] = useSearchParams();
+  const focus = params.get("item"), askedKind = params.get("kind");
+  useEffect(() => {
+    const it = focus ? items.find((x) => x.id === focus) : undefined;
+    if (it) { setKind(it.kind); requestAnimationFrame(() => document.querySelector(`[data-item-id="${focus}"]`)?.scrollIntoView({ block: "center" })); }
+    else if (askedKind === "risk" || askedKind === "conflict_of_interest" || askedKind === "improvement") setKind(askedKind);
+  }, [focus, askedKind, items]);
   const load = useCallback(async () => {
     const { data, error: e } = await supabase.from("governance_items").select("*").order("raised_on", { ascending: false }).limit(2000);
     if (e) { setError(e.message); return; }
@@ -61,7 +70,7 @@ export default function GovernanceRegistersCard() {
       <button type="button" data-testid="gov-add" onClick={() => setAdding(true)} className="rounded-lg bg-primary-600 px-3 py-1.5 text-sm font-semibold text-white">Add a {spec.one}</button>
     </div>
     {error ? <p role="alert" className="text-sm text-red-700">{error}</p> : null}
-    {list.length ? <ul className="divide-y divide-background-100 rounded-lg border border-background-200">{list.map((i) => <li key={i.id} className="flex flex-wrap items-start gap-3 px-3 py-2 text-sm">
+    {list.length ? <ul className="divide-y divide-background-100 rounded-lg border border-background-200">{list.map((i) => <li key={i.id} data-item-id={i.id} className={`flex flex-wrap items-start gap-3 px-3 py-2 text-sm ${i.id === focus ? "bg-primary-50 ring-2 ring-inset ring-primary-400" : ""}`}>
       <div className="min-w-0 flex-1">
         <p className="font-semibold text-foreground-950">{i.title}
           {i.kind === "risk" ? <span className={`ml-2 rounded-full px-2 py-0.5 text-xs ${level(rating(i))[1]}`}>{level(rating(i))[0]} ({i.likelihood}×{i.consequence})</span> : null}

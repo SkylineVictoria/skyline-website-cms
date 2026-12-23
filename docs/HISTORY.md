@@ -5,6 +5,16 @@ task, under the date it carries (an entry without its own date sits under the da
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
 
+
+## 2026-12-23 COMPLIANCE-MODULE section 3: Calendar + daily email (local, work branch; not released)
+- Compliance › Calendar (?tab=calendar): List (default) and Month views; search, state / area / owner / source filters, "Only mine", count, empty, loading, error + Try again; cards on phone. Each row opens that record's own screen in the drawer (policy, register item marked, employee, course, Annual reporting for the year). "Download calendar" = .ics of the shown items.
+- Sources today: policy reviews and approvals waiting, risk reviews, improvement due dates, conflict declarations (31 Jan), course validation (5 yearly), trainer currency, AVETMISS / NAT (28 Feb) and QI (30 Jun) from Annual reporting, open complaint / appeal / CRICOS cases. Auditor links, validation plan, 30-day checks and meeting actions join with their sections.
+- Daily email: system-tick task compliance-calendar (every tick; once a day from 7:00 Melbourne, all year): one email per chosen address listing only newly overdue items with links; nothing new = no email; owners with a login get one email per item; first run only notes the backlog; Monday summary optional. Settings drawer (?open=calendar:settings, Admin only; CEO and Switch view read-only) with the email log and delivered state.
+- Registers screen opens on ?case= / ?item= / ?kind= with the record marked; Annual reporting opens on ?year=. Policies use the due-soon setting.
+- Migration 20261223200000_compliance_calendar (local only). acm 560/560; browser 24/24. Fix: storage-exposure test now approves section 2's public bucket compliance-policies-public.
+- Rules added: settings compliance.due_soon_days, compliance.daily_email_on, compliance.daily_email_to, compliance.weekly_summary_on; fixedRules: the calendar sources, the once-a-day email. Changed: the policy review rule (due-soon days).
+- rules-register: COMPLIANCE-MODULE
+
 ## 2026-12-23 COMPLIANCE-MODULE section 2: Policies register (local, work branch; not released)
 - Compliance › Policies (?tab=policies): list (search, state / owner / area filters, count, empty, loading, error + Try again; cards on phone), Add policy drawer (Save = Draft), policy drawer (details, inline PDF, versions with Download, History, edit, retire). Steps: Draft -> Send for approval -> Approve (signature: saved one from the signing module or drawn; date; logged) -> Current; Return with note; Start review makes a new Draft, approving it supersedes the old (kept, downloadable); Retire with reason and optional replacement, never delete.
 - Access per spec (section 1 fixed too): Admin / RTO Manager edit; the CEO reads and approves only; everyone else sees nothing; Switch view read-only.

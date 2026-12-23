@@ -12,6 +12,7 @@ import LoadingState from "@/components/ui/LoadingState";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { useDataChanged } from "@/lib/liveData";
 import PoliciesTab, { type Access } from "./PoliciesTab";
+import CalendarTab from "./CalendarTab";
 import { loadComplianceItems } from "@/lib/complianceLoad";
 import { STATE_ORDER, type CheckState } from "@/lib/complianceCheck";
 import { AREAS, STATE_TEXT, byArea, fixAddress, scoreOf, stateChanges, withArea, type AreaItem } from "@/lib/complianceAreas";
@@ -22,7 +23,7 @@ type Day = { day: string; ok_count: number; total: number; states: Record<string
 // rule-policy: technical compliance-module 2026-12-23 owner (COMPLIANCE-MODULE): the module's tabs and the step that brings each; no configurable value.
 const TABS: { id: string; label: string; step?: number }[] = [
   { id: "overview", label: "Overview" }, { id: "pack", label: "Self-assurance pack", step: 4 }, { id: "policies", label: "Policies" },
-  { id: "calendar", label: "Calendar", step: 3 }, { id: "registers", label: "Registers", step: 5 }, { id: "validation", label: "Validation plan", step: 6 },
+  { id: "calendar", label: "Calendar" }, { id: "registers", label: "Registers", step: 5 }, { id: "validation", label: "Validation plan", step: 6 },
   { id: "auditor", label: "Auditor access", step: 7 }, { id: "more", label: "More", step: 8 },
 ];
 const fmt = (d: string) => new Date(d.length === 10 ? `${d}T00:00:00` : d).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric", timeZone: "Australia/Melbourne" });
@@ -115,7 +116,7 @@ export default function CompliancePage() {
       {error ? <div role="alert" className="flex flex-wrap items-center gap-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}
         <button type="button" onClick={() => void load()} className="rounded-md border border-red-300 bg-white px-3 py-1 font-semibold">Try again</button></div> : null}
 
-      {tab === "policies" ? (access ? <PoliciesTab access={access} open={open} onOpen={setOpen} onClose={close} /> : <LoadingState variant="panel" label="Loading policies" />) : !items ? <LoadingState variant="panel" label="Checking compliance" /> : <>
+      {tab === "policies" ? (access ? <PoliciesTab access={access} open={open} onOpen={setOpen} onClose={close} /> : <LoadingState variant="panel" label="Loading policies" />) : tab === "calendar" ? (access ? <CalendarTab access={access} open={open} onOpen={setOpen} onClose={close} /> : <LoadingState variant="panel" label="Loading the calendar" />) : !items ? <LoadingState variant="panel" label="Checking compliance" /> : <>
         {/* // rule-policy: technical compliance-module 2026-12-23 owner (COMPLIANCE-MODULE): screen display rule; no configurable value. */}
         <section className="grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-3" data-testid="compliance-tiles">
           <button type="button" onClick={() => setOpen("list:all")} className="rounded-xl border border-background-200 bg-white p-4 text-left hover:border-primary-300" data-testid="tile-overall">

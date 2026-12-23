@@ -7,7 +7,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- denial, the CEO's cross-agency reassignment (RTO Manager then CEO) and the client clarifications of 10 Dec (Q2 recovery authority,
 -- Q3 cycles and invoice terms, Q4 AUD, Q10 Standard 4 previous-study rule with its own UAT cases). Fixtures only; rolled back.
 -- Run: node scripts/lab/staff-lab.mjs sql
-select plan(513);
+select plan(560);
 
 create temp table t(k text primary key, v text);
 grant all on t to public;
@@ -1528,10 +1528,10 @@ select pg_temp.as_postgres();
 select ok(not has_function_privilege('anon', 'public.compliance_review_add(text, text, text)', 'execute') and not has_function_privilege('anon', 'public.compliance_score_save(jsonb)', 'execute'), 'COMPLIANCE-MODULE a signed-out caller is refused');
 -- COMPLIANCE-MODULE access (owner 2026-12-23 "yes follow spec"): Admin and RTO Manager edit, the CEO reads (and approves policies).
 select pg_temp.as_user('a8a00000-0000-0000-0000-000000000002');
-select is(public.compliance_access() - 'switchView', '{"read": true, "edit": true, "ceo": false, "approve": false}'::jsonb, 'COMPLIANCE-MODULE an RTO Manager who is not an Admin uses Compliance');
+select is(public.compliance_access() - 'switchView' - 'admin' - 'dueSoonDays', '{"read": true, "edit": true, "ceo": false, "approve": false}'::jsonb, 'COMPLIANCE-MODULE an RTO Manager who is not an Admin uses Compliance');
 select is(public.compliance_review_add('usi', 'Checked by the RTO Manager') ->> 'by', 'ACM Rto', 'COMPLIANCE-MODULE an RTO Manager marks a check reviewed');
 select pg_temp.as_user('a8a00000-0000-0000-0000-000000000003');
-select is(public.compliance_access() - 'switchView', '{"read": true, "edit": false, "ceo": true, "approve": true}'::jsonb, 'COMPLIANCE-MODULE the CEO reads Compliance and approves policies');
+select is(public.compliance_access() - 'switchView' - 'admin' - 'dueSoonDays', '{"read": true, "edit": false, "ceo": true, "approve": true}'::jsonb, 'COMPLIANCE-MODULE the CEO reads Compliance and approves policies');
 select ok((select count(*) from public.compliance_check_reviews) >= 2, 'COMPLIANCE-MODULE the CEO reads the reviews');
 select throws_ok($$select public.compliance_review_add('usi', 'Looked at it')$$, '42501', null, 'COMPLIANCE-MODULE the CEO cannot mark a check reviewed');
 select throws_ok($$select public.compliance_score_save('{"usi":"ok"}'::jsonb)$$, '42501', null, 'COMPLIANCE-MODULE the CEO does not save the score');
@@ -1631,6 +1631,90 @@ select is((select count(*)::int from public.compliance_policies), 0, 'POLICIES a
 select pg_temp.as_user('a8a00000-0000-0000-0000-000000000003');
 select ok((select count(*) from public.compliance_policies) >= 2, 'POLICIES the CEO reads the policies');
 select throws_ok($$select public.compliance_policy_save('{"title": "ZZ CEO Policy"}')$$, '42501', null, 'POLICIES the CEO cannot add a policy');
+-- COMPLIANCE-MODULE section 3: Calendar and the daily email (the run is called with chosen times; settings read from test values).
+select pg_temp.as_postgres();
+select is((select count(*)::int from public.business_rules where identifier in ('compliance.due_soon_days', 'compliance.daily_email_on', 'compliance.daily_email_to', 'compliance.weekly_summary_on')), 4, 'CALENDAR the four email settings are registered rules');
+select is(skyline_private.compliance_setting('compliance.daily_email_on'), 'false'::jsonb, 'CALENDAR the daily email is off by default');
+select is(skyline_private.compliance_setting('compliance.due_soon_days'), '30'::jsonb, 'CALENDAR due soon is 30 days by default');
+set local session_replication_role = replica;
+delete from public.compliance_calendar_emails; delete from public.compliance_calendar_overdue; delete from public.compliance_calendar_runs;
+set local session_replication_role = origin;
+create or replace function skyline_private.compliance_setting(p_id text) returns jsonb language sql stable as $$
+  select coalesce(nullif(current_setting('zz.' || replace(p_id, '.', '_'), true), '')::jsonb,
+    case p_id when 'compliance.due_soon_days' then '30'::jsonb when 'compliance.daily_email_to' then '""'::jsonb else 'false'::jsonb end) $$;
+select pg_temp.put('d0', ((now() at time zone 'Australia/Melbourne')::date)::text);
+create or replace function pg_temp.at(p_days int, p_time text default '07:05') returns timestamptz language sql as $$ select ((pg_temp.s('d0')::date + p_days) + p_time::time) at time zone 'Australia/Melbourne' $$;
+insert into public.governance_items(raised_on, id, kind, title, owner_name, likelihood, consequence, affects, controls, review_due_on, status) values
+  (pg_temp.s('d0')::date - 30, 'ca100000-0000-4000-8000-000000000001', 'risk', 'ZZ Calendar risk overdue', 'ZZ Owner', 3, 3, 'students', 'ZZ controls', pg_temp.s('d0')::date - 2, 'open'),
+  (pg_temp.s('d0')::date - 30, 'ca100000-0000-4000-8000-000000000002', 'risk', 'ZZ Calendar risk closed', 'ZZ Owner', 3, 3, 'students', 'ZZ controls', pg_temp.s('d0')::date - 2, 'open');
+update public.governance_items set status = 'closed', closed_on = pg_temp.s('d0')::date, result = 'ZZ closed for the test' where id = 'ca100000-0000-4000-8000-000000000002';
+insert into public.governance_items(raised_on, id, kind, title, owner_name, source, action, due_on, status) values (pg_temp.s('d0')::date - 30, 'ca100000-0000-4000-8000-000000000003', 'improvement', 'ZZ Calendar improvement soon', 'ZZ Owner', 'monitoring', 'ZZ action', pg_temp.s('d0')::date + 10, 'open');
+insert into public.persons_in_control(full_name, role, active) values ('ZZ Calendar Person', 'Director', true);
+insert into public.annual_report_inputs(report_year, report, data, lodged_on) values (extract(year from pg_temp.s('d0')::date)::int - 1, 'avetmiss', '{}', pg_temp.s('d0')::date);
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000001');
+select pg_temp.put('cal', public.compliance_calendar(pg_temp.s('d0')::date - 366, pg_temp.s('d0')::date + 366)::text);
+create or replace function pg_temp.cal_item(p_key text) returns jsonb language sql as $$ select i from jsonb_array_elements(pg_temp.s('cal')::jsonb -> 'items') i where i->>'key' like p_key limit 1 $$;
+select is(pg_temp.cal_item('risk-review:ca100000-0000-4000-8000-000000000001:%') ->> 'state', 'overdue', 'CALENDAR a risk past its review date is overdue');
+select is(pg_temp.cal_item('risk-review:ca100000-0000-4000-8000-000000000001:%') ->> 'link', '/admin/lms/compliance-registers?from=compliance&item=ca100000-0000-4000-8000-000000000001', 'CALENDAR a row opens the record itself');
+select ok(pg_temp.cal_item('risk-review:ca100000-0000-4000-8000-000000000002:%') is null, 'CALENDAR a closed risk is not listed');
+select is(pg_temp.cal_item('improvement:ca100000-0000-4000-8000-000000000003:%') ->> 'state', 'due', 'CALENDAR an improvement due within 30 days is due soon');
+select is(pg_temp.cal_item('policy-review:' || pg_temp.s('pol1') || ':%') ->> 'link', '/admin/compliance?tab=policies&open=policy:' || pg_temp.s('pol1'), 'CALENDAR the current policy''s next review is listed and opens the policy');
+select is(pg_temp.cal_item('conflicts:' || (extract(year from pg_temp.s('d0')::date)::int + 1)) ->> 'state', 'upcoming', 'CALENDAR next January''s conflict declarations are listed while a person has not declared');
+select is(pg_temp.cal_item('nat:' || (extract(year from pg_temp.s('d0')::date)::int - 1)) ->> 'state', 'done', 'CALENDAR the NAT submission lodged in Annual reporting shows as done');
+select is(pg_temp.cal_item('qi:' || (extract(year from pg_temp.s('d0')::date)::int - 1)) ->> 'link', '/admin/lms/annual-reporting?from=compliance&year=' || (extract(year from pg_temp.s('d0')::date)::int - 1), 'CALENDAR the Quality Indicator date opens Annual reporting for its year');
+select throws_ok($$select public.compliance_calendar(current_date - 500, current_date + 500)$$, '22023', 'Choose a period of up to two years.', 'CALENDAR a period over two years is refused');
+select is((public.compliance_calendar_settings() -> 'log'), '[]'::jsonb, 'CALENDAR the email log starts empty');
+-- The daily run
+select pg_temp.as_postgres();
+select is(public.compliance_calendar_tick(pg_temp.at(1, '06:30')) ->> 'waiting', 'before 7:00 Melbourne', 'CALENDAR nothing runs before 7:00 Melbourne time');
+select is(public.compliance_calendar_tick(pg_temp.at(1)) #>> '{daily,first}', 'true', 'CALENDAR the first run only notes what is overdue');
+select is((select emails from public.compliance_calendar_runs where kind = 'daily'), 0, 'CALENDAR the first run sends no email');
+select ok((select count(*) from public.compliance_calendar_overdue where item_key like 'risk-review:ca100000-0000-4000-8000-000000000001:%') = 1, 'CALENDAR the overdue risk is noted');
+select is(public.compliance_calendar_tick(pg_temp.at(1, '09:00')), '{}'::jsonb, 'CALENDAR it runs once a day');
+select set_config('zz.compliance_daily_email_on', 'true', true);
+select set_config('zz.compliance_daily_email_to', '"zz.cal.one@blackhole.postmarkapp.com, not-an-address, ZZ.Cal.Two@blackhole.postmarkapp.com"', true);
+insert into public.governance_items(raised_on, id, kind, title, owner_name, likelihood, consequence, affects, controls, review_due_on, status) values (pg_temp.s('d0')::date - 30, 'ca100000-0000-4000-8000-000000000004', 'risk', 'ZZ Calendar risk new', 'ZZ Owner', 2, 2, 'students', 'ZZ controls', pg_temp.s('d0')::date + 1, 'open');
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000001');
+insert into public.compliance_cases(id, kind, summary, opened_on, due_on, status) values ('ca100000-0000-4000-8000-000000000005', 'complaint', 'ZZ Calendar complaint', pg_temp.s('d0')::date - 20, pg_temp.s('d0')::date + 1, 'open');
+select pg_temp.as_postgres();
+select is((public.compliance_calendar_tick(pg_temp.at(2)) #>> '{daily,new}')::int, 2, 'CALENDAR the next day finds only the two items that became overdue');
+select is((select count(*)::int from public.compliance_calendar_emails where kind = 'daily'), 2, 'CALENDAR one daily email per valid address');
+select is((select string_agg(recipient, ',' order by recipient) from public.compliance_calendar_emails where kind = 'daily'), 'zz.cal.one@blackhole.postmarkapp.com,zz.cal.two@blackhole.postmarkapp.com', 'CALENDAR an address that is not an email is skipped');
+select is((select item_count from public.compliance_calendar_emails where kind = 'daily' limit 1), 2, 'CALENDAR the email lists only the newly overdue items');
+select ok((select d.body like '%ZZ Calendar risk new%' and d.body not like '%ZZ Calendar risk overdue%' and d.body like '%/admin/lms/compliance-registers?from=compliance&item=ca100000-0000-4000-8000-000000000004%'
+  from public.compliance_calendar_emails e join public.notification_deliveries d on d.id = e.delivery_id where e.kind = 'daily' limit 1), 'CALENDAR each item has its link; the old one is not repeated');
+select is((select d.event from public.compliance_calendar_emails e join public.notification_deliveries d on d.id = e.delivery_id where e.kind = 'daily' limit 1), 'ops_compliance_overdue', 'CALENDAR the email goes through the email queue');
+select is((select recipient || ':' || item_count from public.compliance_calendar_emails where kind = 'owner'), 'acm.admin@example.test:1', 'CALENDAR the owner gets one email for their item');
+select is((public.compliance_calendar_tick(pg_temp.at(3)) #>> '{daily,emails}')::int, 0, 'CALENDAR nothing new = no email');
+select set_config('zz.compliance_daily_email_on', 'false', true);
+insert into public.governance_items(raised_on, id, kind, title, owner_name, source, action, due_on, status) values (pg_temp.s('d0')::date - 30, 'ca100000-0000-4000-8000-000000000006', 'improvement', 'ZZ Calendar improvement late', 'ZZ Owner', 'monitoring', 'ZZ action', pg_temp.s('d0')::date + 3, 'open');
+select is((public.compliance_calendar_tick(pg_temp.at(4)) #>> '{daily,emails}')::int, 0, 'CALENDAR with the email off nothing is sent');
+select ok((select not emailed from public.compliance_calendar_overdue where item_key like 'improvement:ca100000-0000-4000-8000-000000000006:%'), 'CALENDAR an item found while the email is off is noted, so it is not sent later');
+select set_config('zz.compliance_weekly_summary_on', 'true', true);
+select pg_temp.put('mon', (8 - extract(isodow from pg_temp.s('d0')::date + 5)::int + 5)::text);
+select ok((public.compliance_calendar_tick(pg_temp.at(pg_temp.s('mon')::int)) #>> '{weekly,emails}')::int = 2, 'CALENDAR the Monday summary goes to each address');
+select ok((select bool_and(item_count >= 4) from public.compliance_calendar_emails where kind = 'weekly'), 'CALENDAR the Monday summary lists every overdue and due-soon item');
+select throws_ok($$delete from public.compliance_calendar_emails$$, '42501', null, 'CALENDAR the email log cannot be deleted');
+select throws_ok($$update public.compliance_calendar_emails set recipient = 'zz.other@blackhole.postmarkapp.com'$$, '42501', null, 'CALENDAR the email log cannot be changed');
+select throws_ok($$update public.compliance_calendar_overdue set title = 'changed'$$, '42501', null, 'CALENDAR an overdue note cannot be changed');
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000001');
+select ok(jsonb_array_length(public.compliance_calendar_settings() -> 'log') >= 5, 'CALENDAR an admin sees the email log');
+select ok((public.compliance_calendar_settings() -> 'log' -> 0 ->> 'state') in ('queued', 'held'), 'CALENDAR the log shows the delivered state');
+select is((public.compliance_access() ->> 'dueSoonDays')::int, 30, 'CALENDAR every Compliance screen gets the due-soon days');
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000003');
+select ok(jsonb_array_length(public.compliance_calendar(current_date - 30, current_date + 30) -> 'items') > 0, 'CALENDAR the CEO reads the calendar');
+select ok((select count(*) from public.compliance_calendar_emails) > 0, 'CALENDAR the CEO reads the email log');
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000005');
+select throws_ok($$select public.compliance_calendar(current_date, current_date + 30)$$, '42501', null, 'CALENDAR a CMS editor is refused');
+select is((select count(*)::int from public.compliance_calendar_emails) + (select count(*)::int from public.compliance_calendar_runs), 0, 'CALENDAR a CMS editor sees no email record');
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000011');
+select throws_ok($$select public.compliance_calendar_settings()$$, '42501', null, 'CALENDAR an agent is refused');
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000099');
+select throws_ok($$select public.compliance_calendar(current_date, current_date + 30)$$, '42501', null, 'CALENDAR a signed-in person with no staff role (a student) is refused');
+select throws_ok($$select public.compliance_calendar_tick(now())$$, '42501', null, 'CALENDAR nobody signed in can start the email run');
+select pg_temp.as_postgres();
+select ok(not has_function_privilege('anon', 'public.compliance_calendar(date, date)', 'execute') and not has_function_privilege('authenticated', 'public.compliance_calendar_tick(timestamptz)', 'execute'), 'CALENDAR signed-out callers and signed-in users cannot run it');
+select ok(position('compliance-calendar' in pg_get_functiondef('public.system_tick()'::regprocedure)) > 0 and exists (select 1 from public.system_tick_tasks where task = 'compliance-calendar' and kind = 'tick'), 'CALENDAR the run is a system-tick task (no new cron job)');
 -- Switch view: an admin viewing as the RTO Manager cannot change anything
 select pg_temp.as_postgres();
 insert into public.admin_view_events(admin_auth_user, admin_name, kind, target_auth_user, target_name, target_type)
@@ -1642,6 +1726,8 @@ select set_config('request.jwt.claim.sub', 'a8a00000-0000-0000-0000-000000000002
 select is(public.compliance_access() ->> 'switchView', 'true', 'COMPLIANCE-MODULE Switch view is seen');
 select throws_ok($$select public.compliance_policy_save('{"title": "ZZ Switch Policy"}')$$, '42501', 'Switch view is read-only here.', 'POLICIES Switch view cannot change policies');
 select throws_ok($$select public.compliance_review_add('usi', 'Looked at it')$$, '42501', 'Switch view is read-only here.', 'COMPLIANCE-MODULE Switch view cannot mark a check reviewed');
+select ok(jsonb_array_length(public.compliance_calendar(current_date - 30, current_date + 30) -> 'items') > 0, 'CALENDAR Switch view reads the calendar');
+select is(public.compliance_access() ->> 'admin', 'false', 'CALENDAR Switch view cannot change the email settings');
 select pg_temp.as_postgres();
 select * from finish();
 rollback;

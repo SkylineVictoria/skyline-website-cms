@@ -6,7 +6,7 @@ import { supabase } from "@/pages/admin/lib/supabase";
 import { melToday, policyFileProblem, policyRow, type Policy, type PolicyEvent, type PolicyRow, type PolicyVersion } from "@/lib/compliancePolicyState";
 export * from "@/lib/compliancePolicyState";
 
-export async function loadPolicies(): Promise<{ rows: PolicyRow[]; events: PolicyEvent[] }> {
+export async function loadPolicies(soonDays?: number): Promise<{ rows: PolicyRow[]; events: PolicyEvent[] }> {
   const [p, v, e] = await Promise.all([
     supabase.from("compliance_policies").select("*").order("title"),
     supabase.from("compliance_policy_versions").select("id,policy_id,version_no,state,file_path,file_name,file_mime,file_size,change_summary,sent_at,returned_note,approver_name,approved_at,approved_on,created_at"),
@@ -16,7 +16,7 @@ export async function loadPolicies(): Promise<{ rows: PolicyRow[]; events: Polic
   const err = p.error ?? v.error ?? e.error;
   if (err) throw new Error(err.message || "The policies could not be loaded.");
   const today = melToday();
-  return { rows: (p.data as Policy[]).map((x) => policyRow(x, v.data as PolicyVersion[], today)), events: e.data as PolicyEvent[] };
+  return { rows: (p.data as Policy[]).map((x) => policyRow(x, v.data as PolicyVersion[], today, soonDays)), events: e.data as PolicyEvent[] };
 }
 
 const call = async <T,>(fn: string, args: Record<string, unknown>): Promise<T> => {

@@ -52,8 +52,8 @@ export const melToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Aust
 
 export interface PolicyRow extends Policy { state: PolicyState; current: PolicyVersion | null; open: PolicyVersion | null; nextReview: string | null; versions: PolicyVersion[] }
 
-/** A policy's state: retired; else from its current version's review date (overdue / due soon within 30 days / current); else its open version. */
-export function policyRow(p: Policy, versions: PolicyVersion[], today: string): PolicyRow {
+/** A policy's state: retired; else from its current version's review date (overdue / due soon within the due-soon days, 30 by default / current); else its open version. */
+export function policyRow(p: Policy, versions: PolicyVersion[], today: string, soonDays = 30): PolicyRow {
   const mine = versions.filter((v) => v.policy_id === p.id).sort((a, b) => b.version_no - a.version_no);
   // rule-policy: technical compliance-module 2026-12-23 owner (COMPLIANCE-MODULE): fixed value or display; no configurable value.
   const current = mine.find((v) => v.state === "current") ?? null;
@@ -63,7 +63,7 @@ export function policyRow(p: Policy, versions: PolicyVersion[], today: string): 
   // rule-policy: technical compliance-module 2026-12-23 owner (COMPLIANCE-MODULE): fixed value or display; no configurable value.
   const state: PolicyState = p.retired_at ? "retired"
     // rule-policy: technical compliance-module 2026-12-23 owner (COMPLIANCE-MODULE): fixed value or display; no configurable value.
-    : nextReview ? (nextReview < today ? "overdue" : nextReview <= addDays(today, 30) ? "due" : "current")
+    : nextReview ? (nextReview < today ? "overdue" : nextReview <= addDays(today, soonDays) ? "due" : "current")
     : open?.state === "awaiting" ? "awaiting" : "draft";
   return { ...p, state, current, open, nextReview, versions: mine };
 }

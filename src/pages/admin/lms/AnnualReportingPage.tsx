@@ -5,7 +5,7 @@
  * Read-only: nothing is lodged anywhere; what Skyline does not hold (QI surveys, invoices) is marked "needs input".
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { avetmissReport } from "@/pages/admin/lib/officeUse";
 import { natText, natContactProblems } from "@/lib/avetmissNatText";
@@ -60,7 +60,9 @@ export default function AnnualReportingPage() {
   const thisYear = new Date().getFullYear();
   // rule-policy: technical annual-reporting 2026-12-22 owner (ANNUAL-REPORTING): the years offered (last year first, this year and two before); no configurable value.
   const years = [thisYear - 1, thisYear, thisYear - 2, thisYear - 3];
-  const [year, setYear] = useState(thisYear - 1);
+  // COMPLIANCE-MODULE section 3: opened from Compliance › Calendar with ?year=<year> (one of the years offered).
+  const asked = Number(useSearchParams()[0].get("year"));
+  const [year, setYear] = useState(years.includes(asked) ? asked : thisYear - 1);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [status, setStatus] = useState<Partial<Record<ReportKey, Status>> | null>(null);

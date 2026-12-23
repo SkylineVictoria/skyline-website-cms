@@ -4,6 +4,7 @@ import { runWork, type Work } from "../supabase/functions/_shared/social/work";
 import { platforms } from "../supabase/functions/_shared/social/platforms";
 import { metaAccounts } from "../supabase/functions/_shared/social/meta";
 import { accountToken } from "../supabase/functions/_shared/social/tokens";
+import { handleEnquiry } from "../supabase/functions/social-enquiry/core";
 import { authorizeUrl, exchange, oauthConfig, oauthProviders, refreshToken } from "../supabase/functions/_shared/integrations/oauth";
 let n = 0; const test = async (name: string, f: () => Promise<void> | void) => { try { await f(); n++; } catch (e) { console.error(`FAIL ${name}\n`, e); process.exitCode = 1; } };
 type Hit = { url: string; method: string; body: string; headers: Record<string, string> };
@@ -52,4 +53,9 @@ await test("sign-in: X uses a one-time proof, TikTok its own id name, Google ask
 await test("the other sign-ins are unchanged", () => { assert.deepEqual(oauthProviders.slice(0, 5), ["docusign", "microsoft365", "xero", "calendly", "stripe"]); assert.throws(() => oauthConfig("social_threads", env), /oauth_configuration_missing/); });
 await test("Meta: each page with its own key, and the Instagram joined to it", async () => { const p = pretend([["/me/accounts", { body: { data: [{ id: "1", name: "SLIT", access_token: "P1", instagram_business_account: { id: "2", username: "slit" } }, { id: "3", name: "No key" }] } }]]); assert.deepEqual((await metaAccounts("U", p.request)).map((a) => [a.platform, a.id, a.name]), [["facebook", "1", "SLIT"], ["instagram", "2", "@slit"]]);
   const rpc = async () => ({ data: JSON.stringify({ version: 1, token: { access_token: "U" }, pages: { 101: "P" } }), error: null }); assert.equal(await accountToken(work().account!, rpc, env, p.request), "P"); await assert.rejects(accountToken({ ...work().account!, externalId: "9" }, rpc, env, p.request), /connect again/); });
+await test("enquiry: the human check comes first; only our own fields go on; nothing says if a person is known", async () => {
+  const calls: Record<string, unknown>[] = []; const ask = (ok: boolean, error: { code?: string; message?: string } | null = null, reason = "failed") => handleEnquiry({ name: "Zz", phone: "0400", over18: true, consent: true, captcha: "t", tenant: "x", ownerId: "me" }, null, { captcha: { verify: async () => (ok ? { ok: true } : { ok: false, reason }) } as never, rpc: async (_f, a) => { calls.push(a.p as Record<string, unknown>); return { data: { ok: true, id: "secret" }, error }; } });
+  assert.equal((await ask(false)).status, 400); assert.equal((await ask(false, null, "unavailable")).status, 503); assert.equal(calls.length, 0);
+  assert.deepEqual((await ask(true)).body, { ok: true }); assert.equal(calls[0].consent, "true"); assert.ok(!("ownerId" in calls[0]) && !("tenant" in calls[0]));
+  assert.equal((await ask(true, { code: "22023", message: "Write your name." })).body.error, "Write your name."); assert.equal((await ask(true, { code: "XX000", message: "inner words" })).body.error, "That did not send. Please try again."); });
 console.log(`Social: ${n} checks passed.`);

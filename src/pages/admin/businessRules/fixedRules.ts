@@ -393,6 +393,20 @@ export const FIXED_RULES: FixedRule[] = [
   { topic: "website", name: "In testing mode no social post goes out", why: "The post says that nothing was sent.", source: "system", ref: "SOCIAL", since: "2026-12-23" },
   // rule-policy: technical social 2026-12-23 owner (SOCIAL): display
   { topic: "website", name: "Only an Admin connects or disconnects a social account", why: "The keys are kept in the Vault and never reach the browser.", source: "system", ref: "SOCIAL", since: "2026-12-23" },
+  // rule-policy: technical social 2026-12-23 owner (SOCIAL): display
+  { topic: "website", name: "One phone or email makes one lead", why: "A person who asks again is added to the lead we already have, with the new date in its history.", source: "system", ref: "SOCIAL", since: "2026-12-23" },
+  // rule-policy: technical social 2026-12-23 owner (SOCIAL): display
+  { topic: "website", name: "Nobody is called, texted or emailed from Leads without their own yes", why: "The tick box on the enquiry page starts empty. A lead added by hand needs the words of how the person said yes.", source: "system", ref: "SOCIAL", since: "2026-12-23" },
+  // rule-policy: technical social 2026-12-23 owner (SOCIAL): display
+  { topic: "website", name: "Stop means stop on every channel", why: "The stop link in every message, a STOP text or a staff member stops calls, texts and emails together. It is kept even after the details are removed, until the person says yes again.", source: "system", ref: "SOCIAL", since: "2026-12-23" },
+  // rule-policy: technical social 2026-12-23 owner (SOCIAL): display
+  { topic: "website", name: "A lead's personal details are removed 12 months after the last contact", why: "Only the counts stay. A person who enrolled stays in their student record.", source: "system", ref: "SOCIAL", since: "2026-12-23" },
+  // rule-policy: technical social 2026-12-23 owner (SOCIAL): display
+  { topic: "website", name: "A lead becomes Enrolled only from the student's own application", why: "Nobody can type it. A lead from SLIT's own campaign is a direct student without a commission; a person who already has an agent keeps that agent.", source: "system", ref: "SOCIAL", since: "2026-12-23" },
+  // rule-policy: technical social 2026-12-23 owner (SOCIAL): display
+  { topic: "website", name: "Only an Admin or an Approver sees leads", why: "A Writer sees posts but no phone numbers or emails of people.", source: "system", ref: "SOCIAL", since: "2026-12-23" },
+  // rule-policy: technical social 2026-12-23 owner (SOCIAL): display
+  { topic: "website", name: "Someone under 18 needs a parent's or guardian's name on the enquiry page", why: "We contact the parent or guardian, not the young person.", source: "system", ref: "SOCIAL", since: "2026-12-23" },
   // rule-policy: technical share-cards 2026-12-23 owner (SHARE-CARDS): display
   { topic: "system", name: "What people share is a picture card with a code to scan, not a link", why: "This covers certificates, business cards, booking pages, the pay page and the WhatsApp group of an intake. Emails show a button. Only links made for one person to sign in, set a password, sign, upload or answer a survey stay links, because that person must tap them.", source: "system", ref: "SHARE-CARDS", since: "2026-12-23" },
   // rule-policy: technical cert-card 2026-12-23 owner (CERT-CARD): display

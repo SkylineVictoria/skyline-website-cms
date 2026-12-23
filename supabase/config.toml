@@ -177,3 +177,8 @@ verify_jwt = true
 [functions.compliance-auditor]
 # COMPLIANCE-MODULE section 7: an auditor's read-only link (no account; the gateway verifies the anon JWT the browser sends); the link and code are checked in the database.
 verify_jwt = true
+
+[functions.social-enquiry]
+# SOCIAL: the public enquiry form. The person has no account; the gateway checks the public key the browser sends. Inside: a rate limit, the human
+# check (EF_CAPTCHA_SECRET_KEY), then social_enquiry_save with the service role, which refuses while the module is off.
+verify_jwt = true

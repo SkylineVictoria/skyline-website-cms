@@ -4,6 +4,14 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-23 SOCIAL parts 2 to 4: accounts, posts, Facebook and Instagram, planner (migrations 20261224500000 and 20261224510000, social-publish new, integrations-admin; the module is OFF)
+- Accounts connect through Integrations (new providers social_meta / threads / linkedin / google / tiktok / x in _shared/integrations/social-oauth.ts; app ids and secrets EF_SOCIAL_<NAME>_CLIENT_ID / _CLIENT_SECRET, none set yet, so every card says "Waiting for approval"). Create › Post with live previews; Planner with approve, send back, move, cancel and try again.
+- Posting: a queue of one row per place (social_post_targets). Due posts start from system-tick (new task "social", every 5 minutes) or Post now. After the send has started without an answer the place is "Not sure" and never sent again by itself. social_problems() holds every stop rule and is read again just before sending.
+- Create › Short: upload a finished tall MP4 (3 to 90 seconds) for Reels, TikTok, YouTube Shorts and Facebook Reels (part 4).
+- New private bucket social-media (team only). Tests: supabase/tests/social.sql 103/103, npm run test:social 15. No real call to any platform was made. Rules added: SOCIAL (nine).
+- Released: both migrations applied on hosted after a rolled-back probe (an admin, two students and an agent still open their own files and are refused others'), commit A cd7e8908, then social-publish 1 and integrations-admin 24 deployed by MCP from it and compared; commit B: the screens. NOT RUN: Connect, Disconnect and a real post (no platform keys yet).
+- rules-register: SOCIAL (the nine rules went out with commit A)
+
 ## 2026-12-23 SOCIAL part 1: switch, team, brand kit (migration 20261224010000, frontend; the module is OFF)
 - Owner: "Build the SOCIAL module" with a one-time approval for its own migrations, functions and pushes. Choices: direct connections; a new Meta app; one task on system-tick for due posts; leads from SLIT's own campaigns are direct (no agency, consultant or commission) unless the person already has an agent; leads and messages kept 12 months after the last contact; video made in the browser; TikTok sends to drafts; X built but off (it costs per post).
 - Website Settings has the on / off switch (Admins). While off every function refuses and the menu does not show it. Website › Social shows the finished tabs only; now Accounts with Brand kit and Team. Progress: docs/TASKS.md, "SOCIAL".

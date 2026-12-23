@@ -10,9 +10,9 @@ Owner's choices: direct connections; new Meta app (not the WhatsApp one); one sy
 | Part | Status |
 |---|---|
 | S1 Switch, team, brand kit | DONE |
-| S2 Accounts, Post, Facebook and Instagram (social-publish) | TODO |
-| S3 Planner | TODO |
-| S4 Short upload | TODO |
+| S2 Accounts, Post, Facebook and Instagram (social-publish) | DONE, released 2026-12-23 (tested with pretend platforms; the real ones wait for the owner's Meta app) |
+| S3 Planner | DONE, released 2026-12-23 |
+| S4 Short upload | DONE, released 2026-12-23 (three lines made into a video comes with S13) |
 | S5 Leads and enquiry page (social-enquiry) | TODO |
 | S6 Inbox (social-inbox, social-webhook) | TODO |
 | S7 Campaigns | TODO |

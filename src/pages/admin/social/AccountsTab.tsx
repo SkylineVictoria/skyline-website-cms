@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useDataChanged } from "@/lib/liveData";
 import { messageOf, social, type Brand, type Look, type SocialRole, type TeamRow } from "./api";
+import PlatformCards from "./PlatformCards";
 import { Btn, input, Loading, LOOKS, Note, Panel, Problem } from "./kit";
 
 const DRAFT = "social-brand-draft";
@@ -76,5 +77,5 @@ function Team() {
 }
 
 export default function AccountsTab({ role }: { role: SocialRole }) {
-  return <div className="space-y-4"><BrandKit canEdit={role !== "writer"} />{role === "admin" ? <Team /> : null}</div>;
+  return <div className="space-y-4"><PlatformCards role={role} /><BrandKit canEdit={role !== "writer"} />{role === "admin" ? <Team /> : null}</div>;
 }

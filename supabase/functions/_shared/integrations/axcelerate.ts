@@ -176,7 +176,15 @@ export function axcelerateClient(fields: AxcelerateFields, opts: { fetch?: typeo
     if (bytes.byteLength > maxBytes) return { status: res.status, contentType, tooLarge: true };
     return { status: res.status, contentType, bytes, ...(fileName ? { fileName: decodeURIComponent(fileName) } : {}) };
   }
-  return { get, getAll, getFile, getPhoto };
+  /** A portfolio file through the short-lived link aXcelerate itself sent with it (no tokens sent; see axcelerateGetLink). */
+  async function getLink(url: string): Promise<AxcelerateFile> {
+    let r: AxcelerateFile;
+    try { r = await axcelerateGetLink(url, fields, { fetch: opts.fetch, timeoutMs: opts.timeoutMs }); }
+    catch (e) { if (!(e instanceof AxcelerateBlocked)) await opts.onCall?.('/showDoc.cfm', null); throw e; }
+    await opts.onCall?.('/showDoc.cfm', r.status);
+    return r;
+  }
+  return { get, getAll, getFile, getLink, getPhoto };
 }
 
 /**
@@ -204,4 +212,40 @@ export async function axcelerateGetPhoto(url: string, opts: { fetch?: typeof fet
   // rule-policy: technical axcelerate-student-extras 2026-11-29 owner (AXCELERATE-STUDENT-EXTRAS): keep every aXcelerate contact field, photo and notes; fixed, no configurable value.
   if (bytes.byteLength > max) return { status: res.status, contentType, tooLarge: true };
   return { status: res.status, contentType, bytes, fileName: `photo.${m[1].toLowerCase()}` };
+}
+
+/** Where a portfolio file link may lead: aXcelerate's own servers, or its Amazon file storage. */
+// rule-policy: security axcelerate-document-ids 2026-12-23 owner (AXCELERATE-DOCUMENT-IDS): the only servers an imported document may come from; fixed, no configurable value.
+const LINK_HOSTS = /^([a-z0-9-]+\.)+(axcelerate\.com|axcelerate\.com\.au|amazonaws\.com)$/;
+/**
+ * A portfolio file through its TEMPORARYACCESSURL (AXCELERATE-DOCUMENT-IDS): the link aXcelerate sends with each file, valid for about 30
+ * minutes. Only https://{subdomain}.app.axcelerate.com/showDoc.cfm (or .stg.) of this connection is opened, GET, at most 3 redirects and
+ * only to LINK_HOSTS, at most maxBytes. The API tokens are never sent there, and the link (it holds an access code) is never in an error.
+ */
+export async function axcelerateGetLink(url: string, f: Pick<AxcelerateFields, 'environment' | 'subdomain'>, opts: { fetch?: typeof fetch; timeoutMs?: number; maxBytes?: number } = {}): Promise<AxcelerateFile> {
+  const refuse = (why: string) => new AxcelerateBlocked('path_not_allowed', 'GET', '/showDoc.cfm', why);
+  let at: URL;
+  try { at = new URL(String(url ?? '').trim()); } catch { throw refuse('The aXcelerate file link is not a valid address.'); }
+  if (at.origin !== new URL(axcelerateBaseUrl(f)).origin || at.pathname !== '/showDoc.cfm' || at.username || at.password) throw refuse('Only this college’s own aXcelerate file link can be opened.');
+  // rule-policy: technical axcelerate-documents 2026-11-28 owner (AXCELERATE-DOCUMENTS): imported document types, size limit and access; fixed, no configurable value.
+  const max = opts.maxBytes ?? 25 * 1024 * 1024;
+  for (let hop = 0; ; hop++) {
+    let res: Response;
+    try { res = await (opts.fetch ?? fetch)(at.href, { method: 'GET', redirect: 'manual', headers: { Accept: '*/*' }, signal: AbortSignal.timeout(opts.timeoutMs ?? 60000) }); }
+    catch { throw new Error('The aXcelerate file link could not be reached.'); }
+    const next = res.status >= 300 && res.status < 400 ? res.headers.get('Location') : null;
+    if (next) {
+      await res.body?.cancel();
+      if (hop >= 3) throw refuse('The aXcelerate file link redirects too many times.');
+      try { at = new URL(next, at); } catch { throw refuse('The aXcelerate file link leads to an address that is not valid.'); }
+      if (at.protocol !== 'https:' || at.port || at.username || at.password || !LINK_HOSTS.test(at.hostname)) throw refuse(`The aXcelerate file link leads to another server (${at.hostname.slice(0, 100)}).`);
+      continue;
+    }
+    const contentType = (res.headers.get('Content-Type') ?? '').split(';')[0].trim().toLowerCase();
+    if (res.status >= 300) { await res.body?.cancel(); return { status: res.status, contentType }; }
+    if (Number(res.headers.get('Content-Length') ?? '0') > max) { await res.body?.cancel(); return { status: res.status, contentType, tooLarge: true }; }
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    if (bytes.byteLength > max) return { status: res.status, contentType, tooLarge: true };
+    return { status: res.status, contentType, bytes };
+  }
 }

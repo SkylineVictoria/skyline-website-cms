@@ -111,6 +111,8 @@ export type ImportClient = {
   /** A file read as bytes (AXCELERATE-DOCUMENTS); absent: documents are not imported. */
   // rule-policy: technical axcelerate-documents 2026-11-28 owner (AXCELERATE-DOCUMENTS): imported document types, size limit and access; fixed, no configurable value.
   getFile?(path: string, params?: Record<string, unknown>): Promise<{ status: number; contentType: string; bytes?: Uint8Array; fileName?: string; data?: unknown; tooLarge?: boolean }>;
+  /** A portfolio file through its TEMPORARYACCESSURL (AXCELERATE-DOCUMENT-IDS). */
+  getLink?(url: string): Promise<{ status: number; contentType: string; bytes?: Uint8Array; tooLarge?: boolean }>;
   /** The contact's photo on aXcelerate's file server (AXCELERATE-STUDENT-EXTRAS); absent: no photo. */
   // rule-policy: technical axcelerate-student-extras 2026-11-29 owner (AXCELERATE-STUDENT-EXTRAS): keep every aXcelerate contact field, photo and notes; fixed, no configurable value.
   getPhoto?(url: string): Promise<{ status: number; contentType: string; bytes?: Uint8Array; fileName?: string; tooLarge?: boolean }>;
@@ -294,10 +296,20 @@ function base64Bytes(v: unknown): Uint8Array | null {
   try { const b = atob(v.replace(/\s+/g, '')); const out = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) out[i] = b.charCodeAt(i); return out; } catch { return null; }
 }
 
+/** A web page (a sign-in or error page) sent in place of a file: never stored under the document's name. */
+const isWebPage = (type: string, bytes?: Uint8Array | null) => /html/i.test(type) || /^\s*<(!doctype html|html)/i.test(new TextDecoder().decode((bytes ?? new Uint8Array()).slice(0, 200)).replace(/^\uFEFF/, ''));
+/** aXcelerate's own words for a refused file, without any address in them, so the Import centre says why. */
+const refusal = (data: unknown) => {
+  const j = (Array.isArray(data) ? data[0] : data) as Row | null | undefined;
+  const said = j && typeof j === 'object' ? text(j, 'DETAILS', 'MESSAGES', 'MESSAGE') : '';
+  return said ? ` (${said.replace(/https?:\S+/gi, '…').replace(/\s+/g, ' ').slice(0, 200)})` : '';
+};
+
 /**
  * A student's documents (AXCELERATE-DOCUMENTS): aXcelerate's portfolio for the contact (GET /contact/portfolio), each file downloaded
  * (GET /contact/portfolio/file) into the private bucket and listed on the student. A file already imported, or deleted in Skyline, is not
- * downloaded again. The first file that cannot be read is kept in the import errors with the fields aXcelerate sent, so it can be mapped.
+ * downloaded again. A file is asked for by its own id (PORTFOLIODOCID, AXCELERATE-DOCUMENT-IDS); when aXcelerate still refuses it, it is
+ * read through the short-lived link aXcelerate sent with it. The first file that cannot be read is kept in the import errors with the fields aXcelerate sent, so it can be mapped.
  * Read only.
  */
 export async function importStudentDocuments(deps: ImportDeps, c: Cursor, contactId: string, studentId: string): Promise<DocumentsResult> {
@@ -310,14 +322,14 @@ export async function importStudentDocuments(deps: ImportDeps, c: Cursor, contac
   if (!c.notes!.some((n) => n.startsWith('aXcelerate portfolio'))) {
     c.notes!.push(`aXcelerate portfolio: ${items.length} item(s) (fields: ${[...new Set(items.flatMap((e) => Object.keys(e)))].slice(0, 30).join(', ') || 'none'}).`);
   }
-  let logged = false;
+  let logged = false, linkFirst = false;
   for (const item of items) {
     const pid = text(item, 'PORTFOLIOID', 'ID');
-    const type = text(item, 'PORTFOLIOTYPE', 'PORTFOLIOTYPENAME', 'TYPENAME', 'TYPE');
+    const type = text(item, 'PORTFOLIOTYPENAME', 'PORTFOLIOTYPE', 'TYPENAME', 'TYPE');
     const title = text(item, 'NAME', 'TITLE', 'DESCRIPTION');
     const files = ['FILES', 'ATTACHMENTS', 'DOCUMENTS'].map((k) => item[k]).find(Array.isArray) as Row[] | undefined;
     for (const f of files?.length ? files : [item]) {
-      const fid = text(f, 'FILEID', 'PORTFOLIOFILEID', 'ATTACHMENTID', 'DOCUMENTID') || (files ? text(f, 'ID') : '');
+      const fid = text(f, 'PORTFOLIODOCID', 'FILEID', 'PORTFOLIOFILEID', 'ATTACHMENTID', 'DOCUMENTID') || (files ? text(f, 'ID') : '');
       const fname = text(f, 'FILENAME', 'ORIGINALFILENAME', 'FILE', 'NAME') || title || `document-${pid}`;
       if (!pid && !fid) continue;
       out.found++;
@@ -327,23 +339,43 @@ export async function importStudentDocuments(deps: ImportDeps, c: Cursor, contac
       if (st.data === 'have') { out.kept++; continue; }
       if (st.data === 'skipped') { out.skipped++; continue; }
       const params: Record<string, unknown> = { contactID: contactId, portfolioID: pid };
-      if (fid) { params.fileID = fid; params.portfolioFileID = fid; }
+      if (fid) { params.portfolioDocID = fid; params.fileID = fid; params.portfolioFileID = fid; }
+      const link = text(f, 'TEMPORARYACCESSURL');
       if (fname) params.fileName = fname;
       let why = '';
       try {
-        const d = await deps.client.getFile('/contact/portfolio/file', params);
-        let bytes = d.bytes ?? null;
-        if (!bytes && d.data && typeof d.data === 'object') {
-          const j = (Array.isArray(d.data) ? d.data[0] : d.data) as Row;
-          bytes = base64Bytes(j?.FILEDATA ?? j?.DATA ?? j?.CONTENT ?? j?.FILE ?? j?.BASE64);
+        // One way of reading the file: its bytes, or why they cannot be kept.
+        type Got = { status: number; contentType: string; bytes?: Uint8Array; fileName?: string; data?: unknown; tooLarge?: boolean };
+        const read = async (way: 'api' | 'link') => {
+          try {
+            const d: Got = way === 'link' ? await deps.client.getLink!(link) : await deps.client.getFile!('/contact/portfolio/file', params);
+            let bytes = d.bytes ?? null;
+            if (!bytes && d.data && typeof d.data === 'object') {
+              const j = (Array.isArray(d.data) ? d.data[0] : d.data) as Row;
+              bytes = base64Bytes(j?.FILEDATA ?? j?.DATA ?? j?.CONTENT ?? j?.FILE ?? j?.BASE64);
+            }
+            const name = d.fileName || fname, mime = docMime(name, d.contentType);
+            let no = '';
+            // rule-policy: technical axcelerate-documents 2026-11-28 owner (AXCELERATE-DOCUMENTS): imported document types, size limit and access; fixed, no configurable value.
+            if (d.tooLarge) no = 'the file is larger than 25 MB';
+            else if (d.status >= 300) no = `aXcelerate answered HTTP ${d.status}${refusal(d.data)}`;
+            else if (!bytes?.byteLength) no = `no file came back (${d.contentType || 'no type'}${d.data && typeof d.data === 'object' ? `; fields: ${Object.keys((Array.isArray(d.data) ? d.data[0] : d.data) as Row ?? {}).slice(0, 15).join(', ')}` : ''})`;
+            else if (isWebPage(d.contentType, bytes)) no = 'aXcelerate sent a web page instead of the file';
+            else if (!mime) no = `the file type is not kept (${d.contentType || name})`;
+            return { bytes, name, mime, no, final: Boolean(d.tooLarge) || Boolean(bytes?.byteLength && !mime && !isWebPage(d.contentType, bytes)) };
+          } catch (e) { return { bytes: null, name: fname, mime: '', no: e instanceof Error ? e.message : 'not read', final: false }; }
+        };
+        const canLink = Boolean(link && deps.client.getLink);
+        // Once the link has worked where the API refused, this student's other files are read by their links first (half the calls).
+        const ways: ('api' | 'link')[] = canLink ? (linkFirst ? ['link', 'api'] : ['api', 'link']) : ['api'];
+        let got = await read(ways[0]);
+        if (got.no && !got.final && ways[1]) {
+          const second = await read(ways[1]);
+          if (!second.no && ways[1] === 'link') linkFirst = true;
+          got = second.no ? { ...second, no: `${got.no}; ${ways[1] === 'link' ? 'by its link' : 'by the API'}: ${second.no}` } : second;
         }
-        const name = d.fileName || fname;
-        const mime = docMime(name, d.contentType);
-        if (d.tooLarge) why = 'the file is larger than 25 MB';
-  // rule-policy: technical axcelerate-documents 2026-11-28 owner (AXCELERATE-DOCUMENTS): imported document types, size limit and access; fixed, no configurable value.
-        else if (d.status >= 300) why = `aXcelerate answered HTTP ${d.status}`;
-        else if (!bytes?.byteLength) why = `no file came back (${d.contentType || 'no type'}${d.data && typeof d.data === 'object' ? `; fields: ${Object.keys((Array.isArray(d.data) ? d.data[0] : d.data) as Row ?? {}).slice(0, 15).join(', ')}` : ''})`;
-        else if (!mime) why = `the file type is not kept (${d.contentType || name})`;
+        const { bytes, name, mime } = got;
+        why = got.no;
         if (!why && bytes) {
           const path = `${studentId}/${safeName(pid)}-${safeName(fid || 'file')}-${safeName(name)}`;
           if (!(await deps.store(path, bytes, mime))) why = 'the file could not be stored';
@@ -357,7 +389,7 @@ export async function importStudentDocuments(deps: ImportDeps, c: Cursor, contac
       } catch (e) { why = e instanceof Error ? e.message : 'not read'; }
       out.failed++;
       out.warnings!.push(`Document ${fname}: ${why}.`);
-      if (!logged) { logged = true; await fail(deps, 'document', key, `Document ${fname}`, `Document not imported: ${why}`, { ...item, FILES: undefined, FILE: f === item ? undefined : f }); }
+      if (!logged) { logged = true; await fail(deps, 'document', key, `Document ${fname}`, `Document not imported: ${why}`, { ...item, FILES: undefined, TEMPORARYACCESSURL: undefined, FILE: f === item ? undefined : { ...f, TEMPORARYACCESSURL: undefined } }); }
     }
   }
   return out;

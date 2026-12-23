@@ -556,4 +556,8 @@ export const FIXED_RULES: FixedRule[] = [
   { topic: "admissions", name: "A resume or career profile never holds date of birth, passport, visa, USI, gender or nationality", why: "Saving one of these is refused, and they are never printed, downloaded or copied.", source: "system", ref: "CAREER-BUILDER", since: "2026-12-23" },
   // rule-policy: technical career-builder 2026-12-23 owner (CAREER-BUILDER): display; no configurable value.
   { topic: "admissions", name: "Example wording in the career builder must be changed before a download", why: "Examples are offered for each SLIT course and marked as examples until the student edits them.", source: "system", ref: "CAREER-BUILDER", since: "2026-12-23" },
+  // rule-policy: technical student-four-folders 2026-12-23 owner (STUDENT-FOUR-FOLDERS): the student record's layout; no configurable value.
+  { topic: "admissions", name: "A student record has four folders: Profile, Qualifications, Payments and Communications", why: "It opens on Profile; each folder shows its records as sections that open and close, and links to the old tabs still open the right folder and section.", source: "system", ref: "STUDENT-FOUR-FOLDERS", since: "2026-12-23" },
+  // rule-policy: security student-four-folders 2026-12-23 owner (STUDENT-FOUR-FOLDERS): communications matched by the record; links and sign-in texts hidden.
+  { topic: "messages", name: "A student's Communications show only what was sent to that student or noted about them", why: "Emails are matched by the student's record and address, so an email to the agent or another person never shows; web links are removed and sign-in or invitation texts are not shown.", source: "system", ref: "STUDENT-FOUR-FOLDERS", since: "2026-12-23" },
 ];

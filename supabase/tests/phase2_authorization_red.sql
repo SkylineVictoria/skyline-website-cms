@@ -3,7 +3,7 @@
 begin;
 -- Hosted guard: test suites run on a local stack only (set skyline.allow_hosted = on in the session to override; see scripts/lab/hosted-guard.mjs).
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project (xcpydisstlvtvcsqnjob); set skyline.allow_hosted = on to override.'; end if; end $hosted_guard$;
-select plan(574);
+select plan(585);
 -- Backend-driven admin navigation: grants, protection and fail-closed reads.
 select is(has_table_privilege('anon','public.admin_menu_items','select'),false,'menu is not public');
 select is(has_table_privilege('authenticated','public.admin_menu_items','insert'),false,'browser cannot insert menu');
@@ -1480,5 +1480,49 @@ select is((select reporter from public.edge_function_errors where function_name 
   'ip:' || left(encode(extensions.hmac(convert_to('192.0.2.9', 'UTF8'), (select salt from public.edge_function_error_salt), 'sha256'), 'hex'), 40),
   'PUBLIC-FUNCTION-HARDENING: ...else by the last proxy hop, never the first address the caller sent');
 select set_config('request.headers', '', true);
+-- STUDENT-FOUR-FOLDERS (owner 2026-12-23): the student's Communications list is for staff who can open the student; it is matched by the
+-- student's record (never an email address alone), and links and sign-in texts are hidden.
+select pg_temp.siu_pg();
+set local session_replication_role = replica;
+insert into public.comm_conversations(id, person_kind, person_ref, display_name, email) values
+ ('a1c80000-0000-4000-8000-000000000001', 'student', 'a1c20000-0000-4000-8000-000000000001', 'Zz Siu A', 'siu.student.a@example.test'),
+ ('a1c80000-0000-4000-8000-000000000002', 'student', 'a1c20000-0000-4000-8000-000000000002', 'Zz Siu B', 'siu.student.b@example.test');
+insert into public.comm_messages(conversation_id, direction, channel, subject, body, status, sent_by_name) values
+ ('a1c80000-0000-4000-8000-000000000001', 'out', 'note', 'ZZ SFF note', 'Called about the visa', 'recorded', 'SIU Admin'),
+ ('a1c80000-0000-4000-8000-000000000002', 'out', 'email', 'ZZ SFF B private', 'For student B only', 'queued', 'SIU Admin');
+insert into public.notification_deliveries(application_id, recipient_user, recipient_email, event, template_source, subject, body, state) values
+ ('a1c70000-0000-4000-8000-000000000003', null, 'siu.agent.x@example.test', 'offer_letter_issued', 'default', 'ZZ SFF agent copy', 'For the agent', 'sent'),
+ ('a1c70000-0000-4000-8000-000000000003', null, 'SIU.Student.A@example.test', 'offer_letter_issued', 'default', 'ZZ SFF offer', 'Sign here https://slit.test/sign#t=secret123 today', 'delivered'),
+ (null, 'a1c00000-0000-4000-8000-000000000001', 'siu.student.a@example.test', 'intake_group_invite', 'default', 'ZZ SFF invite', 'Your code is 123456', 'sent'),
+ (null, null, 'siu.student.a@example.test', 'support_ticket_reply', 'default', 'ZZ SFF address only', 'Not linked to the record', 'sent');
+insert into public.portal_notifications(recipient, application_id, event, title, message) values
+ ('a1c00000-0000-4000-8000-000000000001', 'a1c70000-0000-4000-8000-000000000003', 'status', 'ZZ SFF notice', 'Your application moved');
+set local session_replication_role = origin;
+create temp table sff_res (k text primary key, v jsonb) on commit drop;
+grant all on sff_res to public;
+select set_config('role', 'anon', true);
+select throws_ok($$ select public.student_communications('a1c20000-0000-4000-8000-000000000001') $$, '42501', null, 'STUDENT-FOUR-FOLDERS: signed out, a student''s communications are refused');
+select pg_temp.siu_pg(); select pg_temp.siu_as('a1c00000-0000-4000-8000-000000000001');
+select throws_ok($$ select public.student_communications('a1c20000-0000-4000-8000-000000000001') $$, '42501', null, 'STUDENT-FOUR-FOLDERS: a student cannot read the staff list, not even their own');
+select pg_temp.siu_pg(); select pg_temp.siu_as('a1c00000-0000-4000-8000-000000000003');
+select throws_ok($$ select public.student_communications('a1c20000-0000-4000-8000-000000000001') $$, '42501', null, 'STUDENT-FOUR-FOLDERS: an agent cannot read a student''s communications');
+select pg_temp.siu_pg(); select pg_temp.siu_as('a9000000-0000-0000-0000-000000000001');
+insert into sff_res select 'a', public.student_communications('a1c20000-0000-4000-8000-000000000001');
+select throws_ok($$ select public.student_communications('a1c2ffff-0000-4000-8000-000000000009') $$, 'P0002', null, 'STUDENT-FOUR-FOLDERS: an unknown student is not found');
+select pg_temp.siu_pg();
+select is((select string_agg(i->>'subject', ',' order by i->>'subject') from sff_res r, jsonb_array_elements(r.v->'items') i where r.k = 'a' and i->>'subject' like 'ZZ SFF%'),
+  'ZZ SFF invite,ZZ SFF note,ZZ SFF notice,ZZ SFF offer', 'STUDENT-FOUR-FOLDERS: staff see the student''s note, emails to the student and notices');
+select ok(not exists (select 1 from sff_res r, jsonb_array_elements(r.v->'items') i where i->>'subject' in ('ZZ SFF agent copy', 'ZZ SFF B private')),
+  'STUDENT-FOUR-FOLDERS: an email about the application to the agent, and another student''s message, never show');
+select ok(not exists (select 1 from sff_res r, jsonb_array_elements(r.v->'items') i where i->>'subject' = 'ZZ SFF address only'),
+  'STUDENT-FOUR-FOLDERS: an email matched only by the address (not by the record) does not show');
+select is((select i->>'body' from sff_res r, jsonb_array_elements(r.v->'items') i where i->>'subject' = 'ZZ SFF offer'), 'Sign here [link removed] today',
+  'STUDENT-FOUR-FOLDERS: links in a message are replaced, so no sign-in or signing token shows');
+select is((select (i->>'hidden') || '|' || coalesce(i->>'body', 'none') from sff_res r, jsonb_array_elements(r.v->'items') i where i->>'subject' = 'ZZ SFF invite'), 'true|none',
+  'STUDENT-FOUR-FOLDERS: the text of an invitation or sign-in message is not shown');
+select is((select (i->>'kind') || '|' || (i->>'status') from sff_res r, jsonb_array_elements(r.v->'items') i where i->>'subject' = 'ZZ SFF offer'), 'letter|delivered',
+  'STUDENT-FOUR-FOLDERS: a letter email shows as a letter with its delivery result');
+select ok((select (v->>'lastEmailAt') is not null from sff_res where k = 'a'), 'STUDENT-FOUR-FOLDERS: the last email''s time is given for the folder card');
+
 select * from finish();
 rollback;

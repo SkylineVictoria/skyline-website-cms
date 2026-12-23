@@ -6231,3 +6231,33 @@ test("STUDENT-LETTERS-SWITCH-VIEW + CARD-PHONES: letters in Switch view name the
   assert.match(card, /phoneProblem\(wa, "mobile"\)/); assert.match(card, /disabled=\{busy \|\| !!officeProblem \|\| !!waProblem\}/);
   assert.match(card, /bookingUrl\.trim\(\) === defaultBooking \? ""/);
 });
+
+// STUDENT-FOUR-FOLDERS (owner 2026-12-23): where an address lands, the folder lines and the Communications filter.
+test("STUDENT-FOUR-FOLDERS: old links land on the right folder and section; the cards' lines; the filter", async () => {
+  const f = await import("../src/pages/admin/students/studentFoldersCore.ts");
+  const at = (q: string) => { const p = f.placeFromParams(new URLSearchParams(q)); return `${p.folder}/${p.section}${p.legacy ? "*" : ""}`; };
+  assert.equal(at(""), "profile/details");
+  assert.equal(at("tab=payments&approval=x"), "payments/plan*");
+  assert.equal(at("approval=x"), "payments/plan");
+  for (const [tab, want] of [["fees", "payments/plan*"], ["documents", "profile/files*"], ["progress", "qualifications/assessments*"], ["certificate", "qualifications/certificate*"],
+    ["commission", "payments/commission*"], ["signing", "profile/signing*"], ["axcelerate", "profile/axcelerate*"], ["qualification", "qualifications/units*"],
+    ["details", "profile/details*"], ["units", "qualifications/units*"], ["profile", "profile/details*"]]) assert.equal(at(`tab=${tab}`), want, tab);
+  assert.equal(at("enrolment=e1"), "qualifications/units");
+  assert.equal(at("folder=payments&section=other"), "payments/other");
+  assert.equal(at("folder=payments&section=nope"), "payments/plan");
+  assert.equal(at("folder=nope"), "profile/details");
+  assert.equal(f.paymentsLine(null), "Plan, invoices and receipts");
+  assert.equal(f.paymentsLine({ overdueCents: 50000, dues: [] }), "$500 overdue");
+  assert.equal(f.paymentsLine({ overdueCents: 0, dues: [{ dueDate: "2027-02-01", balanceCents: 10, overdue: false }, { dueDate: "2027-01-05", balanceCents: 120000, overdue: false }] }), "$1,200 due 5 Jan");
+  assert.equal(f.paymentsLine({ overdueCents: 0, dues: [] }), "Nothing due");
+  const now = Date.parse("2026-12-23T10:00:00Z");
+  assert.equal(f.lastEmailLine(null, now), "No emails yet");
+  assert.equal(f.lastEmailLine("2026-12-20T09:00:00Z", now), "Last email 3 days ago");
+  assert.equal(f.lastEmailLine("2026-12-22T09:00:00Z", now), "Last email yesterday");
+  const c = await import("../src/pages/admin/students/studentCommsCore.ts");
+  const item = (kind: "email" | "note", subject: string, body: string) => ({ id: subject, kind, direction: "out", subject, by: "ZZ", at: "2026-12-01T00:00:00Z", status: "sent", body, hidden: false });
+  const items = [item("email", "Offer letter", "Welcome"), item("note", "Phoned", "About the visa")];
+  assert.deepEqual(c.filterComms(items, "note", "").map((i) => i.id), ["Phoned"]);
+  assert.deepEqual(c.filterComms(items, "all", "VISA").map((i) => i.id), ["Phoned"]);
+  assert.deepEqual(c.filterComms(items, "email", "visa"), []);
+});

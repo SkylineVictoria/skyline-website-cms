@@ -1807,7 +1807,7 @@ test("Message from the student drawer: Messages stacks on top, fits, closes back
   await page.goto(`/admin/students?student=${student}`);
   const panel = page.getByTestId("student-panel");
   await expect(panel).toBeVisible();
-  await panel.getByRole("button", { name: "Documents", exact: true }).click();
+  await panel.getByTestId("folder-payments").click();
   const before = new URL(page.url()).search;
   await panel.getByTestId("message-student").click();
   const messages = page.getByTestId("comm-popup");
@@ -3577,7 +3577,7 @@ test("Overview approvals: row / Open open the approval itself, approve -> toast,
   // a pasted link (or the email's) opens the same approval on its own page
   await page.goto(`/admin/students/${student}?tab=payments&approval=${second}`);
   await expect(page.getByTestId("approval-deep-drawer").getByTestId("approval-deep-approve")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Payments", exact: true }).first()).toHaveClass(/bg-primary-500/); // the Payments tab is the one open
+  await expect(page.getByTestId("folder-payments")).toHaveAttribute("aria-selected", "true"); // the Payments folder is the one open
   // decided by someone else meanwhile: who and when, no buttons
   sql(`update public.finance_approvals set status = 'approved', decided_by_name = 'ZZ Other CEO', decided_role = 'ceo', decided_at = now() where id = '${second}'`);
   await page.goto(`/admin/students/${student}?tab=payments&approval=${second}`);
@@ -3714,4 +3714,100 @@ test("INDUCTION-SETUP-COMPLETE / ADD-STUDENT-ENROLMENT-FORM: signed – setup pe
   expect(count(fresh)).toBe("1");
   expect(sql(`select count(*) from public.enrollment_applications a join public.enrollment_students s on s.id = a.student_id where lower(s.email) = '${fresh}' and a.status = 'draft'`).split("\n")[0]).toBe("1");
   await shot(page, "add-student-wizard-opened");
+});
+
+// STUDENT-FOUR-FOLDERS (owner 2026-12-23): the student record as four folders; old ?tab= links land on the right folder and section, Back
+// works, the folder cards move with the arrow keys, and nothing scrolls sideways at 390 px. Test student only (ZZ, blackhole address).
+test("student record: four folders, old links, Back, keyboard and phone width", async ({ page }) => {
+  test.setTimeout(480_000);
+  const admin = await createAdmin("four-folders");
+  const tag = String(Date.now()).slice(-6);
+  const agency = wfAgency("four folders");
+  const student = sql(`insert into public.enrollment_students(agency_id, full_name, email, phone) values ('${agency}', 'ZZ Folders${tag} Student', 'zzfolders${tag}@blackhole.postmarkapp.com', '0412' || lpad('${tag}', 6, '0')) returning id`).split("\n")[0];
+  const conv = sql(`insert into public.comm_conversations(person_kind, person_ref, display_name, email) values ('student', '${student}', 'ZZ Folders${tag} Student', 'zzfolders${tag}@blackhole.postmarkapp.com') returning id`).split("\n")[0];
+  sql(`insert into public.comm_messages(conversation_id, direction, channel, subject, body, status, sent_by_name) values
+    ('${conv}', 'out', 'note', 'ZZ phoned about the visa', 'Called the student. Link https://example.test/x#t=secret was not read out.', 'recorded', 'ZZ Admin'),
+    ('${conv}', 'out', 'sms', 'ZZ class reminder', 'Class tomorrow 9 am', 'queued', 'ZZ Admin')`);
+  await page.goto("/login", { timeout: 180_000 });
+  await signInThroughTheForm(page, admin.email);
+  await expect(page).toHaveURL(/\/admin/);
+  const selected = async (f: string) => expect(page.getByTestId(`folder-${f}`)).toHaveAttribute("aria-selected", "true", { timeout: 30_000 });
+  const opened = async (s: string) => expect(page.getByTestId(`section-${s}`).getByRole("button").first()).toHaveAttribute("aria-expanded", "true");
+
+  // every old link lands on its folder and section
+  const old: [string, string, string][] = [["profile", "profile", "details"], ["details", "profile", "details"], ["documents", "profile", "files"],
+    ["signing", "profile", "signing"], ["axcelerate", "profile", "axcelerate"], ["qualification", "qualifications", "units"], ["units", "qualifications", "units"],
+    ["progress", "qualifications", "assessments"], ["certificate", "qualifications", "certificate"], ["payments", "payments", "plan"], ["fees", "payments", "plan"],
+    ["commission", "payments", "commission"]];
+  for (const [tab, folder, section] of old) {
+    await page.goto(`/admin/students/${student}?tab=${tab}`);
+    await selected(folder);
+    await opened(section);
+    await expect(page, `?tab=${tab}`).toHaveURL(new RegExp(`folder=${folder}&section=${section}`));
+  }
+  await page.goto(`/admin/students/${student}?enrolment=00000000-0000-4000-8000-000000000000`);
+  await selected("qualifications");
+  // opens on Profile with its first section open; every folder card has a line
+  await page.goto(`/admin/students/${student}`);
+  await selected("profile");
+  await opened("details");
+  for (const f of ["profile", "qualifications", "payments", "communications"]) await expect(page.getByTestId(`folder-line-${f}`)).not.toHaveText(/^\s*$/);
+  await expect(page.getByTestId("folder-line-qualifications")).toHaveText("Not enrolled yet");
+  await shot(page, "student-folder-profile");
+  await page.evaluate(() => document.documentElement.classList.add("dark"));
+  await shot(page, "student-folder-profile-dark");
+  await page.evaluate(() => document.documentElement.classList.remove("dark"));
+  // a closed section loads nothing until it is opened
+  await expect(page.getByTestId("section-applications").getByTestId("student-applications")).toHaveCount(0);
+  await page.getByTestId("section-applications").getByRole("button").first().click();
+  await expect(page.getByTestId("student-applications")).toBeVisible();
+  await expect(page).toHaveURL(/folder=profile&section=applications/);
+  // the other folders
+  await page.getByTestId("folder-qualifications").click();
+  await selected("qualifications");
+  await opened("units");
+  await expect(page.getByTestId("student-study-box")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Enrol in batch" }).first()).toBeVisible();
+  await shot(page, "student-folder-qualifications");
+  await page.getByTestId("folder-payments").click();
+  await opened("plan");
+  await shot(page, "student-folder-payments");
+  await page.getByTestId("folder-communications").click();
+  await opened("all");
+  await expect(page.getByTestId("comms-item")).toHaveCount(2);
+  await page.getByTestId("comms-filter-note").click();
+  await expect(page.getByTestId("comms-item")).toHaveCount(1);
+  await page.getByTestId("comms-filter-all").click();
+  await page.getByTestId("comms-search").fill("reminder");
+  await expect(page.getByTestId("comms-item")).toHaveCount(1);
+  await page.getByTestId("comms-search").fill("");
+  await shot(page, "student-folder-communications");
+  await page.getByTestId("comms-item").filter({ hasText: "ZZ phoned about the visa" }).click();
+  const reading = page.getByTestId("comms-drawer");
+  await expect(reading).toContainText("[link removed]");
+  await expect(reading).not.toContainText("secret");
+  await shot(page, "student-folder-communications-message");
+  await page.keyboard.press("Escape");
+  // Back returns to the folder before
+  await page.goBack();
+  await selected("payments");
+  await page.goBack();
+  await selected("qualifications");
+  // the arrow keys move between the folder cards
+  await page.getByTestId("folder-qualifications").focus();
+  await page.keyboard.press("ArrowRight");
+  await selected("payments");
+  await expect(page.getByTestId("folder-payments")).toBeFocused();
+
+
+  // in the drawer over the Students list too; no sideways scrolling at 390 px
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/admin/students?student=${student}`);
+  const panel = page.getByTestId("student-panel");
+  await expect(panel.getByTestId("student-folders")).toBeVisible();
+  for (const f of ["profile", "qualifications", "payments", "communications"]) {
+    await panel.getByTestId(`folder-${f}`).click();
+    await selected(f);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth), `no sideways scrolling in ${f}`).toBeLessThanOrEqual(390);
+  }
 });

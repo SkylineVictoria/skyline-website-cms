@@ -4,6 +4,13 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-23 STUDENT-FOUR-FOLDERS (built, NOT released: waiting for the owner's yes)
+- Student record (page and drawer): header unchanged; four folder cards (Profile, Qualifications, Payments, Communications) with a live line; the chosen folder opens below with sections that open and close, loaded only when opened; folder and section in the address (?folder=&section=); old ?tab= / ?enrolment= / ?approval= links land on the same records. Every panel, button and permission is the one the old tabs used.
+- Communications: one list (emails, letters, SMS, notes, portal notices), filter, search, a drawer per item, Send message / Add note (the Communication Hub). New read-only function public.student_communications (migration 20261223200000, not applied on hosted): staff who can open the student only; emails matched by the student's login or their own applications plus their address; web links removed; sign-in / invitation texts hidden.
+- Fix found on the way: induction_setup_pending and axcelerate_import_allowed were counted as writes, so open screens reloaded in a loop (281 requests per student page in 8 s, now 59).
+- Tests: phase2_authorization_red +11 cases; offline STUDENT-FOUR-FOLDERS test; e2e "student record: four folders" (old links, Back, arrow keys, 390 px). commissions.spec PAYMENTS-LAYOUT updated for the Scholarships section (PAYMENTS-ROWS, 21 Dec).
+- Rules added: "A student record has four folders...", "A student's Communications show only what was sent to that student or noted about them".
+- rules-register: STUDENT-FOUR-FOLDERS
 ## 2026-12-23 BOOKING-READY + SCHEDULE-APPROVALS-OVERVIEW + COMPLIANCE-REPORTS-MENUS (frontend)
 - Owner: "create booking page for all with availability they just need to approve or modify". Bookings: the booking page arrives filled in (name, link, Australia/Melbourne, the standard hours editable on the card) and Approve and turn on creates it with a 30-minute meeting type, so it can be booked at once.
 - Owner: "no need" (Schedule approvals in the menu). The menu link is gone; trainer reschedules and student leave show on Overview only while something waits (ScheduleApprovalsPage waitingOnly); every request stays in the Resource calendar; deferrals were already on Overview, staff leave in HR.

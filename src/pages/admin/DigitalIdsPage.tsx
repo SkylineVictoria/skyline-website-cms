@@ -5,6 +5,7 @@ import LoadingState from "@/components/ui/LoadingState";
 import PdfDrawer from "@/components/certificates/PdfDrawer";
 import PhotoCapture from "@/components/shared/induction/PhotoCapture";
 import { IdCardView } from "@/components/digitalId/DigitalIdScreen";
+import { cardAddress, cardAdminGet, cardAdminList, cardAdminSet, type MyCard } from "@/lib/businessCard";
 import { useDataChanged } from "@/lib/liveData";
 import {
   buildIdCardsPdf, once, idAdminList, idAdminOpen, idDate, idPhotoUrl, idReportLost, idStaffPhotoSave, idStudentPhotoSave, idTurn, melbourneClock, melbourneStamp, preparePrint,
@@ -30,6 +31,8 @@ export default function DigitalIdsPage() {
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState(params.get("show") ?? "all");
   const [rows, setRows] = useState<IdState[] | null>(null);
+  // BUSINESS-CARD: each staff member's business card on / off (students have none).
+  const [cards, setCards] = useState<Record<string, boolean>>({});
   const [more, setMore] = useState(false);
   const [error, setError] = useState("");
   const [picked, setPicked] = useState<Set<string>>(new Set());
@@ -40,7 +43,7 @@ export default function DigitalIdsPage() {
   } : null);
   const open = params.get("open");
   const load = useCallback(async () => {
-    try { const r = await idAdminList(search.trim(), filter); setRows(r.rows); setMore(r.more); setError(""); }
+    try { const r = await idAdminList(search.trim(), filter); setRows(r.rows); setMore(r.more); setError(""); setCards(await cardAdminList().catch(() => ({}))); }
     catch (e) { setError(e instanceof Error ? e.message : "The list could not be loaded."); }
   }, [search, filter]);
   useEffect(() => { const t = setTimeout(() => void load(), search ? 300 : 0); return () => clearTimeout(t); }, [load, search]);
@@ -91,7 +94,7 @@ export default function DigitalIdsPage() {
             <table className="w-full text-left text-sm" data-testid="ids-table">
               <thead className="bg-background-50 text-foreground-600"><tr>
                 <th scope="col" className="w-10 p-3"><span className="sr-only">Select</span></th><th scope="col" className="p-3">Person</th><th scope="col" className="p-3">Type</th>
-                <th scope="col" className="p-3">Digital ID</th><th scope="col" className="p-3">Valid to</th><th scope="col" className="p-3">Action</th>
+                <th scope="col" className="p-3">Digital ID</th><th scope="col" className="p-3">Valid to</th><th scope="col" className="p-3">Business card</th><th scope="col" className="p-3">Action</th>
               </tr></thead>
               <tbody>{rows.map((r) => (
                 <tr key={keyOf(r)} className="border-t border-background-100">
@@ -101,6 +104,7 @@ export default function DigitalIdsPage() {
                   {/* // rule-policy: technical digital-id 2026-12-23 owner (DIGITAL-ID): photo ID screens, codes and display; no configurable value. */}
                   <td className={`p-3 font-medium ${r.valid ? "text-secondary-800" : "text-primary-800"}`}>{idStatus(r)}</td>
                   <td className="p-3">{r.validTo ? idDate(r.validTo) : "—"}</td>
+                  <td className="p-3" data-testid="ids-card-col">{r.kind === "student" ? "—" : cards[r.holder] ? <span className="font-medium text-secondary-800">On</span> : <span className="text-foreground-600">Off</span>}</td>
                   <td className="p-3"><button type="button" onClick={() => setOpen(keyOf(r))} className="min-h-[36px] rounded-lg border border-background-300 px-3 font-semibold">{r.valid ? "Open" : "View reason"}</button></td>
                 </tr>
               ))}</tbody>
@@ -179,6 +183,7 @@ function IdDrawer({ k, logo, onClose, onPrint, onChanged }: { k: string; logo: s
             <p className="mb-2 text-sm text-foreground-700">Take the photo with the camera, or choose a JPEG or PNG file (up to 10 MB). A plain background, face to the camera.</p>
             <PhotoCapture allowFile saved={photo} onSave={(file, source) => act(() => s.kind === "staff" ? idStaffPhotoSave(s.holder, file) : idStudentPhotoSave(s.holder, file, source === "camera" ? "camera" : "upload"))} />
           </div> : null}
+          {s.kind === "staff" ? <CardAdmin profile={s.holder} onChanged={onChanged} /> : null}
           <div>
             <h3 className="mb-2 text-sm font-semibold text-foreground-900">History</h3>
             <ol className="space-y-2 text-sm" data-testid="id-history">
@@ -212,6 +217,49 @@ function FixList({ s, onPhoto, onTurnOn }: { s: IdState; onPhoto: () => void; on
         {items.map((it, i) => <li key={it.key} className="flex flex-wrap items-center justify-between gap-2 text-sm text-foreground-800"><span>{i + 1}. {it.text}</span>{it.action}</li>)}
       </ol>
       <p className="mt-2 text-xs text-foreground-600">When everything is fixed, the ID turns on by itself and Print ID unlocks.</p>
+    </div>
+  );
+}
+
+/** BUSINESS-CARD (owner 2026-12-23): the admin part of a staff member's business card: on / off (trainers only when turned on), the link. */
+function CardAdmin({ profile, onChanged }: { profile: string; onChanged: () => void }) {
+  const [c, setC] = useState<MyCard | null>(null);
+  const [error, setError] = useState("");
+  const [off, setOff] = useState(false);
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  // rule-policy: technical digital-id 2026-12-23 owner (DIGITAL-ID): photo ID screens, codes and display; no configurable value.
+  const load = useCallback(async () => { try { setC(await cardAdminGet(profile)); setError(""); } catch (e) { setError(e instanceof Error ? e.message : "The card could not be opened."); } }, [profile]);
+  useEffect(() => { void load(); }, [load]);
+  // rule-policy: technical digital-id 2026-12-23 owner (DIGITAL-ID): photo ID screens, codes and display; no configurable value.
+  const set = async (state: "on" | "off" | "default") => {
+    setBusy(true); setError("");
+    // rule-policy: technical digital-id 2026-12-23 owner (DIGITAL-ID): photo ID screens, codes and display; no configurable value.
+    try { setC(await cardAdminSet(profile, state, reason)); setOff(false); setReason(""); onChanged(); } catch (e) { setError(e instanceof Error ? e.message : "The card could not be changed."); } finally { setBusy(false); }
+  };
+  if (!c) return error ? <p role="alert" className="text-sm text-red-700">{error}</p> : null;
+  const btn = "min-h-[40px] rounded-lg border border-background-300 px-3 text-sm font-semibold disabled:opacity-50";
+  return (
+    <div className="space-y-2 rounded-lg border border-background-200 p-3" data-testid="card-admin">
+      <h3 className="text-sm font-semibold text-foreground-900">Business card</h3>
+      {/* // rule-policy: technical digital-id 2026-12-23 owner (DIGITAL-ID): photo ID screens, codes and display; no configurable value. */}
+      <p className={`text-sm font-medium ${c.on ? "text-secondary-800" : "text-primary-800"}`} data-testid="card-admin-status">{c.on ? "On" : `Off: ${c.why ?? ""}`}</p>
+      {c.on ? <a href={cardAddress(c.slug)} target="_blank" rel="noreferrer" className="block text-sm font-semibold text-primary-800">Open the card clients see</a> : null}
+      <div className="flex flex-wrap gap-2">
+        {/* // rule-policy: technical business-card 2026-12-23 owner (BUSINESS-CARD): trainers get a card only when an admin turns it on; no configurable value. */}
+        {!c.on && c.adminState !== "off" && c.trainer ? <button type="button" disabled={busy} onClick={() => void set("on")} className={btn} data-testid="card-admin-on">Turn on for this trainer</button> : null}
+        {c.adminState === "off" ? <button type="button" disabled={busy} onClick={() => void set("default")} className={btn} data-testid="card-admin-back">Turn back on</button> : null}
+        {/* // rule-policy: technical digital-id 2026-12-23 owner (DIGITAL-ID): photo ID screens, codes and display; no configurable value. */}
+        {c.adminState !== "off" ? <button type="button" disabled={busy} onClick={() => setOff(true)} className={btn} data-testid="card-admin-off">Turn off</button> : null}
+        {/* // rule-policy: technical digital-id 2026-12-23 owner (DIGITAL-ID): photo ID screens, codes and display; no configurable value. */}
+        {c.adminState === "on" ? <button type="button" disabled={busy} onClick={() => void set("default")} className={btn}>Back to the standard setting</button> : null}
+      </div>
+      {off ? <div className="space-y-2">
+        <label className="block text-sm font-medium text-foreground-700">Why is this card being turned off?
+          <textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={2} className="mt-1 w-full rounded-lg border border-background-300 p-2" /></label>
+        <button type="button" disabled={busy || reason.trim().length < 3} onClick={() => void set("off")} className="min-h-[40px] rounded-lg bg-foreground-900 px-3 text-sm font-semibold text-white disabled:opacity-50">Turn the card off</button>
+      </div> : null}
+      {error ? <p role="alert" className="text-sm text-red-700">{error}</p> : null}
     </div>
   );
 }

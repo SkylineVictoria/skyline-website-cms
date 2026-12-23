@@ -142,7 +142,7 @@ export default function StaffPortalLayout() {
       { to: "/staff/team/timesheets", label: "Team timesheets", icon: "ri-team-line" },
       { to: "/staff/team/leave", label: pending ? `Leave approvals (${pending})` : "Leave approvals", icon: "ri-checkbox-circle-line" },
     ] : []),
-    { to: "/staff/my-id", label: "My ID", icon: "ri-id-card-line" }, // DIGITAL-ID
+    { to: "/staff/my-id", label: "My cards", icon: "ri-id-card-line" }, // DIGITAL-ID, BUSINESS-CARD
     { to: "/staff/profile", label: "My profile", icon: "ri-user-3-line" },
   ];
   const parts = location.pathname.replace(/^\/staff\/?/, "").split("/").filter(Boolean);

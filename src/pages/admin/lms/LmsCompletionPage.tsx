@@ -159,9 +159,9 @@ export default function LmsCompletionPage() {
     </header>
     <input type="search" aria-label="Search" data-testid="certificates-search" placeholder="Search a name, certificate number or course" value={q} onChange={(e) => setQ(e.target.value)}
       className="w-full rounded-lg border border-background-300 bg-white px-3 py-2 text-sm" />
-    <nav className="flex gap-1 overflow-x-auto border-b border-background-200" role="tablist">{tabs.map(([t, l]) => <button key={t} type="button" role="tab" aria-selected={tab === t} data-testid={`tab-${t}`}
+    <nav className="flex overflow-x-auto border-b border-background-200 sm:gap-1" role="tablist">{tabs.map(([t, l]) => <button key={t} type="button" role="tab" aria-selected={tab === t} data-testid={`tab-${t}`}
       onClick={() => setParam({ tab: t === "ready" ? null : t, open: null })}
-      className={"shrink-0 border-b-2 px-3 py-2 text-sm font-semibold " + (tab === t ? "border-primary-600 text-primary-800" : "border-transparent text-foreground-600 hover:text-foreground-900")}>
+      className={"shrink-0 whitespace-nowrap border-b-2 px-2 py-2 text-sm font-semibold sm:px-3 " + (tab === t ? "border-primary-600 text-primary-800" : "border-transparent text-foreground-600 hover:text-foreground-900")}>
       {l}{counts[t] !== null ? <span className="ml-1.5 rounded-full bg-background-200 px-1.5 text-xs">{counts[t]}</span> : null}</button>)}</nav>
 
     {noSigner ? <section data-testid="completion-signer-setup" className="rounded-xl border border-amber-300 bg-amber-50 p-4">

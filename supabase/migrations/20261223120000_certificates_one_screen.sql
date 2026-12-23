@@ -589,10 +589,11 @@ end $patch$;
 
 -- ===================================================================================================== 5c. test students and clean-up (Admin)
 -- Makes the ZZ test students once (running it again makes nothing new): domestic, made-up details, no batch, trainer or room, each with
--- a Qualification in the given course whose units are recorded as credit transfer (achieved), so the certificate cases can be tried.
+-- a Qualification in the given course whose units are recorded as credit transfer (achieved), so the certificate cases can be tried. The course's
+-- units need their RTO hours and field of education, as for any enrolment.
 create or replace function public.cert_test_students_make(p_course text) returns jsonb
  language plpgsql security definer set search_path to 'public', 'pg_temp' as $function$
-declare v_made int := 0; r record; v_student uuid; v_enrol uuid; v_units text[]; v_intake uuid; v_agency uuid;
+declare v_made int := 0; r record; v_student uuid; v_enrol uuid; v_units text[]; v_intake uuid; v_agency uuid; v_location uuid;
 begin
   -- rule-policy: security cert-test-data 2026-12-23 owner (CERT-TEST-DATA): only an Admin makes test students; no configurable value.
   if not coalesce(public.cms_is_admin(), false) then raise exception 'Only an Admin can make test students.' using errcode = '42501'; end if;
@@ -603,6 +604,8 @@ begin
   if v_intake is null then raise exception 'Add an intake for this course first.' using errcode = '22023'; end if;
   select a.id into v_agency from public.agencies a order by a.created_at limit 1;
   if v_agency is null then raise exception 'There is no agency to file test students under.' using errcode = '22023'; end if;
+  select l.id into v_location from public.locations l where l.is_active order by l.sort, l.name limit 1;
+  if v_location is null then raise exception 'Add a training location first.' using errcode = '22023'; end if;
   -- rule-policy: technical cert-test-data 2026-12-23 owner (CERT-TEST-DATA): the test cases: three ready, some units only, no email address; no configurable value.
   perform set_config('student.test_reason', 'Certificate test students (CERT-TEST-DATA)', true);
   for r in select * from (values
@@ -622,10 +625,17 @@ begin
     returning id into v_student;
     -- A test placement made by the system (no batch, trainer or room), as other automatic placements are.
     perform set_config('rto.auto_place', 'on', true);
-    insert into public.intake_enrolments (student_id, course_id, intake_id, status, enrolment_type) values (v_student, p_course, v_intake, 'active', 'Domestic') returning id into v_enrol;
+    insert into public.intake_enrolments (student_id, course_id, intake_id, status, enrolment_type, funding_source_code) values (v_student, p_course, v_intake, 'active', 'Domestic', '20') returning id into v_enrol;
     perform set_config('rto.auto_place', '', true);
+    -- Every unit of the course is on the Qualification; the achieved ones (all, or only the first for the "some units" case) are credit transfers.
     insert into public.student_units (enrolment_id, unit_id, outcome_code)
-    select v_enrol, u, '60' from unnest(case when r.units = 'all' then v_units else v_units[1:1] end) u;
+    select v_enrol, u, case when r.units = 'all' or u = v_units[1] then '60' end from unnest(v_units) u;
+    -- The achieved units are recorded as credit transfers (AVETMISS 60, made-up dates, the first active location) so the Qualification can be
+    -- completed and a certificate issued as for a real student; a test student is in no NAT file.
+    insert into public.lms_intake_students (intake_id, student_id) values (v_intake, v_student) on conflict do nothing;
+    insert into public.lms_unit_students (intake_id, unit_id, student_id, course_id, qualification_id, outcome_code, actual_start_date, actual_end_date, location_id)
+    select v_intake, u, v_student, p_course, v_enrol, '60', date '2026-01-05', date '2026-03-27', v_location
+      from unnest(case when r.units = 'all' then v_units else v_units[1:1] end) u;
     v_made := v_made + 1;
   end loop;
   return jsonb_build_object('made', v_made);

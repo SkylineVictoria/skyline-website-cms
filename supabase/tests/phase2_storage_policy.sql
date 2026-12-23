@@ -4,7 +4,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- Policy-only test: native Storage's API sets this transaction-local context.
 -- RLS remains enabled; real byte/API deletion is covered by native-auth-storage.
 set local storage.allow_delete_query = 'true';
-select plan(219);
+select plan(220);
 -- UPLOAD-PATHS fixture: an Admin and a unit, for the unit-content bucket (files go only through unit-content-upload).
 insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values
  ('35000000-0000-0000-0000-000000000009', 'storage.admin@example.test', now(), '{}', 'authenticated', 'authenticated');
@@ -625,6 +625,7 @@ select throws_ok($$ select public.cert_test_cleanup() $$, '42501', null, 'CERT-T
 set local request.jwt.claim.sub = '35000000-0000-0000-0000-000000000009';
 select is(public.cert_test_students_make('course-p2-storage')->>'made', '5', 'CERT-TEST-DATA: the test students are made');
 select is(public.cert_test_students_make('course-p2-storage')->>'made', '0', 'CERT-TEST-DATA: running it again makes nothing twice');
+select is((select count(*)::int from jsonb_array_elements(public.certificate_ready_list() -> 'rows') r where r->>'studentName' like 'ZZ Cert Ready%' and not exists (select 1 from jsonb_array_elements(r->'units') u where u->>'outcome' is distinct from 'C')), 3, 'CERT-TEST-DATA: the three ready test students have every unit achieved');
 select is(public.cert_test_cleanup()->>'removed', '1', 'CERT-TEST-DATA: the clean-up removes the test certificate');
 reset role;
 select is((select count(*)::int from public.course_completions where id = pg_temp.v('cert1')), 1, 'CERT-TEST-DATA: ...and never a real one');

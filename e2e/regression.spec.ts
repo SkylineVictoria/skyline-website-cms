@@ -3911,3 +3911,35 @@ test("MC-2: Change agency drawer, agency Courses page, agency A's application an
   await shot(sPage, "mc2-student-both-courses");
   expect(first).not.toBe(second);
 });
+
+// MULTI-COURSE MC-3 (owner 2026-12-23): a later course's Fees tab says when its material fee is due and that it waits for the signed offer;
+// a later course without a material fee says it is not set (no $0 invoice). Test data only.
+test("MC-3: later course material fee on the Fees tab (waiting for the signed offer, not set)", async ({ page }) => {
+  test.setTimeout(300_000);
+  const admin = await createAdmin("mc3-fees");
+  const tag = String(Date.now()).slice(-6);
+  const agency = wfAgency(`mc3 ${tag}`);
+  const student = sql(`insert into public.enrollment_students(agency_id, full_name, email) values ('${agency}', 'ZZ Fees${tag} Student', 'zzfees${tag}@blackhole.postmarkapp.com') returning id`).split("\n")[0];
+  const ids = sql(`set session_replication_role = replica;
+    insert into public.cms_courses(id, slug, code, name, status, mode) values ('course-mc3a-${tag}', 'mc3a-${tag}', 'F3A${tag}', 'ZZ Cert III ${tag}', 'Published', 'Face to Face'),
+      ('course-mc3b-${tag}', 'mc3b-${tag}', 'F3B${tag}', 'ZZ Cert IV ${tag}', 'Published', 'Face to Face'), ('course-mc3c-${tag}', 'mc3c-${tag}', 'F3C${tag}', 'ZZ No Material ${tag}', 'Published', 'Face to Face');
+    insert into public.course_fee_items(course_id, item_type, label, amount_cents, gst_treatment, included_in_total, refundable) values ('course-mc3b-${tag}', 'material', 'Material fee', 50000, 'gst_free', true, false);
+    with i as (insert into public.course_intakes(course_id, start_date, label, study_load) values ('course-mc3a-${tag}', current_date - 10, 'A', 'coe'),
+      ('course-mc3b-${tag}', current_date + 300, 'B', 'coe'), ('course-mc3c-${tag}', current_date + 600, 'C', 'coe') returning id, course_id, start_date)
+    insert into public.intake_enrolments(intake_id, student_id, course_id, enrolment_type, status, enrolled_on, course_start_date)
+      select i.id, '${student}', i.course_id, 'CoE', case when i.course_id like 'course-mc3a%' then 'active' else 'tentative' end, current_date, i.start_date from i order by i.start_date;
+    set session_replication_role = origin;
+    select string_agg(skyline_private.mc_later_fee_prepare(e.id)::text || '=' || e.id || '=' || e.course_id, ',' order by e.course_start_date) from public.intake_enrolments e where e.student_id = '${student}'`)
+    .split("\n").find((l) => l.includes("="))!;
+  const byCourse = (k: string) => ids.split(",").find((x) => x.includes(`course-mc3${k}`))!.split("=")[1];
+  await signInThroughTheForm(page, admin.email);
+  await expect(page).toHaveURL(/\/admin/);
+  for (const [k, text] of [["b", /Material fee of \$500\.00 is due when ZZ Cert III .* is completed, or when .*ZZ Cert IV .* starts, whichever is later/], ["c", /Material fee not set for this course/]] as const) {
+    await page.goto(`/admin/students/${student}?enrolment=${byCourse(k)}`);
+    await expect(page.getByTestId("folder-qualifications")).toHaveAttribute("aria-selected", "true", { timeout: 60_000 });
+    await page.getByTestId("section-units").getByText("Fees", { exact: true }).first().click({ timeout: 60_000 });
+    await expect(page.getByTestId("qualification-later-fee")).toContainText(text, { timeout: 30_000 });
+    if (k === "b") await expect(page.getByTestId("qualification-later-fee")).toContainText("Waiting for the signed offer");
+    await shot(page, `mc3-later-fee-${k}`);
+  }
+});

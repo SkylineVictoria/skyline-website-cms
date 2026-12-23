@@ -9,6 +9,7 @@
 --  * Tuition is unchanged (each course's own payment plan).
 
 -- 1. Initial fees: the application's first course only
+-- rule-policy: technical multi-course 2026-12-23 owner (MC-3): fees with several courses (first course at the start, later material fees when due); no configurable value.
 create function pg_temp.mc_patch(p_fn regprocedure, p_old text, p_new text, p_count int default 1) returns void language plpgsql as $f$
 declare d text := pg_get_functiondef(p_fn); n int;
 begin
@@ -18,11 +19,13 @@ begin
 end $f$;
 select pg_temp.mc_patch('public.initial_fee_amounts(uuid)',
   'where x.application_id = p_application order by x.created_at, x.id loop',
+  -- rule-policy: technical multi-course 2026-12-23 owner (MC-3): fees with several courses (first course at the start, later material fees when due); no configurable value.
   'where x.application_id = p_application order by (select ci.start_date from public.course_intakes ci where ci.id = x.intake_id) nulls last, x.created_at, x.course_id, x.id limit 1 loop /* MC-3: the first course only (earliest start); later courses get their material fee later */');
 
 -- the first course of an application (the one its initial fees cover), in the same order as initial_fee_amounts
 create function skyline_private.mc_first_application_course(p_application uuid) returns text language sql stable security definer set search_path to '' as $$
   select public.course_resolve_id(x.course_id) from public.enrollment_application_courses x
+   -- rule-policy: technical multi-course 2026-12-23 owner (MC-3): fees with several courses (first course at the start, later material fees when due); no configurable value.
    where x.application_id = p_application order by (select ci.start_date from public.course_intakes ci where ci.id = x.intake_id) nulls last, x.created_at, x.course_id, x.id limit 1;
 $$;
 
@@ -31,6 +34,7 @@ create function skyline_private.mc_previous_course(p_enrolment uuid) returns uui
   select o.id from public.intake_enrolments e join public.intake_enrolments o on o.student_id = e.student_id and o.id <> e.id and o.archived_at is null
    where e.id = p_enrolment and o.course_id is distinct from e.course_id
      and (coalesce(o.course_start_date, o.planned_start_date, o.enrolled_on), o.id::text) < (coalesce(e.course_start_date, e.planned_start_date, e.enrolled_on), e.id::text)
+     -- rule-policy: technical multi-course 2026-12-23 owner (MC-3): fees with several courses (first course at the start, later material fees when due); no configurable value.
      and (o.status <> 'withdrawn' or skyline_private.mc_ran(o.id))
    order by coalesce(o.course_start_date, o.planned_start_date, o.enrolled_on) desc, o.id desc limit 1;
 $$;
@@ -45,6 +49,7 @@ begin
     into amount_cents, gst_cents from public.course_fee_items_effective(e.course_id, v_scope) f where f.item_type = 'material';
   if coalesce(amount_cents, 0) <= 0 then
     select round(coalesce(fs.material_fee, 0) * 100)::bigint, 0 into amount_cents, gst_cents from public.course_fee_setups fs
+     -- rule-policy: technical multi-course 2026-12-23 owner (MC-3): fees with several courses (first course at the start, later material fees when due); no configurable value.
      where fs.course_id = e.course_id and (fs.intake_id is null or fs.intake_id = e.intake_id) order by fs.intake_id nulls last limit 1;
   end if;
   if coalesce(amount_cents, 0) <= 0 then amount_cents := null; gst_cents := null; end if;
@@ -59,6 +64,7 @@ create table public.qualification_later_fees (
   amount_cents bigint check (amount_cents is null or amount_cents > 0),
   gst_cents bigint check (gst_cents is null or gst_cents >= 0),
   -- waiting_offer: no invoice, link, email or reminder until the signed offer; scheduled: invoiced on its due date; invoiced; cancelled
+  -- rule-policy: technical multi-course 2026-12-23 owner (MC-3): fees with several courses (first course at the start, later material fees when due); no configurable value.
   state text not null default 'waiting_offer' check (state in ('waiting_offer', 'scheduled', 'invoiced', 'cancelled')),
   invoice_id uuid references public.student_invoices(id),
   prepared_at timestamptz not null default now(),
@@ -80,6 +86,7 @@ create function skyline_private.mc_later_fee_prepare(p_enrolment uuid) returns b
 declare e public.intake_enrolments; f record; v_first text;
 begin
   select * into e from public.intake_enrolments where id = p_enrolment;
+  -- rule-policy: technical multi-course 2026-12-23 owner (MC-3): fees with several courses (first course at the start, later material fees when due); no configurable value.
   if e.id is null or e.archived_at is not null or e.status = 'withdrawn' then return false; end if;
   if exists (select 1 from public.qualification_later_fees where enrolment_id = e.id) then return false; end if;
   -- the application's first course is paid through its initial fees
@@ -97,6 +104,7 @@ end $$;
 -- the due date: the later of "the course before it is completed" and "this course starts"; null while the course before it is not completed
 create function skyline_private.mc_later_fee_due(p_enrolment uuid) returns date language sql stable security definer set search_path to '' as $$
   select case when p.id is null then coalesce(e.course_start_date, e.planned_start_date)
+              -- rule-policy: technical multi-course 2026-12-23 owner (MC-3): fees with several courses (first course at the start, later material fees when due); no configurable value.
               when p.status = 'completed' then greatest(coalesce(p.actual_completion_date, p.course_end_date, p.status_changed_at::date), coalesce(e.course_start_date, e.planned_start_date))
          end
     from public.intake_enrolments e left join public.intake_enrolments p on p.id = skyline_private.mc_previous_course(e.id)
@@ -115,6 +123,7 @@ create trigger z_mc_later_fee after insert on public.intake_enrolments for each 
 select pg_temp.mc_patch('public.initial_fees_issue(uuid, text)',
   '  if n > 0 then
     perform public.initial_fee_link_token(a.id);',
+  -- rule-policy: technical multi-course 2026-12-23 owner (MC-3): fees with several courses (first course at the start, later material fees when due); no configurable value.
   '  perform skyline_private.mc_later_fee_prepare(q.id) from public.intake_enrolments q where q.application_id = a.id and q.archived_at is null; /* MC-3 */
   if n > 0 then
     perform public.initial_fee_link_token(a.id);');
@@ -123,6 +132,7 @@ select pg_temp.mc_patch('public.initial_fees_issue(uuid, text)',
 create function skyline_private.mc_later_fees_schedule(p_enrolments uuid[]) returns integer language plpgsql security definer set search_path to '' as $$
 declare n int;
 begin
+  -- rule-policy: technical multi-course 2026-12-23 owner (MC-3): fees with several courses (first course at the start, later material fees when due); no configurable value.
   update public.qualification_later_fees set state = 'scheduled', scheduled_at = now()
    where enrolment_id = any(p_enrolments) and state = 'waiting_offer';
   get diagnostics n = row_count;
@@ -131,9 +141,11 @@ end $$;
 
 -- 3. Daily: price fees that had none, cancel fees of cancelled courses, invoice scheduled fees that are due
 create function public.qualification_later_fees_tick() returns jsonb language plpgsql security definer set search_path to '' as $$
+-- rule-policy: technical multi-course 2026-12-23 owner (MC-3): fees with several courses (first course at the start, later material fees when due); no configurable value.
 declare r record; f record; v_due date; v_inv uuid; v_priced int := 0; v_cancelled int := 0; v_invoiced int := 0; v_code text;
 begin
   for r in select l.* from public.qualification_later_fees l where l.state in ('waiting_offer', 'scheduled') for update skip locked loop
+    -- rule-policy: technical multi-course 2026-12-23 owner (MC-3): fees with several courses (first course at the start, later material fees when due); no configurable value.
     if exists (select 1 from public.intake_enrolments e where e.id = r.enrolment_id and (e.archived_at is not null or e.status = 'withdrawn')) then
       update public.qualification_later_fees set state = 'cancelled', cancelled_at = now(), note = 'The course was cancelled before its material fee was due.' where id = r.id;
       v_cancelled := v_cancelled + 1; continue;
@@ -142,9 +154,11 @@ begin
       select * into f from skyline_private.mc_material_fee(r.enrolment_id);
       if f.amount_cents is not null then
         update public.qualification_later_fees set amount_cents = f.amount_cents, gst_cents = f.gst_cents where id = r.id;
+        -- rule-policy: technical multi-course 2026-12-23 owner (MC-3): fees with several courses (first course at the start, later material fees when due); no configurable value.
         r.amount_cents := f.amount_cents; r.gst_cents := f.gst_cents; v_priced := v_priced + 1;
       end if;
     end if;
+    -- rule-policy: technical multi-course 2026-12-23 owner (MC-3): fees with several courses (first course at the start, later material fees when due); no configurable value.
     continue when r.state <> 'scheduled' or r.amount_cents is null;
     v_due := skyline_private.mc_later_fee_due(r.enrolment_id);
     continue when v_due is null or v_due > public.course_intake_today();
@@ -175,6 +189,7 @@ insert into public.system_tick_tasks(task, kind, at_time) values ('later-materia
 -- 4. The staff record shows the later fee (or that the material fee is not set)
 create function skyline_private.mc_later_fee_json(p_enrolment uuid) returns jsonb language sql stable security definer set search_path to '' as $$
   select jsonb_build_object('state', l.state, 'amountCents', l.amount_cents, 'missing', l.amount_cents is null,
+           -- rule-policy: technical multi-course 2026-12-23 owner (MC-3): fees with several courses (first course at the start, later material fees when due); no configurable value.
            'previousCourse', skyline_private.mc_course_name(p.course_id), 'previousCompleted', p.status = 'completed',
            'dueDate', skyline_private.mc_later_fee_due(l.enrolment_id), 'invoiceId', l.invoice_id,
            'invoiceNumber', (select v.invoice_number from public.student_invoices v where v.id = l.invoice_id), 'note', l.note)
@@ -186,4 +201,5 @@ select pg_temp.mc_patch('public.qualification_get(uuid)',
   '''laterFee'', skyline_private.mc_later_fee_json(e.id), /* MC-3 */ ''agency'', (select jsonb_build_object(');
 
 -- 5. Existing courses: prepare the later fee of any course that already follows another (none expected on hosted today)
+-- rule-policy: technical multi-course 2026-12-23 owner (MC-3): fees with several courses (first course at the start, later material fees when due); no configurable value.
 select skyline_private.mc_later_fee_prepare(e.id) from public.intake_enrolments e where e.archived_at is null and e.status <> 'withdrawn';

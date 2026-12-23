@@ -1336,6 +1336,7 @@ function ExtensionLine({ rows, unitId, unitEnd }: { rows: ExtensionSource[]; uni
 function LaterFeeNotice({ fee, courseName }: { fee: NonNullable<QualificationDetail["laterFee"]>; courseName: string }) {
   const money = (c: number) => (c / 100).toLocaleString("en-AU", { style: "currency", currency: "AUD" });
   const when = fee.previousCourse ? `when ${fee.previousCourse} is completed, or when ${courseName || "this course"} starts, whichever is later` : `when ${courseName || "this course"} starts`;
+  // rule-policy: technical multi-course 2026-12-23 owner (MC-3): fees with several courses; no configurable value.
   const state = fee.state === "waiting_offer" ? "Waiting for the signed offer: no invoice, pay link, email or reminder yet."
     : fee.state === "scheduled" ? (fee.dueDate ? `Scheduled: invoiced on ${fee.dueDate.split("-").reverse().join("/")}.` : "Scheduled: invoiced once its due date is known.")
     : fee.state === "invoiced" ? `Invoiced${fee.invoiceNumber ? ` (${fee.invoiceNumber})` : ""}.` : fee.note ?? "Cancelled.";

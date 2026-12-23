@@ -15,6 +15,7 @@ alter table public.intake_enrolments
   add column if not exists agent_id uuid references public.agents(id) on delete set null,
   add column if not exists agency_changed_at timestamptz,
   add column if not exists agency_reason text check (agency_reason is null or char_length(agency_reason) <= 500),
+  -- rule-policy: security multi-course 2026-12-23 owner (MC-2): agency per qualification; an agency sees only its own courses, files and payments; no configurable value.
   add column if not exists agency_confirmed boolean not null default true;
 comment on column public.intake_enrolments.agency_confirmed is 'MC-2: false = Agency to confirm (taken from the student record because the course has no application): no commission and no agency access to the course until an Admin confirms it.';
 -- rule-policy: security multi-course 2026-12-23 owner (MC-2): agency per qualification; an agency sees only its own courses, files and payments; no configurable value.
@@ -37,6 +38,7 @@ set local session_replication_role = replica;
 update public.intake_enrolments e set agency_id = s.agency_id, agent_id = s.agent_id
 from public.enrollment_students s where s.id = e.student_id and e.application_id is null and e.agency_id is null;
 -- owner 2026-12-23: a course without an application has no certain agency: Agency to confirm
+-- rule-policy: security multi-course 2026-12-23 owner (MC-2): agency per qualification; an agency sees only its own courses, files and payments; no configurable value.
 update public.intake_enrolments set agency_confirmed = false where application_id is null;
 update public.intake_enrolments e set
   agency_id = a.agency_id,
@@ -115,6 +117,7 @@ begin
     raise exception 'This Qualification already has that agency and agent.' using errcode = '23514';
   end if;
   v_before := jsonb_build_object('agency', e.agency_id, 'agent', e.agent_id);
+  -- rule-policy: security multi-course 2026-12-23 owner (MC-2): agency per qualification; an agency sees only its own courses, files and payments; no configurable value.
   update public.intake_enrolments set agency_id = v_agency, agent_id = p_agent, agency_changed_at = now(), agency_reason = btrim(p_reason), agency_confirmed = true where id = e.id;
   -- commission from now on (history kept; already earned commission stays)
   if e.application_id is not null then
@@ -167,6 +170,7 @@ select pg_temp.mc_patch('public.acm_evaluate_allocation(uuid, text)',
 select pg_temp.mc_patch('public.acm_evaluate_allocation(uuid, text)',
   'if v_app is null then return 0; end if;',
   'if v_app is null then return 0; end if;
+  -- rule-policy: security multi-course 2026-12-23 owner (MC-2): agency per qualification; an agency sees only its own courses, files and payments; no configurable value.
   if not coalesce(e.agency_confirmed, true) then return 0; end if; /* MC-2: Agency to confirm: no commission until an Admin confirms it */');
 select pg_temp.mc_patch('public.acm_payment_agency(uuid)',
   -- rule-policy: security multi-course 2026-12-23 owner (MC-2): agency per qualification; an agency sees only its own courses, files and payments; no configurable value.

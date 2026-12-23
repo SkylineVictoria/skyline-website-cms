@@ -470,6 +470,7 @@ export function EnrolmentDetail({ id, row, onChanged, compact = false, student =
               ["Cancelled on", fmt(q.withdrawnOn)], ["Actual completion", fmt(q.actualCompletionDate)], ["Award issued", fmt(q.awardIssuedDate)],
               ["Study reason", q.studyReason ?? "—"], ["Funding", q.fundingSource ?? "—"],
               // MULTI-COURSE (MC-2): the agency and agent of this Qualification
+              // rule-policy: security multi-course 2026-12-23 owner (MC-2): an agency sees only its own courses of a student; no configurable value.
               ["Agency", q.agency ? (q.agency.confirmed === false ? `Agency to confirm (from the student record: ${q.agency.name ?? "—"}); no commission until an Admin confirms it` : q.agency.direct ? "Direct (no agency)" : q.agency.name ?? "—") : "—"], ["Agent", q.agency ? q.agency.agentName ?? "—" : row?.agentName ?? "—"],
               ["Application", q.applicationId ? <Link key="app" className="text-primary-700 hover:underline" to={`/admin/applications/${q.applicationId}`}>{q.applicationReference || "Open application"}</Link> : "—"],
               ["Status reason", q.reason ?? "—"], ["Internal note", q.note ?? "—"],

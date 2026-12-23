@@ -5,7 +5,13 @@ import PdfDrawer from "@/components/certificates/PdfDrawer";
 import DigitalIdScreen from "@/components/digitalId/DigitalIdScreen";
 import { useDataChanged } from "@/lib/liveData";
 import { idPhotoUrl, qrSvg, useInstitution } from "@/lib/digitalId";
-import { buildBusinessCardPdf, cardAddress, cardMine, cardSave, cardSignature, type CardShow, type MyCard } from "@/lib/businessCard";
+import PictureCardDrawer from "@/components/ui/PictureCardDrawer";
+import { cardBookingLink, cardPicture, cardShareText } from "@/lib/cardShare";
+import { bookingAddress, buildBusinessCardPdf, cardAddress, cardAdminSave, cardMine, cardSave, cardSignature, type CardShow, type MyCard } from "@/lib/businessCard";
+import { bookingMe, saveBookingHost, saveTrainerAvailability, trainerAvailability, type AvailabilityRow, type BookingMe, type TimeOffRow } from "@/lib/bookingApi";
+import { HoursCard } from "@/pages/bookings/AvailabilityCards";
+import { PhoneInput } from "@/components/feature/applicationInputs";
+import { formatPhone, phoneProblem } from "../../../supabase/functions/_shared/validation/phone";
 
 /** BUSINESS-CARD (owner 2026-12-23): "My cards" for staff and trainers: the photo ID and the business card (share, print, email signature,
  *  choose what shows). Used by the staff portal page and the CMS name menu drawer. */
@@ -36,6 +42,7 @@ function BusinessCardPanel() {
   const [note, setNote] = useState("");
   const [editing, setEditing] = useState(false);
   const [printing, setPrinting] = useState(false);
+  const [sharing, setSharing] = useState(false);
   const load = useCallback(async () => {
     // rule-policy: technical digital-id 2026-12-23 owner (DIGITAL-ID): photo ID screens, codes and display; no configurable value.
     try { setC(await cardMine()); setError(""); } catch (e) { setError(e instanceof Error ? e.message : "Your card could not be opened."); }
@@ -45,13 +52,8 @@ function BusinessCardPanel() {
   const url = c ? cardAddress(c.slug) : "";
   const qr = useMemo(() => (url ? qrSvg(url) : ""), [url]);
   const flash = (t: string) => { setNote(t); window.setTimeout(() => setNote(""), 4000); };
-  const share = async () => {
-    if (!c) return;
-    try {
-      if (navigator.share) await navigator.share({ title: `${c.name}, ${c.institution.name}`, text: `${c.name}, ${c.title}`, url });
-      else { await navigator.clipboard.writeText(url); flash("Link copied. Paste it into a message or email."); }
-    } catch { /* closed the share sheet */ }
-  };
+  // CARD-SHARE / SHARE-CARDS: the card picture; its QR opens the card page with Book a meeting. No links in the message.
+  const picture = async (logo: string) => new File([await cardPicture(c!, qr, logo || null)], `${c!.name.replace(/[^A-Za-z0-9 ]/g, "").trim() || "Business"} card.png`, { type: "image/png" });
   const signature = async () => {
     if (!c) return;
     const s = cardSignature(c, url);
@@ -74,7 +76,7 @@ function BusinessCardPanel() {
         <span className="text-base text-foreground-700">{c.title}</span>
       </div>
       {/* // rule-policy: technical business-card 2026-12-23 owner (BUSINESS-CARD): sharing works only while the card is on; no configurable value. */}
-      <button type="button" disabled={!c.on} onClick={() => void share()} data-testid="card-share"
+      <button type="button" disabled={!c.on} onClick={() => setSharing(true)} data-testid="card-share"
         className="min-h-[52px] rounded-xl bg-primary-700 text-base font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50">Share my card</button>
       <div className="grid grid-cols-2 gap-3">
         <button type="button" disabled={!c.on} onClick={() => setPrinting(true)} data-testid="card-print"
@@ -88,6 +90,8 @@ function BusinessCardPanel() {
       <button type="button" onClick={() => setEditing(true)} data-testid="card-edit" className="min-h-[44px] text-[15px] font-semibold text-primary-800">Choose what to show</button>
       {/* // rule-policy: technical digital-id 2026-12-23 owner (DIGITAL-ID): photo ID screens, codes and display; no configurable value. */}
       {note ? <p role="status" className="rounded-lg bg-secondary-50 px-3 py-2 text-center text-sm text-secondary-900">{note}</p> : null}
+      {sharing ? <PictureCardDrawer title="Share my card" testId="business-card-drawer" onClose={() => setSharing(false)} make={(i) => picture(i.logo)} message={cardShareText(c)} alt={`Business card of ${c.name}`}>
+        <p>The person scans the code to save your contact{cardBookingLink(c) ? " or book a meeting" : ""}.</p></PictureCardDrawer> : null}
       {editing ? <EditCard c={c} onClose={() => setEditing(false)} onSaved={(n) => { setC(n); setEditing(false); flash("Saved. Your QR and link stay the same."); }} /> : null}
       {printing ? <PdfDrawer title="Printed business card" fileName="business-card.pdf" testId="card-pdf-drawer" onClose={() => setPrinting(false)}
         load={() => buildBusinessCardPdf(c, inst)} /> : null}
@@ -95,7 +99,28 @@ function BusinessCardPanel() {
   );
 }
 
-function EditCard({ c, onClose, onSaved }: { c: MyCard; onClose: () => void; onSaved: (c: MyCard) => void }) {
+/** The card editor (BUSINESS-CARD-ADMIN-EDIT): name, title, email and booking link on the card, what shows, phones, and the weekly booking
+ *  hours. With admin it edits that person's card (hours through the trainer availability); without, the person's own (their booking page). */
+export function EditCard({ c, onClose, onSaved, admin }: { c: MyCard; onClose: () => void; onSaved: (c: MyCard) => void; admin?: { profile: string } }) {
+  const [name, setName] = useState(c.values.cardName ?? "");
+  const [title, setTitle] = useState(c.values.cardTitle ?? "");
+  const [email, setEmail] = useState(c.values.cardEmail ?? "");
+  // The booking link starts as the Skyline booking page; left as that (or blank) it is not stored, so it follows the page.
+  const defaultBooking = c.values.booking ? bookingAddress(c.values.booking) : "";
+  const [bookingUrl, setBookingUrl] = useState(c.values.bookingUrl ?? defaultBooking);
+  // Weekly booking hours: loaded from Bookings, saved with the card when changed.
+  const [hours, setHours] = useState<AvailabilityRow[] | null>(null);
+  // rule-policy: technical business-card-admin-edit 2026-12-23 owner (BUSINESS-CARD-ADMIN-EDIT): business card editor fields and display; no configurable value.
+  const [hoursChanged, setHoursChanged] = useState(false);
+  const [timeOff, setTimeOff] = useState<TimeOffRow[]>([]);
+  const [host, setHost] = useState<BookingMe["host"] | undefined>(undefined);
+  useEffect(() => {
+    if (admin) void trainerAvailability(admin.profile).then((a) => { setHours(a.availability); setTimeOff(a.timeOff); setHost(null); }).catch(() => setHours([]));
+    else void bookingMe().then((m) => { setHours(m.availability); setHost(m.host); }).catch(() => setHours([]));
+  }, [admin]);
+  // rule-policy: technical business-card-admin-edit 2026-12-23 owner (BUSINESS-CARD-ADMIN-EDIT): business card editor fields and display; no configurable value.
+  const canHours = admin ? true : !!host;
+  const bookingSetup = window.location.pathname.startsWith("/staff") ? "/staff/bookings" : "/admin/bookings";
   const [show, setShow] = useState<CardShow>(c.show);
   const [office, setOffice] = useState(c.values.officeOwn ?? "");
   const [wa, setWa] = useState(c.values.whatsapp ?? "");
@@ -104,18 +129,43 @@ function EditCard({ c, onClose, onSaved }: { c: MyCard; onClose: () => void; onS
   const [photo, setPhoto] = useState<string | null>(null);
   useEffect(() => { void idPhotoUrl(c.photoSource).then(setPhoto); }, [c.photoSource]);
   const value = (k: keyof CardShow) => k === "photo" ? (c.values.photo ? "From your staff ID" : "No photo yet: add it on the Staff ID tab")
-    : k === "office" ? (office || c.institution.phone || "Not set") : k === "email" ? (c.values.email ?? "Not in your staff profile")
+    : k === "office" ? (office || c.institution.phone ? formatPhone(office || c.institution.phone) : "Not set") : k === "email" ? (c.values.email ?? "Not in your staff profile")
       : k === "whatsapp" ? (wa || "Add a work WhatsApp number below") : k === "booking" ? (c.values.booking ? "Opens your booking page" : "No booking page is switched on")
         : (c.values.mobile ? "Hidden unless you turn it on" : "Not in your staff profile");
+  // PHONE checks: the office phone any valid number, WhatsApp a mobile (libphonenumber, the same check as every phone field).
+  const officeProblem = office.trim() ? phoneProblem(office, "any") : "";
+  const waProblem = wa.trim() ? phoneProblem(wa, "mobile") : "";
   const save = async () => {
     setBusy(true); setError("");
-    try { onSaved(await cardSave({ show, officePhone: office, whatsapp: wa })); } catch (e) { setError(e instanceof Error ? e.message : "Your card could not be saved."); } finally { setBusy(false); }
+    // rule-policy: technical business-card-admin-edit 2026-12-23 owner (BUSINESS-CARD-ADMIN-EDIT): business card editor fields and display; no configurable value.
+    try {
+      if (hoursChanged && hours) {
+        if (admin) await saveTrainerAvailability(admin.profile, hours, timeOff);
+        else if (host) await saveBookingHost({ handle: host.handle, displayName: host.displayName, headline: host.headline, timezone: host.timezone, enabled: host.enabled, listed: host.listed, availability: hours });
+      }
+      const input = { show, officePhone: office, whatsapp: wa, name, title, email, bookingUrl: bookingUrl.trim() === defaultBooking ? "" : bookingUrl.trim() };
+      onSaved(admin ? await cardAdminSave(admin.profile, input) : await cardSave(input));
+    } catch (e) { setError(e instanceof Error ? e.message : "Your card could not be saved."); } finally { setBusy(false); }
   };
   return (
     <Drawer title="Choose what to show" onClose={onClose} width="narrow" testId="card-edit-drawer"
-      actions={<button type="button" disabled={busy} onClick={() => void save()} data-testid="card-save" className="min-h-[48px] w-full rounded-xl bg-primary-700 px-4 font-semibold text-white disabled:opacity-50">{busy ? "Saving…" : "Save"}</button>}>
+      actions={<button type="button" disabled={busy || !!officeProblem || !!waProblem} onClick={() => void save()} data-testid="card-save" className="min-h-[48px] w-full rounded-xl bg-primary-700 px-4 font-semibold text-white disabled:opacity-50">{busy ? "Saving…" : "Save"}</button>}>
       <div className="space-y-4 py-3">
-        <p className="text-sm text-foreground-700">Your name and job title come from your staff profile. Ask HR to change them.</p>
+        {<div className="space-y-3 rounded-xl border border-background-200 bg-white p-3" data-testid="card-admin-fields">
+          <p className="text-sm text-foreground-700">Shown on the card only; leave blank to use {admin ? "the" : "your"} staff record.</p>
+          <label className="block text-sm font-medium text-foreground-800">Name on the card
+            {/* // rule-policy: technical business-card-admin-edit 2026-12-23 owner (BUSINESS-CARD-ADMIN-EDIT): business card editor fields and display; no configurable value. */}
+            <input value={name} onChange={(e) => setName(e.target.value)} maxLength={80} placeholder={c.values.staffName ?? c.name} data-testid="card-name"
+              className="mt-1 min-h-[44px] w-full rounded-lg border border-background-300 px-3" /></label>
+          <label className="block text-sm font-medium text-foreground-800">Job title on the card
+            {/* // rule-policy: technical business-card-admin-edit 2026-12-23 owner (BUSINESS-CARD-ADMIN-EDIT): business card editor fields and display; no configurable value. */}
+            <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={80} placeholder={c.trainer ? "Trainer" : "Staff"} data-testid="card-title"
+              className="mt-1 min-h-[44px] w-full rounded-lg border border-background-300 px-3" /></label>
+          <label className="block text-sm font-medium text-foreground-800">Email on the card
+            {/* // rule-policy: technical business-card-admin-edit 2026-12-23 owner (BUSINESS-CARD-ADMIN-EDIT): business card editor fields and display; no configurable value. */}
+            <input value={email} onChange={(e) => setEmail(e.target.value)} type="email" maxLength={160} placeholder={c.values.staffEmail ?? "name@slit.edu.au"} data-testid="card-email"
+              className="mt-1 min-h-[44px] w-full rounded-lg border border-background-300 px-3" /></label>
+        </div>}
         <div className="flex items-center gap-3">
           {photo ? <img src={photo} alt="" className="h-16 w-12 rounded-lg object-cover" /> : null}
           <div><p className="font-semibold">{c.name}</p><p className="text-sm text-foreground-600">{c.title}</p></div>
@@ -132,11 +182,23 @@ function EditCard({ c, onClose, onSaved }: { c: MyCard; onClose: () => void; onS
           ))}
         </ul>
         <label className="block text-sm font-medium text-foreground-800">Office phone (blank = SLIT's main number)
-          <input value={office} onChange={(e) => setOffice(e.target.value)} inputMode="tel" placeholder={c.institution.phone} data-testid="card-office"
-            className="mt-1 min-h-[44px] w-full rounded-lg border border-background-300 px-3" /></label>
+          <PhoneInput id="card-office" name="card_office" kind="any" value={office} onChange={setOffice} placeholder={formatPhone(c.institution.phone)} testId="card-office" /></label>
         <label className="block text-sm font-medium text-foreground-800">Work WhatsApp number
-          <input value={wa} onChange={(e) => setWa(e.target.value)} inputMode="tel" placeholder="04xx xxx xxx" data-testid="card-whatsapp"
-            className="mt-1 min-h-[44px] w-full rounded-lg border border-background-300 px-3" /></label>
+          <PhoneInput id="card-whatsapp" name="card_whatsapp" kind="mobile" value={wa} onChange={setWa} placeholder="0412 345 678" testId="card-whatsapp" /></label>
+        {officeProblem || waProblem ? <p role="alert" className="text-sm text-red-700" data-testid="card-phone-problem">{officeProblem ? `Office phone: ${officeProblem}` : `WhatsApp: ${waProblem}`}</p> : null}
+        <div className="space-y-3 rounded-xl border border-background-200 bg-white p-3" data-testid="card-booking-edit">
+          <h3 className="text-[15px] font-semibold">Book a meeting</h3>
+          <label className="block text-sm font-medium text-foreground-800">Booking link{c.values.booking ? " (starts as the Skyline booking page)" : ""}
+            {/* // rule-policy: technical business-card-admin-edit 2026-12-23 owner (BUSINESS-CARD-ADMIN-EDIT): business card editor fields and display; no configurable value. */}
+            <input value={bookingUrl} onChange={(e) => setBookingUrl(e.target.value)} inputMode="url" maxLength={300} placeholder="https://" data-testid="card-booking-url"
+              className="mt-1 min-h-[44px] w-full rounded-lg border border-background-300 px-3" /></label>
+          {/* // rule-policy: technical business-card-admin-edit 2026-12-23 owner (BUSINESS-CARD-ADMIN-EDIT): business card editor fields and display; no configurable value. */}
+          {hours === null ? <p className="text-sm text-foreground-600">Loading booking hours…</p>
+            // rule-policy: technical business-card-admin-edit 2026-12-23 owner (BUSINESS-CARD-ADMIN-EDIT): business card editor fields and display; no configurable value.
+            : canHours ? <HoursCard rows={hours} onChange={(r) => { setHours(r); setHoursChanged(true); }} title="Booking hours" intro="Shown on the card and used by the booking page (Melbourne time)." emptyLabel="No hours yet: add a day." />
+              // rule-policy: technical business-card-admin-edit 2026-12-23 owner (BUSINESS-CARD-ADMIN-EDIT): business card editor fields and display; no configurable value.
+              : <p className="text-sm text-foreground-600">Set up your booking page first to add booking hours. <a href={bookingSetup} className="font-semibold text-primary-800">Open Bookings</a></p>}
+        </div>
         {error ? <p role="alert" className="text-sm text-red-700">{error}</p> : null}
         <p className="text-sm text-foreground-600">Printed cards keep working. The QR always opens your latest details.</p>
       </div>

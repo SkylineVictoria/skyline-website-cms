@@ -40,3 +40,19 @@ export function listedOn(completions: { kind: string; certificateNo: string; rev
   for (const c of completions) if (c.kind === "statement" && !c.revokedAt) for (const u of c.units) (out[u.code] ??= []).push(c.certificateNo);
   return out;
 }
+
+/** CERT-CARD: the words sent with the card; never a link. */
+export const cardMessage = (c: { kind: string; courseCode: string; courseName: string; studentName?: string }, byStaff = false) =>
+  // rule-policy: technical cert-card 2026-12-23 owner (CERT-CARD): the words of a shared card; no configurable value.
+  `${byStaff ? `${c.studentName},` : "My"} ${c.kind === "certificate" ? "certificate" : "Statement of Attainment"}: ${c.courseCode} ${c.courseName}, Skyline Institute of Technology. Scan the code on the card to check it.`;
+/** CERT-CARD: text in at most `max` lines that fit; what is left over ends in "…". */
+export function cardLines(text: string, max: number, fits: (t: string) => boolean): string[] {
+  const out: string[] = [], words = text.trim().split(/\s+/);
+  while (words.length && out.length < max) {
+    let line = words.shift()!;
+    while (words.length && fits(`${line} ${words[0]}`)) line += ` ${words.shift()}`;
+    out.push(line);
+  }
+  if (words.length) { let last = out[out.length - 1]; while (last.includes(" ") && !fits(`${last}…`)) last = last.slice(0, last.lastIndexOf(" ")); out[out.length - 1] = `${last}…`; }
+  return out;
+}

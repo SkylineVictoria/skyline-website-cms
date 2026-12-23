@@ -78,7 +78,8 @@ export interface QualificationDocument {
 
 export interface QualificationTask {
   id: string;
-  kind: "place_manually" | "prisms_report" | "refund_check" | "resume_check" | "induction_change" | "induction_placement" | "payment_plan";
+  // rule-policy: technical multi-course 2026-12-23 owner (MC-1): one course runs at a time; the later one waits for the one before it; no configurable value.
+  kind: "place_manually" | "prisms_report" | "refund_check" | "resume_check" | "induction_change" | "induction_placement" | "payment_plan" | "course_waiting" | "next_course_ready" | "course_dates_review";
   event: string | null;
   title: string;
   detail: string | null;
@@ -97,6 +98,20 @@ export interface QualificationDetail extends QualificationRow {
   note: string | null;
   studyReason: string | null;
   fundingSource: string | null;
+  /** MULTI-COURSE (MC-1): why a Tentative course can't start yet (null message = it may start); canOverride = this RTO Manager may start it with a reason. */
+  /** MULTI-COURSE (MC-2): the agency and agent of this Qualification (direct = Direct, no agency, no commission). */
+  /** MC-3: a later course's material fee (absent for a first or only course). */
+  // rule-policy: technical multi-course 2026-12-23 owner (MC-3): fees with several courses; no configurable value.
+  /** MC-4: the start checklist of a later course while it is Tentative. */
+  /** MC-6: a course added by staff (Add another course). */
+  /** MC-6: every CoE recorded for this later course, newest first (number, dates, document). */
+  coeVersions?: { coeNumber: string; start: string; end: string; documentId: string; reason: string; recordedByName: string; recordedAt: string }[];
+  added?: { addedByName: string; addedAt: string; note: string | null; cancelledAt: string | null; cancelReason: string | null; canCancel: boolean } | null;
+  nextStart?: { course: string; previousDone: boolean; waitMessage: string | null; paymentPlan: boolean; trainingPlan: boolean; batch: boolean; coe: boolean; materialFeeCents: number | null; materialFeeMissing: boolean; materialFeeUnpaid: boolean; left: string[]; canStart: boolean; allowed: boolean } | null;
+  // rule-policy: technical multi-course 2026-12-23 owner (MC-4): an Admin starts the next course with its plans in place; no configurable value.
+  laterFee?: { state: "waiting_offer" | "scheduled" | "invoiced" | "cancelled"; amountCents: number | null; missing: boolean; previousCourse: string | null; previousCompleted: boolean | null; dueDate: string | null; invoiceId: string | null; invoiceNumber: string | null; note: string | null } | null;
+  agency?: { id: string | null; name: string | null; direct: boolean; agentId: string | null; agentName: string | null; reason: string | null; changedAt: string | null; canChange: boolean; confirmed?: boolean } | null;
+  startCheck?: { message: string | null; kind?: "running" | "earlier" | "withdrawn"; owedCents?: number; studyDone?: boolean; canOverride?: boolean } | null;
   canChange: boolean;
   canUndo: boolean;
   moves: { status: QualificationStatus; label: string }[];
@@ -185,6 +200,64 @@ export const setQualificationStatus = (input: { id: string; status: string; reas
     p_enrolment: input.id, p_status: input.status, p_reason: input.reason || null, p_note: input.note || null,
     p_effective_on: input.effectiveOn || null, p_resume_date: input.resumeDate || null, p_evidence: input.evidenceId || null,
   });
+
+// MULTI-COURSE (MC-1): an RTO Manager starts a course after a cancelled one, with a reason (the status reason from the list stays).
+// rule-policy: technical multi-course 2026-12-23 owner (MC-1): after a cancelled course only an RTO Manager starts the next, with a reason; no configurable value.
+// MULTI-COURSE (MC-2): an Admin or RTO Manager sets the agency of one Qualification (or Direct), with a reason; commission already earned stays.
+// rule-policy: technical multi-course 2026-12-23 owner (MC-2): agency per qualification; Admin / RTO Manager change with a reason; no configurable value.
+export type QualificationAgencyOption = { id: string; name: string; direct: boolean; agreementInForce: boolean; agents: { id: string; name: string }[] };
+export const qualificationAgencyOptions = () => rpc<QualificationAgencyOption[]>("qualification_agency_options", {});
+export const setQualificationAgency = (id: string, agencyId: string, agentId: string | null, reason: string) =>
+  // rule-policy: security multi-course 2026-12-23 owner (MC-2): an agency sees only its own courses of a student; no configurable value.
+  rpc<{ ok: boolean; direct: boolean; agreementInForce: boolean }>("qualification_set_agency", { p_enrolment: id, p_agency: agencyId, p_agent: agentId, p_reason: reason });
+
+/** MC-4: an Admin / RTO Manager starts a later course (payment plan and training plan required; an unpaid material fee needs a reason). */
+export const startNextQualification = (input: { id: string; reason?: string; note?: string; effectiveOn?: string; feeReason?: string }) =>
+  // rule-policy: technical multi-course 2026-12-23 owner (MC-4): an Admin starts the next course with its plans in place; no configurable value.
+  rpc<QualificationRow>("qualification_start_next", { p_enrolment: input.id, p_reason: input.reason || null, p_note: input.note || null, p_effective_on: input.effectiveOn || null, p_fee_reason: input.feeReason || null });
+
+/** MC-5: an Admin / RTO Manager records the CoE number of a later course while it is Tentative. MC-6: with the CoE document and the course dates on it. */
+export const setQualificationCoe = async (id: string, input: { coeNumber: string; reason: string; start: string; end: string; file: File }) =>
+  // rule-policy: technical multi-course 2026-12-23 owner (MC-5): AVETMISS, refunds and CoE per Qualification; no configurable value.
+  rpc<{ ok: boolean; coeNumber: string }>("qualification_set_coe", { p_enrolment: id, p_number: input.coeNumber, p_reason: input.reason, p_start: input.start, p_end: input.end,
+    p_file_name: input.file.name, p_mime: input.file.type, p_content: toBase64(new Uint8Array(await input.file.arrayBuffer())) });
+
+/** MULTI-COURSE (MC-6): Add another course (Admin / RTO Manager). */
+// rule-policy: technical multi-course 2026-12-23 owner (MC-6): Add another course (blocks, warnings, cancel, agency files); no configurable value.
+export interface AddCourseIntake { id: string; label: string; start: string; end: string | null; load: "coe" | "voe" }
+export interface AddCourseOptions {
+  courses: { id: string; code: string; name: string; level: string | null; intakes: AddCourseIntake[] }[];
+  agencies: QualificationAgencyOption[];
+}
+export interface AddCoursePreview {
+  course: { id: string; code: string; name: string; level: string | null; aqf: number | null };
+  kind: "CoE" | "VoE" | "Domestic";
+  intake: { id: string; label: string; start: string; end: string | null };
+  waitsFor: { id: string; code: string; name: string | null; status: string; statusLabel: string; start: string | null; end: string | null } | null;
+  gapDays: number | null;
+  materialFee: { cents: number | null; missing: boolean; due: string };
+  commission: { direct: boolean; agency: string | null; agent: string | null; agreementInForce: boolean; text: string };
+  blocks: string[];
+  warnings: string[];
+  canSave: boolean;
+  email: string;
+}
+export interface AddCourseInput { studentId: string; courseId: string; kind: "coe" | "voe" | "domestic"; intakeId: string; agencyId: string | null; agentId: string | null; note?: string }
+export const canChangeQualifications = () => rpc<boolean>("qualification_can_change", {});
+export const addCourseOptions = (studentId: string) => rpc<AddCourseOptions>("qualification_add_course_options", { p_student: studentId });
+export const addCoursePreview = (i: AddCourseInput) => rpc<AddCoursePreview>("qualification_add_course_preview", { p_student: i.studentId, p_course: i.courseId, p_kind: i.kind, p_intake: i.intakeId, p_agency: i.agencyId, p_agent: i.agentId });
+// rule-policy: technical multi-course 2026-12-23 owner (MC-6): Add another course (blocks, warnings, cancel, agency files); no configurable value.
+export const addCourse = (i: AddCourseInput) => rpc<{ ok: boolean; enrolmentId: string }>("qualification_add_course", { p_student: i.studentId, p_course: i.courseId, p_kind: i.kind, p_intake: i.intakeId, p_agency: i.agencyId, p_agent: i.agentId, p_note: i.note || null });
+export const cancelAddedCourse = (id: string, reason: string) => rpc<{ ok: boolean }>("qualification_cancel_added", { p_enrolment: id, p_reason: reason });
+/** MC-6: the agency uploads a file on its own course (only it, SLIT staff and the student open it). */
+export async function addAgencyCourseFile(input: { id: string; title: string; file: File }) {
+  const content = toBase64(new Uint8Array(await input.file.arrayBuffer()));
+  // rule-policy: technical multi-course 2026-12-23 owner (MC-6): Add another course (blocks, warnings, cancel, agency files); no configurable value.
+  return rpc<string>("qualification_agency_document_add", { p_enrolment: input.id, p_title: input.title, p_file_name: input.file.name, p_mime: input.file.type || "application/octet-stream", p_content: content });
+}
+
+export const startQualificationLater = (input: { id: string; reason?: string; override: string; note?: string; effectiveOn?: string }) =>
+  rpc<QualificationRow>("qualification_start_later", { p_enrolment: input.id, p_reason: input.reason || null, p_override: input.override, p_note: input.note || null, p_effective_on: input.effectiveOn || null });
 
 // rule-policy: technical qualification-brief 2026-11-27 owner (QUALIFICATION-BRIEF): fixed Qualification decisions (reasons from the list, dates, links, documents, one-step CoE); no configurable value.
 export const undoQualification = (id: string, reason: string, note = "") => rpc<QualificationRow>("qualification_undo", { p_enrolment: id, p_reason: reason, p_note: note });
@@ -275,6 +348,9 @@ export const TASK_KIND_LABELS: Record<QualificationTask["kind"], string> = {
   induction_change: "Induction: details to correct",
   induction_placement: "Induction done: placement needs attention",
   payment_plan: "Set up the payment plan",
+  course_waiting: "Course waiting",
+  next_course_ready: "Next course ready",
+  course_dates_review: "Review the later course's dates",
 };
 
 export const formatQualificationDate = (iso: string | null | undefined) =>

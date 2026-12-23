@@ -69,7 +69,10 @@ export function noteRequest(url: string, method: string, body: unknown): void {
   if (action === "-preview") return;
   const name = action || (rpc ?? fn ?? "");
   // rule-policy: technical student-place-screens 2026-12-16 owner (STUDENT-PLACE): intake_enrol_batches only reads (the side's batches), though "enrol" in its name looks like a write (STUDENT-PLACE screens 2026-12-16: it looped the Add to batch drawer)
-  if (rpc === "rto_wizard_session" || rpc === "intake_enrol_batches" || /report|error|log/i.test(fn ?? "")) return;
+  // STUDENT-FOUR-FOLDERS (2026-12-23): induction_setup_pending ("setup") and axcelerate_import_allowed ("import") only read; as writes they
+  // reloaded every open screen again and again (a request storm on the Students list and the student record)
+  // rule-policy: technical live-data 2026-12-23 owner (STUDENT-FOUR-FOLDERS): two reads named like writes are reads; no configurable value.
+  if (rpc === "rto_wizard_session" || rpc === "intake_enrol_batches" || rpc === "induction_setup_pending" || rpc === "axcelerate_import_allowed" || /report|error|log/i.test(fn ?? "")) return;
   if (action ? WRITE.test(action) && !NOT_WRITE.test(action) : WRITE.test(name) && !NOT_WRITE.test(name)) fire(false);
 }
 

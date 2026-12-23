@@ -4,7 +4,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- AVETMISS-NO-JUNK (20261127050517): application answers are checked on every write (changed answers only, blanks pass, old answers
 -- kept), and every AVETMISS column has a guard. The installed trigger function is exercised on a scratch copy of the table, so no real
 -- application is touched. Rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(38);
+select plan(39);
 
 -- Every AVETMISS code column has a foreign key, a check or a validating trigger: a new column added without one fails here.
 select is((select count(*)::int from public.avetmiss_guard_gaps()), 0, 'no AVETMISS column without a guard');
@@ -115,5 +115,7 @@ select ok(not exists (select 1 from public.avetmiss_guard_gaps() g where g::text
   'the emergency contact leaves no AVETMISS guard gap on the student record');
 select ok(exists (select 1 from pg_constraint where conname = 'enrollment_students_emergency_contact_check' and conrelid = 'public.enrollment_students'::regclass),
   'the emergency contact has its check on the student record');
+-- MULTI-COURSE MC-2 (owner 2026-12-23): the agency on a Qualification is not NAT data; its new columns need no AVETMISS guard and the NAT files do not read them
+select is((select count(*)::int from public.avetmiss_guard_gaps() where table_name in ('intake_enrolments', 'public.intake_enrolments') and column_name in ('agency_id', 'agent_id', 'agency_confirmed', 'agency_changed_at', 'agency_reason')), 0, 'MC-2: the Qualification agency columns leave no AVETMISS guard gap');
 select * from finish();
 rollback;

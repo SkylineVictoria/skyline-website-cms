@@ -5,7 +5,8 @@ import { supabase } from "@/pages/admin/lib/supabase";
 export interface RefundException { id: string; status: "pending" | "approved" | "rejected" | "returned" | "cancelled"; reason: string; raisedBy: string | null; raisedAt: string;
   decidedBy: string | null; decidedAt: string | null; comments: string | null }
 /** One Qualification (or an application with no Qualification) as finance_refund_status gives it. */
-export interface RefundScope { enrolmentId: string | null; applicationId: string | null; label: string; stage: "before_induction" | "after_induction"; blocked: boolean; rule: string;
+// rule-policy: technical multi-course 2026-12-23 owner (MC-5): AVETMISS, refunds and CoE per Qualification; no configurable value.
+export interface RefundScope { enrolmentId: string | null; applicationId: string | null; label: string; stage: "before_induction" | "after_induction" | "before_course_start"; blocked: boolean; rule: string;
   paidCents: number; keptCents: number; suggestedCents: number; inductedOn: string | null; exception: RefundException | null }
 
 export const NO_REFUND = "Student has started: no refund";

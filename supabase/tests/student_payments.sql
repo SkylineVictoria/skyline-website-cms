@@ -28,7 +28,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- PLAN-LAST-INSTALMENT (owner 2026-12-22, 20261223080000; replaces PLAN-QUAL-END's approvals): the last tuition instalment is due by the course end less
 -- 7 days (Business Rules); the course end = the latest extended CoE / VoE, else the end saved on the plan at first Confirm plan, else the Qualification's;
 -- the two ways to fit the dates (spread / fewer, the total to the cent), the induction draft spread, extensions, corrections, timetable moves, direct changes.
-select plan(629);
+select plan(647);
 create function pg_temp.fx_usi_valid() returns trigger language plpgsql as $fx$ begin
   insert into public.application_usi(application_id, usi, status, environment)
   select new.id, s.details->>'usi_number', 'valid', 'test' from public.enrollment_students s
@@ -218,6 +218,26 @@ select pg_temp.put('q1', (select id::text from public.intake_enrolments where ap
 select pg_temp.put('q2', (select id::text from public.intake_enrolments where application_id = 'b9100000-0000-0000-0000-000000000002'));
 select pg_temp.put('q3', (select id::text from public.intake_enrolments where application_id = 'b9100000-0000-0000-0000-000000000003' and course_id = 'course-sp-test'));
 select pg_temp.put('q3b', (select id::text from public.intake_enrolments where application_id = 'b9100000-0000-0000-0000-000000000003' and course_id = 'course-sp-two'));
+-- MC-5 (owner 2026-12-23): CoE per Qualification. The application's CoE goes on its first course; the later course gets its own CoE number.
+select is(coalesce((select coe_number from public.intake_enrolments where id = pg_temp.v('q3')::uuid), 'none') || '|' || coalesce((select coe_number from public.intake_enrolments where id = pg_temp.v('q3b')::uuid), 'none'),
+  'E9100003|none', 'MC-5 the application''s CoE goes on the first course only');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000002');
+select is(pg_temp.probe(format($$select public.qualification_set_coe('%s', 'E91LATER1', 'PRISMS CoE for the second course', current_date + 310, current_date + 600, 'coe.pdf', 'application/pdf', 'JVBERi0xLjQgeno=')$$, pg_temp.v('q3b'))), 'refused: Only an Admin or RTO Manager records a CoE number.', 'MC-5 only an Admin or RTO Manager records a CoE number');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
+select is(pg_temp.probe(format($$select public.qualification_set_coe('%s', 'E9100003', 'PRISMS CoE for the second course', current_date + 310, current_date + 600, 'coe.pdf', 'application/pdf', 'JVBERi0xLjQgeno=')$$, pg_temp.v('q3b'))), 'refused: CoE E9100003 is already on another Qualification: each course has its own CoE.', 'MC-5 two Qualifications never share a CoE number');
+select is(pg_temp.probe(format($$select public.qualification_set_coe('%s', 'E91FIRST1', 'PRISMS CoE', current_date + 310, current_date + 600, 'coe.pdf', 'application/pdf', 'JVBERi0xLjQgeno=')$$, pg_temp.v('q3'))), 'refused: SP101 is not a later course: its CoE comes from the application (Issue CoE / VoE).', 'MC-5 the first course''s CoE comes from the application');
+select lives_ok(format($$select public.qualification_set_coe('%s', 'e91later1', 'PRISMS CoE for the second course', current_date + 310, current_date + 600, 'coe.pdf', 'application/pdf', 'JVBERi0xLjQgeno=')$$, pg_temp.v('q3b')), 'MC-5 the Admin records the later course''s own CoE number while it is Tentative');
+select is((select coe_number from public.intake_enrolments where id = pg_temp.v('q3b')::uuid), 'E91LATER1', 'MC-5 the CoE number is stored in capitals');
+-- MC-6: the CoE comes with its document and the course dates on it; earlier versions are kept
+select is(pg_temp.probe(format($$select public.qualification_set_coe('%s', 'E91LATER2', 'PRISMS CoE corrected dates', current_date + 310, current_date + 600, 'coe2.pdf', 'application/pdf', '')$$, pg_temp.v('q3b'))), 'refused: Attach the CoE document.', 'MC-6 the CoE document is required');
+select is(pg_temp.probe(format($$select public.qualification_set_coe('%s', 'E91LATER2', 'PRISMS CoE corrected dates', current_date + 600, current_date + 310, 'coe2.pdf', 'application/pdf', 'JVBERi0xLjQgeno=')$$, pg_temp.v('q3b'))), 'refused: The CoE end date is before its start date.', 'MC-6 the CoE dates keep their order');
+select is(pg_temp.probe(format($$select public.qualification_set_coe('%s', 'E91LATER2', 'PRISMS CoE corrected dates', null, current_date + 600, 'coe2.pdf', 'application/pdf', 'JVBERi0xLjQgeno=')$$, pg_temp.v('q3b'))), 'refused: Enter the course start and end dates shown on the CoE.', 'MC-6 the CoE start and end dates are required');
+select lives_ok(format($$select public.qualification_set_coe('%s', 'E91LATER2', 'PRISMS CoE corrected dates', current_date + 312, current_date + 602, 'coe2.pdf', 'application/pdf', 'JVBERi0xLjQgeno=')$$, pg_temp.v('q3b')), 'MC-6 the Admin records a corrected CoE');
+select is((select coe_number from public.intake_enrolments where id = pg_temp.v('q3b')::uuid) || '|' || jsonb_array_length(public.qualification_get(pg_temp.v('q3b')::uuid) -> 'coeVersions'), 'E91LATER2|2', 'MC-6 the course shows the latest CoE and both versions');
+select pg_temp.as_postgres();
+select is((select string_agg(v.coe_number || ':' || (v.coe_start - current_date) || ':' || (d.id is not null)::text, ',' order by v.recorded_at, v.coe_number) from public.qualification_coe_versions v left join public.intake_enrolment_documents d on d.id = v.document_id and d.kind = 'coe' where v.enrolment_id = pg_temp.v('q3b')::uuid),
+  'E91LATER1:310:true,E91LATER2:312:true', 'MC-6 the old CoE version and its document are kept');
+select pg_temp.as_postgres();
 update public.intake_enrolments set coe_number = coalesce(nullif(btrim(coe_number), ''), 'E91' || substr(md5(id::text), 1, 5)) where id in (pg_temp.v('q1'), pg_temp.v('q2'), pg_temp.v('q3'), pg_temp.v('q3b'));
 insert into public.cms_permissions(user_id, permission) values ('a9100000-0000-0000-0000-000000000004', 'finance.ceo'), ('a9100000-0000-0000-0000-000000000005', 'finance.accountant');
 select is((select count(*)::int from public.intake_enrolments where id in (pg_temp.v('q1'), pg_temp.v('q2'), pg_temp.v('q3'), pg_temp.v('q3b')) and enrolment_type = 'CoE'), 4,
@@ -372,11 +392,11 @@ select is((select plan_templates->>'course-sp-test' from public.enrollment_offer
 insert into public.payments(id, subject_type, subject_id, description, amount_cents, amount_paid_cents, currency, timing, status, paid_at, source, student_id, fee_type)
  values ('97100000-0000-0000-0000-000000000003', 'sign_request', '99100000-0000-0000-0000-000000000003', 'Initial fees (enrolment and material)', 225000, 225000, 'aud', 'after_sign', 'paid', now(), 'stripe',
    'e9100000-0000-0000-0000-000000000013', 'tuition');
-select is(public.payment_initial_fees_invoice('96100000-0000-0000-0000-000000000003', '97100000-0000-0000-0000-000000000003'), 2, 'INITIAL one paid invoice per qualification');
+select is(public.payment_initial_fees_invoice('96100000-0000-0000-0000-000000000003', '97100000-0000-0000-0000-000000000003'), 1, 'INITIAL (MC-3) one paid invoice: the first course only');
 select is((select string_agg(v.description || ':' || v.kind || ':' || v.total_cents || ':' || v.balance_cents || ':' ||
              (select string_agg(it.description || '=' || it.total_cents, '+' order by it.sort) from public.student_invoice_items it where it.invoice_id = v.id), ' | ' order by v.description)
            from public.student_invoices v where v.student_id = 'e9100000-0000-0000-0000-000000000013' and v.description like 'Initial fees%'),
-  'Initial fees · SP101:non_tuition:100000:0:Enrolment fee=25000+Material fee=75000 | Initial fees · SP102:non_tuition:125000:0:Enrolment fee=25000+Material fee=100000',
+  'Initial fees · SP101:non_tuition:100000:0:Enrolment fee=25000+Material fee=75000',
   'INITIAL two lines (enrolment, material), non-tuition, paid');
 
 -- ---------------------------------------------------------------- 4. the student plan (03)
@@ -884,6 +904,30 @@ select is(public.finance_credit_cents(pg_temp.v('q3b')) || '|' || (select (surpl
           (select count(*) from public.notification_deliveries where recipient_email = 'sp.acct@example.test' and event = 'finance_surplus'),
   '10000|true|1', 'SURPLUS 100 held as qualification credit; the Accountant is told');
 -- REFUND-RULES-2 (20261216190000): after the induction a refund, an overpayment too, needs a CEO-approved exception first
+select pg_temp.as_postgres();
+select is((select string_agg(status, '|' order by course_start_date, id) from public.intake_enrolments where id in (pg_temp.v('q3'), pg_temp.v('q3b'))) is not null and (select status from public.intake_enrolments where id = pg_temp.v('q3b')) = 'tentative', true,
+  'MC-4 the induction starts the first course only: the later course of the package waits for Start next course');
+-- MC-5 (owner 2026-12-23): refunds per Qualification. The later course of the package has not started: everything paid for it is refunded
+-- (the induction does not count against it); each course counts only its own money, nothing twice.
+select is((select (b->>'stage') || '|' || (b->>'keptCents') || '|' || ((b->>'suggestedCents')::bigint = greatest((b->>'paidCents')::bigint - (b->>'otherOpenCents')::bigint, 0))::text || '|' || ((b->>'paidCents')::bigint > 0)::text
+           from (select public.finance_refund_breakdown(null, pg_temp.v('q3b')::uuid, null) b) z), 'before_course_start|0|true|true',
+  'MC-5 a later course that has not started: everything paid for it is refunded, nothing kept');
+select is((select (public.finance_refund_breakdown(null, pg_temp.v('q3')::uuid, null)->>'paidCents')::bigint + (public.finance_refund_breakdown(null, pg_temp.v('q3b')::uuid, null)->>'paidCents')::bigint),
+  (select coalesce(sum(public.payment_net_cents(y)), 0)::bigint from public.payments y where y.status in ('paid', 'refunded') and (y.ledger or y.subject_type = 'sign_request')
+     and (y.application_id = 'b9100000-0000-0000-0000-000000000003' or y.intake_enrolment_id in (pg_temp.v('q3')::uuid, pg_temp.v('q3b')::uuid))),
+  'MC-5 each course counts its own money: the two courses add up to what was paid, nothing twice');
+select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
+select is(pg_temp.probe(format($q$do $x$ declare r jsonb; begin r := public.finance_refund_admin('create', jsonb_build_object('enrolmentId', '%s', 'reason', 'ZZ withdraws before the course starts'));
+  if r->>'status' <> 'requested' or r->>'stage' <> 'before_course_start' then raise exception 'got %%', coalesce(r->>'status', '') || '/' || coalesce(r->>'stage', ''); end if; end $x$$q$, pg_temp.v('q3b'))), 'accepted',
+  'MC-5 the full refund of a later course not started is approved the usual way: it starts as a request for the RTO Manager and CEO');
+select pg_temp.as_postgres();
+select is(public.finance_refund_breakdown(null, pg_temp.v('q3')::uuid, null)->>'stage', 'after_induction', 'MC-5 the first course has started: the existing rules (no refund after the induction)');
+-- the rest of this block is about a course that has started: the later course is set as started directly (not what these cases test)
+set local session_replication_role = replica;
+update public.intake_enrolments set status = 'active' where id = pg_temp.v('q3b')::uuid;
+insert into public.intake_enrolment_status_history(enrolment_id, from_status, to_status, reason, effective_on, changed_by_name) values (pg_temp.v('q3b')::uuid, 'tentative', 'active', 'ZZ started', pg_temp.today(), 'ZZ');
+set local session_replication_role = origin;
+select is(public.finance_refund_breakdown(null, pg_temp.v('q3b')::uuid, null)->>'stage', 'after_induction', 'MC-5 once the later course has started, the existing rules apply to it');
 select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
 select pg_temp.put('rfx', public.finance_refund_exception_raise(pg_temp.v('q3b'), null, 'ZZ overpaid by $100')->>'id');
 select isnt(pg_temp.v('rfx'), null, 'REFUND-RULES-2 overpayment after the induction: exception raised');

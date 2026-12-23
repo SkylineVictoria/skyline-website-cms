@@ -145,6 +145,11 @@ verify_jwt = true
 # Sends the brand inputs (details, colours, fonts; never the logo picture) to OpenAI (OPENAI_API_KEY, model EF_LETTERHEAD_MODEL).
 verify_jwt = true
 
+[functions.career-writer]
+# CAREER-WRITER: signed-in students (and an admin in Switch view); the function reads career_ai_context with the caller's token (courses and the
+# career profile without contact details or referees; 20 a day) and asks OpenAI (OPENAI_API_KEY, model EF_CAREER_MODEL) for resume and LinkedIn text.
+verify_jwt = true
+
 [functions.document-classify]
 verify_jwt = true
 

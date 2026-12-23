@@ -1,7 +1,7 @@
 /**
  * COMPLIANCE-MODULE section 3 (owner 2026-12-23): Compliance › Calendar, the pure part (no network): item filters, the count line,
  * the month grid and the .ics file of the shown items. The items come from public.compliance_calendar (migration
- * 20261223200000_compliance_calendar), the same list the daily email uses.
+ * 20261223330000_compliance_calendar), the same list the daily email uses.
  */
 export type CalendarState = "overdue" | "due" | "upcoming" | "done";
 export interface CalendarItem {

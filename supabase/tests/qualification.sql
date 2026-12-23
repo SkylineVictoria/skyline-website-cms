@@ -6,7 +6,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- Enrolled application through the placement path (tentative, CoE copied), In Progress sets the application Active, no Active by hand,
 -- Admin undo, paused attendance, the portal view without notes, the daily start and no-show. Fixtures only; rolled back.
 -- Run: node scripts/lab/staff-lab.mjs sql
-select plan(111);
+select plan(200);
 -- USI-VERIFIED-PLACEMENT (20261207240000): these fixture students come through an application, so (as for a real student) the USI their
 -- record holds counts as verified by the USI Registry: each fixture application gets a valid application_usi row for that USI.
 create function pg_temp.fx_usi_valid() returns trigger language plpgsql as $fx$ begin
@@ -339,5 +339,401 @@ select ok(exists (select 1 from public.application_status_transitions where acti
 -- ---------------------------------------------------------------- INDUCTION-START-FAST (20261217320000): starting the Qualification places the student the fast way
 select ok((select prosrc from pg_proc where oid = 'public.qualification_start_due(uuid)'::regprocedure) ~ 'lms\.soft_sync_defer' and (select prosrc from pg_proc where oid = 'public.qualification_start_due(uuid)'::regprocedure) ~ 'lms\.prereq_sync_later' and (select prosrc from pg_proc where oid = 'public.qualification_start_due(uuid)'::regprocedure) ~ 'batch_soft_sync',
   'induction start: PreReq runs queued, batch re-checks once at the end (as Add to batch)');
+-- ---------------------------------------------------------------- MULTI-COURSE MC-1 (20261223230000): one course runs at a time
+select pg_temp.as_postgres();
+insert into public.cms_courses(id, slug, code, name, status, mode, tga_field_of_education_code, tga_anzsco_code, tga_qualification_level) values
+ ('course-q-mc2', 'q-mc2-course', 'Q201', 'Q Second Course', 'Draft', 'Face to Face', '0403', '331212', 'Certificate IV');
+insert into public.cms_course_units(id, course_id, code, name) values ('unit-q-mc2-1', 'course-q-mc2', 'QM1', 'Lead a team');
+insert into public.course_intakes(id, course_id, start_date, end_date, label) values ('f6000000-0000-0000-0000-000000000031', 'course-q-mc2', current_date + 320, current_date + 700, 'Q2 later');
+insert into public.intake_units(intake_id, unit_id, start_date, end_date) values ('f6000000-0000-0000-0000-000000000031', 'unit-q-mc2-1', current_date + 320, current_date + 700);
+update public.course_intakes set classroom_id = (select x.classroom_id from public.course_intakes x where x.classroom_id is not null limit 1)
+ where id = 'f6000000-0000-0000-0000-000000000031' and exists (select 1 from public.course_intakes x where x.classroom_id is not null);
+insert into public.course_fee_items(course_id, item_type, label, amount_cents) values ('course-q-mc2', 'tuition', 'Tuition', 900000);
+insert into public.course_trainers(course_id, staff_id, status, source) values ('course-q-mc2', '7f000000-0000-0000-0000-0000000000a1', 'confirmed', 'manual');
+insert into public.course_default_rooms(course_id, room_id) select 'course-q-mc2', k.id from public.classrooms k where k.is_active order by k.name limit 1;
+update public.cms_courses set status = 'Published' where id = 'course-q-mc2';
+insert into public.enrollment_students(id, agency_id, full_name, email) values
+ ('e6000000-0000-0000-0000-000000000031', 'c6000000-0000-0000-0000-000000000001', 'Zz Multi', 'q.multi1@example.test'),
+ ('e6000000-0000-0000-0000-000000000032', 'c6000000-0000-0000-0000-000000000001', 'Zz Multi Two', 'q.multi2@example.test'),
+ ('e6000000-0000-0000-0000-000000000033', 'c6000000-0000-0000-0000-000000000001', 'Zz Multi Three', 'q.multi3@example.test');
+update public.enrollment_students set sex_code = 'M', birth_country_code = '1101', home_language_code = '1201', indigenous_status_code = '4',
+  school_level_code = '12', school_level_year = '2017', at_school_flag = 'N', labour_force_code = '01', disability_flag = 'N', prior_education_flag = 'N',
+  details = coalesce(details, '{}'::jsonb) || jsonb_build_object('first_name', split_part(full_name, ' ', 1), 'last_name', split_part(full_name, ' ', 2))
+    || '{"dob": "2000-01-01", "usi_number": "ABCDE12345", "au_street": "1 Test St", "au_suburb": "Melbourne", "au_zip": "3000", "au_state": "VIC"}'::jsonb
+ where id in ('e6000000-0000-0000-0000-000000000031', 'e6000000-0000-0000-0000-000000000032', 'e6000000-0000-0000-0000-000000000033');
+select set_config('rto.auto_place', 'on', true);
+insert into public.intake_enrolments(id, intake_id, student_id, enrolment_type, status, enrolled_on, study_reason_code) values
+ ('d6000000-0000-0000-0000-000000000031', 'f6000000-0000-0000-0000-000000000001', 'e6000000-0000-0000-0000-000000000031', 'CoE', 'active', current_date, '12'),
+ ('d6000000-0000-0000-0000-000000000032', 'f6000000-0000-0000-0000-000000000031', 'e6000000-0000-0000-0000-000000000031', 'CoE', 'tentative', current_date, '12');
+select set_config('rto.auto_place', 'off', true);
+-- MC-4: the second course is a later course: an Admin starts it (Start next course), with its payment plan and training plan in place
+insert into public.student_payment_plans(student_id, intake_enrolment_id, course_id, plan_name, total_cents, commencement_date, status)
+ values ('e6000000-0000-0000-0000-000000000031', 'd6000000-0000-0000-0000-000000000032', 'course-q-mc2', 'ZZ MC1 plan', 900000, current_date + 320, 'active');
+insert into public.student_training_plans(intake_enrolment_id, student_id, version, status, units, change_note)
+ values ('d6000000-0000-0000-0000-000000000032', 'e6000000-0000-0000-0000-000000000031', 1, 'allocated', '[]', 'ZZ MC1');
+create function pg_temp.mc_start(p uuid) returns text language plpgsql as $$ declare r text; begin perform set_config('qualification.mc_start_next', 'on', true);
+  r := pg_temp.try(format('update public.intake_enrolments set status = %L where id = %L', 'active', p)); perform set_config('qualification.mc_start_next', '', true); return r; end $$;
+create function pg_temp.mc_first(p_status text, p_owed bigint) returns void language plpgsql as $$
+begin
+  set local session_replication_role = replica;
+  update public.intake_enrolments set status = p_status where id = 'd6000000-0000-0000-0000-000000000031';
+  delete from public.student_invoices where intake_enrolment_id = 'd6000000-0000-0000-0000-000000000031';
+  if p_owed > 0 then
+    insert into public.student_invoices(student_id, intake_enrolment_id, course_id, kind, total_cents, paid_cents, balance_cents, due_date, invoice_number)
+    values ('e6000000-0000-0000-0000-000000000031', 'd6000000-0000-0000-0000-000000000031', 'course-q-test', 'tuition', p_owed, 0, p_owed, current_date + 5, 'ZZ-MC-1');
+  end if;
+  set local session_replication_role = origin;
+end $$;
+select ok(pg_temp.mc_start('d6000000-0000-0000-0000-000000000032') = 'refused: Q Second Course can''t start yet: Q Test Course is not finished (still In Progress).',
+  'MC-1: a direct database attempt to run a second course while the first runs is refused, with one clear message');
+select set_config('rto.auto_place', 'on', true);
+select is(pg_temp.try($$insert into public.intake_enrolments(intake_id, student_id, enrolment_type, status, enrolled_on, study_reason_code) values ('f6000000-0000-0000-0000-000000000031', 'e6000000-0000-0000-0000-000000000033', 'CoE', 'active', current_date, '12'), ('f6000000-0000-0000-0000-000000000001', 'e6000000-0000-0000-0000-000000000033', 'CoE', 'active', current_date, '12')$$),
+  'refused: Q Test Course can''t start yet: Q Second Course is not finished (still In Progress).', 'MC-1: two running courses inserted at once are refused (one course at a time)');
+select set_config('rto.auto_place', 'off', true);
+select pg_temp.mc_first('deferred', 0);
+select ok(pg_temp.mc_start('d6000000-0000-0000-0000-000000000032') like 'refused:%Q Test Course is not finished (still Deferred).', 'MC-1: a Deferred first course still runs: the later one stays Tentative');
+select pg_temp.mc_first('suspended', 0);
+select ok(pg_temp.mc_start('d6000000-0000-0000-0000-000000000032') like 'refused:%(still Suspended).', 'MC-1: a Suspended first course still runs');
+select pg_temp.mc_first('active', 80000);
+select ok(pg_temp.mc_start('d6000000-0000-0000-0000-000000000032') like 'refused:%(still In Progress, $800 still owed).', 'MC-1: study not done and money owed: both parts shown');
+select pg_temp.mc_first('completed', 80000);
+select ok(pg_temp.mc_start('d6000000-0000-0000-0000-000000000032') = 'refused: Q Second Course can''t start yet: Q Test Course is not finished (study done, $800 still owed).',
+  'MC-1: study finished but money owed: the later course waits ("study done, $800 still owed")');
+select is((select status from public.intake_enrolments where id = 'd6000000-0000-0000-0000-000000000032'), 'tentative', 'MC-1: it stays Tentative');
+select pg_temp.mc_first('active', 0);
+select ok(pg_temp.mc_start('d6000000-0000-0000-0000-000000000032') like 'refused:%(still In Progress).', 'MC-1: money paid but study not done: the later course waits');
+select pg_temp.mc_first('completed', 0);
+select is(pg_temp.mc_start('d6000000-0000-0000-0000-000000000032'), 'ok', 'MC-1: study done and every invoice paid: the later course may start');
+-- a first course Cancelled after it ran: only an RTO Manager starts the later one, with a reason
+set local session_replication_role = replica;
+update public.intake_enrolments set status = 'tentative' where id = 'd6000000-0000-0000-0000-000000000032';
+update public.intake_enrolments set status = 'withdrawn' where id = 'd6000000-0000-0000-0000-000000000031';
+set local session_replication_role = origin;
+select ok(pg_temp.mc_start('d6000000-0000-0000-0000-000000000032') = 'refused: Q Second Course can''t start yet: Q Test Course was cancelled. An RTO Manager can start it with a reason.',
+  'MC-1: after a cancelled course that ran, the later one needs an RTO Manager');
+select pg_temp.as_user('a6000000-0000-0000-0000-000000000002');
+select ok(pg_temp.try($$select public.qualification_start_later('d6000000-0000-0000-0000-000000000032', 'Started before the commencement date', 'Student moved up a level')$$) like 'refused: Only an RTO Manager%',
+  'MC-1: staff who are not an RTO Manager cannot start it');
+select pg_temp.as_user('a6000000-0000-0000-0000-000000000001');
+select ok((public.qualification_get('d6000000-0000-0000-0000-000000000032') -> 'startCheck' ->> 'canOverride')::boolean, 'MC-1: the record tells an RTO Manager they can start it with a reason');
+select ok(pg_temp.try($$select public.qualification_start_later('d6000000-0000-0000-0000-000000000032', 'Started before the commencement date', 'no')$$) like 'refused: Say why%',
+  'MC-1: the RTO Manager''s reason is required');
+select is(pg_temp.try($$select public.qualification_start_later('d6000000-0000-0000-0000-000000000032', 'Started before the commencement date', 'Student moved up a level')$$), 'ok',
+  'MC-1: an RTO Manager starts the later course with a reason');
+select pg_temp.as_postgres();
+select ok((select status = 'active' and status_note like '%Started after a cancelled course (RTO Manager): Student moved up a level%' from public.intake_enrolments where id = 'd6000000-0000-0000-0000-000000000032'),
+  'MC-1: the reason is kept on the Qualification');
+-- a course Cancelled before it ever ran does not hold the next one back
+select set_config('rto.auto_place', 'on', true);
+insert into public.intake_enrolments(id, intake_id, student_id, enrolment_type, status, enrolled_on, study_reason_code) values
+ ('d6000000-0000-0000-0000-000000000033', 'f6000000-0000-0000-0000-000000000001', 'e6000000-0000-0000-0000-000000000032', 'CoE', 'tentative', current_date, '12'),
+ ('d6000000-0000-0000-0000-000000000034', 'f6000000-0000-0000-0000-000000000031', 'e6000000-0000-0000-0000-000000000032', 'CoE', 'tentative', current_date, '12');
+select set_config('rto.auto_place', 'off', true);
+set local session_replication_role = replica;
+update public.intake_enrolments set status = 'withdrawn' where id = 'd6000000-0000-0000-0000-000000000033';
+set local session_replication_role = origin;
+insert into public.student_payment_plans(student_id, intake_enrolment_id, course_id, plan_name, total_cents, commencement_date, status)
+ values ('e6000000-0000-0000-0000-000000000032', 'd6000000-0000-0000-0000-000000000034', 'course-q-mc2', 'ZZ MC1 plan 2', 900000, current_date + 320, 'active');
+insert into public.student_training_plans(intake_enrolment_id, student_id, version, status, units, change_note)
+ values ('d6000000-0000-0000-0000-000000000034', 'e6000000-0000-0000-0000-000000000032', 1, 'allocated', '[]', 'ZZ MC1');
+select is(pg_temp.mc_start('d6000000-0000-0000-0000-000000000034'), 'ok', 'MC-1: a course cancelled before it ever ran does not hold the next one back');
+-- induction / scheduling: only the first course starts; a later one is skipped (stays Tentative), never an error
+select set_config('rto.auto_place', 'on', true);
+insert into public.intake_enrolments(id, intake_id, student_id, enrolment_type, status, enrolled_on, study_reason_code) values
+ ('d6000000-0000-0000-0000-000000000035', 'f6000000-0000-0000-0000-000000000001', 'e6000000-0000-0000-0000-000000000033', 'CoE', 'tentative', current_date, '12'),
+ ('d6000000-0000-0000-0000-000000000036', 'f6000000-0000-0000-0000-000000000031', 'e6000000-0000-0000-0000-000000000033', 'CoE', 'tentative', current_date, '12');
+select set_config('rto.auto_place', 'off', true);
+set local session_replication_role = replica;
+insert into public.enrollment_applications(id, agency_id, student_id, student_name, student_email, status, data, reference)
+values ('a7000000-0000-0000-0000-000000000031', 'c6000000-0000-0000-0000-000000000001', 'e6000000-0000-0000-0000-000000000033', 'Zz Multi Three', 'q.multi3@example.test', 'awaiting_induction', '{"values": {}}', 'ZZ-MC-3');
+update public.intake_enrolments set application_id = 'a7000000-0000-0000-0000-000000000031' where id in ('d6000000-0000-0000-0000-000000000035', 'd6000000-0000-0000-0000-000000000036');
+insert into public.application_inductions(application_id, inducted_on, completed_at, completed_by_name) values ('a7000000-0000-0000-0000-000000000031', current_date, now(), 'ZZ');
+set local session_replication_role = origin;
+select is(jsonb_array_length(skyline_private.induction_setup('a7000000-0000-0000-0000-000000000031') -> 'qualifications'), 1, 'MC-1: the induction asks for the plans of the first course only');
+select is(public.qualification_start_due('d6000000-0000-0000-0000-000000000036'), 0, 'MC-1: the later course is not started before the first (skipped, no error)');
+select is(public.qualification_start_due('d6000000-0000-0000-0000-000000000035'), 1, 'MC-1: the first course starts');
+select is(public.qualification_start_due(null::uuid) >= 0 and (select status from public.intake_enrolments where id = 'd6000000-0000-0000-0000-000000000036') = 'tentative', true,
+  'MC-1: a run of the scheduler leaves the later course Tentative (no second start, no error)');
+select pg_temp.as_user('a6000000-0000-0000-0000-000000000001');
+select is(public.qualification_get('d6000000-0000-0000-0000-000000000036') -> 'startCheck' ->> 'message', 'Q Second Course can''t start yet: Q Test Course is not finished (still In Progress).',
+  'MC-1: the record says what the Tentative course waits for');
+select pg_temp.as_postgres();
+select ok(pg_get_functiondef('public.axcelerate_import_qualification(uuid, uuid, uuid, uuid, jsonb, uuid)'::regprocedure) like '%Imported as Tentative%course_waiting%',
+  'MC-1: the aXcelerate import keeps a course that may not start yet Tentative and flags it (never fails)');
+select is(pg_temp.try($$insert into public.qualification_tasks(kind, title, student_id, status) values ('course_waiting', 'Course waiting', 'e6000000-0000-0000-0000-000000000033', 'open')$$), 'ok',
+  'MC-1: "Course waiting" is a task kind');
+-- ---------------------------------------------------------------- MULTI-COURSE MC-3 (20261223270000): fees with several courses
+-- Owner's worked example: Cert III 250 application + 750 material (+ 12,000 tuition); Cert IV 500 material (+ 6,000); Graduate Diploma 1,000 material (+ 9,000)
+select pg_temp.as_postgres();
+insert into public.cms_courses(id, slug, code, name, status, mode, tga_field_of_education_code, tga_anzsco_code, tga_qualification_level) values
+ ('course-q-mc3a', 'q-mc3a', 'Q3A', 'Q Cert III', 'Published', 'Face to Face', '0403', '331212', 'Certificate III'), ('course-q-mc3b', 'q-mc3b', 'Q3B', 'Q Cert IV', 'Published', 'Face to Face', '0403', '331212', 'Certificate IV'),
+ ('course-q-mc3c', 'q-mc3c', 'Q3C', 'Q Graduate Diploma', 'Published', 'Face to Face', '0403', '331212', 'Graduate Diploma'), ('course-q-mc3d', 'q-mc3d', 'Q3D', 'Q No Material', 'Published', 'Face to Face', '0403', '331212', 'Diploma');
+insert into public.course_fee_items(course_id, item_type, label, amount_cents, gst_treatment) values
+ ('course-q-mc3a', 'application', 'Application fee', 25000, 'gst_free'), ('course-q-mc3a', 'material', 'Material fee', 75000, 'gst_free'), ('course-q-mc3a', 'tuition', 'Tuition', 1200000, 'gst_free'),
+ ('course-q-mc3b', 'material', 'Material fee', 50000, 'gst_free'), ('course-q-mc3b', 'tuition', 'Tuition', 600000, 'gst_free'),
+ ('course-q-mc3c', 'material', 'Material fee', 100000, 'gst_free'), ('course-q-mc3c', 'tuition', 'Tuition', 900000, 'gst_free'),
+ ('course-q-mc3d', 'tuition', 'Tuition', 500000, 'gst_free');
+insert into public.course_intakes(id, course_id, start_date, end_date, label) values
+ ('f6000000-0000-0000-0000-0000000003a1', 'course-q-mc3a', current_date - 10, current_date + 300, 'Q3A'),
+ ('f6000000-0000-0000-0000-0000000003b1', 'course-q-mc3b', current_date + 310, current_date + 600, 'Q3B'),
+ ('f6000000-0000-0000-0000-0000000003c1', 'course-q-mc3c', current_date + 610, current_date + 900, 'Q3C'),
+ ('f6000000-0000-0000-0000-0000000003d1', 'course-q-mc3d', current_date + 910, current_date + 1200, 'Q3D');
+-- three students: one, two and three courses, each through one application
+insert into public.enrollment_students(id, agency_id, full_name, email) values
+ ('e6000000-0000-0000-0000-0000000003e1', 'c6000000-0000-0000-0000-000000000001', 'Zz One Course', 'q.mc3one@example.test'),
+ ('e6000000-0000-0000-0000-0000000003e2', 'c6000000-0000-0000-0000-000000000001', 'Zz Two Courses', 'q.mc3two@example.test'),
+ ('e6000000-0000-0000-0000-0000000003e3', 'c6000000-0000-0000-0000-000000000001', 'Zz Three Courses', 'q.mc3three@example.test');
+set local session_replication_role = replica;
+insert into public.enrollment_applications(id, agency_id, student_id, status) values
+ ('a6000000-0000-0000-0000-0000000003e1', 'c6000000-0000-0000-0000-000000000001', 'e6000000-0000-0000-0000-0000000003e1', 'offer_accepted'),
+ ('a6000000-0000-0000-0000-0000000003e2', 'c6000000-0000-0000-0000-000000000001', 'e6000000-0000-0000-0000-0000000003e2', 'offer_accepted'),
+ ('a6000000-0000-0000-0000-0000000003e3', 'c6000000-0000-0000-0000-000000000001', 'e6000000-0000-0000-0000-0000000003e3', 'offer_accepted');
+insert into public.enrollment_application_courses(application_id, course_id, intake_id, created_at)
+select a, c, i, now() + (n || ' seconds')::interval from (values
+ ('a6000000-0000-0000-0000-0000000003e1'::uuid, 'course-q-mc3a', 'f6000000-0000-0000-0000-0000000003a1'::uuid, 1),
+ ('a6000000-0000-0000-0000-0000000003e2', 'course-q-mc3a', 'f6000000-0000-0000-0000-0000000003a1', 1), ('a6000000-0000-0000-0000-0000000003e2', 'course-q-mc3b', 'f6000000-0000-0000-0000-0000000003b1', 2),
+ ('a6000000-0000-0000-0000-0000000003e3', 'course-q-mc3a', 'f6000000-0000-0000-0000-0000000003a1', 1), ('a6000000-0000-0000-0000-0000000003e3', 'course-q-mc3b', 'f6000000-0000-0000-0000-0000000003b1', 2),
+ ('a6000000-0000-0000-0000-0000000003e3', 'course-q-mc3c', 'f6000000-0000-0000-0000-0000000003c1', 3)) v(a, c, i, n);
+insert into public.intake_enrolments(id, intake_id, student_id, course_id, enrolment_type, status, enrolled_on, application_id, course_start_date, course_end_date)
+select ('d6000000-0000-0000-0000-0000000003' || x)::uuid, i.id, ('e6000000-0000-0000-0000-0000000003e' || left(x, 1))::uuid, i.course_id, 'CoE',
+       case when right(x, 1) = 'a' then 'active' else 'tentative' end, current_date, ('a6000000-0000-0000-0000-0000000003e' || left(x, 1))::uuid, i.start_date, i.end_date
+  from (values ('1a'), ('2a'), ('2b'), ('3a'), ('3b'), ('3c')) v(x) join public.course_intakes i on i.id = ('f6000000-0000-0000-0000-0000000003' || right(x, 1) || '1')::uuid;
+set local session_replication_role = origin;
+select is((select string_agg(code || ':' || enrol_cents || '+' || material_cents, ',') from public.initial_fee_amounts('a6000000-0000-0000-0000-0000000003e3')), 'Q3A:25000+75000',
+  'MC-3: initial fees cover the first course only (application 250 + material 750)');
+select is((select sum(public.initial_fees_issue(a))::int from unnest(array['a6000000-0000-0000-0000-0000000003e1', 'a6000000-0000-0000-0000-0000000003e2', 'a6000000-0000-0000-0000-0000000003e3']::uuid[]) a), 3,
+  'MC-3: one initial-fees invoice per application');
+select is((select string_agg(distinct v.total_cents::text, ',') from public.student_invoices v where v.application_id::text like 'a6000000-0000-0000-0000-0000000003e%' and v.initial_fee), '100000',
+  'MC-3: each application pays 1,000 at the start (the first course''s application + material)');
+select is((select count(*)::int from public.qualification_later_fees where student_id = 'e6000000-0000-0000-0000-0000000003e1'), 0, 'MC-3: one course: no later fee');
+select is((select string_agg(c.code || ':' || l.amount_cents || ':' || l.state, ',' order by c.code) from public.qualification_later_fees l join public.cms_courses c on c.id = l.course_id
+  where l.student_id = 'e6000000-0000-0000-0000-0000000003e3'), 'Q3B:50000:waiting_offer,Q3C:100000:waiting_offer', 'MC-3: three courses: Cert IV 500 and Graduate Diploma 1,000 prepared, waiting for the signed offer');
+select is((select count(*)::int from public.qualification_later_fees where student_id = 'e6000000-0000-0000-0000-0000000003e2'), 1, 'MC-3: two courses: one later fee');
+select is((select skyline_private.mc_later_fee_prepare(('d6000000-0000-0000-0000-0000000003' || x)::uuid) from (values ('3b')) v(x)), false, 'MC-3: a later fee is prepared once');
+-- waiting for the signed offer: nothing is invoiced, even when due
+set local session_replication_role = replica;
+update public.intake_enrolments set status = 'completed', actual_completion_date = current_date - 2 where id = ('d6000000-0000-0000-0000-0000000003' || '3a')::uuid;
+update public.intake_enrolments set course_start_date = current_date - 5 where id = ('d6000000-0000-0000-0000-0000000003' || '3b')::uuid;
+set local session_replication_role = origin;
+select is(public.qualification_later_fees_tick() ->> 'invoiced', '0', 'MC-3: a fee waiting for the signed offer is never invoiced (no link, email or reminder)');
+select is(skyline_private.mc_later_fees_schedule(array['d6000000-0000-0000-0000-0000000003' || '3b', 'd6000000-0000-0000-0000-0000000003' || '3c']::uuid[]), 2, 'MC-3: the signed offer schedules the later fees');
+select is(skyline_private.mc_later_fee_due(('d6000000-0000-0000-0000-0000000003' || '3b')::uuid), current_date - 2, 'MC-3: due the later of "the course before is completed" and "this course starts"');
+select is(skyline_private.mc_later_fee_due(('d6000000-0000-0000-0000-0000000003' || '3c')::uuid), null::date, 'MC-3: no due date while the course before it is not completed');
+select is(public.qualification_later_fees_tick() ->> 'invoiced', '1', 'MC-3: on its due date the daily task invoices the fee');
+select is((select v.total_cents || ':' || v.due_date::text || ':' || v.description from public.qualification_later_fees l join public.student_invoices v on v.id = l.invoice_id
+  where l.enrolment_id = ('d6000000-0000-0000-0000-0000000003' || '3b')::uuid), '50000:' || (current_date - 2)::text || ':Material fee · Q3B', 'MC-3: the invoice is the Cert IV material fee, due on the due date');
+select is(public.qualification_later_fees_tick() ->> 'invoiced', '0', 'MC-3: invoiced once');
+-- later: Cert IV completed 5 days before the Graduate Diploma starts -> due on the start date
+set local session_replication_role = replica;
+update public.intake_enrolments set status = 'completed', actual_completion_date = current_date - 1 where id = ('d6000000-0000-0000-0000-0000000003' || '3b')::uuid;
+set local session_replication_role = origin;
+select is(skyline_private.mc_later_fee_due(('d6000000-0000-0000-0000-0000000003' || '3c')::uuid), current_date + 610, 'MC-3: completed before the next start: due when the next course starts');
+-- no material fee: no $0 invoice, and the screen says it is not set
+set local session_replication_role = replica;
+insert into public.intake_enrolments(id, intake_id, student_id, course_id, enrolment_type, status, enrolled_on, course_start_date)
+ values ('d6000000-0000-0000-0000-0000000003d4', 'f6000000-0000-0000-0000-0000000003d1', 'e6000000-0000-0000-0000-0000000003e3', 'course-q-mc3d', 'CoE', 'tentative', current_date, current_date + 910);
+set local session_replication_role = origin;
+select is(skyline_private.mc_later_fee_prepare('d6000000-0000-0000-0000-0000000003d4'), true, 'MC-3: a course added after the others is a later course');
+select is((select coalesce(amount_cents, 0) from public.qualification_later_fees where enrolment_id = 'd6000000-0000-0000-0000-0000000003d4'), 0::bigint, 'MC-3: no material fee: nothing to charge (no $0 invoice)');
+select is(skyline_private.mc_later_fee_json('d6000000-0000-0000-0000-0000000003d4') ->> 'missing', 'true', 'MC-3: ...and the record says the material fee is not set');
+-- a course cancelled before its fee is due: cancelled, never invoiced
+set local session_replication_role = replica;
+update public.intake_enrolments set status = 'withdrawn' where id = ('d6000000-0000-0000-0000-0000000003' || '2b')::uuid;
+set local session_replication_role = origin;
+select is(public.qualification_later_fees_tick() ->> 'cancelled', '1', 'MC-3: a cancelled course''s later fee is cancelled');
+-- the staff record shows it; clients cannot read the table or run the task
+select pg_temp.as_user('a6000000-0000-0000-0000-000000000001');
+select is(public.qualification_get(('d6000000-0000-0000-0000-0000000003' || '3c')::uuid) -> 'laterFee' ->> 'state', 'scheduled', 'MC-3: the Qualification record shows the later fee');
+select ok(pg_temp.try('select count(*) from public.qualification_later_fees') like 'refused%', 'MC-3: signed-in users cannot read the later fees table directly');
+select ok(pg_temp.try('select public.qualification_later_fees_tick()') like 'refused%', 'MC-3: signed-in users cannot run the daily task');
+select pg_temp.as_postgres();
+-- ---------------------------------------------------------------- MULTI-COURSE MC-4 (20261223280000): induction and start of a later course
+select pg_temp.as_postgres();
+insert into public.enrollment_students(id, agency_id, full_name, email) values
+ ('e6000000-0000-0000-0000-0000000004e1', 'c6000000-0000-0000-0000-000000000001', 'Zz Package Four', 'q.mc4@example.test'),
+ ('e6000000-0000-0000-0000-0000000004e2', 'c6000000-0000-0000-0000-000000000001', 'Zz Package Five', 'q.mc5@example.test');
+set local session_replication_role = replica;
+insert into public.enrollment_applications(id, agency_id, student_id, status) values
+ ('a6000000-0000-0000-0000-0000000004e1', 'c6000000-0000-0000-0000-000000000001', 'e6000000-0000-0000-0000-0000000004e1', 'enrolled'),
+ ('a6000000-0000-0000-0000-0000000004e2', 'c6000000-0000-0000-0000-000000000001', 'e6000000-0000-0000-0000-0000000004e2', 'enrolled');
+insert into public.enrollment_application_courses(application_id, course_id, intake_id, created_at) values
+ ('a6000000-0000-0000-0000-0000000004e1', 'course-q-mc3a', 'f6000000-0000-0000-0000-0000000003a1', now()), ('a6000000-0000-0000-0000-0000000004e1', 'course-q-mc3b', 'f6000000-0000-0000-0000-0000000003b1', now() + interval '1 second'),
+ ('a6000000-0000-0000-0000-0000000004e2', 'course-q-mc3a', 'f6000000-0000-0000-0000-0000000003a1', now()), ('a6000000-0000-0000-0000-0000000004e2', 'course-q-mc3b', 'f6000000-0000-0000-0000-0000000003b1', now() + interval '1 second');
+insert into public.application_inductions(application_id, inducted_on, completed_at) values
+ ('a6000000-0000-0000-0000-0000000004e1', current_date - 9, now()), ('a6000000-0000-0000-0000-0000000004e2', current_date - 9, now());
+insert into public.intake_enrolments(id, intake_id, student_id, course_id, enrolment_type, status, enrolled_on, application_id, course_start_date, course_end_date, coe_number) values
+ ('d6000000-0000-0000-0000-0000000004a1', 'f6000000-0000-0000-0000-0000000003a1', 'e6000000-0000-0000-0000-0000000004e1', 'course-q-mc3a', 'CoE', 'active', current_date - 10, 'a6000000-0000-0000-0000-0000000004e1', current_date - 10, current_date + 300, 'E4A'),
+ ('d6000000-0000-0000-0000-0000000004b1', 'f6000000-0000-0000-0000-0000000003b1', 'e6000000-0000-0000-0000-0000000004e1', 'course-q-mc3b', 'CoE', 'tentative', current_date - 10, 'a6000000-0000-0000-0000-0000000004e1', current_date + 310, current_date + 600, null),
+ ('d6000000-0000-0000-0000-0000000004a2', 'f6000000-0000-0000-0000-0000000003a1', 'e6000000-0000-0000-0000-0000000004e2', 'course-q-mc3a', 'CoE', 'active', current_date - 10, 'a6000000-0000-0000-0000-0000000004e2', current_date - 10, current_date + 300, 'E5A'),
+ ('d6000000-0000-0000-0000-0000000004b2', 'f6000000-0000-0000-0000-0000000003b1', 'e6000000-0000-0000-0000-0000000004e2', 'course-q-mc3b', 'CoE', 'tentative', current_date - 10, 'a6000000-0000-0000-0000-0000000004e2', current_date + 310, current_date + 600, null);
+set local session_replication_role = origin;
+select skyline_private.mc_later_fee_prepare(x) from unnest(array['d6000000-0000-0000-0000-0000000004b1', 'd6000000-0000-0000-0000-0000000004b2']::uuid[]) x;
+create temp table mc4_counts on commit drop as
+  select (select count(*) from public.qualification_tasks where student_id = 'e6000000-0000-0000-0000-0000000004e1' and kind like 'induction%') induction_tasks,
+         (select count(*) from public.notification_deliveries where event ~* 'induction') deliveries;
+select is(public.qualification_waits_induction('a6000000-0000-0000-0000-0000000004e1'), false, 'MC-4: the completed induction counts for the later course of the package (nothing waits for a second induction)');
+select ok(skyline_private.mc_is_later('d6000000-0000-0000-0000-0000000004b1') and not skyline_private.mc_is_later('d6000000-0000-0000-0000-0000000004a1'), 'MC-4: the second course of the package is a later course; the first is not');
+-- nothing starts it by itself or by a plain status change
+select pg_temp.as_user('a6000000-0000-0000-0000-000000000001');
+select ok(pg_temp.try($$select public.qualification_start_next('d6000000-0000-0000-0000-0000000004b1', null)$$) like 'refused%Q Cert III is not finished%', 'MC-4: Start next course waits for the course before it');
+-- the course before it is completed (nothing owed): one Next course ready task listing what is left
+select pg_temp.as_postgres();
+-- study done (written directly: the unit results are not what this case is about) with 800 still owed, then the last invoice is paid
+set local session_replication_role = replica;
+update public.intake_enrolments set status = 'completed', actual_completion_date = current_date - 1 where id = 'd6000000-0000-0000-0000-0000000004a1';
+insert into public.student_invoices(id, student_id, intake_enrolment_id, course_id, kind, total_cents, paid_cents, balance_cents, due_date, invoice_number)
+ values ('e6000000-0000-0000-0000-0000000004f1', 'e6000000-0000-0000-0000-0000000004e1', 'd6000000-0000-0000-0000-0000000004a1', 'course-q-mc3a', 'tuition', 80000, 0, 80000, current_date, 'ZZ-MC-4');
+set local session_replication_role = origin;
+select is(skyline_private.mc_next_ready_sweep('e6000000-0000-0000-0000-0000000004e1'), 0, 'MC-4: study done but money owed: no Next course ready task yet');
+select set_config('skyline.payment_plan', 'on', true);
+update public.student_invoices set paid_cents = 80000, balance_cents = 0 where id = 'e6000000-0000-0000-0000-0000000004f1';
+select set_config('skyline.payment_plan', '', true);
+select is((select count(*)::int from public.qualification_tasks where enrolment_id = 'd6000000-0000-0000-0000-0000000004b1' and kind = 'next_course_ready'), 1, 'MC-4: completing the course before it gives one Next course ready task');
+select is((select detail from public.qualification_tasks where enrolment_id = 'd6000000-0000-0000-0000-0000000004b1' and kind = 'next_course_ready'),
+  'Q Cert III is completed and paid. Left before it starts: Material fee: $500 not paid; Payment plan: not confirmed; Training plan: not allocated; Batch: not allocated; CoE: no CoE number yet.',
+  'MC-4: the task lists what is left: material fee, payment plan, training plan, batch, CoE');
+select is(skyline_private.mc_next_ready_sweep('e6000000-0000-0000-0000-0000000004e1'), 0, 'MC-4: one task only (the sweep adds no second)');
+select is((select (public.multi_course_daily() ->> 'nextCourseReady')), '0', 'MC-4: the daily catch-up adds no second task either');
+select pg_temp.as_user('a6000000-0000-0000-0000-000000000001');
+select ok(pg_temp.try($$select public.qualification_set_status('d6000000-0000-0000-0000-0000000004b1', 'active', 'Started before the commencement date', null, null)$$) like 'refused%later course: an Admin starts it with Start next course%',
+  'MC-4: a later course cannot start through a plain status change');
+select pg_temp.as_user('a6000000-0000-0000-0000-000000000002');
+select ok(pg_temp.try($$select public.qualification_start_next('d6000000-0000-0000-0000-0000000004b1', null)$$) like 'refused%Only an Admin or RTO Manager%', 'MC-4: other staff cannot start the next course');
+select pg_temp.as_user('a6000000-0000-0000-0000-000000000001');
+select is(public.qualification_get('d6000000-0000-0000-0000-0000000004b1') -> 'nextStart' ->> 'canStart', 'false', 'MC-4: the record shows it cannot start yet');
+select is(pg_temp.try($$select public.qualification_start_next('d6000000-0000-0000-0000-0000000004b1', 'Started before the commencement date')$$), 'refused: Before Q Cert IV starts: confirm its payment plan and allocate its training plan.',
+  'MC-4: payment plan confirmed and training plan allocated are required');
+select pg_temp.as_postgres();
+insert into public.student_payment_plans(student_id, intake_enrolment_id, course_id, plan_name, total_cents, commencement_date, status)
+ values ('e6000000-0000-0000-0000-0000000004e1', 'd6000000-0000-0000-0000-0000000004b1', 'course-q-mc3b', 'ZZ MC4 plan', 600000, current_date + 310, 'active');
+insert into public.student_training_plans(intake_enrolment_id, student_id, application_id, version, status, units, change_note)
+ values ('d6000000-0000-0000-0000-0000000004b1', 'e6000000-0000-0000-0000-0000000004e1', 'a6000000-0000-0000-0000-0000000004e1', 1, 'allocated', '[]', 'ZZ MC4');
+select pg_temp.as_user('a6000000-0000-0000-0000-000000000001');
+select is(public.qualification_get('d6000000-0000-0000-0000-0000000004b1') -> 'nextStart' ->> 'canStart', 'true', 'MC-4: with both plans it can start');
+select ok(pg_temp.try($$select public.qualification_start_next('d6000000-0000-0000-0000-0000000004b1', 'Started before the commencement date')$$) like 'refused%The material fee of $500 for Q Cert IV is not paid. Say why%',
+  'MC-4: an unpaid material fee is a warning that needs a reason');
+select ok(pg_temp.try($$select public.qualification_start_next('d6000000-0000-0000-0000-0000000004b1', 'Started before the commencement date', null, null, 'Paying it at orientation')$$) = 'ok', 'MC-4: with a reason the Admin starts it');
+select is((select status from public.intake_enrolments where id = 'd6000000-0000-0000-0000-0000000004b1'), 'active', 'MC-4: the later course is In Progress');
+select is((select status from public.qualification_tasks where enrolment_id = 'd6000000-0000-0000-0000-0000000004b1' and kind = 'next_course_ready'), 'done', 'MC-4: its Next course ready task is closed');
+select ok(exists (select 1 from public.lms_audit_log l where l.entity_id = 'd6000000-0000-0000-0000-0000000004b1' and l.action = 'qualification_next_started' and l.reason like '%Paying it at orientation%'),
+  'MC-4: the start and its fee reason are logged');
+select pg_temp.as_postgres();
+select is((select count(*) from public.qualification_tasks where student_id = 'e6000000-0000-0000-0000-0000000004e1' and kind like 'induction%'), (select induction_tasks from mc4_counts),
+  'MC-4: no induction task for the later course');
+select is((select count(*) from public.notification_deliveries where event ~* 'induction'), (select deliveries from mc4_counts), 'MC-4: no induction email or reminder was queued (the new course''s welcome is the only email)');
+-- the course before it is extended, then deferred: the later course stays Tentative, one Review the dates task, nothing moves
+update public.intake_enrolments set expected_end_date = current_date + 330 where id = 'd6000000-0000-0000-0000-0000000004a2';
+select is((select count(*)::int from public.qualification_tasks where enrolment_id = 'd6000000-0000-0000-0000-0000000004b2' and kind = 'course_dates_review' and status = 'open'), 1,
+  'MC-4: extending the course before it tells an Admin to review the later course''s dates');
+select pg_temp.try($$update public.intake_enrolments set status = 'deferred', resume_date = current_date + 60 where id = 'd6000000-0000-0000-0000-0000000004a2'$$);
+select is((select count(*)::int from public.qualification_tasks where enrolment_id = 'd6000000-0000-0000-0000-0000000004b2' and kind = 'course_dates_review' and status = 'open'), 1,
+  'MC-4: one open review task at a time');
+select is((select status || ':' || course_start_date::text from public.intake_enrolments where id = 'd6000000-0000-0000-0000-0000000004b2'), 'tentative:' || (current_date + 310)::text,
+  'MC-4: the later course stays Tentative and its dates do not move');
+-- the last-instalment rule reads each course's own end
+select ok((public.qualification_course_end_info('d6000000-0000-0000-0000-0000000004a1') ->> 'latestAllowed') is distinct from (public.qualification_course_end_info('d6000000-0000-0000-0000-0000000004b1') ->> 'latestAllowed'),
+  'MC-4: each course''s plan has its own last-instalment date (its own course end)');
+-- MULTI-COURSE MC-6 (owner 2026-12-23): Add another course (Admin / RTO Manager): summary, blocks, warnings, no application, no email;
+-- cancel a course added by mistake.
+select pg_temp.as_postgres();
+set local session_replication_role = replica;
+insert into public.agencies(id, name, code, status) values ('c6000000-0000-0000-0000-000000000062', 'Q Agency No Agreement', 'Q-AG-NA', 'Active');
+update public.agencies set status = 'Active' where id = 'c6000000-0000-0000-0000-000000000001';
+insert into public.acm_agreements(agency_id, version, base_status, start_date) values ('c6000000-0000-0000-0000-000000000001', 99, 'active', current_date - 30);
+insert into public.agents(id, business_id, full_name, email, status) values ('b6000000-0000-0000-0000-0000000006a1', 'c6000000-0000-0000-0000-000000000001', 'Q Agent Six', 'q.agent6@example.test', 'Active');
+insert into public.course_intakes(id, course_id, start_date, end_date, label) values
+ ('f6000000-0000-0000-0000-0000000006b2', 'course-q-mc3b', current_date + 100, current_date + 400, 'Q3B early'),
+ ('f6000000-0000-0000-0000-0000000006a2', 'course-q-mc3a', current_date + 700, current_date + 1000, 'Q3A late');
+insert into public.enrollment_students(id, agency_id, full_name, email) values
+ ('e6000000-0000-0000-0000-0000000006e1', 'c6000000-0000-0000-0000-000000000001', 'Zz Add Course', 'q.mc6@example.test'),
+ ('e6000000-0000-0000-0000-0000000006e2', 'c6000000-0000-0000-0000-000000000001', 'Zz Add Lower', 'q.mc6b@example.test');
+insert into public.intake_enrolments(id, intake_id, student_id, course_id, enrolment_type, status, enrolled_on, course_start_date, course_end_date, agency_id) values
+ ('d6000000-0000-0000-0000-0000000006a1', 'f6000000-0000-0000-0000-0000000003a1', 'e6000000-0000-0000-0000-0000000006e1', 'course-q-mc3a', 'CoE', 'active', current_date - 10, current_date - 10, current_date + 300, 'c6000000-0000-0000-0000-000000000001'),
+ ('d6000000-0000-0000-0000-0000000006a2', 'f6000000-0000-0000-0000-0000000003b1', 'e6000000-0000-0000-0000-0000000006e2', 'course-q-mc3b', 'CoE', 'active', current_date - 10, current_date - 10, current_date + 600, 'c6000000-0000-0000-0000-000000000001');
+update public.enrollment_students set sex_code = 'M', birth_country_code = '1101', home_language_code = '1201', indigenous_status_code = '4', residency_status = 'international',
+  school_level_code = '12', school_level_year = '2017', at_school_flag = 'N', labour_force_code = '01', disability_flag = 'N', prior_education_flag = 'N',
+  details = coalesce(details, '{}'::jsonb) || '{"first_name": "Zz", "last_name": "Add", "dob": "2000-01-01", "usi_number": "ABCDE12345", "au_street": "1 Test St", "au_suburb": "Melbourne", "au_zip": "3000", "au_state": "VIC"}'::jsonb
+ where id = 'e6000000-0000-0000-0000-0000000006e1';
+update public.intake_enrolments set study_reason_code = '01' where id = 'd6000000-0000-0000-0000-0000000006a1';
+set local session_replication_role = origin;
+create temp table mc6_counts as select (select count(*) from public.enrollment_applications where student_id = 'e6000000-0000-0000-0000-0000000006e1') apps,
+  (select count(*) from public.notification_deliveries) deliveries, (select count(*) from public.qualification_tasks where student_id = 'e6000000-0000-0000-0000-0000000006e1' and kind ~ 'induction') induction_tasks;
+grant select on mc6_counts to public;
+create function pg_temp.mc6_preview(p_student uuid, p_course text, p_intake uuid, p_agency uuid, p_agent uuid) returns jsonb language sql as $$
+  select public.qualification_add_course_preview(p_student, p_course, 'coe', p_intake, p_agency, p_agent) $$;
+select pg_temp.as_user('a6000000-0000-0000-0000-000000000002');
+select ok(pg_temp.try($$select public.qualification_add_course_preview('e6000000-0000-0000-0000-0000000006e1', 'course-q-mc3b', 'coe', 'f6000000-0000-0000-0000-0000000003b1', null, null)$$)
+  like 'refused%Only an Admin or RTO Manager adds a course.%', 'MC-6: only an Admin or RTO Manager adds a course');
+select pg_temp.as_user('a6000000-0000-0000-0000-000000000001');
+select is((select (j -> 'waitsFor' ->> 'code') || '|' || (j ->> 'gapDays') || '|' || (j -> 'materialFee' ->> 'cents') || '|' || (j ->> 'canSave') || '|' || (j -> 'commission' ->> 'text')
+           from (select pg_temp.mc6_preview('e6000000-0000-0000-0000-0000000006e1', 'course-q-mc3b', 'f6000000-0000-0000-0000-0000000003b1', 'c6000000-0000-0000-0000-000000000001', 'b6000000-0000-0000-0000-0000000006a1') j) z),
+  'Q3A|9|50000|true|Q Agency (Q Agent Six) gets commission on this course under its agreement.',
+  'MC-6: the summary shows the course it waits for, the gap, the material fee and who gets commission');
+select ok((select (j -> 'materialFee' ->> 'due') like '$500.00, due when Q3A is completed or when Q3B starts%whichever is later. It waits for the signed offer%'
+           from (select pg_temp.mc6_preview('e6000000-0000-0000-0000-0000000006e1', 'course-q-mc3b', 'f6000000-0000-0000-0000-0000000003b1', null, null) j) z),
+  'MC-6: the material fee and when it is due');
+select is((select j -> 'blocks' ->> 0 from (select pg_temp.mc6_preview('e6000000-0000-0000-0000-0000000006e1', 'course-q-mc3a', 'f6000000-0000-0000-0000-0000000006a2', null, null) j) z),
+  'Q3A is already open for this student.', 'MC-6: the same course twice while one is open is blocked');
+select ok((select j -> 'blocks' ->> 0 like 'The intake starts on %, before Q3A ends (%).' from (select pg_temp.mc6_preview('e6000000-0000-0000-0000-0000000006e1', 'course-q-mc3b', 'f6000000-0000-0000-0000-0000000006b2', null, null) j) z),
+  'MC-6: an intake that starts before the earlier course ends is blocked');
+select is((select j -> 'blocks' ->> 0 from (select pg_temp.mc6_preview('e6000000-0000-0000-0000-0000000006e1', 'course-q-mc3b', 'f6000000-0000-0000-0000-0000000003b1', 'c6000000-0000-0000-0000-000000000062', null) j) z),
+  'Q Agency No Agreement has no signed agreement in force: choose Direct or another agency.', 'MC-6: an agency without a signed agreement is blocked');
+select ok((select j -> 'warnings' @> '["The student has no USI.", "No passport expiry date is recorded.", "No visa end date is recorded."]'::jsonb and (j -> 'blocks' ->> 0) like 'The student record is missing AVETMISS details:%'
+           from (select pg_temp.mc6_preview('e6000000-0000-0000-0000-0000000006e2', 'course-q-mc3a', 'f6000000-0000-0000-0000-0000000006a2', null, null) j) z),
+  'MC-6: a missing USI, passport or visa date is a warning; missing AVETMISS details block');
+select pg_temp.as_postgres();
+set local session_replication_role = replica;
+update public.enrollment_students set details = coalesce(details, '{}'::jsonb) || jsonb_build_object('passport_expiry', (current_date + 400)::text, 'visa_stay_until', (current_date + 900)::text)
+ where id = 'e6000000-0000-0000-0000-0000000006e1';
+set local session_replication_role = origin;
+select pg_temp.as_user('a6000000-0000-0000-0000-000000000001');
+select is((select j -> 'warnings' from (select pg_temp.mc6_preview('e6000000-0000-0000-0000-0000000006e1', 'course-q-mc3b', 'f6000000-0000-0000-0000-0000000003b1', null, null) j) z),
+  jsonb_build_array(format('The passport expires on %s, before the course ends (%s).', to_char(current_date + 400, 'DD Mon YYYY'), to_char(current_date + 600, 'DD Mon YYYY'))),
+  'MC-6: a passport ending before the course ends is a warning');
+select ok((select (j -> 'warnings' ->> 0) like 'Q3A is a lower AQF level (3) than a course the student already has (level 4).'
+           from (select pg_temp.mc6_preview('e6000000-0000-0000-0000-0000000006e2', 'course-q-mc3a', 'f6000000-0000-0000-0000-0000000006a2', null, null) j) z),
+  'MC-6: a lower AQF level is a warning');
+select lives_ok($$select public.qualification_add_course('e6000000-0000-0000-0000-0000000006e1', 'course-q-mc3b', 'coe', 'f6000000-0000-0000-0000-0000000003b1',
+  'c6000000-0000-0000-0000-000000000001', 'b6000000-0000-0000-0000-0000000006a1', 'Student asked for Cert IV after Cert III')$$, 'MC-6: the Admin adds the course');
+select pg_temp.as_postgres();
+select is((select e.status || '|' || e.enrolment_type || '|' || (e.application_id is null)::text || '|' || e.agency_id::text || '|' || e.agent_id::text || '|' || e.agency_confirmed::text
+           from public.intake_enrolments e where e.student_id = 'e6000000-0000-0000-0000-0000000006e1' and e.course_id = 'course-q-mc3b'),
+  'tentative|CoE|true|c6000000-0000-0000-0000-000000000001|b6000000-0000-0000-0000-0000000006a1|true', 'MC-6: the new course is Tentative, without an application, with its agency and agent');
+select is((select f.state || '|' || f.amount_cents from public.qualification_later_fees f join public.intake_enrolments e on e.id = f.enrolment_id
+           where e.student_id = 'e6000000-0000-0000-0000-0000000006e1' and e.course_id = 'course-q-mc3b'), 'waiting_offer|50000', 'MC-6: its material fee waits for the signed offer');
+select is((select (select count(*) from public.enrollment_applications where student_id = 'e6000000-0000-0000-0000-0000000006e1') - apps
+               + (select count(*) from public.notification_deliveries) - deliveries
+               + (select count(*) from public.qualification_tasks where student_id = 'e6000000-0000-0000-0000-0000000006e1' and kind ~ 'induction') - induction_tasks from mc6_counts), 0::bigint,
+  'MC-6: no application, no email, no induction');
+select ok((select skyline_private.mc_next_start_json(e.id) ->> 'waitMessage' like '%Q Cert III is not finished%' from public.intake_enrolments e where e.student_id = 'e6000000-0000-0000-0000-0000000006e1' and e.course_id = 'course-q-mc3b'),
+  'MC-6: the new course says what it waits for');
+select pg_temp.as_user('a6000000-0000-0000-0000-000000000001');
+select ok(pg_temp.try($$select public.qualification_add_course('e6000000-0000-0000-0000-0000000006e1', 'course-q-mc3b', 'coe', 'f6000000-0000-0000-0000-0000000003b1', null, null, null)$$)
+  like 'refused%Q3B is already open for this student.%', 'MC-6: the same course cannot be added twice');
+create temp table mc6_e as select id from public.intake_enrolments where student_id = 'e6000000-0000-0000-0000-0000000006e1' and course_id = 'course-q-mc3b';
+grant select on mc6_e to public;
+select pg_temp.as_user('a6000000-0000-0000-0000-000000000002');
+select ok(pg_temp.try(format($$select public.qualification_cancel_added('%s', 'Added to the wrong student')$$, (select id from mc6_e))) like 'refused%Only an Admin or RTO Manager%',
+  'MC-6: only an Admin or RTO Manager cancels a course added by mistake');
+select pg_temp.as_user('a6000000-0000-0000-0000-000000000001');
+select ok(pg_temp.try(format($$select public.qualification_cancel_added('%s', 'no')$$, (select id from mc6_e))) like 'refused%Give the reason%', 'MC-6: a reason is required');
+select pg_temp.as_postgres();
+set local session_replication_role = replica;
+insert into public.student_invoices(id, student_id, intake_enrolment_id, course_id, kind, total_cents, paid_cents, balance_cents, due_date, invoice_number)
+ select 'e6000000-0000-0000-0000-0000000006f1', 'e6000000-0000-0000-0000-0000000006e1', id, 'course-q-mc3b', 'tuition', 10000, 10000, 0, current_date, 'ZZ-MC-6' from mc6_e;
+set local session_replication_role = origin;
+select pg_temp.as_user('a6000000-0000-0000-0000-000000000001');
+select ok(pg_temp.try(format($$select public.qualification_cancel_added('%s', 'Added to the wrong student')$$, (select id from mc6_e))) like 'refused%Money was paid for this course%',
+  'MC-6: a course with money paid is not cancelled this way');
+select pg_temp.as_postgres();
+set local session_replication_role = replica;
+delete from public.student_invoices where id = 'e6000000-0000-0000-0000-0000000006f1';
+set local session_replication_role = origin;
+select pg_temp.as_user('a6000000-0000-0000-0000-000000000001');
+select is(pg_temp.try(format($$select public.qualification_cancel_added('%s', 'Added to the wrong student')$$, (select id from mc6_e))), 'ok', 'MC-6: the Admin cancels a course added by mistake');
+select pg_temp.as_postgres();
+select is((select (e.archived_at is not null)::text || '|' || f.state || '|' || x.cancel_reason from public.intake_enrolments e join public.qualification_later_fees f on f.enrolment_id = e.id
+             join public.qualification_added_courses x on x.enrolment_id = e.id where e.id = (select id from mc6_e)),
+  'true|cancelled|Added to the wrong student', 'MC-6: it is archived with the reason and its material fee cancelled');
 select * from finish();
 rollback;

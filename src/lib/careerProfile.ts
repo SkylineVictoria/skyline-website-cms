@@ -21,12 +21,14 @@ export type CareerProfile = {
   contact?: CareerContact; about?: CareerAbout; skills?: CareerSkill[]; education?: CareerEducation[]; projects?: CareerProject[];
   work?: CareerWork[]; licences?: CareerLicence[]; volunteering?: CareerVolunteer[]; languages?: CareerLanguage[];
   referees?: { onRequest?: boolean; people?: CareerReferee[] }; hiddenCourses?: string[];
+  // CAREER-WRITER: the LinkedIn text and the resume design the student picked.
+  linkedin?: { headline?: string; about?: string; skills?: string[] }; design?: "classic" | "modern" | "site";
 };
 // rule-policy: technical career-builder 2026-12-23 owner (CAREER-BUILDER): career profile steps, words and display; no configurable value.
 export type SkylineCourse = { enrolmentId: string; code: string; name: string; status: "in_progress" | "completed"; start: string | null; end: string | null;
   trade: boolean; unitsTotal: number; finishedUnits: { code: string; name: string }[] };
 export type SkylineFacts = { contact: { name: string; email: string; mobile: string; suburb: string }; courses: SkylineCourse[] };
-export type CareerMine = { profile: CareerProfile; updatedAt: string | null; skyline: SkylineFacts; readOnly: boolean };
+export type CareerMine = { profile: CareerProfile; updatedAt: string | null; skyline: SkylineFacts; readOnly: boolean; switchView?: boolean };
 
 export async function careerMine(): Promise<CareerMine> {
   // rule-policy: technical career-builder 2026-12-23 owner (CAREER-BUILDER): career profile steps, words and display; no configurable value.
@@ -40,21 +42,7 @@ export async function careerSave(profile: CareerProfile): Promise<{ saved: true;
   return data as { saved: true; updatedAt: string };
 }
 
-/** The contact lines printed on a resume: the student's own edit, else Skyline's, minus any they hid. */
-export function contactLines(profile: CareerProfile, skyline: SkylineFacts) {
-  const c = profile.contact ?? {};
-  const pick = (own: string | undefined, sky: string) => (own ?? "").trim() || sky;
-  return {
-    name: pick(c.name, skyline.contact.name),
-    email: c.hideEmail ? "" : pick(c.email, skyline.contact.email),
-    mobile: c.hideMobile ? "" : pick(c.mobile, skyline.contact.mobile),
-    suburb: c.hideSuburb ? "" : pick(c.suburb, skyline.contact.suburb),
-    linkedin: (c.linkedin ?? "").trim(),
-  };
-}
-
-/** The SLIT courses shown on the resume: the student may hide one; the current one reads "in progress". */
-export const shownCourses = (profile: CareerProfile, skyline: SkylineFacts) => skyline.courses.filter((c) => !(profile.hiddenCourses ?? []).includes(c.enrolmentId));
+export { contactLines, shownCourses } from "./careerLines";
 // rule-policy: technical career-builder 2026-12-23 owner (CAREER-BUILDER): the latest course decides the template default (trade courses: Site ready; others: Warm start); no configurable value.
 export const isTradeStudent = (skyline: SkylineFacts) => skyline.courses[0]?.trade ?? false;
 
@@ -124,3 +112,28 @@ export function examplesFor(skyline: SkylineFacts): Examples & { course: string 
 }
 
 export const WORK_KIND_LABEL: Record<WorkKind, string> = { full_time: "Full time", part_time: "Part time", casual: "Casual", overseas: "Overseas" };
+
+// ---- CAREER-WRITER (owner 2026-12-23: "no manual thinking at all only approval"): Skyline writes the text, the student approves each part ----
+export type CareerDraft = { about: string; skills: string[]; projects: { title: string; detail: string }[]; work: { index: number; duties: string }[];
+  // CAREER-QUESTIONS: jobs, licences and languages taken from the student's answers.
+  newWork?: { role: string; employer: string; place: string; from: string; to: string; kind: "" | WorkKind; duties: string }[];
+  licences?: { name: string; detail: string }[]; languages?: { name: string; level: string }[];
+  linkedin: { headline: string; about: string; skills: string[] } };
+export type DraftPart = "about" | "skills" | "projects" | "work" | "newWork" | "licences" | "languages" | "linkedin";
+export type CareerQuestion = { id: string; question: string; hint: string; options: string[]; multi: boolean };
+export type CareerAnswer = { question: string; answer: string };
+
+async function callWriter<T>(body: Record<string, unknown>): Promise<T> {
+  const { data, error } = await supabase.functions.invoke("career-writer", { body });
+  if (error) {
+    let message = "";
+    try { message = ((await (error as { context?: Response }).context?.json?.()) as { error?: string } | undefined)?.error ?? ""; } catch { message = ""; }
+    throw new Error(message || "Skyline could not write it this time. Please try again.");
+  }
+  return data as T;
+}
+/** CAREER-QUESTIONS: the questions Skyline asks before it writes (made for the student's course). */
+export const careerQuestions = () => callWriter<{ questions: CareerQuestion[]; usesLeft: number | null }>({ action: "questions" });
+/** Asks the career-writer function for the student's resume and LinkedIn text (nothing is saved until the student approves). */
+export const careerWrite = (answers: CareerAnswer[] = []) => callWriter<{ draft: CareerDraft; usesLeft: number | null }>({ action: "write", answers });
+export { applyDraft } from "./careerLines";

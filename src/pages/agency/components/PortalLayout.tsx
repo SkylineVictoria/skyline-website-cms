@@ -17,6 +17,7 @@ import StudentAssistant from "@/components/assistant/StudentAssistant";
 const AGENCY_NAV: NavEntry[] = [
   { to: "/agency/workspace", label: "Workspace", icon: "ri-building-2-line" },
   { to: "/agency/applications", label: "Applications", icon: "ri-file-list-3-line", end: true },
+  { to: "/agency/courses", label: "Courses", icon: "ri-graduation-cap-line" },
   { to: "/agency/documents", label: "Documents", icon: "ri-folder-3-line" },
   { to: "/agency/bookings", label: "Bookings", icon: "ri-calendar-check-line" },
   { to: "/agency/tickets", label: "Support tickets", icon: "ri-customer-service-2-line" },

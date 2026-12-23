@@ -1,5 +1,7 @@
 import { useState } from "react";
 import Drawer from "@/components/ui/Drawer";
+import { PictureCard } from "@/components/ui/PictureCardDrawer";
+import { PRIVATE_CARD_MESSAGE, privateCard } from "@/lib/certificateCard";
 import { createShare, dayChoices, emailNote, kindName, randomPin, shareDay, type CertificateShare, type MyCertificate } from "@/lib/certificateShare";
 import { unitsOnIt } from "@/lib/certificateShareCore";
 
@@ -23,22 +25,20 @@ export default function ShareCertificatesDrawer({ certificates, first, maxDays, 
   const make = async () => {
     setBusy(true); setError("");
     try { setMade(await createShare({ ids, days, pin, email, name })); onMade(); }
-    catch (e) { setError(e instanceof Error ? e.message : "The link could not be made."); } finally { setBusy(false); }
+    catch (e) { setError(e instanceof Error ? e.message : "The card could not be made."); } finally { setBusy(false); }
   };
   const copy = async (what: string, text: string) => {
     try { await navigator.clipboard.writeText(text); setCopied(`${what} copied`); } catch { setCopied(`Select the ${what.toLowerCase()} above and copy it`); }
   };
   const note = made ? emailNote(made) : "";
-  return <Drawer title={made ? "Your link is ready" : "Share certificates"} onClose={onClose} width="narrow" testId="certificate-share-drawer">
+  return <Drawer title={made ? "Your card is ready" : "Private card for the PDF"} onClose={onClose} width="narrow" testId="certificate-share-drawer">
     {made ? <div className="space-y-4 pt-4 text-sm">
-      <div><p className="font-semibold text-foreground-950">Link</p>
-        <p data-testid="share-link" className="mt-1 break-all rounded-md border border-background-200 bg-background-100 p-2">{made.link}</p>
-        <button type="button" onClick={() => void copy("Link", made.link ?? "")} className="mt-2 rounded-md bg-primary-600 px-3 py-2 text-sm font-semibold text-white">Copy link</button></div>
+      <PictureCard make={(inst) => privateCard(made, inst)} message={PRIVATE_CARD_MESSAGE} alt="Card that opens your documents" />
       {pin ? <div><p className="font-semibold text-foreground-950">PIN</p>
         <p className="mt-1 font-mono text-2xl tracking-[0.3em]" data-testid="share-pin">{pin}</p>
         <button type="button" onClick={() => void copy("PIN", pin)} className="mt-1 rounded-md border border-background-300 px-3 py-1.5 text-sm font-semibold">Copy PIN</button>
-        <p className="mt-2 rounded-md border border-amber-300 bg-amber-50 p-2 text-amber-900">Write the PIN down now: it is not shown again. Give it to the person yourself, not in the same message as the link.</p></div> : null}
-      <p className="text-foreground-600">The link works until {shareDay(made.expiresAt)}. You can stop it any time under Shared links.</p>
+        <p className="mt-2 rounded-md border border-amber-300 bg-amber-50 p-2 text-amber-900">Write the PIN down now: it is not shown again. Give it to the person yourself, not in the same message as the card.</p></div> : null}
+      <p className="text-foreground-600">The card works until {shareDay(made.expiresAt)}. You can stop it any time under Private cards.</p>
       {note ? <p role="status">{note}</p> : null}
       {copied ? <p role="status" className="font-semibold text-green-800">{copied}</p> : null}
     </div> : <form className="space-y-5 pt-4 text-sm" onSubmit={(e) => { e.preventDefault(); void make(); }}>
@@ -46,17 +46,17 @@ export default function ShareCertificatesDrawer({ certificates, first, maxDays, 
         <div className="mt-1 space-y-2">{certificates.map((c) => <label key={c.id} className="flex items-start gap-2 rounded-md border border-background-200 p-2">
           <input type="checkbox" className="mt-0.5" checked={ids.includes(c.id)} onChange={(e) => setIds((l) => (e.target.checked ? [...l, c.id] : l.filter((x) => x !== c.id)))} />
           <span>{kindName(c.kind)}: {c.courseCode} {c.courseName}{c.kind === "statement" ? ` (${unitsOnIt(c)})` : ""}</span></label>)}</div></fieldset>
-      <label className="block font-semibold text-foreground-950">The link works for
+      <label className="block font-semibold text-foreground-950">The card works for
         <select className={field + " font-normal"} value={days} onChange={(e) => setDays(Number(e.target.value))}>{choices.map((d) => <option key={d} value={d}>{d} days</option>)}</select></label>
       <div><label className="flex items-center gap-2 font-semibold text-foreground-950">
         <input type="checkbox" checked={pin !== null} onChange={(e) => setPin(e.target.checked ? randomPin() : null)} />Protect it with a PIN (recommended)</label>
-        <p className="mt-1 text-foreground-600">{pin === null ? "Anyone who gets the link can open your documents." : "We make the PIN and show it with the link. The person needs both."}</p></div>
-      <fieldset><legend className="font-semibold text-foreground-950">Email the link (optional)</legend>
+        <p className="mt-1 text-foreground-600">{pin === null ? "Anyone who gets the card can open your documents." : "We make the PIN and show it with the card. The person needs both."}</p></div>
+      <fieldset><legend className="font-semibold text-foreground-950">Email it (optional)</legend>
         <label className="mt-1 block">Their name<input className={field} maxLength={80} value={name} onChange={(e) => setName(e.target.value)} /></label>
         <label className="mt-2 block">Their email<input type="email" className={field} maxLength={254} value={email} onChange={(e) => setEmail(e.target.value)} /></label>
-        <p className="mt-1 text-foreground-600">Leave the email empty to copy the link and send it yourself.</p></fieldset>
+        <p className="mt-1 text-foreground-600">Leave the email empty to send the card yourself.</p></fieldset>
       {error ? <p role="alert" className="rounded-md border border-red-200 bg-red-50 p-2 text-red-700">{error}</p> : null}
-      <button type="submit" data-testid="share-create" disabled={busy || !ids.length} className="w-full rounded-md bg-primary-600 px-4 py-2.5 font-semibold text-white disabled:opacity-50">{busy ? "Making the link…" : email.trim() ? "Make the link and email it" : "Make the link"}</button>
+      <button type="submit" data-testid="share-create" disabled={busy || !ids.length} className="w-full rounded-md bg-primary-600 px-4 py-2.5 font-semibold text-white disabled:opacity-50">{busy ? "Making the card…" : email.trim() ? "Make the card and email it" : "Make the card"}</button>
       {!ids.length ? <p className="text-foreground-600">Tick at least one document.</p> : null}
     </form>}
   </Drawer>;

@@ -6,17 +6,22 @@ import { supabase } from "@/pages/admin/lib/supabase";
 import { MM, bytesOf, drawQr, fit, type Institution, type PhotoSource } from "@/lib/digitalId";
 
 export type CardInstitution = { name: string; phone: string; email: string; address: string; website: string; rto: string; cricos: string };
+import type { CardHour } from "@/lib/cardHours";
+export { hoursText, type CardHour } from "@/lib/cardHours";
 export type CardShow = { photo: boolean; office: boolean; email: boolean; whatsapp: boolean; booking: boolean; mobile: boolean };
 export type MyCard = {
   // rule-policy: technical business-card 2026-12-23 owner (BUSINESS-CARD): business card screens, fields and display; no configurable value.
   profile: string; on: boolean; why: string | null; trainer: boolean; adminState: "on" | "off" | null; adminReason: string | null;
   slug: string; name: string; title: string; institution: CardInstitution;
-  values: { photo: boolean; office: string | null; officeOwn: string | null; email: string | null; whatsapp: string | null; mobile: string | null; booking: string | null };
+  values: { photo: boolean; office: string | null; officeOwn: string | null; email: string | null; whatsapp: string | null; mobile: string | null; booking: string | null;
+    cardName?: string | null; cardTitle?: string | null; cardEmail?: string | null; staffName?: string; staffEmail?: string | null;
+    bookingUrl?: string | null; bookingHours?: CardHour[] };
   show: CardShow; photoSource: PhotoSource;
   history?: { action: string; reason: string | null; at: string; by: string }[];
 };
 export type PublicCard = { active: true; name: string; title: string; institution: CardInstitution; photo?: string | null; office?: string; email?: string;
-  whatsapp?: string; mobile?: string; booking?: string } | { active: false; busy?: boolean; institution?: CardInstitution };
+  // rule-policy: technical business-card-admin-edit 2026-12-23 owner (BUSINESS-CARD-ADMIN-EDIT): business card editor fields and display; no configurable value.
+  whatsapp?: string; mobile?: string; booking?: string; bookingUrl?: string; bookingHours?: CardHour[] } | { active: false; busy?: boolean; institution?: CardInstitution };
 
 const fail = (e: { message?: string } | null, fallback: string) => new Error(e?.message || fallback);
 
@@ -26,11 +31,20 @@ export async function cardMine(): Promise<MyCard | null> {
   if (error) throw fail(error, "Your business card could not be opened.");
   return (data as MyCard | null) ?? null;
 }
-export async function cardSave(input: { show?: Partial<CardShow>; officePhone?: string; whatsapp?: string }): Promise<MyCard> {
+export type CardInput = { show?: Partial<CardShow>; officePhone?: string; whatsapp?: string; name?: string; title?: string; email?: string; bookingUrl?: string };
+export async function cardSave(input: CardInput): Promise<MyCard> {
   const { data, error } = await supabase.rpc("business_card_save", { p: input });
   if (error) throw fail(error, "Your card could not be saved.");
   return data as MyCard;
 }
+/** BUSINESS-CARD-ADMIN-EDIT: an admin edits a staff member's card (card-only name, title, email; blank = from the staff record). */
+export async function cardAdminSave(profile: string, input: CardInput): Promise<MyCard> {
+  // rule-policy: technical business-card-admin-edit 2026-12-23 owner (BUSINESS-CARD-ADMIN-EDIT): business card editor fields and display; no configurable value.
+  const { data, error } = await supabase.rpc("business_card_admin_save", { p_profile: profile, p: input });
+  if (error) throw fail(error, "The card could not be saved.");
+  return data as MyCard;
+}
+
 export async function cardAdminGet(profile: string): Promise<MyCard> {
   // rule-policy: technical business-card 2026-12-23 owner (BUSINESS-CARD): business card screens, fields and display; no configurable value.
   const { data, error } = await supabase.rpc("business_card_admin_get", { p_profile: profile });

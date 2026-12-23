@@ -2,7 +2,7 @@
  * COMPLIANCE-REGISTERS (owner 2026-12-22, "implement all so no exception happen"): one register for the National Code matters with a
  * statutory clock: complaints and appeals (Std 10), transfer-release requests (Std 7), course progress / attendance interventions (Std 8)
  * and provider suspension / cancellation notices (Std 9). The database sets each due date and appeal period (working days); this screen
- * records, lists and decides them. Overdue open cases show on Reports › Compliance check.
+ * records, lists and decides them. Overdue open cases show on Compliance › Compliance check.
  */
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";

@@ -43,7 +43,7 @@ import { ChangePlacementDrawer } from "@/pages/admin/components/StudentPlace";
 import { PriorUnitsDrawer, ProofLink } from "@/pages/admin/components/priorUnits/PriorUnitsStep";
 import { PROOF_ACCEPT } from "@/pages/admin/components/priorUnits/priorUnits";
 import { sendOutcomeEvidence } from "@/pages/admin/lms/unitFileUpload";
-import { ChangeStatusDialog, CloseTaskDialog, DatesDialog, UndoDialog, UploadDialog } from "@/pages/admin/components/QualificationRecord";
+import { AgencyDialog, ChangeStatusDialog, CoeDialog, CloseTaskDialog, DatesDialog, UndoDialog, UploadDialog } from "@/pages/admin/components/QualificationRecord";
 import InductionPanel from "@/components/shared/induction/InductionPanel";
 import { copyPendingDocuments, formatQualificationDate, getQualification, listQualifications,
   openQualificationTasks, qualificationTone, type OpenQualificationTask, type QualificationDetail, type QualificationRow, type QualificationTask } from "@/lib/qualification";
@@ -282,7 +282,8 @@ type StudentView = { unitStatus: Record<string, unknown>; missed: Missed | null 
 export function EnrolmentDetail({ id, row, onChanged, compact = false, student = false, statusControl }: { id: string; row?: Row; onChanged: () => Promise<void>; compact?: boolean; student?: boolean;
   /** The student view's status as a drop-down in place of the status badge (CHANGE-STATUS-PORTAL). */ statusControl?: React.ReactNode }) {
   const [params, setParams] = useSearchParams();
-  const tabKey = student ? "qtab" : "tab";
+  // STUDENT-FOUR-FOLDERS fix: inside the student record (compact) "tab" is the record's old-link key (details -> Profile, fees -> Payments)
+  const tabKey = student || compact ? "qtab" : "tab";
   const [studentView, setStudentView] = useState<StudentView | null>(null);
   const [q, setQ] = useState<QualificationDetail | null>(null);
   const [extra, setExtra] = useState<Extra | null>(null);
@@ -290,8 +291,10 @@ export function EnrolmentDetail({ id, row, onChanged, compact = false, student =
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [changing, setChanging] = useState<string | null>(null);
+  const [agencyOpen, setAgencyOpen] = useState(false);
   const [undoing, setUndoing] = useState(false);
   const [editingDates, setEditingDates] = useState(false);
+  const [recordingCoe, setRecordingCoe] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [closing, setClosing] = useState<QualificationTask | null>(null);
   const [returning, setReturning] = useState(false);
@@ -367,12 +370,15 @@ export function EnrolmentDetail({ id, row, onChanged, compact = false, student =
   const paused = q?.status === "suspended" || q?.status === "deferred";
   const confirmMove = q?.canChange && q.status === "tentative" ? q.moves.find((m) => m.status === "active") : undefined;
   const primary = q && paused ? { label: "Start return", run: () => setReturning(true) }
-    : confirmMove ? { label: ACTION_LABEL.active, run: () => setChanging("active") } : null;
+    // rule-policy: technical multi-course 2026-12-23 owner (MC-4): an Admin starts the next course with its plans in place; no configurable value.
+    : confirmMove ? { label: q.nextStart ? "Start next course" : ACTION_LABEL.active, run: () => setChanging("active") } : null;
   const moreActions: { label: string; run?: () => void; to?: string; disabled?: boolean; title?: string; danger?: boolean }[] = q ? [
     ...(q.canChange ? q.moves.filter((m) => m !== confirmMove).map((m) => ({ label: m.status === "active" && paused ? "Resume (without the return wizard)" : ACTION_LABEL[m.status] ?? m.label,
       run: () => setChanging(m.status), danger: m.status === "withdrawn" })) : []),
     ...(q.canUndo ? [{ label: "Undo last change", run: () => setUndoing(true) }] : []),
     ...(q.canEditDates ? [{ label: "Edit dates", run: () => setEditingDates(true) }] : []),
+    // rule-policy: technical multi-course 2026-12-23 owner (MC-5): AVETMISS, refunds and CoE per Qualification; no configurable value.
+    ...(q.nextStart?.allowed ? [{ label: "Record CoE number", run: () => setRecordingCoe(true) }] : []),
     // PREREQ-ON-DEMAND (owner, 2026-12-09): one timeline (PreReq, waiting, Regular, catch-up) and the PreReq move.
     { label: "Timeline", run: () => setTimeline(true) },
     // STUDENT-PLACE screens (owner 2026-12-16): one Change start / batch drawer (student_place) replaces Move PreReq and Change placement.
@@ -466,16 +472,22 @@ export function EnrolmentDetail({ id, row, onChanged, compact = false, student =
               ["Enrolment type", q.type], ["CoE number", q.coeNumber ?? "—"], ["VoE number", q.voeNumber ?? "—"],
               ["Start", fmt(q.startDate)], ["Expected end", fmt(row?.expectedEnd ?? q.endDate)], ["Joined", fmt(q.enrolledOn)], ["Resumes", fmt(q.resumeDate)],
               ["Cancelled on", fmt(q.withdrawnOn)], ["Actual completion", fmt(q.actualCompletionDate)], ["Award issued", fmt(q.awardIssuedDate)],
-              ["Study reason", q.studyReason ?? "—"], ["Funding", q.fundingSource ?? "—"], ["Consultant", row?.agentName ?? "—"],
+              ["Study reason", q.studyReason ?? "—"], ["Funding", q.fundingSource ?? "—"],
+              // MULTI-COURSE (MC-2): the agency and agent of this Qualification
+              // rule-policy: security multi-course 2026-12-23 owner (MC-2): an agency sees only its own courses of a student; no configurable value.
+              ["Agency", q.agency ? (q.agency.confirmed === false ? `Agency to confirm (from the student record: ${q.agency.name ?? "—"}); no commission until an Admin confirms it` : q.agency.direct ? "Direct (no agency)" : q.agency.name ?? "—") : "—"], ["Agent", q.agency ? q.agency.agentName ?? "—" : row?.agentName ?? "—"],
               ["Application", q.applicationId ? <Link key="app" className="text-primary-700 hover:underline" to={`/admin/applications/${q.applicationId}`}>{q.applicationReference || "Open application"}</Link> : "—"],
               ["Status reason", q.reason ?? "—"], ["Internal note", q.note ?? "—"],
             ] as [string, React.ReactNode][]).map(([label, value]) => <div key={label}><dt className="text-xs text-foreground-500">{label}</dt><dd className="whitespace-pre-wrap text-foreground-900">{value}</dd></div>)}
           </dl>
           {q.canEditDates ? <button type="button" data-testid="qualification-edit-dates" className={btn} onClick={() => setEditingDates(true)}>Edit dates</button> : null}
+          {/* // rule-policy: technical multi-course 2026-12-23 owner (MC-2): only an Admin or RTO Manager changes a Qualification agency, with a reason; no configurable value. */}
+          {q.agency?.canChange ? <button type="button" data-testid="qualification-change-agency" className={btn + " ml-2"} onClick={() => setAgencyOpen(true)}>{q.agency.confirmed === false ? "Confirm agency" : "Change agency"}</button> : null}
           {/* PLAN-LAST-INSTALMENT (owner 2026-12-22): the course end used for payments; Add extended CoE / VoE (Admin or RTO Manager) */}
           {!student ? <QualificationCourseEnd enrolmentId={id} onChanged={() => void onChanged()} /> : null}
         </div> : tab === "induction" && q.applicationId ? <InductionPanel applicationId={q.applicationId} onChanged={() => void refresh("Induction updated.")} />
-        : student ? <StudentFeesPanel mine /> : <StudentFeesPanel studentId={q.studentId} />}
+        : student ? <StudentFeesPanel mine /> : <>{q.laterFee ? <LaterFeeNotice fee={q.laterFee} courseName={courseName} /> : null}<StudentFeesPanel studentId={q.studentId} /></>}
+      {agencyOpen && q ? <AgencyDialog q={q} onClose={() => setAgencyOpen(false)} onDone={(msg) => { setAgencyOpen(false); void refresh(msg); }} /> : null}
       {changing && q ? <ChangeStatusDialog q={q} initial={changing} onClose={() => setChanging(null)} onDone={(msg) => { setChanging(null); void refresh(msg); }} /> : null}
       {/* // rule-policy: technical prereq-on-demand 2026-12-09 owner (RESOURCES-FOLLOW-STUDENTS + PREREQ-ON-DEMAND): the timeline drawer and Change start / batch; the rules are server-side (student_place). */}
       {timeline ? <StudentTimelineDrawer staff enrolmentId={id} title={`Timeline · ${studentName}`} onClose={() => setTimeline(false)} /> : null}
@@ -483,6 +495,7 @@ export function EnrolmentDetail({ id, row, onChanged, compact = false, student =
         onClose={(n) => { setRecordingPrior(false); if (n) void refresh(`${n} unit${n === 1 ? "" : "s"} recorded as finished`); }} /> : null}
       {placing ? <ChangePlacementDrawer enrolmentId={id} title={`Change start / batch · ${studentName}`} onClose={() => setPlacing(false)} onDone={(msg) => { setPlacing(false); void refresh(msg); }} /> : null}
       {undoing && q ? <UndoDialog q={q} onClose={() => setUndoing(false)} onDone={() => { setUndoing(false); void refresh("Last change undone."); }} /> : null}
+      {recordingCoe && q ? <CoeDialog q={q} onClose={() => setRecordingCoe(false)} onDone={(msg) => { setRecordingCoe(false); void refresh(msg); }} /> : null}
       {editingDates && q ? <DatesDialog q={q} onClose={() => setEditingDates(false)} onDone={() => { setEditingDates(false); void refresh("Dates saved."); }} /> : null}
       {uploading ? <UploadDialog id={id} onClose={() => setUploading(false)} onDone={() => { setUploading(false); void refresh("Document added."); }} /> : null}
       {/* // rule-policy: technical return-rejoin-first 2026-12-04 owner (RETURN-REJOIN-FIRST): the CoE week cap (lms.coe_weekly_study_hours) shown for the catch-up plan; checked again by the database. */}
@@ -1322,4 +1335,19 @@ function ExtensionLine({ rows, unitId, unitEnd }: { rows: ExtensionSource[]; uni
   const { text, hover } = extensionLabel(e, rows.filter((r) => r.unitId === unitId).length > 1);
   return <div className="mt-1 inline-flex cursor-help items-center gap-1 rounded bg-amber-50 px-1.5 py-0.5 font-semibold text-amber-900" title={hover} data-testid="unit-assessment-extended">
     <i className="ri-time-line" aria-hidden="true" />{text}<span className="sr-only"> ({hover})</span><InheritSign sign={sign("changed", "Extended", hover)} /></div>;
+}
+
+/** MC-3: the material fee of a later course: waiting for the signed offer, scheduled, invoiced or cancelled; or not set (no $0 invoice). */
+function LaterFeeNotice({ fee, courseName }: { fee: NonNullable<QualificationDetail["laterFee"]>; courseName: string }) {
+  const money = (c: number) => (c / 100).toLocaleString("en-AU", { style: "currency", currency: "AUD" });
+  const when = fee.previousCourse ? `when ${fee.previousCourse} is completed, or when ${courseName || "this course"} starts, whichever is later` : `when ${courseName || "this course"} starts`;
+  // rule-policy: technical multi-course 2026-12-23 owner (MC-3): fees with several courses; no configurable value.
+  const state = fee.state === "waiting_offer" ? "Waiting for the signed offer: no invoice, pay link, email or reminder yet."
+    : fee.state === "scheduled" ? (fee.dueDate ? `Scheduled: invoiced on ${fee.dueDate.split("-").reverse().join("/")}.` : "Scheduled: invoiced once its due date is known.")
+    : fee.state === "invoiced" ? `Invoiced${fee.invoiceNumber ? ` (${fee.invoiceNumber})` : ""}.` : fee.note ?? "Cancelled.";
+  return <div data-testid="qualification-later-fee" className={`mb-3 rounded-card border p-3 text-sm ${fee.missing ? "border-amber-300 bg-amber-50 text-amber-900" : "border-background-200 bg-background-50 text-foreground-800"}`}>
+    {fee.missing ? <p><span className="font-medium">Material fee not set for this course.</span> No invoice is made for $0; add the material fee in the course fees and it is picked up the next day.</p>
+      : <p><span className="font-medium">Material fee of {money(fee.amountCents ?? 0)}</span> is due {when}.</p>}
+    <p className="mt-1 text-xs">{state}</p>
+  </div>;
 }

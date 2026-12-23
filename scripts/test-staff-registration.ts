@@ -6053,7 +6053,7 @@ test("COMPLIANCE-MODULE section 1: Compliance menu item, Overview tabs and drawe
   assert.match(read("src/router/config.tsx"), /path: "compliance", element: <RequireStaff><CompliancePage/);
   assert.match(read("src/pages/admin/lms/LmsPage.tsx"), /Navigate to="\/admin\/compliance\?tab=overview"/, "the old address goes to the Overview");
   assert.match(read("src/router/recordDrawerCore.ts"), /q\.get\("from"\) === "compliance"/);
-  const sql = read("supabase/migrations/20261223180000_compliance_overview.sql");
+  const sql = read("supabase/migrations/20261223310000_compliance_overview.sql");
   assert.match(sql, /enable row level security/); assert.match(sql, /cannot be changed or deleted/); assert.match(sql, /admin_view_current\(\) is not null/);
 });
 
@@ -6113,11 +6113,11 @@ test("COMPLIANCE-MODULE section 4: pack form checks, states, list filter, the PD
   const only = await pdf.buildPackPdf({ ...snapshot, source: { ...snapshot.source, pack: { ...snapshot.source.pack, areas: ["cricos"] } } });
   assert.deepEqual(only.contents.map((c) => c.title), ["CRICOS", "Open gaps and actions", "Score history", "Sign-off"], "only the chosen parts");
   // wiring
-  const sql = read("supabase/migrations/20261223210000_compliance_packs.sql");
+  const sql = read("supabase/migrations/20261223340000_compliance_packs.sql");
   assert.match(sql, /'cases', coalesce\(\(select jsonb_agg\(jsonb_build_object\('kind', c\.kind, 'opened'/, "cases are counts");
   assert.match(sql, /when b\.source = 'case' then split_part\(b\.title, ':', 1\)/, "a case in the gaps is named by its kind only");
   assert.doesNotMatch(sql.replace(/--[^\n]*/g, ""), /date_of_birth|passport|visa|\busi\b|bank|student_id/i, "the pack reads no personal details");
-  assert.match(read("supabase/migrations/20261223200000_compliance_calendar.sql"), /when i->>'key' like 'case:%' then split_part/, "calendar emails name a case by its kind only");
+  assert.match(read("supabase/migrations/20261223330000_compliance_calendar.sql"), /when i->>'key' like 'case:%' then split_part/, "calendar emails name a case by its kind only");
   const fn = read("supabase/functions/compliance-pack/index.ts");
   assert.match(fn, /caller\.rpc\("compliance_pack_request"/, "the caller's own sign-in starts the build");
   assert.match(fn, /caller\.rpc\("compliance_pack_approve_check"/, "the caller's own sign-in approves");
@@ -6167,7 +6167,7 @@ test("COMPLIANCE-MODULE section 5: registers, drawer addresses, row states, grey
   assert.equal(rg.addDays("2027-01-31", 30), "2027-03-02");
   assert.equal(rg.countsText({ open: 2, dueSoon: 1, overdue: 0 }), "2 open · 1 due soon · 0 overdue");
   // wiring
-  const sql = read("supabase/migrations/20261223220000_compliance_registers.sql");
+  const sql = read("supabase/migrations/20261223350000_compliance_registers.sql");
   for (const fn of ["compliance_gov_save", "compliance_gov_review", "compliance_gov_close", "compliance_improvement_check", "compliance_case_save", "compliance_case_decide",
     "compliance_wellbeing_save", "compliance_wellbeing_close", "compliance_third_party_save", "compliance_third_party_file", "compliance_third_party_end"]) {
     const body = sql.slice(sql.indexOf(`function public.${fn}(`), sql.indexOf("end $$;", sql.indexOf(`function public.${fn}(`)));
@@ -6176,7 +6176,7 @@ test("COMPLIANCE-MODULE section 5: registers, drawer addresses, row states, grey
   assert.match(sql, /split_part\(objects\.name, '\/', 1\)/, "the upload rule reads the file's own folder");
   assert.match(sql, /'under18', s\.date_of_birth is not null/, "the list says under 18 only");
   assert.doesNotMatch(sql.slice(sql.indexOf("function public.compliance_student_pick"), sql.indexOf("end $$;", sql.indexOf("function public.compliance_student_pick"))), /email|phone|date_of_birth|\busi\b|visa|passport/i);
-  assert.match(read("supabase/migrations/20261223200000_compliance_calendar.sql"), /'improvement-check:' \|\| g\.id/, "the check is on the calendar");
+  assert.match(read("supabase/migrations/20261223330000_compliance_calendar.sql"), /'improvement-check:' \|\| g\.id/, "the check is on the calendar");
   const tab = read("src/pages/admin/compliance/RegistersTab.tsx");
   for (const s of ["Discard changes?", "Try again", "History", "Did it work?", "Add improvement", "From an audit finding", "no medical detail", "Only Student Support and Admins", "under 18", "never copied"]) assert.ok(tab.includes(s), s);
   assert.doesNotMatch(tab, /window\.confirm|alert\(|[Rr]efresh|[Rr]eload/);
@@ -6220,7 +6220,7 @@ test("COMPLIANCE-MODULE section 3: calendar filters, count, month grid, .ics fil
   const cur = { id: "v1", policy_id: "p1", version_no: 1, state: "current", approved_on: "2026-03-01", file_path: null, file_name: null, file_mime: null, file_size: null, change_summary: null, sent_at: null, returned_note: null, approver_name: null, approved_at: null, created_at: "" } as never;
   assert.equal(cp.policyRow(pol, [cur], "2027-01-14").state, "current");
   assert.equal(cp.policyRow(pol, [cur], "2027-01-14", 60).state, "due", "the due-soon days setting moves due soon");
-  const sql = read("supabase/migrations/20261223200000_compliance_calendar.sql");
+  const sql = read("supabase/migrations/20261223330000_compliance_calendar.sql");
   for (const s of ["compliance.due_soon_days", "compliance.daily_email_on", "compliance.daily_email_to", "compliance.weekly_summary_on"]) assert.match(sql, new RegExp(`business_rule_add_setting\\('${s.replace(".", "\\.")}'`), s);
   for (const [k] of cal.SOURCES) assert.match(sql, new RegExp(`'${k}'`), `${k} comes from the database`);
   assert.match(sql, /insert into public\.system_tick_tasks\(task, kind\) values \('compliance-calendar', 'tick'\)/, "a system-tick task, no new cron");
@@ -6249,7 +6249,7 @@ test("COMPLIANCE-MODULE section 2: policy states and review dates, file limits, 
   assert.equal(cp.policyFileProblem({ type: "application/pdf", size: 10 * 1024 * 1024 + 1 }), "The file is larger than 10 MB.");
   assert.equal(cp.policyFileProblem({ type: "application/pdf", size: 1000 }), null);
   assert.equal(cp.STANDARDS.length, 18);
-  const sql = read("supabase/migrations/20261223190000_compliance_policies.sql");
+  const sql = read("supabase/migrations/20261223320000_compliance_policies.sql");
   for (const [k] of cp.STANDARDS) assert.match(sql, new RegExp(`'${k}'`), `${k} is allowed by the database`);
   const base = { today: "2026-12-22", year: 2026, provider: { legalName: "X", abn: "1", rto: "1", cricos: "1" }, cricosCoursesMissing: [], peopleInControl: { active: 1, declaredThisYear: 1 }, agenciesExpired: 0, commissionBanVerified: true, prismsOverdue: 0, certificatesOverdue: 0, under18Coe: 0, avetmissProblems: 0, deleteSwitchOn: false, casesOverdue: { complaint: 0, appeal: 0, transfer_release: 0, intervention: 0, provider_notice: 0, data_breach: 0, privacy_request: 0, critical_incident: 0 }, qiSurveys: 1, ownPrivacyPolicy: true, policiesMissing: 0 } as unknown as Parameters<typeof cc.complianceItems>[0];
   const st = (pr: unknown, id: string) => cc.complianceItems({ ...base, policyRegister: pr as never }).find((i) => i.id === id)?.state;
@@ -6564,5 +6564,179 @@ test("COMPLIANCE-MODULE section 8: More registers: addresses, row states and fil
   assert.equal(m.rowState({ ...row, kind: "marketing", result: "fix", fixed_on: null } as typeof row, [], today).key, "fix");
   assert.match(read("src/pages/admin/compliance/CompliancePage.tsx"), /\{ id: "more", label: "More" \}/, "the More tab is open");
   assert.doesNotMatch(read("src/pages/admin/compliance/MoreTab.tsx"), /\b(refresh|reload)\b/i);
-  assert.match(read("supabase/migrations/20261223250000_compliance_more.sql"), /'meeting-action:' \|\| a\.id/, "meeting actions join the calendar");
+  assert.match(read("supabase/migrations/20261223380000_compliance_more.sql"), /'meeting-action:' \|\| a\.id/, "meeting actions join the calendar");
+test("BUSINESS-CARD-ADMIN-EDIT: an admin edits a staff member's card (card-only name, title, email)", () => {
+  const mig = read("supabase/migrations/20261223180000_business_card_admin_edit.sql");
+  assert.match(mig, /create or replace function public\.business_card_admin_save\(p_profile uuid, p jsonb\)/);
+  assert.match(mig, /if not coalesce\(public\.cms_is_admin\(\), false\) then raise exception 'Only an admin can edit this card\.'/);
+  assert.match(mig, /v_name := coalesce\(nullif\(btrim\(c\.card_name\), ''\)/);
+  assert.match(mig, /if c\.show_email and v_email is not null/);
+  assert.doesNotMatch(mig, /update hr\./, "the staff record is never changed");
+  assert.match(read("src/pages/admin/DigitalIdsPage.tsx"), /data-testid="card-admin-edit"/);
+  assert.match(read("src/components/digitalId/MyCards.tsx"), /data-testid="card-admin-fields"/);
+});
+
+test("BUSINESS-CARD-ADMIN-EDIT: booking link and hours on the card; the person edits the card text too", async () => {
+  const mig = read("supabase/migrations/20261223180000_business_card_admin_edit.sql");
+  assert.match(mig, /card_booking_url text check/); assert.match(mig, /The booking link must start with https:\/\//);
+  assert.match(mig, /perform skyline_private\.business_card_apply\(v_profile, p\);/, "own save takes name, title, email, link");
+  assert.match(mig, /'bookingHours', v_hours/);
+  const bc = await import("../src/lib/cardHours.ts");
+  const wk = [1, 2, 3, 4, 5].map((d) => ({ weekday: d, start: "09:00", end: "17:00" }));
+  assert.deepEqual(bc.hoursText(wk), ["Mon–Fri 9 am–5 pm"]);
+  assert.deepEqual(bc.hoursText([...wk, { weekday: 6, start: "10:00", end: "13:30" }]), ["Mon–Fri 9 am–5 pm", "Sat 10 am–1:30 pm"]);
+  assert.deepEqual(bc.hoursText([{ weekday: 1, start: "09:00", end: "12:00" }, { weekday: 3, start: "09:00", end: "12:00" }]), ["Mon 9 am–12 pm", "Wed 9 am–12 pm"]);
+  assert.deepEqual(bc.hoursText([]), []);
+  assert.match(read("src/components/digitalId/MyCards.tsx"), /data-testid="card-booking-url"/);
+  assert.match(read("src/pages/BusinessCardPage.tsx"), /data-testid="card-hours"/);
+});
+
+test("STUDENT-LETTER-STAFF-NEW: staff make a student letter from Letter requests", () => {
+  const mig = read("supabase/migrations/20261223190000_student_letter_staff_new.sql");
+  assert.match(mig, /create or replace function public\.student_letter_staff_new\(p_student uuid, p_type text, p_details text default null, p_text text default null\)/);
+  assert.match(mig, /if not coalesce\(public\.cms_is_staff\(\), false\) then raise exception 'Staff access required\.'/);
+  assert.match(mig, /Only an Admin or an RTO Manager can make a completion letter\./);
+  assert.match(mig, /'Made by SLIT staff'/);
+  const page = read("src/pages/admin/LetterRequestsPage.tsx");
+  assert.match(page, /data-testid="letter-new"/); assert.match(page, /data-testid="letter-new-make"/);
+  assert.match(page, /await letterMake\(r\.id\)/, "made at once");
+});
+
+test("STUDENT-LETTERS-SWITCH-VIEW + CARD-PHONES: letters in Switch view name the admin; card phones validated", () => {
+  const mig = read("supabase/migrations/20261223200000_student_letters_switch_view.sql");
+  assert.match(mig, /'Asked by ' \|\| coalesce\(nullif\(v_view->>'adminName', ''\), 'an admin'\) \|\| ' in Switch view'/);
+  assert.doesNotMatch(mig.split("do $patch$")[0], /Switch view is read-only/);
+  assert.match(mig, /'student_letter_data: anchor not found'/);
+  assert.doesNotMatch(read("src/pages/agency/letters/page.tsx"), /disabled=\{!c\.available \|\| readOnly\}/);
+  const card = read("src/components/digitalId/MyCards.tsx");
+  assert.match(card, /phoneProblem\(wa, "mobile"\)/); assert.match(card, /disabled=\{busy \|\| !!officeProblem \|\| !!waProblem\}/);
+  assert.match(card, /bookingUrl\.trim\(\) === defaultBooking \? ""/);
+});
+
+// STUDENT-FOUR-FOLDERS (owner 2026-12-23): where an address lands, the folder lines and the Communications filter.
+test("STUDENT-FOUR-FOLDERS: old links land on the right folder and section; the cards' lines; the filter", async () => {
+  const f = await import("../src/pages/admin/students/studentFoldersCore.ts");
+  const at = (q: string) => { const p = f.placeFromParams(new URLSearchParams(q)); return `${p.folder}/${p.section}${p.legacy ? "*" : ""}`; };
+  assert.equal(at(""), "profile/details");
+  assert.equal(at("tab=payments&approval=x"), "payments/plan*");
+  assert.equal(at("approval=x"), "payments/plan");
+  for (const [tab, want] of [["fees", "payments/plan*"], ["documents", "profile/files*"], ["progress", "qualifications/assessments*"], ["certificate", "qualifications/certificate*"],
+    ["commission", "payments/commission*"], ["signing", "profile/signing*"], ["axcelerate", "profile/axcelerate*"], ["qualification", "qualifications/units*"],
+    ["details", "profile/details*"], ["units", "qualifications/units*"], ["profile", "profile/details*"]]) assert.equal(at(`tab=${tab}`), want, tab);
+  assert.equal(at("enrolment=e1"), "qualifications/units");
+  assert.equal(at("folder=payments&section=other"), "payments/other");
+  assert.equal(at("folder=payments&section=nope"), "payments/plan");
+  assert.equal(at("folder=nope"), "profile/details");
+  assert.equal(f.paymentsLine(null), "Plan, invoices and receipts");
+  assert.equal(f.paymentsLine({ overdueCents: 50000, dues: [] }), "$500 overdue");
+  assert.equal(f.paymentsLine({ overdueCents: 0, dues: [{ dueDate: "2027-02-01", balanceCents: 10, overdue: false }, { dueDate: "2027-01-05", balanceCents: 120000, overdue: false }] }), "$1,200 due 5 Jan");
+  assert.equal(f.paymentsLine({ overdueCents: 0, dues: [] }), "Nothing due");
+  const now = Date.parse("2026-12-23T10:00:00Z");
+  assert.equal(f.lastEmailLine(null, now), "No emails yet");
+  assert.equal(f.lastEmailLine("2026-12-20T09:00:00Z", now), "Last email 3 days ago");
+  assert.equal(f.lastEmailLine("2026-12-22T09:00:00Z", now), "Last email yesterday");
+  const c = await import("../src/pages/admin/students/studentCommsCore.ts");
+  const item = (kind: "email" | "note", subject: string, body: string) => ({ id: subject, kind, direction: "out", subject, by: "ZZ", at: "2026-12-01T00:00:00Z", status: "sent", body, hidden: false });
+  const items = [item("email", "Offer letter", "Welcome"), item("note", "Phoned", "About the visa")];
+  assert.deepEqual(c.filterComms(items, "note", "").map((i) => i.id), ["Phoned"]);
+  assert.deepEqual(c.filterComms(items, "all", "VISA").map((i) => i.id), ["Phoned"]);
+  assert.deepEqual(c.filterComms(items, "email", "visa"), []);
+});
+
+test("CAREER-WRITER: the AI answer is checked, the student's approval merges only the ticked parts, and the resume PDF has three designs", async () => {
+  const w = await import("../supabase/functions/_shared/career-writer.ts");
+  const ctx = { courses: [{ code: "CPC30220", name: "Certificate III in Carpentry", status: "in_progress" as const, finishedUnits: ["Use carpentry tools"] }],
+    profile: { work: [{ role: "Kitchen hand", employer: "Cafe" }] } };
+  const prompt = w.careerPrompt(ctx);
+  assert.match(prompt, /CPC30220 Certificate III in Carpentry \(in progress\)/);
+  assert.match(prompt, /Never invent employers/);
+  assert.match(prompt, /0: Kitchen hand, Cafe/);
+  const ok = w.normaliseDraft({ about: "  Keen student. ", skills: ["A", "A", "B", ""], projects: [{ title: "Wall", detail: "Built it" }],
+    work: [{ index: 0, duties: "Cleaned" }, { index: 5, duties: "nope" }, { index: 0, duties: "twice" }], linkedin: { headline: "Carpentry student", about: "x", skills: ["A"] } }, ctx)!;
+  assert.equal(ok.about, "Keen student.");
+  assert.deepEqual(ok.skills, ["A", "B"]);
+  assert.deepEqual(ok.work, [{ index: 0, duties: "Cleaned" }], "only jobs the student listed, once each");
+  assert.equal(w.normaliseDraft({ about: "", skills: ["A"], linkedin: { headline: "x" } }, ctx), null, "no About me: unusable");
+  assert.equal(w.normaliseDraft("nonsense", ctx), null);
+  assert.equal(w.normaliseDraft({ about: "x".repeat(5000), skills: Array.from({ length: 20 }, (_, i) => `S${i}`), linkedin: { headline: "h" } }, ctx)!.about.length, 1200);
+
+  const lines = await load.import<typeof import("../src/lib/careerLines.ts")>("../src/lib/careerLines.ts");
+  const profile = { about: { text: "old", example: true }, skills: [{ name: "old", example: true }], work: [{ role: "Kitchen hand", duties: "old", example: true }, { role: "Other", duties: "keep" }] };
+  const merged = lines.applyDraft(profile, { about: "new", skills: ["S1", "S2"], projects: [], work: [{ index: 0, duties: "Cleaned" }], linkedin: { headline: "H", about: "A", skills: [] } }, ["about", "work", "linkedin"]);
+  assert.deepEqual(merged.about, { text: "new" }, "approved text is the student's own (no example mark)");
+  assert.deepEqual(merged.skills, profile.skills, "unticked parts stay as they were");
+  assert.deepEqual(merged.work, [{ role: "Kitchen hand", duties: "Cleaned" }, { role: "Other", duties: "keep" }]);
+  assert.equal(merged.linkedin?.headline, "H");
+  assert.equal(profile.about.text, "old", "the profile on screen is not changed in place");
+
+  const pdf = await load.import<typeof import("../src/lib/resumePdf.ts")>("../src/lib/resumePdf.ts");
+  assert.equal(pdf.pdfSafe("Café “quote” – ok… 漢字"), "Café \"quote\" - ok... ");
+  const sky = { contact: { name: "ZZ Resume", email: "zz@example.com", mobile: "0412 345 678", suburb: "Footscray" }, courses: [{ enrolmentId: "e1", code: "CPC30220", name: "Certificate III in Carpentry",
+    status: "in_progress" as const, start: "2026-02-01", end: "2027-06-30", trade: true, unitsTotal: 30, finishedUnits: [{ code: "U1", name: "Use carpentry tools" }] }] };
+  const full = { ...merged, skills: [{ name: "Site safety" }], referees: { onRequest: true } };
+  const blocks = pdf.resumeBlocks(full, sky);
+  assert.equal(blocks.name, "ZZ Resume");
+  assert.deepEqual(blocks.main.map((b) => b.heading), ["About me", "Education", "Work experience", "Referees"]);
+  assert.match(blocks.main[1].items[0].sub!, /Currently studying, finishing 2027/);
+  assert.ok(!JSON.stringify(blocks).match(/passport|visa|date of birth/i));
+  for (const d of pdf.RESUME_DESIGNS) {
+    const bytes = await pdf.buildResumePdf(full, sky, d.id);
+    const doc = await PdfLib.PDFDocument.load(bytes);
+    assert.equal(doc.getPageCount(), 1, d.id);
+    assert.equal(doc.getTitle(), "Resume - ZZ Resume");
+  }
+  const long = { ...full, work: Array.from({ length: 30 }, (_, i) => ({ role: `Job ${i}`, duties: "Did a lot of careful work\n".repeat(4) })) };
+  assert.ok((await PdfLib.PDFDocument.load(await pdf.buildResumePdf(long, sky, "modern"))).getPageCount() > 1, "a long resume flows onto more pages");
+});
+
+test("CAREER-QUESTIONS: Skyline's questions are checked, answers go into the prompt, and jobs, licences and languages from the answers are added", async () => {
+  const w = await import("../supabase/functions/_shared/career-writer.ts");
+  const ctx = { courses: [{ code: "CPC30220", name: "Certificate III in Carpentry", status: "in_progress" as const, finishedUnits: ["Use carpentry tools"] }],
+    profile: { work: [{ role: "Kitchen hand", employer: "Cafe" }], licences: [{ name: "White Card" }], languages: [{ name: "English" }] } };
+  assert.match(w.questionsPrompt(ctx), /Never ask for a name/);
+  assert.match(w.questionsPrompt(ctx), /Already known: work Kitchen hand; licences White Card/);
+  const qs = w.normaliseQuestions({ questions: [
+    { id: "Goal!", question: "What job do you want?", hint: "h", options: ["A", "A", "B"], multi: false },
+    { id: "goal", question: "Any work before?", hint: "", options: ["None"], multi: true },
+    { id: "visa", question: "What is your visa type?", hint: "", options: [], multi: false },
+    { id: "lic", question: "Which tickets do you hold?", hint: "", options: ["White Card"], multi: true },
+  ] })!;
+  assert.deepEqual(qs.map((q) => q.id), ["goal", "goal2", "lic"], "ids cleaned and unique; private questions dropped");
+  assert.deepEqual(qs[0].options, ["A", "B"]);
+  assert.equal(w.normaliseQuestions({ questions: [{ id: "a", question: "x", options: [] }] }), null, "fewer than 3: the standard questions are used");
+  assert.equal(w.defaultQuestions("Carpentry").length, 6);
+  const answers = w.cleanAnswers([{ question: "Any work before?", answer: "Kitchen hand; Delivery driver at Uber Eats 2025" }, { question: "Empty", answer: " " }, ...Array.from({ length: 12 }, (_, i) => ({ question: `Q${i}`, answer: "x".repeat(900) }))]);
+  assert.equal(answers.length, 10);
+  assert.equal(answers[1].answer.length, 400);
+  assert.match(w.careerPrompt(ctx, answers), /- Any work before\? => Kitchen hand; Delivery driver/);
+  const d = w.normaliseDraft({ about: "a", skills: ["s"], projects: [], work: [], linkedin: { headline: "h", about: "", skills: [] },
+    newWork: [{ role: "Kitchen hand", employer: "Cafe", place: "", from: "", to: "", kind: "", duties: "dup" }, { role: "Delivery driver", employer: "Uber Eats", place: "", from: "2025", to: "", kind: "weird", duties: "Delivered orders" }],
+    licences: [{ name: "white card", detail: "" }, { name: "Driver licence", detail: "Class C" }], languages: [{ name: "Hindi", level: "Fluent" }, { name: "english", level: "Native" }] }, ctx)!;
+  assert.deepEqual(d.newWork.map((x) => [x.role, x.kind]), [["Delivery driver", ""]], "jobs already listed are not added twice; unknown kinds cleared");
+  assert.deepEqual(d.licences, [{ name: "Driver licence", detail: "Class C" }]);
+  assert.deepEqual(d.languages, [{ name: "Hindi", level: "Fluent" }]);
+  const lines = await load.import<typeof import("../src/lib/careerLines.ts")>("../src/lib/careerLines.ts");
+  const merged = lines.applyDraft({ work: [{ role: "Kitchen hand" }], languages: [{ name: "English" }] }, d, ["newWork", "languages"]);
+  assert.deepEqual(merged.work?.map((x) => x.role), ["Kitchen hand", "Delivery driver"]);
+  assert.equal(merged.work?.[1].kind, undefined);
+  assert.deepEqual(merged.languages?.map((x) => x.name), ["English", "Hindi"]);
+  assert.equal(merged.licences, undefined, "unticked: not added");
+});
+
+test("CERT-CARD: a certificate is shared as a picture card, the message has no link, long course names fit", async () => {
+  const core = await import("../src/lib/certificateShareCore.ts");
+  for (const kind of ["certificate", "statement"]) assert.doesNotMatch(core.cardMessage({ kind, courseCode: "CPC30220", courseName: "Certificate III in Carpentry" }), /https?:|www\.|\.(com|au|app)\b/);
+  const fits = (t: string) => t.length <= 12;
+  assert.deepEqual(core.cardLines("one two three four", 2, fits), ["one two", "three four"]);
+  assert.deepEqual(core.cardLines("one two three four five six", 2, fits), ["one two", "three four…"]);
+  const page = read("src/pages/agency/certificates/page.tsx"), drawer = read("src/components/ui/PictureCardDrawer.tsx");
+  assert.match(page, /onClick=\{\(\) => setCarding\(c\)\}>Share/); assert.doesNotMatch(drawer, /navigator\.share\(\{[^}]*url/);
+});
+
+test("SHARE-CARDS: people share picture cards, and no shared message or button copies a link", async () => {
+  const files = ["src/components/digitalId/MyCards.tsx", "src/lib/cardShare.ts", "src/pages/bookings/BookingsHub.tsx", "src/pages/bookings/BookingCardDrawer.tsx", "src/components/finance/staff/OverduePanel.tsx",
+    "src/pages/admin/components/rto/IntakeGroupPanel.tsx", "src/components/certificates/CertificateDocument.tsx", "src/pages/agency/certificates/page.tsx"];
+  for (const f of files) { assert.doesNotMatch(read(f), /Copy (verify )?link|wa\.me\/\?text|writeText\((link|url|g\.|s\.link|overdue|`)/, f); assert.match(read(f), /PictureCardDrawer|BookingCardDrawer|CertificateCardDrawer|cardShareText/, f); }
+  const core = await import("../src/lib/certificateShareCore.ts");
+  assert.match(core.cardMessage({ kind: "certificate", courseCode: "A", courseName: "B", studentName: "Sam" }, true), /^Sam, certificate: A B/);
 });

@@ -5,8 +5,8 @@ import { supabase } from "@/pages/admin/lib/supabase";
 import MissedClassesBox, { useDeferralMissed } from "@/components/qualification/MissedClassesBox";
 import { Button, Card, Modal } from "@/pages/admin/components/ui";
 import {
-  addQualificationDocument, closeQualificationTask, DOCUMENT_KIND_LABELS, formatQualificationDate,
-  decideDeferral, deferralReturnOptions, listDeferralRequests, requestDeferral, returnOptionLabel, type ReturnOption, setQualificationDates, setQualificationStatus, TASK_KIND_LABELS, undoQualification,
+  addQualificationDocument, openQualificationDocument, closeQualificationTask, DOCUMENT_KIND_LABELS, formatQualificationDate,
+  decideDeferral, deferralReturnOptions, startQualificationLater, startNextQualification, setQualificationCoe, qualificationAgencyOptions, setQualificationAgency, type QualificationAgencyOption, listDeferralRequests, requestDeferral, returnOptionLabel, type ReturnOption, setQualificationDates, setQualificationStatus, TASK_KIND_LABELS, undoQualification,
   type DeferralRequest, type QualificationDetail, type QualificationTask,
 } from "@/lib/qualification";
 import DatePicker from "@/components/ui/DatePicker";
@@ -220,6 +220,16 @@ export function ChangeStatusDialog({ q, onClose, onDone, initial }: { q: Qualifi
   const [checking, setChecking] = useState(false);
   const [missed, setMissed] = useState<{ units: { unitId: string; code: string; name: string; classes: number; hours: number; from: string; to: string; unitHours: number | null }[]; classes: number; hours: number } | null>(null);
   const [ack, setAck] = useState(false);
+  // MULTI-COURSE (MC-1): one course runs at a time; a Tentative course that may not start yet says why. After a cancelled course an RTO
+  // Manager may start it with a reason; anyone else sees the reason Save is greyed out.
+  // rule-policy: technical multi-course 2026-12-23 owner (MC-1): one course runs at a time; the later one waits for the one before it; no configurable value.
+  const waits = to === "active" && q.status === "tentative" && q.startCheck?.message ? q.startCheck : null;
+  const [override, setOverride] = useState("");
+  // MULTI-COURSE (MC-4): a later course is started by an Admin / RTO Manager: payment plan confirmed and training plan allocated; an unpaid
+  // material fee needs a reason.
+  // rule-policy: technical multi-course 2026-12-23 owner (MC-4): an Admin starts the next course with its plans in place; no configurable value.
+  const next = to === "active" && q.status === "tentative" && !waits && q.nextStart ? q.nextStart : null;
+  const [feeReason, setFeeReason] = useState("");
   const showsMissed = ["deferred", "suspended", "withdrawn", "cancelled"].includes(to);
   useEffect(() => {
     setAck(false);
@@ -239,7 +249,10 @@ export function ChangeStatusDialog({ q, onClose, onDone, initial }: { q: Qualifi
   }, [q.id, to, effectiveOn, resumeDate, needsResume, showsMissed]);
   const missedHours = Number(missed?.hours ?? 0);
   const ready = Boolean(to) && (!reasons.length || (reason && (!reason.isOther || note.trim()))) && (!needsResume || resumeDate)
-    && !checking && !problems.length && (!showsMissed || missedHours === 0 || ack);
+    // rule-policy: technical multi-course 2026-12-23 owner (MC-1): one course runs at a time; the later one waits for the one before it; no configurable value.
+    && !checking && !problems.length && (!showsMissed || missedHours === 0 || ack)
+    && (!waits || (Boolean(waits.canOverride) && override.trim().length >= 5))
+    && (!next || (next.canStart && (!next.materialFeeUnpaid || feeReason.trim().length >= 5)));
   // DEFERRAL-GUARDS (owner, 2026-12-04: "Deferred should not allow dates which are already deferred; the first break can't be changed"):
   // dates before the last break started or ended are greyed out (the database refuses them too: qualification_status_date_problems).
   // rule-policy: technical deferral-guards 2026-12-04 owner (DEFERRAL-GUARDS): no change dated inside an earlier break; no configurable value.
@@ -251,7 +264,9 @@ export function ChangeStatusDialog({ q, onClose, onDone, initial }: { q: Qualifi
     setBusy(true); setError("");
     try {
       const evidenceId = evidence ? await addQualificationDocument({ id: q.id, kind: "evidence", title: `Evidence: ${q.moves.find((m) => m.status === to)?.label ?? to}`, file: evidence, studentVisible: false }) : undefined;
-      const row = await setQualificationStatus({ id: q.id, status: to, reason: reason ? reason.label : undefined,
+      const row = next ? await startNextQualification({ id: q.id, reason: reason ? reason.label : undefined, note: note.trim(), effectiveOn, feeReason: feeReason.trim() })
+        : waits ? await startQualificationLater({ id: q.id, reason: reason ? reason.label : undefined, override: override.trim(), note: note.trim(), effectiveOn })
+        : await setQualificationStatus({ id: q.id, status: to, reason: reason ? reason.label : undefined,
         note: note.trim(), effectiveOn, resumeDate: needsResume ? resumeDate : undefined, evidenceId });
       onDone(`Qualification is now ${row.label}.`);
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); setBusy(false); }
@@ -274,6 +289,27 @@ export function ChangeStatusDialog({ q, onClose, onDone, initial }: { q: Qualifi
           </SearchableSelect></div> : null}
         <div><label className={LABEL} htmlFor="q-effective">Effective date</label><DatePicker id="q-effective" type="date" className={INPUT} value={effectiveOn} min={breakFloor} max={["withdrawn", "cancelled", "completed"].includes(to) ? today() : undefined} onChange={(e) => setEffectiveOn(e.target.value)} /></div>
         {needsResume ? <div><label className={LABEL} htmlFor="q-resume">Resume date</label><DatePicker id="q-resume" type="date" min={nextDay(effectiveOn)} className={INPUT} value={resumeDate} onChange={(e) => setResumeDate(e.target.value)} data-testid="qualification-change-resume" /></div> : null}
+        {waits ? <div role="alert" className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950" data-testid="qualification-waits">
+          <p>{waits.message}</p>
+          {waits.canOverride ? <><label className={`${LABEL} mt-2`} htmlFor="q-override">Why does this course start after the cancelled one? (RTO Manager)</label>
+            {/* // rule-policy: technical multi-course 2026-12-23 owner (MC-1): one course runs at a time; the later one waits for the one before it; no configurable value. */}
+            <textarea id="q-override" rows={2} maxLength={300} className={INPUT} value={override} onChange={(e) => setOverride(e.target.value)} data-testid="qualification-override" /></>
+            : <p className="mt-1 text-xs">{waits.kind === "withdrawn" ? "Only an RTO Manager can start it, with a reason." : "It can start once the course before it is finished: study done and nothing owed."}</p>}
+        </div> : null}
+        {next ? <div className="rounded-md border border-background-200 bg-background-50 p-3 text-sm" data-testid="qualification-start-next">
+          <p className="font-medium text-foreground-900">Start next course: {next.course}</p>
+          <ul className="mt-2 space-y-1">
+            {/* // rule-policy: technical multi-course 2026-12-23 owner (MC-4): an Admin starts the next course with its plans in place; no configurable value. */}
+            {([["Payment plan confirmed", next.paymentPlan, true], ["Training plan allocated", next.trainingPlan, true], ["Batch allocated", next.batch, false], ["CoE number recorded", next.coe, false]] as [string, boolean, boolean][]).map(([label, done, required]) =>
+              <li key={label} className={done ? "text-emerald-800" : required ? "text-red-700" : "text-amber-800"}><i className={done ? "ri-checkbox-circle-line" : "ri-error-warning-line"} aria-hidden="true" /> {label}{done ? "" : required ? " (required)" : " (not yet)"}</li>)}
+          </ul>
+          {/* // rule-policy: technical multi-course 2026-12-23 owner (MC-4): an Admin starts the next course with its plans in place; no configurable value. */}
+          {!next.allowed ? <p className="mt-2 text-xs text-foreground-600">Only an Admin or RTO Manager starts the next course.</p> : null}
+          {next.materialFeeUnpaid ? <><label className={`${LABEL} mt-2`} htmlFor="q-fee-reason">The material fee of {((next.materialFeeCents ?? 0) / 100).toLocaleString("en-AU", { style: "currency", currency: "AUD" })} is not paid. Why does the course start anyway?</label>
+            {/* // rule-policy: technical multi-course 2026-12-23 owner (MC-4): an Admin starts the next course with its plans in place; no configurable value. */}
+            <textarea id="q-fee-reason" rows={2} maxLength={300} className={INPUT} value={feeReason} onChange={(e) => setFeeReason(e.target.value)} data-testid="qualification-fee-reason" /></> : null}
+          {next.materialFeeMissing ? <p className="mt-2 text-xs text-amber-800">No material fee is set for this course.</p> : null}
+        </div> : null}
         {problems.length ? <ul role="alert" className="list-disc rounded-md bg-red-50 py-2 pl-6 pr-3 text-xs text-red-800" data-testid="qualification-date-problems">{problems.map((x) => <li key={x}>{x}</li>)}</ul> : null}
         {showsMissed && !problems.length && missed ? <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950" data-testid="qualification-missed-hours">
           {missedHours > 0 ? <>
@@ -324,6 +360,95 @@ export function UndoDialog({ q, onClose, onDone }: { q: QualificationDetail; onC
     </Modal>
   );
 }
+
+/** MULTI-COURSE (MC-5): an Admin or RTO Manager records the CoE number of a later course while it is Tentative (each course has its own CoE). */
+// rule-policy: technical multi-course 2026-12-23 owner (MC-5): AVETMISS, refunds and CoE per Qualification; no configurable value.
+export function CoeDialog({ q, onClose, onDone }: { q: QualificationDetail; onClose: () => void; onDone: (msg: string) => void }) {
+  const [number, setNumber] = useState(q.coeNumber ?? "");
+  const [reason, setReason] = useState("");
+  const [start, setStart] = useState(q.startDate ?? "");
+  const [end, setEnd] = useState(q.endDate ?? "");
+  const [file, setFile] = useState<File | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  // rule-policy: technical multi-course 2026-12-23 owner (MC-6): a later course's CoE is recorded with its document and its start and end dates; earlier versions are kept; no configurable value.
+  const valid = /^[A-Za-z0-9-]{6,20}$/.test(number.trim()) && reason.trim().length >= 5 && !!start && !!end && end >= start && !!file;
+  const save = async () => {
+    setBusy(true); setError("");
+    try { const r = await setQualificationCoe(q.id, { coeNumber: number.trim(), reason: reason.trim(), start, end, file: file as File }); onDone(`CoE ${r.coeNumber} recorded.`); } catch (e) { setError(e instanceof Error ? e.message : String(e)); setBusy(false); }
+  };
+  return (
+    <Modal open title={`Record the CoE number of ${[q.courseCode, q.courseName].filter(Boolean).join(" ") || "this course"}`} onClose={onClose}
+      footer={<><Button variant="outline" onClick={onClose} disabled={busy}>Cancel</Button><Button onClick={() => void save()} disabled={busy || !valid} data-testid="qualification-coe-save">Save</Button></>}>
+      <p className="mb-3 text-sm text-foreground-700">Each course has its own CoE. This is a later course: record the CoE PRISMS issued for it, with its document and the course dates on it. {q.coeNumber ? <>It is now <b>{q.coeNumber}</b>; the earlier version is kept.</> : "It has none yet."}</p>
+      <label className={LABEL} htmlFor="q-coe">CoE number</label>
+      {/* // rule-policy: technical multi-course 2026-12-23 owner (MC-5): AVETMISS, refunds and CoE per Qualification; no configurable value. */}
+      <input id="q-coe" className={INPUT} maxLength={20} value={number} onChange={(e) => setNumber(e.target.value)} data-testid="qualification-coe-number" />
+      <label className={LABEL + " mt-3"} htmlFor="q-coe-reason">Where it comes from</label>
+      {/* // rule-policy: technical multi-course 2026-12-23 owner (MC-5): AVETMISS, refunds and CoE per Qualification; no configurable value. */}
+      <textarea id="q-coe-reason" rows={2} maxLength={300} className={INPUT} value={reason} onChange={(e) => setReason(e.target.value)} data-testid="qualification-coe-reason" />
+      <div className="mt-3 grid gap-3 sm:grid-cols-2">
+        <div><label className={LABEL} htmlFor="q-coe-start">Course start on the CoE</label><DatePicker id="q-coe-start" type="date" className={INPUT} value={start} onChange={(e) => setStart(e.target.value)} data-testid="qualification-coe-start" /></div>
+        <div><label className={LABEL} htmlFor="q-coe-end">Course end on the CoE</label><DatePicker id="q-coe-end" type="date" className={INPUT} min={start || undefined} value={end} onChange={(e) => setEnd(e.target.value)} data-testid="qualification-coe-end" /></div>
+      </div>
+      <label className={LABEL + " mt-3"} htmlFor="q-coe-file">CoE document (PDF, JPG or PNG, up to 15 MB)</label>
+      <input id="q-coe-file" type="file" accept="application/pdf,image/jpeg,image/png" className="block w-full text-sm" onChange={(e) => setFile(e.target.files?.[0] ?? null)} data-testid="qualification-coe-file" />
+      {q.coeVersions?.length ? <div className="mt-3" data-testid="qualification-coe-versions"><p className={LABEL}>Recorded before (kept)</p><ul className="space-y-1 text-xs text-foreground-700">
+        {q.coeVersions.map((v) => <li key={v.documentId}><button type="button" className="underline" onClick={() => void openQualificationDocument(v.documentId)}>{v.coeNumber}</button> · {formatQualificationDate(v.start)} to {formatQualificationDate(v.end)} · {v.recordedByName}, {formatQualificationDate(v.recordedAt.slice(0, 10))}: {v.reason}</li>)}
+      </ul></div> : null}
+      {error ? <p role="alert" className="mt-2 text-sm text-red-700">{error}</p> : null}
+    </Modal>
+  );
+}
+
+/** MULTI-COURSE (MC-2): an Admin or RTO Manager sets the agency of this Qualification (or Direct), with a reason. Commission already earned stays. */
+// rule-policy: technical multi-course 2026-12-23 owner (MC-2): agency per qualification; Admin / RTO Manager change with a reason; no configurable value.
+export function AgencyDialog({ q, onClose, onDone }: { q: QualificationDetail; onClose: () => void; onDone: (msg: string) => void }) {
+  const [options, setOptions] = useState<QualificationAgencyOption[] | null>(null);
+  const [agencyId, setAgencyId] = useState(q.agency?.id ?? "");
+  const [agentId, setAgentId] = useState(q.agency?.agentId ?? "");
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => { qualificationAgencyOptions().then(setOptions, (e) => setError(e instanceof Error ? e.message : String(e))); }, []);
+  const agency = options?.find((o) => o.id === agencyId);
+  const same = q.agency?.confirmed !== false && agencyId === (q.agency?.id ?? "") && (agentId || null) === (q.agency?.agentId ?? null);
+  const save = async () => {
+    setBusy(true); setError("");
+    try {
+      const r = await setQualificationAgency(q.id, agencyId, agency?.direct ? null : agentId || null, reason.trim());
+      // rule-policy: security multi-course 2026-12-23 owner (MC-2): an agency sees only its own courses of a student; no configurable value.
+      onDone(r.direct ? "This Qualification is now Direct (no agency, no commission)." : r.agreementInForce ? "Agency changed." : "Agency changed. Its commission starts once its agreement is signed and in force.");
+    } catch (e) { setError(e instanceof Error ? e.message : String(e)); setBusy(false); }
+  };
+  return (
+    <Modal open title={q.agency?.confirmed === false ? "Confirm the agency of this Qualification" : "Change the agency of this Qualification"} onClose={onClose}
+      footer={<><Button variant="outline" onClick={onClose} disabled={busy}>Cancel</Button>
+        <Button onClick={() => void save()} disabled={busy || !agencyId || same || reason.trim().length < 5} data-testid="qualification-agency-save">Save</Button></>}>
+      {/* // rule-policy: security multi-course 2026-12-23 owner (MC-2): an agency sees only its own courses of a student; no configurable value. */}
+      <p className="mb-3 text-sm text-foreground-700">Only this course moves. The new agency sees this course only; commission already earned stays with the agency it was earned by.</p>
+      <label className={LABEL} htmlFor="q-agency">Agency</label>
+      <SearchableSelect id="q-agency" className={INPUT} value={agencyId} onChange={(e) => { setAgencyId(e.target.value); setAgentId(""); }} data-testid="qualification-agency">
+        <option value="">{options ? "Choose an agency" : "Loading…"}</option>
+        {/* // rule-policy: security multi-course 2026-12-23 owner (MC-2): an agency sees only its own courses of a student; no configurable value. */}
+        {(options ?? []).map((o) => <option key={o.id} value={o.id}>{o.direct ? "Direct (no agency, no commission)" : o.name}</option>)}
+      </SearchableSelect>
+      {agency && !agency.direct ? <>
+        <label className={LABEL + " mt-3"} htmlFor="q-agent">Agent</label>
+        <SearchableSelect id="q-agent" className={INPUT} value={agentId} onChange={(e) => setAgentId(e.target.value)} data-testid="qualification-agent">
+          <option value="">No agent</option>{agency.agents.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+        </SearchableSelect>
+        {/* // rule-policy: security multi-course 2026-12-23 owner (MC-2): an agency sees only its own courses of a student; no configurable value. */}
+        {!agency.agreementInForce ? <p className="mt-2 rounded-md bg-amber-50 p-2 text-xs text-amber-900" data-testid="qualification-agency-no-agreement">This agency has no signed agreement in force: no commission until it has one.</p> : null}
+      </> : null}
+      {/* // rule-policy: security multi-course 2026-12-23 owner (MC-2): an agency sees only its own courses of a student; no configurable value. */}
+      <label className={LABEL + " mt-3"} htmlFor="q-agency-reason">Reason (required)</label>
+      <textarea id="q-agency-reason" rows={2} maxLength={500} className={INPUT} value={reason} onChange={(e) => setReason(e.target.value)} data-testid="qualification-agency-reason" />
+      {error ? <p role="alert" className="mt-2 text-sm text-red-700">{error}</p> : null}
+    </Modal>
+  );
+}
+
 
 /** QUALIFICATION-BRIEF: an Admin changes commencement and expected completion; the change is kept in the history. */
 export function DatesDialog({ q, onClose, onDone }: { q: QualificationDetail; onClose: () => void; onDone: () => void }) {

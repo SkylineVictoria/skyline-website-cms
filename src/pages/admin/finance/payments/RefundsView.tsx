@@ -30,7 +30,10 @@ interface Refund { id: string; number: string; studentId: string; studentName: s
   // REFUND-RULES-2: after the induction a refund is blocked unless the CEO approved an exception
   refundBlocked?: boolean; refundException?: RefundException | null }
 // rule-policy: technical refund-rules-2 2026-12-16 owner (REFUND-RULES-2): labels of the two stages; no configurable value.
-const STAGE: Record<string, string> = { before_induction: "Induction not completed", after_induction: "Student has started (induction completed)" };
+// MULTI-COURSE (MC-5): a later course that has not started refunds everything paid for it.
+// rule-policy: technical multi-course 2026-12-23 owner (MC-5): AVETMISS, refunds and CoE per Qualification; no configurable value.
+const STAGE: Record<string, string> = { before_induction: "Induction not completed", after_induction: "Student has started (induction completed)", before_course_start: "Later course not started" };
+const calculatedStage = (stage: string | null | undefined) => stage === "before_induction" || stage === "before_course_start";
 interface Payout { method: "card" | "bank" | null; bank?: Record<string, string | null> | null; bankHint?: string | null; reason?: string | null; signedName?: string | null; signedAt?: string | null; signature?: string | null }
 
 const R_STATUS: Record<string, { label: string; tone: Tone }> = { requested: { label: "To assess · RTO Manager", tone: "warn" }, returned: { label: "Returned to the RTO Manager", tone: "accent" },
@@ -90,7 +93,7 @@ function NewRefund({ roles, onDone }: { roles: RoleState; onDone: (id: string) =
   return <div className="space-y-3 py-4">
     <QualificationPicker onPick={setQ} withApplications />
     {scope ? <div className="rounded-md border border-background-200 bg-background-50 p-2 text-sm" data-testid="new-refund-rule">
-      <p>{scope.stage === "before_induction" ? <>Paid {centsToDollars(scope.paidCents)} · kept {centsToDollars(scope.keptCents)} · <b>calculated refund {centsToDollars(scope.suggestedCents)}</b></> : <b>{NO_REFUND}</b>}</p>
+      <p>{calculatedStage(scope.stage) ? <>Paid {centsToDollars(scope.paidCents)} · kept {centsToDollars(scope.keptCents)} · <b>calculated refund {centsToDollars(scope.suggestedCents)}</b></> : <b>{NO_REFUND}</b>}</p>
       <p className="text-xs text-foreground-600">{scope.rule}</p>
       {scope.stage === "after_induction" ? <div className="mt-2 flex flex-wrap items-start gap-2"><RefundAction scope={scope} canRefund={false} canRaise={roles.admin || roles.rto} onRefund={() => undefined} onChanged={() => void loadScopes()} /></div> : null}
     </div> : null}
@@ -170,7 +173,7 @@ function PayoutDetails({ refund: r, roles }: { refund: Refund; roles: RoleState 
 
 function AssessRefund({ refund, roles, onDone }: { refund: Refund; roles: RoleState; onDone: (r: Refund) => void }) {
   // REFUND-RULES: the calculated amount pre-filled; another amount needs a reason (kept on the refund and in its log)
-  const calculated = refund.stage === "before_induction" && refund.suggestedCents ? refund.suggestedCents : null;
+  const calculated = calculatedStage(refund.stage) && refund.suggestedCents ? refund.suggestedCents : null;
   const [amount, setAmount] = useState(centsInput(refund.assessedCents ?? calculated ?? refund.requestedCents));
   const [adjust, setAdjust] = useState("");
   const after = refund.stage === "after_induction";

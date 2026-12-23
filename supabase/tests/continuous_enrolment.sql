@@ -900,10 +900,12 @@ begin
 
  -- 3 / 4 / 6 / 5. Prerequisites: P is done first; Q is planned after P ends; attendance alone does not satisfy it; a fail blocks Q; recognised credit unblocks.
  insert into public.intake_enrolments(student_id, intake_id, course_id, status, enrolment_type, study_reason_code, planned_start_date)
-  select (select id from public.enrollment_students where full_name = 'ZZ CE Student One'), iB, cB, 'active', 'CoE', '01', base returning id into eB;
+  select pg_temp.mk_student(v_agency, 'ZZ CE Student Four'), iB, cB, 'active', 'CoE', '01', base returning id into eB; -- MULTI-COURSE MC-1: Student One's course A still runs, so course B goes to a student of its own
  perform pg_temp.chk('3', 'a student with an outstanding prerequisite is placed in the prerequisite batch first', exists (select 1 from public.batch_allocations where enrolment_id = eB and batch_id = b_bp and allocation_status = 'active'));
  perform pg_temp.chk('3', 'the dependent unit starts after the prerequisite batch ends', exists (select 1 from public.batch_allocations a join public.intake_batch_units b on b.id = a.batch_id where a.enrolment_id = eB and a.unit_id = bq and b.start_date > (select end_date from public.intake_batch_units where id = b_bp)));
- perform pg_temp.chk('20', 'one student can hold enrolments in two courses at once, independently', (select count(*) from public.intake_enrolments where student_id = (select student_id from public.intake_enrolments where id = eB) and status = 'active') = 2);
+ -- MULTI-COURSE MC-1 (owner 2026-12-23) replaces the earlier rule 20 (two courses at once): a second course waits while the first runs
+ begin insert into public.intake_enrolments(student_id, intake_id, course_id, status, enrolment_type, study_reason_code, planned_start_date) values (s1, iB, cB, 'active', 'CoE', '01', base); t := 'accepted'; exception when others then t := sqlerrm; end;
+ perform pg_temp.chk('20', 'one course at a time: a student''s second course cannot start while the first runs (MC-1)', t like '%can''t start yet:%is not finished%', t);
 
  -- REGULAR-GUARD-UNIT-BATCH-FIX (20261203170000): a signed-in change to a unit batch passes regular_master_guard (it read class_sessions' unit_batch_id)
  perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000a1', 'role', 'authenticated')::text, true);
@@ -955,9 +957,9 @@ begin
  -- the prerequisite batch has run by the time its result is recorded
  update public.intake_batch_units set start_date = v_today - 40, end_date = v_today - 30 where id = b_bp;
  begin
-  insert into public.lms_intake_students(intake_id, student_id) values (iB, s1) on conflict do nothing;
+  insert into public.lms_intake_students(intake_id, student_id) values (iB, (select student_id from public.intake_enrolments where id = eB)) on conflict do nothing;
   insert into public.lms_unit_students(intake_id, unit_id, student_id, course_id, outcome_code, outcome_recorded_at, actual_start_date, actual_end_date, location_id, funding_source_code, delivery_mode_identifier, predominant_delivery_mode)
-   values (iB, bp, s1, cB, '30', now(), base, base + 10, v_loc, '20', 'YNN', 'I') on conflict (intake_id, unit_id, student_id) do update set outcome_code = excluded.outcome_code, outcome_recorded_at = excluded.outcome_recorded_at, actual_start_date = excluded.actual_start_date, actual_end_date = excluded.actual_end_date, location_id = excluded.location_id, funding_source_code = excluded.funding_source_code, delivery_mode_identifier = excluded.delivery_mode_identifier, predominant_delivery_mode = excluded.predominant_delivery_mode;  -- UNIT-ENROLMENT-FROM-ALLOCATION: the allocation already created the unit enrolment
+   values (iB, bp, (select student_id from public.intake_enrolments where id = eB), cB, '30', now(), base, base + 10, v_loc, '20', 'YNN', 'I') on conflict (intake_id, unit_id, student_id) do update set outcome_code = excluded.outcome_code, outcome_recorded_at = excluded.outcome_recorded_at, actual_start_date = excluded.actual_start_date, actual_end_date = excluded.actual_end_date, location_id = excluded.location_id, funding_source_code = excluded.funding_source_code, delivery_mode_identifier = excluded.delivery_mode_identifier, predominant_delivery_mode = excluded.predominant_delivery_mode;  -- UNIT-ENROLMENT-FROM-ALLOCATION: the allocation already created the unit enrolment
  exception when others then perform pg_temp.chk('6', 'fixture: not-yet-competent outcome refused: ' || sqlerrm, false); end;
  perform pg_temp.chk('6', 'after a failed prerequisite the dependent unit is no longer allocated', not exists (select 1 from public.batch_allocations where enrolment_id = eB and unit_id = bq and allocation_status = 'active'), 'dependent still allocated');
  perform pg_temp.chk('6', 'the failed prerequisite raises an exception for staff (needs another attempt)', exists (select 1 from public.scheduling_exceptions where enrolment_id = eB and unit_id = bp and status = 'open'));

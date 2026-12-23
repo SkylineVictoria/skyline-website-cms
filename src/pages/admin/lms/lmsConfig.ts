@@ -148,12 +148,9 @@ export const LMS_WORKSPACES: readonly Workspace[] = [
     { route: "/admin/integrations/axcelerate", label: "Import centre", configured: true },
   ] },
   { id: "attendance", label: "Attendance", icon: "ri-checkbox-circle-line", route: "/admin/lms/attendance", badge: "classesToday" },
-  // rule-policy: technical class-delivery 2026-12-02 owner (CLASS-DELIVERY): menu link to Hours delivered; fixed, no configurable value.
-  { id: "hours-delivered", label: "Hours delivered", icon: "ri-timer-line", route: "/admin/lms/hours-delivered" },
   // rule-policy: technical reschedule-board 2026-12-06 owner (RESCHEDULE-BOARD): menu link to Reschedule classes; fixed, no configurable value.
   { id: "reschedule", label: "Reschedule classes", icon: "ri-calendar-event-line", route: "/admin/lms/reschedule" },
-  // rule-policy: technical schedule-requests 2026-12-10 owner (SCHEDULE-REQUESTS): menu link to Schedule approvals; fixed, no configurable value.
-  { id: "approvals", label: "Schedule approvals", icon: "ri-checkbox-multiple-line", route: "/admin/lms/approvals" },
+  // SCHEDULE-APPROVALS-OVERVIEW (owner 2026-12-23 "no need"): no menu link; trainer reschedules and student leave show on Overview when waiting, all requests in the Resource calendar.
   // rule-policy: technical simple-menu MENU-LMS (owner 2026-12-01): links to existing screens; fixed, no configurable value.
   { id: "availability", label: "Availability", icon: "ri-time-line", route: "/admin/bookings?tab=availability" },
   { id: "assessments", label: "Assessments", icon: "ri-file-list-3-line", route: "/admin/lms/assessments", badge: "toMark", links: [
@@ -163,18 +160,22 @@ export const LMS_WORKSPACES: readonly Workspace[] = [
   // CERT-ONE-SCREEN (owner 2026-12-23: "unwanted drop down and extra screens are there need to fix it"): one plain link, no sub-links.
   // rule-policy: technical cert-one-screen 2026-12-23 owner (CERT-ONE-SCREEN): menu link to the one Certificates screen; fixed, no configurable value.
   { id: "completion", label: "Certificates", icon: "ri-award-line", route: "/admin/lms/completion" },
-  { id: "reports", label: "Reports", icon: "ri-bar-chart-box-line", route: "/admin/lms/compliance-registers", links: [
-    // rule-policy: technical avetmiss-reports 2026-12-06 owner (AVETMISS-REPORTS): menu link to AVETMISS reports; fixed, no configurable value.
-    // rule-policy: technical annual-reporting 2026-12-22 owner (ANNUAL-REPORTING): menu link to Annual reporting; fixed, no configurable value.
-    // rule-policy: technical compliance-check 2026-12-22 owner (COMPLIANCE-CHECK): menu link to Compliance check; fixed, no configurable value.
-    // COMPLIANCE-MODULE (owner 2026-12-23): the check moved to the Compliance menu item; the old address redirects there.
-    { route: "/admin/lms/compliance-check", label: "Compliance check", hidden: true },
+  // COMPLIANCE-REPORTS-MENUS (owner 2026-12-23: "in place of reports only create two modules compliance and second reports"): Compliance holds
+  // the checks, registers and settings; Reports holds what is lodged (AVETMISS, annual reports).
+  // rule-policy: technical compliance-check 2026-12-22 owner (COMPLIANCE-CHECK): menu link to Compliance check; fixed, no configurable value.
+  { id: "compliance", label: "Compliance", icon: "ri-shield-check-line", route: "/admin/lms/compliance-check", links: [
+    // COMPLIANCE-MODULE (owner 2026-12-23): the check moved to Compliance › Overview; this address opens it.
+    { route: "/admin/lms/compliance-check", label: "Compliance check" },
     // rule-policy: technical compliance-registers 2026-12-22 owner (COMPLIANCE-REGISTERS): menu link to the registers; fixed, no configurable value.
     { route: "/admin/lms/compliance-registers", label: "Complaints and notices" },
+    { route: "/admin/lms/setup-compliance", label: "Compliance settings" },
+  ] },
+  // rule-policy: technical avetmiss-reports 2026-12-06 owner (AVETMISS-REPORTS): menu link to AVETMISS reports; fixed, no configurable value.
+  // rule-policy: technical annual-reporting 2026-12-22 owner (ANNUAL-REPORTING): menu link to Annual reporting; fixed, no configurable value.
+  { id: "reports", label: "Reports", icon: "ri-bar-chart-box-line", route: "/admin/lms/annual-reporting", links: [
     { route: "/admin/lms/annual-reporting", label: "Annual reporting" },
     { route: "/admin/lms/avetmiss-reports", label: "AVETMISS reports" },
     { route: "/admin/lms/avetmiss-units", label: "AVETMISS units" },
-    { route: "/admin/lms/setup-compliance", label: "Compliance settings" },
     // BOOKINGS-OWN-ITEM (owner 2026-12-22: "Booking must be seprate not under report"): Bookings is its own LMS item after Reports (AdminMenu).
   ] },
 ];

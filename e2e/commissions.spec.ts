@@ -334,9 +334,9 @@ test("PAYMENTS-LAYOUT: the Payments tab shows Non-tuition fees, Tuition fees (pa
   const student = sql(`select student_id from public.intake_enrolments where id = '${seed.enrolment}'`);
   await page.goto(`/admin/students/${student}?tab=fees`);
   const card = page.getByTestId("student-payments");
-  await expect(card.locator('[data-testid^="payments-section-"]')).toHaveCount(3, { timeout: 30_000 });
+  await expect(card.locator('[data-testid^="payments-section-"]')).toHaveCount(4, { timeout: 30_000 }); // PAYMENTS-ROWS (2026-12-21) added Scholarships before Other fees
   expect(await card.locator('[data-testid^="payments-section-"]').evaluateAll((els) => els.map((e) => e.getAttribute("data-testid")))).toEqual([
-    "payments-section-non-tuition", "payments-section-tuition", "payments-section-other"]);
+    "payments-section-non-tuition", "payments-section-tuition", "payments-section-scholarships", "payments-section-other"]);
   await expect(card.getByTestId("payments-section-tuition").getByTestId("payments-instalments")).toBeVisible();
   await expect(card.getByTestId("payments-records")).toBeVisible();
   // PAYMENTS-DECLUTTER (owner 2026-12-18): Record payment / Propose change / Add scholarship stay as buttons; the rest are in "More".

@@ -3,7 +3,7 @@
 import { supabase } from "@/pages/admin/lib/supabase";
 
 // rule-policy: technical student-letters 2026-12-23 owner (STUDENT-LETTERS): letter request steps, words and display; no configurable value.
-export type LetterType = "enrolment" | "attendance" | "completion" | "holiday" | "bank_address" | "other";
+export type LetterType = "enrolment" | "attendance" | "completion" | "holiday" | "bank_address" | "other" | "transcript" | "leave";
 export type LetterStatus = "requested" | "approved" | "ready" | "refused" | "cancelled";
 export type LetterChoice = { type: LetterType; label: string; needsApproval: boolean; available: boolean; why: string | null };
 export type LetterRequest = {
@@ -43,6 +43,9 @@ const MISSING_WHERE: Record<string, string> = {
   "letter.attendance_percent": "the student's attendance: no classes are marked yet (Attendance)",
   // rule-policy: technical student-letters 2026-12-23 owner (STUDENT-LETTERS): the attendance hint is shown once for both attendance values; no configurable value.
   "letter.attendance_classes": "",
+  // STUDENT-LETTERS-MORE: a transcript needs at least one unit achieved.
+  "letter.units_record": "the units achieved: no unit is Competent, recognised or credited yet (Qualification)",
+  "letter.units_summary": "",
 };
 export const missingText = (keys: string[]) => keys.map((k) => MISSING_WHERE[k] ?? k.replace(/^[a-z]+\./, "").replace(/_/g, " ")).filter(Boolean).join("; ");
 /** Makes an approved letter (the student's own standard letter, or staff for any). A missing detail leaves it with staff. */
@@ -81,6 +84,18 @@ export async function letterCancel(id: string, reason: string): Promise<LetterRe
   if (error) throw fail(error, "The letter could not be cancelled.");
   return data as LetterRequest;
 }
+/** STUDENT-LETTER-STAFF-NEW: what staff can make for this student now, with the reason when not. */
+export async function letterStaffChoices(student: string): Promise<LetterChoice[]> {
+  const { data, error } = await supabase.rpc("student_letter_staff_choices", { p_student: student });
+  if (error) throw fail(error, "The letters for this student could not be loaded.");
+  return data as LetterChoice[];
+}
+/** STUDENT-LETTER-STAFF-NEW: staff make a letter for a student (approved by them; then made with letterMake). */
+export async function letterStaffNew(student: string, type: LetterType, details: string, text: string): Promise<LetterRequest> {
+  const { data, error } = await supabase.rpc("student_letter_staff_new", { p_student: student, p_type: type, p_details: details || null, p_text: text || null });
+  if (error) throw fail(error, "The letter could not be started.");
+  return data as LetterRequest;
+}
 export async function lettersWaiting(): Promise<string[]> {
   const { data, error } = await supabase.rpc("student_letters_waiting");
   return error ? [] : ((data as string[] | null) ?? []);
@@ -107,3 +122,20 @@ export const ACTION_TEXT: Record<string, string> = {
 };
 // rule-policy: technical student-letters 2026-12-23 owner (STUDENT-LETTERS): letter request steps, words and display; no configurable value.
 export const letterWhen = (iso: string) => new Intl.DateTimeFormat("en-AU", { timeZone: "Australia/Melbourne", day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(iso));
+/** LETTER-PREVIEW (owner 2026-12-23: "show whats request. show preview also"): an approved letter built in the browser with the same builder
+ * as the signed copy, before staff choose Make the letter. `missing` names what still has to be added. */
+export async function letterPreview(id: string): Promise<{ blob: Blob | null; missing: string[] }> {
+  const { data, error } = await supabase.rpc("student_letter_data", { p_request: id });
+  if (error) throw fail(error, "The preview could not be made.");
+  type Source = Parameters<typeof import("../../supabase/functions/_shared/student-letter").buildStudentLetterPdf>[0] & { missing?: string[] };
+  const source = data as Source;
+  if (source.missing?.length) return { blob: null, missing: source.missing };
+  const { buildStudentLetterPdf, studentLetterImages } = await import("../../supabase/functions/_shared/student-letter");
+  const images: Record<string, Uint8Array> = {};
+  await Promise.all(studentLetterImages(source).map(async (url) => {
+    try { const r = await fetch(url); if (r.ok) images[url] = new Uint8Array(await r.arrayBuffer()); } catch { /* left out */ }
+  }));
+  const made = await buildStudentLetterPdf(source, images, false);
+  if (made.missing.length) return { blob: null, missing: made.missing };
+  return { blob: new Blob([made.bytes as Uint8Array<ArrayBuffer>], { type: "application/pdf" }), missing: [] };
+}

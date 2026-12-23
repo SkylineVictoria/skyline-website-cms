@@ -16,7 +16,7 @@ export const SCHOLARSHIP_LETTER_CATEGORY = "scholarship_letter";
 /** Student letters: sectioned templates with {{variables}}, an Active switch and never sent for signing from Documents & Signatures. */
 /** STUDENT-LETTERS (owner 2026-12-23): the completion letter and the letters students ask for (Letters in the student portal). */
 // rule-policy: technical student-letters 2026-12-23 owner (STUDENT-LETTERS): letter request steps, words and display; no configurable value.
-export const REQUESTED_LETTER_CATEGORIES: readonly string[] = ["enrolment_letter", "attendance_letter", "holiday_letter", "bank_address_letter", "other_letter"];
+export const REQUESTED_LETTER_CATEGORIES: readonly string[] = ["enrolment_letter", "attendance_letter", "holiday_letter", "bank_address_letter", "other_letter", "transcript_letter", "leave_letter"];
 export const STUDENT_LETTER_CATEGORIES: readonly string[] = [LETTER_CATEGORY, SCHOLARSHIP_LETTER_CATEGORY, "completion_letter", ...REQUESTED_LETTER_CATEGORIES];
 export const isStudentLetterCategory = (category: string | null | undefined) => STUDENT_LETTER_CATEGORIES.includes(category ?? "");
 // rule-policy: technical scholarships 2026-12-10 client (SCHOLARSHIPS): which variable groups each student letter offers; no configurable value.

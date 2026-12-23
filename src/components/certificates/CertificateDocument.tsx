@@ -1,16 +1,17 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import Drawer from "@/components/ui/Drawer";
 import LoadingState from "@/components/ui/LoadingState";
+import CertificateCardDrawer from "@/pages/agency/certificates/CertificateCardDrawer";
 import PdfPages from "@/components/signing/PdfPages";
 import { useDataChanged } from "@/lib/liveData";
-import { documentPdfBlob, fileNameOf, saveFile, storeOfficialCopy, verifyCodeOf, verifyUrlFor } from "@/lib/certificateIssue";
+import { documentPdfBlob, fileNameOf, saveFile, storeOfficialCopy } from "@/lib/certificateIssue";
 import { listCertificateTemplates, type CertificateTemplate } from "@/lib/certificateTemplates";
 import { createLetter, emailLine, letterBlob, letterPreview, revokeDocument, sendAgain, staffDocument, type StaffDocument } from "@/lib/certificateStaff";
 import { DesignPicker } from "@/pages/admin/components/IssueCertificateDrawer";
 
 /**
  * CERT-ONE-SCREEN (owner 2026-12-23: "unwanted drop down and extra screens are there need to fix it"): ONE document drawer for an issued
- * Certificate / Statement of Attainment: the official PDF, Download, Copy verify link, and a More menu (New official copy, Send again,
+ * Certificate / Statement of Attainment: the official PDF, Download, Share card, and a More menu (New official copy, Send again,
  * Completion letter, Revoke) for Admins and RTO Managers. Reasons are asked for here, never in a browser popup. The same content shows on the
  * student record's Certificate tab after issue.
  */
@@ -143,7 +144,7 @@ export function CertificateDocumentPanel({ id }: { id: string }) {
   const [file, setFile] = useState<{ blob: Blob; url: string } | null>(null);
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
-  const [open, setOpen] = useState<"" | "copy" | "revoke" | "letter">("");
+  const [open, setOpen] = useState<"" | "card" | "copy" | "revoke" | "letter">("");
   const [letter, setLetter] = useState("");
   const [now, setNow] = useState(() => Date.now());
   const load = useCallback(async () => {
@@ -163,12 +164,6 @@ export function CertificateDocumentPanel({ id }: { id: string }) {
   useEffect(() => { const t = window.setInterval(() => setNow(Date.now()), 15_000); return () => window.clearInterval(t); }, []);
   if (!doc) return error ? <p role="alert" className="py-4 text-sm text-red-700">{error}</p> : <LoadingState variant="panel" label="Opening the document" />;
 
-  const copyLink = async () => {
-    const code = await verifyCodeOf(doc.id).catch(() => null);
-    if (!code) { setNote("This document has no verification code."); return; }
-    await navigator.clipboard.writeText(verifyUrlFor(code)).catch(() => undefined);
-    setNote(`Verify link copied: ${verifyUrlFor(code)}`);
-  };
   const again = async () => { setNote(""); try { await sendAgain(doc.id); setNote("The email was sent again."); await load(); } catch (e) { setNote(e instanceof Error ? e.message : "The email could not be sent."); } };
   const done = async (m: string) => { setOpen(""); setNote(m); await load(); };
   // rule-policy: technical cert-issued-email 2026-12-23 owner (CERT-ISSUED-EMAIL): Send again waits 2 minutes after the last email; no configurable value.
@@ -184,7 +179,7 @@ export function CertificateDocumentPanel({ id }: { id: string }) {
     {!revoked ? <p className="text-sm text-foreground-600" data-testid="document-email">{emailLine(doc.email)}</p> : null}
     <div className="flex flex-wrap items-center gap-2">
       <button type="button" className={primary} disabled={!file || revoked} onClick={() => file && saveFile(file.blob, fileNameOf(doc))}>Download</button>
-      <button type="button" className={btn} disabled={revoked} onClick={() => void copyLink()}>Copy verify link</button>
+      <button type="button" className={btn} disabled={revoked} data-testid="document-card" onClick={() => setOpen("card")}>Share card</button>
       {doc.letters.map((l, i) => <button key={l.id} type="button" className={btn} data-testid="open-letter" onClick={() => setLetter(l.id)}>Completion letter{doc.letters.length > 1 ? ` ${doc.letters.length - i}` : ""}</button>)}
       {doc.canManage ? <TextMenu testId="document-more" items={[
         { label: "New official copy", testId: "menu-new-copy", disabled: revoked, hint: revoked ? "Revoked documents get no new copy." : undefined, onClick: () => setOpen("copy") },
@@ -202,6 +197,7 @@ export function CertificateDocumentPanel({ id }: { id: string }) {
     {revoked ? null : <div className="min-h-[50vh] space-y-3 rounded-lg border border-background-200 bg-background-100 p-2">
       {/* // rule-policy: technical cert-one-screen 2026-12-23 owner (CERT-ONE-SCREEN): certificate screens, steps and display; no configurable value. */}
       {file ? <PdfPages source={file.url} maxWidth={900} /> : <LoadingState variant="panel" label="Opening the document" />}</div>}
+    {open === "card" ? <CertificateCardDrawer certificate={doc} onClose={() => setOpen("")} /> : null}
     {open === "copy" ? <NewCopyDrawer doc={doc} onClose={() => setOpen("")} onDone={(m) => void done(m)} /> : null}
     {open === "letter" ? <LetterDrawer doc={doc} onClose={() => setOpen("")} onDone={(m) => void done(m)} /> : null}
     {open === "revoke" ? <ReasonDrawer testId="revoke" danger title={`Revoke ${doc.certificateNo}`} label="Revoke" onClose={() => setOpen("")}

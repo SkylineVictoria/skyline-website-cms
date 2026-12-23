@@ -3987,3 +3987,35 @@ test("MC-4: Start next course (checklist, material fee reason)", async ({ page }
   expect(sql(`select status from public.qualification_tasks where enrolment_id = '${later}' and kind = 'next_course_ready'`)).toBe("done");
   await shot(page, "mc4-started");
 });
+
+// MULTI-COURSE MC-5 (owner 2026-12-23): each course has its own CoE; an Admin records a later course's CoE number while it is Tentative. Test data only.
+test("MC-5: Record CoE number on a later Tentative course", async ({ page }) => {
+  test.setTimeout(300_000);
+  const admin = await createAdmin("mc5-coe");
+  const tag = String(Date.now()).slice(-6);
+  const agency = wfAgency(`mc5 ${tag}`);
+  const student = sql(`insert into public.enrollment_students(agency_id, full_name, email) values ('${agency}', 'ZZ Coe${tag} Student', 'zzcoe${tag}@blackhole.postmarkapp.com') returning id`).split("\n")[0];
+  const later = sql(`set session_replication_role = replica;
+    insert into public.cms_courses(id, slug, code, name, status, mode) values ('course-mc5a-${tag}', 'mc5a-${tag}', 'C5A${tag}', 'ZZ First ${tag}', 'Published', 'Face to Face'),
+      ('course-mc5b-${tag}', 'mc5b-${tag}', 'C5B${tag}', 'ZZ Later ${tag}', 'Published', 'Face to Face');
+    with i as (insert into public.course_intakes(course_id, start_date, label, study_load) values ('course-mc5a-${tag}', current_date - 30, 'A', 'coe'), ('course-mc5b-${tag}', current_date + 200, 'B', 'coe') returning id, course_id, start_date)
+    insert into public.intake_enrolments(intake_id, student_id, course_id, enrolment_type, status, enrolled_on, course_start_date, coe_number)
+      select i.id, '${student}', i.course_id, 'CoE', case when i.course_id like 'course-mc5a%' then 'active' else 'tentative' end, current_date - 30, i.start_date,
+             case when i.course_id like 'course-mc5a%' then 'ZZA' || left(md5(i.id::text), 6) end from i;
+    set session_replication_role = origin;
+    select e.id from public.intake_enrolments e where e.student_id = '${student}' and e.course_id like 'course-mc5b%'`).split("\n").find((l) => /^[0-9a-f-]{36}$/.test(l))!;
+  sql(`insert into public.qualification_later_fees(enrolment_id, student_id, course_id, amount_cents, gst_cents, state) values ('${later}', '${student}', 'course-mc5b-${tag}', null, null, 'waiting_offer')`);
+  await signInThroughTheForm(page, admin.email);
+  await expect(page).toHaveURL(/\/admin/);
+  await page.goto(`/admin/students/${student}?enrolment=${later}`);
+  await expect(page.getByTestId("folder-qualifications")).toHaveAttribute("aria-selected", "true", { timeout: 60_000 });
+  await page.getByRole("button", { name: /More actions/ }).click({ timeout: 60_000 });
+  await page.getByRole("menuitem", { name: "Record CoE number" }).click();
+  await page.getByTestId("qualification-coe-number").fill(`zzb${tag}`);
+  await expect(page.getByTestId("qualification-coe-save")).toBeDisabled();
+  await page.getByTestId("qualification-coe-reason").fill("PRISMS CoE for the later course");
+  await shot(page, "mc5-record-coe");
+  await page.getByTestId("qualification-coe-save").click();
+  await expect.poll(() => sql(`select coe_number from public.intake_enrolments where id = '${later}'`), { timeout: 30_000 }).toBe(`ZZB${tag}`);
+  await shot(page, "mc5-coe-recorded");
+});

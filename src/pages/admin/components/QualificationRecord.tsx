@@ -374,7 +374,7 @@ export function CoeDialog({ q, onClose, onDone }: { q: QualificationDetail; onCl
     try { const r = await setQualificationCoe(q.id, number.trim(), reason.trim()); onDone(`CoE ${r.coeNumber} recorded.`); } catch (e) { setError(e instanceof Error ? e.message : String(e)); setBusy(false); }
   };
   return (
-    <Modal open title={`Record the CoE number of ${q.label}`} onClose={onClose}
+    <Modal open title={`Record the CoE number of ${[q.courseCode, q.courseName].filter(Boolean).join(" ") || "this course"}`} onClose={onClose}
       footer={<><Button variant="outline" onClick={onClose} disabled={busy}>Cancel</Button><Button onClick={() => void save()} disabled={busy || !valid} data-testid="qualification-coe-save">Save</Button></>}>
       <p className="mb-3 text-sm text-foreground-700">Each course has its own CoE. This is a later course: record the CoE number PRISMS issued for it. {q.coeNumber ? <>It is now <b>{q.coeNumber}</b>.</> : "It has none yet."}</p>
       <label className={LABEL} htmlFor="q-coe">CoE number</label>

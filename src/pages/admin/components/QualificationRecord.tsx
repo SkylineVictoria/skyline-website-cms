@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import RuleGate from "@/components/compliance/RuleGate";
+import { ruleLets, useRuleCheck } from "@/lib/complianceRules";
 import { Link } from "react-router-dom";
 import { institutionToday } from "@/lib/timeZone";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -28,12 +30,19 @@ export function TasksCard({ tasks, onClose }: { tasks: QualificationTask[]; onCl
             <span className="ml-2 text-xs text-foreground-500">{TASK_KIND_LABELS[t.kind]}{t.dueOn ? ` · due ${formatQualificationDate(t.dueOn)}` : ""}</span>
             {t.detail ? <span className="block text-xs text-foreground-600">{t.detail}</span> : null}
             {t.prismsReference ? <span className="block text-xs text-foreground-600">PRISMS reference {t.prismsReference}</span> : null}
+            {t.kind === "prisms_report" ? <VisaChangeSteps taskId={t.id} /> : null}
           </span>
           {t.status === "open" ? <Button size="sm" variant="outline" onClick={() => onClose(t)}>Close task</Button> : <span className="text-xs text-green-800">Done {t.closedAt ? new Date(t.closedAt).toLocaleDateString("en-AU") : ""}</span>}
         </li>))}
       </ul>
     </Card>
   );
+}
+
+/** COMPLIANCE-RULES (owner 2026-12-23): a deferral, suspension or cancellation is Not finished until the PRISMS date, proof and student letter are there; the days left show. */
+function VisaChangeSteps({ taskId }: { taskId: string }) {
+  const { check, recheck } = useRuleCheck("visa_change", taskId, "finish");
+  return <span className="mt-1.5 block"><RuleGate check={check} recheck={recheck} compact testId={`visa-steps-${taskId}`} /></span>;
 }
 
 export function PersonalDocuments({ q, onError }: { q: QualificationDetail; onError: (message: string) => void }) {
@@ -508,14 +517,19 @@ export function CloseTaskDialog({ task, onClose, onDone }: { task: Qualification
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const prisms = task.kind === "prisms_report";
+  // COMPLIANCE-RULES (owner 2026-12-23): finishing waits for the PRISMS date, proof and student letter (Warn: "Go on anyway"; Block: all there or an Admin's override).
+  const rule = useRuleCheck("visa_change", prisms ? task.id : null, "finish");
+  const [goOn, setGoOn] = useState(false);
+  const ruleOk = !prisms || ruleLets(rule.check, goOn);
   const save = async () => {
     setBusy(true); setError("");
     try { await closeQualificationTask(task.id, reference.trim(), note.trim()); onDone(); } catch (e) { setError(e instanceof Error ? e.message : String(e)); setBusy(false); }
   };
   return (
     <Modal open title={`Close: ${task.title}`} onClose={onClose}
-      footer={<><Button variant="outline" onClick={onClose} disabled={busy}>Cancel</Button><Button onClick={() => void save()} disabled={busy || (prisms && !reference.trim())}>Close task</Button></>}>
+      footer={<><Button variant="outline" onClick={onClose} disabled={busy}>Cancel</Button><Button onClick={() => void save()} disabled={busy || (prisms && !reference.trim()) || !ruleOk}>Close task</Button></>}>
       <div className="space-y-3">
+        {prisms ? <RuleGate check={rule.check} recheck={rule.recheck} goOn={goOn} setGoOn={setGoOn} testId="visa-rule" /> : null}
         {prisms ? <div><label className={LABEL} htmlFor="t-ref">PRISMS reference</label><input id="t-ref" className={INPUT} maxLength={60} value={reference} onChange={(e) => setReference(e.target.value)} /></div> : null}
         <div><label className={LABEL} htmlFor="t-note">Note (optional)</label><textarea id="t-note" rows={2} maxLength={1000} className={INPUT} value={note} onChange={(e) => setNote(e.target.value)} /></div>
         {error ? <p role="alert" className="text-sm text-red-700">{error}</p> : null}

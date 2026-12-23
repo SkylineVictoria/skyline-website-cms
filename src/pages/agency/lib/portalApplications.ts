@@ -1004,6 +1004,8 @@ export const issueCoeVoe = (input: { applicationId: string; kind: "coe" | "voe";
     p_file_name: input.fileName, p_content: input.contentBase64, p_note: input.note, p_notify: input.notify, ...(input.overrideReason ? { p_override_reason: input.overrideReason } : {}) });
 /** What Issue CoE / VoE still needs, before it is pressed (issue_coe_voe_check): each item with ok and why. */
 export interface CoeIssueCheck {
+  /** COMPLIANCE-RULES: the Move to CoE rule's list (the database gate runs the same check). */
+  rule?: import("@/lib/complianceRules").RuleCheck;
   ready: boolean;
   /** link "usi": the item is fixed on the application's USI panel (a verified USI); otherwise on the application. */
   items: { key: string; ok: boolean; label: string; detail: string; link?: string }[];

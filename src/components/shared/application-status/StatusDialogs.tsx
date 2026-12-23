@@ -20,6 +20,8 @@ import EnrolAnyway from "@/pages/admin/components/EnrolAnyway";
 import { pausedRefusal } from "@/pages/admin/lib/enrolmentPause";
 import { useOverlayRoot } from "@/router/recordDrawerCore";
 import DatePicker from "@/components/ui/DatePicker";
+import RuleGate from "@/components/compliance/RuleGate";
+import { ruleLets } from "@/lib/complianceRules";
 
 /** Business Rules admissions.registration_coe_voe_pdf_mib (3 MB today), never above the 3 MB the database stores. */
 const coeMaxMib = () => Math.min(3, ruleNumber("admissions.registration_coe_voe_pdf_mib", 3));
@@ -195,6 +197,7 @@ export function CoeVoeDrawer({ application, action, onClose, onDone }: { applica
   const [ccOn, setCcOn] = useState(true);
   const [check, setCheck] = useState<CoeIssueCheck | null>(null);
   const [checkError, setCheckError] = useState("");
+  const [goOn, setGoOn] = useState(false);
   const { pathname } = useLocation();
   const recordPath = `${pathname.startsWith("/agency") ? "/agency" : "/admin"}/applications/${application.id}`;
   const loadCheck = useCallback(() => {
@@ -218,7 +221,9 @@ export function CoeVoeDrawer({ application, action, onClose, onDone }: { applica
   const missing = check ? check.items.filter((i) => !i.ok) : [];
   const numberBad = Boolean(check?.numberPattern && number.trim() && !new RegExp(check.numberPattern).test(number.trim().toUpperCase()));
   const coeRefused = Boolean(check?.domestic && kind === "coe");
-  const ready = Boolean(number.trim() && issueDate && file && check?.ready) && !numberBad && !coeRefused && !busy;
+  // COMPLIANCE-RULES (owner 2026-12-23): the Move to CoE rule's list; a CoE waits for it (Warn: "Go on anyway"; Block: everything there or an Admin's override).
+  const ruleOk = kind === "voe" || !check?.rule || ruleLets(check.rule, goOn);
+  const ready = Boolean(number.trim() && issueDate && file && check?.ready) && ruleOk && !numberBad && !coeRefused && !busy;
   const confirm = async (overrideReason?: string) => {
     if (!ready || !file) return;
     setBusy(true); setError(""); setPaused("");
@@ -262,6 +267,7 @@ export function CoeVoeDrawer({ application, action, onClose, onDone }: { applica
                   className="font-medium text-primary-700 underline">{i.link === "usi" ? "Open the USI panel" : i.link === "fees" ? "Open the initial fees" : "Open the application"}</Link></> : null}</li>))}</ul>
           </div>
         ) : null}
+        {check?.rule && kind === "coe" ? <RuleGate check={check.rule} recheck={loadCheck} goOn={goOn} setGoOn={setGoOn} testId="coe-rule" /> : null}
         {check ? <p className="text-xs text-foreground-600" data-testid="coe-registration">{check.registrationNote}</p> : null}
         {check?.domestic ? <p className={`rounded-lg px-3 py-2 text-sm ${coeRefused ? "bg-red-50 text-red-700" : "bg-background-100 text-foreground-700"}`} role={coeRefused ? "alert" : undefined} data-testid="coe-domestic">
           A CoE is only for international students: this student is recorded as {check.residencyNote || "domestic"} (from the passport). Issue a VoE instead.</p> : null}

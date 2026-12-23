@@ -6,7 +6,7 @@ import MissedClassesBox, { useDeferralMissed } from "@/components/qualification/
 import { Button, Card, Modal } from "@/pages/admin/components/ui";
 import {
   addQualificationDocument, closeQualificationTask, DOCUMENT_KIND_LABELS, formatQualificationDate,
-  decideDeferral, deferralReturnOptions, listDeferralRequests, requestDeferral, returnOptionLabel, type ReturnOption, setQualificationDates, setQualificationStatus, TASK_KIND_LABELS, undoQualification,
+  decideDeferral, deferralReturnOptions, startQualificationLater, listDeferralRequests, requestDeferral, returnOptionLabel, type ReturnOption, setQualificationDates, setQualificationStatus, TASK_KIND_LABELS, undoQualification,
   type DeferralRequest, type QualificationDetail, type QualificationTask,
 } from "@/lib/qualification";
 import DatePicker from "@/components/ui/DatePicker";
@@ -220,6 +220,11 @@ export function ChangeStatusDialog({ q, onClose, onDone, initial }: { q: Qualifi
   const [checking, setChecking] = useState(false);
   const [missed, setMissed] = useState<{ units: { unitId: string; code: string; name: string; classes: number; hours: number; from: string; to: string; unitHours: number | null }[]; classes: number; hours: number } | null>(null);
   const [ack, setAck] = useState(false);
+  // MULTI-COURSE (MC-1): one course runs at a time; a Tentative course that may not start yet says why. After a cancelled course an RTO
+  // Manager may start it with a reason; anyone else sees the reason Save is greyed out.
+  // rule-policy: technical multi-course 2026-12-23 owner (MC-1): one course runs at a time; the later one waits for the one before it; no configurable value.
+  const waits = to === "active" && q.status === "tentative" && q.startCheck?.message ? q.startCheck : null;
+  const [override, setOverride] = useState("");
   const showsMissed = ["deferred", "suspended", "withdrawn", "cancelled"].includes(to);
   useEffect(() => {
     setAck(false);
@@ -239,7 +244,9 @@ export function ChangeStatusDialog({ q, onClose, onDone, initial }: { q: Qualifi
   }, [q.id, to, effectiveOn, resumeDate, needsResume, showsMissed]);
   const missedHours = Number(missed?.hours ?? 0);
   const ready = Boolean(to) && (!reasons.length || (reason && (!reason.isOther || note.trim()))) && (!needsResume || resumeDate)
-    && !checking && !problems.length && (!showsMissed || missedHours === 0 || ack);
+    // rule-policy: technical multi-course 2026-12-23 owner (MC-1): one course runs at a time; the later one waits for the one before it; no configurable value.
+    && !checking && !problems.length && (!showsMissed || missedHours === 0 || ack)
+    && (!waits || (Boolean(waits.canOverride) && override.trim().length >= 5));
   // DEFERRAL-GUARDS (owner, 2026-12-04: "Deferred should not allow dates which are already deferred; the first break can't be changed"):
   // dates before the last break started or ended are greyed out (the database refuses them too: qualification_status_date_problems).
   // rule-policy: technical deferral-guards 2026-12-04 owner (DEFERRAL-GUARDS): no change dated inside an earlier break; no configurable value.
@@ -251,7 +258,8 @@ export function ChangeStatusDialog({ q, onClose, onDone, initial }: { q: Qualifi
     setBusy(true); setError("");
     try {
       const evidenceId = evidence ? await addQualificationDocument({ id: q.id, kind: "evidence", title: `Evidence: ${q.moves.find((m) => m.status === to)?.label ?? to}`, file: evidence, studentVisible: false }) : undefined;
-      const row = await setQualificationStatus({ id: q.id, status: to, reason: reason ? reason.label : undefined,
+      const row = waits ? await startQualificationLater({ id: q.id, reason: reason ? reason.label : undefined, override: override.trim(), note: note.trim(), effectiveOn })
+        : await setQualificationStatus({ id: q.id, status: to, reason: reason ? reason.label : undefined,
         note: note.trim(), effectiveOn, resumeDate: needsResume ? resumeDate : undefined, evidenceId });
       onDone(`Qualification is now ${row.label}.`);
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); setBusy(false); }
@@ -274,6 +282,13 @@ export function ChangeStatusDialog({ q, onClose, onDone, initial }: { q: Qualifi
           </SearchableSelect></div> : null}
         <div><label className={LABEL} htmlFor="q-effective">Effective date</label><DatePicker id="q-effective" type="date" className={INPUT} value={effectiveOn} min={breakFloor} max={["withdrawn", "cancelled", "completed"].includes(to) ? today() : undefined} onChange={(e) => setEffectiveOn(e.target.value)} /></div>
         {needsResume ? <div><label className={LABEL} htmlFor="q-resume">Resume date</label><DatePicker id="q-resume" type="date" min={nextDay(effectiveOn)} className={INPUT} value={resumeDate} onChange={(e) => setResumeDate(e.target.value)} data-testid="qualification-change-resume" /></div> : null}
+        {waits ? <div role="alert" className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950" data-testid="qualification-waits">
+          <p>{waits.message}</p>
+          {waits.canOverride ? <><label className={`${LABEL} mt-2`} htmlFor="q-override">Why does this course start after the cancelled one? (RTO Manager)</label>
+            {/* // rule-policy: technical multi-course 2026-12-23 owner (MC-1): one course runs at a time; the later one waits for the one before it; no configurable value. */}
+            <textarea id="q-override" rows={2} maxLength={300} className={INPUT} value={override} onChange={(e) => setOverride(e.target.value)} data-testid="qualification-override" /></>
+            : <p className="mt-1 text-xs">{waits.kind === "withdrawn" ? "Only an RTO Manager can start it, with a reason." : "It can start once the course before it is finished: study done and nothing owed."}</p>}
+        </div> : null}
         {problems.length ? <ul role="alert" className="list-disc rounded-md bg-red-50 py-2 pl-6 pr-3 text-xs text-red-800" data-testid="qualification-date-problems">{problems.map((x) => <li key={x}>{x}</li>)}</ul> : null}
         {showsMissed && !problems.length && missed ? <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950" data-testid="qualification-missed-hours">
           {missedHours > 0 ? <>

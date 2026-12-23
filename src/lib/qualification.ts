@@ -78,7 +78,8 @@ export interface QualificationDocument {
 
 export interface QualificationTask {
   id: string;
-  kind: "place_manually" | "prisms_report" | "refund_check" | "resume_check" | "induction_change" | "induction_placement" | "payment_plan";
+  // rule-policy: technical multi-course 2026-12-23 owner (MC-1): one course runs at a time; the later one waits for the one before it; no configurable value.
+  kind: "place_manually" | "prisms_report" | "refund_check" | "resume_check" | "induction_change" | "induction_placement" | "payment_plan" | "course_waiting";
   event: string | null;
   title: string;
   detail: string | null;
@@ -97,6 +98,8 @@ export interface QualificationDetail extends QualificationRow {
   note: string | null;
   studyReason: string | null;
   fundingSource: string | null;
+  /** MULTI-COURSE (MC-1): why a Tentative course can't start yet (null message = it may start); canOverride = this RTO Manager may start it with a reason. */
+  startCheck?: { message: string | null; kind?: "running" | "earlier" | "withdrawn"; owedCents?: number; studyDone?: boolean; canOverride?: boolean } | null;
   canChange: boolean;
   canUndo: boolean;
   moves: { status: QualificationStatus; label: string }[];
@@ -185,6 +188,11 @@ export const setQualificationStatus = (input: { id: string; status: string; reas
     p_enrolment: input.id, p_status: input.status, p_reason: input.reason || null, p_note: input.note || null,
     p_effective_on: input.effectiveOn || null, p_resume_date: input.resumeDate || null, p_evidence: input.evidenceId || null,
   });
+
+// MULTI-COURSE (MC-1): an RTO Manager starts a course after a cancelled one, with a reason (the status reason from the list stays).
+// rule-policy: technical multi-course 2026-12-23 owner (MC-1): after a cancelled course only an RTO Manager starts the next, with a reason; no configurable value.
+export const startQualificationLater = (input: { id: string; reason?: string; override: string; note?: string; effectiveOn?: string }) =>
+  rpc<QualificationRow>("qualification_start_later", { p_enrolment: input.id, p_reason: input.reason || null, p_override: input.override, p_note: input.note || null, p_effective_on: input.effectiveOn || null });
 
 // rule-policy: technical qualification-brief 2026-11-27 owner (QUALIFICATION-BRIEF): fixed Qualification decisions (reasons from the list, dates, links, documents, one-step CoE); no configurable value.
 export const undoQualification = (id: string, reason: string, note = "") => rpc<QualificationRow>("qualification_undo", { p_enrolment: id, p_reason: reason, p_note: note });
@@ -275,6 +283,7 @@ export const TASK_KIND_LABELS: Record<QualificationTask["kind"], string> = {
   induction_change: "Induction: details to correct",
   induction_placement: "Induction done: placement needs attention",
   payment_plan: "Set up the payment plan",
+  course_waiting: "Course waiting",
 };
 
 export const formatQualificationDate = (iso: string | null | undefined) =>

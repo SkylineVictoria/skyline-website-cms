@@ -4,7 +4,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- Policy-only test: native Storage's API sets this transaction-local context.
 -- RLS remains enabled; real byte/API deletion is covered by native-auth-storage.
 set local storage.allow_delete_query = 'true';
-select plan(358);
+select plan(362);
 -- UPLOAD-PATHS fixture: an Admin and a unit, for the unit-content bucket (files go only through unit-content-upload).
 insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values
  ('35000000-0000-0000-0000-000000000009', 'storage.admin@example.test', now(), '{}', 'authenticated', 'authenticated');
@@ -813,6 +813,10 @@ set local request.jwt.claim.sub = '35000000-0000-0000-0000-000000000009';
 select is(public.digital_id_turn(pg_temp.v('ids1id'), true, 'Resolved')->>'valid', 'true', 'DIGITAL-ID: an admin turns it back on');
 select is((select string_agg(h->>'action', ',' order by ord desc) from jsonb_array_elements(public.digital_id_admin_open('student', pg_temp.v('ids1'))->'history') with ordinality t(h, ord)),
   'issued,printed,reprinted,reported_lost,turned_off,turned_on', 'DIGITAL-ID: the history keeps every step in order');
+-- DIGITAL-ID-FIX: an admin adds a student's photo from the ID cards drawer.
+select throws_ok($$ select public.digital_id_student_photo_save(pg_temp.v('ids1')::uuid, jsonb_build_object('name', 'x.gif', 'content', encode('GIF89a'::bytea, 'base64')), 'upload') $$, '22023', null, 'DIGITAL-ID-FIX: a student photo must be a JPEG or PNG');
+select is(public.digital_id_student_photo_save(pg_temp.v('ids1')::uuid, jsonb_build_object('name', 'p.png', 'content', encode('\x89504e470d0a1a0a00'::bytea, 'base64')), 'upload')->>'photo', 'true', 'DIGITAL-ID-FIX: an admin adds a student''s ID photo');
+select ok(exists (select 1 from public.intake_enrolment_documents where enrolment_id = pg_temp.v('ide1')::uuid and kind = 'photo' and mime_type = 'image/png' and student_visible), 'DIGITAL-ID-FIX: the photo is kept on the student''s Qualification');
 select ok(jsonb_array_length(public.digital_id_admin_list('ZZ Cert', 'students')->'rows') >= 1, 'DIGITAL-ID: the admin list finds students');
 select ok((select bool_and((r->>'photo')::boolean = false) from jsonb_array_elements(public.digital_id_admin_list(null, 'photo_missing')->'rows') r), 'DIGITAL-ID: the photo-missing filter lists only people without a photo');
 select ok((select bool_and(r->>'label' = 'Trainer') from jsonb_array_elements(public.digital_id_admin_list(null, 'trainers')->'rows') r), 'DIGITAL-ID: the trainers filter lists only trainers');
@@ -820,6 +824,7 @@ reset role;
 set local role authenticated;
 set local request.jwt.claim.sub = '35000000-0000-0000-0000-0000000000d2';
 select throws_ok($$ select public.digital_id_admin_list(null, 'all') $$, '42501', null, 'DIGITAL-ID: only an admin sees the Cards list');
+select throws_ok($$ select public.digital_id_student_photo_save(pg_temp.v('ids1')::uuid, jsonb_build_object('name', 'p.png', 'content', encode('\x89504e470d0a1a0a00'::bytea, 'base64')), 'upload') $$, '42501', null, 'DIGITAL-ID-FIX: only an admin adds a student''s ID photo');
 reset role;
 select throws_ok($$ update public.digital_id_events set reason = 'x' $$, '42501', null, 'DIGITAL-ID: the ID history cannot be changed');
 select throws_ok($$ delete from public.digital_id_events $$, '42501', null, 'DIGITAL-ID: ...or deleted');

@@ -21,9 +21,11 @@ function toJpeg(source: HTMLVideoElement | HTMLImageElement, width: number, heig
   return new Promise((resolve, reject) => canvas.toBlob((blob) => (blob ? resolve(new File([blob], "student-id-photo.jpg", { type: "image/jpeg" })) : reject(new Error("The photo could not be taken. Try again."))), "image/jpeg", 0.9));
 }
 
-export default function PhotoCapture({ saved, disabled, onSave, onPending }: {
+export default function PhotoCapture({ saved, disabled, onSave, onPending, allowFile }: {
   /** The photo already on the student's profile (an image address), if any. */
   saved: string | null; disabled?: boolean;
+  /** DIGITAL-ID-FIX: offer "Choose a photo" from the start (a desk computer may have no camera). */
+  allowFile?: boolean;
   onSave: (file: File, source: PhotoSource) => Promise<void>;
   /** A photo was taken and is not saved yet. */
   onPending?: (pending: boolean) => void;
@@ -122,8 +124,8 @@ export default function PhotoCapture({ saved, disabled, onSave, onPending }: {
       </> : mode === "idle" ? <button type="button" className={saved ? PLAIN : MAIN} disabled={disabled} onClick={() => void open()} data-testid="induction-photo-open">
         <i className="ri-camera-line" aria-hidden="true" />{noCamera ? "Try again" : saved ? "Take a new photo" : "Open camera"}</button> : null}
       {/* // rule-policy: technical induction-interactive 2026-12-22 owner (INDUCTION-INTERACTIVE): layout, wording or size only; no configurable value. */}
-      {mode === "idle" && noCamera ? <label className={`${PLAIN} ${disabled ? "cursor-not-allowed opacity-50" : "cursor-pointer"}`}>
-        <i className="ri-image-add-line" aria-hidden="true" />Choose a photo instead
+      {mode === "idle" && (noCamera || allowFile) ? <label className={`${PLAIN} ${disabled ? "cursor-not-allowed opacity-50" : "cursor-pointer"}`}>
+        <i className="ri-image-add-line" aria-hidden="true" />{allowFile && !noCamera ? "Choose a photo file" : "Choose a photo instead"}
         <input type="file" accept="image/jpeg,image/png" capture="user" disabled={disabled} className="sr-only" data-testid="induction-photo-file"
           onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ""; void pick(file); }} />
       </label> : null}

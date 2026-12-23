@@ -71,6 +71,14 @@ export async function idStaffPhotoSave(profile: string, file: File): Promise<IdS
   if (error) throw fail(error, "The photo could not be saved.");
   return data as IdState;
 }
+/** DIGITAL-ID-FIX (owner 2026-12-23): an admin adds a student's ID photo from the ID cards drawer (kept like the induction photo). */
+export async function idStudentPhotoSave(student: string, file: File, source: "camera" | "upload"): Promise<IdState> {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let bin = ""; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  const { data, error } = await supabase.rpc("digital_id_student_photo_save", { p_student: student, p_photo: { name: file.name.slice(0, 200), content: btoa(bin) }, p_source: source });
+  if (error) throw fail(error, "The photo could not be saved.");
+  return data as IdState;
+}
 /** A photo to show: the student's induction image as it is, a staff photo through a 5-minute signed link (own or admin access). */
 export async function idPhotoUrl(source: PhotoSource | undefined): Promise<string | null> {
   if (!source) return null;

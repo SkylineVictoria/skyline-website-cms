@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import Drawer from "@/components/ui/Drawer";
 import LoadingState from "@/components/ui/LoadingState";
 import PdfDrawer from "@/components/certificates/PdfDrawer";
@@ -7,7 +7,7 @@ import PhotoCapture from "@/components/shared/induction/PhotoCapture";
 import { IdCardView } from "@/components/digitalId/DigitalIdScreen";
 import { useDataChanged } from "@/lib/liveData";
 import {
-  buildIdCardsPdf, once, idAdminList, idAdminOpen, idDate, idPhotoUrl, idReportLost, idStaffPhotoSave, idTurn, melbourneClock, melbourneStamp, preparePrint,
+  buildIdCardsPdf, once, idAdminList, idAdminOpen, idDate, idPhotoUrl, idReportLost, idStaffPhotoSave, idStudentPhotoSave, idTurn, melbourneClock, melbourneStamp, preparePrint,
   useInstitution, type IdKind, type IdState,
 } from "@/lib/digitalId";
 
@@ -144,10 +144,10 @@ function IdDrawer({ k, logo, onClose, onPrint, onChanged }: { k: string; logo: s
           {/* // rule-policy: technical digital-id 2026-12-23 owner (DIGITAL-ID): photo ID screens, codes and display; no configurable value. */}
           <p className={`rounded-lg p-3 text-sm font-semibold ${s.valid ? "bg-secondary-50 text-secondary-900" : "bg-primary-50 text-primary-900"}`} data-testid="id-admin-status">
             {/* // rule-policy: technical digital-id 2026-12-23 owner (DIGITAL-ID): photo ID screens, codes and display; no configurable value. */}
-            {idStatus(s) === "Photo missing" ? (s.kind === "staff" ? "Photo missing: take it below." : "Photo missing: it is taken at induction.") : idStatus(s)}{s.off && s.offReason ? `: ${s.offReason}` : ""}
+            {s.valid ? "On: ready to print" : idStatus(s)}{s.off && s.offReason ? `: ${s.offReason}` : ""}
           </p>
-          {/* // rule-policy: technical digital-id 2026-12-23 owner (DIGITAL-ID): photo ID screens, codes and display; no configurable value. */}
-          {s.missing.length && idStatus(s) !== "Photo missing" ? <ul className="list-disc pl-5 text-sm text-foreground-700">{s.missing.map((m) => <li key={m.key}>{m.key === "photo" ? (s.kind === "staff" ? "Photo missing: take it below." : "Photo missing: it is taken at induction.") : m.text}</li>)}</ul> : null}
+          {/* DIGITAL-ID-FIX (owner 2026-12-23: "drawer open and fix problem"): every problem stopping this ID, each with the button that fixes it here. */}
+          <FixList s={s} onPhoto={() => setMode("photo")} onTurnOn={() => setMode("on")} />
           <div className="max-w-[390px]"><IdCardView state={s} photo={photo} qr={null} logo={logo} clock={melbourneClock()} preview /></div>
           {error ? <p role="alert" className="text-sm text-red-700">{error}</p> : null}
           <div className="flex flex-wrap gap-2">
@@ -158,7 +158,7 @@ function IdDrawer({ k, logo, onClose, onPrint, onChanged }: { k: string; logo: s
               // rule-policy: technical digital-id 2026-12-23 owner (DIGITAL-ID): photo ID screens, codes and display; no configurable value.
               className="min-h-[44px] rounded-lg border border-background-300 px-4 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50">Print ID</button>
             {s.printed ? <button type="button" onClick={() => setMode("lost")} className="min-h-[44px] rounded-lg border border-background-300 px-4 text-sm font-semibold">Printed ID lost</button> : null}
-            {s.kind === "staff" ? <button type="button" onClick={() => setMode("photo")} className="min-h-[44px] rounded-lg border border-background-300 px-4 text-sm font-semibold">{s.photo ? "Change photo" : "Take photo"}</button> : null}
+            <button type="button" onClick={() => setMode("photo")} className="min-h-[44px] rounded-lg border border-background-300 px-4 text-sm font-semibold" data-testid="id-photo-open">{s.photo ? "Change photo" : "Add photo"}</button>
           </div>
           {mode === "off" || mode === "on" ? (
             <div className="space-y-2 rounded-lg border border-background-200 p-3">
@@ -175,7 +175,10 @@ function IdDrawer({ k, logo, onClose, onPrint, onChanged }: { k: string; logo: s
               <button type="button" disabled={busy} onClick={() => void act(() => idReportLost(s.id!))} className="min-h-[44px] rounded-lg bg-foreground-900 px-4 font-semibold text-white disabled:opacity-50">Cancel the printed ID</button>
             </div>
           ) : null}
-          {mode === "photo" ? <div className="rounded-lg border border-background-200 p-3"><PhotoCapture saved={photo} onSave={(file) => act(() => idStaffPhotoSave(s.holder, file))} /></div> : null}
+          {mode === "photo" ? <div ref={(el) => el?.scrollIntoView({ behavior: "smooth", block: "center" })} className="rounded-lg border border-primary-300 p-3" data-testid="id-photo-box">
+            <p className="mb-2 text-sm text-foreground-700">Take the photo with the camera, or choose a JPEG or PNG file (up to 10 MB). A plain background, face to the camera.</p>
+            <PhotoCapture allowFile saved={photo} onSave={(file, source) => act(() => s.kind === "staff" ? idStaffPhotoSave(s.holder, file) : idStudentPhotoSave(s.holder, file, source === "camera" ? "camera" : "upload"))} />
+          </div> : null}
           <div>
             <h3 className="mb-2 text-sm font-semibold text-foreground-900">History</h3>
             <ol className="space-y-2 text-sm" data-testid="id-history">
@@ -187,5 +190,28 @@ function IdDrawer({ k, logo, onClose, onPrint, onChanged }: { k: string; logo: s
         </div>
       )}
     </Drawer>
+  );
+}
+
+/** DIGITAL-ID-FIX: what stops this ID, in plain words, and where each is fixed (the photo here; a record in its own drawer over this screen). */
+function FixList({ s, onPhoto, onTurnOn }: { s: IdState; onPhoto: () => void; onTurnOn: () => void }) {
+  const record = s.kind === "staff" ? `/admin/staff/employees/${s.holder}` : `/admin/students/${s.holder}`;
+  const items: { key: string; text: string; action: React.ReactNode }[] = [];
+  const btn = "inline-flex min-h-[40px] shrink-0 items-center rounded-lg bg-primary-600 px-3 text-sm font-semibold text-white";
+  if (s.off) items.push({ key: "off", text: `Turned off${s.offReason ? `: ${s.offReason}` : ""}.`, action: <button type="button" className={btn} onClick={onTurnOn}>Turn back on</button> });
+  if (!s.photo) items.push({ key: "photo", text: "No photo yet.", action: <button type="button" className={btn} onClick={onPhoto} data-testid="id-fix-photo">Add photo</button> });
+  // rule-policy: technical digital-id-fix 2026-12-23 owner (DIGITAL-ID-FIX): the record that fixes a stopped ID opens in its drawer; no configurable value.
+  if (s.stopped) items.push({ key: "stopped", text: s.kind === "staff" ? "The staff profile is not active. Make it active in HR (Status), then come back here."
+      : `${s.stopped.split(". ")[0].replace(/\.$/, "").replace(/^You have /, "The student has ").replace(/^Your /, "The student's ")}. Fix it on the student record (start or extend the Qualification).`,
+    action: <Link to={record} className={btn} data-testid="id-fix-record">{s.kind === "staff" ? "Open staff record" : "Open student record"}</Link> });
+  if (!items.length) return null;
+  return (
+    <div className="rounded-lg border border-primary-200 bg-primary-50/40 p-3" data-testid="id-fix-list">
+      <h3 className="mb-2 text-sm font-semibold text-foreground-900">To fix ({items.length})</h3>
+      <ol className="space-y-2">
+        {items.map((it, i) => <li key={it.key} className="flex flex-wrap items-center justify-between gap-2 text-sm text-foreground-800"><span>{i + 1}. {it.text}</span>{it.action}</li>)}
+      </ol>
+      <p className="mt-2 text-xs text-foreground-600">When everything is fixed, the ID turns on by itself and Print ID unlocks.</p>
+    </div>
   );
 }

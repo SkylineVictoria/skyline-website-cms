@@ -12,6 +12,8 @@ import { hadSession, loginUrl } from "@/lib/loginRouting";
 import { useUiPrefs, type Density } from "@/pages/admin/lib/uiPrefs";
 import { VIEW_LABELS, type ViewKind } from "@/lib/viewAs";
 import ViewAsPicker from "@/components/base/ViewAsPicker";
+import Drawer from "@/components/ui/Drawer";
+import DigitalIdScreen from "@/components/digitalId/DigitalIdScreen";
 import ManageRulesLink from "@/pages/admin/businessRules/ManageRulesLink";
 import CommPopup from "@/pages/admin/components/CommPopup";
 import MasterTimetableDue from "@/pages/admin/components/MasterTimetableDue";
@@ -41,6 +43,8 @@ export default function AdminLayout() {
   const [switching, setSwitching] = useState<ViewKind | "">("");
   const [switchError, setSwitchError] = useState("");
   const [picking, setPicking] = useState<ViewKind | null>(null);
+  // DIGITAL-ID-FIX (owner 2026-12-23: "Where is my digital card"): the signed-in staff member's own ID, in a drawer over the current screen.
+  const [myId, setMyId] = useState(false);
   const [dismissed, setDismissed] = useState<string | null>(null);
   const [online, setOnline] = useState(() => (typeof navigator === "undefined" ? true : navigator.onLine));
   const [prefs, setPrefs] = useUiPrefs(user?.id);
@@ -188,6 +192,10 @@ export default function AdminLayout() {
                       ))}
                     </div>
                   </div>
+                  <button type="button" data-testid="my-id-open" onClick={() => { setUserMenu(false); setMyId(true); }}
+                    className="flex w-full items-center gap-2 border-b border-background-200 px-3 py-2 text-label text-foreground-700 hover:bg-background-100">
+                    <i className="ri-id-card-line text-base" aria-hidden="true" />My ID card
+                  </button>
                   {user.role === "Admin" ? (
                     <div className="border-b border-background-200 px-3 py-2.5" data-testid="switch-view">
                       <p className="mb-1.5 text-xs font-medium text-foreground-600">Sign in as</p>
@@ -251,6 +259,7 @@ export default function AdminLayout() {
       <RecordDrawer area="admin" />
       {adminAssistant ? <AdminAssistant /> : null}
       {picking ? <ViewAsPicker kind={picking} onClose={() => setPicking(null)} /> : null}
+      {myId ? <Drawer title="My ID card" onClose={() => setMyId(false)} width="narrow" testId="my-id-drawer"><div className="py-3"><DigitalIdScreen kind="staff" /></div></Drawer> : null}
     </div>
     </DraftProvider>
     </StaffMfaGate>

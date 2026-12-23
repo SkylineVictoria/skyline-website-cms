@@ -2,6 +2,9 @@
 //   form: file, completionId, templateId?, reason?  -> an Admin / RTO Manager stores an official copy: signed with SLIT's key, put in the
 //                                                      private bucket "certificates" and recorded (certificate_signed_copy_record)
 //   { action: "badge", completionId }               -> the digital badge of a document, for its student or staff
+//   { action: "completion_letter", completionId, fill?, reason? } -> COMPLETION-LETTER (owner 2026-12-23): an Admin / RTO Manager makes the
+//                                                      completion letter of a valid Certificate, signed with SLIT's document key and stored
+//                                                      on the Qualification (completion_letter_store)
 // Private keys and file contents are never logged or returned.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
@@ -9,6 +12,7 @@ import { backendConfiguration } from "../_shared/config.ts";
 import { badgeBase, signingKey } from "../_shared/certificate-keys.ts";
 import { badgeAddress, badgeCredential, signCredential, type BadgeFacts, type BadgeIssuer } from "../_shared/open-badge.ts";
 import { importPrivateKey, sha256, signBytes, signPdf, toHex } from "../_shared/pdf-signature.ts";
+import { buildStudentLetterPdf, studentLetterImages, type StudentLetterSource } from "../_shared/student-letter.ts";
 
 const url = Deno.env.get("SUPABASE_URL") ?? "", serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "", anonKey = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
 const headers = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-tenant-domain", "Cache-Control": "no-store" };
@@ -16,7 +20,30 @@ const headers = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Head
 const reply = (body: unknown, status = 200) => Response.json(body, { status, headers });
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 /** Refusals written for people (check, not allowed, not found) are shown as they are. */
-const refusal = (e: { code?: string; message: string }) => ["23514", "42501", "P0002"].includes(e.code ?? "") ? reply({ error: e.message }, e.code === "42501" ? 403 : 400) : null;
+const refusal = (e: { code?: string; message: string }) => ["23514", "42501", "P0002", "22023"].includes(e.code ?? "") ? reply({ error: e.message }, e.code === "42501" ? 403 : 400) : null;
+const ASSET_PATH = /\/template-assets\/([^?#]+)/;
+const toBase64 = (bytes: Uint8Array) => { let s = ""; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(s); };
+
+/** The letterhead's pictures: template-assets from storage, other https pictures fetched (one that cannot be read is left out). */
+// deno-lint-ignore no-explicit-any
+async function letterImages(admin: any, urls: string[]): Promise<Record<string, Uint8Array>> {
+  const images: Record<string, Uint8Array> = {};
+  await Promise.all(urls.map(async (url) => {
+    try {
+      const path = ASSET_PATH.exec(url)?.[1];
+      if (path) {
+        const { data } = await admin.storage.from("template-assets").download(decodeURIComponent(path));
+        if (data) images[url] = new Uint8Array(await data.arrayBuffer());
+      } else if (/^https:\/\//.test(url)) {
+        const response = await fetch(url, { signal: AbortSignal.timeout(8000) });
+        const bytes = response.ok ? new Uint8Array(await response.arrayBuffer()) : null;
+        // rule-policy: technical completion-letter 2026-12-23 owner (COMPLETION-LETTER): a letterhead picture of at most 2 MB; no configurable value.
+        if (bytes?.length && bytes.length <= 2 * 1024 * 1024) images[url] = bytes;
+      }
+    } catch { /* left out */ }
+  }));
+  return images;
+}
 
 Deno.serve(async (request) => {
   if (request.method === "OPTIONS") return new Response("ok", { headers });
@@ -32,10 +59,30 @@ Deno.serve(async (request) => {
 
     if (!(request.headers.get("content-type") ?? "").startsWith("multipart/form-data")) {
       const body = await request.json().catch(() => ({})) as Record<string, unknown>, id = String(body.completionId ?? "");
+      if (body.action === "completion_letter" && UUID.test(id)) {
+        // The caller's own sign-in reads the source: completion_letter_data refuses anyone but an Admin / RTO Manager, and any document
+        // that is not an issued, valid Certificate.
+        const fill = body.fill && typeof body.fill === "object" ? body.fill : {};
+        const { data, error } = await caller.rpc("completion_letter_data", { p_completion: id, p_fill: fill });
+        if (error) { const r = refusal(error); if (r) return r; throw new Error(`letter data: ${error.code}`); }
+        const source = data as StudentLetterSource & { missing: string[] };
+        // rule-policy: technical completion-letter 2026-12-23 owner (COMPLETION-LETTER): a missing value is named; staff may type it for this letter only; no configurable value.
+        if (source.missing?.length) return reply({ error: `Add the missing details first: ${source.missing.join(", ")}.`, missing: source.missing }, 400);
+        const made = await buildStudentLetterPdf(source, await letterImages(admin, studentLetterImages(source)));
+        if (made.missing.length || made.unsupported) return reply({ error: made.missing.length ? `Add the missing details first: ${made.missing.join(", ")}.` : "Some characters cannot be printed.", missing: made.missing }, 400);
+        const key = await signingKey(admin, "document");
+        const signed = await signPdf(made.bytes, key, { name: "Skyline Institute of Technology", reason: "Completion letter issued by Skyline Institute of Technology" });
+        const stored = await admin.rpc("completion_letter_store", { p_actor: user.id, p_completion: id, p_content: toBase64(signed), p_sha256: toHex(await sha256(signed)), p_key: key.id,
+          p_reason: typeof body.reason === "string" ? body.reason.slice(0, 300) : null });
+        if (stored.error) { const r = refusal(stored.error); if (r) return r; throw new Error(`letter store: ${stored.error.code}`); }
+        return reply(stored.data);
+      }
       if (body.action !== "badge" || !UUID.test(id)) return reply({ error: "Request not understood." }, 400);
       const { data, error } = await caller.rpc("certificate_badge_data", { p_completion: id });
       if (error) { const r = refusal(error); if (r) return r; throw new Error(`badge data: ${error.code}`); }
-      const facts = data as BadgeFacts & { issuer: string; rto: string | null };
+      const facts = data as BadgeFacts & { issuer: string; rto: string | null; isTest?: boolean };
+      // rule-policy: technical cert-test-data 2026-12-23 owner (CERT-TEST-DATA): a test document's badge says "TEST: not a real certificate"; no configurable value.
+      if (facts.isTest) facts.courseName = `TEST: not a real certificate. ${facts.courseName}`;
       // rule-policy: technical cert-signed-pdf 2026-12-22 owner (CERT-SIGNED-PDF): file format, request check or display; no configurable value.
       if (!Number.isInteger(facts.statusIndex)) throw new Error("the document has no place in the status list");
       const trust = await admin.rpc("certificate_trust_public");

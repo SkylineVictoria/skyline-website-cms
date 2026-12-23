@@ -15,12 +15,14 @@ export interface CertificateShare {
   recipientName: string | null; recipientEmail: string | null; emailState: string | null; emailReason: string | null; openCount: number; lastOpenedAt: string | null;
   link: string | null; documents: ShareDocument[]; studentId?: string; studentName?: string | null;
 }
-export type MyCertificate = Completion & { hasOfficialCopy: boolean };
+export type MyCertificate = Completion & { hasOfficialCopy: boolean; letters?: { id: string; createdAt: string }[] };
 export interface MyCertificates { maxDays: number; certificates: MyCertificate[]; shares: CertificateShare[] }
-export interface SharedDocument { kind: "certificate" | "statement"; certificateNo: string; holder: string; courseCode: string; courseName: string; issuedAt: string; verifyCode: string; revoked: boolean; available: boolean }
+export interface SharedDocument { kind: "certificate" | "statement"; certificateNo: string; holder: string; courseCode: string; courseName: string; issuedAt: string; verifyCode: string; revoked: boolean; available: boolean; isTest?: boolean }
 export interface VerifyResult {
   status: "valid" | "revoked"; kind: "certificate" | "statement"; certificateNo: string; verifyCode?: string; holder?: string;
   courseCode?: string; courseName?: string; issuedAt?: string; unitCount?: number; revokedAt: string | null; issuer: string; rto: string | null; latestCopy?: boolean;
+  /** CERT-TAMPER-LOCK / CERT-TEST-DATA: the unit codes on the document, and whether it is a test one. */
+  unitCodes?: string[]; isTest?: boolean;
   /** PUBLIC-FUNCTION-HARDENING: found by number: only valid or revoked, the number and the issuer. */
   limited?: boolean;
 }

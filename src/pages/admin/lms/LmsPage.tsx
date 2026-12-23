@@ -8,7 +8,6 @@ import { supabase } from "@/pages/admin/lib/supabase";
 import { LMS_MENU, LMS_WORKSPACES, type LmsArea } from "./lmsConfig";
 import LmsAttendancePage from "./LmsAttendancePage";
 import LmsCompletionPage from "./LmsCompletionPage";
-import { CertificateSharesPage, CheckCertificatePage, IssuedCertificatesPage } from "./CertificateScreens";
 import LmsResultsPage from "./LmsResultsPage";
 import AvetmissUnitsReportPage from "./AvetmissUnitsReportPage";
 import AvetmissReportsPage from "./AvetmissReportsPage";
@@ -162,10 +161,11 @@ function LmsAreaPage({ area }: { area: Area | undefined }) {
   if (area === "room-grid") return <Navigate to="/admin/lms/timetable" replace />;
   if (area === "attendance") return <LmsAttendancePage />;
   if (area === "completion") return <LmsCompletionPage />;
-  // rule-policy: technical cert-share 2026-12-22 owner (CERT-SHARE): the certificate screens; fixed, no configurable value.
-  if (area === "certificates-issued") return <IssuedCertificatesPage />;
-  if (area === "certificate-shares") return <CertificateSharesPage />;
-  if (area === "certificate-check") return <CheckCertificatePage />;
+  // CERT-ONE-SCREEN (owner 2026-12-23): the old certificate addresses land on their tab or drawer of the one Certificates screen.
+  // rule-policy: technical cert-one-screen 2026-12-23 owner (CERT-ONE-SCREEN): old addresses redirect; fixed, no configurable value.
+  if (area === "certificates-issued") return <Navigate replace to="/admin/lms/completion?tab=issued" />;
+  if (area === "certificate-shares") return <Navigate replace to="/admin/lms/completion?tab=links" />;
+  if (area === "certificate-check") return <Navigate replace to="/admin/lms/completion?show=check" />;
   if (area === "results") return <LmsResultsPage />;
   if (area === "avetmiss-units") return <AvetmissUnitsReportPage />;
   if (area === "avetmiss-reports") return <AvetmissReportsPage />;

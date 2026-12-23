@@ -4,7 +4,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- Policy-only test: native Storage's API sets this transaction-local context.
 -- RLS remains enabled; real byte/API deletion is covered by native-auth-storage.
 set local storage.allow_delete_query = 'true';
-select plan(148);
+select plan(219);
 -- UPLOAD-PATHS fixture: an Admin and a unit, for the unit-content bucket (files go only through unit-content-upload).
 insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values
  ('35000000-0000-0000-0000-000000000009', 'storage.admin@example.test', now(), '{}', 'authenticated', 'authenticated');
@@ -466,5 +466,168 @@ select is(pg_temp.issue('statement', array['ZZU1']), 'ZZU1', 'STATEMENT-UNITS a 
 reset role;
 select throws_ok($$ insert into public.course_completions(enrolment_id, student_id, course_id, kind, certificate_no, student_name) select '75000000-0000-0000-0000-0000000000c1', '55000000-0000-0000-0000-0000000000c1', 'course-p2-storage', 'certificate', 'ZZ-DUP-' || k, 'Zz' from generate_series(1, 2) k $$, '23505', null, 'STATEMENT-UNITS two current certificates are refused');
 select ok(not has_function_privilege('anon', 'public.course_completion_issue(uuid, text, text[])', 'execute') and to_regprocedure('public.course_completion_issue(uuid, text)') is null, 'STATEMENT-UNITS closed to signed-out callers; one version only');
+-- CERT-ISSUED-EMAIL / COMPLETION-LETTER / CERT-TAMPER-LOCK / CERT-TEST-DATA / CERT-ONE-SCREEN (owner 2026-12-23)
+reset role;
+create temp table zz_kv(k text primary key, v text) on commit drop;
+grant all on zz_kv to authenticated, anon;
+create function pg_temp.put(p_k text, p_v text) returns void language sql as $f$ insert into zz_kv values (p_k, p_v) on conflict (k) do update set v = excluded.v $f$;
+create function pg_temp.v_text(p_k text) returns text language sql stable as $f$ select v from zz_kv where k = p_k $f$;
+create function pg_temp.v(p_k text) returns uuid language sql stable as $f$ select v::uuid from zz_kv where k = p_k $f$;
+select set_config('zz.units', '[{"code":"ZZU1","name":"One","outcome":"C","date":"2026-11-01"},{"code":"ZZU2","name":"Two","outcome":"C","date":"2026-11-15"},{"code":"ZZU3","name":"Three","outcome":"C","date":"2026-11-20"}]', true);
+select pg_temp.put('ck', (public.certificate_signing_key_add('document', 'ZZ CERT', '{"kty":"RSA"}', 'ZZ PRIVATE')->>'id'));
+create function pg_temp.copy(p_id uuid, p_letter text, p_reason text default null) returns jsonb language plpgsql as $f$
+begin
+  set local session_replication_role = replica;
+  insert into storage.objects(bucket_id, name) values ('certificates', p_id::text || '/' || repeat(p_letter, 64) || '.pdf') on conflict do nothing;
+  set local session_replication_role = origin;
+  return public.certificate_signed_copy_record('35000000-0000-0000-0000-000000000009', p_id, repeat(p_letter, 64), 100, pg_temp.v('ck'), null, p_reason);
+end $f$;
+create function pg_temp.mails(p_like text default '%') returns int language sql as $f$
+  select count(*)::int from public.notification_deliveries where event = 'certificate_issued' and subject like p_like $f$;
+-- one-screen ready list
+set local role authenticated;
+set local request.jwt.claim.sub = '35000000-0000-0000-0000-0000000000c1';
+select throws_ok($$ select public.certificate_ready_list() $$, '42501', null, 'CERT-ONE-SCREEN: a student cannot read the ready list');
+set local request.jwt.claim.sub = '35000000-0000-0000-0000-000000000001';
+select throws_ok($$ select public.certificate_ready_list() $$, '42501', null, 'CERT-ONE-SCREEN: an agent cannot read the ready list');
+set local request.jwt.claim.sub = '35000000-0000-0000-0000-000000000009';
+select is((select jsonb_agg(r->'enrolmentId') from jsonb_array_elements(public.certificate_ready_list()->'rows') r where r->>'courseId' = 'course-p2-storage'),
+  (select jsonb_agg(r->'enrolmentId') from jsonb_array_elements(public.course_completion_list_course('course-p2-storage')) r
+    where r->>'enrolmentStatus' <> 'withdrawn' and not exists (select 1 from jsonb_array_elements(r->'completions') x where x->>'kind' = 'certificate')),
+  'CERT-ONE-SCREEN: the ready list holds the same students as the per-course screen');
+select ok(public.certificate_ready_list() ?& array['dues', 'usiMissing', 'duesKnown'], 'CERT-ONE-SCREEN: dues and USI come with the list');
+-- the email: one per document, from the first official copy
+reset role;
+insert into public.course_completions(enrolment_id, student_id, intake_id, course_id, kind, certificate_no, student_name, course_code, course_name, units, issued_by_name)
+values ('75000000-0000-0000-0000-0000000000c1', '55000000-0000-0000-0000-0000000000c1', '76000000-0000-0000-0000-0000000000c1', 'course-p2-storage', 'certificate',
+  public.course_completion_number('certificate'), 'Zz Cert One', 'P2S101', 'Storage Course', current_setting('zz.units')::jsonb, 'Storage Admin');
+select pg_temp.put('cert1', (select id::text from public.course_completions where enrolment_id = '75000000-0000-0000-0000-0000000000c1' and kind = 'certificate' and revoked_at is null));
+select is(pg_temp.mails(), 0, 'CERT-ISSUED-EMAIL: issuing alone sends nothing');
+select throws_ok($$ select public.certificate_signed_copy_record('35000000-0000-0000-0000-000000000009', pg_temp.v('cert1'), repeat('e', 64), 100, pg_temp.v('ck')) $$, 'P0002', null, 'CERT-ISSUED-EMAIL: storing fails (not uploaded)');
+select is(pg_temp.mails(), 0, 'CERT-ISSUED-EMAIL: ...and no email is queued');
+select lives_ok($$ select pg_temp.copy(pg_temp.v('cert1'), 'e') $$, 'CERT-ISSUED-EMAIL: storing then works');
+select is(pg_temp.mails('Your Certificate is ready'), 1, 'CERT-ISSUED-EMAIL: the first official copy queues exactly one email');
+select lives_ok($$ select pg_temp.copy(pg_temp.v('cert1'), 'e') $$, 'CERT-ISSUED-EMAIL: the same copy again');
+select lives_ok($$ select pg_temp.copy(pg_temp.v('cert1'), 'f', 'new signatory') $$, 'CERT-ISSUED-EMAIL: a later copy');
+select is(pg_temp.mails(), 1, 'CERT-ISSUED-EMAIL: ...queue no more emails');
+select ok((select recipient_email = 'storage.cert1@example.test' and body like '%/agency/certificates%' and body not like '%ABCDEFGH23%' and body !~* 'birth|usi|pin|competent'
+  from public.notification_deliveries where event = 'certificate_issued' order by created_at desc limit 1), 'CERT-ISSUED-EMAIL: to the student, with the My certificates link and no USI, birth date, results or PIN');
+select is((select count(*)::int from public.course_completions c where c.enrolment_id = '75000000-0000-0000-0000-0000000000c1' and c.kind = 'statement' and c.revoked_at is null), 3, 'CERT-ISSUED-EMAIL: three current statements');
+select lives_ok($$ select pg_temp.copy(c.id, l) from (select c.id, chr(48 + row_number() over (order by c.issued_at)::int) l from public.course_completions c
+  where c.enrolment_id = '75000000-0000-0000-0000-0000000000c1' and c.kind = 'statement' and c.revoked_at is null) c $$, 'CERT-ISSUED-EMAIL: three statements stored at once');
+select is(pg_temp.mails('Your Statement of Attainment is ready'), 3, 'CERT-ISSUED-EMAIL: three emails, each named Statement of Attainment');
+select is(public.certificate_issued_email_queue('65000000-0000-0000-0000-0000000000c1', null, false), 'revoked', 'CERT-ISSUED-EMAIL: a revoked document sends nothing');
+set local session_replication_role = replica;
+update public.enrollment_students set email = null where id = '55000000-0000-0000-0000-0000000000c2';
+set local session_replication_role = origin;
+select is(public.certificate_issued_email_queue('65000000-0000-0000-0000-0000000000c2', null, false), 'no_email', 'CERT-ISSUED-EMAIL: no email address: nothing is sent');
+select is(public.certificate_email_state('65000000-0000-0000-0000-0000000000c2')->>'state', 'no_email', 'CERT-ISSUED-EMAIL: ...and staff are told');
+select ok(public.certificate_email_state(pg_temp.v('cert1'))->>'state' in ('queued', 'held'), 'CERT-ISSUED-EMAIL: staff see the true state');
+-- Send again
+set local role authenticated;
+set local request.jwt.claim.sub = '35000000-0000-0000-0000-0000000000c1';
+select throws_ok($$ select public.certificate_issued_email_resend(pg_temp.v('cert1')) $$, '42501', null, 'CERT-ISSUED-EMAIL: a student cannot send it again');
+set local request.jwt.claim.sub = '35000000-0000-0000-0000-000000000001';
+select throws_ok($$ select public.certificate_issued_email_resend(pg_temp.v('cert1')) $$, '42501', null, 'CERT-ISSUED-EMAIL: nor an agent');
+set local request.jwt.claim.sub = '35000000-0000-0000-0000-000000000009';
+select throws_ok($$ select public.certificate_issued_email_resend(pg_temp.v('cert1')) $$, '23514', null, 'CERT-ISSUED-EMAIL: Send again waits 2 minutes');
+reset role;
+set local session_replication_role = replica;
+update public.certificate_issued_emails set last_sent_at = now() - interval '3 minutes' where completion_id = pg_temp.v('cert1');
+set local session_replication_role = origin;
+set local role authenticated;
+select is(public.certificate_issued_email_resend(pg_temp.v('cert1'))->>'sends', '2', 'CERT-ISSUED-EMAIL: an Admin / RTO Manager sends it again');
+reset role;
+select is(pg_temp.mails('Your Certificate is ready'), 2, 'CERT-ISSUED-EMAIL: ...one more email');
+select ok(exists (select 1 from public.certificate_events where completion_id = pg_temp.v('cert1') and event = 'email_resent' and actor = '35000000-0000-0000-0000-000000000009'), 'CERT-ISSUED-EMAIL: ...logged with who');
+-- completion letter
+update public.cms_certificate_templates set signer_name = 'Zz Signer', signer_title = 'CEO' where is_default;
+select pg_temp.put('stmt', (select id::text from public.course_completions where enrolment_id = '75000000-0000-0000-0000-0000000000c1' and kind = 'statement' and revoked_at is null limit 1));
+set local role authenticated;
+set local request.jwt.claim.sub = '35000000-0000-0000-0000-000000000009';
+select throws_ok($$ select public.completion_letter_data(pg_temp.v('stmt')) $$, '23514', null, 'COMPLETION-LETTER: a Statement alone is not enough');
+select throws_ok($$ select public.completion_letter_data('65000000-0000-0000-0000-0000000000c1') $$, '23514', null, 'COMPLETION-LETTER: a revoked certificate is refused');
+select is((select jsonb_agg(m order by m) from jsonb_array_elements_text(public.completion_letter_data(pg_temp.v('cert1'))->'missing') m), '["completion.course_start_date", "completion.student_id"]'::jsonb, 'COMPLETION-LETTER: missing values are named');
+select is(public.completion_letter_data(pg_temp.v('cert1'), '{"completion.student_id":"ZZ001"}')->'values'->'completion.student_id'->>'value', 'ZZ001', 'COMPLETION-LETTER: staff type a missing value for this letter');
+select ok((select d->'values'->'completion.completion_date'->>'value' = '20/11/2026' and d->'values'->'completion.certificate_number'->>'value' like 'SLIT-%' and (d->'values')::text !~* 'usi|ABCDEFGH23'
+  from (select public.completion_letter_data(pg_temp.v('cert1')) d) x), 'COMPLETION-LETTER: the values come from the certificate, with no USI');
+select ok((public.completion_letter_data(pg_temp.v('cert1'))->'template'->>'bodyHtml') like '%It is not an AQF certificate or a Statement of Attainment.%', 'COMPLETION-LETTER: the owner''s wording');
+set local request.jwt.claim.sub = '35000000-0000-0000-0000-0000000000c1';
+select throws_ok($$ select public.completion_letter_data(pg_temp.v('cert1')) $$, '42501', null, 'COMPLETION-LETTER: a student cannot make one');
+reset role;
+select ok(not has_function_privilege('authenticated', 'public.completion_letter_store(uuid, uuid, text, text, uuid, text)', 'execute'), 'COMPLETION-LETTER: only the server stores the signed letter');
+select pg_temp.put('pdf', encode(convert_to('%PDF-1.7 ' || repeat('x', 200), 'UTF8'), 'base64'));
+select pg_temp.put('letter', (public.completion_letter_store('35000000-0000-0000-0000-000000000009', pg_temp.v('cert1'), pg_temp.v_text('pdf'), encode(sha256(decode(pg_temp.v_text('pdf'), 'base64')), 'hex'), pg_temp.v('ck'))->>'documentId'));
+select throws_ok($$ select public.completion_letter_store('35000000-0000-0000-0000-000000000009', pg_temp.v('cert1'), pg_temp.v_text('pdf'), encode(sha256(decode(pg_temp.v_text('pdf'), 'base64')), 'hex'), pg_temp.v('ck')) $$, '23514', null, 'COMPLETION-LETTER: another letter needs a reason');
+select throws_ok($$ select public.completion_letter_store('35000000-0000-0000-0000-000000000009', pg_temp.v('cert1'), pg_temp.v_text('pdf'), encode(sha256(decode(pg_temp.v_text('pdf'), 'base64')), 'hex'), gen_random_uuid(), 'again') $$, '23514', null, 'COMPLETION-LETTER: an unsigned letter is refused');
+select throws_ok(format($$ insert into public.intake_enrolment_documents(enrolment_id, kind, title, source_table, source_id) values ('75000000-0000-0000-0000-0000000000c1', 'completion_letter', 'x', 'course_completions', %L) $$, pg_temp.v('stmt')), '23514', null, 'COMPLETION-LETTER: the database refuses a letter for a Statement');
+set local role authenticated;
+set local request.jwt.claim.sub = '35000000-0000-0000-0000-0000000000c1';
+select is(public.completion_letter_get(pg_temp.v('letter'))->>'mimeType', 'application/pdf', 'COMPLETION-LETTER: the student opens their letter');
+select is(jsonb_array_length((select x from jsonb_array_elements(public.certificate_share_mine()->'certificates') x where x->>'id' = pg_temp.v_text('cert1'))->'letters'), 1, 'COMPLETION-LETTER: ...listed under the certificate in My certificates');
+select throws_ok($$ select public.qualification_document_get(pg_temp.v('letter')) $$, 'P0002', null, 'COMPLETION-LETTER: not through the general document list');
+set local request.jwt.claim.sub = '35000000-0000-0000-0000-0000000000c2';
+select throws_ok($$ select public.completion_letter_get(pg_temp.v('letter')) $$, 'P0002', null, 'COMPLETION-LETTER: another student is refused');
+set local request.jwt.claim.sub = '35000000-0000-0000-0000-000000000001';
+select throws_ok($$ select public.completion_letter_get(pg_temp.v('letter')) $$, 'P0002', null, 'COMPLETION-LETTER: an agency user is refused');
+set local request.jwt.claim.sub = '35000000-0000-0000-0000-000000000009';
+select lives_ok($$ select public.course_completion_revoke(pg_temp.v('cert1'), 'ZZ test revoke') $$, 'COMPLETION-LETTER: the certificate is revoked');
+select is(public.completion_letter_get(pg_temp.v('letter'))->>'certificateRevoked', 'true', 'COMPLETION-LETTER: staff still open it, marked revoked');
+set local request.jwt.claim.sub = '35000000-0000-0000-0000-0000000000c1';
+select throws_ok($$ select public.completion_letter_get(pg_temp.v('letter')) $$, 'P0002', null, 'COMPLETION-LETTER: after a revoke the student cannot open it');
+reset role;
+set local role anon;
+select throws_ok($$ select public.completion_letter_get(gen_random_uuid()) $$, '42501', null, 'COMPLETION-LETTER: a signed-out caller is refused');
+reset role;
+select is(public.certificate_issued_email_queue(pg_temp.v('cert1'), null, true), 'revoked', 'CERT-ISSUED-EMAIL: a revoked document is never emailed again');
+-- tamper lock
+select throws_ok($$ update public.course_completions set student_name = 'Changed' where id = pg_temp.v('cert1') $$, '42501', null, 'CERT-TAMPER-LOCK: an issued certificate cannot be changed');
+select throws_ok($$ update public.course_completions set revoke_reason = 'other' where id = pg_temp.v('cert1') $$, '42501', null, 'CERT-TAMPER-LOCK: a revoke cannot be edited');
+select throws_ok($$ update public.course_completions set revoked_at = null, revoked_by = null, revoke_reason = null where id = pg_temp.v('cert1') $$, '42501', null, 'CERT-TAMPER-LOCK: nor undone');
+select throws_ok($$ delete from public.course_completions where id = pg_temp.v('cert1') $$, '42501', null, 'CERT-TAMPER-LOCK: a certificate cannot be deleted');
+select throws_ok($$ truncate public.course_completions cascade $$, '42501', null, 'CERT-TAMPER-LOCK: nobody empties the certificates');
+select throws_ok($$ truncate public.course_completion_files $$, '42501', null, 'CERT-TAMPER-LOCK: nor the official copies');
+select throws_ok($$ update public.certificate_events set actor_name = 'x' $$, '42501', null, 'CERT-TAMPER-LOCK: the log cannot be changed');
+select throws_ok($$ delete from public.certificate_events $$, '42501', null, 'CERT-TAMPER-LOCK: nor deleted');
+select is((select string_agg(event, ',' order by at, event) from public.certificate_events where completion_id = pg_temp.v('cert1') and event in ('issued', 'official_copy', 'revoked')),
+  'issued,official_copy,official_copy,revoked', 'CERT-TAMPER-LOCK: issue, each official copy and the revoke are logged');
+select ok(not exists (select 1 from information_schema.role_table_grants where table_schema = 'public' and grantee in ('authenticated', 'anon')
+  and table_name in ('course_completions', 'course_completion_files', 'certificate_badges', 'certificate_signing_keys', 'certificate_shares', 'certificate_share_items', 'certificate_events')
+  and privilege_type in ('TRUNCATE', 'TRIGGER', 'REFERENCES')), 'CERT-TAMPER-LOCK: no signed-in right to empty, link to or add triggers to certificate tables');
+select pg_temp.put('vc1', (select verify_code from public.course_completions where id = pg_temp.v('cert1')));
+set local role anon;
+select is(public.certificate_verify(p_code := pg_temp.v_text('vc1'))->'unitCodes', '["ZZU1", "ZZU2", "ZZU3"]'::jsonb, 'CERT-TAMPER-LOCK: /verify lists the unit codes');
+select ok(public.certificate_verify(p_code := pg_temp.v_text('vc1'))::text !~* '"outcome"|usi|birth', 'CERT-TAMPER-LOCK: ...with no results, USI or birth date');
+reset role;
+-- test certificates
+set local session_replication_role = replica;
+insert into public.enrollment_students(id, agency_id, full_name, email, status, is_test) values ('55000000-0000-0000-0000-0000000000c3', '15000000-0000-0000-0000-000000000001', 'ZZ Cert Test', 'zz.cert.test@blackhole.postmarkapp.com', 'Active', true);
+insert into public.intake_enrolments(id, intake_id, student_id, course_id, enrolment_type, status, enrolled_on) values
+ ('75000000-0000-0000-0000-0000000000c3', '76000000-0000-0000-0000-0000000000c1', '55000000-0000-0000-0000-0000000000c3', 'course-p2-storage', 'Domestic', 'active', current_date);
+set local session_replication_role = origin;
+select pg_temp.put('seq', (select last_value::text from public.course_completion_seq));
+set local role authenticated;
+set local request.jwt.claim.sub = '35000000-0000-0000-0000-000000000009';
+select pg_temp.put('tcert', (public.course_completion_issue('75000000-0000-0000-0000-0000000000c3', 'statement', array['ZZU1'])->>'id'));
+reset role;
+select ok((select is_test and certificate_no ~ '^ZZTEST-[0-9]{4}-[0-9]{4}$' from public.course_completions where id = pg_temp.v('tcert')), 'CERT-TEST-DATA: a test student''s document is a test one, numbered ZZTEST');
+select is((select last_value::text from public.course_completion_seq), pg_temp.v_text('seq'), 'CERT-TEST-DATA: the real number counter is untouched (own counter)');
+select throws_ok($$ update public.course_completions set is_test = false where id = pg_temp.v('tcert') $$, '42501', null, 'CERT-TEST-DATA: the test mark never changes');
+select throws_ok($$ insert into public.course_completions(enrolment_id, student_id, course_id, kind, certificate_no, student_name) values (gen_random_uuid(), '55000000-0000-0000-0000-0000000000c2', 'course-p2-storage', 'statement', 'ZZTEST-2026-9999', 'x') $$, '23514', null, 'CERT-TEST-DATA: a real student never gets a ZZTEST number');
+select pg_temp.put('vct', (select verify_code from public.course_completions where id = pg_temp.v('tcert')));
+set local role anon;
+select is(public.certificate_verify(p_code := pg_temp.v_text('vct'))->>'isTest', 'true', 'CERT-TEST-DATA: /verify knows it is a test');
+reset role;
+set local role authenticated;
+set local request.jwt.claim.sub = '35000000-0000-0000-0000-0000000000c1';
+select throws_ok($$ select public.cert_test_students_make('course-p2-storage') $$, '42501', null, 'CERT-TEST-DATA: only an Admin makes test students');
+select throws_ok($$ select public.cert_test_cleanup() $$, '42501', null, 'CERT-TEST-DATA: only an Admin removes test certificates');
+set local request.jwt.claim.sub = '35000000-0000-0000-0000-000000000009';
+select is(public.cert_test_students_make('course-p2-storage')->>'made', '5', 'CERT-TEST-DATA: the test students are made');
+select is(public.cert_test_students_make('course-p2-storage')->>'made', '0', 'CERT-TEST-DATA: running it again makes nothing twice');
+select is(public.cert_test_cleanup()->>'removed', '1', 'CERT-TEST-DATA: the clean-up removes the test certificate');
+reset role;
+select is((select count(*)::int from public.course_completions where id = pg_temp.v('cert1')), 1, 'CERT-TEST-DATA: ...and never a real one');
+select ok(not exists (select 1 from public.enrollment_students where full_name like 'ZZ Cert%' and not is_test), 'CERT-TEST-DATA: every made student is a test student');
 select * from finish();
 rollback;

@@ -4,7 +4,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- Policy-only test: native Storage's API sets this transaction-local context.
 -- RLS remains enabled; real byte/API deletion is covered by native-auth-storage.
 set local storage.allow_delete_query = 'true';
-select plan(220);
+select plan(283);
 -- UPLOAD-PATHS fixture: an Admin and a unit, for the unit-content bucket (files go only through unit-content-upload).
 insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values
  ('35000000-0000-0000-0000-000000000009', 'storage.admin@example.test', now(), '{}', 'authenticated', 'authenticated');
@@ -635,5 +635,193 @@ select is(public.cert_test_cleanup()->>'removed', '1', 'CERT-TEST-DATA: the clea
 reset role;
 select is((select count(*)::int from public.course_completions where id = pg_temp.v('cert1')), 1, 'CERT-TEST-DATA: ...and never a real one');
 select ok(not exists (select 1 from public.enrollment_students where full_name like 'ZZ Cert%' and not is_test), 'CERT-TEST-DATA: every made student is a test student');
+-- DIGITAL-ID: who holds a valid ID, the screen QR, printed codes, the public check, and that nobody reads another person's ID or photo.
+reset role;
+grant all on zz_kv to service_role;
+select pg_temp.put('ids1', (select id::text from public.enrollment_students where full_name = 'ZZ Cert Partial' and is_test));
+select pg_temp.put('ids2', (select id::text from public.enrollment_students where full_name = 'ZZ Cert No Email' and is_test));
+select pg_temp.put('ide1', (select id::text from public.intake_enrolments where student_id = pg_temp.v('ids1') order by id limit 1));
+insert into auth.users(id, email, email_confirmed_at, raw_app_meta_data, aud, role) values
+ ('35000000-0000-0000-0000-0000000000d1', 'id.student1@example.test', now(), '{}', 'authenticated', 'authenticated'),
+ ('35000000-0000-0000-0000-0000000000d4', 'id.student2@example.test', now(), '{}', 'authenticated', 'authenticated'),
+ ('35000000-0000-0000-0000-0000000000d2', 'id.staff1@example.test', now(), '{}', 'authenticated', 'authenticated'),
+ ('35000000-0000-0000-0000-0000000000d3', 'id.staff2@example.test', now(), '{}', 'authenticated', 'authenticated');
+insert into public.portal_profiles(id, auth_user_id, full_name, email, status) values
+ ('25000000-0000-0000-0000-0000000000d1', '35000000-0000-0000-0000-0000000000d1', 'ZZ Cert Partial', 'id.student1@example.test', 'Active'),
+ ('25000000-0000-0000-0000-0000000000d4', '35000000-0000-0000-0000-0000000000d4', 'ZZ Cert No Email', 'id.student2@example.test', 'Active');
+insert into public.agency_memberships(user_id, agency_id, role, student_id, status)
+select '25000000-0000-0000-0000-0000000000d1', agency_id, 'student', id, 'Active' from public.enrollment_students where id = pg_temp.v('ids1');
+insert into public.agency_memberships(user_id, agency_id, role, student_id, status)
+select '25000000-0000-0000-0000-0000000000d4', agency_id, 'student', id, 'Active' from public.enrollment_students where id = pg_temp.v('ids2');
+do $$ begin perform set_config('hr.actor_kind', 'admin', true); end $$;
+insert into hr.staff_profiles(id, auth_user_id, first_name, last_name, email, status) values
+ ('45000000-0000-0000-0000-0000000000d2', '35000000-0000-0000-0000-0000000000d2', 'Zz', 'Staffone', 'id.staff1@example.test', 'applied'),
+ ('45000000-0000-0000-0000-0000000000d3', '35000000-0000-0000-0000-0000000000d3', 'Zz', 'Stafftwo', 'id.staff2@example.test', 'active');
+insert into hr.employment(profile_id, job_title) values ('45000000-0000-0000-0000-0000000000d2', 'Student Support Officer');
+set local session_replication_role = replica;
+update public.intake_enrolments set course_end_date = (now() at time zone 'Australia/Melbourne')::date + 200, expected_end_date = (now() at time zone 'Australia/Melbourne')::date + 200 where id = pg_temp.v('ide1');
+set local session_replication_role = origin;
+create function pg_temp.st(p_kind text, p_holder uuid) returns jsonb language sql as $f$ select skyline_private.digital_id_state(p_kind, p_holder) $f$;
+
+-- Staff number
+select ok((select staff_number is null from hr.staff_profiles where id = '45000000-0000-0000-0000-0000000000d2'), 'DIGITAL-ID: an applicant has no staff number yet');
+select ok((select staff_number ~ '^ST[0-9]{4,}$' from hr.staff_profiles where id = '45000000-0000-0000-0000-0000000000d3'), 'DIGITAL-ID: an active staff member gets a staff number');
+update hr.staff_profiles set status = 'active' where id = '45000000-0000-0000-0000-0000000000d2';
+select ok((select a.staff_number <> b.staff_number from hr.staff_profiles a, hr.staff_profiles b where a.id = '45000000-0000-0000-0000-0000000000d2' and b.id = '45000000-0000-0000-0000-0000000000d3'), 'DIGITAL-ID: staff numbers are unique');
+select throws_ok($$ update hr.staff_profiles set staff_number = 'ST9999' where id = '45000000-0000-0000-0000-0000000000d2' $$, '42501', null, 'DIGITAL-ID: a staff number never changes');
+select ok(not exists (select 1 from hr.staff_profiles where status in ('active', 'inactive') and staff_number is null), 'DIGITAL-ID: every existing active or past staff member has a number');
+
+-- Student: photo, statuses, end date and extension
+select is(pg_temp.st('student', pg_temp.v('ids1'))->>'valid', 'false', 'DIGITAL-ID: no photo = no ID');
+select is(pg_temp.st('student', pg_temp.v('ids1'))->'missing'->0->>'key', 'photo', 'DIGITAL-ID: the missing photo is named');
+insert into public.intake_enrolment_documents(enrolment_id, kind, title, file_name, mime_type, size_bytes, sha256, content, student_visible)
+values (pg_temp.v('ide1'), 'photo', 'Student ID photo', 'student-id-photo.jpg', 'image/jpeg', 4, encode(sha256('\xffd8ffe0'::bytea), 'hex'), '\xffd8ffe0'::bytea, true);
+select is(pg_temp.st('student', pg_temp.v('ids1'))->>'valid', 'true', 'DIGITAL-ID: an active Qualification with a photo = a valid ID');
+select is(pg_temp.st('student', pg_temp.v('ids1'))->>'validTo', public.qualification_course_end_info(pg_temp.v('ide1'))->>'courseEnd', 'DIGITAL-ID: valid to = the course end');
+select is(pg_temp.st('student', pg_temp.v('ids1'))->>'label', 'Current student', 'DIGITAL-ID: a student is shown as Current student');
+set local session_replication_role = replica;
+insert into public.qualification_end_extensions(intake_enrolment_id, kind, document_number, previous_end_date, new_end_date, reason, document_id, created_by_name)
+values (pg_temp.v('ide1'), 'voe', 'ZZ-EXT-1', current_date, (now() at time zone 'Australia/Melbourne')::date + 400, 'test extension', gen_random_uuid(), 'Test');
+set local session_replication_role = origin;
+select is((pg_temp.st('student', pg_temp.v('ids1'))->>'validTo')::date, (now() at time zone 'Australia/Melbourne')::date + 400, 'DIGITAL-ID: an extension moves valid to');
+create function pg_temp.with_status(p_status text) returns text language plpgsql as $f$
+declare v text; begin
+  set local session_replication_role = replica;
+  update public.intake_enrolments set status = p_status where id = pg_temp.v('ide1');
+  set local session_replication_role = origin;
+  v := pg_temp.st('student', pg_temp.v('ids1'))->>'valid';
+  set local session_replication_role = replica;
+  update public.intake_enrolments set status = 'active' where id = pg_temp.v('ide1');
+  set local session_replication_role = origin;
+  return v;
+end $f$;
+select is(array[pg_temp.with_status('tentative'), pg_temp.with_status('deferred'), pg_temp.with_status('suspended'), pg_temp.with_status('withdrawn'), pg_temp.with_status('completed')],
+  array['false', 'false', 'false', 'false', 'false'], 'DIGITAL-ID: tentative, deferred, suspended, withdrawn and completed = not valid at once');
+select is(pg_temp.st('student', pg_temp.v('ids1'))->>'valid', 'true', 'DIGITAL-ID: back to active = valid again');
+set local session_replication_role = replica;
+update public.enrollment_students set status = 'Inactive' where id = pg_temp.v('ids1');
+set local session_replication_role = origin;
+select is(pg_temp.st('student', pg_temp.v('ids1'))->>'valid', 'false', 'DIGITAL-ID: an inactive student record = not valid');
+set local session_replication_role = replica;
+update public.enrollment_students set status = 'Active' where id = pg_temp.v('ids1');
+insert into public.qualification_end_extensions(intake_enrolment_id, kind, document_number, previous_end_date, new_end_date, reason, document_id, created_by_name, created_at)
+values (pg_temp.v('ide1'), 'voe', 'ZZ-EXT-2', current_date - 30, (now() at time zone 'Australia/Melbourne')::date - 1, 'test ended', gen_random_uuid(), 'Test', clock_timestamp() + interval '1 second');
+set local session_replication_role = origin;
+select is(pg_temp.st('student', pg_temp.v('ids1'))->>'valid', 'false', 'DIGITAL-ID: after the course end date = not valid');
+set local session_replication_role = replica;
+delete from public.qualification_end_extensions where document_number = 'ZZ-EXT-2';
+set local session_replication_role = origin;
+
+-- Staff: photo, job title, trainer, valid to, inactive
+select is(pg_temp.st('staff', '45000000-0000-0000-0000-0000000000d2')->>'valid', 'false', 'DIGITAL-ID: a staff member without a photo has no ID');
+select is(pg_temp.st('staff', '45000000-0000-0000-0000-0000000000d2')->>'line', 'Student Support Officer', 'DIGITAL-ID: the job title comes from the staff record');
+select is((pg_temp.st('staff', '45000000-0000-0000-0000-0000000000d2')->>'validTo')::date, make_date(extract(year from (now() at time zone 'Australia/Melbourne'))::int + 1, 12, 31),
+  'DIGITAL-ID: staff IDs are valid to 31 December next year');
+insert into storage.objects(bucket_id, name, metadata) values
+ ('id-photos', 'staff/45000000-0000-0000-0000-0000000000d2/p1.jpg', '{"mimetype":"image/jpeg","size":1000}'),
+ ('id-photos', 'staff/45000000-0000-0000-0000-0000000000d3/p1.jpg', '{"mimetype":"image/jpeg","size":1000}'),
+ ('id-photos', 'staff/45000000-0000-0000-0000-0000000000d3/big.jpg', '{"mimetype":"image/jpeg","size":20000000}');
+set local role authenticated;
+set local request.jwt.claim.sub = '35000000-0000-0000-0000-0000000000d2';
+select throws_ok($$ select public.digital_id_staff_photo_set('45000000-0000-0000-0000-0000000000d3', 'staff/45000000-0000-0000-0000-0000000000d3/p1.jpg') $$, '42501', null, 'DIGITAL-ID: a staff member cannot set another person''s photo');
+select is(public.digital_id_staff_photo_set('45000000-0000-0000-0000-0000000000d2', 'staff/45000000-0000-0000-0000-0000000000d2/p1.jpg')->>'valid', 'true', 'DIGITAL-ID: a staff member adds their own photo and the ID is valid');
+select is((select count(*)::int from storage.objects where bucket_id = 'id-photos'), 1, 'DIGITAL-ID: a staff member sees only their own photo');
+select throws_ok($$ insert into storage.objects(bucket_id, name) values ('id-photos', 'staff/45000000-0000-0000-0000-0000000000d3/x.jpg') $$, '42501', null, 'DIGITAL-ID: a staff member cannot upload into another person''s photo folder');
+select lives_ok($$ insert into storage.objects(bucket_id, name) values ('id-photos', 'staff/45000000-0000-0000-0000-0000000000d2/p2.jpg') $$, 'DIGITAL-ID: a staff member can upload their own photo');
+select is((select count(*)::int from public.digital_ids), 1, 'DIGITAL-ID: a staff member reads only their own ID');
+select pg_temp.put('idq', public.digital_id_qr('staff')->>'code');
+select throws_ok($$ select public.digital_id_turn((select id from public.digital_ids limit 1), false, 'test') $$, '42501', null, 'DIGITAL-ID: only an admin turns an ID off');
+reset role;
+set local role authenticated;
+set local request.jwt.claim.sub = '35000000-0000-0000-0000-000000000009';
+select throws_ok($$ select public.digital_id_staff_photo_set('45000000-0000-0000-0000-0000000000d3', 'staff/45000000-0000-0000-0000-0000000000d3/big.jpg') $$, '22023', null, 'DIGITAL-ID: a photo over 10 MB is refused');
+select is(public.digital_id_staff_photo_set('45000000-0000-0000-0000-0000000000d3', 'staff/45000000-0000-0000-0000-0000000000d3/p1.jpg')->>'valid', 'true', 'DIGITAL-ID: an admin adds a staff member''s photo');
+reset role;
+insert into hr.staff_roles(profile_id, role, granted_by) values ('45000000-0000-0000-0000-0000000000d3', 'trainer', '35000000-0000-0000-0000-000000000009');
+select is(pg_temp.st('staff', '45000000-0000-0000-0000-0000000000d3')->>'line', 'Trainer', 'DIGITAL-ID: a trainer''s ID says Trainer');
+select pg_temp.put('idd3', (select id::text from public.digital_ids where profile_id = '45000000-0000-0000-0000-0000000000d3'));
+
+-- The public check: only the service role; valid answers carry name, type and photo only
+set local role anon;
+select throws_ok($$ select public.digital_id_check('x') $$, '42501', null, 'DIGITAL-ID: the public cannot call the check directly (only the check function)');
+reset role;
+set local role service_role;
+select is((select array_agg(k order by k) from jsonb_object_keys(public.digital_id_check(pg_temp.v_text('idq'))) k), array['label', 'name', 'photo', 'valid'],
+  'DIGITAL-ID: a valid check answers only valid, name, type and photo');
+select is(public.digital_id_check(pg_temp.v_text('idq'))->>'label', 'Staff', 'DIGITAL-ID: the screen QR checks as Staff');
+select is(public.digital_id_check(left(pg_temp.v_text('idq'), -1) || case when right(pg_temp.v_text('idq'), 1) = '0' then '1' else '0' end), '{"valid": false}'::jsonb, 'DIGITAL-ID: an altered code is Not valid');
+select is(public.digital_id_check('AAAAAAAAAAAAAAAAAAAAAAAA.' || floor(extract(epoch from now()) / 30)::bigint || '.' || repeat('0', 32)), '{"valid": false}'::jsonb, 'DIGITAL-ID: a guessed code is Not valid');
+reset role;
+select pg_temp.put('idold', (select d.public_ref || '.' || (floor(extract(epoch from clock_timestamp()) / 30)::bigint - 2) || '.' ||
+  left(encode(extensions.hmac(convert_to(d.public_ref || ':' || (floor(extract(epoch from clock_timestamp()) / 30)::bigint - 2), 'UTF8'), k.secret, 'sha256'), 'hex'), 32)
+  from public.digital_ids d join skyline_private.digital_id_keys k on k.digital_id = d.id where d.profile_id = '45000000-0000-0000-0000-0000000000d2'));
+select is(public.digital_id_check(pg_temp.v_text('idold')), '{"valid": false}'::jsonb, 'DIGITAL-ID: a correctly signed code older than 60 seconds is Not valid');
+update hr.staff_profiles set status = 'inactive' where id = '45000000-0000-0000-0000-0000000000d2';
+select is(public.digital_id_check(pg_temp.v_text('idq')), '{"valid": false}'::jsonb, 'DIGITAL-ID: an inactive staff member''s code is Not valid at once');
+update hr.staff_profiles set status = 'active' where id = '45000000-0000-0000-0000-0000000000d2';
+
+-- Students in their portal: own ID only, QR, printed codes
+set local role authenticated;
+set local request.jwt.claim.sub = '35000000-0000-0000-0000-0000000000d1';
+select is(public.digital_id_mine('student')->>'valid', 'true', 'DIGITAL-ID: the student opens their own valid ID');
+select is(public.digital_id_mine('staff')->>'available', 'false', 'DIGITAL-ID: a student has no staff ID');
+select pg_temp.put('ids1id', (select id::text from public.digital_ids where student_id = pg_temp.v('ids1')));
+select pg_temp.put('idp1', public.digital_id_print(pg_temp.v('ids1id'))->>'printCode');
+select pg_temp.put('idp2', public.digital_id_print(pg_temp.v('ids1id'))->>'printCode');
+select pg_temp.put('idsq', public.digital_id_qr('student')->>'code');
+select throws_ok($$ select public.digital_id_print(pg_temp.v('idd3')) $$, '42501', null, 'DIGITAL-ID: a student cannot print another person''s ID');
+select throws_ok($$ select public.digital_id_report_lost(pg_temp.v('idd3')) $$, '42501', null, 'DIGITAL-ID: a student cannot report another person''s ID lost');
+select is((select count(*)::int from public.digital_ids), 1, 'DIGITAL-ID: a student reads only their own ID');
+select is((select count(*)::int from storage.objects where bucket_id = 'id-photos'), 0, 'DIGITAL-ID: a student reads no staff photo');
+select throws_ok($$ update public.digital_ids set off_at = null $$, '42501', null, 'DIGITAL-ID: nobody changes an ID row directly');
+reset role;
+set local role authenticated;
+set local request.jwt.claim.sub = '35000000-0000-0000-0000-0000000000d4';
+select is((select count(*)::int from public.digital_ids where student_id = pg_temp.v('ids1')), 0, 'DIGITAL-ID: another student cannot read this student''s ID');
+select is((select count(*)::int from public.digital_id_events e where e.digital_id = pg_temp.v('ids1id')), 0, 'DIGITAL-ID: ...nor its history');
+reset role;
+set local role service_role;
+select is(public.digital_id_check(pg_temp.v_text('idp1')), '{"valid": false}'::jsonb, 'DIGITAL-ID: a reprint cancels the old printed code');
+select is(public.digital_id_check(pg_temp.v_text('idp2'))->>'label', 'Current student', 'DIGITAL-ID: the new printed code checks as Current student');
+select is(public.digital_id_check(pg_temp.v_text('idsq'))->>'valid', 'true', 'DIGITAL-ID: the student''s screen QR checks valid');
+select is(public.digital_id_check(pg_temp.v_text('idsq'))->'photo'->>'type', 'data', 'DIGITAL-ID: the student check carries the induction photo');
+reset role;
+set local role authenticated;
+set local request.jwt.claim.sub = '35000000-0000-0000-0000-0000000000d1';
+select is(public.digital_id_report_lost(pg_temp.v('ids1id'))->>'hadPrinted', 'true', 'DIGITAL-ID: the student reports the printed ID lost');
+reset role;
+set local role service_role;
+select is(public.digital_id_check(pg_temp.v_text('idp2')), '{"valid": false}'::jsonb, 'DIGITAL-ID: a printed ID reported lost is Not valid');
+reset role;
+
+-- Admin: off with a reason, only an admin turns it back on; history; append-only log
+set local role authenticated;
+set local request.jwt.claim.sub = '35000000-0000-0000-0000-000000000009';
+select throws_ok($$ select public.digital_id_turn(pg_temp.v('ids1id'), false, '') $$, '22023', null, 'DIGITAL-ID: turning an ID off needs a reason');
+select is(public.digital_id_turn(pg_temp.v('ids1id'), false, 'Card misuse reported')->>'valid', 'false', 'DIGITAL-ID: an admin turns an ID off');
+reset role;
+set local role service_role;
+select is(public.digital_id_check(pg_temp.v_text('idsq')), '{"valid": false}'::jsonb, 'DIGITAL-ID: a turned-off ID checks Not valid at once');
+reset role;
+set local role authenticated;
+set local request.jwt.claim.sub = '35000000-0000-0000-0000-0000000000d1';
+select is(public.digital_id_mine('student')->>'off', 'true', 'DIGITAL-ID: the student sees their ID is turned off');
+select throws_ok($$ select public.digital_id_turn(pg_temp.v('ids1id'), true, null) $$, '42501', null, 'DIGITAL-ID: the student cannot turn it back on');
+reset role;
+set local role authenticated;
+set local request.jwt.claim.sub = '35000000-0000-0000-0000-000000000009';
+select is(public.digital_id_turn(pg_temp.v('ids1id'), true, 'Resolved')->>'valid', 'true', 'DIGITAL-ID: an admin turns it back on');
+select is((select string_agg(h->>'action', ',' order by ord desc) from jsonb_array_elements(public.digital_id_admin_open('student', pg_temp.v('ids1'))->'history') with ordinality t(h, ord)),
+  'issued,printed,reprinted,reported_lost,turned_off,turned_on', 'DIGITAL-ID: the history keeps every step in order');
+select ok(jsonb_array_length(public.digital_id_admin_list('ZZ Cert', 'students')->'rows') >= 1, 'DIGITAL-ID: the admin list finds students');
+select ok((select bool_and((r->>'photo')::boolean = false) from jsonb_array_elements(public.digital_id_admin_list(null, 'photo_missing')->'rows') r), 'DIGITAL-ID: the photo-missing filter lists only people without a photo');
+select ok((select bool_and(r->>'label' = 'Trainer') from jsonb_array_elements(public.digital_id_admin_list(null, 'trainers')->'rows') r), 'DIGITAL-ID: the trainers filter lists only trainers');
+reset role;
+set local role authenticated;
+set local request.jwt.claim.sub = '35000000-0000-0000-0000-0000000000d2';
+select throws_ok($$ select public.digital_id_admin_list(null, 'all') $$, '42501', null, 'DIGITAL-ID: only an admin sees the Cards list');
+reset role;
+select throws_ok($$ update public.digital_id_events set reason = 'x' $$, '42501', null, 'DIGITAL-ID: the ID history cannot be changed');
+select throws_ok($$ delete from public.digital_id_events $$, '42501', null, 'DIGITAL-ID: ...or deleted');
 select * from finish();
 rollback;

@@ -6,7 +6,7 @@ import MissedClassesBox, { useDeferralMissed } from "@/components/qualification/
 import { Button, Card, Modal } from "@/pages/admin/components/ui";
 import {
   addQualificationDocument, openQualificationDocument, closeQualificationTask, DOCUMENT_KIND_LABELS, formatQualificationDate,
-  decideDeferral, deferralReturnOptions, startQualificationLater, startNextQualification, setQualificationCoe, qualificationAgencyOptions, setQualificationAgency, type QualificationAgencyOption, listDeferralRequests, requestDeferral, returnOptionLabel, type ReturnOption, setQualificationDates, setQualificationStatus, TASK_KIND_LABELS, undoQualification,
+  decideDeferral, deferralReturnOptions, startQualificationLater, startNextQualification, setQualificationCoe, qualificationAgencyOptions, setQualificationAgency, type QualificationAgencyOption, listDeferralRequests, requestDeferral, returnOptionLabel, type ReturnOption, setQualificationDates, setQualificationStatus, leaveQualificationPackage, TASK_KIND_LABELS, undoQualification,
   type DeferralRequest, type QualificationDetail, type QualificationTask,
 } from "@/lib/qualification";
 import DatePicker from "@/components/ui/DatePicker";
@@ -230,6 +230,17 @@ export function ChangeStatusDialog({ q, onClose, onDone, initial }: { q: Qualifi
   // rule-policy: technical multi-course 2026-12-23 owner (MC-4): an Admin starts the next course with its plans in place; no configurable value.
   const next = to === "active" && q.status === "tentative" && !waits && q.nextStart ? q.nextStart : null;
   const [feeReason, setFeeReason] = useState("");
+  // MULTI-COURSE MC-7: withdrawing a course of a package can also cancel the later courses not started yet (the student leaves the package).
+  // rule-policy: technical multi-course 2026-12-23 owner (MC-7): package applications and offer letter (study order, blocks, first-course fees, scheduled later fees, leaving the package); no configurable value.
+  const [laterCourses, setLaterCourses] = useState<string[]>([]);
+  const [leavePackage, setLeavePackage] = useState(false);
+  useEffect(() => {
+    setLeavePackage(false);
+    if (to !== "withdrawn" || !q.canChange) { setLaterCourses([]); return; }
+    let live = true;
+    leaveQualificationPackage({ id: q.id, reason: "preview", preview: true }).then((r) => { if (live) setLaterCourses(r.cancelled ?? []); }, () => { if (live) setLaterCourses([]); });
+    return () => { live = false; };
+  }, [q.id, to, q.canChange]);
   const showsMissed = ["deferred", "suspended", "withdrawn", "cancelled"].includes(to);
   useEffect(() => {
     setAck(false);
@@ -268,7 +279,8 @@ export function ChangeStatusDialog({ q, onClose, onDone, initial }: { q: Qualifi
         : waits ? await startQualificationLater({ id: q.id, reason: reason ? reason.label : undefined, override: override.trim(), note: note.trim(), effectiveOn })
         : await setQualificationStatus({ id: q.id, status: to, reason: reason ? reason.label : undefined,
         note: note.trim(), effectiveOn, resumeDate: needsResume ? resumeDate : undefined, evidenceId });
-      onDone(`Qualification is now ${row.label}.`);
+      const left = leavePackage && laterCourses.length ? await leaveQualificationPackage({ id: q.id, reason: reason ? reason.label : "Left the package", note: note.trim() }) : null;
+      onDone(`Qualification is now ${row.label}.${left?.cancelled.length ? ` Cancelled (not started): ${left.cancelled.join(", ")}.` : ""}`);
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); setBusy(false); }
   };
   // DEFERRAL-REQUESTS: Deferred goes through a request an Admin approves or rejects.
@@ -289,6 +301,11 @@ export function ChangeStatusDialog({ q, onClose, onDone, initial }: { q: Qualifi
           </SearchableSelect></div> : null}
         <div><label className={LABEL} htmlFor="q-effective">Effective date</label><DatePicker id="q-effective" type="date" className={INPUT} value={effectiveOn} min={breakFloor} max={["withdrawn", "cancelled", "completed"].includes(to) ? today() : undefined} onChange={(e) => setEffectiveOn(e.target.value)} /></div>
         {needsResume ? <div><label className={LABEL} htmlFor="q-resume">Resume date</label><DatePicker id="q-resume" type="date" min={nextDay(effectiveOn)} className={INPUT} value={resumeDate} onChange={(e) => setResumeDate(e.target.value)} data-testid="qualification-change-resume" /></div> : null}
+        {laterCourses.length ? <label className="flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950" data-testid="qualification-leave-package">
+          <input type="checkbox" className="mt-0.5" checked={leavePackage} onChange={(e) => setLeavePackage(e.target.checked)} />
+          {/* // rule-policy: technical multi-course 2026-12-23 owner (MC-7): package applications and offer letter (study order, blocks, first-course fees, scheduled later fees, leaving the package); no configurable value. */}
+          <span>The student leaves the package: also cancel {laterCourses.join(", ")} (not started). Their scheduled material fees are removed and the refund rule for a course not started applies.</span>
+        </label> : null}
         {waits ? <div role="alert" className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950" data-testid="qualification-waits">
           <p>{waits.message}</p>
           {waits.canOverride ? <><label className={`${LABEL} mt-2`} htmlFor="q-override">Why does this course start after the cancelled one? (RTO Manager)</label>

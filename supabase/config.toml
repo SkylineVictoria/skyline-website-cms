@@ -181,3 +181,8 @@ verify_jwt = true
 [functions.board-photo]
 # STUDENT-BOARD: "upload" is for a signed-in person allowed to change the ad (checked in the database with their own login); "sweep" is for the service role only (checked inside).
 verify_jwt = true
+
+[functions.social-enquiry]
+# SOCIAL: the public enquiry form. The person has no account; the gateway checks the public key the browser sends. Inside: a rate limit, the human
+# check (EF_CAPTCHA_SECRET_KEY), then social_enquiry_save with the service role, which refuses while the module is off.
+verify_jwt = true

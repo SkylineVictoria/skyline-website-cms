@@ -11,7 +11,8 @@ import { deferralReturnOptions, DOCUMENT_KIND_LABELS, formatQualificationDate, o
 import DatePicker from "@/components/ui/DatePicker";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 
-export type MyQualification = PortalQualification & { type: string };
+/** plain (MC-7): the course in plain words (running now, waiting for the course before it, finished, cancelled). */
+export type MyQualification = PortalQualification & { type: string; plain?: string | null };
 // DEFERRAL-REQUESTS-PORTAL (owner, 2026-12-04: "not able to see where the student can request a deferral"): the student asks for a
 // deferral here; an Admin approves or rejects it; the answer (and the reason of a rejection) is shown on the course.
 // rule-policy: technical schedule-requests 2026-12-10 owner (SCHEDULE-REQUESTS): reschedule / leave / deferral opened from My schedule; existing server checks; no configurable value.
@@ -76,7 +77,23 @@ function MyQualification() {
         {notice ? <p role="status" className="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-900">{notice}</p> : null}
         {rows === null ? <PortalLoading label="Loading your qualification…" />
           : rows.length === 0 ? <PortalEmpty icon="ri-graduation-cap-line" title="No qualification yet" message="Your qualification appears here once you are enrolled in a course." />
-          : rows.map((q) => {
+          : <>
+          {/* MULTI-COURSE MC-7 (owner 2026-12-23): with more than one course, all of them first, in plain words (what is running and what is waiting). */}
+          {/* // rule-policy: technical multi-course 2026-12-23 owner (MC-7): package applications and offer letter (study order, blocks, first-course fees, scheduled later fees, leaving the package); no configurable value. */}
+          {rows.length > 1 ? (
+            <section className="rounded-card border border-background-200 bg-white p-4 sm:p-5" data-testid="my-courses-summary">
+              <h2 className="font-heading text-sm font-semibold text-foreground-900">Your courses</h2>
+              <ol className="mt-2 divide-y divide-background-200">
+                {[...rows].sort((a, b) => String(a.startDate ?? "").localeCompare(String(b.startDate ?? ""))).map((q) => (
+                  <li key={q.id} className="flex flex-col gap-0.5 py-2 sm:flex-row sm:items-baseline sm:justify-between sm:gap-3" data-testid="my-courses-row">
+                    <span className="text-sm font-medium text-foreground-900">{[q.courseCode, q.courseName].filter(Boolean).join(" ")}</span>
+                    <span className="text-sm text-foreground-700">{q.plain ?? q.label}</span>
+                  </li>
+                ))}
+              </ol>
+            </section>
+          ) : null}
+          {rows.map((q) => {
             const latest = deferral.requests.find((r) => r.enrolmentId === q.id);
             // rule-policy: technical deferral-return-alerts 2026-12-04 owner (DEFERRAL-RETURN-ALERTS): early return asked while deferred or suspended; no configurable value.
             const paused = ["deferred", "suspended"].includes(q.status);
@@ -143,6 +160,7 @@ function MyQualification() {
             </div>
             );
           })}
+          </>}
       </div>
       {/* // rule-policy: technical prereq-on-demand 2026-12-09 owner (RESOURCES-FOLLOW-STUDENTS + PREREQ-ON-DEMAND): the student's own timeline (student_timeline), read-only. */}
       {timeline ? <StudentTimelineDrawer enrolmentId={timeline.id} title={`My timeline · ${timeline.courseCode ?? ""}`} onClose={() => setTimeline(null)} /> : null}

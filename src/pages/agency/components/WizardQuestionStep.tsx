@@ -14,8 +14,10 @@ import { avetmissOptions, useAvetmissCodes } from "@/lib/avetmissCodes";
  * error line and the emergency contact fields are the shared wizard components (also used by staff onboarding).
  */
 // rule-policy: technical usi-wizard-locate USI-WIZARD-LOCATE (owner 2026-12-08): wizard USI step (permission first, automatic search, Is this yours?, automatic Verify); copied USI checks, wording and states only, limits stay in usi_limits(); no configurable value.
-export default function WizardQuestionStep({ shownStart, question, answers, errors, courseOptions, courseIdOf, onChange, onIntake, onIntakesLoaded, onIntakeBusy, canAddIntake = false, onAddIntake, intakeReload = 0, applicationId, onGoTo, onSave, defaultLoad, onlyLoad, lockedNote }: {
+export default function WizardQuestionStep({ packageSlot, shownStart, question, answers, errors, courseOptions, courseIdOf, onChange, onIntake, onIntakesLoaded, onIntakeBusy, canAddIntake = false, onAddIntake, intakeReload = 0, applicationId, onGoTo, onSave, defaultLoad, onlyLoad, lockedNote }: {
   question: WizardQuestion;
+  /** MC-7: the courses of a package application ("Add another course to this application"), under the course and intake. */
+  packageSlot?: ReactNode;
   answers: Record<string, string>;
   errors: Record<string, string>;
   /** Course labels ("CODE - Title") the student can apply for, from the database; null while loading, empty when none is open. */
@@ -110,6 +112,7 @@ export default function WizardQuestionStep({ shownStart, question, answers, erro
             {/* WIZARD-INTAKE-FIELD (owner 2026-12-21): "Start Date" becomes "Intake"; read-only for the student on an application their consultant sent (Request a change). */}
             <dt className="text-foreground-500">Intake</dt><dd className="font-medium text-foreground-900" data-testid="wizard-start-shown">{shownStart?.loading ? <span className="inline-flex items-center gap-1 text-foreground-500" data-testid="wizard-start-loading"><i className="ri-loader-4-line animate-spin" aria-hidden="true" /> Loading the intake&hellip;</span> : (shownStart?.text || answers.preferred_intake) || "—"}</dd>
           </dl>
+          {packageSlot}
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-foreground-600" data-testid="wizard-intake-readonly"><span><i className="ri-lock-line" aria-hidden="true" /> Your consultant set the agency, course, intake and fees.</span> {lockedNote}</div>
         </div>
       ) : question.id === "course" ? (
@@ -134,6 +137,7 @@ export default function WizardQuestionStep({ shownStart, question, answers, erro
             {shownStart?.prereq ? <p className="mt-1.5 rounded-md bg-primary-50 px-2.5 py-1.5 text-xs text-primary-900" data-testid="wizard-start-prereq">Intake: <b>{shownStart.text}</b></p> : null}
             <FieldError text={errors.preferred_intake} />
           </div>
+          {packageSlot}
         </div>
       ) : null}
     </div>

@@ -195,6 +195,12 @@ export const returnOptionLabel = (o: ReturnOption) =>
 export const decideDeferral = (requestId: string, approve: boolean, note?: string) =>
   rpc<DeferralRequest>("qualification_deferral_decide", { p_request: requestId, p_approve: approve, p_note: note || null });
 
+// MULTI-COURSE MC-7: the student leaves the package: the later courses not started yet are withdrawn and their scheduled fees removed
+// (preview: only which ones).
+// rule-policy: technical multi-course 2026-12-23 owner (MC-7): package applications and offer letter (study order, blocks, first-course fees, scheduled later fees, leaving the package); no configurable value.
+export const leaveQualificationPackage = (input: { id: string; reason: string; note?: string; preview?: boolean }) =>
+  rpc<{ ok: boolean; cancelled: string[] }>("qualification_leave_package", { p_enrolment: input.id, p_reason: input.reason, p_note: input.note || null, p_preview: Boolean(input.preview) });
+
 export const setQualificationStatus = (input: { id: string; status: string; reason?: string; note?: string; effectiveOn?: string; resumeDate?: string; evidenceId?: string }) =>
   rpc<QualificationRow>("qualification_set_status", {
     p_enrolment: input.id, p_status: input.status, p_reason: input.reason || null, p_note: input.note || null,

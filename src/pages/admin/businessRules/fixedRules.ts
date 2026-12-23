@@ -393,6 +393,20 @@ export const FIXED_RULES: FixedRule[] = [
   { topic: "website", name: "In testing mode no social post goes out", why: "The post says that nothing was sent.", source: "system", ref: "SOCIAL", since: "2026-12-23" },
   // rule-policy: technical social 2026-12-23 owner (SOCIAL): display
   { topic: "website", name: "Only an Admin connects or disconnects a social account", why: "The keys are kept in the Vault and never reach the browser.", source: "system", ref: "SOCIAL", since: "2026-12-23" },
+  // rule-policy: technical social 2026-12-23 owner (SOCIAL): display
+  { topic: "website", name: "One phone or email makes one lead", why: "A person who asks again is added to the lead we already have, with the new date in its history.", source: "system", ref: "SOCIAL", since: "2026-12-23" },
+  // rule-policy: technical social 2026-12-23 owner (SOCIAL): display
+  { topic: "website", name: "Nobody is called, texted or emailed from Leads without their own yes", why: "The tick box on the enquiry page starts empty. A lead added by hand needs the words of how the person said yes.", source: "system", ref: "SOCIAL", since: "2026-12-23" },
+  // rule-policy: technical social 2026-12-23 owner (SOCIAL): display
+  { topic: "website", name: "Stop means stop on every channel", why: "The stop link in every message, a STOP text or a staff member stops calls, texts and emails together. It is kept even after the details are removed, until the person says yes again.", source: "system", ref: "SOCIAL", since: "2026-12-23" },
+  // rule-policy: technical social 2026-12-23 owner (SOCIAL): display
+  { topic: "website", name: "A lead's personal details are removed 12 months after the last contact", why: "Only the counts stay. A person who enrolled stays in their student record.", source: "system", ref: "SOCIAL", since: "2026-12-23" },
+  // rule-policy: technical social 2026-12-23 owner (SOCIAL): display
+  { topic: "website", name: "A lead becomes Enrolled only from the student's own application", why: "Nobody can type it. A lead from SLIT's own campaign is a direct student without a commission; a person who already has an agent keeps that agent.", source: "system", ref: "SOCIAL", since: "2026-12-23" },
+  // rule-policy: technical social 2026-12-23 owner (SOCIAL): display
+  { topic: "website", name: "Only an Admin or an Approver sees leads", why: "A Writer sees posts but no phone numbers or emails of people.", source: "system", ref: "SOCIAL", since: "2026-12-23" },
+  // rule-policy: technical social 2026-12-23 owner (SOCIAL): display
+  { topic: "website", name: "Someone under 18 needs a parent's or guardian's name on the enquiry page", why: "We contact the parent or guardian, not the young person.", source: "system", ref: "SOCIAL", since: "2026-12-23" },
   // rule-policy: technical share-cards 2026-12-23 owner (SHARE-CARDS): display
   { topic: "system", name: "What people share is a picture card with a code to scan, not a link", why: "This covers certificates, business cards, booking pages, the pay page and the WhatsApp group of an intake. Emails show a button. Only links made for one person to sign in, set a password, sign, upload or answer a survey stay links, because that person must tap them.", source: "system", ref: "SHARE-CARDS", since: "2026-12-23" },
   // rule-policy: technical cert-card 2026-12-23 owner (CERT-CARD): display
@@ -745,4 +759,17 @@ export const FIXED_RULES: FixedRule[] = [
   { topic: "messages", name: "A student who leaves SLIT loses Student board access and their board content is deleted", why: "A discussion kept as a guide stays, shown as Past student.", source: "system", ref: "STUDENT-BOARD", since: "2026-12-23" },
   { topic: "messages", name: "Stopping a student on the board never stops their Skyline login", why: "Warn, Stop and Allow again change only Student board use.", source: "system", ref: "STUDENT-BOARD", since: "2026-12-23" },
   { topic: "messages", name: "Skyline has no phone alerts yet: board alerts show inside Skyline only", why: "The screens say so where a phone alert is offered.", source: "system", ref: "STUDENT-BOARD", since: "2026-12-23" },
+  // rule-policy: technical multi-course 2026-12-23 owner (MC-7): package applications and offer letter (study order, blocks, first-course fees, scheduled later fees, leaving the package); no configurable value.
+  { topic: "admissions", name: "An application can hold up to three courses, each with its own intake", why: "\"Add another course to this application\" in the enrolment form adds the second and third; one course works as before.", source: "system", ref: "MC-7", since: "2026-12-23" },
+  { topic: "admissions", name: "A package's courses are listed in study order, lowest AQF level first", why: "The order can be changed by hand until the offer letter is sent; a later course at a lower AQF level shows a warning.", source: "system", ref: "MC-7", since: "2026-12-23" },
+  { topic: "admissions", name: "A later course's intake must start after the course before it ends", why: "Choose a later intake or change the order; the gap between the courses is shown.", source: "system", ref: "MC-7", since: "2026-12-23" },
+  { topic: "admissions", name: "A package offer letter is not sent until every course has its CRICOS code, intake dates, tuition fee and (later courses) material fee", why: "Complete the course setup (Course setup › Fees) first.", source: "system", ref: "MC-7", since: "2026-12-23" },
+  // rule-policy: technical multi-course 2026-12-23 owner (MC-7): package applications and offer letter (study order, blocks, first-course fees, scheduled later fees, leaving the package); no configurable value.
+  { topic: "admissions", name: "A package gets one offer letter and one signature", why: "One course row and one fee box per course; the application fee and the initial deposit belong to the first course only, and the pay link takes the first course's initial fees.", source: "system", ref: "MC-7", since: "2026-12-23" },
+  { topic: "admissions", name: "After the package offer is signed, each later course's material fee is Scheduled", why: "It is invoiced when the course before it is completed or when the course starts, whichever is later.", source: "system", ref: "MC-7", since: "2026-12-23" },
+  { topic: "admissions", name: "Once the package offer is signed, its courses cannot be changed from the form", why: "A change needs a new offer letter or a signed change.", source: "system", ref: "MC-7", since: "2026-12-23" },
+  // rule-policy: technical multi-course 2026-12-23 owner (MC-7): package applications and offer letter (study order, blocks, first-course fees, scheduled later fees, leaving the package); no configurable value.
+  { topic: "admissions", name: "A student who leaves the package before a later course starts has that course cancelled", why: "Its scheduled material fee is removed and the refund rule for a course not started applies; only an Admin or RTO Manager records it.", source: "system", ref: "MC-7", since: "2026-12-23" },
+  // rule-policy: technical multi-course 2026-12-24 owner (MC-7): known limit: a course added on the student page has no offer letter yet; no configurable value.
+  { topic: "admissions", name: "A course added later on the student page waits for a signed offer before its material fee is scheduled", why: "Known limit: such a course has no offer letter yet, so its material fee stays Waiting for the signed offer (no invoice, pay link, email or reminder) until one is signed.", source: "system", ref: "MC-7", since: "2026-12-24" },
 ];

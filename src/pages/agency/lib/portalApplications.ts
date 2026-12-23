@@ -177,7 +177,10 @@ async function fetchCoursesByApplication(appIds: string[]): Promise<Map<string, 
   const { data, error } = await supabase
     .from("enrollment_application_courses")
     .select("application_id, course_id, course_code, course_title, variant, intake_id, discount_percent")
-    .in("application_id", appIds);
+    .in("application_id", appIds)
+    // MC-7: a package application's courses in study order (one course: as before)
+    .order("sort_order", { ascending: true, nullsFirst: false })
+    .order("created_at", { ascending: true });
   if (error) return map;
   for (const row of data ?? []) {
     const r = row as Record<string, unknown>;
@@ -1265,4 +1268,21 @@ export async function listMyStudents(query = "", limit = 25, offset = 0): Promis
       latest: r.latest && typeof r.latest === "object" ? (() => { const l = r.latest as Record<string, unknown>; return { id: str(l.id), reference: str(l.reference), status: str(l.status), updatedAt: str(l.updatedAt) }; })() : null,
     })),
   };
+}
+
+/** MULTI-COURSE MC-7: one course of a package application, as the form checks it. */
+export interface PackageCourse {
+  order: number; courseId: string; code: string | null; name: string; level: string | null; aqf: number | null;
+  intake: { id: string; label: string; start: string; end: string | null } | null;
+  gapDays: number | null; enrolCents: number | null; materialCents: number | null; tuitionCents: number | null; payNow: boolean; firstOnly: string | null;
+}
+export interface PackageCheck {
+  courses: PackageCourse[]; blocks: string[]; warnings: string[]; canSave: boolean; payNowCents: number; payNow: string;
+  later: { code: string; name: string; materialCents: number | null; due: string }[]; totalCents: number | null;
+}
+/** MC-7: the package check (study order, intakes, gaps, what is paid now and later, blocks, warnings). */
+export async function checkApplicationPackage(items: { courseId: string; intakeId?: string | null }[]): Promise<PackageCheck> {
+  const { data, error } = await supabase.rpc("application_package_check", { p_items: items });
+  if (error) throw new Error(error.message);
+  return data as PackageCheck;
 }

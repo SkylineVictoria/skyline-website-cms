@@ -6,7 +6,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- Enrolled application through the placement path (tentative, CoE copied), In Progress sets the application Active, no Active by hand,
 -- Admin undo, paused attendance, the portal view without notes, the daily start and no-show. Fixtures only; rolled back.
 -- Run: node scripts/lab/staff-lab.mjs sql
-select plan(200);
+select plan(223);
 -- USI-VERIFIED-PLACEMENT (20261207240000): these fixture students come through an application, so (as for a real student) the USI their
 -- record holds counts as verified by the USI Registry: each fixture application gets a valid application_usi row for that USI.
 create function pg_temp.fx_usi_valid() returns trigger language plpgsql as $fx$ begin
@@ -735,5 +735,92 @@ select pg_temp.as_postgres();
 select is((select (e.archived_at is not null)::text || '|' || f.state || '|' || x.cancel_reason from public.intake_enrolments e join public.qualification_later_fees f on f.enrolment_id = e.id
              join public.qualification_added_courses x on x.enrolment_id = e.id where e.id = (select id from mc6_e)),
   'true|cancelled|Added to the wrong student', 'MC-6: it is archived with the reason and its material fee cancelled');
+-- MULTI-COURSE MC-7 (owner 2026-12-23): package applications and the package offer letter (example: Cert III 13,000 + Cert IV 6,500 +
+-- Graduate Diploma 10,000 = 29,500; 1,000 paid now).
+select pg_temp.as_postgres();
+set local session_replication_role = replica;
+update public.cms_courses set cricos = '0' || upper(substr(md5(id), 1, 6)) where id in ('course-q-mc3a', 'course-q-mc3b', 'course-q-mc3c', 'course-q-mc3d');
+insert into public.course_fee_items(course_id, item_type, label, amount_cents, gst_treatment, included_in_total, refundable) values ('course-q-mc3d', 'application', 'Application fee', 25000, 'gst_free', true, false);
+set local session_replication_role = origin;
+create function pg_temp.mc7_items(variadic p text[]) returns jsonb language sql as $$
+  select jsonb_agg(jsonb_build_object('courseId', 'course-q-mc3' || x, 'intakeId', case when x = 'd' then 'f6000000-0000-0000-0000-0000000003d1' else 'f6000000-0000-0000-0000-0000000003' || x || '1' end) order by n)
+    from unnest(p) with ordinality t(x, n) $$;
+select pg_temp.as_user('a6000000-0000-0000-0000-000000000002');
+select is((select (j ->> 'payNowCents') || '|' || (j ->> 'totalCents') || '|' || (select string_agg(coalesce(c ->> 'gapDays', '-'), ',') from jsonb_array_elements(j -> 'courses') c) || '|'
+           || jsonb_array_length(j -> 'blocks') || '|' || jsonb_array_length(j -> 'warnings') || '|' || (j -> 'later' -> 0 ->> 'due')
+           from (select public.application_package_check(pg_temp.mc7_items('a', 'b', 'c')) j) z),
+  '100000|2950000|-,9,9|0|0|Due when Q3A is completed or when Q3B starts, whichever is later.', 'MC-7: three courses: 29,500 in total, 1,000 now (first course), gaps, the later fee''s due line');
+select ok((select (j -> 'blocks' ->> 0) like 'The intake of Q3B starts on %, before Q3C ends (%): choose a later intake or change the order.' and (j -> 'warnings' ->> 0) = 'Q3B is a lower AQF level than Q3C before it.'
+           from (select public.application_package_check(pg_temp.mc7_items('c', 'b')) j) z), 'MC-7: a course starting before the one before it ends is blocked; a falling AQF level is a warning');
+select is((select string_agg(b, ' | ') from jsonb_array_elements_text(public.application_package_check(pg_temp.mc7_items('a', 'b', 'c', 'a')) -> 'blocks') b where b like '%at most%' or b like '%twice%'),
+  'An application holds at most three courses. | Q3A is on the application twice.', 'MC-7: at most three courses, never the same course twice');
+select is(public.application_package_check('[{"courseId": "course-q-mc3a"}]'::jsonb) -> 'blocks' ->> 0, 'Choose the intake of Q3A.', 'MC-7: each course needs its own intake');
+select pg_temp.as_postgres();
+-- the package letter: one row and one fee box per course; application fee and deposit with the first course only
+select is((select trim_scale((j -> 'values' -> 'fees.deposit' ->> 'raw')::numeric) || '|' || trim_scale((j -> 'values' -> 'fees.combined_total' ->> 'raw')::numeric) || '|' || (j -> 'courses' -> 1 -> 'fees.enrolment' ->> 'value') || '|'
+           || (j -> 'courses' -> 1 -> 'fees.deposit' ->> 'raw') || '|' || (j -> 'courses' -> 2 -> 'course.code' ->> 'value')
+           from (select public.application_letter_values('a6000000-0000-0000-0000-0000000003e3') j) z),
+  '1000|29500|Not charged (paid with the first course)||Q3C', 'MC-7: the package letter: deposit 1,000 (first course), combined total 29,500, no application fee or deposit on a later course');
+select ok((select (j -> 'courses' -> 2 -> 'fees.material' ->> 'value') like 'AUD$1,000.00, due when Q Graduate Diploma%' or (j -> 'courses' -> 2 -> 'fees.material' ->> 'value') like 'AUD$1,000.00, due when %Cert IV% is completed or when this course starts, whichever is later'
+           from (select public.application_letter_values('a6000000-0000-0000-0000-0000000003e3') j) z), 'MC-7: a later course''s material fee says when it is due');
+select is((select trim_scale((j -> 'courses' -> 0 -> 'fees.enrolment' ->> 'raw')::numeric)::text from (select public.application_letter_values('a6000000-0000-0000-0000-0000000003e1') j) z), '250', 'MC-7: one course: the letter values are unchanged');
+-- the study order is the stored order
+set local session_replication_role = replica;
+update public.enrollment_application_courses set sort_order = case course_id when 'course-q-mc3a' then 1 when 'course-q-mc3b' then 2 else 3 end where application_id = 'a6000000-0000-0000-0000-0000000003e3';
+update public.enrollment_application_courses set created_at = now() - interval '1 day' where application_id = 'a6000000-0000-0000-0000-0000000003e3' and course_id = 'course-q-mc3c';
+set local session_replication_role = origin;
+select is((select string_agg(c -> 'course.code' ->> 'value', ',' order by n) from jsonb_array_elements(public.application_letter_values('a6000000-0000-0000-0000-0000000003e3') -> 'courses') with ordinality t(c, n)),
+  'Q3A,Q3B,Q3C', 'MC-7: the letter lists the courses in study order');
+-- before the letter is sent: a later course without a material fee is blocked
+set local session_replication_role = replica;
+insert into public.course_intakes(id, course_id, start_date, end_date, label) values ('f6000000-0000-0000-0000-0000000003d1', 'course-q-mc3d', current_date + 910, current_date + 1200, 'Q3D') on conflict (id) do nothing;
+insert into public.enrollment_applications(id, agency_id, student_id, status) values ('a6000000-0000-0000-0000-0000000007e1', 'c6000000-0000-0000-0000-000000000001', 'e6000000-0000-0000-0000-0000000003e3', 'submitted');
+insert into public.enrollment_application_courses(application_id, course_id, intake_id, sort_order) values
+ ('a6000000-0000-0000-0000-0000000007e1', 'course-q-mc3a', 'f6000000-0000-0000-0000-0000000003a1', 1), ('a6000000-0000-0000-0000-0000000007e1', 'course-q-mc3d', 'f6000000-0000-0000-0000-0000000003d1', 2);
+set local session_replication_role = origin;
+select throws_ok($$select skyline_private.mc7_issue_check('a6000000-0000-0000-0000-0000000007e1')$$, '23514', 'Set the material fee of Q3D (Course setup › Fees) before sending the package letter.',
+  'MC-7: the package letter is not sent while a later course has no material fee');
+select lives_ok($$select skyline_private.mc7_issue_check('a6000000-0000-0000-0000-0000000003e3')$$, 'MC-7: a complete package passes the check');
+select lives_ok($$select skyline_private.mc7_issue_check('a6000000-0000-0000-0000-0000000003e1')$$, 'MC-7: one course: no package check');
+-- after signing: a later course's material fee is Scheduled
+set local session_replication_role = replica;
+insert into public.enrollment_students(id, agency_id, full_name, email) values ('e6000000-0000-0000-0000-0000000007e2', 'c6000000-0000-0000-0000-000000000001', 'Zz Package Signed', 'q.mc7@example.test');
+insert into public.enrollment_applications(id, agency_id, student_id, status) values ('a6000000-0000-0000-0000-0000000007e2', 'c6000000-0000-0000-0000-000000000001', 'e6000000-0000-0000-0000-0000000007e2', 'offer_accepted');
+insert into public.enrollment_application_courses(application_id, course_id, intake_id, sort_order) values
+ ('a6000000-0000-0000-0000-0000000007e2', 'course-q-mc3a', 'f6000000-0000-0000-0000-0000000003a1', 1), ('a6000000-0000-0000-0000-0000000007e2', 'course-q-mc3b', 'f6000000-0000-0000-0000-0000000003b1', 2),
+ ('a6000000-0000-0000-0000-0000000007e2', 'course-q-mc3c', 'f6000000-0000-0000-0000-0000000003c1', 3);
+insert into public.enrollment_offer_letters(application_id, source, file_name, size_bytes, sha256, content, recipient_kind, accepted_at)
+values ('a6000000-0000-0000-0000-0000000007e2', 'template', 'zz.pdf', 4, md5('zz'), '\x25504446', 'student', now());
+insert into public.intake_enrolments(id, intake_id, student_id, course_id, enrolment_type, status, enrolled_on, application_id, course_start_date, course_end_date)
+select ('d6000000-0000-0000-0000-0000000007' || x || '1')::uuid, i.id, 'e6000000-0000-0000-0000-0000000007e2', i.course_id, 'CoE', case when x = 'a' then 'active' else 'tentative' end, current_date,
+       'a6000000-0000-0000-0000-0000000007e2', i.start_date, i.end_date
+  from (values ('a'), ('b'), ('c')) v(x) join public.course_intakes i on i.id = ('f6000000-0000-0000-0000-0000000003' || x || '1')::uuid;
+set local session_replication_role = origin;
+select is((select count(*)::int from (select skyline_private.mc_later_fee_prepare(id) from public.intake_enrolments where student_id = 'e6000000-0000-0000-0000-0000000007e2') z), 3, 'MC-7: the package''s courses are prepared');
+select is((select string_agg(c.code || ':' || l.state, ',' order by c.code) from public.qualification_later_fees l join public.cms_courses c on c.id = l.course_id where l.student_id = 'e6000000-0000-0000-0000-0000000007e2'),
+  'Q3B:scheduled,Q3C:scheduled', 'MC-7: after the package offer is signed, each later course''s material fee is Scheduled (the first course is paid through the initial fees)');
+-- Issuing the CoE places a course before it is linked to its application, so its fee row may already wait for the offer when it is prepared again.
+set local session_replication_role = replica;
+update public.qualification_later_fees set state = 'waiting_offer', scheduled_at = null where enrolment_id = 'd6000000-0000-0000-0000-0000000007c1';
+set local session_replication_role = origin;
+select is(skyline_private.mc_later_fee_prepare('d6000000-0000-0000-0000-0000000007c1'), true, 'MC-7: a fee row made before the course was linked to its signed application is prepared again');
+select is((select state from public.qualification_later_fees where enrolment_id = 'd6000000-0000-0000-0000-0000000007c1'), 'scheduled', 'MC-7: ... and is Scheduled (the CoE order of steps)');
+select throws_ok($$select skyline_private.mc7_signed_lock('a6000000-0000-0000-0000-0000000007e2', pg_temp.mc7_items('b', 'a', 'c'))$$, '23514',
+  'The student signed the offer letter for these courses: a change needs a new letter or a signed change.', 'MC-7: after signing, the package''s courses cannot be reordered or removed from the form');
+select lives_ok($$select skyline_private.mc7_signed_lock('a6000000-0000-0000-0000-0000000007e2', pg_temp.mc7_items('a', 'b', 'c'))$$, 'MC-7: saving the signed package unchanged is fine');
+-- the student portal says it in plain words
+select is(skyline_private.mc7_plain('d6000000-0000-0000-0000-0000000007a1') like 'Running now, until %' and skyline_private.mc7_plain('d6000000-0000-0000-0000-0000000007b1') like 'Waiting: starts after Q Cert III is finished. Planned intake: %',
+  true, 'MC-7: the portal says which course is running and which is waiting');
+-- the student leaves the package before the later courses start
+select pg_temp.as_user('a6000000-0000-0000-0000-000000000002');
+select ok(pg_temp.try($$select public.qualification_leave_package('d6000000-0000-0000-0000-0000000007a1', 'Student request')$$) like 'refused%Only an Admin or an RTO Manager%', 'MC-7: only an Admin or RTO Manager records leaving the package');
+select pg_temp.as_user('a6000000-0000-0000-0000-000000000001');
+select is(public.qualification_leave_package('d6000000-0000-0000-0000-0000000007a1', 'Student request') -> 'cancelled', '["Q3B", "Q3C"]'::jsonb, 'MC-7: leaving the package cancels the later courses not started');
+select pg_temp.as_postgres();
+select is((select string_agg(c.code || ':' || e.status || ':' || l.state, ',' order by c.code) from public.intake_enrolments e join public.cms_courses c on c.id = e.course_id
+             left join public.qualification_later_fees l on l.enrolment_id = e.id where e.student_id = 'e6000000-0000-0000-0000-0000000007e2' and e.course_id <> 'course-q-mc3a'),
+  'Q3B:withdrawn:cancelled,Q3C:withdrawn:cancelled', 'MC-7: the later courses are withdrawn and their scheduled fees removed');
+select is((select public.finance_refund_breakdown(null, 'd6000000-0000-0000-0000-0000000007b1', null) ->> 'stage'), 'before_course_start', 'MC-7: the agreed refund rule applies (a later course not started)');
+select is((select status from public.intake_enrolments where id = 'd6000000-0000-0000-0000-0000000007a1'), 'active', 'MC-7: the course already running is not touched');
 select * from finish();
 rollback;

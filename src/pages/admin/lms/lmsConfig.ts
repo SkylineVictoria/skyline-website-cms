@@ -148,8 +148,6 @@ export const LMS_WORKSPACES: readonly Workspace[] = [
     { route: "/admin/integrations/axcelerate", label: "Import centre", configured: true },
   ] },
   { id: "attendance", label: "Attendance", icon: "ri-checkbox-circle-line", route: "/admin/lms/attendance", badge: "classesToday" },
-  // rule-policy: technical class-delivery 2026-12-02 owner (CLASS-DELIVERY): menu link to Hours delivered; fixed, no configurable value.
-  { id: "hours-delivered", label: "Hours delivered", icon: "ri-timer-line", route: "/admin/lms/hours-delivered" },
   // rule-policy: technical reschedule-board 2026-12-06 owner (RESCHEDULE-BOARD): menu link to Reschedule classes; fixed, no configurable value.
   { id: "reschedule", label: "Reschedule classes", icon: "ri-calendar-event-line", route: "/admin/lms/reschedule" },
   // SCHEDULE-APPROVALS-OVERVIEW (owner 2026-12-23 "no need"): no menu link; trainer reschedules and student leave show on Overview when waiting, all requests in the Resource calendar.

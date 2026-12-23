@@ -4,6 +4,15 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-23 HOURS-DELIVERED-REMOVED + ATTENDANCE-CALM + TABS-NO-DUPLICATE + IDS-CALM + LETTER-PREVIEW + LETTER-RETRY (frontend; certificate-sign deploy)
+- Owner: "remove completly" (LMS › Hours delivered): the menu link and the admin page are gone; an old link opens LMS. Trainer hours stay under Staff › Trainer hours; the staff portal keeps its own view.
+- Owner: "fix ui plz so dont look clutter at all" (Attendance): course and CoE / VoE are pickers in the header; the four number boxes became one line shown only when something needs attention; units without students are folded under "Show N units without students"; "Room Room 8.1" fixed.
+- Owner: "both are showing same thing make it only one clickable link": a menu group's own tab is left out when one of its links opens the same page (Reports / Annual reporting, Compliance / Compliance check).
+- Owner: "organize it in such a way it looks proper" (ID cards, built for thousands of people): tabs (Everyone, Students, Staff, Trainers | Photo missing, Stopped) instead of a drop-down, search in the header, a compact table whose whole row opens the drawer, coloured status labels, 25 rows a page, tick-all for the page, and a print bar that appears only while people are ticked.
+- Owner: "it is stuck on student side": letters stayed "Being made" because live certificate-sign was still version 1 (no student_letter action; too large for the connector deploy). Deployed with the CLI: certificate-sign 2 (JWT on), from clean main 1eec940b, whose function files equal those of 60df6662, the main pushed by another session meanwhile (no function changes there). An approved letter still without its PDF is tried again once when the student opens it.
+- Owner: "show whats request. show preview also" (Letter requests drawer): a box with student, letter, when and by whom it was asked, and the note; an approved letter shows its preview (same builder as the signed copy) above Make the letter, or the missing details with where to add them. The preview gives the letter its number (as Make the letter does).
+- rules-register: none (layout, preview and retry only; no rule changes)
+
 ## 2026-12-23 RELEASE: STUDENT-FOUR-FOLDERS + BUSINESS-CARD-VIEW-LOG (owner "Yes push the student four folders. Apply fix")
 - Hosted: rolled-back probes passed (signed-out / student / agent refused 42501, admin sees the ZZ student's 6 items, links removed, the 1 address-only email not shown; no Switch view log gaps after the fix), then 20261223210000 student_communications and 20261223220000 business_card_view_log applied with history rows.
 - Fresh lab (1268 migrations), all 25 suites: failures only the known list (authorization red 584/585, storage 386/386, positive 1098/1098, avetmiss_no_junk 38/38 again).
@@ -14,6 +23,7 @@ repeats of the same entry were kept once. New entries go at the top, under today
 - Tests: phase2_authorization_red +11 cases; offline STUDENT-FOUR-FOLDERS test; e2e "student record: four folders" (old links, Back, arrow keys, 390 px). commissions.spec PAYMENTS-LAYOUT updated for the Scholarships section (PAYMENTS-ROWS, 21 Dec).
 - Rules added: "A student record has four folders...", "A student's Communications show only what was sent to that student or noted about them".
 - rules-register: STUDENT-FOUR-FOLDERS
+
 ## 2026-12-23 BOOKING-READY + SCHEDULE-APPROVALS-OVERVIEW + COMPLIANCE-REPORTS-MENUS (frontend)
 - Owner: "create booking page for all with availability they just need to approve or modify". Bookings: the booking page arrives filled in (name, link, Australia/Melbourne, the standard hours editable on the card) and Approve and turn on creates it with a 30-minute meeting type, so it can be booked at once.
 - Owner: "no need" (Schedule approvals in the menu). The menu link is gone; trainer reschedules and student leave show on Overview only while something waits (ScheduleApprovalsPage waitingOnly); every request stays in the Resource calendar; deferrals were already on Overview, staff leave in HR.
@@ -989,7 +999,6 @@ FLYER-PHOTOS-COMMONS (staff-registration 184 pass). No migration, no function. H
 - Reproduced on hosted (read-only call fails with the same message); probe (rolled back) as an Admin built the 2026 report in 0.1 s. Applied to hosted with its history row (md5 = the file), schema reloaded; hosted and repo 1189 migrations, highest 20261219030000. Lab suites NOT RUN (no Docker here).
 - rules-register: none (no rule changes: only how the API runs the report).
 
-
 ### AXCELERATE-UNITS-PLACE (migration 20261219020000, owner: "fix unit matching and continuing status, place student in batch" / "We will have same units for all")
 - Unit matching: a unit from aXcelerate that is not in the Skyline course no longer stops all unit results (IMPORT-STOPS-ON-MISSING-UNITS removed): it is kept in Units outside the course for a decision (credit transfer / ignore), the other units import, the precheck warns instead of blocking. Each course keeps one unit list for every student.
 - aXcelerate 70 (Continuing) imports as In progress (student_unit_sync, course_completion_units); Skyline's own 70 stays Not yet competent. Codes are stored as received (AVETMISS unchanged).
@@ -1076,7 +1085,6 @@ FLYER-PHOTOS-COMMONS (staff-registration 184 pass). No migration, no function. H
 - Tests: application_student_signs 317/320 (6 new AGENT-EDIT-RESIGN cases pass; the 3 Switch view USI failures are the known baseline). Rolled-back live probe: SLIT-2026-0288 set Submitted in the probe, reopened as Admin: Action required, history edit_resign with the note; a second reopen refused 22023; signing state answers (0 rows live).
 - Checks: type-check, lint, build, check-business-rules, offline test:* PASS.
 - rules-register: AGENT-EDIT-RESIGN, AWAITING-STUDENT-SIGNATURE, AGENT-TABS (fixedRules.ts).
-
 
 ### BULK-BIRTH-PLACE (2026-12-19, owner: "it's not getting country from api which we created from passport birth place", "it's asking is india your birth place which is not good"; frontend)
 - Cause: on Upload all documents the country of birth box (BulkContactFields > BirthCountryField) looked only at the typed answers; the passport's read place of birth stays on the passport document until Personal details, so BIRTH-COUNTRY-FROM-PLACE had nothing to work with and "Were you born in India?" was asked.
@@ -2559,7 +2567,6 @@ rules-register: OFFER-SIGN-PAY, INDUCTION-DATES
 - Tests: application_student_signs 202/202 (14 new); test:document-extraction (usiVerifySent / rows / message); fresh lab suites otherwise identical to the baseline (avetmiss_no_junk 31/32, continuous_enrolment 355/362, hr_staff_registration 705/706, hrms_time_leave 105/265, phase2 475/477, phase4 1051/1076); lab browser run on a ZZ TEST application with mocked Registry answers (agent mismatch rows + hints + stored check, fix surname -> Verify again saves and verifies; student DOB mismatch; staff wizard and staff panel rows) PASS.
 - Release: hosted probe (rolled back, PROBE-OK on TEST application 5a000000…a001: values sent / matches / USI / environment on the call, application_usi.sent, audit detail, usi_state sent + detailsChanged, spacing not a change), applied with history row; ede2c294 (database + usi-service, deployed v12) then this commit (frontend). Migration sync: this version in step; hosted still has 20261208015832 / 20261208020035 (resource_links_*, another session) without files.
 
-
 ### COURSE-UNIT-ORDER (migration, applied hosted with history row): the delivery order on Add units now saves
 - Migration 20261208190000_course_unit_order.sql: public.rto_course_units_order_save(course, codes) checks every active unit is listed once, prerequisites before the units that need them and the prerequisite units before the rest, then writes cms_course_units.sort (RTO Manager only, tenant-scoped; authenticated execute, anon none).
 - Hosted probe (rolled back, BSB50120 with a temporary prerequisite): wrong order refused (23514), prerequisite-first saved, missing / unknown unit refused (22023), non-manager / no JWT refused (42501); nothing left behind. Applied in one transaction with its history row; highest hosted and local migration 20261208190000. Lab not run (no Docker on this machine).
@@ -2602,7 +2609,6 @@ rules-register: OFFER-SIGN-PAY, INDUCTION-DATES
 - Courses › Enrolments switch: a course whose setup is not finished shows CoE and VoE Paused with Open greyed ("Enrolments paused until the setup is finished"). A side without an active PreReq, Regular and Catch-up batch cannot be opened while paused; a live side that is open keeps showing Open with a line naming the missing batch (hosted today: no Published course has all three on both sides, e.g. BSB80120 has no PreReq, CPC30326 VoE only Regular), so the screen never says Paused while applications are still accepted.
 - OPEN: the database check (course_enrolment_open / portal_course_options refusing these sides) needs a migration, lab replay + suites and a rolled-back hosted probe; no Docker on this machine, owner chose "screen now, DB later". Also open: a course with no prerequisite units can never have a PreReq batch.
 
-
 ### SYNC-ONLY (owner 2026-12-08: "only let Sync from Training.gov.au; hide the other 3 options"): frontend
 - Courses › Add course: the menu (and the empty-page cards) offer only Sync from Training.gov.au; Add a course, Add from documents and Import from aXcelerate (CRM) are hidden (code kept).
 - Hosted data, owner approved ("Yes, run it"): Keep running (intake_roll_forward) run for CPC30326 at about 07:20 UTC: CoE Regular batch +66 units (cycles 4-5), 321 classes; VoE +1 PreReq unit, 4 classes. CoE now has 24 unit starts in the next 12 months (was 0). Run from the CLI with the batch-admin override, so the lms_audit_log row has no staff user.
@@ -2633,7 +2639,6 @@ rules-register: OFFER-SIGN-PAY, INDUCTION-DATES
 ### TGA-API-V1 (owner 2026-12-08: Sync courses from Training.gov.au failed "did not return the scope of RTO 45989 ... HTTP 404"): Edge Functions tga-course-import, unit-foe-fill
 - Training.gov.au moved its public API under /api/v1/: /api/training/{code} and /api/organisation/{code}/scope answer 404. Now: training/{code}, /classification, /release/{n} (was /releases/{n}) and /release/{n}/unitgrid under /api/v1/; the scope is /api/v1/organisation/{code}/scope?ComponentTypes=qualification&pageSize=1000 (pages of 100 by default), then scopesummary. Response shapes unchanged. The release XML (SOAP) and /api/files downloads are unchanged.
 - Checked locally against the live API: scope of 45989 = 17 qualifications (15 current); unitDetails(BSBLDR811) 40 elements; deno check and tga-course-import tests 4/4. Full qualification details need the server's SOAP credentials: checked after deploy.
-
 
 ### PAUSED-NOT-LISTED (owner 2026-12-08: "pause shouldn't be displayed in the drop-down at all"): frontend
 - Wizard › Course and start date: the course list is read again each time the step opens (it was read once when the wizard opened, so a course paused afterwards, e.g. BSB80120 VoE at 05:48 UTC, still showed); a course paused on both sides, or on the student's calendar side (CoE / VoE, from residency and visa), is not listed. A saved choice of a course no longer listed is cleared (existing rule).
@@ -3621,7 +3626,6 @@ rules-register: OFFER-SIGN-PAY, INDUCTION-DATES
 - NO-TRAINER-WORKSPACE (owner: "remove it", 6780f01a): Trainer workspace removed from the admin LMS menu (lmsConfig.ts); trainers keep My workspace (/staff/workspace); /admin/lms/trainer-workspace still opens by address. Frontend only; no migration.
 
 ## 2026-12-02
-
 
 - PREREQ-FIRST-IN-FORM (owner: "in the student wizard, when the student picks the course, the PreReq comes first if that course has one; otherwise the current view is fine"). IntakeSelect asks "PreReq batch starts" right after the course, before CoE / VoE; before CoE / VoE is chosen it lists both kinds' runs (marked CoE / VoE; only the student's kind when it is fixed) and picking one sets CoE or VoE; switching CoE / VoE clears the PreReq choice. Courses without a PreReq batch are unchanged. Lab (component on ZZUI101): PreReq first, the pick set VoE, only starts after the PreReq end offered. Frontend only. Checks PASS.
 

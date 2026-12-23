@@ -6,7 +6,7 @@ import PdfDrawer from "@/components/certificates/PdfDrawer";
 import { useDataChanged } from "@/lib/liveData";
 import { supabase } from "@/pages/admin/lib/supabase";
 import {
-  ACTION_TEXT, STATUS_TEXT, letterBlob, letterCancel, letterDecide, letterMake, letterStaffChoices, letterStaffNew, letterStaffOpen, letterWhen, lettersStaff, missingText,
+  ACTION_TEXT, STATUS_TEXT, letterBlob, letterCancel, letterDecide, letterMake, letterPreview, letterStaffChoices, letterStaffNew, letterStaffOpen, letterWhen, lettersStaff, missingText,
   type LetterChoice, type LetterRequest, type LetterType,
 } from "@/lib/studentLetters";
 
@@ -179,7 +179,7 @@ function StaffDrawer({ id, onClose, onChanged }: { id: string; onClose: () => vo
         <div className="space-y-4 py-4 text-sm text-foreground-800">
           {/* // rule-policy: technical student-letters 2026-12-23 owner (STUDENT-LETTERS): letter request steps, words and display; no configurable value. */}
           <p className={`inline-flex items-center gap-1 rounded-full px-3 py-1 font-semibold ${STATUS_TEXT[r.status].tone}`}>{STATUS_TEXT[r.status].label}{r.letterNo ? ` · ${r.letterNo}` : ""}</p>
-          {r.details ? <p className="rounded-lg bg-background-50 p-3"><span className="font-semibold">The student wrote: </span>{r.details}</p> : null}
+          <AskedBox r={r} />
           {r.refusedReason ? <p><span className="font-semibold">Refused: </span>{r.refusedReason}</p> : null}
           {r.cancelledReason ? <p><span className="font-semibold">Cancelled: </span>{r.cancelledReason}</p> : null}
           {error ? <p role="alert" className="text-red-700">{error}</p> : null}
@@ -200,6 +200,8 @@ function StaffDrawer({ id, onClose, onChanged }: { id: string; onClose: () => vo
             {/* // rule-policy: technical student-letters 2026-12-23 owner (STUDENT-LETTERS): letter request steps, words and display; no configurable value. */}
             {r.status === "ready" ? <button type="button" onClick={() => setMode("cancel")} className="min-h-[44px] rounded-lg border border-red-300 px-4 font-semibold text-red-800">Cancel letter</button> : null}
           </div>
+          {/* // rule-policy: technical letter-preview 2026-12-23 owner (LETTER-PREVIEW): business card editor fields and display; no configurable value. */}
+          {r.status === "approved" && !r.hasFile ? <LetterPreviewBox id={r.id} /> : null}
           {/* // rule-policy: technical student-letters 2026-12-23 owner (STUDENT-LETTERS): letter request steps, words and display; no configurable value. */}
           {mode === "approve" ? (
             <div className="space-y-2 rounded-lg border border-background-200 p-3">
@@ -233,5 +235,40 @@ function StaffDrawer({ id, onClose, onChanged }: { id: string; onClose: () => vo
       )}
       {pdf && r ? <PdfDrawer title={`${r.label} ${r.letterNo ?? ""}`} fileName={`${r.label} ${r.letterNo ?? ""}.pdf`.replace(/[^A-Za-z0-9 ._-]/g, "_")} load={() => letterBlob(r.id)} onClose={() => setPdf(false)} testId="letter-staff-pdf" /> : null}
     </Drawer>
+  );
+}
+
+/** LETTER-PREVIEW: what was asked for, in one box (who, which letter, when, by whom, the note). */
+function AskedBox({ r }: { r: LetterRequest }) {
+  const asked = (r.history ?? []).find((h) => h.action === "requested");
+  return (
+    <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 rounded-lg bg-background-50 p-3" data-testid="letter-asked">
+      <dt className="text-foreground-600">Student</dt><dd className="font-semibold">{r.studentName}{r.studentNumber ? ` · ${r.studentNumber}` : ""}</dd>
+      <dt className="text-foreground-600">Letter</dt><dd>{r.label}</dd>
+      <dt className="text-foreground-600">Asked</dt><dd>{letterWhen(r.createdAt)}{asked?.note ? ` · ${asked.note}` : asked?.by ? ` · ${asked.by}` : ""}</dd>
+      <dt className="text-foreground-600">Note</dt><dd>{r.details || <span className="text-foreground-500">No note from the student</span>}</dd>
+    </dl>
+  );
+}
+
+/** LETTER-PREVIEW: the approved letter as it will be printed, before Make the letter; missing details are named with where to add them. */
+function LetterPreviewBox({ id }: { id: string }) {
+  const [url, setUrl] = useState("");
+  const [missing, setMissing] = useState<string[]>([]);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let live = true, made = "";
+    letterPreview(id).then((p) => { if (!live) return; setMissing(p.missing); if (p.blob) { made = URL.createObjectURL(p.blob); setUrl(made); } })
+      .catch((e) => { if (live) setError(e instanceof Error ? e.message : "The preview could not be made."); });
+    return () => { live = false; if (made) URL.revokeObjectURL(made); };
+  }, [id]);
+  return (
+    <div className="space-y-2" data-testid="letter-preview">
+      <h3 className="font-semibold text-foreground-900">Preview</h3>
+      {error ? <p role="alert" className="text-red-700">{error}</p>
+        : missing.length ? <p className="rounded-lg bg-primary-50 p-3 text-primary-900">Add {missingText(missing)} first, then the letter can be made.</p>
+        : url ? <iframe title="Letter preview" src={url} className="h-[560px] w-full rounded-lg border border-background-200" />
+        : <LoadingState variant="panel" label="Making the preview" />}
+    </div>
   );
 }

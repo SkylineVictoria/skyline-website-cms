@@ -14,8 +14,6 @@ import AvetmissReportsPage from "./AvetmissReportsPage";
 import AnnualReportingPage from "./AnnualReportingPage";
 import ComplianceCheckPage from "./ComplianceCheckPage";
 import ComplianceRegistersPage from "./ComplianceRegistersPage";
-import HoursDeliveredPage from "./HoursDeliveredPage";
-import { TrainerHoursReport } from "@/pages/admin/TrainerHoursPage";
 import RescheduleClassesPage from "./RescheduleClassesPage";
 import ScheduleApprovalsPage from "./ScheduleApprovalsPage";
 import ResourceCalendarPage from "./ResourceCalendarPage";
@@ -95,7 +93,8 @@ function WorkspaceNavigation({ workspace, pathname }: { workspace: (typeof LMS_W
   if (workspace.id === "resources") return null;
   const homeLabel = workspace.id === "courses" ? "Courses" : workspace.label;
   return <nav aria-label={`${workspace.label} pages`} className="mb-4 flex flex-wrap gap-1 border-b border-background-300">
-    {[{ route: workspace.route, label: homeLabel }, ...links.filter((link) => !link.hidden && (!link.configured || allowedRoutes.includes(link.route)))].map(({ route, label }) => (
+    {/* TABS-NO-DUPLICATE (owner 2026-12-23: "both are showing same thing make it only one clickable link"): the group's own tab only when no link opens the same page. */}
+    {[...(links.some((link) => link.route === workspace.route) ? [] : [{ route: workspace.route, label: homeLabel }]), ...links.filter((link) => !link.hidden && (!link.configured || allowedRoutes.includes(link.route)))].map(({ route, label }) => (
       <NavLink key={route} to={route} end className={({ isActive }) =>
         `border-b-2 px-3 py-2 text-sm font-semibold ${isActive ? "border-primary-500 text-primary-700 dark:text-primary-300" : "border-transparent text-foreground-700 hover:bg-background-100"}`}>
         {label}
@@ -174,7 +173,9 @@ function LmsAreaPage({ area }: { area: Area | undefined }) {
   if (area === "compliance-registers") return <ComplianceRegistersPage />;
   // rule-policy: technical class-delivery 2026-12-02 owner (CLASS-DELIVERY): the Hours delivered page; fixed, no configurable value.
   // TRAINER-BILLABLE-SPLIT (owner 2026-12-21): Hours delivered has a Units tab (the class delivery screen) and a Trainer hours tab (weekly sign-off).
-  if (area === "hours-delivered") return <HoursDeliveredTabs />;
+  // HOURS-DELIVERED-REMOVED (owner 2026-12-23: "remove completly"): the admin page is gone; an old link opens LMS.
+  // rule-policy: technical tabs-no-duplicate 2026-12-23 owner (TABS-NO-DUPLICATE): business card editor fields and display; no configurable value.
+  if (area === "hours-delivered") return <Navigate to="/admin/lms" replace />;
   if (area === "reschedule") return <RescheduleClassesPage />;
   // rule-policy: technical schedule-requests 2026-12-10 owner (SCHEDULE-REQUESTS): the Schedule approvals page; fixed, no configurable value.
   if (area === "approvals") return <ScheduleApprovalsPage />;
@@ -205,20 +206,3 @@ function LmsAreaPage({ area }: { area: Area | undefined }) {
   </div>;
 }
 
-/** LMS › Hours delivered: Units (class delivery per batch and unit) and Trainer hours (billable / non-billable by week, sign-off). */
-function HoursDeliveredTabs() {
-  const [params, setParams] = useSearchParams();
-  const tab = params.get("tab") === "trainers" ? "trainers" : "units";
-  const set = (t: "units" | "trainers") => { const n = new URLSearchParams(params); if (t === "trainers") n.set("tab", "trainers"); else n.delete("tab"); n.delete("open"); setParams(n, { replace: true }); };
-  return <div>
-    <div className="mb-3 flex gap-1 border-b border-background-200" role="tablist">
-      {/* // rule-policy: technical trainer-billable-split 2026-12-21 owner (TRAINER-BILLABLE-SPLIT): display of the trainer hours; no configurable value. */}
-      {([["units", "Units"], ["trainers", "Trainer hours"]] as const).map(([k, label]) => <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => set(k)}
-        className={`-mb-px border-b-2 px-3 py-2 text-sm font-semibold ${tab === k ? "border-primary-600 text-primary-800" : "border-transparent text-foreground-600 hover:text-foreground-900"}`}>{label}</button>)}
-    </div>
-    {/* // rule-policy: technical trainer-billable-split 2026-12-21 owner (TRAINER-BILLABLE-SPLIT): display of the trainer hours; no configurable value. */}
-    {tab === "trainers" ? <div><h1 className="mb-1 text-xl font-semibold text-foreground-950">Trainer hours</h1>
-      <p className="mb-3 text-sm text-foreground-600">Hours from delivered classes, split into billable and non-billable by each trainer&rsquo;s hours a week, signed off week by week.</p>
-      <TrainerHoursReport /></div> : <HoursDeliveredPage />}
-  </div>;
-}

@@ -119,3 +119,20 @@ export const ACTION_TEXT: Record<string, string> = {
 };
 // rule-policy: technical student-letters 2026-12-23 owner (STUDENT-LETTERS): letter request steps, words and display; no configurable value.
 export const letterWhen = (iso: string) => new Intl.DateTimeFormat("en-AU", { timeZone: "Australia/Melbourne", day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(iso));
+/** LETTER-PREVIEW (owner 2026-12-23: "show whats request. show preview also"): an approved letter built in the browser with the same builder
+ * as the signed copy, before staff choose Make the letter. `missing` names what still has to be added. */
+export async function letterPreview(id: string): Promise<{ blob: Blob | null; missing: string[] }> {
+  const { data, error } = await supabase.rpc("student_letter_data", { p_request: id });
+  if (error) throw fail(error, "The preview could not be made.");
+  type Source = Parameters<typeof import("../../supabase/functions/_shared/student-letter").buildStudentLetterPdf>[0] & { missing?: string[] };
+  const source = data as Source;
+  if (source.missing?.length) return { blob: null, missing: source.missing };
+  const { buildStudentLetterPdf, studentLetterImages } = await import("../../supabase/functions/_shared/student-letter");
+  const images: Record<string, Uint8Array> = {};
+  await Promise.all(studentLetterImages(source).map(async (url) => {
+    try { const r = await fetch(url); if (r.ok) images[url] = new Uint8Array(await r.arrayBuffer()); } catch { /* left out */ }
+  }));
+  const made = await buildStudentLetterPdf(source, images, false);
+  if (made.missing.length) return { blob: null, missing: made.missing };
+  return { blob: new Blob([made.bytes as Uint8Array<ArrayBuffer>], { type: "application/pdf" }), missing: [] };
+}

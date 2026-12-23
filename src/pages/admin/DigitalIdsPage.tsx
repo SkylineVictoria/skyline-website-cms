@@ -53,67 +53,102 @@ export default function DigitalIdsPage() {
   const printable = useMemo(() => (rows ?? []).filter((r) => picked.has(keyOf(r)) && r.valid), [rows, picked]);
   const toggle = (r: IdState) => setPicked((p) => { const n = new Set(p); if (n.has(keyOf(r))) n.delete(keyOf(r)); else n.add(keyOf(r)); return n; });
 
+  // IDS-CALM (owner 2026-12-23: "in few years we will have tons of data so organize it"): tabs, a compact table whose whole row opens the drawer,
+  // 25 rows a page, and a print bar that shows only while people are ticked.
+  const PAGE = 25;
+  const [page, setPage] = useState(0);
+  useEffect(() => { setPage(0); }, [search, filter]);
+  const list = rows ?? [];
+  const pages = Math.max(1, Math.ceil(list.length / PAGE));
+  const shown = list.slice(page * PAGE, page * PAGE + PAGE);
+  const pageValid = shown.filter((r) => r.valid);
+  const allPicked = pageValid.length > 0 && pageValid.every((r) => picked.has(keyOf(r)));
+  const pickPage = () => setPicked((p) => { const n = new Set(p); for (const r of pageValid) { if (allPicked) n.delete(keyOf(r)); else n.add(keyOf(r)); } return n; });
+  const choose = (v: string) => { setFilter(v); setParams((p) => { const n = new URLSearchParams(p); n.set("show", v); return n; }, { replace: true }); };
+  const showCards = filter !== "students";
+  // rule-policy: technical ids-calm 2026-12-23 owner (IDS-CALM): ID list layout and colours only; no configurable value.
+  const tone = (r: IdState) => r.valid ? "bg-secondary-50 text-secondary-800 ring-secondary-200" : !r.photo && !r.stopped && !r.off ? "bg-amber-50 text-amber-800 ring-amber-200" : "bg-background-100 text-foreground-700 ring-background-300";
+  const initials = (n: string) => n.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase();
+
   return (
-    <div className="mx-auto max-w-6xl space-y-4 p-4 sm:p-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        {/* // rule-policy: technical digital-id 2026-12-23 owner (DIGITAL-ID): photo ID screens, codes and display; no configurable value. */}
-        <div><h1 className="text-2xl font-bold text-foreground-900">ID cards</h1><p className="text-sm text-foreground-600">IDs switch on and off with each person's status in Skyline.</p></div>
-        <button type="button" disabled={!printable.length} onClick={() => setPrinting(printable)} data-testid="ids-print-many"
-          // rule-policy: technical digital-id 2026-12-23 owner (DIGITAL-ID): photo ID screens, codes and display; no configurable value.
-          className="min-h-[44px] rounded-lg bg-primary-600 px-4 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
-          title={printable.length ? undefined : "Tick people with a valid ID first"}>Print IDs{printable.length ? ` (${printable.length})` : ""}</button>
+    <div className="mx-auto max-w-6xl space-y-4 p-4 pb-24 sm:p-6 sm:pb-24">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        {/* // rule-policy: technical ids-calm 2026-12-23 owner (IDS-CALM): business card editor fields and display; no configurable value. */}
+        <div><h1 className="text-2xl font-bold text-foreground-900">ID cards</h1><p className="text-sm text-foreground-600">IDs switch on and off with each person's status in Skyline. Open a row to see or fix it.</p></div>
+        <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search" placeholder="Search name, student ID or staff number" className="min-h-[40px] w-full rounded-lg border border-background-300 px-3 text-sm sm:w-80" data-testid="ids-search" />
       </div>
-      <div className="flex flex-col gap-3 sm:flex-row">
-        <label className="flex flex-1 flex-col gap-1 text-sm font-medium text-foreground-700">Search
-          <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Name, student ID or staff number" className="min-h-[44px] rounded-lg border border-background-300 px-3" />
-        </label>
-        <label className="flex flex-col gap-1 text-sm font-medium text-foreground-700 sm:w-56">Show
-          <select value={filter} onChange={(e) => { setFilter(e.target.value); setParams((p) => { const n = new URLSearchParams(p); n.set("show", e.target.value); return n; }, { replace: true }); }} className="min-h-[44px] rounded-lg border border-background-300 px-3">
-            {FILTERS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-          </select>
-        </label>
+      <div className="flex flex-wrap items-center gap-1 border-b border-background-200" role="tablist" data-testid="ids-tabs">
+        {FILTERS.map(([v, l], i) => (
+          <span key={v} className="contents">
+            {i === 4 ? <span aria-hidden className="mx-2 h-5 w-px bg-background-300" /> : null}
+            <button type="button" role="tab" aria-selected={filter === v} onClick={() => choose(v)}
+              className={`-mb-px border-b-2 px-3 py-2 text-sm font-semibold ${filter === v ? "border-primary-600 text-primary-800" : "border-transparent text-foreground-600 hover:text-foreground-900"}`}>{l}</button>
+          </span>
+        ))}
       </div>
       {error ? <p role="alert" className="text-sm text-red-700">{error}</p> : null}
       {!rows ? <LoadingState variant="panel" label="Loading IDs" /> : !rows.length ? <p className="rounded-lg bg-background-100 p-4 text-sm text-foreground-700">Nobody matches.</p> : (
         <>
           {/* phone: cards */}
           <ul className="space-y-2 md:hidden" data-testid="ids-cards">
-            {rows.map((r) => (
+            {shown.map((r) => (
               <li key={keyOf(r)} className="flex items-start gap-3 rounded-xl border border-background-200 bg-white p-3">
                 <input type="checkbox" aria-label={`Select ${r.name}`} checked={picked.has(keyOf(r))} disabled={!r.valid} onChange={() => toggle(r)} className="mt-1 h-5 w-5" />
                 <button type="button" onClick={() => setOpen(keyOf(r))} className="min-w-0 flex-1 text-left">
-                  <span className="block font-semibold text-foreground-900">{r.name}</span>
-                  <span className="block text-sm text-foreground-600">{typeLine(r)}</span>
-                  {/* // rule-policy: technical digital-id 2026-12-23 owner (DIGITAL-ID): photo ID screens, codes and display; no configurable value. */}
-                  <span className={`mt-1 block text-sm font-medium ${r.valid ? "text-secondary-800" : "text-primary-800"}`}>{idStatus(r)}{r.valid ? ` · to ${idDate(r.validTo)}` : ""}</span>
+                  <span className="block truncate font-semibold text-foreground-900">{r.name}</span>
+                  <span className="block truncate text-sm text-foreground-600">{typeLine(r)}</span>
+                  {/* // rule-policy: technical ids-calm 2026-12-23 owner (IDS-CALM): business card editor fields and display; no configurable value. */}
+                  <span className={`mt-1 inline-block rounded-full px-2 py-0.5 text-xs font-semibold ring-1 ${tone(r)}`}>{idStatus(r)}{r.valid ? ` · to ${idDate(r.validTo)}` : ""}</span>
                 </button>
               </li>
             ))}
           </ul>
           {/* desktop: table */}
-          <div className="hidden overflow-x-auto rounded-xl border border-background-200 bg-white md:block">
-            <table className="w-full text-left text-sm" data-testid="ids-table">
-              <thead className="bg-background-50 text-foreground-600"><tr>
-                <th scope="col" className="w-10 p-3"><span className="sr-only">Select</span></th><th scope="col" className="p-3">Person</th><th scope="col" className="p-3">Type</th>
-                <th scope="col" className="p-3">Digital ID</th><th scope="col" className="p-3">Valid to</th><th scope="col" className="p-3">Business card</th><th scope="col" className="p-3">Action</th>
+          <div className="hidden overflow-hidden rounded-xl border border-background-200 bg-white md:block">
+            <table className="w-full table-fixed text-left text-sm" data-testid="ids-table">
+              <thead className="bg-background-50 text-xs uppercase tracking-wide text-foreground-500"><tr>
+                <th scope="col" className="w-10 px-3 py-2"><input type="checkbox" aria-label="Select every valid ID on this page" checked={allPicked} disabled={!pageValid.length} onChange={pickPage} className="h-4 w-4" /></th>
+                <th scope="col" className="px-3 py-2">Person</th><th scope="col" className="w-28 px-3 py-2">Type</th>
+                <th scope="col" className="w-56 px-3 py-2">Digital ID</th><th scope="col" className="w-28 px-3 py-2">Valid to</th>
+                {showCards ? <th scope="col" className="w-24 px-3 py-2">Card</th> : null}<th scope="col" className="w-8 px-3 py-2"><span className="sr-only">Open</span></th>
               </tr></thead>
-              <tbody>{rows.map((r) => (
-                <tr key={keyOf(r)} className="border-t border-background-100">
-                  <td className="p-3"><input type="checkbox" aria-label={`Select ${r.name}`} checked={picked.has(keyOf(r))} disabled={!r.valid} onChange={() => toggle(r)} className="h-4 w-4" /></td>
-                  <td className="p-3"><span className="block font-semibold text-foreground-900">{r.name}</span><span className="block text-foreground-600">{r.line}</span></td>
-                  <td className="p-3">{r.kind === "student" ? "Student" : r.label}</td>
-                  {/* // rule-policy: technical digital-id 2026-12-23 owner (DIGITAL-ID): photo ID screens, codes and display; no configurable value. */}
-                  <td className={`p-3 font-medium ${r.valid ? "text-secondary-800" : "text-primary-800"}`}>{idStatus(r)}</td>
-                  <td className="p-3">{r.validTo ? idDate(r.validTo) : "—"}</td>
-                  <td className="p-3" data-testid="ids-card-col">{r.kind === "student" ? "—" : cards[r.holder] ? <span className="font-medium text-secondary-800">On</span> : <span className="text-foreground-600">Off</span>}</td>
-                  <td className="p-3"><button type="button" onClick={() => setOpen(keyOf(r))} className="min-h-[36px] rounded-lg border border-background-300 px-3 font-semibold">{r.valid ? "Open" : "View reason"}</button></td>
+              <tbody>{shown.map((r) => (
+                <tr key={keyOf(r)} onClick={() => setOpen(keyOf(r))} className="cursor-pointer border-t border-background-100 hover:bg-background-50">
+                  <td className="px-3 py-2" onClick={(e) => e.stopPropagation()}><input type="checkbox" aria-label={`Select ${r.name}`} checked={picked.has(keyOf(r))} disabled={!r.valid} onChange={() => toggle(r)} className="h-4 w-4" /></td>
+                  <td className="px-3 py-2"><div className="flex min-w-0 items-center gap-3">
+                    <span aria-hidden className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-background-100 text-xs font-bold text-foreground-700">{initials(r.name)}</span>
+                    <span className="min-w-0"><button type="button" onClick={(e) => { e.stopPropagation(); setOpen(keyOf(r)); }} className="block max-w-full truncate text-left font-semibold text-foreground-900 hover:underline">{r.name}</button>
+                      {r.line ? <span className="block truncate text-xs text-foreground-500" title={r.line}>{r.line}</span> : null}</span>
+                  </div></td>
+                  <td className="truncate px-3 py-2 text-foreground-700">{r.kind === "student" ? "Student" : r.label}</td>
+                  {/* // rule-policy: technical ids-calm 2026-12-23 owner (IDS-CALM): business card editor fields and display; no configurable value. */}
+                  <td className="px-3 py-2"><span className={`inline-block max-w-full truncate rounded-full px-2 py-0.5 text-xs font-semibold ring-1 ${tone(r)}`} title={idStatus(r)}>{idStatus(r)}</span></td>
+                  <td className="px-3 py-2 text-foreground-700">{r.validTo ? idDate(r.validTo) : "—"}</td>
+                  {showCards ? <td className="px-3 py-2" data-testid="ids-card-col">{r.kind === "student" ? <span className="text-foreground-400">—</span> : cards[r.holder] ? <span className="font-medium text-secondary-800">On</span> : <span className="text-foreground-500">Off</span>}</td> : null}
+                  <td className="px-3 py-2 text-foreground-400" aria-hidden>›</td>
                 </tr>
               ))}</tbody>
             </table>
           </div>
-          {more ? <p className="text-sm text-foreground-600">Showing the first 300. Search to narrow the list.</p> : null}
+          <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-foreground-600" data-testid="ids-pager">
+            <span>{page * PAGE + 1}–{Math.min(list.length, page * PAGE + PAGE)} of {list.length}{more ? "+" : ""}{more ? " · search to narrow the list" : ""}</span>
+            {pages > 1 ? <span className="flex items-center gap-1">
+              {/* // rule-policy: technical ids-calm 2026-12-23 owner (IDS-CALM): business card editor fields and display; no configurable value. */}
+              <button type="button" disabled={page === 0} onClick={() => setPage(page - 1)} className="min-h-[36px] rounded-lg border border-background-300 px-3 font-semibold disabled:cursor-not-allowed disabled:opacity-40">Previous</button>
+              <span className="px-2">Page {page + 1} of {pages}</span>
+              {/* // rule-policy: technical ids-calm 2026-12-23 owner (IDS-CALM): business card editor fields and display; no configurable value. */}
+              <button type="button" disabled={page >= pages - 1} onClick={() => setPage(page + 1)} className="min-h-[36px] rounded-lg border border-background-300 px-3 font-semibold disabled:cursor-not-allowed disabled:opacity-40">Next</button>
+            </span> : null}
+          </div>
         </>
       )}
+      {printable.length ? (
+        <div className="fixed inset-x-0 bottom-4 z-30 mx-auto flex w-fit items-center gap-3 rounded-xl bg-foreground-900 px-4 py-2 text-sm text-white shadow-lg" data-testid="ids-bulk-bar">
+          <span>{printable.length} selected</span>
+          <button type="button" onClick={() => setPrinting(printable)} data-testid="ids-print-many" className="min-h-[36px] rounded-lg bg-primary-600 px-3 font-semibold">Print IDs ({printable.length})</button>
+          <button type="button" onClick={() => setPicked(new Set())} className="min-h-[36px] rounded-lg px-2 font-semibold text-white/80 hover:text-white">Clear</button>
+        </div>
+      ) : null}
       {open ? <IdDrawer k={open} logo={inst?.logo ?? ""} onClose={() => setOpen(null)} onPrint={(s) => setPrinting([s])} onChanged={() => void load()} /> : null}
       {printing ? (
         <PdfDrawer title={printing.list.length === 1 ? `Printed ID: ${printing.list[0].name}` : `Printed IDs (${printing.list.length})`} fileName={printing.list.length === 1 ? "ID-card.pdf" : "ID-cards.pdf"}

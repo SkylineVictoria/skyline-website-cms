@@ -125,38 +125,42 @@ export default function LmsAttendancePage() {
   const future = day?.when === "future";
   const counts = MARKS.map((m) => [m, Object.values(marks).filter((v) => v === m).length] as const);
   const q = board?.queue;
+  const [showEmpty, setShowEmpty] = useState(false);
 
   return <div className="mx-auto max-w-[1500px] space-y-5 pb-12">
     <header className="flex flex-wrap items-end justify-between gap-3">
       {/* // rule-policy: technical attendance-views 2026-12-02 owner (ATTENDANCE-VIEWS): attendance screens by intake, batch and unit batch; fixed, no configurable value. */}
       <div><h1 className="font-heading text-2xl font-bold text-foreground-950">Attendance</h1>
-        <p className="text-sm text-foreground-500">Pick a course, its CoE or VoE intake, a unit batch and the class day.</p></div>
-        </header>
+        <p className="text-sm text-foreground-500">Pick a unit, then the class day.</p></div>
+      {/* // rule-policy: technical attendance-calm 2026-12-23 owner (ATTENDANCE-CALM): business card editor fields and display; no configurable value. */}
+      {/* ATTENDANCE-CALM (owner 2026-12-23: "fix ui plz so dont look clutter at all"): course and intake are pickers in the header, not columns. */}
+      <div className="flex flex-wrap items-center gap-2">
+        {/* // rule-policy: technical attendance-calm 2026-12-23 owner (ATTENDANCE-CALM): business card editor fields and display; no configurable value. */}
+        <select aria-label="Course" value={courseId ?? ""} onChange={(e) => setCourseId(e.target.value)} data-testid="attendance-course"
+          className="min-h-[40px] max-w-[360px] rounded-lg border border-background-300 bg-white px-3 text-sm font-medium text-foreground-900">
+          {!courses.length ? <option value="">No course has finished its setup yet</option> : null}
+          {courses.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
+        </select>
+        <div role="group" aria-label="Intake" className="inline-flex overflow-hidden rounded-lg border border-background-300 bg-white">
+          {(["coe", "voe"] as const).map((sd) => <button key={sd} type="button" aria-pressed={side === sd} onClick={() => setSide(sd)}
+            className={`min-h-[40px] px-4 text-sm font-semibold ${side === sd ? "bg-primary-600 text-white" : "text-foreground-700 hover:bg-background-100"}`}>{sd === "coe" ? "CoE" : "VoE"}</button>)}
+        </div>
+      </div>
+    </header>
     <UnfinishedSetup courses={unfinished} />
     {error && <div role="alert" className="flex items-start justify-between gap-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}<button className="underline" onClick={() => setError("")}>Dismiss</button></div>}
     {/* // rule-policy: technical attendance-views 2026-12-02 owner (ATTENDANCE-VIEWS): attendance screens by intake, batch and unit batch; fixed, no configurable value. */}
-    {q ? <div className="grid grid-cols-2 gap-3 lg:grid-cols-4" data-testid="attendance-queue">
-      {/* // rule-policy: technical attendance-views 2026-12-02 owner (ATTENDANCE-VIEWS): the queue of registers waiting, from attendance_board. */}
-      {([[q.overdue, "Not finished", "past class days", q.overdue ? "border-red-200 bg-red-50" : ""], [q.drafts, "Draft", "saved, not finished", q.drafts ? "border-amber-200 bg-amber-50" : ""],
-        [q.today, "Today", `class${q.today === 1 ? "" : "es"} · ${q.todayDone} finished`, ""], [q.atRisk, "Below the alert", `student${q.atRisk === 1 ? "" : "s"} at risk`, q.atRisk ? "border-amber-200 bg-amber-50" : ""]] as const)
-        .map(([n, title, sub, tone]) => <div key={title} className={`${card} px-4 py-3 ${tone}`}><p className="text-xs font-semibold uppercase tracking-wide text-foreground-500">{title}</p>
-          <p className="text-2xl font-bold text-foreground-950">{n}</p><p className="text-xs text-foreground-500">{sub}</p></div>)}
+    {q && (q.overdue || q.drafts || q.today || q.atRisk) ? <div className="flex flex-wrap gap-2 text-sm" data-testid="attendance-queue">
+      {/* // rule-policy: technical attendance-views 2026-12-02 owner (ATTENDANCE-VIEWS): the queue of registers waiting, from attendance_board; only what needs attention. */}
+      {q.overdue ? <span className="rounded-full bg-red-50 px-3 py-1 font-semibold text-red-800">{q.overdue} past class day{q.overdue === 1 ? "" : "s"} not finished</span> : null}
+      {q.drafts ? <span className="rounded-full bg-amber-50 px-3 py-1 font-semibold text-amber-900">{q.drafts} draft{q.drafts === 1 ? "" : "s"}</span> : null}
+      {q.today ? <span className="rounded-full bg-background-100 px-3 py-1 font-semibold text-foreground-800">Today: {q.todayDone} of {q.today} finished</span> : null}
+      {/* // rule-policy: technical attendance-views 2026-12-02 owner (ATTENDANCE-VIEWS): students below the attendance alert; display only. */}
+      {q.atRisk ? <span className="rounded-full bg-amber-50 px-3 py-1 font-semibold text-amber-900">{q.atRisk} student{q.atRisk === 1 ? "" : "s"} below the alert</span> : null}
     </div> : null}
     {/* // rule-policy: technical attendance-views 2026-12-02 owner (ATTENDANCE-VIEWS): attendance screens by intake, batch and unit batch; fixed, no configurable value. */}
     {/* ATTENDANCE-COLUMNS (owner, 2026-12-02: "a vertical view like the other screens"): Courses | Intakes | Batches | Register. */}
-    <div className="grid items-start gap-3 lg:grid-cols-[190px_104px_300px_minmax(0,1fr)]">
-      <aside className={card + " p-2"} aria-label="Courses">
-        <p className="px-2 pb-1 text-xs font-semibold uppercase text-foreground-500">Courses</p>
-        <ul className="max-h-[70vh] overflow-y-auto">{courses.map((c) => <li key={c.id}><button type="button" aria-current={c.id === courseId ? "true" : undefined} onClick={() => setCourseId(c.id)}
-          className={`mb-1 w-full rounded-lg border-l-4 px-2 py-1.5 text-left text-xs ${c.id === courseId ? "border-primary-500 bg-primary-50 font-semibold text-foreground-950" : "border-transparent text-foreground-800 hover:bg-background-100"}`}>{c.label}</button></li>)}
-          {!courses.length ? <li className="px-2 py-1 text-xs text-foreground-500">No course has finished its setup yet.</li> : null}</ul>
-      </aside>
-      <aside className={card + " p-2"} aria-label="Intakes">
-        <p className="px-1 pb-1 text-xs font-semibold uppercase text-foreground-500">Intakes</p>
-        {(["coe", "voe"] as const).map((sd) => <button key={sd} type="button" aria-pressed={side === sd} onClick={() => setSide(sd)}
-          className={`mb-1 flex w-full items-center gap-1.5 rounded-lg border-l-4 px-2 py-2 text-left text-sm font-semibold ${side === sd ? (sd === "coe" ? "border-primary-500 bg-primary-50" : "border-sky-600 bg-sky-50") : "border-transparent hover:bg-background-100"}`}>
-          <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold text-white ${sd === "coe" ? "bg-primary-600" : "bg-sky-700"}`}>{sd === "coe" ? "CoE" : "VoE"}</span>Intake</button>)}
-      </aside>
+    <div className="grid items-start gap-3 lg:grid-cols-[340px_minmax(0,1fr)]">
       {/* // rule-policy: technical attendance-views 2026-12-02 owner (ATTENDANCE-VIEWS): attendance screens by intake, batch and unit batch; fixed, no configurable value. */}
       <aside className={card + " max-h-[75vh] overflow-y-auto p-3"} data-testid="attendance-batches">
         {/* // rule-policy: technical batch-active-by-students 2026-12-02 owner (BATCH-ACTIVE-BY-STUDENTS): unit batches with no students are not listed; fixed. */}
@@ -164,13 +168,15 @@ export default function LmsAttendancePage() {
           : board.batches.map((b, i) => <section key={b.id} className={i ? "mt-3 border-t border-background-200 pt-3" : ""}>
             <p className="flex items-center gap-2 px-2 pb-1 text-sm font-bold text-foreground-900"><span className={`rounded-full px-2 py-0.5 text-2xs font-bold ${TYPE[b.type]?.tone ?? ""}`}>{TYPE[b.type]?.label ?? b.type}</span><span className="truncate">{b.name}</span></p>
             {/* // rule-policy: technical attendance-views 2026-12-02 owner (ATTENDANCE-VIEWS): attendance screens by intake, batch and unit batch; fixed, no configurable value. */}
-            {!b.runs.length ? <p className="px-3 py-1 text-xs text-foreground-500">Nothing running in the last or next 8 weeks.</p> : b.runs.map((r) =>
+            {!b.runs.length ? <p className="px-3 py-1 text-xs text-foreground-500">Nothing running in the last or next 8 weeks.</p> : b.runs.filter((r) => showEmpty || r.state !== "empty" || r.id === runId).map((r) =>
               <button key={r.id} type="button" onClick={() => { if (r.id === runId && unit) { if (window.matchMedia("(max-width: 1023px)").matches) unitPanel.current?.scrollIntoView({ behavior: "smooth", block: "start" }); } else { picked.current = true; setRunId(r.id); } }} title={`${r.unitCode} ${r.unitName}`}
                 className={`flex w-full items-start justify-between gap-2 rounded-xl px-3 py-2 text-left ${r.state === "empty" ? "opacity-60 " : ""}${r.id === runId ? "bg-primary-50 ring-1 ring-primary-300" : "hover:bg-background-100"}`}>
                 <span className="min-w-0"><span className="block truncate text-sm font-semibold text-foreground-900">{r.unitCode} <span className="font-normal text-foreground-600">{r.unitName}</span></span>
                   <span className="block text-xs text-foreground-500">{short(r.start)} – {short(r.end)} · {r.students} student{r.students === 1 ? "" : "s"}</span></span>
                 <span className={`shrink-0 rounded-full px-2 py-0.5 text-2xs font-bold ${RUN_TAG[r.state]}`}>{runTag(r)}</span>
               </button>)}
+            {!showEmpty && b.runs.some((r) => r.state === "empty") ? <button type="button" onClick={() => setShowEmpty(true)} className="px-3 py-1 text-xs font-semibold text-primary-700">
+              Show {b.runs.filter((r) => r.state === "empty").length} unit{b.runs.filter((r) => r.state === "empty").length === 1 ? "" : "s"} without students</button> : null}
           </section>)}
       </aside>
       <section ref={unitPanel} className={card + " min-w-0 scroll-mt-20 p-5 max-sm:p-4"}>
@@ -192,7 +198,7 @@ export default function LmsAttendancePage() {
             <p className="mt-1 text-2xs text-foreground-500"><span className="text-green-700">■</span> finished · <span className="text-amber-600">■</span> draft · <span className="text-red-600">■</span> not marked · <span className="text-foreground-400">■</span> future</p>
             {day ? <div className="mt-4 border-t border-background-200 pt-4">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <p className="font-semibold text-foreground-950">{long(day.date)} <span className="text-sm font-normal text-foreground-500">{day.start}–{day.end}{day.room ? ` · Room ${day.room}` : ""}</span></p>
+                <p className="font-semibold text-foreground-950">{long(day.date)} <span className="text-sm font-normal text-foreground-500">{day.start}–{day.end}{day.room ? ` · ${/^room\b/i.test(day.room) ? "" : "Room "}${day.room}` : ""}</span></p>
                 <span className="text-xs font-semibold text-foreground-500">{future ? "Future" : sheet?.state === "final" ? "Finished" : sheet?.state === "draft" ? "Draft" : "Not marked"}</span>
               </div>
               {/* // rule-policy: technical attendance-views 2026-12-02 owner (ATTENDANCE-VIEWS): attendance screens by intake, batch and unit batch; fixed, no configurable value. */}

@@ -3,7 +3,7 @@ import { useSearchParams } from "react-router-dom";
 import Drawer from "@/components/ui/Drawer";
 import LoadingState from "@/components/ui/LoadingState";
 import PdfDrawer from "@/components/certificates/PdfDrawer";
-import { useDataChanged } from "@/lib/liveData";
+import { announceDataChanged, useDataChanged } from "@/lib/liveData";
 import { inSwitchView } from "@/lib/viewAs";
 import {
   ACTION_TEXT, STATUS_TEXT, letterBlob, letterMake, letterRequest, letterWhen, lettersMine,
@@ -130,6 +130,15 @@ function AskDrawer({ choice, onClose, onDone }: { choice: LetterChoice; onClose:
 
 function RequestDrawer({ r, onClose, onOpenPdf }: { r: LetterRequest; onClose: () => void; onOpenPdf: () => void }) {
   const s = STATUS_TEXT[r.status];
+  // LETTER-RETRY (owner 2026-12-23: "it is stuck on student side"): an approved letter still being made is tried again once when it is opened
+  // (the database refuses anything not allowed); a missing detail still leaves it with staff.
+  const [tried, setTried] = useState("");
+  useEffect(() => {
+    // rule-policy: technical letter-preview 2026-12-23 owner (LETTER-PREVIEW): business card editor fields and display; no configurable value.
+    if (r.status !== "approved" || r.hasFile || tried === r.id) return;
+    setTried(r.id);
+    void letterMake(r.id).then((res) => { if (res.ok) announceDataChanged(); });
+  }, [r.id, r.status, r.hasFile, tried]);
   return (
     <Drawer title={r.label} onClose={onClose} width="narrow" testId="letter-request">
       <div className="space-y-4 py-4 text-[15px] text-foreground-800">

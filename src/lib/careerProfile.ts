@@ -1,4 +1,8 @@
 import { supabase } from "@/pages/admin/lib/supabase";
+import type { CareerAiContext } from "../../supabase/functions/_shared/career-writer";
+import { shownCourses } from "./careerLines";
+import type { ColourId, DesignId } from "./careerDesigns";
+import type { GuideAnswers } from "./careerGuide";
 
 /**
  * CAREER-BUILDER (owner 2026-12-23): the student's career profile, entered once and used by the resume, the cover letter and LinkedIn.
@@ -17,18 +21,27 @@ export type CareerLicence = { name: string; detail?: string };
 export type CareerVolunteer = { role: string; organisation?: string; from?: string; to?: string; detail?: string };
 export type CareerLanguage = { name: string; level?: string };
 export type CareerReferee = { name: string; role?: string; company?: string; phone?: string; email?: string };
+export type LetterStart = "job" | "new" | "apprentice" | "ask";
+/** `design` only when the letter does not match the resume's design. */
+export type CareerLetter = { id: string; job: string; employer: string; start: LetterStart; date: string; text: string; design?: DesignId };
 export type CareerProfile = {
   contact?: CareerContact; about?: CareerAbout; skills?: CareerSkill[]; education?: CareerEducation[]; projects?: CareerProject[];
   work?: CareerWork[]; licences?: CareerLicence[]; volunteering?: CareerVolunteer[]; languages?: CareerLanguage[];
   referees?: { onRequest?: boolean; people?: CareerReferee[] }; hiddenCourses?: string[];
   // CAREER-WRITER: the LinkedIn text and the resume design the student picked.
-  linkedin?: { headline?: string; about?: string; skills?: string[] }; design?: "classic" | "modern" | "site";
+  linkedin?: { headline?: string; about?: string; skills?: string[] }; design?: DesignId;
+  // CAREER-GUIDED step 3: the design's colour (none: the design's own) and the student's cover letters.
+  colour?: ColourId; letters?: CareerLetter[];
 };
 // rule-policy: technical career-builder 2026-12-23 owner (CAREER-BUILDER): career profile steps, words and display; no configurable value.
 export type SkylineCourse = { enrolmentId: string; code: string; name: string; status: "in_progress" | "completed"; start: string | null; end: string | null;
   trade: boolean; unitsTotal: number; finishedUnits: { code: string; name: string }[] };
 export type SkylineFacts = { contact: { name: string; email: string; mobile: string; suburb: string }; courses: SkylineCourse[] };
-export type CareerMine = { profile: CareerProfile; updatedAt: string | null; skyline: SkylineFacts; readOnly: boolean; switchView?: boolean };
+export type CareerMine = { profile: CareerProfile; updatedAt: string | null; skyline: SkylineFacts; readOnly: boolean; switchView?: boolean;
+  // CAREER-GUIDED: the student's own answer about AI help (null: not asked yet).
+  aiHelp?: boolean | null;
+  // CAREER-GUIDED step 2: the answers to the resume questions, kept after every answer.
+  answers?: GuideAnswers };
 
 export async function careerMine(): Promise<CareerMine> {
   // rule-policy: technical career-builder 2026-12-23 owner (CAREER-BUILDER): career profile steps, words and display; no configurable value.
@@ -41,6 +54,9 @@ export async function careerSave(profile: CareerProfile): Promise<{ saved: true;
   if (error) throw new Error(error.message);
   return data as { saved: true; updatedAt: string };
 }
+
+/** Changes one part of the profile as it is now, so a change made on another device meanwhile stays. */
+export async function careerPatch(change: (p: CareerProfile) => CareerProfile): Promise<void> { await careerSave(change((await careerMine()).profile)); }
 
 export { contactLines, shownCourses } from "./careerLines";
 // rule-policy: technical career-builder 2026-12-23 owner (CAREER-BUILDER): the latest course decides the template default (trade courses: Site ready; others: Warm start); no configurable value.
@@ -120,8 +136,7 @@ export type CareerDraft = { about: string; skills: string[]; projects: { title: 
   licences?: { name: string; detail: string }[]; languages?: { name: string; level: string }[];
   linkedin: { headline: string; about: string; skills: string[] } };
 export type DraftPart = "about" | "skills" | "projects" | "work" | "newWork" | "licences" | "languages" | "linkedin";
-export type CareerQuestion = { id: string; question: string; hint: string; options: string[]; multi: boolean };
-export type CareerAnswer = { question: string; answer: string };
+export type CareerAnswer = { question: string; answer: string; topic?: string };
 
 async function callWriter<T>(body: Record<string, unknown>): Promise<T> {
   const { data, error } = await supabase.functions.invoke("career-writer", { body });
@@ -132,8 +147,43 @@ async function callWriter<T>(body: Record<string, unknown>): Promise<T> {
   }
   return data as T;
 }
-/** CAREER-QUESTIONS: the questions Skyline asks before it writes (made for the student's course). */
-export const careerQuestions = () => callWriter<{ questions: CareerQuestion[]; usesLeft: number | null }>({ action: "questions" });
+/** CAREER-GUIDED step 2: keeps the changed answers (each answer by itself, so two devices never wipe each other's). */
+export async function careerAnswersKeep(patch: GuideAnswers): Promise<void> {
+  const { error } = await supabase.rpc("career_answers_draft", { p_patch: patch });
+  if (error) throw new Error(error.message);
+}
+/** Tap choices for the student's course (null: the standard choices stay). */
+export const careerChoices = () => callWriter<{ choices: { want: string[]; tools: string[] } | null }>({ action: "choices" });
+export type ImproveKind = "day" | "course" | "help" | "short";
+/** Improve my words: one answer in, checked lines out. Nothing is saved until the student picks "Use this". */
+export const careerImprove = (kind: ImproveKind, text: string) => callWriter<{ lines: string[]; translated: boolean; removed: number }>({ action: "improve", kind, text });
 /** Asks the career-writer function for the student's resume and LinkedIn text (nothing is saved until the student approves). */
-export const careerWrite = (answers: CareerAnswer[] = []) => callWriter<{ draft: CareerDraft; usesLeft: number | null }>({ action: "write", answers });
+export const careerWrite = (answers: CareerAnswer[] = []) => callWriter<CareerWritten>({ action: "write", answers });
+/** CAREER-GUIDED: the written text, how many lines the truth check left out, and the questions answered in a language it cannot read yet. */
+export type CareerWritten = { draft: CareerDraft; removed?: number; unread?: string[]; usesLeft: number | null };
+/** The student lets Skyline use AI, or not. Remembered; they can change it any time. */
+export async function careerAiChoice(allowed: boolean): Promise<void> {
+  // rule-policy: technical career-guided 2026-12-23 owner (CAREER-GUIDED): truth check, permission and privacy steps and display; no configurable value.
+  const { error } = await supabase.rpc("career_ai_choice_set", { p_allowed: allowed });
+  if (error) throw new Error(error.message);
+}
+/** Skyline's facts and the saved profile, in the shape the writer uses (for writing without AI, on this device only). */
+export const careerContext = (mine: CareerMine): CareerAiContext => ({
+  courses: shownCourses(mine.profile, mine.skyline).map((c) => ({ code: c.code, name: c.name, status: c.status, trade: c.trade, finishedUnits: c.finishedUnits.map((u) => u.name) })),
+  profile: mine.profile,
+});
 export { applyDraft } from "./careerLines";
+/** The student's choice about AI help: null = ask first. In Switch view an admin never answers for the student. */
+// rule-policy: technical career-guided 2026-12-23 owner (CAREER-GUIDED): permission before AI; no configurable value.
+export const aiChoice = (mine: CareerMine): boolean | null => mine.aiHelp ?? (mine.switchView ? false : null);
+
+// rule-policy: technical career-guided 2026-12-23 owner (CAREER-GUIDED): the design a student starts with, and what is needed before a download; no configurable value.
+export const designIdOf = (mine: CareerMine) => mine.profile.design ?? (isTradeStudent(mine.skyline) ? "site" : "classic");
+/** Why nothing can be downloaded yet: a resume needs About me, a skill and no example wording; a letter only no example wording. */
+// rule-policy: technical career-guided 2026-12-23 owner (CAREER-GUIDED): truth check, permission and privacy steps and display; no configurable value.
+export function blockerOf(mine: CareerMine, doc: "resume" | "letter"): string {
+  const left = examplesLeft(mine.profile), p = mine.profile;
+  if (left.length) return `Change the example wording first: ${left.join(", ")}.`;
+  if (doc === "letter" || (p.about?.text && p.skills?.length)) return "";
+  return p.about?.text ? "Add at least one skill first: answer the questions, or add it yourself below." : "Answer the questions first.";
+}

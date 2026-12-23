@@ -4,6 +4,56 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-23 RELEASE: CAREER-GUIDED steps 1 to 3 (owner "Yes push")
+- Migrations 20261223310000, 320000, 330000 applied on hosted after a rolled-back probe as a signed-in student (AI refused before a yes and after a no, answers merge, private tables closed, saved profiles unchanged), with history rows; hosted functions equal the files.
+- Commit A 8a7ea4a (migrations, function, rules, their tests), then career-writer 3 deployed by MCP with the files of that main and compared; commit B: the career pages with 21 designs. Bold tabs, Magazine, Corner and Toolbox are still to build (no migration needed).
+- Checks: fresh lab 1279 migrations, 25 suites: 9 have failing cases, the same pass counts as main 62b93f7 without this work (application_student_signs 323/326, assessment_management 819/877, continuous_enrolment 816/830, hr_staff_registration 735/736, hrms_time_leave 105/265, phase2_authorization_red 584/585, phase2_storage_policy 486/487 = case 177, qualification 194/200, qualification_brief 303/312; run after midnight Melbourne time, 23 to 24 December, cause not looked into); the 25 new career cases pass. Type-check, lint, build, 18 offline tests, deno check, rules and AVETMISS gates PASS; screens at 390 px 108/108.
+- NOT RUN: real AI, a signed-in call to career-writer, a real phone, Microsoft Word (LibreOffice used). The owner's working folder was not reachable from this session and still has to be fast-forwarded.
+- rules-register: CAREER-GUIDED
+
+## 2026-12-23 CAREER-GUIDED step 3, group 3: six more designs (frontend; released 2026-12-23)
+- Colour rail, Soft side, Monogram, Poster, Rounded and Spec sheet, as resume and letter, PDF and Word (21 designs in all; 4 of the design page's 24 are left: Bold tabs, Magazine, Corner, Toolbox). New shared parts: a panel on either side, pale or without colour, under a header over both columns; a colour strip down the page; white cards; ruled cells.
+- Spec sheet shows the line under the name (the design page leaves it out). In Word, Rounded has a pale panel instead of cards.
+- Word: the date of a study or job with a long title goes on the line below, so the two never run into each other (all designs).
+- DM Serif Display holds a reserved font name, so it is stored cut down as "Career Display".
+- rules-register: CAREER-GUIDED (no rule changes)
+
+## 2026-12-23 CAREER-GUIDED step 3: Classic and Site ready take the design page's look (frontend; released 2026-12-23)
+- Owner said yes to changing them. This is its own commit, so it can be left out alone. They now use the shared parts, so colours work on both; Modern keeps its first look (src/lib/resumePdf.ts now draws only Modern).
+- Saved profiles are not changed: a student who chose Classic or Site ready keeps the choice and sees the new drawing next time it opens. Files already downloaded stay as they were.
+- rules-register: CAREER-GUIDED (no rule changes)
+
+## 2026-12-23 CAREER-GUIDED step 3, group 2: six more designs (frontend; released 2026-12-23)
+- Blueprint, Full colour, Timeline, Highlighter, Letterpress and Boxed, as resume and letter, PDF and Word (15 designs in all; 10 of the design page's 24 are left). New shared parts: framed, full colour, marker, centred and strip headers; heading bars, marker strokes, boxes and lines; timeline dots.
+- A very long email moves to its own line instead of getting tiny; the tests now check the smallest text in every PDF (7 pt).
+- Fonts whose names are reserved (Source, Plex, Lora, Playfair) are stored cut down under other names ("Career ..."), as their licence asks.
+- rules-register: CAREER-GUIDED (no rule changes)
+
+## 2026-12-23 CAREER-GUIDED step 3, group 1: designs, Word and cover letters (migration 20261223330000, frontend; released 2026-12-23)
+- Owner: "Keep Classic, Modern and Site ready working ... Add the other designs from the Career builder page in groups of 6, using shared parts"; "Add Word download, and cover letters in the matching design". Design page "Career builder".
+- First six: Hang line, Big name, Warm start, One pager, Night panel, Photo card (16 of the design page's 24 are left; Modern is an extra). A design is a short description in src/lib/careerDesigns.ts; careerPdf.ts and careerDocx.ts draw all of them from shared parts. Classic, Modern and Site ready keep their look (resumePdf.ts), now also as Word and as a letter.
+- Gallery with the student's own details (All / Online jobs / Creative), preview with next design, six colours, Word and PDF. Fonts: public/career-fonts (open licence, Latin letters only). Photo card takes an optional photo that stays on the device.
+- Cover letters: put together by code from what the student said (no AI), edited, "This is all true", up to 10 kept in the career profile.
+- Fix: letters such as "Đ" were left out of names in Classic, Modern and Site ready; they now print as their plain letter.
+- Tests: test-staff-registration +2 (every design as PDF and Word, resume and letter, text read back); phase2_storage_policy +6 (plan 487; lab NOT RUN here).
+- rules-register: CAREER-GUIDED (one rule changed, two added)
+
+## 2026-12-23 CAREER-GUIDED step 2: better questions (migration 20261223320000, function career-writer, frontend; released 2026-12-23)
+- Owner: "Save after every answer, so they can close it and continue on another device"; fixed topics and order; "Not yet" skips the job questions with a kind message; Help me answer (no AI); Improve my words (Use this / Keep mine / Change it); answers in any language confirmed in English; "Check everything" with Edit. Design page "Guided questions".
+- One list of questions (src/lib/careerGuide.ts, GuideDrawer.tsx): job wanted, worked before, up to 4 jobs, course practice, tools or software, licences, helping others, languages, availability. The resume is put together by code from the checked answers: AI writes no resume text by itself any more, only better wording the student picks. Parts not changed in the questions stay exactly as saved.
+- Answers are kept in public.career_answers (career_answers_draft, one key per answer; career_profile_mine returns them). They change the saved resume only after "This is all true".
+- career-writer: new actions improve (one answer; a second separate AI call checks translations) and choices (tap choices for the course, asked once). Action questions stays for screens opened before the release. Privacy clean-up also removes date of birth, age, passport, USI and visa details.
+- Tests: test-staff-registration +3 (20 students to the finished resume, PDF text of all designs, old profiles, another device); phase2_storage_policy +9 (plan 481; lab NOT RUN here).
+- rules-register: CAREER-GUIDED (one rule changed, four in place of one)
+
+## 2026-12-23 CAREER-GUIDED step 1: truth and privacy (migration 20261223310000, function career-writer, frontend; released 2026-12-23)
+- Owner: "Course projects, duties, licences, tools and strengths come only from what the student said or tapped"; "Ask permission once before any AI use"; "Before saving: a tick, This is all true".
+- _shared/career-truth.ts: every written line is kept only when one thing the student said, tapped or saved supports it (what they do not have, want, or what someone else did never counts); finished units are no longer sent to the writer. Lines left out are counted on the review. Typed text loses emails, phone numbers, addresses, links and the student's name before sending; orders hidden in an answer are not sent. OpenAI requests use store false.
+- Permission: career_ai_choices + career_ai_choice_set (the student only, never Switch view); career_ai_context refuses without a yes and counts no use. "No thanks" makes the resume from the student's own words with the standard questions. Change it any time at the bottom of Career builder.
+- Known limit until step 2: lines written from Hindi, Gujarati or other non-English answers can't be checked, so they are left out and the student is asked for English.
+- Tests: test-staff-registration +3 (20 made-up students with invented lines planted in the AI answer); phase2_storage_policy +9 (plan 472; lab NOT RUN here).
+- rules-register: CAREER-GUIDED (one rule changed, three added)
+
 ## 2026-12-23 MULTI-COURSE MC-6: Add another course (migration 20261223300000, applied on hosted with history row; frontend)
 - Released (owner: "Yes, release MC-6"): migration applied with its history row (hosted 1276, migration sync PASS 1276 = 1276), then pushed a6c28d34..f15730d6; Vercel dpl_AMRkcbiyRwvopcMJb91AE6euwTra READY; production serves the new Record CoE drawer and Add another course. Rolled-back hosted check after release: the old 3-argument Record CoE call is refused, the new one records the CoE and keeps its version.
 - Before / after on hosted: courses 6, later fees 0, initial fees 6, pay links 5, invoices 277, invoice items 322, tasks 7, emails 236, course documents 21 and NAT 2024-2027 all identical.
@@ -56,6 +106,7 @@ repeats of the same entry were kept once. New entries go at the top, under today
 - Released: commit A a6e92819 (career-writer 2 deployed from that clean main, JWT on, 401 without sign-in), commit B e4e3abbe (frontend). A signed-in call NOT RUN here (no student sign-in). Commit B alone missed the rules-register line (gate reads HISTORY), added here: rules-register: CAREER-QUESTIONS
 - Rules: added "Skyline asks a student a few questions ... before it writes their resume"; changed "Skyline writes career text ... at most 20 times a day" (questions count once).
 - rules-register: CAREER-QUESTIONS
+
 ## 2026-12-23 MULTI-COURSE MC-2: agency per qualification (migration 20261223260000, applied on hosted with history row; frontend)
 - Released after the owner's yes with conditions: hosted rolled-back signed-in file read (admin opens both; student, agency A and agency B each open their own application file, record and course file and are refused the other's); browser e2e "MC-2: Change agency drawer, agency Courses page, agency A's application and payments, student portal" passes on a fresh lab; agency B gets nothing of agency A in commission reports, exports, notifications, messages or notes (new storage-suite cases).
 - Agency to confirm (owner): a course without an application takes the student's agency only as a suggestion (intake_enrolments.agency_confirmed = false): no commission (acm_evaluate_allocation returns 0) and no agency access until an Admin confirms it in the Confirm agency drawer. Hosted: 1 course (f669e7a6, placed by staff 2026-12-18; its student's only application is with the same agency but is not linked to it).

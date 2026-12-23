@@ -1,20 +1,16 @@
-// CAREER-WRITER (owner 2026-12-23: "allow student to select templates ... and download"): the resume PDF in three designs, built in the browser
+// CAREER-WRITER (owner 2026-12-23: "allow student to select templates ... and download"): the resume PDF, built in the browser
 // from the career profile and the SLIT courses. Never prints date of birth, visa, passport, USI, gender or nationality (the profile never holds them).
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage, type RGB } from "pdf-lib";
 import type { CareerProfile, SkylineFacts } from "./careerProfile";
 import { contactLines, shownCourses } from "./careerLines";
-
-export type ResumeDesign = "classic" | "modern" | "site";
-// rule-policy: technical career-writer 2026-12-23 owner (CAREER-WRITER): the resume designs; no configurable value.
-export const RESUME_DESIGNS: { id: ResumeDesign; label: string; text: string }[] = [
-  { id: "classic", label: "Classic", text: "Clean and formal, one column. Suits any job." },
-  { id: "modern", label: "Modern", text: "Skills and contact in a side panel. Suits office, business and IT roles." },
-  { id: "site", label: "Site ready", text: "Bold header, licences and skills first. Suits trade, building and automotive jobs." },
-];
+import type { LetterContent } from "./careerContent";
 
 const A4: [number, number] = [595.28, 841.89];
+const BASE: Record<string, string> = { Đ: "D", đ: "d", Ł: "L", ł: "l", ı: "i", Œ: "OE", œ: "oe", Ħ: "H", ħ: "h", Ŧ: "T", ŧ: "t" };
+/** A letter the font does not have becomes its plain letter ("Đặng" reads "Dang"), never a gap in a name. */
+export const baseLetters = (c: string) => BASE[c] ?? c.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 /** Standard PDF fonts print Western European letters only: anything else is changed or left out. */
-export const pdfSafe = (s: string) => s.replace(/[\u2018\u2019]/g, "'").replace(/[\u201C\u201D]/g, '"').replace(/[\u2013\u2014]/g, "-").replace(/\u2026/g, "...")
+export const pdfSafe = (s: string) => s.normalize("NFC").replace(/[\u0100-\u024F\u1E00-\u1EFF]/g, baseLetters).replace(/[\u2018\u2019]/g, "'").replace(/[\u201C\u201D]/g, '"').replace(/[\u2013\u2014]/g, "-").replace(/\u2026/g, "...")
   .replace(/\u2022/g, "-").replace(/\t/g, " ").replace(/[^\n\x20-\x7E\xA0-\xFF]/g, "");
 
 export function wrap(text: string, font: PDFFont, size: number, width: number): string[] {
@@ -120,73 +116,42 @@ class Cursor {
   }
 }
 
-/** Builds the resume PDF in the chosen design. */
-export async function buildResumePdf(p: CareerProfile, s: SkylineFacts, design: ResumeDesign): Promise<Uint8Array> {
+/** CAREER-GUIDED step 3: a cover letter under the same header as the resume. */
+function drawLetter(c: Cursor, l: LetterContent, f: Fonts, size: number, ink: RGB, accent: RGB) {
+  const para = (t: string, font = f.body, color = ink, z = size) => { c.text(t, font, z, color, 5); c.y -= 10; };
+  para(l.date); for (const x of l.to) c.text(x, f.body, size, ink, 5); c.y -= 10;
+  para(l.subject, f.bold, accent, size + 1); para("Dear Hiring Manager,");
+  for (const t of l.paragraphs) para(t);
+  c.need(60); para("Kind regards,"); c.y -= 6; para(l.name, f.bold);
+}
+
+/** Builds the resume PDF in Modern, the extra design with its own look, or with `letter` the matching cover letter. The designs of the design page are drawn by careerPdf.ts. */
+export async function buildResumePdf(p: CareerProfile, s: SkylineFacts, letter?: LetterContent): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
-  doc.setTitle(`Resume - ${pdfSafe(contactLines(p, s).name)}`); doc.setCreator("Skyline Institute of Technology career builder");
+  doc.setTitle(`${letter ? "Cover letter" : "Resume"} - ${pdfSafe(contactLines(p, s).name)}`); doc.setCreator("Skyline Institute of Technology career builder");
   const r = resumeBlocks(p, s);
   const ink = rgb(0.13, 0.13, 0.15), muted = rgb(0.38, 0.38, 0.42);
   const page = doc.addPage(A4);
   const [W, H] = A4;
 
-  if (design === "classic") {
-    const f: Fonts = { body: await doc.embedFont(StandardFonts.TimesRoman), bold: await doc.embedFont(StandardFonts.TimesRomanBold) };
-    const name = pdfSafe(r.name);
-    page.drawText(name, { x: (W - f.bold.widthOfTextAtSize(name, 24)) / 2, y: H - 70, size: 24, font: f.bold, color: ink });
-    const line = pdfSafe([r.headline, ...r.contact].filter(Boolean).join("  |  "));
-    const ls = wrap(line, f.body, 10.5, W - 100);
-    ls.forEach((l, i) => page.drawText(l, { x: (W - f.body.widthOfTextAtSize(l, 10.5)) / 2, y: H - 92 - i * 14, size: 10.5, font: f.body, color: muted }));
-    const top = H - 100 - ls.length * 14;
-    page.drawLine({ start: { x: 50, y: top }, end: { x: W - 50, y: top }, thickness: 0.8, color: ink });
-    const c = new Cursor(doc, 50, W - 100, top - 14, 50);
-    const blocks = [...r.main.slice(0, 1), ...r.side, ...r.main.slice(1)];
-    for (const b of blocks) {
-      c.need(40); c.text(b.heading.toUpperCase(), f.bold, 11.5, ink, 2);
-      c.page.drawLine({ start: { x: 50, y: c.y - 1 }, end: { x: W - 50, y: c.y - 1 }, thickness: 0.4, color: muted }); c.y -= 8;
-      if (b.items.length === 1 && b.items[0].bullets && !b.items[0].title) { c.text(b.items[0].bullets.join("  ·  "), f.body, 10.5, ink, 3); c.y -= 8; }
-      else c.items(b.items, f, 10.5, ink, muted);
-    }
-  } else if (design === "modern") {
-    const f: Fonts = { body: await doc.embedFont(StandardFonts.Helvetica), bold: await doc.embedFont(StandardFonts.HelveticaBold) };
-    const band = rgb(0.11, 0.27, 0.33), light = rgb(1, 1, 1), soft = rgb(0.82, 0.9, 0.92), accent = rgb(0.11, 0.42, 0.5);
-    const sideW = 180;
-    const drawBand = (pg: PDFPage) => pg.drawRectangle({ x: 0, y: 0, width: sideW, height: H, color: band });
-    drawBand(page);
-    const side = new Cursor(doc, 22, sideW - 40, H - 60, 40);
-    side.text(r.name, f.bold, 18, light, 4);
-    if (r.headline) side.text(r.headline, f.body, 10, soft, 3);
-    side.y -= 14;
-    // rule-policy: technical career-writer 2026-12-23 owner (CAREER-WRITER): resume wording; no configurable value.
-    side.text("CONTACT", f.bold, 9.5, soft, 4); for (const x of r.contact) side.text(x, f.body, 9, light, 3); side.y -= 12;
-    for (const b of r.side) { side.text(b.heading.toUpperCase(), f.bold, 9.5, soft, 4); side.bullets(b.items[0].bullets ?? [], f, 9, light, "-"); side.y -= 12; }
-    const c = new Cursor(doc, sideW + 28, W - sideW - 56, H - 60, 50, drawBand); c.page = page;
-    for (const b of r.main) {
-      c.need(40); c.text(b.heading, f.bold, 13, accent, 3);
-      c.page.drawRectangle({ x: c.x, y: c.y - 2, width: 28, height: 2, color: accent }); c.y -= 10;
-      c.items(b.items, f, 10, ink, muted);
-    }
-  } else {
-    const f: Fonts = { body: await doc.embedFont(StandardFonts.Helvetica), bold: await doc.embedFont(StandardFonts.HelveticaBold) };
-    const dark = rgb(0.16, 0.16, 0.18), hi = rgb(0.93, 0.45, 0.13), white = rgb(1, 1, 1);
-    page.drawRectangle({ x: 0, y: H - 120, width: W, height: 120, color: dark });
-    page.drawRectangle({ x: 0, y: H - 126, width: W, height: 6, color: hi });
-    page.drawText(pdfSafe(r.name).toUpperCase(), { x: 45, y: H - 62, size: 24, font: f.bold, color: white });
-    if (r.headline) page.drawText(pdfSafe(r.headline), { x: 45, y: H - 84, size: 12, font: f.bold, color: hi });
-    const cl = wrap(r.contact.join("   |   "), f.body, 9.5, W - 90);
-    cl.slice(0, 2).forEach((l, i) => page.drawText(l, { x: 45, y: H - 102 - i * 12, size: 9.5, font: f.body, color: white }));
-    const c = new Cursor(doc, 45, W - 90, H - 146, 50);
-    const quick = r.side.filter((b) => b.heading !== "Languages");
-    const heading = (t: string) => { c.need(40); c.page.drawRectangle({ x: 45, y: c.y - 14, width: 4, height: 14, color: hi }); c.text(t.toUpperCase(), f.bold, 12, dark, 6, 10); };
-    // rule-policy: technical career-writer 2026-12-23 owner (CAREER-WRITER): Site ready puts licences and skills before work and education; no configurable value.
-    for (const b of [...r.main.filter((x) => x.heading === "About me"), ...quick, ...r.main.filter((x) => x.heading !== "About me"), ...r.side.filter((b) => b.heading === "Languages")]) {
-      heading(b.heading);
-      if (b.items.length === 1 && b.items[0].bullets && !b.items[0].title) {
-        const list = b.items[0].bullets; const half = Math.ceil(list.length / 2); const y0 = c.y; const colW = (W - 90) / 2;
-        const left = new Cursor(doc, 45, colW - 10, y0, 50); left.page = c.page; left.bullets(list.slice(0, half), f, 10, dark, "+");
-        const right = new Cursor(doc, 45 + colW, colW - 10, y0, 50); right.page = c.page; right.bullets(list.slice(half), f, 10, dark, "+");
-        c.y = Math.min(left.y, right.y) - 8;
-      } else c.items(b.items, f, 10, dark, rgb(0.4, 0.4, 0.44));
-    }
+  const f: Fonts = { body: await doc.embedFont(StandardFonts.Helvetica), bold: await doc.embedFont(StandardFonts.HelveticaBold) };
+  const band = rgb(0.11, 0.27, 0.33), light = rgb(1, 1, 1), soft = rgb(0.82, 0.9, 0.92), accent = rgb(0.11, 0.42, 0.5);
+  const sideW = 180;
+  const drawBand = (pg: PDFPage) => pg.drawRectangle({ x: 0, y: 0, width: sideW, height: H, color: band });
+  drawBand(page);
+  const side = new Cursor(doc, 22, sideW - 40, H - 60, 40);
+  side.text(r.name, f.bold, 18, light, 4);
+  if (r.headline) side.text(r.headline, f.body, 10, soft, 3);
+  side.y -= 14;
+  // rule-policy: technical career-writer 2026-12-23 owner (CAREER-WRITER): resume wording; no configurable value.
+  side.text("CONTACT", f.bold, 9.5, soft, 4); for (const x of r.contact) side.text(x, f.body, 9, light, 3); side.y -= 12;
+  for (const b of r.side) { side.text(b.heading.toUpperCase(), f.bold, 9.5, soft, 4); side.bullets(b.items[0].bullets ?? [], f, 9, light, "-"); side.y -= 12; }
+  const c = new Cursor(doc, sideW + 28, W - sideW - 56, H - 60, 50, drawBand); c.page = page;
+  if (letter) drawLetter(c, letter, f, 10.5, ink, accent);
+  for (const b of letter ? [] : r.main) {
+    c.need(40); c.text(b.heading, f.bold, 13, accent, 3);
+    c.page.drawRectangle({ x: c.x, y: c.y - 2, width: 28, height: 2, color: accent }); c.y -= 10;
+    c.items(b.items, f, 10, ink, muted);
   }
   return doc.save();
 }

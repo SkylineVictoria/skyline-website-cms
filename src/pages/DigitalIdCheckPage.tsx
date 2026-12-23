@@ -34,8 +34,10 @@ export default function DigitalIdCheckPage() {
   );
   if (error) return shell(<p role="alert" className="px-6 py-8 text-[17px]">{error}</p>);
   if (!result) return shell(<p className="px-6 py-8 text-[17px] text-[#55595E]">Checking…</p>);
+  // rule-policy: technical digital-id 2026-12-23 owner (DIGITAL-ID): photo ID screens, codes and display; no configurable value.
   if (result.status === "busy") return shell(<p role="alert" className="px-6 py-8 text-[17px]">Too many checks from this device. Wait a few minutes and scan again.</p>);
   const at = <span className="mt-auto pt-6 text-center text-sm text-[#55595E]" data-testid="check-time">Checked {melbourneStamp(result.checkedAt)} Melbourne time</span>;
+  // rule-policy: technical digital-id 2026-12-23 owner (DIGITAL-ID): photo ID screens, codes and display; no configurable value.
   if (result.status === "valid") {
     return shell(<>
       <div className="flex flex-col items-center gap-3 bg-[#0B5FA5] px-6 py-8 text-white" data-testid="check-valid">
@@ -44,6 +46,7 @@ export default function DigitalIdCheckPage() {
       </div>
       <div className="flex flex-1 flex-col items-center gap-[18px] px-6 py-7">
         {result.photo
+          // rule-policy: technical digital-id 2026-12-23 owner (DIGITAL-ID): photo ID screens, codes and display; no configurable value.
           ? <img src={result.photo} alt={`Photo of ${result.name}`} className="h-[200px] w-[150px] rounded-xl object-cover" referrerPolicy="no-referrer" />
           : <div className="flex h-[200px] w-[150px] items-center justify-center rounded-xl bg-[#E3E6E9] text-[13px] text-[#4C4D4F]">Photo not available</div>}
         <div className="flex flex-col items-center gap-1.5 text-center">

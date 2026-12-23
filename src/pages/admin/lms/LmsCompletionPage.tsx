@@ -54,8 +54,11 @@ export default function LmsCompletionPage() {
   const [shares, setShares] = useState<{ canStop: boolean; shares: CertificateShare[] } | null>(null);
   const load = useCallback(async () => {
     const [r, i, s] = await Promise.allSettled([readyList(), supabase.rpc("certificate_issued_list"), staffShares()]);
+    // rule-policy: technical cert-one-screen 2026-12-23 owner (CERT-ONE-SCREEN): certificate screens, steps and display; no configurable value.
     if (r.status === "fulfilled") setReady(r.value); else setError(r.reason instanceof Error ? r.reason.message : "The list could not be loaded.");
+    // rule-policy: technical cert-one-screen 2026-12-23 owner (CERT-ONE-SCREEN): certificate screens, steps and display; no configurable value.
     if (i.status === "fulfilled" && !i.value.error) setIssued((i.value.data ?? []) as Issued[]);
+    // rule-policy: technical cert-one-screen 2026-12-23 owner (CERT-ONE-SCREEN): certificate screens, steps and display; no configurable value.
     if (s.status === "fulfilled") setShares(s.value);
   }, []);
   useEffect(() => { void load(); }, [load]);
@@ -67,6 +70,7 @@ export default function LmsCompletionPage() {
   const [signTitle, setSignTitle] = useState("");
   const [busy, setBusy] = useState("");
   const loadSigner = useCallback(async () => {
+    // rule-policy: technical cert-one-screen 2026-12-23 owner (CERT-ONE-SCREEN): certificate screens, steps and display; no configurable value.
     try { const l = await listCertificateTemplates(); setSignTemplate(l.find((t) => t.is_default) ?? l[0] ?? null); } catch { setSignTemplate(null); }
   }, []);
   useEffect(() => { void loadSigner(); }, [loadSigner]);
@@ -182,6 +186,7 @@ export default function LmsCompletionPage() {
         {!shownReady.length ? <p className={empty}>{readyRows.length ? "Nobody ready matches your search." : "Nobody is ready for a certificate yet."}</p>
           : <div className="overflow-x-auto rounded-xl border border-background-200 bg-white"><table className="phone-cards phone-cards-nonum w-full text-left text-sm">
             <thead><tr className="border-b border-background-200 text-xs font-semibold uppercase tracking-wide text-foreground-500"><th className={th}>Student</th><th className={th}>Course</th><th className={th}>Units done</th><th className={th}><span className="sr-only">Issue</span></th></tr></thead>
+            {/* // rule-policy: technical cert-one-screen 2026-12-23 owner (CERT-ONE-SCREEN): certificate screens, steps and display; no configurable value. */}
             <tbody>{shownReady.map((r) => <tr key={r.enrolmentId} data-testid="ready-row" className="border-b border-background-100 last:border-0">
               <td className={th} data-label="Student"><Link to={`/admin/students/${r.studentId}?tab=certificate`} className="font-semibold text-primary-700 hover:underline">{r.studentName}</Link></td>
               <td className={th} data-label="Course">{r.courseCode} <span className="text-foreground-500">{r.courseName}</span></td>
@@ -190,12 +195,14 @@ export default function LmsCompletionPage() {
             </tr>)}</tbody></table></div>}
         {shownWaiting.length ? <details className="rounded-xl border border-background-200 bg-white" data-testid="waiting">
           <summary className="cursor-pointer px-4 py-3 text-sm font-semibold text-foreground-800">Waiting on something ({shownWaiting.length})</summary>
+          {/* // rule-policy: technical cert-one-screen 2026-12-23 owner (CERT-ONE-SCREEN): certificate screens, steps and display; no configurable value. */}
           <ul className="divide-y divide-background-100 border-t border-background-200">{shownWaiting.map((r) => { const b = blockOf(r)!; return <li key={r.enrolmentId} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 text-sm">
             <span><span className="font-semibold text-foreground-900">{r.studentName}</span> <span className="text-foreground-500">{r.courseCode}</span> · <span className="text-amber-800">{b.why}</span></span>
             <Link to={b.link} className="text-sm font-semibold text-primary-700 hover:underline">{b.fix}</Link></li>; })}</ul>
         </details> : null}
         {shownPartial.length ? <div className="rounded-xl border border-background-200 bg-white" data-testid="partial">
           <p className="border-b border-background-200 px-4 py-2 text-xs font-semibold uppercase tracking-wide text-foreground-500">Some units achieved</p>
+          {/* // rule-policy: technical cert-one-screen 2026-12-23 owner (CERT-ONE-SCREEN): certificate screens, steps and display; no configurable value. */}
           <ul className="divide-y divide-background-100">{shownPartial.map((r) => { const b = blockOf(r); return <li key={r.enrolmentId} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 text-sm">
             <span><span className="font-semibold text-foreground-900">{r.studentName}</span> <span className="text-foreground-500">{r.courseCode} · {achieved(r)} of {r.units.length} units</span>{b ? <span className="text-amber-800"> · {b.why}</span> : null}</span>
             {/* // rule-policy: technical statement-units 2026-12-22 owner (STATEMENT-UNITS): a statement lists achieved units only, as the database checks; no configurable value. */}
@@ -208,11 +215,13 @@ export default function LmsCompletionPage() {
       <Chips<"all" | "valid" | "revoked" | "nocopy"> value={show} onChange={setShow} options={[["all", "All"], ["valid", "Valid"], ["revoked", "Revoked"], ["nocopy", "PDF missing"]]} />
       {issued === null ? <LoadingState variant="table" rows={6} columns={4} label="Loading certificates" /> : !issuedRows.length ? <p className={empty}>{issued.length ? "Nothing matches." : "No certificates issued yet."}</p>
         : <div className="overflow-x-auto rounded-xl border border-background-200 bg-white"><table className="phone-cards phone-cards-nonum w-full text-left text-sm">
+          {/* // rule-policy: technical cert-one-screen 2026-12-23 owner (CERT-ONE-SCREEN): certificate screens, steps and display; no configurable value. */}
           <thead><tr className="border-b border-background-200 text-xs font-semibold uppercase tracking-wide text-foreground-500"><th className={th}>Student</th><th className={th}>Document</th><th className={th}>Issued</th><th className={th}>Status</th></tr></thead>
           <tbody>{issuedRows.map((r) => <tr key={r.id} data-testid="issued-row" className="cursor-pointer border-b border-background-100 last:border-0 hover:bg-background-50" onClick={() => setParam({ open: r.id })}>
             <td className={th} data-label="Student"><button type="button" className="text-left font-semibold text-primary-700 hover:underline">{r.studentName}</button></td>
             <td className={th} data-label="Document">{kindName(r.kind)}: {r.courseCode}<span className="block text-xs text-foreground-500">No. {r.certificateNo}{r.isTest ? " · TEST" : ""}</span></td>
             <td className={th} data-label="Issued">{shareDay(r.issuedAt)}</td>
+            {/* // rule-policy: technical cert-one-screen 2026-12-23 owner (CERT-ONE-SCREEN): certificate screens, steps and display; no configurable value. */}
             <td className={th} data-label="Status">{r.revokedAt ? <span className="font-semibold text-red-700">Revoked</span> : r.copies ? <span className="text-emerald-700">Valid</span> : <span className="text-amber-800">PDF missing</span>}</td>
           </tr>)}</tbody></table></div>}
     </section> : null}
@@ -238,6 +247,7 @@ export default function LmsCompletionPage() {
         units: issuing.r.units.filter((u) => issuing.kind === "certificate" || u.outcome === "C").map((u) => ({ code: u.code, name: u.name, outcome: u.outcome, date: u.date })) }} /> : null}
     {bulk ? <Drawer title={`Issue ${readyRows.length} certificate${readyRows.length === 1 ? "" : "s"}`} onClose={() => { if (!busy) setBulk(false); }} width="narrow" testId="issue-all-drawer"
       actions={<button type="button" data-testid="issue-all-confirm" className={primary} disabled={!!busy} onClick={() => void issueAll()}>{busy === "bulk" ? "Issuing…" : "Issue all"}</button>}>
+      {/* // rule-policy: technical cert-one-screen 2026-12-23 owner (CERT-ONE-SCREEN): bulk issue lists the ready students; no configurable value. */}
       <div className="space-y-3 py-4 text-sm"><p className="text-foreground-700">Each gets the certificate and record of results in the default design, and its official PDF is stored.</p>
         <ul className="divide-y divide-background-100 rounded-md border border-background-200">{readyRows.map((r) => <li key={r.enrolmentId} className="px-3 py-2"><span className="font-semibold">{r.studentName}</span> <span className="text-foreground-500">{r.courseCode}</span></li>)}</ul></div>
     </Drawer> : null}

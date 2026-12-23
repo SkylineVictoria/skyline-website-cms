@@ -21,6 +21,7 @@ export default function CertificatePage() {
   const urlRef = useRef("");
   const load = useCallback(async () => {
     const { data, error: e } = await supabase.rpc("course_completion_get", { p_id: id });
+    // rule-policy: technical cert-one-screen 2026-12-23 owner (CERT-ONE-SCREEN): certificate screens, steps and display; no configurable value.
     if (e) { setError(/Not allowed|42501/.test(e.message) ? "You cannot open this document." : e.message); setC(null); return; }
     const doc = (data as Completion | null) ?? null;
     setC(doc);
@@ -44,8 +45,10 @@ export default function CertificatePage() {
       <h1 className="font-heading text-lg font-bold text-foreground-950">{name} {c.certificateNo}{c.isTest ? <span className="ml-2 rounded bg-red-100 px-1.5 py-0.5 text-xs font-semibold text-red-800">TEST</span> : null}</h1>
       {file ? <button type="button" onClick={() => saveFile(file.blob, fileNameOf(c))} className="rounded-md bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700">Download</button> : null}
     </div>
+    {/* // rule-policy: technical cert-one-screen 2026-12-23 owner (CERT-ONE-SCREEN): certificate screens, steps and display; no configurable value. */}
     {c.revokedAt ? <p role="status" data-testid="certificate-revoked" className="rounded-lg border border-red-200 bg-red-50 px-4 py-6 text-center text-sm font-semibold text-red-800">Revoked on {longDate(c.revokedAt)}</p>
       : error ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>
+      // rule-policy: technical cert-one-screen 2026-12-23 owner (CERT-ONE-SCREEN): certificate screens, steps and display; no configurable value.
       : file ? <div className="space-y-3 rounded-lg border border-background-200 bg-background-100 p-2"><PdfPages source={file.url} maxWidth={900} /></div>
       : <LoadingState variant="panel" label="Opening the document" />}
   </div>;

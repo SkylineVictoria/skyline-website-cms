@@ -44,7 +44,9 @@ export default function StudentCertificateTab({ enrolmentId, courseId, courseCod
     ]);
     if (e) { setError(e.message); setRow(null); return; }
     setRow(((data ?? []) as Row[]).find((r) => r.enrolmentId === enrolmentId) ?? null);
+    // rule-policy: technical cert-one-screen 2026-12-23 owner (CERT-ONE-SCREEN): certificate screens, steps and display; no configurable value.
     setTemplate(list.find((t) => t.is_default) ?? list[0] ?? null);
+    // rule-policy: technical cert-one-screen 2026-12-23 owner (CERT-ONE-SCREEN): certificate screens, steps and display; no configurable value.
     setOwed(((dues ?? {}) as Record<string, Dues>)[enrolmentId]?.totalCents ?? 0);
     setNoUsi(Array.isArray(usi) && (usi as string[]).includes(enrolmentId));
   }, [courseId, enrolmentId]);
@@ -83,6 +85,7 @@ export default function StudentCertificateTab({ enrolmentId, courseId, courseCod
   const statementWhy = !row || !achieved ? "No unit achieved yet." : row.enrolmentStatus === "withdrawn" ? "The student withdrew." : owed > 0 ? `Fees owed: ${aud(owed)}.` : noUsi ? "USI not verified." : !template?.signer_name ? "No signatory named yet." : "";
   const issueWith = async (templateId: string, units: string[]) => {
     if (!issuing) return;
+    // rule-policy: technical cert-one-screen 2026-12-23 owner (CERT-ONE-SCREEN): certificate screens, steps and display; no configurable value.
     const { data, error: e } = await supabase.rpc("course_completion_issue", { p_enrolment: enrolmentId, p_kind: issuing, ...(issuing === "statement" ? { p_units: units } : {}) });
     if (e) throw new Error(e.message);
     const made = data as Completion;
@@ -97,6 +100,7 @@ export default function StudentCertificateTab({ enrolmentId, courseId, courseCod
       <p className="text-sm text-foreground-600">{courseCode} {courseName} · {achieved} of {total} units achieved</p>
     </div>
     {error ? <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p> : null}
+    {/* // rule-policy: technical cert-one-screen 2026-12-23 owner (CERT-ONE-SCREEN): certificate screens, steps and display; no configurable value. */}
     {note ? <p role="status" className="rounded-md border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800">{note}</p> : null}
     {issued.length > 1 || (issued.length && !cert) ? <div className="flex flex-wrap gap-2">{issued.map((c) => <button key={c.id} type="button" onClick={() => setShowing(c.id)}
       className={"rounded-full border px-3 py-1 text-xs font-semibold " + (doc?.id === c.id ? "border-green-700 bg-green-50 text-green-900" : "border-background-300 text-foreground-700")}>

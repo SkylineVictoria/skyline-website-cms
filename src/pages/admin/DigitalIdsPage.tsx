@@ -19,6 +19,7 @@ const FILTERS: [string, string][] = [["all", "Everyone"], ["students", "Students
 const ACTIONS: Record<string, string> = { issued: "ID issued", turned_off: "Turned off", turned_on: "Turned back on", printed: "Printed", reprinted: "Printed again (earlier card cancelled)", reported_lost: "Printed ID reported lost", photo_added: "Photo added" };
 const keyOf = (r: IdState) => `${r.kind}:${r.holder}`;
 // The holder's own sentence ("You have no Qualification in progress. Your ID starts …") read in the third person: "Stopped: no Qualification in progress".
+// rule-policy: technical digital-id 2026-12-23 owner (DIGITAL-ID): photo ID screens, codes and display; no configurable value.
 const idStatus = (r: IdState) => r.valid ? "On" : r.off ? "Stopped: turned off" : !r.photo && !r.stopped ? "Photo missing"
   : `Stopped: ${(r.stopped ?? "").split(". ")[0].replace(/^You have /, "").replace(/^Your /, "").replace(/\.$/, "")}`;
 const typeLine = (r: IdState) => [r.kind === "student" ? "Student" : r.label, r.line && r.line !== r.label ? r.line : ""].filter(Boolean).join(" · ");
@@ -51,8 +52,10 @@ export default function DigitalIdsPage() {
   return (
     <div className="mx-auto max-w-6xl space-y-4 p-4 sm:p-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
+        {/* // rule-policy: technical digital-id 2026-12-23 owner (DIGITAL-ID): photo ID screens, codes and display; no configurable value. */}
         <div><h1 className="text-2xl font-bold text-foreground-900">ID cards</h1><p className="text-sm text-foreground-600">IDs switch on and off with each person's status in Skyline.</p></div>
         <button type="button" disabled={!printable.length} onClick={() => setPrinting(printable)} data-testid="ids-print-many"
+          // rule-policy: technical digital-id 2026-12-23 owner (DIGITAL-ID): photo ID screens, codes and display; no configurable value.
           className="min-h-[44px] rounded-lg bg-primary-600 px-4 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
           title={printable.length ? undefined : "Tick people with a valid ID first"}>Print IDs{printable.length ? ` (${printable.length})` : ""}</button>
       </div>
@@ -77,6 +80,7 @@ export default function DigitalIdsPage() {
                 <button type="button" onClick={() => setOpen(keyOf(r))} className="min-w-0 flex-1 text-left">
                   <span className="block font-semibold text-foreground-900">{r.name}</span>
                   <span className="block text-sm text-foreground-600">{typeLine(r)}</span>
+                  {/* // rule-policy: technical digital-id 2026-12-23 owner (DIGITAL-ID): photo ID screens, codes and display; no configurable value. */}
                   <span className={`mt-1 block text-sm font-medium ${r.valid ? "text-secondary-800" : "text-primary-800"}`}>{idStatus(r)}{r.valid ? ` · to ${idDate(r.validTo)}` : ""}</span>
                 </button>
               </li>
@@ -94,6 +98,7 @@ export default function DigitalIdsPage() {
                   <td className="p-3"><input type="checkbox" aria-label={`Select ${r.name}`} checked={picked.has(keyOf(r))} disabled={!r.valid} onChange={() => toggle(r)} className="h-4 w-4" /></td>
                   <td className="p-3"><span className="block font-semibold text-foreground-900">{r.name}</span><span className="block text-foreground-600">{r.line}</span></td>
                   <td className="p-3">{r.kind === "student" ? "Student" : r.label}</td>
+                  {/* // rule-policy: technical digital-id 2026-12-23 owner (DIGITAL-ID): photo ID screens, codes and display; no configurable value. */}
                   <td className={`p-3 font-medium ${r.valid ? "text-secondary-800" : "text-primary-800"}`}>{idStatus(r)}</td>
                   <td className="p-3">{r.validTo ? idDate(r.validTo) : "—"}</td>
                   <td className="p-3"><button type="button" onClick={() => setOpen(keyOf(r))} className="min-h-[36px] rounded-lg border border-background-300 px-3 font-semibold">{r.valid ? "Open" : "View reason"}</button></td>
@@ -136,9 +141,12 @@ function IdDrawer({ k, logo, onClose, onPrint, onChanged }: { k: string; logo: s
     <Drawer title={s ? s.name : "ID"} onClose={onClose} width="narrow" testId="id-admin-drawer">
       {!s ? (error ? <p role="alert" className="py-4 text-sm text-red-700">{error}</p> : <LoadingState variant="panel" label="Opening the ID" />) : (
         <div className="space-y-4 py-4">
+          {/* // rule-policy: technical digital-id 2026-12-23 owner (DIGITAL-ID): photo ID screens, codes and display; no configurable value. */}
           <p className={`rounded-lg p-3 text-sm font-semibold ${s.valid ? "bg-secondary-50 text-secondary-900" : "bg-primary-50 text-primary-900"}`} data-testid="id-admin-status">
+            {/* // rule-policy: technical digital-id 2026-12-23 owner (DIGITAL-ID): photo ID screens, codes and display; no configurable value. */}
             {idStatus(s) === "Photo missing" ? (s.kind === "staff" ? "Photo missing: take it below." : "Photo missing: it is taken at induction.") : idStatus(s)}{s.off && s.offReason ? `: ${s.offReason}` : ""}
           </p>
+          {/* // rule-policy: technical digital-id 2026-12-23 owner (DIGITAL-ID): photo ID screens, codes and display; no configurable value. */}
           {s.missing.length && idStatus(s) !== "Photo missing" ? <ul className="list-disc pl-5 text-sm text-foreground-700">{s.missing.map((m) => <li key={m.key}>{m.key === "photo" ? (s.kind === "staff" ? "Photo missing: take it below." : "Photo missing: it is taken at induction.") : m.text}</li>)}</ul> : null}
           <div className="max-w-[390px]"><IdCardView state={s} photo={photo} qr={null} logo={logo} clock={melbourneClock()} preview /></div>
           {error ? <p role="alert" className="text-sm text-red-700">{error}</p> : null}
@@ -147,6 +155,7 @@ function IdDrawer({ k, logo, onClose, onPrint, onChanged }: { k: string; logo: s
               ? <button type="button" onClick={() => setMode("on")} className="min-h-[44px] rounded-lg bg-secondary-700 px-4 text-sm font-semibold text-white">Turn back on</button>
               : <button type="button" onClick={() => setMode("off")} className="min-h-[44px] rounded-lg bg-primary-600 px-4 text-sm font-semibold text-white">Turn off</button>}
             <button type="button" disabled={!s.valid} onClick={() => onPrint(s)} title={s.valid ? undefined : "Only a valid ID can be printed"}
+              // rule-policy: technical digital-id 2026-12-23 owner (DIGITAL-ID): photo ID screens, codes and display; no configurable value.
               className="min-h-[44px] rounded-lg border border-background-300 px-4 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50">Print ID</button>
             {s.printed ? <button type="button" onClick={() => setMode("lost")} className="min-h-[44px] rounded-lg border border-background-300 px-4 text-sm font-semibold">Printed ID lost</button> : null}
             {s.kind === "staff" ? <button type="button" onClick={() => setMode("photo")} className="min-h-[44px] rounded-lg border border-background-300 px-4 text-sm font-semibold">{s.photo ? "Change photo" : "Take photo"}</button> : null}

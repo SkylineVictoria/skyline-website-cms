@@ -133,6 +133,7 @@ export default function DigitalIdScreen({ kind }: { kind: IdKind }) {
         </div>
       ) : null}
       <IdCardView state={state} photo={photo} qr={qr} logo={inst?.logo ?? ""} clock={clock} />
+      {/* // rule-policy: technical digital-id 2026-12-23 owner (DIGITAL-ID): photo ID screens, codes and display; no configurable value. */}
       {note ? <p role="status" className="rounded-xl bg-white p-3 text-sm text-[#3A3D41]">{note}</p> : null}
       {state.valid
         ? <button type="button" onClick={() => setDrawer("print")} className="min-h-[48px] rounded-xl border border-[#9BA1A7] bg-white text-base font-semibold text-[#23282D]">Get a printed ID</button>

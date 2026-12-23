@@ -35,6 +35,7 @@ export function TextMenu({ label = "More", items, testId }: { label?: string; it
     <button type="button" data-testid={testId} aria-haspopup="menu" aria-expanded={open} className={btn} onClick={() => setOpen((o) => !o)}>{label} <i className="ri-arrow-down-s-line" aria-hidden="true" /></button>
     {open ? <div role="menu" className="absolute right-0 top-full z-30 mt-1 w-64 rounded-md border border-background-200 bg-background-50 py-1 text-sm shadow-lg">
       {shown.map((it) => <button key={it.label} type="button" role="menuitem" data-testid={it.testId} disabled={it.disabled} onClick={() => { setOpen(false); it.onClick(); }}
+        // rule-policy: technical cert-one-screen 2026-12-23 owner (CERT-ONE-SCREEN): certificate screens, steps and display; no configurable value.
         className={`block w-full px-3 py-2 text-left disabled:cursor-not-allowed disabled:opacity-50 ${it.danger ? "text-red-700 hover:bg-red-50" : "text-foreground-800 hover:bg-background-100"}`}>
         {it.label}{it.hint ? <span className="block text-xs text-foreground-500">{it.hint}</span> : null}</button>)}
     </div> : null}
@@ -63,6 +64,7 @@ function ReasonDrawer({ title, label, intro, onClose, onSubmit, danger, children
 function NewCopyDrawer({ doc, onClose, onDone }: { doc: StaffDocument; onClose: () => void; onDone: (m: string) => void }) {
   const [templates, setTemplates] = useState<CertificateTemplate[] | null>(null);
   const [selected, setSelected] = useState("");
+  // rule-policy: technical cert-one-screen 2026-12-23 owner (CERT-ONE-SCREEN): certificate screens, steps and display; no configurable value.
   useEffect(() => { void listCertificateTemplates().then((l) => { setTemplates(l); setSelected((l.find((t) => t.is_default) ?? l[0])?.id ?? ""); }, () => setTemplates([])); }, []);
   return <ReasonDrawer testId="new-copy" title="New official copy" label="Store new copy" onClose={onClose}
     intro="A new signed PDF is stored beside the earlier ones, which are kept. Say why (for example: new signatory)."
@@ -106,12 +108,15 @@ function LetterDrawer({ doc, onClose, onDone }: { doc: StaffDocument; onClose: (
       {missing.length ? <div className="space-y-2 rounded-md border border-amber-300 bg-amber-50 p-3" data-testid="letter-missing">
         <p className="font-semibold text-amber-900">Missing: {missing.map((m) => m.label).join(", ")}. Type them for this letter only.</p>
         {missing.map((m) => <label key={m.key} className="block text-xs font-semibold text-amber-900">{m.label}
+          {/* // rule-policy: technical cert-one-screen 2026-12-23 owner (CERT-ONE-SCREEN): certificate screens, steps and display; no configurable value. */}
           <input value={typed[m.key] ?? ""} maxLength={120} onChange={(e) => setTyped((t) => ({ ...t, [m.key]: e.target.value }))} className="mt-1 w-full rounded-md border border-amber-300 bg-white px-2 py-1.5 text-sm" /></label>)}
         <button type="button" className={btn} onClick={() => setFill((f) => ({ ...f, ...Object.fromEntries(Object.entries(typed).filter(([, v]) => v.trim())) }))}>Use these</button>
       </div> : null}
       {previous ? <label className="block text-xs font-semibold text-foreground-600">Why another letter? ({previous} made before; they are kept)
+        {/* // rule-policy: technical cert-one-screen 2026-12-23 owner (CERT-ONE-SCREEN): certificate screens, steps and display; no configurable value. */}
         <input data-testid="letter-reason" value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} className="mt-1 w-full rounded-md border border-background-300 bg-white px-3 py-2 text-sm" /></label> : null}
       <p className="text-xs text-foreground-500">{blocked || "This is how the letter will look. It is signed by Skyline when you press Create letter."}</p>
+      {/* // rule-policy: technical cert-one-screen 2026-12-23 owner (CERT-ONE-SCREEN): certificate screens, steps and display; no configurable value. */}
       {url ? <div className="space-y-3 rounded-lg border border-background-200 bg-background-100 p-2"><PdfPages source={url} maxWidth={820} /></div> : missing.length ? null : <LoadingState variant="panel" label="Making the preview" />}
     </div>
   </Drawer>;
@@ -184,15 +189,18 @@ export function CertificateDocumentPanel({ id }: { id: string }) {
       {doc.canManage ? <TextMenu testId="document-more" items={[
         { label: "New official copy", testId: "menu-new-copy", disabled: revoked, hint: revoked ? "Revoked documents get no new copy." : undefined, onClick: () => setOpen("copy") },
         { label: "Send the email again", testId: "menu-send-again", disabled: revoked || !copies || doc.email?.state === "no_email" || !!waitAgain,
+          // rule-policy: technical cert-one-screen 2026-12-23 owner (CERT-ONE-SCREEN): certificate screens, steps and display; no configurable value.
           hint: revoked ? undefined : !copies ? "Store the official PDF first." : doc.email?.state === "no_email" ? "The student has no email address." : waitAgain ? "Just sent: wait 2 minutes." : undefined, onClick: () => void again() },
         // rule-policy: technical completion-letter 2026-12-23 owner (COMPLETION-LETTER): only for a valid Certificate (a statement is not enough); no configurable value.
         { label: "Completion letter", testId: "menu-letter", disabled: revoked || !isCert, hint: !isCert ? "Only for the Certificate." : revoked ? "Certificate revoked." : undefined, onClick: () => setOpen("letter") },
         { label: "Revoke", testId: "menu-revoke", danger: true, disabled: revoked, onClick: () => setOpen("revoke") },
       ]} /> : null}
     </div>
+    {/* // rule-policy: technical cert-one-screen 2026-12-23 owner (CERT-ONE-SCREEN): certificate screens, steps and display; no configurable value. */}
     {note ? <p role="status" className="rounded-md border border-background-200 bg-background-100 px-3 py-2 text-sm text-foreground-800">{note}</p> : null}
     {error ? <p role="alert" className="text-sm text-red-700">{error}</p> : null}
     {revoked ? null : <div className="min-h-[50vh] space-y-3 rounded-lg border border-background-200 bg-background-100 p-2">
+      {/* // rule-policy: technical cert-one-screen 2026-12-23 owner (CERT-ONE-SCREEN): certificate screens, steps and display; no configurable value. */}
       {file ? <PdfPages source={file.url} maxWidth={900} /> : <LoadingState variant="panel" label="Opening the document" />}</div>}
     {open === "copy" ? <NewCopyDrawer doc={doc} onClose={() => setOpen("")} onDone={(m) => void done(m)} /> : null}
     {open === "letter" ? <LetterDrawer doc={doc} onClose={() => setOpen("")} onDone={(m) => void done(m)} /> : null}

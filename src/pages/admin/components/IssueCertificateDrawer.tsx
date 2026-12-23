@@ -130,6 +130,7 @@ export function DesignPicker({ templates, selected, onSelect }: { templates: Cer
     <label key={t.id} data-testid="issue-design" className={"flex cursor-pointer gap-2 rounded-md border px-3 py-2 " + (t.id === selected ? "border-primary-500 bg-primary-50" : "border-background-200")}>
       <input type="radio" name="issue-design" checked={t.id === selected} onChange={() => onSelect(t.id)} />
       <span className="min-w-0"><span className="font-semibold text-foreground-900">{t.name}</span>
+        {/* // rule-policy: technical cert-one-screen 2026-12-23 owner (CERT-ONE-SCREEN): certificate screens, steps and display; no configurable value. */}
         {t.is_default ? <span className="ml-1.5 align-middle"><Badge tone="success">Default</Badge></span> : null}
         <span className="block text-xs text-foreground-600">{CERTIFICATE_LAYOUTS.find((l) => l.id === t.layout)?.label}{t.signer_name ? ` · signed by ${t.signer_name}` : " · no signatory yet"}</span></span>
     </label>))}</div>;

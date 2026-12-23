@@ -15,12 +15,16 @@ export type IdState = {
   available?: boolean; photoSource?: PhotoSource; printed?: boolean;
   history?: { action: string; reason: string | null; at: string; by: string }[];
 };
+// rule-policy: technical digital-id 2026-12-23 owner (DIGITAL-ID): photo ID screens, codes and display; no configurable value.
 export type CheckResult = { status: "valid"; name: string; label: string; photo: string | null; checkedAt: string }
+  // rule-policy: technical digital-id 2026-12-23 owner (DIGITAL-ID): photo ID screens, codes and display; no configurable value.
   | { status: "invalid" | "busy"; checkedAt: string };
 
 const fail = (error: { message?: string } | null, fallback: string) => new Error(error?.message || fallback);
 
+// rule-policy: technical digital-id 2026-12-23 owner (DIGITAL-ID): photo ID screens, codes and display; no configurable value.
 export async function idMine(kind: IdKind): Promise<IdState | { available: false }> {
+  // rule-policy: technical digital-id 2026-12-23 owner (DIGITAL-ID): photo ID screens, codes and display; no configurable value.
   const { data, error } = await supabase.rpc("digital_id_mine", { p_kind: kind });
   if (error) throw fail(error, "Your ID could not be loaded.");
   return data as IdState;
@@ -46,11 +50,13 @@ export async function idTurn(id: string, on: boolean, reason: string): Promise<I
   return data as IdState;
 }
 export async function idAdminList(search: string, filter: string): Promise<{ rows: IdState[]; more: boolean }> {
+  // rule-policy: technical digital-id 2026-12-23 owner (DIGITAL-ID): photo ID screens, codes and display; no configurable value.
   const { data, error } = await supabase.rpc("digital_id_admin_list", { p_search: search || null, p_filter: filter });
   if (error) throw fail(error, "The ID list could not be loaded.");
   return data as { rows: IdState[]; more: boolean };
 }
 export async function idAdminOpen(kind: IdKind, holder: string): Promise<IdState> {
+  // rule-policy: technical digital-id 2026-12-23 owner (DIGITAL-ID): photo ID screens, codes and display; no configurable value.
   const { data, error } = await supabase.rpc("digital_id_admin_open", { p_kind: kind, p_holder: holder });
   if (error) throw fail(error, "The ID could not be opened.");
   return data as IdState;
@@ -75,6 +81,7 @@ export async function idPhotoUrl(source: PhotoSource | undefined): Promise<strin
 export async function idCheck(code: string): Promise<CheckResult> {
   const { data, error } = await supabase.functions.invoke("digital-id-check", { body: { code } });
   // The function's own wording is never shown: any failure reads the same.
+  // rule-policy: technical digital-id 2026-12-23 owner (DIGITAL-ID): photo ID screens, codes and display; no configurable value.
   if (error || !data?.status) throw new Error("This ID could not be checked now. Please try again.");
   return data as CheckResult;
 }
@@ -90,7 +97,9 @@ export function qrSvg(text: string): string {
 }
 
 export const idDate = (d: string | null) => d ? new Date(`${d}T00:00:00`).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" }) : "";
+// rule-policy: technical digital-id 2026-12-23 owner (DIGITAL-ID): photo ID screens, codes and display; no configurable value.
 export const melbourneClock = (d = new Date()) => new Intl.DateTimeFormat("en-AU", { timeZone: "Australia/Melbourne", hour: "numeric", minute: "2-digit", second: "2-digit" }).format(d);
+// rule-policy: technical digital-id 2026-12-23 owner (DIGITAL-ID): photo ID screens, codes and display; no configurable value.
 export const melbourneStamp = (iso: string) => new Intl.DateTimeFormat("en-AU", { timeZone: "Australia/Melbourne", day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(iso));
 
 export type Institution = { name: string; logo: string; phone: string; address: string; rto: string; cricos: string };
@@ -99,6 +108,7 @@ export function useInstitution(): Institution | null {
   const [inst, setInst] = useState<Institution | null>(null);
   useEffect(() => {
     let live = true;
+    // rule-policy: technical digital-id 2026-12-23 owner (DIGITAL-ID): photo ID screens, codes and display; no configurable value.
     void supabase.from("cms_settings").select("name,logo,phone,address,rto,cricos").limit(1).maybeSingle().then(({ data }) => {
       if (live && data) setInst({ name: data.name ?? "", logo: data.logo ?? "", phone: data.phone ?? "", address: data.address ?? "", rto: data.rto ?? "", cricos: data.cricos ?? "" });
     });

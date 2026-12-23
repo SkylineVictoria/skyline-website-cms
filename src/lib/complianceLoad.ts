@@ -71,16 +71,20 @@ export async function loadComplianceItems(): Promise<ComplianceItem[]> {
     let validationOverdue: number | null = null, trainersNotCurrent: number | null = null;
     const currencyMonths = ruleNumber("hrms.trainer_currency_months", 12);
     try {
-      const [vc, vv, tc] = await Promise.all([
+      const [vc, vv, tc, vs] = await Promise.all([
         supabase.from("cms_courses").select("id").is("archived_at", null),
         // rule-policy: regulatory validation-and-currency 2026-12-23 owner (VALIDATION-AND-CURRENCY): Outcome Standards 2025 Standards 1.5 / 3.2 / 3.3; source https://www.legislation.gov.au/F2025L00354/asmade/text; no configurable value.
         supabase.from("assessment_validations").select("course_id,validated_on").order("validated_on", { ascending: false }).limit(5000),
         supabase.rpc("trainer_currency_status"),
+        // COMPLIANCE-MODULE section 6: the validation plan's risk-based due dates (null for anyone who cannot read Compliance).
+        supabase.rpc("compliance_validation_summary"),
       ]);
       if (vc.error || vv.error || tc.error) throw vc.error ?? vv.error ?? tc.error;
       const last = new Map<string, string>();
       for (const r of (vv.data ?? []) as Row[]) if (!last.has(String(r.course_id))) last.set(String(r.course_id), String(r.validated_on));
-      validationOverdue = ((vc.data ?? []) as Row[]).filter((c) => { const due = validationDue(last.get(String(c.id)) ?? null); return !due || due < today; }).length;
+      const plan = vs.error ? null : (vs.data as { overdue?: number } | null);
+      validationOverdue = typeof plan?.overdue === "number" ? plan.overdue
+        : ((vc.data ?? []) as Row[]).filter((c) => { const due = validationDue(last.get(String(c.id)) ?? null); return !due || due < today; }).length;
       const since = new Date(`${today}T00:00:00`); since.setMonth(since.getMonth() - currencyMonths);
       const cut = since.toISOString().slice(0, 10);
       trainersNotCurrent = ((tc.data ?? []) as Row[]).filter((t) => !t.last_vet_pd || String(t.last_vet_pd) < cut || !t.last_industry || String(t.last_industry) < cut).length;

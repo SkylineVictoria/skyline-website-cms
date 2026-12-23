@@ -6424,3 +6424,29 @@ test("DOCUMENT-GONE: a document reader's not-found shows 'no longer available'; 
   assert.equal(d.documentError("agency_onboarding_file", { code: "XX000", message: "" }, "The document could not be opened.").message, "The document could not be opened.");
   assert.match(d.DOCUMENT_GONE, /^This document is no longer available\./);
 });
+
+test("COMPLIANCE-MODULE section 6: validation plan addresses, filters, greyed reasons and the form prefill", async () => {
+  const v = await load.import<typeof import("../src/lib/complianceValidation.ts")>("../src/lib/complianceValidation.ts");
+  assert.deepEqual(v.parsePlanOpen("course:course-acm"), { kind: "course", id: "course-acm" });
+  assert.deepEqual(v.parsePlanOpen("validate:c1"), { kind: "validate", id: "c1" });
+  assert.deepEqual(v.parsePlanOpen("validation:abc"), { kind: "validation", id: "abc" });
+  assert.equal(v.parsePlanOpen("risk:abc"), null);
+  assert.equal(v.matchesPlanFilter({ state: "overdue", risk: "low" }, "action"), true);
+  assert.equal(v.matchesPlanFilter({ state: "planned", risk: "low" }, "action"), false);
+  assert.equal(v.matchesPlanFilter({ state: "ok", risk: "high" }, "high"), true);
+  assert.equal(v.matchesPlanSearch("indep", { code: "ZZ1", name: "Course", validators: [{ name: "ZZ Independent" }] }), true);
+  assert.equal(v.planEditReason({ ceo: true }), "The CEO reads the validation plan; an Admin or RTO Manager changes it.");
+  assert.equal(v.planEditReason({ edit: true, switchView: true }), "Switch view is read-only.");
+  assert.equal(v.planEditReason({ edit: true }), "");
+  assert.equal(v.overrideWhy("low", "short", null), "Write why the risk is different (at least 10 characters).");
+  assert.equal(v.overrideWhy("", "", "low"), "");
+  assert.equal(v.planWhy("2026-01-01", "ZZ units", "2026-12-23"), "The planned date cannot be in the past.");
+  assert.equal(v.planWhy("2027-01-10", "ZZ units", "2026-12-23"), "");
+  const staff = [{ id: "a", name: "ZZ Deliverer", delivers: true }, { id: "b", name: "ZZ Independent", delivers: false }];
+  assert.equal(v.validatorWhy({ staffId: "a", external: "" }, staff, []), "ZZ Deliverer delivers this course, so cannot be its independent validator.");
+  assert.equal(v.validatorWhy({ staffId: "b", external: "" }, staff, [{ staffId: "b", name: "ZZ Independent" }]), "ZZ Independent is already on the plan.");
+  assert.equal(v.validatorWhy({ staffId: "", external: "ZZ Outside" }, staff, []), "");
+  assert.deepEqual(v.validationPrefill({ unitsSample: "ZZ units", validators: [{ staffId: "b", name: "ZZ Independent" }, { external: true, name: "ZZ Outside" }] }),
+    { components: "ZZ units", validators: "ZZ Independent\nZZ Outside (outside validator)" });
+  assert.match(read("src/pages/admin/compliance/CompliancePage.tsx"), /\{ id: "validation", label: "Validation plan" \}/, "the validation tab is open");
+});

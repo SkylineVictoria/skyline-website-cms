@@ -169,11 +169,11 @@ begin
         from public.compliance_cases where public.tenant_scope(tenant_id) group by kind) c), '[]'::jsonb)));
   end if;
   if 'validation' = any(k.areas) then
-    v := v || jsonb_build_object('validation', coalesce((select jsonb_agg(jsonb_build_object('code', c.code, 'name', c.name, 'last', lv.last, 'due', (lv.last + interval '5 years')::date,
-        'inPeriod', lv.n, 'state', case when lv.last is null or (lv.last + interval '5 years')::date < v_today then 'overdue' else 'ok' end) order by c.code)
-      from public.cms_courses c
-      left join lateral (select max(a.validated_on) as last, count(*) filter (where a.validated_on between k.period_from and k.period_to) as n from public.assessment_validations a where a.course_id = c.id) lv on true
-      where c.archived_at is null and public.tenant_scope(c.tenant_id)), '[]'::jsonb));
+    -- Each course's due date and risk come from the validation plan (skyline_private.compliance_validation_rows).
+    v := v || jsonb_build_object('validation', coalesce((select jsonb_agg(jsonb_build_object('code', r.code, 'name', r.name, 'last', r.last, 'due', r.due, 'risk', r.risk,
+        'inPeriod', (select count(*) from public.assessment_validations a where a.course_id = r.course_id and a.validated_on between k.period_from and k.period_to),
+        'state', case when r.due < v_today then 'overdue' else 'ok' end) order by r.code)
+      from skyline_private.compliance_validation_rows() r), '[]'::jsonb));
   end if;
   if 'policies' = any(k.areas) then
     v := v || jsonb_build_object('policies', coalesce((select jsonb_agg(jsonb_build_object('title', p.title, 'area', p.area, 'retired', p.retired_at is not null,

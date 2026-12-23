@@ -15819,5 +15819,14 @@
       "f961f1d431a351a30880bd7d266b940031b96d739754e4f5f592c73a437614ba",
       "fbf1bd259effbf4d8534570d768616174127321332fb42dc169acef3e81df7e3"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "compliance-module-validation-plan",
+    "reason": "COMPLIANCE-MODULE section 6: Validation plan form checks and the audit-finding course choice; the rules are in fixedRules.ts (COMPLIANCE-MODULE).",
+    "fingerprints": [
+      "37a675c9f5f1e61fae6daff64857514f41b724bff99f3417672c32946093247a",
+      "56f8781834831a141d2e3343bdb9228eb7a94cf7cb5ed885d8a9f9112c1b6182"
+    ]
   }
 ]

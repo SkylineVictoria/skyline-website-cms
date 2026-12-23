@@ -54,6 +54,19 @@ language sql stable security definer set search_path = public as $$
     'dueSoonDays', (skyline_private.compliance_setting('compliance.due_soon_days') #>> '{}')::int);
 $$;
 
+-- When each course on scope is next due for validation (Standard 1.5: at least every 5 years). Never validated: due from the day the
+-- course came into Skyline (its training.gov.au import), else 1 July 2025 (Outcome Standards 2025). The validation plan (section 6)
+-- replaces this function with the risk-based date and the planned day.
+create or replace function skyline_private.compliance_validation_rows()
+returns table(course_id text, code text, name text, last date, risk text, due date, planned_on date)
+language sql stable security definer set search_path = public as $$
+  select c.id, c.code, c.name, lv.last, 'low'::text, coalesce((lv.last + interval '5 years')::date, c.tga_imported_at::date, date '2025-07-01'), null::date
+  from public.cms_courses c
+  left join lateral (select max(v.validated_on) as last from public.assessment_validations v where v.course_id = c.id) lv on true
+  where c.archived_at is null and public.tenant_scope(c.tenant_id);
+$$;
+revoke all on function skyline_private.compliance_validation_rows() from public, anon, authenticated;
+
 -- ------------------------------------------------------------------------------------------------ the items
 -- One row per dated item. key is stable per item and date (a new due date = a new key); state: overdue / due / upcoming / done.
 -- rule-policy: regulatory compliance-calendar 2026-12-23 owner (COMPLIANCE-MODULE): the compliance dates Skyline already holds (AVETMISS / NAT 28 February and the Quality Indicator summary 30 June from Annual reporting; validation every 5 years; conflict declarations each January); source https://www.legislation.gov.au/F2025L00354/asmade/text; no configurable value.
@@ -115,15 +128,14 @@ begin
       case when c.kind in ('complaint', 'appeal') then '/admin/compliance?tab=registers&reg=complaints&open=case:' || c.id else '/admin/lms/compliance-registers?from=compliance&case=' || c.id end, null::text
     from public.compliance_cases c where c.status = 'open' and c.due_on is not null and public.tenant_scope(c.tenant_id)
     union all
-    -- Course validation: every course on scope at least once every 5 years.
-    -- Never validated: due from the day the course came into Skyline (its training.gov.au import), else 1 July 2025 (Outcome Standards 2025).
-    select 'validation:' || c.id || ':' || coalesce((lv.last + interval '5 years')::date, c.tga_imported_at::date, date '2025-07-01'),
-      coalesce((lv.last + interval '5 years')::date, c.tga_imported_at::date, date '2025-07-01'), 'Validate ' || coalesce(c.code || ' ', '') || coalesce(c.name, ''),
-      'validation', 'qa1', null::uuid, 'Academic Manager', false, '/admin/lms/courses?from=compliance&course=' || c.id,
-      case when lv.last is null then 'No validation recorded' else 'Last validated ' || to_char(lv.last, 'FMDD Mon YYYY') end
-    from public.cms_courses c
-    left join lateral (select max(v.validated_on) as last from public.assessment_validations v where v.course_id = c.id) lv on true
-    where c.archived_at is null and public.tenant_scope(c.tenant_id)
+    -- Course validation: when each course on scope is due (skyline_private.compliance_validation_rows: every 5 years here; section 6,
+    -- the validation plan, replaces it with the risk-based date), shown on its planned day when that comes first.
+    select 'validation:' || v.course_id || ':' || v.due, case when v.planned_on is not null and v.planned_on <= v.due then v.planned_on else v.due end,
+      'Validate ' || coalesce(v.code || ' ', '') || coalesce(v.name, ''),
+      'validation', 'qa1', null::uuid, 'Academic Manager', false, '/admin/compliance?tab=validation&open=course:' || v.course_id,
+      concat_ws(' · ', initcap(v.risk) || ' risk', case when v.last is null then 'No validation recorded' else 'Last validated ' || to_char(v.last, 'FMDD Mon YYYY') end,
+        case when v.planned_on is not null then 'Planned ' || to_char(v.planned_on, 'FMDD Mon YYYY') end)
+    from skyline_private.compliance_validation_rows() v
     union all
     -- Trainer currency: the older of the last development and the last industry-currency activity + the currency months.
     -- A missing activity: due from the day the trainer's profile was made.

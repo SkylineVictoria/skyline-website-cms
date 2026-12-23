@@ -173,19 +173,19 @@ export default function RegistersTab({ access, open, onOpen, onClose }: { access
   </div>;
 }
 
-function Field({ label, children, hint }: { label: string; children: ReactNode; hint?: string }) {
+export function Field({ label, children, hint }: { label: string; children: ReactNode; hint?: string }) {
   return <label className="block space-y-1 text-sm"><span className="font-semibold text-foreground-900">{label}</span>{children}{hint ? <span className="block text-xs text-foreground-500">{hint}</span> : null}</label>;
 }
-function Facts({ rows }: { rows: [string, ReactNode][] }) {
+export function Facts({ rows }: { rows: [string, ReactNode][] }) {
   return <dl className="grid grid-cols-1 gap-x-4 gap-y-2 text-sm sm:grid-cols-[180px_1fr]">{rows.map(([k, v]) => <div key={k} className="contents"><dt className="text-foreground-500">{k}</dt><dd className="whitespace-pre-wrap text-foreground-900">{v || "—"}</dd></div>)}</dl>;
 }
-function Discard({ onKeep, onDiscard }: { onKeep: () => void; onDiscard: () => void }) {
+export function Discard({ onKeep, onDiscard }: { onKeep: () => void; onDiscard: () => void }) {
   return <div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm" data-testid="register-discard">
     <p className="font-semibold text-amber-900">Discard changes?</p><p className="text-amber-900">What you typed is not saved.</p>
     <div className="mt-2 flex gap-2"><button type="button" className={secondary} onClick={onKeep}>Keep editing</button><button type="button" className={`${btn} bg-amber-600 text-white`} onClick={onDiscard} data-testid="register-discard-yes">Discard</button></div>
   </div>;
 }
-function History({ id }: { id: string }) {
+export function History({ id }: { id: string }) {
   const [ev, setEv] = useState<Ev[] | null>(null);
   const load = useCallback(async () => {
     const { data } = await supabase.from("compliance_register_events").select("id,action,fields,by_name,at").eq("record_id", id).order("at", { ascending: false }).limit(200);
@@ -243,7 +243,7 @@ function useForm<T>(initial: T) {
   const [error, setError] = useState("");
   return { f, setF, dirty: JSON.stringify(f) !== first, asking, setAsking, busy, setBusy, error, setError };
 }
-function FormDrawer({ title, testId, form, onClose, children, save, saveLabel, why }: { title: string; testId: string; form: { dirty: boolean; asking: boolean; setAsking: (b: boolean) => void; busy: boolean; error: string }; onClose: () => void; children: ReactNode; save: () => void; saveLabel: string; why: string }) {
+export function FormDrawer({ title, testId, form, onClose, children, save, saveLabel, why }: { title: string; testId: string; form: { dirty: boolean; asking: boolean; setAsking: (b: boolean) => void; busy: boolean; error: string }; onClose: () => void; children: ReactNode; save: () => void; saveLabel: string; why: string }) {
   const tryClose = () => { if (form.busy) return; if (form.dirty && !form.asking) form.setAsking(true); else onClose(); };
   return <Drawer title={title} onClose={tryClose} width="narrow" testId={testId}>
     <div className="space-y-4 pb-24 text-sm">
@@ -265,15 +265,21 @@ function GovForm({ p, data, access, today, onSaved, onClose }: DrawerProps) {
     const title = p.from.kind === "audit" ? "" : g?.title ?? (c ? `${c.kind === "appeal" ? "Appeal" : "Complaint"} of ${fmt(c.opened_on)}` : p.from.ref.replace(/-/g, " "));
     return { ...improvementPrefill(p.from.kind, title), kind: p.from.kind, ref: p.from.kind === "audit" ? null : p.from.ref };
   }, [p.from, data]);
-  const form = useForm({ title: origin?.title ?? "", details: "", ownerName: "", likelihood: "", consequence: "", affects: "", controls: "", reviewDueOn: "", personName: "", nothingToDeclare: false, source: origin?.source ?? "", dueOn: "", action: "", raisedOn: today });
+  const form = useForm({ title: origin?.title ?? "", details: "", ownerName: "", likelihood: "", consequence: "", affects: "", controls: "", reviewDueOn: "", personName: "", nothingToDeclare: false, source: origin?.source ?? "", dueOn: "", action: "", raisedOn: today, courseId: "" });
   const { f, setF } = form;
+  // An audit finding can name the course it is about; an open one raises that course's validation risk (Compliance › Validation plan).
+  const [courses, setCourses] = useState<{ id: string; code: string | null; name: string | null }[]>([]);
+  useEffect(() => {
+    if (origin?.kind !== "audit") return;
+    void supabase.from("cms_courses").select("id,code,name").is("archived_at", null).order("code").then(({ data: c }) => setCourses((c ?? []) as { id: string; code: string | null; name: string | null }[]));
+  }, [origin?.kind]);
   const why = editReason(access, p.reg) || (f.title.trim().length < 3 && kind !== "conflict_of_interest" ? "Write a short title." : "")
     || (kind === "risk" && (!f.likelihood || !f.consequence || !f.affects || !f.ownerName.trim() || f.controls.trim().length < 3 || !f.reviewDueOn) ? "A risk needs who it affects, a likelihood and consequence, its controls, an owner and a review date." : "")
     || (kind === "improvement" && (!f.source || f.action.trim().length < 3 || !f.dueOn) ? "An improvement needs where it came from, the action and a due date." : "")
     || (kind === "conflict_of_interest" && (!f.personName.trim() || (!f.nothingToDeclare && f.action.trim().length < 10)) ? "A declaration needs the person, and a declared conflict needs how SLIT manages it (at least 10 characters)." : "");
   const save = async () => {
     form.setBusy(true); form.setError("");
-    const r = await rpcErr<string>("compliance_gov_save", { p: { kind, ...f, title: kind === "conflict_of_interest" ? (f.nothingToDeclare ? "Nothing to declare" : f.title.trim() || "Declared conflict") : f.title, fromKind: origin?.kind ?? null, fromRef: origin?.ref ?? null } });
+    const r = await rpcErr<string>("compliance_gov_save", { p: { kind, ...f, title: kind === "conflict_of_interest" ? (f.nothingToDeclare ? "Nothing to declare" : f.title.trim() || "Declared conflict") : f.title, fromKind: origin?.kind ?? null, fromRef: origin?.ref ?? null, courseId: origin?.kind === "audit" ? f.courseId || null : null } });
     form.setBusy(false);
     if (r.error) form.setError(r.error); else if (r.data) onSaved(`${REGISTERS.find((x) => x.id === p.reg)?.open}:${r.data}`);
   };
@@ -295,6 +301,9 @@ function GovForm({ p, data, access, today, onSaved, onClose }: DrawerProps) {
       <Field label="Owner"><input className={input} value={f.ownerName} onChange={(e) => setF({ ...f, ownerName: e.target.value })} maxLength={120} data-testid="register-owner" /></Field>
       <Field label="Review by"><DatePicker className={input} min={today} value={f.reviewDueOn} onChange={(e) => setF({ ...f, reviewDueOn: e.target.value })} required /></Field>
     </> : null}
+    {kind === "improvement" && origin?.kind === "audit" ? <Field label="Course it is about (optional)" hint="An open audit finding raises the course's validation risk to High.">
+      <select className={input} value={f.courseId} onChange={(e) => setF({ ...f, courseId: e.target.value })} data-testid="improvement-course"><option value="">Not about one course</option>
+        {courses.map((c) => <option key={c.id} value={c.id}>{c.code} {c.name}</option>)}</select></Field> : null}
     {kind === "improvement" ? <>
       <Field label="Where it came from"><select className={input} value={f.source} onChange={(e) => setF({ ...f, source: e.target.value })} data-testid="improvement-source"><option value="">Choose</option>{SOURCES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Field>
       <Field label="Action to take"><textarea className={area} rows={3} value={f.action} onChange={(e) => setF({ ...f, action: e.target.value })} maxLength={4000} data-testid="improvement-action" /></Field>

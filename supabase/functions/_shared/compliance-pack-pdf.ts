@@ -17,7 +17,7 @@ export interface PackSource {
     openItems: { kind: string; title: string; owner: string | null; due: string | null; status: string; rating: number | null }[];
     cases: { kind: string; opened: number; open: number; overdue: number; decided: number }[];
   };
-  validation?: { code: string; name: string; last: string | null; due: string | null; inPeriod: number; state: string }[];
+  validation?: { code: string; name: string; last: string | null; due: string | null; risk?: string; inPeriod: number; state: string }[];
   policies?: { title: string; area: string | null; retired: boolean; current: { no: number; approvedOn: string; by: string | null; nextReview: string } | null; versions: { no: number; state: string; approvedOn: string | null }[] | null }[];
 }
 export interface PackSnapshot { source: PackSource; checks: PackCheck[] }
@@ -195,9 +195,9 @@ export async function buildPackPdf(snapshot: PackSnapshot, logo?: Uint8Array | n
       s.registers.openItems.map((i) => [i.kind === "risk" ? `Risk${i.rating ? ` (${i.rating})` : ""}` : "Improvement", i.title, i.owner ?? "-", packDate(i.due), i.status]));
   }
   if (areas.has("validation") && s.validation) {
-    section("Validation plan", "Each course is validated at least once every five years");
-    w.table([["Course", 0.5], ["Last validated", 0.15], ["Next due", 0.15], ["In period", 0.1], ["State", 0.1]],
-      s.validation.map((v) => [`${v.code} ${v.name}`, v.last ? packDate(v.last) : "Never", v.due ? packDate(v.due) : "Now", String(v.inPeriod), v.state === "ok" ? "OK" : "Overdue"]));
+    section("Validation plan", "Each course is validated on a cycle set by its risk, and at least once every five years");
+    w.table([["Course", 0.42], ["Risk", 0.08], ["Last validated", 0.15], ["Next due", 0.15], ["In period", 0.1], ["State", 0.1]],
+      s.validation.map((v) => [`${v.code} ${v.name}`, v.risk ? v.risk[0].toUpperCase() + v.risk.slice(1) : "-", v.last ? packDate(v.last) : "Never", v.due ? packDate(v.due) : "Now", String(v.inPeriod), v.state === "ok" ? "OK" : "Overdue"]));
   }
   if (areas.has("policies") && s.policies) {
     section("Policies", "Every policy with its current version and the versions before it");

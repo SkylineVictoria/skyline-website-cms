@@ -11,12 +11,10 @@ import DatePicker from "@/components/ui/DatePicker";
 import { useDataChanged } from "@/lib/liveData";
 import { melDay } from "@/lib/annualReports";
 import { validationDue } from "@/lib/complianceCheck";
+import { REASONS } from "@/lib/complianceValidation";
 
-type Course = { id: string; code: string | null; title: string | null };
+export type Course = { id: string; code: string | null; title: string | null };
 type Validation = { id: string; course_id: string; validated_on: string; reason: string; components: string; sample_size: number; validators: string; outcome: string; changes: string | null };
-// rule-policy: regulatory validation-and-currency 2026-12-23 owner (VALIDATION-AND-CURRENCY): why a validation is done (Standard 1.5(2)(b)-(d)); source https://www.legislation.gov.au/F2025L00354/asmade/text; no configurable value.
-const REASONS: [string, string][] = [["scheduled", "Planned (at least every 5 years)"], ["risk", "A risk to training outcomes"], ["product_change", "The training product changed"],
-  ["feedback", "Feedback from students, trainers or industry"], ["first_cohort", "First cohort finished (Training and Education qualification)"]];
 const box = "w-full rounded-lg border border-background-300 px-3 py-2 text-sm";
 const fmt = (d: string) => new Date(`${d}T00:00:00`).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" });
 
@@ -69,23 +67,34 @@ export default function AssessmentValidationsCard() {
   </section>;
 }
 
-function AddValidation({ course, today, onClose, onSaved }: { course: Course; today: string; onClose: () => void; onSaved: () => void }) {
-  const [f, setF] = useState({ validated_on: today, reason: "scheduled", components: "", sample_size: "5", validators: "", independent_of_delivery: false, independent_validator: false, outcome: "", changes: "" });
+/** The validation form (also opened from Compliance › Validation plan, prefilled from the plan); "Discard changes?" is asked inside the drawer. */
+export function AddValidation({ course, today, onClose, onSaved, prefill, reason }: { course: Course; today: string; onClose: () => void; onSaved: (id: string) => void;
+  prefill?: { components?: string; validators?: string }; reason?: string }) {
+  const [initial] = useState(() => ({ validated_on: today, reason: reason ?? "scheduled", components: prefill?.components ?? "", sample_size: "5", validators: prefill?.validators ?? "", independent_of_delivery: false, independent_validator: false, outcome: "", changes: "" }));
+  const [f, setF] = useState(initial);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const dirty = JSON.stringify(f) !== JSON.stringify(initial);
+  const tryClose = () => { if (busy) return; if (dirty && !asking) setAsking(true); else onClose(); };
   const sample = Number(f.sample_size);
   // rule-policy: regulatory validation-and-currency 2026-12-23 owner (VALIDATION-AND-CURRENCY): an independent validator for the outcome, and for a first cohort (Standard 1.5(2)(d), (f)); source https://www.legislation.gov.au/F2025L00354/asmade/text; no configurable value.
   const ready = f.components.trim().length >= 3 && f.validators.trim().length >= 3 && f.outcome.trim().length >= 10 && sample >= 1 && sample <= 1000 && f.independent_of_delivery && (f.reason !== "first_cohort" || f.independent_validator);
   const save = async () => {
     setBusy(true); setError("");
-    const { error: e } = await supabase.from("assessment_validations").insert({ course_id: course.id, validated_on: f.validated_on, reason: f.reason, components: f.components.trim(),
+    const { data, error: e } = await supabase.from("assessment_validations").insert({ course_id: course.id, validated_on: f.validated_on, reason: f.reason, components: f.components.trim(),
       sample_size: sample, validators: f.validators.trim(), independent_of_delivery: f.independent_of_delivery, independent_validator: f.independent_validator,
-      outcome: f.outcome.trim(), changes: f.changes.trim() || null });
+      outcome: f.outcome.trim(), changes: f.changes.trim() || null }).select("id").single();
     setBusy(false);
-    if (e) setError(e.message); else onSaved();
+    if (e) setError(e.message); else onSaved(String((data as { id: string }).id));
   };
-  return <Drawer title={`Record a validation: ${course.code}`} onClose={onClose} width="narrow" testId="validation-add-drawer">
+  return <Drawer title={`Record a validation: ${course.code}`} onClose={tryClose} width="narrow" testId="validation-add-drawer">
     <div className="space-y-3 text-sm">
+      {asking ? <div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3" data-testid="validation-discard">
+        <p className="font-semibold text-amber-900">Discard changes?</p><p className="text-amber-900">What you typed is not saved.</p>
+        <div className="mt-2 flex gap-2"><button type="button" className="min-h-[44px] rounded-lg border border-background-300 bg-white px-4 font-semibold" onClick={() => setAsking(false)}>Keep editing</button>
+          <button type="button" className="min-h-[44px] rounded-lg bg-amber-600 px-4 font-semibold text-white" onClick={onClose} data-testid="validation-discard-yes">Discard</button></div>
+      </div> : null}
       <label className="block font-semibold">Validated on<DatePicker className={`${box} mt-1 font-normal`} max={today} required value={f.validated_on} onChange={(e) => setF({ ...f, validated_on: e.target.value })} /></label>
       <label className="block font-semibold">Why now<select className={`${box} mt-1 font-normal`} value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })}>{REASONS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
       <label className="block font-semibold">What was validated<textarea className={`${box} mt-1 font-normal`} rows={2} maxLength={2000} placeholder="Units, tools and parts of the assessment system" value={f.components} onChange={(e) => setF({ ...f, components: e.target.value })} /></label>

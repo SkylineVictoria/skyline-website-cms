@@ -7,7 +7,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- denial, the CEO's cross-agency reassignment (RTO Manager then CEO) and the client clarifications of 10 Dec (Q2 recovery authority,
 -- Q3 cycles and invoice terms, Q4 AUD, Q10 Standard 4 previous-study rule with its own UAT cases). Fixtures only; rolled back.
 -- Run: node scripts/lab/staff-lab.mjs sql
-select plan(679);
+select plan(714);
 
 create temp table t(k text primary key, v text);
 grant all on t to public;
@@ -1901,6 +1901,54 @@ select throws_ok(format($$select public.compliance_third_party_save(jsonb_build_
 select is((select string_agg(action, ',' order by action) from public.compliance_register_events where record_id = pg_temp.s('tp')::uuid), 'Added,Closed', 'REGISTERS a third party''s history');
 select pg_temp.as_postgres();
 select throws_ok(format($$delete from public.compliance_third_parties where id = %L$$, pg_temp.s('tp')), '42501', null, 'REGISTERS a third party is never deleted');
+-- COMPLIANCE-MODULE section 6: Validation plan (risk, cycle, plan, independent validators, recording closes the plan item)
+select pg_temp.as_postgres();
+insert into hr.staff_profiles(id, first_name, last_name, email, status) values
+  ('c6a00000-0000-4000-8000-000000000001', 'ZZ', 'Deliverer', 'zz.val.deliverer@example.test', 'active'),
+  ('c6a00000-0000-4000-8000-000000000002', 'ZZ', 'Independent', 'zz.val.independent@example.test', 'active');
+insert into public.course_trainers(course_id, staff_id, status, source) values ('course-acm', 'c6a00000-0000-4000-8000-000000000001', 'confirmed', 'manual')
+  on conflict (course_id, staff_id) do update set status = 'confirmed';
+insert into public.assessment_validations(course_id, validated_on, components, sample_size, validators, independent_of_delivery, outcome)
+  values ('course-acm', pg_temp.s('d0')::date - 400, 'ZZ all units', 5, 'ZZ Validator', true, 'ZZ judgements were consistent');
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000001');
+select ok(exists (select 1 from jsonb_array_elements(public.compliance_validation_list()) x where x->>'courseId' = 'course-acm' and x->>'last' = (pg_temp.s('d0')::date - 400)::text), 'VALIDATION an Admin sees each course on scope with its last validation');
+select pg_temp.put('au', public.compliance_gov_save(jsonb_build_object('kind', 'improvement', 'title', 'ZZ Act on audit finding', 'source', 'audit', 'action', 'ZZ fix the mapping', 'dueOn', pg_temp.s('d0')::date + 20, 'fromKind', 'audit', 'courseId', 'course-acm'))::text);
+select is((select course_id from public.governance_items where id = pg_temp.s('au')::uuid), 'course-acm', 'VALIDATION an audit finding names the course it is about');
+select is((select course_id from public.governance_items where id = public.compliance_gov_save(jsonb_build_object('kind', 'improvement', 'title', 'ZZ not audit', 'source', 'students', 'action', 'ZZ act', 'dueOn', pg_temp.s('d0')::date + 20, 'courseId', 'course-acm'))), null, 'VALIDATION only an audit finding keeps a course');
+select is((select x->>'risk' from jsonb_array_elements(public.compliance_validation_list()) x where x->>'courseId' = 'course-acm'), 'high', 'VALIDATION an open audit finding makes the risk High');
+select ok((select x->'reasons' @> '[{"kind": "audit"}]' from jsonb_array_elements(public.compliance_validation_list()) x where x->>'courseId' = 'course-acm'), 'VALIDATION the reasons say why');
+select is((select (x->>'due')::date from jsonb_array_elements(public.compliance_validation_list()) x where x->>'courseId' = 'course-acm'), (pg_temp.s('d0')::date - 400 + interval '1 year')::date, 'VALIDATION High = validated again within 1 year');
+select is((select x->>'state' from jsonb_array_elements(public.compliance_validation_list()) x where x->>'courseId' = 'course-acm'), 'overdue', 'VALIDATION past the due date is overdue');
+select ok((public.compliance_validation_summary() ->> 'overdue')::int >= 1, 'VALIDATION the compliance check counts overdue courses');
+select throws_ok($$select public.compliance_validation_override('course-acm', 'low', 'short')$$, '22023', 'Write why the risk is different (at least 10 characters).', 'VALIDATION another risk level needs a reason');
+select lives_ok($$select public.compliance_validation_override('course-acm', 'low', 'ZZ the finding is about a unit no longer delivered')$$, 'VALIDATION an Admin sets another level with a reason');
+select is((select (x->>'due')::date from jsonb_array_elements(public.compliance_validation_list()) x where x->>'courseId' = 'course-acm'), (pg_temp.s('d0')::date - 400 + interval '5 years')::date, 'VALIDATION Low = within 5 years');
+select ok(exists (select 1 from public.compliance_register_events e join public.compliance_validation_plans p on p.id = e.record_id where p.course_id = 'course-acm' and e.action = 'Risk set'), 'VALIDATION the changed level is in the history');
+select throws_ok(format($$select public.compliance_validation_plan('course-acm', %L, 'ZZ units')$$, pg_temp.s('d0')::date - 1), '22023', 'The planned date cannot be in the past.', 'VALIDATION a plan date is not in the past');
+select lives_ok(format($$select public.compliance_validation_plan('course-acm', %L, 'ZZ BSBOPS301 and BSBTEC302, 5 assessments each')$$, pg_temp.s('d0')::date + 40), 'VALIDATION an Admin plans the validation');
+select is((select x->>'state' from jsonb_array_elements(public.compliance_validation_list()) x where x->>'courseId' = 'course-acm'), 'planned', 'VALIDATION a planned course shows Planned');
+select is((select (x->>'delivers')::boolean from jsonb_array_elements(public.compliance_validation_staff('course-acm')) x where x->>'id' = 'c6a00000-0000-4000-8000-000000000001'), true, 'VALIDATION the staff list marks who delivers the course');
+select throws_ok($$select public.compliance_validation_validator('course-acm', 'add', 'c6a00000-0000-4000-8000-000000000001')$$, '23514', 'ZZ Deliverer delivers this course, so cannot be its independent validator.', 'VALIDATION a trainer of the course cannot be its validator');
+select lives_ok($$select public.compliance_validation_validator('course-acm', 'add', 'c6a00000-0000-4000-8000-000000000002')$$, 'VALIDATION an independent staff member is assigned');
+select throws_ok($$select public.compliance_validation_validator('course-acm', 'add', 'c6a00000-0000-4000-8000-000000000002')$$, '23505', null, 'VALIDATION a validator is not assigned twice');
+select lives_ok($$select public.compliance_validation_validator('course-acm', 'add', null, 'ZZ Outside Validator')$$, 'VALIDATION an outside validator is added by name');
+select lives_ok($$select public.compliance_validation_validator('course-acm', 'remove', null, 'ZZ Outside Validator')$$, 'VALIDATION a validator is removed');
+select is((select jsonb_array_length(validators) from public.compliance_validation_plans where course_id = 'course-acm'), 1, 'VALIDATION the plan keeps its validators');
+select ok(exists (select 1 from public.compliance_register_events e join public.compliance_validation_plans p on p.id = e.record_id where p.course_id = 'course-acm' and e.action = 'Validator assigned'), 'VALIDATION assigning is in the history');
+select ok(exists (select 1 from jsonb_array_elements(public.compliance_calendar(pg_temp.s('d0')::date - 10, pg_temp.s('d0')::date + 60) -> 'items') i where i->>'link' = '/admin/compliance?tab=validation&open=course:course-acm'), 'VALIDATION the plan feeds the calendar');
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000003');
+select ok(jsonb_array_length(public.compliance_validation_list()) >= 1, 'VALIDATION the CEO reads the plan');
+select throws_ok($$select public.compliance_validation_plan('course-acm', current_date + 5, 'ZZ ceo plan')$$, '42501', null, 'VALIDATION the CEO cannot change the plan');
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000005');
+select throws_ok($$select public.compliance_validation_list()$$, '42501', null, 'VALIDATION a CMS editor cannot see the plan');
+select is(public.compliance_validation_summary(), null, 'VALIDATION a CMS editor gets no summary');
+select pg_temp.as_user('a8a00000-0000-0000-0000-000000000002');
+select lives_ok($$insert into public.assessment_validations(course_id, validated_on, components, sample_size, validators, independent_of_delivery, outcome) values ('course-acm', current_date, 'ZZ BSBOPS301', 5, 'ZZ Independent', true, 'ZZ consistent with the unit requirements')$$, 'VALIDATION an RTO Manager records a validation');
+select is((select coalesce(planned_on::text, 'none') || ':' || jsonb_array_length(validators) from public.compliance_validation_plans where course_id = 'course-acm'), 'none:0', 'VALIDATION recording a validation closes the plan item');
+select ok(exists (select 1 from public.compliance_register_events e join public.compliance_validation_plans p on p.id = e.record_id where p.course_id = 'course-acm' and e.action = 'Validation recorded'), 'VALIDATION the history says Validation recorded');
+select is((select x->>'last' from jsonb_array_elements(public.compliance_validation_list()) x where x->>'courseId' = 'course-acm'), pg_temp.s('d0'), 'VALIDATION the new validation moves the cycle on');
+select pg_temp.as_postgres();
+select throws_ok($$delete from public.compliance_validation_plans where course_id = 'course-acm'$$, '42501', null, 'VALIDATION a plan is never deleted');
 -- Switch view: an admin viewing as the RTO Manager cannot change anything
 select pg_temp.as_postgres();
 insert into public.admin_view_events(admin_auth_user, admin_name, kind, target_auth_user, target_name, target_type)
@@ -1919,6 +1967,8 @@ select ok((select count(*) from public.compliance_packs) >= 2, 'PACK Switch view
 select throws_ok($$select public.compliance_gov_save('{"kind": "risk", "title": "ZZ Switch risk"}')$$, '42501', 'Switch view is read-only here.', 'REGISTERS Switch view cannot change a register');
 select throws_ok($$select public.compliance_third_party_end('ca100000-0000-4000-8000-000000000001', current_date, 'ZZ reason')$$, '42501', 'Switch view is read-only here.', 'REGISTERS Switch view cannot end a third party');
 select ok((public.compliance_register_summary() -> 'risks') is not null, 'REGISTERS Switch view reads the register cards');
+select throws_ok($$select public.compliance_validation_override('course-acm', 'high', 'ZZ switch view reason')$$, '42501', 'Switch view is read-only here.', 'VALIDATION Switch view cannot change the plan');
+select ok(jsonb_array_length(public.compliance_validation_list()) >= 1, 'VALIDATION Switch view reads the plan');
 select pg_temp.as_postgres();
 select * from finish();
 rollback;

@@ -11,11 +11,13 @@ repeats of the same entry were kept once. New entries go at the top, under today
 - Screens: staff portal "My cards" (Staff ID | Business card: share, print PDF 90 x 55 mm + 3 mm bleed front and back, email signature, choose what to show), CMS name menu "My cards", public /card/:slug (Save contact .vcf, Call, Email, WhatsApp, Book a meeting), ID cards: Business card column and drawer section (turn on for a trainer, off with a reason).
 - Lab: phase2_storage_policy 386/386 (24 BUSINESS-CARD cases); screen QR decodes to the card link; .vcf checked; type-check, lint, build, offline tests, deno check all functions, AVETMISS gate, rules check pass.
 - Rules added (fixedRules.ts, BUSINESS-CARD): who has a card; only what the owner turned on is shown (mobile hidden by default); link and QR never change.
+- rules-register: BUSINESS-CARD
 
 ## 2026-12-23 RELEASE: DIGITAL-ID-FIX (owner "push ID fix")
 - ID cards drawer: "To fix" list with the fix for each problem (Add photo for staff and students, Open staff / student record in its drawer, Turn back on); "Choose a photo file" always offered; CMS name menu opens the signed-in person's own cards.
 - Migration 20261223160000 digital_id_student_photo (admin adds a student's ID photo after induction): fresh lab replay + all 25 suites (failures only the known list, storage policy 362/362), rolled-back hosted probe (Abhijit's ID turns valid with a photo), applied with history row, function source equal to the lab. Pushed d518f0a0, Vercel READY.
 - Rules added: "Only an admin adds or changes a student's ID photo from the ID cards screen" (DIGITAL-ID-FIX).
+- rules-register: DIGITAL-ID-FIX
 
 ## 2026-12-23 RELEASE: DIGITAL-ID, STUDENT-LETTERS, CAREER-BUILDER A, Certificates screens (owner "Push all to main what is in ur repo plz")
 - Fresh lab: replay + all 25 suites, failures only the known list (storage policy 358/358, authorization red 573/574, positive 1098/1098).

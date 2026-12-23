@@ -39,6 +39,8 @@ const WRAPPERS: { def: string; name: string; index: number; fallback?: number; c
 const LONG_LINKS: Record<string, string> = {
   "supabase/functions/_shared/notification/delivery.ts:linkSeconds":
     "TO SHORTEN: application-document links in emails to agents last comms.document_link_days (7 days; PDF_LINK_SECONDS); proposal: open them through the portal instead",
+  "supabase/functions/attendance-files/index.ts:createSignedUploadUrl":
+    "Settings › Attendance: an Admin uploads one installer to a path the database made; upload only (it opens nothing), and Supabase fixes it at 2 hours",
 };
 
 let failures = 0;

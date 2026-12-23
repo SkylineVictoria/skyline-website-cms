@@ -251,6 +251,10 @@ select pg_temp.be(1); select public.hr_att_config_save('device_cancel', jsonb_bu
 select is(public.hr_att_agent(repeat('a', 64), 'sync')->>'error', 'cancelled', 'a cancelled computer gets nothing');
 select is(public.hr_att_agent(repeat('a', 64), 'punch', '{"id":"7d0000c0-0000-0000-0000-000000000014","kind":"out"}')->>'error', 'cancelled', 'and cannot punch');
 select pg_temp.be(4); select is(public.hr_att_device_link(repeat('a', 64), 'PC', '', '')->>'reason', 'cancelled', 'nor link again with the old token');
+select is(pg_temp.err($$select public.hr_att_config_save('device_allow', '{}')$$), 'Only an administrator can do this.', 'only an Admin allows it again');
+select pg_temp.be(1); select public.hr_att_config_save('device_allow', jsonb_build_object('id', (select id from hr.att_devices where token_hash = repeat('a', 64))));
+select is(public.hr_att_agent(repeat('a', 64), 'sync')->>'error', null, 'allowed again by an Admin');
+select pg_temp.be(4);
 select is(public.hr_att_device_link(repeat('c', 64), 'PC6', '', '')->>'reason', 'changed', 'another person signing in ends the first person''s link');
 select is(public.hr_att_agent(repeat('c', 64), 'sync')->>'error', 'cancelled', 'so nothing is recorded under the wrong name');
 select pg_temp.be(1); select public.hr_att_config_save('settings', '{"shot_seconds":60}');

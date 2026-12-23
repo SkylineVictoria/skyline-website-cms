@@ -919,7 +919,7 @@ language sql stable security definer set search_path = public, hr, pg_temp as $f
      'nextPlace', (select jsonb_build_object('startsOn', x.starts_on, 'divisionId', x.division_id, 'departmentId', x.department_id, 'allowed', to_jsonb(x.allowed), 'anywhere', x.anywhere) from hr.att_people x where x.profile_id = p.id and x.starts_on > t.d order by x.starts_on, x.id desc limit 1)) order by hr.staff_name(p))
      from hr.staff_profiles p cross join lateral (select (now() at time zone hr.att_person_tz(p.id))::date d) t cross join lateral hr.att_person_on(p.id, t.d) a where p.status = 'active'), '[]'::jsonb),
   'devices', coalesce((select jsonb_agg(jsonb_build_object('id', d.id, 'person', (select hr.staff_name(p) from hr.staff_profiles p where p.id = d.profile_id), 'name', d.name, 'os', d.os, 'version', d.app_version, 'linkedAt', d.linked_at, 'lastSeenAt', d.last_seen_at,
-     'online', coalesce(d.last_seen_at > now() - interval '90 seconds', false), 'cancelledAt', d.cancelled_at, 'why', d.cancel_reason) order by d.cancelled_at nulls first, d.last_seen_at desc nulls last) from (select * from hr.att_devices order by linked_at desc limit 200) d), '[]'::jsonb),
+     'online', coalesce(d.last_seen_at > now() - interval '90 seconds', false), 'cancelledAt', d.cancelled_at, 'why', d.cancel_reason, 'byAdmin', d.cancel_reason = 'Cancelled by an Admin') order by d.cancelled_at nulls first, d.last_seen_at desc nulls last) from (select * from hr.att_devices order by linked_at desc limit 200) d), '[]'::jsonb),
   'releases', coalesce((select jsonb_agg(jsonb_build_object('id', r.id, 'version', r.version, 'filename', r.filename, 'bytes', r.bytes, 'sha256', r.sha256, 'signed', r.signature <> '', 'notes', r.notes, 'ready', r.ready, 'current', r.is_current, 'at', r.created_at) order by r.created_at desc) from hr.att_releases r where r.ready), '[]'::jsonb),
   'storage', jsonb_build_object('files', (select count(*) from hr.att_shots where stored), 'bytes', (select coalesce(sum(bytes), 0) from hr.att_shots where stored), 'average', (select round(avg(bytes)) from hr.att_shots where stored)),
   'log', coalesce((select jsonb_agg(jsonb_build_object('at', l.at, 'action', l.action, 'detail', l.detail, 'person', (select hr.staff_name(p) from hr.staff_profiles p where p.id = l.profile_id),
@@ -991,6 +991,10 @@ begin
   update hr.att_devices set cancelled_at = now(), cancelled_by = auth.uid(), recording = false, cancel_reason = 'Cancelled by an Admin' where id = v_id and cancelled_at is null returning * into v_dev;
   if v_dev.id is null then raise exception 'This computer is already cancelled.' using errcode = '22023'; end if;
   perform hr.att_note('device_cancelled', v_dev.profile_id, jsonb_build_object('device', v_dev.name));
+ elsif p_action = 'device_allow' then
+  update hr.att_devices set cancelled_at = null, cancelled_by = null, cancel_reason = '' where id = v_id and cancelled_at is not null and cancel_reason = 'Cancelled by an Admin' returning * into v_dev;
+  if v_dev.id is null then raise exception 'This computer cannot be allowed again. The person signs in on it instead.' using errcode = '22023'; end if;
+  perform hr.att_note('device_allowed', v_dev.profile_id, jsonb_build_object('device', v_dev.name));
  elsif p_action = 'release_current' then
   select * into v_rel from hr.att_releases where id = v_id and ready;
   if v_rel.id is null then raise exception 'Version not found.' using errcode = 'P0002'; end if;
@@ -1180,6 +1184,28 @@ do $$ declare f record; begin
   end if;
  end loop;
 end $$;
+
+-- a change made in Switch view is logged, as for every table
+select public.admin_view_attach('hr.att_settings');
+select public.admin_view_attach('hr.att_divisions');
+select public.admin_view_attach('hr.att_departments');
+select public.admin_view_attach('hr.att_rules');
+select public.admin_view_attach('hr.att_people');
+select public.admin_view_attach('hr.att_days');
+select public.admin_view_attach('hr.att_devices');
+select public.admin_view_attach('hr.att_events');
+select public.admin_view_attach('hr.att_requests');
+select public.admin_view_attach('hr.att_notices');
+select public.admin_view_attach('hr.att_notice_acceptances');
+select public.admin_view_attach('hr.att_activity');
+select public.admin_view_attach('hr.att_shots');
+select public.admin_view_attach('hr.att_shot_views');
+select public.admin_view_attach('hr.att_releases');
+select public.admin_view_attach('hr.att_log');
+
+do $do$ declare names text[] := public.edge_function_names(); begin
+  names := array(select distinct x from unnest(names || array['attendance-agent', 'attendance-files']) x order by x);
+  execute format('create or replace function public.edge_function_names() returns text[] language sql immutable as $f$ select %L::text[] $f$', names); end $do$;
 
 -- ------------------------------------------------------------------ the first division: Melbourne
 insert into hr.att_divisions(name, address, state) values ('Melbourne', 'Level 8, 310 King Street, Melbourne VIC 3000', 'VIC');

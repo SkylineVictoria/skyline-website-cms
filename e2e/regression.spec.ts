@@ -4014,8 +4014,118 @@ test("MC-5: Record CoE number on a later Tentative course", async ({ page }) => 
   await page.getByTestId("qualification-coe-number").fill(`zzb${tag}`);
   await expect(page.getByTestId("qualification-coe-save")).toBeDisabled();
   await page.getByTestId("qualification-coe-reason").fill("PRISMS CoE for the later course");
+  // MC-6: the CoE document and the course dates on it are required
+  await expect(page.getByTestId("qualification-coe-save")).toBeDisabled();
+  await page.getByTestId("qualification-coe-file").setInputFiles({ name: "zz-coe.pdf", mimeType: "application/pdf", buffer: PDF });
+  await page.getByTestId("qualification-coe-end").fill(sql("select (current_date + 500)::text"));
   await shot(page, "mc5-record-coe");
   await page.getByTestId("qualification-coe-save").click();
   await expect.poll(() => sql(`select coe_number from public.intake_enrolments where id = '${later}'`), { timeout: 30_000 }).toBe(`ZZB${tag}`);
+  expect(sql(`select count(*) || '|' || min(v.coe_end - current_date) from public.qualification_coe_versions v join public.intake_enrolment_documents d on d.id = v.document_id where v.enrolment_id = '${later}'`)).toBe("1|500");
   await shot(page, "mc5-coe-recorded");
+});
+
+// MULTI-COURSE MC-6 (owner 2026-12-23): Student page > Qualifications > Add another course (drawer, summary before saving, the waiting
+// course), its agency uploads its own file (another agency's course file stays hidden), and an Admin cancels a course added by mistake.
+// Made-up students only; no email.
+// MC-6 screenshots: the visible screen (a full-page capture resizes the window and drops the open drawer on desktop)
+const mc6Shot = async (p: import("@playwright/test").Page, name: string, focus?: import("@playwright/test").Locator) => {
+  const dir = process.env.E2E_SHOTS_DIR;
+  if (!dir) return;
+  for (const [label, size] of [["desktop", { width: 1440, height: 1000 }], ["mobile", { width: 390, height: 844 }]] as const) {
+    await p.setViewportSize(size);
+    await p.waitForTimeout(600);
+    if (focus) await focus.scrollIntoViewIfNeeded();
+    await p.screenshot({ path: `${dir}/${name}-${label}.png` });
+  }
+  await p.setViewportSize({ width: 1280, height: 720 });
+};
+test("MC-6: Add another course, agency files on its own course, cancel a course added by mistake", async ({ page, browser }) => {
+  test.setTimeout(600_000);
+  const admin = await createAdmin("mc6-add");
+  const tag = String(Date.now()).slice(-6);
+  const agencyA = wfAgency(`mc6 A ${tag}`);
+  const agencyB = wfAgency(`mc6 B ${tag}`);
+  const agentA = await wfPortalUser(`mc6-agent-a-${tag}`, agencyA, "agent");
+  const agentB = await wfPortalUser(`mc6-agent-b-${tag}`, agencyB, "agent");
+  sql(`set session_replication_role = replica;
+    insert into public.acm_agreements(agency_id, version, base_status, start_date) values ('${agencyA}', 1, 'active', current_date - 30), ('${agencyB}', 1, 'active', current_date - 30);
+    insert into public.agents(business_id, profile_id, full_name, email, status) select '${agencyA}', '${agentA.profile}', 'E2E Agent A ${tag}', '${agentA.email}', 'Active' where not exists (select 1 from public.agents where profile_id = '${agentA.profile}');
+    insert into public.agents(business_id, profile_id, full_name, email, status) select '${agencyB}', '${agentB.profile}', 'E2E Agent B ${tag}', '${agentB.email}', 'Active' where not exists (select 1 from public.agents where profile_id = '${agentB.profile}');
+    set session_replication_role = origin;`);
+  const student = sql(`insert into public.enrollment_students(agency_id, full_name, email, residency_status, sex_code, birth_country_code, home_language_code, indigenous_status_code,
+      school_level_code, school_level_year, at_school_flag, labour_force_code, disability_flag, prior_education_flag, details)
+    values ('${agencyB}', 'ZZ Add${tag} Student', 'zzadd${tag}@blackhole.postmarkapp.com', 'international', 'M', '1101', '1201', '4', '12', '2017', 'N', '01', 'N', 'N',
+      jsonb_build_object('first_name', 'ZZ', 'last_name', 'Add${tag}', 'dob', '2000-01-01', 'usi_number', 'ABCDE12345', 'au_street', '1 Test St', 'au_suburb', 'Melbourne', 'au_zip', '3000', 'au_state', 'VIC',
+        'passport_expiry', (current_date + 500)::text, 'visa_stay_until', (current_date + 900)::text)) returning id`).split("\n")[0];
+  const first = sql(`set session_replication_role = replica;
+    insert into public.cms_courses(id, slug, code, name, status, mode, tga_qualification_level) values ('course-mc6a-${tag}', 'mc6a-${tag}', 'A6${tag}', 'ZZ Cert III ${tag}', 'Published', 'Face to Face', 'Certificate III'),
+      ('course-mc6b-${tag}', 'mc6b-${tag}', 'B6${tag}', 'ZZ Cert IV ${tag}', 'Published', 'Face to Face', 'Certificate IV');
+    update public.cms_courses set entry_requirements = 'Certificate III completed.' where id = 'course-mc6b-${tag}';
+    insert into public.course_fee_items(course_id, item_type, label, amount_cents, gst_treatment, included_in_total, refundable) values ('course-mc6b-${tag}', 'material', 'Material fee', 50000, 'gst_free', true, false);
+    insert into public.course_intakes(course_id, start_date, end_date, label, study_load) values ('course-mc6b-${tag}', current_date + 330, current_date + 700, 'ZZ Intake B ${tag}', 'coe');
+    with i as (insert into public.course_intakes(course_id, start_date, end_date, label, study_load) values ('course-mc6a-${tag}', current_date - 30, current_date + 300, 'ZZ Intake A', 'coe') returning id)
+    insert into public.intake_enrolments(intake_id, student_id, course_id, enrolment_type, status, enrolled_on, course_start_date, course_end_date, agency_id, agent_id, agency_confirmed, study_reason_code)
+      select i.id, '${student}', 'course-mc6a-${tag}', 'CoE', 'active', current_date - 30, current_date - 30, current_date + 300, '${agencyB}', (select id from public.agents where profile_id = '${agentB.profile}'), true, '01' from i returning id`).split("\n").find((l) => /^[0-9a-f-]{36}$/.test(l))!;
+  sql(`set session_replication_role = replica; update public.intake_enrolments set status = 'active' where id = '${first}'`);
+  const before = sql(`select (select count(*) from public.notification_deliveries) || '|' || (select count(*) from public.enrollment_applications where student_id = '${student}')`);
+
+  // 1. Admin: the drawer, the summary before saving, the waiting course
+  await signInThroughTheForm(page, admin.email);
+  await expect(page).toHaveURL(/\/admin/);
+  await page.goto(`/admin/students/${student}?enrolment=${first}`);
+  await expect(page.getByTestId("folder-qualifications")).toHaveAttribute("aria-selected", "true", { timeout: 60_000 });
+  await page.getByTestId("add-another-course").click({ timeout: 60_000 });
+  await expect(page.getByTestId("add-course-form")).toBeVisible();
+  await expect(page.getByText("Intake", { exact: true })).toBeVisible();
+  await mc6Shot(page, "mc6-add-course-drawer");
+  await choose(page.getByTestId("add-course-course"), "course-mc6b-" + tag);
+  await choose(page.getByTestId("add-course-intake"), { index: 1 });
+  await choose(page.getByTestId("add-course-agency"), agencyA);
+  await choose(page.getByTestId("add-course-agent"), { index: 1 });
+  await page.getByTestId("add-course-note").fill("Student asked to continue to Cert IV");
+  const summary = page.getByTestId("add-course-summary");
+  await expect(summary).toContainText(`A6${tag}`, { timeout: 30_000 });
+  await expect(page.getByTestId("add-course-gap")).toContainText("29 days between the courses");
+  await expect(page.getByTestId("add-course-fee")).toContainText("$500.00, due when");
+  await expect(page.getByTestId("add-course-commission")).toContainText(`E2E mc6 A ${tag}`);
+  await expect(page.getByTestId("add-course-warnings")).toContainText("Entry requirement");
+  await expect(summary).toContainText("No email is sent.");
+  await mc6Shot(page, "mc6-add-course-summary", summary);
+  await page.getByTestId("add-course-save").click();
+  await expect(page.getByTestId("course-added")).toContainText("Added by", { timeout: 30_000 });
+  await expect(page.getByTestId("course-waiting")).toContainText(`ZZ Cert III ${tag}`);
+  await mc6Shot(page, "mc6-waiting-course", page.getByTestId("course-waiting"));
+  const later = sql(`select id from public.intake_enrolments where student_id = '${student}' and course_id = 'course-mc6b-${tag}'`).split("\n")[0];
+  expect(sql(`select status || '|' || (application_id is null)::text || '|' || agency_id from public.intake_enrolments where id = '${later}'`)).toBe(`tentative|true|${agencyA}`);
+  expect(sql(`select state from public.qualification_later_fees where enrolment_id = '${later}'`)).toBe("waiting_offer");
+  expect(sql(`select (select count(*) from public.notification_deliveries) || '|' || (select count(*) from public.enrollment_applications where student_id = '${student}')`)).toBe(before);
+
+  // 2. Agency A uploads its own file on its own course; agency B uploads on the first course; neither sees the other's
+  for (const [who, label, title] of [[agentA, "a", `ZZ A visa ${tag}`], [agentB, "b", `ZZ B letter ${tag}`]] as const) {
+    const p = await (await browser.newContext({ baseURL: `http://127.0.0.1:${E2E_PORT}` })).newPage();
+    await signInThroughTheForm(p, who.email);
+    await expect(p).toHaveURL(/\/agency/, { timeout: 60_000 });
+    await p.goto("/agency/courses");
+    await expect(p.getByTestId("agency-course-row")).toHaveCount(1, { timeout: 60_000 });
+    await p.getByTestId("agency-course-row").click();
+    const drawer = p.getByTestId("agency-course-drawer");
+    await drawer.getByTestId("agency-course-upload-title").fill(title);
+    await drawer.getByTestId("agency-course-upload-file").setInputFiles({ name: `zz-${label}.pdf`, mimeType: "application/pdf", buffer: PDF });
+    await drawer.getByTestId("agency-course-upload-save").click();
+    await expect(drawer).toContainText(title, { timeout: 30_000 });
+    await expect(drawer).not.toContainText(label === "a" ? `ZZ B letter ${tag}` : `ZZ A visa ${tag}`);
+    await mc6Shot(p, `mc6-agency-${label}-own-file`, drawer.getByTestId("agency-course-upload"));
+    await p.context().close();
+  }
+  expect(sql(`select string_agg(d.title || '>' || (d.uploaded_agency_id = e.agency_id)::text, ',' order by d.title) from public.intake_enrolment_documents d join public.intake_enrolments e on e.id = d.enrolment_id where e.student_id = '${student}' and d.uploaded_agency_id is not null`))
+    .toBe(`ZZ A visa ${tag}>true,ZZ B letter ${tag}>true`);
+
+  // 3. The Admin cancels the course added by mistake (Tentative, nothing paid)
+  await page.getByTestId("course-added-cancel").click();
+  await page.getByTestId("course-added-reason").fill("Added to the wrong student");
+  await mc6Shot(page, "mc6-cancel-added-course");
+  await page.getByTestId("course-added-cancel-save").click();
+  await expect.poll(() => sql(`select (archived_at is not null)::text from public.intake_enrolments where id = '${later}'`), { timeout: 30_000 }).toBe("true");
+  expect(sql(`select state from public.qualification_later_fees where enrolment_id = '${later}'`)).toBe("cancelled");
 });

@@ -10,9 +10,10 @@ import { Button, PageHeader } from "@/pages/admin/components/ui";
 import { EnrolmentDetail, type Row as EnrolmentRow } from "@/pages/admin/lms/EnrolmentsWorkspacePage";
 import InductionStatusLine from "@/components/shared/induction/InductionStatusLine";
 import StudentCertificateTab from "@/pages/admin/components/StudentCertificateTab";
-import { formatQualificationDate, listQualifications, qualificationLabel, qualificationTone, type QualificationRow } from "@/lib/qualification";
+import { canChangeQualifications, formatQualificationDate, listQualifications, qualificationLabel, qualificationTone, type QualificationRow } from "@/lib/qualification";
 import { FolderCards, FolderSection } from "@/pages/admin/students/StudentFolders";
 import CourseWaitingLine from "@/pages/admin/students/CourseWaitingLine";
+import AddCourseDrawer from "@/pages/admin/students/AddCourseDrawer";
 import { FOLDERS, lastEmailLine, paymentsLine, placeFromParams, useOpenSections, type FolderId } from "@/pages/admin/students/studentFoldersCore";
 import StudentCommunications from "@/pages/admin/students/StudentCommunications";
 import { studentCommunications } from "@/pages/admin/students/studentCommsApi";
@@ -106,6 +107,10 @@ export function StudentRecord({ id, onClose }: { id: string; onClose?: () => voi
   const [quals, setQuals] = useState<QualificationRow[] | null>(null);
   // STUDENT-PLACE screens (2026-12-16): Add to batch stays open on the new timeline while the page behind loads again (it is not inside the card that goes away)
   const [placing, setPlacing] = useState(false);
+  // MC-6: Add another course (Admin / RTO Manager only)
+  const [adding, setAdding] = useState(false);
+  const [canAddCourse, setCanAddCourse] = useState(false);
+  useEffect(() => { void canChangeQualifications().then(setCanAddCourse, () => setCanAddCourse(false)); }, []);
   const [enrolmentRows, setEnrolmentRows] = useState<EnrolmentRow[]>([]);
   const [lines, setLines] = useState<{ payments?: string; communications?: string }>({});
   const dataVersion = useDataVersion();
@@ -290,7 +295,11 @@ export function StudentRecord({ id, onClose }: { id: string; onClose?: () => voi
                 {q.courseCode ?? "Course"} · {q.label}</button>)}
             </div> : null}
             {/* // rule-policy: technical multi-course 2026-12-23 owner (MC-1): one course runs at a time; the later one waits for the one before it; no configurable value. */}
-            {qual?.status === "tentative" ? <CourseWaitingLine enrolmentId={qual.id} /> : null}
+            {/* // rule-policy: technical multi-course 2026-12-23 owner (MC-6): Add another course (blocks, warnings, cancel, agency files); no configurable value. */}
+            {canAddCourse && quals && quals.length > 0 ? <div className="flex justify-end"><Button size="sm" variant="outline" icon="ri-add-line" onClick={() => setAdding(true)} data-testid="add-another-course">Add another course</Button></div> : null}
+            {adding ? <AddCourseDrawer studentId={id} onClose={() => setAdding(false)} onDone={(eid) => { setAdding(false); push("Course added: Tentative, waiting for the course before it. No email was sent."); pickEnrolment(eid); reloadAll(); }} /> : null}
+            {/* // rule-policy: technical multi-course 2026-12-23 owner (MC-6): Add another course (blocks, warnings, cancel, agency files); no configurable value. */}
+            {qual?.status === "tentative" ? <CourseWaitingLine enrolmentId={qual.id} onChanged={reloadAll} /> : null}
             {/* STUDENT-LEAN-VIEW: one card per Qualification (course, status, dates, CoE, batches with Change batch, next class); with none, Enrol in batch */}
             {/* MOVE-CLOSES-DRAWERS: a batch change in the drawer closes it with the message */}
             <StudyBox onMoved={(m) => { if (onClose) { push(m); onClose(); } }} quals={quals} studentId={id} studentName={student.name} agency={student.business.name} agent={student.agent?.name ?? null}

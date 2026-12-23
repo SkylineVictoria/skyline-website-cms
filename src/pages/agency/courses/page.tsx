@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import Drawer from "@/components/ui/Drawer";
 import { AgentStudentPaymentsDrawer } from "@/components/finance/AgentStudentPayments";
-import { DOCUMENT_KIND_LABELS, formatQualificationDate, openQualificationDocument, qualificationTone } from "@/lib/qualification";
+import { addAgencyCourseFile, DOCUMENT_KIND_LABELS, formatQualificationDate, openQualificationDocument, qualificationTone } from "@/lib/qualification";
 import { useDataChanged } from "@/lib/liveData";
 import { supabase } from "@/pages/admin/lib/supabase";
 
@@ -79,10 +79,38 @@ export default function AgencyCoursesPage() {
             <li key={d.id}><button type="button" onClick={() => download(d.id)} className="inline-flex items-center gap-1 rounded-md border border-background-300 px-2 py-1 text-xs hover:bg-background-100">
               <i className="ri-file-download-line" aria-hidden="true" />{d.title}<span className="text-foreground-500">({DOCUMENT_KIND_LABELS[d.kind as keyof typeof DOCUMENT_KIND_LABELS] ?? d.kind})</span></button></li>))}</ul>
             : <p className="mt-1 text-xs text-foreground-600">No documents yet.</p>}
+          {/* // rule-policy: security multi-course 2026-12-23 owner (MC-6): an agency uploads files only on its own course; only it, SLIT staff and the student open them; no configurable value. */}
+          <AgencyCourseUpload key={open.id} enrolmentId={open.id} onDone={() => void load()} />
           <button type="button" className="mt-4 rounded-md border border-background-300 px-3 py-1.5 text-sm font-semibold hover:bg-background-100" onClick={() => setPayments(open)} data-testid="agency-course-payments">Payments for this course</button>
         </Drawer>
       ) : null}
       {payments ? <AgentStudentPaymentsDrawer studentId={payments.studentId} name={payments.studentName ?? "Student"} onClose={() => setPayments(null)} /> : null}
     </div>
   );
+}
+
+/** MULTI-COURSE MC-6: the agency adds its own file to its own course; only it, SLIT staff and the student open it. */
+function AgencyCourseUpload({ enrolmentId, onDone }: { enrolmentId: string; onDone: () => void }) {
+  const [title, setTitle] = useState("");
+  const [file, setFile] = useState<File | null>(null);
+  const [inputKey, setInputKey] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const upload = async () => {
+    if (!file) return;
+    setBusy(true); setMessage("");
+    // rule-policy: technical multi-course 2026-12-23 owner (MC-6): Add another course (blocks, warnings, cancel, agency files); no configurable value.
+    try { await addAgencyCourseFile({ id: enrolmentId, title: title || file.name, file }); setTitle(""); setFile(null); setInputKey((k) => k + 1); setMessage("Uploaded. Only your agency, SLIT staff and the student can open it."); onDone(); }
+    catch (e) { setMessage(e instanceof Error ? e.message : String(e)); }
+    finally { setBusy(false); }
+  };
+  return <div className="mt-4 space-y-2 rounded-md border border-background-200 p-3" data-testid="agency-course-upload">
+    <h2 className="text-sm font-semibold text-foreground-900">Add a file to this course</h2>
+    <p className="text-xs text-foreground-600">Only your agency, SLIT staff and the student can open it. Up to 15 MB.</p>
+    <input type="text" aria-label="File title" placeholder="Title (e.g. Visa grant)" className="w-full rounded-md border border-background-300 px-3 py-1.5 text-sm" value={title} onChange={(e) => setTitle(e.target.value)} data-testid="agency-course-upload-title" />
+    <input key={inputKey} type="file" aria-label="File" className="block w-full text-sm" onChange={(e) => setFile(e.target.files?.[0] ?? null)} data-testid="agency-course-upload-file" />
+    <button type="button" disabled={!file || busy} onClick={() => void upload()} className="rounded-md bg-primary-600 px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50" data-testid="agency-course-upload-save">{busy ? "Uploading…" : "Upload"}</button>
+    {/* // rule-policy: technical multi-course 2026-12-23 owner (MC-6): Add another course (blocks, warnings, cancel, agency files); no configurable value. */}
+    {message ? <p role="status" className="text-xs text-foreground-700">{message}</p> : null}
+  </div>;
 }

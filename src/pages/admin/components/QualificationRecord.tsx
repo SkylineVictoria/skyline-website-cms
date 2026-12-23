@@ -5,7 +5,7 @@ import { supabase } from "@/pages/admin/lib/supabase";
 import MissedClassesBox, { useDeferralMissed } from "@/components/qualification/MissedClassesBox";
 import { Button, Card, Modal } from "@/pages/admin/components/ui";
 import {
-  addQualificationDocument, closeQualificationTask, DOCUMENT_KIND_LABELS, formatQualificationDate,
+  addQualificationDocument, openQualificationDocument, closeQualificationTask, DOCUMENT_KIND_LABELS, formatQualificationDate,
   decideDeferral, deferralReturnOptions, startQualificationLater, startNextQualification, setQualificationCoe, qualificationAgencyOptions, setQualificationAgency, type QualificationAgencyOption, listDeferralRequests, requestDeferral, returnOptionLabel, type ReturnOption, setQualificationDates, setQualificationStatus, TASK_KIND_LABELS, undoQualification,
   type DeferralRequest, type QualificationDetail, type QualificationTask,
 } from "@/lib/qualification";
@@ -364,25 +364,38 @@ export function UndoDialog({ q, onClose, onDone }: { q: QualificationDetail; onC
 /** MULTI-COURSE (MC-5): an Admin or RTO Manager records the CoE number of a later course while it is Tentative (each course has its own CoE). */
 // rule-policy: technical multi-course 2026-12-23 owner (MC-5): AVETMISS, refunds and CoE per Qualification; no configurable value.
 export function CoeDialog({ q, onClose, onDone }: { q: QualificationDetail; onClose: () => void; onDone: (msg: string) => void }) {
-  const [number, setNumber] = useState("");
+  const [number, setNumber] = useState(q.coeNumber ?? "");
   const [reason, setReason] = useState("");
+  const [start, setStart] = useState(q.startDate ?? "");
+  const [end, setEnd] = useState(q.endDate ?? "");
+  const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const valid = /^[A-Za-z0-9-]{6,20}$/.test(number.trim()) && reason.trim().length >= 5;
+  // rule-policy: technical multi-course 2026-12-23 owner (MC-6): a later course's CoE is recorded with its document and its start and end dates; earlier versions are kept; no configurable value.
+  const valid = /^[A-Za-z0-9-]{6,20}$/.test(number.trim()) && reason.trim().length >= 5 && !!start && !!end && end >= start && !!file;
   const save = async () => {
     setBusy(true); setError("");
-    try { const r = await setQualificationCoe(q.id, number.trim(), reason.trim()); onDone(`CoE ${r.coeNumber} recorded.`); } catch (e) { setError(e instanceof Error ? e.message : String(e)); setBusy(false); }
+    try { const r = await setQualificationCoe(q.id, { coeNumber: number.trim(), reason: reason.trim(), start, end, file: file as File }); onDone(`CoE ${r.coeNumber} recorded.`); } catch (e) { setError(e instanceof Error ? e.message : String(e)); setBusy(false); }
   };
   return (
     <Modal open title={`Record the CoE number of ${[q.courseCode, q.courseName].filter(Boolean).join(" ") || "this course"}`} onClose={onClose}
       footer={<><Button variant="outline" onClick={onClose} disabled={busy}>Cancel</Button><Button onClick={() => void save()} disabled={busy || !valid} data-testid="qualification-coe-save">Save</Button></>}>
-      <p className="mb-3 text-sm text-foreground-700">Each course has its own CoE. This is a later course: record the CoE number PRISMS issued for it. {q.coeNumber ? <>It is now <b>{q.coeNumber}</b>.</> : "It has none yet."}</p>
+      <p className="mb-3 text-sm text-foreground-700">Each course has its own CoE. This is a later course: record the CoE PRISMS issued for it, with its document and the course dates on it. {q.coeNumber ? <>It is now <b>{q.coeNumber}</b>; the earlier version is kept.</> : "It has none yet."}</p>
       <label className={LABEL} htmlFor="q-coe">CoE number</label>
       {/* // rule-policy: technical multi-course 2026-12-23 owner (MC-5): AVETMISS, refunds and CoE per Qualification; no configurable value. */}
       <input id="q-coe" className={INPUT} maxLength={20} value={number} onChange={(e) => setNumber(e.target.value)} data-testid="qualification-coe-number" />
       <label className={LABEL + " mt-3"} htmlFor="q-coe-reason">Where it comes from</label>
       {/* // rule-policy: technical multi-course 2026-12-23 owner (MC-5): AVETMISS, refunds and CoE per Qualification; no configurable value. */}
       <textarea id="q-coe-reason" rows={2} maxLength={300} className={INPUT} value={reason} onChange={(e) => setReason(e.target.value)} data-testid="qualification-coe-reason" />
+      <div className="mt-3 grid gap-3 sm:grid-cols-2">
+        <div><label className={LABEL} htmlFor="q-coe-start">Course start on the CoE</label><DatePicker id="q-coe-start" type="date" className={INPUT} value={start} onChange={(e) => setStart(e.target.value)} data-testid="qualification-coe-start" /></div>
+        <div><label className={LABEL} htmlFor="q-coe-end">Course end on the CoE</label><DatePicker id="q-coe-end" type="date" className={INPUT} min={start || undefined} value={end} onChange={(e) => setEnd(e.target.value)} data-testid="qualification-coe-end" /></div>
+      </div>
+      <label className={LABEL + " mt-3"} htmlFor="q-coe-file">CoE document (PDF, JPG or PNG, up to 15 MB)</label>
+      <input id="q-coe-file" type="file" accept="application/pdf,image/jpeg,image/png" className="block w-full text-sm" onChange={(e) => setFile(e.target.files?.[0] ?? null)} data-testid="qualification-coe-file" />
+      {q.coeVersions?.length ? <div className="mt-3" data-testid="qualification-coe-versions"><p className={LABEL}>Recorded before (kept)</p><ul className="space-y-1 text-xs text-foreground-700">
+        {q.coeVersions.map((v) => <li key={v.documentId}><button type="button" className="underline" onClick={() => void openQualificationDocument(v.documentId)}>{v.coeNumber}</button> · {formatQualificationDate(v.start)} to {formatQualificationDate(v.end)} · {v.recordedByName}, {formatQualificationDate(v.recordedAt.slice(0, 10))}: {v.reason}</li>)}
+      </ul></div> : null}
       {error ? <p role="alert" className="mt-2 text-sm text-red-700">{error}</p> : null}
     </Modal>
   );

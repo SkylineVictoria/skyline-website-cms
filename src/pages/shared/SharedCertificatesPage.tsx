@@ -70,6 +70,8 @@ export default function SharedCertificatesPage() {
               <p className="font-semibold text-gray-900">{kindName(d.kind)}: {d.courseCode} {d.courseName}</p>
               <p className="text-gray-600">Issued to {d.holder} on {shareDay(d.issuedAt)} · No. {d.certificateNo}</p>
               {d.revoked ? <p className="font-semibold text-red-700">✗ Revoked: this document is no longer valid</p> : <p className="font-semibold text-emerald-700">✓ Valid</p>}
+              {/* // rule-policy: technical cert-test-data 2026-12-23 owner (CERT-TEST-DATA): a test document says so on a shared link; no configurable value. */}
+              {d.isTest ? <p className="font-bold text-red-800" data-testid="shared-test">TEST: not a real certificate</p> : null}
             </div>
             {d.available ? <button type="button" onClick={() => setShown(i)} className="rounded-md bg-gray-900 px-4 py-2 text-sm font-semibold text-white">View</button> : null}
           </div>

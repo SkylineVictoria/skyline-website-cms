@@ -26,7 +26,7 @@ export async function buildDocumentPdf(c: Completion, chosenTemplate?: string | 
   if (!t) throw new Error("There is no certificate template yet (Templates › Certificates).");
   const bytes = await certificatePdf({
     kind: c.kind, certificateNo: c.certificateNo, studentName: c.studentName, studentId: null, courseCode: c.courseCode, courseName: c.courseName,
-    units: c.units, issuedAt: c.issuedAt, verifyUrl: code ? verifyUrlFor(code) : null, verifyCode: code,
+    units: c.units, issuedAt: c.issuedAt, verifyUrl: code ? verifyUrlFor(code) : null, verifyCode: code, test: !!c.isTest,
   }, draftOfCertificate(t));
   return { bytes, templateId: t.id };
 }

@@ -83,7 +83,7 @@ export function complianceItems(f: ComplianceFacts): ComplianceItem[] {
       state: f.commissionBanVerified == null ? "watch" : f.commissionBanVerified ? "ok" : "fix", detail: f.commissionBanVerified == null ? "Could not be checked" : f.commissionBanVerified ? "Rule verified; commissions checked automatically" : "Rule not verified yet: every commission is held for a manual decision", go: "/admin/finance/commissions", goLabel: "Commissions › Compliance" },
     // rule-policy: technical compliance-check 2026-12-22 owner (COMPLIANCE-CHECK): display / check; no configurable value.
     { id: "certificates", area: "Certification", rule: "Certificates issued within 30 calendar days of completion (fees paid)", source: "Credential Policy; ASQA practice guide 2025",
-      state: f.certificatesOverdue ? "fix" : "ok", detail: f.certificatesOverdue ? `${plural(f.certificatesOverdue, "completed student")} waiting more than 30 days` : "None overdue", go: "/admin/lms/completion", goLabel: "Completion" },
+      state: f.certificatesOverdue ? "fix" : "ok", detail: f.certificatesOverdue ? `${plural(f.certificatesOverdue, "completed student")} waiting more than 30 days` : "None overdue", go: "/admin/lms/completion", goLabel: "Certificates" },
     // rule-policy: technical compliance-check 2026-12-22 owner (COMPLIANCE-CHECK): display / check; no configurable value.
     { id: "records", area: "Records", rule: "Student records kept 2 years after they stop; certificate records 30 years", source: "ESOS s21; Compliance Requirements 2025",
       state: f.deleteSwitchOn ? "watch" : "ok", detail: f.deleteSwitchOn ? "Protected: real students with a CoE, certificate or results cannot be deleted. Testing delete is still switched on (turn it off at go-live)" : "Protected: real students with records cannot be deleted", go: "/admin/business-rules", goLabel: "Business rules" },
@@ -101,7 +101,7 @@ export function complianceItems(f: ComplianceFacts): ComplianceItem[] {
     { id: "complaints", area: "Students", rule: "Complaints and appeals: start within 10 working days, written outcome, external appeal", source: "National Code Std 10; Outcome Standards 2025",
       state: f.casesOverdue.complaint + f.casesOverdue.appeal ? "fix" : "ok", detail: f.casesOverdue.complaint + f.casesOverdue.appeal ? `${plural(f.casesOverdue.complaint + f.casesOverdue.appeal, "complaint or appeal", "complaints or appeals")} past 10 working days` : "Complaints and appeals are recorded with their 10-working-day start and written outcome", go: R, goLabel: "Complaints" },
     { id: "usi", area: "Certification", rule: "No certificate without a verified USI (or a recorded exemption)", source: "Student Identifiers Act 2014 s53",
-      state: "ok", detail: "A certificate or statement is refused without a verified USI (or a recorded exemption)", go: "/admin/lms/completion", goLabel: "Completion" },
+      state: "ok", detail: "A certificate or statement is refused without a verified USI (or a recorded exemption)", go: "/admin/lms/completion", goLabel: "Certificates" },
     // rule-policy: technical compliance-check 2026-12-22 owner (COMPLIANCE-CHECK): display / check; no configurable value.
     { id: "refunds", area: "Fees", rule: "Refunds: provider default within 14 days; visa refusal refund (less the lesser of 5% or $500)", source: "ESOS Pt 5; refund rules",
       state: "ok", detail: "Visa refusal and provider default are refund events with due dates; a provider default refund is due within 14 days", go: "/admin/finance/payments", goLabel: "Payments" },

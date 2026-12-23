@@ -101,22 +101,13 @@ export default function IssueCertificateDrawer({ subject: given, title, issueLab
               {listedOn?.[u.code]?.length ? <span className="block text-foreground-500">Already on {listedOn[u.code].join(", ")}</span> : null}</span></label>)}</div>
           <p className="mt-1 text-xs text-foreground-600">Earlier statements stay valid.</p>
         </fieldset> : null}
-        <p className="font-semibold text-foreground-800">{1 + step}. Choose a design</p>
-        {templates === null ? <p className="text-foreground-500">Loading…</p> : !templates.length ? <p className="text-foreground-500">No certificate designs yet (Templates › Certificates).</p> : (
-          <div className="grid gap-2">{templates.map((t) => (
-            <label key={t.id} data-testid="issue-design" className={"flex cursor-pointer gap-2 rounded-md border px-3 py-2 " + (t.id === selected ? "border-primary-500 bg-primary-50" : "border-background-200")}>
-              <input type="radio" name="issue-design" checked={t.id === selected} onChange={() => setSelected(t.id)} />
-              <span className="min-w-0"><span className="font-semibold text-foreground-900">{t.name}</span>
-                {/* // rule-policy: technical cert-choose 2026-12-22 owner (CERT-CHOOSE): part of the rule recorded in fixedRules.ts; no configurable value. */}
-                {t.is_default ? <span className="ml-1.5 align-middle"><Badge tone="success">Default</Badge></span> : null}
-                <span className="block text-xs text-foreground-600">{CERTIFICATE_LAYOUTS.find((l) => l.id === t.layout)?.label}{t.signer_name ? ` · signed by ${t.signer_name}` : " · no signatory yet"}</span></span>
-            </label>))}</div>)}
-        <p className="font-semibold text-foreground-800">{2 + step}. Check the preview</p>
-        <p className="text-xs text-foreground-600">Want a change (colours, signatory, signature, logo)? Edit the design and the preview updates.</p>
+        <p className="font-semibold text-foreground-800">{1 + step}. Design</p>
+        {templates === null ? <p className="text-foreground-500">Loading…</p> : !templates.length ? <p className="text-foreground-500">No certificate designs yet (More › Certificate designs).</p>
+          : <DesignPicker templates={templates} selected={selected} onSelect={setSelected} />}
         <Button size="sm" variant="outline" disabled={!current} onClick={() => current && setEditing(current)}>Edit design</Button>
-        {onIssue ? <><p className="font-semibold text-foreground-800">{3 + step}. Issue</p>
+        {onIssue ? <><p className="font-semibold text-foreground-800">{2 + step}. Issue</p>
         {/* // rule-policy: technical cert-design-preview 2026-12-22 owner (CERT-DESIGN-PREVIEW): display only, no configurable value. */}
-        <p className="text-xs text-foreground-600">{blocked || `Press “${issueLabel}”. The official PDF is stored with “${current?.name ?? ""}” and can be downloaded or shared from the certificate.`}</p></> : <p className="text-xs text-foreground-600">To use a design, make it the default in Templates › Certificates, or pick it when you press Issue on a student.</p>}
+        <p className="text-xs text-foreground-600">{blocked || `Press “${issueLabel}”. The official PDF is stored with “${current?.name ?? ""}” and can be downloaded or shared from the certificate.`}</p></> : null}
       </div>
       <div className="flex min-h-[75vh] flex-col">
         {/* // rule-policy: technical cert-student-preview 2026-12-22 owner (CERT-STUDENT-PREVIEW): display only, recorded in fixedRules.ts; no configurable value. */}
@@ -125,4 +116,21 @@ export default function IssueCertificateDrawer({ subject: given, title, issueLab
     </div>
     {editing ? <CertificateTemplateEditor template={editing} layer="z-50" onClose={() => setEditing(null)} onSaved={() => { const id = editing.id; setEditing(null); void load(id); }} /> : null}
   </Drawer>;
+}
+
+/** CERT-ONE-SCREEN (owner 2026-12-23): the design is chosen only here and for a new official copy: the default is preselected and shown
+ * by name, with a small "Change design" link that opens the list. */
+export function DesignPicker({ templates, selected, onSelect }: { templates: CertificateTemplate[]; selected: string; onSelect: (id: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const current = templates.find((t) => t.id === selected);
+  // rule-policy: technical cert-one-screen 2026-12-23 owner (CERT-ONE-SCREEN): the default design is preselected; "Change design" shows the others; no configurable value.
+  if (!open) return <p className="text-sm text-foreground-800" data-testid="design-picker">{current?.name ?? "No design"}{current?.is_default ? " (default)" : ""}
+    {templates.length > 1 ? <button type="button" data-testid="change-design" className="ml-2 text-xs font-semibold text-primary-700 hover:underline" onClick={() => setOpen(true)}>Change design</button> : null}</p>;
+  return <div className="grid gap-2" data-testid="design-picker">{templates.map((t) => (
+    <label key={t.id} data-testid="issue-design" className={"flex cursor-pointer gap-2 rounded-md border px-3 py-2 " + (t.id === selected ? "border-primary-500 bg-primary-50" : "border-background-200")}>
+      <input type="radio" name="issue-design" checked={t.id === selected} onChange={() => onSelect(t.id)} />
+      <span className="min-w-0"><span className="font-semibold text-foreground-900">{t.name}</span>
+        {t.is_default ? <span className="ml-1.5 align-middle"><Badge tone="success">Default</Badge></span> : null}
+        <span className="block text-xs text-foreground-600">{CERTIFICATE_LAYOUTS.find((l) => l.id === t.layout)?.label}{t.signer_name ? ` · signed by ${t.signer_name}` : " · no signatory yet"}</span></span>
+    </label>))}</div>;
 }

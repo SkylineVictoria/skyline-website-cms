@@ -44,7 +44,7 @@ export const LMS_MENU: readonly LmsMenuEntry[] = [
   { id: "attendance", label: "Attendance", route: "/admin/lms/attendance", icon: "ri-checkbox-circle-line", dependencies: ["course", "intake", "session"], primaryAction: "Mark Attendance" },
   // AVETMISS-UI (2026-11-25): each student's AVETMISS outcome per unit (outcome, actual dates, delivery, location, RPL evidence).
   { id: "results", label: "Results", route: "/admin/lms/results", icon: "ri-medal-line", dependencies: ["course", "intake", "unit"] },
-  { id: "completion", label: "Completion", route: "/admin/lms/completion", icon: "ri-award-line", dependencies: ["course", "intake"] },
+  { id: "completion", label: "Certificates", route: "/admin/lms/completion", icon: "ri-award-line", dependencies: ["course", "intake"] },
   // rule-policy: technical cert-share 2026-12-22 owner (CERT-SHARE): the certificate screens; fixed, no configurable value.
   { id: "certificates-issued", label: "Issued certificates", route: "/admin/lms/certificates-issued", icon: "ri-award-line", dependencies: [] },
   { id: "certificate-shares", label: "Shared links", route: "/admin/lms/certificate-shares", icon: "ri-share-forward-line", dependencies: [] },
@@ -160,16 +160,9 @@ export const LMS_WORKSPACES: readonly Workspace[] = [
     { route: "/admin/assessments", label: "Assessment library", configured: true },
     { route: "/admin/lms/results", label: "Results" },
   ] },
-  // rule-policy: technical cert-menu 2026-12-22 owner (CERT-MENU): menu link to Completion & certificates (owner: "Where is completion page"); fixed, no configurable value.
-  // CERT-SHARE (owner 2026-12-22: "create seprate drop-down for certificates"): one Certificates group; it opens Issue certificates.
-  // rule-policy: technical cert-share 2026-12-22 owner (CERT-SHARE): menu links to the certificate screens; fixed, no configurable value.
-  { id: "completion", label: "Certificates", icon: "ri-award-line", route: "/admin/lms/completion", links: [
-    { route: "/admin/lms/completion", label: "Issue certificates" },
-    { route: "/admin/lms/certificates-issued", label: "Issued certificates" },
-    { route: "/admin/lms/certificate-shares", label: "Shared links" },
-    { route: "/admin/lms/certificate-check", label: "Check a certificate" },
-    { route: "/admin/staff/templates?module=certificates", label: "Certificate designs" },
-  ] },
+  // CERT-ONE-SCREEN (owner 2026-12-23: "unwanted drop down and extra screens are there need to fix it"): one plain link, no sub-links.
+  // rule-policy: technical cert-one-screen 2026-12-23 owner (CERT-ONE-SCREEN): menu link to the one Certificates screen; fixed, no configurable value.
+  { id: "completion", label: "Certificates", icon: "ri-award-line", route: "/admin/lms/completion" },
   { id: "reports", label: "Reports", icon: "ri-bar-chart-box-line", route: "/admin/lms/compliance-check", links: [
     // rule-policy: technical avetmiss-reports 2026-12-06 owner (AVETMISS-REPORTS): menu link to AVETMISS reports; fixed, no configurable value.
     // rule-policy: technical annual-reporting 2026-12-22 owner (ANNUAL-REPORTING): menu link to Annual reporting; fixed, no configurable value.

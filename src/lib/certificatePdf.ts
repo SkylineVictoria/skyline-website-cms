@@ -36,6 +36,8 @@ export interface CertificateData {
   specimen?: boolean;
   /** CERT-CHOOSE: the watermark word of a specimen (default SPECIMEN; PREVIEW before a real certificate is issued). */
   watermark?: string;
+  /** CERT-TEST-DATA: a test student's document: "TEST" across every page. */
+  test?: boolean;
   institution: { name: string; legalName: string | null; address: string | null; phone: string | null; email: string | null; website: string | null; rto: string | null; cricos: string | null; abn: string | null };
 }
 export interface CertificateDesign {
@@ -329,5 +331,15 @@ export async function buildCertificatePdf(data: CertificateData, design: Certifi
       text(p, v, A4.w - M - S.widthOfTextAtSize(v, 7.5), t + 8, 7.5, S, MUTED);
     }
   });
+  // CERT-TAMPER-LOCK / CERT-TEST-DATA (owner 2026-12-23): every page says where to check it, and a test document says TEST on every page.
+  for (const p of pdf.getPages()) {
+    if (data.verifyUrl) {
+      // rule-policy: technical cert-tamper-lock 2026-12-23 owner (CERT-TAMPER-LOCK): "Check this document at" the verify address on every page; no configurable value.
+      const v = `Check this document at ${data.verifyUrl}`;
+      text(p, v, (A4.w - S.widthOfTextAtSize(v, 7)) / 2, A4.h - 16, 7, S, MUTED);
+    }
+    // rule-policy: technical cert-test-data 2026-12-23 owner (CERT-TEST-DATA): a test document is watermarked TEST on every page; no configurable value.
+    if (data.test) p.drawText("TEST", { x: 150, y: 300, size: 150, font: SB, color: rgb(0.85, 0.1, 0.1), opacity: 0.18, rotate: degrees(40) });
+  }
   return pdf.save();
 }

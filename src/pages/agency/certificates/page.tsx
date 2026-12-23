@@ -4,6 +4,7 @@ import Toast from "@/components/shared/application-form/Toast";
 import { useToast } from "@/components/shared/application-form/useToast";
 import { PageHeading, PortalEmpty, PortalError, PortalLoading } from "@/pages/agency/components/PortalUI";
 import { documentPdfBlob, fileNameOf } from "@/lib/certificateIssue";
+import { letterBlob } from "@/lib/certificateStaff";
 import { emailNote, kindName, myCertificates, shareDay, stopShare, type CertificateShare, type MyCertificate, type MyCertificates } from "@/lib/certificateShare";
 import { unitsOnIt } from "@/lib/certificateShareCore";
 import PdfDrawer from "@/components/certificates/PdfDrawer";
@@ -23,6 +24,7 @@ export default function MyCertificatesPage() {
   const [preview, setPreview] = useState<MyCertificate | null>(null);
   const [badge, setBadge] = useState<MyCertificate | null>(null);
   const [sharing, setSharing] = useState<string | null>(null);
+  const [letter, setLetter] = useState<string | null>(null);
   const { message, show, dismiss } = useToast();
   const load = useCallback(async () => {
     try { setData(await myCertificates()); setError(""); } catch (e) { setError(e instanceof Error ? e.message : "Your certificates could not be loaded."); }
@@ -61,6 +63,9 @@ export default function MyCertificatesPage() {
           <p className="font-semibold text-foreground-950">{c.courseCode} {c.courseName}</p>
           <p className="text-foreground-600">{kindName(c.kind)}{c.kind === "statement" ? ` · ${unitsOnIt(c)}` : ""} · {shareDay(c.issuedAt)}</p>
           {c.revokedAt ? <p className="font-semibold text-red-700">Revoked: this document is not valid</p> : !c.hasOfficialCopy ? <p className="text-amber-800">You can share it once the college stores the official PDF.</p> : null}
+          {c.isTest ? <p className="font-semibold text-red-800">TEST: not a real certificate</p> : null}
+          {/* // rule-policy: technical completion-letter 2026-12-23 owner (COMPLETION-LETTER): the completion letter shows under its valid certificate; no configurable value. */}
+          {!c.revokedAt && c.letters?.length ? <button type="button" data-testid="my-letter" className="mt-1 text-sm font-semibold text-primary-700 hover:underline" onClick={() => setLetter(c.letters![0].id)}>Completion letter</button> : null}
         </div>
         {!c.revokedAt ? <div className="flex gap-2">
           <button type="button" data-testid="certificate-view" className={small} onClick={() => setPreview(c)}>View</button>
@@ -75,6 +80,7 @@ export default function MyCertificatesPage() {
     </>}
     {preview ? <PdfDrawer title={`${kindName(preview.kind)} · ${preview.certificateNo}`} fileName={fileNameOf(preview)} load={() => documentPdfBlob(preview)} onClose={() => setPreview(null)} testId="my-certificate-drawer"
       more={<button type="button" data-testid="badge-open" className={`${small} py-2`} onClick={() => setBadge(preview)}>Digital badge</button>} /> : null}
+    {letter ? <PdfDrawer title="Completion letter" fileName="Completion-letter.pdf" load={async () => (await letterBlob(letter)).blob} onClose={() => setLetter(null)} testId="my-letter-drawer" /> : null}
     {sharing && data ? <ShareCertificatesDrawer certificates={shareable} first={sharing} maxDays={data.maxDays} onClose={() => setSharing(null)} onMade={() => void load()} /> : null}
     {badge ? <BadgeDrawer certificate={badge} onClose={() => setBadge(null)} /> : null}
     <Toast message={message} onDismiss={dismiss} />

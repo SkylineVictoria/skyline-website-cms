@@ -5,6 +5,7 @@ import PdfDrawer from "@/components/certificates/PdfDrawer";
 import DigitalIdScreen from "@/components/digitalId/DigitalIdScreen";
 import { useDataChanged } from "@/lib/liveData";
 import { idPhotoUrl, qrSvg, useInstitution } from "@/lib/digitalId";
+import { cardPicture, cardShareText } from "@/lib/cardShare";
 import { bookingAddress, buildBusinessCardPdf, cardAddress, cardAdminSave, cardMine, cardSave, cardSignature, type CardShow, type MyCard } from "@/lib/businessCard";
 import { bookingMe, saveBookingHost, saveTrainerAvailability, trainerAvailability, type AvailabilityRow, type BookingMe, type TimeOffRow } from "@/lib/bookingApi";
 import { HoursCard } from "@/pages/bookings/AvailabilityCards";
@@ -52,9 +53,16 @@ function BusinessCardPanel() {
   const share = async () => {
     if (!c) return;
     try {
-      if (navigator.share) await navigator.share({ title: `${c.name}, ${c.institution.name}`, text: `${c.name}, ${c.title}`, url });
-      else { await navigator.clipboard.writeText(url); flash("Link copied. Paste it into a message or email."); }
-    } catch { /* closed the share sheet */ }
+      // CARD-SHARE: the card picture with "Book a meeting" and the links; without picture sharing (most computers) the picture is saved
+      // and WhatsApp opens with the message ready to send with it.
+      const text = cardShareText(c, url);
+      const file = new File([await cardPicture(c, qr, inst?.logo ?? null)], `${c.name.replace(/[^A-Za-z0-9 ]/g, "").trim() || "Business"} card.png`, { type: "image/png" });
+      if (navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file], text, title: `${c.name}, ${c.institution.name}` }); return; }
+      const a = document.createElement("a"); a.href = URL.createObjectURL(file); a.download = file.name; a.click(); window.setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      await navigator.clipboard.writeText(text).catch(() => undefined);
+      window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank", "noopener");
+      flash("Your card picture is saved and WhatsApp is open with the message. Attach the picture, choose who to send it to, and send.");
+    } catch (e) { if ((e as { name?: string })?.name !== "AbortError") flash("The card could not be shared. Please try again."); }
   };
   const signature = async () => {
     if (!c) return;

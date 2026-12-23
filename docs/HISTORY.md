@@ -4,6 +4,10 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-23 CARD-SHARE (frontend)
+- Owner: "we cant send link it should send ask book meeting and card like this": Share my card now sends a picture of the card (logo, name, title, phones, email, a "Book a meeting" button with the booking hours, a QR to the card, RTO / CRICOS) with the message "Book a meeting with me: <booking link>" and "My business card: <link>". Where the device cannot share pictures (most computers) the picture is saved, the message is copied and WhatsApp opens with it ready. Drawn in the browser (src/lib/cardShare.ts); checked by rendering a sample card in Edge.
+- rules-register: none (how a card is shared; no rule changes)
+
 ## 2026-12-23 STUDENT-LETTERS-MORE (migration 20261223250000, frontend)
 - Owner: "allow student to request these letters also and make system print it" (form: Letter of Confirmation, Completion Letter, Transcript of Competency Record, Leave / Suspension Letter, Other). The enrolment letter is now named "Letter of Confirmation (enrolment)". New "Transcript of Competency Record": made at once, lists every unit achieved (Competent, recognition of prior learning, credit transfer) and "n of m units"; offered once a unit is achieved. New "Leave / suspension letter": the student gives the dates and the reason; staff approve with what the letter confirms (like Other). Both have default templates (Templates › Students & Admissions), signed like the other letters. Order of the list follows the form.
 - Rolled-back hosted probes passed: choices (transcript waits for an achieved unit, leave offered), a leave request is accepted with dates, the names show; a staff-made transcript for the one student with achieved units printed its 3 units and "3 of 36 units".

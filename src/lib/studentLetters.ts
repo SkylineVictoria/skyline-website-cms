@@ -81,6 +81,18 @@ export async function letterCancel(id: string, reason: string): Promise<LetterRe
   if (error) throw fail(error, "The letter could not be cancelled.");
   return data as LetterRequest;
 }
+/** STUDENT-LETTER-STAFF-NEW: what staff can make for this student now, with the reason when not. */
+export async function letterStaffChoices(student: string): Promise<LetterChoice[]> {
+  const { data, error } = await supabase.rpc("student_letter_staff_choices", { p_student: student });
+  if (error) throw fail(error, "The letters for this student could not be loaded.");
+  return data as LetterChoice[];
+}
+/** STUDENT-LETTER-STAFF-NEW: staff make a letter for a student (approved by them; then made with letterMake). */
+export async function letterStaffNew(student: string, type: LetterType, details: string, text: string): Promise<LetterRequest> {
+  const { data, error } = await supabase.rpc("student_letter_staff_new", { p_student: student, p_type: type, p_details: details || null, p_text: text || null });
+  if (error) throw fail(error, "The letter could not be started.");
+  return data as LetterRequest;
+}
 export async function lettersWaiting(): Promise<string[]> {
   const { data, error } = await supabase.rpc("student_letters_waiting");
   return error ? [] : ((data as string[] | null) ?? []);

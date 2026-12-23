@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import { useInstitution } from "@/lib/digitalId";
-import { bookingAddress, cardPublic, cardVcf, telHref, waHref, type PublicCard } from "@/lib/businessCard";
+import { bookingAddress, cardPublic, cardVcf, hoursText, telHref, waHref, type PublicCard } from "@/lib/businessCard";
 
 /**
  * BUSINESS-CARD (owner 2026-12-23): the page a business card's QR or link opens (no sign-in). It shows only what the person turned on
@@ -79,7 +79,12 @@ export default function BusinessCardPage() {
       {card.email ? <Row k="Email" v={card.email} /> : null}
       {i.address ? <Row k="Campus" v={i.address} /> : null}
     </dl>
-    {card.booking ? <a href={bookingAddress(card.booking)} className="flex min-h-[52px] items-center justify-center rounded-xl border border-[#9BA1A7] bg-white font-semibold text-[#23282D]" data-testid="card-book">Book a meeting</a> : null}
+    {card.bookingUrl || card.booking ? <div className="flex flex-col gap-1" data-testid="card-booking">
+      <a href={card.bookingUrl || bookingAddress(card.booking!)} target={card.bookingUrl ? "_blank" : undefined} rel={card.bookingUrl ? "noreferrer" : undefined}
+        className="flex min-h-[52px] items-center justify-center rounded-xl border border-[#9BA1A7] bg-white font-semibold text-[#23282D]" data-testid="card-book">Book a meeting</a>
+      {/* // rule-policy: technical business-card-admin-edit 2026-12-23 owner (BUSINESS-CARD-ADMIN-EDIT): business card editor fields and display; no configurable value. */}
+      {hoursText(card.bookingHours).length ? <p className="m-0 text-center text-sm text-[#55595E]" data-testid="card-hours">Available {hoursText(card.bookingHours).join(" · ")} (Melbourne time)</p> : null}
+    </div> : null}
     <p className="m-0 text-center text-xs text-[#55595E]">{[i.name, i.rto ? `RTO ${i.rto}` : "", i.cricos ? `CRICOS ${i.cricos}` : ""].filter(Boolean).join(" · ")}</p>
   </>);
 }

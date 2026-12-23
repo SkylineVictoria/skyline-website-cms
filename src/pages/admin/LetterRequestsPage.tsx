@@ -4,8 +4,10 @@ import Drawer from "@/components/ui/Drawer";
 import LoadingState from "@/components/ui/LoadingState";
 import PdfDrawer from "@/components/certificates/PdfDrawer";
 import { useDataChanged } from "@/lib/liveData";
+import { supabase } from "@/pages/admin/lib/supabase";
 import {
-  ACTION_TEXT, STATUS_TEXT, letterBlob, letterCancel, letterDecide, letterMake, letterStaffOpen, letterWhen, lettersStaff, missingText, type LetterRequest,
+  ACTION_TEXT, STATUS_TEXT, letterBlob, letterCancel, letterDecide, letterMake, letterStaffChoices, letterStaffNew, letterStaffOpen, letterWhen, lettersStaff, missingText,
+  type LetterChoice, type LetterRequest, type LetterType,
 } from "@/lib/studentLetters";
 
 /**
@@ -24,6 +26,7 @@ export default function LetterRequestsPage() {
   const [rows, setRows] = useState<LetterRequest[] | null>(null);
   const [error, setError] = useState("");
   const open = params.get("open");
+  const [creating, setCreating] = useState(false);
   const load = useCallback(async () => {
     try { setRows(await lettersStaff(filter, search.trim())); setError(""); }
     catch (e) { setError(e instanceof Error ? e.message : "The letter requests could not be loaded."); }
@@ -34,7 +37,8 @@ export default function LetterRequestsPage() {
 
   return (
     <div className="mx-auto max-w-5xl space-y-4 p-4 sm:p-6">
-      <div><h1 className="text-2xl font-bold text-foreground-900">Letter requests</h1><p className="text-sm text-foreground-600">Letters students asked for. Standard letters are made at once; the rest wait for you here.</p></div>
+      <div className="flex flex-wrap items-start justify-between gap-3"><div><h1 className="text-2xl font-bold text-foreground-900">Letter requests</h1><p className="text-sm text-foreground-600">Letters students asked for. Standard letters are made at once; the rest wait for you here.</p></div>
+      <button type="button" onClick={() => setCreating(true)} data-testid="letter-new" className="min-h-[44px] rounded-lg bg-primary-600 px-4 font-semibold text-white hover:bg-primary-700"><i className="ri-add-line mr-1" aria-hidden="true" />New letter</button></div>
       <div className="flex flex-col gap-3 sm:flex-row">
         <label className="flex flex-1 flex-col gap-1 text-sm font-medium text-foreground-700">Search
           <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Student name, student ID or letter number" className="min-h-[44px] rounded-lg border border-background-300 px-3" />
@@ -68,7 +72,77 @@ export default function LetterRequestsPage() {
         </ul>
       )}
       {open ? <StaffDrawer id={open} onClose={() => setOpen(null)} onChanged={() => void load()} /> : null}
+      {creating ? <NewLetterDrawer onClose={() => setCreating(false)} onMade={(id) => { setCreating(false); void load(); setOpen(id); }} /> : null}
     </div>
+  );
+}
+
+type Pick = { id: string; full_name: string | null; student_number: string | null };
+/** STUDENT-LETTER-STAFF-NEW (owner 2026-12-23): staff make a letter for a student: student, letter type (with the reason a type is not
+ *  available), an optional note, the text of an "other" letter; it is approved and made at once, then opens in the request drawer. */
+function NewLetterDrawer({ onClose, onMade }: { onClose: () => void; onMade: (id: string) => void }) {
+  const [q, setQ] = useState("");
+  const [found, setFound] = useState<Pick[]>([]);
+  const [student, setStudent] = useState<Pick | null>(null);
+  const [choices, setChoices] = useState<LetterChoice[] | null>(null);
+  const [type, setType] = useState<LetterType | "">("");
+  const [details, setDetails] = useState("");
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    const t = q.trim().replace(/[%,()]/g, "");
+    if (t.length < 2) { setFound([]); return; }
+    // rule-policy: technical student-letter-staff-new 2026-12-23 owner (STUDENT-LETTER-STAFF-NEW): business card editor fields and display; no configurable value.
+    const h = setTimeout(() => { void supabase.from("enrollment_students").select("id,full_name,student_number").or(`full_name.ilike.%${t}%,student_number.ilike.%${t}%`).limit(8)
+      .then(({ data }) => setFound((data ?? []) as Pick[])); }, 250);
+    return () => clearTimeout(h);
+  }, [q]);
+  useEffect(() => {
+    setChoices(null); setType("");
+    if (student) void letterStaffChoices(student.id).then(setChoices).catch((e) => setError(e instanceof Error ? e.message : "The letters could not be loaded."));
+  }, [student]);
+  const make = async () => {
+    if (!student || !type) return;
+    setBusy(true); setError("");
+    try {
+      const r = await letterStaffNew(student.id, type, details.trim(), text.trim());
+      const res = await letterMake(r.id);
+      if (res.ok === false) setError(res.missing?.length ? `Started, but it cannot be made yet. Add ${missingText(res.missing)}, then choose Make the letter in the request.` : res.message);
+      onMade(r.id);
+    } catch (e) { setError(e instanceof Error ? e.message : "The letter could not be made."); }
+    finally { setBusy(false); }
+  };
+  const label = (s: Pick) => `${s.full_name ?? ""}${s.student_number ? ` (${s.student_number})` : ""}`;
+  return (
+    <Drawer title="New letter" onClose={onClose} width="narrow" testId="letter-new-drawer">
+      <div className="space-y-4 py-4 text-sm text-foreground-800">
+        <label className="block font-medium">Student
+          {student ? <span className="mt-1 flex items-center justify-between rounded-lg border border-background-300 px-3 py-2 font-normal">{label(student)}
+            <button type="button" className="text-primary-700" onClick={() => { setStudent(null); setQ(""); }}>Change</button></span>
+            : <><input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Student name or student ID" data-testid="letter-new-student"
+                className="mt-1 min-h-[44px] w-full rounded-lg border border-background-300 px-3 font-normal" />
+              {found.map((s) => <button key={s.id} type="button" onClick={() => setStudent(s)} className="block w-full rounded px-3 py-2 text-left font-normal hover:bg-background-100">{label(s)}</button>)}</>}
+        </label>
+        {student && !choices ? <LoadingState variant="panel" label="Checking the letters" /> : null}
+        {choices ? <fieldset className="space-y-1" data-testid="letter-new-types"><legend className="mb-1 font-medium">Letter</legend>
+          {choices.map((c) => <label key={c.type} className={`flex items-start gap-2 rounded-lg border px-3 py-2 ${c.available ? "border-background-300" : "border-background-200 opacity-60"}`}>
+            <input type="radio" name="letter-type" disabled={!c.available} checked={type === c.type} onChange={() => setType(c.type)} className="mt-1" />
+            <span><span className="block font-semibold">{c.label}</span>{c.available ? null : <span className="block text-foreground-600">{c.why}</span>}</span>
+          </label>)}
+        </fieldset> : null}
+        {type === "other" ? <label className="block font-medium">The letter text (printed under "To Whom It May Concern")
+          {/* // rule-policy: technical student-letter-staff-new 2026-12-23 owner (STUDENT-LETTER-STAFF-NEW): business card editor fields and display; no configurable value. */}
+          <textarea value={text} onChange={(e) => setText(e.target.value)} rows={6} maxLength={4000} className="mt-1 w-full rounded-lg border border-background-300 p-2 font-normal" /></label> : null}
+        {type ? <label className="block font-medium">Note on the request (optional, not printed)
+          {/* // rule-policy: technical student-letter-staff-new 2026-12-23 owner (STUDENT-LETTER-STAFF-NEW): business card editor fields and display; no configurable value. */}
+          <textarea value={details} onChange={(e) => setDetails(e.target.value)} rows={2} maxLength={1000} className="mt-1 w-full rounded-lg border border-background-300 p-2 font-normal" /></label> : null}
+        {error ? <p role="alert" className="text-red-700">{error}</p> : null}
+        <button type="button" disabled={busy || !student || !type || (type === "other" && text.trim().length < 5)} onClick={() => void make()} data-testid="letter-new-make"
+          className="min-h-[44px] rounded-lg bg-primary-600 px-4 font-semibold text-white disabled:opacity-50">{busy ? "Making the letter…" : "Make the letter"}</button>
+        <p className="text-foreground-600">The letter is made from the student's record with its template, numbered, signed and stored; the student is emailed once.</p>
+      </div>
+    </Drawer>
   );
 }
 

@@ -4,6 +4,17 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-23 STUDENT-LETTER-STAFF-NEW (migration 20261223190000, applied hosted with history row; frontend)
+- Owner: "make it work properly" (Letter requests showed "Nothing to answer": no student had asked yet; staff could not make a letter). New letter: student search, the letter types with the reason a type is not available now (student_letter_staff_choices, the student's own rules in staff words), an optional note, the text of an "other" letter; student_letter_staff_new records it approved by its maker (history: requested "Made by SLIT staff", approved) and certificate-sign makes it at once, then it opens in the request drawer.
+- Checks: rolled-back hosted probe as a signed-in staff member (choices; new = approved with history; a second open one refused "already waiting"; other without text refused; anon cannot execute). Lab NOT RUN (no Docker).
+- rules-register: STUDENT-LETTER-STAFF-NEW
+
+## 2026-12-23 BUSINESS-CARD-ADMIN-EDIT (migration 20261223180000, applied hosted with history row; frontend)
+- Owner: "allow me to add booking timing also with link plz and also text boxes allow me to change also". The card editor (own and admin) has the name / title / email boxes, a booking link (https; blank = the Skyline booking page; business_cards.card_booking_url) and the weekly booking hours (own: the booking page via booking_host_save; admin: booking_trainer_availability). The public card shows "Available Mon–Fri 9 am–5 pm (Melbourne time)" under Book a meeting. Shared checks in skyline_private.business_card_apply.
+- Owner: "allow me to edit" (ID cards drawer, business card). Edit card opens the card editor for that person: name, job title and email on the card only (business_cards.card_name / card_title / card_email; blank = staff record, never changed here), what shows, office phone, WhatsApp. business_card_admin_save (admins, not in Switch view; logged 'updated'); business_card_state shows the card values on the public card and in the editors.
+- Checks: rolled-back hosted probe (card name / title / email on the state and the public card; bad email refused; non-admin refused; anon cannot execute). Lab NOT RUN (no Docker).
+- rules-register: BUSINESS-CARD-ADMIN-EDIT
+
 ## 2026-12-23 RELEASE: BUSINESS-CARD (owner "yes apply and push business card")
 - Hosted: rolled-back probe (14 staff: 1 card on, trainers off, no hidden field sent), then migration 20261223170000 business_card applied with history row (function source equal to the lab). Commit A 27b7d217; digital-id-check 2 deployed (MCP) and answering { card }. Commit B = the screens.
 - Migration 20261223170000 business_card: business_cards / business_card_events (append-only), business_card_mine / _save / _admin_set / _admin_get / _admin_list, business_card_public (service role only).

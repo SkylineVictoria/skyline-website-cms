@@ -6183,3 +6183,40 @@ test("DOCUMENT-GONE: a document reader's not-found shows 'no longer available'; 
   assert.equal(d.documentError("agency_onboarding_file", { code: "XX000", message: "" }, "The document could not be opened.").message, "The document could not be opened.");
   assert.match(d.DOCUMENT_GONE, /^This document is no longer available\./);
 });
+
+test("BUSINESS-CARD-ADMIN-EDIT: an admin edits a staff member's card (card-only name, title, email)", () => {
+  const mig = read("supabase/migrations/20261223180000_business_card_admin_edit.sql");
+  assert.match(mig, /create or replace function public\.business_card_admin_save\(p_profile uuid, p jsonb\)/);
+  assert.match(mig, /if not coalesce\(public\.cms_is_admin\(\), false\) then raise exception 'Only an admin can edit this card\.'/);
+  assert.match(mig, /v_name := coalesce\(nullif\(btrim\(c\.card_name\), ''\)/);
+  assert.match(mig, /if c\.show_email and v_email is not null/);
+  assert.doesNotMatch(mig, /update hr\./, "the staff record is never changed");
+  assert.match(read("src/pages/admin/DigitalIdsPage.tsx"), /data-testid="card-admin-edit"/);
+  assert.match(read("src/components/digitalId/MyCards.tsx"), /data-testid="card-admin-fields"/);
+});
+
+test("BUSINESS-CARD-ADMIN-EDIT: booking link and hours on the card; the person edits the card text too", async () => {
+  const mig = read("supabase/migrations/20261223180000_business_card_admin_edit.sql");
+  assert.match(mig, /card_booking_url text check/); assert.match(mig, /The booking link must start with https:\/\//);
+  assert.match(mig, /perform skyline_private\.business_card_apply\(v_profile, p\);/, "own save takes name, title, email, link");
+  assert.match(mig, /'bookingHours', v_hours/);
+  const bc = await import("../src/lib/cardHours.ts");
+  const wk = [1, 2, 3, 4, 5].map((d) => ({ weekday: d, start: "09:00", end: "17:00" }));
+  assert.deepEqual(bc.hoursText(wk), ["Mon–Fri 9 am–5 pm"]);
+  assert.deepEqual(bc.hoursText([...wk, { weekday: 6, start: "10:00", end: "13:30" }]), ["Mon–Fri 9 am–5 pm", "Sat 10 am–1:30 pm"]);
+  assert.deepEqual(bc.hoursText([{ weekday: 1, start: "09:00", end: "12:00" }, { weekday: 3, start: "09:00", end: "12:00" }]), ["Mon 9 am–12 pm", "Wed 9 am–12 pm"]);
+  assert.deepEqual(bc.hoursText([]), []);
+  assert.match(read("src/components/digitalId/MyCards.tsx"), /data-testid="card-booking-url"/);
+  assert.match(read("src/pages/BusinessCardPage.tsx"), /data-testid="card-hours"/);
+});
+
+test("STUDENT-LETTER-STAFF-NEW: staff make a student letter from Letter requests", () => {
+  const mig = read("supabase/migrations/20261223190000_student_letter_staff_new.sql");
+  assert.match(mig, /create or replace function public\.student_letter_staff_new\(p_student uuid, p_type text, p_details text default null, p_text text default null\)/);
+  assert.match(mig, /if not coalesce\(public\.cms_is_staff\(\), false\) then raise exception 'Staff access required\.'/);
+  assert.match(mig, /Only an Admin or an RTO Manager can make a completion letter\./);
+  assert.match(mig, /'Made by SLIT staff'/);
+  const page = read("src/pages/admin/LetterRequestsPage.tsx");
+  assert.match(page, /data-testid="letter-new"/); assert.match(page, /data-testid="letter-new-make"/);
+  assert.match(page, /await letterMake\(r\.id\)/, "made at once");
+});

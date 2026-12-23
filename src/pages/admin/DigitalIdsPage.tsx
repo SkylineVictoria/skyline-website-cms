@@ -6,6 +6,7 @@ import PdfDrawer from "@/components/certificates/PdfDrawer";
 import PhotoCapture from "@/components/shared/induction/PhotoCapture";
 import { IdCardView } from "@/components/digitalId/DigitalIdScreen";
 import { cardAddress, cardAdminGet, cardAdminList, cardAdminSet, type MyCard } from "@/lib/businessCard";
+import { EditCard } from "@/components/digitalId/MyCards";
 import { useDataChanged } from "@/lib/liveData";
 import {
   buildIdCardsPdf, once, idAdminList, idAdminOpen, idDate, idPhotoUrl, idReportLost, idStaffPhotoSave, idStudentPhotoSave, idTurn, melbourneClock, melbourneStamp, preparePrint,
@@ -228,6 +229,7 @@ function CardAdmin({ profile, onChanged }: { profile: string; onChanged: () => v
   const [off, setOff] = useState(false);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
+  const [editing, setEditing] = useState(false);
   // rule-policy: technical digital-id 2026-12-23 owner (DIGITAL-ID): photo ID screens, codes and display; no configurable value.
   const load = useCallback(async () => { try { setC(await cardAdminGet(profile)); setError(""); } catch (e) { setError(e instanceof Error ? e.message : "The card could not be opened."); } }, [profile]);
   useEffect(() => { void load(); }, [load]);
@@ -246,6 +248,7 @@ function CardAdmin({ profile, onChanged }: { profile: string; onChanged: () => v
       <p className={`text-sm font-medium ${c.on ? "text-secondary-800" : "text-primary-800"}`} data-testid="card-admin-status">{c.on ? "On" : `Off: ${c.why ?? ""}`}</p>
       {c.on ? <a href={cardAddress(c.slug)} target="_blank" rel="noreferrer" className="block text-sm font-semibold text-primary-800">Open the card clients see</a> : null}
       <div className="flex flex-wrap gap-2">
+        <button type="button" disabled={busy} onClick={() => setEditing(true)} className={btn} data-testid="card-admin-edit">Edit card</button>
         {/* // rule-policy: technical business-card 2026-12-23 owner (BUSINESS-CARD): trainers get a card only when an admin turns it on; no configurable value. */}
         {!c.on && c.adminState !== "off" && c.trainer ? <button type="button" disabled={busy} onClick={() => void set("on")} className={btn} data-testid="card-admin-on">Turn on for this trainer</button> : null}
         {c.adminState === "off" ? <button type="button" disabled={busy} onClick={() => void set("default")} className={btn} data-testid="card-admin-back">Turn back on</button> : null}
@@ -260,6 +263,7 @@ function CardAdmin({ profile, onChanged }: { profile: string; onChanged: () => v
         <button type="button" disabled={busy || reason.trim().length < 3} onClick={() => void set("off")} className="min-h-[40px] rounded-lg bg-foreground-900 px-3 text-sm font-semibold text-white disabled:opacity-50">Turn the card off</button>
       </div> : null}
       {error ? <p role="alert" className="text-sm text-red-700">{error}</p> : null}
+      {editing ? <EditCard c={c} admin={{ profile }} onClose={() => setEditing(false)} onSaved={(n) => { setC(n); setEditing(false); onChanged(); }} /> : null}
     </div>
   );
 }

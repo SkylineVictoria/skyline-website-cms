@@ -6450,3 +6450,72 @@ test("COMPLIANCE-MODULE section 6: validation plan addresses, filters, greyed re
     { components: "ZZ units", validators: "ZZ Independent\nZZ Outside (outside validator)" });
   assert.match(read("src/pages/admin/compliance/CompliancePage.tsx"), /\{ id: "validation", label: "Validation plan" \}/, "the validation tab is open");
 });
+
+test("COMPLIANCE-MODULE section 7: auditor access form checks, addresses, greyed reasons, and the auditor function (hashing, refusals, file links)", async () => {
+  const a = await load.import<typeof import("../src/lib/complianceAuditor.ts")>("../src/lib/complianceAuditor.ts");
+  const f = { name: "ZZ Auditor", email: "zz.aud@blackhole.postmarkapp.com", organisation: "ZZ Audit Co", endsOn: "2027-01-10", parts: ["policies"] as ("policies")[], packId: "", students: [], studentDownloads: false, note: "" };
+  assert.equal(a.auditorWhy(f, "2026-12-24", 60), "");
+  assert.equal(a.auditorWhy({ ...f, email: "nope" }, "2026-12-24", 60), "Write the auditor's email address.");
+  assert.equal(a.auditorWhy({ ...f, endsOn: "2027-02-23" }, "2026-12-24", 60), "The access ends between today and 60 days from now.");
+  assert.equal(a.auditorWhy({ ...f, endsOn: "2027-02-22" }, "2026-12-24", 60), "");
+  assert.equal(a.auditorWhy({ ...f, parts: [] }, "2026-12-24", 60), "Choose what the auditor sees.");
+  assert.equal(a.auditorWhy({ ...f, parts: ["pack"] as never }, "2026-12-24", 60), "Choose the pack.");
+  assert.equal(a.auditorWhy({ ...f, parts: ["students"] as never }, "2026-12-24", 60), "Pick the students whose files the auditor sees.");
+  assert.ok(!a.AUDIT_PARTS.some(([k]) => (k as string) === "wellbeing"), "wellbeing is never shareable");
+  assert.equal(a.auditorEditReason({ ceo: true }), "The CEO reads auditor access; an Admin or RTO Manager gives or stops it.");
+  assert.equal(a.auditorEditReason({ edit: true, switchView: true }), "Switch view is read-only.");
+  assert.equal(a.auditorEditReason({ edit: true }), "");
+  assert.deepEqual(a.parseAuditorOpen("auditor:new"), { mode: "new" });
+  assert.deepEqual(a.parseAuditorOpen("auditor:abc"), { mode: "record", id: "abc" });
+  assert.equal(a.parseAuditorOpen("pack:x"), null);
+  assert.deepEqual(a.parseAuditOpen("reg:cases:1"), { kind: "reg", list: "cases", id: "1" });
+  assert.equal(a.parseAuditOpen("reg:wellbeing:1"), null);
+  assert.deepEqual(a.parseAuditOpen("student:s1"), { kind: "student", id: "s1" });
+  assert.match(a.PRIVACY_NOTE, /never shown here, except inside the files of a student who was picked/);
+  assert.equal(a.addDaysIso("2026-12-24", 60), "2027-02-22");
+  assert.equal(a.matchesLinkFilter("stopped", "ended"), true);
+  assert.equal(a.matchesLinkFilter("ended", "active"), false);
+
+  const core = await load.import<typeof import("../supabase/functions/compliance-auditor/core.ts")>("../supabase/functions/compliance-auditor/core.ts");
+  const calls: { action: string; tokenHash: string; sessionHash: string | null; p: Record<string, unknown> }[] = [];
+  const signed: [string, string, string | null][] = [];
+  let rate = true;
+  const deps = {
+    rateOk: async () => rate,
+    call: async (action: string, tokenHash: string, sessionHash: string | null, p: Record<string, unknown>) => {
+      calls.push({ action, tokenHash, sessionHash, p });
+      if (action === "verify") return p.code === "123456" ? { state: "ok", name: "ZZ Auditor" } : { state: "code", error: "That code is not right." };
+      if (action === "file") return p.source === "app" ? { bucket: "application-documents", path: "x/y.pdf", name: "y.pdf", download: false } : { bucket: "compliance-packs", path: "p.pdf", name: "pack.pdf", download: true };
+      return { state: "ok" };
+    },
+    sign: async (bucket: string, path: string, dl: string | null) => { signed.push([bucket, path, dl]); return `https://lab/${path}`; },
+    newSession: () => "f".repeat(64),
+  };
+  const token = "A".repeat(32);
+  assert.deepEqual((await core.handle({ action: "open", token: "short" }, "1.1.1.1", deps)).body, { state: "ended" }, "a bad link shows ended without a database call");
+  assert.deepEqual((await core.handle({ action: "drop", token }, "1.1.1.1", deps)).body, { state: "ended" });
+  assert.equal(calls.length, 0);
+  await core.handle({ action: "open", token, session: "nope" }, "1.1.1.1", deps);
+  assert.equal(calls[0].tokenHash, await core.sha256Hex(token), "only the link's fingerprint reaches the database");
+  assert.equal(calls[0].sessionHash, null, "a malformed session is dropped");
+  const ok = await core.handle({ action: "verify", token, code: "12-34-56" }, "1.1.1.1", deps);
+  assert.equal(ok.body.session, "f".repeat(64), "the device gets its session after the right code");
+  assert.equal(calls[1].sessionHash, await core.sha256Hex("f".repeat(64)), "the database stores only the session fingerprint");
+  const bad = await core.handle({ action: "verify", token, code: "000000" }, "1.1.1.1", deps);
+  assert.equal(bad.body.session, undefined, "no session for a wrong code");
+  const doc = await core.handle({ action: "file", token, session: "a".repeat(64), kind: "doc", source: "app", id: "d1" }, "1.1.1.1", deps);
+  assert.deepEqual(signed[0], ["application-documents", "x/y.pdf", null], "a view-only student file is signed without download");
+  assert.equal(doc.body.download, false);
+  await core.handle({ action: "file", token, session: "a".repeat(64), kind: "pack" }, "1.1.1.1", deps);
+  assert.deepEqual(signed[1], ["compliance-packs", "p.pdf", "pack.pdf"]);
+  rate = false;
+  assert.equal((await core.handle({ action: "open", token }, "1.1.1.1", deps)).status, 429, "too many requests are refused");
+  const route = read("src/router/config.tsx");
+  assert.match(route, /path: "\/audit\/:token", element: <AuditPage \/>/, "the auditor page has its own address");
+  assert.match(read("supabase/config.toml"), /\[functions\.compliance-auditor\]\n[^\n]*\nverify_jwt = true/);
+  const page = read("src/pages/AuditPage.tsx");
+  assert.match(page, /Read-only access for <b>\{meta\.name\}<\/b>/);
+  assert.match(page, /This access has ended/);
+  assert.doesNotMatch(page + read("src/pages/admin/compliance/AuditorTab.tsx"), /\b(refresh|reload)\b/i);
+  assert.match(read("src/pages/admin/compliance/CompliancePage.tsx"), /\{ id: "auditor", label: "Auditor access" \}/, "the auditor tab is open");
+});

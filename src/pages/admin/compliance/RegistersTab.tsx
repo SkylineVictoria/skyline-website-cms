@@ -200,7 +200,7 @@ export function History({ id }: { id: string }) {
 }
 
 /** Student search (name and student number only). */
-function StudentPick({ value, label, onChange }: { value: { id: string; name: string } | null; label: string; onChange: (v: { id: string; name: string } | null) => void }) {
+export function StudentPick({ value, label, onChange }: { value: { id: string; name: string } | null; label: string; onChange: (v: { id: string; name: string } | null) => void }) {
   const [q, setQ] = useState("");
   const [found, setFound] = useState<{ id: string; name: string; number: string | null }[]>([]);
   useEffect(() => {

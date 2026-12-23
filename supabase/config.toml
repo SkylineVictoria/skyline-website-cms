@@ -164,3 +164,7 @@ verify_jwt = false
 [functions.compliance-pack]
 # COMPLIANCE-MODULE section 4: builds and approves self-assurance packs (Admin / RTO Manager build, the CEO approves), checked with the caller's token.
 verify_jwt = true
+
+[functions.compliance-auditor]
+# COMPLIANCE-MODULE section 7: an auditor's read-only link (no account; the gateway verifies the anon JWT the browser sends); the link and code are checked in the database.
+verify_jwt = true

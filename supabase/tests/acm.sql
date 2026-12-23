@@ -7,7 +7,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- denial, the CEO's cross-agency reassignment (RTO Manager then CEO) and the client clarifications of 10 Dec (Q2 recovery authority,
 -- Q3 cycles and invoice terms, Q4 AUD, Q10 Standard 4 previous-study rule with its own UAT cases). Fixtures only; rolled back.
 -- Run: node scripts/lab/staff-lab.mjs sql
-select plan(714);
+select plan(773);
 
 create temp table t(k text primary key, v text);
 grant all on t to public;
@@ -1946,9 +1946,99 @@ select pg_temp.as_user('a8a00000-0000-0000-0000-000000000002');
 select lives_ok($$insert into public.assessment_validations(course_id, validated_on, components, sample_size, validators, independent_of_delivery, outcome) values ('course-acm', current_date, 'ZZ BSBOPS301', 5, 'ZZ Independent', true, 'ZZ consistent with the unit requirements')$$, 'VALIDATION an RTO Manager records a validation');
 select is((select coalesce(planned_on::text, 'none') || ':' || jsonb_array_length(validators) from public.compliance_validation_plans where course_id = 'course-acm'), 'none:0', 'VALIDATION recording a validation closes the plan item');
 select ok(exists (select 1 from public.compliance_register_events e join public.compliance_validation_plans p on p.id = e.record_id where p.course_id = 'course-acm' and e.action = 'Validation recorded'), 'VALIDATION the history says Validation recorded');
-select is((select x->>'last' from jsonb_array_elements(public.compliance_validation_list()) x where x->>'courseId' = 'course-acm'), pg_temp.s('d0'), 'VALIDATION the new validation moves the cycle on');
+select is((select x->>'last' from jsonb_array_elements(public.compliance_validation_list()) x where x->>'courseId' = 'course-acm'), current_date::text, 'VALIDATION the new validation moves the cycle on');
 select pg_temp.as_postgres();
 select throws_ok($$delete from public.compliance_validation_plans where course_id = 'course-acm'$$, '42501', null, 'VALIDATION a plan is never deleted');
+-- COMPLIANCE-MODULE section 7: AUDITOR access (links, code check, what is shared, log, stop, end date)
+select pg_temp.as_postgres();
+update public.compliance_packs set state = 'ready' where id = pg_temp.s('pk1')::uuid and state not in ('ready', 'approved');
+insert into public.enrollment_application_documents(application_id, student_id, storage_path, filename, bucket_name, is_current, category)
+select a.id, a.student_id, 'acm/audit-passport.pdf', 'ZZ passport.pdf', 'application-documents', true, 'passport' from public.enrollment_applications a where a.id = pg_temp.v('app1')::uuid;
+select pg_temp.put('aud_student', (select student_id::text from public.enrollment_applications where id = pg_temp.v('app1')::uuid));
+select pg_temp.put('aud_doc', (select id::text from public.enrollment_application_documents where storage_path = 'acm/audit-passport.pdf'));
+select is(skyline_private.compliance_num('compliance.auditor_max_days', 0), 60, 'AUDITOR the longest access is a registered rule (60 days)');
+select pg_temp.as_user(pg_temp.v('u_editor'));
+select throws_ok($$select public.compliance_auditor_create('{"name": "ZZ Auditor"}')$$, '42501', null, 'AUDITOR a CMS editor cannot give auditor access');
+select throws_ok($$select public.compliance_auditor_list()$$, '42501', null, 'AUDITOR a CMS editor cannot list auditor access');
+select is((select count(*)::int from public.compliance_auditor_links), 0, 'AUDITOR a CMS editor sees no auditor link');
+select is((select count(*)::int from public.compliance_auditor_events), 0, 'AUDITOR a CMS editor sees no auditor log');
+select pg_temp.as_user(pg_temp.v('u_ceo'));
+select throws_ok(format($$select public.compliance_auditor_create(jsonb_build_object('name', 'ZZ Auditor', 'email', 'zz.aud@blackhole.postmarkapp.com', 'organisation', 'ZZ Audit Co', 'endsOn', current_date + 10, 'parts', '["policies"]'::jsonb))$$), '42501', null, 'AUDITOR the CEO cannot give auditor access');
+select pg_temp.as_user(pg_temp.v('u_admin'));
+select throws_ok($$select public.compliance_auditor_create(jsonb_build_object('name', 'ZZ Auditor', 'email', 'zz.aud@blackhole.postmarkapp.com', 'organisation', 'ZZ Audit Co', 'endsOn', current_date + 62, 'parts', '["policies"]'::jsonb))$$, '22023', null, 'AUDITOR access cannot run past the registered number of days');
+select throws_ok($$select public.compliance_auditor_create(jsonb_build_object('name', 'ZZ Auditor', 'email', 'zz.aud@blackhole.postmarkapp.com', 'organisation', 'ZZ Audit Co', 'endsOn', current_date + 10, 'parts', '["wellbeing"]'::jsonb))$$, '22023', 'Choose what the auditor sees.', 'AUDITOR wellbeing can never be shared');
+select throws_ok($$select public.compliance_auditor_create(jsonb_build_object('name', 'ZZ Auditor', 'email', 'zz.aud@blackhole.postmarkapp.com', 'organisation', 'ZZ Audit Co', 'endsOn', current_date + 10, 'parts', '["students"]'::jsonb))$$, '22023', 'Pick the students whose files the auditor sees.', 'AUDITOR student files need students picked one by one');
+select throws_ok($$select public.compliance_auditor_create(jsonb_build_object('name', 'ZZ Auditor', 'email', 'not-an-email', 'organisation', 'ZZ Audit Co', 'endsOn', current_date + 10, 'parts', '["policies"]'::jsonb))$$, '22023', 'Write the auditor''s email address.', 'AUDITOR an email address is needed');
+select pg_temp.put('aud_n0', (select count(*)::text from public.notification_deliveries where event = 'ops_compliance_auditor_link'));
+select pg_temp.put('aud1', public.compliance_auditor_create(jsonb_build_object('name', 'ZZ Auditor', 'email', 'zz.aud@blackhole.postmarkapp.com', 'organisation', 'ZZ Audit Co', 'endsOn', current_date + 10,
+  'parts', '["pack","policies","registers","validation","students"]'::jsonb, 'packId', pg_temp.s('pk1'), 'students', jsonb_build_array(pg_temp.s('aud_student')), 'studentDownloads', false))::text);
+select ok((pg_temp.s('aud1')::jsonb ->> 'link') ~ '/audit/[A-Za-z0-9_-]{32}$', 'AUDITOR creating gives the link to copy');
+select pg_temp.put('aud_tok', substring(pg_temp.s('aud1')::jsonb ->> 'link' from '/audit/(.*)$'));
+select pg_temp.put('aud_id', pg_temp.s('aud1')::jsonb ->> 'id');
+select is((select count(*)::int from public.notification_deliveries where event = 'ops_compliance_auditor_link') - pg_temp.s('aud_n0')::int, 1, 'AUDITOR creating sends exactly one email');
+select ok((select body from public.notification_deliveries where event = 'ops_compliance_auditor_link' order by created_at desc limit 1) like '%' || pg_temp.s('aud_tok') || '%', 'AUDITOR the email carries the link');
+select is((select x->>'state' from jsonb_array_elements(public.compliance_auditor_list()) x where x->>'id' = pg_temp.s('aud_id')), 'active', 'AUDITOR the new link is active');
+select throws_ok($$select token_hash from public.compliance_auditor_links$$, '42501', null, 'AUDITOR staff never read the link fingerprint');
+select throws_ok($$select public.compliance_auditor_public('open', 'x')$$, '42501', null, 'AUDITOR a signed-in user cannot call the auditor side');
+select pg_temp.as_user(pg_temp.v('u_ceo'));
+select is((select x->>'name' from jsonb_array_elements(public.compliance_auditor_list()) x where x->>'id' = pg_temp.s('aud_id')), 'ZZ Auditor', 'AUDITOR the CEO reads auditor access');
+select ok((select count(*) from public.compliance_auditor_events where link_id = pg_temp.s('aud_id')::uuid) >= 2, 'AUDITOR the CEO reads the log');
+select throws_ok(format($$select public.compliance_auditor_stop(%L)$$, pg_temp.s('aud_id')), '42501', null, 'AUDITOR the CEO cannot stop access');
+-- the auditor's side (service role, as the Edge Function calls it)
+select pg_temp.as_postgres();
+select pg_temp.put('aud_h', encode(extensions.digest(pg_temp.s('aud_tok'), 'sha256'), 'hex'));
+select is((select count(*)::int from public.compliance_auditor_links where token_hash = encode(extensions.digest(pg_temp.s('aud_tok'), 'sha256'), 'hex')), 1, 'AUDITOR only the fingerprint of the link is stored');
+select ok(not exists (select 1 from public.compliance_auditor_links where token_hash = pg_temp.s('aud_tok') or note like '%' || pg_temp.s('aud_tok') || '%'), 'AUDITOR the link itself is never stored');
+select pg_temp.put('aud_s', encode(extensions.digest('zz-session-1', 'sha256'), 'hex'));
+select is(public.compliance_auditor_public('open', repeat('0', 64)) ->> 'state', 'ended', 'AUDITOR an unknown link shows the ended page');
+select is(public.compliance_auditor_public('open', pg_temp.s('aud_h')) ->> 'state', 'code', 'AUDITOR the first open asks for a code');
+select is(public.compliance_auditor_public('view', pg_temp.s('aud_h'), pg_temp.s('aud_s'), '{"part": "policies"}') ->> 'state', 'code', 'AUDITOR nothing is shown before the code');
+select pg_temp.put('aud_c0', (select count(*)::text from public.notification_deliveries where event = 'ops_compliance_auditor_code'));
+select is(public.compliance_auditor_public('code', pg_temp.s('aud_h')) ->> 'codeSent', 'true', 'AUDITOR a code is sent');
+select is((select count(*)::int from public.notification_deliveries where event = 'ops_compliance_auditor_code') - pg_temp.s('aud_c0')::int, 1, 'AUDITOR one code email');
+select throws_ok(format($$select public.compliance_auditor_public('code', %L)$$, pg_temp.s('aud_h')), '22023', 'A new code can be sent once a minute.', 'AUDITOR a new code at most once a minute');
+select pg_temp.put('aud_code', substring((select body from public.notification_deliveries where event = 'ops_compliance_auditor_code' order by created_at desc limit 1) from 'Your code is ([0-9]{6})'));
+select is(public.compliance_auditor_public('verify', pg_temp.s('aud_h'), pg_temp.s('aud_s'), '{"code": "000000"}' ) ->> 'error', case when pg_temp.s('aud_code') = '000000' then null else 'That code is not right.' end, 'AUDITOR a wrong code is refused');
+select is(public.compliance_auditor_public('verify', pg_temp.s('aud_h'), pg_temp.s('aud_s'), jsonb_build_object('code', pg_temp.s('aud_code'))) ->> 'state', 'ok', 'AUDITOR the right code opens it');
+select is(public.compliance_auditor_public('open', pg_temp.s('aud_h'), pg_temp.s('aud_s')) ->> 'name', 'ZZ Auditor', 'AUDITOR the device stays confirmed');
+select is(public.compliance_auditor_public('open', pg_temp.s('aud_h'), encode(extensions.digest('other-device', 'sha256'), 'hex')) ->> 'state', 'code', 'AUDITOR another device needs its own code');
+select ok(jsonb_typeof(public.compliance_auditor_public('view', pg_temp.s('aud_h'), pg_temp.s('aud_s'), '{"part": "policies"}') -> 'data') = 'array', 'AUDITOR policies are shown');
+select ok((public.compliance_auditor_public('view', pg_temp.s('aud_h'), pg_temp.s('aud_s'), '{"part": "registers"}') -> 'data') ?& array['risks', 'improvements', 'conflicts', 'cases', 'thirdParties'], 'AUDITOR the registers are shown');
+select ok(not ((public.compliance_auditor_public('view', pg_temp.s('aud_h'), pg_temp.s('aud_s'), '{"part": "registers"}') -> 'data') ? 'wellbeing'), 'AUDITOR student wellbeing is never shown');
+select ok(not exists (select 1 from jsonb_array_elements(public.compliance_auditor_public('view', pg_temp.s('aud_h'), pg_temp.s('aud_s'), '{"part": "registers"}') -> 'data' -> 'cases') c where c ? 'summary' or c ? 'studentId'), 'AUDITOR complaints and appeals show no summary or student');
+select ok((public.compliance_auditor_public('view', pg_temp.s('aud_h'), pg_temp.s('aud_s'), '{"part": "students"}') -> 'data')::text !~* '(date_of_birth|passport_number|visa|usi|bsb|account_number)', 'AUDITOR the student list shows no date of birth, passport, visa, USI or bank details');
+select is(jsonb_array_length(public.compliance_auditor_public('view', pg_temp.s('aud_h'), pg_temp.s('aud_s'), jsonb_build_object('part', 'student', 'id', pg_temp.s('aud_student'))) -> 'data' -> 'files'), 1, 'AUDITOR a picked student''s files are listed');
+select throws_ok(format($$select public.compliance_auditor_public('view', %L, %L, '{"part": "student", "id": "e8a00000-0000-0000-0000-000000000009"}')$$, pg_temp.s('aud_h'), pg_temp.s('aud_s')), '42501', 'This student is not shared with you.', 'AUDITOR a student who was not picked is refused');
+select is(public.compliance_auditor_public('file', pg_temp.s('aud_h'), pg_temp.s('aud_s'), jsonb_build_object('kind', 'doc', 'source', 'app', 'id', pg_temp.s('aud_doc'))) ->> 'download', 'false', 'AUDITOR a student file is view-only unless downloads are ticked');
+select is(public.compliance_auditor_public('file', pg_temp.s('aud_h'), pg_temp.s('aud_s'), '{"kind": "pack"}') ->> 'bucket', 'compliance-packs', 'AUDITOR the pack file opens');
+select ok(exists (select 1 from public.compliance_auditor_events where link_id = pg_temp.s('aud_id')::uuid and action = 'file' and what like 'Student file: ZZ passport.pdf%'), 'AUDITOR every file opened is logged');
+select ok((select count(*) from public.compliance_auditor_events where link_id = pg_temp.s('aud_id')::uuid and action = 'opened') >= 4, 'AUDITOR every page opened is logged');
+select ok(exists (select 1 from public.compliance_auditor_events where link_id = pg_temp.s('aud_id')::uuid and action = 'code_wrong') or pg_temp.s('aud_code') = '000000', 'AUDITOR a wrong code is logged');
+select throws_ok(format($$update public.compliance_auditor_events set what = 'x' where link_id = %L$$, pg_temp.s('aud_id')), '42501', null, 'AUDITOR the log cannot be changed');
+select throws_ok(format($$delete from public.compliance_auditor_links where id = %L$$, pg_temp.s('aud_id')), '42501', null, 'AUDITOR a link is never deleted');
+-- a link with only policies cannot see the registers; five wrong codes end the code
+select pg_temp.as_user(pg_temp.v('u_rto'));
+select pg_temp.put('aud2', public.compliance_auditor_create(jsonb_build_object('name', 'ZZ Auditor Two', 'email', 'zz.aud2@blackhole.postmarkapp.com', 'organisation', 'ZZ Audit Co', 'endsOn', (now() at time zone 'Australia/Melbourne')::date, 'parts', '["policies"]'::jsonb))::text);
+select pg_temp.as_postgres();
+select pg_temp.put('aud_h2', encode(extensions.digest(substring(pg_temp.s('aud2')::jsonb ->> 'link' from '/audit/(.*)$'), 'sha256'), 'hex'));
+select lives_ok(format($$select public.compliance_auditor_public('code', %L)$$, pg_temp.s('aud_h2')), 'AUDITOR an RTO Manager''s link sends a code');
+select lives_ok(format($$select public.compliance_auditor_public('verify', %L, %L, '{"code": "x"}') from generate_series(1, 5)$$, pg_temp.s('aud_h2'), pg_temp.s('aud_s')), 'AUDITOR five wrong codes');
+select is((select code_hash is null from public.compliance_auditor_links where token_hash = pg_temp.s('aud_h2')), true, 'AUDITOR five wrong tries end the code');
+update public.compliance_auditor_links set code_hash = encode(extensions.digest(id::text || ':123456', 'sha256'), 'hex'), code_expires_at = now() + interval '5 minutes' where token_hash = pg_temp.s('aud_h2');
+select is(public.compliance_auditor_public('verify', pg_temp.s('aud_h2'), encode(extensions.digest('zz-session-2', 'sha256'), 'hex'), '{"code": "123456"}') ->> 'state', 'ok', 'AUDITOR a link ending today still opens today');
+select throws_ok(format($$select public.compliance_auditor_public('view', %L, %L, '{"part": "registers"}')$$, pg_temp.s('aud_h2'), encode(extensions.digest('zz-session-2', 'sha256'), 'hex')), '42501', 'This part is not shared with you.', 'AUDITOR a part that was not shared is refused');
+-- the end date passes: ended
+update public.compliance_auditor_links set ends_on = (now() at time zone 'Australia/Melbourne')::date - 1 where token_hash = pg_temp.s('aud_h2');
+select is(public.compliance_auditor_public('view', pg_temp.s('aud_h2'), encode(extensions.digest('zz-session-2', 'sha256'), 'hex'), '{"part": "policies"}') ->> 'state', 'ended', 'AUDITOR access ends after its date');
+select ok(public.compliance_auditor_public('open', pg_temp.s('aud_h2')) -> 'contact' ? 'name', 'AUDITOR the ended page carries SLIT''s contact');
+-- Stop now
+select pg_temp.as_user(pg_temp.v('u_admin'));
+select lives_ok(format($$select public.compliance_auditor_stop(%L)$$, pg_temp.s('aud_id')), 'AUDITOR an Admin stops access');
+select is((select x->>'state' from jsonb_array_elements(public.compliance_auditor_list()) x where x->>'id' = pg_temp.s('aud_id')), 'stopped', 'AUDITOR the stopped link shows stopped');
+select throws_ok(format($$select public.compliance_auditor_stop(%L)$$, pg_temp.s('aud_id')), '22023', 'This access has already ended.', 'AUDITOR a stopped link cannot be stopped again');
+select pg_temp.as_postgres();
+select is(public.compliance_auditor_public('view', pg_temp.s('aud_h'), pg_temp.s('aud_s'), '{"part": "policies"}') ->> 'state', 'ended', 'AUDITOR a stopped link ends at once');
+select ok(exists (select 1 from public.compliance_auditor_events where link_id = pg_temp.s('aud_id')::uuid and action = 'after_end'), 'AUDITOR a try after the end is logged');
 -- Switch view: an admin viewing as the RTO Manager cannot change anything
 select pg_temp.as_postgres();
 insert into public.admin_view_events(admin_auth_user, admin_name, kind, target_auth_user, target_name, target_type)
@@ -1969,6 +2059,8 @@ select throws_ok($$select public.compliance_third_party_end('ca100000-0000-4000-
 select ok((public.compliance_register_summary() -> 'risks') is not null, 'REGISTERS Switch view reads the register cards');
 select throws_ok($$select public.compliance_validation_override('course-acm', 'high', 'ZZ switch view reason')$$, '42501', 'Switch view is read-only here.', 'VALIDATION Switch view cannot change the plan');
 select ok(jsonb_array_length(public.compliance_validation_list()) >= 1, 'VALIDATION Switch view reads the plan');
+select throws_ok($$select public.compliance_auditor_create(jsonb_build_object('name', 'ZZ Switch', 'email', 'zz.sw@blackhole.postmarkapp.com', 'organisation', 'ZZ', 'endsOn', current_date + 5, 'parts', '["policies"]'::jsonb))$$, '42501', 'Switch view is read-only here.', 'AUDITOR Switch view cannot give auditor access');
+select ok(jsonb_array_length(public.compliance_auditor_list()) >= 2, 'AUDITOR Switch view reads auditor access');
 select pg_temp.as_postgres();
 select * from finish();
 rollback;

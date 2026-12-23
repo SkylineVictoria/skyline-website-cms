@@ -11503,7 +11503,7 @@
   {
     "type": "technical",
     "id": "off-week-calendar",
-    "reason": "OFF-WEEK-CALENDAR: a deactivated batch's week shown as Mon–Sun boxes; display only",
+    "reason": "OFF-WEEK-CALENDAR: a deactivated batch's week shown as Mon\u2013Sun boxes; display only",
     "fingerprints": [
       "037c67c6de1f9ff78c88df9981efa7d4d611fb4bedca6b2f1e92530e6c9d942f"
     ]
@@ -12469,7 +12469,7 @@
   {
     "type": "technical",
     "id": "regular-picks-prereq",
-    "reason": "REGULAR-PICKS-PREREQ + ONLY-FREE (owner 2026-12-16): plain-word fixed rules for display (Settings › All rules); a Regular batch follows one PreReq batch of its side (picked or made with it), the class-time grid lists only free trainers and rooms. No configurable value.",
+    "reason": "REGULAR-PICKS-PREREQ + ONLY-FREE (owner 2026-12-16): plain-word fixed rules for display (Settings \u203a All rules); a Regular batch follows one PreReq batch of its side (picked or made with it), the class-time grid lists only free trainers and rooms. No configurable value.",
     "fingerprints": [
       "aeb48094874c06c1f78c0936371da6a1c007410f3259ef8718ec1f13626dc5a3",
       "3509a266b5666321953034bc1ba33bdbdf2dd0dfb42c512768da9ee32242c77d",
@@ -14599,7 +14599,7 @@
   {
     "type": "technical",
     "id": "awaiting-student-signature-status-screens",
-    "reason": "Screens treat Draft – Awaiting Student Signature like Draft; wording only (AWAITING-STUDENT-SIGNATURE-STATUS, SCAN-PROGRESS, STUDENT-SIGN-BUTTON)",
+    "reason": "Screens treat Draft \u2013 Awaiting Student Signature like Draft; wording only (AWAITING-STUDENT-SIGNATURE-STATUS, SCAN-PROGRESS, STUDENT-SIGN-BUTTON)",
     "fingerprints": [
       "44e5d45385c1a64ac4368c9ff0a59a33ca9ed98a669e70e54c56fe1e59012ff9",
       "590ea044872427c6b857299b31a0b0e1bb53c167f447a8dd52a4152d50b8a7a2",
@@ -15070,7 +15070,7 @@
   {
     "type": "technical",
     "id": "sign-button-awaiting-2026-12-22",
-    "reason": "SIGN-BUTTON-AWAITING: Draft – Awaiting Student Signature is unsigned (the signed copy prints as signed only past it); follows the fixed rule AWAITING-STUDENT-SIGNATURE-STATUS",
+    "reason": "SIGN-BUTTON-AWAITING: Draft \u2013 Awaiting Student Signature is unsigned (the signed copy prints as signed only past it); follows the fixed rule AWAITING-STUDENT-SIGNATURE-STATUS",
     "fingerprints": [
       "3131c700cf24cb6d23f937b963a04fbfaa9b5dc448e33b1a7df93bc17cf674b3"
     ]
@@ -15149,7 +15149,7 @@
   {
     "type": "technical",
     "id": "plan-last-instalment-db-2026-12-22",
-    "reason": "PLAN-LAST-INSTALMENT (owner 2026-12-22): the database side of the rules on Settings & Policies › All rules (fixedRules.ts PLAN-LAST-INSTALMENT) and the setting finance.plan_last_instalment_days_before_end: course end order, last-instalment checks, fit options, extension / correction checks and their messages, and the copied hosted payment function bodies they patch.",
+    "reason": "PLAN-LAST-INSTALMENT (owner 2026-12-22): the database side of the rules on Settings & Policies \u203a All rules (fixedRules.ts PLAN-LAST-INSTALMENT) and the setting finance.plan_last_instalment_days_before_end: course end order, last-instalment checks, fit options, extension / correction checks and their messages, and the copied hosted payment function bodies they patch.",
     "fingerprints": [
       "00171864f98e820c8d864c3d4feb34fdb76ab27817b71a0fb24b8d73dee27720",
       "0100f49b3d00d99be677498db796eda59d78f342fca6ae18c363f971ef07e73d",
@@ -15304,7 +15304,7 @@
   {
     "type": "technical",
     "id": "public-function-hardening-db-2026-12-22",
-    "reason": "PUBLIC-FUNCTION-HARDENING (owner 2026-12-22): the database and booking-guest side of the fixed rules on Settings & Policies › All rules (fixedRules.ts PUBLIC-FUNCTION-HARDENING): what the certificate check shows by number, the guest booking check and confirmation, booking link expiry, used invitation links, survey link fingerprints and close date, and the error reporter address; plus the copied hosted function bodies they patch.",
+    "reason": "PUBLIC-FUNCTION-HARDENING (owner 2026-12-22): the database and booking-guest side of the fixed rules on Settings & Policies \u203a All rules (fixedRules.ts PUBLIC-FUNCTION-HARDENING): what the certificate check shows by number, the guest booking check and confirmation, booking link expiry, used invitation links, survey link fingerprints and close date, and the error reporter address; plus the copied hosted function bodies they patch.",
     "fingerprints": [
       "05950c353e114184f5de0b1806647f165c5901851c29b94b336783590286d79d",
       "07002bc0328331a84741a52f00388e086c6974098803ecfb3e199691ffed3acc",
@@ -15858,6 +15858,91 @@
       "e6c94e4b7313d9a8c144760cc1d888527968b1ad060a879e309fbb1ff4ba2899",
       "ebe53c28146ac42404fb02b473947c478ea07c9a26df1c03750e5663316cf5e0",
       "ef3585a8143ccb79170008b2461633b286a46a1e7b79b4e4f026af71fb097fd5"
+    ]
+  },
+  {
+    "type": "technical",
+    "id": "compliance-module-auditor-access",
+    "reason": "COMPLIANCE-MODULE section 7: Auditor access form checks, code step, what an auditor sees, the log and display; the rules are in fixedRules.ts and the registered compliance.auditor_max_days setting (COMPLIANCE-MODULE).",
+    "fingerprints": [
+      "01b51250303862cb0733da866c15914681d64ec4565ad8465bc1effe4015bdbc",
+      "01c210692d083de384a2ef547b2063f45abc848c486daca684d946c617347ee0",
+      "07c562f6855c750a34e2797809f970f3f5448b7c43ad2a2a3a9e7ade0426d134",
+      "08694e45f4a35e7a857d2d173b5f3920963c6242b4f8f09b3361c24f2682d474",
+      "08aa952dc89b78c484d5c51ece2dcb39b45371eb28319093c3a4e7fb20e78da7",
+      "0b1f5035b5706a3164cc06011edce7c02076bf47e30a92e2b06f9a2176672706",
+      "0bbb9f33557d1fabb52ec2bc05b5aaf1361d7b7d3ff5e00f7b75aac1d2136718",
+      "10fa6108f50c353ef215433c779708cc1f00814861261a94cc129c37153b8aad",
+      "11f753c5a6d10c25ee7d394afe7a981d1171a5677f4ec212bbff990cf89cc181",
+      "13427856c4c44bbd203065939cd336880409cfcd00df3e859bfad6469218fc25",
+      "16116f2b0341d69ad4c4c72e2d7b8f7fb53c884faae35e50e4ff1ccb47b84db2",
+      "1624a834eb8cca6c78742783c00cac089d43a3082d4e73bfa51866199b9cff30",
+      "1a3f292e9b4934ea80998a6e7351b95484530a84c4155ca91ef5a219ad605d2e",
+      "1f7739e3bb311f3baefdb4f84e6892b39b1f52467522a7939783f0fbf6f6762f",
+      "254dfb87813e894c802a4d259b71b47324ca56085d1966fdc892469051fc5970",
+      "29668c753c86b13cacd9229859280850ee2c024560696172d88cc91f6a43adc7",
+      "2b9f852546526f5f72e261a31f75241c050fa6ca779b73043828914ca3cdb760",
+      "2ed02dfddb2f2e673421da96bc1fdc0f2600dfbd00c85685d595d5de75ec3b54",
+      "34b4587df89f17bcd849aaaab320ba155f041fc6b4de19cc1251020e6e925ce5",
+      "363da091efc3e2e6c219a25a86616aa221510aebbd1462bb0d9d900584c0c4ec",
+      "3679da7b7f83e09a0254f60b6ffee3d82e6a08f73d9f45d143f8d4915e4e7202",
+      "435138c4d87d211c1e1c667a4f5472e7fe719fdbbde63dc898246fc57ddb669f",
+      "4634dce371987e8a2bcaab7a5a1cf0a91558d43a1d7f35e9d8982a5878045437",
+      "509a3f291edfc26427e596169e2418fc2700beccd269d2a1b6383770b5745728",
+      "50fa1d19e9704a3062d2f4ac8b6edd308114ad42771996b6eb1b1db44c2f1fd0",
+      "512fea933d5e6fbfbdb055d52284e57c4c1ec273dd810230a3ead746b917e70a",
+      "549ceca9a52c2a7945f7abdea1ff6f78b7319abb4e0dd72e2fd3b5975ab02d86",
+      "558c0a7b6d0393064f29ec50717405039e2fd6927cd0bd9dcfb69e8f3bbe0b1e",
+      "58c89e9333d606ac5d6ce3b7788e6526fd6a0cf72cc74e89c33304cc5bd7ad0b",
+      "5a1d1db14248266d33bc160d438e5cd60d1dbb3ca168ea3e85076bc70dd52f83",
+      "5b1ba5949608b8090335f493a08b34935a8b1b932a359b7f99229afaad9f24fe",
+      "5e37a12c74effc61f26cc46fe5249896d8f867b03b7151e83869c8320b113e9e",
+      "60215fba34bf6170750e78c34dbbf45320d8b8649c06650478abd65f7772df9d",
+      "606d56e18a531c351e0b6038bd1beedc586eba1b6002f826d4ad899153bb966e",
+      "64a8876ec48ba485086788983f753acceaa8ecc63d681bfb35cb681796e17728",
+      "66d36d58358b9eb61417fd9fa838c7b154d800219daf4690410b9f6e6780b3db",
+      "684f5564bb2dbfc6b9706d3a619ade972eef5599f6134196db231ec490e8f449",
+      "6a1993f8db1f90a1ea5735e29d5485257e1b79699d0116c0fb572562dacd3c6a",
+      "702ef81f72e4883e6d5fcb0d081e80bcfb29e0b216be16372a84c8601c6596f7",
+      "72cac66b8a002fd377068839fdd149125a1feef6a0b2af6ebc0c9677914f22e9",
+      "73d5f970d051e4d6ff61441b9e239809839ee0a79ad85c0acc8ec34c9b7f46be",
+      "7c3edb6414fd04a053e58089f90f9c56c3d09e793e393a28394b6b0be1edcf19",
+      "7fab28cc8711f9751b84825078964ea64c40a7bcaf47735d3400a4f3a758c32b",
+      "81f74b5aa7ba5f03d26332e3874e8687f60570893057f2d75aedf3e227715f91",
+      "85e88775eb6c6525387f813eb33089169a9370a422de7769d76c3aa4dd33fd5f",
+      "87bd450a637dc83f58a28e6d8617cfd4a9223d832bc1cb2f1d5f6a8c9d57ad55",
+      "88b09a0a40c8873b1c0775a8d9820e6fc16b0f835c604c8619f25c417e6aa2a5",
+      "8a3f3a1805019a756d15bd1af81f914a491cfa6bbd1ce3c5371596ab9097a1c9",
+      "8d66ec09454fb2b2eb832e9b2c9d53ef28256a76186fede52978d4c45dd861a6",
+      "8dcd1e6202bf77beda146d57c35ace2cabda9e0661ea688b7f3779919633990c",
+      "8deb8524b5281afc37dba925009732acc5f86b2b1c63cdb2b8ef672d0a43c102",
+      "8dfdeeffd223449b55fb03a39ea9ac3d86dee7c78adb5d1de82c8935b119d8a0",
+      "8e21a760f9a9269f45cf21b4acd08a50a6879fd042ccd35ddf62b1d2dc82935c",
+      "9494187dc32d3d572df7caa6fe7fadff51c1c5c24626cded1b85569a07033312",
+      "978b83e2ddc9775f4a3d1b8e97548519ed7a882261fbe483fed9002ec5e55db3",
+      "9b668d872eba6c8fa50001f5690b06e4f74f65c200f1f7918697f50edbb96b23",
+      "9d86088bcc8fae50a69f886078ba1217040e97639e6ddf9a251337522f4ed7f4",
+      "a12b8a2e304a6ca02ec37a5c453d513ae933cdc8669f435d58a5a14191667a7f",
+      "a70915807ea7d9d3b0e92e45e6e03441546d08af67464fdf4345a6deb9a6ac1b",
+      "a95fe63e85bec064a218f1a2d0b562eb98678f5c4a94bc8007b39b0c924846a4",
+      "b13265f7490c91e57bcb23a0063bae8c5f829eb0910bb682b1909ae53345fe84",
+      "bc50635797cf048bedc27f10ba7d2a233a4147b9c9f6e6e92a7bb4a81909e9ad",
+      "bc5fdea08840a60d300625887fe353deb7223b28347f1024351054fbd99c74fd",
+      "bd2f65c5975a31bd7205c29a38e576a9cc5f3806dff72bdf47672b6fe47853e6",
+      "c23c1e05cbc3d7414461ebf7852024e5df75c9e464a46b431f0695a94fff2993",
+      "c9ff56fe231d905845c252ce101f1ecf7fecd416023db48d03d0b281857a07c6",
+      "ca317bd4abf37de7742b492bf205e4da0ab2efb68b5b70bd9ae3dab2b8f2d84a",
+      "ca49497473b4113e2e8cb28168913e9ed29c0ee1c3e15d6f716f18830ef3415f",
+      "d52db8c2a6e8390ab9e3ec2f243a9b202c6c68d5b85c93769e06033f0fe8dfae",
+      "d72cdafa28010a8737d8f3e0af031afe86c8167fa47aa445b536014d8b023a2b",
+      "d98ebfa186c67d677fff568c8b2aac52c19ffcf6e73d4603567393e8c3df95a7",
+      "e6f9482b7e9f6ef79973a4211dc82f5f3eb16a3447116c154e50b7e4bf41463f",
+      "eb50b0b6e621e238b9b576cc824d0cd9897d455723824cd07a8004a3295c61b9",
+      "ec75e462a92eb09deb7129cb51e74e4a702bee4df4c6d1b94c3e8c642d26d637",
+      "f51d39929a6842716a7646054a7a3b77c08c4ced88c92064e02ace7de54b4a69",
+      "f68e05a816d05328a979f9e35e9838c8d3626eb1ac37eccdef29553a97d98c7c",
+      "f7780c0f7d9d3e91b9c906badc9855b907cf93b432b9701c4190b819380f5b39",
+      "fb816a475d175cbf07651c3cdbdc0282721ad15b270c88386b9b0b5519c61e14"
     ]
   }
 ]

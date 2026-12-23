@@ -82,6 +82,8 @@ const OFFICE_LAYOUT: MenuGroup[] = [
   { id: "communications-support", label: "Communication", icon: "ri-chat-3-line", items: [
     "/admin/communication", email, "/admin/notifications", "/admin/tickets"] },
   { id: "staff", label: "HR", icon: "ri-user-star-line", items: [
+    // rule-policy: technical staff-attendance 2026-12-24 owner (STAFF-ATTENDANCE): sidebar link to the Attendance screen; no configurable value.
+    { id: "staff-attendance", label: "Attendance", icon: "ri-user-follow-line", route: "/admin/staff/attendance" },
     "/admin/staff/employees", "/admin/staff/candidates", "/admin/jobs", "/admin/staff/timesheets", "/admin/staff/trainer-hours", "/admin/staff/leave", "/admin/staff/pay-schedules",
     "/admin/staff/holidays", "/admin/staff/locations", "/admin/staff/xero-export"] },
   // TEMPLATES-HUB (owner 2026-12-22: "move templates as seprate part in menu where we can see module wise templates"): one Templates
@@ -92,6 +94,8 @@ const OFFICE_LAYOUT: MenuGroup[] = [
   { id: "system-integrations", label: "Settings", icon: "ri-settings-3-line", items: [
     "/admin/users", "/admin/institution", "/admin/business-rules", "/admin/settings/application-statuses",
     { route: "/admin/integrations", label: "Integrations" }, { id: "settings-backups", label: "Backups", icon: "ri-cloud-line", route: "/admin/backups" }, // SHAREPOINT-BACKUP
+    // rule-policy: technical staff-attendance 2026-12-24 owner (STAFF-ATTENDANCE): sidebar link to the attendance settings; no configurable value.
+    { id: "settings-attendance", label: "Attendance", icon: "ri-user-follow-line", route: "/admin/settings/attendance" },
     "/admin/activity", "/agency/audit-log", "/admin/knowledge"] },
 ];
 /** Website links shown under Settings instead. */

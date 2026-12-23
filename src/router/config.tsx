@@ -136,6 +136,9 @@ import StaffDigitalIdPage from "@/pages/staff/StaffDigitalIdPage";
 import CompliancePage from "@/pages/admin/compliance/CompliancePage";
 import SocialPage from "@/pages/admin/social/SocialPage";
 import DigitalIdsPage from "@/pages/admin/DigitalIdsPage";
+import AttendancePage from "@/pages/admin/AttendancePage";
+import AttendanceSettingsPage from "@/pages/admin/AttendanceSettingsPage";
+import { StaffMyAttendancePage, TeamAttendancePage } from "@/pages/staff/AttendancePages";
 import LetterCheckPage from "@/pages/LetterCheckPage";
 import MyLettersPage from "@/pages/agency/letters/page";
 import CareerBuilderPage from "@/pages/agency/career/page";
@@ -248,6 +251,9 @@ const routes: RouteObject[] = [
       // HRMS: a manager's view of their reports (outside the admin shell).
       { path: "team/timesheets", element: <TeamTimesheetsPage /> },
       { path: "team/leave", element: <TeamLeavePage /> },
+      // STAFF-ATTENDANCE (owner 2026-12-24)
+      { path: "attendance", element: <StaffMyAttendancePage /> },
+      { path: "team/attendance", element: <TeamAttendancePage /> },
       { path: "team", element: <Navigate to="/staff/team/timesheets" replace /> },
     ],
   },
@@ -455,6 +461,9 @@ const routes: RouteObject[] = [
           // rule-policy: security social 2026-12-23 owner (SOCIAL): every staff member may open the address; the database decides what they see; no configurable value.
           { path: "social", element: <RequireStaff><SocialPage /></RequireStaff> },
           { path: "id-cards", element: <RequireAdmin><DigitalIdsPage /></RequireAdmin> }, // DIGITAL-ID
+          // rule-policy: security staff-attendance 2026-12-24 owner (STAFF-ATTENDANCE): admins only here; managers use the Staff Portal; no configurable value.
+          { path: "staff/attendance", element: <RequireAdmin><AttendancePage /></RequireAdmin> },
+          { path: "settings/attendance", element: <RequireAdmin><AttendanceSettingsPage /></RequireAdmin> },
           // rule-policy: technical compliance-module 2026-12-23 owner (COMPLIANCE-MODULE): screen wording or display; no configurable value.
           { path: "compliance", element: <RequireStaff><CompliancePage /></RequireStaff> }, // COMPLIANCE-MODULE: the database decides (Admin, RTO Manager, CEO)
           // rule-policy: technical student-letters 2026-12-23 owner (STUDENT-LETTERS): letter request steps, words and display; no configurable value.

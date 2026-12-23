@@ -1,0 +1,123 @@
+// STAFF-ATTENDANCE (owner 2026-12-24): browser calls for staff attendance. Every call is a checked function in the database (or attendance-files
+// for the private files); the server sets every time and decides who sees what. Nothing here reads or writes pay.
+// rule-policy: technical staff-attendance 2026-12-24 owner (STAFF-ATTENDANCE): screen types and calls; the rules are in the database and Settings › Attendance.
+import { supabase } from "@/pages/admin/lib/supabase";
+
+export type PunchKind = "in" | "out" | "break_start" | "break_end";
+export interface BreakOption { key: string; name: string; start: string; minutes: number; times: number; used: number }
+export interface Segment { kind: "work" | "break" | "unknown"; name?: string; breakKey?: string; from: string; to: string | null; minutes: number | null; allowed?: number; overBy?: number; open?: boolean }
+export interface PlaceNote { kind: "in" | "out"; at: string; place: string; distance: number | null; accuracy: number | null; division: string | null }
+export interface AttDay {
+  dayId: string; date: string; timeZone: string; divisionId: string; departmentId: string | null; division: string; department: string | null; start: string; finish: string;
+  firstIn: string | null; lastOut: string | null; open: boolean; missing: boolean; late: boolean; lateBy: number | null; netMinutes: number; breakMinutes: number;
+  activeMinutes: number | null; idleMinutes: number | null; activityPercent: number | null; segments: Segment[]; places: PlaceNote[]; flags: string[];
+}
+export interface NoticeLine { title: string; text: string }
+export interface MyAttendance {
+  on: boolean; staff: boolean; downloadOn: boolean; agentOn?: boolean; shotsOn?: boolean; isManager?: boolean; isAdmin?: boolean; name?: string; profileId?: string;
+  state?: "out" | "in" | "break"; since?: string | null; breakKey?: string | null; breaks?: BreakOption[]; timeZone?: string; today?: string; division?: string; day?: AttDay | null; missing?: string[]; serverNow?: string;
+  notice?: { version: number; lines: NoticeLine[]; date: string; acceptedAt: string | null };
+  devices?: { id: string; hash: string; name: string; version: string; lastSeenAt: string | null; recording: boolean }[]; waiting?: number;
+}
+export interface PunchAnswer { state: "out" | "in" | "break"; refused?: string; message?: string }
+export interface AttEvent { id: string; kind: PunchKind | "void"; breakKey: string | null; at: string; source: string; late: boolean; reason: string; recordedAt: string; replaces: string | null; counts: boolean }
+export interface AttRequest {
+  id: string; profileId: string; name: string; kind: "location" | "correction"; status: "pending" | "approved" | "refused" | "cancelled"; date: string; timeZone: string; event: { kind: string; at: string } | null;
+  changes: { action: "add" | "change" | "remove"; kind?: string; breakKey?: string; at?: string; eventId?: string; was?: string; wasKind?: string }[]; reason: string; createdAt: string; decidedAt: string | null; note: string; decidedBy: string | null; mine?: boolean;
+}
+export interface Shot { id: string; group: string; at: string; screen: number; late: boolean }
+export interface DayDetail {
+  profileId: string; name: string; date: string; timeZone: string; day: AttDay | null; mine: boolean; canDecide: boolean; leave: string | null; breaks: { key: string; name: string; minutes: number }[];
+  events: AttEvent[]; activity: { kind: "active" | "idle"; from: string; to: string }[]; shots: Shot[]; requests: AttRequest[];
+}
+export interface MonthDetail { profileId: string; name: string; month: string; timeZone: string; days: { date: string; day: AttDay | null; leave: string | null; holiday: string | null }[] }
+export type BoardStatus = "in" | "break" | "idle" | "out" | "leave" | "holiday" | "late" | "missing" | "off" | "not_in" | "absent";
+export interface BoardRow {
+  profileId: string; name: string; photo: string | null; date: string; timeZone: string; divisionId: string | null; division: string | null; departmentId: string | null; department: string | null; status: BoardStatus; breakName: string | null;
+  missingDate: string | null; leave: string | null; holiday: string | null; firstIn: string | null; lastOut: string | null; lateBy: number | null; netMinutes: number | null; breakMinutes: number | null; activityPercent: number | null;
+  breaks: { name: string; minutes: number; overBy: number }[]; flags: string[]; waiting: number; hasApp: boolean; online: boolean; recording: boolean; lastSeenAt: string | null;
+}
+export interface Board { rows: BoardRow[]; on: boolean; isAdmin: boolean; serverNow: string; waiting: number }
+export interface BreakRule { key?: string; name: string; start: string; minutes: number; times: number; on: boolean }
+export interface AttRules { start?: string; finish?: string; workDays?: number[]; lateMinutes?: number; breaks?: BreakRule[]; timeZone?: string; lat?: number; lng?: number; radius?: number; outside?: "block" | "flag" }
+type Next = { startsOn: string; rules: AttRules } | null;
+export interface AttSettings { attendance_on: boolean; agent_on: boolean; shots_on: boolean; download_on: boolean; shot_seconds: number; idle_minutes: number; shot_days: number; idle_days: number }
+export interface AttConfig {
+  settings: AttSettings; notice: { version: number; lines: NoticeLine[]; date: string; accepted: number } | null;
+  divisions: { id: string; name: string; address: string; state: string; active: boolean; today: string; rules: AttRules; next: Next; holidays: number }[];
+  departments: { id: string; divisionId: string; name: string; managerId: string | null; manager: string | null; active: boolean; rules: AttRules; next: Next }[];
+  people: { id: string; name: string; manager: string | null; divisionId: string; departmentId: string | null; allowed: string[]; anywhere: boolean; accepted: boolean; rules: AttRules; next: Next; nextPlace: { startsOn: string; divisionId: string } | null }[];
+  devices: { id: string; person: string; name: string; os: string; version: string; linkedAt: string; lastSeenAt: string | null; online: boolean; cancelledAt: string | null; why: string; byAdmin: boolean }[];
+  releases: { id: string; version: string; filename: string; bytes: number; sha256: string; signed: boolean; notes: string; current: boolean; at: string }[];
+  storage: { files: number; bytes: number; average: number | null };
+  log: { at: string; action: string; detail: Record<string, unknown>; person: string | null; by: string }[];
+}
+export interface ReleaseInfo { on: boolean; notice?: NoticeLine[]; release?: { version: string; date: string; bytes: number; sha256: string; notes: string; filename: string } | null }
+
+async function rpc<T>(name: string, args: Record<string, unknown> | undefined, fallback: string): Promise<T> {
+  const { data, error } = await supabase.rpc(name, args);
+  if (error) throw new Error(error.message || fallback);
+  return data as T;
+}
+async function files<T>(body: Record<string, unknown>): Promise<T> {
+  const { data, error } = await supabase.functions.invoke("attendance-files", { body });
+  if (error) {
+    const context = (error as { context?: unknown }).context;
+    let message = "";
+    if (context instanceof Response) { try { message = ((await context.clone().json()) as { error?: string }).error ?? ""; } catch { /* the general message below */ } }
+    throw new Error(message || "The file could not be opened. Please try again.");
+  }
+  return data as T;
+}
+
+export const myAttendance = () => rpc<MyAttendance>("hr_att_me", undefined, "Your attendance could not be loaded.");
+export const acceptNotice = (version: number) => rpc<MyAttendance>("hr_att_notice_accept", { p_version: version }, "Your answer could not be saved.");
+export const linkDevice = (hash: string, name: string, os: string, version: string) => rpc<{ linked: boolean; reason?: string }>("hr_att_device_link", { p_hash: hash, p_name: name, p_os: os, p_version: version }, "This computer could not be linked.");
+export const attDay = (profile: string | null, date: string) => rpc<DayDetail>("hr_att_day", { p_profile: profile, p_date: date }, "The day could not be loaded.");
+export const attMonth = (profile: string | null, month: string) => rpc<MonthDetail>("hr_att_month", { p_profile: profile, p_month: month }, "The month could not be loaded.");
+export const attBoard = (date: string | null) => rpc<Board>("hr_att_board", { p_date: date }, "The attendance could not be loaded.");
+export const attRequests = (status: string) => rpc<AttRequest[]>("hr_att_requests", { p_status: status }, "The requests could not be loaded.");
+export const askCorrection = (profile: string | null, date: string, changes: unknown[], reason: string) => rpc<AttRequest>("hr_att_correction", { p_profile: profile, p_date: date, p_changes: changes, p_reason: reason }, "The request could not be sent.");
+export const cancelRequest = (id: string) => rpc<AttRequest>("hr_att_request_cancel", { p_id: id }, "The request could not be cancelled.");
+export const decideRequest = (id: string, approve: boolean, note: string) => rpc<AttRequest>("hr_att_decide", { p_id: id, p_approve: approve, p_note: note }, "The decision could not be saved.");
+export const attConfig = () => rpc<AttConfig>("hr_att_config_get", undefined, "The settings could not be loaded.");
+export const saveConfig = (action: string, p: Record<string, unknown>) => rpc<AttConfig>("hr_att_config_save", { p_action: action, p }, "The settings could not be saved.");
+export const shotViews = (profile: string, date: string) => rpc<{ by: string; at: string; pictures: number }[]>("hr_att_shot_views", { p_profile: profile, p_date: date }, "The list could not be loaded.");
+export const releaseInfo = () => rpc<ReleaseInfo>("hr_att_release_info", undefined, "The desktop app could not be loaded.");
+export const openShots = async (ids: string[]) => new Map((await files<{ links: { id: string; url: string | null }[] }>({ action: "open", ids })).links.map((l) => [l.id, l.url]));
+export const downloadApp = async () => (await files<{ url: string }>({ action: "download" })).url;
+export async function uploadRelease(file: File, version: string, notes: string, signature: string): Promise<void> {
+  const slot = await files<{ id: string; path: string; token: string }>({ action: "upload_start", version, filename: file.name, notes, signature });
+  const { error } = await supabase.storage.from("desktop-app").uploadToSignedUrl(slot.path, slot.token, new Blob([file], { type: "application/octet-stream" }), { contentType: "application/octet-stream" });
+  if (error) throw new Error("The file could not be uploaded. Please try again.");
+  await files({ action: "upload_finish", id: slot.id, path: slot.path });
+}
+
+/** Where the device is, for a punch in or out only. Null when it gives nothing (the server then offers a request to the manager). */
+export function whereAmI(): Promise<{ lat: number; lng: number; accuracy: number } | null> {
+  if (typeof navigator === "undefined" || !navigator.geolocation) return Promise.resolve(null);
+  return new Promise((resolve) => navigator.geolocation.getCurrentPosition(
+    (p) => resolve({ lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy }), () => resolve(null), { enableHighAccuracy: true, timeout: 12_000, maximumAge: 0 }));
+}
+/** One press of a punch button. The same press sent again (a bad connection) carries the same id, so it is taken once. */
+export async function sendPunch(kind: PunchKind, options: { breakKey?: string; reason?: string; id: string }): Promise<PunchAnswer> {
+  const spot = kind === "in" || kind === "out" ? await whereAmI() : null;
+  const phone = window.matchMedia("(pointer: coarse) and (max-width: 900px)").matches;
+  return rpc<PunchAnswer>("hr_att_punch", { p_kind: kind, p_break: options.breakKey ?? null, p_lat: spot?.lat ?? null, p_lng: spot?.lng ?? null, p_accuracy: spot?.accuracy ?? null, p_reason: options.reason ?? null, p_client: options.id, p_phone: phone }, "The punch could not be recorded.");
+}
+
+export const STATUS_LABEL: Record<BoardStatus, string> = { in: "In", break: "On break", idle: "Idle", out: "Out", leave: "On leave", holiday: "Public holiday", late: "Late", missing: "Missing punch out", off: "Day off", not_in: "Not in yet", absent: "Did not punch in" };
+export const STATUS_TONE: Record<BoardStatus, string> = {
+  in: "bg-green-100 text-green-900", break: "bg-amber-100 text-amber-900", idle: "bg-slate-200 text-slate-800", out: "bg-background-200 text-foreground-700", leave: "bg-sky-100 text-sky-900", holiday: "bg-sky-100 text-sky-900",
+  late: "bg-red-100 text-red-900", missing: "bg-red-100 text-red-900", off: "bg-background-200 text-foreground-600", not_in: "bg-background-200 text-foreground-600", absent: "bg-red-100 text-red-900",
+};
+export const FLAG_TEXT: Record<string, string> = { late: "Late", missing_out: "Missing punch out", outside: "Outside the office", location_waiting: "Location waiting for approval", sent_late: "Sent late", corrected: "Corrected" };
+export const KIND_TEXT: Record<string, string> = { in: "Punch in", out: "Punch out", break_start: "Break start", break_end: "Break end" };
+/** 95 -> "1 h 35 min" */
+export const hm = (m: number | null | undefined): string => (m == null ? "–" : m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}`);
+/** Storage for one person, a month of 22 days of 7.5 working hours, at an interval: files, and bytes at the average picture size. */
+export function storagePerMonth(intervalSeconds: number, averageBytes: number, screens = 1): { files: number; bytes: number } {
+  const count = Math.round((22 * 7.5 * 3600) / intervalSeconds) * screens;
+  return { files: count, bytes: count * averageBytes };
+}
+export const mb = (bytes: number): string => (bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.max(bytes ? 0.1 : 0, bytes / 1e6).toFixed(bytes < 1e7 ? 1 : 0)} MB`);

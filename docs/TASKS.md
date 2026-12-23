@@ -37,7 +37,7 @@ Choices: OSHC before the CoE is a new record (the induction's OSHC comes after t
 | R5 Finish a deferral, suspension or cancellation | DONE (lab) |
 | R6 Put a policy on the website (storage rule) | DONE (lab) |
 | R7 Compliance › Rules screens, calendar dates | DONE (lab) |
-| R8 Release (probe, apply, push, live check) | TODO |
+| R8 Release (probe, apply, push, live check) | DONE (released 2026-12-23, all rules on Warn) |
 
 Phase order (ADR-012, 2026-10-26): 5 Azure, 6 RTO administration, 7 Postmark, 8 PRISMS, 9 multi-tenant RAG chatbot, 10 Stripe, 11 hardening.
 

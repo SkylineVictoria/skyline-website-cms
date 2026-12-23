@@ -4,6 +4,13 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-23 RELEASE: DIGITAL-ID, STUDENT-LETTERS, CAREER-BUILDER A, Certificates screens (owner "Push all to main what is in ur repo plz")
+- Fresh lab: replay + all 25 suites, failures only the known list (storage policy 358/358, authorization red 573/574, positive 1098/1098).
+- Hosted: rolled-back probes, then migrations 20261223130000 digital_id, 20261223140000 student_letters, 20261223150000 career_profile applied with history rows; all 61 new functions / checks / policies compared equal with the lab. 14 staff got numbers ST0001-ST0014.
+- Commit A f3511a32 (migrations, functions, tests, rules); digital-id-check 1 deployed (MCP, main files). Commit B = the screens (this push).
+- NOT DEPLOYED: certificate-sign (live 1) and axcelerate-import (live 20): too large for the MCP deploy; need the CLI with a Supabase access token. Until certificate-sign is deployed, making a requested letter and the completion letter PDF fail on live (Letters requests, approvals and the check page work).
+- rules-register: DIGITAL-ID
+
 ## 2026-12-23 CAREER-BUILDER A: career profile (migration 20261223150000 + frontend; NOT RELEASED, waits for the owner's OK)
 - Owner: CAREER-BUILDER (replaces the "Resume builder" line of STUDENT-SERVICES feature 8), step A "Career profile", design "Career builder" page (My details screen).
 - Student portal › Career builder: My details (contact, about me, skills, education, course projects, work, licences and tickets, volunteering, languages, referees), each part in a drawer. Skyline fills name, email, mobile, suburb, the SLIT courses (current one "In progress") and finished units only (competent, recognised, credit transfer); changes never touch the official record (public.career_profiles, private row per student).

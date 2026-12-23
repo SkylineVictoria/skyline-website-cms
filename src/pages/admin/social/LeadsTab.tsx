@@ -15,7 +15,7 @@ export interface Lead {
   phone?: string | null; email?: string | null; over18?: boolean; guardian?: string | null; removeOn?: string; consents?: { kind: string; how: string; wording: string; by: string | null; at: string }[]; history?: { what: string; words: string; by: string | null; at: string }[];
   messages?: { id: string; way: string; channel: string; subject: string; body: string; by: string | null; at: string; state: string }[];
 }
-interface Options { courses: { id: string; name: string }[]; staff: { id: string; name: string }[]; page: string; directAgency: string | null; testing: boolean }
+export interface Options { courses: { id: string; name: string }[]; staff: { id: string; name: string }[]; page: string; directAgency: string | null; testing: boolean }
 // rule-policy: technical social SOCIAL: fixed; no configurable value.
 const STAGES = [["new", "New"], ["called", "Called"], ["interested", "Interested"], ["enrolling", "Enrolling"], ["enrolled", "Enrolled"]] as const;
 const OTHER_PLACES = [["website", "Website", "ri-global-line"], ["phone", "Phone call", "ri-phone-line"], ["visit", "Visit", "ri-map-pin-user-line"], ["event", "Event", "ri-calendar-event-line"], ["other", "Other", "ri-more-line"]] as const;
@@ -24,7 +24,7 @@ const place = (id: string) => PLACES.find((p) => p.id === id) ?? PLACES[PLACES.l
 const HAPPENED = [["no_answer", "No answer"], ["left_message", "Left a message"], ["talked", "We talked"], ["interested", "Interested"], ["call_back", "Call back on a day"], ["wrong_number", "Wrong number"]] as const;
 const REASONS = ["Too expensive", "Dates do not fit", "Chose another school", "Not the right course", "No answer after many tries", "Other"];
 // rule-policy: technical social SOCIAL: fixed; no configurable value.
-const WHAT: Record<string, string> = { added: "Added by hand", enquired: "Sent the enquiry form", asked_again: "Asked again", thanked: "Thank you email", corrected: "Corrected", no_answer: "Called: no answer", left_message: "Called: left a message", talked: "Called: we talked", interested: "Interested", call_back: "Call back", wrong_number: "Wrong number", note: "Note", move: "Moved", enrol: "Enrolment form started", enrolled: "Enrolled", lost: "Not interested", stopped: "Asked us to stop", consent: "Said yes to contact", text_sent: "Text sent", email_sent: "Email sent" };
+const WHAT: Record<string, string> = { added: "Added by hand", enquired: "Sent the enquiry form", asked_again: "Asked again", thanked: "Thank you email", corrected: "Corrected", no_answer: "Called: no answer", left_message: "Called: left a message", talked: "Called: we talked", interested: "Interested", call_back: "Call back", wrong_number: "Wrong number", note: "Note", move: "Moved", enrol: "Enrolment form started", enrolled: "Enrolled", lost: "Not interested", stopped: "Asked us to stop", consent: "Said yes to contact", text_sent: "Text sent", email_sent: "Email sent", inbox: "Wrote to us on" };
 const when = (at: string) => new Intl.DateTimeFormat("en-AU", { timeZone: "Australia/Melbourne", dateStyle: "medium", timeStyle: "short" }).format(new Date(at));
 function Card({ lead, open }: { lead: Lead; open: () => void }) {
   const p = place(lead.platform);
@@ -65,8 +65,8 @@ export default function LeadsTab() {
   </div>;
 }
 
-function LeadForm({ lead, options, onClose, onSaved }: { lead?: Lead; options: Options; onClose: () => void; onSaved: (l: Lead) => void }) {
-  const [f, setF] = useState({ name: lead?.name ?? "", phone: lead?.phone ?? "", email: lead?.email ?? "", courseId: lead?.courseId ?? "", ownerId: lead?.ownerId ?? "", platform: lead?.platform ?? "phone", over18: lead?.over18 ?? true, guardian: lead?.guardian ?? "", consent: false, consentHow: "", note: "" });
+export function LeadForm({ lead, start, options, onClose, onSaved }: { lead?: Lead; start?: { name: string; phone: string; email: string; platform: string }; options: Options; onClose: () => void; onSaved: (l: Lead) => void }) {
+  const [f, setF] = useState({ name: lead?.name ?? start?.name ?? "", phone: lead?.phone ?? start?.phone ?? "", email: lead?.email ?? start?.email ?? "", courseId: lead?.courseId ?? "", ownerId: lead?.ownerId ?? "", platform: lead?.platform ?? start?.platform ?? "phone", over18: lead?.over18 ?? true, guardian: lead?.guardian ?? "", consent: false, consentHow: "", note: "" });
   const [busy, setBusy] = useState(false), [error, setError] = useState("");
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v })), t = "block text-sm font-semibold";
   const save = async () => { setBusy(true); setError(""); try { onSaved(await social<Lead>("social_lead_save", { p: { ...f, id: lead?.id ?? null } }, true)); } catch (e) { setError(messageOf(e)); } finally { setBusy(false); } };
@@ -94,12 +94,12 @@ function LeadForm({ lead, options, onClose, onSaved }: { lead?: Lead; options: O
 
 type Ask = "" | "happened" | "sms" | "email" | "lost" | "remove" | "stop" | "consent";
 function LeadDrawer({ id, options, onClose }: { id: string; options: Options; onClose: () => void }) {
-  const navigate = useNavigate(), [l, setL] = useState<Lead | null>(null), [error, setError] = useState(""), [busy, setBusy] = useState(false), [ask, setAsk] = useState<Ask>(""), [fixing, setFixing] = useState(false);
+  const navigate = useNavigate(), [l, setL] = useState<Lead | null>(null), [error, setError] = useState(""), [lost, setLost] = useState(""), [busy, setBusy] = useState(false), [ask, setAsk] = useState<Ask>(""), [fixing, setFixing] = useState(false);
   // rule-policy: technical social SOCIAL: fixed; no configurable value.
   const [note, setNote] = useState(""), [words, setWords] = useState(""), [subject, setSubject] = useState(""), [message, setMessage] = useState(""), [reason, setReason] = useState(""), [day, setDay] = useState(addDays(melbourneDay(), 1)), [callBack, setCallBack] = useState(false);
   // one key per written message: a double tap or a retry sends it once
   const key = useRef(crypto.randomUUID());
-  const load = useCallback(() => social<Lead>("social_lead_get", { p_id: id }).then((x) => { setL(x); setError(""); }).catch((e) => setError(messageOf(e))), [id]);
+  const load = useCallback(() => social<Lead>("social_lead_get", { p_id: id }).then((x) => { setL(x); setLost(""); }).catch((e) => setLost(messageOf(e))), [id]);
   useEffect(() => { void load(); }, [load]); useDataChanged(load);
   const run = async (f: () => Promise<Lead>, then?: () => void) => { if (busy) return; setBusy(true); setError(""); try { setL(await f()); setAsk(""); setWords(""); setCallBack(false); then?.(); } catch (e) { setError(messageOf(e)); } finally { setBusy(false); } };
   const step = (s: string, w = "", d: string | null = null, then?: () => void) => run(() => social<Lead>("social_lead_step", { p_id: id, p_step: s, p_words: w, p_day: d }, true), then);
@@ -110,7 +110,7 @@ function LeadDrawer({ id, options, onClose }: { id: string; options: Options; on
   // rule-policy: technical social SOCIAL: fixed; no configurable value.
   const enrol = () => { if (!l) return; if (l.studentId) { navigate(`/admin/students/${l.studentId}`); return; } const q = new URLSearchParams({ add: "1", lead: l.id }); if (options.directAgency) q.set("business", options.directAgency); navigate(`/admin/applications/new?${q}`); };
   return <><Drawer title={l?.name ?? "Lead"} width="narrow" testId="lead-drawer" onClose={() => { if (!busy) onClose(); }}><div className="space-y-4 py-4 text-base text-[#23282D]">
-    {!l ? error ? <Problem message={error} retry={() => void load()} /> : <Loading label="Opening the lead" /> : <>
+    {!l ? lost ? <Problem message={lost} retry={() => void load()} /> : <Loading label="Opening the lead" /> : <>
       {/* // rule-policy: technical social SOCIAL: fixed; no configurable value. */}
       <div className="flex flex-wrap gap-1" role="group" aria-label="Stage">{STAGES.map(([s, label]) => <button key={s} type="button" aria-pressed={l.stage === s} data-testid={`lead-stage-${s}`} disabled={busy || over || s === "enrolled"} title={s === "enrolled" ? "Fills by itself when the student is enrolled" : undefined} onClick={() => void step("move", s)}
         // rule-policy: technical social SOCIAL: fixed; no configurable value.
@@ -142,7 +142,7 @@ function LeadDrawer({ id, options, onClose }: { id: string; options: Options; on
       {ask === "lost" ? <div className={box}><p className="m-0 font-semibold">Why?</p><div className="mt-2 grid grid-cols-2 gap-2">{REASONS.map((r) => <Btn key={r} kind="quiet" aria-pressed={reason === r} className={reason === r ? "ring-2 ring-[#23282D]" : ""} data-testid={`why-${REASONS.indexOf(r)}`} onClick={() => setReason(r)}>{r}</Btn>)}</div>
         {/* // rule-policy: technical social SOCIAL: fixed; no configurable value. */}
         {reason === "Other" ? <input className={input} aria-label="The reason" maxLength={200} value={words} onChange={(e) => setWords(e.target.value)} data-testid="why-words" /> : null}<Btn className="mt-2" disabled={busy || !reason || (reason === "Other" && !words.trim())} data-testid="lost-go" onClick={() => void step("lost", reason === "Other" ? words : reason)}>Save</Btn></div> : null}
-      {error ? <Note bad>{error}</Note> : null}
+      {error || lost ? <Note bad>{error || lost}</Note> : null}
       <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1" data-testid="lead-details">{([["Course", l.course ?? "Not sure yet"], ["Phone", l.phone], ["Email", l.email], ["Parent or guardian", l.over18 ? null : l.guardian], ["Came from", place(l.platform).label], ["Campaign", l.campaign], ["Follows up", l.owner ?? "Nobody yet"], ["First asked", when(l.createdAt)], ["Contact", l.stopped ? "Stopped" : l.canContact ? `Said yes, ${when(l.consents?.find((c) => c.kind === "given")?.at ?? l.createdAt)}` : "No yes yet"]] as const).filter(([, v]) => v).map(([k, v]) => <div key={k} className="contents"><dt className="text-[#55595E]">{k}</dt><dd className="m-0 min-w-0 break-words font-semibold">{v}</dd></div>)}</dl>
       {/* // rule-policy: technical social SOCIAL: fixed; no configurable value. */}
       <div className="flex gap-2"><input className={`${input} mt-0 min-w-0 flex-1`} aria-label="Write a note" placeholder="Write a note" maxLength={2000} value={note} onChange={(e) => setNote(e.target.value)} data-testid="lead-note" /><Btn kind="quiet" disabled={busy || !note.trim()} data-testid="lead-note-add" onClick={() => void step("note", note, null, () => setNote(""))}>Add</Btn></div>

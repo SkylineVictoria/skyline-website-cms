@@ -3,6 +3,7 @@ import { useSearchParams } from "react-router-dom";
 import AccountsTab from "./AccountsTab";
 import PlannerTab from "./PlannerTab";
 import LeadsTab from "./LeadsTab";
+import InboxTab from "./InboxTab";
 import CreateTab from "./CreateTab";
 import { useSocialState, type SocialRole } from "./api";
 import { Empty, Loading } from "./kit";
@@ -12,6 +13,7 @@ import { Empty, Loading } from "./kit";
 const TABS: { id: string; label: string; icon: string; hidden?: SocialRole; show: (role: SocialRole) => ReactNode }[] = [
   { id: "create", label: "Create", icon: "ri-add-circle-line", show: (role) => <CreateTab role={role} /> },
   { id: "planner", label: "Planner", icon: "ri-calendar-line", show: (role) => <PlannerTab role={role} /> },
+  { id: "inbox", label: "Inbox", icon: "ri-chat-3-line", hidden: "writer", show: () => <InboxTab /> },
   { id: "leads", label: "Leads", icon: "ri-user-heart-line", hidden: "writer", show: () => <LeadsTab /> },
   { id: "accounts", label: "Accounts", icon: "ri-link", show: (role) => <AccountsTab role={role} /> },
 ];

@@ -98,6 +98,12 @@ select pg_temp.mc_patch('public.qualification_start_due(uuid)',
   'if skyline_private.mc_check_enrolment(r.id) ->> ''message'' is not null then continue; end if; /* MC-1: a later course waits */',
   'if skyline_private.mc_check_enrolment(r.id) ->> ''message'' is not null or skyline_private.mc_is_later(r.id) then continue; end if; /* MC-1: a later course waits; MC-4: an Admin starts it */');
 
+-- The induction starts the application's first course only: a later course of the same application stays Tentative for Start next course
+select pg_temp.mc_patch('skyline_private.induction_finish(uuid,uuid,text,text)',
+  -- rule-policy: technical multi-course 2026-12-23 owner (MC-4): induction and start of a later course (Admin start, plans required, tasks); no configurable value.
+  'if skyline_private.mc_check_enrolment(r.id) ->> ''message'' is not null then continue; end if; /* MC-1: later courses wait */',
+  'if skyline_private.mc_check_enrolment(r.id) ->> ''message'' is not null or skyline_private.mc_is_later(r.id) then continue; end if; /* MC-1: later courses wait; MC-4: an Admin starts them */');
+
 -- 4. Start next course (Admin / RTO Manager)
 create function public.qualification_start_next(p_enrolment uuid, p_reason text, p_note text default null, p_effective_on date default null, p_fee_reason text default null)
 returns jsonb language plpgsql security definer set search_path to '' as $$

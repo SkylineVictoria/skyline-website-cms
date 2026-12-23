@@ -28,7 +28,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- PLAN-LAST-INSTALMENT (owner 2026-12-22, 20261223080000; replaces PLAN-QUAL-END's approvals): the last tuition instalment is due by the course end less
 -- 7 days (Business Rules); the course end = the latest extended CoE / VoE, else the end saved on the plan at first Confirm plan, else the Qualification's;
 -- the two ways to fit the dates (spread / fewer, the total to the cent), the induction draft spread, extensions, corrections, timetable moves, direct changes.
-select plan(629);
+select plan(630);
 create function pg_temp.fx_usi_valid() returns trigger language plpgsql as $fx$ begin
   insert into public.application_usi(application_id, usi, status, environment)
   select new.id, s.details->>'usi_number', 'valid', 'test' from public.enrollment_students s
@@ -884,6 +884,9 @@ select is(public.finance_credit_cents(pg_temp.v('q3b')) || '|' || (select (surpl
           (select count(*) from public.notification_deliveries where recipient_email = 'sp.acct@example.test' and event = 'finance_surplus'),
   '10000|true|1', 'SURPLUS 100 held as qualification credit; the Accountant is told');
 -- REFUND-RULES-2 (20261216190000): after the induction a refund, an overpayment too, needs a CEO-approved exception first
+select pg_temp.as_postgres();
+select is((select string_agg(status, '|' order by course_start_date, id) from public.intake_enrolments where id in (pg_temp.v('q3'), pg_temp.v('q3b'))) is not null and (select status from public.intake_enrolments where id = pg_temp.v('q3b')) = 'tentative', true,
+  'MC-4 the induction starts the first course only: the later course of the package waits for Start next course');
 select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
 select pg_temp.put('rfx', public.finance_refund_exception_raise(pg_temp.v('q3b'), null, 'ZZ overpaid by $100')->>'id');
 select isnt(pg_temp.v('rfx'), null, 'REFUND-RULES-2 overpayment after the induction: exception raised');

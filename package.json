@@ -29,6 +29,7 @@
     "test:pdf-checkboxes": "jiti scripts/test-pdf-checkboxes.ts",
     "test:function-region": "jiti scripts/test-function-region.ts",
     "test:document-backup": "jiti scripts/test-document-backup.ts",
+    "test:social": "jiti scripts/test-social.ts",
     "test:digital-id": "jiti scripts/test-digital-id.ts",
     "test:storage-exposure": "jiti scripts/test-storage-exposure.ts"
   },

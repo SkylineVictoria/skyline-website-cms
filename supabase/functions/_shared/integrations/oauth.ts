@@ -1,4 +1,5 @@
-export const oauthProviders = ['docusign', 'microsoft365', 'xero', 'calendly', 'stripe'];
+import { isSocial, socialApps, socialAuthorizeUrl, socialExchange, socialRefresh, socialRevoke } from './social-oauth.ts';
+export const oauthProviders = ['docusign', 'microsoft365', 'xero', 'calendly', 'stripe', ...Object.keys(socialApps)];
 const defaultCallback = 'https://skyline-website-cms.vercel.app/admin/integrations/credentials';
 export type OAuthApp = { clientId: string; clientSecret: string; environment?: 'demo' | 'production' };
 export type OAuthEnv = (name: string) => string | undefined;
@@ -36,13 +37,13 @@ export function oauthConfig(provider:string, env: OAuthEnv):Config {
   microsoft365:{authorize:'https://login.microsoftonline.com/organizations/oauth2/v2.0/authorize',token:'https://login.microsoftonline.com/organizations/oauth2/v2.0/token',scope:'openid offline_access https://graph.microsoft.com/User.Read',basic:false},
   docusign:{authorize:`https://${ds}/oauth/auth`,token:`https://${ds}/oauth/token`,scope:'signature extended',basic:true}
  };
- const p=providers[provider];if(!p)throw Error('oauth_not_supported');
+ const p=isSocial(provider)?{basic:false,...socialApps[provider]}:providers[provider];if(!p)throw Error('oauth_not_supported');
  const prefix=`EF_${provider.toUpperCase()}`;
  const clientId=env(`${prefix}_CLIENT_ID`) ?? '';
  const clientSecret=env(`${prefix}_CLIENT_SECRET`) ?? '';
  const redirect=oauthCallback(env);
  if(!clientId||!clientSecret)throw Error('oauth_configuration_missing');
- return {...p,provider,clientId,clientSecret,redirect};
+ return {authorize:p.authorize,token:p.token,scope:p.scope,basic:p.basic,provider,clientId,clientSecret,redirect};
 }
 export async function stateHash(state:string){return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(state)))).map(x=>x.toString(16).padStart(2,'0')).join('');}
 export async function pkceChallenge(verifier:string) {
@@ -50,6 +51,7 @@ export async function pkceChallenge(verifier:string) {
  return btoa(String.fromCharCode(...digest)).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'');
 }
 export function authorizeUrl(c:Config,state:string,challenge?:string){
+ if(isSocial(c.provider))return socialAuthorizeUrl(c,state,challenge);
  const u=new URL(c.authorize);
  u.search=new URLSearchParams({response_type:'code',client_id:c.clientId,redirect_uri:c.redirect,scope:c.scope,state}).toString();
  if(c.provider==='calendly'){
@@ -59,6 +61,7 @@ export function authorizeUrl(c:Config,state:string,challenge?:string){
  return u.toString();
 }
 export async function exchange(c:Config,code:string,verifier?:string,request:typeof fetch=fetch){
+ if(isSocial(c.provider))return socialExchange(c,code,verifier,request);
  const body=new URLSearchParams({grant_type:'authorization_code',code,redirect_uri:c.redirect});
  const headers:Record<string,string>={'Content-Type':'application/x-www-form-urlencoded'};
  if(c.basic)headers.Authorization=`Basic ${btoa(c.clientId+':'+c.clientSecret)}`;else{body.set('client_id',c.clientId);body.set('client_secret',c.clientSecret);}
@@ -77,6 +80,7 @@ export async function exchange(c:Config,code:string,verifier?:string,request:typ
 export type OAuthToken = { access_token:string; refresh_token:string|null; expires_at:number; stripe_account?:string };
 export async function refreshToken(c:Config, previous:OAuthToken, request:typeof fetch=fetch):Promise<OAuthToken> {
  if(!previous.refresh_token)throw Error('oauth_reconnect_required');
+ if(isSocial(c.provider))return socialRefresh(c,previous,request);
  const body=new URLSearchParams({grant_type:'refresh_token',refresh_token:previous.refresh_token});
  const headers:Record<string,string>={'Content-Type':'application/x-www-form-urlencoded'};
  if(c.basic)headers.Authorization=`Basic ${btoa(c.clientId+':'+c.clientSecret)}`;else{body.set('client_id',c.clientId);body.set('client_secret',c.clientSecret);}
@@ -90,6 +94,7 @@ export async function refreshToken(c:Config, previous:OAuthToken, request:typeof
 /** Best-effort revocation at the provider on Disconnect. Microsoft 365 and DocuSign offer no token revocation API. */
 export async function revokeAtProvider(c:Config, t:OAuthToken, request:typeof fetch=fetch):Promise<'revoked'|'revoke_failed'|'revoke_not_supported'> {
  try{
+  if(isSocial(c.provider))return await socialRevoke(c,t,request);
   let response:Response;
   if(c.provider==='xero'&&t.refresh_token){
    response=await request('https://identity.xero.com/connect/revocation',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded',Authorization:`Basic ${btoa(c.clientId+':'+c.clientSecret)}`},body:new URLSearchParams({token:t.refresh_token}),signal:AbortSignal.timeout(15000),redirect:'error'});

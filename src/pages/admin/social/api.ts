@@ -14,7 +14,7 @@ export async function social<T>(fn: string, params: Record<string, unknown> = {}
   const { data, error } = await supabase.rpc(fn, params);
   if (error) {
     // rule-policy: technical social 2026-12-23 owner (SOCIAL): words for a lost connection; the database's own words otherwise; no configurable value.
-    const offline = !error.code && /fetch|network|load failed/i.test(error.message);
+    const offline = !navigator.onLine || (!error.code && /fetch|network|load failed/i.test(error.message));
     throw new Error(offline ? "No internet connection. Your words are kept. Try again when you are back online." : error.message || "That did not work. Please try again.");
   }
   if (write) announceDataChanged();

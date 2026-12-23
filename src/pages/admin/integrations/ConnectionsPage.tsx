@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import LoadingState from '@/components/ui/LoadingState';
-import { Link, useLocation, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { integrationRequest, isEnvironmentManaged, type Snapshot } from './api';
 import { Button } from '@/pages/admin/components/ui';
 import { useToast } from '@/pages/admin/components/toastContext';
@@ -112,6 +112,7 @@ function Workspace({ initialActivity, openSettings, openCredentials }: {
   const state = useIntegrations();
   const { load } = state;
   const [params] = useSearchParams();
+  const navigate = useNavigate();
   const [provider, setProvider] = useState(params.get('provider') ?? '');
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<'All' | 'Connected' | 'Needs attention'>('All');
@@ -169,7 +170,8 @@ function Workspace({ initialActivity, openSettings, openCredentials }: {
     else applications.set(item.connector_id, { id: item.connector_id, name: item.connector_id, description: '', connections: [item] });
   }
   const selectedApp = applications.get(providerId);
-  const listed = Array.from(applications.values()).sort((a, b) => Number(b.id === M365) - Number(a.id === M365));
+  // rule-policy: technical social 2026-12-23 owner (SOCIAL): Social accounts are kept in Social › Accounts, not in this list; no configurable value.
+  const listed = Array.from(applications.values()).filter(item => !item.id.startsWith('social_')).sort((a, b) => Number(b.id === M365) - Number(a.id === M365));
 
   useEffect(() => {
     if (!connectionId || !isOAuth || !isAdmin || definition?.id === M365) return;
@@ -196,19 +198,22 @@ function Workspace({ initialActivity, openSettings, openCredentials }: {
       setError('Authorization was declined. Select the application to try again.');
       return;
     }
-    let pending: { connectionId?: string; state?: string } | null;
+    let pending: { connectionId?: string; state?: string; verifier?: string; returnTo?: string } | null;
     try { pending = JSON.parse(saved ?? 'null'); } catch { pending = null; }
     if (!pending?.connectionId || pending.state !== returnedState) {
       setError('This sign-in session expired. Select the application and try again.');
       return;
     }
     const connectionId = pending.connectionId;
+    // rule-policy: technical social 2026-12-23 owner (SOCIAL): a Social account goes back to Social after its sign-in; no configurable value.
+    const { verifier, returnTo } = pending;
     setSelected(connectionId);
     setShowDetails(true);
     setBusy(true);
     void (async () => {
       try {
-        await integrationRequest('oauth_complete', { connectionId, state: returnedState, code });
+        await integrationRequest('oauth_complete', { connectionId, state: returnedState, code, verifier });
+        if (returnTo === '/admin/social?tab=accounts&found=1') { navigate(returnTo, { replace: true }); return; }
         await integrationRequest('test', { connectionId });
         setSetup(await integrationRequest<OAuthSetup>('oauth_setup', { connectionId }));
         const latest = await integrationRequest<Snapshot>('snapshot');
@@ -221,7 +226,7 @@ function Workspace({ initialActivity, openSettings, openCredentials }: {
         setBusy(false);
       }
     })();
-  }, [params, load]);
+  }, [params, load, navigate]);
 
   function selectConnection(id: string) {
     setDirty(false);

@@ -5,7 +5,9 @@ create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
 select no_plan();
 -- rows left by a browser run on the lab are set aside inside this transaction
-set local session_replication_role = replica; delete from public.social_audit; delete from public.social_members; delete from public.social_brand; delete from public.social_settings; set local session_replication_role = origin;
+set local session_replication_role = replica; set local storage.allow_delete_query = 'true';
+do $c$ declare t text; begin for t in select tablename from pg_tables where schemaname = 'public' and tablename like 'social\_%' loop execute format('delete from public.%I', t); end loop; delete from storage.objects where bucket_id = 'social-media'; end $c$;
+set local session_replication_role = origin;
 insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) select ('5c000000-0000-0000-0000-00000000000' || n)::uuid, 'zz.social' || n || '@example.test', now(), '{}', 'authenticated', 'authenticated' from generate_series(1, 5) n;
 insert into public.cms_users(id, name, email, role, status, auth_user_id, must_change_password, rto_manager) values
  ('zz-social-1', 'Zz Admin', 'zz.social1@example.test', 'Admin', 'Active', '5c000000-0000-0000-0000-000000000001', false, false),
@@ -62,9 +64,159 @@ reset role;
 -- 3. History and closed tables
 select is((select count(*)::int from public.social_audit where action = 'switched_on'), 1, 'HISTORY: switched on once, by one press');
 select throws_ok($$update public.social_audit set action = 'x'$$, '42501', null, 'HISTORY: cannot be changed');
+-- PART 2. Accounts, posts, approval, results
+select pg_temp.be(1);
+select lives_ok($$select public.social_team_save('zz-social-3', 'writer')$$, 'P2: the Writer is back');
+select set_config('zz.conn', public.social_connection_start('meta')::text, true);
+select is(public.social_connection_start('meta')::text, current_setting('zz.conn'), 'ACCOUNTS: one connection, however often Connect is pressed');
+select pg_temp.be(2);
+select throws_ok($$select public.social_connection_start('meta')$$, '42501', 'Only an Admin can do this.', 'ACCOUNTS: an Approver cannot connect an account');
+select throws_ok($$select public.social_work_claim(1)$$, '42501', null, 'WORK: the queue is closed to every signed-in person');
+reset role;
+update public.comms_testing_mode set enabled = false;
+select public.social_accounts_found(current_setting('zz.conn')::uuid, '[{"platform":"facebook","id":"101","name":"Zz Page"},{"platform":"facebook","id":"102","name":"Zz Other"},{"platform":"instagram","id":"201","name":"zz_insta"}]');
+insert into storage.objects(bucket_id, name) values ('social-media', 'main/media/5c000000-0000-0000-0000-0000000000a1.jpg'), ('social-media', 'main/permissions/5c000000-0000-0000-0000-0000000000b1.pdf');
+create or replace function pg_temp.post(p jsonb) returns uuid language sql as $$ select (public.social_post_save('{"title":"Zz","body":"Check your oil","people":"none","platforms":["facebook"]}'::jsonb || p)->>'id')::uuid $$;
+create or replace function pg_temp.why(p jsonb) returns text language sql as $$ select coalesce(string_agg(q, ' '), '') from jsonb_array_elements_text(public.social_post_save('{"title":"Zz","body":"Check your oil","people":"none","platforms":["facebook"]}'::jsonb || p)->'problems') q $$;
+create or replace function pg_temp.day(n int) returns date language sql as $$ select (now() at time zone 'Australia/Melbourne')::date + n $$;
+select pg_temp.be(3);
+select is((select count(*)::int from jsonb_array_elements(public.social_accounts_list()) a where a->>'platform' = 'facebook' and (a->>'inUse')::boolean), 1, 'ACCOUNTS: one Facebook page is in use');
+
+-- words that stop a post
+select is(pg_temp.why('{}'), '', 'CHECK: a plain post is ready');
+select is(pg_temp.why('{"body":"Starts [date]"}'), 'Fill in every [gap] first.', 'CHECK: a [gap] stops it');
+select is(pg_temp.why('{"bigWords":"[number] places"}'), 'Fill in every [gap] first.', 'CHECK: a [gap] on the picture stops it');
+select is((select string_agg(w, ' / ') from unnest(array['Study with us, guaranteed PR', 'We guarantee you a job', 'Job guaranteed!', 'The easy way to a visa', 'You will get a job', 'Pathway to permanent residency', '100% pass']) w where pg_temp.why(jsonb_build_object('body', w)) !~ 'promise'), null, 'CHECK: promises of PR, a visa, a job or a result stop it');
+select is((select string_agg(w, ' / ') from unnest(array['Learn to service brakes', 'Our trainers know the job', 'Ask Home Affairs about visas', 'Prepare for work in a workshop']) w where pg_temp.why(jsonb_build_object('body', w)) <> ''), null, 'CHECK: honest words pass');
+select is(pg_temp.why('{"body":"Cheap oil"}'), 'Take out "cheap": the brand kit says we never use it.', 'CHECK: the brand kit''s own words');
+select ok(pg_temp.why('{"platforms":["instagram"]}') ~ 'needs a picture', 'CHECK: Instagram needs a picture');
+select ok(pg_temp.why('{"platforms":["linkedin"]}') ~ 'LinkedIn is not connected', 'CHECK: only connected places');
+select ok(pg_temp.why('{"people":null}') ~ 'shows or names a student', 'PERMISSION: the question must be answered');
+select throws_ok($$select pg_temp.post('{"linkUrl":"javascript:alert(1)"}')$$, '22023', null, 'CHECK: only https links');
+
+-- course posts
+reset role;
+insert into public.cms_courses(id, slug, code, name, status, mode, is_active, tga_field_of_education_code, tga_anzsco_code, tga_qualification_level) values ('zz-social-c', 'zz-social-c', 'ZZS101', 'Zz Course', 'Draft', 'On campus', true, '0305', '321211', 'Certificate III');
+insert into public.cms_settings(name, rto, cricos) select 'Zz Institute', '45989', '04114B' where not exists (select 1 from public.cms_settings where tenant_id is null);
+update public.cms_settings set name = coalesce(nullif(btrim(name), ''), 'Zz Institute'), rto = '45989', cricos = '04114B' where tenant_id is null;
+select pg_temp.be(3);
+select ok(pg_temp.why('{"courseId":"zz-social-c"}') ~ 'not published' and pg_temp.why('{"courseId":"zz-social-c"}') ~ 'CRICOS code. One is missing', 'COURSE: a draft course without a CRICOS code is stopped');
+reset role; set local session_replication_role = replica; update public.cms_courses set status = 'Published', is_active = true, archived_at = null, tga_on_scope = true, cricos = '112739C' where id = 'zz-social-c'; set local session_replication_role = origin; select pg_temp.be(3);
+select is(pg_temp.why('{"courseId":"zz-social-c"}'), 'This course has no coming intake.', 'COURSE: it needs a real coming intake');
+reset role; set local session_replication_role = replica; insert into public.course_intakes(course_id, start_date, is_active) values ('zz-social-c', pg_temp.day(20), true); set local session_replication_role = origin; select pg_temp.be(3);
+select is(pg_temp.why('{"courseId":"zz-social-c"}'), '', 'COURSE: published, in scope, with an intake is ready');
+select set_config('zz.co', pg_temp.post('{"courseId":"zz-social-c"}')::text, true);
+select ok(public.social_post_get(current_setting('zz.co')::uuid)->'texts'->>'facebook' ~ 'RTO 45989 \| CRICOS Provider 04114B \| ZZS101 Zz Course \(CRICOS 112739C\)', 'COURSE: our name, RTO, CRICOS and the course code are added');
+reset role; set local session_replication_role = replica; update public.cms_courses set tga_on_scope = false where id = 'zz-social-c'; set local session_replication_role = origin; select pg_temp.be(3);
+select is(pg_temp.why('{"courseId":"zz-social-c"}'), 'This course is not on our scope.', 'COURSE: not on scope is stopped');
+
+-- written permission
+select throws_ok($$select public.social_permission_save('Zz Student', current_date - 5, 'main/permissions/5c000000-0000-0000-0000-0000000000b1.pdf', true)$$, '22023', null, 'PERMISSION: under 18 needs a parent or guardian');
+select throws_ok($$select public.social_permission_save('Zz Student', current_date - 5, 'main/permissions/none.pdf', false)$$, '22023', 'Add the signed form.', 'PERMISSION: needs the signed form');
+select set_config('zz.perm', public.social_permission_save('Zz Student', current_date - 5, 'main/permissions/5c000000-0000-0000-0000-0000000000b1.pdf', true, 'Zz Parent')::text, true);
+select ok(pg_temp.why('{"people":"yes"}') ~ 'written permission', 'PERMISSION: a post with a student needs one');
+select is(pg_temp.why(jsonb_build_object('people', 'yes', 'permissionIds', jsonb_build_array(current_setting('zz.perm')))), '', 'PERMISSION: with it, ready');
+
+-- approval, double taps, Melbourne time
+select set_config('zz.a', pg_temp.post(jsonb_build_object('people', 'yes', 'permissionIds', jsonb_build_array(current_setting('zz.perm'))))::text, true);
+select throws_ok($$select public.social_post_schedule(current_setting('zz.a')::uuid, 1)$$, '42501', null, 'APPROVAL: a Writer cannot post');
+select is(public.social_post_send(current_setting('zz.a')::uuid, 1, pg_temp.day(3), '10:00')->>'status', 'waiting', 'APPROVAL: a Writer sends for approval');
+select is(public.social_post_send(current_setting('zz.a')::uuid, 1, pg_temp.day(3), '10:00')->>'time', '10:00', 'APPROVAL: a second tap changes nothing, and the time is Melbourne time');
+select throws_ok($$select public.social_post_step(current_setting('zz.a')::uuid, 'back', 'no')$$, '42501', null, 'APPROVAL: a Writer cannot send back');
+select throws_ok($$select public.social_post_send(current_setting('zz.a')::uuid, 1, pg_temp.day(-1), '10:00')$$, '22023', null, 'TIME: the past is refused');
+select throws_ok($$select skyline_private.social_when('2027-10-03', '02:30')$$, '42501', null, 'TIME: the inner functions are closed');
+reset role;
+select throws_ok($$select skyline_private.social_when('2027-10-03', '02:30')$$, '22023', null, 'TIME: an hour the clocks skip is refused');
+select is(skyline_private.social_when('2027-10-02', '09:00'), '2027-10-01 23:00+00'::timestamptz, 'TIME: the day before the clocks change');
+select is(skyline_private.social_when('2027-10-03', '09:00'), '2027-10-02 22:00+00'::timestamptz, 'TIME: the day they change, still 9 am in Melbourne');
+select pg_temp.be(2);
+select throws_ok($$select public.social_post_step(current_setting('zz.a')::uuid, 'back', ' ')$$, '22023', null, 'APPROVAL: sending back needs a note');
+select is(public.social_post_schedule(current_setting('zz.a')::uuid, 1, pg_temp.day(3), '10:00')->>'status', 'scheduled', 'APPROVAL: an Approver schedules');
+select is(public.social_post_step(current_setting('zz.a')::uuid, 'move', null, pg_temp.day(4), '11:30')->>'status', 'scheduled', 'PLANNER: a new time keeps the approval');
+select pg_temp.be(3);
+select is((public.social_post_save(jsonb_build_object('id', current_setting('zz.a'), 'version', 1, 'title', 'Zz', 'body', 'New words', 'people', 'yes', 'permissionIds', jsonb_build_array(current_setting('zz.perm')), 'platforms', '["facebook"]'::jsonb)))->>'status', 'draft', 'APPROVAL: an edited post needs approval again');
+select throws_ok($$select public.social_post_save(jsonb_build_object('id', current_setting('zz.a'), 'version', 1, 'body', 'Old window'))$$, '40001', null, 'EDIT: an old window cannot overwrite newer words');
+select pg_temp.be(2);
+select lives_ok($$select public.social_post_schedule(current_setting('zz.a')::uuid, 2, pg_temp.day(3), '10:00')$$, 'APPROVAL: approved again');
+select is(public.social_permission_take_back(current_setting('zz.perm')::uuid)->>'stopped', '1', 'PERMISSION: taken back stops the waiting post');
+select is(public.social_post_get(current_setting('zz.a')::uuid)->>'status', 'draft', 'PERMISSION: it does not go out');
+select throws_ok($$select public.social_post_schedule(current_setting('zz.a')::uuid, 2, pg_temp.day(3), '10:00')$$, '22023', null, 'PERMISSION: and cannot be scheduled again');
+
+-- going out: two places, one fails, only that one is tried again; a lost answer is never sent twice
+select set_config('zz.m', public.social_media_add('main/media/5c000000-0000-0000-0000-0000000000a1.jpg', 'image', 'image/jpeg', 1080, 1350)::text, true);
+select set_config('zz.b', pg_temp.post(jsonb_build_object('mediaId', current_setting('zz.m'), 'alt', 'A car', 'platforms', '["facebook","instagram"]'::jsonb, 'linkUrl', 'https://example.test/x'))::text, true);
+select is(public.social_post_schedule(current_setting('zz.b')::uuid, 1)->>'status', 'scheduled', 'POST NOW: goes to the queue');
+select is(public.social_post_schedule(current_setting('zz.b')::uuid, 1)->>'version', '1', 'POST NOW: a second tap changes nothing');
+reset role;
+select set_config('zz.w', public.social_work_claim(5)::text, true);
+select is(jsonb_array_length(current_setting('zz.w')::jsonb), 2, 'WORK: both places are taken once');
+select is(jsonb_array_length(public.social_work_claim(5)), 0, 'WORK: a second worker gets nothing');
+create or replace function pg_temp.w(p text, k text) returns text language sql as $$ select q->>k from jsonb_array_elements(current_setting('zz.w')::jsonb) q where q->>'platform' = p $$;
+select ok(pg_temp.w('facebook', 'text') ~ '/go/[0-9a-f]{10}', 'LINK: each place has its own tracked link');
+select ok(public.social_work_go(pg_temp.w('facebook', 'target')::uuid, pg_temp.w('facebook', 'lease')::uuid), 'WORK: the last look says go');
+select ok(not public.social_work_go(pg_temp.w('facebook', 'target')::uuid, pg_temp.w('facebook', 'lease')::uuid), 'WORK: go is said once only');
+select public.social_work_done(pg_temp.w('facebook', 'target')::uuid, pg_temp.w('facebook', 'lease')::uuid, 'posted', null, '101_9', 'https://facebook.test/9');
+select public.social_work_done(pg_temp.w('instagram', 'target')::uuid, pg_temp.w('instagram', 'lease')::uuid, 'failed', 'Picture refused');
+select is((select status from public.social_posts where id = current_setting('zz.b')::uuid), 'failed', 'RESULT: one place failed');
+select pg_temp.be(2);
+select throws_ok($$select public.social_post_step(current_setting('zz.b')::uuid, 'retry', null, null, null, 'facebook')$$, '22023', null, 'RETRY: never where it already went out');
+select is(public.social_post_step(current_setting('zz.b')::uuid, 'retry', null, null, null, 'instagram')->>'status', 'posting', 'RETRY: only the place that failed');
+reset role;
+select set_config('zz.w', public.social_work_claim(5)::text, true);
+select is((select string_agg(q->>'platform', ',') from jsonb_array_elements(current_setting('zz.w')::jsonb) q), 'instagram', 'RETRY: only Instagram goes again');
+select public.social_work_go(pg_temp.w('instagram', 'target')::uuid, pg_temp.w('instagram', 'lease')::uuid);
+update public.social_post_targets set lease_until = now() - interval '1 second' where id = pg_temp.w('instagram', 'target')::uuid;
+select public.social_tick();
+select is((select state from public.social_post_targets where id = pg_temp.w('instagram', 'target')::uuid), 'unknown', 'RESULT: a lost answer says so');
+select is(jsonb_array_length(public.social_work_claim(5)), 0, 'RESULT: and is never sent again by itself');
+set local role anon;
+select is(public.social_link_open((select substring(pg_temp.w('instagram', 'text') from '/go/([0-9a-f]{10})'))), 'https://example.test/x', 'LINK: opens for anyone and is counted');
+select is(public.social_link_open('nothing'), null, 'LINK: an unknown code opens nothing');
+reset role;
+select is((select count(*)::int from public.social_link_clicks), 1, 'LINK: one click counted');
+
+-- too late, testing mode, switched off
+select pg_temp.be(3); select set_config('zz.c', pg_temp.post('{}')::text, true); select public.social_post_send(current_setting('zz.c')::uuid, 1, pg_temp.day(1), '10:00');
+select pg_temp.be(2); select set_config('zz.d', pg_temp.post('{}')::text, true); select public.social_post_schedule(current_setting('zz.d')::uuid, 1); select set_config('zz.e', pg_temp.post('{}')::text, true); select public.social_post_schedule(current_setting('zz.e')::uuid, 1);
+reset role; update public.social_posts set go_at = now() - interval '1 minute' where id = current_setting('zz.c')::uuid;
+select public.social_tick();
+select is((select status || ': ' || note from public.social_posts where id = current_setting('zz.c')::uuid), 'draft: Not approved in time, so it did not go out.', 'APPROVAL: not approved in time does not go out');
+select set_config('zz.w', public.social_work_claim(1)::text, true);
+update public.comms_testing_mode set enabled = true;
+select is(public.social_work_claim(5), '[]'::jsonb, 'TESTING MODE: nothing is taken');
+select ok(not public.social_work_go(pg_temp.w('facebook', 'target')::uuid, pg_temp.w('facebook', 'lease')::uuid), 'TESTING MODE: what was already taken stops too');
+select public.social_tick();
+select is((select count(*)::int from public.social_post_targets where post_id in (current_setting('zz.d')::uuid, current_setting('zz.e')::uuid) and error = 'Testing mode is on. Nothing was sent.'), 2, 'TESTING MODE: the post says nothing was sent');
+update public.comms_testing_mode set enabled = false;
+select pg_temp.be(2); select set_config('zz.f', pg_temp.post('{}')::text, true); select public.social_post_schedule(current_setting('zz.f')::uuid, 1);
+reset role; update public.social_settings set enabled = false;
+select is(public.social_work_claim(5), '[]'::jsonb, 'SWITCH: off = nothing goes out');
+select is(public.social_tick(), 'off', 'SWITCH: off = the timer does nothing');
+update public.social_settings set enabled = true; update public.social_posts set go_at = now() - interval '7 hours' where id = current_setting('zz.f')::uuid; select public.social_tick();
+select is((select state from public.social_post_targets where post_id = current_setting('zz.f')::uuid), 'failed', 'SWITCH: turned on again later, an old post does not suddenly go out');
+select pg_temp.be(4);
+select throws_ok($$insert into storage.objects(bucket_id, name) values ('social-media', 'main/media/5c000000-0000-0000-0000-0000000000a2.jpg')$$, '42501', null, 'FILES: only the team adds files');
+select is((select count(*)::int from storage.objects where bucket_id = 'social-media'), 0, 'FILES: only the team sees them');
+select pg_temp.be(3);
+select is((select count(*)::int from storage.objects where bucket_id = 'social-media'), 2, 'FILES: the team reads its own');
+select throws_ok($$insert into storage.objects(bucket_id, name) values ('social-media', 'other/media/5c000000-0000-0000-0000-0000000000a2.jpg')$$, '42501', null, 'FILES: not in another organisation''s folder');
+reset role;
+
+-- SHORT: a finished tall video of 3 to 90 seconds
+insert into storage.objects(bucket_id, name) select 'social-media', 'main/media/5c000000-0000-0000-0000-0000000000b' || g || '.mp4' from generate_series(1, 4) g;
+create or replace function pg_temp.short(p_n int, p_w int, p_h int, p_s numeric) returns text language sql as $$
+  select coalesce((select string_agg(q, ' ') from jsonb_array_elements_text(public.social_post_save(jsonb_build_object('kind', 'short', 'body', 'Zz short', 'people', 'none', 'alt', 'A car', 'platforms', '["facebook"]'::jsonb,
+    'mediaId', public.social_media_add('main/media/5c000000-0000-0000-0000-0000000000b' || p_n || '.mp4', 'video', 'video/mp4', p_w, p_h, p_s)))->'problems') q where q like 'A Short%'), '') $$;
+select pg_temp.be(3);
+select is(pg_temp.short(1, 1080, 1920, 20), '', 'SHORT: a tall 20 second video is fine');
+select matches(pg_temp.short(2, 1080, 1920, 120), '3 to 90 seconds', 'SHORT: two minutes is too long');
+select matches(pg_temp.short(3, 1920, 1080, 20), 'tall video', 'SHORT: a wide video is stopped');
+select matches(pg_temp.short(4, null, null, null), '3 to 90 seconds.*tall video', 'SHORT: an unread video is stopped');
+reset role;
+
+-- LAST: every table and function of every part
 select is((select string_agg(c.relname, ', ') from pg_class c where c.relnamespace = 'public'::regnamespace and c.relname like 'social\_%' and c.relkind = 'r'
   and (not c.relrowsecurity or has_table_privilege('authenticated', c.oid, 'select, insert, update, delete') or has_table_privilege('anon', c.oid, 'select, insert, update, delete'))), null, 'RLS: every Social table has RLS and no browser grants');
-select is((select string_agg(p.proname, ', ') from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname like 'social\_%' and has_function_privilege('anon', p.oid, 'execute')), null, 'ROLE: no Social function is open to the public');
--- PARTS (later parts add their cases above this line)
+select is((select string_agg(p.proname, ', ') from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname like 'social\_%' and has_function_privilege('anon', p.oid, 'execute')), 'social_link_open', 'ROLE: only the tracked link is open to the public');
 select * from finish();
 rollback;

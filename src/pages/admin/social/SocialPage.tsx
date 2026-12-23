@@ -1,0 +1,28 @@
+import type { ReactNode } from "react";
+import { useSearchParams } from "react-router-dom";
+import AccountsTab from "./AccountsTab";
+import { useSocialState, type SocialRole } from "./api";
+import { Empty, Loading } from "./kit";
+
+/** SOCIAL (owner 2026-12-23): Website › Social. The tabs appear as their parts are finished; the module itself stays off until an Admin
+ * turns it on in Website Settings. The open tab is in the address. */
+const TABS: { id: string; label: string; icon: string; show: (role: SocialRole) => ReactNode }[] = [
+  { id: "accounts", label: "Accounts", icon: "ri-link", show: (role) => <AccountsTab role={role} /> },
+];
+
+export default function SocialPage() {
+  const state = useSocialState();
+  const [params, setParams] = useSearchParams();
+  if (!state) return <Loading label="Opening Social" />;
+  if (!state.role || !state.on) return <Empty icon="ri-lock-2-line" title="Social is not open for you" note={state.canSwitch ? "It is switched off. An Admin turns it on in Website Settings." : "Ask an Admin if you need it."} />;
+  const tab = TABS.find((t) => t.id === params.get("tab")) ?? TABS[0];
+  return <div className="-m-1 rounded-[20px] bg-[#ECEEF0] p-1 text-base text-[#23282D] sm:p-4" data-testid="social-page">
+    <header className="mb-4 rounded-[20px] bg-[#23282D] px-4 pb-3 pt-5 text-white sm:px-6">
+      <h1 className="m-0 font-heading text-2xl font-bold text-white">Social</h1>
+      <nav className="mt-3 flex gap-1 overflow-x-auto" aria-label="Social">{TABS.map((t) => <button key={t.id} type="button" data-testid={`social-tab-${t.id}`} aria-current={t.id === tab.id ? "page" : undefined}
+        onClick={() => setParams((p) => { const n = new URLSearchParams(p); n.set("tab", t.id); return n; }, { replace: true })}
+        className={`flex min-h-[44px] flex-none items-center gap-2 rounded-xl px-3 font-semibold ${t.id === tab.id ? "bg-[#F58220] text-[#23282D]" : "text-white hover:bg-white/10"}`}><i className={t.icon} aria-hidden="true" />{t.label}</button>)}</nav>
+    </header>
+    {tab.show(state.role)}
+  </div>;
+}

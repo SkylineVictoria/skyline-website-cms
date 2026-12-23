@@ -7,6 +7,7 @@ import { emailSections } from "@/pages/admin/lib/emailMenu";
 import { LMS_WORKSPACES } from "@/pages/admin/lms/lmsConfig";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { useAuth } from "@/pages/admin/lib/authContext";
+import { useSocialState } from "@/pages/admin/social/api";
 import { menuActive, menuIcon, menuTree, type AdminMenuItem, type MenuNode } from "@/pages/admin/lib/adminMenu";
 import MenuEditorDialog, { type MenuLayout } from "@/pages/admin/components/MenuEditorDialog";
 import "./AdminMenu.css";
@@ -72,7 +73,7 @@ const OFFICE_LAYOUT: MenuGroup[] = [
   // section with a link per module, all on the Templates page (?module=).
   // rule-policy: technical templates-hub 2026-12-22 owner (TEMPLATES-HUB): sidebar layout of an existing link; no configurable value.
   { id: "templates", label: "Templates", icon: "ri-file-copy-2-line", items: ["@templates"] },
-  { id: "website", label: "Website", icon: "ri-global-line", items: ["@website"] },
+  { id: "website", label: "Website", icon: "ri-global-line", items: ["@website", "@social"] },
   { id: "system-integrations", label: "Settings", icon: "ri-settings-3-line", items: [
     "/admin/users", "/admin/institution", "/admin/business-rules", "/admin/settings/application-statuses",
     { route: "/admin/integrations", label: "Integrations" }, { id: "settings-backups", label: "Backups", icon: "ri-cloud-line", route: "/admin/backups" }, // SHAREPOINT-BACKUP
@@ -85,7 +86,7 @@ const LATER = new Set(["/admin/settings/application-statuses"]);
 const HIDDEN = new Set(["/admin/signing/templates", "/admin/signing/sent", "/admin/signing/signed", "/admin/signing/partial", "/admin/signing/declined", "/admin/signing/expired",
   "/admin/signing/void", "/admin/courses/intakes", "/admin/intakes", "/admin/qualifications", "/admin/lms/enrolments"]);
 
-function groupedModules(configured: Entry[], counts: Counts | null = null): Entry[] {
+function groupedModules(configured: Entry[], counts: Counts | null = null, socialOn = false): Entry[] {
   const byRoute = leaves(configured);
   const used = new Set<string>();
   const take = (route: string, label?: string): Entry | null => {
@@ -153,6 +154,8 @@ function groupedModules(configured: Entry[], counts: Counts | null = null): Entr
         const hub = take("/admin/staff/templates");
         return hub ? TEMPLATE_MODULES.map((m) => ({ ...hub, configured: undefined, id: `templates-${m.id}`, label: m.label, icon: m.icon, route: `/admin/staff/templates?module=${m.id}` })) : [];
       }
+      // rule-policy: security social 2026-12-23 owner (SOCIAL): the link shows only while the module is on and for its team; no configurable value.
+      if (slot === "@social") return socialOn ? [{ id: "social-module", label: "Social", icon: "ri-share-circle-line", route: "/admin/social" }] : [];
       if (slot === "@website") return (websiteNode?.children ?? []).flatMap((child) => { const e = child.route && !LATER.has(child.route) ? take(child.route) : null; return e ? [e] : []; });
       if (typeof slot === "string") {
         // The Communication Hub is shown wherever the configured menu shows Communications.
@@ -369,6 +372,7 @@ export default function AdminMenu({ close, collapsed = false }: { close: () => v
     const timer = window.setInterval(() => { fetchCounts(); void refreshNeedsAction(); }, 120000);
     return () => { live = false; window.clearInterval(timer); };
   }, [identity, user]);
+  const socialState = useSocialState(Boolean(user && !user.mustChangePassword));
   const trainerOnly = Boolean(me?.trainer && !me.admin && !me.rtoManager);
   // BATCH-PROBLEM-FLAGS (owner 2026-12-10): batches needing a fix (classes without / with an off-course trainer or room) on Cohorts.
   // rule-policy: technical batch-problem-flags 2026-12-10 owner (BATCH-PROBLEM-FLAGS): menu badge from the shared batch-problems store; no configurable value.
@@ -386,7 +390,7 @@ export default function AdminMenu({ close, collapsed = false }: { close: () => v
     { id: "trainer-timetable", label: "Timetable & attendance", icon: "ri-calendar-2-line", route: "/staff/timetable", badge: counts?.classesToday },
     { id: "trainer-assessments", label: "Assessments & results", icon: "ri-file-list-3-line", route: "/staff/assessments", badge: counts?.toMark },
   ];
-  const standardMenu = [...dashboardEntries, ...(nodes ? groupedModules(main.filter((entry) => entry.route !== "/admin"), counts ? { ...counts, batchesToFix: fix.batches } : null) : [])];
+  const standardMenu = [...dashboardEntries, ...(nodes ? groupedModules(main.filter((entry) => entry.route !== "/admin"), counts ? { ...counts, batchesToFix: fix.batches } : null, Boolean(socialState?.on)) : [])];
   const menu = trainerOnly ? trainerMenu : arranged(standardMenu, layout);
   const footer = nodes?.filter((entry) => entry.route === "/") ?? [publicWebsite];
   const terms = collapsed ? [] : query.toLowerCase().trim().split(/\s+/).filter(Boolean);

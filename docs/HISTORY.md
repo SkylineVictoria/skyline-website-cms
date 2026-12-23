@@ -4,6 +4,11 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-23 SOCIAL part 1: switch, team, brand kit (migration 20261224010000, frontend; the module is OFF)
+- Owner: "Build the SOCIAL module" with a one-time approval for its own migrations, functions and pushes. Choices: direct connections; a new Meta app; one task on system-tick for due posts; leads from SLIT's own campaigns are direct (no agency, consultant or commission) unless the person already has an agent; leads and messages kept 12 months after the last contact; video made in the browser; TikTok sends to drafts; X built but off (it costs per post).
+- Website Settings has the on / off switch (Admins). While off every function refuses and the menu does not show it. Website › Social shows the finished tabs only; now Accounts with Brand kit and Team. Progress: docs/TASKS.md, "SOCIAL".
+- Tests: supabase/tests/social.sql 30/30. Rules added: SOCIAL (four).
+
 ## 2026-12-23 RELEASE: CAREER-GUIDED steps 1 to 3 (owner "Yes push")
 - Migrations 20261223310000, 320000, 330000 applied on hosted after a rolled-back probe as a signed-in student (AI refused before a yes and after a no, answers merge, private tables closed, saved profiles unchanged), with history rows; hosted functions equal the files.
 - Commit A 8a7ea4a (migrations, function, rules, their tests), then career-writer 3 deployed by MCP with the files of that main and compared; commit B: the career pages with 21 designs. Bold tabs, Magazine, Corner and Toolbox are still to build (no migration needed).

@@ -8,6 +8,7 @@ import { useToast } from "@/pages/admin/components/toastContext";
 import type { AdminSettings } from "@/pages/admin/lib/types";
 import { HistoryButton } from "@/pages/admin/components/workflow";
 import { SOCIAL_PLATFORMS, isKnownPlatform, socialIconFor } from "@/lib/socialPlatforms";
+import SocialSwitchCard from "@/pages/admin/social/SocialSwitchCard";
 import SenderSettings from "@/pages/admin/components/SenderSettings";
 import EventRecipients from "@/pages/admin/components/EventRecipients";
 import OtherFeesSettings from "@/pages/admin/components/OtherFeesSettings";
@@ -231,6 +232,8 @@ export default function SettingsPage() {
           </div>
         </Card>
 
+        {/* SOCIAL: the module's on / off switch (Admins) */}
+        <SocialSwitchCard />
         {/* Social profiles — Issue 8 */}
         <Card className="p-5 xl:col-span-2">
           <div className="mb-4 flex items-center justify-between">

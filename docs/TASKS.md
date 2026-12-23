@@ -3,6 +3,26 @@
 Status values: TODO, IN_PROGRESS, BLOCKED, DONE (DONE needs verified acceptance). The per-task `status:` line is authoritative; the table is derived.
 Hosted release is tracked separately: Phases 1-4 hosted-VERIFIED (2026-10-26); Phase 5+ hosted PENDING. DONE for Phase 5+ means local/mock-only.
 
+## SOCIAL (owner 2026-12-23; released part by part with the switch OFF; the owner turns it on)
+
+Owner's choices: direct connections; new Meta app (not the WhatsApp one); one system-tick task for due posts; own-campaign leads are direct (no agency / commission) unless the person has an agent; keep leads and messages 12 months after last contact; video made on the device; TikTok to drafts; X built but off. One-time approval: own migrations, own functions, push to main. Not approved: real posts, replies, emails, texts, spending, signing in to accounts.
+
+| Part | Status |
+|---|---|
+| S1 Switch, team, brand kit | DONE |
+| S2 Accounts, Post, Facebook and Instagram (social-publish) | TODO |
+| S3 Planner | TODO |
+| S4 Short upload | TODO |
+| S5 Leads and enquiry page (social-enquiry) | TODO |
+| S6 Inbox (social-inbox, social-webhook) | TODO |
+| S7 Campaigns | TODO |
+| S8 Library | TODO |
+| S9 Results (social-insights) | TODO |
+| S10 AI and Ask me (social-maker) | TODO |
+| S11 Google posts and reviews | TODO |
+| S12 Other platforms | TODO |
+| S13 Video maker | TODO |
+
 Phase order (ADR-012, 2026-10-26): 5 Azure, 6 RTO administration, 7 Postmark, 8 PRISMS, 9 multi-tenant RAG chatbot, 10 Stripe, 11 hardening.
 
 | Phase | Tasks | DONE | Open | Hosted |

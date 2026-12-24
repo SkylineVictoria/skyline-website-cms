@@ -4,7 +4,7 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
-## 2026-12-24 DOCUMENT-VERSIONS: every version of a document opens from Documents › ⋯ › Versions (migration 20261224930000, NOT applied yet)
+## 2026-12-24 DOCUMENT-VERSIONS: every version of a document opens from Documents › ⋯ › Versions (migration 20261224930000, applied 2026-12-24; document-signing 81; pushed)
 - public.signing_template_version(id, version): an Admin reads a saved version as it was (read-only; P0002 when not saved, 42501 for non-admins). document-signing template_preview / template_url take `version` (an earlier PDF's file is kept, so it downloads as uploaded).
 - TemplateVersionsDrawer (?versions=<id>): each version with its date; Preview, Download, Compare (what it fills vs the current one), Bring back (template_restore: saved as a new version; the in-use check still applies).
 - hr_staff_registration.sql plan 742 -> 745 (three DOCUMENT-VERSIONS cases; lab NOT RUN, no Docker). Rolled-back hosted probe passed: admin reads the latest version, unknown version P0002, non-admin 42501.

@@ -1198,6 +1198,7 @@ select is(
     ('public.rule_value(text, jsonb)'),
     ('public.session_hours(time without time zone, time without time zone)'),
     ('public.social_enquiry_page(text)'), -- SOCIAL: what the public enquiry page shows (title and open courses); closed while the module is off
+    ('public.friend_page(text)'), -- BRING-A-FRIEND: the first name and open courses on a student's invite page; closed while the switch is off
     ('public.social_link_open(text)'), -- SOCIAL: a tapped link in a post; answers only the post's own https address while the module is on
     ('public.social_tip_open(text)'), -- SOCIAL: a trainer reads the one car tip of their own link; nothing while the module is off
     ('public.social_tip_answer(text, boolean, text)'), -- SOCIAL: that trainer answers right or needs a change, once

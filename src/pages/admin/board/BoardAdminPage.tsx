@@ -11,33 +11,30 @@ import { TopicDrawer } from "@/pages/agency/board/Talk";
 import { JobsTab, NewsTab, TopicsTab } from "./BoardWriteTabs";
 import BoardSettingsTab from "./BoardSettingsTab";
 
-type Tab = "approve" | "ads" | "jobs" | "topics" | "news" | "students" | "settings";
-const ADMIN_TABS: { id: Tab; label: string; icon: string }[] = [
-  { id: "approve", label: "To approve", icon: "ri-checkbox-multiple-line" },
-  { id: "ads", label: "All ads", icon: "ri-price-tag-3-line" },
-  { id: "jobs", label: "SLIT jobs", icon: "ri-briefcase-4-line" },
-  { id: "topics", label: "Discussions", icon: "ri-discuss-line" },
-  { id: "news", label: "Announcements", icon: "ri-megaphone-line" },
-  { id: "students", label: "Students", icon: "ri-user-line" },
-  { id: "settings", label: "Settings", icon: "ri-settings-3-line" },
-];
+import { BOARD_TABS, boardTabsFor, type BoardTab as Tab } from "./tabs";
 
 export default function BoardAdminPage() {
   const state = useBoardState();
-  const [params, setParams] = useSearchParams();
+  const [params] = useSearchParams();
   const admin = state?.role === "admin";
-  const tabs = admin ? ADMIN_TABS : ADMIN_TABS.filter((t) => t.id === "jobs" || t.id === "topics" || t.id === "news");
+  // BOARD-MENU (owner 2026-12-24: "have sub menu fix ui"): the sections are sub-links in the main menu; while the board is off an Admin lands on Settings.
+  const tabs = boardTabsFor(admin, Boolean(state?.on));
   const asked = params.get("tab") as Tab | null;
-  const tab = tabs.find((t) => t.id === asked)?.id ?? tabs[0]?.id ?? "approve";
+  const tab: Tab = tabs.find((t) => t.id === asked)?.id ?? tabs[0]?.id ?? "settings";
+  const label = BOARD_TABS.find((t) => t.id === tab)?.label ?? "";
   if (!state) return <AdminLoading />;
   if (!state.role || (!state.on && !admin)) return <Card className="p-6"><EmptyState icon="ri-lock-line" title="Student board" description="The Student board is switched off." /></Card>;
   return <div data-testid="board-admin">
-    <PageHeader title="Student board" description={state.on ? "A private notice board for current SLIT students. Nothing goes live without an Admin." : "The board is switched off. Students see nothing. Fill in Settings, then turn it on."} />
-    {!state.on ? <p className="mb-4 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900" data-testid="board-admin-off">The Student board is off. Only Settings works until it is turned on.</p> : null}
-    <SectionTabs tabs={tabs.map((t) => t.id === "approve" && state.unread?.toApprove ? { ...t, label: `${t.label} (${state.unread.toApprove})` } : t)} active={tab}
-      onChange={(id) => setParams((p) => { const n = new URLSearchParams(p); n.set("tab", id); n.delete("open"); return n; })} />
-    {!state.on && tab !== "settings" ? <Card className="p-6"><EmptyState icon="ri-toggle-line" title="Switched off" description="Turn the board on in Settings first." /></Card>
-      : tab === "approve" ? <ApproveTab />
+    <PageHeader title={`Student board · ${label}`} description={state.on ? "A private notice board for current SLIT students. Nothing goes live without an Admin." : undefined} />
+    {!state.on ? <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950" data-testid="board-admin-off">
+      <p className="font-semibold">The Student board is off: students see nothing.</p>
+      <ol className="mt-2 list-decimal space-y-1 pl-5">
+        <li>Fill in the safety contacts below (safety person, their phone and the after-hours line) and save.</li>
+        <li>Press <b>Turn on</b>. Current students aged 18 and over then see it in their portal; nothing goes live without an Admin.</li>
+      </ol>
+    </div> : null}
+    {/* // rule-policy: technical board-menu 2026-12-24 owner (BOARD-MENU): board sub-links in the menu; no configurable value. */}
+    {tab === "approve" ? <ApproveTab />
       : tab === "ads" ? <AdsTab />
       : tab === "jobs" ? <JobsTab admin={admin} />
       : tab === "topics" ? <TopicsTab admin={admin} />

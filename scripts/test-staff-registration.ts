@@ -5744,6 +5744,25 @@ test("COURSE-FLYER-MAKE: a course flyer is built from the course's data (cover +
   assert.deepEqual(f.splitTitle("Certificate IV in Automotive Mechanical Diagnosis", "Certificate IV"), ["Certificate IV in", "Automotive Mechanical Diagnosis"]);
 });
 
+test("DOCUMENT-CENTRE: the document check names what to fix (no default application form, a PDF without a signature box for a signer, an empty letter, an email without subject) and stays quiet for ready documents", async () => {
+  const { documentFindings } = await import("../src/lib/documentFindings");
+  const base = { title: "", body: "Dear {{student.first_name}}", kind: "text", audience: "student", status: "active", version: 1, roles: [], fields: [], signing_mode: "sequential", expiry_days: 14, reminder_days: 3, source_pages: null, updated_at: "2026-12-24" } as const;
+  const doc = (o: Record<string, unknown>) => ({ ...base, id: String(o.name), ...o }) as never;
+  const inUse = (t: { status: string; category: string; is_default?: boolean }) => t.status === "active" && (t.category !== "application_form" || t.is_default === true);
+  const ready = [doc({ name: "Offer", category: "student_offer_letter" }), doc({ name: "Form", category: "application_form", is_default: true })];
+  assert.deepEqual(documentFindings(ready, inUse as never), [], "ready documents: nothing to fix");
+  const found = documentFindings([
+    doc({ name: "Form", category: "application_form" }),
+    doc({ name: "Contract", category: "employment_contract", kind: "pdf", roles: [{ key: "signer1", label: "Employee", order: 1, required: true }], fields: [{ type: "date", role: "signer1", page: 1, x: 0, y: 0, w: 1, h: 1 }] }),
+    doc({ name: "Empty", category: "other_letter", body: "", body_html: "<p> </p>" }),
+    doc({ name: "Mail", category: "onboarding_email", kind: "email", subject: "" }),
+  ], inUse as never).map((f) => `${f.level}:${f.doc ? (f.doc as { name: string }).name : "-"}:${f.text}`);
+  assert.ok(found.includes("fix:-:No application form is set to print new applications."), found.join(" | "));
+  assert.ok(found.includes("fix:Contract:Employee has no signature box on this PDF."), found.join(" | "));
+  assert.ok(found.includes("fix:Empty:This document has no text."), found.join(" | "));
+  assert.ok(found.includes("fix:Mail:This email has no subject."), found.join(" | "));
+});
+
 test("TEMPLATES-HUB: a template's variables are read from every part; a replacement that drops one is caught; templates sort into modules", async () => {
   const v = await load.import<typeof import("../src/lib/templateVariablesUsed.ts")>("../src/lib/templateVariablesUsed.ts");
   const m = await load.import<typeof import("../src/pages/admin/lib/templateModules.ts")>("../src/pages/admin/lib/templateModules.ts");
@@ -5760,7 +5779,7 @@ test("TEMPLATES-HUB: a template's variables are read from every part; a replacem
   assert.equal(m.templateModule({ category: "offer_email", audience: "employee" }), "hr");
   assert.equal(m.templateModule({ category: "other", audience: "agent" }), "agents");
   assert.equal(m.templateModule({ category: "other", audience: "any" }), "documents");
-  assert.deepEqual(m.TEMPLATE_MODULES.map((x) => x.id), ["students", "agents", "hr", "documents", "messages", "flyers", "certificates"]);
+  assert.deepEqual(m.TEMPLATE_MODULES.map((x) => x.id), ["students", "agents", "hr", "documents", "messages", "flyers", "certificates", "check", "kept"]);
 });
 
 test("FLYER-PHOTOS-COMMONS: free photos come from Wikimedia Commons with Openverse as the fallback; the photo credit is printed on the cover", () => {

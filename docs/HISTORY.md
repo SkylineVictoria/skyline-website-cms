@@ -4,6 +4,13 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-24 AVETMISS-CI-FIX: the GitHub test database starts at any hour (tests only; hosted unchanged)
+- Cause: UPLOAD-50MB (20261224950000) and UPLOAD-DIRECT (20261225020000) publish the upload sizes from the UTC date and read them back on the Melbourne date. In a database built between 13:00 and 24:00 UTC the rules' first versions start "tomorrow" and win, so the migration stopped. Hosted was never affected (first versions 20 and 23 Nov 2026). Fix: a lab-only step in scripts/lab/staff-lab.mjs dates those first versions as on hosted, like the password rules on 12 Dec; the applied migrations, the limits (50 MB, unit files 500 MB) and every AVETMISS test are unchanged.
+- Other workflows: SLIT Business Rules and LMS build verification start no database. Deploy Edge Functions fails for another reason: the access token is refused (401, known).
+- DYNAMIC-DOCUMENTS proofs added to application_student_signs.sql (8 cases): a restore without a protected question or a needed detail is refused and names it; a move keeps every answer and asks only the missing ones; a signed application (record, signatures, copies, versions) is the same after new versions and a restore. The real AI also read a blank made-up Word form (nothing published).
+- Fresh lab built at 15:52 UTC: avetmiss_* 153/153, application_student_signs 407/410 (196, 219, 268 known).
+- rules-register: none test database and tests only
+
 ## 2026-12-24 CONVERT-REFEREE-FORM: the PDF converter keeps tables and drops the PDF's own letterhead; Agent Referee Check Form tried in the lab
 - Owner: "Start converting the agent referee check form". Hosted (read only): the form is version 2, 10 boxes, every box already linked to its onboarding detail (Agency name, office address, referee organisation, address, two contact people, phone, fax, email, signature).
 - "Make an editable version from this PDF" now keeps tables drawn on the PDF as tables (the workbook reader's closed boxes: a label cell beside its box cell, a heading cell across the table, two-line labels kept in one cell) and leaves out the PDF's own letterhead and footer lines (address, RTO / CRICOS, email, phone, page x of y, version), which the standard letterhead replaces.

@@ -4493,7 +4493,7 @@ test("onboarding pages are wired: stepper, stage actions, templates, set-passwor
   const templates = read("src/pages/admin/TemplatesPage.tsx");
   for (const call of ['signingAdmin<SigningContext>("list")', '"template_duplicate"', '"template_archive"', '"template_delete"', "<TemplateEditor", "<TemplatePreviewDialog", "TEMPLATE_TYPES.map("]) assert.ok(templates.includes(call), `Templates page: ${call}`);
   const editor = read("src/pages/admin/components/signing/TemplateEditor.tsx");
-  for (const call of ['"template_save"', "sanitizeTemplateHtml(", "templateText(", "placeholdersFor(", "<RichTextEditor", "SUBJECT_VARIABLES"]) assert.ok(editor.includes(call), `the one template editor: ${call}`);
+  for (const call of ['"template_save"', "sanitizeTemplateHtml(", "templateText(", "placeholdersFor(", "<DocumentRichText", "SUBJECT_VARIABLES"]) assert.ok(editor.includes(call), `the one template editor: ${call}`);
   assert.ok(!templates.includes("template_default") && !editor.includes("is_default"), "template defaults are absent from the list and editor");
   const templatesApi = read("src/lib/hrTemplatesApi.ts");
   assert.ok(templatesApi.includes("templatePerson(") && templatesApi.includes("hr_admin_offer_letter_context") && !/hr_admin_template_(save|duplicate|archive|set_default)/.test(templatesApi), "the HRMS API keeps only the letter context and the person's values; template changes go through signing_admin");
@@ -7228,4 +7228,11 @@ test("people: each filter shows as many rows as its number", async () => {
   assert.equal(names("all"), "staff,admin,both,nologin"); assert.equal(names("admins"), "admin,both"); assert.equal(names("staff"), "staff,both,nologin"); assert.equal(names("nologin"), "nologin"); assert.equal(names("inactive"), "gone"); assert.equal(names("all", "BOTH"), "both");
   assert.deepEqual(p.accessLabels(all[0]), ["Staff only"]); assert.deepEqual(p.accessLabels(all[2]), ["Admin", "RTO Manager", "CEO"]); assert.deepEqual(p.accessLabels(all[4]), ["No access"]);
   assert.equal(p.accessOf({ ...all[1], cmsStatus: "Inactive" }), null); assert.equal(p.roleLabel(all[1]), "Not a staff member"); assert.equal(p.roleLabel(all[0]), "Trainer");
+});
+
+test("ONE-DOCUMENT-FORM: a rebuilt document keeps every variable its old version filled", async () => {
+  const { missingTokens } = await import("../src/lib/templateVariablesUsed");
+  assert.deepEqual(missingTokens("<p>Page {{page.number}} of {{page.total}}</p><p>Dear {{ agency.name|upper }}</p>", "<p>Dear {{agency.name}}</p>"), ["{{page.number}}", "{{page.total}}"]);
+  assert.deepEqual(missingTokens("<p>[Page Number] [Student Name]</p>", "<p>[Student Name]</p>"), ["[Page Number]"]);
+  assert.deepEqual(missingTokens("<p>{{first_name}}</p>", "<p>Hi {{first_name}}</p>"), []);
 });

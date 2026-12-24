@@ -163,6 +163,7 @@ function TemplateEditor({ draft: initial, existingKeys, onClose, onSaved }: { dr
     d.channels.includes("email") && !d.subject.trim() && "Email needs a subject.",
   ].filter(Boolean) as string[];
 
+  const [varSearch, setVarSearch] = useState("");
   const insert = (name: string) => {
     const token = `{{${name}}}`;
     const el = bodyRef.current;
@@ -244,11 +245,15 @@ function TemplateEditor({ draft: initial, existingKeys, onClose, onSaved }: { dr
               className="w-full rounded-md border border-background-300 bg-background-50 px-[var(--control-px)] py-[var(--control-py)] text-sm text-foreground-900 outline-none transition-colors duration-fast ease-out placeholder:text-foreground-400 focus:border-primary-400 focus:ring-2 focus:ring-primary-100" />
           </Field>
           <div>
-            <p className="mb-1.5 text-label font-medium text-foreground-800">Insert a detail</p>
-            <div className="flex max-h-32 flex-wrap gap-1.5 overflow-y-auto">
-              {TEMPLATE_VARIABLES.map((v) => (
+            {/* ONE-DOCUMENT-FORM (owner 2026-12-24): the same "Variables" list as the documents: search, a name per variable, click to insert. */}
+            <p className="text-label font-semibold text-foreground-900">Variables</p>
+            <p className="mb-1.5 text-2xs text-foreground-600">Click one to put it at the cursor. It is filled in with the person's details; the ones this message uses are blue.</p>
+            <input type="search" value={varSearch} onChange={(e) => setVarSearch(e.target.value)} placeholder="Search variables" aria-label="Search variables" data-testid="message-variable-search"
+              className="mb-2 h-8 w-full rounded border border-background-300 bg-background-50 px-2 text-xs focus:border-primary-400 focus:outline-none" />
+            <div className="grid max-h-40 grid-cols-2 gap-1 overflow-y-auto sm:grid-cols-3" data-testid="message-variables">
+              {TEMPLATE_VARIABLES.filter((v) => !varSearch.trim() || `${v.label} ${v.name}`.toLowerCase().includes(varSearch.trim().toLowerCase())).map((v) => (
                 <button key={v.name} type="button" onClick={() => insert(v.name)} title={`{{${v.name}}}`}
-                  className={`rounded-full border px-2.5 py-0.5 text-xs ${used.includes(v.name) ? "border-primary-300 bg-primary-50 text-primary-800" : "border-background-300 bg-background-50 text-foreground-700 hover:bg-background-100"}`}>
+                  className={`truncate rounded border px-2 py-1 text-left text-xs ${used.includes(v.name) ? "border-blue-300 bg-blue-100 text-blue-900" : "border-background-300 bg-background-50 text-foreground-900 hover:border-primary-300 hover:bg-primary-50"}`}>
                   {v.label}
                 </button>
               ))}

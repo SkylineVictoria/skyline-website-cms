@@ -30,12 +30,15 @@ const sectionFilled = (html: string) => Boolean(richPlainText(html).trim()) || /
  * picker. A header or footer can be filled from a saved preset (the preset's HTML is copied in), saved as one, or cleared; a Word
  * document can start the body. Pictures are uploaded to template-assets and linked by URL.
  */
-export default function DocumentSections({ value, onChange, onError, letterVariables, letterGroups, storageImages = false, letterhead = false }: {
+// rule-policy: technical one-document-form 2026-12-24 owner (ONE-DOCUMENT-FORM): one document form and variable chips; no configurable value.
+export default function DocumentSections({ value, onChange, onError, letterVariables, letterGroups, storageImages = false, letterhead = false, brackets = false, strictVariables = true }: {
   value: Sections; onChange: (patch: Partial<Sections>) => void; onError: (message: string) => void;
   /** Offer letters: {{variable}} chips from the registry instead of [Variables]. */ letterVariables?: readonly LetterVariable[];
   /** SCHOLARSHIPS: the variable groups offered (letterGroupsFor the template's category). */ letterGroups?: readonly LetterGroup[];
   /** Pictures go to the template-assets bucket. */ storageImages?: boolean;
   /** LETTERHEAD-ON-DOCUMENTS: "Put on letterhead" is ticked: header and footer come from the letterhead (shown, not edited). */ letterhead?: boolean;
+  /** ONE-DOCUMENT-FORM: documents to sign also offer the [Variables] (page number, signer's initials, …) in the same list. */ brackets?: boolean;
+  /** An unknown {{key}} is an error (student letters) or the flow's own detail (other documents). */ strictVariables?: boolean;
 }) {
   const [parts, setParts] = useState<TemplatePart[] | null>(null);
   const [presetName, setPresetName] = useState<Record<string, string>>({});
@@ -120,14 +123,15 @@ export default function DocumentSections({ value, onChange, onError, letterVaria
         <h3 id={`section-title-${s}`} className="font-semibold" data-testid={`section-tab-${s}`}>{TITLES[s]}{filled ? " ✓" : ""}</h3>
         {s !== "body" && <span className="text-xs text-foreground-500">{filled ? "" : EMPTY_NOTE[s]}</span>}
       </div>
-      <p className="text-xs text-foreground-600">{(letterVariables ? LETTER_HINT : HINT)[s]}</p>
+      <p className="text-xs text-foreground-600">{(letterVariables && !brackets ? LETTER_HINT : HINT)[s]}</p>
       {s === "body"
         ? <label className="flex flex-wrap items-center gap-2 text-sm">Start from a Word document (.docx):
           <input type="file" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" disabled={busy} data-testid="docx-input"
             onChange={(e) => { void importDocx(e.target.files?.[0]); e.target.value = ""; }} /></label>
         : presetBar(s)}
       {note[s] ? <p role="status" className="text-xs text-foreground-700">{note[s]}</p> : null}
-      <RichTextEditor mode="document" value={value[key]} onChange={(html) => onChange({ [key]: html })} variables={letterVariables ? undefined : TEMPLATE_VARIABLES} minHeight={s === "body" ? 360 : 140}
+      {/* // rule-policy: technical one-document-form 2026-12-24 owner (ONE-DOCUMENT-FORM): one document form and variable chips; no configurable value. */}
+      <RichTextEditor mode="document" value={value[key]} onChange={(html) => onChange({ [key]: html })} variables={!letterVariables || brackets ? TEMPLATE_VARIABLES : undefined} strictVariables={strictVariables} minHeight={s === "body" ? 360 : 140}
         letterVariables={letterVariables} letterGroups={letterGroups} storageImages={storageImages}
         label={`${TITLES[s]} of the template`} testId={`section-editor-${s}`} placeholder={s === "body" ? "Write the document, or start from a Word document." : `The ${s} of every page (optional). ${EMPTY_NOTE[s]}`} />
     </section>;

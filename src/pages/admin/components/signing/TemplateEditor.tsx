@@ -3,7 +3,8 @@ import { ruleNumber, ruleText } from "@/lib/businessRules";
 import { Button, Field, Modal, Select, TextInput, Toggle } from "../ui";
 import FieldEditor, { type EditorField } from "@/components/signing/FieldEditor";
 import PdfPages from "@/components/signing/PdfPages";
-import RichTextEditor from "@/pages/admin/components/hrms/TemplateEditor";
+import DocumentRichText from "@/pages/admin/components/RichTextEditor";
+import { prettyKey } from "./documentFlows";
 import TemplatePreviewDialog from "./TemplatePreviewDialog";
 import DocumentSections from "./DocumentSections";
 import { LetterTestDialog, UnmappedTokens } from "./LetterTemplateTools";
@@ -143,7 +144,7 @@ function TemplateNamePicker({ name, names, onChange, onSelect }: {
  * ready-made PDF), or an email. Signer roles, placed fields, expiry and reminders apply to documents; a default per kind; versions.
  */
 // rule-policy: technical templates-hub 2026-12-22 owner (TEMPLATES-HUB): display / design data; no configurable value.
-export default function TemplateEditor({ template, onClose, onSaved, newKind = "text", newCategory, audience, savedTemplates, lockCategory = false, separateLetterTitle = false, keepVariables }: {
+export default function TemplateEditor({ template, onClose, onSaved, newKind = "text", newCategory, audience, savedTemplates, lockCategory = false, separateLetterTitle = false, keepVariables, start }: {
   template: SigningTemplate | null; onClose: () => void; onSaved: (message: string, id?: string) => void; newKind?: Kind; newCategory?: string;
   audience?: SigningTemplate["audience"];
   savedTemplates: SigningTemplate[];
@@ -151,10 +152,12 @@ export default function TemplateEditor({ template, onClose, onSaved, newKind = "
   separateLetterTitle?: boolean;
   /** TEMPLATES-HUB "Replace": the variables the template uses now; the new version must keep every one of them. */
   keepVariables?: string[];
+  /** ONE-DOCUMENT-FORM: the document rebuilt in the standard form, shown for checking and changing before it is saved. */
+  start?: { body_html: string; header_html: string; footer_html: string };
 }) {
-  const [draft, setDraft] = useState<Draft>(() => template
+  const [draft, setDraft] = useState<Draft>(() => ({ ...(template
     ? { ...template, id: template.id, kind: template.kind, body_html: template.body_html?.trim() ? template.body_html : textToHtml(template.body ?? ""), header_html: template.header_html ?? "", footer_html: template.footer_html ?? "", subject: template.subject ?? (template.kind === "email" ? template.title : ""), ...paymentOf(template) }
-    : { ...blank(newKind, newCategory ?? (newKind === "email" ? "offer_email" : "offer_letter")), ...(audience ? { audience } : {}) });
+    : { ...blank(newKind, newCategory ?? (newKind === "email" ? "offer_email" : "offer_letter")), ...(audience ? { audience } : {})  }), ...(template && start ? start : {}) }));
   const [file, setFile] = useState<File | null>(null);
   /** LETTERHEAD-ON-DOCUMENTS (owner 2026-11-28): "Put on letterhead", ticked by default for a new template. A written template takes the
    *  letterhead's header and footer (the database keeps them in step when the letterhead changes); a PDF is shrunk onto it when uploaded. */
@@ -268,6 +271,18 @@ export default function TemplateEditor({ template, onClose, onSaved, newKind = "
     ...(hrms ? placeholdersFor(draft.category as TemplateType) : PLACEHOLDERS.filter((p) => !p.only)),
     ...(draft.kind === "email" ? [] : recordPlaceholders(draft.audience)),
   ];
+  // ONE-DOCUMENT-FORM: the variables of every kind in one list, drawn as chips in the same editor.
+  // A document to sign offers its own details first (what its flow fills), then its record's; person / job details only for employees.
+  const ownKeys = useMemo(() => [...new Set([...(keepVariables ?? []), ...[...(template ? `${template.title} ${template.header_html ?? ""} ${template.body_html ?? ""} ${template.footer_html ?? ""}` : "").matchAll(/\{\{\s*([a-z][a-z0-9_.]*)\s*(?:\|[^{}]*)?\}\}/g)].map((m) => m[1])].map((v) => v.replace(/[{}\s]/g, "").split("|")[0]))]
+    .filter((k) => /^[a-z][a-z0-9_.]*$/.test(k)), [keepVariables, template]);
+  const chipVariables = useMemo<LetterVariable[]>(() => {
+    const listed: PlaceholderSpec[] = hrms ? placeholders : [...recordPlaceholders(draft.audience), ...(draft.audience === "employee" ? PLACEHOLDERS.filter((p) => !p.only) : [])];
+    const own = hrms ? [] : ownKeys.filter((k) => !listed.some((p) => p.key === k)).map((k) => ({ key: k, label: prettyKey(k), sample: `[${k}]`, group: "This document" }));
+    return [...own, ...listed].map((p) => ({ key: p.key, group: p.group as unknown as LetterVariable["group"], label: p.label, description: p.label,
+      // rule-policy: technical one-document-form 2026-12-24 owner (ONE-DOCUMENT-FORM): one document form and variable chips; no configurable value.
+      sourceKind: "record" as const, source: "", format: "text" as const, inputType: "text" as const, required: false, editableSource: false, aliases: [], sample: p.sample }));
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the list changes with the kind of document only
+  }, [draft.kind, draft.category, draft.audience, hrms, ownKeys]);
   const run = async (work: () => Promise<void>) => { if (busy) return; setBusy(true); setError(""); try { await work(); } catch (e) { setError(e instanceof Error ? e.message : "Please try again."); } finally { setBusy(false); } };
   const payload = () => ({
     name: draft.name.trim(), title: (draft.kind === "email" ? draft.subject : draft.title).trim(), subject: draft.kind === "email" ? draft.subject.trim() : null,
@@ -436,7 +451,10 @@ export default function TemplateEditor({ template, onClose, onSaved, newKind = "
         <p className="font-medium">{/* DOCUMENT-WORKFLOW-COMPATIBILITY (owner 2026-12-24): Edit and New version both keep what the workflow needs. */}Saving makes a new version.{draft.kind === "pdf" ? " Upload the new PDF and place the same fields." : " Change the design and wording freely, but keep these variables and blocks so it fills the same details:"}</p>
         {keepVariables.length && draft.kind !== "pdf" ? <p className="mt-1.5 flex flex-wrap gap-1">{keepVariables.map((v) => {
           const kept = !droppedVariables([v], draft).length;
-          return <code key={v} className={`rounded px-1.5 py-0.5 text-xs ${kept ? "bg-background-50 text-foreground-800" : "bg-primary-100 text-primary-900 line-through"}`}>{v}</code>;
+          // ONE-DOCUMENT-FORM: the details shown as the same coloured labels as in the editor.
+          const key = v.replace(/[{}[\]\s]/g, "").split("|")[0];
+          const named = [...(loo ? registry ?? [] : afm ? afmVariables : chipVariables)].find((x) => x.key === key);
+          return <span key={v} title={v} className={`rounded border px-1.5 py-0.5 text-xs ${kept ? "border-blue-300 bg-blue-100 text-blue-900" : "border-primary-300 bg-primary-100 text-primary-900 line-through"}`}>{named ? `${named.group === "Page" || (named.group as string) === "This document" ? "" : `${named.group} · `}${named.label}` : /^\[/.test(v) ? v.slice(1, -1) : prettyKey(key)}</span>;
         })}</p> : null}
         <p className="mt-1 text-xs">The current version is kept on file; letters already made keep their own copy.</p>
       </div> : null}
@@ -464,9 +482,11 @@ export default function TemplateEditor({ template, onClose, onSaved, newKind = "
       {loo && registry && unmapped.length ? <UnmappedTokens template={letterParts()} registry={registry} onChange={(patch) => setDraft((d) => ({ ...d, ...patch }))} /> : null}
       {sections ? letterheadBox : null}
       {sections ? <DocumentSections value={{ header_html: draft.header_html, body_html: draft.body_html, footer_html: draft.footer_html }} onChange={(patch) => setDraft((d) => ({ ...d, ...patch }))} onError={setError}
-        storageImages letterhead={onLetterhead} {...(loo ? { letterVariables: registry ?? [], letterGroups: letterGroupsFor(draft.category) } : afm ? { letterVariables: afmVariables } : {})} />
+        storageImages letterhead={onLetterhead} {...(loo ? { letterVariables: registry ?? [], letterGroups: letterGroupsFor(draft.category) } : afm ? { letterVariables: afmVariables } : { letterVariables: chipVariables, brackets: true, strictVariables: false })} />
       : draft.kind !== "pdf" ? <div className="space-y-2">
-        <RichTextEditor key={draft.id ?? `new-${draft.kind}`} value={draft.body_html} onChange={(body_html) => setDraft((d) => ({ ...d, body_html }))} placeholders={placeholders} />
+        <DocumentRichText key={draft.id ?? `new-${draft.kind}`} mode="document" value={draft.body_html} onChange={(body_html) => setDraft((d) => ({ ...d, body_html }))}
+          // rule-policy: technical one-document-form 2026-12-24 owner (ONE-DOCUMENT-FORM): one document form and variable chips; no configurable value.
+          letterVariables={chipVariables} strictVariables={false} blocks={false} storageImages={false} label="Text of the template" testId="template-body-editor" minHeight={360} />
         <div className="flex flex-wrap items-center gap-4 text-xs text-foreground-600">
           {hrms && <span>A line that only holds an optional detail (department, hours per week, reporting manager, work location) is left out for a person who does not have it.</span>}
           {spec?.requires.length ? <span>This email must contain {spec.requires.map((k) => `{{${k}}}`).join(" and ")}: it is the link the person uses.</span> : null}

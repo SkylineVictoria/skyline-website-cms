@@ -12,12 +12,25 @@ const BLOCK_LABELS: Record<string, string> = {
 };
 import { letterGroupsFor, rehostImagesIn, uploadTemplateAsset } from "@/lib/offerLetters";
 import SearchableSelect from "@/components/ui/SearchableSelect";
+import { prettyKey } from "@/pages/admin/components/signing/documentFlows";
 
 /* Offer letter variables: {{key}} text is shown as a chip (edited as one piece) and saved back as the text token. */
 const escapeAttr = (text: string) => text.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 /** The logo from Website Settings as a picture variable; inserted as {{institute.logo|h60}} (60 pt high). */
 const LOGO_KEY = "institute.logo";
-function chipElement(raw: string, registry: readonly LetterVariable[]): HTMLSpanElement {
+/** ONE-DOCUMENT-FORM (owner 2026-12-24: "same forms with variables everywhere ... make variables stand out"): a [Variable] is a chip too. */
+function bracketChip(name: string, brackets: readonly TemplateVariable[]): HTMLSpanElement {
+  const chip = document.createElement("span");
+  chip.className = "var-chip";
+  chip.contentEditable = "false";
+  chip.dataset.bracket = name;
+  const spec = brackets.find((v) => v.name.toLowerCase() === name.toLowerCase());
+  if (!spec || spec.field) chip.dataset.signer = "";
+  chip.title = spec ? `[${name}] · ${spec.description}` : `[${name}] is filled in by the signer`;
+  chip.textContent = spec ? (spec.field ? `Signer · ${spec.name}` : `${spec.group} · ${spec.name}`) : `Signer fills in · ${name}`;
+  return chip;
+}
+function chipElement(raw: string, registry: readonly LetterVariable[], strict = true): HTMLSpanElement {
   const chip = document.createElement("span");
   chip.className = "var-chip";
   chip.contentEditable = "false";
@@ -30,25 +43,30 @@ function chipElement(raw: string, registry: readonly LetterVariable[]): HTMLSpan
   }
   const { key, modifier } = parseCurly(raw);
   const spec = registry.find((v) => v.key === key);
-  if (!spec) chip.dataset.unknown = "";
-  chip.title = spec ? `{{${raw.trim()}}} · ${spec.source}` : `{{${raw.trim()}}} is not a variable: map it before the template can be active`;
-  chip.textContent = spec ? `${spec.group === "Page" ? "" : `${spec.group} · `}${spec.label}${modifier ? ` (${modifier})` : ""}` : `{{${raw.trim()}}}`;
+  if (!spec && strict) chip.dataset.unknown = "";
+  chip.title = spec ? `{{${raw.trim()}}}${spec.source ? ` · ${spec.source}` : ""}` : strict ? `{{${raw.trim()}}} is not a variable: map it before the template can be active` : `{{${raw.trim()}}} · filled in by the flow that uses this document`;
+  chip.textContent = spec ? `${spec.group === "Page" || (spec.group as string) === "This document" ? "" : `${spec.group} · `}${spec.label}${modifier ? ` (${modifier})` : ""}` : strict ? `{{${raw.trim()}}}` : `${prettyKey(key)}${modifier ? ` (${modifier})` : ""}`;
   return chip;
 }
 /** Turns every {{key}} in the editor's text into a chip. */
-function chipify(root: HTMLElement, registry: readonly LetterVariable[]): void {
+function chipify(root: HTMLElement, registry: readonly LetterVariable[], strict = true, brackets: readonly TemplateVariable[] = []): void {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   const nodes: Text[] = [];
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) if (/\{\{[^{}]+\}\}/.test(node.textContent ?? "") && !(node.parentElement?.closest(".var-chip"))) nodes.push(node as Text);
+  const any = (text: string) => /\{\{[^{}]+\}\}/.test(text) || (brackets.length > 0 && [...text.matchAll(BRACKET_TOKEN)].some((m) => isTokenName(m[1])));
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) if (any(node.textContent ?? "") && !(node.parentElement?.closest(".var-chip"))) nodes.push(node as Text);
   for (const node of nodes) {
     const text = node.textContent ?? "";
     const fragment = document.createDocumentFragment();
     let at = 0;
-    for (const m of text.matchAll(CURLY_TOKEN)) {
-      const start = m.index ?? 0;
+    const found = [...[...text.matchAll(CURLY_TOKEN)].map((m) => ({ start: m.index ?? 0, length: m[0].length, chip: () => chipElement(m[1], registry, strict) })),
+      ...(brackets.length ? [...text.matchAll(BRACKET_TOKEN)].filter((m) => isTokenName(m[1])).map((m) => ({ start: m.index ?? 0, length: m[0].length, chip: () => bracketChip(m[1], brackets) })) : [])]
+      .sort((a, b) => a.start - b.start);
+    for (const m of found) {
+      const start = m.start;
+      if (start < at) continue;
       if (start > at) fragment.append(text.slice(at, start));
-      fragment.append(chipElement(m[1], registry));
-      at = start + m[0].length;
+      fragment.append(m.chip());
+      at = start + m.length;
     }
     if (at < text.length) fragment.append(text.slice(at));
     node.replaceWith(fragment);
@@ -58,6 +76,7 @@ function chipify(root: HTMLElement, registry: readonly LetterVariable[]): void {
 function serializeLetter(root: HTMLElement): string {
   const copy = root.cloneNode(true) as HTMLElement;
   copy.querySelectorAll<HTMLElement>("[data-var]").forEach((chip) => chip.replaceWith(`{{${chip.dataset.var}}}`));
+  copy.querySelectorAll<HTMLElement>("[data-bracket]").forEach((chip) => chip.replaceWith(`[${chip.dataset.bracket}]`));
   return copy.innerHTML.replace(/​/g, "");
 }
 
@@ -144,6 +163,8 @@ export default function RichTextEditor({
   variables,
   letterVariables,
   letterGroups,
+  strictVariables = true,
+  blocks,
   storageImages = false,
   label = "Rich text editor",
   testId,
@@ -162,14 +183,23 @@ export default function RichTextEditor({
   letterVariables?: readonly LetterVariable[];
   /** SCHOLARSHIPS: the variable groups the picker offers (default: every group but Scholarship; letterGroupsFor). */
   letterGroups?: readonly LetterGroup[];
+  /** ONE-DOCUMENT-FORM: an unknown {{key}} is an error (offer letters, to be mapped) or the flow's own detail (other documents: a grey chip). */
+  strictVariables?: boolean;
+  /** The Course / Discount blocks of the variable list (student letters). Default: when the list has Fees variables. */
+  blocks?: boolean;
   /** Pictures go to the template-assets bucket (inserted, pasted or dropped), never into the HTML as base64. */
   storageImages?: boolean;
   label?: string;
   testId?: string;
 }) {
   const doc = mode === "document";
-  const letter = doc && Boolean(letterVariables);
+  // ONE-DOCUMENT-FORM: every document editor draws its variables as chips and offers them in one "Variables" list.
+  const letter = doc && (Boolean(letterVariables) || Boolean(variables?.length));
   const registry = letterVariables ?? [];
+  const brackets = variables ?? [];
+  const strict = strictVariables;
+  const draw = (root: HTMLElement) => chipify(root, registry, strict, brackets);
+  const groupsOf = letterGroups ?? (strict ? letterGroupsFor(null) : [...new Set(registry.map((v) => v.group))]);
   const [notice, setNotice] = useState("");
   const [uploading, setUploading] = useState(false);
   const [varSearch, setVarSearch] = useState("");
@@ -188,6 +218,7 @@ export default function RichTextEditor({
     const walker = document.createTreeWalker(ref.current, NodeFilter.SHOW_TEXT);
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       const text = node.textContent ?? "";
+      if (letter && brackets.length) continue;
       if (letter) {
         // Old placeholders ($[field], {field:inline}, [Page Number]) are marked until they are mapped to a variable.
         for (const old of unmappedTokens(text, registry)) {
@@ -228,7 +259,7 @@ export default function RichTextEditor({
     if (ref.current && (letter ? serializeLetter(ref.current) : ref.current.innerHTML) !== (value ?? "")) {
       // A document template's HTML only ever enters the page through the allow-list.
       ref.current.innerHTML = doc ? sanitizeRichHtml(value ?? "") : value ?? "";
-      if (letter) chipify(ref.current, registry);
+      if (letter) draw(ref.current);
     }
     // Keep the table toolbar in sync when content is loaded/saved externally.
     setHasTable(Boolean(ref.current?.querySelector("table")));
@@ -240,8 +271,9 @@ export default function RichTextEditor({
   useEffect(() => {
     if (!letter || !ref.current) return;
     ref.current.querySelectorAll<HTMLElement>("[data-var]").forEach((chip) => chip.replaceWith(`{{${chip.dataset.var}}}`));
+    ref.current.querySelectorAll<HTMLElement>("[data-bracket]").forEach((chip) => chip.replaceWith(`[${chip.dataset.bracket}]`));
     ref.current.normalize();
-    chipify(ref.current, registry);
+    draw(ref.current);
     markTokens();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- redraw only when the registry changes
   }, [letterVariables]);
@@ -255,7 +287,7 @@ export default function RichTextEditor({
   const insertVariable = (key: string) => {
     restoreSelection();
     ref.current?.focus();
-    const chip = chipElement(key, registry);
+    const chip = key.startsWith("[") ? bracketChip(key.slice(1, -1), brackets) : chipElement(key, registry, strict);
     document.execCommand("insertHTML", false, `${chip.outerHTML}&#8203;`);
     emit();
   };
@@ -266,7 +298,7 @@ export default function RichTextEditor({
     ref.current?.focus();
     if (range && sel) { sel.removeAllRanges(); sel.addRange(range); }
     document.execCommand("insertHTML", false, html);
-    if (letter && ref.current) chipify(ref.current, registry);
+    if (letter && ref.current) draw(ref.current);
     emit();
   };
   const pictureNotice = (failed: number) => setNotice(failed
@@ -358,7 +390,7 @@ export default function RichTextEditor({
     if (!ref.current) return;
     if (!sourceOpen) { setSourceText(letter ? serializeLetter(ref.current) : ref.current.innerHTML); setSourceOpen(true); return; }
     ref.current.innerHTML = sanitizeRichHtml(sourceText);
-    if (letter) chipify(ref.current, registry);
+    if (letter) draw(ref.current);
     setSourceOpen(false);
     emit();
   };
@@ -925,9 +957,11 @@ export default function RichTextEditor({
           />
         </div>
         {letter ? (
-          <aside className="border-t border-background-200 bg-background-100 p-2 lg:border-l lg:border-t-0" aria-label="Insert variable" data-testid={testId ? `${testId}-variables` : undefined}>
-            <p className="text-label font-semibold text-foreground-900">Insert variable</p>
-            <p className="mb-1.5 text-2xs text-foreground-600">Click to insert at the cursor. Saved as {"{{group.key}}"}; add |upper or |raw in the source view.</p>
+          // ONE-DOCUMENT-FORM: one "Variables" list for every document: search, groups, a name per variable; a click inserts it as a chip.
+          <aside className="border-t border-background-200 bg-background-100 p-2 lg:border-l lg:border-t-0" aria-label="Variables" data-testid={testId ? `${testId}-variables` : "document-variables"}>
+            <p className="text-label font-semibold text-foreground-900">Variables</p>
+            <p className="mb-1.5 text-2xs text-foreground-600">Click one to put it at the cursor. It shows as a coloured label and is filled in with the person's details.{brackets.length ? " Other [text in square brackets] is filled in by the signer." : ""}</p>
+            {(blocks ?? registry.some((v) => v.group === "Fees")) ? <>
             <p className="mb-1 text-2xs font-bold uppercase tracking-wide text-foreground-500">Blocks</p>
             <div className="mb-2 space-y-1">
               <button type="button" onMouseDown={stop} data-testid="letter-course-block"
@@ -942,11 +976,11 @@ export default function RichTextEditor({
                 className="flex w-full items-center gap-1.5 rounded border border-dashed border-primary-300 bg-primary-50 px-2 py-1.5 text-left text-xs font-medium text-primary-800 hover:bg-primary-100">
                 <i className="ri-percent-line" aria-hidden="true" />If discount (per course)
               </button>
-            </div>
+            </div></> : null}
             <input type="search" value={varSearch} onChange={(e) => setVarSearch(e.target.value)} placeholder="Search variables" aria-label="Search variables"
               className="mb-2 h-8 w-full rounded border border-background-300 bg-background-50 px-2 text-xs focus:border-primary-400 focus:outline-none" />
             <div className="max-h-[52vh] space-y-2 overflow-y-auto pr-1">
-              {registry.length === 0 ? <LoadingState variant="list" rows={4} label="Loading variables" /> : (letterGroups ?? letterGroupsFor(null)).map((group) => {
+              {registry.length === 0 && !brackets.length ? <LoadingState variant="list" rows={4} label="Loading variables" /> : [...groupsOf.map((group) => {
                 const q = varSearch.trim().toLowerCase();
                 const list = registry.filter((v) => v.group === group && (!q || `${v.label} ${v.key} ${v.group}`.toLowerCase().includes(q)))
                   // The logo from Website Settings comes first in Institute: it is what a header needs most.
@@ -958,7 +992,8 @@ export default function RichTextEditor({
                     <ul className="space-y-1">
                       {list.map((v) => (
                         <li key={v.key}>
-                          <button type="button" onMouseDown={stop} onClick={() => insertVariable(v.key === LOGO_KEY ? `${LOGO_KEY}|h60` : v.key)} title={`{{${v.key}}} · ${v.source}${v.required ? " · required" : ""}. Example: ${v.sample}`}
+                          {/* // rule-policy: technical one-document-form 2026-12-24 owner (ONE-DOCUMENT-FORM): one document form and variable chips; no configurable value. */}
+                          <button type="button" onMouseDown={stop} onClick={() => insertVariable(v.key === LOGO_KEY ? `${LOGO_KEY}|h60` : v.key)} title={`{{${v.key}}}${v.source ? ` · ${v.source}` : ""}${v.required ? " · required" : ""}. Example: ${v.sample}`}
                             data-testid={`letter-var-${v.key}`}
                             className="flex w-full items-center justify-between gap-1 rounded border border-background-300 bg-background-50 px-2 py-1 text-left text-xs hover:border-primary-300 hover:bg-primary-50">
                             <span className="truncate text-foreground-900">{v.label}</span>
@@ -969,29 +1004,26 @@ export default function RichTextEditor({
                     </ul>
                   </div>
                 );
-              })}
-            </div>
-          </aside>
-        ) : doc && variables?.length ? (
-          <aside className="border-t border-background-200 bg-background-100 p-2 lg:border-l lg:border-t-0" aria-label="Variables">
-            <p className="text-label font-semibold text-foreground-900">Variables</p>
-            <p className="mb-2 text-2xs text-foreground-600">Click to insert at the cursor. Any other [text in square brackets] is filled in by the signer.</p>
-            <div className="max-h-[52vh] space-y-2 overflow-y-auto pr-1">
-              {groups.map((group) => (
-                <div key={group}>
-                  <p className="mb-1 text-2xs font-bold uppercase tracking-wide text-foreground-500">{group}</p>
-                  <ul className="space-y-1">
-                    {variables.filter((v) => v.group === group).map((v) => (
-                      <li key={v.name}>
-                        <button type="button" onMouseDown={stop} onClick={() => insertText(`[${v.name}]`)} title={`${v.description}. Example: ${v.sample}`} data-testid={`variable-${v.name.replace(/\s+/g, "-").toLowerCase()}`}
-                          className="w-full rounded border border-background-300 bg-background-50 px-2 py-1 text-left text-xs hover:border-primary-300 hover:bg-primary-50">
-                          <code className="text-2xs text-foreground-900">[{v.name}]</code>
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ))}
+              }), ...groups.map((group) => {
+                const q = varSearch.trim().toLowerCase();
+                const list = brackets.filter((v) => v.group === group && (!q || `${v.name} ${v.group}`.toLowerCase().includes(q)));
+                if (!list.length) return null;
+                return (
+                  <div key={`b-${group}`}>
+                    <p className="mb-1 text-2xs font-bold uppercase tracking-wide text-foreground-500">{group}</p>
+                    <ul className="space-y-1">
+                      {list.map((v) => (
+                        <li key={v.name}>
+                          <button type="button" onMouseDown={stop} onClick={() => insertVariable(`[${v.name}]`)} title={`[${v.name}] · ${v.description}. Example: ${v.sample}`} data-testid={`variable-${v.name.replace(/\s+/g, "-").toLowerCase()}`}
+                            className="flex w-full items-center justify-between gap-1 rounded border border-background-300 bg-background-50 px-2 py-1 text-left text-xs hover:border-primary-300 hover:bg-primary-50">
+                            <span className="truncate text-foreground-900">{v.name}</span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                );
+              })]}
             </div>
           </aside>
         ) : null}

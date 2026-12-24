@@ -30,3 +30,6 @@ export const versionLabel = (t: Versioned) => `v${t.version_major ?? t.version}.
 // rule-policy: technical doc-version-minor-major 2026-12-24 owner (DOC-VERSION-MINOR-MAJOR): same details = minor version, changed details = major version; no configurable value.
 export const nextVersionLabel = (t: Versioned, sameDetails: boolean) =>
   sameDetails ? `v${t.version_major ?? t.version}.${(t.version_minor ?? 0) + 1}` : `v${(t.version_major ?? t.version) + 1}.0`;
+
+/** "agreement.end_date" -> "Agreement · End date": the label of a variable the list does not name. */
+export const prettyKey = (key: string) => key.split(".").map((part) => part.replace(/_/g, " ")).map((part, i, all) => (i === 0 && all.length > 1 ? part.charAt(0).toUpperCase() + part.slice(1) : part.charAt(0).toUpperCase() + part.slice(1))).join(" · ");

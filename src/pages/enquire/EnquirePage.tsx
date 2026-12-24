@@ -44,9 +44,9 @@ export default function EnquirePage() {
   if (failed) return <Shell><p role="alert">The page could not load. Check your internet connection.</p><button type="button" className="mt-3 min-h-[44px] rounded-xl border border-[#8A9097] px-4 font-semibold" onClick={load}>Try again</button></Shell>;
   // rule-policy: technical social SOCIAL: fixed; no configurable value.
   if (!page) return <Shell><p role="status">Opening…</p></Shell>;
-  if (!page.open) return <Shell name={name}><h1 className="m-0 font-heading text-2xl font-bold">This page is closed</h1><p className="mt-2"><Link to="/courses" className="font-semibold underline">See our courses</Link> or <Link to="/contact" className="font-semibold underline">contact us</Link>.</p></Shell>;
+  if (!page.open) return <Shell name={name}><h1 className="m-0 font-heading text-2xl font-bold">This page is closed</h1><p className="mt-2"><Link to="/our-courses" className="font-semibold underline">See our courses</Link> or <Link to="/contact" className="font-semibold underline">contact us</Link>.</p></Shell>;
   // rule-policy: technical social SOCIAL: fixed; no configurable value.
-  if (done) return <Shell name={name}><div data-testid="enquiry-done" role="status" className="text-center"><i className="ri-checkbox-circle-fill text-5xl text-[#0F766E]" aria-hidden="true" /><h1 className="m-0 mt-2 font-heading text-2xl font-bold">Thank you</h1><p className="mt-2 text-lg">A person from our team will contact you soon.</p><p className="mt-4"><Link to="/courses" className="font-semibold underline">See our courses</Link></p></div></Shell>;
+  if (done) return <Shell name={name}><div data-testid="enquiry-done" role="status" className="text-center"><i className="ri-checkbox-circle-fill text-5xl text-[#0F766E]" aria-hidden="true" /><h1 className="m-0 mt-2 font-heading text-2xl font-bold">Thank you</h1><p className="mt-2 text-lg">A person from our team will contact you soon.</p><p className="mt-4"><Link to="/our-courses" className="font-semibold underline">See our courses</Link></p></div></Shell>;
   return <Shell name={name}>
     <h1 className="m-0 font-heading text-2xl font-bold">{page.title}</h1><p className="mt-1">Leave your details. We will contact you.</p>
     <form className="mt-5 space-y-4" noValidate onSubmit={(e) => void send(e)} data-testid="enquiry-form">

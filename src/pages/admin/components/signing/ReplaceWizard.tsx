@@ -16,12 +16,15 @@ import { isTemplateType, sanitizeTemplateHtml, templateText, textToHtml } from "
 // rules-register: REPLACE-WIZARD (fixedRules.ts)
 // rule-policy: technical replace-wizard 2026-12-24 owner (REPLACE-WIZARD): a new version fills the same details as the one in use; no configurable value.
 
-const STEPS = ["Document", "How", "New version", "Details found", "Fix mismatches", "Preview", "Check", "Publish"] as const;
-const STYLES = [
-  { id: "formal", label: "Formal", hint: "Numbered headings, bordered tables, generous spacing" },
-  { id: "modern", label: "Modern", hint: "Short headings, one accent colour, clean tables" },
-  { id: "compact", label: "Compact", hint: "Tighter, bulleted, fewer pages" },
-] as const;
+// DESIGN-PICKER (owner 2026-12-24: "Generate design is no need. details found no need since variable not getting changed mismatched is no
+// need it should give user 5 ui design to pick at time and he can choose another 5 and so on"): the AI makes five designs at once, each
+// keeping the details of the version in use (a detail the AI still lost is added at the end, one it made up is taken out), and Show 5 more
+// makes the next five. A PDF upload still shows what it cannot fill, in the same step.
+const STEPS = ["Document", "How", "Pick a design", "Preview", "Check", "Publish"] as const;
+// rule-policy: technical design-picker 2026-12-24 owner (DESIGN-PICKER): design looks and the variation number; no configurable value.
+const STYLES = ["formal", "modern", "compact", "classic", "minimal", "bold", "elegant", "corporate", "friendly", "boxed", "two-column", "timeline", "letterhead", "banded", "airy"] as const;
+const styleName = (id: string) => id.replace(/-/g, " ").replace(/^./, (c) => c.toUpperCase());
+type Option = { style: string; html: string } | { style: string; error: string } | { style: string; loading: true };
 type Draft = { kind: "text"; html: string; style: string } | { kind: "pdf"; file: File; pages: number };
 interface WhereUsed { connections: { kind: string; label: string }[]; made: { requests: number; staffOffers: number; studentOffers: number; applicationForms: number } }
 
@@ -48,7 +51,8 @@ export default function ReplaceWizard({ template, inUse, onClose, onPublished }:
   const [used, setUsed] = useState<WhereUsed | null>(null);
   const [manual, setManual] = useState<"" | "yes" | "no">("");
   const [how, setHow] = useState<"ai" | "pdf" | null>(null);
-  const [style, setStyle] = useState<string>("formal");
+  const [options, setOptions] = useState<Option[]>([]);
+  const [round, setRound] = useState(0);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [pick, setPick] = useState<Record<string, string>>({});
   const [accept, setAccept] = useState(false);
@@ -92,30 +96,40 @@ export default function ReplaceWizard({ template, inUse, onClose, onPublished }:
     // payment left out on purpose: the saved payment settings stay as they are.
   });
 
-  const design = () => run(async () => {
-    const made = await signingAction<{ html: string }>({ action: "template_design", id: template.id, html: currentHtml, style });
-    setDraft({ kind: "text", html: made.html, style }); setPick({}); setPreview(null); setStep(3);
-  });
+  /** A design with the details of the version in use: a lost detail is added at the end, a made-up one taken out. */
+  const keepDetails = (h: string) => {
+    const g = compareVariables(template, { ...template, body_html: h, body: null });
+    let out = h;
+    for (const v of g.added) out = writeInstead(out, v, "");
+    return addAtEnd(out, g.missing);
+  };
+  /** Five designs at once (round n shows styles 5n..5n+4; after the fifteenth a variation number makes them look new). */
+  const designFive = (n: number) => {
+    const batch = Array.from({ length: 5 }, (_, i) => STYLES[(n * 5 + i) % STYLES.length]);
+    const variant = Math.floor((n * 5) / STYLES.length);
+    setRound(n); setOptions((o) => [...o, ...batch.map((style) => ({ style, loading: true as const }))]);
+    const start = n * 5;
+    batch.forEach((style, i) => {
+      void signingAction<{ html: string }>({ action: "template_design", id: template.id, html: currentHtml, style, variant })
+        .then((made) => ({ style, html: keepDetails(made.html) }), (e: unknown) => ({ style, error: e instanceof Error ? e.message : "This design could not be made." }))
+        .then((made) => setOptions((o) => o.map((x, j) => (j === start + i ? made : x))));
+    });
+  };
+  useEffect(() => { if (step === 2 && how === "ai" && !options.length) designFive(0); // eslint-disable-next-line react-hooks/exhaustive-deps -- when the pick step opens
+  }, [step, how]);
+  const choose = (o: Option) => { if ("html" in o) { setDraft({ kind: "text", html: o.html, style: o.style }); setPick({}); setPreview(null); } };
   const readPdf = (file: File) => run(async () => {
     const bytes = new Uint8Array(await file.arrayBuffer());
     if (String.fromCharCode(...bytes.slice(0, 5)) !== "%PDF-") throw new Error("This file is not a PDF.");
     const { PDFDocument } = await import("pdf-lib");
     const pages = (await PDFDocument.load(bytes, { ignoreEncryption: true })).getPageCount();
-    setDraft({ kind: "pdf", file, pages }); setAccept(false); setPreview(bytes); setStep(3);
+    setDraft({ kind: "pdf", file, pages }); setAccept(false); setPreview(bytes);
   });
-  /** Step 5: a missing detail is written where the design names it differently, or added at the end. */
-  const fixGaps = () => {
-    if (draft?.kind !== "text" || !gaps) return;
-    let h = draft.html;
-    const atEnd: string[] = [];
-    for (const v of gaps.missing) { const instead = pick[v]; if (instead) h = writeInstead(h, instead, v); else atEnd.push(v); }
-    setDraft({ ...draft, html: addAtEnd(h, atEnd) }); setPick({}); setPreview(null);
-  };
   const loadPreview = () => run(async () => {
     if (draft?.kind !== "text" || template.kind === "email") return;
     setPreview(pdfBytes((await signingAction<{ pdfBase64: string }>({ action: "template_preview", template: { ...payload(html()), fields: [] } })).pdfBase64));
   });
-  useEffect(() => { if (step === 5 && draft?.kind === "text" && !preview) void loadPreview(); // eslint-disable-next-line react-hooks/exhaustive-deps -- when the preview step opens
+  useEffect(() => { if (step === 3 && draft?.kind === "text" && !preview) void loadPreview(); // eslint-disable-next-line react-hooks/exhaustive-deps -- when the preview step opens
   }, [step]);
   const publish = () => run(async () => {
     if (!draft || blocked) return;
@@ -128,15 +142,14 @@ export default function ReplaceWizard({ template, inUse, onClose, onPublished }:
     setDone(`“${template.name}” is now version ${template.version + 1}. Version ${template.version} stays on file.`);
   });
 
-  const canNext = [used !== null, Boolean(how), Boolean(draft), true, !blocked, true, !blocked][step] ?? false;
+  const canNext = [used !== null, Boolean(how), Boolean(draft) && !blocked, true, !blocked][step] ?? false;
   const tokenList = (list: string[], tone: "success" | "warn" | "secondary") => <span className="flex flex-wrap gap-1">{list.map((v) => <Badge key={v} tone={tone}>{v}</Badge>)}</span>;
   const footer = done ? <div className="flex justify-end gap-2">
       {draft?.kind === "pdf" ? <Button variant="outline" onClick={() => onPublished(done, true)} data-testid="replace-adjust">Adjust boxes</Button> : null}
       <Button onClick={() => onPublished(done)} data-testid="replace-done">Done</Button></div>
     : <div className="flex justify-between gap-2">
       <Button variant="outline" disabled={busy || step === 0} onClick={() => setStep((s) => Math.max(0, s - 1))}>Back</Button>
-      {step === 7 ? <Button disabled={busy || blocked} onClick={() => void publish()} data-testid="replace-publish">{busy ? "Publishing…" : `Publish version ${template.version + 1}`}</Button>
-        : step === 2 ? null
+      {step === 5 ? <Button disabled={busy || blocked} onClick={() => void publish()} data-testid="replace-publish">{busy ? "Publishing…" : `Publish version ${template.version + 1}`}</Button>
         : <Button disabled={busy || !canNext} onClick={() => setStep((s) => s + 1)} data-testid="replace-next">Next</Button>}
     </div>;
   const choice = (id: "ai" | "pdf", title: string, text: string, off: string) => <button type="button" disabled={Boolean(off)} onClick={() => setHow(id)} data-testid={`replace-how-${id}`}
@@ -186,47 +199,35 @@ export default function ReplaceWizard({ template, inUse, onClose, onPublished }:
 
     : step === 2 ? <div className="space-y-3 text-sm" data-testid="replace-step-make">
       {how === "ai" ? <>
-        <p className="font-medium">Choose a style</p>
-        <div className="grid gap-2 sm:grid-cols-3">{STYLES.map((s) => <button key={s.id} type="button" onClick={() => setStyle(s.id)} data-testid={`replace-style-${s.id}`}
-          className={`rounded-lg border p-3 text-left ${style === s.id ? "border-primary-500 bg-primary-50" : "border-background-300 hover:border-primary-500"}`}><p className="font-semibold">{s.label}</p><p className="text-xs text-foreground-600">{s.hint}</p></button>)}</div>
-        {/* // rule-policy: technical replace-wizard 2026-12-24 owner (REPLACE-WIZARD): wizard display; no configurable value. */}
-        <Button disabled={busy} onClick={() => void design()} data-testid="replace-generate">{busy ? "Designing… (up to a minute)" : "Generate the design"}</Button>
+        <p className="text-foreground-600">Pick the design you like. Each one keeps every detail of the version in use; signers, boxes and settings stay the same.</p>
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{options.map((o, i) => {
+          const picked = draft?.kind === "text" && "html" in o && draft.html === o.html;
+          return <button key={i} type="button" disabled={!("html" in o)} onClick={() => choose(o)} data-testid="replace-design"
+            // rule-policy: technical design-picker 2026-12-24 owner (DESIGN-PICKER): design looks and the variation number; no configurable value.
+            className={`overflow-hidden rounded-lg border text-left ${picked ? "border-primary-500 ring-2 ring-primary-500" : "border-background-300 hover:border-primary-500"} disabled:cursor-default`}>
+            <div className="flex items-center justify-between border-b border-background-200 bg-background-50 px-3 py-1.5">
+              <span className="font-semibold">{styleName(o.style)}</span>{picked ? <Badge tone="success">Picked</Badge> : null}</div>
+            <div className="relative h-64 overflow-hidden bg-white">
+              {"html" in o ? <div className="pointer-events-none absolute left-0 top-0 w-[182%] origin-top-left scale-[0.55] p-5 text-[13px] leading-snug text-black" dangerouslySetInnerHTML={{ __html: sections ? sanitizeRichHtml(o.html) : sanitizeTemplateHtml(o.html) }} />
+                : "error" in o ? <p className="p-4 text-red-800">{o.error}</p>
+                // rule-policy: technical design-picker 2026-12-24 owner (DESIGN-PICKER): design looks and the variation number; no configurable value.
+                : <p className="animate-pulse p-4 text-foreground-500">Designing… (up to a minute)</p>}
+            </div></button>;
+        })}</div>
+        <Button variant="outline" disabled={options.some((o) => "loading" in o)} onClick={() => designFive(round + 1)} data-testid="replace-more">Show 5 more</Button>
       </> : <label className="block rounded-lg border border-dashed border-background-400 p-4">
         <span className="font-semibold">Upload the new PDF</span>
         {template.fields.length ? <span className="mt-1 block text-foreground-600">It needs at least {Math.max(...template.fields.map((f) => f.page))} pages: the boxes of the version in use are on them.</span> : null}
         <input type="file" accept="application/pdf,.pdf" className="mt-2 block" disabled={busy} data-testid="replace-pdf" onChange={(e) => { const f = e.target.files?.[0]; if (f) void readPdf(f); e.target.value = ""; }} /></label>}
+      {draft?.kind === "pdf" ? <div className="space-y-2" data-testid="replace-pdf-check">
+        <p>The new PDF has <strong>{draft.pages}</strong> page{draft.pages === 1 ? "" : "s"}. {lostBoxes.length ? <span className="text-red-800">{lostBoxes.length} box{lostBoxes.length === 1 ? " is" : "es are"} on a page it does not have: upload a PDF with at least {Math.max(...template.fields.map((f) => f.page))} pages.</span> : template.fields.length ? <span className="text-success-800">Every box has its page.</span> : null}</p>
+        {gaps?.missing.length ? <label className="flex items-start gap-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-red-900">
+          <input type="checkbox" className="mt-0.5 h-4 w-4" checked={accept} onChange={(e) => setAccept(e.target.checked)} data-testid="replace-accept" />
+          <span>I understand the PDF fills none of {gaps.missing.join(", ")}{flows.length ? ", and the flows that depend on this document will print it without them" : ""}.</span></label> : null}
+      </div> : null}
     </div>
 
-    : step === 3 ? <div className="space-y-3 text-sm" data-testid="replace-step-found">
-      {draft?.kind === "pdf" ? <p>The new PDF has <strong>{draft.pages}</strong> page{draft.pages === 1 ? "" : "s"}{template.kind === "pdf" ? ` (the one in use has ${template.source_pages ?? "?"})` : ""}. {lostBoxes.length ? <span className="text-red-800">{lostBoxes.length} box{lostBoxes.length === 1 ? " is" : "es are"} on a page it does not have.</span> : template.fields.length ? <span className="text-success-800">Every box has its page.</span> : null}</p> : null}
-      {gaps ? <>
-        <p className={mismatch ? "font-semibold text-red-800" : "font-semibold text-success-800"} data-testid="replace-mismatch">{mismatch ? "Variables do not match the version in use." : "Every variable matches the version in use."}</p>
-        <div><p className="mb-1 font-medium">Matching ({gaps.kept.length})</p>{gaps.kept.length ? tokenList(gaps.kept, "success") : <span className="text-foreground-500">None</span>}</div>
-        <div><p className="mb-1 font-medium">Missing from the new version ({gaps.missing.length})</p>{gaps.missing.length ? tokenList(gaps.missing, "warn") : <span className="text-foreground-500">None</span>}</div>
-        <div><p className="mb-1 font-medium">Not in the version in use ({gaps.added.length})</p>{gaps.added.length ? tokenList(gaps.added, "secondary") : <span className="text-foreground-500">None</span>}</div>
-      </> : null}
-    </div>
-
-    : step === 4 ? <div className="space-y-3 text-sm" data-testid="replace-step-fix">
-      {lostBoxes.length ? <p className="text-red-800">Go back and upload a PDF with at least {Math.max(...template.fields.map((f) => f.page))} pages.</p> : null}
-      {draft?.kind === "text" && gaps && (gaps.missing.length || gaps.added.length) ? <>
-        {gaps.missing.length ? <p>For each missing detail, choose where it goes. Details added at the end can be moved in the editor later.</p> : null}
-        {gaps.missing.map((v) => <div key={v} className="flex flex-wrap items-center gap-2 rounded-md border border-background-300 px-3 py-2">
-          <Badge tone="warn">{v}</Badge>
-          <select className="rounded-md border border-background-300 px-2 py-1" value={pick[v] ?? ""} onChange={(e) => setPick((p) => ({ ...p, [v]: e.target.value }))} data-testid="replace-gap-choice">
-            <option value="">Add it at the end</option>
-            {gaps.added.map((a) => <option key={a} value={a}>Use it instead of {a}</option>)}
-          </select></div>)}
-        {gaps.added.length && !gaps.missing.length ? <p className="text-foreground-600">{gaps.added.join(", ")} {gaps.added.length === 1 ? "is" : "are"} not filled by the version in use: printed documents show {gaps.added.length === 1 ? "it" : "them"} as written. Generate again if that is not wanted.</p> : null}
-        <div className="flex gap-2">{gaps.missing.length ? <Button onClick={fixGaps} data-testid="replace-fix">Apply</Button> : null}
-          <Button variant="outline" disabled={busy} onClick={() => void design()} data-testid="replace-regenerate">Generate again</Button></div>
-      </> : draft?.kind === "pdf" && gaps?.missing.length ? <label className="flex items-start gap-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-red-900">
-        <input type="checkbox" className="mt-0.5 h-4 w-4" checked={accept} onChange={(e) => setAccept(e.target.checked)} data-testid="replace-accept" />
-        <span>I understand the PDF fills none of {gaps.missing.join(", ")}{flows.length ? ", and the flows that depend on this document will print it without them" : ""}.</span></label>
-      : !lostBoxes.length ? <p className="text-success-800">Nothing to fix: every variable matches.</p> : null}
-    </div>
-
-    : step === 5 ? <div data-testid="replace-step-preview">
+    : step === 3 ? <div data-testid="replace-step-preview">
       {draft?.kind === "pdf" ? <p className="mb-2 text-sm text-foreground-600">The boxes of the version in use are outlined on the new pages.</p> : template.kind === "email" ? null : <p className="mb-2 text-sm text-foreground-600">Sample values; [name] marks a detail with no sample value.</p>}
       {draft?.kind === "text" && template.kind === "email" ? <div className="prose max-w-none rounded-md border border-background-300 p-4" dangerouslySetInnerHTML={{ __html: html() }} />
         // rule-policy: technical replace-wizard 2026-12-24 owner (REPLACE-WIZARD): wizard display; no configurable value.
@@ -235,8 +236,8 @@ export default function ReplaceWizard({ template, inUse, onClose, onPublished }:
         : <p className="text-sm text-foreground-500">{busy ? "Making the preview…" : "The preview could not be made."}</p>}
     </div>
 
-    : step === 6 ? <ul className="space-y-1.5 text-sm" data-testid="replace-step-check">
-      <li>Version: v{template.version} → <strong>v{template.version + 1}</strong> ({draft?.kind === "pdf" ? "uploaded PDF" : `AI design, ${draft?.kind === "text" ? draft.style : ""}`})</li>
+    : step === 4 ? <ul className="space-y-1.5 text-sm" data-testid="replace-step-check">
+      <li>Version: v{template.version} → <strong>v{template.version + 1}</strong> ({draft?.kind === "pdf" ? "uploaded PDF" : `AI design, ${draft?.kind === "text" ? styleName(draft.style) : ""}`})</li>
       {gaps ? <li>Variables: {gaps.kept.length} matching, <span className={gaps.missing.length ? "text-red-800" : "text-success-800"}>{gaps.missing.length} missing</span>{gaps.added.length ? `, ${gaps.added.length} not in the version in use` : ""}</li> : null}
       {draft?.kind === "pdf" ? <li>Pages: {draft.pages}; boxes: {template.fields.length} kept{lostBoxes.length ? `, ${lostBoxes.length} without a page` : ""}</li> : null}
       <li>Signers: {signers.length ? signers.join(", ") : "none"} (unchanged)</li>

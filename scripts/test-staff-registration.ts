@@ -5794,6 +5794,28 @@ test("REPLACE-WIZARD: a new version is compared with the one in use (kept, missi
   assert.match(core, /action === "template_design"[\s\S]{0,400}await admin\("subject_search"/, "Admins only");
 });
 
+test("DESIGN-PICKER: five AI designs at a time, each keeping the document's details; Show 5 more asks for new looks", async () => {
+  const d = await load.import<typeof import("../supabase/functions/_shared/document-redesign.ts")>("../supabase/functions/_shared/document-redesign.ts");
+  assert.equal(d.DESIGN_STYLES.length, 15, "fifteen looks");
+  assert.equal(new Set(d.DESIGN_STYLES).size, 15);
+  assert.ok(!d.designPrompt("<p>x</p>", "bold", []).includes("variation"), "first round: the look as described");
+  assert.match(d.designPrompt("<p>x</p>", "bold", [], 2), /variation 2 of this style/, "later rounds: a different layout");
+  const wiz = read("src/pages/admin/components/signing/ReplaceWizard.tsx");
+  assert.match(wiz, /const STEPS = \["Document", "How", "Pick a design", "Preview", "Check", "Publish"\]/, "no Generate, Details found or Fix mismatches step");
+  assert.match(wiz, /Array\.from\(\{ length: 5 \}/, "five designs at once");
+  assert.match(wiz, /Show 5 more/);
+  assert.match(wiz, /writeInstead\(out, v, ""\)[\s\S]{0,80}addAtEnd\(out, g\.missing\)/, "a made-up detail is taken out, a lost one added at the end");
+  const core = read("supabase/functions/document-signing/core.ts");
+  assert.match(core, /asked >= 0 && asked <= 50/, "the variation number is bounded");
+  const gaps = await load.import<typeof import("../src/lib/replaceGaps.ts")>("../src/lib/replaceGaps.ts");
+  const before = { body_html: "<p>Dear {{first_name}}, [Course Name]</p>" };
+  let h = "<h1>Hi</h1><p>Dear {{first_name}} {{made_up}}</p>";
+  const g = gaps.compareVariables(before, { body_html: h });
+  for (const v of g.added) h = gaps.writeInstead(h, v, "");
+  h = gaps.addAtEnd(h, g.missing);
+  assert.deepEqual(gaps.compareVariables(before, { body_html: h }).missing, []); assert.deepEqual(gaps.compareVariables(before, { body_html: h }).added, []);
+});
+
 test("TEMPLATES-HUB: a template's variables are read from every part; a replacement that drops one is caught; templates sort into modules", async () => {
   const v = await load.import<typeof import("../src/lib/templateVariablesUsed.ts")>("../src/lib/templateVariablesUsed.ts");
   const m = await load.import<typeof import("../src/pages/admin/lib/templateModules.ts")>("../src/pages/admin/lib/templateModules.ts");

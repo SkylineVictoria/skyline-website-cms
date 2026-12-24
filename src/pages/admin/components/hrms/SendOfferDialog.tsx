@@ -190,6 +190,7 @@ export default function SendOfferDialog({ profileId, name, email, resend, onClos
         ) : step === "edit" ? (
           <div className="space-y-3" data-testid="offer-edit-step">
             <p className="text-sm text-foreground-800">Change the text of <strong>this letter only</strong>. The saved template “{letterTemplate?.name}” stays as it is unless you save your version as a new template.</p>
+            {/* // rule-policy: technical one-document-form 2026-12-24 owner (ONE-DOCUMENT-FORM): one document form; no configurable value. */}
             {/* ONE-DOCUMENT-FORM: the same editor as the Documents pages. */}<DocumentRichText mode="document" value={draft} onChange={setDraft} minHeight={280} label="Wording of this offer" testId="send-offer-editor" />
             {draftLeft.length ? <p role="alert" className={ALERT} data-testid="offer-edit-placeholders">The letter still has {draftLeft.map((k) => `{{${k}}}`).join(", ")} in it. Fill it in or remove it before previewing.</p> : null}
             <div className="flex flex-wrap items-end gap-2 rounded-md border border-background-200 bg-background-50 p-3">

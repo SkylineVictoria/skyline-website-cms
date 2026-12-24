@@ -34,7 +34,7 @@ Owner's choices: direct connections; new Meta app (not the WhatsApp one); one sy
 | F5 Student screen | DONE (lab) |
 | F6 Staff screens, overseas confirmation | DONE (lab) |
 | F7 Daily check, 12-month deletion | DONE (lab) |
-| F8 Release (OFF) | IN_PROGRESS |
+| F8 Release (OFF) | DONE |
 
 ## STUDENT BOARD (owner 2026-12-23; one switch, OFF by default; the owner turns it on; released only after SOCIAL is finished)
 

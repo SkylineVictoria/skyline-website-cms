@@ -8,6 +8,7 @@ import { LMS_WORKSPACES } from "@/pages/admin/lms/lmsConfig";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { useAuth } from "@/pages/admin/lib/authContext";
 import { useSocialState } from "@/pages/admin/social/api";
+import { SOCIAL_TABS } from "@/pages/admin/social/tabs";
 import { menuActive, menuIcon, menuTree, type AdminMenuItem, type MenuNode } from "@/pages/admin/lib/adminMenu";
 import MenuEditorDialog, { type MenuLayout } from "@/pages/admin/components/MenuEditorDialog";
 import "./AdminMenu.css";
@@ -105,7 +106,7 @@ const LATER = new Set(["/admin/settings/application-statuses"]);
 const HIDDEN = new Set(["/admin/signing/templates", "/admin/signing/sent", "/admin/signing/signed", "/admin/signing/partial", "/admin/signing/declined", "/admin/signing/expired",
   "/admin/signing/void", "/admin/courses/intakes", "/admin/intakes", "/admin/qualifications", "/admin/lms/enrolments"]);
 
-function groupedModules(configured: Entry[], counts: Counts | null = null, socialOn = false, socialAdmin = false): Entry[] {
+function groupedModules(configured: Entry[], counts: Counts | null = null, socialOn = false, socialAdmin = false, socialRole: string | null = null): Entry[] {
   const byRoute = leaves(configured);
   const used = new Set<string>();
   const take = (route: string, label?: string): Entry | null => {
@@ -196,7 +197,11 @@ function groupedModules(configured: Entry[], counts: Counts | null = null, socia
   // (marked "off" while it is off, to turn it on there).
   if (socialOn || socialAdmin) {
     const at = groups.findIndex((g) => g.id === "website");
-    groups.splice(at < 0 ? groups.length : at + 1, 0, { id: "social-module", label: socialOn ? "Social" : "Social (off)", icon: "ri-share-circle-line", route: "/admin/social" });
+    // SOCIAL-MENU (owner 2026-12-24: "i dont see sub menus of social"): one sub-link per section the person may open.
+    const children: Entry[] = socialOn
+      ? SOCIAL_TABS.filter((t) => t.hidden !== socialRole).map((t) => ({ id: `social-${t.id}`, label: t.label, icon: t.icon, route: `/admin/social?tab=${t.id}` }))
+      : [{ id: "social-switch", label: "Turn on", icon: "ri-toggle-line", route: "/admin/social" }];
+    groups.splice(at < 0 ? groups.length : at + 1, 0, { id: "social-module", label: socialOn ? "Social" : "Social (off)", icon: "ri-share-circle-line", children });
   }
   return other.length ? [...groups, { id: "other-modules", label: "Other", icon: "ri-more-2-line", children: other }] : groups;
 }
@@ -416,7 +421,7 @@ export default function AdminMenu({ close, collapsed = false }: { close: () => v
     { id: "trainer-timetable", label: "Timetable & attendance", icon: "ri-calendar-2-line", route: "/staff/timetable", badge: counts?.classesToday },
     { id: "trainer-assessments", label: "Assessments & results", icon: "ri-file-list-3-line", route: "/staff/assessments", badge: counts?.toMark },
   ];
-  const standardMenu = [...dashboardEntries, ...(nodes ? groupedModules(main.filter((entry) => entry.route !== "/admin"), counts ? { ...counts, batchesToFix: fix.batches } : null, Boolean(socialState?.on), Boolean(socialState?.canSwitch)) : [])];
+  const standardMenu = [...dashboardEntries, ...(nodes ? groupedModules(main.filter((entry) => entry.route !== "/admin"), counts ? { ...counts, batchesToFix: fix.batches } : null, Boolean(socialState?.on), Boolean(socialState?.canSwitch), socialState?.role ?? null) : [])];
   const menu = trainerOnly ? trainerMenu : arranged(standardMenu, layout);
   const footer = nodes?.filter((entry) => entry.route === "/") ?? [publicWebsite];
   const terms = collapsed ? [] : query.toLowerCase().trim().split(/\s+/).filter(Boolean);

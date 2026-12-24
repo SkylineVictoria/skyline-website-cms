@@ -4,6 +4,7 @@ import { useSearchParams } from "react-router-dom";
 import LoadingState from "@/components/ui/LoadingState";
 import { Badge, Button, Card, Modal, PageHeader } from "@/pages/admin/components/ui";
 import PdfPages from "@/components/signing/PdfPages";
+import StandardFormPreview from "@/pages/admin/components/signing/StandardFormPreview";
 import FlyerTemplatesCard from "@/pages/admin/components/FlyerTemplatesCard";
 import CertificateTemplatesCard from "@/pages/admin/components/CertificateTemplatesCard";
 import CommunicationTemplates from "@/pages/admin/components/CommunicationTemplates";
@@ -106,7 +107,7 @@ export default function TemplatesPage() {
     void load();
   };
   const [previewing, setPreviewing] = useState<SigningTemplate | null>(null);
-  const [pdfPreview, setPdfPreview] = useState<{ name: string; bytes: Uint8Array } | null>(null);
+  const [pdfPreview, setPdfPreview] = useState<{ name: string; bytes: Uint8Array } | null>(null); const [stdPreview, setStdPreview] = useState<SigningTemplate | null>(null);
   const [busy, setBusy] = useState("");
 
   const load = useCallback(async () => {
@@ -132,11 +133,19 @@ export default function TemplatesPage() {
   // Student letters carry picture variables (logo, signature) only the letter renderer draws: they preview with it, on sample values.
   const [letterPreview, setLetterPreview] = useState<{ template: SigningTemplate; registry: LetterVariable[] } | null>(null);
   const preview = (t: SigningTemplate) => {
-    if (isTemplateType(t.category) && t.kind !== "pdf") { setPreviewing(t); return; }
-    if (isStudentLetterCategory(t.category) && t.kind !== "pdf") { void act(`preview-${t.id}`, async () => setLetterPreview({ template: t, registry: await loadLetterRegistry() }), ""); return; }
+    // PDF-PREVIEW-STANDARD: an uploaded PDF previews as the standard form made from it; the uploaded PDF is its second tab.
+    if (t.kind === "pdf") { setStdPreview(t); return; }
+    if (isTemplateType(t.category)) { setPreviewing(t); return; }
+    if (isStudentLetterCategory(t.category)) { void act(`preview-${t.id}`, async () => setLetterPreview({ template: t, registry: await loadLetterRegistry() }), ""); return; }
     const form = agentDocOf(t) ? readForm(t.form) : null;
     if (form) { void act(`preview-${t.id}`, async () => setPdfPreview({ name: t.name, bytes: await formPreview(t, form, Object.fromEntries(form.added.map((f) => [f.key, sampleAnswer(f)])), t.version) }), ""); return; }
     void act(`preview-${t.id}`, async () => setPdfPreview({ name: t.name, bytes: pdfBytes((await signingAction<{ pdfBase64: string }>({ action: "template_preview", id: t.id })).pdfBase64) }), "");
+  };
+  /** The uploaded PDF as its flow prints it (an agent document with its form's sample answers). */
+  const uploadedPdf = async (t: SigningTemplate): Promise<Uint8Array> => {
+    const form = agentDocOf(t) ? readForm(t.form) : null;
+    if (form) return formPreview(t, form, Object.fromEntries(form.added.map((f) => [f.key, sampleAnswer(f)])), t.version);
+    return pdfBytes((await signingAction<{ pdfBase64: string }>({ action: "template_preview", id: t.id })).pdfBase64);
   };
   // DOCUMENT-VERSIONS: the Versions drawer, its document in the address (?versions=<id>) so it stays open over the list.
   const versionsId = params.get("versions");
@@ -309,6 +318,7 @@ export default function TemplatesPage() {
       {letterPreview ? <LetterTestDialog template={{ title: letterPreview.template.title, header_html: letterPreview.template.header_html ?? "", body_html: letterPreview.template.body_html ?? "", footer_html: letterPreview.template.footer_html ?? "" }}
         registry={letterPreview.registry} mode="sample" sampleOnly={letterPreview.template.category === SCHOLARSHIP_LETTER_CATEGORY} onClose={() => setLetterPreview(null)} /> : null}
       {comparing ? <CompareDocuments template={comparing.template} rebuilt={comparing.rebuilt} onClose={() => setComparing(null)} /> : null}
+      {stdPreview ? <StandardFormPreview key={stdPreview.id} template={stdPreview} uploaded={() => uploadedPdf(stdPreview)} onClose={() => setStdPreview(null)} onMakeEditable={() => { const t = stdPreview; setStdPreview(null); void fromPdf(t); }} /> : null}
       {pdfPreview ? <Modal open title={`Preview: ${pdfPreview.name}`} width="max-w-4xl" onClose={() => setPdfPreview(null)}><PdfPages source={pdfPreview.bytes} /></Modal> : null}
     </div>
   );

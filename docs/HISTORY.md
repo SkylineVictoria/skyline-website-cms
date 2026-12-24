@@ -4,6 +4,12 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-24 DOCUMENT-COMPARE: the document before and after, side by side
+- Owner: "Show me doc which uploaded and version u created with review and one more button to show what doc u created". Each document's menu has "Compare with the standard form" (the document now beside the standard form made from it, not saved) and "Compare with the earlier version" (the version before beside the one in use). In the Rebuild all list, every row has "Compare" before rebuilding and "Show what was made" after.
+- Fix: Preview of a student letter (enrolment, attendance, completion and the others) failed with "Use variables like {{full_name}}…" because its logo and signature variables are drawn only by the letter maker. Student letters now preview with the letter maker on sample values (the same view as "Preview with sample application" in the editor).
+- Checks: type-check, lint, offline tests, rules check; lab browser: both compare views for a student letter, an agent letter and the HR offer letter, the Rebuild list buttons.
+- rules-register: none display only (side-by-side preview; no behaviour changes)
+
 ## 2026-12-24 ONE-DOCUMENT-FORM (2): HR lists its documents in one table like the other modules; the last two old editors replaced
 - Owner: "Check all functionality still diff screens r coming". Found and fixed: HR showed seven boxes (one per kind) where Students, Agents and Other documents show one table: HR is now one table with a "New document" menu (offer letter, the five emails, document employees sign, from a PDF). The PDF preview drawer is titled "Preview: <name>" like the HR preview. HR Send offer and Signing "compose request" (edit a copy) used the old simple editor: both use the shared document editor now (no screen uses the old one).
 - Checks: type-check, lint, build, offline tests, rules check; lab browser: HR one table (6 documents), New document menu, new email in the shared editor.

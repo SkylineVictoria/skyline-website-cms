@@ -1,0 +1,96 @@
+// rule-policy: technical document-compare 2026-12-24 owner (DOCUMENT-COMPARE): side-by-side display of two versions; no configurable value.
+// DOCUMENT-COMPARE (owner 2026-12-24: "show me doc which uploaded and version u created with review"): the document as it was
+// (uploaded / earlier version) on the left, the one made in the standard form on the right, each as the real preview.
+import { useEffect, useState } from "react";
+import { Modal } from "@/pages/admin/components/ui";
+import PdfPages from "@/components/signing/PdfPages";
+import { supabase } from "@/pages/admin/lib/supabase";
+import { pdfBytes, signingAction, signingAdmin, type SigningTemplate } from "@/lib/signingApi";
+import { versionLabel } from "@/pages/admin/components/signing/documentFlows";
+import LetterPreview from "@/components/shared/offer-letter/LetterPreview";
+import { isStudentLetterCategory, loadLetterRegistry, sampleValues } from "@/lib/offerLetters";
+import type { LetterVariable } from "../../../../../supabase/functions/_shared/letter-variables";
+import { isTemplateType, sanitizeTemplateHtml } from "../../../../../supabase/functions/_shared/hr-template";
+
+type Parts = { body_html: string; header_html: string; footer_html: string; title?: string | null };
+type Letter = { title?: string | null; header_html?: string | null; body_html?: string | null; footer_html?: string | null };
+type Side = { label: string; note: string; pdf?: Uint8Array; html?: string; letter?: Letter; error?: string };
+interface VersionRow { version: number; version_major?: number | null; version_minor?: number | null }
+
+const label = (v: VersionRow) => versionLabel(v as never);
+const htmlOf = (p: { header_html?: string | null; body_html?: string | null; footer_html?: string | null }) =>
+  sanitizeTemplateHtml([p.header_html, p.body_html, p.footer_html].filter((x) => x?.trim()).join("<hr/>"));
+
+export default function CompareDocuments({ template, rebuilt, onClose }: { template: SigningTemplate; rebuilt?: Parts; onClose: () => void }) {
+  const [sides, setSides] = useState<[Side, Side] | null>(null);
+  const [error, setError] = useState("");
+  // Student letters are made by the letter renderer (picture variables such as the logo), so they are shown with it, filled with sample values.
+  const letterKind = isStudentLetterCategory(template.category);
+  const [registry, setRegistry] = useState<LetterVariable[] | null>(null);
+  useEffect(() => { if (letterKind) void loadLetterRegistry().then(setRegistry, (e: Error) => setError(e.message)); }, [letterKind]);
+  useEffect(() => {
+    let live = true;
+    const hr = isTemplateType(template.category);
+    const asLetter = (p: Letter): Letter => ({ title: p.title ?? template.title, header_html: p.header_html, body_html: p.body_html, footer_html: p.footer_html });
+    const pdfOf = async (request: Record<string, unknown>) => pdfBytes((await signingAction<{ pdfBase64: string }>({ action: "template_preview", ...request })).pdfBase64);
+    const side = async (base: Side, make: () => Promise<Partial<Side>>): Promise<Side> => {
+      try { return { ...base, ...(await make()) }; } catch (e) { return { ...base, error: e instanceof Error ? e.message : "This preview could not be made." }; }
+    };
+    void (async () => {
+      try {
+        let pair: [Side, Side];
+        if (rebuilt) {
+          pair = await Promise.all([
+            side({ label: `Your document now (${versionLabel(template)})`, note: "As it is saved and used today." },
+              async () => (hr ? { html: htmlOf(template) } : letterKind ? { letter: asLetter(template) } : { pdf: await pdfOf({ id: template.id }) })),
+            side({ label: "Standard form (made from it, not saved yet)", note: "Its own wording and variables, with the standard letterhead, title and footer." },
+              async () => (hr ? { html: htmlOf(rebuilt) } : letterKind ? { letter: asLetter({ ...template, ...rebuilt }) } : { pdf: await pdfOf({ template: { ...template, ...rebuilt } }) })),
+          ]) as [Side, Side];
+        } else {
+          const versions = (await signingAdmin<VersionRow[]>("template_versions", template.id)).slice().sort((a, b) => b.version - a.version);
+          const now = versions.find((v) => v.version === template.version) ?? versions[0];
+          const before = versions.find((v) => v.version < (now?.version ?? template.version));
+          if (!before) { if (live) setError("This document has only one version, so there is nothing to compare yet."); return; }
+          const snapshot = async (v: number) => {
+            const { data, error: e } = await supabase.rpc("signing_template_version", { p_id: template.id, p_version: v });
+            if (e) throw new Error(e.message);
+            return data as Parts;
+          };
+          pair = await Promise.all([
+            side({ label: `Before: ${label(before)}`, note: "The earlier version (as uploaded or last saved)." },
+              async () => (hr ? { html: htmlOf(await snapshot(before.version)) } : letterKind ? { letter: asLetter(await snapshot(before.version)) } : { pdf: await pdfOf({ id: template.id, version: before.version }) })),
+            side({ label: `Now: ${label(now ?? (template as VersionRow))}`, note: "The version in use now." },
+              async () => (hr ? { html: htmlOf(template) } : letterKind ? { letter: asLetter(template) } : { pdf: await pdfOf({ id: template.id }) })),
+          ]) as [Side, Side];
+        }
+        if (live) setSides(pair);
+      } catch (e) { if (live) setError(e instanceof Error ? e.message : "The two versions could not be shown."); }
+    })();
+    return () => { live = false; };
+  }, [template, rebuilt, letterKind]);
+
+  return (
+    <Modal open title={`Compare: ${template.name}`} width="max-w-7xl" onClose={onClose}>
+      <div data-testid="document-compare">
+        {error ? <p className="rounded-md border border-background-300 bg-background-50 px-3 py-2 text-sm text-foreground-700">{error}</p>
+          : !sides ? <p className="text-sm text-foreground-600">Making both previews…</p>
+          : <div className="grid gap-4 lg:grid-cols-2">
+            {sides.map((s, i) => (
+              <section key={i} className="min-w-0 rounded-lg border border-background-300" data-testid={i === 0 ? "document-compare-before" : "document-compare-after"}>
+                <header className={`rounded-t-lg border-b border-background-300 px-3 py-2 ${i === 0 ? "bg-background-50" : "bg-primary-50"}`}>
+                  <p className="text-sm font-semibold text-foreground-950">{s.label}</p>
+                  <p className="text-xs text-foreground-600">{s.note}</p>
+                </header>
+                <div className="max-h-[70vh] overflow-auto p-2">
+                  {s.error ? <p className="p-2 text-sm text-red-800">{s.error}</p>
+                    : s.letter ? (registry ? <LetterPreview testId={`letter-compare-${i}`} input={{ template: { title: s.letter.title ?? "", headerHtml: s.letter.header_html ?? "", bodyHtml: s.letter.body_html ?? "", footerHtml: s.letter.footer_html ?? "" }, registry, values: sampleValues(registry), sample: true }} /> : <p className="p-2 text-sm text-foreground-600">Loading…</p>)
+                    : s.pdf ? <PdfPages source={s.pdf} />
+                    : <div className="rte-content prose max-w-none bg-white p-4 text-sm" dangerouslySetInnerHTML={{ __html: s.html ?? "" }} />}
+                </div>
+              </section>
+            ))}
+          </div>}
+      </div>
+    </Modal>
+  );
+}

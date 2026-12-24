@@ -147,10 +147,9 @@ export default function UnitResourcesPanel({ courseId, unitId, canManage, canEdi
   const [uploads, setUploads] = useState<ImportFile[]>([]);
   const [refused, setRefused] = useState<string[]>([]);
   const [sending, setSending] = useState<{ sent: number; total: number } | null>(null);
-  const filesInput = useRef<HTMLInputElement>(null);
   const plainInput = useRef<HTMLInputElement>(null);
-  // UNIT-UPLOADS (owner, 2026-12-04: "Both"; UPLOAD-ONE-STEP 2026-12-24): "Add files or ZIP" and a drop open the plain uploader for this unit in place
-  // (UnitFileUploader, no AI); the AI upload above is the separate AI Bulk Upload button and works as before.
+  // UNIT-UPLOADS (owner, 2026-12-04; UPLOAD-ONE-STEP and UPLOAD-AI-ONE 2026-12-24): "Add files or ZIP" and a drop open one list for this unit in
+  // place (UnitFileUploader); files left on "AI decides" go to the AI upload below (upload()), the unit's only AI entry point.
   const [plain, setPlain] = useState<{ files?: File[] } | null>(null);
   useEffect(() => { setJob(""); setUploads([]); setRefused([]); setSending(null); setPlain(null); }, [unitId]);
   const reading = uploads.some(inProgress);
@@ -278,13 +277,14 @@ export default function UnitResourcesPanel({ courseId, unitId, canManage, canEdi
     return files ? `${plural(assessments.length, "assessment")} · ${plural(files, "file")}` : plural(assessments.length, "assessment");
   };
   return <section className="space-y-3" aria-label="Unit resources">
-    {(canManage || trainerUpload) && !plain && <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed border-background-300 bg-background-50 p-4"
-      onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); const files = Array.from(event.dataTransfer.files); if (files.length) setPlain({ files }); }}>
-      <div className="flex items-center gap-3">
+    {(canManage || trainerUpload) && (!plain || sending || uploadLines.length > 0 || refused.length > 0) && <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed border-background-300 bg-background-50 p-4"
+      onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); const files = Array.from(event.dataTransfer.files); if (files.length && !plain) setPlain({ files }); }}>
+      {!plain && <><div className="flex items-center gap-3">
         <i className="ri-upload-cloud-2-line text-3xl text-primary-700 dark:text-primary-300" aria-hidden="true" />
         <div><h3 className="font-heading font-bold">Upload unit resources</h3>
           {/* // rule-policy: technical unit-uploads 2026-12-04 owner (UNIT-UPLOADS): uploader display and checks; sizes from Business Rules, no new value. */}
-          <p className="text-sm text-foreground-600">Drop files or a ZIP package here to add them to {categoryLabel(selected, policy)}{canManage ? ", or let AI Bulk Upload read each file and put it in its folder" : "; pick each file's folder before saving"}.</p>
+          <p className="text-sm text-foreground-600">{canManage ? "Drop files or a ZIP here, or add them. The AI reads each file and puts it in its folder; you can pick the folder yourself in the list."
+            : "Drop files or a ZIP here, or add them, and pick each file's folder in the list."}</p>
           {/* // rule-policy: technical unit-uploads 2026-12-04 owner (UNIT-UPLOADS): uploader display and checks; sizes from Business Rules, no new value. */}
           {policy && <p className="mt-1 text-xs text-foreground-600">PDF, Word, PowerPoint, Excel, images or ZIP · Up to {Math.min(50, policy.max_mib)} MiB per file and per ZIP</p>}
         </div>
@@ -298,12 +298,7 @@ export default function UnitResourcesPanel({ courseId, unitId, canManage, canEdi
           <i className="ri-upload-2-line mr-1" aria-hidden="true" />Add files or ZIP</button>
         <input ref={plainInput} className="hidden" type="file" multiple accept={UNIT_FILE_ACCEPT} data-testid="unit-add-input"
           onChange={event => { const files = Array.from(event.currentTarget.files ?? []); event.currentTarget.value = ""; if (files.length) setPlain({ files }); }} />
-        {canManage && <button type="button" className={button + " border-violet-300 bg-background-50 text-violet-800 hover:bg-violet-50 dark:text-violet-300"}
-          disabled={!!sending} onClick={() => filesInput.current?.click()}><i className="ri-sparkling-2-line mr-1" aria-hidden="true" />AI Bulk Upload</button>}
-        {/* // rule-policy: business lms.bulk_formats The file picker offers the published formats. */}
-        <input ref={filesInput} className="hidden" type="file" multiple accept={policy ? policy.formats.map(f => "." + f).join(",") : undefined}
-          onChange={event => { void upload(Array.from(event.currentTarget.files ?? [])); event.currentTarget.value = ""; }} />
-      </div>
+      </div></>}
       {/* // rule-policy: technical lms-upload-outcome The upload list shows while files are sent or read. */}
       {(sending || uploadLines.length > 0 || refused.length > 0) && <div className="w-full space-y-2 border-t border-background-200 pt-3">
         <AiReadingProgress key={job || "new"} rows={uploads} sending={sending} leaveHint="leave this page" />
@@ -321,7 +316,8 @@ export default function UnitResourcesPanel({ courseId, unitId, canManage, canEdi
         {toReview > 0 && !sending && <button type="button" className={button} onClick={() => onReview(job)} data-testid="unit-upload-review">Review {toReview} before saving</button>}
       </div>}
     </section>}
-    {plain && canEdit && <UnitFileUploader key={unitId} unitId={unitId} initialFiles={plain.files}
+    {/* UPLOAD-AI-ONE (owner 2026-12-24): the one "Add files or ZIP" list sends "AI decides" files to this unit's AI upload (Admin / RTO Manager). */}
+    {plain && canEdit && <UnitFileUploader key={unitId} unitId={unitId} initialFiles={plain.files} onAi={canManage ? files => void upload(files) : undefined}
       onSaved={() => void loadDocs().catch(handleError)} onClose={() => setPlain(null)} />}
     <div className="grid grid-cols-2 gap-2 xl:grid-cols-4" aria-label="Resource categories">
       {categories.map(category => {

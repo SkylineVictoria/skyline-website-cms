@@ -3223,6 +3223,9 @@ test("unit uploads: ZIP + files through the uploader, unsafe ZIPs and fakes refu
     { name: "ZZ Marking Guide.pdf", mimeType: "application/pdf", buffer: PDF },
   ]);
   await expect(uploader.getByTestId("uploader-row")).toHaveCount(7);
+  // UPLOAD-AI-ONE: an Admin's files start on "AI decides"; this test uploads by hand, with the folders suggested from the names.
+  await expect(selectOf(uploader.getByTestId("uploader-row").filter({ hasText: "ZZ Week 4" }).getByTestId("uploader-row-category"))).toHaveValue("ai");
+  await choose(uploader.getByTestId("uploader-category"), { value: "named" });
   // UPLOAD-REVIEW: each file gets the folder the rules suggest (the marking guide: Assessor Resources), with the reason.
   await expect(selectOf(uploader.getByTestId("uploader-row").filter({ hasText: "ZZ Marking Guide" }).getByTestId("uploader-row-category"))).toHaveValue("assessor");
   await expect(selectOf(uploader.getByTestId("uploader-row").filter({ hasText: "ZZ Week 4" }).getByTestId("uploader-row-category"))).toHaveValue("learning");

@@ -12,6 +12,7 @@ import { PrivacyNoticeGate } from "@/components/portal/PrivacyNoticeGate";
 import AgencyAssistant from "@/pages/agency/components/AgencyAssistant";
 import StudentAssistant from "@/components/assistant/StudentAssistant";
 import { useBoardState } from "@/lib/board";
+import { useFriendState } from "@/lib/friends";
 
 // Agency roles get a short list: the workspace holds the business profile, agents and candidates.
 // Profile, sign-out and notifications live in the header; "Add candidate" lives in the workspace (a consultant's; the Global Admin adds users).
@@ -56,10 +57,11 @@ const STUDENT_NAV: NavEntry[] = [
 ];
 
 const BOARD_NAV: NavEntry = { to: "/agency/board", label: "Student board", icon: "ri-layout-grid-line" };
+const FRIEND_NAV: NavEntry = { to: "/agency/friends", label: "Bring a friend", icon: "ri-user-add-line" };
 
 // MY-UNITS-WITH-CLASSES (owner, 2026-12-04: "my application seems clutter fix ui"): the header names the page the student is on.
 const studentPageName = (pathname: string) =>
-  [...STUDENT_NAV, BOARD_NAV].filter((n) => pathname === n.to || pathname.startsWith(`${n.to}/`)).sort((a, b) => b.to.length - a.to.length)[0]?.label ?? "Student Portal";
+  [...STUDENT_NAV, BOARD_NAV, FRIEND_NAV].filter((n) => pathname === n.to || pathname.startsWith(`${n.to}/`)).sort((a, b) => b.to.length - a.to.length)[0]?.label ?? "Student Portal";
 
 const SLIT_NAV: NavEntry[] = [
   { to: "/agency/dashboard", label: "Dashboard", icon: "ri-dashboard-3-line" },
@@ -70,6 +72,7 @@ const SLIT_NAV: NavEntry[] = [
 ];
 
 const CRUMB_LABELS: Record<string, string> = {
+  friends: "Bring a friend",
   tickets: "Support tickets",
   bookings: "Bookings",
   dashboard: "Dashboard",
@@ -164,7 +167,8 @@ export default function PortalLayout() {
   // STUDENT-BOARD (owner 2026-12-23): the Student board shows in the menu only while it is on and this student may use it.
   // rule-policy: technical student-board 2026-12-23 owner (STUDENT-BOARD): words, limits and display of the Student board; no configurable value.
   const boardState = useBoardState(isStudent && enrolled === true);
-  const studentNav = boardState?.on && boardState.role === "student" ? [...STUDENT_NAV.slice(0, 1), BOARD_NAV, ...STUDENT_NAV.slice(1)] : STUDENT_NAV;
+  const friendState = useFriendState(isStudent && enrolled === true); // BRING-A-FRIEND: in the menu only while it is on for this student
+  const studentNav = [...STUDENT_NAV.slice(0, 1), ...(boardState?.on && boardState.role === "student" ? [BOARD_NAV] : []), ...(friendState?.on && friendState.role === "student" ? [FRIEND_NAV] : []), ...STUDENT_NAV.slice(1)];
   const nav = isSlit ? SLIT_NAV : isStudent ? (applicantOnly ? STUDENT_NAV.filter((entry) => entry.to === "/agency/applications") : studentNav)
     : isAccountant ? [commissions, { to: "/agency/tickets", label: "Support tickets", icon: "ri-customer-service-2-line" }]
     // rule-policy: technical branch-admin 2026-12-21 owner (BRANCH-ADMIN): Branch Admin screens and checks; no configurable value.

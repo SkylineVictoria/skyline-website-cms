@@ -1,3 +1,4 @@
+import { forgetInvite, rememberedInvite } from "@/lib/friends";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import { Link, useNavigate } from "react-router-dom";
@@ -171,7 +172,9 @@ function FormError({ text }: { text?: string }) {
 /* ----------------------------------------------------------------- step 2: student */
 
 function StudentStep({ onBack, onDone, onSignedIn }: { onBack: () => void; onDone: (r: EnrolResult) => void; onSignedIn: (userId: string) => void }) {
-  const [form, setForm] = useState<StudentEnrolForm>(EMPTY_STUDENT_ENROL);
+  // BRING-A-FRIEND: the friend's page left its code in this browser; it goes with the form as the referral code
+  const [invite] = useState(rememberedInvite);
+  const [form, setForm] = useState<StudentEnrolForm>({ ...EMPTY_STUDENT_ENROL, referralCode: invite?.code ?? "" });
   const [errors, setErrors] = useState<EnrolErrors<StudentEnrolForm>>({});
   const [busy, setBusy] = useState(false);
   const [website, setWebsite] = useState("");
@@ -196,6 +199,7 @@ function StudentStep({ onBack, onDone, onSignedIn }: { onBack: () => void; onDon
     setBusy(true);
     try {
       const result = await enrolStudent(current, website);
+      forgetInvite();
       if (result.claim) { setClaim({ email: current.email.trim().toLowerCase(), sent: result.emailSent }); setErrors(result.warning ? { form: result.warning } : {}); return; }
       if (!result.signIn) { onDone(result); return; }
       // A new student: their account is ready, so sign them in and go on to "Do you want to apply at SLIT?".
@@ -282,6 +286,8 @@ function StudentStep({ onBack, onDone, onSignedIn }: { onBack: () => void; onDon
         <p className="text-xs text-foreground-500">Your other details come from your passport when you apply.</p>
         {/* Honeypot: hidden from people, filled by bots. */}
         <div className="hidden" aria-hidden="true"><label>Website<input tabIndex={-1} autoComplete="off" value={website} onChange={(e) => setWebsite(e.target.value)} /></label></div>
+        {/* // rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value. */}
+        {invite?.firstName ? <p className="text-sm text-foreground-700" data-testid="enrol-invited-by">Invited by {invite.firstName}</p> : null}
         <Agree checked={form.agreed} onChange={(agreed) => patch({ agreed })} error={errors.agreed} />
         <FormError text={errors.form} />
         <Button type="submit" className="w-full" disabled={busy}>{busy ? "Creating your account…" : "Create student account"}</Button>

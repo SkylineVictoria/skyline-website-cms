@@ -69,7 +69,7 @@ export default function TemplatesPage() {
     void load();
   };
   const [previewing, setPreviewing] = useState<SigningTemplate | null>(null);
-  const [pdfPreview, setPdfPreview] = useState<Uint8Array | null>(null);
+  const [pdfPreview, setPdfPreview] = useState<{ name: string; bytes: Uint8Array } | null>(null);
   const [busy, setBusy] = useState("");
 
   const load = useCallback(async () => {
@@ -94,7 +94,7 @@ export default function TemplatesPage() {
   };
   const preview = (t: SigningTemplate) => {
     if (isTemplateType(t.category) && t.kind !== "pdf") { setPreviewing(t); return; }
-    void act(`preview-${t.id}`, async () => setPdfPreview(pdfBytes((await signingAction<{ pdfBase64: string }>({ action: "template_preview", id: t.id })).pdfBase64)), "");
+    void act(`preview-${t.id}`, async () => setPdfPreview({ name: t.name, bytes: pdfBytes((await signingAction<{ pdfBase64: string }>({ action: "template_preview", id: t.id })).pdfBase64) }), "");
   };
   // DOCUMENT-VERSIONS: the Versions drawer, its document in the address (?versions=<id>) so it stays open over the list.
   const versionsId = params.get("versions");
@@ -176,7 +176,8 @@ export default function TemplatesPage() {
   const visible = (list: SigningTemplate[]) => list.filter((t) => showArchived || t.status !== "archived")
     .sort((a, b) => Number(inUse(b)) - Number(inUse(a)) || a.name.localeCompare(b.name));
   const mod = TEMPLATE_MODULES.find((m) => m.id === active)!;
-  const mine = templates ? visible(templates.filter((t) => templateModule(t) === active && !isTemplateType(t.category))) : [];
+  // ONE-DOCUMENT-FORM: every module lists its documents in one table (HR letters and emails included).
+  const mine = templates ? visible(templates.filter((t) => templateModule(t) === active)) : [];
   const fresh = NEW_IN[active];
   // rule-policy: technical one-document-form 2026-12-24 owner (ONE-DOCUMENT-FORM): which documents Rebuild all lists; display only.
   const rebuildable = templates ? visible(templates.filter((t) => templateModule(t) === active && t.status !== "archived" && canRebuild(t))) : [];
@@ -194,30 +195,23 @@ export default function TemplatesPage() {
 
       {active === "check" ? <DocumentCheck templates={templates} inUse={inUse} onOpen={(id) => openVersions(id, "details")} /> : active === "kept" ? <KeptFiles /> : active === "messages" ? <CommunicationTemplates /> : active === "flyers" ? <FlyerTemplatesCard /> : active === "certificates" ? <CertificateTemplatesCard /> : !templates && !error ? <LoadingState variant="table" columns={4} label="Loading templates" /> : templates ? (
         <div className="space-y-5">
-          {active === "hr" ? TEMPLATE_TYPES.map((spec) => {
-            const list = visible(templates.filter((t) => t.category === spec.type));
-            return (
-              <Card key={spec.type} className="p-5"><section data-testid={`templates-${spec.type}`}>
-                <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <h2 className="font-heading text-base font-bold text-foreground-950">{spec.label}</h2>
-                    <p className="text-sm text-foreground-600">{spec.description}</p>
-                  </div>
-                  <Button size="sm" variant="outline" icon="ri-add-line" data-testid={`template-new-${spec.type}`}
-                    onClick={() => setEditing({ template: null, kind: spec.kind === "email" ? "email" : "text", category: spec.type })}>New {spec.label.toLowerCase()}</Button>
-                </div>
-                {list.length ? table(list)
-                  : <p className="text-sm text-foreground-500">None yet{spec.kind === "email" ? ": the built-in email is used until you add one" : ""}.</p>}
-              </section></Card>
-            );
-          }) : null}
           <Card className="p-5"><section data-testid={`templates-module-${active}`}>
             <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
 {/* // rule-policy: technical documents-table 2026-12-24 owner (DOCUMENTS-TABLE): documents table layout and words; no configurable value. */}
-              <h2 className="font-heading text-base font-bold text-foreground-950">{active === "hr" ? "Documents employees sign" : `${mine.length} ${mine.length === 1 ? "document" : "documents"}`}</h2>
+              <h2 className="font-heading text-base font-bold text-foreground-950">{`${mine.length} ${mine.length === 1 ? "document" : "documents"}`}</h2>
               {fresh || active === "hr" ? <span className="flex gap-1.5">
                 {/* // rule-policy: technical one-document-form 2026-12-24 owner (ONE-DOCUMENT-FORM): one document form and variable chips; no configurable value. */}
-                {fresh ? <>
+                {active === "hr" ? <details className="relative" data-testid="template-new-menu">
+                  <summary className="flex h-8 cursor-pointer list-none items-center gap-1.5 rounded-md border border-background-300 px-3 text-sm font-medium text-foreground-800 hover:bg-background-100"><i className="ri-add-line" aria-hidden="true" />New document<i className="ri-arrow-down-s-line" aria-hidden="true" /></summary>
+                  <div className="absolute right-0 z-20 mt-1 w-64 rounded-md border border-background-200 bg-white py-1 text-sm shadow-lg">
+                    {TEMPLATE_TYPES.map((spec) => <button key={spec.type} type="button" className="block w-full px-3 py-2 text-left hover:bg-background-50" data-testid={`template-new-${spec.type}`}
+                      onClick={(e) => { (e.currentTarget.closest("details") as HTMLDetailsElement | null)?.removeAttribute("open"); setEditing({ template: null, kind: spec.kind === "email" ? "email" : "text", category: spec.type }); }}>{spec.label}</button>)}
+                    {fresh ? <button type="button" className="block w-full px-3 py-2 text-left hover:bg-background-50" data-testid="template-new-document"
+                      onClick={(e) => { (e.currentTarget.closest("details") as HTMLDetailsElement | null)?.removeAttribute("open"); setEditing({ template: null, kind: "text", category: fresh.category, audience: fresh.audience }); }}>Document employees sign</button> : null}
+                    {fresh ? <button type="button" className="block w-full px-3 py-2 text-left hover:bg-background-50" data-testid="template-new-pdf"
+                      onClick={(e) => { (e.currentTarget.closest("details") as HTMLDetailsElement | null)?.removeAttribute("open"); setEditing({ template: null, kind: "pdf", category: fresh.category, audience: fresh.audience }); }}>Document employees sign, from a PDF</button> : null}
+                  </div>
+                </details> : fresh ? <>
                 <Button size="sm" variant="outline" icon="ri-add-line" onClick={() => setEditing({ template: null, kind: "text", category: fresh.category, audience: fresh.audience })} data-testid="template-new-document">New document</Button>
                 <Button size="sm" variant="outline" icon="ri-file-pdf-2-line" onClick={() => setEditing({ template: null, kind: "pdf", category: fresh.category, audience: fresh.audience })} data-testid="template-new-pdf">New from a PDF</Button>
                 </> : null}
@@ -255,7 +249,7 @@ export default function TemplatesPage() {
           <p className="text-xs text-foreground-600">Ready-made PDFs are not listed: they have no wording to take.</p>
         </div>
       </Modal> : null}
-      {pdfPreview ? <Modal open title="Template preview (PDF)" width="max-w-4xl" onClose={() => setPdfPreview(null)}><PdfPages source={pdfPreview} /></Modal> : null}
+      {pdfPreview ? <Modal open title={`Preview: ${pdfPreview.name}`} width="max-w-4xl" onClose={() => setPdfPreview(null)}><PdfPages source={pdfPreview.bytes} /></Modal> : null}
     </div>
   );
 }

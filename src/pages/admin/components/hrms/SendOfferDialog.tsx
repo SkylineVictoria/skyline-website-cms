@@ -5,7 +5,7 @@ import { Button, Field, Modal, Select, TextInput } from "@/pages/admin/component
 import { StaffAdminError, staffAdminActions, type StaffAdminResult } from "@/lib/staffApi";
 import { offerLetterContext, type OfferLetterContext } from "@/lib/hrTemplatesApi";
 import { signingAdmin } from "@/lib/signingApi";
-import TemplateEditor from "@/pages/admin/components/hrms/TemplateEditor";
+import DocumentRichText from "@/pages/admin/components/RichTextEditor";
 import { TEMPLATE_PROSE } from "@/pages/admin/lib/onboardingText";
 import { STAFF_TEMPLATES_PATH } from "@/pages/admin/lib/staffRoutes";
 import { placeholderLabels, renderMessage, sanitizeTemplateHtml, templatePlaceholders, templateText, templateValues } from "../../../../../supabase/functions/_shared/hr-template";
@@ -190,7 +190,7 @@ export default function SendOfferDialog({ profileId, name, email, resend, onClos
         ) : step === "edit" ? (
           <div className="space-y-3" data-testid="offer-edit-step">
             <p className="text-sm text-foreground-800">Change the text of <strong>this letter only</strong>. The saved template “{letterTemplate?.name}” stays as it is unless you save your version as a new template.</p>
-            <TemplateEditor value={draft} onChange={setDraft} placeholders={[]} minHeight={280} />
+            {/* ONE-DOCUMENT-FORM: the same editor as the Documents pages. */}<DocumentRichText mode="document" value={draft} onChange={setDraft} minHeight={280} label="Wording of this offer" testId="send-offer-editor" />
             {draftLeft.length ? <p role="alert" className={ALERT} data-testid="offer-edit-placeholders">The letter still has {draftLeft.map((k) => `{{${k}}}`).join(", ")} in it. Fill it in or remove it before previewing.</p> : null}
             <div className="flex flex-wrap items-end gap-2 rounded-md border border-background-200 bg-background-50 p-3">
               <Field label="Save my version as a new template (optional)" hint="Keeps the person's details as typed; replace them with placeholders in Templates › HR if you want to reuse it for others.">

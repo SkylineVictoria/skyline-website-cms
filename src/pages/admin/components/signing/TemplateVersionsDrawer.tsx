@@ -37,7 +37,8 @@ function download(bytes: Uint8Array, name: string) {
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
-export default function TemplateVersionsDrawer({ template, onClose, onRestored }: { template: SigningTemplate; onClose: () => void; onRestored: (message: string) => void }) {
+// rule-policy: technical document-centre 2026-12-24 owner (DOCUMENT-CENTRE): read-only document drawer and checks; no configurable value.
+export default function TemplateVersionsDrawer({ template, onClose, onRestored, initialTab }: { template: SigningTemplate; onClose: () => void; onRestored: (message: string) => void; initialTab?: "details" | "variables" | "versions" | "used" }) {
   const [versions, setVersions] = useState<VersionRow[] | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
@@ -56,6 +57,15 @@ export default function TemplateVersionsDrawer({ template, onClose, onRestored }
   useEffect(() => {
     let live = true;
     void supabase.rpc("signing_template_where_used", { p_id: template.id }).then(({ data }) => { if (live) setUsed((data as WhereUsed | null) ?? null); });
+    return () => { live = false; };
+  }, [template.id, template.version]);
+  const [tab, setTab] = useState<"details" | "variables" | "versions" | "used">(initialTab ?? "versions");
+  const [authors, setAuthors] = useState<Record<number, string>>({});
+  useEffect(() => {
+    let live = true;
+    void supabase.rpc("signing_template_version_authors", { p_id: template.id }).then(({ data }) => {
+      if (live && Array.isArray(data)) setAuthors(Object.fromEntries((data as { version: number; savedBy: string | null }[]).filter((x) => x.savedBy).map((x) => [x.version, x.savedBy!])));
+    });
     return () => { live = false; };
   }, [template.id, template.version]);
   const madeBy = (version: number) => used?.made.byVersion.find((b) => b.version === version)?.n ?? 0;
@@ -88,17 +98,42 @@ export default function TemplateVersionsDrawer({ template, onClose, onRestored }
     });
   };
 
+  const fieldsOf = (role: string) => (template.fields ?? []).filter((f) => f.role === role).length;
+  const roles = template.roles ?? [];
+  const tabs = [["details", "Details"], ["variables", "Variables"], ["versions", "Versions"], ["used", "Where used"]] as const;
+
+  // DOCUMENT-CENTRE (owner 2026-12-24): one drawer per document: Details, Variables, Versions (with who saved each), Where used.
   return (
-    <Modal open title={`Versions · ${template.name}`} width="max-w-3xl" onClose={onClose}>
+    <Modal open title={template.name} width="max-w-3xl" onClose={onClose}>
       <div className="space-y-3" data-testid="template-versions">
-        <p className="text-sm text-foreground-600">Every saved version is kept. Letters and requests already made keep the version they were made from.</p>
-        {used ? <div className="rounded-md border border-background-200 bg-background-50 px-3 py-2 text-sm" data-testid="template-where-used">
-          <p className="font-semibold text-foreground-950">Where used</p>
+        <div className="flex gap-1 border-b border-background-200" role="tablist">
+          {tabs.map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)} data-testid={`document-tab-${id}`}
+            className={`-mb-px border-b-2 px-3 py-2 text-sm font-medium ${tab === id ? "border-primary-600 text-foreground-950" : "border-transparent text-foreground-600 hover:text-foreground-900"}`}>{label}</button>)}
+        </div>
+        {tab === "details" ? <dl className="grid grid-cols-[10rem_1fr] gap-x-3 gap-y-1.5 text-sm" data-testid="document-details">
+          <dt className="text-foreground-600">Kind</dt><dd>{template.kind === "pdf" ? `PDF, ${template.source_pages ?? "?"} pages` : template.kind === "email" ? "Email" : "Text letter"}</dd>
+          {/* // rule-policy: technical document-centre 2026-12-24 owner (DOCUMENT-CENTRE): read-only document drawer and checks; no configurable value. */}
+          <dt className="text-foreground-600">Status</dt><dd>{template.status === "archived" ? "Archived" : template.is_default ? "In use (the default)" : "Active"}</dd>
+          <dt className="text-foreground-600">Version</dt><dd>v{template.version} · saved {when(template.updated_at ?? template.created_at ?? new Date().toISOString())}</dd>
+          {/* // rule-policy: technical document-centre 2026-12-24 owner (DOCUMENT-CENTRE): read-only document drawer and checks; no configurable value. */}
+          <dt className="text-foreground-600">Signed by</dt><dd>{roles.length ? roles.map((r) => `${r.label || r.key}${r.required ? "" : " (optional)"}`).join(", ") : "Nobody signs it"}</dd>
+          {template.kind === "pdf" ? <><dt className="text-foreground-600">Boxes on the PDF</dt><dd>{(template.fields ?? []).length} ({fieldsOf("sender")} filled by SLIT{roles.map((r) => `, ${fieldsOf(r.key)} for ${r.label || r.key}`).join("")})</dd></> : null}
+          <dt className="text-foreground-600">Payment</dt><dd>{template.payment_enabled ? "Takes a payment when signed" : "No payment"}</dd>
+        </dl> : null}
+        {tab === "variables" ? <div className="space-y-2 text-sm" data-testid="document-variables">
+          <p className="text-foreground-600">The details this document fills in. A version of a document in use must keep every one of them; to change them, duplicate the document.</p>
+          {template.kind === "pdf" ? <p className="text-foreground-700">A PDF fills its boxes: {(template.fields ?? []).filter((f) => f.role === "sender").map((f) => f.label || f.value || f.type).join(", ") || "none filled by SLIT"}.</p>
+            : current.length ? <ul className="flex flex-wrap gap-1.5">{current.map((v) => <li key={v}><code className="rounded bg-background-100 px-1.5 py-0.5 text-xs">{v}</code></li>)}</ul>
+            : <p className="text-foreground-600">It fills no details.</p>}
+        </div> : null}
+        {tab === "used" ? (used ? <div className="space-y-2 text-sm" data-testid="template-where-used">
           {used.connections.length ? <ul className="ml-4 list-disc text-foreground-700">{used.connections.map((c) => <li key={c.label}>{c.label}</li>)}</ul>
             // rule-policy: technical document-where-used 2026-12-24 owner (DOCUMENT-WHERE-USED): read-only display of where a document is used; no configurable value.
             : <p className="text-foreground-600">Not linked to a payment plan or unit{template.is_default ? "" : ", and not the default"}.</p>}
-          <p className="mt-1 text-xs text-foreground-600">{usageLine(used)}</p>
-        </div> : null}
+          <p className="text-foreground-700">{usageLine(used)}</p>
+        </div> : <p className="text-sm text-foreground-500">Loading…</p>) : null}
+        {tab === "versions" ? <>
+        <p className="text-sm text-foreground-600">Every saved version is kept. Letters and requests already made keep the version they were made from.</p>
         {error ? <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-800" role="alert">{error}</p> : null}
         {versions === null ? <p className="text-sm text-foreground-500">Loading versions…</p>
           : !versions.length ? <p className="text-sm text-foreground-500">No earlier versions are on file for this document.</p>
@@ -111,7 +146,7 @@ export default function TemplateVersionsDrawer({ template, onClose, onRestored }
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="min-w-0">
                       <p className="text-sm font-semibold text-foreground-950">v{v.version} {isCurrent ? <Badge tone="success">Current</Badge> : null}</p>
-                      <p className="truncate text-xs text-foreground-600">{when(v.created_at)}{madeBy(v.version) ? ` · used for ${madeBy(v.version)} document${madeBy(v.version) === 1 ? "" : "s"}` : ""}{v.name && v.name !== template.name ? ` · named “${v.name}”` : ""}</p>
+                      <p className="truncate text-xs text-foreground-600">{when(v.created_at)}{authors[v.version] ? ` · ${authors[v.version]}` : ""}{madeBy(v.version) ? ` · used for ${madeBy(v.version)} document${madeBy(v.version) === 1 ? "" : "s"}` : ""}{v.name && v.name !== template.name ? ` · named “${v.name}”` : ""}</p>
                     </div>
                     <div className="flex flex-wrap gap-1.5">
                       <Button size="sm" variant="outline" disabled={Boolean(busy)} onClick={() => void preview(v.version)} data-testid="template-version-preview">Preview</Button>
@@ -131,6 +166,7 @@ export default function TemplateVersionsDrawer({ template, onClose, onRestored }
               );
             })}
           </ul>}
+        </> : null}
       </div>
     </Modal>
   );

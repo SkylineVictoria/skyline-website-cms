@@ -153,11 +153,11 @@ export default function TemplateEditor({ template, onClose, onSaved, newKind = "
   /** TEMPLATES-HUB "Replace": the variables the template uses now; the new version must keep every one of them. */
   keepVariables?: string[];
   /** ONE-DOCUMENT-FORM: the document rebuilt in the standard form, shown for checking and changing before it is saved. */
-  start?: { body_html: string; header_html: string; footer_html: string };
+  start?: { body_html: string; header_html: string; footer_html: string; name?: string; title?: string; bracket_variables?: boolean; roles?: SigningTemplate["roles"]; signing_mode?: SigningTemplate["signing_mode"] };
 }) {
   const [draft, setDraft] = useState<Draft>(() => ({ ...(template
     ? { ...template, id: template.id, kind: template.kind, body_html: template.body_html?.trim() ? template.body_html : textToHtml(template.body ?? ""), header_html: template.header_html ?? "", footer_html: template.footer_html ?? "", subject: template.subject ?? (template.kind === "email" ? template.title : ""), ...paymentOf(template) }
-    : { ...blank(newKind, newCategory ?? (newKind === "email" ? "offer_email" : "offer_letter")), ...(audience ? { audience } : {})  }), ...(template && start ? start : {}) }));
+    : { ...blank(newKind, newCategory ?? (newKind === "email" ? "offer_email" : "offer_letter")), ...(audience ? { audience } : {})  }), ...(start ?? {}) }));
   const [file, setFile] = useState<File | null>(null);
   /** LETTERHEAD-ON-DOCUMENTS (owner 2026-11-28): "Put on letterhead", ticked by default for a new template. A written template takes the
    *  letterhead's header and footer (the database keeps them in step when the letterhead changes); a PDF is shrunk onto it when uploaded. */

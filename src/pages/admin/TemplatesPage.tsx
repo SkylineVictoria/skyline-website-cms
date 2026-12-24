@@ -21,6 +21,7 @@ import { documentFlowLinks, versionLabel, type FlowLink } from "@/pages/admin/co
 import { Link } from "react-router-dom";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { usedVariables } from "@/lib/templateVariablesUsed";
+import { pdfToDocumentHtml } from "@/lib/pdfToStandard";
 import { canRebuild, rebuildDocument, saveRebuilt } from "@/pages/admin/components/signing/standardTemplate";
 import { pdfBytes, signingAction, signingAdmin, type SigningContext, type SigningTemplate } from "@/lib/signingApi";
 import { TEMPLATE_MODULES, isTemplateModule, templateModule, type TemplateModule } from "@/pages/admin/lib/templateModules";
@@ -51,7 +52,7 @@ export default function TemplatesPage() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [showArchived, setShowArchived] = useState(false);
-  const [editing, setEditing] = useState<{ template: SigningTemplate | null; kind?: "text" | "email" | "pdf"; category?: string; audience?: SigningTemplate["audience"]; keep?: string[]; start?: { body_html: string; header_html: string; footer_html: string } } | null>(null);
+  const [editing, setEditing] = useState<{ template: SigningTemplate | null; kind?: "text" | "email" | "pdf"; category?: string; audience?: SigningTemplate["audience"]; keep?: string[]; start?: { body_html: string; header_html: string; footer_html: string; name?: string; title?: string; bracket_variables?: boolean; roles?: SigningTemplate["roles"]; signing_mode?: SigningTemplate["signing_mode"] } } | null>(null);
   // ONE-DOCUMENT-FORM: rebuild one document (opens it for checking) or every document of the module (saved as new versions).
   // DOCUMENT-COMPARE: the document before and after, side by side (rebuilt = the standard form not saved yet).
   const [comparing, setComparing] = useState<{ template: SigningTemplate; rebuilt?: { body_html: string; header_html: string; footer_html: string } } | null>(null);
@@ -59,6 +60,26 @@ export default function TemplatesPage() {
     setBusy(`compare-${t.id}`); setError("");
     try { setComparing({ template: t, rebuilt: await rebuildDocument(t) }); }
     catch (e) { setError(e instanceof Error ? e.message : "The document could not be rebuilt. Please try again."); }
+    finally { setBusy(""); }
+  };
+  // PDF-TO-STANDARD: an uploaded PDF's wording and boxes, put in the standard form and opened in the editor as a NEW document (the PDF
+  // stays the one in use until the new one is chosen in its flow).
+  const fromPdf = async (t: SigningTemplate) => {
+    setBusy(`frompdf-${t.id}`); setError("");
+    try {
+      const { url } = await signingAction<{ url: string }>({ action: "template_url", id: t.id });
+      const response = await fetch(url);
+      if (!response.ok) throw new Error("The PDF could not be opened. Please try again.");
+      const read = await pdfToDocumentHtml(new Uint8Array(await response.arrayBuffer()), t.fields as never);
+      // The PDF's own first heading is the document's title (printed once, by the standard form).
+      const first = read.html.match(/^<h2>(.*?)<\/h2>\n?/);
+      const title = first ? new DOMParser().parseFromString(first[1], "text/html").body.textContent?.trim() || t.title || t.name : t.title || t.name;
+      const html = first ? read.html.slice(first[0].length) : read.html;
+      if (!html.trim()) throw new Error("No words could be read from this PDF (it may be a scan). Write the document in the editor instead.");
+      const rebuilt = await rebuildDocument({ ...t, kind: "text", title, body_html: html, body: null, header_html: "", footer_html: "" });
+      setEditing({ template: null, kind: "text", category: t.category, audience: t.audience,
+        start: { ...rebuilt, name: `${t.name} (standard form)`.slice(0, 120), title, bracket_variables: true, roles: t.roles, signing_mode: t.signing_mode } });
+    } catch (e) { setError(e instanceof Error ? e.message : "The PDF could not be read. Please try again."); }
     finally { setBusy(""); }
   };
   const [rebuildAll, setRebuildAll] = useState<{ list: SigningTemplate[]; done: Record<string, string>; running: boolean } | null>(null);
@@ -163,6 +184,7 @@ export default function TemplatesPage() {
                 {t.status !== "archived" ? <>
                   <button type="button" className="block w-full px-3 py-2 text-left hover:bg-background-50" onClick={() => setEditing({ template: t, keep: inUse(t) ? vars : undefined })} data-testid="template-edit">Edit</button>
                   {canRebuild(t) ? <button type="button" className="block w-full px-3 py-2 text-left hover:bg-background-50 disabled:opacity-50" disabled={Boolean(busy)} onClick={() => void compareRebuilt(t)} data-testid="template-compare-standard">Compare with the standard form</button> : null}
+                  {t.kind === "pdf" ? <button type="button" className="block w-full px-3 py-2 text-left hover:bg-background-50 disabled:opacity-50" disabled={Boolean(busy)} onClick={() => void fromPdf(t)} data-testid="template-from-pdf">Make an editable version from this PDF</button> : null}
                   {t.version > 1 ? <button type="button" className="block w-full px-3 py-2 text-left hover:bg-background-50" onClick={() => setComparing({ template: t })} data-testid="template-compare">Compare with the earlier version</button> : null}
                   {canRebuild(t) ? <button type="button" className="block w-full px-3 py-2 text-left hover:bg-background-50 disabled:opacity-50" disabled={Boolean(busy)} onClick={() => void rebuildOne(t)} data-testid="template-rebuild">Rebuild in the standard form</button> : null}
                   <button type="button" className="block w-full px-3 py-2 text-left hover:bg-background-50 disabled:opacity-50" disabled={Boolean(busy)} onClick={() => void act(`copy-${t.id}`, () => signingAction({ action: "template_duplicate", id: t.id }), "A copy was made.")} data-testid="template-duplicate">Duplicate</button>
@@ -179,7 +201,7 @@ export default function TemplatesPage() {
     );
   };
   const table = (list: SigningTemplate[]) => (
-    <div className="rounded-md border border-background-200 md:overflow-x-auto">
+    <div className="rounded-md border border-background-200">
       <table className="w-full text-left md:min-w-[640px]">
         <thead className="max-md:hidden bg-background-50 text-xs font-semibold uppercase tracking-wide text-foreground-500">
 {/* // rule-policy: technical documents-table 2026-12-24 owner (DOCUMENTS-TABLE): documents table layout and words; no configurable value. */}

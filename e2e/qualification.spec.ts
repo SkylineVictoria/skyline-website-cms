@@ -446,6 +446,55 @@ test.describe("Fields of a document", () => {
     await expect(page.getByTestId("form-question-passport_number")).toContainText("the CoE, the USI and government reporting need it"); await expect(page.getByTestId("form-question-passport_number").getByTestId("question-remove")).toHaveCount(0);
   });
 
+  test("the enrolment form keeps its design: not in Rebuild all, rebuilt alone only after a comparison, a new question leaves the wording as it is", async ({ page }) => {
+    test.setTimeout(180_000);
+    clear();
+    const admin = await createAdmin("form-look"); await signInAsAdmin(page, admin.email); await page.setViewportSize({ width: 1280, height: 900 });
+    const wording = () => sql(`select md5(concat_ws('|', header_html, body_html, footer_html)) from hr.sign_templates where id = '${FORM}'`);
+    const name = sql(`select name from hr.sign_templates where id = '${FORM}'`), before = version(), words = wording();
+    await page.goto("/admin/staff/templates?module=students");
+    const row = page.locator(`[data-template-id="${FORM}"]`); await expect(row).toBeVisible({ timeout: 30_000 });
+    await page.getByTestId("template-rebuild-all").click();
+    const dialog = page.getByRole("dialog"); await expect(dialog).toContainText("The enrolment form is not listed either"); await expect(dialog).not.toContainText(name);
+    await snap(page, "look-rebuild-all"); await page.keyboard.press("Escape"); await expect(dialog).toHaveCount(0);
+    const rebuild = async () => { if (!(await row.getByTestId("template-rebuild").isVisible())) await row.getByTestId("template-more").click(); await row.getByTestId("template-rebuild").click(); await expect(page.getByTestId("document-compare").locator("canvas").nth(1)).toBeVisible({ timeout: 60_000 }); };
+    await rebuild();
+    await expect(page.getByTestId("rebuild-confirm")).toBeDisabled(); await snap(page, "look-rebuild-one");
+    await page.getByRole("button", { name: "Keep it as it is" }).click(); await expect(page.getByTestId("document-compare")).toHaveCount(0);
+    await rebuild(); await page.getByTestId("rebuild-sure").check(); await expect(page.getByTestId("rebuild-confirm")).toBeEnabled();
+    expect(version()).toBe(before); expect(wording()).toBe(words);
+    // one more question, added under Fields: the design is not touched
+    await page.goto(`/admin/staff/templates?module=students&fields=${FORM}`); await page.getByTestId("form-by-hand").click(); await page.getByTestId("form-add").click();
+    const editor = page.locator('[data-testid^="field-editor-x_new_question"]'); await editor.getByTestId("field-label").fill("Do you have your own laptop?"); await choose(editor.getByTestId("field-by"), { value: "student" });
+    await page.getByTestId("question-edit").filter({ hasText: "Close" }).click();
+    await page.getByTestId("form-next").click(); await expect(page.getByTestId("form-step-preview").locator("canvas").first()).toBeVisible({ timeout: 60_000 }); await snap(page, "look-new-question");
+    await page.getByTestId("form-next").click(); await page.getByTestId("form-publish").click(); await expect(page.getByText(/is now v/)).toBeVisible({ timeout: 30_000 });
+    expect(wording()).toBe(words); expect(version()).not.toBe(before);
+    expect(sql(`select form->'added'->0->>'label' from hr.sign_templates where id = '${FORM}'`)).toBe("Do you have your own laptop?");
+  });
+
+  test("rebuilding a letter: a Student Initial blank only on the Letter of Offer, and never a second footer line", async ({ page }) => {
+    test.setTimeout(120_000);
+    const admin = await createAdmin("letter-clean"); await signInAsAdmin(page, admin.email); await page.goto("/admin/staff/templates?module=students");
+    await expect(page.locator(`[data-template-id="${FORM}"]`)).toBeVisible({ timeout: 30_000 });
+    const rows = JSON.parse(sql("select json_agg(to_jsonb(t)) from hr.sign_templates t where kind = 'text' and status = 'active' and deleted_at is null"));
+    rows.push({ ...rows.find((r: { category: string }) => r.category === "attendance_letter"), name: "ZZ Letter of Offer", title: "Letter of Offer", category: "student_offer_letter" });
+    const made = await page.evaluate(async (list) => {
+      const src = "/src/pages/admin/components/signing/standardTemplate.ts"; const m = await import(/* @vite-ignore */ src);
+      const lines = (html: string) => { const d = document.createElement("div"); d.innerHTML = html; return [...d.children].filter((e) => e.textContent?.trim()).length; };
+      const out = [];
+      for (const t of list) { const once = await m.rebuildDocument(t); const twice = await m.rebuildDocument({ ...t, ...once });
+        out.push({ name: t.name, category: t.category, footer: once.footer_html as string, blocks: lines(once.footer_html), same: twice.footer_html === once.footer_html }); }
+      // a detail only the old footer printed goes into the same line
+      out.push({ name: "extra", category: "extra", footer: (await m.rebuildDocument({ ...list.find((t: { category: string }) => t.category === "attendance_letter"), footer_html: "<p>Page {{page.number}} of {{page.total}} · {{institute.phone}} · {{letter.check_code}}</p>" })).footer_html as string, blocks: 1, same: true });
+      return out;
+    }, rows) as { name: string; category: string; footer: string; blocks: number; same: boolean }[];
+    expect(made.length).toBeGreaterThan(10);
+    for (const m of made) { expect(/Student Initial/.test(m.footer), m.name).toBe(m.category === "student_offer_letter"); expect(m.blocks, m.name).toBeLessThanOrEqual(1); expect(m.same, m.name).toBe(true); }
+    const extra = made[made.length - 1].footer; expect(extra).toMatch(/Version [^|]*\|\s*\{\{letter\.check_code\}\}\s*\|\s*Page/); expect(extra).not.toContain("institute.phone");
+    expect(made.map((m) => m.category)).toContain("student_offer_letter");
+  });
+
   test("the agent, the student and SLIT get the new questions; a started application keeps its own; moved by an Admin", async ({ page, browser }) => {
     test.setTimeout(240_000);
     const tag2 = `${Date.now()}`.slice(-6), first = `Dyna${tag2}`;

@@ -37,6 +37,7 @@ export const APPLICATION_FORM_TOKENS: readonly ApplicationFormToken[] = [
   { key: "signed.on", label: "Signed on", description: "The date the student signed.", sample: "27 November 2026" },
   { key: "page.number", label: "Page number", description: "This page's number (header or footer).", sample: "1" },
   { key: "page.total", label: "Total pages", description: "How many pages the document has (header or footer).", sample: "3" },
+  { key: "document.version", label: "Document version", description: "The version of this form the application was made from (filled by itself).", sample: "1.2" },
   { key: "application.answers", label: "All answers (sections)", description: "Every answer of the application, section by section, as submitted.", sample: "[All answers]", block: true },
   { key: "application.declarations", label: "Declarations agreed", description: "Each declaration ticked, in the wording the student agreed to.", sample: "[Declarations]", block: true },
   { key: "application.signatures", label: "Signatures", description: "The student's drawn signature (and the parent / guardian's), with names and dates.", sample: "[Signatures]", block: true },

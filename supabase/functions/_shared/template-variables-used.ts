@@ -23,6 +23,8 @@ export function usedVariables(t: TemplateParts): string[] {
     // rule-policy: technical document-workflow-compatibility 2026-12-24 owner (DOCUMENT-WORKFLOW-COMPATIBILITY): opening blocks are part of what a document needs; no configurable value.
     if (isBlockMarker(inner)) { if (inner.startsWith("#")) found.add(`{{${inner.replace(/\s+/g, " ").toLowerCase()}}}`); continue; }
     const { key } = parseCurly(inner);
+    // PRINTED-VERSION: the document's own version is filled by itself: it is never a detail a version gains or loses
+    if (key.toLowerCase() === "document.version") continue;
     if (/^[a-z][\w.#]*$/i.test(key)) found.add(`{{${key}}}`);
   }
   for (const m of text.matchAll(/\[([A-Z][A-Za-z0-9 ]{1,40})\]/g)) found.add(`[${m[1].trim()}]`);

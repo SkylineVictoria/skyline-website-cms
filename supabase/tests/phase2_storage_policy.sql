@@ -6,7 +6,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- Policy-only test: native Storage's API sets this transaction-local context.
 -- RLS remains enabled; real byte/API deletion is covered by native-auth-storage.
 set local storage.allow_delete_query = 'true';
-select plan(551);
+select plan(553);
 -- UPLOAD-PATHS fixture: an Admin and a unit, for the unit-content bucket (files go only through unit-content-upload).
 insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values
  ('35000000-0000-0000-0000-000000000009', 'storage.admin@example.test', now(), '{}', 'authenticated', 'authenticated');
@@ -919,6 +919,17 @@ select ok((pg_temp.v_text('ld1')::jsonb->>'checkUrl') like '%/check-letter/' || 
 select is((pg_temp.v_text('ld1')::jsonb->'values'->'letter.student_name'->>'value'), 'ZZ Cert Partial', 'STUDENT-LETTERS: the letter fills from the student record');
 select ok(not (pg_temp.v_text('ld1')::jsonb->'values') ?| array['letter.date_of_birth', 'letter.usi', 'letter.visa'], 'STUDENT-LETTERS: no date of birth, USI or visa');
 select is((public.student_letter_data(pg_temp.v('lt1'))->>'letterNo'), pg_temp.v_text('ld1')::jsonb->>'letterNo', 'STUDENT-LETTERS: making it again keeps the same number');
+-- PRINTED-VERSION: a letter prints the version it is made from; the next one, after a new version, prints the new number
+reset role;
+update hr.sign_templates set footer_html = '<p>ENROLMENT LETTER | Version {{document.version}} | Page {{page.number}}</p>', version = version + 1 where category = 'enrolment_letter' and status = 'active' and deleted_at is null;
+select pg_temp.put('pv1', (select version_major || '.' || version_minor || '/' || version_major || '.' || (version_minor + 1) from hr.sign_templates where category = 'enrolment_letter' and status = 'active' and deleted_at is null));
+set local role authenticated;
+select pg_temp.put('pv2', public.student_letter_data(pg_temp.v('lt1'))->'template'->>'footerHtml');
+reset role;
+update hr.sign_templates set title = title || ' ', version = version + 1 where category = 'enrolment_letter' and status = 'active' and deleted_at is null;
+set local role authenticated;
+select is(pg_temp.v_text('pv2'), '<p>ENROLMENT LETTER | Version ' || split_part(pg_temp.v_text('pv1'), '/', 1) || ' | Page {{page.number}}</p>', 'PRINTED-VERSION: a letter prints the version it is made from');
+select is(public.student_letter_data(pg_temp.v('lt1'))->'template'->>'footerHtml', '<p>ENROLMENT LETTER | Version ' || split_part(pg_temp.v_text('pv1'), '/', 2) || ' | Page {{page.number}}</p>', 'PRINTED-VERSION: ...and after a new version, the new number');
 -- another student and an agent
 reset role; set local role authenticated;
 set local request.jwt.claim.sub = '35000000-0000-0000-0000-0000000000d4';

@@ -1,4 +1,4 @@
-import { SCHOLARSHIP_LETTER_CATEGORY, isStudentLetterCategory } from "@/lib/offerLetters";
+import { LETTER_CATEGORY, SCHOLARSHIP_LETTER_CATEGORY, isStudentLetterCategory } from "@/lib/offerLetters";
 import { listTemplateParts, signingAdmin, type SigningTemplate } from "@/lib/signingApi";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { richPlainText, sanitizeRichHtml } from "../../../../../supabase/functions/_shared/rich-html";
@@ -60,12 +60,32 @@ export function standardBody(html: string, title: string): string {
 export type Rebuildable = SigningTemplate;
 /** Which documents can be rebuilt: written ones (a PDF has no wording to take). */
 export const canRebuild = (t: SigningTemplate) => t.kind !== "pdf";
+// rule-policy: technical enrolment-form-look 2026-12-24 owner (ENROLMENT-FORM-LOOK): the enrolment form keeps its own design; no configurable value.
+/** The enrolment form keeps its own design: Rebuild all leaves it out, and rebuilding it alone is confirmed beside the document now. */
+export const keepsItsDesign = (t: Pick<SigningTemplate, "category">) => t.category === APPLICATION_FORM_CATEGORY;
 
 let houseParts: Promise<{ header: string; footer: string }> | null = null;
 const house = () => (houseParts ??= listTemplateParts().then((parts) => ({
   header: parts.find((p) => p.kind === "header" && p.name === "SLIT house letterhead")?.html ?? "",
   footer: parts.find((p) => p.kind === "footer" && p.name === "SLIT house footer")?.html ?? "",
 }), () => ({ header: "", footer: "" })));
+
+// rule-policy: technical letter-cleanup 2026-12-24 owner (LETTER-CLEANUP): only a document the student signs has the initials blank; no configurable value.
+/** The standard footer has a "Student Initial ____" blank: it stays only on the document the student signs and initials (the Letter of Offer). */
+export const footerFor = (category: string, footer: string) => (category === LETTER_CATEGORY ? footer : footer.replace(/\s*[|·]\s*(?:Student Initial\s*_*|\[Student Initial\])/gi, ""));
+
+// rule-policy: technical letter-cleanup 2026-12-24 owner (LETTER-CLEANUP): the standard letterhead already prints the institute's details and the page number; no configurable value.
+const LETTERHEAD_DETAIL = /^[{[\s]*(institute\.|page\.|page number|total pages)/i;
+
+/** Details only the old header or footer printed go into the footer's first line, before the page number: never a second line. */
+export function footerWith(footer: string, details: string[]): string {
+  if (!details.length) return footer;
+  const text = details.join("  |  ");
+  const page = footer.search(/Page\s+(\{\{\s*page\.number|\[Page Number\])/i);
+  if (page >= 0) return `${footer.slice(0, page)}${text}  |  ${footer.slice(page)}`;
+  const end = footer.search(/(<\/(span|strong|em|b|i)>)*<\/p>/i);
+  return end >= 0 ? `${footer.slice(0, end)}  |  ${text}${footer.slice(end)}` : `<p>${text}</p>`;
+}
 
 /** The standard header and footer of a document's kind (none for HR letters and emails: they print the body only). */
 async function standardFrame(t: SigningTemplate): Promise<{ header: string; footer: string } | null> {
@@ -75,9 +95,10 @@ async function standardFrame(t: SigningTemplate): Promise<{ header: string; foot
     // rule-policy: technical one-document-form 2026-12-24 owner (ONE-DOCUMENT-FORM): one document form; no configurable value.
     const [h, f] = await Promise.all([supabase.rpc("letter_standard_header"), supabase.rpc("letter_standard_footer", { p_title: title, p_version: `Version ${(t.version_major ?? t.version) + 0}.${(t.version_minor ?? 0) + 1}` })]);
     if (h.error || f.error) throw new Error("The standard letterhead could not be loaded. Please try again.");
-    return { header: String(h.data ?? ""), footer: String(f.data ?? "") };
+    return { header: String(h.data ?? ""), footer: footerFor(t.category, String(f.data ?? "")) };
   }
-  return house();
+  const frame = await house();
+  return { header: frame.header, footer: footerFor(t.category, frame.footer) };
 }
 
 /** The document rebuilt in the standard form: its wording and variables, the standard frame of its kind. Nothing is saved. */
@@ -87,20 +108,19 @@ export async function rebuildDocument(t: SigningTemplate): Promise<{ body_html: 
   const hr = !frame;
   const body = standardBody(source, t.kind === "email" ? "" : hr ? (t.title ?? "") : (t.title || t.name));
   const rebuilt = { body_html: body, header_html: frame?.header ?? "", footer_html: frame?.footer ?? "" };
-  // Every detail the old version filled is kept: one its old header or footer printed that the standard frame does not is added to the
-  // footer (page numbers as "Page 1 of 3"), so the flows that use the document still fill the same details.
-  const missing = missingTokens([t.header_html ?? "", t.footer_html ?? "", source].join(" "), [rebuilt.header_html, rebuilt.footer_html, rebuilt.body_html].join(" "));
+  // Every detail the old version filled is kept: one its old header or footer printed that the standard frame does not goes into the
+  // footer's own line, so the flows that use the document still fill the same details.
+  const missing = missingTokens([t.header_html ?? "", t.footer_html ?? "", source].join(" "), [rebuilt.header_html, rebuilt.footer_html, rebuilt.body_html].join(" ")).filter((x) => !LETTERHEAD_DETAIL.test(x));
   if (missing.length) {
-    const page = missing.find((x) => /page\.number|\[page number\]/i.test(x)); const total = missing.find((x) => /page\.total|\[total pages\]/i.test(x));
-    const rest = missing.filter((x) => x !== page && x !== total);
-    const line = [page ? `Page ${page}${total ? ` of ${total}` : ""}` : total ?? "", rest.join(" · ")].filter(Boolean).join(" · ");
-    if (hr) rebuilt.body_html += `<p>${line}</p>`; else rebuilt.footer_html += `<p>${line}</p>`;
+    if (hr) rebuilt.body_html += `<p>${missing.join(" · ")}</p>`; else rebuilt.footer_html = footerWith(rebuilt.footer_html, missing);
   }
   return rebuilt;
 }
 
 /** Saves the rebuilt document as a new version through the same save as the editor (every check of the database applies). */
 export async function saveRebuilt(t: SigningTemplate, rebuilt: { body_html: string; header_html: string; footer_html: string }): Promise<void> {
+  // rule-policy: technical enrolment-form-look 2026-12-24 owner (ENROLMENT-FORM-LOOK): the enrolment form keeps its own design; no configurable value.
+  if (keepsItsDesign(t)) throw new Error("The enrolment form keeps its own design. Rebuild it on its own, from its menu.");
   const hr = isTemplateType(t.category) || t.kind === "email";
   const student = isStudentLetterCategory(t.category) || t.category === APPLICATION_FORM_CATEGORY;
   const body_html = hr ? sanitizeTemplateHtml(rebuilt.body_html) : sanitizeRichHtml(rebuilt.body_html);

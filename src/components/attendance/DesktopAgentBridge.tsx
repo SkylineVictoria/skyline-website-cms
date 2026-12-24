@@ -24,6 +24,9 @@ export default function DesktopAgentBridge() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [checking, setChecking] = useState(false);
+  /** Windows itself does not let the app start; put aside until the page is opened again. */
+  const [blocked, setBlocked] = useState(false);
+  const [aside, setAside] = useState(false);
   /** Shown to this person for this version already: from then on the bar, not the drawer. */
   const shown = useRef("");
   const running = useRef<Promise<void> | null>(null);
@@ -32,6 +35,11 @@ export default function DesktopAgentBridge() {
   const misses = useRef(0);
   const apart = useRef(0);
   const agentOn = useRef(false);
+  /** This computer, as the app said last. */
+  const computer = useRef<{ hash: string; linked: boolean } | null>(null);
+  /** Is it the signed-in person's own (or nobody's yet), and what the app was told about that. */
+  const own = useRef(false);
+  const told = useRef(false);
 
   const check = useCallback(async (): Promise<string> => {
     const { data } = await supabase.auth.getSession(), user = data.session?.user.id ?? "";
@@ -43,10 +51,16 @@ export default function DesktopAgentBridge() {
     }
     const staff = !!me?.staff;
     agentOn.current = staff && !!me?.agentOn;
-    if (!agentOn.current || !me?.notice) { setWaiting(null); setOpen(false); apart.current = 0; try { await agentStatus(staff); } catch { /* nothing is to be recorded here */ } return ""; }
-    const agent = await agentStatus(staff, reason.current);
+    // QR-TO-COMPUTER: "signed in" is said only while this computer is this person's own, so nothing of theirs is ever counted or punched for someone else
+    const mine = (c: { hash: string; linked: boolean } | null): boolean => staff && !!c && (!c.linked || !!me?.devices?.some((d) => d.hash === c.hash));
+    const say = async (problem: string) => { told.current = mine(computer.current); const a = await agentStatus(told.current, problem); computer.current = a; own.current = mine(a); return a; };
+    if (!agentOn.current || !me?.notice) { setWaiting(null); setOpen(false); apart.current = 0; try { await say(""); } catch { /* nothing is to be recorded here */ } return ""; }
+    const agent = await say(reason.current);
+    setBlocked(agent.autostart === "blocked");
     if (!me.notice.acceptedAt) {
       setWaiting(me.notice);
+      // still linked to another person: that link ends now, not only when the notice is accepted
+      if (!own.current) { try { await linkDevice(agent.hash, agent.device, agent.os, agent.version); await agentPunchChanged(); } catch { /* it is told again at the next check */ } }
       const key = `${user}:${me.notice.version}`;
       if (shown.current !== key) { shown.current = key; setOpen(true); void appOpened(agent.version).catch(() => undefined); /* only a note for the Attendance screen */ }
       return "";
@@ -66,7 +80,9 @@ export default function DesktopAgentBridge() {
     running.current ??= (async () => {
       let now: string;
       try { now = await check(); } catch (e) { now = words(e, OFFLINE); }
-      if (now !== reason.current) { reason.current = now; setProblem(now); if (agentOn.current) try { await agentStatus(true, now); } catch { /* shown here already */ } }
+      const changed = now !== reason.current;
+      if (changed) { reason.current = now; setProblem(now); }
+      if ((changed && agentOn.current) || own.current !== told.current) try { told.current = own.current; await agentStatus(own.current, now); } catch { /* shown here already */ }
     })().finally(() => { running.current = null; });
     return running.current;
   }, [check]);
@@ -96,6 +112,12 @@ export default function DesktopAgentBridge() {
         <Button size="sm" disabled={checking} onClick={() => void retry()} data-testid="desktop-retry">{checking ? "Trying…" : "Try again"}</Button></>
       : <><span>Finish setting up the desktop app</span><Button size="sm" onClick={() => setOpen(true)} data-testid="desktop-setup-open">Read the notice</Button></>}
     </div> : null}
+    {/*
+    -- rule-policy: technical qr-to-computer 2026-12-24 owner (QR-TO-COMPUTER): the computer follows the punch; the minutes to start it are in Settings › Attendance.
+    */}
+    {blocked && !aside && !ask && !problem && !waiting ? <div role="status" data-testid="desktop-startup" className="fixed inset-x-3 bottom-3 z-[60] mx-auto flex w-fit max-w-[calc(100vw-1.5rem)] flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-primary-300 bg-background-50 px-4 py-2.5 text-sm text-foreground-900 shadow-lg">
+      <i className="ri-computer-line text-lg text-primary-700" aria-hidden="true" /><span className="min-w-0 flex-1 basis-56"><b className="block">Skyline does not start with Windows</b>Open Windows Settings, Apps, Startup and switch Skyline on.</span>
+      <Button size="sm" variant="outline" onClick={() => setAside(true)}>Close</Button></div> : null}
     <Modal open={ask} keepOpen title="What the desktop app records" onClose={() => setOpen(false)}
       footer={<><Button variant="outline" onClick={() => setOpen(false)}>Not now</Button><Button disabled={busy} onClick={() => void accept()} data-testid="notice-accept">I have read this and accept</Button></>}>
       <NoticeText lines={waiting?.lines ?? []} />

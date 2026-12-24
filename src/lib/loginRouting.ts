@@ -41,6 +41,9 @@ export function legacyLoginTarget(search: string, stateFrom?: unknown): string {
   return loginUrl(next);
 }
 
+/** OFFICE-QR: the page of a scanned office code, or null. */
+export function scanPath(next: unknown): string | null { const target = safeNext(next); return target && /^\/punch\/[0-9a-f]+$/.test(target) ? target : null; }
+
 export interface CmsAccess { active: boolean; mustChangePassword: boolean }
 /** staff: the person's staff application status from hr_staff_access ("none" or absent when they have none). */
 export interface AccessSummary { cms: CmsAccess | null; portal: PortalAccessState | null; staff?: StaffStatus | "none" | null }
@@ -68,14 +71,14 @@ export function decideLogin(access: AccessSummary, next: string | null = null, l
     return { kind: "blocked", message: portalAccessMessage(access.portal) };
   }
   // The forced password change always comes first and uses the existing flow.
-  if (options.includes("cms") && access.cms?.mustChangePassword) return { kind: "password", to: SET_PASSWORD_PATH };
+  if (options.includes("cms") && access.cms?.mustChangePassword) return { kind: "password", to: scanPath(next) ? `${SET_PASSWORD_PATH}?next=${encodeURIComponent(scanPath(next) as string)}` : SET_PASSWORD_PATH };
   const target = safeNext(next);
   // An explicit return path wins when the user actually has access to that area.
   if (target) {
     // A job application page (/careers) is open to anyone signed in: students and agents apply for jobs with the same login.
     if (/^\/careers(?:[/?#]|$)/.test(target)) return { kind: "go", to: target };
     // OFFICE-QR: the code on the office wall; the page itself says when the account has no staff record.
-    if (/^\/punch\/[0-9a-f]+$/.test(target)) return { kind: "go", to: target };
+    if (scanPath(target)) return { kind: "go", to: target };
     if (options.includes("cms") && /^\/admin(?:[/?#]|$)/.test(target)) return { kind: "go", to: target };
     if (options.includes("portal") && /^\/agency(?:[/?#]|$)/.test(target)) return { kind: "go", to: target };
     if (options.includes("staff") && /^\/staff(?:[/?#]|$)/.test(target)) return { kind: "go", to: target };

@@ -3,7 +3,7 @@
 // DESKTOP-LINK-FIX (owner 2026-12-24): a failed answer is never hidden; the caller gets the reason and shows it, and the app shows the same in the tray.
 // rule-policy: technical skyline-desktop 2026-12-24 owner (SKYLINE-DESKTOP): the bridge to the desktop app; no configurable value.
 
-export interface AgentStatus { hash: string; device: string; os: string; version: string; recording: boolean; linked: boolean }
+export interface AgentStatus { hash: string; device: string; os: string; version: string; recording: boolean; linked: boolean; /** From 1.0.2: "blocked" = switched off in Windows itself. */ autostart?: "on" | "off" | "blocked" }
 type Invoke = (command: string, args?: Record<string, unknown>) => Promise<unknown>;
 const invoke = (): Invoke | null => (typeof window === "undefined" ? null : ((window as unknown as { __TAURI_INTERNALS__?: { invoke?: Invoke } }).__TAURI_INTERNALS__?.invoke ?? null));
 export const inDesktopApp = (): boolean => invoke() !== null;

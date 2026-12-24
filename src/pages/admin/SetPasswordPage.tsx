@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
 import { useAuth } from "@/pages/admin/lib/authContext";
 import { AdminError, AdminLoading, Button, Field, TextInput } from "@/pages/admin/components/ui";
-import { hadSession, loginUrl } from "@/lib/loginRouting";
+import { hadSession, loginUrl, scanPath } from "@/lib/loginRouting";
 import { MIN_PASSWORD_LENGTH } from "@/lib/passwords";
 
 
@@ -50,7 +50,7 @@ export default function AdminSetPasswordPage() {
     const res = await changePassword(password);
     setLoading(false);
     if (res.ok) {
-      navigate("/admin", { replace: true });
+      navigate(scanPath(new URLSearchParams(window.location.search).get("next")) ?? "/admin", { replace: true }); // a scanned office code goes on by itself
     } else {
       setError(res.error ?? "Could not update your password.");
     }

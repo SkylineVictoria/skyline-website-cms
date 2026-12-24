@@ -10,6 +10,8 @@ import CommunicationTemplates from "@/pages/admin/components/CommunicationTempla
 import TemplateEditor from "@/pages/admin/components/signing/TemplateEditor";
 import TemplatePreviewDialog from "@/pages/admin/components/signing/TemplatePreviewDialog";
 import TemplateVersionsDrawer from "@/pages/admin/components/signing/TemplateVersionsDrawer";
+import DocumentCheck from "@/pages/admin/components/signing/DocumentCheck";
+import KeptFiles from "@/pages/admin/components/signing/KeptFiles";
 import { usedVariables } from "@/lib/templateVariablesUsed";
 import { pdfBytes, signingAction, signingAdmin, type SigningContext, type SigningTemplate } from "@/lib/signingApi";
 import { TEMPLATE_MODULES, isTemplateModule, templateModule, type TemplateModule } from "@/pages/admin/lib/templateModules";
@@ -66,7 +68,7 @@ export default function TemplatesPage() {
   // DOCUMENT-VERSIONS: the Versions drawer, its document in the address (?versions=<id>) so it stays open over the list.
   const versionsId = params.get("versions");
   const versionsOf = versionsId ? templates?.find((t) => t.id === versionsId) ?? null : null;
-  const openVersions = (id: string | null) => setParams((p) => { const n = new URLSearchParams(p); if (id) n.set("versions", id); else n.delete("versions"); return n; }, { replace: !id });
+  const openVersions = (id: string | null, tab?: "details" | "versions") => setParams((p) => { const n = new URLSearchParams(p); if (id) n.set("versions", id); else n.delete("versions"); if (id && tab) n.set("doctab", tab); else n.delete("doctab"); return n; }, { replace: !id });
   // In use: an active template (for the application form, the default one that prints new applications).
   // rule-policy: technical templates-hub 2026-12-22 owner (TEMPLATES-HUB): display of whether a template is used; no configurable value.
   const inUse = (t: SigningTemplate) => t.status === "active" && (t.category !== "application_form" || t.is_default === true);
@@ -79,7 +81,7 @@ export default function TemplatesPage() {
     return (
       <tr key={t.id} className="align-middle hover:bg-background-50" data-testid="template-row" data-template-id={t.id}>
         <td className="px-3 py-2.5">
-          <p className="text-sm font-semibold text-foreground-950">{t.name}</p>
+          <button type="button" className="text-left text-sm font-semibold text-foreground-950 hover:underline" onClick={() => openVersions(t.id, "details")} data-testid="template-open">{t.name}</button>
           <p className="truncate text-xs text-foreground-600" title={vars.join(", ")}>
             {SIGN_CATEGORIES[t.category]?.label ?? TEMPLATE_TYPES.find((x) => x.type === t.category)?.label ?? t.category} · {kind}{vars.length ? ` · ${vars.length} variable${vars.length === 1 ? "" : "s"}` : ""}
           </p>
@@ -139,12 +141,12 @@ export default function TemplatesPage() {
   return (
     <div>
       {/* DOCUMENTS-TABLE (owner 2026-12-24: "student page cant show agents, hr all other"): the menu picks the module; no module chips here. */}
-      <PageHeader title={mod.label} description={`${mod.description} In use = the one used now. New version keeps the same variables; earlier versions stay on file.`}
-        actions={active === "messages" || active === "flyers" || active === "certificates" ? undefined : <label className="flex cursor-pointer items-center gap-2 text-sm text-foreground-700"><input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} data-testid="templates-show-archived" /> Show archived</label>} />
+      <PageHeader title={mod.label} description={active === "check" || active === "kept" ? mod.description : `${mod.description} In use = the one used now. New version keeps the same variables; earlier versions stay on file.`}
+        actions={active === "messages" || active === "flyers" || active === "certificates" || active === "check" || active === "kept" ? undefined : <label className="flex cursor-pointer items-center gap-2 text-sm text-foreground-700"><input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} data-testid="templates-show-archived" /> Show archived</label>} />
       {error ? <p role="alert" className={`mb-4 ${ALERT}`} data-testid="templates-error">{error}</p> : null}
       {notice ? <p role="status" className={`mb-4 ${NOTICE}`} data-testid="templates-notice">{notice}</p> : null}
 
-      {active === "messages" ? <CommunicationTemplates /> : active === "flyers" ? <FlyerTemplatesCard /> : active === "certificates" ? <CertificateTemplatesCard /> : !templates && !error ? <LoadingState variant="table" columns={4} label="Loading templates" /> : templates ? (
+      {active === "check" ? <DocumentCheck templates={templates} inUse={inUse} onOpen={(id) => openVersions(id, "details")} /> : active === "kept" ? <KeptFiles /> : active === "messages" ? <CommunicationTemplates /> : active === "flyers" ? <FlyerTemplatesCard /> : active === "certificates" ? <CertificateTemplatesCard /> : !templates && !error ? <LoadingState variant="table" columns={4} label="Loading templates" /> : templates ? (
         <div className="space-y-5">
           {active === "hr" ? TEMPLATE_TYPES.map((spec) => {
             const list = visible(templates.filter((t) => t.category === spec.type));
@@ -183,7 +185,7 @@ export default function TemplatesPage() {
         template={editing.template} newKind={editing.kind} newCategory={editing.category} audience={editing.audience} keepVariables={editing.keep}
         onClose={() => setEditing(null)} onSaved={(message) => { setEditing(null); setNotice(message); setError(""); void load(); }} /> : null}
       {previewing ? <TemplatePreviewDialog template={{ id: previewing.id, type: previewing.category as TemplateType, name: previewing.name, subject: previewing.subject ?? previewing.title, bodyHtml: previewing.body_html?.trim() ? previewing.body_html : textToHtml(previewing.body ?? "") }} onClose={() => setPreviewing(null)} /> : null}
-      {versionsOf ? <TemplateVersionsDrawer template={versionsOf} onClose={() => openVersions(null)} onRestored={(message) => { setNotice(message); setError(""); void load(); }} /> : null}
+      {versionsOf ? <TemplateVersionsDrawer key={versionsOf.id} initialTab={params.get("doctab") === "details" ? "details" : "versions"} template={versionsOf} onClose={() => openVersions(null)} onRestored={(message) => { setNotice(message); setError(""); void load(); }} /> : null}
       {pdfPreview ? <Modal open title="Template preview (PDF)" width="max-w-4xl" onClose={() => setPdfPreview(null)}><PdfPages source={pdfPreview} /></Modal> : null}
     </div>
   );

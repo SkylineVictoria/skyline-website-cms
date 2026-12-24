@@ -3,8 +3,7 @@ import { useAuth } from "@/pages/admin/lib/authContext";
 import NeedsActionBoard from "@/pages/admin/components/NeedsActionBoard";
 import MasterTimetableDue from "@/pages/admin/components/MasterTimetableDue";
 import ClassesToReschedule from "@/pages/admin/components/rto/ClassesToReschedule";
-import DeferralRequestsCard from "@/pages/admin/components/DeferralRequestsCard";
-import ScheduleApprovalsPage from "@/pages/admin/lms/ScheduleApprovalsPage";
+import ApprovalsCard from "@/components/approvals/ApprovalsCard";
 import AxcelerateDashboardCard from "@/components/axcelerate/AxcelerateDashboardCard";
 import { useAdminData } from "@/pages/admin/lib/storeContext";
 import { Badge, Card, EmptyState, PageHeader, StatCard, StatusBadge } from "@/pages/admin/components/ui";
@@ -58,8 +57,7 @@ export default function DashboardPage() {
         }
       />
 
-      <DeferralRequestsCard />
-      <ScheduleApprovalsPage waitingOnly />
+      <ApprovalsCard className="mb-6" />
       <ClassesToReschedule />
       <NeedsActionBoard />
       <AxcelerateDashboardCard />

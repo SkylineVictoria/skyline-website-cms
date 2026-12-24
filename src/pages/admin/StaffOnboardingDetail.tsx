@@ -4,6 +4,8 @@ import LoadingState from "@/components/ui/LoadingState";
 import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
 import { STAFF_EMPLOYEES_PATH, staffCandidatePath } from "@/pages/admin/lib/staffRoutes";
 import { Badge, Button, Card, Field, Modal, PageHeader, Select, TextArea, TextInput, SidePopups } from "@/pages/admin/components/ui";
+import ReasonBox, { NeedsButton } from "@/components/ui/ReasonBox";
+import { reasonMissing } from "@/lib/reason";
 import {
   StaffAdminError, adminStaffSigning, adminDeactivateStaff, adminListStaff, adminOnboarding, adminOnboardingExtras, adminReactivateStaff, adminReopenStaff, adminReviewStaffDocument, adminStaffDetail, staffAdminActions, staffDocumentUrl, staffSignedUrl, renameStaffDocument,
   type OnboardingExtras, type StaffAdminResult, type StaffDetail, type StaffDocument, type StaffEmail, type StaffEmployment, type StaffOnboarding, type StaffSigning,
@@ -743,7 +745,7 @@ function StaffOnboardingDetailScreen() {
       </Modal>
 
       <Modal open={action !== null} title={spec ? `${spec.label}: ${name}` : ""} onClose={() => setAction(null)}
-        footer={<><Button variant="outline" onClick={() => setAction(null)}>Cancel</Button><Button variant={spec?.danger ? "danger" : "primary"} onClick={() => void confirm()} disabled={busy} data-testid="staff-decision-confirm">{busy ? "Working…" : spec?.confirm ?? ""}</Button></>}>
+        footer={<><Button variant="outline" onClick={() => setAction(null)}>Cancel</Button><NeedsButton variant={spec?.danger ? "danger" : "primary"} missing={spec?.note === "required" ? [reasonMissing(note)] : []} onClick={() => void confirm()} disabled={busy} data-testid="staff-decision-confirm">{busy ? "Working…" : spec?.confirm ?? ""}</NeedsButton></>}>
         {spec ? (
           <div className="space-y-4" data-testid="staff-action-dialog">
             <p className="text-sm text-foreground-700">{spec.explain}</p>
@@ -789,7 +791,7 @@ function StaffOnboardingDetailScreen() {
                 <span>Email them that we are not continuing with the application (a short, polite message without your note).</span>
               </label>
             ) : null}
-            {spec.note ? <Field label={spec.note === "required" ? "Reason (required)" : "Reason (optional)"}><TextArea rows={3} value={note} onChange={(e) => setNote(e.target.value)} data-testid="staff-decision-note" /></Field> : null}
+            {spec.note === "required" ? <ReasonBox value={note} onChange={setNote} testId="staff-decision-note" /> : spec.note ? <Field label="Reason (optional)"><TextArea rows={3} value={note} onChange={(e) => setNote(e.target.value)} data-testid="staff-decision-note" /></Field> : null}
             {dialogError ? <p role="alert" className={ALERT} data-testid="staff-action-error">{dialogError}</p> : null}
           </div>
         ) : null}

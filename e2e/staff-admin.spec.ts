@@ -79,8 +79,7 @@ test("withdraw an offer: the dialog needs a note, the status goes back and the o
   await page.getByTestId("staff-action-withdraw_offer").click();
   await expect(page.getByTestId("staff-action-status")).toContainText("Offer sent");
   await expect(page.getByTestId("staff-action-status")).toContainText("Documents submitted");
-  await page.getByTestId("staff-decision-confirm").click();
-  await expect(page.getByTestId("staff-action-error")).toContainText("Add the reason");
+  await expect(page.getByTestId("staff-decision-confirm")).toBeDisabled(); await expect(page.getByTestId("still-missing")).toContainText("a reason of at least 5 characters"); // ATTENDANCE-APPROVALS
   await page.getByTestId("staff-decision-note").fill("Role filled internally");
   await page.getByTestId("staff-decision-confirm").click();
   await expectStatus(page, "Documents submitted");
@@ -185,7 +184,7 @@ test("Add employee: Start onboarding emails the document link, the same email ca
   await expectStatus(page, "Invited");
   await expect(page.getByTestId("staff-notice")).toContainText("document link was emailed");
   await expect(page.getByTestId("staff-onboarding-progress")).toHaveAttribute("data-stage", "documents_requested");
-  await waitForHrMail(who.email, /details and documents/i);
+  await waitForHrMail(who.email, /your documents/i);
   await expect(page.getByTestId("staff-history")).toContainText("Added by an administrator");
   const profileId = sql(`select id from hr.staff_profiles where email = '${who.email}'`);
   expect(sql(`select status || '/' || (select count(*) from auth.users where lower(email) = '${who.email}') from hr.staff_profiles where id = '${profileId}'`)).toBe("invited/0");
@@ -307,7 +306,7 @@ test("Employees > Onboarding: every person shows the stepper and the buttons of 
   await expectStatus(page, "Invited");
   await expect(stage()).toHaveAttribute("data-stage", "documents_requested");
   expect(await buttons()).toEqual(["Resend link", "Revoke link", "Withdraw / reject"]);
-  await waitForHrMail(manual.email, /details and documents/i);
+  await waitForHrMail(manual.email, /your documents/i);
   expect(sql(`select status || '/' || stage from hr.job_applications where id = '${manualApp}'`)).toBe("hired/selected");
   // ...the Careers applicant can be withdrawn with a reason...
   await open(careers.email, careersId);

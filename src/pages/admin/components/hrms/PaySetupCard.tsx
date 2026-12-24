@@ -1,7 +1,9 @@
 import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
-import { Button, Card, Field, Modal, Select, TextArea, TextInput } from "@/pages/admin/components/ui";
+import { Button, Card, Field, Modal, Select, TextInput } from "@/pages/admin/components/ui";
+import ReasonBox, { NeedsButton } from "@/components/ui/ReasonBox";
+import { reasonMissing } from "@/lib/reason";
 import { BalanceTable } from "@/pages/admin/LeaveAdminPage";
 import { adjustLeave, getEmployeePay, leaveBalances, saveEmployeePay, type EmployeePay, type EmployeePayForm, type LeaveBalances } from "@/lib/hrmsApi";
 import { WEEKDAY_SHORT, hoursLabel, money, weekdayNames } from "@/lib/hrTime";
@@ -98,14 +100,14 @@ export default function PaySetupCard({ profileId, hasEmployment }: { profileId: 
         ) : null}
       </Modal>
       <Modal open={adjust !== null} title="Adjust a leave balance" onClose={() => setAdjust(null)}
-        footer={<><Button variant="outline" disabled={busy} onClick={() => setAdjust(null)}>Cancel</Button><Button disabled={busy} onClick={() => void saveAdjust()} data-testid="staff-leave-adjust-save">Save</Button></>}>
+        footer={<><Button variant="outline" disabled={busy} onClick={() => setAdjust(null)}>Cancel</Button><NeedsButton missing={[Number(adjust?.hours) ? "" : "the hours", reasonMissing(adjust?.reason ?? "")]} disabled={busy} onClick={() => void saveAdjust()} data-testid="staff-leave-adjust-save">Save</NeedsButton></>}>
         {adjust && balances ? (
           <div className="space-y-3">
             <Field label="Leave type"><Select value={adjust.leaveTypeId} onChange={(e) => setAdjust({ ...adjust, leaveTypeId: e.target.value })}>
               {balances.balances.filter((b) => b.requiresBalance).map((b) => <option key={b.leaveTypeId} value={b.leaveTypeId}>{b.name}</option>)}
             </Select></Field>
             <Field label="Hours (negative to deduct)" required><TextInput type="number" step="0.25" value={adjust.hours} onChange={(e) => setAdjust({ ...adjust, hours: e.target.value })} data-testid="staff-leave-adjust-hours" /></Field>
-            <Field label="Reason" required><TextArea rows={2} maxLength={500} value={adjust.reason} onChange={(e) => setAdjust({ ...adjust, reason: e.target.value })} data-testid="staff-leave-adjust-reason" /></Field>
+            <ReasonBox rows={2} value={adjust.reason} onChange={(reason) => setAdjust({ ...adjust, reason })} testId="staff-leave-adjust-reason" />
             {dialogError ? <p role="alert" className={ALERT}>{dialogError}</p> : null}
           </div>
         ) : null}

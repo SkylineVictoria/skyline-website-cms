@@ -262,6 +262,123 @@ test("a correction: asked by the person, decided by their manager; another manag
   await c3.close();
 });
 
+test("ATTENDANCE-APPROVALS: each reason form says what is missing, on a computer and on a phone with the keyboard open", async ({ browser, baseURL }) => {
+  const day = sql(`set session_replication_role = replica; insert into hr.time_events(profile_id, kind, at, source, recorded_by) values ('${other.id}', 'punch_in', now() - interval '26 hours', 'web', '${other.id}'); with d as (insert into hr.att_days(profile_id, work_date, division_id, rules) select '${other.id}', (now() at time zone 'Australia/Melbourne')::date - 3, id, hr.att_rules_for('${other.id}', (now() at time zone 'Australia/Melbourne')::date - 3) from hr.att_divisions where name = 'Melbourne' returning id, work_date), e as (insert into hr.att_events(day_id, profile_id, kind, at, source, place) select id, '${other.id}', 'in', (work_date + time '09:00') at time zone 'Australia/Melbourne', 'web', 'inside' from d) select to_char(work_date, 'YYYY-MM-DD') from d`).split("\n").find((x) => /^\d{4}-/.test(x))!;
+  for (const phone of [false, true]) {
+    const c = await browser.newContext({ baseURL, viewport: phone ? { width: 390, height: 780 } : { width: 1280, height: 800 } }), page = await c.newPage();
+    /** 0, spaces, 4 and 5 characters; the button is on the screen all the time. */
+    const check = async (reason: string, send: string) => {
+      const box = page.getByTestId(reason), button = page.getByTestId(send), drawer = page.getByRole("dialog").last();
+      await expect(drawer.getByText("Reason (at least 5 characters)")).toBeVisible(); await expect(button).toBeDisabled(); await expect(drawer.getByTestId("still-missing")).toContainText("a reason of at least 5 characters");
+      for (const [text, count] of [["        ", "0 of 5"], ["abcd", "4 of 5"]]) { await box.fill(text); await expect(drawer.getByTestId("reason-count")).toContainText(count); await expect(button).toBeDisabled(); }
+      if (phone) { // the keyboard covers the bottom 320 px
+        await page.evaluate(() => { Object.defineProperty(window.visualViewport, "height", { configurable: true, get: () => window.innerHeight - 320 }); window.visualViewport!.dispatchEvent(new Event("resize")); });
+        await expect(box).toBeInViewport({ ratio: 1 });
+        await expect.poll(async () => { const b = await button.boundingBox(); return b ? b.y + b.height <= 780 - 320 && b.x >= 0 && b.x + b.width <= 390 : false; }).toBe(true);
+        await picture(page, `reason-${reason}-390-keyboard`);
+        await page.evaluate(() => { delete (window.visualViewport as unknown as { height?: number }).height; window.visualViewport!.dispatchEvent(new Event("resize")); });
+      } else await picture(page, `reason-${reason}`);
+      await expect(button).toBeInViewport({ ratio: 1 });
+      await box.fill("abcde"); await expect(drawer.getByTestId("reason-count")).toContainText("Long enough");
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    };
+    await enter(page, other.email, "/staff/attendance");
+    await page.getByTestId("old-punch-correct").click(); await check("old-punch-reason", "old-punch-send");
+    await page.getByTestId("old-punch-time").fill(""); await expect(page.getByTestId("still-missing")).toHaveText("Still needed: the punch out time");
+    await page.getByTestId("old-punch-time").fill(sql(`select to_char((now() - interval '20 hours') at time zone 'Australia/Melbourne', 'YYYY-MM-DD"T"HH24:MI')`)); await expect(page.getByTestId("old-punch-send")).toBeEnabled();
+    await page.getByRole("button", { name: "Cancel", exact: true }).click();
+    await page.getByTestId("punch-in").click(); await expect(page.getByTestId("location-reason")).toBeVisible({ timeout: 30_000 }); await check("location-reason", "location-send"); await expect(page.getByTestId("location-send")).toBeEnabled();
+    await page.getByRole("button", { name: "Cancel", exact: true }).click();
+    await page.getByRole("button", { name: "Month", exact: true }).click();
+    const [, m, d] = day.split("-"); const month = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][Number(m) - 1];
+    const cell = page.getByRole("button", { name: new RegExp(`\\b${Number(d)} ${month}`) }).first();
+    await page.waitForTimeout(800); if (!(await cell.count())) await page.getByRole("button", { name: "Earlier" }).click();
+    await cell.click(); await page.getByTestId("ask-correction").click(); await check("correction-reason", "correction-send");
+    await expect(page.getByTestId("still-missing").last()).toHaveText("Still needed: a changed or added time");
+    await page.getByTestId("correction-add-time").fill("17:00"); await expect(page.getByTestId("correction-send")).toBeEnabled();
+    if (phone) { await page.getByTestId("correction-send").click(); await expect(page.getByTestId("att-request").first()).toHaveAttribute("data-status", "pending"); }
+    await c.close();
+  }
+});
+
+test("ATTENDANCE-APPROVALS: the Overview card, its drawer, the badge, an own request, a manager's team, and the person sees the result", async ({ browser, baseURL }) => {
+  test.setTimeout(180_000);
+  const bossAuth = sql(`select auth_user_id from public.cms_users where email = '${admin.email}'`), own = randomUUID(), leaveId = randomUUID(), outId = randomUUID();
+  // Riley also asks for a location; Alex (Morgan's team) for leave; the Admin for their own leave
+  sql(`set session_replication_role = replica; delete from hr.leave_requests where note = 'A family trip'; update hr.att_requests set created_at = now() - interval '3 days' where profile_id = '${other.id}' and status = 'pending';
+    with d as (insert into hr.att_days(profile_id, work_date, division_id, rules) select '${worker.id}', (now() at time zone 'Australia/Melbourne')::date - 5, id, hr.att_rules_for('${worker.id}', (now() at time zone 'Australia/Melbourne')::date - 5) from hr.att_divisions where name = 'Melbourne' returning id, work_date), e as (insert into hr.att_events(day_id, profile_id, kind, at, source, place) select id, '${worker.id}', 'in', (work_date + time '09:00') at time zone 'Australia/Melbourne', 'web', 'inside' from d)
+      insert into hr.att_requests(id, profile_id, kind, work_date, reason, changes, created_at) select '${outId}', '${worker.id}', 'correction', work_date, 'Forgot to punch out', jsonb_build_array(jsonb_build_object('action', 'add', 'kind', 'out', 'at', (work_date + time '16:15') at time zone 'Australia/Melbourne')), now() - interval '1 day' from d;
+    insert into hr.staff_profiles(id, auth_user_id, first_name, last_name, email, status) values ('${own}', '${bossAuth}', 'Robin', 'Example', '${admin.email}', 'active');
+    insert into hr.leave_requests(id, profile_id, leave_type_id, start_date, end_date, unit, quantity, hours, note, status, created_at, created_by) select x.id::uuid, x.p::uuid, t.id, current_date + 30, current_date + 31, 'days', 2, 15.2, 'A family trip', 'pending', now() - x.w::interval, '${bossAuth}' from (values ('${leaveId}', '${worker.id}', '26 hours'), ('${randomUUID()}', '${own}', '1 hour')) x(id, p, w), (select id from hr.leave_types where not requires_balance order by code limit 1) t`);
+  const a = await browser.newContext({ baseURL, viewport: { width: 1280, height: 900 } }), page = await a.newPage();
+  await signInAsAdmin(page, admin.email); await page.goto("/admin");
+  const card = page.getByTestId("approvals-card"), drawer = page.getByTestId("approvals-drawer");
+  await expect(card.getByTestId("approvals-att_correction").getByTestId("approvals-count")).toHaveText("2"); await expect(card.getByTestId("approvals-leave").getByTestId("approvals-count")).toHaveText("2");
+  await expect(card.getByTestId("approvals-att_correction")).toContainText("oldest waiting 3 days"); await card.scrollIntoViewIfNeeded(); await picture(page, "approvals-card");
+  // every count is the length of its list
+  const lines = card.locator("button[data-testid^='approvals-']");
+  for (let i = 0; i < await lines.count(); i++) { const n = Number(await lines.nth(i).getByTestId("approvals-count").innerText()); await lines.nth(i).click(); await expect(drawer.getByTestId("approval-item")).toHaveCount(n); expect(new URL(page.url()).pathname).toBe("/admin"); await page.goBack(); await expect(drawer).toHaveCount(0); }
+  await card.getByTestId("approvals-leave").click();
+  const items = drawer.getByTestId("approval-item"); await expect(items.first()).toContainText("Alex Example"); await expect(items.first()).toContainText("A family trip");
+  await expect(items.last()).toContainText("Another Admin must decide."); await expect(items.last().getByTestId("request-approve")).toHaveCount(0);
+  await items.first().getByTestId("request-approve").click(); await expect(drawer.getByTestId("approvals-done")).toHaveText("Alex Example: approved."); await expect(items).toHaveCount(1);
+  await page.goBack(); await expect(card.getByTestId("approvals-leave").getByTestId("approvals-count")).toHaveText("1");
+  await card.getByTestId("approvals-att_correction").click(); await expect(items.first()).toContainText("Riley Example"); await expect(items.first().getByTestId("approval-waited")).toHaveText("waiting 3 days"); await expect(items.first().getByTestId("approval-waited")).toHaveClass(/text-red-700/);
+  await picture(page, "approvals-drawer");
+  await items.first().getByTestId("request-refuse").click(); await expect(items.first().getByTestId("refuse-send")).toBeDisabled(); await items.first().getByTestId("refuse-reason").fill("abcd"); await expect(items.first().getByTestId("refuse-send")).toBeDisabled();
+  await items.first().getByTestId("refuse-reason").fill("The times do not match"); await picture(page, "approvals-refuse"); await items.first().getByTestId("refuse-send").click(); await expect(drawer.getByTestId("approvals-done")).toHaveText("Riley Example: refused."); await expect(items).toHaveCount(1);
+  // the badge on HR, Attendance is the same count, without a new load of the page
+  await page.goBack(); await page.getByRole("button", { name: "HR", exact: true }).click(); await expect(page.locator("a[href='/admin/staff/attendance'] .admin-nav-badge")).toHaveText("1"); await picture(page, "approvals-badge"); await card.getByTestId("approvals-att_correction").click();
+  await page.setViewportSize({ width: 390, height: 780 }); await expect(items.first().getByTestId("request-approve")).toBeInViewport({ ratio: 1 }); expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true); await picture(page, "approvals-drawer-390"); await a.close();
+  // the manager: their own team only, on the Staff Portal
+  const b = await browser.newContext({ baseURL }), boss = await b.newPage(); await enter(boss, manager.email, "/staff");
+  await expect(boss.getByTestId("approvals-total")).toHaveText("1 in all"); await boss.getByTestId("approvals-att_correction").click(); await expect(boss.getByTestId("approval-item")).toContainText("Alex Example"); await picture(boss, "approvals-manager");
+  await boss.getByTestId("request-approve").click(); await expect(boss.getByTestId("approvals-none")).toHaveText("No approvals waiting"); await b.close();
+  // the approved time counts at once, in Attendance and in My hours
+  const w = await browser.newContext({ baseURL }), done = await w.newPage(); await enter(done, worker.email, "/staff/attendance"); await expect(done.getByTestId("my-requests").filter({ hasText: "Forgot to punch out" })).toContainText(/Approved.*Morgan Example/s);
+  expect(sql(`select hr.att_day_json(id)->>'netMinutes' from hr.att_days where profile_id = '${worker.id}' and work_date = (now() at time zone 'Australia/Melbourne')::date - 5`)).toBe("435");
+  await done.goto("/staff/timesheet"); await expect(done.getByText(/4:15 pm/i).first()).toBeVisible(); await w.close();
+  // the person: the result, by whom and why, on Attendance and in notifications
+  const c = await browser.newContext({ baseURL }), mine = await c.newPage(); await enter(mine, other.email, "/staff/attendance");
+  await expect(mine.getByTestId("my-requests")).toContainText("The times do not match"); await expect(mine.getByTestId("my-requests")).toContainText(/Refused/i);
+  await mine.goto("/staff/assessments?tab=notifications"); await expect(mine.getByText("Your attendance correction was refused")).toBeVisible(); await expect(mine.getByText(/Reason: The times do not match/)).toBeVisible(); await picture(mine, "approvals-notification"); await c.close();
+  expect(sql(`select count(*) from public.notification_deliveries where recipient_email in ('${other.email}', '${worker.email}') and created_at > now() - interval '5 minutes'`)).toBe("0");
+  sql(`set session_replication_role = replica; delete from hr.leave_requests where profile_id in ('${own}', '${worker.id}'); delete from hr.staff_profiles where id = '${own}'; delete from hr.att_requests where profile_id = '${other.id}' or id = '${outId}'; delete from hr.att_events where profile_id = '${other.id}' or (profile_id = '${worker.id}' and day_id in (select id from hr.att_days where profile_id = '${worker.id}' and work_date = (now() at time zone 'Australia/Melbourne')::date - 5)); delete from hr.att_days where profile_id = '${other.id}' or (profile_id = '${worker.id}' and work_date = (now() at time zone 'Australia/Melbourne')::date - 5); delete from hr.time_events where profile_id = '${other.id}' or (profile_id = '${worker.id}' and (at at time zone 'Australia/Melbourne')::date = (now() at time zone 'Australia/Melbourne')::date - 5); delete from hr.att_time_links l where not exists (select 1 from hr.time_events t where t.id = l.time_event_id)`);
+});
+
+test("ATTENDANCE-APPROVALS: the other HR forms use the same reason box, on a computer and at 390 px", async ({ browser, baseURL }) => {
+  test.setTimeout(240_000);
+  const lid = randomUUID(), hid = randomUUID(), oid = randomUUID(), sid = randomUUID(), pid = randomUUID(), apid = randomUUID(), P = other.id;
+  sql(`set session_replication_role = replica; insert into hr.staff_profiles(id, first_name, last_name, email, status) values ('${apid}', 'Quinn', 'Example', '${person("att-apply").email}', 'documents_submitted'); insert into hr.staff_applications(profile_id, submitted_at) values ('${apid}', now())`);
+  sql(`set session_replication_role = replica; insert into hr.leave_requests(id, profile_id, leave_type_id, start_date, end_date, unit, quantity, hours, note, status, created_by) select '${lid}', '${P}', id, current_date + 40, current_date + 40, 'days', 1, 7.6, 'A family trip', 'pending', '${P}' from hr.leave_types where not requires_balance order by code limit 1;
+    insert into hr.public_holidays(id, holiday_date, name, is_optional) values ('${hid}', current_date + 50, 'E2E optional day', true); insert into hr.optional_holiday_requests(id, profile_id, holiday_id, created_by, status) values ('${oid}', '${P}', '${hid}', '${P}', 'pending');
+    insert into hr.pay_schedules(id, name, frequency, anchor_date) values ('${sid}', 'E2E approvals', 'fortnightly', date_trunc('week', current_date - 20)::date); insert into hr.pay_periods(id, schedule_id, start_date, end_date, pay_date, status) values ('${pid}', '${sid}', current_date - 16, current_date - 3, current_date, 'open');
+    insert into hr.employee_pay(profile_id, pay_schedule_id) values ('${P}', '${sid}') on conflict (profile_id) do update set pay_schedule_id = excluded.pay_schedule_id;
+    insert into hr.time_events(profile_id, kind, at, source, recorded_by) values ('${P}', 'punch_in', (current_date - 9 + time '09:00') at time zone 'Australia/Melbourne', 'web', '${P}'), ('${P}', 'punch_out', (current_date - 9 + time '17:00') at time zone 'Australia/Melbourne', 'web', '${P}')`);
+  for (const phone of [false, true]) {
+    const c = await browser.newContext({ baseURL, viewport: phone ? { width: 390, height: 780 } : { width: 1280, height: 800 } }), page = await c.newPage(); await signInAsAdmin(page, admin.email);
+    const check = async (reason: string | null, send: ReturnType<Page["getByTestId"]>) => {
+      const drawer = page.getByRole("dialog").last(), scope = reason === "leave-opening-reason" ? page.getByTestId("leave-opening") : drawer, box = reason ? scope.getByTestId(reason) : scope.locator("textarea");
+      await expect(scope.getByText(/Reason \(at least 5 characters\)/)).toBeVisible(); await expect(send).toBeVisible(); await expect(send).toBeDisabled();
+      for (const text of ["     ", "abcd"]) { await box.fill(text); await expect(scope.getByTestId("still-missing")).toContainText("a reason of at least 5 characters"); await expect(send).toBeDisabled(); }
+      await box.fill("abcde"); await expect(scope.getByTestId("reason-count")).toContainText("Long enough");
+      if (await scope.getByTestId("still-missing").count()) await expect(scope.getByTestId("still-missing")).not.toContainText("a reason"); else await expect(send).toBeEnabled();
+      if (scope === drawer) { const b = await send.boundingBox(); expect(b!.x >= 0 && b!.x + b!.width <= page.viewportSize()!.width).toBe(true); await page.keyboard.press("Escape"); }
+    };
+    await page.goto("/admin/staff/leave?tab=approvals"); await page.getByTestId(`leave-reject-${lid}`).click(); await check("leave-decision-note", page.getByTestId("leave-decision-confirm"));
+    if (await page.getByTestId("leave-decision-confirm").count()) await page.getByRole("button", { name: "Back", exact: true }).click();
+    await page.goto("/admin/staff/leave?tab=opening"); await check("leave-opening-reason", page.getByTestId("leave-opening-save"));
+    await page.goto(`/admin/staff/timesheets?period=${pid}`); if (!(await page.getByTestId(`timesheet-reject-${P}`).isVisible({ timeout: 10_000 }).catch(() => false))) await page.waitForTimeout(3000);
+    await page.getByTestId(`timesheet-reject-${P}`).click(); await check("decision-note", page.getByTestId("decision-confirm"));
+    if (await page.getByTestId("decision-confirm").count()) await page.getByRole("button", { name: "Back", exact: true }).click();
+    await page.getByTestId(`timesheet-expand-${P}`).click(); await page.locator("[data-testid^='punch-correct-']").first().click(); await check("correction-reason", page.getByTestId("correction-save"));
+    await page.goto(`/admin/staff/employees/${apid}`); await page.getByTestId("staff-action-reject").first().click(); await check("staff-decision-note", page.getByTestId("staff-decision-confirm"));
+    await page.goto("/admin/users"); await page.getByRole("button", { name: "Invite user" }).click(); await check("invite-reason", page.getByRole("dialog").last().getByRole("button", { name: "Send invite" }));
+    await c.close();
+  }
+  sql(`set session_replication_role = replica; delete from hr.staff_applications where profile_id = '${apid}'; delete from hr.staff_profiles where id = '${apid}'; delete from hr.leave_requests where id = '${lid}'; delete from hr.optional_holiday_requests where id = '${oid}'; delete from hr.public_holidays where id = '${hid}'; delete from hr.employee_pay where profile_id = '${P}'; delete from hr.pay_periods where id = '${pid}'; delete from hr.pay_schedules where id = '${sid}'; delete from hr.time_events where profile_id = '${P}'`);
+});
+
 test("an installer: uploaded by an Admin, downloaded by staff, never seen by a student; a cancelled computer", async ({ browser, baseURL }) => {
   test.setTimeout(180_000);
   const c = await browser.newContext({ baseURL }), page = await c.newPage();

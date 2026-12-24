@@ -28,6 +28,7 @@ import HolidaysList from "./components/HolidaysList";
 import StaffHomePage from "./StaffHomePage";
 import MyAttendance from "@/components/attendance/MyAttendance";
 import PunchPanel from "@/components/attendance/PunchPanel";
+import ApprovalsCard from "@/components/approvals/ApprovalsCard";
 import RecordedLink from "@/components/attendance/RecordedLink";
 import { useMyAttendance } from "@/components/attendance/useMyAttendance";
 
@@ -175,7 +176,6 @@ export default function StaffPortalLayout() {
 export function StaffDashboardPage() {
   const { me, team } = useStaff();
   const attendance = useMyAttendance();
-  const pending = team ? team.pendingLeave + (team.pendingOptional ?? 0) : 0;
   const cards = [
     { to: "/staff/workspace", icon: "ri-briefcase-4-line", title: "Trainer workspace", text: "Your classes, attendance, marking to do and students' units." },
     ...(me.role === "trainer" ? [{ to: "/staff/units", icon: "ri-folder-open-line", title: "My units", text: "Upload and manage resources and assessment files for the units you teach." }] : []),
@@ -188,7 +188,8 @@ export function StaffDashboardPage() {
   return (
     <div className="mx-auto max-w-6xl max-sm:flex max-sm:flex-col" data-testid="staff-dashboard">
       <StaffPageTitle title={`Welcome, ${me.profile.first_name || fullName(me)}`} intro={new Date().toLocaleDateString("en-AU", { timeZone: "Australia/Melbourne", weekday: "long", day: "numeric", month: "long", year: "numeric" })} />
-      {pending ? <p className="mb-4 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">{pending} leave request{pending === 1 ? "" : "s"} waiting for you. <Link to="/staff/team/leave" className="font-semibold underline">Open Leave approvals</Link></p> : null}
+      {/* ATTENDANCE-APPROVALS: a manager's own team only */}
+      {attendance.me?.isManager || team?.isManager ? <ApprovalsCard team className="mb-5" /> : null}
       {/* PHONE-APP (2026-12-19): on a phone the punch card and today's classes come first, the shortcuts after them */}
       <div className="mb-5 grid gap-3 max-sm:order-2 sm:grid-cols-2 lg:grid-cols-4">
         {cards.map((c) => (

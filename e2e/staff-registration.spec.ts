@@ -156,7 +156,7 @@ test("onboarding wizard on a phone: required documents, checks on the field, add
   const adminClient = await signedInClient(admin.email);
   const applicant = await applyAsStaff("wizard");
   await staffAdmin(adminClient, { action: "send_invite", profileId: applicant.id, purpose: "documents" });
-  const token = linkToken((await waitForHrMail(applicant.email, /details and documents/i)).text);
+  const token = linkToken((await waitForHrMail(applicant.email, /your documents/i)).text);
   const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   const page = await phone.newPage();
   const requests: string[] = [];

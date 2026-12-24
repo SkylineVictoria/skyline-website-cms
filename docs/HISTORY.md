@@ -35,6 +35,8 @@ repeats of the same entry were kept once. New entries go at the top, under today
 - Existing records: none changed. Rules (fixedRules.ts): added 6.
 - Old tests, not from this change: staff-admin.spec "withdraw an offer" (its last step looks for staff-history), hrms.spec first test (looks for a menu group HRMS, now HR) and "an active employee sees the new My HR sections" (my-hr-punch is gone), so the later tests of hrms.spec do not run. The invite email subject the staff tests wait for is now "your documents".
 - rules-register: ATTENDANCE-APPROVALS
+- Checks: type-check, lint, build, offline tests, both rule checks; staff_attendance 304/304, hrms_time_leave only its known failures; attendance browser file 14/14 (forms also at 390 px with the keyboard open); rolled-back hosted probe, every existing record the same.
+- Part B (screens): Overview card and drawer, menu badge, Staff Portal card, My requests, reason boxes. rules-register: ATTENDANCE-APPROVALS
 
 ## 2026-12-24 COURSE-END-DATE: one course end date, start + weeks, next Monday (migration 20261225110000; replaces PACKAGE-END-DATES and COE-LENGTH)
 - The rule: public.course_official_end = the student's first day (PreReq included) + the course's weeks, moved to the next Monday. Weeks (course_official_weeks): the course's own VoE / domestic weeks (new cms_courses.voe_weeks, domestic_weeks; Courses › CRICOS), else the CRICOS weeks, else a duration in weeks (staff see "Add the CRICOS weeks"); none: "Add the number of weeks for [course]" blocks the letter, the CoE and the Qualification. Used by the form, the letter (one course and package), Issue CoE, the Qualification, payment plans, the student and agency portals.

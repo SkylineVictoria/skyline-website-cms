@@ -433,6 +433,52 @@ update public.social_leads set stage = 'enrolled' where name = 'Zz Old 2';
 select pg_temp.be(1); select is((select (x->>'leads') || ' ' || (x->>'enrolled') from jsonb_array_elements(public.social_campaigns_list()) x where x->>'name' = 'Zz Campaign 1'), '1 1', 'CAMPAIGN: leads and enrolled are counted');
 reset role;
 
+-- PART 8. The Library
+reset role; delete from public.social_slots; delete from public.social_library; delete from public.social_topics;
+create or replace function pg_temp.lib(n int, p jsonb default '{}', q jsonb default '{}') returns uuid language sql as $$ select public.social_library_save(jsonb_build_object('id', ('5c000000-0000-0000-0000-0000000008' || lpad(n::text, 2, '0'))::uuid, 'topicId', current_setting('zz.tp'), 'reuse', 'again', 'stop', 'never',
+  'post', jsonb_build_object('title', 'Zz tip ' || n, 'body', 'Check your oil ' || n, 'people', 'none', 'platforms', '["facebook"]'::jsonb) || q) || p) $$;
+create or replace function pg_temp.why(n int) returns text language sql as $$ select x->>'why' from jsonb_array_elements(public.social_library_get()->'posts') x where x->>'id' = '5c000000-0000-0000-0000-0000000008' || lpad(n::text, 2, '0') $$;
+select pg_temp.be(5); select throws_ok($$select public.social_library_get()$$, '42501', null, 'LIBRARY: an agent, trainer or student has no access');
+select pg_temp.be(3);
+select is((select string_agg(x->>'name', ', ') from jsonb_array_elements(public.social_library_get()->'topics') x), 'Courses, Student stories, Workshop tips, Life in Melbourne, SLIT news', 'LIBRARY: the five topics are there');
+select set_config('zz.tp', (select x->>'id' from jsonb_array_elements(public.social_library_get()->'topics') x where x->>'name' = 'Workshop tips'), true);
+select throws_ok($$select public.social_topic_save(null, 'Zz')$$, '42501', null, 'LIBRARY: a Writer does not change topics');
+select throws_ok($$select public.social_slot_set(1, '10:00', current_setting('zz.tp')::uuid)$$, '42501', null, 'LIBRARY: a Writer does not change the times');
+select throws_ok($$select public.social_fill(1)$$, '42501', null, 'LIBRARY: a Writer does not fill the planner');
+select lives_ok($$select pg_temp.lib(1)$$, 'LIBRARY: a Writer adds a post'); select pg_temp.lib(1);
+select is(jsonb_array_length(public.social_library_get()->'posts'), 1, 'LIBRARY: a second tap adds nothing');
+select throws_ok($$select pg_temp.lib(2, '{"stop":"date"}')$$, '22023', 'Choose the last day.', 'LIBRARY: a stop date needs a day');
+select throws_ok($$select pg_temp.lib(2, '{"stop":"times","stopTimes":0}')$$, '22023', null, 'LIBRARY: a number of times is 1 to 100');
+select throws_ok($$select pg_temp.lib(2, '{}', '{"linkUrl":"http://x"}')$$, '22023', null, 'LIBRARY: a link starts with https');
+select pg_temp.lib(3, '{}', '{"body":"[What does this show?]"}'), pg_temp.lib(4, '{}', '{"body":"We guarantee you a job"}'), pg_temp.lib(5, '{}', '{"people":"yes"}'), pg_temp.lib(6, '{}', '{"courseId":"zz-social-c"}');
+select is(pg_temp.why(1), null, 'LIBRARY: a good post is ready'); select is(pg_temp.why(3), 'Fill in the [gap].', 'LIBRARY: a [gap] is not used'); select matches(pg_temp.why(4), 'promise', 'LIBRARY: a promise is not used');
+select matches(pg_temp.why(5), 'written permission', 'LIBRARY: a student needs written permission'); select matches(pg_temp.why(6), 'course', 'LIBRARY: a course that is not open is not used');
+select pg_temp.be(2);
+select throws_ok($$select public.social_fill(1)$$, '22023', 'Choose your posting times first.', 'FILL: it needs times');
+select throws_ok($$select public.social_topic_save(null, ' workshop TIPS ')$$, '22023', null, 'LIBRARY: a topic name is used once');
+select throws_ok($$select public.social_slot_set(1, '23:00', current_setting('zz.tp')::uuid)$$, '22023', null, 'LIBRARY: no posting at night');
+select public.social_slot_set(d, '10:00', current_setting('zz.tp')::uuid) from generate_series(1, 7) d; select public.social_slot_set(7, '10:00', current_setting('zz.tp')::uuid);
+select is(jsonb_array_length(public.social_library_get()->'slots'), 7, 'LIBRARY: one topic for each time');
+select set_config('zz.f', public.social_fill(1)::text, true); select is(current_setting('zz.f')::jsonb->>'made', '1', 'FILL: one ready post makes one draft');
+select ok((current_setting('zz.f')::jsonb->'empty'->>'Workshop tips')::int >= 5, 'FILL: it says which times stay empty');
+reset role; select is((select status || ' ' || to_char(go_at at time zone 'Australia/Melbourne', 'HH24:MI') from public.social_posts where library_id is not null), 'draft 10:00', 'FILL: a draft at the Melbourne time, not approved');
+select pg_temp.be(2); select is(pg_temp.why(1), 'Used in the last 14 days.', 'LIBRARY: the same post waits 14 days');
+select is(public.social_fill(1)->>'made', '0', 'FILL: pressing again adds nothing');
+select pg_temp.lib(7, '{"reuse":"once"}'), pg_temp.lib(8, jsonb_build_object('stop', 'date', 'stopOn', pg_temp.day(-1))), pg_temp.lib(9, '{"stop":"times","stopTimes":1}');
+select is(pg_temp.why(8), 'Its last day has passed.', 'LIBRARY: it stops on its date');
+select is(public.social_fill(1)->>'made', '2', 'FILL: the two new posts fill two empty times');
+select is(pg_temp.why(7), 'Used once.', 'LIBRARY: once is once'); select is(pg_temp.why(9), 'Used 1 times.', 'LIBRARY: it stops after its number of times');
+select ok((public.social_fill(8)->>'made')::int between 2 and 3, 'FILL: over eight weeks only the endless post comes back, 14 days apart');
+reset role; select ok((select min(g) >= interval '14 days' from (select slot_at - lag(slot_at) over (order by slot_at) g from public.social_posts where library_id = '5c000000-0000-0000-0000-000000000801') z where g is not null), 'FILL: never sooner than 14 days');
+select is((select count(*)::int from (select slot_at from public.social_posts where library_id is not null group by 1 having count(*) > 1) z), 0, 'FILL: one post for each time');
+select pg_temp.be(2); select public.social_topic_save(current_setting('zz.tp')::uuid, 'Workshop tips', true); select pg_temp.lib(10);
+select is(public.social_fill(1)->>'made', '0', 'FILL: a paused topic is left out');
+select public.social_library_remove('5c000000-0000-0000-0000-000000000801'); select is(pg_temp.why(1), null, 'LIBRARY: a post taken out is gone');
+reset role; select ok((select count(*) > 0 from public.social_posts where library_id = '5c000000-0000-0000-0000-000000000801'), 'LIBRARY: its drafts stay in the Planner');
+select pg_temp.be(2); select throws_ok($$select pg_temp.lib(1, '{}', '{"body":"New"}')$$, 'P0002', null, 'LIBRARY: a post taken out cannot be changed');
+select ok((select count(*) = 0 from jsonb_array_elements(public.social_our_pages()) x where x->>'link' !~ '^https://' or x->>'link' ~ '(404|:)$'), 'LIBRARY: only our own open pages and courses');
+reset role;
+
 -- LAST: every table and function of every part
 select is((select string_agg(c.relname, ', ') from pg_class c where c.relnamespace = 'public'::regnamespace and c.relname like 'social\_%' and c.relkind = 'r'
   and (not c.relrowsecurity or has_table_privilege('authenticated', c.oid, 'select, insert, update, delete') or has_table_privilege('anon', c.oid, 'select, insert, update, delete'))), null, 'RLS: every Social table has RLS and no browser grants');

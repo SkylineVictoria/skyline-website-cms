@@ -407,6 +407,12 @@ export const FIXED_RULES: FixedRule[] = [
   { topic: "website", name: "Only an Admin or an Approver sees leads", why: "A Writer sees posts but no phone numbers or emails of people.", source: "system", ref: "SOCIAL", since: "2026-12-23" },
   // rule-policy: technical social 2026-12-23 owner (SOCIAL): display
   { topic: "website", name: "Someone under 18 needs a parent's or guardian's name on the enquiry page", why: "We contact the parent or guardian, not the young person.", source: "system", ref: "SOCIAL", since: "2026-12-23" },
+  { topic: "website", name: "A post from the Library becomes a draft that still needs approval", why: "Fill the planner never sends anything out by itself. Pressing it twice adds nothing.", source: "system", ref: "SOCIAL", since: "2026-12-24" },
+  // rule-policy: technical social SOCIAL: fixed; no configurable value.
+  { topic: "website", name: "The same Library post comes back after 14 days at the earliest", why: "A time without a ready post stays empty, and Skyline says so. Add more posts to the topic.", source: "system", ref: "SOCIAL", since: "2026-12-24" },
+  { topic: "website", name: "A Library post is left out while something is missing", why: "For example a [gap], a promise, a course that is not open, or a student's written permission that is missing or taken back.", source: "system", ref: "SOCIAL", since: "2026-12-24" },
+  // rule-policy: technical social SOCIAL: fixed; no configurable value.
+  { topic: "website", name: "Library posting times are between 7 am and 9 pm Melbourne time", why: "An Admin or an Approver chooses topics and times. A Writer adds posts.", source: "system", ref: "SOCIAL", since: "2026-12-24" },
   { topic: "website", name: "A campaign makes drafts; every post still needs its own approval", why: "The questions make the plan. Nothing goes out before an Admin or an Approver approves it.", source: "system", ref: "SOCIAL", since: "2026-12-23" },
   { topic: "website", name: "A paused campaign holds its posts, a stopped one cancels them", why: "A post whose time passes during a pause goes back to draft. A stopped campaign cannot start again.", source: "system", ref: "SOCIAL", since: "2026-12-23" },
   // rule-policy: technical social SOCIAL: fixed; no configurable value.

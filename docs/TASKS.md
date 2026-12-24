@@ -16,7 +16,7 @@ Owner's choices: direct connections; new Meta app (not the WhatsApp one); one sy
 | S5 Leads and enquiry page (social-enquiry) | DONE, released 2026-12-23 (real text and email NOT RUN: testing mode is on) |
 | S6 Inbox (social-inbox, social-webhook) | DONE (live with the switch OFF; a real Meta call NOT RUN) |
 | S7 Campaigns | DONE |
-| S8 Library | TODO |
+| S8 Library | DONE ("Let AI write them" comes with S10) |
 | S9 Results (social-insights) | TODO |
 | S10 AI and Ask me (social-maker) | TODO |
 | S11 Google posts and reviews | TODO |

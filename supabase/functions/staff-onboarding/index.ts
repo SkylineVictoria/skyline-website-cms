@@ -160,6 +160,7 @@ Deno.serve(async (req) => {
     rpc: async (name, args) => { const { data, error } = await admin.rpc(name, args); return { data, error: error ? { code: error.code, message: error.message } : null }; },
     upload: async (path, bytes, contentType) => { const { error } = await bucket.upload(path, bytes, { contentType, upsert: false }); return { error: error ? error.message : null }; },
     remove: async (paths) => { if (paths.length) await bucket.remove(paths); },
+    keep: async (paths, ref) => { for (const p of paths) await admin.rpc("kept_file_add", { p_bucket: "staff-documents", p_path: p, p_source: "onboarding_document", p_ref: ref }); },
     signedUrl: async (path, seconds) => { const { data } = await bucket.createSignedUrl(path, seconds); return data?.signedUrl ?? null; },
     // PASSPORT-NAME-ONLY: the first name a passport upload read goes with its receipt (deps are built per request).
     checkOwnership: async (document, owner) => { const result = await staffOwnership(document, owner); if (result.ok) readFirstName = result.passportFirstName; return result; },

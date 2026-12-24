@@ -4,6 +4,12 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-24 KEEP-REPLACED-FILES + DOCUMENT-WHERE-USED (migrations 20261224960000, 20261224970000)
+- public.kept_files (append-only; server functions add through kept_file_add, service role only; Admins read kept_files_for(record)). A replaced file is no longer deleted: staff-admin offer upload / offer letter / candidate resume or cover letter, staff-onboarding replaced documents, guest-documents replace, portal-document-delete (a document taken off a draft: the row goes, the file stays), axcelerate-import (a re-imported file moves the earlier copy aside as <path>-replaced-<time> first). Kept as before: retention purge (HR-02h), a person removing their own onboarding upload, and removing a file whose record was refused.
+- public.signing_template_where_used(id): connections (default / application form, payment plan agreements, unit documents) and what was made from it (signing requests per version and signed, staff and student offer letters, application forms, last used). Shown at the top of Documents › ⋯ › Versions & where used, and per version ("used for N documents").
+- Tests: test:staff-registration 237/237 (kept instead of deleted); hr_staff_registration.sql plan 751 -> 755 (four KEEP-REPLACED-FILES cases; lab NOT RUN, no Docker). Rolled-back hosted probes passed (kept_file_add once per file, bad bucket 23514, edit 23514, admin list, signed-in add 42501; where-used on the three most used templates).
+- Functions to deploy: staff-admin, staff-onboarding, guest-documents, portal-document-delete, axcelerate-import.
+- rules-register: KEEP-REPLACED-FILES (fixedRules entry added); DOCUMENT-WHERE-USED rules-register: none (read-only view)
 ## 2026-12-24 DESKTOP-LINK-FIX: Skyline Desktop could be left without its notice, so it never linked (frontend only; app 1.0.1)
 - Cause, reproduced with the installed 1.0.0 on the live site: the app and its two commands answer on https://skyline-website-cms.vercel.app (the permission was right). The notice opened by itself when the
   desktop agent was switched on (settings saved 06:19:27 UTC, next check 06:19:35), one click on the dimmed page closed it, and nothing offered it again until the app was restarted; the tray only said "Not set up yet: open Skyline".

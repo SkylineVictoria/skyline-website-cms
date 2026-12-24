@@ -2594,6 +2594,7 @@ function linkDeps(options: { limit?: (b: string) => boolean; db?: Record<string,
     },
     upload: async (p: string, bytes: Uint8Array, type: string) => { calls.push(["upload", { p, type, size: bytes.length }]); return { error: options.uploadError ?? null }; },
     remove: async (paths: string[]) => { calls.push(["remove", paths]); },
+    keep: async (paths: string[], ref: string) => { calls.push(["keep", paths, ref]); },
     signedUrl: async (p: string, seconds: number) => `signed:${p}:${seconds}`,
     checkOwnership: async () => ({ ok: true as const, passportId: null }),
     recordCategory: async () => true,
@@ -2677,11 +2678,11 @@ test("onboarding: a file is checked by content, the database approves the type B
   let run = linkDeps();
   const r = await onboard.handleOnboarding(linkRequest("upload", { category: "Passport", expiryDate: "2031-01-01", replaces: "" }, new File([PDF_BYTES], "C:\\docs\\passport.pdf", { type: "application/pdf" })), run.deps);
   assert.equal(r.status, 200);
-  assert.deepEqual(run.names().filter((n) => n !== "limit" && n !== "link_opened"), ["hr_svc_upload_target", "upload", "hr_svc_document_add", "remove"]);
+  assert.deepEqual(run.names().filter((n) => n !== "limit" && n !== "link_opened"), ["hr_svc_upload_target", "upload", "hr_svc_document_add", "keep"]);
   assert.deepEqual(run.calls.find(([n]) => n === "upload")![1], { p: "p-1/passport/validated-rnd.pdf", type: "application/pdf", size: PDF_BYTES.length });
   const added = run.calls.find(([n]) => n === "hr_svc_document_add")![1] as Record<string, unknown>;
   assert.deepEqual([added.p_path, added.p_filename, added.p_mime, added.p_expiry], ["p-1/passport/validated-rnd.pdf", "passport.pdf", "application/pdf", "2031-01-01"]);
-  assert.deepEqual(run.calls.at(-1), ["remove", ["p-1/passport/old.pdf"]], "the replaced file is deleted");
+  assert.deepEqual(run.calls.at(-1), ["keep", ["p-1/passport/old.pdf"], "p-1"], "KEEP-REPLACED-FILES: the replaced file is kept, listed with the person");
   assert.deepEqual(run.scheduled, ["Passport"], "a passport is read");
 
   run = linkDeps();
@@ -2882,6 +2883,7 @@ function adminDeps(options: { send?: "sent" | "failed" | "skipped"; db?: Record<
     inspectOffer: async (bytes: Uint8Array) => (options.inspect ?? { ok: true as const, pages: 2 }) as { ok: true; pages: number } | { ok: false; error: string },
     upload: async (p: string, bytes: Uint8Array) => { calls.push(["upload", { p, size: bytes.length }]); return { error: null }; },
     remove: async (paths: string[]) => { calls.push(["remove", paths]); },
+    keep: async (paths: string[], source: string, ref: string) => { calls.push(["keep", paths, source, ref]); },
     sha256: async (bytes: Uint8Array) => "f".repeat(64),
     newId: () => "rnd",
     findLogin: async (email: string) => { calls.push(["findLogin", email]); return { login: options.login ?? null, error: null }; },
@@ -3426,15 +3428,15 @@ test("offer PDF: signing keeps every original page and adds one signature page o
   assert.deepEqual([doc.getPage(2).getWidth(), doc.getPage(2).getHeight()], [595.28, 841.89], "A4, as every Skyline PDF");
 });
 
-test("staff-admin offer upload: admin and state first, PDF checked before storage, recorded with its sha256, replaced unsent offer deleted", async () => {
+test("staff-admin offer upload: admin and state first, PDF checked before storage, recorded with its sha256, replaced unsent offer kept", async () => {
   const file = { name: "Offer Letter.pdf", bytes: new Uint8Array(100) };
   const detail = { hr_admin_staff_detail: { data: { profile: { status: "documents_submitted" } } }, hr_admin_staff_offer_add: { data: { offer: { id: "o-1" }, replacedPath: `${PROFILE}/offer/old.pdf` } } };
   let run = adminDeps({ file, db: detail });
   let r = await staffAdmin.handleAdmin({ action: "offer_upload", profileId: PROFILE }, run.deps);
   assert.equal(r.status, 200, JSON.stringify(r.body));
-  assert.deepEqual(run.names(), ["admin:hr_admin_staff_detail", "upload", "admin:hr_admin_staff_offer_add", "remove"]);
+  assert.deepEqual(run.names(), ["admin:hr_admin_staff_detail", "upload", "admin:hr_admin_staff_offer_add", "keep"]);
   assert.deepEqual(run.calls[2][1], { p_id: PROFILE, p_path: `${PROFILE}/offer/rnd.pdf`, p_filename: "Offer Letter.pdf", p_size: 100, p_sha256: "f".repeat(64) });
-  assert.deepEqual(run.calls[3][1], [`${PROFILE}/offer/old.pdf`], "the unsent offer it replaces is deleted");
+  assert.deepEqual(run.calls[3].slice(1), [[`${PROFILE}/offer/old.pdf`], "staff_offer", PROFILE], "KEEP-REPLACED-FILES: the unsent offer it replaces is kept");
 
   run = adminDeps({ file, db: detail, inspect: { ok: false, error: offerPdf.OFFER_ENCRYPTED } });
   r = await staffAdmin.handleAdmin({ action: "offer_upload", profileId: PROFILE }, run.deps);
@@ -3727,7 +3729,8 @@ test("candidate_file: an open manual candidate only, checked by content, stored 
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.equal((run.calls.find(([n]) => n === "upload")![1] as { p: string }).p, `${PROFILE}/resume/rnd.pdf`);
   assert.deepEqual(run.calls.find(([n]) => n === "admin:hr_admin_candidate_file")![1], { p_application: APP, p_which: "resume", p_path: `${PROFILE}/resume/rnd.pdf`, p_filename: "cv.pdf", p_mime: "application/pdf", p_size: PDF_BYTES.length });
-  assert.deepEqual(run.calls.find(([n]) => n === "remove")![1], [`${PROFILE}/resume/old.pdf`], "the replaced file is deleted");
+  assert.deepEqual(run.calls.find(([n]) => n === "keep")!.slice(1), [[`${PROFILE}/resume/old.pdf`], "candidate_file", PROFILE], "KEEP-REPLACED-FILES: the replaced file is kept");
+  assert.ok(!run.calls.some(([n]) => n === "remove"), "nothing is deleted");
   assert.ok(run.names().indexOf("admin:hr_admin_candidate") < run.names().indexOf("upload"), "the admin and state check comes before any storage write");
   run = adminDeps({ db: open, file: { name: "cv.pdf", bytes: new Uint8Array([0x4d, 0x5a, 0, 1]) } });
   r = await staffAdmin.handleAdmin({ action: "candidate_file", applicationId: APP, which: "cover_letter" }, run.deps);
@@ -4110,7 +4113,7 @@ test("staff-admin offer_generate: fills the template, refuses missing data befor
   assert.equal(added.p_html, "<p>Dear Asha, you start on 2 February 2027 at $42.50 per hour.</p>", "the exact rendered letter is saved with the offer");
   assert.equal((added.p_values as Record<string, string>).start_date, "2 February 2027", "...with the values it was filled with");
   assert.equal(added.p_filename, "Offer of employment Trainer Cookery - Asha Patel.pdf");
-  assert.deepEqual(ok.calls.find(([n]) => n === "remove")![1], [`${PROFILE}/offer/old.pdf`], "an unsent letter it replaces is deleted");
+  assert.deepEqual(ok.calls.find(([n]) => n === "keep")!.slice(1), [[`${PROFILE}/offer/old.pdf`], "staff_offer_letter", PROFILE], "KEEP-REPLACED-FILES: an unsent letter it replaces is kept");
   assert.ok(ok.names().indexOf("admin:hr_admin_offer_letter_context") < ok.names().indexOf("upload"), "admin and state are checked before anything is stored");
 
   const missing = flowDeps({ db: { hr_admin_offer_letter_context: { data: { ...LETTER_CONTEXT, values: { firstName: "Asha" } } } } });

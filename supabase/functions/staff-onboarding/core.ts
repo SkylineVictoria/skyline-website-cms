@@ -66,6 +66,8 @@ export interface OnboardingDeps {
   rpc(name: string, args: Record<string, unknown>): Promise<{ data: unknown; error: { code?: string; message?: string } | null }>;
   upload(path: string, bytes: Uint8Array, contentType: string): Promise<{ error: string | null }>;
   remove(paths: string[]): Promise<void>;
+  /** KEEP-REPLACED-FILES: an earlier document a new upload replaced stays in storage and is listed as kept (never deleted). */
+  keep?(paths: string[], ref: string): Promise<void>;
   signedUrl(path: string, seconds: number): Promise<string | null>;
   checkOwnership: CheckDocumentOwnership;
   recordCategory(path: string, category: string, passportId: string | null): Promise<boolean>;
@@ -467,7 +469,7 @@ async function handleLink(action: OnboardingAction, req: OnboardingRequest, deps
       });
       if (added.error) { await deps.remove([path]); return fromDb(added.error); }
       const result = added.data as { id: string; replacedPaths?: string[]; view?: unknown };
-      if (result.replacedPaths?.length) await deps.remove(result.replacedPaths);
+      if (result.replacedPaths?.length) await deps.keep?.(result.replacedPaths, profileId); // KEEP-REPLACED-FILES
       // STAFF-CODES-OWN-REQUEST: an academic record waits for the page's extract call (its own request); the others are read in the background as before.
       if (staffDocumentIsRead(category) && !deps.readNow) deps.scheduleExtraction({ id: result.id, category, filename: safeDocumentName(file.name), mimeType: kind.mime, storagePath: path });
       return { status: 200, body: { view: result.view, id: result.id } };

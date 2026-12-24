@@ -11,6 +11,8 @@
 export type FixedRule = { topic: string; name: string; why: string; source: "law" | "system"; ref?: string; since?: string };
 
 export const FIXED_RULES: FixedRule[] = [
+  // rule-policy: technical version-keep-files 2026-12-24 owner (VERSION-KEEP-FILES): display; no configurable value.
+  { topic: "website", name: "A replaced document file is kept as an earlier version; it is never deleted", why: "Uploading a new file for a form or policy makes a new version. Earlier versions stay listed in the document's drawer and can be opened.", source: "system", ref: "VERSION-KEEP-FILES", since: "2026-12-24" },
   // PRIVACY-REGISTERS + PRIVACY-POLICY + FORM-DESTINATION (2026-12-22, compliance check of the general Australian laws)
   // rule-policy: regulatory privacy-registers 2026-12-22 owner (PRIVACY-REGISTERS): plain-word entries for display; source https://www.oaic.gov.au/privacy/notifiable-data-breaches
   { topic: "system", name: "A suspected data breach must be assessed within 30 calendar days", why: "Record it on Compliance › Complaints and notices the day it is suspected. If it is likely to cause serious harm, report it to the OAIC and the people affected straight away; the OAIC date is needed to close it. If it is not notifiable, the reasons are kept.", source: "law", ref: "PRIVACY-REGISTERS", since: "2026-12-22" },

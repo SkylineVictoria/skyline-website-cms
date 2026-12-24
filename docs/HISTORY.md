@@ -4,6 +4,11 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-24 VERSION-KEEP-FILES + DOCUMENTS-MENU (frontend)
+- Owner's version management brief (MANDATORY-DOCUMENT-VERSIONING), first step: Website › Documents & Policies no longer deletes the earlier Storage file when a document's file is replaced; the earlier file is kept as version 1, 2, ... in the document's fileHistory and listed (Open) in its drawer. Files replaced before this change were already deleted and cannot be recovered.
+- Owner: "change name from template to documents": the Templates menu section is now named Documents (links unchanged).
+- Rules: added "A replaced document file is kept as an earlier version; it is never deleted".
+- rules-register: VERSION-KEEP-FILES
 ## 2026-12-24 STAFF-USERS-ATTENDANCE-FIXES released (migration 20261224900000, cms-admin-users 40)
 - Users & Permissions is one list of people: every active staff member, Admin and Editor once (login first, then email), with staff role, system access, login, two-step and last sign-in; filters All / Admins / Staff / No login / Inactive. HR › Employees shows the same count from the same function. Access changes need a reason and are logged; a staff record never gives CMS access. Buttons: Send sign-in link (never by itself), Add staff record, Possible duplicate (an Admin decides).
 - Deactivating someone who is also an Admin asks about that access first; the last Admin stays. Activating again does not give admin access back.

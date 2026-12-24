@@ -94,7 +94,7 @@ const OFFICE_LAYOUT: MenuGroup[] = [
   // TEMPLATES-HUB (owner 2026-12-22: "move templates as seprate part in menu where we can see module wise templates"): one Templates
   // section with a link per module, all on the Templates page (?module=).
   // rule-policy: technical templates-hub 2026-12-22 owner (TEMPLATES-HUB): sidebar layout of an existing link; no configurable value.
-  { id: "templates", label: "Templates", icon: "ri-file-copy-2-line", items: ["@templates"] },
+  { id: "templates", label: "Documents", icon: "ri-file-copy-2-line", items: ["@templates"] },
   { id: "website", label: "Website", icon: "ri-global-line", items: ["@website"] },
   { id: "system-integrations", label: "Settings", icon: "ri-settings-3-line", items: [
     "/admin/users", "/admin/institution", "/admin/business-rules", "/admin/settings/application-statuses",

@@ -165,7 +165,10 @@ export interface DocItem {
   fileSize?: number;
   /** Explicit opt-in required before a published PDF is assistant-indexed. */
   assistantPublicationApproved?: boolean;
+  /** VERSION-KEEP-FILES (2026-12-24): files this document had before, oldest first; a replaced file is kept, never deleted. */
+  fileHistory?: CmsDocumentFileVersion[];
 }
+export interface CmsDocumentFileVersion { version: number; fileName: string; bucketName?: string; storagePath?: string; url: string; mimeType?: string; fileSize?: number; replacedAt: string }
 
 export interface LinkItem {
   id: string;

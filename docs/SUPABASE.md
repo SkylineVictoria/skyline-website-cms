@@ -2177,6 +2177,13 @@ attendance-agent (verify_jwt off, header x-device-token): sync, punch, activity,
 Buckets staff-screenshots and desktop-app are private and have no policies: only these functions reach them.
 The desktop app is the separate repository Skyline-Desktop. Its content security policy is in vercel.json (user agent SkylineDesktop/) and carries the hashes of the two inline scripts of index.html: change them together.
 
+## Everyone changes their own password (CHANGE-PASSWORD, 2026-12-24)
+Migration 20261225010000_change_own_password. No new env names (EF_POSTMARK_API_URL is read in the local lab only). New Edge Function account-password (JWT on): change (current + new), set (a reset or invite link, or a first password), reset (a link to the login's own email). Changed: cms-admin-users (an Admin's reset link is emailed and never returned), staff-onboarding (a ticket before the first password).
+- Trigger `account_password_guard` on auth.users refuses a new password for an inactive login, and while Switch view is open on that login unless the person's own request holds a one-use ticket (1 minute, `account_password_ticket`, service role). So a direct call to the sign-in service is refused in those two cases. The current password, the authenticator code (15 minutes) and the limit on tries are checked by the account-password function; a person calling the sign-in service directly with their own session meets that service's own rules, as before.
+- Switch view = a session that was not opened with the password while `admin_view_as` was used on that login in the last 65 minutes (an access token lives 1 hour).
+- `account_password_events` (wrong / changed / set / reset_asked / reset_sent; five wrong in 15 minutes stop further tries) and `account_password_tickets` are closed to the API roles. Changes and links also go to cms_activity_log, area "Password and sign-in". No password is stored or logged.
+- Changing it ends every other session (the sign-in service does that); open screens notice within five minutes or when they are used again (SessionWatch).
+
 ## One list of people and the attendance table (STAFF-USERS, 2026-12-24)
 Migration 20261224900000_people_and_attendance_table. No new env names. Edge Function changed: cms-admin-users (an invite and a removal write their reason to the access log through `people_access_note`, service role only).
 - One source for both pages: `hr.people_rows()` joins hr.staff_profiles and cms_users by login first, then email. `people_counts()` (HR › Employees and Users & Permissions), `people_list()`, `people_access_set(key, access, reason)`, `people_access_history`, `people_staff_add`, `people_staff_link`, `people_not_duplicate`: Admins only. Keys: `s:<staff id>`, `c:<cms id>`.

@@ -117,5 +117,75 @@ select is((select count(*)::int from hr.staff_profiles where last_name = 'Rename
 select public.people_not_duplicate(pg_temp.k(7), pg_temp.k(0));
 select is(public.people_counts()->>'duplicates', '0', 'an Admin says they are different people');
 select is(pg_temp.err($$select public.people_not_duplicate('x', 'y')$$), 'These two are not marked as a possible duplicate.', 'only for a marked pair');
+-- ---------------------------------------------------------------- CHANGE-PASSWORD: who may change a password
+insert into auth.users(id, email, email_confirmed_at, encrypted_password, raw_user_meta_data, aud, role)
+ select ('7f000000-0000-0000-0000-00000000000' || n)::uuid, 'zz.pw' || n || '@example.test', now(), case when n <> 6 then 'old' else '' end, '{}', 'authenticated', 'authenticated' from generate_series(1, 7) n;
+set local session_replication_role = replica;
+-- 1 Admin, 2 active staff, 3 inactive staff, 4 inactive staff who is still an Editor, 5 suspended portal user, 6 no password and nothing here yet, 7 suspended with an open invitation
+insert into public.cms_users(id, name, email, role, status, auth_user_id, must_change_password) values ('zz-pw-1', 'Zz Admin', 'zz.pw1@example.test', 'Admin', 'Active', '7f000000-0000-0000-0000-000000000001', false),
+ ('zz-pw-4', 'Zz Editor', 'zz.pw4@example.test', 'Editor', 'Active', '7f000000-0000-0000-0000-000000000004', false);
+insert into hr.staff_profiles(id, auth_user_id, first_name, last_name, email, status) select ('7f0000a0-0000-0000-0000-00000000000' || n)::uuid, ('7f000000-0000-0000-0000-00000000000' || n)::uuid, 'Zz', 'Pw' || chr(64 + n), 'zz.pw' || n || '@example.test',
+ case when n = 2 then 'active' else 'inactive' end from generate_series(2, 4) n;
+insert into public.portal_profiles(id, auth_user_id, email, full_name, status) select ('7f0000b0-0000-0000-0000-00000000000' || n)::uuid, ('7f000000-0000-0000-0000-00000000000' || n)::uuid, 'zz.pw' || n || '@example.test', 'Zz Portal', 'Inactive' from unnest(array[5, 7]) n;
+insert into public.agency_invitations(email, status, expires_at, agency_id, role) values ('zz.pw7@example.test', 'pending', now() + interval '1 day', gen_random_uuid(), 'agent');
+set local session_replication_role = origin;
+create function pg_temp.u(n int) returns uuid language sql as $$ select ('7f000000-0000-0000-0000-00000000000' || n)::uuid $$;
+create function pg_temp.setpw(n int, p text) returns text language plpgsql as $$ begin update auth.users set encrypted_password = p where id = pg_temp.u(n); return 'saved'; exception when others then return sqlerrm; end $$;
+select is((select string_agg(n || ':' || public.account_inactive(pg_temp.u(n)), ' ' order by n) from generate_series(1, 7) n), '1:false 2:false 3:true 4:false 5:true 6:false 7:false',
+ 'inactive: every use of the login is off; a login with one active use, none yet, or an open invitation is not');
+select is(pg_temp.setpw(2, 'new'), 'saved', 'an active person''s password is saved');
+select is(pg_temp.setpw(3, 'new'), 'This login is inactive. Its password cannot be changed.', 'an inactive login cannot change or reset its password, also straight at the sign-in table');
+select is(pg_temp.setpw(3, 'old'), 'saved', 'an update that leaves the password as it is passes');
+
+-- an Admin opens person 2 in Switch view
+insert into public.admin_view_events(kind, admin_auth_user, admin_name, target_auth_user, target_name) values ('staff', pg_temp.u(1), 'Zz Admin', pg_temp.u(2), 'Zz PwB');
+insert into auth.sessions(id, user_id, created_at, updated_at) values ('7f0000c0-0000-0000-0000-000000000001', pg_temp.u(2), now(), now()), ('7f0000c0-0000-0000-0000-000000000002', pg_temp.u(2), now() - interval '1 day', now()),
+ ('7f0000c0-0000-0000-0000-000000000003', pg_temp.u(1), now(), now());
+select is(public.account_password_state(pg_temp.u(2), '7f0000c0-0000-0000-0000-000000000001')->>'switched', 'true', 'the Admin''s session is known as Switch view');
+select is(public.account_password_state(pg_temp.u(2), '7f0000c0-0000-0000-0000-000000000002')->>'switched', 'false', 'the person''s own session is not');
+insert into auth.sessions(id, user_id, created_at, updated_at) values ('7f0000c0-0000-0000-0000-000000000004', pg_temp.u(2), now(), now());
+insert into auth.mfa_amr_claims(id, session_id, created_at, updated_at, authentication_method) values (gen_random_uuid(), '7f0000c0-0000-0000-0000-000000000004', now(), now(), 'password');
+select is(public.account_password_state(pg_temp.u(2), '7f0000c0-0000-0000-0000-000000000004')->>'switched', 'false', 'nor one they open with their password right after the Admin did');
+select is(pg_temp.setpw(2, 'by admin'), 'Only the person can change their own password.', 'a direct change while Switch view is open is refused');
+select public.account_password_ticket(pg_temp.u(2));
+select is(pg_temp.setpw(2, 'by person'), 'saved', 'the person''s own checked change passes meanwhile');
+select is(pg_temp.setpw(2, 'again'), 'Only the person can change their own password.', 'and the pass works once');
+insert into public.account_password_tickets values (pg_temp.u(2), now() - interval '1 second');
+select is(pg_temp.setpw(2, 'late'), 'Only the person can change their own password.', 'an old pass does not work');
+select is(pg_temp.setpw(4, 'x'), 'saved', 'nobody else is held up');
+update public.admin_view_events set created_at = now() - interval '2 hours' where target_auth_user = pg_temp.u(2);
+update auth.sessions set created_at = now() - interval '2 hours' where id = '7f0000c0-0000-0000-0000-000000000001';
+select is(pg_temp.setpw(2, 'y'), 'saved', 'a Switch view that ran out no longer holds the person up');
+update auth.sessions set refreshed_at = now() at time zone 'utc' where id = '7f0000c0-0000-0000-0000-000000000001';
+select is(pg_temp.setpw(2, 'z'), 'Only the person can change their own password.', 'one kept open does');
+
+-- the two-step code, links and tries
+select is(public.account_password_state(pg_temp.u(1), '7f0000c0-0000-0000-0000-000000000003') - 'email' - 'name', '{"switched":false,"inactive":false,"hasPassword":true,"mfa":false,"codeFresh":true,"mayset":false,"wrong":0,"asked":0}'::jsonb, 'an Admin without two-step sign-in');
+insert into auth.mfa_factors(id, user_id, factor_type, status, created_at, updated_at) values (gen_random_uuid(), pg_temp.u(1), 'totp', 'verified', now(), now());
+select is(public.account_password_state(pg_temp.u(1), '7f0000c0-0000-0000-0000-000000000003')->>'codeFresh', 'false', 'with two-step sign-in the code comes first');
+insert into auth.mfa_amr_claims(id, session_id, created_at, updated_at, authentication_method) values (gen_random_uuid(), '7f0000c0-0000-0000-0000-000000000003', now() - interval '1 day', now() - interval '16 minutes', 'totp');
+select is(public.account_password_state(pg_temp.u(1), '7f0000c0-0000-0000-0000-000000000003')->>'codeFresh', 'false', 'a code of 16 minutes ago is asked again');
+update auth.mfa_amr_claims set updated_at = now() where session_id = '7f0000c0-0000-0000-0000-000000000003';
+select is(public.account_password_state(pg_temp.u(1), '7f0000c0-0000-0000-0000-000000000003')->>'codeFresh', 'true', 'a code given just now counts');
+insert into auth.mfa_amr_claims(id, session_id, created_at, updated_at, authentication_method) values (gen_random_uuid(), '7f0000c0-0000-0000-0000-000000000002', now(), now(), 'otp');
+select is((select string_agg(public.account_password_state(pg_temp.u(x.n), x.s)->>'mayset', ' ' order by x.i) from (values (1, 2, '7f0000c0-0000-0000-0000-000000000002'::uuid), (2, 2, '7f0000c0-0000-0000-0000-000000000001'), (3, 6, null)) x(i, n, s)), 'true false true',
+ 'a new password without the current one: only from an emailed link, or when there is none yet');
+select public.account_password_note(pg_temp.u(1), 'wrong', pg_temp.u(1)) from generate_series(1, 5);
+select is(public.account_password_state(pg_temp.u(1), null)->>'wrong', '5', 'wrong tries are counted');
+select is((select count(*)::int from public.cms_activity_log where area = 'Password and sign-in' and item = 'Zz Admin'), 0, 'and are not in the Activity log');
+select set_config('request.jwt.claims', '', true), set_config('request.jwt.claim.sub', '', true); -- as the Edge Function calls it
+select public.account_password_note(pg_temp.u(1), 'reset_sent', pg_temp.u(2)); select public.account_password_note(pg_temp.u(1), 'changed', null);
+select is((select string_agg("user" || ' / ' || action || ' / ' || item, ', ' order by action) from public.cms_activity_log where area = 'Password and sign-in' and item = 'Zz Admin'), 'Zz Admin / Changed their password / Zz Admin, Zz PwB / Sent a password reset link / Zz Admin', 'who did what for whom is in the Activity log');
+
+-- the reset link of Users & Permissions
+select pg_temp.be(1);
+select is(public.account_reset_target('s:7f0000a0-0000-0000-0000-000000000002')->>'email', 'zz.pw2@example.test', 'a staff member''s link goes to their own login email');
+select is(pg_temp.err($$select public.account_reset_target('s:7f0000a0-0000-0000-0000-000000000003')$$), 'This login is inactive. Make the person active first.', 'not for an inactive person');
+select is(pg_temp.err(format('select public.account_reset_target(%L)', pg_temp.k(9))), 'This person has no login yet. Send the sign-in link instead.', 'nor without a login');
+
+-- who may call what
+select is((select string_agg(p.proname, ' ' order by p.proname) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname like 'account\_%' and has_function_privilege('authenticated', p.oid, 'execute')), 'account_password_mine', 'signed-in people read their own state only');
+select is((select count(*)::int from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname like 'account\_%' and has_function_privilege('anon', p.oid, 'execute')), 0, 'and visitors nothing');
+select ok(not has_table_privilege('authenticated', 'public.account_password_events', 'select') and not has_table_privilege('service_role', 'public.account_password_tickets', 'insert'), 'the tables are closed');
 select * from finish();
 rollback;

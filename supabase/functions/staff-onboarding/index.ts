@@ -185,6 +185,8 @@ Deno.serve(async (req) => {
       return outcome.kind === "accepted";
     },
     setPassword: async (userId, password) => {
+      // CHANGE-PASSWORD: the personal link proves the person, so their choice is accepted even while an Admin had them open in Switch view.
+      await admin.rpc("account_password_ticket", { p_user: userId });
       const { error } = await admin.auth.admin.updateUserById(userId, { password, email_confirm: true });
       return { error: error ? error.message : null };
     },

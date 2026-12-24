@@ -211,3 +211,6 @@ verify_jwt = false
 [functions.attendance-files]
 # STAFF-ATTENDANCE: short links to screenshots and the installer, checked in the database with the caller's own token; "purge" is for the service role only.
 verify_jwt = true
+
+[functions.account-password]
+verify_jwt = true

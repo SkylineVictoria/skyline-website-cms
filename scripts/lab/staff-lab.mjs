@@ -307,6 +307,8 @@ function writeConfig() {
   toml = setKey(toml, "analytics", "port", PORTS.analytics);
   toml = setKey(toml, "edge_runtime", "inspector_port", PORTS.inspector);
   toml = setKey(toml, "auth", "site_url", `"${SITE}"`);
+  // CHANGE-PASSWORD: an authenticator app can be set up in the lab, as on hosted.
+  for (const k of ["enroll_enabled", "verify_enabled"]) toml = setKey(toml, "auth.mfa.totp", k, "true");
   // The repo's per-function settings (verify_jwt) apply unchanged.
   const functions = fs.readFileSync(path.join(REPO, "supabase", "config.toml"), "utf8");
   fs.writeFileSync(path.join(WORK, "supabase", "config.toml"), `${toml}\n\n# ---- from the repo's supabase/config.toml\n${functions}`);

@@ -72,6 +72,7 @@ async function standardFrame(t: SigningTemplate): Promise<{ header: string; foot
   if (isTemplateType(t.category) || t.kind === "email") return null;
   if (isStudentLetterCategory(t.category) || t.category === APPLICATION_FORM_CATEGORY) {
     const title = (t.title || (t.category === SCHOLARSHIP_LETTER_CATEGORY ? "SCHOLARSHIP LETTER" : t.name)).toUpperCase();
+    // rule-policy: technical one-document-form 2026-12-24 owner (ONE-DOCUMENT-FORM): one document form; no configurable value.
     const [h, f] = await Promise.all([supabase.rpc("letter_standard_header"), supabase.rpc("letter_standard_footer", { p_title: title, p_version: `Version ${(t.version_major ?? t.version) + 0}.${(t.version_minor ?? 0) + 1}` })]);
     if (h.error || f.error) throw new Error("The standard letterhead could not be loaded. Please try again.");
     return { header: String(h.data ?? ""), footer: String(f.data ?? "") };

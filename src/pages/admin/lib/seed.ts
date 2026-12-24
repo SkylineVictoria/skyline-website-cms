@@ -107,7 +107,7 @@ const fieldTypeMap: Record<AppFieldType, FieldType> = {
   select: "Dropdown",
   radio: "Radio",
   checkbox: "Checkbox",
-  file: "File Upload",
+  file: "File Upload", signature: "Text",
   terms: "Terms",
   static: "Static Note",
   table: "Table",

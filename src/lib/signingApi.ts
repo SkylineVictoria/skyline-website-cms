@@ -16,6 +16,8 @@ export interface SigningTemplate {
   kind: "text" | "pdf" | "email"; audience: "any" | "student" | "employee" | "agent" | "agency"; category: string; status: "active" | "archived";
   /** The agent onboarding blanks (agent_application_form, agent_agreement, agent_referee_check_form): never offered in New signing request. */
   system_key?: string | null;
+  /** DYNAMIC-DOCUMENTS: the fields this version adds, removes or changes, and how it came about. */
+  form?: unknown; form_note?: unknown;
   /** Application form templates: the one that prints every newly signed application (application_form_template_set_default). */
   is_default?: boolean;
   // rule-policy: technical doc-version-minor-major 2026-12-24 owner (DOC-VERSION-MINOR-MAJOR): version labels and flows display; no configurable value.

@@ -44,6 +44,7 @@ import {
   type DocumentRow,
   type StatusHistoryRow,
 } from "@/pages/agency/lib/portalApplications";
+import ApplicationFormPanel from "@/pages/agency/components/ApplicationFormPanel";
 import ApplicationWorkspace from "@/pages/agency/components/ApplicationWorkspace";
 import NotificationGateBanner from "@/pages/admin/components/NotificationGateBanner";
 import NotificationLogTable from "@/pages/admin/components/NotificationLogTable";
@@ -371,6 +372,7 @@ export default function ApplicationDetailPage() {
           <Link to={paths.list} className="text-sm font-medium text-primary-700">All applications</Link>
           {application.studentId ? <StudentPortalInvite studentId={application.studentId} studentName={application.studentName} onMessage={(m) => toast.show(m)} /> : null}
         </div>
+        {isSlit ? <ApplicationFormPanel application={application} onChanged={() => { void load(); setCarryKey((key) => key + 1); }} /> : null}
         <FinishApplicationPanel key={application.id} id={application.id} email={application.studentEmail}
           canInvite={role === "slit_admin" || role === "agency_admin" || role === "agent"} onContinue={openWizard}
           onDeleted={(message) => { closeWizard(); toast.show(message); navigate(paths.list, { replace: true }); }} />
@@ -566,6 +568,7 @@ export default function ApplicationDetailPage() {
       ) : null}
 
       <div className="mt-5">
+        {tab === "form" && isSlit ? <ApplicationFormPanel application={application} onChanged={() => { void load(); setWorkspaceKey((key) => key + 1); }} /> : null}
         {tab === "form" && reviewOpen ? (
           <Modal open keepOpen width="max-w-6xl" title="We have your details from your previous application"
             onClose={finishReview}>
@@ -587,6 +590,7 @@ export default function ApplicationDetailPage() {
               startOnSign={!reviewOpen && signAfterReview}
               initialEdit={initialEdit}
               sentToStudent={handoff?.state === "with_student"}
+              agentAnswersFixed={role === "student" && Boolean(handoff?.state)}
               auditAccess={isSlit}
               reviewBar={isSlit ? (issues: number) => <ReviewIssuesReporter count={issues} onCount={setReviewIssues} /> : undefined}
               onSaved={refreshAfterSave}
@@ -613,6 +617,7 @@ export default function ApplicationDetailPage() {
             startOnSign={!reviewOpen && signAfterReview}
             initialEdit={initialEdit}
             sentToStudent={handoff?.state === "with_student"}
+            agentAnswersFixed={role === "student" && Boolean(handoff?.state)}
             auditAccess={isSlit}
             reviewBar={isSlit ? (issues: number) => <ReviewIssuesReporter count={issues} onCount={setReviewIssues} /> : undefined}
             onSaved={refreshAfterSave}

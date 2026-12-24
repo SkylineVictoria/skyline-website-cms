@@ -14,7 +14,7 @@ import SearchableSelect from "@/components/ui/SearchableSelect";
  * (E.164) in a hidden input named `names.phone`; the screen reads it from the surrounding form or from its input event.
  * The rules are emergencyContactProblems() in the shared validation module.
  */
-export default function EmergencyContactFields({ idPrefix, names, values, errors, who, onChange, testIdPrefix }: {
+export default function EmergencyContactFields({ idPrefix, names, values, errors, who, onChange, testIdPrefix, hideRelationship = false }: {
   idPrefix: string;
   names: { name: string; phone: string; relationship: string };
   values: { name: string; phone: string; relationship: string };
@@ -23,6 +23,8 @@ export default function EmergencyContactFields({ idPrefix, names, values, errors
   who: string;
   onChange: (field: "name" | "relationship", value: string) => void;
   testIdPrefix?: string;
+  /** The form version does not ask for the relationship (DYNAMIC-DOCUMENTS). */
+  hideRelationship?: boolean;
 }) {
   const known = RELATIONSHIPS.includes(values.relationship);
   const [other, setOther] = useState(() => Boolean(values.relationship.trim()) && !known);
@@ -40,7 +42,7 @@ export default function EmergencyContactFields({ idPrefix, names, values, errors
         {/* The phone field shows its own message for a wrong number; the screen's message only for an empty one (PHONE-AU-START, no double message). */}
         <FieldError text={values.phone?.trim() ? undefined : errors.phone} />
       </div>
-      <div>
+      {hideRelationship ? null : <div>
         {/* // rule-policy: technical relationship-list 2026-12-08 owner (RELATIONSHIP-LIST): the emergency contact's relationship is picked from a list, Other typed; wording only, no configurable value. */}
         <WizardLabel htmlFor={`${idPrefix}${names.relationship}-pick`}>{`Relationship to ${who}`}</WizardLabel>
         <SearchableSelect id={`${idPrefix}${names.relationship}-pick`} name={showOther ? undefined : names.relationship} value={showOther ? "__other" : values.relationship}
@@ -57,7 +59,7 @@ export default function EmergencyContactFields({ idPrefix, names, values, errors
         {showOther ? <div className="mt-2"><WizardTextField id={`${idPrefix}${names.relationship}`} name={names.relationship} label="Other relationship" value={values.relationship}
           error={errors.relationship} placeholder="e.g. Uncle" maxLength={EMERGENCY_RELATIONSHIP_MAX} onChange={(value) => onChange("relationship", value)} /></div>
           : <FieldError text={errors.relationship} />}
-      </div>
+      </div>}
     </div>
   );
 }

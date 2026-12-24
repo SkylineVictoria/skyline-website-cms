@@ -32,6 +32,8 @@ import { detailRequired, portalSections, staffCourseLabel } from "@/pages/agency
 import WizardQuestionStep from "@/pages/agency/components/WizardQuestionStep";
 import { BORN_IN_PASSPORT_COUNTRY, PASSPORT_COUNTRY_LABEL } from "@/pages/agency/lib/birthCountry";
 import WizardFinishSteps from "@/pages/agency/components/WizardFinishSteps";
+import AddedFields from "@/components/shared/wizard/AddedFieldInput";
+import { CAN_REQUIRE, answerProblem, conditionHolds, pinnedForm, type AddedField, type FormDelta } from "../../../../supabase/functions/_shared/document-form";
 import { ResidencyQuestions } from "@/pages/agency/components/WizardResidency";
 import { PR_ANSWER, isDomesticPassport, isPermanentSubclass, notPermanentSubclass, residencyAnswered, studentKind, studyLoadFor, visaNeed, type VisaNeed } from "@/pages/agency/lib/residency";
 import { carriedFromLabel } from "@/pages/agency/lib/documentAttachments";
@@ -334,6 +336,11 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
   // declaration ticked on its own (a parent / guardian too when the student is under 18).
   const { handoff, reload: reloadHandoff } = useHandoff(applicationId);
   const signsHere = role === "student";
+  // DYNAMIC-DOCUMENTS: the fields of the form version this application was started with (null = Skyline's own form as it is).
+  const [docForm, setDocForm] = useState<FormDelta | null>(null);
+  const docFormRef = useRef<FormDelta | null>(null);
+  docFormRef.current = docForm;
+  const addedOn = (screen: string): AddedField[] => (docForm?.added ?? []).filter((f) => f.by !== "staff" && (WIZARD_QUESTIONS.some((q) => q.id === f.step && q.id !== "declare") ? f.step : "study") === screen);
   // SWITCH-VIEW-READ-ONLY (owner 2026-12-02): an admin in Switch view as the student sees no signature pad and no Sign button.
   const switchView = signsHere && inSwitchView();
   const studentLocked = signsHere && Boolean(handoff?.state);
@@ -460,6 +467,8 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
           const typedSaved = (application.data.wizard as { typedFields?: unknown } | undefined)?.typedFields;
           typedEver.current = new Set(Array.isArray(typedSaved) ? typedSaved.map(String) : []);
           setReadFrom(readProvenance(application.data));
+          const form = pinnedForm(application.data);
+          setDocForm(form);
           const last = ALL_STEPS.findIndex((item) => item.id === saved.activeStep);
           completedSteps.current = new Set(Array.isArray(saved.completedSteps) ? saved.completedSteps : []);
           const far = ALL_STEPS.findIndex((item) => item.id === saved.furthestStep);
@@ -482,6 +491,7 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
             intake_id: saved.intakeChoice ?? application.courses?.[0]?.intakeId ?? "", intake_join_date: saved.intakeJoin ?? pick("intake_join_date"),
             // DRAFT-RESUME: the PreReq join date and the batch picked on the course screen come back too
             prereq_join_date: pick("prereq_join_date"), preferred_batch_id: pick("preferred_batch_id"),
+            ...Object.fromEntries((form?.added ?? []).flatMap((f) => [[f.key, pick(f.key)], [`${f.key}__doc`, pick(`${f.key}__doc`)]])),
           });
           // MC-7: the later courses of a package, in study order (their intakes from the wizard, else from the saved course rows).
           setPackageExtras(Array.isArray(saved.packageCourses) ? saved.packageCourses
@@ -719,9 +729,11 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
       if (isCheckViolation(error)) { setFinishError(message); setFinishing(false); completingRef.current = false; return; }
       // "Required field missing: title" and the like: say which screen holds it, so the agent can go straight there.
       const field = message.match(/:\s*([a-z_]+)\s*$/)?.[1] ?? "";
-      const screen = SCREEN_OF_FIELD.get(field) ?? OTHER_SCREENS[field] ?? "";
+      const added = field.startsWith("x_") ? docFormRef.current?.added.find((f) => f.key === field) : undefined;
+      const screen = added ? (WIZARD_QUESTIONS.some((q) => q.id === added.step) ? added.step : "study") : SCREEN_OF_FIELD.get(field) ?? OTHER_SCREENS[field] ?? "";
       const at = screen ? WIZARD_QUESTIONS.findIndex((item) => item.id === screen) : -1;
-      setFinishError(at >= 0 ? `${message}. Fix it on "${WIZARD_QUESTIONS[at].title}", then submit again.` : message);
+      const said = added ? message.replace(/:\s*x_[a-z_]+\s*$/, "") : message;
+      setFinishError(at >= 0 ? `${said}. Fix it on "${WIZARD_QUESTIONS[at].title}", then submit again.` : said);
       if (at >= 0) setStep(DOC_STEPS + at);
       setFinishing(false);
       completingRef.current = false;
@@ -988,7 +1000,7 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
     setReadSaveError("");
     try {
       WIZARD_STEPS.forEach((item) => completedSteps.current.add(item.id));
-      const personalDone = await personalFromPassport(values);
+      const personalDone = await personalFromPassport(values) && !addedOn("personal").length;
       if (personalDone) completedSteps.current.add("personal");
       const nextQuestion = WIZARD_QUESTIONS[personalDone && WIZARD_QUESTIONS[0]?.id === "personal" ? 1 : 0]?.id;
       pendingWizard.current = { ...pendingWizard.current, docMode: "bulk", bulkDone: true, completedSteps: [...completedSteps.current], activeStep: nextQuestion };
@@ -1548,6 +1560,24 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
       // BATCH-FULL-PREREQ-HOLD 3: the Regular batch picked when more than one runs from the start (staff take the seat at Enrol in batch).
       values.preferred_batch_id = filled("preferred_batch_id");
     }
+    // DYNAMIC-DOCUMENTS: this version's own changes to the questions of the screen
+    if (docForm) {
+      const asked = { ...answers, ...values } as Record<string, unknown>;
+      for (const name of docForm.removed) { delete errors[name]; delete values[name]; }
+      for (const [name, change] of Object.entries(docForm.changed)) {
+        if (change.required === false && !filled(name)) { delete errors[name]; }
+        else if (change.required === true && !filled(name) && (name in values || SCREEN_OF_FIELD.get(name) === target.id) && conditionHolds(CAN_REQUIRE[name] ?? undefined, asked) && !errors[name]) errors[name] = "Answer this question.";
+      }
+      for (const f of addedOn(target.id)) {
+        const shown = conditionHolds(f.showIf, asked), fixed = f.by === "agent" && studentLocked;
+        if (fixed) continue;
+        // the student's own question holds only the student back; an agent or staff may fill it in for them
+        const problem = shown ? answerProblem(f, answers[f.key], f.required && !(f.by === "student" && role !== "student")) : "";
+        if (problem) errors[f.key] = problem;
+        values[f.key] = shown ? filled(f.key) : "";
+        if (f.type === "file") values[`${f.key}__doc`] = shown ? filled(`${f.key}__doc`) : "";
+      }
+    }
     setAnswerErrors(errors);
     // POINT-TO-MISSING (owner, 2026-12-08: "point to the empty one"): Next goes to the first required answer still empty, marked red.
     // rule-policy: technical point-to-missing 2026-12-08 owner (POINT-TO-MISSING): Next scrolls to the first empty required answer and says how many are needed; layout only, no configurable value.
@@ -1636,7 +1666,7 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
     id: range.id,
     screens: ALL_STEPS.slice(range.from, range.to + 1).filter((item) => !skipStep(item) && item.id in PROGRESS_FIELDS).map((item) => item.id),
     documents: WIZARD_STEPS.filter((item, i) => i >= range.from && i <= range.to && !skipStep(item) && stepRequired(item)).map((item) => stepHasDoc(item)),
-  })), { ...answers, ...defaultAnswers(answers, role) }, touchedRef.current);
+  })), { ...answers, ...defaultAnswers(answers, role) }, touchedRef.current, docForm?.removed);
   const wizardStages: WizardStage[] = stageRanges.map((range, i) => ({ ...range, busy: WIZARD_STEPS.some((item, j) => j >= range.from && j <= range.to && stepBusy(item)), total: progress.stages[i]?.total, left: progress.stages[i]?.left }));
   // WIZARD-FIELD-TALLY (owner 2026-12-20): every box of the form and how many were read from the documents, set automatically or typed;
   // the answers filled without typing are listed beside the questions (a strip on a phone). Values just read count before the draft reloads.
@@ -1654,9 +1684,9 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
   // WIZARD-DEFAULTS-COUNTED (owner 2026-12-21): the answers chosen by default count as filled (and in the progress) before their screen opens.
   const givenNow = { ...readNow, ...Object.fromEntries(Object.entries(answers).filter(([, value]) => String(value ?? "").trim())) };
   const byDefault = defaultAnswers(givenNow, role);
-  const tally = fieldTally({ ...givenNow, ...byDefault }, {
-    formFields: [...FIELD_LABELS.keys(), ...Object.keys(readNow)], typed: typedEver.current, scannedFrom, defaulted: new Set(Object.keys(byDefault)), label: (key) => fieldLabel(key) ?? DOCUMENT_DETAIL_LABELS[key], currentScreen: question?.id,
-    screenOf: (key) => SCREEN_OF_FIELD.get(key) ?? OTHER_SCREENS[key] ?? "" });
+  const tally = fieldTally({ ...givenNow, ...byDefault }, { without: docForm?.removed,
+    formFields: [...[...FIELD_LABELS.keys()].filter((key) => !docForm?.removed.includes(key)), ...(docForm?.added ?? []).filter((f) => f.by !== "staff" && conditionHolds(f.showIf, answers)).map((f) => f.key), ...Object.keys(readNow)], typed: typedEver.current, scannedFrom, defaulted: new Set(Object.keys(byDefault)), label: (key) => docForm?.added.find((f) => f.key === key)?.label ?? docForm?.changed[key]?.label ?? fieldLabel(key) ?? DOCUMENT_DETAIL_LABELS[key], currentScreen: question?.id,
+    screenOf: (key) => docForm?.added.find((f) => f.key === key)?.step ?? SCREEN_OF_FIELD.get(key) ?? OTHER_SCREENS[key] ?? "" });
   const filledItems = question ? tally.items : [];
   // rule-policy: technical wizard-progress 2026-12-20 owner (WIZARD-PROGRESS): progress display (done / left per section); display only, no configurable value.
   // WIZARD-SCAN-FEED: on the document screens, what is uploading and being read (and what was read) beside the upload.
@@ -1793,7 +1823,7 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
           <WizardFilledForYou as="strip" tally={tally} currentScreen={question.id} />
           <form ref={questionFormRef} noValidate onSubmit={(event) => { event.preventDefault(); clickNext(); }}>
             {finishScreen ? (
-              <WizardFinishSteps question={question} answers={answers} errors={answerErrors} onChange={setAnswer} onAddress={pickAddress} summary={summary} version={hydrated} passportCountry={passportCountry} international={kind === "international"} healthUploaded={healthUploaded}
+              <WizardFinishSteps form={docForm} question={question} answers={answers} errors={answerErrors} onChange={setAnswer} onAddress={pickAddress} summary={summary} version={hydrated} passportCountry={passportCountry} international={kind === "international"} healthUploaded={healthUploaded}
                 studentRole={role === "student"} identityLocked={identityLocked} onEdit={(id) => { const at = WIZARD_QUESTIONS.findIndex((item) => item.id === id); if (at >= 0) void goTo(DOC_STEPS + at); }}
                 onDeclarations={(ticked, complete, ticks) => { declarationsRef.current = { ticked, complete, ticks }; if (complete) setAnswerErrors((prev) => ({ ...prev, declaration_read: "" })); }}
                 signExtras={switchView ? <SwitchViewSignStatus /> : signsHere ? <>
@@ -1802,7 +1832,7 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
                 </> : null}
                 extraActions={studentLocked ? <RequestChangeButton applicationId={applicationId} onDone={() => void reloadHandoff()} label="Something your consultant set is wrong? Request a change" /> : null} />
             ) : (
-              <WizardQuestionStep packageSlot={question.id === "course" ? (
+              <WizardQuestionStep form={docForm} packageSlot={question.id === "course" ? (
                 <WizardPackageCourses items={packageItems} courseOptions={courseLabels} courseIdOf={courseIdOf} onItems={setPackageItems} readOnly={studentLocked}
                   // rule-policy: technical multi-course 2026-12-23 owner (MC-7): package applications and offer letter (study order, blocks, first-course fees, scheduled later fees, leaving the package); no configurable value.
                   error={answerErrors.course_package} className={WIZARD_INPUT} firstDay={answers.prereq_join_date ?? ""} applicationId={applicationId} domestic={kind === "domestic"} defaultLoad={studyLoad || (kind === "international" ? "coe" : undefined)} onlyLoad={studyLoad === "coe" ? "coe" : undefined} />
@@ -1813,6 +1843,10 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
                 onlyLoad={studyLoad === "coe" ? "coe" : undefined}
                 lockedNote={studentLocked ? <RequestChangeButton applicationId={applicationId} onDone={() => void reloadHandoff()} label="Something your consultant set is wrong? Request a change" /> : undefined} />
             )}
+            <AddedFields fields={addedOn(question.id)} answers={answers} errors={answerErrors} onChange={setAnswer}
+              readOnly={(f) => (f.by === "agent" && studentLocked ? "Your consultant answered this. Use Request a change if it is wrong." : "")}
+              note={(f) => (f.by === "student" && role !== "student" && f.required ? "The student must answer this before signing. You can fill it in for them." : "")}
+              onUpload={async (f, file) => uploadApplicationDocument({ applicationId, category: "Other", file, metadata: { formField: f.key, formLabel: f.label } })} />
             {answerSaveError ? <div className="mt-4"><PortalError message={answerSaveError} /></div> : null}
           </form>
           </div>

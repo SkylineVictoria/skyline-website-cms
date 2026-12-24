@@ -49,6 +49,8 @@ import {
 } from "@/pages/agency/lib/portalApplications";
 import { usePortalAuth } from "@/pages/agency/lib/portalAuthContext";
 import { declarationConsent, saveSignPassword } from "@/pages/agency/lib/handoff";
+import { answerProblem, applyForm, pinnedForm } from "../../../../supabase/functions/_shared/document-form";
+import WorkspaceAddedField from "@/pages/agency/components/WorkspaceAddedField";
 import { documentCategoryForField, extractionStatus } from "@/pages/agency/lib/documentAttachments";
 import { EXPIRY_FIELDS, expiryLabel, expiryTone, expiryTooltip, getDocumentExpiryStatus, type ExpiryDocument } from "@/pages/agency/lib/documentExpiry";
 import { logAdminAccess } from "@/pages/agency/lib/applicationPdf";
@@ -218,6 +220,8 @@ interface WorkspaceProps {
   onePage?: boolean;
   /** The student has it already: the agent / staff edit, but there is nothing to send (Resend is on the handoff panel). */
   sentToStudent?: boolean;
+  /** The agent sent it: the questions the agent answers are view-only for the student. */
+  agentAnswersFixed?: boolean;
   /** Opens the step holding this field once the form is ready (a returning student's new application starts on the course). */
   initialEdit?: string;
   /** PREVIOUS-DATA-REVIEW (owner 2026-11-27): the cards are shown in the "We have your details" popup: no sign step there; the
@@ -248,6 +252,7 @@ export default function ApplicationWorkspace({
   agentPhone,
   agencyName,
   readOnly,
+  agentAnswersFixed = false,
   auditAccess = false,
   onSaved,
   onSubmitted,
@@ -294,9 +299,11 @@ export default function ApplicationWorkspace({
     return courseChoices ? saved.filter(label => !courseChoices.some(c => c.label === label || c.row.code.toUpperCase() === courseCodeOf(label))) : [];
   }, [application.data, courseChoices]);
   const courseLabels = useMemo(() => courseChoices ? [...courseChoices.map(c => c.label), ...legacyCourses] : [], [courseChoices, legacyCourses]);
-  const sections = useMemo(() => portalSections.map(section => ({ ...section, fields: section.fields.map(field => field.name === COURSE_FIELD ? { ...field, options: courseLabels }
+  // DYNAMIC-DOCUMENTS: the questions of the form version this application was started with (SLIT's own are on the panel above).
+  const docForm = useMemo(() => { const f = pinnedForm(application.data); return f ? { ...f, added: f.added.filter((x) => x.by !== "staff") } : null; }, [application.data]);
+  const sections = useMemo(() => applyForm(portalSections, docForm).map(section => ({ ...section, fields: section.fields.map(field => field.name === COURSE_FIELD ? { ...field, options: courseLabels }
     // rule-policy: technical application-phone-required APPLICATION-PHONE-REQUIRED (owner 2026-12-10): the student's number is required and may be a mobile or another phone (the stored form keeps "Mobile"); no configurable value.
-    : field.name === "mobile" ? { ...field, label: "Mobile (or phone)", required: true } : field) })), [courseLabels]);
+    : field.name === "mobile" ? { ...field, label: "Mobile (or phone)", required: true } : field) })), [courseLabels, docForm]);
   const resolveCourse = useCallback((label: string): ApplicationCourseRow => {
     // The staff form saves "CODE - Name (duration)", this page lists "CODE - Name": match on the course code when the text differs.
     const code = courseCodeOf(label);
@@ -1479,6 +1486,11 @@ export default function ApplicationWorkspace({
   const fieldMissing = useCallback((field: AppField): boolean => {
     const form = formRef.current;
     if (!form) return true;
+    if (field.added) {
+      // the student's own question holds only the student back
+      if (field.added.by === "student" && !studentSigns) return false;
+      return Boolean(answerProblem(field.added, form.querySelector<HTMLInputElement>(`input[type="hidden"][name="${field.name}"]`)?.value ?? ""));
+    }
     // A hidden, never-found address does not count: it must come from a search pick or a licence first.
     if (!addressShown && field.required && (AU_ADDRESS_FIELDS as readonly string[]).includes(field.name)) return true;
     const documentCategory = field.type === "file" ? documentCategoryForField(field.name) : null;
@@ -1491,7 +1503,7 @@ export default function ApplicationWorkspace({
     );
     if (control && !control.checkValidity()) return true;
     return false;
-  }, [attachments, addressShown]);
+  }, [attachments, addressShown, studentSigns]);
 
   /** A filled optional field whose format is wrong (USI, phone); it never stops a draft being saved, only final submission. */
   const fieldInvalid = useCallback((field: AppField): boolean => {
@@ -1822,6 +1834,14 @@ export default function ApplicationWorkspace({
   const renderFieldBody = (field: AppField, locked: boolean, autoFilled: boolean, fixedAustralia: boolean, marks: boolean, hidden = false) => {
     // Notes from the step config are shown in the step title's (i), not as banners.
     if (field.type === "static") return null;
+    if (field.added) {
+      const own = field.added;
+      if (hidden) return null;
+      return <WorkspaceAddedField key={field.name} field={own} applicationId={application.id} initial={String(mergedInitial[field.name] ?? "")} initialDocument={String(mergedInitial[`${field.name}__doc`] ?? "")}
+        readOnly={readOnly || (own.by === "agent" && studentSigns && agentAnswersFixed)} error={marks && field.required && fieldMissing(field) ? "This field is required." : undefined}
+        note={own.by === "agent" && studentSigns && agentAnswersFixed ? "Your consultant answered this. Use Request a change if it is wrong." : own.by === "student" && !studentSigns && own.required ? "The student must answer this before signing. You can fill it in for them." : undefined}
+        onPicked={(name, value) => { setValues((prev) => ({ ...prev, [name]: value })); computeProgress(); scheduleSave(true); }} />;
+    }
     if (field.type === "table") {
       return (
         <details key={field.name} hidden={hidden} className="group md:col-span-2">

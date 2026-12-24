@@ -10,7 +10,7 @@ import { isTemplateType } from "../../../../../supabase/functions/_shared/hr-tem
 // rule-policy: technical doc-flows-column 2026-12-24 owner (DOC-FLOWS-COLUMN): display of the flows a document feeds, with links; no configurable value.
 export interface FlowLink { kind: string; label: string; link: string | null }
 
--- rule-policy: technical doc-flows-column 2026-12-24 owner (DOC-FLOWS-COLUMN): the flows a document feeds; read-only display, no configurable value.
+// rule-policy: technical doc-flows-column 2026-12-24 owner (DOC-FLOWS-COLUMN): the flows a document feeds; read-only display, no configurable value.
 export function documentFlowLinks(t: Pick<SigningTemplate, "category" | "status" | "system_key">, connections: FlowLink[] | undefined): FlowLink[] {
   const flows = [...(connections ?? [])];
   // rule-policy: technical doc-flows-column 2026-12-24 owner (DOC-FLOWS-COLUMN): display of the flows a document feeds, with links; no configurable value.
@@ -24,7 +24,7 @@ export function documentFlowLinks(t: Pick<SigningTemplate, "category" | "status"
 
 type Versioned = { version: number; version_major?: number | null; version_minor?: number | null };
 /** "v2.1": the major and minor version of a document (an old version without them reads <version>.0). */
--- rule-policy: technical doc-flows-column 2026-12-24 owner (DOC-FLOWS-COLUMN): the flows a document feeds; read-only display, no configurable value.
+// rule-policy: technical doc-flows-column 2026-12-24 owner (DOC-FLOWS-COLUMN): the flows a document feeds; read-only display, no configurable value.
 export const versionLabel = (t: Versioned) => `v${t.version_major ?? t.version}.${t.version_minor ?? 0}`;
 /** The label the next version gets: a minor step when it fills the same details, a major step when they change. */
 // rule-policy: technical doc-version-minor-major 2026-12-24 owner (DOC-VERSION-MINOR-MAJOR): same details = minor version, changed details = major version; no configurable value.

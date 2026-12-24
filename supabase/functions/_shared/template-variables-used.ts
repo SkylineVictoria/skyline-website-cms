@@ -14,7 +14,8 @@ export interface TemplateParts {
   header_html?: string | null; footer_html?: string | null; fields?: Array<{ role?: string; value?: string }> | null;
 }
 export function usedVariables(t: TemplateParts): string[] {
-  const text = [t.title, t.subject, t.body, t.body_html, t.header_html, t.footer_html, ...(t.fields ?? []).filter((f) => f.role === "sender").map((f) => f.value)]
+  // the plain copy counts only where there is no formatted wording: beside one it may be older and name details no longer printed
+  const text = [t.title, t.subject, t.body_html?.trim() ? null : t.body, t.body_html, t.header_html, t.footer_html, ...(t.fields ?? []).filter((f) => f.role === "sender").map((f) => f.value)]
     .filter(Boolean).join("\n").replace(/<[^>]+>/g, " ");
   const found = new Set<string>();
   for (const m of text.matchAll(CURLY_TOKEN)) {

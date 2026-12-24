@@ -3,7 +3,7 @@ begin;
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project (xcpydisstlvtvcsqnjob); set skyline.allow_hosted = on to override.'; end if; end $hosted_guard$;
 -- APPLICATION-STUDENT-SIGNS (20261125190517): agent fills, only the student (and, under 18, a parent / guardian) signs and submits.
 -- Synthetic fixtures, rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(326);
+select plan(402);
 
 -- Invitation settings as published on hosted (the lab has none); everything else reads the real rules.
 alter function public.business_rule_evaluate(text, text, jsonb) rename to business_rule_evaluate_t0;
@@ -1044,5 +1044,154 @@ select pg_temp.as_user('b5100000-0000-0000-0000-000000000002');
 select lives_ok($$select public.portal_application_resubmit('e5100000-0000-0000-0000-000000000002', 'signed again', jsonb_build_object('signature', pg_temp.sig(), 'declarations', pg_temp.decl()))$$, 'AGENT-EDIT-RESIGN the student signs again');
 reset role;
 select is((select status from public.enrollment_applications where id = 'e5100000-0000-0000-0000-000000000002'), 'submitted', 'AGENT-EDIT-RESIGN back to Submitted after the new signature');
+-- DYNAMIC-DOCUMENTS (20261225150000): a new version of the enrolment form adds, removes and changes questions; a started application keeps its own.
+reset role;
+create temp table dd as select id, version, form from hr.sign_templates where category = 'application_form' and is_default and deleted_at is null;
+grant all on dd to authenticated;
+create function pg_temp.fv() returns integer language sql security definer as $$ select version from hr.sign_templates where id = (select id from dd) $$;
+create function pg_temp.lbl() returns text language sql security definer as $$ select version_major || '.' || version_minor from hr.sign_templates where id = (select id from dd) $$;
+create function pg_temp.save(p jsonb, v integer default null) returns jsonb language sql as $$ select public.document_form_save((select id from dd), coalesce(v, pg_temp.fv()), p, '{"file":"made-up.pdf","sha256":"ab","changes":["Added: x"]}') $$;
+create function pg_temp.f(k text, l text, t text, r boolean, b text, o jsonb default '{}') returns jsonb language sql as $$ select jsonb_build_object('key', k, 'label', l, 'type', t, 'required', r, 'by', b, 'step', 'study') || o $$;
+insert into public.enrollment_applications(id, agency_id, assigned_agent_id, created_by, student_id, status, data) values
+ ('e5200000-0000-0000-0000-000000000001', 'a5100000-0000-0000-0000-000000000001', 'c5100000-0000-0000-0000-000000000001', 'c5100000-0000-0000-0000-000000000001', 'd5100000-0000-0000-0000-000000000005', 'draft', '{"values":{"first_name":"Old"},"form":{"fields":{"added":[]}}}');
+select ok((select data->'form'->'fields' = 'null' and (data->'form'->>'version')::int = pg_temp.fv() from public.enrollment_applications where id = 'e5200000-0000-0000-0000-000000000001'), 'DYNAMIC-DOCUMENTS a new application is pinned to the version in use, whatever was sent');
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000001');
+select throws_ok($$select pg_temp.save('{"added":[]}')$$, '42501', null, 'DYNAMIC-DOCUMENTS only an Admin publishes');
+select throws_ok($$select public.document_form_state((select id from dd))$$, '42501', null, 'DYNAMIC-DOCUMENTS only an Admin reads the form');
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000004');
+select is((pg_temp.save('{"removed":[],"changed":{},"added":[]}')->>'unchanged')::boolean, true, 'DYNAMIC-DOCUMENTS the same form makes no version');
+select throws_ok($$select pg_temp.save('{"removed":["passport_number"],"names":{"passport_number":"Passport Number"}}')$$, '23514', '"Passport Number" cannot be removed: the CoE, the USI and government reporting need it.', 'DYNAMIC-DOCUMENTS a protected question stays, with the reason');
+select throws_ok($$select pg_temp.save('{"changed":{"dob":{"required":false}}}')$$, '23514', null, 'DYNAMIC-DOCUMENTS a protected question is not made optional');
+select throws_ok($$select pg_temp.save('{"changed":{"middle_name":{"required":true}}}')$$, '22023', null, 'DYNAMIC-DOCUMENTS a question the form cannot demand is not made required');
+select throws_ok($$select pg_temp.save(jsonb_build_object('added', jsonb_build_array(pg_temp.f('x_fee', 'Fee', 'number', false, 'staff', '{"link":"tuition_fee"}'))))$$, '22023', null, 'DYNAMIC-DOCUMENTS never linked to money');
+select throws_ok($$select pg_temp.save(jsonb_build_object('added', jsonb_build_array(pg_temp.f('first_name', 'Name', 'text', false, 'student'))))$$, '22023', null, 'DYNAMIC-DOCUMENTS a new question never takes the name of one of Skyline''s');
+create temp table dd1 as select pg_temp.lbl() l;
+select lives_ok($$select pg_temp.save(jsonb_build_object('added', jsonb_build_array(pg_temp.f('x_laptop', 'Own laptop?', 'yes_no', false, 'student'))))$$, 'DYNAMIC-DOCUMENTS 16 to 17: an optional question');
+select is(pg_temp.lbl(), (select (split_part(l, '.', 1)::int + 1) || '.0' from dd1), 'DYNAMIC-DOCUMENTS a new field is a major version');
+select lives_ok($$select pg_temp.save(jsonb_build_object('added', jsonb_build_array(pg_temp.f('x_laptop', 'Do you have a laptop?', 'yes_no', false, 'student'))))$$, 'DYNAMIC-DOCUMENTS new wording');
+select is(pg_temp.lbl(), (select (split_part(l, '.', 1)::int + 1) || '.1' from dd1), 'DYNAMIC-DOCUMENTS wording is a minor version');
+select throws_ok($$select pg_temp.save('{"added":[]}', pg_temp.fv() - 1)$$, '40001', null, 'DYNAMIC-DOCUMENTS the second editor is told, nothing is overwritten');
+reset role;
+select ok((select form_note->>'file' = 'made-up.pdf' and form_note->'changes' = '["Added: x"]' and form_note ? 'at' from hr.sign_templates where id = (select id from dd))
+  and (select v.created_by = 'b5100000-0000-0000-0000-000000000004' and v.snapshot->'form'->'added'->0->>'key' = 'x_laptop' from hr.sign_template_versions v where v.template_id = (select id from dd) and v.version = pg_temp.fv()), 'DYNAMIC-DOCUMENTS the version records who, the file and the confirmed changes');
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000004');
+select lives_ok($$select pg_temp.save(jsonb_build_object('removed', '["hear_about"]'::jsonb, 'added', jsonb_build_array(pg_temp.f('x_laptop', 'Do you have a laptop?', 'yes_no', true, 'student'), pg_temp.f('x_model', 'Which one?', 'text', true, 'student', '{"showIf":{"field":"x_laptop","equals":["Yes"]}}'),
+  pg_temp.f('x_nick', 'Preferred name', 'text', false, 'student', '{"link":"preferred_name"}'), pg_temp.f('x_agent', 'Agent note', 'choice', true, 'agent', '{"choices":["A","B"]}'), pg_temp.f('x_slit', 'SLIT check', 'yes_no', true, 'staff'))))$$, 'DYNAMIC-DOCUMENTS required, conditional, agent and SLIT questions; one removed');
+reset role;
+select is((select data->'form'->'fields' from public.enrollment_applications where id = 'e5200000-0000-0000-0000-000000000001'), 'null'::jsonb, 'DYNAMIC-DOCUMENTS a started application keeps its version');
+insert into public.enrollment_applications(id, agency_id, assigned_agent_id, created_by, student_id, status, data) values
+ ('e5200000-0000-0000-0000-000000000002', 'a5100000-0000-0000-0000-000000000001', 'c5100000-0000-0000-0000-000000000001', 'c5100000-0000-0000-0000-000000000001', 'd5100000-0000-0000-0000-000000000005', 'draft', '{"values":{"first_name":"New"}}');
+create function pg_temp.prob(v jsonb) returns text language sql security definer as $$ select skyline_private.application_form_problem('e5200000-0000-0000-0000-000000000002', v) $$;
+select is(pg_temp.prob('{}'), 'Answer "Do you have a laptop?": x_laptop', 'DYNAMIC-DOCUMENTS a required answer blocks submit on the server');
+select is(pg_temp.prob('{"x_laptop":"Yes"}'), 'Answer "Which one?": x_model', 'DYNAMIC-DOCUMENTS a question shown by an answer is asked');
+select is(pg_temp.prob('{"x_laptop":"No"}'), 'Answer "Agent note": x_agent', 'DYNAMIC-DOCUMENTS a question not shown is not asked');
+select is(pg_temp.prob('{"x_laptop":"No","x_agent":"C"}'), 'Choose one of the answers for "Agent note": x_agent', 'DYNAMIC-DOCUMENTS only the listed choices');
+select is(pg_temp.prob('{"x_laptop":"No","x_agent":"A"}'), '', 'DYNAMIC-DOCUMENTS all answered (SLIT''s own question does not hold the student)');
+select ok((select def like '%application_form_problem%' and def like '%application_required_schema%' from orig_validate), 'DYNAMIC-DOCUMENTS submit checks the application''s own version');
+select ok(not (skyline_private.application_required_schema('e5200000-0000-0000-0000-000000000002')::text like '%hear_about%') and skyline_private.application_required_schema('e5200000-0000-0000-0000-000000000001')::text like '%hear_about%', 'DYNAMIC-DOCUMENTS a removed question is asked on old applications only');
+select is(skyline_private.application_required_schema('e5200000-0000-0000-0000-000000000001'), public.portal_required_schema(), 'DYNAMIC-DOCUMENTS Skyline''s form as it is: the same required questions');
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000001');
+select lives_ok($$select public.portal_save_draft_v2('e5200000-0000-0000-0000-000000000002', pg_temp.dv('e5200000-0000-0000-0000-000000000002'), '{"values":{"x_laptop":"No","x_nick":"Nic","x_agent":"A"}}')$$, 'DYNAMIC-DOCUMENTS the agent saves the answers');
+select throws_ok($$select public.portal_save_draft_v2('e5200000-0000-0000-0000-000000000002', pg_temp.dv('e5200000-0000-0000-0000-000000000002'), '{"values":{},"form":{"fields":null}}')$$, '22023', null, 'DYNAMIC-DOCUMENTS a save never changes the version');
+select throws_ok($$select public.application_staff_answers_save('e5200000-0000-0000-0000-000000000002', '{"x_slit":"Yes"}')$$, '42501', null, 'DYNAMIC-DOCUMENTS the agent cannot answer for SLIT');
+select throws_ok($$select public.application_form_move('e5200000-0000-0000-0000-000000000001')$$, '42501', null, 'DYNAMIC-DOCUMENTS the agent cannot move an application');
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000002');
+select throws_ok($$select public.application_form_info('e5200000-0000-0000-0000-000000000002')$$, '42501', null, 'DYNAMIC-DOCUMENTS another student sees nothing of it');
+select is((select count(*)::int from public.enrollment_applications where id = 'e5200000-0000-0000-0000-000000000002'), 0, 'DYNAMIC-DOCUMENTS another student cannot read the answers');
+reset role;
+select ok((select data->'values'->>'x_laptop' = 'No' and jsonb_array_length(data->'form'->'fields'->'added') = 5 from public.enrollment_applications where id = 'e5200000-0000-0000-0000-000000000002')
+  and not exists (select 1 from public.enrollment_students s where s.details::text like '%x_laptop%'), 'DYNAMIC-DOCUMENTS the answers stay on the application and the version cannot be changed by a save');
+select throws_ok($$update public.enrollment_applications set status = 'approved' where id = 'e5200000-0000-0000-0000-000000000002'$$, null, null, 'DYNAMIC-DOCUMENTS not approved before SLIT answers its question');
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000004');
+select is(public.application_staff_answers_save('e5200000-0000-0000-0000-000000000002', '{"x_slit":"Yes","x_laptop":"Yes"}'), '{"x_slit":"Yes"}'::jsonb, 'DYNAMIC-DOCUMENTS SLIT answers only its own questions');
+select ok((public.application_form_info('e5200000-0000-0000-0000-000000000001')->>'canMove')::boolean, 'DYNAMIC-DOCUMENTS an unsigned application can move');
+select is((public.application_form_move('e5200000-0000-0000-0000-000000000001')->>'behind')::boolean, false, 'DYNAMIC-DOCUMENTS moved to the version in use');
+select throws_ok($$select public.application_form_move('e5100000-0000-0000-0000-000000000002')$$, '23514', null, 'DYNAMIC-DOCUMENTS a signed application never moves');
+select lives_ok($$select public.signing_admin('template_restore', (select id from dd), jsonb_build_object('version', (select version from dd), 'expected_version', pg_temp.fv()))$$, 'DYNAMIC-DOCUMENTS an old version is brought back');
+reset role;
+select ok((select form is null and version > (select version from dd) and form_note->>'restoredFrom' = (select version::text from dd) from hr.sign_templates where id = (select id from dd)), 'DYNAMIC-DOCUMENTS restore: the form comes back with it, as a new version');
+select ok((select jsonb_array_length(data->'form'->'fields'->'added') = 5 from public.enrollment_applications where id = 'e5200000-0000-0000-0000-000000000002'), 'DYNAMIC-DOCUMENTS a restore changes nothing already started');
+-- DYNAMIC-DOCUMENTS release 3 (20261226100000): the agent application form, the agreement and the referee form on the same engine.
+reset role;
+delete from hr.sign_templates where system_key in ('agent_application_form', 'agent_agreement', 'agent_referee_check_form');
+insert into hr.sign_templates(id, name, title, created_by, kind, category, system_key, source_path, source_hash, source_pages, fields, body_html) values
+ ('e6100000-0000-0000-0000-000000000001', 'ZZ Agent form', 'Agent form', 'b5100000-0000-0000-0000-000000000004', 'pdf', 'other', 'agent_application_form', 'templates/e6100000-0000-0000-0000-000000000001/zz.pdf', repeat('a', 64), 2, '[]', null),
+ ('e6100000-0000-0000-0000-000000000002', 'ZZ Agreement', 'Agreement', 'b5100000-0000-0000-0000-000000000004', 'pdf', 'agency_agreement', 'agent_agreement', 'templates/e6100000-0000-0000-0000-000000000002/zz.pdf', repeat('b', 64), 13, '[]', null),
+ ('e6100000-0000-0000-0000-000000000003', 'ZZ Referee', 'Referee', 'b5100000-0000-0000-0000-000000000004', 'pdf', 'other', 'agent_referee_check_form', 'templates/e6100000-0000-0000-0000-000000000003/zz.pdf', repeat('c', 64), 1, '[]', null);
+insert into hr.sign_template_versions(template_id, version, snapshot, created_by, version_major, version_minor) select id, version, to_jsonb(t), created_by, 1, 0 from hr.sign_templates t where id::text like 'e6100000%' on conflict do nothing;
+create function pg_temp.tv(n integer) returns integer language sql security definer as $$ select version from hr.sign_templates where id = ('e6100000-0000-0000-0000-00000000000' || n)::uuid $$;
+create function pg_temp.asave(n integer, p jsonb) returns jsonb language sql as $$ select public.document_form_save(('e6100000-0000-0000-0000-00000000000' || n)::uuid, pg_temp.tv(n), p, '{"changes":["x"]}') $$;
+create function pg_temp.af(k text, l text, t text, r boolean, b text default 'agent', o jsonb default '{}') returns jsonb language sql as $$ select jsonb_build_object('key', k, 'label', l, 'type', t, 'required', r, 'by', b, 'step', 'agency') || o $$;
+insert into public.agents(id, business_id, full_name, email, status) values ('e6200000-0000-0000-0000-000000000001', 'a5100000-0000-0000-0000-000000000001', 'Zz Contact', 'zz.contact@example.test', 'Active');
+insert into hr.sign_requests(id, title, recipient_name, recipient_email, original_path, original_hash, state, created_by, reference, subject_type, subject_id)
+ select ('e6300000-0000-0000-0000-00000000000' || n)::uuid, 'ZZ', 'Zz Contact', 'zz.contact@example.test', 'e6300000-0000-0000-0000-00000000000' || n || '/original.pdf', repeat('d', 64), case n when 2 then 'draft' else 'sent' end, 'b5100000-0000-0000-0000-000000000004', 'ZZ-DD-' || n, 'agent', 'e6200000-0000-0000-0000-000000000001' from generate_series(1, 2) n;
+insert into hr.sign_recipients(id, request_id, name, email, state) select ('e6400000-0000-0000-0000-00000000000' || n)::uuid, ('e6300000-0000-0000-0000-00000000000' || n)::uuid, 'Zz Contact', 'zz.contact@example.test', case n when 2 then 'pending' else 'sent' end from generate_series(1, 2) n;
+insert into public.agency_onboarding(id, agency_id, agent_id, form_pages, stage, combined, application_request_id, request_id, sent_values)
+ values ('e6500000-0000-0000-0000-000000000001', 'a5100000-0000-0000-0000-000000000001', 'e6200000-0000-0000-0000-000000000001', 2, 'application_sent', true, 'e6300000-0000-0000-0000-000000000001', 'e6300000-0000-0000-0000-000000000001', '{"agent_abn":"1"}');
+insert into public.agency_onboarding_drafts(request_id, recipient_id, draft) values ('e6300000-0000-0000-0000-000000000001', 'e6400000-0000-0000-0000-000000000001', '{"answers":{"staff_count":"7"}}');
+select ok((select documents ?& array['agent_application_form', 'agent_agreement', 'agent_referee_check_form'] from public.agency_onboarding where id = 'e6500000-0000-0000-0000-000000000001'), 'DYNAMIC-DOCUMENTS agents: an onboarding remembers the versions it was sent with');
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000001');
+select throws_ok($$select pg_temp.asave(1, '{"added":[]}')$$, '42501', null, 'DYNAMIC-DOCUMENTS agents: only an Admin publishes');
+select throws_ok($$select public.agency_onboarding_move_get('e6500000-0000-0000-0000-000000000001')$$, '42501', null, 'DYNAMIC-DOCUMENTS agents: an agent cannot move an application');
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000004');
+select throws_ok($$select pg_temp.asave(1, '{"removed":["agent_abn"],"names":{"agent_abn":"ABN"}}')$$, '23514', '"ABN" cannot be removed: the agreement, the register check and commission need it.', 'DYNAMIC-DOCUMENTS agents: a protected question stays, with the reason');
+select throws_ok($$select pg_temp.asave(2, '{"removed":["agent_territory"]}')$$, '23514', null, 'DYNAMIC-DOCUMENTS agents: the agreement keeps its own fields');
+select throws_ok($$select pg_temp.asave(3, jsonb_build_object('added', jsonb_build_array(pg_temp.af('x_a', 'A', 'text', true, 'staff'))))$$, '22023', null, 'DYNAMIC-DOCUMENTS agents: only the referee fills in the referee form');
+select throws_ok($$select pg_temp.asave(2, jsonb_build_object('added', jsonb_build_array(pg_temp.af('x_a', 'A', 'file', true))))$$, '22023', null, 'DYNAMIC-DOCUMENTS agents: a file is asked on the application form only');
+select throws_ok($$select pg_temp.asave(1, jsonb_build_object('added', jsonb_build_array(pg_temp.af('x_a', 'A', 'text', true, 'student'))))$$, '22023', null, 'DYNAMIC-DOCUMENTS agents: a student never fills in an agent form');
+select lives_ok($$select pg_temp.asave(1, jsonb_build_object('removed', '["agent_fax"]'::jsonb, 'changed', '{"agent_website":{"label":"Web address"}}'::jsonb,
+  'printed', jsonb_build_object('source', repeat('a', 64), 'spots', '[{"name":"agent_fax","page":1,"x":0.5,"y":0.4,"w":0.1,"h":0.01,"color":"#c0c0c0"},{"name":"agent_abn","page":1,"x":0.5,"y":0.4,"w":0.1,"h":0.01,"color":"#c0c0c0"}]'::jsonb),
+  'added', jsonb_build_array(pg_temp.af('x_insured', 'Insured?', 'yes_no', true), pg_temp.af('x_policy', 'Policy number', 'number', true, 'agent', '{"showIf":{"field":"x_insured","equals":["Yes"]}}'), pg_temp.af('x_region', 'Region', 'choice', true, 'staff', '{"choices":["A","B"]}'))))$$, 'DYNAMIC-DOCUMENTS agents: added, removed and renamed questions');
+reset role;
+select is((select jsonb_array_length(form->'printed'->'spots') from hr.sign_templates where id = 'e6100000-0000-0000-0000-000000000001'), 1, 'DYNAMIC-DOCUMENTS agents: only the words of a changed question are ever covered');
+select ok((select (x->>'version')::int < pg_temp.tv(1) and x->'form' = 'null' from jsonb_array_elements(skyline_private.agency_onboarding_documents_of('e6500000-0000-0000-0000-000000000001')) x where x->>'systemKey' = 'agent_application_form')
+  and (select jsonb_array_length(x->'form'->'added') = 3 from jsonb_array_elements(skyline_private.agency_onboarding_documents_of(null)) x where x->>'systemKey' = 'agent_application_form'), 'DYNAMIC-DOCUMENTS agents: one already sent keeps its version, a new one takes the current');
+-- the answers are checked at the signature
+update hr.sign_requests set form = (select form from hr.sign_templates where id = 'e6100000-0000-0000-0000-000000000001') where id = 'e6300000-0000-0000-0000-000000000002';
+insert into hr.sign_fields(id, request_id, recipient_id, type, page, x, y, w, h, required, label, key) select ('e6600000-0000-0000-0000-00000000000' || n)::uuid, 'e6300000-0000-0000-0000-000000000002', 'e6400000-0000-0000-0000-000000000002', 'text', 3, 0.1, 0.1, 0.1, 0.1, false, k, k from unnest(array['x_insured', 'x_policy']) with ordinality u(k, n);
+create function pg_temp.ap(a text, b text) returns text language sql as $$ select hr.sign_added_problem('e6300000-0000-0000-0000-000000000002', 'e6400000-0000-0000-0000-000000000002', jsonb_build_object('e6600000-0000-0000-0000-000000000001', a, 'e6600000-0000-0000-0000-000000000002', b)) $$;
+select ok(pg_temp.ap('', '') like '%Insured?%', 'DYNAMIC-DOCUMENTS agents: a required answer blocks the signature on the server');
+select ok(pg_temp.ap('Yes', '') like '%Policy number%' and pg_temp.ap('Yes', 'abc') like '%Policy number%', 'DYNAMIC-DOCUMENTS agents: a question shown by an answer is asked and checked');
+select is(pg_temp.ap('No', '') || pg_temp.ap('Yes', '12'), '', 'DYNAMIC-DOCUMENTS agents: complete answers pass');
+select throws_ok($$insert into hr.sign_fields(request_id, recipient_id, type, page, x, y, w, h, label, key, value) values ('e6300000-0000-0000-0000-000000000002', 'e6400000-0000-0000-0000-000000000002', 'text', 1, 0.1, 0.1, 0.1, 0.1, 'a', 'agent_abn', repeat('x', 501))$$, '23514', null, 'DYNAMIC-DOCUMENTS agents: Skyline''s own answers keep their length');
+-- moving an unsigned one
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000004');
+select ok((select (v->>'behind')::boolean and (v->>'canMove')::boolean and v->'draft'->'answers'->>'staff_count' = '7' from (select public.agency_onboarding_move_get('e6500000-0000-0000-0000-000000000001') v) q), 'DYNAMIC-DOCUMENTS agents: an unsigned application can move');
+select lives_ok($$select public.agency_onboarding_move('e6500000-0000-0000-0000-000000000001', 'e6300000-0000-0000-0000-000000000002', '{"form_pages":3,"values":{"agent_abn":"1","staff_count":"7"}}')$$, 'DYNAMIC-DOCUMENTS agents: it moves to the current versions');
+reset role;
+select ok((select application_request_id = 'e6300000-0000-0000-0000-000000000002' and stage = 'application_sent' and status = 'sent' and form_pages = 3 and (documents->>'agent_application_form')::int = pg_temp.tv(1) from public.agency_onboarding where id = 'e6500000-0000-0000-0000-000000000001')
+  and (select state = 'void' and token_hash is null from hr.sign_requests where id = 'e6300000-0000-0000-0000-000000000001') and (select draft->'answers'->>'staff_count' = '7' from public.agency_onboarding_drafts where request_id = 'e6300000-0000-0000-0000-000000000002'), 'DYNAMIC-DOCUMENTS agents: the answers go with it, the old link stops, the onboarding stays open');
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000004');
+select throws_ok($$select public.agency_onboarding_move('e6500000-0000-0000-0000-000000000001', 'e6300000-0000-0000-0000-000000000002', '{}')$$, null, null, 'DYNAMIC-DOCUMENTS agents: one on the current version does not move');
+-- DYNAMIC-DOCUMENTS release 4 (20261226110000): written documents ask staff for a value Skyline does not have.
+reset role;
+insert into hr.sign_templates(id, name, title, created_by, kind, category, audience, body, body_html) values
+ ('e7100000-0000-0000-0000-000000000001', 'ZZ Contract', 'Contract', 'b5100000-0000-0000-0000-000000000004', 'text', 'other', 'any', 'Dear {{full_name}}', '<p>Dear {{full_name}},</p><p>Yours sincerely</p>'),
+ ('e7100000-0000-0000-0000-000000000002', 'ZZ Staff offer', 'Offer', 'b5100000-0000-0000-0000-000000000004', 'text', 'offer_letter', 'employee', 'x', '<p>Dear {{first_name}}, your desk is {{x_desk_number}}.</p>');
+insert into hr.sign_template_versions(template_id, version, snapshot, created_by, version_major, version_minor) select id, version, to_jsonb(t), created_by, 1, 0 from hr.sign_templates t where id::text like 'e7100000%' on conflict do nothing;
+create function pg_temp.lsave(p jsonb, h text) returns jsonb language sql as $$ select public.document_form_save('e7100000-0000-0000-0000-000000000001', (public.document_form_state('e7100000-0000-0000-0000-000000000001')->>'version')::int, p, '{"changes":["x"]}', jsonb_build_object('html', h, 'text', 'x')) $$;
+create function pg_temp.lq(k text, l text, t text, o jsonb default '{}') returns jsonb language sql as $$ select jsonb_build_object('added', jsonb_build_array(jsonb_build_object('key', k, 'label', l, 'type', t, 'required', false, 'by', 'staff', 'step', 'after 1') || o)) $$;
+select is((select form->'added'->0->>'label' from hr.sign_templates where id = 'e7100000-0000-0000-0000-000000000002'), 'Desk number', 'DYNAMIC-DOCUMENTS letters: a value written as a question in the wording gets its question');
+select throws_ok($$update hr.sign_templates set body_html = '<p>{{x_desk_number}}</p>' where category = 'scholarship_letter'$$, '23514', null, 'DYNAMIC-DOCUMENTS letters: a letter Skyline makes by itself asks nothing');
+select is(hr.template_problem('offer_letter', 'x', '<p>{{x_desk_number}}</p>'), null, 'DYNAMIC-DOCUMENTS letters: a staff offer may ask a question');
+select ok(hr.template_problem('rejection', 'x', '<p>{{x_desk_number}}</p>') is not null, 'DYNAMIC-DOCUMENTS letters: an email never asks one');
+select is(public.letter_template_unmapped('<p>{{x_desk_number}} {{desk}}</p>')::text like '%x_desk_number%', false, 'DYNAMIC-DOCUMENTS letters: a question is not an unknown value');
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000001');
+select throws_ok($$select pg_temp.lsave(pg_temp.lq('x_bay', 'Bay', 'number'), '<p>{{x_bay}}</p>')$$, '42501', null, 'DYNAMIC-DOCUMENTS letters: only an Admin publishes');
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000004');
+select throws_ok($$select pg_temp.lsave(pg_temp.lq('x_bay', 'Bay', 'file'), '<p>{{x_bay}}</p>')$$, '22023', null, 'DYNAMIC-DOCUMENTS letters: no file or signature is asked of staff');
+select throws_ok($$select pg_temp.lsave(pg_temp.lq('x_bay', 'Bay', 'number', '{"by":"student"}'), '<p>{{x_bay}}</p>')$$, '22023', null, 'DYNAMIC-DOCUMENTS letters: only staff answer');
+select throws_ok($$select pg_temp.lsave(pg_temp.lq('x_bay', 'Bay', 'number'), '<p>Dear {{full_name}},</p>')$$, '22023', null, 'DYNAMIC-DOCUMENTS letters: a question must stand in the wording');
+select throws_ok($$select pg_temp.lsave('{"removed":["{{full_name}}"]}', '<p>x</p>')$$, '23514', null, 'DYNAMIC-DOCUMENTS letters: what Skyline fills is not removed here');
+select is(pg_temp.lsave(pg_temp.lq('x_bay', 'Bay', 'number'), '<p>Dear {{full_name}},</p><p><strong>Bay:</strong> {{x_bay}}</p><p>Yours sincerely</p>')->>'label', '2.0', 'DYNAMIC-DOCUMENTS letters: a new question is a major version, wording and question together');
+select is(pg_temp.lsave(pg_temp.lq('x_bay', 'Bay', 'number'), '<p>Dear {{full_name}},</p><p>{{x_bay}}</p>')->>'unchanged', 'true', 'DYNAMIC-DOCUMENTS letters: the same questions make no version');
+select ok((select t->'form'->'added'->0->>'required' = 'true' and t->>'body_html' like '%{{x_bay}}%' from jsonb_array_elements(public.signing_admin('list')->'templates') t where t->>'id' = 'e7100000-0000-0000-0000-000000000001'), 'DYNAMIC-DOCUMENTS letters: a letter''s question must always be answered');
+reset role;
+select is(hr.letter_answers((select form from hr.sign_templates where id = 'e7100000-0000-0000-0000-000000000001'), '{}')->>'labels', '["Bay"]', 'DYNAMIC-DOCUMENTS letters: an open question is named');
+select throws_ok($$select hr.letter_answers((select form from hr.sign_templates where id = 'e7100000-0000-0000-0000-000000000001'), '{"x_bay":"abc"}')$$, '22023', null, 'DYNAMIC-DOCUMENTS letters: a wrong answer is refused');
+select is(hr.letter_answers('{"added":[{"key":"x_day","label":"Day","type":"date","required":true}]}', '{"x_day":"2027-02-15"}')->'values'->'x_day'->>'value', '15/02/2027', 'DYNAMIC-DOCUMENTS letters: a date prints the Australian way');
+update hr.sign_templates set body_html = '<p>Dear {{full_name}},</p>', body = 'x' where id = 'e7100000-0000-0000-0000-000000000001';
+select is((select form from hr.sign_templates where id = 'e7100000-0000-0000-0000-000000000001'), null, 'DYNAMIC-DOCUMENTS letters: a question taken out of the wording is asked no more');
+reset role;
 select * from finish();
 rollback;

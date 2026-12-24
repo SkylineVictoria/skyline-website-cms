@@ -23,6 +23,19 @@ Owner's choices: direct connections; new Meta app (not the WhatsApp one); one sy
 | S12 Other platforms (Threads, LinkedIn, TikTok drafts, YouTube, X off) | DONE (pretend platforms only; the real ones NOT RUN) |
 | S13 Video maker | DONE (made on the device; a real phone NOT RUN) |
 
+## BRING A FRIEND (owner 2026-12-24; one switch, OFF by default; the owner turns it on)
+
+| Part | Status |
+|---|---|
+| F1 Switch, settings, links, rules, amount kept from the joining day | DONE (lab) |
+| F2 Friend page, consent, human check, lead, referral code | DONE (lab) |
+| F3 Stages, checks, who counts | DONE (lab) |
+| F4 Credit: Admin, CEO, credit notes, carry over, cancel, commission kept | DONE (lab) |
+| F5 Student screen | DONE (lab) |
+| F6 Staff screens, overseas confirmation | DONE (lab) |
+| F7 Daily check, 12-month deletion | DONE (lab) |
+| F8 Release (OFF) | DONE |
+
 ## STUDENT BOARD (owner 2026-12-23; one switch, OFF by default; the owner turns it on; released only after SOCIAL is finished)
 
 Owner's choices: clean-up is one daily system-tick task; board Admins are Admins, other staff write and wait; unsafe words alert all board Admins inside Skyline with the safety contacts (the switch needs them first); removed and reported items kept 6 months (Settings); under 18 no access; no phone alerts in Skyline, so alerts show inside Skyline only and the screens say so. Not approved: emails, texts, spending, changing existing data, turning the board on.

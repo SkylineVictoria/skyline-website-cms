@@ -17,6 +17,9 @@ import {
   overrideRaw, withChargeValues, withCourseValues,
   type LetterValue, type LetterVariable, type ManualFill, type MissingDetail,
 } from "../../../../supabase/functions/_shared/letter-variables";
+import { AddedFieldInput } from "@/components/shared/wizard/AddedFieldInput";
+import { answerProblem, answerText, readForm } from "../../../../supabase/functions/_shared/document-form";
+import { questionVariables } from "../../../../supabase/functions/_shared/letter-questions";
 import { formatMoney } from "@/lib/signingApi";
 import { institutionToday } from "@/lib/timeZone";
 import { useRecordDrawerClosed } from "@/router/recordDrawerCore";
@@ -72,7 +75,7 @@ export default function OfferLetterDrawer({ application, onClose, onSent, review
   const [mode, setMode] = useState<"template" | "upload">("template");
   const navigate = useNavigate();
   const [recipient, setRecipient] = useState<OfferRecipient | null>(null);
-  const [registry, setRegistry] = useState<LetterVariable[] | null>(null);
+  const [skylineRegistry, setRegistry] = useState<LetterVariable[] | null>(null);
   const [templates, setTemplates] = useState<LetterTemplate[] | null>(null);
   const [templateId, setTemplateId] = useState(initialTemplateId ?? "");
   const [values, setValues] = useState<LetterValues | null>(null);
@@ -149,6 +152,11 @@ export default function OfferLetterDrawer({ application, onClose, onSent, review
   }
 
   const template = templates?.find((t) => t.id === templateId) ?? null;
+  // DYNAMIC-DOCUMENTS: the template's own questions to staff, beside Skyline's variables.
+  // rule-policy: technical dynamic-documents 2026-12-24 owner (DYNAMIC-DOCUMENTS): every question of the letter is answered before Send; the database checks the same; no configurable value.
+  const questions = useMemo(() => readForm(template?.form)?.added ?? [], [template]);
+  const registry = useMemo(() => (skylineRegistry ? [...skylineRegistry, ...questionVariables(template?.form)] : null), [skylineRegistry, template]);
+  const questionOf = (key: string) => questions.find((q) => q.key === key);
   const used = template ? { title: template.title, headerHtml: template.headerHtml, bodyHtml: bodyEdit ?? template.bodyHtml, footerHtml: template.footerHtml } : null;
   // Packaged offers: the course and fee variables of every course (key#n for the 2nd, 3rd... course).
   const flat = useMemo(() => (values ? withChargeValues(withCourseValues(values.values, values.courses), values.charges) : {}), [values]);
@@ -214,18 +222,25 @@ export default function OfferLetterDrawer({ application, onClose, onSent, review
   const depositVariable = byKey.get("fees.deposit");
   const depositTyped = sourceDepositCents == null && depositVariable && template && values && registry && !typable.some((m) => m.key === "fees.deposit")
     ? [{ key: "fees.deposit", variable: depositVariable, value: undefined, label: depositVariable.label } as MissingDetail] : [];
-  const typeList = [...typable, ...depositTyped];
-  const typedError = (m: MissingDetail) => overrideError(m.variable, m.key, typed[m.key] ?? "");
-  const overrideFills: ManualFill[] = typeList.filter((m) => !typedError(m)).map((m) => overrideFill(m.variable, m.key, typed[m.key] ?? "", dateFormat));
+  // a question is asked also when this letter's own wording no longer prints it
+  const askedToo = (registry ?? []).filter((v) => v.sourceKind === "question" && values && !typable.some((m) => m.key === v.key)).map((v): MissingDetail => ({ key: v.key, variable: v, value: undefined, label: v.label }));
+  const unknownKeys = registry ? usedKeys.filter((k) => !byKey.has(baseKey(k))) : [];
+  const typeList = [...typable, ...askedToo, ...depositTyped];
+  const typedError = (m: MissingDetail) => questionOf(m.key) ? answerProblem(questionOf(m.key)!, typed[m.key] ?? "", true) : overrideError(m.variable, m.key, typed[m.key] ?? "");
+  const overrideFills: ManualFill[] = typeList.filter((m) => !typedError(m)).map((m) => questionOf(m.key)
+    ? { key: m.key, value: answerText(questionOf(m.key)!, typed[m.key]), raw: typed[m.key].trim(), mode: "letter" as const } : overrideFill(m.variable, m.key, typed[m.key] ?? "", dateFormat));
   const typedDeposit = typeList.some((m) => m.key === "fees.deposit") && !typedError(typeList.find((m) => m.key === "fees.deposit")!)
     ? Math.round(Number(overrideRaw({ format: "money" }, "fees.deposit", typed["fees.deposit"] ?? "")) * 100) : null;
   const depositCents = sourceDepositCents ?? typedDeposit;
   const depositOk = depositCents != null && depositCents >= 50;
   const typedMissing = typeList.filter((m) => typedError(m)).length;
-  const courseLink = typeList.map((m) => courseIdFor(m.key)).find(Boolean) || values?.context.courseId || "";
+  const fromCourse = typeList.filter((m) => !questionOf(m.key));
+  const courseLink = fromCourse.length ? fromCourse.map((m) => courseIdFor(m.key)).find(Boolean) || values?.context.courseId || "" : "";
   // The preview prints an optional detail the source does not have as blank (the database does the same).
   const previewManual: ManualFill[] = useMemo(() => [...orientationFills, ...overrideFills, ...blankOptional.map((m): ManualFill => ({ key: m.key, value: "", mode: "blank" }))],
     [JSON.stringify(orientationFills), JSON.stringify(overrideFills), JSON.stringify(blankOptional.map((m) => m.key))]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Send waits for the letter made with these answers and this wording: the one made before is never sent.
+  useEffect(() => { setLetter(null); }, [JSON.stringify([previewManual, used?.bodyHtml, conditions])]); // eslint-disable-line react-hooks/exhaustive-deps -- what the PDF is made from
   const depositInput = (): OfferDepositInput | null => (depositOk ? { amount: depositCents! / 100, currency: "AUD", description: "Initial fees (enrolment and material)" } : null);
 
 
@@ -253,7 +268,7 @@ export default function OfferLetterDrawer({ application, onClose, onSent, review
   const needsOverride = mismatch || reviewIssues > 0;
   const fileName = `Offer letter ${application.reference || application.studentName}.pdf`.replace(/[\\/:*?"<>|]+/g, " ");
   // rule-policy: technical offer-tuition-slug 2026-12-17 owner (OFFER-TUITION-SLUG): a course that cannot be found blocks Send; no configurable value.
-  const templateReady = Boolean(template && letter && values && registry) && fixedBlocking.length === 0 && typedMissing === 0 && !orientationProblem && depositOk && conditionsDraft === null;
+  const templateReady = Boolean(template && letter && values && registry) && fixedBlocking.length === 0 && typedMissing === 0 && !unknownKeys.length && !orientationProblem && depositOk && conditionsDraft === null;
   const ready = Boolean(recipient?.email) && (!needsOverride || override.trim().length > 0) && !busy && (mode === "template" ? templateReady : Boolean(file));
 
   const send = async (overrideReason?: string) => {
@@ -318,6 +333,8 @@ export default function OfferLetterDrawer({ application, onClose, onSent, review
               </div>
               <div className="mt-2 space-y-2.5">
                 {typeList.map((m) => {
+                  const question = questionOf(m.key);
+                  if (question) return <div key={m.key} data-testid="offer-typed-item" data-key={m.key}><AddedFieldInput field={question} idPrefix="offer-typed-" value={typed[m.key] ?? ""} error={typed[m.key] !== undefined ? typedError(m) : ""} onChange={(v) => setTyped((p) => ({ ...p, [m.key]: v }))} /></div>;
                   const id = `offer-typed-${m.key.replace(/[^a-z0-9]+/gi, "-")}`;
                   const err = typed[m.key] !== undefined ? typedError(m) : "";
                   const label = m.key === "fees.deposit" && depositTyped.length ? "Initial fees (enrolment + material) the student pays after signing" : m.label;
@@ -342,7 +359,7 @@ export default function OfferLetterDrawer({ application, onClose, onSent, review
                 })}
               </div>
               {/* // rule-policy: technical offer-letter-overrides 2026-12-21 owner (OFFER-LETTER-OVERRIDES): display text only; no configurable value. */}
-              <p className="mt-2 text-xs text-foreground-500" data-testid="offer-typed-note">These values are used for this offer letter only. Add them to the course to fill automatically next time.
+              <p className="mt-2 text-xs text-foreground-500" data-testid="offer-typed-note">These values are used for this offer letter only.{fromCourse.length ? " Add them to the course to fill automatically next time." : ""}
                 {inCms && courseLink ? <> <a href={`/admin/lms/courses?course=${encodeURIComponent(courseLink)}`} target="_blank" rel="noopener noreferrer" className="font-medium text-primary-700 underline underline-offset-2" data-testid="offer-typed-course">Open the course in a new tab</a></> : null}</p>
             </section>
           ) : null}

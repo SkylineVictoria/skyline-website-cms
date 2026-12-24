@@ -191,11 +191,13 @@ async function formData(application: ApplicationDetail, copy: SignedCopy, brand:
 }
 
 /** The template editor's preview: a template (as being edited) printed for an application, or for the sample application. */
-export async function previewApplicationForm(template: ApplicationFormTemplate, applicationId: string | null): Promise<Uint8Array> {
+export async function previewApplicationForm(template: ApplicationFormTemplate, applicationId: string | null, fields?: { form: unknown; answers: Record<string, string> }): Promise<Uint8Array> {
   const { sampleApplicationFormData } = await import("../../../../supabase/functions/_shared/notification/application-form");
   const brand = await branding();
   if (!applicationId) {
     const sample = sampleApplicationFormData();
+    // DYNAMIC-DOCUMENTS: the made-up answers of the version's own fields
+    if (fields?.form) { const snap = sample.snapshot as { values?: Record<string, unknown> }; sample.snapshot = { ...snap, values: { ...snap.values, ...fields.answers }, form: { fields: fields.form } }; }
     const { data } = await supabase.from("cms_settings").select("name, legal_name, address, phone, email, website, rto, cricos, abn").order("id", { ascending: true }).limit(1);
     const row = (Array.isArray(data) && data[0] ? data[0] : {}) as Record<string, string | null>;
     return buildApplicationFormPdf(template, { ...sample, institution: row.name || brand.institution, timezone: brand.timezone,

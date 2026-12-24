@@ -76,12 +76,12 @@ export function answersHtml(data: Pick<ApplicationFormData, "reference" | "insti
   const answered = sections.filter((s) => s.title !== "Consent" && !/declaration/i.test(s.title)).map((section) => ({
     title: section.title,
     // a ticked choice prints the shared ticked box (PDF-CHECKBOXES: "☑" is drawn as lines by the document engine, never as a glyph)
-    rows: section.rows.map((row) => ({ label: row.label, text: row.paras.map((p) => (p.check ? "☑ " : "") + p.spans.map((x) => x.text).join("")).filter((t) => t.trim()) }))
-      .filter((row) => row.text.length && !row.text.every((t) => /^(not provided|pending)$/i.test(t.trim()))),
+    rows: section.rows.map((row) => ({ label: row.label, pictures: row.paras.flatMap((p) => (p.picture ? [p.picture] : [])), text: row.paras.map((p) => (p.check ? "☑ " : "") + p.spans.map((x) => x.text).join("")).filter((t) => t.trim()) }))
+      .filter((row) => row.pictures.length || row.text.length && !row.text.every((t) => /^(not provided|pending)$/i.test(t.trim()))),
   })).filter((section) => section.rows.length);
   return answered.map((section) => {
     const rows = section.rows.map((row, i) => {
-      const value = row.text.map(esc).join("<br>");
+      const value = row.pictures.length ? row.pictures.map((png) => `<img src="${esc(png)}" width="150">`).join("") : row.text.map(esc).join("<br>");
       const shade = i % 2 ? "" : `background-color:${ZEBRA};`;
       return `<tr><td style="${shade}width:36%;border-bottom:0.5pt solid ${LINE};padding:4pt 6pt"><p style="margin-bottom:0pt"><span style="font-size:8.5pt"><span style="color:${MUTED}">${esc(row.label)}</span></span></p></td>`
         + `<td style="${shade}border-bottom:0.5pt solid ${LINE};padding:4pt 6pt"><p style="margin-bottom:0pt"><span style="font-size:9pt"><span style="color:${INK}">${value || `<em><span style="color:${MUTED}">Not provided</span></em>`}</span></span></p></td></tr>`;

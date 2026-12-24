@@ -11,7 +11,7 @@ export interface LetterVariable {
   group: LetterGroup;
   label: string;
   description: string;
-  sourceKind: "application" | "record" | "computed" | "course" | "intake" | "fee" | "agent" | "agency" | "institute" | "entered" | "render";
+  sourceKind: "application" | "record" | "computed" | "course" | "intake" | "fee" | "agent" | "agency" | "institute" | "entered" | "render" | "question";
   source: string;
   format: "text" | "name" | "date" | "money" | "list" | "multiline" | "image";
   inputType: "text" | "date" | "money" | "textarea" | "email" | "tel";
@@ -192,6 +192,8 @@ export function unmappedTokens(html: string, registry: readonly LetterVariable[]
     if (isBlockMarker(m[1])) continue;
     const { key, modifier } = parseCurly(m[1]);
     const token = `{{${m[1].trim()}}}`;
+    // DYNAMIC-DOCUMENTS: {{x_...}} is the document's own question to staff (letter-questions.ts), answered before the letter is made.
+    if (!keys.has(key) && /^x_[a-z_]+$/.test(key)) continue;
     if (!keys.has(key)) out.set(token, { token, kind: "unknown", suggestion: suggestVariable(key.replace(/^[a-z]+\./, ""), registry) ?? suggestVariable(key, registry) });
     else if (modifier !== null && !(LETTER_MODIFIERS as readonly string[]).includes(modifier) && !PICTURE_HEIGHT.test(modifier)) out.set(token, { token, kind: "modifier", suggestion: registry.find((v) => v.key === key) });
   }
@@ -280,7 +282,7 @@ export function letterResolver(registry: readonly LetterVariable[], values: Reco
   const fills = new Map(manual.map((m) => [m.key, m]));
   return (key: string, modifier: string | null): CurlyResolution => {
     const spec = byKey.get(baseKey(key));
-    if (!spec) return { kind: "missing", key, label: key };
+    if (!spec) return sample && /^x_[a-z_]+$/.test(key) ? { kind: "value", text: values[key]?.value ?? "[Answered by staff]" } : { kind: "missing", key, label: key };
     if (key === "page.number") return { kind: "page" };
     if (key === "page.total") return { kind: "total" };
     if (key === "student.initial_line") return { kind: "value", text: INITIALS_LINE };
@@ -337,7 +339,7 @@ export function offerDetailBlocks(detail: Pick<MissingDetail, "key" | "variable"
 export function offerDetailTypable(detail: Pick<MissingDetail, "key" | "variable">): boolean {
   const { key, variable } = detail;
   // rule-policy: technical offer-letter-overrides 2026-12-21 owner (OFFER-LETTER-OVERRIDES): which missing values are typed for one letter; fixed, no configurable value.
-  return !isOrientationKey(key) && (["course", "intake", "fee", "computed"].includes(variable.sourceKind) || /^(course|fees)\./.test(baseKey(key)));
+  return !isOrientationKey(key) && (["course", "intake", "fee", "computed", "question"].includes(variable.sourceKind) || /^(course|fees)\./.test(baseKey(key)));
 }
 /** The plain value a typed detail is stored as: an amount as 1250.00, a date as yyyy-mm-dd, a CRICOS code in capitals, text trimmed. */
 export function overrideRaw(variable: Pick<LetterVariable, "format">, key: string, input: string): string {

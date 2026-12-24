@@ -5,6 +5,7 @@ import { Button, Field, TextInput } from "@/pages/admin/components/ui";
 import { mobileProblem, validEmail } from "@/lib/enrolForm";
 import EmailField from "@/components/identity/EmailField";
 import { isEmailTakenError } from "@/lib/identity/email";
+import { forgetInvite, rememberedInvite } from "@/lib/friends";
 
 /** Names from Google profile data, when it gave them. */
 function namesFrom(user: User): { first: string; last: string } {
@@ -48,7 +49,7 @@ export default function CompleteStudentProfile({ user, onDone, onCancel, embedde
     if (Object.keys(next).length) return;
     setBusy(true);
     const { error } = await supabase.rpc("portal_self_enrol_complete", {
-      p_input: { firstName: first.trim(), lastName: last.trim(), email: email.trim().toLowerCase(), phone: mobile },
+      p_input: { firstName: first.trim(), lastName: last.trim(), email: email.trim().toLowerCase(), phone: mobile, referralCode: rememberedInvite()?.code ?? "" },
     });
     setBusy(false);
     if (error) {
@@ -57,6 +58,7 @@ export default function CompleteStudentProfile({ user, onDone, onCancel, embedde
       setErrors({ form: error.message || "We could not finish setting up your account. Please try again." });
       return;
     }
+    forgetInvite();
     onDone();
   };
 

@@ -5,6 +5,9 @@ import { Button, Field, Modal, Select, TextInput } from "@/pages/admin/component
 import { StaffAdminError, staffAdminActions, type StaffAdminResult } from "@/lib/staffApi";
 import { offerLetterContext, type OfferLetterContext } from "@/lib/hrTemplatesApi";
 import { signingAdmin } from "@/lib/signingApi";
+import AddedFields from "@/components/shared/wizard/AddedFieldInput";
+import { readForm } from "../../../../../supabase/functions/_shared/document-form";
+import { letterAnswers } from "../../../../../supabase/functions/_shared/letter-questions";
 import DocumentRichText from "@/pages/admin/components/RichTextEditor";
 import { TEMPLATE_PROSE } from "@/pages/admin/lib/onboardingText";
 import { STAFF_TEMPLATES_PATH } from "@/pages/admin/lib/staffRoutes";
@@ -45,6 +48,8 @@ export default function SendOfferDialog({ profileId, name, email, resend, onClos
   const [savedAs, setSavedAs] = useState("");
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
+  // DYNAMIC-DOCUMENTS: the letter's own questions, answered before it is made (staff-admin checks the same).
+  const [answers, setAnswers] = useState<Record<string, string>>({});
   const pdfUrl = usePdfUrl(preview?.pdfBase64 ?? null);
 
   useEffect(() => {
@@ -65,13 +70,15 @@ export default function SendOfferDialog({ profileId, name, email, resend, onClos
   const values = useMemo(() => templateValues(context?.values ?? {}), [context]);
   const letterTemplate = letters.find((t) => t.id === letterId) ?? null;
   const emailTemplate = emails.find((t) => t.id === emailId) ?? null;
-  const letter = useMemo(() => (letterTemplate ? renderMessage(letterTemplate, values) : null), [letterTemplate, values]);
+  const questions = useMemo(() => readForm(letterTemplate?.form)?.added ?? [], [letterTemplate]);
+  const asked = useMemo(() => letterAnswers(letterTemplate?.form, answers), [letterTemplate, answers]);
+  const letter = useMemo(() => (letterTemplate ? renderMessage(letterTemplate, { ...values, ...asked.values }) : null), [letterTemplate, values, asked]);
   // The email is previewed with an example link; the real one-time link is made when it is sent.
   const mail = useMemo(() => (emailTemplate ? renderMessage(emailTemplate, { ...values, signing_link: "https://your-site/staff/welcome (personal link)", login_url: "https://your-site/login", link_expiry: `in ${hrNumber("hrms.staff_account_link_days", 7)} days` }) : null), [emailTemplate, values]);
-  const letterGaps = letter ? [...letter.missing, ...letter.unknown] : [];
+  const letterGaps = letter ? [...letter.missing, ...letter.unknown].filter((k) => !questions.some((q) => q.key === k)) : [];
   const mailGaps = mail ? [...mail.missing, ...mail.unknown] : [];
   const blocked = resend ? null : context?.problem ?? null;
-  const chosen = resend || (source === "template" ? Boolean(letterTemplate) && letterGaps.length === 0 : Boolean(file));
+  const chosen = resend || (source === "template" ? Boolean(letterTemplate) && letterGaps.length === 0 && !asked.missing.length : Boolean(file));
   const ready = !blocked && mailGaps.length === 0 && chosen;
   const draftLeft = step === "edit" ? templatePlaceholders(draft) : [];
 
@@ -85,7 +92,7 @@ export default function SendOfferDialog({ profileId, name, email, resend, onClos
     if (!letterTemplate || busy) return;
     setError(""); setBusy("Making the preview…");
     try {
-      const result = await staffAdminActions.previewOffer(profileId, letterTemplate.id, html);
+      const result = await staffAdminActions.previewOffer(profileId, letterTemplate.id, html, answers);
       setPreview({ pdfBase64: result.pdfBase64 ?? "", pages: result.pages ?? 0, title: result.title ?? letter?.subject ?? "", html: result.html ?? "", edited: Boolean(result.edited) });
       setEdited(result.edited ? (result.html ?? html) : null);
       setStep("preview");
@@ -110,7 +117,7 @@ export default function SendOfferDialog({ profileId, name, email, resend, onClos
     setError("");
     try {
       if (!resend) {
-        if (source === "template") { setBusy("Making the letter…"); await staffAdminActions.generateOffer(profileId, letterId, edited); }
+        if (source === "template") { setBusy("Making the letter…"); await staffAdminActions.generateOffer(profileId, letterId, edited, answers); }
         else { setBusy("Checking the PDF…"); await staffAdminActions.uploadOffer(profileId, file!); }
       }
       setBusy("Sending the email…");
@@ -138,7 +145,7 @@ export default function SendOfferDialog({ profileId, name, email, resend, onClos
   // letter's PDF preview is made as soon as a template is chosen and nothing is missing; Send offer makes the letter and emails it at once.
   // rule-policy: technical offer-send-simple 2026-12-09 owner (OFFER-SEND-SIMPLE): one screen (preview + Send); the server checks are unchanged. No configurable value.
   useEffect(() => {
-    if (resend || autoSend || !context || source !== "template" || !letterTemplate || letterGaps.length || blocked || busy || preview || step !== "choose") return;
+    if (resend || autoSend || !context || source !== "template" || !letterTemplate || questions.length || letterGaps.length || blocked || busy || preview || step !== "choose") return;
     void showPreview(edited);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resend, autoSend, context, source, letterId, letterGaps.length, blocked, preview, step]);
@@ -151,6 +158,7 @@ export default function SendOfferDialog({ profileId, name, email, resend, onClos
     const cancel = <Button variant="outline" disabled={Boolean(busy)} onClick={onClose}>Cancel</Button>;
     if (step === "confirm") return <><Button variant="outline" disabled={Boolean(busy)} onClick={() => setStep(resend || source === "upload" ? "choose" : "preview")}>Back</Button><Button disabled={Boolean(busy)} onClick={() => void send()} data-testid="offer-send-confirm">{busy || "Send the offer"}</Button></>;
     if (step === "preview") return <>{cancel}
+      {questions.length ? <Button variant="outline" disabled={Boolean(busy)} onClick={() => setStep("choose")} data-testid="offer-answers-back">Change the answers</Button> : null}
       <Button icon="ri-send-plane-line" disabled={Boolean(busy) || !ready} onClick={() => void send()} data-testid="offer-send-confirm">{busy || "Send offer"}</Button></>;
     if (step === "edit") return <><Button variant="outline" disabled={Boolean(busy)} onClick={() => setStep("preview")}>Back</Button>
       {edited ? <Button variant="outline" disabled={Boolean(busy)} onClick={() => { setEdited(null); void showPreview(null); }} data-testid="offer-edit-discard">Discard my changes</Button> : null}
@@ -234,6 +242,10 @@ export default function SendOfferDialog({ profileId, name, email, resend, onClos
               </Field>
             ) : null}
             {!resend && source === "template" && letters.length === 0 ? <p className={ALERT}>There is no offer letter template yet. <Link to={`${STAFF_TEMPLATES_PATH}?module=hr`} className="font-semibold underline">Add one under Templates › HR</Link>, or upload a PDF.</p> : null}
+            {!resend && source === "template" && questions.length ? (
+              <section className="rounded-md border border-amber-300 bg-amber-50/60 p-3" data-testid="offer-questions"><p className="text-sm font-semibold text-foreground-950">This letter asks</p>
+                <AddedFields idPrefix="offer-" fields={questions} answers={answers} errors={Object.fromEntries(Object.entries(asked.problems).filter(([k]) => answers[k] !== undefined))} onChange={(k, v) => { setEdited(null); setPreview(null); setAnswers((a) => ({ ...a, [k]: v })); }} /></section>
+            ) : null}
             {!resend && source === "template" && letterGaps.length ? (
               <p role="alert" className={ALERT} data-testid="offer-missing">The letter cannot be sent yet: <strong>{placeholderLabels(letterGaps)}</strong> {letterGaps.length === 1 ? "has" : "have"} no value for {name}. Add {letterGaps.length === 1 ? "it" : "them"} in the pay details or the employment details, or choose another template.</p>
             ) : null}

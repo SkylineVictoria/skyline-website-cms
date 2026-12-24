@@ -3,6 +3,7 @@
 // (public.signing_admin, CMS Admin only) for administrator actions, the service RPC (public.signing_service) for link holders, whose only
 // credential is the token of an emailed link. No file is ever reachable by a public URL: links are signed for a few minutes after the
 // stored bytes were re-hashed against the recorded sha256.
+import { askedOf, printAdded, readRequestForm } from "../_shared/agent-form.ts";
 import { MAX_OFFER_BYTES } from "../_shared/offer-rules.ts";
 import { loadRules, ruleNumber, ruleObject, type RuleValues } from "../_shared/business-rules.ts";
 import type { Letterhead } from "../_shared/letterhead.ts";
@@ -12,7 +13,10 @@ import { checkRecipients, fillHtmlVariables, fillSigningTemplate, renderSigningC
   type SigningMailJob } from "../_shared/signing.ts";
 import { toBase64 } from "../_shared/notification/attachment.ts";
 import { newCode, newLinkToken, sendText, sha256Hex as sha256Text } from "../_shared/contact-links.ts";
-import { PLACEHOLDERS, placeholderLabels, renderTemplate, sanitizeTemplateHtml, templatePlaceholders, templateText, templateValues, type TemplatePerson } from "../_shared/hr-template.ts";
+import { letterAnswers, placeQuestions, takesQuestions } from "../_shared/letter-questions.ts";
+import { readForm } from "../_shared/document-form.ts";
+import { richPlainText, sanitizeRichHtml } from "../_shared/rich-html.ts";
+import { PLACEHOLDERS, isTemplateType, placeholderLabels, renderTemplate, sanitizeTemplateHtml, templatePlaceholders, templateText, templateValues, type TemplatePerson } from "../_shared/hr-template.ts";
 
 import { isTokenFieldLabel } from "../_shared/template-variables.ts";
 import { formatPhoneValues } from "../_shared/validation/phone.ts";
@@ -60,11 +64,13 @@ export interface SigningPorts {
   callerRpc?(name: string, args: Record<string, unknown>): Promise<any>;
   /** REPLACE-WIZARD: the AI model for a new document design (OpenAI, OPENAI_API_KEY): a prompt in, the model's text out. Absent = not set up. */
   designer?(prompt: string): Promise<string>;
+  /** DYNAMIC-DOCUMENTS: reads a blank document (its text, or pictures of its pages when it is a scan). Absent = the AI is off. */
+  reader?(prompt: string, pictures: string[]): Promise<string>;
   /** The template-assets bucket (pictures linked from a template's header, body or footer): read only, by the path after /template-assets/. */
   assets?: { download(path: string): Promise<Uint8Array | null> };
   storage: {
     download(path: string): Promise<Uint8Array | null>;
-    upload(path: string, bytes: Uint8Array): Promise<boolean>;
+    upload(path: string, bytes: Uint8Array, type?: string): Promise<boolean>;
     remove(paths: string[]): Promise<void>;
     signedUrl(path: string, seconds: number, downloadName?: string): Promise<string | null>;
   };
@@ -299,6 +305,7 @@ export async function templateAssetImages(ports: Pick<SigningPorts, "assets">, u
   }));
   return images;
 }
+const DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 const safeName = (title: string) => (title.replace(/[^A-Za-z0-9 ._-]/g, "").trim().slice(0, 80) || "document");
 
 export async function handleSigning(call: SigningCall, ports: SigningPorts): Promise<unknown> {
@@ -309,8 +316,8 @@ export async function handleSigning(call: SigningCall, ports: SigningPorts): Pro
   if (!Array.isArray(body.recipients) && (body.recipientName || body.recipientEmail)) body.recipients = [{ name: body.recipientName, email: body.recipientEmail }];
   const action = String(body.action ?? "");
   const staged: string[] = [];
-  const store = async (path: string, bytes: Uint8Array) => {
-    if (!(await ports.storage.upload(path, bytes))) throw new SigningError("The document could not be saved.");
+  const store = async (path: string, bytes: Uint8Array, type?: string) => {
+    if (!(await ports.storage.upload(path, bytes, type))) throw new SigningError("The document could not be saved.");
     staged.push(path);
   };
   const fileBytes = async (path: string, expected: string) => {
@@ -398,9 +405,9 @@ export async function handleSigning(call: SigningCall, ports: SigningPorts): Pro
         // The organisation chart / business profile, uploaded on the wizard's Agency step: kept with the application, opened by staff.
         waitingApplication();
         const kind = String(body.kind ?? "");
-        if (!(kind in F04_ATTACHMENTS)) throw new SigningError("Say which file this is.");
+        if (!(kind in F04_ATTACHMENTS) && !askedOf(readRequestForm(record.form)).some((f) => f.key === kind && f.type === "file")) throw new SigningError("Say which file this is.");
         const open = await ports.serviceRpc!("agency_onboarding_correction_of", { p_request: record.id }).catch(() => null) as F04Correction | null;
-        if (open && !correctionEditable(`attach_${kind}`, open.flags ?? {})) throw new SigningError("Only the answers SLIT asked you to correct can be changed: this file was not flagged.");
+        if (open && !correctionEditable(kind.startsWith("x_") ? kind : `attach_${kind}`, open.flags ?? {})) throw new SigningError("Only the answers SLIT asked you to correct can be changed: this file was not flagged.");
         if (action === "attachment_remove") {
           await ports.serviceRpc!("agency_onboarding_attachment_remove", { p_request: record.id, p_recipient: record.recipient.id, p_kind: kind });
           return { removed: true, kind };
@@ -554,6 +561,9 @@ export async function handleSigning(call: SigningCall, ports: SigningPorts): Pro
           signTimer?.lap("io_download");
           // The witness's drawn signature is printed in the agreement's witness box (never a typed field).
           const box = (plan.onboarding as typeof combinedPlan)?.witness?.box ?? combinedPlan?.witness?.box ?? null;
+          // DYNAMIC-DOCUMENTS: an added date is printed dd/mm/yyyy
+          const keyOfField = new Map(((record.fields ?? []) as Array<{ id: string; key?: string | null }>).map((f) => [f.id, f.key]));
+          plan.fields = (plan.fields as Array<{ id: string; value: string | null }>).map((f) => ({ ...f, value: printAdded(keyOfField.get(f.id), f.value) }));
           const stampFields = witnessPng && box ? [...plan.fields, { recipient_id: null, type: "signature", page: Number(box.page), x: Number(box.x), y: Number(box.y), w: Number(box.w), h: Number(box.h),
             value: `data:image/png;base64,${witnessPng}`, done: true, label: "Witness signature" }] : plan.fields;
           // The combined application form + agreement (15 pages): the signature appended as an incremental update (CPU budget, 2026-11-20).
@@ -684,7 +694,7 @@ export async function handleSigning(call: SigningCall, ports: SigningPorts): Pro
       const path = done ? record.signed_path : record.current_path ?? record.original_path;
       const expected = done ? record.signed_hash : record.current_hash ?? record.original_hash;
       return { id: record.id, reference: record.reference, title: record.title, state: record.state, message: record.message, expiresAt: record.expires_at, signedAt: record.signed_at,
-        recipient: record.recipient, fields, signers: record.signers, consent: SIGNING_CONSENT, documentHash: record.original_hash,
+        recipient: record.recipient, fields, form: record.form ?? null, signers: record.signers, consent: SIGNING_CONSENT, documentHash: record.original_hash,
         requireCode: record.require_code === true || emailPending, offer: record.offer ?? null, onboarding: record.onboarding ?? null, application,
         codeTo: record.require_code === true || emailPending ? maskEmail(record.recipient?.email ?? "") : null,
         // Only the signed document: the completion certificate (audit record: IP, browser, history) never goes to a link holder (owner 2026-11-20).
@@ -792,6 +802,15 @@ export async function handleSigning(call: SigningCall, ports: SigningPorts): Pro
       if (!UUID.test(String(id)) || !Number.isInteger(Number(version))) throw new SigningError("Version not found.", 404);
       try { return await ports.callerRpc!("signing_template_version", { p_id: id, p_version: Number(version) }) as Record<string, any>; }
       catch (error) { const e = error as RpcError; throw new SigningError(e.message, e.code === "42501" ? 403 : 404); }
+    };
+    /** DYNAMIC-DOCUMENTS: the answers to a written document's own questions, checked and as they print; a preview names the ones not answered yet. */
+    // deno-lint-ignore no-explicit-any
+    const withAnswers = (template: Record<string, any>, values: Record<string, unknown>, sample = false): Record<string, unknown> => {
+      if (template.kind !== "text" || !readForm(template.form)) return values;
+      const given = letterAnswers(template.form, values);
+      if (sample) return { ...values, ...Object.fromEntries((readForm(template.form)?.added ?? []).map((f) => [f.key, given.values[f.key] ?? `[${f.label}]`])) };
+      if (given.missing.length) throw new SigningError(`Answer the document's questions first: ${given.missing.join(", ")}.`);
+      return { ...values, ...given.values };
     };
     /** A template's document for a set of values: a letter from its text, or its PDF. `sample` shows [name] for what is still missing. */
     // deno-lint-ignore no-explicit-any
@@ -907,6 +926,7 @@ export async function handleSigning(call: SigningCall, ports: SigningPorts): Pro
         if (ONBOARDING_SYSTEM_KEYS.has(String((template as { system_key?: string | null }).system_key ?? ""))) throw new SigningError(ONBOARDING_NOT_HERE);
         // The record's own values first, then what the administrator typed (a correction wins), and the two first-stage names.
         values = { current_date: signingToday(), ...(subject?.values ?? {}), ...(typeof body.values === "object" && body.values ? body.values : {}), full_name: recipients[0].name, email: recipients[0].email };
+        values = withAnswers(template, values);
         const made = await templateDocument(template, values, false, body.text, body.html);
         title = made.title; rendered = made.rendered; bytes = made.bytes; templateId = template.id; category = template.category;
         edited = made.edited; templateText = made.templateText;
@@ -976,6 +996,50 @@ export async function handleSigning(call: SigningCall, ports: SigningPorts): Pro
       try { return await redesign(html, style, ports.designer, variant); }
       catch (e) { throw new SigningError(e instanceof Error && /AI designer/.test(e.message) ? e.message : "The AI designer could not make a design. Please try again.", 502); }
     }
+    if (action === "document_read") {
+      // DYNAMIC-DOCUMENTS: the questions of a blank document, matched with the version in use. Admins only; nothing is saved.
+      await admin("subject_search", null, { type: "none" });
+      if (!ports.reader) throw new SigningError("The AI reader is off. Add, remove or change the fields by hand below.", 503);
+      const { readDocument } = await import("../_shared/document-read.ts");
+      try { return await readDocument(body, ports.reader); }
+      catch (e) { const said = e instanceof Error ? e.message : ""; throw new SigningError(/AI reader|blank|Nothing could be read/.test(said) ? said : "The AI reader could not read this document. Try again, or change the fields by hand below.", /AI reader|blank|Nothing/.test(said) ? 422 : 502); }
+    }
+    if (action === "document_form_publish") {
+      // DYNAMIC-DOCUMENTS: the confirmed form as a new version, with the file it came from kept beside it.
+      if (!ports.callerRpc || !UUID.test(String(body.id ?? ""))) throw new SigningError("Not available.");
+      await admin("subject_search", null, { type: "none" });
+      const note = { ...(body.note && typeof body.note === "object" ? body.note as Record<string, unknown> : {}) };
+      delete note.path;
+      if (call.upload) {
+        const pdf = String.fromCharCode(...call.upload.bytes.slice(0, 5)) === "%PDF-", word = call.upload.bytes[0] === 0x50 && call.upload.bytes[1] === 0x4b;
+        if (!pdf && !word) throw new SigningError("Choose a PDF or a Word document.");
+        const path = `templates/${body.id}/form-${ports.uuid()}.${pdf ? "pdf" : "docx"}`;
+        await store(path, call.upload.bytes, pdf ? "application/pdf" : DOCX);
+        Object.assign(note, { path, file: call.upload.name.slice(0, 200), sha256: await sha256Hex(call.upload.bytes) });
+      }
+      // A written document: its questions stand in the wording, so the wording is published with them.
+      let wording: { html: string; text: string } | null = null;
+      const letter = (await admin("list")).templates.find((t: { id: string }) => t.id === body.id);
+      if (letter && takesQuestions(letter)) {
+        const own = String(letter.body_html ?? "").trim() || signingHtml(String(letter.body ?? ""));
+        let placed: string;
+        try { placed = placeQuestions(own, readForm(letter.form), readForm(body.form)); }
+        catch (e) { throw new SigningError(e instanceof Error ? e.message : "The questions could not be placed."); }
+        wording = { html: placed, text: isTemplateType(letter.category) ? templateText(placed) : richPlainText(sanitizeRichHtml(placed)).slice(0, 200000) };
+      }
+      let saved: { unchanged: boolean };
+      try { saved = await ports.callerRpc("document_form_save", { p_id: body.id, p_version: Number(body.version), p_form: body.form ?? null, p_note: note, ...(wording ? { p_body: wording } : {}) }); }
+      catch (error) { const e = error as RpcError; throw new SigningError(e.message, e.code === "42501" ? 403 : e.code === "40001" ? 409 : 400); }
+      if (!saved.unchanged) staged.length = 0; else if (staged.length) await ports.storage.remove(staged.splice(0));
+      return saved;
+    }
+    if (action === "document_form_file") {
+      // The file a form version was made from.
+      const version = await templateVersion(body.id, body.version) as { form_note?: { path?: string; sha256?: string; file?: string } } | undefined;
+      const note = version?.form_note;
+      if (!note?.path || !note.sha256) throw new SigningError("No file is kept with this version.", 404);
+      return { url: await fileUrl(note.path, note.sha256, note.file) };
+    }
     if (action === "template_preview") {
       // A saved template, or the one being edited (text only): the populated document, never stored.
       let template = body.template as Record<string, unknown> | undefined;
@@ -984,9 +1048,11 @@ export async function handleSigning(call: SigningCall, ports: SigningPorts): Pro
       else await admin("subject_search", null, { type: "none" });
       if (!template) throw new SigningError("Template not found.", 404);
       if (!body.id && template.kind === "pdf") throw new SigningError("Save the PDF template before previewing it.");
+      // DYNAMIC-DOCUMENTS: the questions as they are being edited, in the saved wording (nothing is saved).
+      if (body.form !== undefined && body.id && takesQuestions(template as never)) template = { ...template, form: body.form, body_html: placeQuestions(String(template.body_html ?? "").trim() || signingHtml(String(template.body ?? "")), readForm(template.form), readForm(body.form)) };
       const subject = await subjectValues(body.subjectType, body.subjectId);
       const values = { current_date: signingToday(), ...(subject?.values ?? {}), ...(body.values && typeof body.values === "object" ? body.values : {}) };
-      const made = await templateDocument(template, values, true);
+      const made = await templateDocument(template, withAnswers(template, values, true), true);
       const sender = made.fields.filter((f: Record<string, unknown>) => f.role === "sender").map((f: Record<string, unknown>) => ({ ...f, recipient_id: null, done: true })) as unknown as import("../_shared/signing-pdf.ts").StampField[];
       const bytes = sender.length ? await (await signingPdfModule()).stampDocument(made.bytes, { reference: "PREVIEW", title: made.title, fields: sender, recipients: [] }) : made.bytes;
       return { title: made.title, pdfBase64: toBase64(bytes), variables: templateVariables(template as never), values, signerFields: made.generated };
@@ -1006,7 +1072,7 @@ export async function handleSigning(call: SigningCall, ports: SigningPorts): Pro
       if (!template) throw new SigningError("Choose a saved template or upload a PDF.");
       const subject = await subjectValues(body.subjectType, body.subjectId);
       const values = { current_date: signingToday(), ...(subject?.values ?? {}), ...(typeof body.values === "object" && body.values ? body.values : {}), full_name: recipients[0].name, email: recipients[0].email };
-      const made = await templateDocument(template, values, false, body.text, body.html);
+      const made = await templateDocument(template, withAnswers(template, values), false, body.text, body.html);
       return { pdfBase64: toBase64(made.bytes), title: made.title, text: made.rendered, templateText: made.templateText, edited: made.edited, isHtml: made.isHtml,
         recipientName: recipients[0].name, recipientEmail: recipients[0].email, variables: templateVariables(template), templateName: template.name };
     }

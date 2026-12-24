@@ -3,6 +3,7 @@ import { Button, Modal } from "../ui";
 import LetterPreview, { VariableCheck } from "@/components/shared/offer-letter/LetterPreview";
 import { sampleValues, testApplications, testLetterValues, type LetterValues } from "@/lib/offerLetters";
 import { replaceToken, unmappedTokens, type LetterVariable } from "../../../../../supabase/functions/_shared/letter-variables";
+import { fieldKey } from "../../../../../supabase/functions/_shared/document-form";
 import type { Sections } from "@/lib/templateSections";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 
@@ -14,7 +15,8 @@ type Template = Sections & { title: string };
  * (the suggested one chosen) and one click to convert it everywhere; "Convert all" takes every suggestion. A template with any left is
  * saved inactive and cannot be made active.
  */
-export function UnmappedTokens({ template, registry, onChange }: { template: Template; registry: readonly LetterVariable[]; onChange: (patch: Partial<Template>) => void }) {
+const questionKey = (token: string, all: string) => fieldKey(token.replace(/[{}[\]$]|:inline/g, "").replace(/\|.*$/, "").replace(/[._]+/g, " "), [...all.matchAll(/\{\{\s*(x_[a-z_]+)/g)].map((m) => m[1]));
+export function UnmappedTokens({ template, registry, onChange, askStaff }: { template: Template; registry: readonly LetterVariable[]; /** DYNAMIC-DOCUMENTS: the letter can ask staff for a value Skyline does not have. */ askStaff?: boolean; onChange: (patch: Partial<Template>) => void }) {
   const all = `${template.title}\n${template.header_html}\n${template.body_html}\n${template.footer_html}`;
   const tokens = useMemo(() => unmappedTokens(all, registry), [all, registry]);
   const [choice, setChoice] = useState<Record<string, string>>({});
@@ -50,6 +52,7 @@ export function UnmappedTokens({ template, registry, onChange }: { template: Tem
                 {registry.map((v) => <option key={v.key} value={v.key}>{v.group} · {v.label}</option>)}
               </SearchableSelect>
               <Button size="sm" variant="outline" disabled={!key} onClick={() => convert([[t.token, key]])} data-testid="unmapped-convert">Map to variable</Button>
+              {askStaff && t.kind !== "modifier" ? <Button size="sm" variant="outline" onClick={() => convert([[t.token, questionKey(t.token, all)]])} data-testid="unmapped-ask" title="Skyline does not have this value: staff answer it before each letter is made">Ask staff before sending</Button> : null}
             </li>
           );
         })}

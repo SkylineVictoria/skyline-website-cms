@@ -2341,6 +2341,87 @@ test("status workflow: a template letter goes to the student when staff created 
   await expect(drawer.getByTestId("send-offer-letter")).toBeEnabled();
 });
 
+// DYNAMIC-DOCUMENTS release 4: the new offer letter has a value Skyline does not have: it becomes a question, asked before Send, printed in the PDF; student letters the same.
+test("letter questions: a new offer letter's unknown value is asked before Send, a student letter's before it is made", async ({ page }) => {
+  test.setTimeout(240_000);
+  const admin = await createAdmin("letter-questions");
+  const adminAuth = sql(`select auth_user_id from public.cms_users where email = '${admin.email}'`);
+  const agency = wfAgency("letter questions"), tag = person("wf-lq").local.slice(-6);
+  const was = sql("select id from hr.sign_templates where category = 'student_offer_letter' and is_default and deleted_at is null");
+  sql("update hr.sign_templates set is_default = false where category = 'student_offer_letter' and is_default");
+  const template = sql(`insert into hr.sign_templates(name, title, body_html, created_by, kind, audience, category, is_default)
+    values ('E2E LQ ${tag}', 'Letter of offer', '<p>Dear {{student.full_name}},</p><p>We are pleased to offer you a place.</p><p>Yours sincerely</p>', '${adminAuth}', 'text', 'student', 'student_offer_letter', true) returning id`).split("\n")[0];
+  sql(`insert into hr.sign_template_versions(template_id, version, snapshot, created_by, version_major, version_minor) select id, version, to_jsonb(t), created_by, 1, 0 from hr.sign_templates t where id = '${template}' on conflict do nothing`);
+  const student = sql(`insert into public.enrollment_students(agency_id, full_name, email) values ('${agency}', 'Zz Question ${tag}', 'zz.question.${tag}@example.test') returning id`).split("\n")[0];
+  const app = wfApplication(agency, "submitted", `Zz Question ${tag}`, { student_id: student, student_email: `zz.question.${tag}@example.test`, data: `{"values":{"first_name":"Zz","last_name":"Question ${tag}"}}` });
+  sql(`insert into public.cms_courses(id, slug, code, name, status, tga_field_of_education_code, tga_anzsco_code, tga_qualification_level) values ('wf-q-${tag}', 'wf-q-${tag}', 'WQ${tag}', 'WQ${tag} Certificate', 'Published', '0803', '511111', 'Certificate III')`);
+  sql(`insert into public.course_fee_setups(course_id, intake_id, tuition_fee, enrolment_fee, material_fee) values ('wf-q-${tag}', null, 10000, 1000, 500)`);
+  sql(`begin; select set_config('portal.draft_command', '${app}', true); insert into public.enrollment_application_courses(application_id, course_id, course_code, course_title) values ('${app}', 'wf-q-${tag}', 'WQ${tag}', 'WQ${tag} Certificate'); commit`);
+  const letterOf = "category = 'bank_address_letter' and is_default and deleted_at is null";
+  const bank = sql(`select id from hr.sign_templates where ${letterOf}`), bankHtml = sql(`select encode(convert_to(body_html, 'utf8'), 'hex') from hr.sign_templates where id = '${bank}'`);
+  try {
+    await signInThroughTheForm(page, admin.email);
+    await expect(page).toHaveURL(/\/admin/);
+    await page.route("**/functions/v1/document-signing**", async (route) => {
+      const raw = route.request().postData() ?? "";
+      if (!raw.startsWith("{") || JSON.parse(raw).action !== "document_read") return route.continue();
+      const body = JSON.parse(raw) as { current: { name: string; label: string; type: string }[] };
+      return route.fulfill({ status: 200, headers: { "content-type": "application/json", "access-control-allow-origin": "*" }, body: JSON.stringify({ filled: false, fields: [
+        ...body.current.map((c) => ({ label: c.label, type: c.type, matches: c.name, sure: true })), { label: "Parking bay", type: "number" }, { label: "Signed for SLIT", type: "signature" }] }) });
+    });
+    // the new letter is read: one unknown value, a question to staff
+    await page.goto(`/admin/staff/templates?module=students&fields=${template}`);
+    await page.getByTestId("form-blank").check();
+    const doc = await (await import("pdf-lib")).PDFDocument.create(); const sheet = doc.addPage(); Array.from({ length: 12 }, (_, i) => sheet.drawText(`ZZ made-up offer letter, line ${i + 1}: ____________`, { x: 40, y: 700 - i * 20, size: 11 }));
+    await page.getByTestId("form-file").setInputFiles({ name: "zz-offer.pdf", mimeType: "application/pdf", buffer: Buffer.from(await doc.save()) });
+    await expect(page.getByTestId("form-change")).toHaveCount(1, { timeout: 30_000 });
+    await expect(page.getByTestId("form-change")).toContainText("Parking bay");
+    await page.getByTestId("change-accept").click();
+    await expect(page.getByTestId("field-by")).toHaveValue("staff");
+    await expect(page.getByTestId("field-show")).toHaveCount(0);
+    await page.waitForTimeout(500); if (process.env.E2E_SHOTS_DIR) await page.screenshot({ path: `${process.env.E2E_SHOTS_DIR}/dynamic-letter-changes.png` });
+    await page.getByTestId("form-next").click();
+    await expect(page.getByTestId("form-step-preview").locator("canvas").first()).toBeVisible({ timeout: 30_000 });
+    await page.waitForTimeout(500); if (process.env.E2E_SHOTS_DIR) await page.screenshot({ path: `${process.env.E2E_SHOTS_DIR}/dynamic-letter-preview.png` });
+    await page.getByTestId("form-next").click();
+    await page.getByTestId("form-publish").click();
+    await expect.poll(() => sql(`select version_major || '|' || (body_html like '%Parking bay:</strong> {{x_parking_bay}}</p><p>Yours sincerely%')::text from hr.sign_templates where id = '${template}'`)).toBe("2|true");
+    // before Send
+    await page.goto(`/admin/applications/${app}?stage=review`);
+    await page.getByTestId("take-action").first().click();
+    await page.getByTestId("take-action-menu").getByRole("menuitem", { name: "Issue offer letter" }).click();
+    const drawer = page.getByTestId("offer-letter-drawer"), bay = drawer.locator("#offer-typed-x_parking_bay");
+    await drawer.getByLabel(/Note to issue anyway/).fill("Checked with the student");
+    await expect(drawer.getByTestId("send-offer-letter")).toBeDisabled();
+    await bay.fill("near the gate"); await expect(drawer.getByTestId("send-offer-letter")).toBeDisabled();
+    await bay.fill("14"); await expect(drawer.getByTestId("send-offer-letter")).toBeEnabled({ timeout: 30_000 });
+    await page.waitForTimeout(500); if (process.env.E2E_SHOTS_DIR) await page.screenshot({ path: `${process.env.E2E_SHOTS_DIR}/dynamic-letter-question.png` });
+    await drawer.getByTestId("send-offer-letter").click();
+    await expect.poll(() => sql(`select status from public.enrollment_applications where id = '${app}'`)).toBe("offer_issued");
+    expect(sql(`select variable_values->>'x_parking_bay' from public.enrollment_offer_letters where application_id = '${app}'`)).toBe("14");
+    // the PDF that is sent with the answer, never the one made before it
+    const sent = await (await import("pdfjs-dist/legacy/build/pdf.mjs")).getDocument({ data: new Uint8Array(Buffer.from(sql(`select replace(encode(content, 'base64'), chr(10), '') from public.enrollment_offer_letters where application_id = '${app}'`), "base64")) }).promise;
+    expect((await (await sent.getPage(1)).getTextContent()).items.map((i) => (i as { str?: string }).str ?? "").join("")).toMatch(/Parking bay:\s*14/);
+    // a student letter: the question holds the approval, on a phone too
+    sql(`update hr.sign_templates set body_html = body_html || '<p>Addressed to: {{x_addressed_to}}</p>' where id = '${bank}'`);
+    const request = sql(`insert into public.student_letter_requests(student_id, type, status) values ('${student}', 'bank_address', 'requested') returning id`).split("\n")[0];
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`/admin/letter-requests?open=${request}`);
+    const letter = page.getByTestId("letter-staff-drawer");
+    await letter.getByRole("button", { name: "Approve", exact: true }).click();
+    await expect(letter.getByRole("button", { name: "Approve and make the letter" })).toBeDisabled();
+    await letter.locator("#letter-x_addressed_to").fill("Zz Bank");
+    await page.waitForTimeout(500); if (process.env.E2E_SHOTS_DIR) await page.screenshot({ path: `${process.env.E2E_SHOTS_DIR}/dynamic-student-letter-phone.png` });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await letter.getByRole("button", { name: "Approve and make the letter" }).click();
+    await expect.poll(() => sql(`select status || '|' || (answers->>'x_addressed_to') from public.student_letter_requests where id = '${request}'`)).toMatch(/^(approved|ready)\|Zz Bank$/);
+  } finally {
+    sql(`update hr.sign_templates set body_html = convert_from(decode('${bankHtml}', 'hex'), 'utf8') where id = '${bank}'`);
+    sql(`update hr.sign_templates set is_default = false, status = 'archived' where id = '${template}'`);
+    if (was) sql(`update hr.sign_templates set is_default = true where id = '${was}'`);
+  }
+});
+
 /* ------------------------------------------------------------------ offer letter (LOO) templates and the issue drawer */
 const PNG_B64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 const ASSET_SRC = /\/storage\/v1\/object\/public\/template-assets\/default\/[0-9a-f-]{36}\.png$/;

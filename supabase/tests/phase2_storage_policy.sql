@@ -6,7 +6,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- Policy-only test: native Storage's API sets this transaction-local context.
 -- RLS remains enabled; real byte/API deletion is covered by native-auth-storage.
 set local storage.allow_delete_query = 'true';
-select plan(544);
+select plan(551);
 -- UPLOAD-PATHS fixture: an Admin and a unit, for the unit-content bucket (files go only through unit-content-upload).
 insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values
  ('35000000-0000-0000-0000-000000000009', 'storage.admin@example.test', now(), '{}', 'authenticated', 'authenticated');
@@ -960,6 +960,24 @@ select ok(length(public.student_letter_get(pg_temp.v('lt1'))->>'content') > 100,
 reset role; set local role authenticated;
 set local request.jwt.claim.sub = '35000000-0000-0000-0000-000000000009';
 select ok(pg_temp.v('ids1')::uuid = any (public.student_letters_waiting()), 'STUDENT-LETTERS: a waiting request is in staff Needs attention');
+-- DYNAMIC-DOCUMENTS release 4: a letter that asks staff a question waits for the answer
+reset role;
+create temp table att_was as select id, body_html from hr.sign_templates where category = 'attendance_letter' and is_default and deleted_at is null and status = 'active';
+grant select on att_was to authenticated;
+update hr.sign_templates set body_html = body_html || '<p>Room: {{x_room}}</p>' where id = (select id from att_was);
+select ok(skyline_private.student_letter_needs_approval('attendance') and not skyline_private.student_letter_needs_approval('enrolment'), 'DYNAMIC-DOCUMENTS letters: the other letters wait for nobody');
+set local role authenticated;
+select is(public.student_letter_staff_open(pg_temp.v('lt2'))->'form'->'added'->0->>'label', 'Room', 'DYNAMIC-DOCUMENTS letters: staff see the question');
+select throws_ok($$ select public.student_letter_decide(pg_temp.v('lt2'), true, null, null) $$, '23514', 'Answer the letter''s questions first.', 'DYNAMIC-DOCUMENTS letters: approval waits for the answer');
+select is(public.student_letter_answers_save(pg_temp.v('lt2'), '{"x_room":"B12"}')->>'missing', '[]', 'DYNAMIC-DOCUMENTS letters: staff answer it');
+select is(public.student_letter_staff_open(pg_temp.v('lt2'))->'answers'->>'x_room', 'B12', 'DYNAMIC-DOCUMENTS letters: the answer is kept on the request');
+set local request.jwt.claim.sub = '35000000-0000-0000-0000-0000000000d1';
+select throws_ok($$ select public.student_letter_answers_save(pg_temp.v('lt2'), '{"x_room":"C1"}') $$, '42501', null, 'DYNAMIC-DOCUMENTS letters: a student cannot answer');
+select ok(not (public.student_letters_mine()::text like '%Room%' or public.student_letters_mine()::text like '%B12%'), 'DYNAMIC-DOCUMENTS letters: ...and does not see the question or the answer');
+reset role;
+update hr.sign_templates set body_html = (select body_html from att_was) where id = (select id from att_was);
+set local role authenticated;
+set local request.jwt.claim.sub = '35000000-0000-0000-0000-000000000009';
 select throws_ok($$ select public.student_letter_decide(pg_temp.v('lt2'), false, '', null) $$, '23514', null, 'STUDENT-LETTERS: a refusal needs a reason');
 select is(public.student_letter_decide(pg_temp.v('lt2'), false, 'No classes recorded yet', null)->>'status', 'refused', 'STUDENT-LETTERS: staff refuse with a reason');
 reset role;

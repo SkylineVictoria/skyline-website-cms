@@ -3,6 +3,8 @@ import Drawer from "@/components/ui/Drawer";
 import LoadingState from "@/components/ui/LoadingState";
 import CertificateCardDrawer from "@/pages/agency/certificates/CertificateCardDrawer";
 import PdfPages from "@/components/signing/PdfPages";
+import { AddedFieldInput } from "@/components/shared/wizard/AddedFieldInput";
+import { answerProblem, readForm, type AddedField } from "../../../supabase/functions/_shared/document-form";
 import { useDataChanged } from "@/lib/liveData";
 import { documentPdfBlob, fileNameOf, saveFile, storeOfficialCopy } from "@/lib/certificateIssue";
 import { listCertificateTemplates, type CertificateTemplate } from "@/lib/certificateTemplates";
@@ -79,6 +81,8 @@ function LetterDrawer({ doc, onClose, onDone }: { doc: StaffDocument; onClose: (
   const [fill, setFill] = useState<Record<string, string>>({});
   const [typed, setTyped] = useState<Record<string, string>>({});
   const [missing, setMissing] = useState<{ key: string; label: string }[]>([]);
+  // DYNAMIC-DOCUMENTS: the letter's own questions keep their type (date, choice…)
+  const [questions, setQuestions] = useState<AddedField[]>([]);
   const [previous, setPrevious] = useState(0);
   const [url, setUrl] = useState("");
   const [reason, setReason] = useState("");
@@ -87,9 +91,9 @@ function LetterDrawer({ doc, onClose, onDone }: { doc: StaffDocument; onClose: (
   const urlRef = useRef("");
   useEffect(() => {
     let live = true; setError("");
-    letterPreview(doc.id, fill).then(({ bytes, missing: m, previous: p }) => {
+    letterPreview(doc.id, fill).then(({ bytes, missing: m, previous: p, form }) => {
       if (!live) return;
-      setMissing(m); setPrevious(p);
+      setMissing(m); setPrevious(p); setQuestions(readForm(form)?.added ?? []);
       if (bytes) { const next = URL.createObjectURL(new Blob([bytes as unknown as ArrayBuffer], { type: "application/pdf" })); if (urlRef.current) URL.revokeObjectURL(urlRef.current); urlRef.current = next; setUrl(next); }
     }, (e) => { if (live) setError(e instanceof Error ? e.message : "The preview could not be made."); });
     return () => { live = false; };
@@ -108,9 +112,9 @@ function LetterDrawer({ doc, onClose, onDone }: { doc: StaffDocument; onClose: (
       {error ? <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-red-800">{error}</p> : null}
       {missing.length ? <div className="space-y-2 rounded-md border border-amber-300 bg-amber-50 p-3" data-testid="letter-missing">
         <p className="font-semibold text-amber-900">Missing: {missing.map((m) => m.label).join(", ")}. Type them for this letter only.</p>
-        {missing.map((m) => <label key={m.key} className="block text-xs font-semibold text-amber-900">{m.label}
+        {missing.map((m) => { const q = questions.find((x) => x.key === m.key); return q ? <AddedFieldInput key={m.key} field={q} idPrefix="completion-" value={typed[m.key] ?? ""} error={typed[m.key] ? answerProblem(q, typed[m.key], true) : ""} onChange={(v) => setTyped((t) => ({ ...t, [m.key]: v }))} /> : <label key={m.key} className="block text-xs font-semibold text-amber-900">{m.label}
           {/* // rule-policy: technical cert-one-screen 2026-12-23 owner (CERT-ONE-SCREEN): certificate screens, steps and display; no configurable value. */}
-          <input value={typed[m.key] ?? ""} maxLength={120} onChange={(e) => setTyped((t) => ({ ...t, [m.key]: e.target.value }))} className="mt-1 w-full rounded-md border border-amber-300 bg-white px-2 py-1.5 text-sm" /></label>)}
+          <input value={typed[m.key] ?? ""} maxLength={120} onChange={(e) => setTyped((t) => ({ ...t, [m.key]: e.target.value }))} className="mt-1 w-full rounded-md border border-amber-300 bg-white px-2 py-1.5 text-sm" /></label>; })}
         <button type="button" className={btn} onClick={() => setFill((f) => ({ ...f, ...Object.fromEntries(Object.entries(typed).filter(([, v]) => v.trim())) }))}>Use these</button>
       </div> : null}
       {previous ? <label className="block text-xs font-semibold text-foreground-600">Why another letter? ({previous} made before; they are kept)

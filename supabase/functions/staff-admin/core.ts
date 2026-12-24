@@ -10,6 +10,7 @@
 import type { HrMailConfig } from "../_shared/hr-mail.ts";
 import { MAX_RESUME_BYTES, RESUME_TYPES, detectResume, safeFilename } from "../_shared/resume-file.ts";
 import { builtInLoginEmail } from "../_shared/hr-mail.ts";
+import { letterAnswers } from "../_shared/letter-questions.ts";
 import { longDate, placeholderLabels, renderMessage, sanitizeTemplateHtml, templatePlaceholders, templateText, templateValues, type RenderedMessage, type TemplatePerson, type TemplateSource, type TemplateType } from "../_shared/hr-template.ts";
 import { letterFileName } from "../_shared/offer-rules.ts";
 import { emailConflictBody } from "../_shared/identity-email.ts";
@@ -228,17 +229,20 @@ export async function handleAdmin(body: Record<string, unknown>, deps: AdminDeps
    * a placeholder left in it, or a character the PDF font cannot print, is refused before anything is made). The template is never
    * changed. The same function serves the preview and the send, so the preview is the letter that goes out.
    */
-  const prepareLetter = async (templateId: string | null, editedHtml: unknown):
+  const prepareLetter = async (templateId: string | null, editedHtml: unknown, answers: unknown = null):
     Promise<{ ok: true; title: string; html: string; templateHtml: string; edited: boolean; values: Record<string, string>; template: TemplateSource & { id: string; name: string } } | { ok: false; result: AdminResult }> => {
     if (!templateId) return { ok: false, result: { status: 400, body: { error: "Choose an offer letter template." } } };
     // Admin, state and everything the letter needs, with the caller's JWT: nothing is rendered or stored otherwise.
     const context = await deps.adminRpc("hr_admin_offer_letter_context", { p_id: profileId });
     if (context.error) return { ok: false, result: fromDb(context.error) };
-    const ctx = context.data as { problem: string | null; values: TemplatePerson; templates: Array<TemplateSource & { id: string; type: string; name: string }> };
+    const ctx = context.data as { problem: string | null; values: TemplatePerson; templates: Array<TemplateSource & { id: string; type: string; name: string; form?: unknown }> };
     if (ctx.problem) return { ok: false, result: { status: 400, body: { error: ctx.problem } } };
     const template = ctx.templates.find((t) => t.id === templateId && t.type === "offer_letter");
     if (!template) return { ok: false, result: { status: 400, body: { error: "That offer letter template was not found. Choose another one." } } };
-    const values = templateValues(ctx.values ?? {});
+    // DYNAMIC-DOCUMENTS: the letter's own questions, answered by staff for this letter; nothing is made while one is open.
+    const asked = letterAnswers(template.form, answers && typeof answers === "object" ? answers as Record<string, unknown> : {});
+    if (asked.missing.length) return { ok: false, result: { status: 400, body: { error: `Answer the letter's questions first: ${asked.missing.join(", ")}.`, missing: Object.keys(asked.problems) } } };
+    const values = { ...templateValues(ctx.values ?? {}), ...asked.values };
     const letter = renderMessage(template, values);
     const gaps = [...letter.missing, ...letter.unknown];
     if (gaps.length) {
@@ -272,7 +276,7 @@ export async function handleAdmin(body: Record<string, unknown>, deps: AdminDeps
     case "offer_preview": {
       // The letter exactly as the PDF will look (letterhead, fonts, "Offer letter" header), filled in, with the admin's edits if any.
       if (!deps.letterPdf) return { status: 503, body: { error: "Offer letters cannot be made here." } };
-      const prepared = await prepareLetter(typeof body.templateId === "string" && UUID.test(body.templateId) ? body.templateId : null, body.html);
+      const prepared = await prepareLetter(typeof body.templateId === "string" && UUID.test(body.templateId) ? body.templateId : null, body.html, body.answers);
       if (!prepared.ok) return prepared.result;
       let pdf: { bytes: Uint8Array; pages: number };
       try { pdf = await deps.letterPdf({ title: prepared.title, html: prepared.html, footer: prepared.values.company_name, signatory: prepared.values.signatory_name }); }
@@ -328,7 +332,7 @@ export async function handleAdmin(body: Record<string, unknown>, deps: AdminDeps
       return sendLinkFlow("documents", "hr_admin_onboarding_documents_invite", { p_id: profileId });
     case "offer_generate": {
       if (!deps.letterPdf) return { status: 503, body: { error: "Offer letters cannot be made here." } };
-      const prepared = await prepareLetter(typeof body.templateId === "string" && UUID.test(body.templateId) ? body.templateId : null, body.html);
+      const prepared = await prepareLetter(typeof body.templateId === "string" && UUID.test(body.templateId) ? body.templateId : null, body.html, body.answers);
       if (!prepared.ok) return prepared.result;
       const { template, values } = prepared;
       const letter = { subject: prepared.title, html: prepared.html };

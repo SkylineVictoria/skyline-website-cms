@@ -4,8 +4,8 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
-## 2026-12-24 BOX-MAP: one way for every document: read the boxes on upload, link each from a list (local only)
-- Owner: "upload doc once grab all variables and content"; "don't treat [agent forms] specially ... allow form to be read on the fly ... which fields we will put and what we need, use to select"; "We have created same thing in assessment". Built local only (another session is pushing main).
+## 2026-12-24 BOX-MAP: one way for every document: read the boxes on upload, link each from a list
+- Owner: "upload doc once grab all variables and content"; "don't treat [agent forms] specially ... allow form to be read on the fly ... which fields we will put and what we need, use to select"; "We have created same thing in assessment". Built locally while another session pushed main; released once it finished (owner: "go").
 - A new PDF is read the moment it is chosen (src/lib/documentBoxMap.ts): a fillable PDF's own fields (their names are the links for the agent forms), then the assessment workbook reader (pdfTemplate/candidates: drawn boxes, cells, tick squares, lines), then blank space after "Label:". Each box is placed and linked where its words match; with no known form, the agent form whose details match best is used. Place fields has "Find the boxes" for an existing document (new boxes only, nothing moved).
 - Each box's settings has "Linked to": a list of the details (agent documents: the onboarding details, from the record or answered by the signer); picking one sets the box's owner and label. The editor shows how many boxes are linked and which details the document's flow still needs.
 - Fixed: Place fields dropped every box's link on save (the server then refused the in-use agent forms). Links are now kept through every edit and version. No database or function change: the server already stores and reads links.
@@ -18,11 +18,63 @@ repeats of the same entry were kept once. New entries go at the top, under today
 - Checks: type-check, lint, build, offline tests, rules check; lab: a sample 1-page PDF with 5 boxes read into headings, form lines, a paragraph and a list with 2 variables and 2 signer boxes; the editor opened with signer Referee; phone view of the table.
 - rules-register: none display only (a draft opened in the editor; layout)
 
+## 2026-12-24 DYNAMIC-DOCUMENTS (4B): the screens of release 4
+- Fields on every written letter, "Ask staff before sending" in the editor, the questions in Issue offer letter, Letter requests, Send offer letter (staff) and Compose. Send waits for the letter redrawn with the last answer.
+- Checks: type-check, lint, build, 19 offline test groups, both rule checks, deno check; lab suites only the known failures; browser: letter questions (offer letter, student letter at 390 px), staff offer, the three Fields tests; the 16 letters in use print byte for byte as before; hosted probe, records identical. Function first: document-signing and staff-admin.
+- rules-register: DYNAMIC-DOCUMENTS
+
+## 2026-12-24 DYNAMIC-DOCUMENTS release 4: offer letters, student letters, staff offers, contracts and other letters on the same engine (migration 20261226110000)
+- A value Skyline does not have becomes a question to staff: set up in Documents, Fields (or "Ask staff before sending" beside an unknown value in the editor), printed on its own line, answered before the letter is made. The database, document-signing and staff-admin refuse a letter with an open question. What Skyline fills (course, dates, fees) is untouched and changed only in the wording (Edit).
+- Student letters whose document asks a question wait for staff; the answers are kept on the request and never shown to the student as a question. Scholarship letters, the agreement extension letter and emails take no questions (made without staff).
+- AVETMISS: no NAT field, outcome, date or funding code is read or written. Rules added: two under System; edited: which student letters wait for staff. rules-register: DYNAMIC-DOCUMENTS
+
+## 2026-12-24 FRIEND-IN-BOARD: Bring a friend is part of the Student board (screens only; switch still OFF)
+- Owner: "push it and move it". Students: a tab in the Student board and a card "Bring a friend, save on your next bill" on its first screen; /agency/friends opens the tab. Staff: Friends, Friend credits and Friend settings under Student board in the menu; /admin/friends addresses are unchanged, so notices and approval links still work.
+- While the board is off, or for a student who cannot use it (under 18), Bring a friend keeps its own menu entry. Its own switch, approvals and rules are unchanged. No database or function change.
+- Also: "See our courses" on the friend, enquiry and ad link pages opened a page that does not exist; it opens /our-courses (6ab0a8db).
+- Rule added: Bring a friend is part of the Student board, with its own on and off switch.
+- rules-register: BRING-A-FRIEND
+
+## 2026-12-24 DYNAMIC-DOCUMENTS (3B): the screens of release 3
+- Fields on the three agent documents, added questions in Prepare application, the agency form, the referee page and the review; Move to the current version on the agency page. A referee no longer reads the introduction written for the agency.
+- Checks: type-check, lint, build, 19 offline test groups, both rule checks, deno check; lab suites only the known failures; browser: three documents changed by hand, send, move, sign at 390 px, referee; hosted probe, agent and signing records identical. Function first: document-signing 85.
+- rules-register: DYNAMIC-DOCUMENTS
+
+## 2026-12-24 DYNAMIC-DOCUMENTS release 3: agent agreement and agent onboarding on the same engine (migration 20261226100000)
+- The Agent Application Form, the Agent Agreement and the Referee Check Form use Documents, Fields: add, remove, rename; questions for the agency, the referee or SLIT. New answers print on added pages in the style of the document; the printed words of a removed or renamed question are covered. A document without field changes is built exactly as before (the same stored blank).
+- An onboarding remembers the versions it was sent with; an Admin moves an unsigned one (new link, answers kept, only the missing ones asked). The server checks the added answers when it is signed. Text answers up to 150 characters, long text up to 1,000: they always fit their box.
+- Fixed on the way: a question added by hand now has its own name for good, so two documents or two Admins never share one.
+- Rules added: three under Agents (fixedRules.ts). Commission, agreement terms and signatures are never linked to an added question. rules-register: DYNAMIC-DOCUMENTS
+
+## 2026-12-24 BRING-A-FRIEND: a student invites a friend and gets money off the next invoice (switch OFF)
+- Owner's one-time approval in the task "BUILD BRING A FRIEND IN SKYLINE". Migration bring_a_friend: friend_settings, friend_confirmations, friend_links, friend_invites, friend_credit_uses, friend_history (no policies, no direct access; every rule in functions). Screens: /agency/friends (student), /friend/<code> (public), /admin/friends (Friends, Credits, Settings) and a card in Website Settings (the only way in while off).
+- Reused: social-enquiry (human check; `kind: "friend"` calls friend_join, works while Social is off), social_leads / social_consents, referralCode of the enrolment form (filled from the link this browser remembers), finance_credit_notes (source friend_credit, reason "Bring a friend credit") and finance_approvals (CEO), approvals_waiting, system_tick_tasks row bring-a-friend (daily 20:20 UTC: stages, open credits, 12-month deletion).
+- Choices: the amount and yearly limit start empty and must be saved before it can be turned on; only citizens and permanent residents are local; one CEO approval covers the whole credit, then the credit notes are made by themselves; the first-fee bill (it opens the CoE) is skipped; the confirmation file is kept in the database, so no storage rule changed; a friend SLIT already knew looks like any new friend to the student; the inviter's agent keeps the commission on the credited part.
+- AVETMISS: no NAT field, outcome, funding or fee code changes. rules-register: BRING-A-FRIEND (13 rules added in fixedRules.ts). Tests: supabase/tests/bring_a_friend.sql (165), test:social (friend page), browser at phone and computer size.
+- Released 2026-12-24 (switch OFF): migration 20261226090000 + history row after its undone trial on hosted, commit A bb87371f, social-enquiry 2, then commit B (screens). Two hosted sign-up functions and system_tick were stored with Windows line ends; the migration reads them without. Suites on a fresh lab: bring_a_friend 165/165, the others the same as main (staff_attendance, qualification and qualification_brief depend on the time of day). A fresh lab built between midnight and 11:00 Melbourne (13:00-24:00 UTC) stops in migrations 20261224950000 and 20261225020000 (rules published with the UTC date): known, on main too, not fixed.
+- rules-register: BRING-A-FRIEND (the screens of commit B follow the 13 rules added to fixedRules.ts in commit A)
+
 ## 2026-12-24 DOCUMENT-COMPARE: the document before and after, side by side
 - Owner: "Show me doc which uploaded and version u created with review and one more button to show what doc u created". Each document's menu has "Compare with the standard form" (the document now beside the standard form made from it, not saved) and "Compare with the earlier version" (the version before beside the one in use). In the Rebuild all list, every row has "Compare" before rebuilding and "Show what was made" after.
 - Fix: Preview of a student letter (enrolment, attendance, completion and the others) failed with "Use variables like {{full_name}}…" because its logo and signature variables are drawn only by the letter maker. Student letters now preview with the letter maker on sample values (the same view as "Preview with sample application" in the editor).
 - Checks: type-check, lint, offline tests, rules check; lab browser: both compare views for a student letter, an agent letter and the HR offer letter, the Rebuild list buttons.
 - rules-register: none display only (side-by-side preview; no behaviour changes)
+
+## 2026-12-24 DYNAMIC-DOCUMENTS (2B): the screens of release 2
+- Documents › Fields, the added questions in the wizard, the student's page, the application page (For SLIT to fill in, Move to the version in use), review, Request a change, Restore with the differences first. Function first: document-signing 84, notification-delivery 45.
+- Checks: type-check, lint, build, 19 offline test groups, both rule checks, deno check; lab suites (application_student_signs 363/366 and the others: only the known failures, compared with the version before); browser: scan, Word, same file, 16 to 17, 17 to 16, renamed, protected, two editors, AI off, restore; agent, student (390 px) and SLIT; hosted probe with file reads; hosted records, payments, commission, signing and NAT files identical before and after the apply.
+- rules-register: DYNAMIC-DOCUMENTS
+
+## 2026-12-24 DYNAMIC-DOCUMENTS release 2: the fields of a document change without a developer; first the enrolment form (migration 20261225150000)
+- Owner. Documents › Fields (Admins): upload a blank PDF, scan or Word file; the AI reads its questions; each change (new, removed, renamed, type, required, wording, not sure) is decided on one screen; preview of the form and the PDF with made-up answers; Publish. Same file or same questions: "No changes found", no new version. AI off: the same screen by hand.
+- Protected questions (hr.document_field_reason, the same list in _shared/document-form.ts) cannot be removed or made optional; the message names what needs them. This replaces "keep every variable" (sign_templates_keep_needs, signing_admin): only the details something needs stay.
+- The form (agent, student, SLIT, phone), its submit check in the database, the review, application page, Request a change and the PDF read the fields of the application's own version (enrollment_applications pinned at its start; older ones keep the version they had). An Admin moves an unsigned one (application_form_move); signed ones never change.
+- A new answer only stores and prints, or fills a blank student contact detail when an Admin links it. Answers live in the application (same access rules); SLIT's own answers in application_staff_answers_save, required ones before approval / offer.
+- Restore makes a new version of form, flow and PDF together, shows the differences first and names a missing protected field. Two editors: the second is told and puts the changes on top. Each version keeps who, when, the file and the confirmed changes (form_note).
+- PDF: a new question prints in the house style in its section, long answers (4,000 characters) whole; five made-up applications (course, package, CoE, VoE, domestic) print identical to before.
+- AVETMISS: no NAT field, code or rule changes (AVM-APP-01 unchanged; the reporting questions are protected).
+- Rules added / changed: seven DYNAMIC-DOCUMENTS rules; the two "keeps every variable" rules reworded.
+- rules-register: DYNAMIC-DOCUMENTS
 
 ## 2026-12-24 ONE-DOCUMENT-FORM (2): HR lists its documents in one table like the other modules; the last two old editors replaced
 - Owner: "Check all functionality still diff screens r coming". Found and fixed: HR showed seven boxes (one per kind) where Students, Agents and Other documents show one table: HR is now one table with a "New document" menu (offer letter, the five emails, document employees sign, from a PDF). The PDF preview drawer is titled "Preview: <name>" like the HR preview. HR Send offer and Signing "compose request" (edit a copy) used the old simple editor: both use the shared document editor now (no screen uses the old one).

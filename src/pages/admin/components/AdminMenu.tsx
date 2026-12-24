@@ -10,6 +10,8 @@ import { useAuth } from "@/pages/admin/lib/authContext";
 import { useSocialState } from "@/pages/admin/social/api";
 import { SOCIAL_TABS } from "@/pages/admin/social/tabs";
 import { useBoardState } from "@/lib/board";
+import { useFriendState } from "@/lib/friends";
+import { FRIEND_TABS } from "@/pages/admin/friends/tabs";
 import { boardTabsFor } from "@/pages/admin/board/tabs";
 import { activePath, type MenuLink } from "@/lib/menuMatch";
 import { menuIcon, menuTree, type AdminMenuItem, type MenuNode } from "@/pages/admin/lib/adminMenu";
@@ -68,7 +70,7 @@ const OFFICE_LAYOUT: MenuGroup[] = [
     // rule-policy: technical digital-id 2026-12-23 owner (DIGITAL-ID): sidebar link to the ID cards page; no configurable value.
     { id: "id-cards", label: "ID cards", icon: "ri-id-card-line", route: "/admin/id-cards" },
     // rule-policy: technical student-letters 2026-12-23 owner (STUDENT-LETTERS): sidebar link to letter requests; no configurable value.
-    { id: "letter-requests", label: "Letter requests", icon: "ri-mail-open-line", route: "/admin/letter-requests" }, "@board"] },
+    { id: "letter-requests", label: "Letter requests", icon: "ri-mail-open-line", route: "/admin/letter-requests" }, "@board", "@friends"] },
   // COMPLIANCE-MODULE (owner 2026-12-23): Compliance is its own menu item (Overview, policies, calendar, pack, registers, auditor access).
   // rule-policy: technical compliance-module 2026-12-23 owner (COMPLIANCE-MODULE): sidebar link to the Compliance module; no configurable value.
   // COMPLIANCE-MENU (owner 2026-12-23: "compliance and sub menus fix proper ui"): every Compliance section is its own sub-menu link (the
@@ -112,7 +114,7 @@ const LATER = new Set(["/admin/settings/application-statuses"]);
 const HIDDEN = new Set(["/admin/signing/templates", "/admin/signing/sent", "/admin/signing/signed", "/admin/signing/partial", "/admin/signing/declined", "/admin/signing/expired",
   "/admin/signing/void", "/admin/courses/intakes", "/admin/intakes", "/admin/qualifications", "/admin/lms/enrolments"]);
 
-function groupedModules(configured: Entry[], counts: Counts | null = null, socialOn = false, socialAdmin = false, socialRole: string | null = null, board: { show: boolean; badge?: number; admin?: boolean; on?: boolean } = { show: false }): Entry[] {
+function groupedModules(configured: Entry[], counts: Counts | null = null, socialOn = false, socialAdmin = false, socialRole: string | null = null, board: { show: boolean; badge?: number; admin?: boolean; on?: boolean } = { show: false }, friend: { show: boolean; badge?: number } = { show: false }): Entry[] {
   const byRoute = leaves(configured);
   const used = new Set<string>();
   const take = (route: string, label?: string): Entry | null => {
@@ -182,10 +184,15 @@ function groupedModules(configured: Entry[], counts: Counts | null = null, socia
       }
       // rule-policy: technical student-board 2026-12-23 owner (STUDENT-BOARD): the link shows for an Admin always (to reach its settings) and for other staff while it is on; no configurable value.
       // BOARD-MENU (owner 2026-12-24: "have sub menu"): one sub-link per section the person may open; while off, an Admin gets Settings to turn it on.
-      if (slot === "@board") return board.show ? [{ id: "student-board", label: board.on ? "Student board" : "Student board (off)", icon: "ri-layout-grid-line", badge: board.badge || undefined,
-        children: boardTabsFor(Boolean(board.admin), Boolean(board.on)).map((t) => ({ id: `board-${t.id}`, label: t.id === "settings" && !board.on ? "Settings: turn on" : t.label, icon: t.icon,
+      // BRING-A-FRIEND: part of the Student board's sub-menu while the board is on; its own entry while the board is off.
+      // rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): where its links sit in the menu; no configurable value.
+      const inBoard = board.show && Boolean(board.on);
+      const friendLinks: Entry[] = friend.show ? FRIEND_TABS.map((t) => ({ id: `friends-${t.id}`, label: inBoard ? t.boardLabel : t.label, icon: t.icon, route: `/admin/friends?tab=${t.id}`, badge: t.id === "credits" ? friend.badge || undefined : undefined })) : [];
+      if (slot === "@board") return board.show ? [{ id: "student-board", label: board.on ? "Student board" : "Student board (off)", icon: "ri-layout-grid-line", badge: (board.badge ?? 0) + (inBoard && friend.show ? friend.badge ?? 0 : 0) || undefined,
+        children: [...boardTabsFor(Boolean(board.admin), Boolean(board.on)).map((t) => ({ id: `board-${t.id}`, label: t.id === "settings" && !board.on ? "Settings: turn on" : t.label, icon: t.icon,
     // rule-policy: technical board-menu 2026-12-24 owner (BOARD-MENU): board sub-links in the menu; no configurable value.
-          route: `/admin/board?tab=${t.id}`, badge: t.id === "approve" ? board.badge || undefined : undefined })) }] : [];
+          route: `/admin/board?tab=${t.id}`, badge: t.id === "approve" ? board.badge || undefined : undefined })), ...(inBoard ? friendLinks : [])] }] : [];
+      if (slot === "@friends") return friendLinks.length && !inBoard ? [{ id: "bring-a-friend", label: "Bring a friend", icon: "ri-user-add-line", badge: friend.badge || undefined, children: friendLinks }] : [];
       if (slot === "@website") return (websiteNode?.children ?? []).flatMap((child) => { const e = child.route && !LATER.has(child.route) ? take(child.route) : null; return e ? [e] : []; });
       if (typeof slot === "string") {
         // The Communication Hub is shown wherever the configured menu shows Communications.
@@ -405,6 +412,7 @@ export default function AdminMenu({ close, collapsed = false }: { close: () => v
   }, [identity, user]);
   const socialState = useSocialState(Boolean(user && !user.mustChangePassword));
   const boardState = useBoardState(Boolean(user && !user.mustChangePassword));
+  const friendState = useFriendState(Boolean(user && !user.mustChangePassword));
   const trainerOnly = Boolean(me?.trainer && !me.admin && !me.rtoManager);
   // BATCH-PROBLEM-FLAGS (owner 2026-12-10): batches needing a fix (classes without / with an off-course trainer or room) on Cohorts.
   // rule-policy: technical batch-problem-flags 2026-12-10 owner (BATCH-PROBLEM-FLAGS): menu badge from the shared batch-problems store; no configurable value.
@@ -424,7 +432,8 @@ export default function AdminMenu({ close, collapsed = false }: { close: () => v
   ];
   const standardMenu = [...dashboardEntries, ...(nodes ? groupedModules(main.filter((entry) => entry.route !== "/admin"), counts ? { ...counts, batchesToFix: fix.batches } : null, Boolean(socialState?.on), Boolean(socialState?.canSwitch), socialState?.role ?? null,
     // rule-policy: technical board-menu 2026-12-24 owner (BOARD-MENU): board sub-links in the menu; no configurable value.
-    { show: Boolean(boardState?.role && (boardState.on || boardState.role === "admin")), badge: boardState?.unread?.toApprove, admin: boardState?.role === "admin", on: Boolean(boardState?.on) }) : [])];
+    { show: Boolean(boardState?.role && (boardState.on || boardState.role === "admin")), badge: boardState?.unread?.toApprove, admin: boardState?.role === "admin", on: Boolean(boardState?.on) },
+    { show: Boolean(friendState?.on && (friendState.role === "admin" || friendState.role === "rto")), badge: friendState?.waiting }) : [])];
   // ATTENDANCE-APPROVALS (owner 2026-12-24): the attendance requests waiting, the same rows as on the Overview card
   const { list: approvals } = useApprovals(false, Boolean(user && !user.mustChangePassword));
   const attendance = attendanceWaiting(approvals);

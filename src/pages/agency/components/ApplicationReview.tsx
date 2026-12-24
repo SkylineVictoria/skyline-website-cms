@@ -1,3 +1,4 @@
+import { answerText } from "../../../../supabase/functions/_shared/document-form";
 import type { AppField, AppSection } from "@/data/applicationForms";
 import { isConditionMet, sectionHeading } from "@/components/feature/applicationFieldHelpers";
 import { stepTitle } from "@/components/shared/application-form/stepTitle";
@@ -125,8 +126,8 @@ export default function ApplicationReview({
         rows.push({ key: `academic-${index}`, label: `Qualification ${index + 1}`, value: [qualificationTitle(item), qualificationDetail(item)].filter(Boolean).join(" · ") }));
     }
     for (const field of section.fields) {
-      if (NOT_SHOWN_TYPES.has(field.type) || NOT_SHOWN_FIELDS.has(field.name) || !isConditionMet(field.showIf, flat)) continue;
-      const value = field.name === "courses_of_interest" ? courses.join("; ") : val(field.name);
+      if ((NOT_SHOWN_TYPES.has(field.type) && !field.added) || NOT_SHOWN_FIELDS.has(field.name) || !isConditionMet(field.showIf, flat)) continue;
+      const value = field.name === "courses_of_interest" ? courses.join("; ") : field.added ? answerText(field.added, values[field.name]) : val(field.name);
       if (value) rows.push({ key: field.name, label: field.label, value, note: expiryNote(field.name, values) });
     }
     return rows;

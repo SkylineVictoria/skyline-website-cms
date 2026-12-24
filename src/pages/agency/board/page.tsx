@@ -3,6 +3,8 @@
 // rule-policy: technical student-board 2026-12-23 owner (STUDENT-BOARD): words, limits and display of the Student board; no configurable value.
 import { useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
+import BringAFriendPage from "@/pages/agency/friends/page";
+import { useFriendState } from "@/lib/friends";
 import Drawer from "@/components/ui/Drawer";
 import { CATEGORIES, useBoardData, useBoardState, type Ad, type BoardState } from "@/lib/board";
 import { Big, States } from "./parts";
@@ -14,7 +16,8 @@ import MyAds from "./MyAds";
 import { AlertsList, NewsList } from "./NewsAlerts";
 import { AskDrawer, TalkList, TopicDrawer } from "./Talk";
 
-type Tab = "board" | "messages" | "talk" | "mine" | "news" | "alerts" | "saved";
+// rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): names of the tabs; no configurable value.
+type Tab = "board" | "messages" | "talk" | "mine" | "news" | "alerts" | "saved" | "friends";
 
 const WHY: Record<string, string> = {
   off: "The Student board is not open yet.",
@@ -26,8 +29,10 @@ const WHY: Record<string, string> = {
 
 export default function StudentBoardPage() {
   const state = useBoardState();
+  // rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): the tab and card show only while it is on for this student; no configurable value.
+  const friendState = useFriendState(), friends = Boolean(friendState?.on && friendState.role === "student");
   const [params, setParams] = useSearchParams();
-  const tab = (params.get("tab") as Tab) || "board";
+  const asked = (params.get("tab") as Tab) || "board", tab: Tab = asked === "friends" && !friends ? "board" : asked;
   const open = params.get("open") ?? "";
   const go = (next: Partial<{ tab: Tab; open: string | null }>) => setParams((p) => {
     const n = new URLSearchParams(p);
@@ -36,16 +41,17 @@ export default function StudentBoardPage() {
     return n;
   });
 
-  if (!state) return <div className="mx-auto max-w-2xl p-4"><States loading error={null} empty emptyText="" onAgain={() => undefined}>{null}</States></div>;
+  if (!state || !friendState) return <div className="mx-auto max-w-2xl p-4"><States loading error={null} empty emptyText="" onAgain={() => undefined}>{null}</States></div>;
   if (!state.on || state.role !== "student") return <div className="mx-auto max-w-2xl p-4" data-testid="board-closed">
     <div className="rounded-2xl border border-background-200 bg-white p-6 text-center"><i className="ri-lock-line text-3xl text-foreground-400" aria-hidden />
       <p className="mt-2 font-heading text-lg font-bold text-[#23282D]">Student board</p><p className="mt-1 text-[15px] text-foreground-600">{WHY[state.reason ?? "none"] ?? WHY.none}</p></div></div>;
 
   const [kind, id] = open.split(":");
   return <div className="mx-auto max-w-3xl pb-28 lg:pb-8" data-testid="board-page">
-    <TopNav tab={tab} state={state} go={go} />
+    <TopNav tab={tab} state={state} friends={friends} go={go} />
     <div className="px-1 pt-3 sm:px-0">
-      {tab === "board" || tab === "saved" ? <Home saved={tab === "saved"} state={state} go={go} /> : null}
+      {tab === "board" || tab === "saved" ? <Home saved={tab === "saved"} state={state} friends={friends} go={go} /> : null}
+      {tab === "friends" ? <BringAFriendPage /> : null}
       {tab === "messages" ? <MessagesList onOpen={(cid) => go({ open: `chat:${cid}` })} /> : null}
       {tab === "talk" ? <TalkList onOpen={(tid) => go({ open: `topic:${tid}` })} onAsk={() => go({ open: "ask" })} /> : null}
       {tab === "mine" ? <MyAds onOpen={(aid) => go({ open: `ad:${aid}` })} onEdit={(aid) => go({ open: `post:${aid}` })} onPost={() => go({ open: "post" })} /> : null}
@@ -91,10 +97,10 @@ function BottomNav({ tab, state, go }: { tab: Tab; state: BoardState; go: Go }) 
 }
 
 /** The same menu on a computer, at the top. */
-function TopNav({ tab, state, go }: { tab: Tab; state: BoardState; go: Go }) {
+function TopNav({ tab, state, friends, go }: { tab: Tab; state: BoardState; friends: boolean; go: Go }) {
   return <div className="hidden items-center justify-between gap-3 border-b border-background-200 pb-2 lg:flex">
     <div className="flex gap-1">
-      {NAV.filter((n) => n.id !== "post").map((n) => <button key={n.id} type="button" onClick={() => go({ tab: n.id as Tab })}
+      {[...NAV.filter((n) => n.id !== "post"), ...(friends ? [{ id: "friends" as Tab, label: "Bring a friend", icon: "ri-user-add-line" }] : [])].map((n) => <button key={n.id} type="button" onClick={() => go({ tab: n.id as Tab })} data-testid={`board-top-${n.id}`}
         className={`relative inline-flex min-h-[44px] items-center gap-2 rounded-xl px-3 text-[15px] ${tab === n.id ? "bg-[#FDECDC] font-semibold text-[#9A4A06]" : "text-[#23282D] hover:bg-background-100"}`}>
         <i className={n.icon} aria-hidden />{n.label}{n.id === "messages" && state.unread?.messages ? <span className="rounded-full bg-red-600 px-1.5 text-xs font-bold text-white">{state.unread.messages}</span> : null}</button>)}
     </div>
@@ -106,7 +112,7 @@ interface HomeData { ads: Ad[]; news: { id: string; kind: string; heading: strin
 interface Filters { q: string; category: string; kind: string; min: string; max: string; suburb: string; sort: string }
 const NO_FILTERS: Filters = { q: "", category: "", kind: "", min: "", max: "", suburb: "", sort: "newest" };
 
-function Home({ saved, state, go }: { saved: boolean; state: BoardState; go: Go }) {
+function Home({ saved, state, friends, go }: { saved: boolean; state: BoardState; friends: boolean; go: Go }) {
   const [f, setF] = useState<Filters>(NO_FILTERS);
   const [q, setQ] = useState("");
   const [filtering, setFiltering] = useState(false);
@@ -123,6 +129,9 @@ function Home({ saved, state, go }: { saved: boolean; state: BoardState; go: Go 
     </div>
     {saved ? <h1 className="font-heading text-xl font-bold text-[#23282D]">Saved ads</h1>
       : <h1 className="font-heading text-2xl font-bold text-[#23282D]">What do you need today?</h1>}
+    {friends && !saved ? <button type="button" onClick={() => go({ tab: "friends" })} className="flex min-h-[64px] w-full items-center gap-3 rounded-2xl bg-[#23282D] px-4 py-3 text-left text-white" data-testid="board-friends">
+      <i className="ri-user-add-line text-2xl text-[#F58220]" aria-hidden /><span className="min-w-0 flex-1"><span className="block font-heading text-base font-bold">Bring a friend</span><span className="block text-sm">Save on your next bill</span></span>
+      <i className="ri-arrow-right-s-line text-2xl" aria-hidden /></button> : null}
     <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); setF((p) => ({ ...p, q })); }}>
       <label className="relative flex-1"><span className="sr-only">Search</span><i className="ri-search-line absolute left-3 top-1/2 -translate-y-1/2 text-foreground-400" aria-hidden />
         <input type="search" value={q} onChange={(e) => { setQ(e.target.value); if (!e.target.value) setF((p) => ({ ...p, q: "" })); }} placeholder="Search the board"

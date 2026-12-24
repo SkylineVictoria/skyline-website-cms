@@ -147,6 +147,9 @@ import LetterCheckPage from "@/pages/LetterCheckPage";
 import MyLettersPage from "@/pages/agency/letters/page";
 import CareerBuilderPage from "@/pages/agency/career/page";
 import StudentBoardPage from "@/pages/agency/board/page";
+import { FriendsAddress } from "@/pages/agency/friends/page";
+import FriendsPage from "@/pages/admin/friends/FriendsPage";
+import FriendPage from "@/pages/enquire/FriendPage";
 import LetterRequestsPage from "@/pages/admin/LetterRequestsPage";
 import StaffOnboardingPage from "@/pages/staff/StaffOnboardingPage";
 import StaffOfferPage from "@/pages/staff/StaffOfferPage";
@@ -214,6 +217,7 @@ const routes: RouteObject[] = [
   { path: "/sign", element: <SigningPage /> },
   // PAYMENT-CHARTS (2026-12-09): a Qualification's permanent pay link (no account): what is overdue now, paid by card.
   { path: "/go/:code", element: <GoPage /> }, // SOCIAL: a tracked link in a post
+  { path: "/friend/:code", element: <FriendPage /> }, // BRING-A-FRIEND: a student's invite page
   { path: "/enquire", element: <EnquirePage /> }, // SOCIAL: the public enquiry page, one address per campaign
   { path: "/enquire/:code", element: <EnquirePage /> },
   { path: "/check-tip/:token", element: <TipPage /> }, // SOCIAL: a trainer checks one car tip
@@ -317,6 +321,7 @@ const routes: RouteObject[] = [
           { path: "career", element: <CareerBuilderPage /> },
           // STUDENT-BOARD: the Student board (the page itself shows nothing while the board is off or the person has no access).
           { path: "board", element: <StudentBoardPage /> },
+          { path: "friends", element: <FriendsAddress /> }, // BRING-A-FRIEND: opens in the Student board; closed while the switch is off
           { path: "qualification", element: <MyQualificationPage /> },
           // MY-SCHEDULE-BOXES (owner 2026-12-10): the student's own schedule (week / month boxes, attendance, units).
           // rule-policy: technical my-schedule-boxes 2026-12-10 owner (MY-SCHEDULE-BOXES): own schedule page and menu names; no configurable value.
@@ -471,6 +476,7 @@ const routes: RouteObject[] = [
           { path: "social", element: <RequireStaff><SocialPage /></RequireStaff> },
           // rule-policy: security student-board 2026-12-23 owner (STUDENT-BOARD): every staff member may open the address; the database decides what they see; no configurable value.
           { path: "board", element: <RequireStaff><BoardAdminPage /></RequireStaff> },
+          { path: "friends", element: <RequireStaff><FriendsPage /></RequireStaff> }, // BRING-A-FRIEND: Admin and RTO Manager (the database decides)
           { path: "id-cards", element: <RequireAdmin><DigitalIdsPage /></RequireAdmin> }, // DIGITAL-ID
           // rule-policy: security staff-attendance 2026-12-24 owner (STAFF-ATTENDANCE): admins only here; managers use the Staff Portal; no configurable value.
           { path: "staff/attendance", element: <RequireAdmin><AttendancePage /></RequireAdmin> },

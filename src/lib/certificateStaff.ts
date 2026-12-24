@@ -55,20 +55,21 @@ export async function revokeDocument(id: string, reason: string): Promise<void> 
 type LetterSource = Parameters<typeof import("../../supabase/functions/_shared/student-letter").buildStudentLetterPdf>[0] & { missing: string[]; previous: number; fileName: string };
 
 /** The completion letter's preview, built in the browser with the same builder as the server copy; `missing` names values still empty. */
-export async function letterPreview(id: string, fill: Record<string, string>): Promise<{ bytes: Uint8Array | null; missing: { key: string; label: string }[]; previous: number }> {
+export async function letterPreview(id: string, fill: Record<string, string>): Promise<{ bytes: Uint8Array | null; missing: { key: string; label: string }[]; previous: number; form?: unknown }> {
   const { data, error } = await supabase.rpc("completion_letter_data", { p_completion: id, p_fill: fill });
   if (error) throw new Error(error.message);
   const source = data as LetterSource;
   const labels = Object.fromEntries(source.registry.map((v) => [v.key, v.label]));
   const missing = (source.missing ?? []).map((key) => ({ key, label: labels[key] ?? key }));
-  if (missing.length) return { bytes: null, missing, previous: source.previous };
+  const form = (data as { form?: unknown }).form;
+  if (missing.length) return { bytes: null, missing, previous: source.previous, form };
   const { buildStudentLetterPdf, studentLetterImages } = await import("../../supabase/functions/_shared/student-letter");
   const images: Record<string, Uint8Array> = {};
   await Promise.all(studentLetterImages(source).map(async (url) => {
     try { const r = await fetch(url); if (r.ok) images[url] = new Uint8Array(await r.arrayBuffer()); } catch { /* left out */ }
   }));
   const made = await buildStudentLetterPdf(source, images, false);
-  return { bytes: made.bytes, missing: made.missing.map((key) => ({ key, label: labels[key] ?? key })), previous: source.previous };
+  return { bytes: made.bytes, missing: made.missing.map((key) => ({ key, label: labels[key] ?? key })), previous: source.previous, form };
 }
 
 /** Makes the signed letter on the server (certificate-sign, action completion_letter) and stores it on the Qualification. */

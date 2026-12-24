@@ -504,7 +504,7 @@ test("agent onboarding (staged): the form goes alone; signing it sends a prefill
         const d = args.p_data as Record<string, unknown>; saved.push({ ...d, __key: key });
         return { id: d.id, systemKey: key, reused: false, fields: (d.fields as unknown[]).length, pages: d.source_pages, status: "active" };
       }
-      if (name === "agency_onboarding_templates") return templates();
+      if (name === "agency_onboarding_templates" || name === "agency_onboarding_templates_of") return templates();
       if (name === "agency_onboarding_prepare") return { agency: { id: args.p_agency, name: "Acme Education Pty Ltd", abn: null }, agent: { id: (args.p_agent as string | null) ?? "10000000-0000-4000-8000-000000000001", name: "Ravi Kumar", email: "ravi@example.test" },
         admin: { name: "Hari Admin", position: "", signaturePng: null }, values: { agent_agency_name: "Acme Education Pty Ltd", agent_organisation_name: "Acme Education Pty Ltd", contact_email: "ravi@example.test", agent_signatory_name: "Ravi Kumar", declarant_name: "Ravi Kumar" } };
       if (name === "agency_onboarding_create") {
@@ -718,7 +718,7 @@ test("sign once (2026-11-20): staff pre-fill the F04 and the agreement terms; Se
         if (!args.p_data) return null;
         const d = args.p_data as Record<string, unknown>; saved.push({ ...d, __key: key }); return { id: d.id, systemKey: key, reused: false, fields: (d.fields as unknown[]).length, pages: d.source_pages, status: "active" };
       }
-      if (name === "agency_onboarding_templates") return templates();
+      if (name === "agency_onboarding_templates" || name === "agency_onboarding_templates_of") return templates();
       if (name === "agency_onboarding_prepare") return { agency: { id: agencyId, name: "Acme Education Pty Ltd", abn: "51824753556" }, agent: contact, admin: { name: "Hari Admin", position: "CEO", signaturePng: null },
         values: { agent_agency_name: "Acme Education Pty Ltd", contact_email: contact.email, agent_website: "acme.example.test" } };
       if (name === "agency_abr_get") return null;
@@ -942,7 +942,7 @@ test("P06 Item 4 (2026-11-21): the GST words are redacted from the text (no copy
   assert.equal((await stamp(merged, null)).words!.value, "Including/Excluding GST. This applies to eligible onshore and offshore");
   const glyphs = signingPdf.toUnicodeGlyphs("1 beginbfchar\n<0003> <0020>\nendbfchar\n1 beginbfrange\n<0010> <0012> <0041>\nendbfrange");
   assert.deepEqual([signingPdf.glyphCodes(glyphs, "AB C"), signingPdf.glyphCodes(glyphs, "AZ")], ["001000110003" + "0012", null], "a missing glyph falls back to the stamp's own font");
-  assert.ok(read("supabase/functions/document-signing/onboarding.ts").includes("agreement.sourceHash.slice(0, 16)}:i4r1`"), "blanks cached before the redaction are not reused");
+  assert.ok(read("supabase/functions/document-signing/onboarding.ts").includes("agreement.sourceHash.slice(0, 16)}:i4r1${forms}`"), "blanks cached before the redaction are not reused");
   // INITIAL-FEES part 2 (owner 2026-12-11): "Commission on". Tuition only keeps the words above; Tuition + non-tuition rewrites both Item 4 lines.
   assert.deepEqual(onboardingFn.commissionItem4Words(agreement.fields, { commissionPercent: "10", commissionGst: "inclusive", commissionOn: "tuition" }).map((x: P) => x.value),
     ["Including GST. This applies to eligible onshore and offshore"], "Commission on tuition only: Item 4 as before");
@@ -1016,7 +1016,7 @@ test("Send-back correction (2026-11-21): every signed answer loads (Yes / No fro
   // Wiring: the page uses the scope and the draft filter; the server checks the draft and uploads; the stage fix is a migration.
   const wizard = read("src/components/signing/F04Wizard.tsx"), core = read("supabase/functions/document-signing/core.ts"), sql = read("supabase/migrations/20261121022517_onboarding_correction_answers.sql");
   assert.ok(wizard.includes("correctionScope(p, flags)") && wizard.includes("withSignedAnswers(fields, signedAnswers)") && wizard.includes("correcting ? correctionDraft(whole, flags) : whole"));
-  assert.ok(core.includes("correctionDraftProblem(draft as Record<string, unknown>, open.flags ?? {})") && core.includes("correctionEditable(`attach_${kind}`") && core.includes("lockUnflagged(fields, values, correction.flags ?? {}, correction.answers ?? {})"));
+  assert.ok(core.includes("correctionDraftProblem(draft as Record<string, unknown>, open.flags ?? {})") && core.includes("correctionEditable(kind.startsWith(\"x_\") ? kind : `attach_${kind}`") && core.includes("lockUnflagged(fields, values, correction.flags ?? {}, correction.answers ?? {})"));
   assert.ok(sql.includes("'answers', coalesce(o.answers, '{}'::jsonb)") && sql.includes("o.stage not in (''application_sent'', ''correction_requested'')"), "the save / upload stage fix");
 });
 
@@ -1157,7 +1157,7 @@ test("onboarding per business (2026-11-19): Add business checks the blanks befor
     admin: async (action: string, id: string | null) => { if (action === "subject_search") return []; if (action === "void") { voided.push(id!); return { id, state: "void" }; } throw new Error(`unexpected ${action}`); },
     callerRpc: async (name: string, args: Record<string, unknown>) => {
       rpcs.push([name, args]);
-      if (name === "agency_onboarding_templates") return [];
+      if (name === "agency_onboarding_templates" || name === "agency_onboarding_templates_of") return [];
       if (name === "admin_business_create") throw new Error("nothing is saved while a blank is missing");
       if (name === "agency_business_activate") return { businessId: business, name: "ZZ Test Agency", status: "Active", onboardingId, contact: poc, heldReleased: 3, skipped: [],
         // The third agent's invitation was already emailed (a retry after a partial failure): it is not emailed again.
@@ -1560,7 +1560,7 @@ test("ABN prefill (2026-11-19): the ABR lookup checks the checksum first, needs 
     callerRpc: async (name: string, args: Record<string, unknown>) => {
       rpcs.push([name, args]);
       if (name === "abr_lookup_save") return "2026-11-19T00:00:00Z";
-      if (name === "agency_onboarding_templates") return [];
+      if (name === "agency_onboarding_templates" || name === "agency_onboarding_templates_of") return [];
       throw new Error(`unexpected rpc ${name}`);
     },
     serviceRpc: async () => { throw new Error("no service calls"); }, service: async () => false,
@@ -1909,7 +1909,7 @@ test("review application dialog (2026-11-20): opens on Review and decide, action
   // 3. The staff subtitle.
   assert.ok(wizard.includes("· Review the application, then approve or send it back.</> :"), "staff subtitle");
   // 4. One reference per row, the email and phone on their own lines, wrapped at sensible points.
-  assert.ok(wizard.includes("section(F04_STEP.references, [[\"Reference 1\", ref(1)], [\"Reference 2\", ref(2)]], true)") && wizard.includes("f04-review-ref-${n}-email"), "one reference per row");
+  assert.ok(wizard.includes("section(F04_STEP.references, [[\"Reference 1\", ref(1)], [\"Reference 2\", ref(2)], ...addedRows(F04_STEP.references)], true)") && wizard.includes("f04-review-ref-${n}-email"), "one reference per row");
   assert.ok(wizard.includes("softBreak(a.contact_email)") && wizard.includes("softBreak(a.agent_website)") && !/break-all/.test(wizard), "emails and web addresses never split mid-word");
   const pieces = (node: unknown) => (Array.isArray(node) ? node : [node]).map((n) => (n as { props?: { children?: unknown[] } })?.props?.children ?? n);
   const broken = pieces(softBreakMod.softBreak("ravi.kumar@globaledu.com.au")) as unknown[][];

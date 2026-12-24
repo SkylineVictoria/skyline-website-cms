@@ -8,6 +8,9 @@ import { describePayment, paymentSet, pdfBytes, samePayment, signingAction, sign
 import { PaymentPanel } from "./PaymentForm";
 import { SIGN_CATEGORIES, signingVariables, templateVariables } from "../../../../../supabase/functions/_shared/signing";
 import { templatePlaceholders, templateValues } from "../../../../../supabase/functions/_shared/hr-template";
+import AddedFields from "@/components/shared/wizard/AddedFieldInput";
+import { readForm } from "../../../../../supabase/functions/_shared/document-form";
+import { letterAnswers } from "../../../../../supabase/functions/_shared/letter-questions";
 import { templatePerson } from "@/lib/hrTemplatesApi";
 import DocRichTextEditor from "@/pages/admin/components/RichTextEditor";
 import { richPlainText } from "../../../../../supabase/functions/_shared/rich-html";
@@ -132,6 +135,10 @@ export default function ComposeRequest({ templates, templatesLoading = false, pr
       signerTokens = tokenReport(texts).fields;
     }
   }
+  // DYNAMIC-DOCUMENTS: the document's own questions, answered here before the request is made (the server checks the same).
+  const questions = source === "template" && template && !fromApplication && template.kind === "text" ? readForm(template.form)?.added ?? [] : [];
+  const unanswered = questions.length ? letterAnswers(template?.form, typed) : null;
+  const plainVariables = variables.filter((v) => !questions.some((q) => q.key === v));
   const valueOf = (key: string) => typed[key] ?? subject?.values[key] ?? "";
   const values = Object.fromEntries([...variables, ...bracketVariables.map((v) => v.key)].map((v) => [v, valueOf(v)]).filter(([, value]) => value.trim()));
   const setPerson = (index: number, patch: Partial<Person>) => setPeople(people.map((p, i) => i === index ? { ...p, ...patch } : p));
@@ -142,6 +149,7 @@ export default function ComposeRequest({ templates, templatesLoading = false, pr
   const create = () => run(async () => {
     if (source === "upload" && !file) throw new Error("Choose the PDF to send.");
     if (source === "template" && !template) throw new Error("Choose a template.");
+    if (unanswered?.missing.length) throw new Error(`Answer the document's questions first: ${unanswered.missing.join(", ")}.`);
     const upload = source === "upload" && file && onLetterhead ? new File([await putPdfOnLetterhead(new Uint8Array(await file.arrayBuffer())) as Uint8Array<ArrayBuffer>], file.name, { type: "application/pdf" }) : file;
     const record = source === "upload" ? await signingAction<SigningRequest>({ action: "create", title, category, ...body() }, upload) : await signingAction<SigningRequest>({ action: "create", templateId, values, ...body() });
     // The function's create does not carry a payment: the database copies the template's; anything else is a second call.
@@ -206,7 +214,9 @@ export default function ComposeRequest({ templates, templatesLoading = false, pr
             : copyIsHtml ? <DocRichTextEditor mode="document" value={copyText} onChange={setCopyText} minHeight={260} label="Body of this copy" /> : <TextArea rows={10} value={copyText} maxLength={40000} onChange={(e) => setCopyText(e.target.value)} data-testid="copy-text" />}
           {copyLeft.length > 0 && <p role="alert" className="text-sm text-red-700">Still to fill in: {copyLeft.map((k) => `{{${k}}}`).join(", ")}</p>}
           <button type="button" className="text-sm text-primary-700 underline" onClick={() => setCopyText(null)}>Discard my edits</button></section>}
-        {variables.length > 0 && copyText === null && <section><h3 className="mb-2 font-semibold">Variables</h3><div className="grid gap-3 md:grid-cols-2">{variables.map((key) => <Field key={key} label={`{{${key}}}`} required hint={subject?.values[key] && typed[key] === undefined ? "Filled from the record. You can correct it here." : undefined}>
+        {questions.length > 0 && copyText === null && <section className="rounded-md border border-amber-300 bg-amber-50/60 p-3" data-testid="compose-questions"><h3 className="font-semibold">This document asks</h3>
+          <AddedFields idPrefix="compose-" fields={questions} answers={typed} errors={Object.fromEntries(Object.entries(unanswered?.problems ?? {}).filter(([k]) => typed[k] !== undefined))} onChange={(k, v) => setTyped((t) => ({ ...t, [k]: v }))} /></section>}
+        {plainVariables.length > 0 && copyText === null && <section><h3 className="mb-2 font-semibold">Variables</h3><div className="grid gap-3 md:grid-cols-2">{plainVariables.map((key) => <Field key={key} label={`{{${key}}}`} required hint={subject?.values[key] && typed[key] === undefined ? "Filled from the record. You can correct it here." : undefined}>
           <TextInput value={valueOf(key)} maxLength={2000} onChange={(e) => setTyped({ ...typed, [key]: e.target.value })} /></Field>)}</div></section>}
         {bracketVariables.length > 0 && copyText === null && <section data-testid="compose-bracket-variables"><h3 className="mb-2 font-semibold">Variables</h3><div className="grid gap-3 md:grid-cols-2">{bracketVariables.map(({ name, key }) => <Field key={key} label={`[${name}]`} required hint={subject?.values[key] && typed[key] === undefined ? "Filled from the record. You can correct it here." : undefined}>
           <TextInput value={valueOf(key)} maxLength={2000} onChange={(e) => setTyped({ ...typed, [key]: e.target.value })} data-testid={`bracket-value-${key}`} /></Field>)}</div></section>}

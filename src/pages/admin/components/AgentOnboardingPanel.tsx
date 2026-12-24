@@ -12,6 +12,11 @@ import { approveAgency, changeReferee, getAgreementPeriod, previewAgentAgreement
 import Drawer from "@/components/ui/Drawer";
 import F04ReviewDialog from "@/pages/admin/components/F04ReviewDialog";
 import F04PresendDialog from "@/pages/admin/components/F04PresendDialog";
+import OnboardingVersionMove from "@/pages/admin/components/OnboardingVersionMove";
+import { staffQuestions } from "@/lib/agentQuestions";
+import AddedFields from "@/components/shared/wizard/AddedFieldInput";
+import { addedProblems } from "../../../../supabase/functions/_shared/agent-form";
+import type { AddedField } from "../../../../supabase/functions/_shared/document-form";
 import { OnboardingStatusPill } from "@/pages/admin/components/AgencyStatus";
 import { ACTIVE_STAGES, cancelOnboarding, EVENT_LABEL, openRevisionFile, type OnboardingCorrection, type OnboardingRevision, formatAuDate, listOnboarding, openOnboardingFile, onboardingFileUrl, prepareOnboarding, PROFILE_LABELS, REFEREE_LABELS, stageWords, todayIso, ONBOARDING_FILE_LABEL, APPLICATION_ATTACHMENT_LABEL, listApplicationAttachments, openApplicationAttachment, type ApplicationAttachment,
   type OnboardingFileKind, type OnboardingPrepared, type OnboardingReferee, type OnboardingRow, type OnboardingStage, type RequestSummary } from "@/pages/admin/lib/agentOnboarding";
@@ -151,6 +156,7 @@ export default function AgentOnboardingPanel({ business, onChanged, view = "full
         <p className="mt-1">Prepare the application: check and fill in the agency details, set the agreement's terms and, if you like, add the SLIT witness (the agency admin adds their own witness when signing). Then send it to the point of contact to sign once (application form and agreement together).
           {draft.presendSavedAt ? ` Draft saved ${new Date(draft.presendSavedAt).toLocaleString()}.` : ""}</p>
       </div> : null}
+      {current?.stage === "application_sent" ? <OnboardingVersionMove key={current.id} onboardingId={current.id} onMoved={(m) => { push(m); void refresh(); }} /> : null}
       {current && !draft ? <StagedOnboarding row={current} busy={busy} onOpen={setOpenId} onRemind={remind} onDownload={download} onSendAgreement={() => setDialog("agreement")} onReview={() => setDialog("review")} onDecline={() => setDialog("decline")}
         onSendReferees={() => act("referees", async () => { const r = await sendRefereeChecks(current.id); return r.sent ? `Referee check${r.sent === 1 ? "" : "s"} sent (${r.sent}).` : "Nothing to send: every referee has a request or is received."; })}
         onChangeReferee={setChanging} onUpload={(referee, file) => act(`upload:${referee.id}`, async () => { const r = await uploadRefereeForm(referee.id, file); return `Reference ${referee.position} marked as received (${r.stage === "references_received" ? "both references are in" : "waiting for the other"}).`; })} /> : null}
@@ -386,6 +392,9 @@ function SendAgreementDialog({ row, agencyId, agencyName, approve = false, onClo
   const [method, setMethod] = useState<SignatureMethod>("typed"); const [png, setPng] = useState<string | null>(null); const [save, setSave] = useState(true);
   const [message, setMessage] = useState(""); const [reason, setReason] = useState("");
   const combined = !!row.combined;
+  // DYNAMIC-DOCUMENTS: the questions the agreement's version asks of SLIT, answered before it is sent
+  const [asked, setAsked] = useState<AddedField[]>([]); const [added, setAdded] = useState<Record<string, string>>({});
+  useEffect(() => { if (combined) return; let live = true; staffQuestions(["agent_agreement"]).then((q) => { if (live) setAsked(q); }).catch(() => undefined); return () => { live = false; }; }, [combined]);
   const approving = approve || combined;
   // Approve and activate agency (2026-11-18) sends the agreement in the same step; a plain send is only the retry after Approve.
   const override = !approve && !combined && row.stage !== "references_approved";
@@ -418,7 +427,7 @@ function SendAgreementDialog({ row, agencyId, agencyName, approve = false, onClo
   const witnessReady = (!witness.trim() && !witnessPng && (!slitWitnessRequired || witnessPreset)) || (witness.trim().length >= 2 && !!witnessPng);
   // 2026-11-21: SLIT signed the agreement when the application was sent: Approve issues it without asking for the signatory again.
   const presigned = combined && !!row.slitSignatory;
-  const ready = !!prepared && termsReady && (presigned || (adminName.trim().length >= 2 && adminPosition.trim().length > 0 && (method === "typed" || (method === "drawn" ? !!png : !!prepared?.admin.signaturePng))))
+  const ready = !!prepared && termsReady && !Object.keys(addedProblems(asked, added)).length && (presigned || (adminName.trim().length >= 2 && adminPosition.trim().length > 0 && (method === "typed" || (method === "drawn" ? !!png : !!prepared?.admin.signaturePng))))
     && (!override || reason.trim().length >= reasonMin()) && witnessReady && !(approving && waitReferees && received < total);
   const send = async () => {
     if (!ready || busy) return;
@@ -426,7 +435,7 @@ function SendAgreementDialog({ row, agencyId, agencyName, approve = false, onClo
     try {
       const input: AgentAgreementSendInput = { agencyId, onboardingId: row.id, agentId: row.agent.id, commencementDate: commencement, endDate: combined ? undefined : end, territory: territory.trim(), commissionPercent: commission.trim().replace("%", ""), commissionOn,
         adminName: adminName.trim(), adminPosition: adminPosition.trim(), adminWitness: witnessPng && witness.trim() ? { name: witness.trim(), png: witnessPng } : null,
-        message: message.trim() || undefined, overrideReason: override ? reason.trim() : undefined,
+        added, message: message.trim() || undefined, overrideReason: override ? reason.trim() : undefined,
         adminSignature: method === "saved" ? { kind: "saved" } : method === "drawn" ? { kind: "drawn", png: png ?? "", save } : { kind: "typed", name: adminName.trim() } };
       if (approve || combined) {
         const r = await approveAgency(input);
@@ -498,6 +507,7 @@ function SendAgreementDialog({ row, agencyId, agencyName, approve = false, onClo
           {witness.trim() ? <div><p className="mb-1 text-label font-medium text-foreground-800">SLIT witness signature (drawn)</p><SignaturePad onChange={setWitnessPng} /></div> : null}
           {!witnessReady ? <p className="text-xs text-amber-800">{slitWitnessRequired && !witness.trim() ? "A SLIT witness is required: the witness types their name and draws their signature." : "The witness must draw their signature, or clear the witness's name."}</p> : null}
         </div>}
+        {asked.length ? <AddedFields fields={asked} answers={added} errors={{}} idPrefix="agreement-" onChange={(k, v) => setAdded((x) => ({ ...x, [k]: v }))} /> : null}
         {combined ? null : <Field label="Message to the consultant" hint="Optional; goes in the email."><TextArea rows={2} value={message} onChange={(e) => setMessage(e.target.value)} maxLength={2000} /></Field>}
       </>}
     </div>

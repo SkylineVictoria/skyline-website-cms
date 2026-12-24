@@ -1,3 +1,5 @@
+import { questionVariables } from "../../../../../supabase/functions/_shared/letter-questions";
+import { detailReason } from "../../../../../supabase/functions/_shared/document-form";
 import { useEffect, useId, useMemo, useState } from "react";
 import { ruleNumber, ruleText } from "@/lib/businessRules";
 import { Button, Field, Modal, Select, TextInput, Toggle } from "../ui";
@@ -306,7 +308,7 @@ export default function TemplateEditor({ template, onClose, onSaved, newKind = "
     const text = draft.kind === "pdf" ? "" : html;
     if (hrms && spec) {
       const allowed = new Set([...placeholdersFor(draft.category as TemplateType).map((p) => p.key), ...(draft.kind === "email" ? [] : recordPlaceholders(draft.audience).map((p) => p.key))]);
-      const unknown = templatePlaceholders(`${draft.kind === "email" ? draft.subject : draft.title} ${text}`).filter((k) => !allowed.has(k) && !/^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/.test(k));
+      const unknown = templatePlaceholders(`${draft.kind === "email" ? draft.subject : draft.title} ${text}`).filter((k) => !allowed.has(k) && !(draft.kind === "text" && /^x_[a-z_]+$/.test(k)) && !/^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/.test(k));
       if (unknown.length) throw new Error(`${unknown.map((k) => `{{${k}}}`).join(", ")} cannot be used in this kind of template. Use the list on the right.`);
       const missing = spec.requires.filter((k) => !templatePlaceholders(text).includes(k));
       if (missing.length) throw new Error(`This email must contain ${missing.map((k) => `{{${k}}}`).join(" and ")} (${placeholderLabels(missing)}).`);
@@ -368,13 +370,14 @@ export default function TemplateEditor({ template, onClose, onSaved, newKind = "
     check();
     // TEMPLATES-HUB: a replacement keeps the variables of the template it replaces, so it fills the same details.
     // rule-policy: technical templates-hub 2026-12-22 owner (TEMPLATES-HUB): a replacement keeps the same variables; no configurable value.
-    const dropped = keepVariables?.length && draft.kind !== "pdf" ? droppedVariables(keepVariables, draft) : [];
-    if (dropped.length) throw new Error(`The new version leaves out ${dropped.join(", ")}. Add ${dropped.length === 1 ? "it" : "them"} back so the template fills the same details as before. To make a document that needs different details, Duplicate it and edit the copy (a copy not in use can change freely).`);
+    // DYNAMIC-DOCUMENTS: only the ones something needs; others may go.
+    const dropped = (keepVariables?.length && draft.kind !== "pdf" ? droppedVariables(keepVariables, draft) : []).filter((v) => detailReason(v));
+    if (dropped.length) throw new Error(`The new version leaves out ${dropped.map((v) => `${v} (${detailReason(v)})`).join(", ")}. Add ${dropped.length === 1 ? "it" : "them"} back so the template fills the same details as before. To make a document that needs different details, Duplicate it and edit the copy (a copy not in use can change freely).`);
     if (loo && !confirmed) { await rehostSections(); setLetterCheck(true); return; }
     if (sections && !loo && !afm && !confirmed) { setConfirming(sectionsReport(draft, draft.title)); return; }
     setConfirming(null); setLetterCheck(false);
-    const saved = draft.kind === "pdf" && file ? await signingAction<{ id?: string } | null>({ action: "template_upload", id: draft.id, template: payload() }, file)
-      : await signingAdmin<{ id?: string } | null>("template_save", draft.id, payload());
+    const saved = draft.kind === "pdf" && file ? await signingAction<{ id?: string } | null>({ action: "template_upload", id: draft.id, template: { ...payload(), ...(template?.id && draft.id === template.id ? { expected_version: template.version } : {}) } }, file)
+      : await signingAdmin<{ id?: string } | null>("template_save", draft.id, { ...payload(), ...(template?.id && draft.id === template.id ? { expected_version: template.version } : {}) });
     const savedId = saved?.id ?? draft.id;
     if (sections && savedId && onLetterhead !== (template?.use_letterhead === true)) {
       const { error: lhError } = await supabase.rpc("sign_template_use_letterhead", { p_id: savedId, p_on: onLetterhead });
@@ -450,7 +453,7 @@ export default function TemplateEditor({ template, onClose, onSaved, newKind = "
         <Button disabled={busy} onClick={() => void save(true)} data-testid="template-save-confirm">{busy ? "Saving…" : unmapped.length ? "Save as inactive" : "Save template"}</Button></>}>
       <div className="space-y-3 text-sm" data-testid="letter-variable-check">
         {error && <p role="alert" className={ALERT}>{error}</p>}
-        <UnmappedTokens template={letterParts()} registry={registry} onChange={(patch) => setDraft((d) => ({ ...d, ...patch }))} />
+        <UnmappedTokens template={letterParts()} registry={registry} askStaff={!scholarshipLetter} onChange={(patch) => setDraft((d) => ({ ...d, ...patch }))} />
         <p className="text-foreground-600">Each saved version is kept: letters already issued keep the version they were made from.</p>
       </div>
     </Modal>;
@@ -517,10 +520,10 @@ export default function TemplateEditor({ template, onClose, onSaved, newKind = "
         
       </div>
       {spec && <p className="text-sm text-foreground-600">{spec.description}</p>}
-      {loo && registry && unmapped.length ? <UnmappedTokens template={letterParts()} registry={registry} onChange={(patch) => setDraft((d) => ({ ...d, ...patch }))} /> : null}
+      {loo && registry && unmapped.length ? <UnmappedTokens template={letterParts()} registry={registry} askStaff={!scholarshipLetter} onChange={(patch) => setDraft((d) => ({ ...d, ...patch }))} /> : null}
       {sections ? letterheadBox : null}
       {sections ? <DocumentSections value={{ header_html: draft.header_html, body_html: draft.body_html, footer_html: draft.footer_html }} onChange={(patch) => setDraft((d) => ({ ...d, ...patch }))} onError={setError}
-        storageImages letterhead={onLetterhead} {...(loo ? { letterVariables: registry ?? [], letterGroups: letterGroupsFor(draft.category) } : afm ? { letterVariables: afmVariables } : { letterVariables: chipVariables, brackets: true, strictVariables: false })} />
+        storageImages letterhead={onLetterhead} {...(loo ? { letterVariables: [...(registry ?? []), ...questionVariables(template?.form, Object.values(letterParts()).join("\n"))], letterGroups: letterGroupsFor(draft.category) } : afm ? { letterVariables: afmVariables } : { letterVariables: chipVariables, brackets: true, strictVariables: false })} />
       : draft.kind !== "pdf" ? <div className="space-y-2">
         <DocumentRichText key={draft.id ?? `new-${draft.kind}`} mode="document" value={draft.body_html} onChange={(body_html) => setDraft((d) => ({ ...d, body_html }))}
           // rule-policy: technical one-document-form 2026-12-24 owner (ONE-DOCUMENT-FORM): one document form and variable chips; no configurable value.

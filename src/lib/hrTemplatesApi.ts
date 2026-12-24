@@ -9,7 +9,7 @@ import type { TemplatePerson, TemplateType } from "../../supabase/functions/_sha
  */
 export interface HrTemplate {
   id: string; type: TemplateType; name: string; subject: string; bodyHtml: string;
-  archivedAt: string | null; createdAt: string; updatedAt: string;
+  archivedAt: string | null; createdAt: string; updatedAt: string; /** DYNAMIC-DOCUMENTS: an offer letter's own questions to staff. */ form?: unknown;
 }
 
 function fail(error: { message?: string } | null, fallback: string): never {

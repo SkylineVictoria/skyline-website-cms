@@ -118,6 +118,25 @@ test("deactivate and reactivate an Admin: asked about the admin access, which on
   expect(log[0].reason).toContain("Left the company");
 });
 
+// DYNAMIC-DOCUMENTS release 4: a staff offer letter's own question is answered before the letter is made.
+test("a staff offer asks its question before the letter is shown", async ({ page }) => {
+  const admin = await createAdmin("offer-question"), p = await staffAt(await signedInClient(admin.email), "offer-question", "documents_submitted");
+  const id = sql("select id from hr.sign_templates where category = 'offer_letter' and status = 'active' and deleted_at is null order by created_at limit 1"), html = sql(`select encode(convert_to(body_html, 'utf8'), 'hex') from hr.sign_templates where id = '${id}'`);
+  try {
+    sql(`update hr.sign_templates set body_html = body_html || '<p>Your desk: {{x_desk}}</p>' where id = '${id}'`);
+    await signInAsAdmin(page, admin.email);
+    await page.goto(`/admin/staff/employees/${p.id}`);
+    await page.getByTestId("staff-action-send_offer").click();
+    await choose(page.getByTestId("offer-letter-template"), id);
+    await expect(page.getByTestId("offer-questions")).toContainText("Desk");
+    await expect(page.getByTestId("offer-preview-next")).toBeDisabled();
+    await page.locator("#offer-x_desk").fill("Level 2, desk 7");
+    await page.waitForTimeout(500); if (process.env.E2E_SHOTS_DIR) await page.screenshot({ path: `${process.env.E2E_SHOTS_DIR}/dynamic-staff-offer.png` });
+    await page.getByTestId("offer-preview-next").click();
+    await expect(page.getByTestId("offer-pdf-preview")).toBeVisible({ timeout: 30_000 });
+  } finally { sql(`update hr.sign_templates set body_html = convert_from(decode('${html}', 'hex'), 'utf8') where id = '${id}'`); }
+});
+
 test("tabs, a failed rejection email with Retry, reopen and revoke, and a protected offer refused", async ({ page }) => {
   const admin = await createAdmin("tabs-admin");
   const adminClient = await signedInClient(admin.email);

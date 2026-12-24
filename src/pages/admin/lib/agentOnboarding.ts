@@ -65,6 +65,7 @@ export interface OnboardingCorrection { id: string; round: number; message: stri
 export interface OnboardingRevision { id: string; revision: number; kind: "staff_edit" | "resubmitted"; note: string | null; changes: FieldChange[]; by: string | null; at: string }
 /** What staff review in the F04 wizard (admin-review mode): the form's fields, the current answers, the referees' replies, an open correction. */
 export interface ApplicationReview {
+  form?: unknown;
   onboardingId: string; stage: OnboardingStage; label: string | null; agency: { id: string; name: string; abn: string | null; status: string }; contact: { id: string; name: string; email: string; role: string };
   requestId: string; signerName: string | null; signedAt: string | null;
   fields: Array<{ id: string; key: string; type: string; label: string; required: boolean; page: number }>; answers: Record<string, string>; facts: Record<string, unknown> | null;
@@ -93,7 +94,7 @@ export async function openRevisionFile(revisionId: string): Promise<void> {
 export type OnboardingFileKind = string;
 export const ONBOARDING_FILE_LABEL: Record<string, string> = { form: "Application form (signed)", agreement: "Agent agreement (signed)", certificate: "Completion certificate", application_certificate: "Application form certificate" };
 export const EVENT_LABEL: Record<string, string> = {
-  application_sent: "Application form sent", application_signed: "Application form signed", referee_check_sent: "Referee check sent", referee_received: "Reference received (signed online)",
+  application_sent: "Application form sent", version_moved: "Moved to the current version of the documents", application_signed: "Application form signed", referee_check_sent: "Referee check sent", referee_received: "Reference received (signed online)",
   referee_uploaded: "Reference received (uploaded)", referee_email_changed: "Referee email changed", referee_check_closed: "Referee check closed", references_received: "References received",
   agent_notified_referees: "Consultant told their referees were contacted", staff_notified_references: "Staff emailed: references received", override: "Agreement sent before both references (override)",
   agreement_sent: "Agreement sent", agreement_signed: "Agreement signed", cancelled: "Cancelled", expired: "Expired",

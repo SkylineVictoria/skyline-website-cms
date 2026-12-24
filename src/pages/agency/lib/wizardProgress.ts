@@ -46,8 +46,8 @@ export function defaultAnswers(answers: Record<string, unknown>, role: string): 
 }
 
 /** The main answers (PROGRESS_FIELDS, not the declaration) still empty: what the user has left to answer. */
-export function answersLeft(answers: Record<string, unknown>): number {
-  return Object.entries(PROGRESS_FIELDS).filter(([screen]) => screen !== "declare").flatMap(([, keys]) => keys).filter((key) => !filled(answers, key)).length;
+export function answersLeft(answers: Record<string, unknown>, without: readonly string[] = []): number {
+  return Object.entries(PROGRESS_FIELDS).filter(([screen]) => screen !== "declare").flatMap(([, keys]) => keys).filter((key) => !without.includes(String(key)) && !filled(answers, key)).length;
 }
 
 /** Rough time per item, for "about N minutes left": a document upload and its reading, and one answer. */
@@ -75,11 +75,11 @@ export interface WizardProgress {
 const filled = (answers: Record<string, unknown>, key: string | string[]) =>
   (Array.isArray(key) ? key : [key]).some((name) => String(answers[name] ?? "").trim() !== "");
 
-export function wizardProgress(stages: ProgressStageInput[], answers: Record<string, unknown>, typed: ReadonlySet<string> = new Set()): WizardProgress {
+export function wizardProgress(stages: ProgressStageInput[], answers: Record<string, unknown>, typed: ReadonlySet<string> = new Set(), without: readonly string[] = []): WizardProgress {
   let done = 0, total = 0, seconds = 0, filledForYou = 0;
   const result = stages.map((stage) => {
     const docs = stage.documents ?? [];
-    const keys = stage.screens.flatMap((screen) => PROGRESS_FIELDS[screen] ?? []);
+    const keys = stage.screens.flatMap((screen) => PROGRESS_FIELDS[screen] ?? []).filter((key) => !without.includes(String(key)));
     const docsLeft = docs.filter((uploaded) => !uploaded).length;
     const answered = keys.filter((key) => filled(answers, key));
     filledForYou += answered.filter((key) => !(Array.isArray(key) ? key : [key]).some((name) => typed.has(name))).length;
@@ -146,9 +146,12 @@ export function fieldTally(answers: Record<string, unknown>, opts: {
   label: (key: string) => string | undefined; screenOf?: (key: string) => string; currentScreen?: string;
   /** WIZARD-DEFAULTS-COUNTED: keys whose value is the default (shown as "Set by default"). */
   defaulted?: ReadonlySet<string>;
+  /** DYNAMIC-DOCUMENTS: questions this version of the form does not ask. */
+  without?: readonly string[];
 }): FieldTally {
-  const keys = new Set([...opts.formFields].filter((key) => !NOT_COUNTED.has(key)));
-  for (const [key, value] of Object.entries(answers)) if (typeof value === "string" && value.trim() && opts.label(key) && !NOT_COUNTED.has(key)) keys.add(key);
+  const without = opts.without ?? [], counted = (key: string) => !NOT_COUNTED.has(key) && !without.includes(key);
+  const keys = new Set([...opts.formFields].filter(counted));
+  for (const [key, value] of Object.entries(answers)) if (typeof value === "string" && value.trim() && opts.label(key) && counted(key)) keys.add(key);
   let typed = 0;
   const items: FilledItem[] = [];
   for (const key of keys) {
@@ -166,5 +169,5 @@ export function fieldTally(answers: Record<string, unknown>, opts: {
   }
   const scanned = items.filter((item) => item.kind === "scanned").length;
   const ordered = opts.currentScreen ? [...items.filter((item) => item.screen === opts.currentScreen), ...items.filter((item) => item.screen !== opts.currentScreen)] : items;
-  return { total: keys.size, left: answersLeft(answers), filled: items.length, scanned, auto: items.length - scanned, typed, items: ordered };
+  return { total: keys.size, left: answersLeft(answers, without), filled: items.length, scanned, auto: items.length - scanned, typed, items: ordered };
 }

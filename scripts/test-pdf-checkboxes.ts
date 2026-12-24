@@ -223,3 +223,105 @@ test("induction PDF: the checklist's Yes / No columns, the confirmation and the 
   assert.deepEqual(shapes, ["box-tick", "box", "box-tick", "box", "box-tick", "box-tick", "box", "box", "box-tick"]);
   assertNoGlyphText(from);
 });
+
+/* ------------------------------------------------------------- DYNAMIC-DOCUMENTS: the fields of a document version */
+process.env.VITE_PUBLIC_SUPABASE_URL ??= "http://127.0.0.1:1"; process.env.VITE_PUBLIC_SUPABASE_ANON_KEY ??= "x";
+const df = await load.import<typeof import("../supabase/functions/_shared/document-form.ts")>("../supabase/functions/_shared/document-form.ts");
+const dr = await load.import<typeof import("../supabase/functions/_shared/document-read.ts")>("../supabase/functions/_shared/document-read.ts");
+const F = (key: string, label: string, type: string, o: object = {}) => ({ key, label, type, required: false, step: "study", by: "student", ...o }) as import("../supabase/functions/_shared/document-form.ts").AddedField;
+const NOW = [{ name: "mobile", label: "Mobile", type: "text", required: true }, { name: "dob", label: "Date of Birth", type: "date", required: true }, { name: "last_name", label: "Surname", type: "text", required: true },
+  { name: "x_size", label: "Shirt size", type: "text", required: false }, { name: "hear_about", label: "How did you hear about us?", type: "choice", required: true }] as import("../supabase/functions/_shared/document-form.ts").CurrentField[];
+
+test("DYNAMIC-DOCUMENTS compare: same, new, removed, renamed, type, required and wording changed; a doubtful pair is asked", () => {
+  const same = NOW.map((c) => ({ label: c.label, type: c.type, required: c.required }));
+  assert.ok(df.compareForm(NOW, same).every((r) => r.kinds.join() === "same"));
+  const rows = df.compareForm(NOW, [{ label: "Phone number", type: "text", required: true }, { label: "DOB", type: "text", required: true }, { label: "Family name", type: "text", help: "As in the passport" }, { label: "T shirt size", type: "number", matches: "x_size", sure: false }, { label: "Own laptop", type: "yes_no" }]);
+  const of = (name: string) => rows.find((r) => r.current?.name === name)!.kinds.join();
+  assert.equal(of("mobile"), "renamed"); assert.equal(of("dob"), "renamed,type"); assert.equal(of("last_name"), "renamed,wording"); assert.equal(of("x_size"), "unsure"); assert.equal(of("hear_about"), "removed");
+  // two phone questions: the renamed one is not swapped with the one that has those words already
+  const two = [NOW[0], { ...NOW[0], name: "agent_phone", label: "Phone Number" }];
+  const phones = df.compareForm(two, [{ label: "Phone number", type: "text", matches: "mobile", sure: true }, { label: "Phone Number", type: "text", matches: "agent_phone", sure: true }]);
+  assert.deepEqual(phones.map((r) => [r.current!.name, r.kinds.join()]), [["mobile", "renamed"], ["agent_phone", "same"]]);
+  assert.deepEqual(rows.filter((r) => r.kinds[0] === "new").map((r) => r.read!.label), ["Own laptop"]);
+});
+
+test("DYNAMIC-DOCUMENTS the AI's answer is checked: made-up matches, types and steps are dropped; a filled document and a missing tick are refused", async () => {
+  const body = { blank: true, text: "ZZ made-up blank form with enough text", current: NOW, steps: [{ id: "study", label: "Study" }], who: ["student"] };
+  const read = await dr.readDocument(body, () => Promise.resolve('Here: {"filled":false,"fields":[{"label":"Laptop?*","type":"choice","choices":["Yes","No"],"matches":"nothing","step":"fees","by":"staff"},{"label":"Laptop?","type":"text"},{"label":"","type":"text"}]}'));
+  assert.equal(read.fields.length, 1); assert.deepEqual([read.fields[0].type, read.fields[0].matches, read.fields[0].step, read.fields[0].by], ["yes_no", null, "study", "student"]);
+  await assert.rejects(dr.readDocument(body, () => Promise.resolve('{"filled":true,"fields":[]}')), /Use the blank one/);
+  await assert.rejects(dr.readDocument({ ...body, blank: false }, () => Promise.resolve("{}")), /blank/);
+  await assert.rejects(dr.readDocument(body, () => Promise.resolve("sorry")), /by hand/);
+});
+
+test("DYNAMIC-DOCUMENTS two editors: my changes go on top of theirs; what both changed is named; undo puts a question back", () => {
+  const base = { removed: [], changed: {}, added: [F("x_a", "A", "text")] };
+  const mine = df.changeField(df.removeField(base, "hear_about"), "x_a", { label: "Mine" }), theirs = df.changeField({ ...base, added: [...base.added, F("x_b", "B", "date")] }, "x_a", { required: true });
+  const m = df.mergeForms(base, mine, theirs);
+  assert.deepEqual(m.form.added.map((f) => f.label), ["Mine", "B"]); assert.deepEqual(m.form.removed, ["hear_about"]); assert.deepEqual(m.both, ["x_a"]);
+  assert.deepEqual(df.resetField(m.form, base, "hear_about").removed, []);
+  assert.equal(df.isMajor(df.describeChange(base, df.changeField(base, "x_a", { label: "B" }), String)), false); assert.equal(df.isMajor(df.describeChange(base, theirs, String)), true);
+});
+
+test("DYNAMIC-DOCUMENTS the details a document keeps are the same list on the screen and in the database", async () => {
+  const { readFileSync } = await import("node:fs");
+  const sql = readFileSync("supabase/migrations/20261225150000_dynamic_documents.sql", "utf8");
+  for (const [words, why] of df.DETAIL_REASONS) assert.ok(sql.includes(`~ '${words}' then '${why}'`), why);
+  assert.equal(df.detailReason("{{institute.name}}"), ""); assert.equal(df.detailReason("[Weather]"), ""); assert.notEqual(df.detailReason("[Course]"), "");
+});
+
+test("DYNAMIC-DOCUMENTS the printed form: unchanged without field changes; a new field prints whole in its section, a removed one does not", async () => {
+  const sample = appForm.sampleApplicationFormData(), snap = sample.snapshot as { values: Record<string, unknown> };
+  const html = (form: unknown, values: object = {}) => appForm.answersHtml({ ...sample, snapshot: { ...snap, values: { ...snap.values, hear_about: "Agent", ...values }, form: { fields: form } } });
+  assert.equal(html(null), appForm.answersHtml({ ...sample, snapshot: { ...snap, values: { ...snap.values, hear_about: "Agent" } } }));
+  const long = "Zz words. ".repeat(398) + "The very end";
+  const out = html({ removed: ["hear_about"], changed: {}, added: [F("x_laptop", "Own laptop?", "yes_no"), F("x_story", "Your story", "long_text")] }, { x_laptop: "Yes", x_story: long });
+  assert.match(out, /Own laptop\?/); assert.match(out, /The very end/); assert.doesNotMatch(out, /hear about/i); assert.match(html(null), /hear about/i);
+});
+
+/* release 3: the agent documents */
+const af = await load.import<typeof import("../supabase/functions/_shared/agent-form.ts")>("../supabase/functions/_shared/agent-form.ts");
+const sp = await load.import<typeof import("../supabase/functions/_shared/signing-pdf.ts")>("../supabase/functions/_shared/signing-pdf.ts");
+const A = (key: string, label: string, type: string, o: object = {}) => F(key, label, type, { required: true, step: "agency", by: "agent", ...o });
+test("DYNAMIC-DOCUMENTS agents: no added question, no added page; the longest answers stay in their boxes and on their page", async () => {
+  assert.deepEqual(af.layoutAdded("form", null, 3, "agent").pages, []); assert.equal(af.requestForm(af.readAgentForm(null)), null);
+  const words = "Mmmm wwww ".repeat(200), choice = words.slice(0, 200).trim();
+  const form = af.readAgentForm({ removed: [], changed: {}, added: [...Array.from({ length: 30 }, (_, i) => A(`x_t_${"abcdefghijklmnopqrstuvwxyzabcd"[i]}${i > 25 ? "z" : "y"}`, "Zz question ".repeat(1 + (i % 9)), "text")), A("x_l", "Plan", "long_text"), A("x_c", "One", "choice", { choices: [choice, "B"] })] })!;
+  const page = af.layoutAdded("form", form, 3, "agent"), { PDFDocument, StandardFonts } = await import("pdf-lib"), font = await (await PDFDocument.create()).embedFont(StandardFonts.Helvetica);
+  assert.ok(page.pages.length > 1); assert.equal(page.fields.length, 32);
+  for (const f of page.fields) {
+    assert.ok(f.y > 0.15 && f.y + f.h < 0.95 && f.page >= 3 && f.page < 3 + page.pages.length, f.key);
+    const text = f.key === "x_l" ? "Zz words of an answer. ".repeat(43).trim() : f.key === "x_c" ? choice : "Zz words of an answer ".repeat(7).slice(0, 150).trim(), w = f.w * af.PAGE_W - 2, h = f.h * af.PAGE_H;
+    const t = sp.layoutText(font, text, w, h); assert.ok(t.lines.every((l) => font.widthOfTextAtSize(l, t.size) <= w) && t.lines.length * t.size * 1.2 <= h + 0.01, `${f.key}: ${t.size}, ${t.lines.length} lines`);
+  }
+});
+test("DYNAMIC-DOCUMENTS agents: what is asked, of whom, and what is refused", () => {
+  const form = af.readRequestForm({ added: [A("x_ins", "Insured?", "yes_no"), A("x_no", "Policy", "number", { showIf: { field: "x_ins", equals: ["Yes"] } }), A("x_slit", "Region", "text", { by: "staff" })], labels: {}, help: {} });
+  assert.deepEqual(af.askedOf(form).map((f) => f.key), ["x_ins", "x_no"]);
+  assert.deepEqual(Object.keys(af.addedProblems(af.askedOf(form), {})), ["x_ins"]); assert.deepEqual(Object.keys(af.addedProblems(af.askedOf(form), { x_ins: "Yes", x_no: "abc" })), ["x_no"]);
+  assert.deepEqual(af.addedProblems(af.askedOf(form), { x_ins: "No" }), {});
+  assert.notEqual(af.agentAnswerProblem(A("x_a", "A", "text"), "a".repeat(151)), ""); assert.equal(af.agentAnswerProblem(A("x_a", "A", "text"), "a".repeat(150)), "");
+  assert.equal(af.printAdded("x_when", "2027-02-15"), "15/02/2027"); assert.equal(af.printAdded("agent_abn", "2027-02-15"), "2027-02-15");
+});
+
+/* release 4: letters */
+const lq = await load.import<typeof import("../supabase/functions/_shared/letter-questions.ts")>("../supabase/functions/_shared/letter-questions.ts");
+const LETTER = '<h1>Offer</h1><p style="a>b">Dear {{student.full_name}},</p><table><tr><td><p>One</p></td></tr></table><p>{{#each courses}}</p><p>{{course.name}}</p><p>{{/each}}</p><p>Your bay is {{x_bay}} from Monday.</p><hr><p>Yours sincerely</p><p>SLIT</p>';
+test("DYNAMIC-DOCUMENTS letters: a letter without questions keeps its wording to the letter; a question's line comes, moves, is renamed and goes", () => {
+  for (const html of [LETTER, "plain words", "", "<p>a</p>\n<p>b<br></p> tail"]) { assert.equal(lq.topBlocks(html).join(""), html); assert.equal(lq.placeQuestions(html, null, null), html); }
+  const parts = lq.partsOf(LETTER, null).map((p) => p.label);
+  assert.ok(parts.includes("Offer") && !parts.includes("{{course.name}}") && !parts.some((p) => p.startsWith("Yours")), parts.join("; "));
+  const q = (o: object = {}) => F("x_desk", "Desk", "text", { required: true, by: "staff", step: lq.partsOf(LETTER, null)[1].id, ...o }), of = (...added: unknown[]) => ({ removed: [], changed: {}, added }) as never;
+  const one = lq.placeQuestions(LETTER, null, of(q()));
+  assert.match(one, /Dear \{\{student\.full_name\}\},<\/p><p><strong>Desk:<\/strong> \{\{x_desk\}\}<\/p>/);
+  assert.equal(lq.placedForm(one, of(q({ step: "gone" }))).form.added[0].step, q().step);
+  assert.match(lq.placeQuestions(one, of(q()), of(q({ label: "Which desk?", step: "after 1" }))), /<h1>Offer<\/h1><p><strong>Which desk\?<\/strong> \{\{x_desk\}\}/);
+  assert.equal(lq.placeQuestions(one, of(q()), null), LETTER);
+  assert.throws(() => lq.placeQuestions(LETTER, of(F("x_bay", "Bay", "text")), null), /inside a sentence/);
+});
+test("DYNAMIC-DOCUMENTS letters: an open question is named, never printed empty; answers print as typed by staff", () => {
+  const form = { added: [F("x_day", "Start day", "date", { required: true }), F("x_bay", "Bay", "number", { required: true })] };
+  assert.deepEqual(lq.letterAnswers(form, { x_day: "2027-02-15" }), { values: { x_day: "15/02/2027" }, problems: { x_bay: lq.letterAnswers(form, {}).problems.x_bay }, missing: ["Bay"] });
+  assert.equal(lq.takesQuestions({ kind: "text", category: "scholarship_letter" }), false); assert.equal(lq.takesQuestions({ kind: "email", category: "rejection" }), false); assert.equal(lq.takesQuestions({ kind: "text", category: "offer_letter" }), true);
+  assert.deepEqual(lq.questionVariables(form).map((v) => [v.key, v.sourceKind, v.required]), [["x_day", "question", true], ["x_bay", "question", true]]);
+});

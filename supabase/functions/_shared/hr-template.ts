@@ -223,7 +223,8 @@ export function renderTemplate(source: string, values: Record<string, string | n
   const unknown: string[] = [];
   const html = source.replace(TOKEN, (_whole, rawKey: string) => {
     const key = rawKey.toLowerCase();
-    if (!PLACEHOLDER_KEYS.has(key)) { if (!unknown.includes(key)) unknown.push(key); return options.plain ? `[${key}]` : `<strong>[${escapeHtml(key)}]</strong>`; }
+    // DYNAMIC-DOCUMENTS: x_... is the document's own question to staff; without an answer it is missing, never printed empty.
+    if (!PLACEHOLDER_KEYS.has(key) && !/^x_[a-z_]+$/.test(key)) { if (!unknown.includes(key)) unknown.push(key); return options.plain ? `[${key}]` : `<strong>[${escapeHtml(key)}]</strong>`; }
     const value = String(values[key] ?? "").trim();
     if (!value) {
       if (OPTIONAL_PLACEHOLDERS.has(key)) return options.plain ? "" : EMPTY_MARK;

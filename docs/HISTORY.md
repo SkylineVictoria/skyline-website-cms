@@ -4,6 +4,15 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-24 DESKTOP-LINK-FIX: Skyline Desktop could be left without its notice, so it never linked (frontend only; app 1.0.1)
+- Cause, reproduced with the installed 1.0.0 on the live site: the app and its two commands answer on https://skyline-website-cms.vercel.app (the permission was right). The notice opened by itself when the
+  desktop agent was switched on (settings saved 06:19:27 UTC, next check 06:19:35), one click on the dimmed page closed it, and nothing offered it again until the app was restarted; the tray only said "Not set up yet: open Skyline".
+- Website: only the notice's own buttons close it; "Not now" leaves a "Finish setting up the desktop app" bar; the tray's message opens it too; an app that refuses or does not answer within 10 seconds, a lost server or a
+  cancelled computer shows "The desktop app could not start recording" with the reason and Try again (`agentStatus` no longer hides errors).
+- App 1.0.1 (repository Skyline-Desktop): the tray shows the same reason, its message is clickable, and it notices a page that stopped asking. Still two commands for one address only (a test reads the built permission).
+- Rules (fixedRules.ts, DESKTOP-LINK-FIX): added "Until a person accepts the notice, the desktop app keeps offering it" and "When the desktop app cannot record, it says why".
+- rules-register: DESKTOP-LINK-FIX
+
 ## 2026-12-24 UPLOAD-50MB: unit resources up to 50 MB per file and per ZIP
 - Owner: "Don't put limit 25 mb plz make it 100 mb"; owner chose 50 MB now (the hosted project's storage takes at most 50 MB per file; 100 MB needs that project setting raised first, owner to decide). Migration 20261224950000_upload_50mb: the rules "Maximum size per uploaded file" (lms.bulk_max_mib) and "LMS learning file upload limit" (lms.unit_upload_max_bytes) may go up to 50 MiB and are published at 50 MiB (new version + audit row each); the review's size check and the installed fallback use 50; buckets unit-content and lms-bulk-resources accept 52428800 bytes (access policies unchanged). Functions unit-content-upload and lms-bulk-worker: ceiling 50. Screens: Resources says "Up to 50 MiB"; Settings lets the size go to 50. Video transcription keeps the AI provider's own 25 MB.
 - A 45 MiB ZIP (9 PDFs) checks and unpacks in 0.4 s of CPU (the server allows 2 s per call).

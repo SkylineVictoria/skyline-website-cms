@@ -18209,5 +18209,19 @@
       "8bc27fc2791c07a567e06a7011044da5a73ad82c5529fd12a13781a970e11815",
       "558f52f17d3181fb996fd107bfe0f7523368ec1e7bc3388c995954e13df2bd2c"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "desktop-link-fix",
+    "reason": "DESKTOP-LINK-FIX (owner 2026-12-24): the notice, the bar and the reasons in the desktop app; the fixed rules are in fixedRules.ts.",
+    "fingerprints": [
+      "0c4c451b33739b4d21a81faab4e5f0c85177641ef0e3e2edbb332a2902e697e6",
+      "df21e733ed0bb73e0c57aeacd9500899861f732d095e571c288c7cf4641751dc",
+      "0c874522afaf4a166aeb19ea47904c420309783ae16d09ecb8cd284da6a72b6f",
+      "ac6837cbbe105fada5cd93918264e7d037a52f3581c1841193ee1180130afe61",
+      "2d3ccffaf3e911de4ef82bc6439dbec364a4531c069e4a6905a7e4672c99d550",
+      "cfec751cdec9c2f5ae6f6744043b1d418d56136d714c2186a1888eeaa532b947",
+      "2f38a77cda0b67f6d89772fbe9f59d5faac7525e8f440e192f8a27e37161fd5f"
+    ]
   }
 ]

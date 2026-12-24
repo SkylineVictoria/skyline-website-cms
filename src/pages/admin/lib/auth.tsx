@@ -30,7 +30,8 @@ async function fetchProfiles(): Promise<AdminUser[]> {
 /** The profile lookup itself failed (network, server); the user's access is unknown, so it must not be treated as "no access". */
 class ProfileUnavailable extends Error {}
 
-const SESSION_CHECK_TIMEOUT_MS = 15000;
+// The profile read also waits behind the shared sign-in lock before it is sent, so it gets the same allowance.
+const SESSION_WAIT_MS = 45000;
 const SESSION_UNAVAILABLE = "We couldn't verify your admin session. Check your connection and try again.";
 
 /** Resolve a session to a CMS staff member. Returns null when the signed-in
@@ -92,9 +93,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     let deadline: number | undefined;
     let authEventTimer: number | undefined;
     let controller: AbortController | undefined;
+    let knownUser: { id: string; email?: string } | undefined;
 
     const cancelPending = () => {
       sequence++;
+      knownUser = undefined;
       stopRetry();
       window.clearTimeout(authEventTimer);
       window.clearTimeout(deadline);
@@ -116,15 +119,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }).catch(() => { /* directory requests can be retried from the users screen */ });
     };
 
+    // SESSION-LOCK-WAIT (owner 2026-12-24, "We couldn't verify your admin session" with many Skyline tabs open): every tab shares one
+    // sign-in lock, so the saved session can take longer than the profile check's own limit to arrive. The loader stays up to
+    // SESSION_WAIT_MS for it; a session that arrives late is used (never thrown away), and the automatic retry reuses it instead of
+    // queueing for the lock again.
+    // rule-policy: technical session-lock-wait 2026-12-24 owner (SESSION-LOCK-WAIT): how long the CMS waits for the saved sign-in; no business value.
     const verify = async (attempt: number, authUser?: { id: string; email?: string }): Promise<boolean> => {
       if (attempt !== sequence) return true;
-      const request = new AbortController();
-      controller = request;
-      const timeout = window.setTimeout(() => {
-        request.abort();
-        if (attempt === sequence) setAuthError(SESSION_UNAVAILABLE);
-      }, SESSION_CHECK_TIMEOUT_MS);
-      deadline = timeout;
+      const waiting = window.setTimeout(() => { if (attempt === sequence) setAuthError(SESSION_UNAVAILABLE); }, SESSION_WAIT_MS);
+      deadline = waiting;
       try {
         if (!authUser) {
           const check = await checkSession();
@@ -132,24 +135,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           if (check.kind === "unavailable") throw new ProfileUnavailable(SESSION_UNAVAILABLE);
           if (check.kind === "session") authUser = check.session.user;
         }
-        // A session can arrive after the deadline when another tab releases the auth lock.
-        // Retry with a fresh request in that case.
-        if (request.signal.aborted && authUser) return false;
-        const resolved = authUser ? await resolveSessionUser(authUser.id, authUser.email, request.signal) : null;
-        settle(resolved, attempt);
-        return true;
+        if (!authUser) { settle(null, attempt); return true; }
+        knownUser = authUser;
+        const request = new AbortController();
+        controller = request;
+        const limit = window.setTimeout(() => request.abort(), SESSION_WAIT_MS);
+        try {
+          const resolved = await resolveSessionUser(authUser.id, authUser.email, request.signal);
+          settle(resolved, attempt);
+          return true;
+        } finally {
+          window.clearTimeout(limit);
+        }
       } catch {
         if (attempt !== sequence) return true;
         setAuthError(SESSION_UNAVAILABLE);
         return false;
       } finally {
-        window.clearTimeout(timeout);
+        window.clearTimeout(waiting);
       }
     };
 
     const verifyWithRetry = (attempt: number, authUser?: { id: string; email?: string }) => {
       void verify(attempt, authUser).then((done) => {
-        if (!done && attempt === sequence) stopRetry = retryUntil(() => verify(attempt));
+        if (!done && attempt === sequence) stopRetry = retryUntil(() => verify(attempt, knownUser));
       });
     };
 

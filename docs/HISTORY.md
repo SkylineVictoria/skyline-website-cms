@@ -4,6 +4,12 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-24 SESSION-LOCK-WAIT: the CMS no longer stops at "We couldn't verify your admin session" when many Skyline tabs are open
+- Every tab shares one sign-in lock. Waiting behind it took longer than the 15-second session check, so the CMS showed the error, threw away the session that then arrived, and queued again (the owner's screen on /admin/board, 24 Dec, about 30 Skyline tabs open; hosted answered every check in time).
+- Now the loader waits up to 45 seconds, a session that arrives late is used, and the automatic retry reuses it. Lab check: with another tab holding the lock for 25 seconds, the old code showed the error, the new one opened the board without it.
+- Checks: type-check, lint, build, offline tests pass. Frontend only.
+- rules-register: none (how long the sign-in check waits; no business rule)
+
 ## 2026-12-24 BOARD-MENU (frontend)
 - Owner: "how do activate it and have sub menu fix ui": the Student board sections (To approve, All ads, SLIT jobs, Discussions, Announcements, Students, Settings) are sub-links of Student board in the main menu (only the ones the person may open; the To approve count on its link); the page drops its tab row and is titled "Student board · <section>". While the board is off, an Admin sees "Student board (off)" with "Settings: turn on", and the page explains the two steps (fill in and save the safety contacts, then Turn on). Who may switch it and what it needs are unchanged.
 - rules-register: none (menu placement and wording)

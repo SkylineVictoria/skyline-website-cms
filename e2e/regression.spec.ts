@@ -3210,10 +3210,12 @@ test("unit uploads: ZIP + files through the uploader, unsafe ZIPs and fakes refu
   await signInThroughTheForm(page, admin.email);
   await expect(page).toHaveURL(/\/admin/);
   await page.goto(`/admin/lms/units?course=${encodeURIComponent(courseId)}&unit=${encodeURIComponent(unitId)}`);
-  await page.getByTestId("unit-upload-zip").click();
-  const uploader = page.getByTestId("unit-file-uploader");
-  await uploader.getByTestId("uploader-zip").setInputFiles({ name: "ZZ pack.zip", mimeType: "application/zip",
+  // UPLOAD-ONE-STEP: "Add files or ZIP" opens the picker at once; the list to check appears with the picked files, then "+ Add more".
+  await page.getByTestId("unit-add-input").setInputFiles({ name: "ZZ pack.zip", mimeType: "application/zip",
     buffer: Buffer.from(zipSync({ "ZZ Week 2.pdf": PDF, "ZZ Week 1.pdf": PDF, "slides/ZZ Week 3.pdf": PDF, ".DS_Store": new Uint8Array([0, 0, 0, 1]), "__MACOSX/._ZZ Week 1.pdf": new Uint8Array([1]) })) });
+  const uploader = page.getByTestId("unit-file-uploader");
+  await expect(uploader.getByTestId("uploader-add-more")).toBeVisible();
+  await expect(uploader).not.toContainText("Choose ZIP");
   await uploader.getByTestId("uploader-files").setInputFiles([
     { name: "ZZ Week 4.pdf", mimeType: "application/pdf", buffer: PDF },
     { name: "ZZ Week 5.pdf", mimeType: "application/pdf", buffer: PDF },

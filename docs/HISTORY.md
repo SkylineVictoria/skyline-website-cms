@@ -4,6 +4,11 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-24 UPLOAD-ONE-STEP: a unit's Resources asks for the files once
+- Owner: "It's duplicate things asking again and again fix ui no clutter" (BSBOPS601 › Resources). "Upload ZIP package" and "+ Add files" opened a second box that asked to choose files again. Now one button, "Add files or ZIP", opens the file picker at once; the list "Check the files (n)" appears with the picked files and the upload box hides meanwhile; the list has "+ Add more", one row per file (title, then folder and Students), and the description opens with "+ Description". Learning content › File (no files picked yet) keeps its own Choose files / Choose ZIP.
+- Checks: type-check, lint, build, offline tests; lab screenshots of both steps; e2e regression "unit uploads" updated to the new step (not run here).
+- rules-register: none (layout only)
+
 ## 2026-12-24 DOCUMENT-WORKFLOW-COMPATIBILITY phase 1: enforced in the database (migration 20261224920000, NOT applied yet)
 - hr.sign_template_needs(t) lists what a template needs (its {{variables}} read with the letter renderer's grammar, the opening blocks, [Bracket] variables, required signer roles, PDF signer fields per role and type, taking a payment); trigger sign_templates_keep_needs refuses an update of a template in use (active; for the application form the default one) that leaves any of them out (23514, the missing items named). Covers the Templates screen, the document-signing function (template_save, template_upload), restore and direct writes. A template not in use changes freely.
 - Rolled-back hosted probe passed: 20 templates in use; same save and a new design ok; dropping {{letter.date}} from "Agreement extension letter" refused; dropping a PDF signature field refused; an archived template changes freely. Lab NOT RUN (no Docker): hr_staff_registration +5 cases (plan 742).

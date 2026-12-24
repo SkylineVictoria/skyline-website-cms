@@ -11,6 +11,7 @@ import { supabase } from "@/pages/admin/lib/supabase";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 import AiReadingProgress from "./AiReadingProgress";
 import UnitFileUploader from "./UnitFileUploader";
+import { UNIT_FILE_ACCEPT } from "./unitFileUpload";
 
 /** A document saved straight to the unit (Add from documents, no AI reader): a unit_contents file whose title carries its category. */
 type UnitDoc = { id: string; title: string; file_name: string | null; size_bytes: number | null; storage_path: string | null; visible_to_students: boolean; sort: number };
@@ -43,11 +44,11 @@ function uploadOutcome(file: ImportFile, policy: BulkPolicy | null): { text: str
   return { text: file.state === "uploading" ? "Uploading…" : "AI is reading it…", tone: "text-foreground-600" };
 }
 
-/** A unit's resources in four folders. Upload ZIP package / Add files upload here, on this unit (owner 2026-12-04): the AI
+/** A unit's resources in four folders. "Add files or ZIP" uploads here, on this unit (owner 2026-12-04): the AI
  *  reads each file and files it in its folder; files that are not unit material are rejected; unsure ones wait for review
  *  in AI Bulk Upload (onReview). */
 // rule-policy: technical lms-unit-resources-props Editing stays off unless the page grants it.
-// TRAINER-UNIT-RESOURCES (owner 2026-12-07): trainerUpload = a trainer on a unit they teach: Upload ZIP package / Add files into the
+// TRAINER-UNIT-RESOURCES (owner 2026-12-07): trainerUpload = a trainer on a unit they teach: "Add files or ZIP" into the
 // folders and edit those files; AI Bulk Upload and assessment set-up stay with an Admin / RTO Manager (canManage).
 export default function UnitResourcesPanel({ courseId, unitId, canManage, canEdit = false, trainerUpload = false, onReview, onAddContent }: {
   courseId: string; unitId: string; canManage: boolean; canEdit?: boolean; trainerUpload?: boolean; onReview: (job: string) => void; onAddContent?: () => void;
@@ -147,7 +148,8 @@ export default function UnitResourcesPanel({ courseId, unitId, canManage, canEdi
   const [refused, setRefused] = useState<string[]>([]);
   const [sending, setSending] = useState<{ sent: number; total: number } | null>(null);
   const filesInput = useRef<HTMLInputElement>(null);
-  // UNIT-UPLOADS (owner, 2026-12-04: "Both"): Upload ZIP package, + Add files and a drop open the plain uploader for this unit in place
+  const plainInput = useRef<HTMLInputElement>(null);
+  // UNIT-UPLOADS (owner, 2026-12-04: "Both"; UPLOAD-ONE-STEP 2026-12-24): "Add files or ZIP" and a drop open the plain uploader for this unit in place
   // (UnitFileUploader, no AI); the AI upload above is the separate AI Bulk Upload button and works as before.
   const [plain, setPlain] = useState<{ files?: File[] } | null>(null);
   useEffect(() => { setJob(""); setUploads([]); setRefused([]); setSending(null); setPlain(null); }, [unitId]);
@@ -276,7 +278,7 @@ export default function UnitResourcesPanel({ courseId, unitId, canManage, canEdi
     return files ? `${plural(assessments.length, "assessment")} · ${plural(files, "file")}` : plural(assessments.length, "assessment");
   };
   return <section className="space-y-3" aria-label="Unit resources">
-    {(canManage || trainerUpload) && <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed border-background-300 bg-background-50 p-4"
+    {(canManage || trainerUpload) && !plain && <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed border-background-300 bg-background-50 p-4"
       onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); const files = Array.from(event.dataTransfer.files); if (files.length) setPlain({ files }); }}>
       <div className="flex items-center gap-3">
         <i className="ri-upload-cloud-2-line text-3xl text-primary-700 dark:text-primary-300" aria-hidden="true" />
@@ -288,10 +290,14 @@ export default function UnitResourcesPanel({ courseId, unitId, canManage, canEdi
         </div>
       </div>
       <div className="flex flex-wrap gap-2">
+        {/* UPLOAD-ONE-STEP (owner 2026-12-24: "duplicate things asking again and again"): one button opens the file picker at once (files and
+            ZIPs together); the list to check appears only after files are picked, and it does not ask for the files again. */}
+        {/* rule-policy: technical upload-one-step 2026-12-24 owner (UPLOAD-ONE-STEP): uploader layout only; no configurable value. */}
         <button type="button" className="rounded-lg bg-primary-600 px-3 py-2 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50"
-          data-testid="unit-upload-zip" disabled={!canEdit} title={canEdit ? undefined : "Only an Admin or RTO Manager can add files."} onClick={() => setPlain({})}>Upload ZIP package</button>
-        <button type="button" className={button + " border-background-300 bg-background-50 text-foreground-800 hover:bg-background-100 dark:text-primary-300"}
-          data-testid="unit-add-files" disabled={!canEdit} onClick={() => setPlain({})}>+ Add files</button>
+          data-testid="unit-add-files" disabled={!canEdit} title={canEdit ? undefined : "Only an Admin or RTO Manager can add files."} onClick={() => plainInput.current?.click()}>
+          <i className="ri-upload-2-line mr-1" aria-hidden="true" />Add files or ZIP</button>
+        <input ref={plainInput} className="hidden" type="file" multiple accept={UNIT_FILE_ACCEPT} data-testid="unit-add-input"
+          onChange={event => { const files = Array.from(event.currentTarget.files ?? []); event.currentTarget.value = ""; if (files.length) setPlain({ files }); }} />
         {canManage && <button type="button" className={button + " border-violet-300 bg-background-50 text-violet-800 hover:bg-violet-50 dark:text-violet-300"}
           disabled={!!sending} onClick={() => filesInput.current?.click()}><i className="ri-sparkling-2-line mr-1" aria-hidden="true" />AI Bulk Upload</button>}
         {/* // rule-policy: business lms.bulk_formats The file picker offers the published formats. */}

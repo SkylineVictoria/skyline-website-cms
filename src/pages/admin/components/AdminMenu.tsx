@@ -184,12 +184,15 @@ function groupedModules(configured: Entry[], counts: Counts | null = null, socia
       }
       // rule-policy: technical student-board 2026-12-23 owner (STUDENT-BOARD): the link shows for an Admin always (to reach its settings) and for other staff while it is on; no configurable value.
       // BOARD-MENU (owner 2026-12-24: "have sub menu"): one sub-link per section the person may open; while off, an Admin gets Settings to turn it on.
-      if (slot === "@board") return board.show ? [{ id: "student-board", label: board.on ? "Student board" : "Student board (off)", icon: "ri-layout-grid-line", badge: board.badge || undefined,
-        children: boardTabsFor(Boolean(board.admin), Boolean(board.on)).map((t) => ({ id: `board-${t.id}`, label: t.id === "settings" && !board.on ? "Settings: turn on" : t.label, icon: t.icon,
+      // BRING-A-FRIEND: part of the Student board's sub-menu while the board is on; its own entry while the board is off.
+      // rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): where its links sit in the menu; no configurable value.
+      const inBoard = board.show && Boolean(board.on);
+      const friendLinks: Entry[] = friend.show ? FRIEND_TABS.map((t) => ({ id: `friends-${t.id}`, label: inBoard ? t.boardLabel : t.label, icon: t.icon, route: `/admin/friends?tab=${t.id}`, badge: t.id === "credits" ? friend.badge || undefined : undefined })) : [];
+      if (slot === "@board") return board.show ? [{ id: "student-board", label: board.on ? "Student board" : "Student board (off)", icon: "ri-layout-grid-line", badge: (board.badge ?? 0) + (inBoard && friend.show ? friend.badge ?? 0 : 0) || undefined,
+        children: [...boardTabsFor(Boolean(board.admin), Boolean(board.on)).map((t) => ({ id: `board-${t.id}`, label: t.id === "settings" && !board.on ? "Settings: turn on" : t.label, icon: t.icon,
     // rule-policy: technical board-menu 2026-12-24 owner (BOARD-MENU): board sub-links in the menu; no configurable value.
-          route: `/admin/board?tab=${t.id}`, badge: t.id === "approve" ? board.badge || undefined : undefined })) }] : [];
-      if (slot === "@friends") return friend.show ? [{ id: "bring-a-friend", label: "Bring a friend", icon: "ri-user-add-line", badge: friend.badge || undefined,
-        children: FRIEND_TABS.map((t) => ({ id: `friends-${t.id}`, label: t.label, icon: t.icon, route: `/admin/friends?tab=${t.id}`, badge: t.id === "credits" ? friend.badge || undefined : undefined })) }] : [];
+          route: `/admin/board?tab=${t.id}`, badge: t.id === "approve" ? board.badge || undefined : undefined })), ...(inBoard ? friendLinks : [])] }] : [];
+      if (slot === "@friends") return friendLinks.length && !inBoard ? [{ id: "bring-a-friend", label: "Bring a friend", icon: "ri-user-add-line", badge: friend.badge || undefined, children: friendLinks }] : [];
       if (slot === "@website") return (websiteNode?.children ?? []).flatMap((child) => { const e = child.route && !LATER.has(child.route) ? take(child.route) : null; return e ? [e] : []; });
       if (typeof slot === "string") {
         // The Communication Hub is shown wherever the configured menu shows Communications.

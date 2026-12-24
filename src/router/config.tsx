@@ -147,7 +147,7 @@ import LetterCheckPage from "@/pages/LetterCheckPage";
 import MyLettersPage from "@/pages/agency/letters/page";
 import CareerBuilderPage from "@/pages/agency/career/page";
 import StudentBoardPage from "@/pages/agency/board/page";
-import BringAFriendPage from "@/pages/agency/friends/page";
+import { FriendsAddress } from "@/pages/agency/friends/page";
 import FriendsPage from "@/pages/admin/friends/FriendsPage";
 import FriendPage from "@/pages/enquire/FriendPage";
 import LetterRequestsPage from "@/pages/admin/LetterRequestsPage";
@@ -321,7 +321,7 @@ const routes: RouteObject[] = [
           { path: "career", element: <CareerBuilderPage /> },
           // STUDENT-BOARD: the Student board (the page itself shows nothing while the board is off or the person has no access).
           { path: "board", element: <StudentBoardPage /> },
-          { path: "friends", element: <BringAFriendPage /> }, // BRING-A-FRIEND: closed while the switch is off
+          { path: "friends", element: <FriendsAddress /> }, // BRING-A-FRIEND: opens in the Student board; closed while the switch is off
           { path: "qualification", element: <MyQualificationPage /> },
           // MY-SCHEDULE-BOXES (owner 2026-12-10): the student's own schedule (week / month boxes, attendance, units).
           // rule-policy: technical my-schedule-boxes 2026-12-10 owner (MY-SCHEDULE-BOXES): own schedule page and menu names; no configurable value.

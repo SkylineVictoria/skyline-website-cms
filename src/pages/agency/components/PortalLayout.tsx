@@ -167,8 +167,8 @@ export default function PortalLayout() {
   // STUDENT-BOARD (owner 2026-12-23): the Student board shows in the menu only while it is on and this student may use it.
   // rule-policy: technical student-board 2026-12-23 owner (STUDENT-BOARD): words, limits and display of the Student board; no configurable value.
   const boardState = useBoardState(isStudent && enrolled === true);
-  const friendState = useFriendState(isStudent && enrolled === true); // BRING-A-FRIEND: in the menu only while it is on for this student
-  const studentNav = [...STUDENT_NAV.slice(0, 1), ...(boardState?.on && boardState.role === "student" ? [BOARD_NAV] : []), ...(friendState?.on && friendState.role === "student" ? [FRIEND_NAV] : []), ...STUDENT_NAV.slice(1)];
+  const friendState = useFriendState(isStudent && enrolled === true); // BRING-A-FRIEND: a tab of the Student board; its own link only for a student without the board
+  const studentNav = [...STUDENT_NAV.slice(0, 1), ...(boardState?.on && boardState.role === "student" ? [BOARD_NAV] : boardState && friendState?.on && friendState.role === "student" ? [FRIEND_NAV] : []), ...STUDENT_NAV.slice(1)];
   const nav = isSlit ? SLIT_NAV : isStudent ? (applicantOnly ? STUDENT_NAV.filter((entry) => entry.to === "/agency/applications") : studentNav)
     : isAccountant ? [commissions, { to: "/agency/tickets", label: "Support tickets", icon: "ri-customer-service-2-line" }]
     // rule-policy: technical branch-admin 2026-12-21 owner (BRANCH-ADMIN): Branch Admin screens and checks; no configurable value.

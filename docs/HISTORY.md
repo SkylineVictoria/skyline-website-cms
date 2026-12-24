@@ -4,6 +4,11 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-24 STANDARD-PDF-VERSION: save the standard form of an uploaded PDF as its next PDF version, every box kept
+- Owner: "yes build save as pdf version and push". Preview › Standard form › "Save as a PDF version" prints the standard form as a PDF in the browser (the server's own document engine), shows it, and "Save as the new version" uploads it as the document's next version. Every box keeps its link, role, type and required flag and moves to where it prints (as wide as before up to the right margin; a signature gets room above its line). A box not found stops the save. Flows that fill the PDF (agent onboarding) need no server change; the database still refuses a version of a document in use that drops a detail.
+- Lab (phone): ZZ Agent Referee Check Form (real blank, the 10 live boxes) saved as v4; all 10 keys kept, placed in the table cells; the flow's print (Uploaded PDF tab) stamps the agent details in place. Not done on live: an admin presses the button per document.
+- Rules: added STANDARD-PDF-VERSION (fixedRules.ts).
+
 ## 2026-12-24 PDF-PREVIEW-STANDARD: Preview of an uploaded PDF opens the standard form made from it, variables as coloured labels
 - Owner (phone, Preview: Agent Agreement): "i can't see proper view and also variables are not showing properly can't see what we discussed". Preview of an uploaded PDF now opens on "Standard form": the PDF's words, tables and boxes on the standard letterhead, made in the browser, with blue labels for details filled from the record and yellow "Signer fills in" labels; "Uploaded PDF" is the second tab (the PDF as its flow prints it). "Make it editable" opens the editable draft. Nothing is saved; the uploaded PDF stays in use.
 - Lab (phone): the real blank Agent Referee Check Form with its live boxes: three tables, Agency name / Agency office address / Referee email in blue, six referee boxes in yellow; Uploaded PDF tab unchanged.

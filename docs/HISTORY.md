@@ -4,6 +4,11 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-24 DYNAMIC-DOCUMENTS (3B): the screens of release 3
+- Fields on the three agent documents, added questions in Prepare application, the agency form, the referee page and the review; Move to the current version on the agency page. A referee no longer reads the introduction written for the agency.
+- Checks: type-check, lint, build, 19 offline test groups, both rule checks, deno check; lab suites only the known failures; browser: three documents changed by hand, send, move, sign at 390 px, referee; hosted probe, agent and signing records identical. Function first: document-signing 85.
+- rules-register: DYNAMIC-DOCUMENTS
+
 ## 2026-12-24 DYNAMIC-DOCUMENTS release 3: agent agreement and agent onboarding on the same engine (migration 20261226100000)
 - The Agent Application Form, the Agent Agreement and the Referee Check Form use Documents, Fields: add, remove, rename; questions for the agency, the referee or SLIT. New answers print on added pages in the style of the document; the printed words of a removed or renamed question are covered. A document without field changes is built exactly as before (the same stored blank).
 - An onboarding remembers the versions it was sent with; an Admin moves an unsigned one (new link, answers kept, only the missing ones asked). The server checks the added answers when it is signed. Text answers up to 150 characters, long text up to 1,000: they always fit their box.

@@ -152,6 +152,8 @@ export interface SigningView {
   // `key`: the variable behind the field (agent onboarding); a tick box "<question>:<answer>" answers a question with its siblings.
   fields: Array<{ id: string; type: SignFieldType | "choice"; page: number; x: number; y: number; w: number; h: number; required: boolean; label: string; value: string | null; key?: string | null }>;
   signers: Array<{ name: string; role: string; state: string; order: number; required: boolean; me: boolean }>;
+  /** DYNAMIC-DOCUMENTS: the questions its document version added, and the renamed ones. */
+  form?: unknown;
 }
 export interface MySigningDocument { recipient_id: string; reference: string; title: string; status: string; my_state: string; role: string; sent_at: string | null; signed_at: string | null; expires_at: string | null; completed_at: string | null }
 
@@ -280,6 +282,8 @@ export interface AgentAgreementSendInput {
   adminWitness?: { name: string; png: string } | null;
   /** INITIAL-FEES part 2: what the commission is on (Item 4); empty: tuition only. */
   commissionOn?: "tuition" | "tuition_non_tuition";
+  /** DYNAMIC-DOCUMENTS: SLIT's answers to the questions the agreement's version added. */
+  added?: Record<string, string>;
   adminSignature: { kind: "saved" } | { kind: "drawn"; png: string; save?: boolean } | { kind: "typed"; name: string };
 }
 /** Stage 3: the agreement to the agent (at References received, or earlier with a typed reason). */
@@ -311,7 +315,7 @@ export interface BusinessCreateResult { agencyId: string; businessId: string; ag
 export interface PresendField { id: string; key: string; type: string; label: string; required: boolean; page: number; value: string }
 export interface PresendOpen {
   onboardingId: string | null; agency: { id: string; name: string; abn: string | null }; contact: { id: string; name: string; email: string } | null; fields: PresendField[];
-  facts: unknown; acn: string; marn: string; message: string; terms: { commencementDate: string; endDate?: string; territory: string; commissionPercent: string; commissionGst: "" | "inclusive" | "exclusive"; commissionOn?: "tuition" | "tuition_non_tuition" };
+  form?: unknown; facts: unknown; acn: string; marn: string; message: string; terms: { commencementDate: string; endDate?: string; territory: string; commissionPercent: string; commissionGst: "" | "inclusive" | "exclusive"; commissionOn?: "tuition" | "tuition_non_tuition" };
   witness: { name: string; png: string | null }; savedAt: string | null; savedBy: string | null;
   /** The SLIT signatory block (2026-11-21): the sending admin by default; their saved signature when they have one; today's date. */
   signatory: { organisation: string; name: string; position: string; savedSignature: string | null; signedOn: string };
@@ -325,6 +329,8 @@ export interface PresendData {
 export const openPresend = (agencyId: string) => onboardingAction<PresendOpen>({ action: "agent_onboarding_presend_open", agencyId });
 export const savePresend = (agencyId: string, data: PresendData) => onboardingAction<{ onboardingId: string; savedAt: string }>({ action: "agent_onboarding_presend_save", agencyId, data });
 export const sendPresend = (agencyId: string, data: PresendData) => onboardingAction<AgentOnboardingSendResult & { combined?: boolean; slitWitness?: boolean }>({ action: "agent_onboarding_presend_send", agencyId, data });
+/** DYNAMIC-DOCUMENTS: an application nobody signed goes out again on the current versions, with everything already filled in; the old link stops. */
+export const moveOnboardingVersion = (onboardingId: string, added: Record<string, string>) => onboardingAction<AgentOnboardingSendResult & { from?: string; to?: string }>({ action: "agent_onboarding_move_version", onboardingId, added });
 export const discardPresend = (onboardingId: string) => signingAction<{ discarded: boolean }>({ action: "agent_onboarding_presend_discard", onboardingId });
 /** Makes the merged application form + agreement blank ready (cached once per template version) before Send. */
 export const warmPresend = () => onboardingAction<{ ready: boolean }>({ action: "agent_onboarding_presend_warm" });

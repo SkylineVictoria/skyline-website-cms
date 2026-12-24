@@ -17,6 +17,10 @@ import { formatPhone } from "../../../supabase/functions/_shared/validation/iden
 import { COMMISSION_ON, commissionText, correctionFlagged, expiryDate as agreementExpiry, F04_ATTACHMENTS, F04_DECLARATION_INTRO, F04_DECLARATIONS, OMARA_REGISTER_URL, printAbn, WITNESS_NAME_KEY, type F04AttachmentKind } from "../../../supabase/functions/_shared/agent-onboarding";
 import { allDeclarations, COMPANY_KEYS, COMPANY_LABEL, COUNTRIES, declarationsState, F04_STEP, F04_STEPS as STEPS, f04Problems, f04Values, initialF04, reviewChanges, stepOfKey, visibleSteps, type F04Mode, isAustralia, keyOf, NUMBERS, POSITIONS, QUESTIONS, readChips, readChoice, choiceUnnamed, correctionDraft, correctionScope, withSignedAnswers,
   REF_PARTS, REVIEW_STEP, SERVICES, TRADING_SAME_HINT, writeChips, writeChoice, yesNo, type F04Draft } from "./f04WizardLogic";
+import { addedStep, settled } from "./f04WizardLogic";
+import { AddedFieldInput } from "@/components/shared/wizard/AddedFieldInput";
+import { addedProblems, askedOf, conditionValues, readRequestForm } from "../../../supabase/functions/_shared/agent-form";
+import { answerText, conditionHolds, type AddedField } from "../../../supabase/functions/_shared/document-form";
 import { commissionSuggested } from "@/pages/agency/lib/admissionsRules";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 /** AGREEMENT-PERIOD-RENEWAL: the default end of an agreement starting on start (Business Rules agents.agreement_term_years). */
@@ -286,7 +290,11 @@ export default function F04Wizard({ token, view, codeCheck, onSigned, mode: mode
   const staff = admin || prefilling;
   const reviewFlags = review?.flags, correctionFlags = correction?.flags;
   const flags = useMemo(() => (admin ? reviewFlags : correctionFlags) ?? {}, [admin, reviewFlags, correctionFlags]);
-  const order = useMemo(() => visibleSteps(mode, flags), [mode, flags]);
+  // DYNAMIC-DOCUMENTS: the questions this version added (the agency's; staff also answer SLIT's own before sending) and its changed words
+  const form = useMemo(() => readRequestForm(view.form), [view.form]);
+  const added = useMemo(() => (prefilling ? form.added.filter((f) => f.type !== "signature") : askedOf(form)).filter((f) => view.fields.some((x) => x.key === f.key)), [form, prefilling, view.fields]);
+  const L = (key: string, label: string) => form.labels[key] ?? label;
+  const order = useMemo(() => visibleSteps(mode, flags, added), [mode, flags, added]);
   // A correction (2026-11-21) opens with every answer as signed; a saved draft brings back only the answers that may change.
   const signedAnswers = correction?.answers ?? null;
   const opening = useMemo(() => {
@@ -391,7 +399,10 @@ export default function F04Wizard({ token, view, codeCheck, onSigned, mode: mode
 
   // A correction checks only the flagged answers (and the declaration): the rest is locked as signed (2026-11-21).
   const scope = (p: Record<string, string>) => correcting ? correctionScope(p, flags) : p;
-  const problems = scope(f04Problems(step, fields, state, attachments, rulesF04));
+  const addedOn = (index: number) => added.filter((f) => addedStep(added, f.key) === index);
+  // SLIT's questions are answered before sending; the agency's own stay the agency's to answer
+  const problemsOf = (index: number) => scope({ ...f04Problems(index, fields, state, attachments, rulesF04), ...addedProblems(addedOn(index).map((f) => (prefilling && f.by !== "staff" ? { ...f, required: false } : f)), state.answers) });
+  const problems = problemsOf(step);
   const shown = tried.has(step) ? problems : Object.fromEntries(Object.entries(problems).filter(([k]) => touched.has(k)));
   // The agency admin's form (2026-11-21): Next / Sign and submit stay disabled until the step is complete, with what is missing beside them.
   const gated = mode === "agent" || mode === "correction";
@@ -402,7 +413,7 @@ export default function F04Wizard({ token, view, codeCheck, onSigned, mode: mode
     const key = id.slice(4);
     setTouched((t) => t.has(key) ? t : new Set(t).add(key));
   };
-  const allProblems = STEPS.map((_, i) => scope(f04Problems(i, fields, state, attachments, rulesF04)));
+  const allProblems = STEPS.map((_, i) => problemsOf(i));
   const set = (key: string, value: string) => setState((s) => ({ ...s, answers: { ...s.answers, [key]: value } }));
   const setMany = (values: Record<string, string>) => setState((s) => ({ ...s, answers: { ...s.answers, ...values } }));
   const warnings = step === F04_STEP.references ? checkApplicationAnswers({ ref1_contact_name: a.ref1_contact_name ?? "", ref2_contact_name: a.ref2_contact_name ?? "" }).warnings : [];
@@ -437,7 +448,7 @@ export default function F04Wizard({ token, view, codeCheck, onSigned, mode: mode
   const nextOf = (s: number) => order[order.indexOf(s) + 1] ?? REVIEW_STEP;
   const prevOf = (s: number) => order[order.indexOf(s) - 1] ?? s;
   // Staff review: what changed since it opened, saved with an audit line per field (and a new PDF revision).
-  const changes = admin ? reviewChanges(fields, reviewBase, state) : {};
+  const changes = admin ? reviewChanges(fields, reviewBase, settled(state, added)) : {};
   const dirty = Object.keys(changes).length > 0;
   const saveReview = async () => {
     if (!review || !dirty) return true;
@@ -454,7 +465,9 @@ export default function F04Wizard({ token, view, codeCheck, onSigned, mode: mode
     review.onFlags(next);
   };
   /** One answer's frame: staff get a flag button and a note box; a correction marks flagged answers and locks the others. */
-  const frame = (keys: string[], node: ReactNode, label = "this answer") => {
+  const frame = (keys: string[], input: ReactNode, label = "this answer") => {
+    const help = form.help[keys[0]];
+    const node = help && input ? <div key={`help-${keys[0]}`}>{input}<p className="mt-1 text-xs text-foreground-600">{help}</p></div> : input;
     if (mode === "agent" || prefilling || !node) return node;
     const key = keys[0];
     const on = flagged(keys);
@@ -495,7 +508,7 @@ export default function F04Wizard({ token, view, codeCheck, onSigned, mode: mode
     setBusy("sign"); setNotice(null);
     try {
       await signWithRetry({ action: "sign", token, name: (a.declarant_name ?? "").trim(), agreed: true, signatureKind: method, signatureImage: method === "typed" ? null : picture,
-        values: f04Values(fields, state), documentHash: view.documentHash, codeSession: codeCheck.session,
+        values: f04Values(fields, settled(state, added)), documentHash: view.documentHash, codeSession: codeCheck.session,
         application: { acn: state.acn, marn: state.marn.replace(/\s/g, ""), declarations: state.declarations, ...(needWitness ? { witness: { name: witnessName, png: witnessPng } } : {}),
           ...(needPassword && !passwordProblem ? { account: { password: portalPw } } : {}) } });
       closed.current = true;
@@ -514,13 +527,13 @@ export default function F04Wizard({ token, view, codeCheck, onSigned, mode: mode
 
   const text = (key: string, label: string, options: { type?: string; inputMode?: "numeric" | "text"; autoComplete?: string; maxLength?: number; required?: boolean; placeholder?: string; digits?: boolean; hint?: ReactNode; noFrame?: boolean } = {}) => {
     if (!has(key) && key !== "office_postcode") return null;
-    const node = <WizardTextField key={key} id={`f04-${key}`} name={key} label={label} value={a[key] ?? ""} error={shown[key]} required={options.required ?? isRequired(key)} placeholder={options.placeholder}
+    const node = <WizardTextField key={key} id={`f04-${key}`} name={key} label={L(key, label)} value={a[key] ?? ""} error={shown[key]} required={options.required ?? isRequired(key)} placeholder={options.placeholder}
       type={options.type} inputMode={options.inputMode} autoComplete={options.autoComplete ?? "off"} maxLength={options.maxLength ?? 500} testId={`f04-${key}`} onChange={(v) => set(key, options.digits ? v.replace(/\D/g, "") : v)}>{options.hint}</WizardTextField>;
     return options.noFrame ? node : frame([key], node, label.toLowerCase());
   };
   const phone = (key: string, label: string) => has(key) ? frame([key], (
     <div key={key}>
-      <WizardLabel htmlFor={`f04-${key}`} required>{label}</WizardLabel>
+      <WizardLabel htmlFor={`f04-${key}`} required>{L(key, label)}</WizardLabel>
       <PhoneInput id={`f04-${key}`} name={key} value={a[key] ?? ""} invalid={Boolean(shown[key])} placeholder="0412 345 678" onValueChange={(v) => set(key, v)} />
       <FieldError text={shown[key]} />
     </div>), label.toLowerCase()) : null;
@@ -550,6 +563,7 @@ export default function F04Wizard({ token, view, codeCheck, onSigned, mode: mode
           {rows.filter(([, v]) => v !== null && v !== undefined && v !== "").map(([label, v]) => <div key={label} className={`min-w-0 ${WIDE_ROWS.has(label) ? "sm:col-span-2" : ""}`}><dt className="text-xs text-foreground-500">{label}</dt><dd className="break-words text-foreground-900">{v}</dd></div>)}
         </dl>
       </section>);
+    const addedRows = (index: number): Array<[string, ReactNode]> => addedOn(index).filter((f) => conditionHolds(f.showIf, conditionValues(a))).map((f) => [f.label, answerText(f, a[f.key])]);
     const yn = (k: string) => (yesNo(a[k]) === "YES" ? "Yes" : yesNo(a[k]) === "NO" ? "No" : "");
     // One reference per row: name (position, organisation), then the email and the phone on lines of their own; staff see the referee's status.
     const ref = (n: number): ReactNode => {
@@ -594,17 +608,25 @@ export default function F04Wizard({ token, view, codeCheck, onSigned, mode: mode
     return (
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-2" data-testid="f04-review">
         {section(F04_STEP.business, [["Legal name", a.agent_legal_entity], ["Trading name", a.agent_trading_name], ["ABN", a.agent_abn ? printAbn(a.agent_abn) : ""], ["ACN", state.acn ? printAcn(state.acn) : admin ? "—" : ""],
-          ["Year founded", a.agent_year_founded], ["MARN", state.marn]])}
-        {section(F04_STEP.references, [["Reference 1", ref(1)], ["Reference 2", ref(2)]], true)}
+          [L("agent_year_founded", "Year founded"), a.agent_year_founded], ["MARN", state.marn], ...addedRows(F04_STEP.business)])}
+        {section(F04_STEP.references, [["Reference 1", ref(1)], ["Reference 2", ref(2)], ...addedRows(F04_STEP.references)], true)}
         {section(F04_STEP.contact, [["Contact", contactName], ["Position", a.contact_position], ["Email", softBreak(a.contact_email)], ["Phone", a.contact_phone ? formatPhone(a.contact_phone) : ""], ["Office", officeLine], ["Website", softBreak(a.agent_website)]])}
-        {section(F04_STEP.agency, [...QUESTIONS.filter((q) => asks(q.key)).map((q): [string, ReactNode] => [q.short, yn(q.key) + (yesNo(a[q.key]) === "YES" && q.attach && attachments[q.attach] ? ` · ${attachments[q.attach]!.name}` : "")]),
-          ["Services", a.services_provided], ["Other countries", a.other_countries_recruited],
-          ["Numbers", NUMBERS.filter(([k]) => (a[k] ?? "").trim()).map(([k, label]) => `${label}: ${a[k]}`).join(" · ")]])}
+        {section(F04_STEP.agency, [...QUESTIONS.filter((q) => asks(q.key)).map((q): [string, ReactNode] => [L(q.key, q.short), yn(q.key) + (yesNo(a[q.key]) === "YES" && q.attach && attachments[q.attach] ? ` · ${attachments[q.attach]!.name}` : "")]),
+          [L("services_provided", "Services"), a.services_provided], [L("other_countries_recruited", "Other countries"), a.other_countries_recruited], ...addedRows(F04_STEP.agency),
+          ["Numbers", NUMBERS.filter(([k]) => (a[k] ?? "").trim()).map(([k, label]) => `${L(k, label)}: ${a[k]}`).join(" · ")]])}
         {agreementCard}
       </div>
     );
   };
 
+  /** The added questions of a step, after Skyline's own. */
+  const addedInputs = () => {
+    const mine = addedOn(step).filter((f) => conditionHolds(f.showIf, conditionValues(a)));
+    const note = (f: AddedField) => (prefilling ? (f.by === "staff" ? "SLIT answers this before sending." : f.type === "file" ? "The agency admin uploads the file when filling in the form." : "The agency can change this.") : undefined);
+    return mine.length ? <div className="mt-5 space-y-5" data-testid="added-fields">{mine.map((f) => <div key={f.key}>{frame([f.key], <AddedFieldInput field={f} value={a[f.key] ?? ""} error={shown[f.key]} idPrefix="f04-" note={note(f)} disabled={staff && f.type === "file"}
+      onUpload={staff ? undefined : async (file) => { const r = await signingAction<{ name: string }>({ action: "attachment_upload", token, kind: f.key }, file); return { id: f.key, filename: r.name }; }}
+      onChange={(v, doc) => { if (doc === "") void signingAction({ action: "attachment_remove", token, kind: f.key }).catch(() => undefined); set(f.key, v); }} />, f.label.toLowerCase())}</div>)}</div> : null;
+  };
   const body = (() => {
     if (step === F04_STEP.business) {
       const noBox = COMPANY_KEYS.filter((k) => !has(k) && (a[k] ?? "").trim());
@@ -689,13 +711,13 @@ export default function F04Wizard({ token, view, codeCheck, onSigned, mode: mode
           </section>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             {has("contact_title") ? frame(["contact_title"], <div>
-              <WizardLabel htmlFor="f04-contact_title" required={isRequired("contact_title")}>Title</WizardLabel>
+              <WizardLabel htmlFor="f04-contact_title" required={isRequired("contact_title")}>{L("contact_title", "Title")}</WizardLabel>
               <SearchableSelect id="f04-contact_title" value={a.contact_title ?? ""} aria-invalid={Boolean(shown.contact_title)} className={WIZARD_INPUT} data-testid="f04-contact_title" onChange={(e) => set("contact_title", e.target.value)}>
                 <option value="">Select</option>{F04_TITLES.map((t) => <option key={t} value={t}>{t}</option>)}
               </SearchableSelect>
               <FieldError text={shown.contact_title} />
             </div>, "the title") : null}
-            {has("contact_position") ? <div className="sm:col-span-2">{frame(["contact_position"], <ChoiceChips id="contact_position" label="Position" value={a.contact_position ?? ""} error={shown.contact_position} required={isRequired("contact_position")} onChange={(v) => set("contact_position", v)} />, "the position")}</div> : null}
+            {has("contact_position") ? <div className="sm:col-span-2">{frame(["contact_position"], <ChoiceChips id="contact_position" label={L("contact_position", "Position")} value={a.contact_position ?? ""} error={shown.contact_position} required={isRequired("contact_position")} onChange={(v) => set("contact_position", v)} />, "the position")}</div> : null}
           </div>
           {frame(["office_address", "office_street_address", "office_suburb", "office_state", "office_province", "office_country"], <fieldset className="space-y-3">
             <legend className="mb-1.5 text-sm font-semibold text-foreground-900">Office address <span className="text-primary-600">*</span></legend>
@@ -731,11 +753,11 @@ export default function F04Wizard({ token, view, codeCheck, onSigned, mode: mode
           {QUESTIONS.filter((q) => asks(q.key)).map((q) => {
             const yes = yesNo(a[q.key]) === "YES";
             return (
-              frame([q.key, ...(q.follow ? [q.follow.key] : [])], <YesNo key={q.key} id={q.key} label={q.label} value={yesNo(a[q.key])} error={shown[q.key]} required={fields.some((f) => fieldGroup(f.key)?.key === q.key && f.required)} onChange={(v) => set(q.key, v)}>
+              frame([q.key, ...(q.follow ? [q.follow.key] : [])], <YesNo key={q.key} id={q.key} label={L(q.key, q.label)} value={yesNo(a[q.key])} error={shown[q.key]} required={fields.some((f) => fieldGroup(f.key)?.key === q.key && f.required)} onChange={(v) => set(q.key, v)}>
                 {yes && q.attach ? (staff ? <p className="text-xs text-foreground-600" data-testid={`f04-attach-${q.attach}`}><i className="ri-attachment-2 mr-1" aria-hidden="true" />{prefilling ? "The agency admin uploads the file when filling in the form." : attachments[q.attach]?.name ?? "No file uploaded"}</p>
                   : <Upload token={token} kind={q.attach} file={attachments[q.attach]} error={shown[`attach_${q.attach}`]} onChange={(file) => setAttachments((x) => { const n = { ...x }; if (file) n[q.attach!] = file; else delete n[q.attach!]; return n; })} />) : null}
                 {yes && q.follow && has(q.follow.key) ? (q.follow.long
-                  ? <TextArea id={q.follow.key} label={q.follow.label} value={a[q.follow.key] ?? ""} error={shown[q.follow.key]} required={q.follow.required} onChange={(v) => set(q.follow!.key, v)} />
+                  ? <TextArea id={q.follow.key} label={L(q.follow.key, q.follow.label)} value={a[q.follow.key] ?? ""} error={shown[q.follow.key]} required={q.follow.required} onChange={(v) => set(q.follow!.key, v)} />
                   : text(q.follow.key, q.follow.label, { required: q.follow.required, noFrame: true })) : null}
               </YesNo>, q.short.toLowerCase())
             );
@@ -743,18 +765,18 @@ export default function F04Wizard({ token, view, codeCheck, onSigned, mode: mode
         </div>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">{NUMBERS.filter(([k]) => has(k)).map(([k, label]) => <div key={k}>{text(k, label, { inputMode: "numeric", maxLength: 6, required: false, digits: true })}</div>)}</div>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          {has("services_provided") ? frame(["services_provided"], <Chips id="services_provided" label="Services provided to students" value={a.services_provided ?? ""} options={SERVICES} error={shown.services_provided} onChange={(v) => set("services_provided", v)} />, "the services") : null}
-          {has("other_countries_recruited") ? frame(["other_countries_recruited"], <Chips id="other_countries_recruited" label="Other countries you recruit students to" value={a.other_countries_recruited ?? ""} options={COUNTRIES} error={shown.other_countries_recruited} onChange={(v) => set("other_countries_recruited", v)} />, "the other countries") : null}
+          {has("services_provided") ? frame(["services_provided"], <Chips id="services_provided" label={L("services_provided", "Services provided to students")} value={a.services_provided ?? ""} options={SERVICES} error={shown.services_provided} onChange={(v) => set("services_provided", v)} />, "the services") : null}
+          {has("other_countries_recruited") ? frame(["other_countries_recruited"], <Chips id="other_countries_recruited" label={L("other_countries_recruited", "Other countries you recruit students to")} value={a.other_countries_recruited ?? ""} options={COUNTRIES} error={shown.other_countries_recruited} onChange={(v) => set("other_countries_recruited", v)} />, "the other countries") : null}
         </div>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          {has("popular_courses") ? frame(["popular_courses"], <TextArea id="popular_courses" label="Popular courses among your students" value={a.popular_courses ?? ""} error={shown.popular_courses} required={isRequired("popular_courses")} onChange={(v) => set("popular_courses", v)} />, "the popular courses") : null}
-          {has("slit_promotion_plan") ? frame(["slit_promotion_plan"], <TextArea id="slit_promotion_plan" label="How you will promote SLIT" value={a.slit_promotion_plan ?? ""} error={shown.slit_promotion_plan} required={isRequired("slit_promotion_plan")} onChange={(v) => set("slit_promotion_plan", v)} />, "the promotion plan") : null}
+          {has("popular_courses") ? frame(["popular_courses"], <TextArea id="popular_courses" label={L("popular_courses", "Popular courses among your students")} value={a.popular_courses ?? ""} error={shown.popular_courses} required={isRequired("popular_courses")} onChange={(v) => set("popular_courses", v)} />, "the popular courses") : null}
+          {has("slit_promotion_plan") ? frame(["slit_promotion_plan"], <TextArea id="slit_promotion_plan" label={L("slit_promotion_plan", "How you will promote SLIT")} value={a.slit_promotion_plan ?? ""} error={shown.slit_promotion_plan} required={isRequired("slit_promotion_plan")} onChange={(v) => set("slit_promotion_plan", v)} />, "the promotion plan") : null}
         </div>
         <details className="rounded-lg border border-background-200 px-3 py-2" data-testid="f04-more" open={Boolean((a.associations ?? "").trim() || (a.australian_institutions_represented ?? "").trim() || flagged(["associations", "australian_institutions_represented"])) || undefined}>
           <summary className="cursor-pointer text-sm font-semibold text-foreground-800">More about your agency (optional)</summary>
           <div className="mt-3 grid grid-cols-1 gap-4 pb-1 sm:grid-cols-2">
-            {has("associations") ? frame(["associations"], <TextArea id="associations" label="Associations you are a member of" value={a.associations ?? ""} required={false} onChange={(v) => set("associations", v)} />, "the associations") : null}
-            {has("australian_institutions_represented") ? frame(["australian_institutions_represented"], <TextArea id="australian_institutions_represented" label="Australian institutions you represent" value={a.australian_institutions_represented ?? ""} required={false} onChange={(v) => set("australian_institutions_represented", v)} />, "the institutions") : null}
+            {has("associations") ? frame(["associations"], <TextArea id="associations" label={L("associations", "Associations you are a member of")} value={a.associations ?? ""} required={false} onChange={(v) => set("associations", v)} />, "the associations") : null}
+            {has("australian_institutions_represented") ? frame(["australian_institutions_represented"], <TextArea id="australian_institutions_represented" label={L("australian_institutions_represented", "Australian institutions you represent")} value={a.australian_institutions_represented ?? ""} required={false} onChange={(v) => set("australian_institutions_represented", v)} />, "the institutions") : null}
           </div>
         </details>
       </div>
@@ -931,7 +953,7 @@ export default function F04Wizard({ token, view, codeCheck, onSigned, mode: mode
           <h3 className="text-sm font-semibold text-foreground-900">Your decision</h3>
           {flaggedKeys.length ? <div className="rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950" data-testid="f04-flag-list">
             <p className="font-medium">{flaggedKeys.length} answer{flaggedKeys.length === 1 ? "" : "s"} flagged for correction</p>
-            <ul className="mt-1 list-disc pl-5 text-xs">{flaggedKeys.map((k) => <li key={k}><button type="button" className="cursor-pointer underline underline-offset-2" onClick={() => editStep(stepOfKey(k))}>{k.replaceAll("_", " ")}</button>{flags[k] ? `: ${flags[k]}` : ""}</li>)}</ul>
+            <ul className="mt-1 list-disc pl-5 text-xs">{flaggedKeys.map((k) => <li key={k}><button type="button" className="cursor-pointer underline underline-offset-2" onClick={() => editStep(addedStep(added, k) ?? stepOfKey(k))}>{added.find((f) => f.key === k)?.label ?? k.replaceAll("_", " ")}</button>{flags[k] ? `: ${flags[k]}` : ""}</li>)}</ul>
           </div> : <p className="text-sm text-foreground-600">Flag an answer (the flag next to it) to send the application back for correction, or approve it.</p>}
           <div>
             <WizardLabel htmlFor="f04-review-message" required={false}>Message to the agency (optional)</WizardLabel>
@@ -1024,8 +1046,8 @@ export default function F04Wizard({ token, view, codeCheck, onSigned, mode: mode
     <span className="flex flex-wrap items-center justify-end gap-2">
       {prefill.problem ? <span role="alert" className="basis-full text-right text-xs font-medium text-red-700" data-testid="f04-prefill-problem">{prefill.problem}</span> : null}
       <button type="button" className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-background-300 bg-background-50 px-4 py-2 text-sm font-semibold text-foreground-800 hover:bg-background-100 disabled:cursor-not-allowed disabled:opacity-50"
-        disabled={!!prefillBusy} onClick={() => prefill.onSaveDraft(state)} data-testid="f04-prefill-save"><i className="ri-save-line" aria-hidden="true" />{prefillBusy === "save" ? "Saving…" : "Save draft"}</button>
-      {last ? <button type="button" className={WIZARD_PRIMARY_CLASS} disabled={!!prefillBusy} onClick={() => prefill.onSend(state)} data-testid="f04-prefill-send">
+        disabled={!!prefillBusy} onClick={() => prefill.onSaveDraft(settled(state, added))} data-testid="f04-prefill-save"><i className="ri-save-line" aria-hidden="true" />{prefillBusy === "save" ? "Saving…" : "Save draft"}</button>
+      {last ? <button type="button" className={WIZARD_PRIMARY_CLASS} disabled={!!prefillBusy} onClick={() => prefill.onSend(settled(state, added))} data-testid="f04-prefill-send">
         {prefillBusy === "send" ? "Sending…" : "Send to point of contact"}<i className="ri-mail-send-line" aria-hidden="true" /></button>
         : <button type="button" className={WIZARD_PRIMARY_CLASS} disabled={!!prefillBusy} onClick={next} data-testid="f04-next">{returnTo !== null ? "Back to review" : "Next"}<i className="ri-arrow-right-line" aria-hidden="true" /></button>}
     </span>) : null;
@@ -1065,6 +1087,7 @@ export default function F04Wizard({ token, view, codeCheck, onSigned, mode: mode
           <i className="ri-arrow-left-line" aria-hidden="true" />Back to Review and decide</button> : null}
         <h3 className="mb-4 font-heading text-base font-semibold text-foreground-950">{admin && step === REVIEW_STEP ? "Review and decide" : prefilling && step === REVIEW_STEP ? "Check and send" : STEPS[step].title}</h3>
         {body}
+        {addedInputs()}
         <div className="mt-6 flex flex-wrap items-center justify-between gap-2 text-xs text-foreground-500">
           <p><span className="text-primary-600">*</span> required</p>
           {staff ? null : <span className="sm:hidden">{saveLater}</span>}

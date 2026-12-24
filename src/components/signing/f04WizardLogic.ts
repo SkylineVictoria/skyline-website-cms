@@ -1,4 +1,6 @@
 import type { SigningView } from "@/lib/signingApi";
+import { conditionValues } from "../../../supabase/functions/_shared/agent-form";
+import { conditionHolds, type AddedField } from "../../../supabase/functions/_shared/document-form";
 import { abrYearFounded, acnDigits, acnFromAbn, checkApplicationAnswers, phoneE164, type AbrFacts } from "../../../supabase/functions/_shared/validation/abr";
 import { AGREEMENT_FROM_DECLARATION, composeRegistrationNumber, correctionEditable as sharedCorrectionEditable, composeSuburb, correctionFlagged, F04_ATTACHMENTS, F04_DECLARATIONS, F04_POSITIONS, isPostcodeOnly, splitSuburb, WITNESS_NAME_KEY, yesNoDefaults,
   type F04AttachmentKind } from "../../../supabase/functions/_shared/agent-onboarding";
@@ -262,12 +264,21 @@ const STEP_OF_KEY: Array<[RegExp, F04StepId]> = [
 ];
 /** The step a flagged answer is on (anything about the agency itself: the Agency step). */
 export const stepOfKey = (key: string) => F04_STEP[STEP_OF_KEY.find(([re]) => re.test(key))?.[1] ?? "agency"];
+/** DYNAMIC-DOCUMENTS: the step an added question is on (one of the agreement's: the last before the review). Undefined for Skyline's own. */
+export const addedStep = (added: readonly AddedField[], key: string): number | undefined => { const f = added.find((x) => x.key === key); return f ? (f.step !== "review" && F04_STEP[f.step as F04StepId]) || (f.step === "business" ? 0 : F04_STEP.agency) : undefined; };
+/** The state as it is sent: an added question that is not shown has no answer, and a long answer is one paragraph (it is printed in a box). */
+export function settled(state: F04Draft, added: readonly AddedField[]): F04Draft {
+  if (!added.length) return state;
+  const answers = { ...state.answers }, values = conditionValues(answers);
+  for (const f of added) answers[f.key] = conditionHolds(f.showIf, values) ? String(answers[f.key] ?? "").replace(/\s*[\r\n]+\s*/g, " ").trim() : "";
+  return { ...state, answers };
+}
 /** The steps shown: every step in agent and admin-review modes; in correction mode only the steps with a flagged answer, then Review & sign. */
-export function visibleSteps(mode: F04Mode, flags: Record<string, string> | null | undefined): number[] {
+export function visibleSteps(mode: F04Mode, flags: Record<string, string> | null | undefined, added: readonly AddedField[] = []): number[] {
   // The pre-send step (2026-11-20): staff never fill the references; they are the agency admin's.
   if (mode === "admin-prefill") return F04_STEPS.map((_, i) => i).filter((i) => i !== F04_STEP.references);
   if (mode !== "correction") return F04_STEPS.map((_, i) => i);
-  const steps = new Set(Object.keys(flags ?? {}).map(stepOfKey));
+  const steps = new Set(Object.keys(flags ?? {}).map((k) => addedStep(added, k) ?? stepOfKey(k)));
   return [...F04_STEPS.map((_, i) => i).filter((i) => i !== REVIEW_STEP && steps.has(i)), REVIEW_STEP];
 }
 /**

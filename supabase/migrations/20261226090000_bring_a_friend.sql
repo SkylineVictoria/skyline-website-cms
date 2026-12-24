@@ -4,17 +4,17 @@
 -- Nothing here is switched on, and no student gets a credit until an Admin turns it on in Settings.
 
 create table if not exists public.friend_settings (
-  -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+  -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
   id uuid primary key default gen_random_uuid(), tenant_id uuid references public.tenants(id), enabled boolean not null default false,
-  -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+  -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
   amount_cents integer, max_per_year integer, who text not null default 'local', remember_days integer not null default 90,
-  -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+  -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
   enabled_at timestamptz, updated_by_name text, updated_at timestamptz not null default now(), last_run jsonb not null default '{}'::jsonb,
   constraint friend_settings_amount_ck check (amount_cents between 100 and 500000),
-  -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+  -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
   constraint friend_settings_year_ck check (max_per_year between 1 and 100),
   constraint friend_settings_who_ck check (who in ('local', 'all')),
-  -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+  -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
   constraint friend_settings_days_ck check (remember_days between 1 and 365),
   constraint friend_settings_ready_ck check (not enabled or (amount_cents is not null and max_per_year is not null))
 );
@@ -23,7 +23,7 @@ comment on table public.friend_settings is 'BRING-A-FRIEND: the switch and the s
 
 -- The written confirmation the RTO Manager signs before overseas friends can count. Never changed after signing.
 create table if not exists public.friend_confirmations (
-  -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+  -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
   id uuid primary key default gen_random_uuid(), tenant_id uuid references public.tenants(id), file_name text not null, file_type text not null, file bytea not null, sha256 text not null,
   signed_name text not null, signed_by uuid not null, signed_by_name text, signed_at timestamptz not null default now(),
   constraint friend_confirmations_type_ck check (file_type in ('application/pdf', 'image/png', 'image/jpeg')),
@@ -32,7 +32,7 @@ create table if not exists public.friend_confirmations (
 
 create table if not exists public.friend_links (
   id uuid primary key default gen_random_uuid(), tenant_id uuid references public.tenants(id), student_id uuid not null unique references public.enrollment_students(id) on delete cascade,
-  -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+  -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
   code text not null unique default 'BF' || upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 10)), created_at timestamptz not null default now(),
   constraint friend_links_code_ck check (code ~ '^BF[0-9A-F]{10}$')
 );
@@ -43,16 +43,16 @@ create table if not exists public.friend_invites (
   lead_id uuid references public.social_leads(id) on delete set null, first_name text not null, phone_hash text, course_id text references public.cms_courses(id) on delete set null,
   said_local boolean, said_agent boolean, joined_at timestamptz not null default now(),
   friend_student_id uuid references public.enrollment_students(id) on delete set null, application_id uuid references public.enrollment_applications(id) on delete set null,
-  -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+  -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
   enrolment_id uuid references public.intake_enrolments(id) on delete set null, stage text not null default 'joined', checks jsonb not null default '{}'::jsonb,
-  -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+  -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
   state text not null default 'waiting', reason text, reason_words text, joined_amount_cents integer not null, amount_cents integer not null,
-  -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+  -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
   used_cents integer not null default 0, dropped_cents integer not null default 0, counted_year integer, ready_at timestamptz, approved_at timestamptz, decided_by_name text,
   look_reason text, look_at timestamptz, looked_at timestamptz, looked_by_name text, refreshed_at timestamptz, updated_at timestamptz not null default now(),
-  -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+  -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
   constraint friend_invites_stage_ck check (stage in ('joined', 'applied', 'enrolled', 'started')),
-  -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+  -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
   constraint friend_invites_state_ck check (state in ('waiting', 'ready', 'finance', 'approved', 'used', 'no_credit', 'cancelled', 'ended')),
   constraint friend_invites_amount_ck check (amount_cents between 100 and 500000 and joined_amount_cents between 100 and 500000),
   constraint friend_invites_used_ck check (used_cents >= 0 and dropped_cents >= 0 and used_cents + dropped_cents <= amount_cents),
@@ -86,9 +86,13 @@ do $t$ declare t text; begin
   foreach t in array array['friend_settings', 'friend_confirmations', 'friend_links', 'friend_invites', 'friend_credit_uses', 'friend_history'] loop
     execute format('alter table public.%I enable row level security', t);
     execute format('revoke all on table public.%I from public, anon, authenticated', t);
-    -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
-    perform public.admin_view_attach(format('public.%I', t)::regclass);
   end loop; end $t$;
+select public.admin_view_attach('public.friend_settings');
+select public.admin_view_attach('public.friend_confirmations');
+select public.admin_view_attach('public.friend_links');
+select public.admin_view_attach('public.friend_invites');
+select public.admin_view_attach('public.friend_credit_uses');
+select public.admin_view_attach('public.friend_history');
 create or replace function skyline_private.friend_fixed() returns trigger language plpgsql set search_path = public, pg_temp as $$
 begin raise exception 'This record cannot be changed.' using errcode = '55000'; end $$;
 drop trigger if exists friend_confirmations_fixed on public.friend_confirmations;
@@ -100,7 +104,7 @@ create trigger friend_credit_uses_fixed before update or delete on public.friend
 create or replace function skyline_private.friend_invite_guard() returns trigger language plpgsql set search_path = public, pg_temp as $$
 begin
   if new.joined_amount_cents <> old.joined_amount_cents or new.inviter_id <> old.inviter_id or new.tenant_id is distinct from old.tenant_id then raise exception 'This record cannot be changed.' using errcode = '55000'; end if;
-  -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+  -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
   if new.amount_cents <> old.amount_cents and old.state not in ('waiting', 'ready') then raise exception 'An approved credit cannot be changed.' using errcode = '55000'; end if;
   if new.used_cents < old.used_cents then raise exception 'A used credit cannot be taken back.' using errcode = '55000'; end if;
   new.updated_at := now(); return new;
@@ -124,16 +128,16 @@ language sql security definer set search_path = public, pg_temp as $$
 
 -- A current student (an enrolment that is not withdrawn or finished) who is not also staff or an agent.
 create or replace function skyline_private.friend_current(p_student uuid) returns boolean language sql stable security definer set search_path = public, pg_temp as $$
-  -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+  -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
   select exists (select 1 from public.enrollment_students s join public.intake_enrolments e on e.student_id = s.id
-    -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+    -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
     where s.id = p_student and s.status = 'Active' and s.archived_at is null and e.archived_at is null and e.status in ('tentative', 'active', 'deferred', 'suspended')) $$;
 create or replace function skyline_private.friend_insider(p_student uuid) returns boolean language sql stable security definer set search_path = public, pg_temp as $$
-  -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+  -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
   select exists (select 1 from public.enrollment_students s where s.id = p_student and (
     exists (select 1 from public.cms_users u where lower(btrim(u.email)) = lower(btrim(s.email)) or skyline_private.social_phone(u.mobile) = skyline_private.social_phone(s.phone))
     or exists (select 1 from public.agents a where lower(btrim(a.email)) = lower(btrim(s.email)) or skyline_private.social_phone(a.phone) = skyline_private.social_phone(s.phone))
-    -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+    -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
     or exists (select 1 from public.agency_memberships m join public.portal_profiles p on p.id = m.user_id where m.status = 'Active' and m.role <> 'student'
       and (lower(btrim(p.email)) = lower(btrim(s.email)) or p.id in (select m2.user_id from public.agency_memberships m2 where m2.student_id = s.id))))) $$;
 
@@ -152,7 +156,7 @@ declare w record; begin
   select * into w from skyline_private.friend_who(); if w.role is distinct from 'student' then raise exception 'Bring a friend is for current students.' using errcode = '42501'; end if;
   return w.student_id; end $$;
 -- p_admin: only an Admin; otherwise an Admin or the RTO Manager. p_settings: also while the switch is off (to be able to turn it on).
--- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+-- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
 create or replace function skyline_private.friend_need_staff(p_admin boolean, p_settings boolean default false) returns text language plpgsql security definer set search_path = public, pg_temp as $$
 declare w record; begin
   select * into w from skyline_private.friend_who();
@@ -161,7 +165,7 @@ declare w record; begin
   if p_admin and w.role <> 'admin' then raise exception 'Only an Admin can do this.' using errcode = '42501'; end if;
   return w.role; end $$;
 create or replace function skyline_private.friend_need_write() returns void language plpgsql security definer set search_path = public, pg_temp as $$
--- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+-- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
 begin if public.admin_view_current() is not null then raise exception 'Switch view is read-only.' using errcode = '42501'; end if; end $$;
 
 -- "250", "250.50": dollars from $1 to $5,000, or a refusal in plain words.
@@ -177,26 +181,26 @@ create or replace function skyline_private.friend_local(p_status text) returns b
 -- The first bill of a student is received (paid, not only credited) and every payment on it has cleared.
 create or replace function skyline_private.friend_first_fee(p_student uuid) returns boolean language sql stable security definer set search_path = public, pg_temp as $$
   select coalesce((select v.balance_cents = 0 and v.paid_cents > 0
-      -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+      -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
       and exists (select 1 from public.payment_allocations a join public.payments p on p.id = a.payment_id where a.invoice_id = v.id and a.amount_cents > 0 and p.status = 'paid')
       and not exists (select 1 from public.payments p where p.id in (select a.payment_id from public.payment_allocations a where a.invoice_id = v.id group by a.payment_id having sum(a.amount_cents) > 0)
-        -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+        -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
         and (p.status <> 'paid' or p.reconciled_at is null))
     from public.student_invoices v where v.student_id = p_student and v.kind is not null and not v.is_void and v.total_cents > v.credited_cents
     order by v.initial_fee desc, v.due_date nulls last, v.invoice_date nulls last, v.created_at limit 1), false) $$;
 create or replace function skyline_private.friend_attended(p_student uuid) returns boolean language sql stable security definer set search_path = public, pg_temp as $$
-  -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+  -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
   select exists (select 1 from public.lms_attendance_marks m join public.lms_attendance_register r on r.id = m.register_id join public.intake_enrolments e on e.id = m.enrolment_id
-    -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+    -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
     where e.student_id = p_student and r.state = 'final' and m.status in ('present', 'late')) $$;
 create or replace function skyline_private.friend_has_agent(p_student uuid) returns boolean language sql stable security definer set search_path = public, pg_temp as $$
   select exists (select 1 from public.agencies g where not coalesce(g.is_direct, false) and g.id in (
     select s.agency_id from public.enrollment_students s where s.id = p_student union select a.agency_id from public.enrollment_applications a where a.student_id = p_student
     union select e.agency_id from public.intake_enrolments e where e.student_id = p_student)) $$;
 create or replace function skyline_private.friend_usis(p_student uuid) returns text[] language sql stable security definer set search_path = public, pg_temp as $$
-  -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+  -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
   select coalesce(array_agg(distinct u), '{}') from (select upper(btrim(s.details->>'usi_number')) u from public.enrollment_students s where s.id = p_student
-    -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+    -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
     union select upper(btrim(x.usi)) from public.application_usi x join public.enrollment_applications a on a.id = x.application_id where a.student_id = p_student) q where u ~ '^[A-Z0-9]{10}$' $$;
 -- The same person: phone, email, name with date of birth, or USI.
 create or replace function skyline_private.friend_same(a public.enrollment_students, b public.enrollment_students) returns boolean language sql stable security definer set search_path = public, pg_temp as $$
@@ -205,12 +209,12 @@ create or replace function skyline_private.friend_same(a public.enrollment_stude
     or skyline_private.friend_usis(a.id) && skyline_private.friend_usis(b.id) $$;
 -- Another, older record of the same person.
 create or replace function skyline_private.friend_older(f public.enrollment_students, p_before timestamptz) returns boolean language sql stable security definer set search_path = public, pg_temp as $$
-  -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+  -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
   select exists (select 1 from public.enrollment_students o where o.id <> f.id and o.tenant_id is not distinct from f.tenant_id and o.created_at < p_before
     and (lower(btrim(o.email)) = nullif(lower(btrim(f.email)), '') or public.student_phone_key(o.phone) = public.student_phone_key(f.phone)
       or (o.date_of_birth = f.date_of_birth and btrim(f.full_name) <> '' and lower(regexp_replace(btrim(o.full_name), '\s+', ' ', 'g')) = lower(regexp_replace(btrim(f.full_name), '\s+', ' ', 'g')))
       or (cardinality(skyline_private.friend_usis(f.id)) > 0 and (upper(btrim(o.details->>'usi_number')) = any (skyline_private.friend_usis(f.id))
-        -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+        -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
         or exists (select 1 from public.application_usi x join public.enrollment_applications a on a.id = x.application_id where a.student_id = o.id and upper(btrim(x.usi)) = any (skyline_private.friend_usis(f.id))))))) $$;
 
 -- ------------------------------------------------------------------ the state of one friend
@@ -218,10 +222,10 @@ create or replace function skyline_private.friend_end(p_id uuid, p_state text, p
 declare i public.friend_invites; begin
   select * into i from public.friend_invites where id = p_id for update;
   if i.id is null or i.state in ('used', 'no_credit', 'cancelled', 'ended') then return; end if;
-  -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+  -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
   update public.finance_approvals set status = 'cancelled' where subject_type = 'friend_credit' and subject_id = i.id and status in ('pending', 'waiting');
   -- part of it was already used: that part stays used, only the rest ends
-  -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+  -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
   update public.friend_invites set state = case when i.used_cents > 0 then 'used' else p_state end, reason = p_reason, reason_words = p_words, dropped_cents = case when i.state = 'approved' then i.amount_cents - i.used_cents else 0 end where id = i.id;
   perform skyline_private.friend_log(i.tenant_id, i.id, p_state, coalesce(p_words, p_reason)); end $$;
 
@@ -229,17 +233,17 @@ declare i public.friend_invites; begin
 create or replace function skyline_private.friend_apply(p_id uuid) returns integer language plpgsql security definer set search_path = public, pg_temp as $$
 declare i public.friend_invites; v public.student_invoices; v_amt bigint; v_note uuid; v_done integer := 0; v_quiet text; begin
   select * into i from public.friend_invites where id = p_id for update;
-  -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+  -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
   if i.id is null or i.state <> 'approved' or not skyline_private.friend_is_on(i.tenant_id) then return 0; end if;
   for v in select x.* from public.student_invoices x where x.student_id = i.inviter_id and x.tenant_id is not distinct from i.tenant_id and x.kind is not null and x.source = 'manual' and not x.is_void and x.balance_cents > 0
-      -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+      -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
       and not x.initial_fee and not exists (select 1 from public.finance_fee_charges f where f.invoice_id = x.id and (f.waiver_pending or f.status <> 'charged')) order by x.due_date nulls last, x.invoice_number, x.id for update loop
     select * into v from public.student_invoices where id = v.id;
     v_amt := least(i.amount_cents - i.used_cents, v.balance_cents, public.finance_credit_note_creditable(v.id));
     continue when v_amt <= 0;
     -- a student with no application on file gets the credit note message in the portal only (the email queue needs an application)
     v_quiet := coalesce(current_setting('skyline.scholarship_quiet', true), '');
-    -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+    -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
     if not exists (select 1 from public.intake_enrolments e where e.id = v.intake_enrolment_id and e.application_id is not null) then perform set_config('skyline.scholarship_quiet', 'on', true); end if;
     v_note := public.finance_credit_auto(v.id, 'reduction', v_amt, 'Bring a friend credit', 'friend_credit', i.id);
     perform set_config('skyline.scholarship_quiet', v_quiet, true);
@@ -247,9 +251,9 @@ declare i public.friend_invites; v public.student_invoices; v_amt bigint; v_note
       select i.tenant_id, i.id, v_note, v.id, v.intake_enrolment_id, v_amt, v.balance_cents - v_amt, a.created_at from public.finance_credit_applications a where a.credit_note_id = v_note;
     update public.friend_invites set used_cents = used_cents + v_amt::integer, state = case when used_cents + v_amt >= amount_cents then 'used' else state end where id = i.id returning * into i;
     perform skyline_private.friend_log(i.tenant_id, i.id, 'used', v.invoice_number, null, v_amt::integer); v_done := v_done + 1;
-    -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+    -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
     begin if v.intake_enrolment_id is not null then perform public.payment_request_refresh(v.intake_enrolment_id); end if; exception when others then raise warning 'friend credit %: pay link not renewed: %', i.id, sqlerrm; end;
-    -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+    -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
     exit when i.state <> 'approved';
   end loop;
   return v_done; end $$;
@@ -272,7 +276,7 @@ declare i public.friend_invites; o public.friend_invites; begin
 
 create or replace function skyline_private.friend_refresh(p_id uuid) returns void language plpgsql security definer set search_path = public, pg_temp as $$
 declare i public.friend_invites; s public.friend_settings; f public.enrollment_students; me public.enrollment_students; l public.social_leads; v_id uuid; v_app public.enrollment_applications; v_enr public.intake_enrolments;
-  -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+  -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
   v_att boolean := false; v_paid boolean := false; v_agent boolean; v_local boolean; v_known boolean := false; v_lost text; v_stage text; v_year integer := extract(year from skyline_private.friend_today()); begin
   select * into i from public.friend_invites where id = p_id for update; if i.id is null then return; end if;
   s := skyline_private.friend_cfg(i.tenant_id); if not s.enabled then return; end if;
@@ -280,7 +284,7 @@ declare i public.friend_invites; s public.friend_settings; f public.enrollment_s
   if i.friend_student_id is null and i.lead_id is not null then
     select * into l from public.social_leads where id = i.lead_id;
     select x.id into v_id from public.enrollment_students x where x.tenant_id is not distinct from i.tenant_id and l.phone is not null
-      -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+      -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
       and (public.student_phone_key(x.phone) = public.student_phone_key(l.phone) or skyline_private.social_phone(x.phone) = l.phone) order by x.created_at limit 1;
     if v_id is not null then v_id := skyline_private.friend_attach(i.id, v_id); select * into i from public.friend_invites where id = v_id for update; if i.id is null then return; end if; end if; end if;
   if i.friend_student_id is not null then
@@ -288,27 +292,27 @@ declare i public.friend_invites; s public.friend_settings; f public.enrollment_s
     -- the phone given later in the application can show that an earlier invite already had this friend
     if i.state in ('waiting', 'ready') and f.phone is not null then
       select x.id into v_id from public.friend_invites x where x.id <> i.id and x.friend_student_id is null and x.tenant_id is not distinct from i.tenant_id and x.joined_at < i.joined_at
-        -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+        -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
         and x.phone_hash = skyline_private.social_hash(skyline_private.social_phone(f.phone)) order by x.joined_at limit 1;
       if v_id is not null then
         if (select x.inviter_id from public.friend_invites x where x.id = v_id) = i.inviter_id then delete from public.friend_invites where id = i.id; update public.friend_invites set friend_student_id = f.id where id = v_id and state <> 'no_credit';
         else update public.friend_invites set state = 'no_credit', reason = 'other_first' where id = i.id; update public.friend_invites set friend_student_id = f.id where id = v_id and state <> 'no_credit'; end if;
         perform skyline_private.friend_refresh(v_id); return; end if; end if;
-    -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+    -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
     select * into v_app from public.enrollment_applications a where a.student_id = f.id and a.submitted_at is not null and a.status not in ('draft', 'rejected', 'withdrawn') order by a.submitted_at limit 1;
-    -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+    -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
     select * into v_enr from public.intake_enrolments e where e.student_id = f.id and e.status in ('active', 'deferred', 'suspended', 'completed') order by e.enrolled_on, e.id limit 1;
     v_att := skyline_private.friend_attended(f.id); v_paid := skyline_private.friend_first_fee(f.id);
-    -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+    -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
     v_lost := case when exists (select 1 from public.payments p where p.student_id = f.id and (p.status = 'refunded' or coalesce(p.amount_refunded_cents, 0) > 0)) then 'refunded'
-      -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+      -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
       when exists (select 1 from public.intake_enrolments e where e.student_id = f.id) and not exists (select 1 from public.intake_enrolments e where e.student_id = f.id and e.status <> 'withdrawn') then 'left' end;
     v_known := f.created_at < i.joined_at or skyline_private.friend_older(f, i.joined_at);
   end if;
   v_agent := coalesce(i.said_agent, false) or (f.id is not null and skyline_private.friend_has_agent(f.id));
-  -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+  -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
   v_local := case when f.residency_status is not null then skyline_private.friend_local(f.residency_status) when s.who = 'all' then true end;
-  -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+  -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
   v_stage := case when v_att and v_enr.id is not null then 'started' when v_enr.id is not null then 'enrolled' when v_app.id is not null then 'applied' else 'joined' end;
   update public.friend_invites set stage = v_stage, application_id = v_app.id, enrolment_id = v_enr.id, refreshed_at = now(),
     checks = jsonb_build_object('started', v_att and v_enr.id is not null, 'paid', v_paid, 'noAgent', not v_agent, 'notBefore', not v_known and coalesce(i.reason, '') not in ('known', 'other_first', 'self'), 'local', v_local) where id = i.id returning * into i;
@@ -320,18 +324,18 @@ declare i public.friend_invites; s public.friend_settings; f public.enrollment_s
     if v_lost is not null then perform skyline_private.friend_end(i.id, 'cancelled', v_lost); return; end if;
     if not skyline_private.friend_current(i.inviter_id) then perform skyline_private.friend_end(i.id, 'ended', 'student_left'); return; end if;
     if skyline_private.friend_insider(i.inviter_id) then perform skyline_private.friend_end(i.id, 'no_credit', 'insider'); return; end if;
-    -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+    -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
     if v_stage = 'started' and v_paid and coalesce(v_local, false) then
       if i.state = 'waiting' then
         perform pg_advisory_xact_lock(hashtextextended('friend_year' || i.inviter_id::text, 0));
-        -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+        -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
         if (select count(*) from public.friend_invites x where x.inviter_id = i.inviter_id and x.counted_year = v_year and x.id <> i.id and x.state not in ('no_credit', 'cancelled')) >= s.max_per_year then
-          -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+          -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
           perform skyline_private.friend_end(i.id, 'no_credit', 'limit'); return; end if;
         update public.friend_invites set state = 'ready', ready_at = now(), counted_year = v_year where id = i.id; perform skyline_private.friend_log(i.tenant_id, i.id, 'ready'); end if;
     elsif i.state = 'ready' then update public.friend_invites set state = 'waiting', ready_at = null, counted_year = null where id = i.id; end if;
     return; end if;
-  -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+  -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
   if i.state in ('finance', 'approved') then
     if v_lost is not null or not v_paid then
       if i.used_cents > 0 then update public.friend_invites set look_reason = coalesce(v_lost, 'unpaid'), look_at = now() where id = i.id and look_at is null; end if;
@@ -347,7 +351,7 @@ create or replace function skyline_private.friend_link(p_code text) returns publ
   select k.* from public.friend_links k where k.code = upper(btrim(coalesce(p_code, ''))) and k.tenant_id is not distinct from public.tenant_current() and skyline_private.friend_is_on(k.tenant_id)
     and skyline_private.friend_current(k.student_id) and not skyline_private.friend_insider(k.student_id) $$;
 create or replace function skyline_private.friend_first(p_student uuid) returns text language sql stable security definer set search_path = public, pg_temp as $$
-  -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+  -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
   select coalesce(nullif(split_part(btrim(s.full_name), ' ', 1), ''), 'A student') from public.enrollment_students s where s.id = p_student $$;
 create or replace function skyline_private.friend_wording(p_first text) returns text language sql immutable set search_path = public, pg_temp as $$
   select 'SLIT can call or text me. I know ' || p_first || ' may get money off their fees if I join.' $$;
@@ -384,7 +388,7 @@ declare k public.friend_links := skyline_private.friend_link(p->>'code'); v_tena
   select * into me from public.enrollment_students where id = k.student_id;
   v_why := case when skyline_private.social_phone(me.phone) = v_phone then 'self'
     when exists (select 1 from public.friend_invites x where x.tenant_id is not distinct from v_tenant and x.phone_hash = v_hash and x.inviter_id <> k.student_id) then 'other_first'
-    -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+    -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
     when exists (select 1 from public.enrollment_students x where x.tenant_id is not distinct from v_tenant and (public.student_phone_key(x.phone) = public.student_phone_key(v_phone) or skyline_private.social_phone(x.phone) = v_phone))
       or exists (select 1 from public.social_leads x where x.tenant_id is not distinct from v_tenant and x.erased_at is null and x.phone = v_phone) then 'known' end;
   v_stopped := skyline_private.social_stopped(v_tenant, v_phone, null);
@@ -407,10 +411,10 @@ declare k public.friend_links := skyline_private.friend_link(p_code); s public.e
   perform pg_advisory_xact_lock(hashtextextended('friend_join' || coalesce(skyline_private.social_hash(v_phone), s.id::text), 0));
   -- the friend already filled in the page of this student: the same phone, or the same full name
   select x.* into i from public.friend_invites x left join public.social_leads l on l.id = x.lead_id where x.inviter_id = k.student_id and x.friend_student_id is null
-    -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+    -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
     and (x.phone_hash = skyline_private.social_hash(v_phone) or lower(regexp_replace(btrim(l.name), '\s+', ' ', 'g')) = lower(regexp_replace(btrim(s.full_name), '\s+', ' ', 'g'))) order by (x.phone_hash = skyline_private.social_hash(v_phone)) desc nulls last, x.joined_at limit 1;
   if i.id is not null then if i.state <> 'no_credit' then perform skyline_private.friend_attach(i.id, s.id); end if; return; end if;
-  -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+  -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
   if skyline_private.friend_same(s, (select x from public.enrollment_students x where x.id = k.student_id)) then v_why := 'self';
   elsif exists (select 1 from public.friend_invites x where x.tenant_id is not distinct from k.tenant_id and (x.friend_student_id = s.id or x.phone_hash = skyline_private.social_hash(v_phone))) then v_why := 'other_first';
   elsif s.created_at < now() then v_why := 'known'; end if;
@@ -423,24 +427,24 @@ do $p$ declare d text; a text; n text; begin
   if d !~ 'friend_signup' then
     a := 'v_details jsonb; v_code text; v_conflict text;'; n := a || ' v_friend text;';
     if (length(d) - length(replace(d, a, ''))) <> length(a) then raise exception 'portal_self_register changed: connect the friend code by hand (1)'; end if; d := replace(d, a, n);
-    -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+    -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
     a := ' if p_kind = ''student'' then' || E'\n'; n := a || E'  -- BRING-A-FRIEND: a student''s own invite code is kept for the friend record; the friend enrols directly.\n  if v_ref ~* ''^BF[0-9A-F]{10}$'' and not exists (select 1 from public.agencies where lower(code) = lower(v_ref)) then v_friend := v_ref; v_ref := ''''; end if;\n';
     if (length(d) - length(replace(d, a, ''))) <> length(a) then raise exception 'portal_self_register changed: connect the friend code by hand (2)'; end if; d := replace(d, a, n);
     a := '  if inv.id is not null then' || E'\n' || '   if inv.student_id is distinct from s.id then'; n := E'  if v_friend is not null then perform skyline_private.friend_signup(s.id, v_friend); end if;\n' || a;
     if (length(d) - length(replace(d, a, ''))) <> length(a) then raise exception 'portal_self_register changed: connect the friend code by hand (3)'; end if; d := replace(d, a, n);
     execute d; end if;
-  -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+  -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
   d := pg_get_functiondef('public.portal_self_enrol_complete(jsonb)'::regprocedure);
   if d !~ 'friend_signup' then
     a := 'v_details jsonb; v_linked boolean := false;'; n := a || ' v_friend text;';
-    -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+    -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
     if (length(d) - length(replace(d, a, ''))) <> length(a) then raise exception 'portal_self_enrol_complete changed: connect the friend code by hand (1)'; end if; d := replace(d, a, n);
-    -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+    -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
     a := ' if v_uid is null then raise exception ''Sign in required'' using errcode = ''42501''; end if;' || E'\n'; n := a || E' if v_ref ~* ''^BF[0-9A-F]{10}$'' and not exists (select 1 from public.agencies where lower(code) = lower(v_ref)) then v_friend := v_ref; v_ref := ''''; end if; -- BRING-A-FRIEND\n';
-    -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+    -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
     if (length(d) - length(replace(d, a, ''))) <> length(a) then raise exception 'portal_self_enrol_complete changed: connect the friend code by hand (2)'; end if; d := replace(d, a, n);
     a := ' select * into p from public.portal_profiles where auth_user_id = v_uid;' || E'\n'; n := E' if v_friend is not null then perform skyline_private.friend_signup(s.id, v_friend); end if;\n' || a;
-    -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+    -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
     if (length(d) - length(replace(d, a, ''))) <> length(a) then raise exception 'portal_self_enrol_complete changed: connect the friend code by hand (3)'; end if; d := replace(d, a, n);
     execute d; end if; end $p$;
 
@@ -456,35 +460,35 @@ create or replace function public.friend_mine() returns jsonb language plpgsql s
 declare v_me uuid := skyline_private.friend_need_student(); v_tenant uuid := public.tenant_current(); s public.friend_settings := skyline_private.friend_cfg(v_tenant); k public.friend_links; r record; v public.student_invoices; begin
   select * into k from public.friend_links where student_id = v_me;
   if k.id is null then insert into public.friend_links(tenant_id, student_id) values (v_tenant, v_me) on conflict (student_id) do nothing; select * into k from public.friend_links where student_id = v_me; end if;
-  -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+  -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
   for r in select id from public.friend_invites where inviter_id = v_me and state in ('waiting', 'ready', 'finance', 'approved') order by joined_at loop perform skyline_private.friend_refresh(r.id); end loop;
-  -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+  -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
   select x.* into v from public.student_invoices x where x.student_id = v_me and x.kind is not null and not x.is_void and x.balance_cents > 0 order by x.due_date nulls last, x.invoice_number limit 1;
   return jsonb_build_object('code', k.code, 'firstName', skyline_private.friend_first(v_me), 'amountCents', s.amount_cents, 'friends', coalesce((select jsonb_agg(jsonb_build_object('id', i.id, 'firstName', i.first_name,
       -- a friend SLIT already knew looks like any new friend, so nobody can find out here who SLIT knows
-      -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+      -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
       'stage', case when i.reason in ('self', 'known', 'other_first') then 'joined' else i.stage end, 'amountCents', i.amount_cents, 'usedCents', i.used_cents,
-      -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+      -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
       'credit', case when i.reason in ('self', 'known', 'other_first') or i.state = 'waiting' then 'later' when i.state in ('ready', 'finance') then 'checking' when i.state in ('approved', 'used') then i.state else 'none' end) order by i.joined_at desc) from public.friend_invites i where i.inviter_id = v_me), '[]'),
     'savings', jsonb_build_object('savedCents', (select coalesce(sum(used_cents), 0) from public.friend_invites where inviter_id = v_me),
       'waitingCents', (select coalesce(sum(amount_cents), 0) from public.friend_invites where inviter_id = v_me and state in ('ready', 'finance')),
-      -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+      -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
       'restCents', (select coalesce(sum(amount_cents - used_cents), 0) from public.friend_invites where inviter_id = v_me and state = 'approved'),
-      -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+      -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
       'next', case when v.id is not null then jsonb_build_object('number', v.invoice_number, 'dueDate', v.due_date, 'totalCents', v.total_cents, 'toPayCents', v.balance_cents,
         'creditCents', (select coalesce(sum(u.amount_cents), 0) from public.friend_credit_uses u where u.invoice_id = v.id)) end)); end $$;
 
 -- ------------------------------------------------------------------ staff
 create or replace function skyline_private.friend_tidy(p_tenant uuid) returns void language plpgsql security definer set search_path = public, pg_temp as $$
 declare r record; begin
-  -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+  -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
   for r in select id from public.friend_invites where tenant_id is not distinct from p_tenant and (state in ('waiting', 'ready', 'finance', 'approved') or (state = 'used' and look_at is null)) and coalesce(refreshed_at, '-infinity') < now() - interval '1 minute' order by refreshed_at nulls first limit 200 loop
     perform skyline_private.friend_refresh(r.id); end loop; end $$;
 create or replace function skyline_private.friend_row(i public.friend_invites) returns jsonb language sql stable security definer set search_path = public, pg_temp as $$
   select jsonb_build_object('id', i.id, 'name', coalesce(f.full_name, nullif(l.name, 'Removed'), i.first_name), 'phone', coalesce(l.phone, f.phone), 'mayContact', case when l.id is not null then skyline_private.social_can_contact(l) end, 'leadId', l.id,
     'inviterId', i.inviter_id, 'inviter', s.full_name, 'inviterNumber', s.student_number, 'friendStudentId', i.friend_student_id, 'course', (select c.code || ' ' || c.name from public.cms_courses c where c.id = i.course_id), 'joinedAt', i.joined_at,
     'stage', i.stage, 'state', i.state, 'reason', i.reason, 'reasonWords', i.reason_words, 'checks', i.checks, 'joinedAmountCents', i.joined_amount_cents, 'amountCents', i.amount_cents, 'usedCents', i.used_cents, 'droppedCents', i.dropped_cents,
-    -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+    -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
     'readyAt', i.ready_at, 'approvedAt', i.approved_at, 'lookReason', case when i.look_at is not null and i.looked_at is null then i.look_reason end, 'lookedBy', i.looked_by_name, 'lookedAt', i.looked_at)
   from public.enrollment_students s left join public.social_leads l on l.id = i.lead_id left join public.enrollment_students f on f.id = i.friend_student_id where s.id = i.inviter_id $$;
 create or replace function public.friend_list() returns jsonb language plpgsql security definer set search_path = public, pg_temp as $$
@@ -513,18 +517,18 @@ declare i public.friend_invites; v integer; begin
 -- Approve: the Admin says the checks are right, then the finance approver of credit notes decides (the same role as before, never fewer steps).
 create or replace function public.friend_credit_decide(p_id uuid, p_decision text, p_reason text default null) returns jsonb language plpgsql security definer set search_path = public, pg_temp as $$
 declare i public.friend_invites; v_who text := coalesce((select u.name from public.cms_users u where u.auth_user_id = auth.uid()), 'Admin'); begin
-  -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+  -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
   if p_decision is null or p_decision not in ('approve', 'no') then raise exception 'Choose Approve or No credit.' using errcode = '22023'; end if;
   i := skyline_private.friend_take(p_id);
-  -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+  -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
   if p_decision = 'approve' then
-    -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+    -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
     if i.state in ('finance', 'approved', 'used') then return public.friend_get(i.id); end if;
     if i.state <> 'ready' then raise exception 'This credit is not ready. The friend must start class and pay the first fee.' using errcode = '22023'; end if;
     update public.friend_invites set state = 'finance', decided_by_name = v_who where id = i.id; perform skyline_private.friend_log(i.tenant_id, i.id, 'asked', p_reason);
-    -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+    -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
     perform public.finance_approval_request('friend_credit', i.id, 'approve', public.finance_credit_note_roles('reduction'), format('Bring a friend credit %s for %s: %s started class and paid the first fee', public.payment_money(i.amount_cents),
-      -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+      -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
       (select s.full_name from public.enrollment_students s where s.id = i.inviter_id), i.first_name), '/admin/friends?tab=credits&open=' || i.id);
   else
     if length(btrim(coalesce(p_reason, ''))) < 3 then raise exception 'Write the reason.' using errcode = '22023'; end if;
@@ -535,13 +539,13 @@ declare i public.friend_invites; v_who text := coalesce((select u.name from publ
 create or replace function public.finance_decided_friend_credit(p_id uuid, p_action text, p_outcome text, p_next_role text) returns void language plpgsql security definer set search_path = public, pg_temp as $$
 declare i public.friend_invites; v_words text; begin
   select * into i from public.friend_invites where id = p_id for update; if i.id is null or i.state <> 'finance' then return; end if;
-  -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+  -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
   select a.comments into v_words from public.finance_approvals a where a.subject_type = 'friend_credit' and a.subject_id = i.id and a.decided_at is not null order by a.decided_at desc limit 1;
-  -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+  -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
   if p_outcome = 'approved' then
     if not skyline_private.friend_is_on(i.tenant_id) then raise exception 'Bring a friend is switched off.' using errcode = '42501'; end if;
     perform skyline_private.friend_refresh(i.id); select * into i from public.friend_invites where id = p_id; if i.state <> 'finance' then return; end if;
-    -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+    -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
     update public.friend_invites set state = 'approved', approved_at = now() where id = i.id; perform skyline_private.friend_log(i.tenant_id, i.id, 'approved', '', null, i.amount_cents); perform skyline_private.friend_apply(i.id);
   elsif p_outcome = 'returned' then update public.friend_invites set state = 'ready' where id = i.id; perform skyline_private.friend_log(i.tenant_id, i.id, 'returned', v_words);
   elsif p_outcome = 'rejected' then perform skyline_private.friend_end(i.id, 'no_credit', 'finance', left(v_words, 500)); end if; end $$;
@@ -560,12 +564,12 @@ declare v_role text := skyline_private.friend_need_staff(false, true); s public.
   return jsonb_build_object('role', v_role, 'canSign', coalesce(public.cms_is_rto_manager(), false), 'on', s.enabled, 'amountCents', s.amount_cents, 'maxPerYear', s.max_per_year, 'who', s.who, 'rememberDays', s.remember_days, 'updatedBy', s.updated_by_name, 'updatedAt', s.updated_at, 'lastRun', s.last_run,
     'confirmation', (select jsonb_build_object('id', c.id, 'fileName', c.file_name, 'signedName', c.signed_name, 'signedAt', c.signed_at) from public.friend_confirmations c where c.tenant_id is not distinct from s.tenant_id order by c.signed_at desc limit 1)); end $$;
 create or replace function public.friend_settings_save(p jsonb) returns jsonb language plpgsql security definer set search_path = public, pg_temp as $$
--- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+-- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
 declare s public.friend_settings; v_amount integer; v_max text := btrim(coalesce(p->>'maxPerYear', '')); v_days text := btrim(coalesce(p->>'rememberDays', '')); v_who text := coalesce(p->>'who', 'local'); begin
   perform skyline_private.friend_need_staff(true, true); perform skyline_private.friend_need_write(); s := skyline_private.friend_cfg(public.tenant_current());
   v_amount := skyline_private.friend_cents(p->>'amount');
   if v_max !~ '^[0-9]{1,3}$' or v_max::integer not between 1 and 100 then raise exception 'Write how many friends count each year, from 1 to 100.' using errcode = '22023'; end if;
-  -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+  -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
   if v_days !~ '^[0-9]{1,3}$' or v_days::integer not between 1 and 365 then raise exception 'Write how many days a link is remembered, from 1 to 365.' using errcode = '22023'; end if;
   if v_who not in ('local', 'all') then raise exception 'Choose who can be invited.' using errcode = '22023'; end if;
   if v_who = 'all' and not exists (select 1 from public.friend_confirmations c where c.tenant_id is not distinct from s.tenant_id) then raise exception 'Overseas friends stay locked until the RTO Manager uploads and signs the written confirmation.' using errcode = '22023'; end if;
@@ -575,7 +579,7 @@ create or replace function public.friend_switch(p_on boolean) returns jsonb lang
 declare s public.friend_settings; begin
   perform skyline_private.friend_need_staff(true, true); perform skyline_private.friend_need_write(); s := skyline_private.friend_cfg(public.tenant_current());
   if p_on is null then raise exception 'Choose on or off.' using errcode = '22023'; end if;
-  -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+  -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
   if p_on and (s.amount_cents is null or s.max_per_year is null) then raise exception 'Save the amount and how many friends count each year first.' using errcode = '22023'; end if;
   if s.enabled <> p_on then update public.friend_settings set enabled = p_on, enabled_at = now(), updated_at = now() where id = s.id; perform skyline_private.friend_log(s.tenant_id, null, case when p_on then 'switched_on' else 'switched_off' end); end if;
   return public.friend_state(); end $$;
@@ -602,14 +606,14 @@ declare s public.friend_settings; r record; v_bad text[]; v_seen integer; v_used
   for s in select * from public.friend_settings loop
     v_bad := '{}'; v_seen := 0; v_used := 0; v_old := 0;
     if s.enabled then
-      -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+      -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
       for r in select id from public.friend_invites where tenant_id is not distinct from s.tenant_id and (state in ('waiting', 'ready', 'finance', 'approved') or (state = 'used' and look_at is null)) order by refreshed_at nulls first loop
         begin perform skyline_private.friend_refresh(r.id); v_used := v_used + skyline_private.friend_apply(r.id); v_seen := v_seen + 1; exception when others then v_bad := v_bad || left(sqlerrm, 120); end; end loop; end if;
     -- a friend who never applied: the invite and the details from the friend page are deleted after 12 months (also while switched off)
     for r in select i.id, i.lead_id, i.reason from public.friend_invites i where i.tenant_id is not distinct from s.tenant_id and i.joined_at < now() - interval '12 months' and i.state in ('waiting', 'no_credit', 'cancelled', 'ended') and i.used_cents = 0
-        -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+        -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
         and not exists (select 1 from public.enrollment_applications a where a.student_id = i.friend_student_id and a.submitted_at is not null) and not exists (select 1 from public.intake_enrolments e where e.student_id = i.friend_student_id)
-        -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+        -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
         and not exists (select 1 from public.finance_approvals a where a.subject_type = 'friend_credit' and a.subject_id = i.id) limit 500 loop
       begin
         delete from public.friend_invites where id = r.id;
@@ -626,11 +630,11 @@ declare s public.friend_settings; r record; v_bad text[]; v_seen integer; v_used
 alter table public.finance_credit_notes drop constraint if exists finance_credit_notes_source_type_check;
 alter table public.finance_credit_notes add constraint finance_credit_notes_source_type_check check (source_type in ('staff', 'fee_waiver', 'fee_reversal', 'write_off', 'scholarship', 'friend_credit'));
 do $c$ declare d text; n text; begin
-  -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+  -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
   select conname, pg_get_constraintdef(oid) into n, d from pg_constraint where conrelid = 'public.finance_approvals'::regclass and contype = 'c' and pg_get_constraintdef(oid) ~ 'subject_type = ANY';
-  -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+  -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
   if n is null then raise exception 'finance_approvals: the subject list was not found'; end if;
-  -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+  -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
   if d !~ 'friend_credit' then execute format('alter table public.finance_approvals drop constraint %I', n); execute format('alter table public.finance_approvals add constraint %I %s', n, replace(d, '''plan_template''::text', '''plan_template''::text, ''friend_credit''::text')); end if; end $c$;
 
 -- A friend credit never lowers an agent's commission: the part of a bill it paid counts together with the money received on that bill
@@ -645,14 +649,14 @@ create or replace function public.acm_allocation_components(p_allocation uuid) r
 declare a public.payment_allocations; v jsonb; v_enr uuid; u record; begin
   select * into a from public.payment_allocations where id = p_allocation and amount_cents > 0; if a.id is null then return '[]'::jsonb; end if;
   select x.intake_enrolment_id into v_enr from public.student_invoices x where x.id = a.invoice_id;
-  -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+  -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
   if not exists (select 1 from public.friend_credit_uses x where x.enrolment_id = v_enr) then return coalesce(public.acm_invoice_components(a.invoice_id, public.acm_allocation_net_cents(a.id)), '[]'::jsonb); end if;
   if public.acm_allocation_net_cents(a.id) <= 0 then return '[]'::jsonb; end if;
-  -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+  -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
   v := coalesce(public.acm_invoice_components(a.invoice_id, public.acm_allocation_net_cents(a.id) + skyline_private.friend_commission_cents(a.id)), '[]'::jsonb);
-  -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+  -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
   for u in select x.* from public.friend_credit_uses x where x.enrolment_id = v_enr and x.left_cents = 0 and x.at < a.created_at and a.id = (select y.id from public.payment_allocations y join public.student_invoices i on i.id = y.invoice_id
-      -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+      -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
       where i.intake_enrolment_id = v_enr and y.amount_cents > 0 and y.created_at > x.at and public.acm_allocation_net_cents(y.id) > 0 order by y.created_at, y.id limit 1) loop
     v := v || coalesce(public.acm_invoice_components(u.invoice_id, u.amount_cents), '[]'::jsonb); end loop;
   return coalesce((select jsonb_agg(jsonb_build_object('component', q.c, 'cents', q.n)) from (select e->>'component' c, sum((e->>'cents')::bigint) n from jsonb_array_elements(v) e group by 1) q where q.n <> 0), '[]'::jsonb); end $$;
@@ -662,13 +666,13 @@ do $m$ declare d text := pg_get_functiondef('public.acm_receipt_changed(uuid,uui
     execute replace(d, a, 'comps := public.acm_allocation_components(o.id);'); end if; end $m$;
 
 -- The existing list of things waiting for a person, and the existing system tick.
--- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+-- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
 do $w$ declare d text := pg_get_functiondef('public.approvals_waiting(boolean)'::regprocedure); a text := '  if skyline_private.social_is_on() and skyline_private.social_person_role() in (''approver'', ''admin'') then'; begin
   if d !~ 'friend_invites' then
-    -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+    -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
     if (length(d) - length(replace(d, a, ''))) <> length(a) then raise exception 'approvals_waiting changed: add the friend credits by hand'; end if;
     execute replace(d, a, $n$  if public.cms_is_admin() and skyline_private.friend_is_on(public.tenant_current()) then
-   -- rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+   -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
    select coalesce(jsonb_agg(jsonb_build_object('kind', 'friend', 'id', q.id, 'who', (select s.full_name from public.enrollment_students s where s.id = q.inviter_id), 'what', case when q.state = 'ready' then 'Bring a friend credit ' || public.payment_money(q.amount_cents) else 'Bring a friend: a used credit to look at' end, 'at', coalesce(q.look_at, q.ready_at, q.updated_at), 'mine', false, 'link', '/admin/friends?tab=credits&open=' || q.id)), '[]') into x
     from public.friend_invites q where q.tenant_id is not distinct from public.tenant_current() and (q.state = 'ready' or (q.look_at is not null and q.looked_at is null));
    r := r || x;

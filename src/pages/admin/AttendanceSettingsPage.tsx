@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useSearchParams } from "react-router-dom";
 import { Badge, Button, Card, Field, Modal, PageHeader, SectionTabs, Select, TextArea, TextInput, Toggle } from "./components/ui";
 import LoadingState from "@/components/ui/LoadingState";
 import NoticeText from "@/components/attendance/NoticeText";
@@ -128,12 +129,16 @@ function Rows({ head, children, empty }: { head: string[]; children: ReactNode; 
   return <Card className="overflow-x-auto"><table className="w-full min-w-[640px] text-left text-sm"><thead className="bg-background-100 text-xs text-foreground-600"><tr>{head.map((h, i) => <th key={h || i} className="px-4 py-2.5 font-medium">{h}</th>)}</tr></thead><tbody>{children}</tbody></table>{empty ? <p className="px-4 py-6 text-center text-sm text-foreground-600">{empty}</p> : null}</Card>;
 }
 const cell = "px-4 py-2.5 align-top";
+const TABS = [{ id: "general", label: "Switches" }, { id: "divisions", label: "Divisions" }, { id: "departments", label: "Departments" }, { id: "people", label: "People" }, { id: "app", label: "Desktop app" }, { id: "log", label: "Changes" }];
 
 export default function AttendanceSettingsPage() {
   const [config, setConfig] = useState<AttConfig | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [tab, setTab] = useState("general");
+  // the open tab is in the address, so other screens can open it; ?person=<id> opens that person's place
+  const [params, setParams] = useSearchParams();
+  const tab = TABS.some((x) => x.id === params.get("tab")) ? (params.get("tab") as string) : "general", asked = params.get("person");
+  const setTab = (id: string) => setParams({ tab: id }, { replace: true });
   const [form, setForm] = useState<AttSettings | null>(null);
   const [drawer, setDrawer] = useState<{ kind: "division" | "department" | "person"; id: string | null } | null>(null);
   const [own, setOwn] = useState<{ at: Scope; base: AttRules } | null>(null);
@@ -142,6 +147,7 @@ export default function AttendanceSettingsPage() {
   const take = (c: AttConfig) => { setConfig(c); setForm(c.settings); };
   const load = useCallback(async () => { try { take(await attConfig()); setError(""); } catch (e) { setError(e instanceof Error ? e.message : "The settings could not be loaded."); } }, []);
   useEffect(() => { void load(); }, [load]);
+  useEffect(() => { if (asked && config?.people.some((p) => p.id === asked)) { setDrawer({ kind: "person", id: asked }); setParams({ tab: "people" }, { replace: true }); } }, [asked, config, setParams]);
   useDataChanged(() => { if (!drawer && !own && !upload && JSON.stringify(form) === JSON.stringify(config?.settings)) void load(); });
   const save: Save = async (action, p, done) => {
     setBusy(true); setError("");
@@ -155,19 +161,20 @@ export default function AttendanceSettingsPage() {
   if (!config || !form) return <div><PageHeader title="Attendance settings" />{error ? <p role="alert" className="text-sm text-primary-800">{error}</p> : <LoadingState variant="page" />}</div>;
   const s = config.settings, divisionName = (id: string) => config.divisions.find((d) => d.id === id)?.name ?? "", divisionRules = (id: string) => config.divisions.find((d) => d.id === id)?.rules ?? {};
   const alert = error ? <p role="alert" className="mb-4 rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-primary-900" data-testid="settings-error">{error}</p> : null;
+  const current = config.releases.find((r) => r.current);
   const average = config.storage.average ?? AVERAGE, dirty = JSON.stringify(form) !== JSON.stringify(s);
-  const flip = (key: "attendance_on" | "agent_on" | "shots_on" | "download_on", label: string, hint: string, blocked = false) => <div className="flex items-start justify-between gap-4 border-b border-background-200 py-3 last:border-0"><div><p className="text-sm font-semibold text-foreground-950">{label}</p><p className="text-sm text-foreground-600">{hint}</p></div>
-    <span data-testid={`switch-${key}`}><Toggle checked={s[key]} disabled={busy || (blocked && !s[key])} onChange={(v) => void save("settings", { [key]: v })} /></span></div>;
+  const flip = (key: "attendance_on" | "agent_on" | "shots_on" | "download_on", label: string, hint: string, needs = "") => <div className="flex items-start justify-between gap-4 border-b border-background-200 py-3 last:border-0"><div><p className="text-sm font-semibold text-foreground-950">{label}</p><p className="text-sm text-foreground-600">{hint}</p>{needs && !s[key] ? <p className="text-sm font-semibold text-amber-800" data-testid={`needs-${key}`}>Switch on {needs} first.</p> : null}</div>
+    <span data-testid={`switch-${key}`}><Toggle checked={s[key]} disabled={busy || (!!needs && !s[key])} onChange={(v) => void save("settings", { [key]: v })} /></span></div>;
   const next = (n: { startsOn: string } | null) => (n ? <span className="mt-1 block text-xs text-amber-800">New rules from {fmtDate(n.startsOn)}</span> : null);
   const people = config.people.filter((p) => p.name.toLowerCase().includes(search.trim().toLowerCase()));
 
   return <div data-testid="attendance-settings">
     <PageHeader breadcrumb="Settings" title="Attendance" description="Where, when and how staff punch in, and the desktop app. Attendance is separate from pay." />
     {!drawer && !own && !upload ? alert : null}
-    <SectionTabs active={tab} onChange={setTab} tabs={[{ id: "general", label: "Switches" }, { id: "divisions", label: "Divisions" }, { id: "departments", label: "Departments" }, { id: "people", label: "People" }, { id: "app", label: "Desktop app" }, { id: "log", label: "Changes" }]} />
+    <SectionTabs active={tab} onChange={setTab} tabs={TABS} />
     {tab === "general" ? <div className="grid gap-5 lg:grid-cols-2">
-      <Card className="p-5">{flip("attendance_on", "Attendance", "Staff can punch in and out, and see My attendance.")}{flip("agent_on", "Desktop agent", "The desktop app records active and idle time while punched in.", !s.attendance_on)}
-        {flip("shots_on", "Screenshots", "The desktop app takes screenshots while punched in, never on a break.", !s.agent_on)}{flip("download_on", "Download link", "Staff on a computer see “Get the desktop app” in their menu.")}</Card>
+      <Card className="p-5">{flip("attendance_on", "Attendance", "Staff can punch in and out, and see My attendance.")}{flip("agent_on", "Desktop agent", "The desktop app records active and idle time while punched in.", s.attendance_on ? "" : "Attendance")}
+        {flip("shots_on", "Screenshots", "The desktop app takes screenshots while punched in, never on a break.", s.agent_on ? "" : s.attendance_on ? "Desktop agent" : "Attendance, then Desktop agent")}{flip("download_on", "Download link", "Staff on a computer see “Get the desktop app” in their menu.")}</Card>
       <Card className="p-5"><div className="grid gap-4 sm:grid-cols-2">
         <Field label="Screenshot every"><Select value={form.shot_seconds} onChange={(e) => setForm({ ...form, shot_seconds: Number(e.target.value) })}>{INTERVALS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</Select></Field>
         <Field label="Idle after (minutes)"><TextInput type="number" min={1} max={60} value={form.idle_minutes} onChange={(e) => setForm({ ...form, idle_minutes: Number(e.target.value) })} /></Field>
@@ -192,9 +199,12 @@ export default function AttendanceSettingsPage() {
         <td className={cell}>{p.manager ?? "–"}</td><td className={cell}>{summary(p.rules) || "Same as the division"}{next(p.next)}</td><td className={cell}>{p.accepted ? "Accepted" : "Not accepted"}</td>
         <td className={cell}><span className="flex gap-2"><Button size="sm" variant="outline" onClick={() => setDrawer({ kind: "person", id: p.id })}>Edit</Button><Button size="sm" variant="outline" onClick={() => setOwn({ at: { scope: "person", id: p.id, name: p.name, rules: p.rules, today: config.divisions.find((x) => x.id === p.divisionId)?.today ?? "" }, base: { ...divisionRules(p.divisionId), ...config.departments.find((d) => d.id === p.departmentId)?.rules } })}>Hours</Button></span></td></tr>)}</Rows></> : null}
     {tab === "app" ? <div className="space-y-5">
+      {current ? <Card className={`p-4 ${s.download_on ? "" : "border-amber-300 bg-amber-50"}`}><div className="flex items-center justify-between gap-4" data-testid="download-note"><div className="text-sm"><p className="font-semibold text-foreground-950">{s.download_on ? `Staff on a computer can download ${current.version} from their menu.` : `Uploaded ${current.version}. Staff cannot see it until you switch on Download link.`}</p>
+        <p className="text-foreground-700">Download link needs no other switch.{s.attendance_on && s.agent_on ? "" : ` The app records nothing until ${s.attendance_on ? "Desktop agent is" : "Attendance and Desktop agent are"} on.`}</p></div>
+        <span className="flex shrink-0 items-center gap-2 text-sm font-semibold text-foreground-900" data-testid="download-switch">Download link<Toggle checked={s.download_on} disabled={busy} onChange={(v) => void save("settings", { download_on: v })} /></span></div></Card> : null}
       <Card className="p-5"><div className="flex flex-wrap items-center justify-between gap-3"><h2 className="font-heading text-base font-semibold text-foreground-950">Versions</h2><Button icon="ri-upload-2-line" onClick={() => setUpload({ file: null, version: "", notes: "", signature: "" })} data-testid="upload-version">Upload a version</Button></div>
         {config.releases.length ? <ul className="mt-3 divide-y divide-background-200 text-sm">{config.releases.map((r) => <li key={r.id} className="flex flex-wrap items-center justify-between gap-3 py-2"><span><b>{r.version}</b> · {mb(r.bytes)} · {fmtDateTime(r.at)} {r.current ? <Badge tone="success">Current</Badge> : null} {r.signed ? <Badge>Installs by itself</Badge> : <Badge>Download only</Badge>}<span className="block break-all text-xs text-foreground-500">SHA-256 {r.sha256}</span></span>
-          {r.current ? null : <Button size="sm" variant="outline" disabled={busy} onClick={() => void save("release_current", { id: r.id })}>Make current</Button>}</li>)}</ul> : <p className="mt-2 text-sm text-foreground-600">Not available yet. Staff see this until you upload an installer.</p>}</Card>
+          {r.current ? null : <Button size="sm" variant="outline" disabled={busy} onClick={() => void save("release_current", { id: r.id })}>Make current</Button>}</li>)}</ul> : <p className="mt-2 text-sm text-foreground-600">No version yet. Upload the Windows installer first.</p>}</Card>
       <div><h2 className="mb-2 font-heading text-base font-semibold text-foreground-950">Computers</h2><Rows head={["Person", "Computer", "Version", "Last seen", ""]} empty={config.devices.length ? undefined : "No computers linked yet."}>{config.devices.map((d) => <tr key={d.id} className="border-t border-background-200"><td className={cell}>{d.person}</td><td className={cell}>{d.name}<span className="block text-xs text-foreground-600">{d.os}</span></td><td className={cell}>{d.version}</td>
         <td className={cell}>{d.online ? "Online" : d.lastSeenAt ? fmtDateTime(d.lastSeenAt) : "Never"}</td><td className={cell}>{d.cancelledAt ? <span className="text-foreground-600">Cancelled{d.why ? `: ${d.why}` : ""}{d.byAdmin ? <button type="button" className="ml-2 cursor-pointer underline" disabled={busy} onClick={() => void save("device_allow", { id: d.id })}>Allow again</button> : null}</span> : <Button size="sm" variant="outline" disabled={busy} onClick={() => void save("device_cancel", { id: d.id })} data-testid="cancel-device">Cancel this computer</Button>}</td></tr>)}</Rows></div>
       {config.notice ? <Card className="p-5"><h2 className="mb-1 font-heading text-base font-semibold text-foreground-950">What staff are told</h2><p className="mb-3 text-sm text-foreground-600">Version {config.notice.version} · {fmtDateTime(config.notice.date)} · accepted by {config.notice.accepted}</p><NoticeText lines={config.notice.lines} /></Card> : null}

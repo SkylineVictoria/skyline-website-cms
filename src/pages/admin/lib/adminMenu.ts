@@ -59,11 +59,4 @@ export function menuTree(rows: AdminMenuItem[]): MenuNode[] {
       .filter(n => n.route || n.children.length);
   return visit(null, new Set());
 }
-export function menuActive(node: MenuNode, pathname: string): boolean {
-  if (/^\/admin\/courses\/[^/]+\/[a-z]+$/.test(pathname)) pathname = '/admin/course-fees/wizard';
-  // The aXcelerate Import centre has its own menu item: External Integrations is not highlighted with it.
-  if (node.route === '/admin/integrations' && pathname.startsWith('/admin/integrations/axcelerate')) return false;
-  return Boolean(node.route && (pathname === node.route ||
-    (node.route !== '/admin' && node.route !== '/' && pathname.startsWith(node.route + '/')))) ||
-    node.children.some(child => menuActive(child, pathname));
-}
+// Which link is active: src/lib/menuMatch.ts (MENU-ONE-ACTIVE).

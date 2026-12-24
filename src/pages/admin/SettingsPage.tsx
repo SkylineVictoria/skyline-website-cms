@@ -111,7 +111,7 @@ export default function SettingsPage() {
   return (
     <div>
       <PageHeader
-        title="Website Settings"
+        title="Website settings"
         description="The site identity used across header, footer, SEO and structured data. Set once — every page updates."
         breadcrumb="Global"
         actions={

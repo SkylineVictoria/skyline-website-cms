@@ -126,8 +126,8 @@ export const EMPLOYEE_ACTION: Record<EmployeeAction, EmployeeActionSpec> = {
   activate: { label: "Activate employee", confirm: "Activate", explain: "Needs the signed documents (uploaded, e-signed or the signed offer) with nothing still waiting for signature; an unsigned offer is withdrawn. Makes them a current employee from the joining date, with the role you choose. They appear under Active and in Timesheets, Leave, Pay Schedules and the Xero export, and are emailed that their staff access is ready." },
   resend_activation: { label: "Resend activation email", confirm: "Send it again", explain: "Sends a new set-a-password email (for example when the link expired), with the role and joining date already recorded." },
   reject: { label: "Withdraw / reject", confirm: "Withdraw", danger: true, note: "required", explain: "Ends this application at any stage. Any link stops working and an unsigned offer is withdrawn. The reason is for the record; it is not sent." },
-  deactivate: { label: "Mark inactive", confirm: "Mark inactive", danger: true, note: "required", explain: "Switches off their admin console access (if any) and marks them Inactive. My HR closes for them." },
-  reactivate: { label: "Reactivate", confirm: "Reactivate", note: "optional", explain: "Gives back the role they had and marks them Active." },
+  deactivate: { label: "Mark inactive", confirm: "Mark inactive", danger: true, note: "required", explain: "Marks them Inactive. The Staff Portal closes for them. If they also have Admin or Editor access you choose whether to remove it." },
+  reactivate: { label: "Reactivate", confirm: "Reactivate", note: "optional", explain: "Gives back the staff role they had and marks them Active. Admin or Editor access is given again on Users & Permissions." },
   reopen: { label: "Reopen", confirm: "Reopen", note: "required", explain: "Moves the application back to Applications so you can send a new document link." },
 };
 // Link validity in the explanations follows hrms.staff_document_link_days / hrms.staff_account_link_days (hr.invite_create).

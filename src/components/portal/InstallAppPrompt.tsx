@@ -3,7 +3,12 @@
 // Chrome offers it, else it shows Chrome's two steps right under it. A website cannot install itself without that confirmation.
 // rule-policy: technical phone-app 2026-12-19 owner (PHONE-APP): installable app shell and install hint; no configurable value.
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { canOfferInstall, installApp, isAndroid, isIos, onInstallChange, runningAsApp } from "@/lib/phoneApp";
+import { appButtons, thisDevice } from "@/lib/device";
+import { inDesktopApp } from "@/lib/desktopApp";
+import DesktopAppMenu from "@/components/attendance/DesktopAppMenu";
+import { useDesktopApp } from "@/lib/useDesktopApp";
 
 const DISMISSED = "skyline-install-hint-dismissed-2";
 
@@ -14,7 +19,7 @@ function useInstallState() {
   const offer = canOfferInstall();
   const ios = isIos();
   const android = isAndroid();
-  return { show: !installed && (offer || ios || android), offer, ios };
+  return { show: !installed && !inDesktopApp() && thisDevice() === "handheld" && (offer || ios || android), offer, ios, android, installed };
 }
 
 /** What to do when the browser gives no one-tap install: the steps for this phone. */
@@ -31,7 +36,7 @@ async function tapInstall(offer: boolean): Promise<boolean> {
 }
 
 /** A menu entry: Install app (the browser's own dialog), or the steps for this phone. */
-export function InstallAppMenuItem() {
+function InstallAppMenuItem() {
   const { show, offer, ios } = useInstallState();
   const [steps, setSteps] = useState(false);
   if (!show) return null;
@@ -43,6 +48,22 @@ export function InstallAppMenuItem() {
     </button>
     {steps ? <p className="px-3 pb-1 text-xs text-foreground-600" data-testid="install-app-steps"><Steps ios={ios} /></p> : null}
   </div>;
+}
+
+const ITEM = "flex w-full cursor-pointer items-center gap-2.5 rounded-md px-3 py-2 text-left text-label font-medium transition-colors";
+/** INSTALL-BUTTON (owner 2026-12-24): the app buttons at the bottom of a menu. A phone or tablet gets "Install app on this phone"; a computer gets one install
+ *  button at most: "Get the desktop app" for staff while its download is on, else "Install Skyline on this computer" when the browser offers it. `staff`: ask for
+ *  the desktop app (the server answers staff and Admins only); an Admin sees "Desktop app: off" while it is off. */
+export function AppMenuItems({ staff = false }: { staff?: boolean }) {
+  const { offer, ios, android, installed } = useInstallState();
+  const device = thisDevice(), info = useDesktopApp(staff && device === "computer" && !inDesktopApp());
+  const shown = appButtons({ device, inDesktopApp: inDesktopApp(), installed, offer, phone: offer || ios || android, desktop: !staff ? null : info && { on: info.on, admin: "release" in info } });
+  return <>
+    {shown.includes("phone") ? <InstallAppMenuItem /> : null}
+    {shown.includes("computer") ? <button type="button" data-testid="install-computer" onClick={() => void installApp()} className={`${ITEM} text-primary-700 hover:bg-primary-50`}><i className="ri-computer-line text-lg" aria-hidden="true" />Install Skyline on this computer</button> : null}
+    {shown.includes("desktop") && info ? <DesktopAppMenu info={info} /> : null}
+    {shown.includes("desktop-off") ? <Link to="/admin/settings/attendance?tab=app" data-testid="desktop-app-off" className={`${ITEM} text-foreground-500 hover:bg-background-100`}><i className="ri-computer-line text-lg" aria-hidden="true" />Desktop app: off</Link> : null}
+  </>;
 }
 
 /** On a phone: a slim bar above the page with an Install button until the app is installed or the person closes it. */

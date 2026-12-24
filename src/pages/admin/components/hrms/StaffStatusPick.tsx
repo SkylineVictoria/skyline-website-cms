@@ -5,7 +5,8 @@
 // rule-policy: technical trainer-status-courses 2026-12-09 owner (TRAINER-STATUS-COURSES): status drop-down and course picker; the database decides. No configurable value.
 import { useState } from "react";
 import { Button, Modal } from "@/pages/admin/components/ui";
-import { adminDeactivateStaff, adminReactivateStaff } from "@/lib/staffApi";
+import { adminReactivateStaff } from "@/lib/staffApi";
+import DeactivateStaff from "@/components/staff/DeactivateStaff";
 import { rto, type RtoCourse } from "@/pages/admin/lib/rto";
 import { forgetCourseTrainers, staffCoursesGet, staffCoursesSet } from "@/pages/admin/lib/courseTrainers";
 import { CoursesMultiSelect } from "@/pages/admin/lib/courseTrainersUi";
@@ -21,6 +22,7 @@ export default function StaffStatusPick({ id, name, status, isTrainer, onDone, o
   const [pick, setPick] = useState<{ ids: string[]; suggested: string[] } | null>(null);
   const [courses, setCourses] = useState<RtoCourse[]>([]);
   const [pickError, setPickError] = useState("");
+  const [leaving, setLeaving] = useState(false);
 
   const openPicker = async () => {
     const [mine, list] = await Promise.all([staffCoursesGet(id).catch(() => []), courses.length ? Promise.resolve(courses) : rto<RtoCourse[]>("course_list").catch(() => [] as RtoCourse[])]);
@@ -31,13 +33,10 @@ export default function StaffStatusPick({ id, name, status, isTrainer, onDone, o
 
   const change = async (next: string) => {
     if (next === status) return;
+    // INACTIVE-PULLED (owner 2026-12-09): an inactive trainer is taken off their courses and upcoming classes (the database does it).
+    if (next === "inactive") { setLeaving(true); return; }
     setBusy(true);
     try {
-      // INACTIVE-PULLED (owner 2026-12-09): an inactive trainer is taken off their courses and upcoming classes (the database does it).
-      if (next === "inactive") {
-        if (!window.confirm(`Make ${name ?? "this person"} inactive?${isTrainer ? " They are taken off all their courses and out of every upcoming class (those classes show \"No trainer\" until one is picked)." : ""} Past classes keep them.`)) return;
-        await adminDeactivateStaff(id, ""); onDone(isTrainer ? "Marked inactive, and taken off their courses and upcoming classes." : "Marked inactive."); return;
-      }
       if (isTrainer) {
         const mine = await staffCoursesGet(id).catch(() => []);
         if (!mine.some((c) => c.status === "confirmed")) { await openPicker(); return; }
@@ -62,6 +61,7 @@ export default function StaffStatusPick({ id, name, status, isTrainer, onDone, o
       className={`cursor-pointer rounded-full border px-2.5 py-1 font-semibold ${text} ${status === "active" ? "border-accent-300 bg-accent-50 text-accent-900" : "border-background-300 bg-background-100 text-foreground-700"}`}>
       <option value="active">Active</option><option value="inactive">Inactive</option>
     </SearchableSelect>
+    {leaving ? <DeactivateStaff id={id} name={name} isTrainer={isTrainer} onClose={() => setLeaving(false)} onDone={(m) => { setLeaving(false); onDone(m); }} /> : null}
     {pick ? <Modal open title={`Courses ${name ? `${name} teaches` : "this trainer teaches"}`} width="max-w-lg" closable={!busy} onClose={() => { if (!busy) setPick(null); }}
       footer={<><Button variant="outline" disabled={busy} onClick={() => setPick(null)}>Cancel (stay inactive)</Button>
         <Button disabled={busy || !pick.ids.length} onClick={() => void saveAndActivate()} data-testid="staff-status-courses-save">{busy ? "Saving…" : "Save courses and activate"}</Button></>}>

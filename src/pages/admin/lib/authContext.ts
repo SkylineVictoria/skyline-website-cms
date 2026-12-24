@@ -47,7 +47,6 @@ export interface AuthContextValue {
   login: (email: string, password: string) => Promise<LoginResult>;
   logout: () => Promise<void>;
   can: (area: "governance") => boolean;
-  saveUsers: (next: AdminUser[]) => void;
   refreshUsers: () => Promise<void>;
   changePassword: (password: string) => Promise<{ ok: boolean; error?: string }>;
   verifyAndChangePassword: (currentPassword: string, password: string) => Promise<{ ok: boolean; error?: string }>;

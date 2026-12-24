@@ -31,13 +31,18 @@ export interface DayDetail {
   events: AttEvent[]; activity: { kind: "active" | "idle"; from: string; to: string }[]; shots: Shot[]; requests: AttRequest[];
 }
 export interface MonthDetail { profileId: string; name: string; month: string; timeZone: string; days: { date: string; day: AttDay | null; leave: string | null; holiday: string | null }[] }
-export type BoardStatus = "in" | "break" | "idle" | "out" | "leave" | "holiday" | "late" | "missing" | "off" | "not_in" | "absent";
-export interface BoardRow {
-  profileId: string; name: string; photo: string | null; date: string; timeZone: string; divisionId: string | null; division: string | null; departmentId: string | null; department: string | null; status: BoardStatus; breakName: string | null;
-  missingDate: string | null; leave: string | null; holiday: string | null; firstIn: string | null; lastOut: string | null; lateBy: number | null; netMinutes: number | null; breakMinutes: number | null; activityPercent: number | null;
-  breaks: { name: string; minutes: number; overBy: number }[]; flags: string[]; waiting: number; hasApp: boolean; online: boolean; recording: boolean; lastSeenAt: string | null;
+export type BoardStatus = "in" | "break" | "idle" | "out" | "leave" | "holiday" | "late" | "missing" | "off" | "not_in" | "absent" | "future" | "unused";
+/** One person on one day, the same for the day table and a cell of the week or month (hr.att_row_json). */
+export interface DayRow {
+  date: string; today: boolean; timeZone: string; divisionId: string | null; division: string | null; departmentId: string | null; department: string | null; status: BoardStatus; breakName: string | null; missingDate: string | null; leave: string | null; holiday: string | null;
+  start: string | null; finish: string | null; firstIn: string | null; lastOut: string | null; open: boolean; lateBy: number | null; office: string | null; grossMinutes: number | null; netMinutes: number | null; expectedMinutes: number | null; breakMinutes: number | null;
+  breaks: { key: string; name: string; allowed: number; times: number; used: number; minutes: number; overBy: number }[]; activeMinutes: number | null; idleMinutes: number | null; activityPercent: number | null; shots: number; flags: string[]; hasApp?: boolean; online: boolean; recording: boolean; lastSeenAt?: string | null;
 }
-export interface Board { rows: BoardRow[]; on: boolean; isAdmin: boolean; serverNow: string; waiting: number }
+export interface BoardPerson { profileId: string; name: string; photo: string | null; divisionSet: boolean; waiting: number }
+export type BoardRow = BoardPerson & DayRow;
+interface Screen { on: boolean; agentOn: boolean; shotsOn: boolean; isAdmin: boolean; serverNow: string; waiting: number; /** Admins and Editors without a staff record (an Admin sees them). */ noStaff: { key: string; name: string }[] }
+export interface Board extends Screen { rows: BoardRow[] }
+export interface Grid extends Screen { people: (BoardPerson & { days: DayRow[] })[] }
 export interface BreakRule { key?: string; name: string; start: string; minutes: number; times: number; on: boolean }
 export interface AttRules { start?: string; finish?: string; workDays?: number[]; lateMinutes?: number; breaks?: BreakRule[]; timeZone?: string; lat?: number; lng?: number; radius?: number; outside?: "block" | "flag" }
 type Next = { startsOn: string; rules: AttRules } | null;
@@ -76,6 +81,7 @@ export const linkDevice = (hash: string, name: string, os: string, version: stri
 export const attDay = (profile: string | null, date: string) => rpc<DayDetail>("hr_att_day", { p_profile: profile, p_date: date }, "The day could not be loaded.");
 export const attMonth = (profile: string | null, month: string) => rpc<MonthDetail>("hr_att_month", { p_profile: profile, p_month: month }, "The month could not be loaded.");
 export const attBoard = (date: string | null) => rpc<Board>("hr_att_board", { p_date: date }, "The attendance could not be loaded.");
+export const attGrid = (from: string, to: string) => rpc<Grid>("hr_att_grid", { p_from: from, p_to: to }, "The attendance could not be loaded.");
 export const attRequests = (status: string) => rpc<AttRequest[]>("hr_att_requests", { p_status: status }, "The requests could not be loaded.");
 export const askCorrection = (profile: string | null, date: string, changes: unknown[], reason: string) => rpc<AttRequest>("hr_att_correction", { p_profile: profile, p_date: date, p_changes: changes, p_reason: reason }, "The request could not be sent.");
 export const cancelRequest = (id: string) => rpc<AttRequest>("hr_att_request_cancel", { p_id: id }, "The request could not be cancelled.");
@@ -106,11 +112,7 @@ export async function sendPunch(kind: PunchKind, options: { breakKey?: string; r
   return rpc<PunchAnswer>("hr_att_punch", { p_kind: kind, p_break: options.breakKey ?? null, p_lat: spot?.lat ?? null, p_lng: spot?.lng ?? null, p_accuracy: spot?.accuracy ?? null, p_reason: options.reason ?? null, p_client: options.id, p_phone: phone }, "The punch could not be recorded.");
 }
 
-export const STATUS_LABEL: Record<BoardStatus, string> = { in: "In", break: "On break", idle: "Idle", out: "Out", leave: "On leave", holiday: "Public holiday", late: "Late", missing: "Missing punch out", off: "Day off", not_in: "Not in yet", absent: "Did not punch in" };
-export const STATUS_TONE: Record<BoardStatus, string> = {
-  in: "bg-green-100 text-green-900", break: "bg-amber-100 text-amber-900", idle: "bg-slate-200 text-slate-800", out: "bg-background-200 text-foreground-700", leave: "bg-sky-100 text-sky-900", holiday: "bg-sky-100 text-sky-900",
-  late: "bg-red-100 text-red-900", missing: "bg-red-100 text-red-900", off: "bg-background-200 text-foreground-600", not_in: "bg-background-200 text-foreground-600", absent: "bg-red-100 text-red-900",
-};
+export { STATUS_LABEL, STATUS_TONE } from "./attendanceWords";
 export const FLAG_TEXT: Record<string, string> = { late: "Late", missing_out: "Missing punch out", outside: "Outside the office", location_waiting: "Location waiting for approval", sent_late: "Sent late", corrected: "Corrected" };
 export const KIND_TEXT: Record<string, string> = { in: "Punch in", out: "Punch out", break_start: "Break start", break_end: "Break end" };
 /** 95 -> "1 h 35 min" */

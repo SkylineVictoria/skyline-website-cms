@@ -502,14 +502,14 @@ test('OAuth requires server configuration and fixed HTTPS callback path',async()
 });
 // 40f7f72 (2026-11-11) folded the eight integration pages into one Connections page: one menu entry, its old sub-routes stay active under it.
 test('integration navigation is one Connections entry that stays active on every integration page',async()=>{
- const { menuTree,menuActive,menuIcon }=await import('../src/pages/admin/lib/adminMenu.ts');
+ const { menuTree,menuIcon }=await import('../src/pages/admin/lib/adminMenu.ts');const { activePath }=await import('../src/lib/menuMatch.ts');
  const routes=['overview','applications','add','credentials','webhooks','sync-history','logs','settings'];
  const group={id:'external_integrations',parent_id:null,label:'External Integrations',route:null,icon_key:'plug',sort_order:86,is_enabled:true,open_in_new_tab:false};
  const tree=menuTree([group,...routes.map((route,i)=>({...group,id:`integration_${i}`,parent_id:group.id,route:`/admin/integrations/${route}`,sort_order:i}))]);
  assert.equal(tree.length,1);assert.equal(tree[0].route,'/admin/integrations');assert.equal(tree[0].children.length,0,'the old sub-pages are not separate menu entries');assert.equal(menuIcon('plug'),'ri-plug-line');
- assert.equal(menuActive(tree[0],'/admin/integrations'),true);
- for(const path of routes)assert.equal(menuActive(tree[0],`/admin/integrations/${path}`),true);
- assert.equal(menuActive(tree[0],'/admin/staff'),false);
+ const links=tree.map(n=>({id:n.id,route:n.route??undefined,under:true}));assert.deepEqual(activePath(links,'/admin/integrations'),['external_integrations']);
+ for(const path of routes)assert.deepEqual(activePath(links,`/admin/integrations/${path}`),['external_integrations']);
+ assert.deepEqual(activePath(links,'/admin/staff'),[]);assert.deepEqual(activePath(links,'/admin/integrations/axcelerate'),[]);
 });
 test('OAuth refresh rotates provider credentials without exposing secrets or racing a second refresh',async()=>{
  const {accessToken}=await import('../supabase/functions/_shared/integrations/credentials.ts');

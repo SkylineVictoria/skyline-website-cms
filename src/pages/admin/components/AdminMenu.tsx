@@ -10,13 +10,16 @@ import { useAuth } from "@/pages/admin/lib/authContext";
 import { useSocialState } from "@/pages/admin/social/api";
 import { SOCIAL_TABS } from "@/pages/admin/social/tabs";
 import { useBoardState } from "@/lib/board";
-import { menuActive, menuIcon, menuTree, type AdminMenuItem, type MenuNode } from "@/pages/admin/lib/adminMenu";
+import { activePath, type MenuLink } from "@/lib/menuMatch";
+import { menuIcon, menuTree, type AdminMenuItem, type MenuNode } from "@/pages/admin/lib/adminMenu";
 import MenuEditorDialog, { type MenuLayout } from "@/pages/admin/components/MenuEditorDialog";
 import "./AdminMenu.css";
 import { needsTotal, refreshNeedsAction, useNeedsAction } from "@/lib/needsAction";
-import { InstallAppMenuItem } from "@/components/portal/InstallAppPrompt";
+import { AppMenuItems } from "@/components/portal/InstallAppPrompt";
 
 type Entry = {
+  /** Active on the pages under its address too (links of the configured menu). */
+  under?: boolean;
   id: string;
   label: string;
   icon: string;
@@ -41,7 +44,7 @@ const publicWebsite: Entry = { id: "public_website", label: "View public website
 const email: Entry = { id: "email-management", label: "Email", icon: "ri-mail-settings-line", route: "/admin/email-management" };
 
 function fromMenu(node: MenuNode): Entry {
-  return { id: node.id, label: node.label, icon: menuIcon(node.icon_key), route: node.route ?? undefined, external: node.open_in_new_tab, configured: node,
+  return { id: node.id, label: node.label, icon: menuIcon(node.icon_key), route: node.route ?? undefined, external: node.open_in_new_tab, configured: node, under: true,
     children: node.children.map(fromMenu) };
 }
 
@@ -173,7 +176,7 @@ function groupedModules(configured: Entry[], counts: Counts | null = null, socia
       if (!slot) return [];
       if (slot === "@templates") {
         const hub = take("/admin/staff/templates");
-        return hub ? TEMPLATE_MODULES.map((m) => ({ ...hub, configured: undefined, id: `templates-${m.id}`, label: m.label, icon: m.icon, route: `/admin/staff/templates?module=${m.id}` })) : [];
+        return hub ? TEMPLATE_MODULES.map((m) => ({ ...hub, configured: undefined, under: false, id: `templates-${m.id}`, label: m.label, icon: m.icon, route: `/admin/staff/templates?module=${m.id}` })) : [];
       }
       // rule-policy: technical student-board 2026-12-23 owner (STUDENT-BOARD): the link shows for an Admin always (to reach its settings) and for other staff while it is on; no configurable value.
       if (slot === "@board") return board.show ? [{ id: "student-board", label: "Student board", icon: "ri-layout-grid-line", route: "/admin/board", badge: board.badge || undefined }] : [];
@@ -257,32 +260,20 @@ function arranged(menu: Entry[], layout: MenuLayout | null, keepHidden = false):
   return [...menu.filter((entry) => !entry.children?.length), ...[...merged, ...unlisted].map(shown).filter((group) => group.children?.length)];
 }
 
-function isCurrent(entry: Entry, pathname: string, search: string): boolean {
-  if (entry.children?.length) return entry.children.some((child) => isCurrent(child, pathname, search));
-  if (entry.related?.some((child) => isCurrent(child, pathname, search))) return true;
-  if (entry.configured) return menuActive(entry.configured, pathname);
-  const [path, query] = (entry.route ?? "").split("?");
-  if (path !== pathname) return false;
-  const actual = new URLSearchParams(search);
-  if (!query) return true;
-  const expected = new URLSearchParams(query);
-  if (path === "/admin/email-management") return expected.get("section") === (actual.get("section") || "accounts");
-  // COMPLIANCE-MENU: one Compliance section is highlighted at a time; no tab = Overview.
-  if (path === "/admin/compliance") return expected.get("tab") === (actual.get("tab") || "overview");
-  // TEMPLATES-ONE-ACTIVE (owner 2026-12-23: "one at time"): only the chosen template module is highlighted; no module = the first one.
-  if (path === "/admin/staff/templates") return expected.get("module") === (actual.get("module") || "students");
-  return Array.from(expected).every(([key, value]) => actual.get(key) === value);
-}
-
 /** LMS menu entries that list their pages under them (MENU-REARRANGE, owner 2026-12-01). */
 const NESTED = new Set(["lms-courses", "lms-calendars", "lms-cohorts", "lms-reports", "lms-resources", "lms-completion"]);
-function MenuEntry({ entry, close, trail, expanded = true, onToggle, expandRelated, nestRelated }: {
+function MenuEntry({ entry, close, trail, expanded = true, onToggle, expandRelated, nestRelated, active }: {
+  /** MENU-ONE-ACTIVE: the ids from this entry down to the one active link; undefined when that link is elsewhere. */
+  active?: string[];
   entry: Entry; close: () => void; trail?: string; expanded?: boolean; onToggle?: () => void; expandRelated?: boolean;
   /** A link that also lists its related pages under it (Courses › Units). */
   nestRelated?: boolean;
 }) {
-  const { pathname, search } = useLocation();
-  const current = isCurrent(entry, pathname, search);
+  const { pathname } = useLocation();
+  const current = active?.[0] === entry.id;
+  const below = (child: Entry) => (current && active?.[1] === child.id ? active.slice(1) : undefined);
+  // the open page itself, or a link that only holds it
+  const mark = !current ? undefined : active.length > 1 && entry.route !== pathname ? "location" as const : "page" as const;
   const [submenu, setSubmenu] = useState<{ pathname: string; open: boolean } | null>(null);
   const children = expandRelated ? entry.related : entry.children;
   const open = expandRelated ? (submenu?.pathname === pathname ? submenu.open : current) : expanded;
@@ -321,19 +312,19 @@ function MenuEntry({ entry, close, trail, expanded = true, onToggle, expandRelat
             <div className="admin-nav-item admin-nav-group" data-current-branch={current} title={entry.label}>{content}</div>
           )}
           {open ? <ul className="admin-nav-children" aria-label={entry.label}>
-            {children.map((child) => <MenuEntry entry={child} key={child.id} close={close} nestRelated={NESTED.has(child.id)} />)}
+            {children.map((child) => <MenuEntry entry={child} key={child.id} close={close} active={below(child)} nestRelated={NESTED.has(child.id)} />)}
           </ul> : null}
         </>
       ) : entry.route && nestRelated && entry.related?.length ? (
         <div className="flex items-center">
-          <Link to={entry.route} className="admin-nav-item min-w-0 flex-1" aria-current={current ? (entry.route !== pathname ? "location" : "page") : undefined}
+          <Link to={entry.route} className="admin-nav-item min-w-0 flex-1" aria-current={mark}
             data-current-branch={current} title={entry.label} onClick={close}>{content}</Link>
           <button type="button" aria-expanded={showNested} aria-label={`${showNested ? "Fold" : "Open"} ${entry.label}`} onClick={toggleNested}
             className="flex h-8 w-8 flex-none items-center justify-center rounded-md text-foreground-500 hover:bg-background-200">
             <i className={`ri-arrow-right-s-line text-base ${chevronTurn}`} aria-hidden="true" /></button>
         </div>
       ) : entry.route ? (
-        <Link to={entry.route} className="admin-nav-item" aria-current={current ? (entry.related?.length && entry.route !== pathname ? "location" : "page") : undefined}
+        <Link to={entry.route} className="admin-nav-item" aria-current={mark}
           data-current-branch={current} title={entry.label} onClick={close}
           target={entry.external ? "_blank" : undefined} rel={entry.external ? "noopener noreferrer" : undefined}>
           {content}
@@ -341,7 +332,7 @@ function MenuEntry({ entry, close, trail, expanded = true, onToggle, expandRelat
         </Link>
       ) : null}
       {nestRelated && entry.related?.length && showNested ? <ul className="admin-nav-children" aria-label={entry.label}>
-        {entry.related.map((child) => <MenuEntry entry={child.related?.length ? child : { ...child, related: undefined }} key={child.id} close={close} nestRelated={!!child.related?.length} />)}
+        {entry.related.map((child) => <MenuEntry entry={child.related?.length ? child : { ...child, related: undefined }} key={child.id} close={close} active={below(child)} nestRelated={!!child.related?.length} />)}
       </ul> : null}
     </li>
   </>);
@@ -435,7 +426,8 @@ export default function AdminMenu({ close, collapsed = false }: { close: () => v
   // Owner 2026-11-25: clicking a page keeps its menu group open (it used to fold away after every click).
   const open = () => { setQuery(""); close(); };
   const { pathname, search } = useLocation();
-  const currentModule = menu.find((entry) => entry.children?.length && isCurrent(entry, pathname, search))?.id ?? null;
+  const active = activePath([...menu, ...footer] as MenuLink[], pathname, search);
+  const currentModule = menu.find((entry) => entry.children?.length && entry.id === active[0])?.id ?? null;
   if (currentModule && currentModule !== followed) { setFollowed(currentModule); setOpenModule(currentModule); }
 
   return (
@@ -457,9 +449,9 @@ export default function AdminMenu({ close, collapsed = false }: { close: () => v
       <div className="admin-nav-scroll">
         {terms.length ? (
           matches.length
-            ? <ul aria-label="Search results">{matches.map(({ entry, trail }) => <MenuEntry entry={entry} key={entry.id} close={open} trail={trail} />)}</ul>
+            ? <ul aria-label="Search results">{matches.map(({ entry, trail }) => <MenuEntry entry={entry} key={entry.id} close={open} trail={trail} active={entry.id === active[active.length - 1] ? [entry.id] : undefined} />)}</ul>
             : <p className="admin-nav-message" role="status">No pages found.</p> // rule-policy: technical menu-search-empty Reports no matches in navigation search.
-        ) : <ul>{menu.map((entry) => <MenuEntry entry={entry} key={entry.id} close={open}
+        ) : <ul>{menu.map((entry) => <MenuEntry entry={entry} key={entry.id} close={open} active={entry.id === active[0] ? active : undefined}
           expanded={openModule === entry.id} onToggle={() => setOpenModule((current) => current === entry.id ? null : entry.id)} />)}</ul>}
         {nodes ? null : <>
           {/* // rule-policy: technical menu-load-feedback Reports a loading or failed request for navigation items. */}
@@ -472,12 +464,12 @@ export default function AdminMenu({ close, collapsed = false }: { close: () => v
         {me?.admin && nodes && !collapsed && !terms.length ? <button type="button" className="admin-nav-item" data-testid="menu-edit" onClick={() => setEditing(true)}>
           <i className="ri-drag-move-2-line admin-nav-icon" aria-hidden="true" /><span className="admin-nav-label">Edit menu</span>
         </button> : null}
-        {/* PHONE-APP (owner 2026-12-19): Install app on this phone, in the CMS menu too */}
-        {collapsed || terms.length ? null : <div className="px-2 pt-2 lg:hidden"><InstallAppMenuItem /></div>}
+        {/* INSTALL-BUTTON (owner 2026-12-24): the phone app on a phone, the desktop app or an install button on a computer; an Admin also sees that it is off */}
+        {collapsed || terms.length ? null : <div className="px-2 pt-2"><AppMenuItems staff /></div>}
       </div>
       {editing ? <MenuEditorDialog menu={arranged(standardMenu, layout, true)} standard={standardMenu} layout={layout} onClose={() => setEditing(false)}
         onSaved={(saved) => { setLayout(saved); setEditing(false); }} /> : null}
-      {footer.length ? <ul className="admin-nav-footer">{footer.map((entry) => <MenuEntry entry={entry} key={entry.id} close={open} />)}</ul> : null}
+      {footer.length ? <ul className="admin-nav-footer">{footer.map((entry) => <MenuEntry entry={entry} key={entry.id} close={open} active={entry.id === active[0] ? active : undefined} />)}</ul> : null}
     </>
   );
 }

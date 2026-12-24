@@ -21,7 +21,8 @@ const run = `${Date.now().toString(36)}`;
 /** A unique address and a unique Australian mobile (local form 04xxxxxxxx and E.164 +614xxxxxxxx) for every call. */
 export function person(label: string) {
   counter += 1;
-  const digits = String((Date.now() % 90_000_000) + 10_000_000 + counter * 7).slice(-8);
+  // 040 to 043 only: every number of these ranges is a valid mobile (others are not, so tests failed at some hours)
+  const digits = String((Date.now() + counter * 7) % 40_000_000).padStart(8, "0");
   return { email: `${label.toLowerCase()}.${run}.${String(counter).padStart(4, "0")}@example.test`, phone: `+614${digits}`, local: `04${digits}` };
 }
 

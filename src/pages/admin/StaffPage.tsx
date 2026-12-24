@@ -15,6 +15,7 @@ import { adminDeactivateStaff, adminDeleteStaff, adminEditStaff, adminListStaff,
 import { staffCoursesGet, type StaffCourse } from "@/pages/admin/lib/courseTrainers";
 import { STAFF_STATUS_LABEL, STAFF_STATUS_TONE, type StaffStatus } from "@/lib/staffStatus";
 import { staffEmployeePath } from "@/pages/admin/lib/staffRoutes";
+import { peopleCounts, type PeopleCounts } from "@/lib/people";
 import { formatPhone } from "../../../supabase/functions/_shared/validation/phone";
 import { PhoneInput } from "@/components/feature/applicationInputs";
 
@@ -73,6 +74,9 @@ function StaffPageScreen() {
   const [deleting, setDeleting] = useState<Pick<StaffListRow, "id" | "name" | "email"> | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [deleteError, setDeleteError] = useState("");
+  // STAFF-USERS (owner 2026-12-24): the same count as Users & Permissions, from the same function
+  const [counts, setCounts] = useState<PeopleCounts | null>(null);
+  useEffect(() => { let live = true; peopleCounts().then((c) => { if (live) setCounts(c); }, () => undefined); return () => { live = false; }; }, [reload]);
   const teaches = useTeaches([...(onboarding ?? []).map((r) => r.id), ...(rows ?? []).map((r) => r.id)]);
   const statusDone = (m: string) => { setError(""); setNotice(m); setReload((n) => n + 1); };
 
@@ -107,6 +111,7 @@ function StaffPageScreen() {
         </div>
         <div className="w-full sm:w-72"><TextInput type="search" aria-label="Search employees" placeholder="Search name, email or mobile" value={search} onChange={(e) => setSearch(e.target.value)} /></div>
       </div>
+      {counts ? <p className="mb-4 text-sm text-foreground-600" data-testid="people-count">{counts.staff} active staff. With the {counts.admins - counts.both} Admins and Editors who are not staff, {counts.people} people: <HrLink to="/admin/users">Users & Permissions</HrLink></p> : null}
       {notice ? <p role="status" className="mb-4 rounded-md border border-secondary-300 bg-secondary-50 px-3 py-2 text-sm text-foreground-900" data-testid="employees-notice">{notice}</p> : null}
       {error ? <p role="alert" className="mb-4 rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-primary-900">{error}</p> : null}
       {/* // rule-policy: technical loading-state Loading text until the list arrives. */}

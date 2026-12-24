@@ -4,6 +4,7 @@ import { useSearchParams } from "react-router-dom";
 import LoadingState from "@/components/ui/LoadingState";
 import { Badge, Button, Card, Modal, PageHeader } from "@/pages/admin/components/ui";
 import PdfPages from "@/components/signing/PdfPages";
+import NewDocumentDrawer, { type NewKind } from "@/pages/admin/components/signing/NewDocumentDrawer";
 import StandardFormPreview from "@/pages/admin/components/signing/StandardFormPreview";
 import FlyerTemplatesCard from "@/pages/admin/components/FlyerTemplatesCard";
 import CertificateTemplatesCard from "@/pages/admin/components/CertificateTemplatesCard";
@@ -106,7 +107,7 @@ export default function TemplatesPage() {
     setRebuildAll((r) => (r ? { ...r, running: false } : r));
     void load();
   };
-  const [previewing, setPreviewing] = useState<SigningTemplate | null>(null);
+  const [previewing, setPreviewing] = useState<SigningTemplate | null>(null); const [creating, setCreating] = useState(false);
   const [pdfPreview, setPdfPreview] = useState<{ name: string; bytes: Uint8Array } | null>(null); const [stdPreview, setStdPreview] = useState<SigningTemplate | null>(null);
   const [busy, setBusy] = useState("");
 
@@ -134,7 +135,8 @@ export default function TemplatesPage() {
   const [letterPreview, setLetterPreview] = useState<{ template: SigningTemplate; registry: LetterVariable[] } | null>(null);
   const preview = (t: SigningTemplate) => {
     // PDF-PREVIEW-STANDARD: an uploaded PDF previews as the standard form made from it; the uploaded PDF is its second tab.
-    if (t.kind === "pdf") { setStdPreview(t); return; }
+    // ONE-PREVIEW: every document (written or uploaded PDF) opens in the same Preview drawer; only emails keep their own preview.
+    if (t.kind !== "email") { setStdPreview(t); return; }
     if (isTemplateType(t.category)) { setPreviewing(t); return; }
     if (isStudentLetterCategory(t.category)) { void act(`preview-${t.id}`, async () => setLetterPreview({ template: t, registry: await loadLetterRegistry() }), ""); return; }
     const form = agentDocOf(t) ? readForm(t.form) : null;
@@ -146,6 +148,11 @@ export default function TemplatesPage() {
     const form = agentDocOf(t) ? readForm(t.form) : null;
     if (form) return formPreview(t, form, Object.fromEntries(form.added.map((f) => [f.key, sampleAnswer(f)])), t.version);
     return pdfBytes((await signingAction<{ pdfBase64: string }>({ action: "template_preview", id: t.id })).pdfBase64);
+  };
+  /** ONE-PREVIEW: the earlier sample / real-record previews of letters and application forms, from the Preview drawer. */
+  const tryReal = (t: SigningTemplate) => {
+    if (isTemplateType(t.category)) { setPreviewing(t); return; }
+    void act(`preview-${t.id}`, async () => setLetterPreview({ template: t, registry: await loadLetterRegistry() }), "");
   };
   // DOCUMENT-VERSIONS: the Versions drawer, its document in the address (?versions=<id>) so it stays open over the list.
   const versionsId = params.get("versions");
@@ -238,6 +245,11 @@ export default function TemplatesPage() {
   // ONE-DOCUMENT-FORM: every module lists its documents in one table (HR letters and emails included).
   const mine = templates ? visible(templates.filter((t) => templateModule(t) === active)) : [];
   const fresh = NEW_IN[active];
+  // ONE-NEW-DOCUMENT: what a new document in this section can be (HR: its letters and emails, then the document employees sign).
+  const newKinds: NewKind[] = [
+    ...(active === "hr" ? TEMPLATE_TYPES.map((spec) => ({ key: spec.type, label: spec.label, kind: spec.kind === "email" ? "email" as const : "text" as const, category: spec.type })) : []),
+    ...(fresh ? [{ key: "fresh", label: active === "hr" ? "Document employees sign" : "Document", kind: "text" as const, category: fresh.category, audience: fresh.audience }] : []),
+  ];
   // rule-policy: technical one-document-form 2026-12-24 owner (ONE-DOCUMENT-FORM): which documents Rebuild all lists; display only.
   const rebuildable = templates ? visible(templates.filter((t) => templateModule(t) === active && t.status !== "archived" && canRebuild(t))) : [];
 
@@ -258,23 +270,8 @@ export default function TemplatesPage() {
             <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
 {/* // rule-policy: technical documents-table 2026-12-24 owner (DOCUMENTS-TABLE): documents table layout and words; no configurable value. */}
               <h2 className="font-heading text-base font-bold text-foreground-950">{`${mine.length} ${mine.length === 1 ? "document" : "documents"}`}</h2>
-              {fresh || active === "hr" ? <span className="flex gap-1.5">
-                {/* // rule-policy: technical one-document-form 2026-12-24 owner (ONE-DOCUMENT-FORM): one document form and variable chips; no configurable value. */}
-                {active === "hr" ? <details className="relative" data-testid="template-new-menu">
-                  <summary className="flex h-8 cursor-pointer list-none items-center gap-1.5 rounded-md border border-background-300 px-3 text-sm font-medium text-foreground-800 hover:bg-background-100"><i className="ri-add-line" aria-hidden="true" />New document<i className="ri-arrow-down-s-line" aria-hidden="true" /></summary>
-                  <div className="absolute right-0 z-20 mt-1 w-64 rounded-md border border-background-200 bg-white py-1 text-sm shadow-lg">
-                    {TEMPLATE_TYPES.map((spec) => <button key={spec.type} type="button" className="block w-full px-3 py-2 text-left hover:bg-background-50" data-testid={`template-new-${spec.type}`}
-                      onClick={(e) => { (e.currentTarget.closest("details") as HTMLDetailsElement | null)?.removeAttribute("open"); setEditing({ template: null, kind: spec.kind === "email" ? "email" : "text", category: spec.type }); }}>{spec.label}</button>)}
-                    {fresh ? <button type="button" className="block w-full px-3 py-2 text-left hover:bg-background-50" data-testid="template-new-document"
-                      onClick={(e) => { (e.currentTarget.closest("details") as HTMLDetailsElement | null)?.removeAttribute("open"); setEditing({ template: null, kind: "text", category: fresh.category, audience: fresh.audience }); }}>Document employees sign</button> : null}
-                    {fresh ? <button type="button" className="block w-full px-3 py-2 text-left hover:bg-background-50" data-testid="template-new-pdf"
-                      onClick={(e) => { (e.currentTarget.closest("details") as HTMLDetailsElement | null)?.removeAttribute("open"); setEditing({ template: null, kind: "pdf", category: fresh.category, audience: fresh.audience }); }}>Document employees sign, from a PDF</button> : null}
-                  </div>
-                </details> : fresh ? <>
-                <Button size="sm" variant="outline" icon="ri-add-line" onClick={() => setEditing({ template: null, kind: "text", category: fresh.category, audience: fresh.audience })} data-testid="template-new-document">New document</Button>
-                <Button size="sm" variant="outline" icon="ri-file-pdf-2-line" onClick={() => setEditing({ template: null, kind: "pdf", category: fresh.category, audience: fresh.audience })} data-testid="template-new-pdf">New from a PDF</Button>
-                </> : null}
-              </span> : null}
+              {/* // rule-policy: technical one-new-document 2026-12-24 owner (ONE-NEW-DOCUMENT): one New document button in every section; display only. */}
+              {fresh || active === "hr" ? <Button size="sm" variant="outline" icon="ri-add-line" onClick={() => setCreating(true)} data-testid="template-new-document">New document</Button> : null}
             </div>
             {/* // rule-policy: technical templates-hub 2026-12-22 owner (TEMPLATES-HUB): display / design data; no configurable value. */}
             {mine.length ? table(mine)
@@ -319,7 +316,10 @@ export default function TemplatesPage() {
         registry={letterPreview.registry} mode="sample" sampleOnly={letterPreview.template.category === SCHOLARSHIP_LETTER_CATEGORY} onClose={() => setLetterPreview(null)} /> : null}
       {comparing ? <CompareDocuments template={comparing.template} rebuilt={comparing.rebuilt} onClose={() => setComparing(null)} /> : null}
       {/* // rule-policy: technical standard-pdf-version 2026-12-24 owner (STANDARD-PDF-VERSION): only the version in use (active) can be replaced by its standard-form PDF; no configurable value. */}
-      {stdPreview ? <StandardFormPreview key={stdPreview.id} template={stdPreview} uploaded={() => uploadedPdf(stdPreview)} onClose={() => setStdPreview(null)} onMakeEditable={() => { const t = stdPreview; setStdPreview(null); void fromPdf(t); }} onSaved={stdPreview.status === "active" ? (m, adjust) => { const id = stdPreview.id; setStdPreview(null); setNotice(m); setError(""); void editAfter(adjust ? id : null); } : undefined} /> : null}
+      {creating ? <NewDocumentDrawer kinds={newKinds} onClose={() => setCreating(false)} onStart={(n) => { setCreating(false); setEditing({ template: null, kind: n.kind, category: n.category, audience: n.audience, start: n.start }); }} /> : null}
+      {stdPreview ? <StandardFormPreview key={stdPreview.id} template={stdPreview} uploaded={() => uploadedPdf(stdPreview)} onClose={() => setStdPreview(null)} onMakeEditable={() => { const t = stdPreview; setStdPreview(null); void fromPdf(t); }} onEdit={() => { const t = stdPreview; setStdPreview(null); setEditing({ template: t, keep: inUse(t) ? usedVariables(t) : undefined }); }}
+        onTryReal={stdPreview.kind !== "pdf" && (isTemplateType(stdPreview.category) || isStudentLetterCategory(stdPreview.category)) ? () => tryReal(stdPreview) : undefined}
+        onSaved={stdPreview.status === "active" ? (m, adjust) => { const id = stdPreview.id; setStdPreview(null); setNotice(m); setError(""); void editAfter(adjust ? id : null); } : undefined} /> : null}
       {pdfPreview ? <Modal open title={`Preview: ${pdfPreview.name}`} width="max-w-4xl" onClose={() => setPdfPreview(null)}><PdfPages source={pdfPreview.bytes} /></Modal> : null}
     </div>
   );

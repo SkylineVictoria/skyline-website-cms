@@ -4,6 +4,13 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-24 ONE-PREVIEW + ONE-NEW-DOCUMENT: every document previews and is created the same way
+- Owner: "make all forms follow same thing plz I can see enrollment form is using something else"; "I still see tons of forms r using diff way to get created differently can u fix plz".
+- ONE-PREVIEW: Preview of every document (application form, letters, offer letters, agreements, uploaded PDFs; emails keep theirs) opens one drawer: Document tab = the wording with coloured labels (blue record, yellow signer, purple automatic / {{#if}}), second tab = filled with sample details (letters and application forms open their letter renderer with Sample / A real application), Edit. Uploaded PDFs keep Standard form / Uploaded PDF / Save as a PDF version.
+- ONE-NEW-DOCUMENT: one New document button in every section (HR's menu of letters and emails and the two buttons elsewhere are gone) opens one drawer: What is it? (HR: letters, emails, document employees sign), Upload the document (PDF) = its words, tables, details and boxes in the standard form, opened in the editor to check; Start blank; small link to keep a PDF as it is.
+- Lab (phone): Application for Enrolment and SLIT Enrolment Letter open the new Preview; HR and Students New document upload of the referee blank opened the editor with the standard form (tables, chips). Lab letterhead settings are missing (lab-only notice).
+- Rules: added ONE-PREVIEW and ONE-NEW-DOCUMENT (fixedRules.ts).
+
 ## 2026-12-24 STANDARD-PDF-ADJUST: "Save, then change boxes and signers" after making the standard-form PDF
 - Owner: "Allow user to use sign functionality to change text and initial who will sign and other things in case we want to edit". The made-PDF step has a second button that saves the new version and opens it in the document editor (the signing editor: signers and order, move or add boxes, initials, labels, required). Wording changes stay with Back › Make it editable. Lab (phone): saved as v5 and opened in Edit PDF template with Signers and the boxes.
 - rules-register: none a second button on an existing save (the saved version is the same; the editor is the existing one)

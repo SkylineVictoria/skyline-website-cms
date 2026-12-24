@@ -1,10 +1,11 @@
 import { useEffect, useState, type FormEvent } from "react";
+import LoadingState from "@/components/ui/LoadingState";
+import { supabase } from "@/pages/admin/lib/supabase";
 import { usePortalAuth } from "@/pages/agency/lib/portalAuthContext";
 import { ROLE_LABELS } from "@/pages/agency/lib/portalData";
 import { PageHeading } from "@/pages/agency/components/PortalUI";
-import { passwordProblem, MIN_PASSWORD_LENGTH } from "@/lib/passwords";
 import StudentProfilePanel from "@/components/students/StudentProfilePanel";
-import PortalMfaSection from "@/components/PortalMfaSection";
+import PasswordSection from "@/components/account/PasswordSection";
 import { PhoneInput } from "@/components/feature/applicationInputs";
 import { phoneProblem } from "../../../../supabase/functions/_shared/validation/phone";
 
@@ -13,19 +14,22 @@ const fieldClass =
 const labelClass = "mb-1.5 block text-xs font-semibold uppercase tracking-wide text-foreground-700";
 
 export default function PortalProfilePage() {
-  const { authUser, role, profile, agency, updateOwnProfile, changeOwnPassword } = usePortalAuth();
+  const { authUser, role, profile, agency, updateOwnProfile } = usePortalAuth();
+  // CHANGE-PASSWORD: an applicant (STUDENT-APPLICATION-ONLY) sees their password and sign-in here, not a student record they do not have yet.
+  // rule-policy: security change-password 2026-12-24 owner (CHANGE-PASSWORD): everyone changes their own password; no configurable value.
+  const [applicant, setApplicant] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (role !== "student") return undefined;
+    let live = true;
+    void supabase.rpc("portal_my_qualifications").then(({ data, error: failed }) => { if (live) setApplicant(!failed && !(Array.isArray(data) && data.length > 0)); });
+    return () => { live = false; };
+  }, [role]);
   const [fullName, setFullName] = useState("");
   const [phone, setPhone] = useState("");
   const [jobTitle, setJobTitle] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
-  const [currentPassword, setCurrentPassword] = useState("");
-  const [newPassword, setNewPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
-  const [passwordBusy, setPasswordBusy] = useState(false);
-  const [passwordError, setPasswordError] = useState("");
-  const [passwordSaved, setPasswordSaved] = useState(false);
 
   useEffect(() => {
     if (!profile) return;
@@ -57,17 +61,9 @@ export default function PortalProfilePage() {
   };
 
   const isSlit = role === "slit_admin";
-  const changePassword = async (event: FormEvent) => {
-    event.preventDefault(); setPasswordError(""); setPasswordSaved(false);
-    if (!currentPassword) { setPasswordError("Enter your current password."); return; }
-    const problem = passwordProblem(newPassword, confirmPassword);
-    if (problem) { setPasswordError(problem); return; }
-    setPasswordBusy(true);
-    const result = await changeOwnPassword(currentPassword, newPassword);
-    setPasswordBusy(false);
-    if (!result.ok) { setPasswordError(result.error ?? "We could not change your password."); return; }
-    setCurrentPassword(""); setNewPassword(""); setConfirmPassword(""); setPasswordSaved(true);
-  };
+
+  if (role === "student" && applicant === null) return <LoadingState label="Loading your profile" />;
+  if (applicant) return <div><PageHeading eyebrow="My Profile" title="My profile" description="Your password and sign-in. Your student record opens here once you are enrolled." /><PasswordSection className="mt-6" /></div>;
 
   return (
     <div>
@@ -191,20 +187,7 @@ export default function PortalProfilePage() {
         </div>
       </form>
 
-      <form onSubmit={changePassword} className="mt-6 rounded-card border border-background-200 bg-background-50 p-6 md:p-7">
-        <h2 className="font-heading text-lg font-semibold text-foreground-950">Change password</h2>
-        <p className="mt-1 text-sm text-foreground-600">Confirm your current password before choosing a new one.</p>
-        <div className="mt-5 grid grid-cols-1 gap-5 md:grid-cols-2">
-          <div className="md:col-span-2"><label className={labelClass}>Current password</label><input type="password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} autoComplete="current-password" className={fieldClass} /></div>
-          <div><label className={labelClass}>New password</label><input type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} autoComplete="new-password" className={fieldClass} /></div>
-          <div><label className={labelClass}>Confirm new password</label><input type="password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} autoComplete="new-password" className={fieldClass} /></div>
-        </div>
-        <p className="mt-2 text-xs text-foreground-500">Use at least {MIN_PASSWORD_LENGTH} characters; Supabase password policies also apply.</p>
-        {passwordError && <p role="alert" className="mt-4 rounded-md border border-primary-200 bg-primary-50 px-3 py-2.5 text-sm text-primary-900">{passwordError}</p>}
-        {passwordSaved && <p role="status" className="mt-4 rounded-md border border-secondary-200 bg-secondary-50 px-3 py-2.5 text-sm text-secondary-900">Your password has been changed.</p>}
-        <button type="submit" disabled={passwordBusy} className="mt-5 inline-flex cursor-pointer items-center gap-2 rounded-md bg-primary-500 px-6 py-3 text-sm font-semibold text-background-50 disabled:opacity-70">{passwordBusy ? "Updating…" : "Change password"}</button>
-      </form>
-      <PortalMfaSection />
+      <PasswordSection className="mt-6" />
     </div>
   );
 }

@@ -78,6 +78,7 @@ import BackupsPage from "@/pages/admin/BackupsPage";
 import BusinessRulesPage from "@/pages/admin/businessRules/BusinessRulesPage";
 import InstitutionPage from "@/pages/admin/InstitutionPage";
 import ActivityPage from "@/pages/admin/ActivityPage";
+import MyAccountPage from "@/pages/admin/MyAccountPage";
 import NotificationLogPage from "@/pages/admin/NotificationLogPage";
 import AgencyNewPage from "@/pages/admin/AgencyNewPage";
 import AgencyRedirect from "@/pages/admin/AgencyRedirect";
@@ -478,6 +479,7 @@ const routes: RouteObject[] = [
           { path: "letter-requests", element: <RequireStaff><LetterRequestsPage /></RequireStaff> }, // STUDENT-LETTERS
           { path: "business-rules", element: <RequireAdmin><BusinessRulesPage /></RequireAdmin> },
           { path: "institution", element: <RequireAdmin><InstitutionPage /></RequireAdmin> },
+          { path: "my-account", element: <MyAccountPage /> },
           { path: "activity", element: <ActivityPage /> },
           { path: "integrations", element: <IntegrationConnectionsPage /> },
           { path: "integrations/overview", element: <Navigate to="/admin/integrations" replace /> },

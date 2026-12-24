@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { saveNewPassword } from "@/lib/accountPassword";
 import { Link, useNavigate } from "react-router-dom";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { loginUrl } from "@/lib/loginRouting";
@@ -65,8 +66,8 @@ export default function AcceptInvitePage() {
   const savePassword = async () => {
     if (!canSave) return;
     setStep("saving"); setMessage("");
-    const { error } = await supabase.auth.updateUser({ password });
-    if (error) { setStep("password"); setMessage(error.message || "The password could not be saved. Try another one."); return; }
+    const saved = await saveNewPassword(password);
+    if (!saved.ok) { setStep("password"); setMessage(saved.error || "The password could not be saved. Try another one."); return; }
     const { data: access, error: accessError } = await supabase.rpc("portal_resolve_access");
     const state = (access as { state?: string } | null)?.state ?? "";
     if (accessError || !["active", "org_admin"].includes(state)) {

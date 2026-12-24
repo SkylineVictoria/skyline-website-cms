@@ -278,17 +278,6 @@ export function PortalAuthProvider({ children }: { children: ReactNode }) {
     [authUser, profile],
   );
 
-  // Supabase does not expose a plaintext-password comparison API. Signing in
-  // with the current account's email is the supported verification mechanism;
-  // it refreshes the same user's session only after the password is valid.
-  const changeOwnPassword = useCallback(async (currentPassword: string, password: string) => {
-    if (!authUser?.email) return { ok: false, error: "You are not signed in." };
-    const { error: verifyError } = await supabase.auth.signInWithPassword({ email: authUser.email, password: currentPassword });
-    if (verifyError) return { ok: false, error: "Your current password is incorrect." };
-    const { error } = await supabase.auth.updateUser({ password });
-    return error ? { ok: false, error: error.message } : { ok: true };
-  }, [authUser?.email]);
-
   const value = useMemo<PortalAuthValue>(
     () => ({
       authUser,
@@ -307,7 +296,6 @@ export function PortalAuthProvider({ children }: { children: ReactNode }) {
       requestReset,
       reloadIdentity,
       updateOwnProfile,
-      changeOwnPassword,
     }),
     [
       authUser,
@@ -326,7 +314,6 @@ export function PortalAuthProvider({ children }: { children: ReactNode }) {
       requestReset,
       reloadIdentity,
       updateOwnProfile,
-      changeOwnPassword,
     ],
   );
 

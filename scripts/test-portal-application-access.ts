@@ -1248,3 +1248,44 @@ test("SIGN-BUTTON-AWAITING (2026-12-22): Draft – Awaiting Student Signature ca
     }
   }
 });
+
+test("CHANGE-PASSWORD: the rules shown, who is refused and why, the answers of the sign-in service, and the email", async () => {
+  const { passwordProblem, passwordRules } = await import("../src/lib/passwords.ts");
+  const c = await import("../supabase/functions/account-password/core.ts");
+  const met = (p: string, current = "old-one") => passwordRules(current).filter((r) => r.ok(p)).map((r) => r.id).join(" ");
+  assert.equal(met(""), "", "nothing is ticked before typing");
+  assert.equal(met("abc"), "org different");
+  assert.equal(met("Skyline-2026"), "length different");
+  assert.equal(met("old-one"), "length org");
+  assert.equal(met("fresh-one"), "length org different");
+  // the list, the old check and the server agree
+  for (const p of ["", "abc", "abcdef", "my-SLIT-pass", "skyline", "x".repeat(72), "x".repeat(73), "fresh-one"]) {
+    assert.equal(passwordRules().every((r) => r.ok(p)), passwordProblem(p) === null, p.slice(0, 12));
+    assert.equal(c.newPasswordRefusal(p, 6) === null, passwordProblem(p) === null, p.slice(0, 12));
+  }
+  assert.equal(c.newPasswordRefusal(undefined, 6)?.code, "too_short");
+
+  const ok = { email: "zz@example.test", name: "Zz", switched: false, inactive: false, hasPassword: true, mfa: false, codeFresh: true, mayset: false, wrong: 0, asked: 0 };
+  const why = (over: object, action: "change" | "set" | "reset" = "change") => c.sessionRefusal({ ...ok, ...over }, action)?.code ?? "may";
+  assert.equal(why({}), "may");
+  assert.equal(c.sessionRefusal(null, "change")?.status, 401);
+  for (const a of ["change", "set", "reset"] as const) { assert.equal(why({ switched: true, mayset: true }, a), "switch_view"); assert.equal(why({ inactive: true, mayset: true }, a), "inactive"); }
+  assert.equal(why({ mfa: true, codeFresh: false }), "mfa_required");
+  assert.equal(why({ mfa: true, codeFresh: false, mayset: true }, "set"), "mfa_required");
+  assert.equal(why({ mfa: true, codeFresh: false }, "reset"), "may", "a lost password can still be reset by email; the code is asked on the page");
+  assert.equal(why({ wrong: 4 }), "may"); assert.equal(why({ wrong: 5 }), "too_many");
+  assert.equal(why({ hasPassword: false }), "no_password");
+  assert.equal(why({}, "set"), "link_needed"); assert.equal(why({ mayset: true, wrong: 9 }, "set"), "may");
+  assert.equal(why({ asked: 1 }, "reset"), "too_many");
+
+  assert.equal(c.currentPasswordRefusal(200, ""), null);
+  assert.equal(c.currentPasswordRefusal(400, "invalid_credentials")?.code, "wrong_password");
+  assert.equal(c.currentPasswordRefusal(429, "")?.code, "too_many");
+  assert.equal(c.currentPasswordRefusal(500, "")?.code, "failed", "a fault is never called a wrong password");
+  assert.deepEqual(["same_password", "weak_password", "insufficient_aal", "session_not_found", "x"].map((x) => c.saveRefusal(422, x, "")?.code), ["same_password", "weak_password", "mfa_required", "session_expired", "failed"]);
+
+  const mail = c.changedEmail("Alex", new Date("2026-12-24T03:05:00Z"), "Australia/Melbourne", "https://example.test");
+  const text = JSON.stringify(mail);
+  assert.match(text, /24 December 2026/); assert.match(text, /2:05/); assert.match(text, /If it was not you/); assert.match(text, /example\.test\/forgot-password/);
+  assert.equal(c.changedEmail("", new Date(), "Australia/Melbourne", null).paragraphs[0], "Hello there,");
+});

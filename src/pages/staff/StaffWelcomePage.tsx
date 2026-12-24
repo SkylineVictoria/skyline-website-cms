@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { saveNewPassword } from "@/lib/accountPassword";
 import { Link, useNavigate } from "react-router-dom";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { MIN_PASSWORD_LENGTH, passwordProblem } from "@/lib/passwords";
@@ -160,8 +161,8 @@ function InviteWelcome() {
     if (problem) { setMessage(problem); return; }
     setMessage("");
     setBusy(true);
-    const { error } = await supabase.auth.updateUser({ password });
-    if (error) { setBusy(false); setMessage(error.message); return; }
+    const saved = await saveNewPassword(password);
+    if (!saved.ok) { setBusy(false); setMessage(saved.error ?? ""); return; }
     try {
       await claimStaffAccount();
       setPhase("done");

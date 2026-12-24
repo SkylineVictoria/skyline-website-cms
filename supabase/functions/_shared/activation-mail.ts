@@ -3,10 +3,17 @@
 // EF_HR_EMAIL_FROM, EF_HR_PUBLIC_SITE_URL) without importing the notification module (which pulls the PDF libraries).
 import { simpleEmailHtml } from "./email-html.ts";
 import { institutionTimeZone } from "./time-zone.ts";
+import { isLocalSupabaseUrl } from "./captcha.ts";
 import { heldBackMessage, sendAllowed } from "./testing-mode.ts";
 
 const EMAIL = /^[^@\s<>",]+@[^@\s<>",]+\.[^@\s<>",]+$/;
 type Env = Record<string, string | undefined>;
+
+/** Postmark; in a local lab only (SUPABASE_URL is local) EF_POSTMARK_API_URL points it at a mock, as for HR mail. */
+function postmarkUrl(env: Env): string {
+  const mock = (env.EF_POSTMARK_API_URL ?? "").trim().replace(/\/+$/, "");
+  return `${mock && isLocalSupabaseUrl(env.SUPABASE_URL ?? "") ? mock : "https://api.postmarkapp.com"}/email`;
+}
 
 export function activationFrom(env: Env): { name: string; email: string } | null {
   const raw = (env.EF_HR_EMAIL_FROM ?? "").trim();
@@ -40,7 +47,7 @@ export async function sendAccountEmail(env: Env, mail: { to: string; subject: st
   const html = simpleEmailHtml({ brand: from.name, heading: mail.heading, paragraphs: mail.paragraphs, ...(mail.button ? { button: mail.button } : {}), ...(mail.note ? { note: mail.note } : {}) });
   const display = from.name.replace(/[\u0000-\u001f\u007f<>"\\]/g, " ").trim().slice(0, 100);
   try {
-    const response = await request("https://api.postmarkapp.com/email", {
+    const response = await request(postmarkUrl(env), {
       method: "POST",
       headers: { Accept: "application/json", "Content-Type": "application/json", "X-Postmark-Server-Token": token },
       body: JSON.stringify({ From: `"${display}" <${from.email}>`, To: mail.to, Subject: mail.subject, TextBody: text, HtmlBody: html, MessageStream: "outbound", TrackOpens: false, TrackLinks: "None" }),
@@ -74,7 +81,7 @@ export async function sendActivationEmail(env: Env, mail: { to: string; name: st
   const html = simpleEmailHtml({ brand: from.name, heading: "Activate your portal access", paragraphs: [intro, body], button: { label: "Activate access and create password", url: mail.link }, note });
   const display = from.name.replace(/[\u0000-\u001f\u007f<>"\\]/g, " ").trim().slice(0, 100);
   try {
-    const response = await request("https://api.postmarkapp.com/email", {
+    const response = await request(postmarkUrl(env), {
       method: "POST",
       headers: { Accept: "application/json", "Content-Type": "application/json", "X-Postmark-Server-Token": token },
       body: JSON.stringify({ From: `"${display}" <${from.email}>`, To: mail.to, Subject: subject, TextBody: text, HtmlBody: html, MessageStream: "outbound", TrackOpens: false, TrackLinks: "None" }),

@@ -270,25 +270,19 @@ Deno.serve(async (req) => {
         return json({ ok: true, authUserId, emailSent, inviteLink, text });
       }
 
+      // CHANGE-PASSWORD (owner 2026-12-24): an Admin never sees or sets another person's password: the reset link goes to the login's own email
+      // (Admins, Editors and staff alike), is not shown here, and is logged.
       case "reset": {
-        const email = String(parsed.email ?? "").trim().toLowerCase();
-        const redirectTo = typeof parsed.redirectTo === "string" ? parsed.redirectTo : undefined;
-        if (!email) return json({ error: "Email is required." }, 400);
-        const { data: mapped } = await admin.from("cms_users").select("auth_user_id").ilike("email", email).eq("status", "Active").maybeSingle();
-        if (!mapped?.auth_user_id) return json({ error: "Mapped active profile not found." }, 404);
-        const { data: shared } = await admin.from("portal_profiles").select("id").eq("auth_user_id", mapped.auth_user_id).limit(1).maybeSingle();
-        const { data: membership, error: membershipError } = await admin.from("tenant_memberships").select("tenant_id").eq("auth_user_id", mapped.auth_user_id).limit(1).maybeSingle();
-        if (membershipError) return json({ error: "Unable to verify account scope." }, 503);
-        if (shared || membership) return json({ error: "Shared accounts must use account self-service recovery." }, 403);
-        const { data: targetAuth, error: targetError } = await admin.auth.admin.getUserById(mapped.auth_user_id);
-        if (targetError || targetAuth?.user?.email?.toLowerCase() !== email) return json({ error: "Verified account mapping required." }, 403);
-        const { data: link, error } = await admin.auth.admin.generateLink({
-          type: "recovery",
-          email,
-          options: redirectTo ? { redirectTo } : undefined,
-        });
-        if (error) return json({ error: error.message }, 400);
-        return json({ ok: true, link: (link && link.properties && link.properties.action_link) || null });
+        const { data: target, error: targetError } = await admin.rpc("account_reset_target", { p_key: String(parsed.key ?? "") });
+        if (targetError || !target) return json({ error: targetError?.code === "22023" || targetError?.code === "P0002" ? targetError.message : "The person could not be checked." }, targetError?.code === "P0002" ? 404 : 400);
+        const person = target as { authUserId: string; email: string };
+        // rule-policy: technical comms-testing-mode COMMS-TESTING-MODE (owner 2026-12-01): nothing leaves for an address outside the testing-mode allow-list; no configurable value.
+        if (!(await sendAllowed("email", person.email, "auth_reset"))) return json({ error: heldBackMessage(person.email) }, 409);
+        const { error } = await anon.auth.resetPasswordForEmail(person.email, typeof parsed.redirectTo === "string" ? { redirectTo: parsed.redirectTo } : undefined);
+        if (error) return json({ error: error.status === 429 ? "A link was just sent to this person. Wait a minute before sending another." : "The reset link could not be sent. Try again later." }, error.status === 429 ? 429 : 502);
+        const { error: noteError } = await admin.rpc("account_password_note", { p_user: person.authUserId, p_event: "reset_sent", p_actor: caller.id });
+        if (noteError) console.warn("cms-admin-users: the reset link was not logged", noteError.message);
+        return json({ ok: true, emailSent: true, email: person.email });
       }
 
       case "delete": {

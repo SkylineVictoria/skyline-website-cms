@@ -1,4 +1,5 @@
 import { RecordDrawer } from "@/router/recordDrawer";
+import PasswordSection from "@/components/account/PasswordSection";
 import StaffMfaGate from "@/components/StaffMfaGate";
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { Link, Navigate, Outlet, useLocation, useNavigate } from "react-router-dom";
@@ -319,6 +320,7 @@ export function StaffProfilePage() {
           <Row label="Emergency contact" value={[p.emergency_name, p.emergency_relationship, p.emergency_phone_e164].filter(Boolean).join(" · ")} />
         </dl>
       </Section>
+      <PasswordSection className="mb-5" />
     </div>
   );
 }

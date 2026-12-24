@@ -81,7 +81,8 @@ export default function PersonPanel({ person: p, people, duplicates, busy: sendi
 
     <Part title="Login" testId="person-login"><p>{LOGIN_LABEL[p.login]} · Last sign-in: {lastSignIn(p.lastSignInAt)} · Two-step sign-in: {p.mfa ? "set up" : "not set up"}</p>
       <div className="flex flex-wrap gap-2">{p.active && p.login !== "active" && p.staffId ? <Button size="sm" icon="ri-login-circle-line" disabled={sending || p.staffStatus !== "active"} onClick={() => onSendLink(p)} data-testid="person-send-link">{p.login === "none" ? "Send sign-in link" : "Send the sign-in link again"}</Button> : null}
-        {access && p.login === "active" ? <Button size="sm" variant="outline" icon="ri-lock-password-line" disabled={sending} onClick={() => onReset(p)}>Make a password reset link</Button> : null}</div></Part>
+        {p.active && p.login === "active" ? <Button size="sm" variant="outline" icon="ri-lock-password-line" disabled={sending} onClick={() => onReset(p)} data-testid="person-reset">Send password reset link</Button> : null}</div>
+      {p.login === "active" ? <p className={NOTE}>The link goes to their own email. Nobody else can see or set their password.</p> : null}</Part>
 
     <Part title="Admin and Editor access" testId="person-access">
       <p className={NOTE}>Being staff never gives access to the admin site. Give or remove it here, with a reason.</p>

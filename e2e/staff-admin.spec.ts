@@ -1,10 +1,10 @@
-import { randomUUID } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { strToU8, zipSync } from "fflate";
 import {
-  PDF, candidateAction, createAdmin, createAuthUser, createEditor, employeeAction, expectStatus, hrMails, onboard, person, protectedPdf, resetRateLimits, setHrMailMode, shot, signInAsAdmin, signedInClient, sql, staffAdmin, staffAt, waitForHrMail, choose, selectOf } from "./support";
+  PASSWORD, PDF, anonClient, signOutEverywhere, createStudentLogin, latestLink, signInThroughTheForm, candidateAction, createAdmin, createAuthUser, createEditor, employeeAction, expectStatus, hrMails, onboard, person, protectedPdf, resetRateLimits, setHrMailMode, shot, signInAsAdmin, signedInClient, sql, staffAdmin, staffAt, waitForHrMail, choose, selectOf } from "./support";
 
 // Staff > Employees (HR-02g) in the browser, against the LOCAL lab stack only: the sidebar, tabs, every lifecycle action with its
 // confirmation dialog (withdraw, deactivate, reactivate, reject, reopen, links), failed emails with Retry, and the status history.
@@ -615,4 +615,168 @@ test("STAFF-USERS: one list of people, each kind once; access is a separate step
   // an inactive or removed Admin cannot be the last one
   sql("select 1");
   expect((await client.rpc("people_access_set", { p_key: `c:${sql(`select id from public.cms_users where email = '${both.email}'`)}`, p_access: "none", p_reason: "Not needed" })).error).not.toBeNull(); // that key belongs to a staff member: s:<id>
+});
+
+/* ------------------------------------------------------------------ CHANGE-PASSWORD (owner 2026-12-24) */
+const NEW_PASSWORD = "Fresh-Harbour-27";
+/** The 6-digit code of an authenticator app for its key (RFC 6238). */
+const totp = (secret: string): string => {
+  const bits = [...secret.replace(/=+$/, "")].map((c) => "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".indexOf(c).toString(2).padStart(5, "0")).join("");
+  const key = Buffer.from((bits.match(/.{8}/g) ?? []).map((b) => parseInt(b, 2)));
+  const step = Buffer.alloc(8); step.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30_000)));
+  const h = createHmac("sha1", key).update(step).digest(), o = h[19] & 15;
+  return String((h.readUInt32BE(o) & 0x7fffffff) % 1_000_000).padStart(6, "0");
+};
+async function staffLogin(label: string, role: string, name: string): Promise<{ email: string; id: string }> {
+  const { email } = person(label), id = await createAuthUser(email), [first, last] = name.split(" ");
+  sql(`set session_replication_role = replica; with p as (insert into hr.staff_profiles(auth_user_id, first_name, last_name, email, status) values ('${id}', '${first}', '${last}', '${email}', 'active') returning id)
+    insert into hr.staff_roles(profile_id, role, granted_by) select id, 'trainer', '${id}' from p where '${role}' = 'trainer'`);
+  return { email, id };
+}
+const fillPasswords = async (page: Page, current: string, next: string, again = next) => {
+  await page.getByTestId("password-current").fill(current); await page.getByTestId("password-new").fill(next); await page.getByTestId("password-again").fill(again);
+};
+const activity = (id: string) => sql(`select coalesce(string_agg(event, ',' order by id), '') from public.account_password_events where auth_user_id = '${id}'`);
+const sectionPicture = async (page: Page, name: string) => { await page.getByTestId("password-section").scrollIntoViewIfNeeded(); await pictures(page, name); };
+
+test.describe("own password", () => {
+test.describe.configure({ mode: "default" }); // each on its own people
+for (const who of ["staff", "trainer", "agent", "student", "admin"] as const) test(`CHANGE-PASSWORD: ${who} changes their own; other devices are signed out; the email and the log`, async ({ browser, baseURL }) => {
+  test.setTimeout(150_000);
+  const name = { staff: "Alex Example", trainer: "Casey Example", agent: "Drew Example", student: "Robin Example", admin: "Jordan Example" }[who];
+  const login = who === "admin" ? await createAdmin("pw-admin") : who === "staff" || who === "trainer" ? await staffLogin(`pw-${who}`, who, name) : await createStudentLogin(`pw-${who}`);
+  sql(`set session_replication_role = replica; update public.cms_users set name = '${name}' where auth_user_id = '${login.id}'; update public.portal_profiles set full_name = '${name}' where auth_user_id = '${login.id}'`);
+  if (who === "agent") sql(`set session_replication_role = replica; update public.agency_memberships m set role = 'agent', student_id = null from public.portal_profiles p where p.id = m.user_id and p.auth_user_id = '${login.id}'`);
+  const p = { who, ...login, at: who === "admin" ? "/admin/my-account" : who === "staff" || who === "trainer" ? "/staff/profile" : "/agency/profile", home: who === "admin" ? /\/admin/ : who === "staff" || who === "trainer" ? /\/staff/ : /\/agency/ };
+  const context = await browser.newContext({ baseURL, viewport: { width: 1280, height: 900 } }), page = await context.newPage();
+  const other = await signedInClient(p.email); // another device
+  await signInThroughTheForm(page, p.email); await expect(page, p.who).toHaveURL(p.home, { timeout: 60_000 });
+  if (p.who === "admin") { await page.getByRole("button", { name: /Jordan Example/ }).click(); await page.getByTestId("my-account-open").click(); await expect(page).toHaveURL(/my-account$/); } else await page.goto(p.at);
+  if (who === "student") await page.getByTestId("privacy-notice").getByRole("button").last().click({ timeout: 60_000 }); // their first sign-in
+  const section = page.getByTestId("password-section"), save = page.getByTestId("password-save");
+  await expect(section, p.who).toContainText(p.email, { timeout: 60_000 }); await expect(section).toHaveCount(1);
+  await expect(page.getByTestId("password-devices")).toContainText("signs out every other device, including Skyline Desktop");
+  await expect(page.locator('[data-testid="password-rules"] [data-ok="true"]')).toHaveCount(0); await expect(page.getByTestId("password-rules")).toContainText("At least 6 characters");
+  await fillPasswords(page, PASSWORD, "abc"); await expect(save).toBeDisabled(); // weak
+  await fillPasswords(page, PASSWORD, "My-Skyline-1"); await expect(save).toBeDisabled();
+  await fillPasswords(page, PASSWORD, PASSWORD); await expect(save).toBeDisabled(); // the same as the old one
+  await fillPasswords(page, PASSWORD, NEW_PASSWORD, "Fresh-Harbour-28"); await expect(save).toBeDisabled(); // unmatched
+  await page.getByRole("button", { name: "Show new password", exact: true }).click(); await expect(page.getByTestId("password-new")).toHaveAttribute("type", "text");
+  await page.getByRole("button", { name: "Hide new password", exact: true }).click();
+  await fillPasswords(page, "Not-My-Password", NEW_PASSWORD); await save.click();
+  await expect(page.getByTestId("password-error"), p.who).toHaveText("Your current password is not right.", { timeout: 30_000 });
+  await fillPasswords(page, PASSWORD, NEW_PASSWORD); await expect(page.locator('[data-testid="password-rules"] [data-ok="true"]')).toHaveCount(4);
+  if (["staff", "student", "admin"].includes(p.who)) {
+    await sectionPicture(page, `pw-${p.who}`);
+    await page.setViewportSize({ width: 390, height: 844 }); await sectionPicture(page, `pw-${p.who}-phone`);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `${p.who}: no sideways scrolling`).toBeLessThanOrEqual(0);
+    await page.evaluate(() => document.documentElement.classList.add("dark")); await sectionPicture(page, `pw-${p.who}-phone-dark`);
+    await page.setViewportSize({ width: 1280, height: 900 }); await sectionPicture(page, `pw-${p.who}-dark`);
+    await page.evaluate(() => document.documentElement.classList.remove("dark"));
+  }
+  await save.click(); await expect(page.getByTestId("password-done"), p.who).toContainText("Your password was changed", { timeout: 30_000 });
+  await expect(page.getByTestId("password-current")).toHaveValue("");
+  await page.reload(); await expect(section, `${p.who} stays signed in here`).toContainText(p.email, { timeout: 60_000 });
+  expect((await other.auth.refreshSession()).error, `${p.who}: the other device is signed out`).not.toBeNull();
+  expect((await anonClient().auth.signInWithPassword({ email: p.email, password: PASSWORD })).error, `${p.who}: the old password stops working`).not.toBeNull();
+  expect((await anonClient().auth.signInWithPassword({ email: p.email, password: NEW_PASSWORD })).error, p.who).toBeNull();
+  expect(activity(p.id), p.who).toBe("wrong,changed");
+  const mail = await waitForHrMail(p.email, /^Your password was changed$/);
+  expect(mail.text).toContain("If it was not you"); expect(JSON.stringify(mail)).not.toContain(NEW_PASSWORD); expect(JSON.stringify(mail)).not.toContain(PASSWORD);
+  await context.close();
+  expect(sql(`select "user" || '/' || action from public.cms_activity_log where area = 'Password and sign-in' and action = 'Changed their password' and item = '${name}' order by at desc limit 1`)).toBe(`${name}/Changed their password`);
+  expect(sql(`select count(*) from public.cms_activity_log where to_jsonb(cms_activity_log)::text like '%${NEW_PASSWORD}%'`)).toBe("0");
+});
+
+test("CHANGE-PASSWORD: a screen left open elsewhere goes to sign in; Website settings links to My account; five wrong tries", async ({ page }) => {
+  const admin = await createAdmin("pw-left");
+  await signInAsAdmin(page, admin.email);
+  await page.goto("/admin/settings"); await page.getByRole("link", { name: "My account", exact: true }).click(); await expect(page.getByTestId("password-section")).toContainText(admin.email, { timeout: 30_000 });
+  await expect(page.locator('input[type="password"]')).toHaveCount(3);
+  const other = await signedInClient(admin.email);
+  const wrong = async () => { const r = await other.functions.invoke("account-password", { body: { action: "change", current: "nope", password: NEW_PASSWORD } }); return (await (r.error as { context: Response }).context.json()) as { code: string }; };
+  for (let i = 0; i < 5; i++) expect((await wrong()).code).toBe("wrong_password");
+  expect((await wrong()).code).toBe("too_many");
+  await fillPasswords(page, PASSWORD, NEW_PASSWORD); await page.getByTestId("password-save").click(); await expect(page.getByTestId("password-error")).toContainText("Too many tries");
+  sql(`delete from public.account_password_events where auth_user_id = '${admin.id}'`);
+  // the other device changes it: this open screen notices when it is used again
+  expect((await other.functions.invoke("account-password", { body: { action: "change", current: PASSWORD, password: NEW_PASSWORD } })).error).toBeNull();
+  await page.waitForTimeout(31_000); await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(page).toHaveURL(/\/login\?.*reason=expired/, { timeout: 30_000 });
+});
+
+test("CHANGE-PASSWORD: the reset link, an Admin sends one without seeing it, inactive logins, and each person goes to their own portal", async ({ page }) => {
+  test.setTimeout(180_000);
+  const staff = await staffLogin("pw-forgot", "staff", "Sam Example"), student = await createStudentLogin("pw-forgot-student"), admin = await createAdmin("pw-sender");
+  const openReset = async (email: string, password: string) => {
+    const seen = (await fetch(await latestLink(email), { redirect: "manual" })).headers.get("location") ?? "";
+    await page.goto(`/reset-password${seen.slice(seen.indexOf("#"))}`); await expect(page.getByRole("heading", { name: "Set your password" })).toBeVisible({ timeout: 30_000 });
+    await page.locator('input[type="password"]').nth(0).fill(password); await page.locator('input[type="password"]').nth(1).fill(password); await page.getByRole("button", { name: "Save new password" }).click();
+  };
+  // from the section: only to the login's own email
+  await signInThroughTheForm(page, staff.email); await expect(page).toHaveURL(/\/staff/, { timeout: 60_000 }); await page.goto("/staff/profile");
+  await page.getByTestId("password-forgot").click(); await expect(page.getByTestId("password-done")).toContainText(staff.email, { timeout: 30_000 });
+  await openReset(staff.email, NEW_PASSWORD); await expect(page.getByRole("heading", { name: "Password saved" })).toBeVisible({ timeout: 30_000 });
+  await signInThroughTheForm(page, staff.email, NEW_PASSWORD); await expect(page).toHaveURL(/\/staff/, { timeout: 60_000 });
+  expect(activity(staff.id)).toBe("reset_asked,set");
+  // from the sign-in page, a student
+  await signOutEverywhere(page); await page.goto("/forgot-password"); await page.locator('input[type="email"]').fill(student.email); await page.locator('form button[type="submit"]').click();
+  await openReset(student.email, NEW_PASSWORD); await expect(page.getByRole("heading", { name: "Password saved" })).toBeVisible({ timeout: 30_000 });
+  await signInThroughTheForm(page, student.email, NEW_PASSWORD); await expect(page).toHaveURL(/\/agency/, { timeout: 60_000 });
+  // an Admin sends one to a staff member: no link on the screen or in the answer
+  await signOutEverywhere(page); await signInAsAdmin(page, admin.email); await page.goto("/admin/users");
+  await page.getByRole("searchbox", { name: "Search people" }).fill(staff.email); await page.getByTestId("person-row").getByRole("button").first().click();
+  const answer = page.waitForResponse((r) => r.url().includes("cms-admin-users") && r.request().method() === "POST");
+  await page.getByTestId("person-reset").click(); await page.getByRole("button", { name: "Send reset link", exact: true }).click();
+  expect(await (await answer).text()).not.toMatch(/verify|token|http/i);
+  await expect(page.getByText(`Reset link sent to ${staff.email}.`)).toBeVisible({ timeout: 30_000 }); expect(activity(staff.id)).toBe("reset_asked,set,reset_sent");
+  // an inactive login: neither the link nor a call
+  const open = await signedInClient(staff.email, NEW_PASSWORD);
+  sql(`set session_replication_role = replica; update hr.staff_profiles set status = 'inactive' where auth_user_id = '${staff.id}'`);
+  await openReset(staff.email, "Another-Try-9"); await expect(page.getByText("This login is inactive, so its password cannot be changed.")).toBeVisible({ timeout: 30_000 });
+  expect((await open.functions.invoke("account-password", { body: { action: "change", current: NEW_PASSWORD, password: "Another-Try-9" } })).error).not.toBeNull();
+  expect((await open.auth.updateUser({ password: "Another-Try-9" })).error).not.toBeNull();
+  expect((await anonClient().auth.signInWithPassword({ email: staff.email, password: "Another-Try-9" })).error).not.toBeNull();
+});
+
+test("CHANGE-PASSWORD: with two-step sign-in the code comes first; in Switch view it is locked on the screen and by a direct call", async ({ page }) => {
+  test.setTimeout(180_000);
+  const staff = await staffLogin("pw-mfa", "trainer", "Taylor Example"), admin = await createAdmin("pw-switch");
+  await signInThroughTheForm(page, staff.email); await expect(page).toHaveURL(/\/staff/, { timeout: 60_000 }); await page.goto("/staff/profile");
+  await expect(page.getByTestId("two-step")).toContainText("Two-step sign-in: Off", { timeout: 30_000 });
+  await page.getByTestId("two-step-setup").click(); await page.getByTestId("mfa-enrol").click();
+  const secret = (await page.getByTestId("mfa-step-up").locator("code").textContent()) ?? "";
+  await page.getByTestId("mfa-code").fill(totp(secret)); await page.getByTestId("mfa-verify").click();
+  await expect(page.getByTestId("two-step")).toContainText("Two-step sign-in: On", { timeout: 30_000 });
+  // signed in again without the code
+  await signOutEverywhere(page); await signInThroughTheForm(page, staff.email); await expect(page).toHaveURL(/\/staff/, { timeout: 60_000 }); await page.goto("/staff/profile");
+  await expect(page.getByTestId("password-code-first")).toBeVisible({ timeout: 30_000 }); await expect(page.getByTestId("password-new")).toHaveCount(0);
+  await pictures(page, "pw-code-first");
+  const plain = await signedInClient(staff.email);
+  const refused = await plain.functions.invoke("account-password", { body: { action: "change", current: PASSWORD, password: NEW_PASSWORD } });
+  expect(await (refused.error as { context: Response }).context.json()).toMatchObject({ code: "mfa_required" });
+  await page.waitForTimeout(30_500); // an authenticator code works once
+  await page.getByTestId("mfa-code").fill(totp(secret)); await page.getByTestId("mfa-verify").click();
+  await expect(page.getByTestId("password-new")).toBeVisible({ timeout: 30_000 });
+  await fillPasswords(page, PASSWORD, NEW_PASSWORD); await page.getByTestId("password-save").click(); await expect(page.getByTestId("password-done")).toBeVisible({ timeout: 30_000 });
+
+  // Switch view
+  const person2 = await staffLogin("pw-viewed", "staff", "Riley Example"), adminClient = await signedInClient(admin.email);
+  const { data: opened, error } = await adminClient.functions.invoke("admin-view-as", { body: { kind: "staff", userId: person2.id } }); expect(error).toBeNull();
+  const viewing = anonClient(); expect((await viewing.auth.verifyOtp({ token_hash: opened.tokenHash, type: "magiclink" })).error).toBeNull();
+  for (const body of [{ action: "change", current: PASSWORD, password: NEW_PASSWORD }, { action: "set", password: NEW_PASSWORD }, { action: "reset" }]) {
+    const r = await viewing.functions.invoke("account-password", { body }); expect(await (r.error as { context: Response }).context.json(), body.action).toEqual({ error: "Only the person can change their own password.", code: "switch_view" });
+  }
+  expect((await viewing.auth.updateUser({ password: NEW_PASSWORD })).error, "straight to the sign-in service").not.toBeNull();
+  expect((await anonClient().auth.signInWithPassword({ email: person2.email, password: PASSWORD })).error, "the password is as it was").toBeNull();
+  await signOutEverywhere(page); await signInAsAdmin(page, admin.email);
+  await page.getByRole("button", { name: /E2E Admin/ }).click(); await page.getByTestId("switch-view").getByRole("button", { name: "Staff" }).click();
+  page.once("dialog", (d) => void d.accept()); await page.getByPlaceholder("Search staff members by name or email").or(page.getByPlaceholder(/^Search .*by name or email$/)).first().fill("Riley"); await page.getByRole("button", { name: /Riley Example/ }).first().click();
+  await expect(page.getByTestId("view-as-banner")).toBeVisible({ timeout: 60_000 }); await page.goto("/staff/profile");
+  await expect(page.getByTestId("password-locked")).toHaveText("Only the person can change their own password.", { timeout: 30_000 });
+  for (const f of ["password-current", "password-new", "password-again", "password-save"]) await expect(page.getByTestId(f)).toBeDisabled();
+  await expect(page.getByTestId("password-forgot")).toHaveCount(0); await sectionPicture(page, "pw-switch-view");
+  // the person themselves is not held up meanwhile
+  const own = await signedInClient(person2.email); expect((await own.functions.invoke("account-password", { body: { action: "change", current: PASSWORD, password: NEW_PASSWORD } })).error).toBeNull();
+});
 });

@@ -3,6 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { supabase } from "@/pages/admin/lib/supabase";
 import type { AdminUser, Role } from "@/pages/admin/lib/types";
 import { passwordRecoveryUrl } from "@/lib/siteUrl";
+import { saveNewPassword } from "@/lib/accountPassword";
 import { markSessionSeen } from "@/lib/loginRouting";
 import { checkSession, retryUntil } from "@/lib/authSession";
 import { requestWebsiteDomain } from "@/lib/tenantHost";
@@ -215,22 +216,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   /** Rotate the signed-in user's password, then clear the forced-rotation flag. */
   const changePassword = useCallback(async (password: string) => {
-    const { error } = await supabase.auth.updateUser({ password });
-    if (error) return { ok: false, error: error.message };
+    const saved = await saveNewPassword(password);
+    if (!saved.ok) return { ok: false, error: saved.error };
     // Safe SECURITY DEFINER RPC — only clears the flag for the caller.
     await supabase.rpc("cms_clear_password_rotation");
     setUser((prev) => (prev ? { ...prev, mustChangePassword: false } : prev));
     return { ok: true };
-  }, []);
-
-  const verifyAndChangePassword = useCallback(async (currentPassword: string, password: string) => {
-    const { data: sessionData } = await supabase.auth.getSession();
-    const email = sessionData.session?.user.email;
-    if (!email) return { ok: false, error: "Your session has expired. Please sign in again." };
-    const { error: verifyError } = await supabase.auth.signInWithPassword({ email, password: currentPassword });
-    if (verifyError) return { ok: false, error: "Your current password is incorrect." };
-    const { error } = await supabase.auth.updateUser({ password });
-    return error ? { ok: false, error: error.message } : { ok: true };
   }, []);
 
   const sendPasswordReset = useCallback(async (email: string) => {
@@ -244,8 +235,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const can: AuthContextValue["can"] = useCallback(() => user?.role === "Admin", [user]);
 
   const value = useMemo(
-    () => ({ user, authLoading, authError, retryAuth, users, login, logout, can, refreshUsers, changePassword, verifyAndChangePassword, sendPasswordReset }),
-    [user, authLoading, authError, retryAuth, users, login, logout, can, refreshUsers, changePassword, verifyAndChangePassword, sendPasswordReset],
+    () => ({ user, authLoading, authError, retryAuth, users, login, logout, can, refreshUsers, changePassword, sendPasswordReset }),
+    [user, authLoading, authError, retryAuth, users, login, logout, can, refreshUsers, changePassword, sendPasswordReset],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

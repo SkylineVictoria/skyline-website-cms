@@ -49,7 +49,6 @@ export interface AuthContextValue {
   can: (area: "governance") => boolean;
   refreshUsers: () => Promise<void>;
   changePassword: (password: string) => Promise<{ ok: boolean; error?: string }>;
-  verifyAndChangePassword: (currentPassword: string, password: string) => Promise<{ ok: boolean; error?: string }>;
   sendPasswordReset: (email: string) => Promise<{ ok: boolean; error?: string }>;
 }
 

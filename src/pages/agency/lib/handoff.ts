@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { saveNewPassword } from "@/lib/accountPassword";
 import { supabase } from "@/pages/admin/lib/supabase";
 
 /**
@@ -137,8 +138,8 @@ export async function signingPasswordNeeded(applicationId: string): Promise<bool
 /** Saves the guest student's new password (before the signature, which needs it). */
 export async function saveSignPassword(value: { needed: boolean; password: string }): Promise<void> {
   if (!value.needed) return;
-  const { error } = await supabase.auth.updateUser({ password: value.password });
-  if (error) throw new Error(error.message || "Your password could not be saved. Try another one.");
+  const saved = await saveNewPassword(value.password);
+  if (!saved.ok) throw new Error(saved.error || "Your password could not be saved. Try another one.");
   // Recorded, so the student's next invitation link asks them to sign in with it.
   const { error: recordError } = await supabase.rpc("portal_my_password_created");
   if (recordError) throw new Error("Your password was saved, but it could not be recorded. Try signing again.");

@@ -17,7 +17,7 @@ const TABS: { id: string; label: string; icon: string; hidden?: SocialRole; show
   { id: "create", label: "Create", icon: "ri-add-circle-line", show: (role) => <CreateTab role={role} /> },
   { id: "planner", label: "Planner", icon: "ri-calendar-line", show: (role) => <PlannerTab role={role} /> },
   { id: "library", label: "Library", icon: "ri-archive-line", show: (role) => <LibraryTab role={role} /> },
-  { id: "inbox", label: "Inbox", icon: "ri-chat-3-line", hidden: "writer", show: () => <InboxTab /> },
+  { id: "inbox", label: "Inbox", icon: "ri-chat-3-line", hidden: "writer", show: (role) => <InboxTab role={role} /> },
   { id: "campaigns", label: "Campaigns", icon: "ri-flag-line", hidden: "writer", show: () => <CampaignsTab /> },
   { id: "leads", label: "Leads", icon: "ri-user-heart-line", hidden: "writer", show: () => <LeadsTab /> },
   { id: "results", label: "Results", icon: "ri-bar-chart-2-line", hidden: "writer", show: () => <ResultsTab /> },

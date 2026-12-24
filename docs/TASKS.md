@@ -19,9 +19,9 @@ Owner's choices: direct connections; new Meta app (not the WhatsApp one); one sy
 | S8 Library | DONE ("Let AI write them" comes with S10) |
 | S9 Results (social-insights) | DONE (real numbers NOT RUN: no account connected) |
 | S10 AI and Ask me (social-maker) | DONE (live video and Save video come with S13; a real AI answer NOT RUN) |
-| S11 Google posts and reviews | IN_PROGRESS |
-| S12 Other platforms | TODO |
-| S13 Video maker | TODO |
+| S11 Google posts and reviews | DONE (a real Google call NOT RUN: access must be asked from Google) |
+| S12 Other platforms (Threads, LinkedIn, TikTok drafts, YouTube, X off) | DONE (pretend platforms only; the real ones NOT RUN) |
+| S13 Video maker | IN_PROGRESS |
 
 
 ## COMPLIANCE RULES (owner 2026-12-23; all five start on Warn; Block only when the CEO signs; released in a quiet gap)

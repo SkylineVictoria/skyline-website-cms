@@ -4,6 +4,14 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-24 SOCIAL parts 11 and 12: Google reviews and posts, and the other platforms (migration 20261224850000; the module is OFF)
+- Inbox › Reviews: Google stars and words (read every 30 minutes by the existing system tick), one public reply that can be changed or deleted, the average, and "Ask for a review": off until an Admin turns it on, one email the day after a student's first Certificate or Statement, the same words for everyone, no gift, a stop link. Testing mode asks nobody.
+- Posting built for Google Business (picture and button), Threads, LinkedIn page, TikTok (a draft in the app), YouTube and X. X works only when EF_SOCIAL_X_ON is yes, because it charges for each post. A card says "Waiting for approval" until that platform's own keys are saved.
+- YouTube cannot take the first comment with our sign-in, and LinkedIn may refuse it: the post still goes and Skyline says so.
+- Tests: social.sql 349/349, test:social 44 against pretend platforms, browser run on phone and computer for Approver and Admin; all suites on a fresh database: nothing new fails. NOT RUN: any real platform (no account connected).
+- Hosted: rolled-back trial passed, migration applied, social-inbox 2 and social-publish 2 live (401 / 403 without the right person), Social off.
+- rules-register: SOCIAL (four rules added; they went out with commit A 44b68999)
+
 ## 2026-12-24 SOCIAL part 10: AI and Ask me (migration 20261224840000; function social-maker; the module is OFF)
 - Social › Create › Ask me: write an idea, or pick one of 6 topics and answer 3 questions with ready answers. The poster is drawn while you answer (4 looks, 4 sizes). Shorter, More friendly, New look, Bring more leads, Different idea, your own change, Undo, Redo, edit by hand, Save poster, Choose where it goes. The live video and Save video come with part 13.
 - Post: Rewrite with AI (and Put my words back), Ask a trainer to check it (public page /check-tip/<code>, 14 days, no sign-in). Inbox: Suggest with AI, a person still sends. Library: Let AI write them, one at a time with Keep, Skip, Write it another way.

@@ -13,6 +13,10 @@ import TemplateVersionsDrawer from "@/pages/admin/components/signing/TemplateVer
 import DocumentCheck from "@/pages/admin/components/signing/DocumentCheck";
 import KeptFiles from "@/pages/admin/components/signing/KeptFiles";
 import ReplaceWizard from "@/pages/admin/components/signing/ReplaceWizard";
+import CompareDocuments from "@/pages/admin/components/signing/CompareDocuments";
+import { LetterTestDialog } from "@/pages/admin/components/signing/LetterTemplateTools";
+import { SCHOLARSHIP_LETTER_CATEGORY, isStudentLetterCategory, loadLetterRegistry } from "@/lib/offerLetters";
+import type { LetterVariable } from "../../../supabase/functions/_shared/letter-variables";
 import { documentFlowLinks, versionLabel, type FlowLink } from "@/pages/admin/components/signing/documentFlows";
 import { Link } from "react-router-dom";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -49,6 +53,14 @@ export default function TemplatesPage() {
   const [showArchived, setShowArchived] = useState(false);
   const [editing, setEditing] = useState<{ template: SigningTemplate | null; kind?: "text" | "email" | "pdf"; category?: string; audience?: SigningTemplate["audience"]; keep?: string[]; start?: { body_html: string; header_html: string; footer_html: string } } | null>(null);
   // ONE-DOCUMENT-FORM: rebuild one document (opens it for checking) or every document of the module (saved as new versions).
+  // DOCUMENT-COMPARE: the document before and after, side by side (rebuilt = the standard form not saved yet).
+  const [comparing, setComparing] = useState<{ template: SigningTemplate; rebuilt?: { body_html: string; header_html: string; footer_html: string } } | null>(null);
+  const compareRebuilt = async (t: SigningTemplate) => {
+    setBusy(`compare-${t.id}`); setError("");
+    try { setComparing({ template: t, rebuilt: await rebuildDocument(t) }); }
+    catch (e) { setError(e instanceof Error ? e.message : "The document could not be rebuilt. Please try again."); }
+    finally { setBusy(""); }
+  };
   const [rebuildAll, setRebuildAll] = useState<{ list: SigningTemplate[]; done: Record<string, string>; running: boolean } | null>(null);
   const rebuildOne = async (t: SigningTemplate) => {
     setBusy(`rebuild-${t.id}`); setError("");
@@ -92,8 +104,11 @@ export default function TemplatesPage() {
     catch (e) { setError(e instanceof Error ? e.message : "That could not be done."); }
     finally { setBusy(""); }
   };
+  // Student letters carry picture variables (logo, signature) only the letter renderer draws: they preview with it, on sample values.
+  const [letterPreview, setLetterPreview] = useState<{ template: SigningTemplate; registry: LetterVariable[] } | null>(null);
   const preview = (t: SigningTemplate) => {
     if (isTemplateType(t.category) && t.kind !== "pdf") { setPreviewing(t); return; }
+    if (isStudentLetterCategory(t.category) && t.kind !== "pdf") { void act(`preview-${t.id}`, async () => setLetterPreview({ template: t, registry: await loadLetterRegistry() }), ""); return; }
     void act(`preview-${t.id}`, async () => setPdfPreview({ name: t.name, bytes: pdfBytes((await signingAction<{ pdfBase64: string }>({ action: "template_preview", id: t.id })).pdfBase64) }), "");
   };
   // DOCUMENT-VERSIONS: the Versions drawer, its document in the address (?versions=<id>) so it stays open over the list.
@@ -142,11 +157,13 @@ export default function TemplatesPage() {
             )}
             <details className="relative">
               <summary className="flex h-8 w-8 cursor-pointer list-none items-center justify-center rounded-md border border-background-300 text-foreground-700 hover:bg-background-100" aria-label={`More for ${t.name}`} data-testid="template-more"><i className="ri-more-2-fill" aria-hidden="true" /></summary>
-              <div className="absolute right-0 z-20 mt-1 w-40 rounded-md border border-background-200 bg-white py-1 text-sm shadow-lg">
+              <div className="absolute right-0 z-20 mt-1 w-64 rounded-md border border-background-200 bg-white py-1 text-sm shadow-lg">
 {/* // rule-policy: technical documents-table 2026-12-24 owner (DOCUMENTS-TABLE): documents table layout and words; no configurable value. */}
                 <button type="button" className="block w-full px-3 py-2 text-left hover:bg-background-50" onClick={() => openVersions(t.id)} data-testid="template-versions-open">Versions &amp; where used</button>
                 {t.status !== "archived" ? <>
                   <button type="button" className="block w-full px-3 py-2 text-left hover:bg-background-50" onClick={() => setEditing({ template: t, keep: inUse(t) ? vars : undefined })} data-testid="template-edit">Edit</button>
+                  {canRebuild(t) ? <button type="button" className="block w-full px-3 py-2 text-left hover:bg-background-50 disabled:opacity-50" disabled={Boolean(busy)} onClick={() => void compareRebuilt(t)} data-testid="template-compare-standard">Compare with the standard form</button> : null}
+                  {t.version > 1 ? <button type="button" className="block w-full px-3 py-2 text-left hover:bg-background-50" onClick={() => setComparing({ template: t })} data-testid="template-compare">Compare with the earlier version</button> : null}
                   {canRebuild(t) ? <button type="button" className="block w-full px-3 py-2 text-left hover:bg-background-50 disabled:opacity-50" disabled={Boolean(busy)} onClick={() => void rebuildOne(t)} data-testid="template-rebuild">Rebuild in the standard form</button> : null}
                   <button type="button" className="block w-full px-3 py-2 text-left hover:bg-background-50 disabled:opacity-50" disabled={Boolean(busy)} onClick={() => void act(`copy-${t.id}`, () => signingAction({ action: "template_duplicate", id: t.id }), "A copy was made.")} data-testid="template-duplicate">Duplicate</button>
                   <button type="button" className="block w-full px-3 py-2 text-left hover:bg-background-50 disabled:opacity-50" disabled={Boolean(busy)}
@@ -244,11 +261,20 @@ export default function TemplatesPage() {
           <p className="text-foreground-700">Each document keeps its own wording and variables, and gets the standard letterhead, title and footer. Fonts, colours and its old header and footer are not kept. Each is saved as a new version: the current one stays on file under Versions and can be brought back. You can change any of them afterwards.</p>
           <ul className="divide-y divide-background-200 rounded-md border border-background-300">{rebuildAll.list.map((t) => <li key={t.id} className="flex items-center justify-between gap-3 px-3 py-2">
             <span className="font-medium">{t.name}</span>
+            <span className="ml-auto flex items-center gap-2">
+            {/* // rule-policy: technical document-compare 2026-12-24 owner (DOCUMENT-COMPARE): compare buttons; no configurable value. */}
+            {rebuildAll.done[t.id] === "Rebuilt"
+              ? <Button size="sm" variant="outline" onClick={() => setComparing({ template: templates?.find((x) => x.id === t.id) ?? t })} data-testid="template-rebuild-show">Show what was made</Button>
+              : !rebuildAll.running ? <Button size="sm" variant="outline" disabled={busy === `compare-${t.id}`} onClick={() => void compareRebuilt(t)} data-testid="template-rebuild-compare">Compare</Button> : null}
             <span className={rebuildAll.done[t.id] === "Rebuilt" ? "text-success-800" : rebuildAll.done[t.id] ? "text-red-800" : "text-foreground-500"}>{rebuildAll.done[t.id] ?? (rebuildAll.running ? "Waiting…" : versionLabel(t))}</span>
+            </span>
           </li>)}</ul>
           <p className="text-xs text-foreground-600">Ready-made PDFs are not listed: they have no wording to take.</p>
         </div>
       </Modal> : null}
+      {letterPreview ? <LetterTestDialog template={{ title: letterPreview.template.title, header_html: letterPreview.template.header_html ?? "", body_html: letterPreview.template.body_html ?? "", footer_html: letterPreview.template.footer_html ?? "" }}
+        registry={letterPreview.registry} mode="sample" sampleOnly={letterPreview.template.category === SCHOLARSHIP_LETTER_CATEGORY} onClose={() => setLetterPreview(null)} /> : null}
+      {comparing ? <CompareDocuments template={comparing.template} rebuilt={comparing.rebuilt} onClose={() => setComparing(null)} /> : null}
       {pdfPreview ? <Modal open title={`Preview: ${pdfPreview.name}`} width="max-w-4xl" onClose={() => setPdfPreview(null)}><PdfPages source={pdfPreview.bytes} /></Modal> : null}
     </div>
   );

@@ -4,6 +4,10 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-24 SOCIAL-SETUP-WORDS (frontend)
+- Owner: "waiting for approval" on Social › Accounts was misleading: a platform whose developer app is not set up now reads "Not set up yet: needs SLIT's Meta / Threads / LinkedIn / TikTok / Google app" with "How to set up" (Admins; drawer ?setup=<group>: the developer site, steps, the sign-in return address and the EF_SOCIAL_<GROUP>_CLIENT_ID / _CLIENT_SECRET secrets to save). X stays "Off: X charges for each post".
+- rules-register: none (wording and set-up help; nothing about who may connect changes)
+
 ## 2026-12-24 SOCIAL-CASE-FIX + SOCIAL-MENU (frontend)
 - Owner: "app is spinning only": on Windows the import "./AskMe" found social/askMe.ts (case-insensitive), so the admin app stopped loading on localhost; the helper is now social/askMeFlow.ts (Linux / Vercel were not affected).
 - Owner: "on main menu link plz and activate so i can see all": Social is its own main menu link after Website; an Admin always sees it ("Social (off)" while off) and the Social page shows the on / off switch to an Admin while it is off. Social was switched on on hosted through social_switch(true) as the IT Administrator account (2026-12-24 04:06 UTC, logged).

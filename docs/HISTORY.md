@@ -4,6 +4,10 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-24 STANDARD-PDF-ADJUST: "Save, then change boxes and signers" after making the standard-form PDF
+- Owner: "Allow user to use sign functionality to change text and initial who will sign and other things in case we want to edit". The made-PDF step has a second button that saves the new version and opens it in the document editor (the signing editor: signers and order, move or add boxes, initials, labels, required). Wording changes stay with Back › Make it editable. Lab (phone): saved as v5 and opened in Edit PDF template with Signers and the boxes.
+- rules-register: none a second button on an existing save (the saved version is the same; the editor is the existing one)
+
 ## 2026-12-24 STANDARD-PDF-VERSION: save the standard form of an uploaded PDF as its next PDF version, every box kept
 - Owner: "yes build save as pdf version and push". Preview › Standard form › "Save as a PDF version" prints the standard form as a PDF in the browser (the server's own document engine), shows it, and "Save as the new version" uploads it as the document's next version. Every box keeps its link, role, type and required flag and moves to where it prints (as wide as before up to the right margin; a signature gets room above its line). A box not found stops the save. Flows that fill the PDF (agent onboarding) need no server change; the database still refuses a version of a document in use that drops a detail.
 - Lab (phone): ZZ Agent Referee Check Form (real blank, the 10 live boxes) saved as v4; all 10 keys kept, placed in the table cells; the flow's print (Uploaded PDF tab) stamps the agent details in place. Not done on live: an admin presses the button per document.

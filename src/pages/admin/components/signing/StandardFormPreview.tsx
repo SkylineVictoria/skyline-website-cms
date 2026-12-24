@@ -19,7 +19,7 @@ export default function StandardFormPreview({ template, uploaded, onClose, onMak
   onClose: () => void;
   onMakeEditable: () => void;
   /** STANDARD-PDF-VERSION: the standard form was saved as a new PDF version. */
-  onSaved?: (message: string) => void;
+  onSaved?: (message: string, adjust?: boolean) => void;
 }) {
   const [tab, setTab] = useState<"standard" | "pdf">("standard");
   const [html, setHtml] = useState<string | null>(null);
@@ -75,7 +75,7 @@ export default function StandardFormPreview({ template, uploaded, onClose, onMak
     catch (e) { setError(e instanceof Error ? e.message : "The PDF could not be made."); }
     finally { setBusy(""); }
   };
-  const save = async () => {
+  const save = async (adjust = false) => {
     if (!made) return;
     setBusy("save"); setError("");
     try {
@@ -85,7 +85,7 @@ export default function StandardFormPreview({ template, uploaded, onClose, onMak
         audience: template.audience, category: template.category, signing_mode: template.signing_mode, expiry_days: template.expiry_days,
         reminder_days: template.reminder_days, roles: template.roles, fields: made.fields, expected_version: template.version,
       } }, file);
-      onSaved?.(`“${template.name}” now uses the standard form. The uploaded PDF stays on file under Versions.`);
+      onSaved?.(`“${template.name}” now uses the standard form. The uploaded PDF stays on file under Versions.`, adjust);
     } catch (e) { setError(e instanceof Error ? e.message : "The new version could not be saved."); }
     finally { setBusy(""); }
   };
@@ -95,12 +95,12 @@ export default function StandardFormPreview({ template, uploaded, onClose, onMak
 
   return <Modal open title={`Preview: ${template.name}`} width="max-w-4xl" onClose={onClose}
     footer={made
-      ? <><Button variant="outline" onClick={() => setMade(null)} disabled={busy === "save"}>Back</Button><Button onClick={() => void save()} disabled={busy === "save"} data-testid="save-pdf-version">{busy === "save" ? "Saving…" : "Save as the new version"}</Button></>
+      ? <><Button variant="outline" onClick={() => setMade(null)} disabled={busy === "save"}>Back</Button><Button variant="outline" onClick={() => void save(true)} disabled={busy === "save"} data-testid="save-pdf-adjust">Save, then change boxes and signers</Button><Button onClick={() => void save()} disabled={busy === "save"} data-testid="save-pdf-version">{busy === "save" ? "Saving…" : "Save as the new version"}</Button></>
       : <><Button variant="outline" onClick={onMakeEditable} data-testid="preview-make-editable">Make it editable</Button>
         {onSaved ? <Button onClick={() => void makePdf()} disabled={!html || !source || busy === "make"} data-testid="make-pdf-version">{busy === "make" ? "Making the PDF…" : "Save as a PDF version"}</Button> : null}</>}>
     {made ? <div className="space-y-3" data-testid="made-pdf">
       {error && <p role="alert" className="rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">{error}</p>}
-      <p className="text-sm text-foreground-600">This PDF becomes the next version of “{template.name}”. All {made.fields.length} boxes keep what they are linked to and are moved to where they print now, so the flows that use this document keep working. The uploaded PDF stays on file under Versions.</p>
+      <p className="text-sm text-foreground-600">This PDF becomes the next version of “{template.name}”. All {made.fields.length} boxes keep what they are linked to and are moved to where they print now, so the flows that use this document keep working. The uploaded PDF stays on file under Versions. To change the wording, go Back and use Make it editable; to add initials, move a box or change who signs, use Save, then change boxes and signers.</p>
       <PdfPages source={made.bytes} />
     </div> : <div className="space-y-3" data-testid="standard-preview">
       <div className="flex flex-wrap gap-2">{tabButton("standard", "Standard form")}{tabButton("pdf", "Uploaded PDF")}</div>

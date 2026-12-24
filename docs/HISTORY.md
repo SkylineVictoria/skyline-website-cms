@@ -4,6 +4,13 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-24 DOCUMENT-WORKFLOW-COMPATIBILITY step 1 (frontend)
+- Owner's brief "Central Document Management, Variable Contracts and Workflow Connections". Findings re-checked against the source: 1 (New version keeps variables) true; 2 (Edit did not) true, fixed: Edit of a template in use keeps them too (a copy not in use may change freely); 3 (the variable reader missed {{key|modifier}}, course slots and the {{#each}} / {{#if}} blocks) true, fixed: it now reads with the letter renderer's grammar (letter-variables.ts) and counts the blocks; 4 (PDF replacements not checked) true, open; 5 (no preview / download of earlier template versions) true, open; 6, 7 (certificate, flyer and message templates keep no versions) true, open; 8 and 9 (website document files deleted on replace; file_history) done 2026-12-24 (VERSION-KEEP-FILES, migration 20261224910000 applied); 10 (Word import) partly: mammoth keeps headings, bold / italic, lists and tables, not fonts, colours or layout; 11 (In use = active flag, not a registered connection) true, open.
+- The check is still in the browser only; server-side enforcement, connections, contracts and the shared drawer are the next phases.
+- Tests: test-staff-registration TEMPLATES-HUB (modifiers, course slots, dropped block).
+- Rules: added "A document in use keeps every variable and block its workflow fills".
+- rules-register: DOCUMENT-WORKFLOW-COMPATIBILITY
+
 ## 2026-12-24 SESSION-LOCK-WAIT: the CMS no longer stops at "We couldn't verify your admin session" when many Skyline tabs are open
 - Every tab shares one sign-in lock. Waiting behind it took longer than the 15-second session check, so the CMS showed the error, threw away the session that then arrived, and queued again (the owner's screen on /admin/board, 24 Dec, about 30 Skyline tabs open; hosted answered every check in time).
 - Now the loader waits up to 45 seconds, a session that arrives late is used, and the automatic retry reuses it. Lab check: with another tab holding the lock for 25 seconds, the old code showed the error, the new one opened the board without it.

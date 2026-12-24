@@ -158,6 +158,7 @@ test.beforeAll(async () => {
   sql(`insert into public.cms_course_units(id, course_id, code, name) values ('${unitId}', '${courseId}', 'E2EU1', 'Work safely in the lab')`);
   const intakeId = sql(`insert into public.course_intakes(course_id, start_date, end_date, label) values ('${courseId}', date '2026-01-05', date '2026-12-18', 'Jan 2026') returning id`).split("\n")[0];
   sql(`insert into public.intake_units(intake_id, unit_id, start_date, end_date) values ('${intakeId}', '${unitId}', date '2026-01-05', date '2026-12-18')`);
+  sql(`insert into public.course_fee_items(course_id, item_type, label, amount_cents, included_in_total, refundable) values ('${courseId}', 'tuition', 'Tuition', 100000, true, false)`); // a published course has its fee
   sql(`update public.cms_courses set status = 'Published' where id = '${courseId}'`);
   // INTAKE-REPLACES-BATCH (2026-11-19): the intake is the class group (G1); a second intake of the course is G2
   batchId = intakeId;
@@ -227,6 +228,25 @@ const assignmentFor = (assessmentId: string, studentId: string) =>
   sql(`select id from public.asm_assignments where assessment_id = '${assessmentId}' and only_student_id = '${studentId}' and from_qualification and status <> 'cancelled'`);
 
 /**
+ * WORKBOOK-UNIT-EXACT (owner 2026-12-24): a workbook of another unit cannot be saved or kept. The test unit then gets the workbook's own code
+ * (as if it had been the right unit) and the file is chosen again.
+ */
+async function rightUnit(page: Page, id: string, unit: string, file: string): Promise<void> {
+  await expect.poll(async () => (await page.getByTestId("unit-mismatch").count()) > 0 || await page.getByTestId("pdf-template-save").isEnabled(), { timeout: 60_000 }).toBe(true);
+  if (!await page.getByTestId("unit-mismatch").count()) return;
+  const text = (await page.getByTestId("unit-mismatch").innerText()).trim();
+  const [, found, chosen] = /This workbook is for ([A-Z0-9]+)\. You chose ([A-Z0-9]+)\. Upload the right file or switch to \1\./.exec(text) ?? [];
+  expect(found, text).toBeTruthy(); expect(chosen).not.toBe(found);
+  await expect(page.getByTestId("unit-keep")).toHaveCount(0);
+  await expect(page.getByTestId("pdf-template-save")).toBeDisabled();
+  sql(`update public.cms_course_units set code = '${found}' where id = '${unit}'`);
+  await page.goto(`/admin/assessments/${id}?tab=pdf`);
+  await page.getByTestId("pdf-template-file").setInputFiles(file);
+  await expect(page.getByTestId("pdf-template-save")).toBeEnabled({ timeout: 120_000 });
+  await expect(page.getByTestId("unit-mismatch")).toHaveCount(0);
+}
+
+/**
  * The admin adds an assessment, uploads the workbook on the PDF template tab and publishes it; returns the G1 student's assignment.
  * ASM-QUAL-ASSIGN (owner 2026-12-02): there is no Assign step: the student gets it from their Qualification, on the unit's dates on
  * G1's calendar. G1's trainer marks as a named assessor (an intake trainer is not the assessor of a per-student assignment).
@@ -237,16 +257,7 @@ async function publishWorkbook(page: Page, file: string, questions: number): Pro
   await page.goto(`${url}?tab=pdf`);
   await page.getByTestId("pdf-template-file").setInputFiles(file);
   await expect(page.getByTestId("pdf-template-summary")).toContainText(`${questions} questions`, { timeout: 90_000 });
-  // ASM-UNIT-CHECK on the PDF template tab: a workbook that names another unit waits for Switch or Keep (with a reason), audited
-  await expect.poll(async () => (await page.getByTestId("unit-mismatch").count()) > 0 || await page.getByTestId("pdf-template-save").isEnabled(), { timeout: 60_000 }).toBe(true);
-  if (await page.getByTestId("unit-mismatch").count()) {
-    await expect(page.getByTestId("unit-mismatch")).toContainText("but you selected E2EU1");
-    await expect(page.getByTestId("pdf-template-save")).toBeDisabled();
-    await page.getByTestId("unit-keep-reason").fill("E2E: filed under the test unit on purpose");
-    await page.getByTestId("unit-keep").click();
-    await expect(page.getByTestId("unit-mismatch")).toHaveCount(0);
-    expect(sql(`select count(*) from public.asm_audit_log where action = 'import_unit_mismatch' and target_id = '${id}' and detail->>'decision' = 'kept' and detail->>'selectedCode' = 'E2EU1'`)).toBe("1");
-  }
+  await rightUnit(page, id, unitId, file);
   await page.getByTestId("pdf-template-save").click();
   await expect(page.getByTestId("pdf-template-summary")).not.toContainText("Not saved", { timeout: 30_000 });
   await page.getByTestId("publish-version").click();
@@ -323,12 +334,7 @@ test("PDF-WORKBOOK Save draft enables Preview as learner and Publish without a r
   await expect(page.getByTestId("preview-learner")).toBeDisabled();
   await page.getByTestId("pdf-template-file").setInputFiles(CPC_PDF!);
   await expect(page.getByTestId("pdf-template-summary")).toContainText("14 questions", { timeout: 90_000 });
-  await expect.poll(async () => (await page.getByTestId("unit-mismatch").count()) > 0 || await page.getByTestId("pdf-template-save").isEnabled(), { timeout: 60_000 }).toBe(true);
-  if (await page.getByTestId("unit-mismatch").count()) {
-    await page.getByTestId("unit-keep-reason").fill("E2E: filed under the test unit on purpose");
-    await page.getByTestId("unit-keep").click();
-    await expect(page.getByTestId("unit-mismatch")).toHaveCount(0);
-  }
+  await rightUnit(page, id, unitId, CPC_PDF!);
   await expect(page.getByTestId("preview-learner")).toBeDisabled(); // nothing saved yet
   // a slow workbook download (hosted: 6 MB) must not hold the header back: the refresh after saving never waits for the PDF
   let downloads = 0;
@@ -363,7 +369,7 @@ test("PDF-WORKBOOK create from a unit file: the stored PDF becomes the draft's w
   const job = sql(`insert into public.lms_resource_imports(tenant_id, created_by) select tenant_id, (select id from auth.users where email = '${admin.email}') from public.cms_course_units where id = '${fileUnit}' returning id`).split("\n")[0];
   const title = `ZZ File Pack ${RUN}`;
   sql(`with f as (insert into public.lms_resource_import_files(import_id, name, source_path, object_path, bytes, extension, state, sha256, result) values
-      ('${job}', '${title}.pdf', 'ZZ pack.zip/Student/${title}.pdf', '${job}/w', 100, 'pdf', 'imported', 'sha-zz-file-pack-${RUN}', '{"category":"assessment","confidentiality":"student_safe"}')
+      ('${job}', '${title}.pdf', 'ZZ pack.zip/Student/${title}.pdf', '${job}/w', 100, 'pdf', 'imported', 'sha-zz-file-pack-${RUN}', '{"category":"assessment","confidentiality":"student_safe","unitCode":"CPCCPD2012"}')
       returning id, sha256)
     insert into public.lms_unit_resources(tenant_id, unit_id, file_id, title, category, audience, security_hold, sha256, published_at)
     select u.tenant_id, u.id, f.id, '${title}', 'assessment', 'staff', false, f.sha256, now() from f, public.cms_course_units u where u.id = '${fileUnit}'`);
@@ -434,6 +440,7 @@ test("PDF-WORKBOOK upload-first Add assessment: CPCCPD2012 prefills CPC30620 and
   await dialog.getByRole("button", { name: "Cancel" }).click();
   sql(`update public.cms_course_units set is_active = true where id = '${cpcUnit}'`);
 
+  sql(`update public.cms_course_units set code = 'E2EU1' where id = '${unitId}'`); // an earlier test may have given it the workbook's code
   // opened from a unit (LMS > Units > E2EU1 > Resources > Assessments > + Create assessment, since UNIT-TABS has no Assessment setup tab;
   // LMS > Assessments lists only courses whose setup is finished, the e2e course is not): still upload-first; the workbook names CPCCPD2012, so Switch or Keep
   await page.goto(`/admin/lms/units?course=${encodeURIComponent(courseId)}&unit=${encodeURIComponent(unitId)}`);
@@ -441,17 +448,17 @@ test("PDF-WORKBOOK upload-first Add assessment: CPCCPD2012 prefills CPC30620 and
   await page.getByTestId("unit-assessment-create").click({ timeout: 30_000 });
   await expect(dialog.getByTestId("new-assessment-upload")).toBeVisible();
   await dialog.getByTestId("new-assessment-file").setInputFiles(CPC_PDF!);
-  await expect(dialog.getByTestId("new-assessment-note")).toContainText("This workbook names CPCCPD2012, not the selected E2EU1.", { timeout: 30_000 });
+  await expect(dialog.getByTestId("new-assessment-note")).toContainText("This workbook is for CPCCPD2012. You chose E2EU1.", { timeout: 30_000 });
   await expect(selectOf(dialog.getByRole("combobox", { name: "Unit" }))).toHaveValue(unitId); // the unit it was opened from
   await dialog.getByTestId("new-assessment-next").click();
   await dialog.getByTestId("create-assessment").click();
   const second = await openedAssessment(page);
-  await expect(page.getByTestId("unit-mismatch")).toContainText("but you selected E2EU1", { timeout: 90_000 });
+  await expect(page.getByTestId("unit-mismatch")).toContainText("This workbook is for CPCCPD2012. You chose E2EU1. Upload the right file or switch to CPCCPD2012.", { timeout: 90_000 });
   await expect(page.getByTestId("pdf-template-save")).toBeDisabled();
-  await page.getByTestId("unit-keep-reason").fill("E2E: upload-first from a unit, kept on purpose");
-  await page.getByTestId("unit-keep").click();
-  await expect(page.getByTestId("unit-mismatch")).toHaveCount(0);
-  expect(sql(`select count(*) from public.asm_audit_log where action = 'import_unit_mismatch' and target_id = '${second}' and detail->>'decision' = 'kept'`)).toBe("1");
+  await expect(page.getByTestId("unit-keep")).toHaveCount(0);
+  await shot(page, "workbook-other-unit-blocked");
+  // the server refuses it too, whoever calls
+  expect(sql(`do $$ begin update public.asm_versions set template = jsonb_build_object('pdf', jsonb_build_object('path', '${second}/x.pdf', 'sha256', 'zz', 'unitCode', 'CPCCPD2012')) where assessment_id = '${second}'; raise exception 'saved'; exception when check_violation then null; end $$; select 'refused'`)).toContain("refused");
   for (const id of [first, second]) sql(`delete from public.asm_assessments where id = '${id}'`);
 });
 
@@ -459,8 +466,6 @@ test("PDF-WORKBOOK CPCCPD2012 on its workbook: questions cropped from the PDF, t
   test.skip(!CPC_PDF, "the CPCCPD2012 workbook is not on this machine (set ASM_WORKBOOK_2)");
   test.setTimeout(600_000);
   cpcAssignment = await publishWorkbook(page, CPC_PDF!, 14);
-  // the CPCCPD2012 workbook names its own unit: the PDF template tab flagged it and the decision was audited
-  expect(sql(`select count(*) from public.asm_audit_log where action = 'import_unit_mismatch' and detail->>'foundCode' = 'CPCCPD2012' and detail->>'decision' = 'kept' and detail->>'foundTitle' = ''`)).not.toBe("0");
   const base = `/agency/assessments/${cpcAssignment}`;
   await signInStaff(page, student.email, base);
   await expect(page.getByTestId("pdf-wizard")).toBeVisible({ timeout: 30_000 });
@@ -1102,8 +1107,6 @@ test("PDF-WORKBOOK RIICWD525E on its workbook: 36 steps, 1.2 asks for its parts 
   test.setTimeout(300_000);
   const assignment = await publishWorkbook(page, RII_PDF!, 28);
   riiAssignment = assignment;
-  // the RIICWD525E workbook names its own unit: the PDF template tab flagged it and the decision was audited
-  expect(sql(`select count(*) from public.asm_audit_log where action = 'import_unit_mismatch' and detail->>'foundCode' = 'RIICWD525E' and detail->>'decision' = 'kept'`)).not.toBe("0");
   const base = `/agency/assessments/${assignment}`;
   await signInStaff(page, student.email, base);
   await expect(page.getByTestId("wizard-step-count")).toHaveText("Step 1 of 36", { timeout: 30_000 });
@@ -1603,6 +1606,7 @@ test("PDF-WORKBOOK any layout: CPCCPD3035 by rules, AI fields to accept, click a
   test.skip(!anyPdf, "the CPCCPD3035 workbook is not on this machine (set ASM_WORKBOOK_3)");
   test.setTimeout(300_000);
   sql("delete from public.asm_layout_profiles"); // a layout seen for the first time
+  sql(`update public.cms_course_units set code = 'CPCCPD3035' where id = '${unitId}'`); // the workbook's own unit
   await signInAsAdmin(page, admin.email);
   const { url, id } = await createFromUnit(page, courseId, unitId);
   await page.goto(`${url}?tab=pdf`);
@@ -1613,8 +1617,6 @@ test("PDF-WORKBOOK any layout: CPCCPD3035 by rules, AI fields to accept, click a
   expect(sql(`select count(*) || ':' || count(distinct page) from public.asm_ai_usage where assessment_id = '${id}'`)).toBe("7:7");
   await expect(page.getByTestId("pdf-template-ai-pending")).toBeVisible();
   await expect(page.getByTestId("field-badge").first()).toHaveText("AI", { timeout: 30_000 });
-  // the unit named by the workbook (CPCCPD3035) is not the test unit: keep it, with a reason
-  if (await page.getByTestId("unit-mismatch").count()) { await page.getByTestId("unit-keep-reason").fill("E2E: filed under the test unit on purpose"); await page.getByTestId("unit-keep").click(); }
   // an empty area no field covers: one click adds a field of exactly its size
   const before = await page.getByTestId("placed-field").count();
   const slot = page.getByTestId("empty-slot").first();

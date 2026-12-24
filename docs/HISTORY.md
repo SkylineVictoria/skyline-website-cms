@@ -14,6 +14,14 @@ repeats of the same entry were kept once. New entries go at the top, under today
 - Owner: "Check all functionality still diff screens r coming". Found and fixed: HR showed seven boxes (one per kind) where Students, Agents and Other documents show one table: HR is now one table with a "New document" menu (offer letter, the five emails, document employees sign, from a PDF). The PDF preview drawer is titled "Preview: <name>" like the HR preview. HR Send offer and Signing "compose request" (edit a copy) used the old simple editor: both use the shared document editor now (no screen uses the old one).
 - Checks: type-check, lint, build, offline tests, rules check; lab browser: HR one table (6 documents), New document menu, new email in the shared editor.
 - rules-register: ONE-DOCUMENT-FORM (rule unchanged)
+## 2026-12-24 WORKBOOK-UNIT-EXACT + REFUSE-REASON-5: a wrong assessment workbook is blocked; refusals need a reason in the database too (migration 20261225140000)
+- DYNAMIC-DOCUMENTS release 1 (owner). "Keep" is gone from the PDF template tab and from asm_import_unit_check. The unit code printed in the workbook must be the assessment's unit exactly (another release is another unit) and the unit must be in the course. Message: "This workbook is for X. You chose Y. Upload the right file or switch to X."; Switch stays.
+- No code read: staff give the page it is printed on; that page is read and must still match. Never guessed (titles are no longer compared).
+- Server: the code is stored with the workbook (template.pdf.unitCode / unitPage); triggers asm_versions_unit_guard (save and publish), asm_assessments_unit_guard (unit in the course; a published workbook does not move to another unit) and lms_unit_resources_unit_guard (AI Bulk Upload into Assessments).
+- Assessments saved before this are not checked again. Hosted has no saved workbook at all (one empty draft, 05ffcc90, BSBOPS601), so none would be blocked.
+- Refusing student leave, a deferral, a break, a class reschedule or a finance request needs 5 characters in the database (hr.need_reason), as on the screens.
+- Rules added: a workbook is saved only on the unit whose code is printed in it; AI Bulk Upload files a workbook only under the unit it names; refusing a request needs a reason of at least 5 characters.
+- rules-register: WORKBOOK-UNIT-EXACT
 
 ## 2026-12-24 APP-UPDATE: an open tab moves to a new release on the next page change; Rebuild all at the top of Documents
 - Owner: "I don't see the rebuild all button" (after ONE-DOCUMENT-FORM went live): an open tab kept running the code it loaded. Now the app checks every 5 minutes and when the tab comes back into view whether index.html names a newer main script; if so, the next move to another page loads it (nothing typed is lost; nobody is asked to do anything). Off in the dev server. Owner: "push to main".

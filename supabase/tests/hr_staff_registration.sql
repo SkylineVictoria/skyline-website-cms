@@ -4,7 +4,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- Staff enrolment v2 (hr schema): phone normalisation, public apply, token links (hash only, expiry, replace, revoke, read-only
 -- after submit), documents and review, re-upload, offer and signature, activation (new login or existing login), My HR,
 -- rejection, retention, email outbox, privileges and the status log. Fixtures only; rolled back. Run: npx supabase test db
-select plan(745);
+select plan(751);
 
 -- ---------------------------------------------------------------- phone normalisation (same vectors as scripts/test-staff-registration.ts)
 select is(hr.phone_e164('+61 412 345 678'), '+61412345678', 'e164 with spaces');
@@ -1443,6 +1443,22 @@ select is(public.signing_template_version('d0c00000-0000-0000-0000-000000000001'
 select throws_ok($$select public.signing_template_version('d0c00000-0000-0000-0000-000000000001', 99)$$, 'P0002', null, 'DOCUMENT-VERSIONS: a version that was never saved is not found');
 set local request.jwt.claim.sub = 'a0000000-0000-0000-0000-000000000006';
 select throws_ok($$select public.signing_template_version('d0c00000-0000-0000-0000-000000000001', 1)$$, '42501', null, 'DOCUMENT-VERSIONS: someone who is not an Admin cannot open earlier versions');
+reset role;
+-- TEMPLATE-HISTORY (2026-12-24): certificate, flyer and message templates keep every version, and a deleted one's last version.
+insert into public.cms_flyer_templates (id, name, layout) select 'd0c00000-0000-0000-0000-0000000000f1', 'ZZ history flyer', layout from public.cms_flyer_templates limit 1;
+insert into public.cms_flyer_templates (id, name, layout) select 'd0c00000-0000-0000-0000-0000000000f1', 'ZZ history flyer', 'classic' where not exists (select 1 from public.cms_flyer_templates where id = 'd0c00000-0000-0000-0000-0000000000f1');
+update public.cms_flyer_templates set tagline = 'Second' where id = 'd0c00000-0000-0000-0000-0000000000f1';
+update public.cms_flyer_templates set updated_at = now() + interval '1 minute' where id = 'd0c00000-0000-0000-0000-0000000000f1';
+select is((select count(*)::int from public.template_history where template_id = 'd0c00000-0000-0000-0000-0000000000f1'), 2, 'TEMPLATE-HISTORY: a new design and a change are two versions; a save that changes nothing is not');
+delete from public.cms_flyer_templates where id = 'd0c00000-0000-0000-0000-0000000000f1';
+select is((select action from public.template_history where template_id = 'd0c00000-0000-0000-0000-0000000000f1' order by version desc limit 1), 'deleted', 'TEMPLATE-HISTORY: a deleted template keeps its last version');
+select throws_ok($$update public.template_history set name = 'x' where template_id = 'd0c00000-0000-0000-0000-0000000000f1'$$, '23514', null, 'TEMPLATE-HISTORY: the history cannot be changed');
+set local role authenticated;
+set local request.jwt.claim.sub = 'a0000000-0000-0000-0000-000000000004';
+select ok(public.template_history_deleted('flyer') @> '[{"templateId": "d0c00000-0000-0000-0000-0000000000f1"}]', 'TEMPLATE-HISTORY: an Admin sees the deleted template');
+select lives_ok($$select public.template_history_restore((select id from public.template_history where template_id = 'd0c00000-0000-0000-0000-0000000000f1' and action = 'deleted'))$$, 'TEMPLATE-HISTORY: an Admin brings it back');
+set local request.jwt.claim.sub = 'a0000000-0000-0000-0000-000000000006';
+select throws_ok($$select public.template_history_list('flyer', 'd0c00000-0000-0000-0000-0000000000f1')$$, '42501', null, 'TEMPLATE-HISTORY: someone who is not an Admin cannot see the history');
 reset role;
 
 select * from finish();

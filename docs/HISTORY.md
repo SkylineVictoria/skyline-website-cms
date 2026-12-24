@@ -13,6 +13,11 @@ repeats of the same entry were kept once. New entries go at the top, under today
 - Owner: "It's duplicate things asking again and again fix ui no clutter" (BSBOPS601 › Resources). "Upload ZIP package" and "+ Add files" opened a second box that asked to choose files again. Now one button, "Add files or ZIP", opens the file picker at once; the list "Check the files (n)" appears with the picked files and the upload box hides meanwhile; the list has "+ Add more", one row per file (title, then folder and Students), and the description opens with "+ Description". Learning content › File (no files picked yet) keeps its own Choose files / Choose ZIP.
 - Checks: type-check, lint, build, offline tests; lab screenshots of both steps; e2e regression "unit uploads" updated to the new step (not run here).
 - rules-register: none (layout only)
+## 2026-12-24 TEMPLATE-HISTORY: certificate, flyer and message templates keep every version (migration 20261224940000)
+- public.template_history (append-only, no direct access): triggers on cms_certificate_templates, cms_flyer_templates and communication_templates record each save that changes something (updated_at alone does not) and a deleted template's last version; today's templates are version 1 (4 certificate, 4 flyer, 71 message on hosted).
+- template_history_list / _deleted / _restore (Admins): Versions drawer per template (what changed, saved by, message text) and a Deleted drawer per list; Bring back saves the version again as the newest (a deleted one comes back, not as the default).
+- hr_staff_registration.sql plan 745 -> 751 (six TEMPLATE-HISTORY cases; lab NOT RUN, no Docker). Rolled-back hosted probe passed: edit = v2, time-only save no version, bring back = v3 'brought back', message delete + bring back, history edit 23514, non-admin 42501.
+- rules-register: TEMPLATE-HISTORY (fixedRules entry added)
 
 ## 2026-12-24 DOCUMENT-VERSIONS: every version of a document opens from Documents › ⋯ › Versions (migration 20261224930000, applied 2026-12-24; document-signing 81; pushed)
 - public.signing_template_version(id, version): an Admin reads a saved version as it was (read-only; P0002 when not saved, 42501 for non-admins). document-signing template_preview / template_url take `version` (an earlier PDF's file is kept, so it downloads as uploaded).

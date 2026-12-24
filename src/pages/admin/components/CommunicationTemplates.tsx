@@ -4,6 +4,7 @@ import LoadingState from "@/components/ui/LoadingState";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { Badge, Button, ConfirmDialog, EmptyState, Field, Modal, Select, TextInput } from "@/pages/admin/components/ui";
 import { useToast } from "@/pages/admin/components/toastContext";
+import { useTemplateHistory } from "@/pages/admin/components/useTemplateHistory";
 import {
   CHANNELS,
   CHANNEL_LABELS,
@@ -54,6 +55,7 @@ export default function CommunicationTemplates() {
   }, []);
   useEffect(() => { void load(); }, [load]);
   useDataChanged(load); // LIVE-DATA: reload when data changes
+  const history = useTemplateHistory("message", (msg) => { push(msg); void load(); });
 
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -78,7 +80,8 @@ export default function CommunicationTemplates() {
               {" "}<code className="rounded bg-background-200 px-1">{"{{double braces}}"}</code> are filled in for each person.
             </p>
           </div>
-          <Button icon="ri-add-line" onClick={openNew}>New template</Button>
+          <span className="flex gap-2"><Button variant="ghost" icon="ri-delete-bin-line" onClick={history.openDeleted}>Deleted</Button>
+          <Button icon="ri-add-line" onClick={openNew}>New template</Button></span>
         </div>
         <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <Field label="Search"><TextInput value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Name, subject or message" /></Field>
@@ -123,6 +126,7 @@ export default function CommunicationTemplates() {
                   <div className="mt-3 flex flex-wrap gap-2">
                     <Button size="sm" variant="outline" icon="ri-edit-line" onClick={() => openEdit(t)}>Open</Button>
                     <Button size="sm" variant="ghost" icon="ri-file-copy-line" onClick={() => duplicate(t)}>Duplicate</Button>
+                    <Button size="sm" variant="ghost" icon="ri-history-line" onClick={() => history.openVersions(t.id)}>Versions</Button>
                   </div>
                 </article>
               ))}
@@ -132,6 +136,7 @@ export default function CommunicationTemplates() {
 
       {draft ? <TemplateEditor draft={draft} existingKeys={items.map((t) => t.key)} onClose={() => setDraft(null)}
         onSaved={(msg) => { push(msg); setDraft(null); void load(); }} /> : null}
+      {history.drawer}
     </section>
   );
 }

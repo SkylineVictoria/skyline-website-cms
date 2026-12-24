@@ -3,6 +3,7 @@ import { Badge, Button, Card } from "@/pages/admin/components/ui";
 import { FLYER_LAYOUTS } from "@/lib/courseFlyerPdf";
 import { createFlyerTemplate, deleteFlyerTemplate, draftOf, listFlyerTemplates, renameFlyerTemplate, setDefaultFlyerTemplate, type FlyerTemplate } from "@/lib/flyerTemplates";
 import { useDataChanged } from "@/lib/liveData";
+import { useTemplateHistory } from "@/pages/admin/components/useTemplateHistory";
 
 /**
  * COURSE-FLYER-TEMPLATES (owner 2026-12-22): the course flyer designs on the Templates page: rename, copy, make default, delete.
@@ -18,6 +19,7 @@ export default function FlyerTemplatesCard() {
     try { setList(await listFlyerTemplates()); } catch (e) { setError(e instanceof Error ? e.message : "The flyer templates could not be loaded."); }
   }, []);
   useEffect(() => { void load(); }, [load]);
+  const history = useTemplateHistory("flyer", (msg) => { setNotice(msg); setError(""); void load(); });
   useDataChanged(load);
   const act = async (key: string, work: () => Promise<unknown>, done: string) => {
     if (busy) return;
@@ -27,7 +29,8 @@ export default function FlyerTemplatesCard() {
   return (
     <Card className="p-5"><section data-testid="templates-flyers">
       <div className="mb-3">
-        <h2 className="font-heading text-base font-bold text-foreground-950">Course flyers</h2>
+        <div className="flex items-center justify-between gap-2"><h2 className="font-heading text-base font-bold text-foreground-950">Course flyers</h2>
+          <Button size="sm" variant="ghost" icon="ri-delete-bin-line" onClick={history.openDeleted}>Deleted</Button></div>
         {/* // rule-policy: technical course-flyer-templates 2026-12-22 owner (COURSE-FLYER-TEMPLATES): display / design data; no configurable value. */}
         <p className="text-sm text-foreground-600">Designs for the course flyer (Courses › a course › Flyer). Pick one there, change the layout, colours, tagline or photo (upload or a free photo), and save the change or save it as a new template. The default is used first.</p>
       </div>
@@ -61,6 +64,7 @@ export default function FlyerTemplatesCard() {
                 {t.is_default ? null : <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void act(`default-${t.id}`, () => setDefaultFlyerTemplate(t.id), `“${t.name}” is now the default.`)}>Make default</Button>}
                 {/* // rule-policy: technical course-flyer-templates 2026-12-22 owner (COURSE-FLYER-TEMPLATES): display / design data; no configurable value. */}
                 <Button size="sm" variant="outline" disabled={!!busy} onClick={() => setRenaming({ id: t.id, name: t.name })}>Rename</Button>
+                <Button size="sm" variant="outline" onClick={() => history.openVersions(t.id)}>Versions</Button>
                 <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void act(`copy-${t.id}`, () => createFlyerTemplate({ ...draftOf(t), name: `${t.name} (copy)`.slice(0, 80) }), "A copy was made.")}>Duplicate</Button>
                 {/* // rule-policy: technical course-flyer-templates 2026-12-22 owner (COURSE-FLYER-TEMPLATES): display / design data; no configurable value. */}
                 {t.built_in || t.is_default ? null : <Button size="sm" variant="ghost" disabled={!!busy}
@@ -70,6 +74,7 @@ export default function FlyerTemplatesCard() {
           ))}
         </ul>
       )}
+      {history.drawer}
     </section></Card>
   );
 }

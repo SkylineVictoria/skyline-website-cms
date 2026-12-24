@@ -2180,6 +2180,8 @@ The desktop app is the separate repository Skyline-Desktop. Its content security
 
 ## Office QR (OFFICE-QR, owner 2026-12-24)
 Migration 20261225100000_office_qr. No new env names, no Edge Function change.
+
+Migration 20261225120000_board_staff_posts (BOARD-STAFF-POSTS). No new env names, no Edge Function change.
 - `hr.att_office_codes`: one code in use per division, no direct access. `hr_att_office_code(division, new)` (Admin) returns the link of the poster; a new code stops the old one and is logged.
 - `hr_att_scan(code, lat, lng, accuracy, client, again)` punches in through `hr.att_punch_do` with source `qr`, so `att_to_pay` and the location rules apply. No usable location: punched in with a pending request to the manager. It never punches out.
 

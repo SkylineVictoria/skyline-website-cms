@@ -129,17 +129,18 @@ export function AskDrawer({ id, onClose, onDone, staff }: { id: string | null; o
     } catch (e) { setErr(messageOf(e)); } finally { setBusy(false); }
   };
   const field = "mt-1 w-full rounded-xl border border-background-300 bg-white px-3 text-[16px]";
-  return <Drawer title={id ? "Fix your question" : "Ask something"} width="narrow" testId="board-ask-drawer" onClose={onClose}>
+  return <Drawer title={id ? "Fix your question" : staff ? "Start a discussion" : "Ask something"} width="narrow" testId="board-ask-drawer" onClose={onClose}>
     <div className="py-3">{done ? <div className="space-y-4 py-4 text-center" data-testid="board-ask-done">
       {done.unsafe ? <SafetyBox /> : null}
       <p className="font-heading text-xl font-bold">Sent</p>
       <p className="text-[16px]">{done.status === "live" ? "Your discussion is on the board." : "A SLIT Admin must approve it first."}</p>
-      <Big onClick={onDone}>Back to Talk</Big></div>
+      <Big onClick={onDone}>{staff ? "Done" : "Back to Talk"}</Big></div>
       : <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); void send(); }}>
         <fieldset><legend className="text-sm font-semibold">Topic</legend>
           <div className="mt-1 grid grid-cols-2 gap-2">{TOPICS.map((t) => <button key={t.id} type="button" onClick={() => setF((p) => ({ ...p, topic: t.id }))} aria-pressed={f.topic === t.id} data-testid={`board-ask-topic-${t.id}`}
             className={`flex min-h-[48px] items-center gap-2 rounded-xl border-2 px-3 text-left text-[15px] ${f.topic === t.id ? "border-[#F58220] bg-[#FDECDC] font-semibold" : "border-background-200 bg-white"}`}><i className={t.icon} aria-hidden />{t.label}</button>)}</div></fieldset>
-        <label className="block text-sm font-semibold">Your question<input value={f.question} maxLength={150} onChange={(e) => setF((p) => ({ ...p, question: e.target.value }))} className={`${field} h-12`} data-testid="board-ask-question" /></label>
+        {/* // rule-policy: technical board-staff-posts 2026-12-24 owner (BOARD-STAFF-POSTS): words and layout of the staff screens; the database decides; no configurable value. */}
+        <label className="block text-sm font-semibold">{staff ? "Question or topic" : "Your question"}<input value={f.question} maxLength={150} onChange={(e) => setF((p) => ({ ...p, question: e.target.value }))} className={`${field} h-12`} data-testid="board-ask-question" /></label>
         <label className="block text-sm font-semibold">Details (optional)<textarea value={f.details} maxLength={2000} rows={5} onChange={(e) => setF((p) => ({ ...p, details: e.target.value }))} className={`${field} py-3`} /></label>
         {mentionsVisa(`${f.question} ${f.details}`) ? <p className="rounded-2xl bg-sky-50 p-3 text-sm text-sky-900">{VISA_NOTICE}</p> : null}
         {!staff ? <label className="flex min-h-[48px] items-start gap-3 rounded-xl border border-background-200 p-3 text-[15px]">

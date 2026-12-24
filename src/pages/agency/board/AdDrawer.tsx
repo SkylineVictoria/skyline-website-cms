@@ -1,9 +1,9 @@
 // STUDENT-BOARD (owner 2026-12-23): one ad, in a drawer over the board. First name only, "Current SLIT student", the category's safety tip;
-// Save, Report and Message (a SLIT job: "I am interested" instead).
+// Save, Report and Message (something SLIT posted: "I am interested" instead).
 // rule-policy: technical student-board 2026-12-23 owner (STUDENT-BOARD): words, limits and display of the Student board; no configurable value.
 import { useState } from "react";
 import Drawer from "@/components/ui/Drawer";
-import { board, categoryOf, day, JOB_NOTICE, messageOf, priceWords, SAFETY_TIPS, useBoardData, type Ad } from "@/lib/board";
+import { board, categoryOf, day, interestWords, JOB_NOTICE, messageOf, priceWords, SAFETY_TIPS, useBoardData, type Ad } from "@/lib/board";
 import { Big, CategoryIcon, Photo, ReportDrawer, States } from "./parts";
 
 export default function AdDrawer({ id, onClose, onChat }: { id: string; onClose: () => void; onChat: (chatId: string) => void }) {
@@ -35,7 +35,8 @@ export default function AdDrawer({ id, onClose, onChat }: { id: string; onClose:
           {ad.details ? <p className="whitespace-pre-wrap break-words text-[15px] text-[#23282D]">{ad.details}</p> : null}
           <div className="flex items-center gap-3 rounded-2xl border border-background-200 p-3">
             <span className="flex h-10 w-10 items-center justify-center rounded-full bg-[#23282D] font-semibold text-white">{ad.who.slice(0, 1)}</span>
-            <span><span className="block font-semibold">{ad.mine ? "You" : ad.who}</span><span className="block text-xs text-foreground-600">{ad.kind === "job" ? "Skyline (SLIT)" : ad.who === "Past student" ? "Past SLIT student" : "Current SLIT student"}</span></span>
+            {/* // rule-policy: technical board-staff-posts 2026-12-24 owner (BOARD-STAFF-POSTS): words and layout of the staff screens; the database decides; no configurable value. */}
+            <span><span className="block font-semibold">{ad.mine ? "You" : ad.who}</span><span className="block text-xs text-foreground-600">{ad.slit ? "Skyline (SLIT)" : ad.who === "Past student" ? "Past SLIT student" : "Current SLIT student"}</span></span>
           </div>
           <p className="rounded-2xl bg-[#FFF4EA] p-3 text-sm text-[#7A3D05]" data-testid="board-ad-tip"><i className="ri-shield-check-line" aria-hidden /> {ad.kind === "job" ? JOB_NOTICE : SAFETY_TIPS[ad.category]}</p>
           {ad.category === "jobs" && ad.kind !== "job" ? <p className="rounded-2xl bg-[#FFF5D6] p-3 text-sm text-[#7A5A00]">{JOB_NOTICE}</p> : null}
@@ -45,10 +46,10 @@ export default function AdDrawer({ id, onClose, onChat }: { id: string; onClose:
               <i className={ad.saved ? "ri-bookmark-fill" : "ri-bookmark-line"} aria-hidden />{ad.saved ? "Saved" : "Save"}</Big>
             {ad.reported ? <Big kind="line" disabled title="You reported this ad. A SLIT Admin will check it.">Reported</Big>
               : <Big kind="line" onClick={() => setReporting(true)} testId="board-ad-report"><i className="ri-flag-line" aria-hidden />Report</Big>}
-            {ad.kind === "job"
+            {ad.slit
               ? <div className="col-span-2 [&>button]:w-full"><Big disabled={!!busy} onClick={() => void act("interest", async () => { await board("board_interest_toggle", { p_id: ad.id }, true); again(); })} testId="board-ad-interested">
-                {ad.interested ? <><i className="ri-check-line" aria-hidden />You are interested (tap to undo)</> : "I am interested"}</Big>
-                {ad.interested ? <p className="mt-2 text-sm text-foreground-600">SLIT will invite you to talk if you are a good fit.</p> : null}</div>
+                {ad.interested ? <><i className="ri-check-line" aria-hidden />Sent to SLIT (tap to undo)</> : interestWords(ad)}</Big>
+                {ad.interested ? <p className="mt-2 text-sm text-foreground-600">{ad.kind === "job" ? "SLIT will invite you to talk if you are a good fit." : "SLIT will message you here."}</p> : null}</div>
               : <div className="col-span-2 [&>button]:w-full"><Big disabled={!!busy} onClick={() => void act("chat", async () => { const r = await board<{ id: string }>("board_chat_start", { p_ad: ad.id }, true); onChat(r.id); })} testId="board-ad-message">
                 <i className="ri-chat-3-line" aria-hidden />{ad.chatId ? "Open chat" : "Message"}</Big></div>}
           </div>}

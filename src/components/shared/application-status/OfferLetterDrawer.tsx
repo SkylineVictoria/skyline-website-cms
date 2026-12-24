@@ -449,19 +449,20 @@ export default function OfferLetterDrawer({ application, onClose, onSent, review
                       const row = courseRowFor(course, n);
                       const title = String(meta._title ?? course["course.name"]?.value ?? `Course ${n + 1}`);
                       const percent = course["fees.discount_percent"]?.value;
-                      // STUDENT-COURSE-END (owner 2026-12-15): CRICOS weeks are a check, never a source: the student's calendar span (first class,
-                      // PreReq included, to the last class) against the course's CRICOS duration.
+                      // COURSE-END-DATE (owner 2026-12-24): each course's start and end; the end is the start plus the course's weeks (next Monday).
                       // rule-policy: technical student-course-end 2026-12-15 owner (STUDENT-COURSE-END): display only; no configurable value.
-                      const calWeeks = typeof meta._calendarWeeks === "number" ? meta._calendarWeeks : null;
+                      const weeks = typeof meta._weeks === "number" ? meta._weeks : null;
+                      const [startsOn, endsOn] = [meta._startDate, meta._endDate].map((d) => (typeof d === "string" ? d.split("-").reverse().join("/") : ""));
                       const cricosWeeks = typeof meta._cricosWeeks === "number" ? meta._cricosWeeks : null;
                       // rule-policy: technical student-course-end 2026-12-15 owner (STUDENT-COURSE-END): display only; no configurable value.
-                      const weeksWarning = calWeeks != null && calWeeks !== cricosWeeks ? `Calendar runs ${calWeeks} weeks, CRICOS says ${cricosWeeks ?? "not set"}` : "";
+                      const weeksWarning = weeks == null ? "Add the number of weeks for this course" : !cricosWeeks ? "Add the CRICOS weeks" : "";
                       return (
                         <li key={row?.id ?? n} className="flex flex-wrap items-center gap-2 rounded-md border border-background-200 bg-background-50 px-2.5 py-2" data-testid="offer-course" data-discount={row?.discountPercent ?? 0}>
                           <div className="min-w-0 flex-1">
                             <p className="truncate text-sm font-medium text-foreground-900">{title}</p>
                             {/* // rule-policy: technical student-course-end 2026-12-15 owner (STUDENT-COURSE-END): display only; no configurable value. */}
-                            {weeksWarning ? <p className="mt-0.5 flex items-start gap-1 text-xs text-amber-900" data-testid="offer-weeks-warning"><i className="ri-error-warning-line" aria-hidden="true" />{weeksWarning}. The dates follow the calendar; check the course's CRICOS duration.</p> : null}
+                            {weeksWarning ? <p className="mt-0.5 flex items-start gap-1 text-xs text-amber-900" data-testid="offer-weeks-warning"><i className="ri-error-warning-line" aria-hidden="true" />{weeksWarning}</p> : null}
+                            {startsOn && endsOn ? <p className="text-xs text-foreground-600" data-testid="offer-course-dates">{startsOn} to {endsOn} ({weeks} weeks)</p> : null}
                             <p className="text-xs text-foreground-600">Total {course["fees.total"]?.value || "not set"}{meta._discount === true ? <span className="ml-1 rounded-full bg-emerald-100 px-1.5 py-0.5 text-2xs font-semibold text-emerald-800" data-testid="offer-course-discount">{/* OFFER-TUITION-BACK: a scholarship / promo / manual tuition shows its name and amount; the retired percentage as before. */}{course["fees.scholarship_label"]?.raw && course["fees.scholarship_label"]?.value !== "No scholarship" && Number(String(course["fees.scholarship_amount"]?.raw ?? "0")) > 0 ? `${course["fees.scholarship_label"]?.value} − ${course["fees.scholarship_amount"]?.value}` : `${percent || `${row?.discountPercent ?? 0}%`} discount`}</span> : null}</p>
                           </div>
                           {(() => {

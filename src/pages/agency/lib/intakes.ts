@@ -14,6 +14,24 @@ export interface OpenIntake {
 export const intakeKey = (id: string | null | undefined, label: string | null | undefined, joinDate?: string | null) =>
   (id ? (joinDate ? `${id}@${joinDate}` : id) : label ? `month:${label}` : "");
 
+export const dayText = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+
+/** COURSE-END-DATE: the real starts of a later course after the course before it ends (public.course_next_starts). */
+export interface NextStart { intakeId: string | null; joinDate: string; startsOn: string; endsOn: string | null; gapDays: number; studyLoad: "coe" | "voe"; unit: string | null; suggested: boolean }
+export interface NextStarts { code: string; after: string; suggestedDays: number; minDays: number; weeks: number | null; starts: NextStart[]; suggested: string | null; message: string | null; staff?: boolean; previous?: string | null; previousEnd?: string | null }
+export async function nextStarts(courseId: string, side: "coe" | "voe", after: string): Promise<NextStarts> {
+  const { data, error } = await supabase.rpc("course_next_starts", { p_course: courseId, p_side: side, p_after: after });
+  if (error) throw new Error("The starts could not be loaded. Check your connection and try again.");
+  return data as NextStarts;
+}
+export interface EndPreview { start: string | null; end: string | null; weeks: number | null; block: string | null; note: string | null }
+/** The course end date of a start: the start plus the course's weeks, then the next Monday (public.course_end_preview). */
+export async function courseEndPreview(courseId: string, start: string, kind: "coe" | "voe"): Promise<EndPreview | null> {
+  const { data, error } = await supabase.rpc("course_end_preview", { p_course: courseId, p_start: start, p_kind: kind });
+  if (error) throw new Error("The course end date could not be worked out. Check your connection and try again.");
+  return data as EndPreview | null;
+}
+
 const cache = new Map<string, Promise<OpenIntake[]>>();
 /** Drops a course's cached list (an intake was just added), so the next load asks the database again. */
 export const forgetIntakes = (courseId: string) => { cache.delete(courseId.trim()); };

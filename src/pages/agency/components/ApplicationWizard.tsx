@@ -485,7 +485,7 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
           });
           // MC-7: the later courses of a package, in study order (their intakes from the wizard, else from the saved course rows).
           setPackageExtras(Array.isArray(saved.packageCourses) ? saved.packageCourses
-            : courses.slice(1).map((label, index) => ({ course: label, intakeId: application.courses?.[index + 1]?.intakeId ?? "", intakeLabel: "" })));
+            : courses.slice(1).map((label, index) => ({ course: label, intakeId: application.courses?.[index + 1]?.intakeId ?? "", intakeLabel: "", joinDate: application.courses?.[index + 1]?.joinDate ?? "" })));
         }
         // A CMS user (staff) gets the Learning Management course list and, as an RTO Manager, may add an intake; anyone else is refused by rto_admin.
         const me = await rto<{ rtoManager: boolean; admin: boolean }>("me").catch(() => null);
@@ -1148,6 +1148,7 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
   };
   // MC-7: a new package list (index 0 is the first course: moving a course up to first makes it the course chosen above, with its intake).
   const packageItems: PackageItem[] = [{ course: answers.course ?? "", intakeId: answers.intake_id ?? "", intakeLabel: answers.preferred_intake ?? "", joinDate: answers.intake_join_date ?? "" }, ...packageExtras];
+  const packageSide = studyLoad || (kind === "international" ? "coe" as const : null);
   const setPackageItems = (next: PackageItem[]) => {
     const [first, ...rest] = next;
     if (first && first.course !== (answers.course ?? "")) {
@@ -1522,17 +1523,17 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
       }
       // MC-7: the later courses of a package (each needs its course and intake; the package check must pass before saving).
       // rule-policy: technical multi-course 2026-12-23 owner (MC-7): package applications and offer letter (study order, blocks, first-course fees, scheduled later fees, leaving the package); no configurable value.
-      const extras = packageExtras.filter((item) => item.course || item.intakeId);
+      const extras = packageExtras.filter((item) => item.course || item.intakeId || item.joinDate);
       if (extras.length && patch.courses && !errors.course && !errors.preferred_intake) {
         const rows = extras.map((item) => {
           const staff = staffCourses ? staffCourseOf(item.course) : null;
           const row: ApplicationCourseRow | null = staffCourses ? (staff ? { courseId: staff.id, code: staff.code, title: staff.name, variant: staff.variantLabel ?? staff.duration ?? "" } : null) : institutionCourseOf(item.course);
-          return row && item.intakeId ? { ...row, intakeId: item.intakeId } : null;
+          return row && (item.intakeId || item.joinDate) ? { ...row, intakeId: item.intakeId || undefined, joinDate: item.joinDate || undefined } : null;
         });
-        if (rows.some((row) => !row)) errors.course_package = "Choose the course and intake of every course, or remove it.";
+        if (rows.some((row) => !row)) errors.course_package = "Choose the course and start of every course, or remove it.";
         else {
           const all = [...(patch.courses as ApplicationCourseRow[]), ...(rows as ApplicationCourseRow[])];
-          const result = await checkApplicationPackage(all.map((row) => ({ courseId: row.courseId, intakeId: row.intakeId ?? null }))).catch((e: unknown) => e instanceof Error ? e : new Error("The courses could not be checked."));
+          const result = await checkApplicationPackage(all.map((row, index) => ({ courseId: row.courseId, intakeId: row.intakeId ?? null, joinDate: (index === 0 ? filled("intake_join_date") : row.joinDate) || null, firstDay: index === 0 ? filled("prereq_join_date") || null : null, side: packageSide, domestic: kind === "domestic", applicationId }))).catch((e: unknown) => e instanceof Error ? e : new Error("The courses could not be checked."));
           if (result instanceof Error) errors.course_package = result.message;
           else if (!result.canSave) errors.course_package = result.blocks[0] ?? "Check the courses.";
           else patch.courses = all;
@@ -1804,7 +1805,7 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
               <WizardQuestionStep packageSlot={question.id === "course" ? (
                 <WizardPackageCourses items={packageItems} courseOptions={courseLabels} courseIdOf={courseIdOf} onItems={setPackageItems} readOnly={studentLocked}
                   // rule-policy: technical multi-course 2026-12-23 owner (MC-7): package applications and offer letter (study order, blocks, first-course fees, scheduled later fees, leaving the package); no configurable value.
-                  error={answerErrors.course_package} className={WIZARD_INPUT} defaultLoad={studyLoad || (kind === "international" ? "coe" : undefined)} onlyLoad={studyLoad === "coe" ? "coe" : undefined} />
+                  error={answerErrors.course_package} className={WIZARD_INPUT} firstDay={answers.prereq_join_date ?? ""} applicationId={applicationId} domestic={kind === "domestic"} defaultLoad={studyLoad || (kind === "international" ? "coe" : undefined)} onlyLoad={studyLoad === "coe" ? "coe" : undefined} />
               ) : undefined} shownStart={shownStart} question={question} answers={answers} errors={answerErrors} courseOptions={courseLabels} courseIdOf={courseIdOf} onChange={setAnswer}
                 onIntake={setIntake} onIntakesLoaded={intakesLoaded} onIntakeBusy={setIntakeBusy} intakeReload={intakeReload} applicationId={applicationId} onSave={saveForUsi}
                 onGoTo={(id) => { const at = WIZARD_QUESTIONS.findIndex((item) => item.id === id); if (at >= 0) void goTo(DOC_STEPS + at); }}

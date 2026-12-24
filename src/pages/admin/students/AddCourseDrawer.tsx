@@ -5,7 +5,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { Button, Modal } from "@/pages/admin/components/ui";
 import SearchableSelect from "@/components/ui/SearchableSelect";
-import { addCourse, addCourseOptions, addCoursePreview, formatQualificationDate, type AddCourseInput, type AddCourseOptions, type AddCoursePreview } from "@/lib/qualification";
+import NextStartSelect from "@/pages/agency/components/NextStartSelect";
+import type { NextStart } from "@/pages/agency/lib/intakes";
+import { addCourse, addCourseOptions, addCoursePreview, addCourseStarts, formatQualificationDate, type AddCourseInput, type AddCourseOptions, type AddCoursePreview } from "@/lib/qualification";
 
 const INPUT = "w-full rounded-md border border-background-300 bg-background-50 px-3 py-2 text-sm";
 const LABEL = "mb-1 block text-xs font-medium text-foreground-600";
@@ -15,7 +17,7 @@ export default function AddCourseDrawer({ studentId, onClose, onDone }: { studen
   const [options, setOptions] = useState<AddCourseOptions | null>(null);
   const [courseId, setCourseId] = useState("");
   const [kind, setKind] = useState<AddCourseInput["kind"]>("coe");
-  const [intakeId, setIntakeId] = useState("");
+  const [start, setStart] = useState<NextStart | null>(null);
   const [agencyId, setAgencyId] = useState("");
   const [agentId, setAgentId] = useState("");
   const [note, setNote] = useState("");
@@ -26,11 +28,10 @@ export default function AddCourseDrawer({ studentId, onClose, onDone }: { studen
   useEffect(() => { void addCourseOptions(studentId).then(setOptions, (e) => setError(e instanceof Error ? e.message : String(e))); }, [studentId]);
 
   const course = options?.courses.find((c) => c.id === courseId) ?? null;
-  const intakes = useMemo(() => (course?.intakes ?? []).filter((i) => i.load === (kind === "coe" ? "coe" : "voe")), [course, kind]);
   const agency = options?.agencies.find((a) => a.id === agencyId) ?? null;
-  const input: AddCourseInput | null = courseId && intakeId && agencyId
-    ? { studentId, courseId, kind, intakeId, agencyId: agency?.direct ? null : agencyId, agentId: agency?.direct ? null : agentId || null, note } : null;
-  const key = input ? [input.courseId, input.kind, input.intakeId, input.agencyId, input.agentId].join("|") : "";
+  const input: AddCourseInput | null = courseId && start && agencyId
+    ? { studentId, courseId, kind, intakeId: start.intakeId, start: start.joinDate, agencyId: agency?.direct ? null : agencyId, agentId: agency?.direct ? null : agentId || null, note } : null;
+  const key = input ? [input.courseId, input.kind, input.intakeId, input.start, input.agencyId, input.agentId].join("|") : "";
 
   useEffect(() => {
     if (!input) { setPreview(null); return; }
@@ -57,7 +58,7 @@ export default function AddCourseDrawer({ studentId, onClose, onDone }: { studen
       <div className="space-y-3" data-testid="add-course-form">
         <div>
           <label className={LABEL} htmlFor="add-course-course">Course</label>
-          <SearchableSelect id="add-course-course" className={INPUT} value={courseId} onChange={(e) => { setCourseId(e.target.value); setIntakeId(""); }} data-testid="add-course-course">
+          <SearchableSelect id="add-course-course" className={INPUT} value={courseId} onChange={(e) => { setCourseId(e.target.value); setStart(null); }} data-testid="add-course-course">
             <option value="">Choose a course</option>
             {(options?.courses ?? []).map((c) => <option key={c.id} value={c.id}>{c.code} {c.name}{c.level ? ` (${c.level})` : ""}</option>)}
           </SearchableSelect>
@@ -66,15 +67,13 @@ export default function AddCourseDrawer({ studentId, onClose, onDone }: { studen
           <legend className={LABEL}>Enrolment</legend>
           <div className="flex flex-wrap gap-2" role="radiogroup">
             {KINDS.map((k) => <label key={k.id} className={`cursor-pointer rounded-full border px-3 py-1 text-sm ${kind === k.id ? "border-primary-500 bg-primary-50 text-primary-800" : "border-background-300 text-foreground-700"}`}>
-              <input type="radio" name="add-course-kind" className="sr-only" value={k.id} checked={kind === k.id} onChange={() => { setKind(k.id); setIntakeId(""); }} data-testid={`add-course-kind-${k.id}`} />{k.label}</label>)}
+              <input type="radio" name="add-course-kind" className="sr-only" value={k.id} checked={kind === k.id} onChange={() => { setKind(k.id); setStart(null); }} data-testid={`add-course-kind-${k.id}`} />{k.label}</label>)}
           </div>
         </fieldset>
         <div>
-          <label className={LABEL} htmlFor="add-course-intake">Intake</label>
-          <SearchableSelect id="add-course-intake" className={INPUT} value={intakeId} onChange={(e) => setIntakeId(e.target.value)} disabled={!course} data-testid="add-course-intake">
-            <option value="">{course ? (intakes.length ? "Choose an intake" : "No intake of this kind ahead") : "Choose the course first"}</option>
-            {intakes.map((i) => <option key={i.id} value={i.id}>{i.label} · {formatQualificationDate(i.start)}{i.end ? ` to ${formatQualificationDate(i.end)}` : ""}</option>)}
-          </SearchableSelect>
+          <label className={LABEL} htmlFor="add-course-intake">Start</label>
+          <NextStartSelect key={`${courseId}|${kind}`} id="add-course-intake" className={INPUT} courseId={course?.id ?? null} side={kind === "coe" ? "coe" : "voe"} after={null} previous="the course before"
+            value={start?.joinDate ?? ""} onChange={setStart} load={() => addCourseStarts(studentId, courseId, kind)} />
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
           <div>
@@ -105,11 +104,11 @@ export default function AddCourseDrawer({ studentId, onClose, onDone }: { studen
           <dt className="text-foreground-600">Waits for</dt>
           {/* // rule-policy: technical multi-course 2026-12-23 owner (MC-6): Add another course (blocks, warnings, cancel, agency files); no configurable value. */}
           <dd data-testid="add-course-waits">{preview.waitsFor ? <>{preview.waitsFor.code}{preview.waitsFor.name ? ` ${preview.waitsFor.name}` : ""} ({preview.waitsFor.statusLabel}{preview.waitsFor.end ? `, ends ${formatQualificationDate(preview.waitsFor.end)}` : ""}): starts once it is completed and paid, by an Admin</> : "—"}</dd>
-          <dt className="text-foreground-600">Intake</dt>
-          <dd>{preview.intake.label}: {formatQualificationDate(preview.intake.start)}{preview.intake.end ? ` to ${formatQualificationDate(preview.intake.end)}` : ""}</dd>
+          <dt className="text-foreground-600">Dates</dt>
+          <dd data-testid="add-course-dates">{formatQualificationDate(preview.intake.start)}{preview.intake.end ? ` to ${formatQualificationDate(preview.intake.end)} (${preview.intake.weeks} weeks)` : ""}</dd>
           <dt className="text-foreground-600">Gap</dt>
           {/* // rule-policy: technical multi-course 2026-12-23 owner (MC-6): Add another course (blocks, warnings, cancel, agency files); no configurable value. */}
-          <dd data-testid="add-course-gap">{preview.gapDays == null ? "—" : preview.gapDays === 0 ? "None: it starts the day after" : `${preview.gapDays} day${preview.gapDays === 1 ? "" : "s"} between the courses`}</dd>
+          <dd data-testid="add-course-gap">{preview.gapDays == null ? "—" : preview.gapDays <= 0 ? "None: it starts before the course before it ends" : `${preview.gapDays} day${preview.gapDays === 1 ? "" : "s"} between the courses`}</dd>
           <dt className="text-foreground-600">Material fee</dt>
           <dd data-testid="add-course-fee">{preview.materialFee.due}</dd>
           {/* // rule-policy: technical multi-course 2026-12-23 owner (MC-6): Add another course (blocks, warnings, cancel, agency files); no configurable value. */}

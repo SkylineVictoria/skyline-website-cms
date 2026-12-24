@@ -13,6 +13,9 @@ repeats of the same entry were kept once. New entries go at the top, under today
 - AVETMISS: NAT files do not read course_end_date; avetmiss_nat 59/59.
 - Rules (fixedRules.ts): added 5, changed the payments, package and Add another course ones.
 - rules-register: COURSE-END-DATE
+- Existing records whose end differs from the rule (nothing changed; reference, old -> rule): Qualifications 617a448d, f669e7a6, b4573867 (withdrawn) 13/08/2028 -> 01/05/2028; e6d2363e 06/08/2028 -> 27/03/2028; eb4e7f23 27/02/2028 -> 27/12/2027; f25250eb 27/02/2028 -> 21/02/2028. Offer letters SLIT-2026-0362, 0308 13/08/2028 -> 01/05/2028; 0374 27/02/2028 -> 21/02/2028; 0286 19/09/2027 (no course on the application now). Payment plans 7467000f, d4dc2f25, 787446a8 (cancelled) 13/08/2028 -> 01/05/2028; 8d2e3b1d, 89606297 (cancelled) 06/08/2028 -> 27/03/2028; 46646c08 27/02/2028 -> 27/12/2027; cfa2fd3c (draft) 27/02/2028 -> 21/02/2028. CoE versions with dates: none.
+- Checks: all 30 suites in the lab (only failures on the known list or failing the same before; avetmiss_nat 60/60 with a new case proving the files do not change); browser: package form with 1, 2 and 3 courses (also 390 px), Add another course, Qualification dates, 1-, 2- and 3-course letters, signing and Issue CoE; rolled-back hosted probe; every record hash and the 2026 and 2027 NAT files identical before and after.
+- Part B (screens): form, letter drawer, Issue CoE, Qualification, Add another course, Courses › CRICOS, portals. rules-register: COURSE-END-DATE
 
 ## 2026-12-24 DOC-VERSION-MINOR-MAJOR + DOC-FLOWS-COLUMN: documents read v1.1 / v2.0, and show the flows that use them
 - Owner: "If variables r not changing we create minor version and with variable change major version change"; "Show column also with link which flow is dependent on this doc so show how many flow count and it must take u to that flow so user knows where is that flow before change". Release approved ("Release now").

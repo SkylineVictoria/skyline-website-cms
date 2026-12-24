@@ -17,7 +17,7 @@ const side = (load: string | null | undefined) => (load ? SIDE[load] ?? load : "
 /** PLAN-INTAKE-END (owner 2026-12-10): the course end the preview checks against: each dated intake starting on the sample start, else the course length. */
 function courseEndText(p: Preview): string {
   if (p.courseEndSource === "intake" && p.intakeEnds?.length) return ` · ${p.intakeEnds.map((e) => `${side(e.studyLoad)} intake ends ${day(e.endDate)}`).join(" · ")}`;
-  return p.courseEndDate ? ` · course ends ${day(p.courseEndDate)}${p.courseEndSource === "course" ? " (course length: no dated intake starts that day)" : ""}` : "";
+  return p.courseEndDate ? ` · course ends ${day(p.courseEndDate)}${p.courseEndSource === "course" ? " (start plus the course's weeks)" : ""}` : "";
 }
 
 export function LibraryRowsSection({ preview, error, start, onStart, rows, onRows, readOnly, custom, basis, amount, onAmount, count, onCount, onCalculate,

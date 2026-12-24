@@ -64,6 +64,8 @@ export interface ApplicationCourseRow {
   variant: string;
   /** The chosen intake of this course (INT-01, course_intakes.id). */
   intakeId?: string;
+  /** COURSE-END-DATE: the start chosen for a later course of a package (the first course keeps values.intake_join_date). */
+  joinDate?: string;
   /** Discount on this course's fees in the offer letter, 0 to 100 (enrollment_application_courses.discount_percent). */
   discountPercent?: number;
   /** COURSE-ENROLMENT-PAUSE (portal_course_options): false when both sides are paused; the course is shown but cannot be picked. */
@@ -176,7 +178,7 @@ async function fetchCoursesByApplication(appIds: string[]): Promise<Map<string, 
   if (appIds.length === 0) return map;
   const { data, error } = await supabase
     .from("enrollment_application_courses")
-    .select("application_id, course_id, course_code, course_title, variant, intake_id, discount_percent")
+    .select("application_id, course_id, course_code, course_title, variant, intake_id, join_date, discount_percent")
     .in("application_id", appIds)
     // MC-7: a package application's courses in study order (one course: as before)
     .order("sort_order", { ascending: true, nullsFirst: false })
@@ -193,6 +195,7 @@ async function fetchCoursesByApplication(appIds: string[]): Promise<Map<string, 
       title: str(r.course_title),
       variant: str(r.variant),
       ...(r.intake_id ? { intakeId: str(r.intake_id) } : {}),
+      ...(r.join_date ? { joinDate: str(r.join_date) } : {}),
       ...(discount > 0 ? { discountPercent: discount } : {}),
     });
     map.set(key, list);
@@ -1013,6 +1016,8 @@ export interface CoeIssueCheck {
   /** Set while no registration is verified: the number becomes the registration's CoE number and must match it. */
   numberPattern: string | null;
   registrationNote: string;
+  /** COURSE-END-DATE: each course's dates, as PRISMS needs them. */
+  courses?: { code: string; name: string | null; start: string | null; end: string | null; weeks: number | null; block: string | null }[];
   /** COE-DOMESTIC-GUARD: an Australian / NZ citizen or permanent resident gets a VoE only (residencyNote says which). */
   domestic?: boolean;
   residencyNote?: string | null;
@@ -1276,14 +1281,17 @@ export async function listMyStudents(query = "", limit = 25, offset = 0): Promis
 export interface PackageCourse {
   order: number; courseId: string; code: string | null; name: string; level: string | null; aqf: number | null;
   intake: { id: string; label: string; start: string; end: string | null } | null;
+  /** COURSE-END-DATE: the first day (PreReq days included), the end (start + weeks, next Monday) and the weeks. */
+  joinDate: string | null; start: string | null; end: string | null; weeks: number | null; side: "coe" | "voe";
   gapDays: number | null; enrolCents: number | null; materialCents: number | null; tuitionCents: number | null; payNow: boolean; firstOnly: string | null;
 }
 export interface PackageCheck {
   courses: PackageCourse[]; blocks: string[]; warnings: string[]; canSave: boolean; payNowCents: number; payNow: string;
   later: { code: string; name: string; materialCents: number | null; due: string }[]; totalCents: number | null;
 }
+export interface PackageCheckItem { courseId: string; intakeId?: string | null; joinDate?: string | null; firstDay?: string | null; side?: "coe" | "voe" | null; domestic?: boolean; applicationId?: string | null }
 /** MC-7: the package check (study order, intakes, gaps, what is paid now and later, blocks, warnings). */
-export async function checkApplicationPackage(items: { courseId: string; intakeId?: string | null }[]): Promise<PackageCheck> {
+export async function checkApplicationPackage(items: PackageCheckItem[]): Promise<PackageCheck> {
   const { data, error } = await supabase.rpc("application_package_check", { p_items: items });
   if (error) throw new Error(error.message);
   return data as PackageCheck;

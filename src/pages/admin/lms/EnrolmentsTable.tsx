@@ -47,7 +47,7 @@ export default function EnrolmentsTable({ rows, onOpen }: { rows: TableRow[]; on
     </div>
     <div className="overflow-x-auto"><table className="w-full min-w-[900px] text-left text-sm">
       <thead className="bg-background-100 text-[11px] text-foreground-500"><tr>
-        {head("student", "Student")}{head("course", "Course")}{head("intake", "Cohort / intake")}{head("status", "Status")}{head("progress", "Units", true)}{head("todo", "To do", true)}{head("start", "Start")}{head("end", "Expected end")}
+        {head("student", "Student")}{head("course", "Course")}{head("intake", "Cohort / intake")}{head("status", "Status")}{head("progress", "Units", true)}{head("todo", "To do", true)}{head("start", "Start")}{head("end", "Course end date")}
       </tr></thead>
       <tbody>{slice.map((r, i) => {
         const g = groupOf(r);

@@ -42,7 +42,7 @@ export default function CourseEndPanel({ enrolmentId, lastDue, canExtend, onFit,
   const doc = info.currentDocument;
   return <div className={`space-y-2 rounded-md border p-3 text-sm ${past ? "border-red-300 bg-red-50" : "border-background-200 bg-background-50"}`} data-testid={testId}>
     <div className="grid gap-2 sm:grid-cols-3">
-      <div><p className="text-xs uppercase tracking-wide text-foreground-500">Course end</p>
+      <div><p className="text-xs uppercase tracking-wide text-foreground-500">Course end date</p>
         <p className="font-semibold text-foreground-900" data-testid="course-end-date">{longDay(info.courseEnd)}</p>
         <p className="text-xs text-foreground-600" data-testid="course-end-source">{info.sourceLabel ?? "No course end yet"}</p></div>
       <div><p className="text-xs uppercase tracking-wide text-foreground-500">Latest allowed last instalment</p>
@@ -54,7 +54,8 @@ export default function CourseEndPanel({ enrolmentId, lastDue, canExtend, onFit,
     </div>
     {past && last ? <p role="alert" className="font-semibold text-red-800" data-testid="course-end-message">{lastDueMessage(last, info)}</p> : null}
     {info.fittedAtInduction?.note ? <p className="text-xs text-amber-900" data-testid="course-end-induction-fit">Made at induction: {info.fittedAtInduction.note} Check it before you confirm the plan.</p> : null}
-    {info.timetableDiffers ? <p className="text-xs text-amber-900" data-testid="course-end-timetable">The timetable now ends {longDay(info.timetableEnd)}; payments use {longDay(info.courseEnd)}. Nothing was changed: if the course end really moved, change the payment dates or add an extended CoE / VoE.</p> : null}
+    {info.timetableEnd ? <p className="text-xs text-foreground-600" data-testid="course-end-last-class">Last class: {longDay(info.timetableEnd)}</p> : null}
+    {info.lastClassNote ? <p className="text-xs font-medium text-amber-900" data-testid="course-end-timetable">{info.lastClassNote}. Nothing was changed: add an extended CoE / VoE or shorten the timetable.</p> : null}
     {past && onFit ? <div className="flex flex-wrap items-center gap-2" data-testid="course-end-options">
       <span className="text-xs text-foreground-700">Fit the dates (the total stays the same, to the cent):</span>
       <Button size="sm" variant="outline" disabled={Boolean(busy)} onClick={() => void fit("spread")} data-testid="course-end-fit-spread">

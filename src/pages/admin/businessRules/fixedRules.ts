@@ -438,6 +438,11 @@ export const FIXED_RULES: FixedRule[] = [
   { topic: "website", name: "Each person can ask AI 100 times a day", why: "AI costs money each time. Start again the next day, or write the words yourself.", source: "system", ref: "SOCIAL", since: "2026-12-24" },
   // rule-policy: technical social SOCIAL: fixed; no configurable value.
   { topic: "website", name: "A trainer can check one car tip from a link that works for 14 days", why: "The trainer needs no sign-in and sees only that tip. If the words change after the check, Skyline says so.", source: "system", ref: "SOCIAL", since: "2026-12-24" },
+  { topic: "website", name: "Every finishing student is asked for a Google review the same way, once", why: "It is off until an Admin turns it on. The email goes the day after the Certificate or Statement is issued, good result or bad, with no gift. A person who said stop is not asked.", source: "system", ref: "SOCIAL", since: "2026-12-24" },
+  { topic: "website", name: "A Google review has one reply from us", why: "Google keeps one reply for each review, so writing again replaces the first one. Our reply can also be deleted.", source: "system", ref: "SOCIAL", since: "2026-12-24" },
+  // rule-policy: technical social SOCIAL: fixed; no configurable value.
+  { topic: "website", name: "TikTok gets a draft; a person posts it in the TikTok app", why: "TikTok allows direct posts only after its own check of the app.", source: "system", ref: "SOCIAL", since: "2026-12-24" },
+  { topic: "website", name: "X stays off until SLIT says yes to its cost", why: "X charges for every post, and more for a post with a link.", source: "system", ref: "SOCIAL", since: "2026-12-24" },
   // rule-policy: technical share-cards 2026-12-23 owner (SHARE-CARDS): display
   { topic: "system", name: "What people share is a picture card with a code to scan, not a link", why: "This covers certificates, business cards, booking pages, the pay page and the WhatsApp group of an intake. Emails show a button. Only links made for one person to sign in, set a password, sign, upload or answer a survey stay links, because that person must tap them.", source: "system", ref: "SHARE-CARDS", since: "2026-12-23" },
   // rule-policy: technical cert-card 2026-12-23 owner (CERT-CARD): display

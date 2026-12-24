@@ -528,6 +528,57 @@ reset role; update public.social_posts set body = 'y' where id = '5c000000-0000-
 select set_config('zz.tip2', public.social_tip_ask('5c000000-0000-0000-0000-000000000902', 'Sam Trainer'), true); reset role; set local role anon; select is(public.social_tip_open(current_setting('zz.tip')), null, 'TIP: a new link closes the old one');
 reset role; update public.social_settings set enabled = false; set local role anon; select is(public.social_tip_open(current_setting('zz.tip2')), null, 'TIP: nothing opens while Social is off'); reset role; update public.social_settings set enabled = true;
 
+-- PART 11. Google reviews and Ask for a review
+reset role; update public.comms_testing_mode set enabled = false; update public.social_settings set enabled = true;
+insert into public.integration_definitions(id, name, auth_type, availability, description) values ('social_google', 'Google (Social)', 'oauth2', 'available', 'x') on conflict (id) do nothing;
+insert into public.integration_connections(id, connector_id) select '5c000000-0000-0000-0000-0000000000cb', 'social_google' where not exists (select 1 from public.integration_connections where connector_id = 'social_google' and tenant_id is null);
+update public.social_accounts set in_use = false where platform = 'google';
+select public.social_accounts_found((select id from public.integration_connections where connector_id = 'social_google' and tenant_id is null limit 1), '[{"platform":"google","id":"accounts/1/locations/2","name":"Zz SLIT","link":"https://g.example.invalid/review"}]');
+select is((select link from public.social_accounts where external_id = 'accounts/1/locations/2'), 'https://g.example.invalid/review', 'REVIEWS: the place where people write a review is saved');
+create or replace function pg_temp.ga() returns uuid language sql as $$ select id from public.social_accounts where external_id = 'accounts/1/locations/2' $$;
+create or replace function pg_temp.gr(p jsonb, p_complete boolean default true) returns integer language sql as $$ select public.social_reviews_save(pg_temp.ga(), jsonb_build_object('average', 4.5, 'total', 2, 'complete', p_complete, 'rows', p)) $$;
+create or replace function pg_temp.gt(p text) returns public.social_inbox_threads language sql as $$ select * from public.social_inbox_threads where account_id = pg_temp.ga() and external_id = p $$;
+select set_config('zz.r1', jsonb_build_object('id', 'R1', 'name', 'Zz Mia', 'stars', 2, 'words', 'Too slow', 'at', now() - interval '2 hours')::text, true), set_config('zz.r2', jsonb_build_object('id', 'R2', 'name', '', 'stars', 5, 'words', '', 'at', now() - interval '1 hour')::text, true);
+select is(jsonb_array_length(public.social_reviews_claim()), 1, 'REVIEWS: a connected Google account is read'); select is(public.social_reviews_claim(), '[]'::jsonb, 'REVIEWS: not again for half an hour');
+select is(pg_temp.gr(jsonb_build_array(current_setting('zz.r1')::jsonb, current_setting('zz.r2')::jsonb)), 2, 'REVIEWS: they come in'); select is(pg_temp.gr(jsonb_build_array(current_setting('zz.r1')::jsonb, current_setting('zz.r2')::jsonb)), 0, 'REVIEWS: reading again adds nothing');
+select is((pg_temp.gt('R2')).last_words, '(No words, only stars)', 'REVIEWS: only stars is also a review'); select is((select stars from public.social_accounts where id = pg_temp.ga()), 4.5, 'REVIEWS: the average is Google''s own');
+select is(pg_temp.gr(jsonb_build_array(jsonb_build_object('id', 'R0', 'name', 'Zz Old', 'stars', 5, 'words', 'x', 'at', now() - interval '13 months')), false), 0, 'REVIEWS: one older than 12 months is not taken in');
+select pg_temp.be(3); select throws_ok($$select public.social_review_asking()$$, '42501', null, 'REVIEWS: a Writer has no access'); select throws_ok($$select public.social_reviews_save(gen_random_uuid(), '{}')$$, '42501', null, 'REVIEWS: nobody signed in writes reviews');
+reset role; select set_config('zz.r1id', (pg_temp.gt('R1')).id::text, true);
+select pg_temp.be(2); select is(jsonb_array_length(public.social_inbox_list('review', 'waiting')->'rows'), 2, 'REVIEWS: an Approver sees who waits');
+select throws_ok(format('select public.social_inbox_reply(%L, gen_random_uuid(), %L)', current_setting('zz.r1id'), 'Thank you for being our student.'), '22023', 'Everyone can read this reply. Do not say or hint that this person is a student.', 'REVIEWS: a public answer never says who is a student');
+select throws_ok(format('select public.social_review_unreply(%L)', current_setting('zz.r1id')), '22023', null, 'REVIEWS: no reply, nothing to delete');
+select lives_ok(format('select public.social_inbox_reply(%L, %L, %L)', current_setting('zz.r1id'), '5c000000-0000-0000-0000-000000000b01', 'We are sorry to hear this. Please call us.'), 'REVIEWS: a person answers');
+reset role; select is(public.social_inbox_claim('5c000000-0000-0000-0000-000000000b01')->>'to', 'R1', 'REVIEWS: it goes to that review'); select is(public.social_inbox_claim('5c000000-0000-0000-0000-000000000b01'), null, 'REVIEWS: and once');
+select public.social_inbox_sent('5c000000-0000-0000-0000-000000000b01', 'sent', 'R1/reply');
+select pg_temp.be(2); select lives_ok(format('select public.social_inbox_reply(%L, %L, %L)', current_setting('zz.r1id'), '5c000000-0000-0000-0000-000000000b02', 'Sorry. Please call us today.'), 'REVIEWS: the answer can be changed');
+reset role; select public.social_inbox_claim('5c000000-0000-0000-0000-000000000b02'); select public.social_inbox_sent('5c000000-0000-0000-0000-000000000b02', 'sent', 'R1/reply');
+select is((select string_agg(words, '|') from public.social_inbox_messages where thread_id = current_setting('zz.r1id')::uuid and way = 'out'), 'Sorry. Please call us today.', 'REVIEWS: Google keeps one answer, so we show one');
+select pg_temp.gr(jsonb_build_array(current_setting('zz.r1')::jsonb || jsonb_build_object('reply', jsonb_build_object('words', 'Sorry. Please call us today.', 'at', now(), 'state', 'REJECTED'))), false);
+select ok((pg_temp.gt('R1')).waiting_since is not null, 'REVIEWS: an answer Google refused waits again'); select ok((select state = 'failed' and error like 'Google did not accept%' from public.social_inbox_messages where external_id = 'R1/reply'), 'REVIEWS: and says why');
+update public.comms_testing_mode set enabled = true; select pg_temp.be(2); select throws_ok(format('select public.social_review_unreply(%L)', current_setting('zz.r1id')), '22023', 'Testing mode is on. Nothing was sent.', 'REVIEWS: testing mode deletes nothing on Google');
+reset role; update public.comms_testing_mode set enabled = false; select pg_temp.be(2); select ok(public.social_review_unreply(current_setting('zz.r1id')::uuid), 'REVIEWS: our answer can be taken away');
+reset role; select public.social_review_unreplied(current_setting('zz.r1id')::uuid); select ok((pg_temp.gt('R1')).waiting_since is not null, 'REVIEWS: then it waits for a new one');
+select pg_temp.gr(jsonb_build_array(current_setting('zz.r1')::jsonb || jsonb_build_object('stars', 4, 'words', 'Better now', 'at', now()))); select ok((select h.stars = 4 and h.last_words = 'Better now' from public.social_inbox_threads h where h.external_id = 'R1'), 'REVIEWS: a changed review is changed here');
+select is((pg_temp.gt('R2')).last_words, '(Deleted)', 'REVIEWS: one that is gone from Google is gone here');
+select skyline_private.social_thread_forget(current_setting('zz.r1id')::uuid); select is(pg_temp.gr(jsonb_build_array(current_setting('zz.r1')::jsonb)), 0, 'REVIEWS: one we deleted does not come back');
+select pg_temp.be(2); select throws_ok($$select public.social_review_asking_set(true)$$, '42501', null, 'ASK A REVIEW: only an Admin turns it on'); select is(public.social_review_asking()->>'on', 'false', 'ASK A REVIEW: it starts off');
+select ok(public.social_review_asking()->>'text' ~ 'good or bad' and public.social_review_asking()->>'text' !~* 'gift|discount|voucher|win', 'ASK A REVIEW: the same words for everyone, and nothing in return');
+select pg_temp.be(1); select is(public.social_review_asking_set(true)->>'on', 'true', 'ASK A REVIEW: an Admin turns it on');
+reset role; update public.social_settings set ask_reviews_since = now() - interval '5 days';
+alter table public.course_completions disable trigger user;
+insert into public.enrollment_students(id, agency_id, full_name, email) select ('5c000000-0000-0000-0000-000000000c0' || i)::uuid, (select id from public.agencies order by id limit 1), 'Zz Done ' || i, case when i <> 3 then 'zzdone' || i || '@example.invalid' end from generate_series(1, 4) i;
+set local session_replication_role = replica;
+insert into public.course_completions(student_id, enrolment_id, course_id, kind, certificate_no, student_name, course_name, issued_at) select ('5c000000-0000-0000-0000-000000000c0' || v.i)::uuid, gen_random_uuid(), (select id from public.cms_courses where tenant_id is null limit 1), v.k, 'ZZC' || v.i || v.k, 'x', 'Zz Course', now() - v.d
+  from (values (1, 'certificate', interval '2 days'), (1, 'statement', interval '3 days'), (2, 'statement', interval '2 days'), (3, 'certificate', interval '2 days'), (4, 'certificate', interval '1 hour')) v(i, k, d);
+set local session_replication_role = origin; alter table public.course_completions enable trigger user;
+insert into public.social_stops(tenant_id, contact_hash) values (null, skyline_private.social_hash('zzdone2@example.invalid')) on conflict do nothing;
+update public.comms_testing_mode set enabled = true; select skyline_private.social_reviews_tick(); select is((select count(*)::integer from public.social_review_asks), 0, 'ASK A REVIEW: testing mode asks nobody and uses nobody up');
+update public.comms_testing_mode set enabled = false; select is(skyline_private.social_reviews_tick(), 'asked for a review 1', 'ASK A REVIEW: the student who finished is asked'); select is(skyline_private.social_reviews_tick(), 'asked for a review 0', 'ASK A REVIEW: once, also with two documents');
+select is((select string_agg(right(student_id::text, 1) || outcome, ',' order by student_id) from public.social_review_asks), '1sent,2stopped,3no_email', 'ASK A REVIEW: a person who said stop, or has no email, is not asked; the day after, not at once');
+select is((select count(*)::integer from public.notification_deliveries where event = 'ops_social_review' and recipient_email = 'zzdone1@example.invalid' and body like '%https://g.example.invalid/review%' and body like '%/stop/%'), 1, 'ASK A REVIEW: one email with the review place and a stop link');
+select public.social_stop((select stop_code from public.social_review_asks where outcome = 'sent')); select ok(exists (select 1 from public.social_stops where contact_hash = skyline_private.social_hash('zzdone1@example.invalid')), 'ASK A REVIEW: stop is stop everywhere');
+
 -- LAST: every table and function of every part
 select is((select string_agg(c.relname, ', ') from pg_class c where c.relnamespace = 'public'::regnamespace and c.relname like 'social\_%' and c.relkind = 'r'
   and (not c.relrowsecurity or has_table_privilege('authenticated', c.oid, 'select, insert, update, delete') or has_table_privilege('anon', c.oid, 'select, insert, update, delete'))), null, 'RLS: every Social table has RLS and no browser grants');

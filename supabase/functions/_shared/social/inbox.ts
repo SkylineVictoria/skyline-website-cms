@@ -1,5 +1,6 @@
 // SOCIAL part 6: comments and private messages of Facebook and Instagram (Meta's webhooks and Graph API; official docs read 2026-12-23).
 import { GRAPH } from '../integrations/social-oauth.ts';
+import { answerReview } from './google.ts';
 import { call, Refused, type Rpc, type Work } from './work.ts';
 
 export type InboxEvent = { platform: 'facebook' | 'instagram'; account: string; kind: 'comment' | 'message'; what: 'add' | 'edit' | 'remove' | 'hide' | 'unhide'; id: string; parent?: string; post?: string; personId?: string; personName?: string; words: string; at: string; own: boolean };
@@ -42,11 +43,12 @@ export function readMeta(body: unknown): InboxEvent[] {
   return out;
 }
 
-export type Reply = { id: string; kind: 'comment' | 'message'; platform: 'facebook' | 'instagram'; to: string; words: string; account: NonNullable<Work['account']> };
+export type Reply = { id: string; kind: 'comment' | 'message' | 'review'; platform: 'facebook' | 'instagram' | 'google'; to: string; words: string; account: NonNullable<Work['account']> };
 const label = (p: string) => (p === 'instagram' ? 'Instagram' : 'Facebook');
 const auth = (token: string, json = false) => ({ Authorization: `Bearer ${token}`, 'Content-Type': json ? 'application/json' : 'application/x-www-form-urlencoded' });
 /** Sends one reply. One call: a clear no is Refused, anything else means nobody knows. */
 export async function sendReply(r: Reply, token: string, request: typeof fetch): Promise<string> {
+  if (r.kind === 'review') return await answerReview(r.to, r.words, token, request);
   const name = label(r.platform);
   const a = r.kind === 'message'
     ? await call(request, `${GRAPH}/me/messages`, { method: 'POST', headers: auth(token, true), body: JSON.stringify({ recipient: { id: r.to }, ...(r.platform === 'facebook' ? { messaging_type: 'RESPONSE' } : {}), message: { text: r.words } }) }, name)

@@ -302,6 +302,50 @@ select lives_ok($$select public.board_chat_send((select id from ids where name =
 select pg_temp.be(12);
 select ok(exists (select 1 from jsonb_array_elements(public.board_alerts()) x where x->>'kind' = 'job_invite'), 'JOBS: the student gets the invitation alert');
 
+-- 12b. SLIT ads (BOARD-STAFF-POSTS): staff post ordinary ads too
+select pg_temp.be(1);
+insert into ids select 'slitad', (public.board_staff_ad_save('{"kind":"offer","category":"books","title":"Free cookery books","details":"At reception","priceKind":"free","suburb":"Level 3 reception","days":14}')->>'id')::uuid;
+select is((select status from public.board_ads where id = (select id from ids where name = 'slitad')), 'live', 'SLIT AD: an Admin''s goes live at once');
+select throws_ok($$select public.board_staff_ad_save('{"kind":"offer","category":"jobs","title":"Helper"}')$$, '22023', 'Choose a category.', 'SLIT AD: a job uses the job form');
+select throws_ok($$select public.board_staff_ad_save('{"kind":"offer","category":"books","title":"A"}')$$, '22023', null, 'SLIT AD: a title is needed');
+select is((public.board_staff_ad_save(jsonb_build_object('kind','need','category','help','title','Open day helpers','clientKey',pg_temp.k(900)))->>'id'),
+  (public.board_staff_ad_save(jsonb_build_object('kind','need','category','help','title','Open day helpers','clientKey',pg_temp.k(900)))->>'id'), 'SLIT AD: a double tap makes one ad');
+select pg_temp.be(2);
+insert into ids select 'slitad2', (public.board_staff_ad_save('{"kind":"offer","category":"lost","title":"Found: blue bottle"}')->>'id')::uuid;
+select is((select status from public.board_ads where id = (select id from ids where name = 'slitad2')), 'waiting', 'SLIT AD: other staff''s waits for an Admin');
+select throws_ok($$select public.board_staff_ad_save(jsonb_build_object('id',(select id from ids where name = 'slitad'),'kind','offer','category','books','title','Changed'))$$, 'P0002', null, 'SLIT AD: other staff cannot change an Admin''s ad');
+select throws_ok($$select public.board_ad_photo_check((select id from ids where name = 'slitad'))$$, '42501', null, 'SLIT AD: nor put a photo on it');
+select lives_ok($$select public.board_ad_photo_check((select id from ids where name = 'slitad2'))$$, 'SLIT AD: staff may add a photo to their own');
+select ok(not (public.board_overview()::text ~ 'Zzstudent'), 'OVERVIEW: other staff see first names only');
+select pg_temp.be(1);
+select throws_ok($$select public.board_staff_ad_save(jsonb_build_object('id',(select id from public.board_ads where student_id is not null limit 1),'kind','offer','category','books','title','Changed'))$$, 'P0002', null, 'SLIT AD: staff cannot rewrite a student''s ad');
+select lives_ok($$select public.board_decide(jsonb_build_object('kind','ad','id',(select id from ids where name = 'slitad2'),'action','approve'))$$, 'SLIT AD: an Admin approves it');
+select pg_temp.be(2);
+insert into storage.objects(bucket_id, name) select 'board-photos', 'main/' || id || '/5b0000ef-0000-0000-0000-0000000000aa.jpg' from ids where name = 'slitad2';
+select lives_ok($$select public.board_ad_photo_set((select id from ids where name = 'slitad2'), 'main/' || (select id from ids where name = 'slitad2') || '/5b0000ef-0000-0000-0000-0000000000aa.jpg')$$, 'SLIT AD: a photo is set');
+select is((select status from public.board_ads where id = (select id from ids where name = 'slitad2')), 'waiting', 'SLIT AD: a new photo by other staff waits for an Admin again');
+select pg_temp.be(12);
+select throws_ok($$select public.board_staff_ad_save('{"kind":"offer","category":"books","title":"Sneaky"}')$$, '42501', null, 'SLIT AD: a student cannot post as SLIT');
+select throws_ok('select public.board_overview()', '42501', null, 'OVERVIEW: not for students');
+select throws_ok('select public.board_ad_limits()', '42501', null, 'SLIT AD: its limits are for staff');
+select is(public.board_ad((select id from ids where name = 'slitad'))->>'who', 'SLIT', 'SLIT AD: students see SLIT');
+select ok(not (public.board_ad((select id from ids where name = 'slitad'))::text ~ 'Zz Board'), 'SLIT AD: never the staff name');
+select throws_ok($$select public.board_chat_start((select id from ids where name = 'slitad'))$$, '22023', null, 'SLIT AD: a student taps I am interested, not Message');
+select is(public.board_interest_toggle((select id from ids where name = 'slitad'))->>'interested', 'true', 'SLIT AD: I am interested');
+select throws_ok($$select public.board_interest_toggle((select id from public.board_ads a where a.student_id is not null and skyline_private.board_ad_live(a) limit 1))$$, 'P0002', null, 'SLIT AD: a student''s ad takes no interest taps');
+select pg_temp.be(1);
+select is((public.board_overview()->>'waitingForSlit')::int, 1, 'OVERVIEW: one student waits for SLIT');
+insert into ids select 'adchat', (public.board_job_invite((select id from ids where name = 'slitad'), '5b0000ad-0000-0000-0000-000000000012')->>'chatId')::uuid;
+select is((public.board_overview()->>'waitingForSlit')::int, 0, 'OVERVIEW: invited, nobody waits');
+select pg_temp.be(12);
+select lives_ok($$select public.board_chat_send((select id from ids where name = 'adchat'), 'Can I collect today?')$$, 'SLIT AD: the student answers');
+select pg_temp.be(1);
+select is((public.board_overview()->>'waitingForSlit')::int, 1, 'OVERVIEW: the student answered last, so they wait');
+select ok(exists (select 1 from jsonb_array_elements(public.board_jobs_admin()) j, jsonb_array_elements(j->'interestedList') i where (i->>'replied')::boolean), 'SLIT AD: the list marks who answered');
+select ok(jsonb_array_length(public.board_overview()->'ads') > 0 and (public.board_overview()->>'liveAds')::int > 0, 'OVERVIEW: shows what is on the board');
+select is(public.board_staff_ad_save(jsonb_build_object('id',(select id from ids where name = 'slitad'),'kind','offer','category','books','title','Free cookbooks','days',7))->>'status', 'live', 'SLIT AD: an Admin''s change stays live');
+select lives_ok($$select public.board_job_close((select id from ids where name = 'slitad'))$$, 'SLIT AD: close it');
+
 -- 13. Warn and stop
 select pg_temp.be(1);
 select lives_ok($$select public.board_student_action('5b0000ad-0000-0000-0000-000000000013', 'warn', 'Please be kind')$$, 'STUDENTS: warn');

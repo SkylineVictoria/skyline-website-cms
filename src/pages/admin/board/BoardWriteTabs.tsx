@@ -3,49 +3,66 @@
 // rule-policy: technical student-board 2026-12-23 owner (STUDENT-BOARD): words, limits and display of the Student board; no configurable value.
 import { useState } from "react";
 import Drawer from "@/components/ui/Drawer";
-import { Badge, Button, Card, Field, SectionTabs, Select, TextArea, TextInput, Toggle } from "@/pages/admin/components/ui";
-import { board, day, dayTime, JOB_NOTICE, messageOf, newKey, NEWS_KINDS, newsKind, topicOf, useBoardData, type Ad, type News, type Topic } from "@/lib/board";
+import { Badge, Button, Card, EmptyState, Field, SectionTabs, Select, TextArea, TextInput, Toggle } from "@/pages/admin/components/ui";
+import { board, categoryOf, day, dayTime, JOB_NOTICE, messageOf, newKey, NEWS_KINDS, newsKind, priceWords, topicOf, useBoardData, type Ad, type News, type Topic } from "@/lib/board";
 import { ChatDrawer } from "@/pages/agency/board/Messages";
-import { AskDrawer, TopicDrawer } from "@/pages/agency/board/Talk";
-import { Decide, Loadable } from "./BoardAdminPage";
+import { TopicDrawer } from "@/pages/agency/board/Talk";
+import { CategoryIcon, Photo } from "@/pages/agency/board/parts";
+import { Decide, Loadable } from "./shared";
+import StaffAdDrawer from "./StaffAdDrawer";
+import { adForm, type AdForm, type JobForm, type NewsForm } from "./forms";
 
 // ---------------------------------------------------------------------------------------------------------------------------------
-// SLIT jobs
+// SLIT posts: the jobs and ads SLIT put on the board, with the students who are interested
 // ---------------------------------------------------------------------------------------------------------------------------------
-interface JobForm { id?: string; title: string; daysHours: string; pay: string; place: string; details: string; days: number; key: string }
-const NO_JOB: JobForm = { title: "", daysHours: "", pay: "", place: "", details: "", days: 30, key: "" };
+// rule-policy: technical board-staff-posts 2026-12-24 owner (BOARD-STAFF-POSTS): words and layout of the staff screens; the database decides; no configurable value.
+const POST_STATUS: Record<string, string> = { live: "On the board", waiting: "Waiting for an Admin", sent_back: "Sent back", removed: "Removed", gone: "Closed" };
+const NEWS_STATE: Record<string, string> = { showing: "Showing now", later: "Starts later", ended: "Ended", waiting: "Waiting for an Admin", sent_back: "Sent back", removed: "Taken down" };
 
-export function JobsTab({ admin }: { admin: boolean }) {
+/** An empty section says what belongs there and offers the one thing to do next. */
+export function Nothing({ icon, title, text, action, onClick }: { icon: string; title: string; text?: string; action?: string; onClick?: () => void }) {
+  return <Card className="pb-8"><div className="[&>div]:pb-5"><EmptyState icon={icon} title={title} description={text} /></div>
+    {action ? <div className="text-center"><Button icon="ri-add-line" onClick={onClick} data-testid="board-empty-action">{action}</Button></div> : null}</Card>;
+}
+
+
+export function JobsTab({ admin, onPost }: { admin: boolean; onPost: () => void }) {
   const q = useBoardData<Ad[]>("board_jobs_admin", {});
   const [form, setForm] = useState<JobForm | null>(null);
+  const [ad, setAd] = useState<AdForm | null>(null);
   const [chat, setChat] = useState<string | null>(null);
   const [err, setErr] = useState("");
   const run = async (fn: () => Promise<unknown>) => { setErr(""); try { await fn(); q.again(); } catch (e) { setErr(messageOf(e)); } };
   return <div className="space-y-3">
-    <div className="flex items-center justify-between gap-2"><p className="text-sm text-foreground-600">Short SLIT jobs for students (full staff jobs stay in Careers). {admin ? "Your job goes live at once." : "Your job waits for an Admin."}</p>
-      <Button icon="ri-add-line" onClick={() => setForm({ ...NO_JOB, key: newKey() })} data-testid="board-job-new">New SLIT job</Button></div>
     {err ? <p role="alert" className="text-sm text-red-700">{err}</p> : null}
-    <Loadable q={q} empty={(d) => !d.length}>{(jobs) => <div className="space-y-3">{jobs.map((j) => <Card key={j.id} className="space-y-2 p-4" >
-      <div className="flex flex-wrap items-center gap-2"><p className="font-semibold">{j.title}</p><Badge tone={j.status === "live" && !j.ended ? "success" : "muted"}>{j.ended ? "ended" : j.status}</Badge>
+    <Loadable q={q} empty={(d) => !d.length} none={<Nothing icon="ri-briefcase-4-line" title="SLIT has not posted a job or ad yet" text="Student jobs, spare books, events and found items show here, with the students who are interested." action="Post to the board" onClick={onPost} />}>{(jobs) => <div className="space-y-3">{jobs.map((j) => <Card key={j.id} className="space-y-3 p-4">
+      <div className="flex gap-3">{j.photo ? <Photo path={j.photo} alt="" className="h-16 w-16 shrink-0 rounded-xl" /> : <CategoryIcon id={j.category} size="h-16 w-16" />}<div className="min-w-0 space-y-1">
+      {/* // rule-policy: technical board-staff-posts 2026-12-24 owner (BOARD-STAFF-POSTS): words and layout of the staff screens; the database decides; no configurable value. */}
+      <div className="flex flex-wrap items-center gap-2"><p className="font-semibold">{j.title}</p><Badge>{j.kind === "job" ? "Job" : categoryOf(j.category).label}</Badge><Badge tone={j.status === "live" && !j.ended ? "success" : "muted"}>{j.ended ? "Ended" : POST_STATUS[j.status ?? ""] ?? j.status}</Badge>
         <span className="text-xs text-foreground-500">until {day(j.endsOn)} · by {j.staffName ?? "SLIT"}</span></div>
-      <p className="text-sm text-foreground-700">{String(j.extra.daysHours ?? "")} · {String(j.extra.pay ?? "")} · {String(j.extra.place ?? "")}</p>
+      {/* // rule-policy: technical board-staff-posts 2026-12-24 owner (BOARD-STAFF-POSTS): words and layout of the staff screens; the database decides; no configurable value. */}
+      <p className="text-sm text-foreground-700">{(j.kind === "job" ? [j.extra.daysHours, j.extra.pay, j.extra.place] : [j.kind === "need" ? "Looking for" : "Offering", priceWords(j), j.suburb]).filter(Boolean).join(" · ")}</p></div></div>
+      {/* // rule-policy: technical board-staff-posts 2026-12-24 owner (BOARD-STAFF-POSTS): words and layout of the staff screens; the database decides; no configurable value. */}
+      {j.status === "sent_back" && j.sendBackNote ? <p className="rounded-md bg-orange-50 p-2 text-xs text-orange-900">Sent back: {j.sendBackNote}</p> : null}
       {j.status === "waiting" && admin ? <Decide kind="ad" id={j.id} sendBack={false} onDone={q.again} /> : null}
       <div><p className="text-sm font-medium">Interested students ({j.interestedList?.length ?? 0})</p>
         {j.interestedList?.length ? <ul className="mt-1 divide-y divide-background-100 rounded-md border border-background-200">{j.interestedList.map((s) => <li key={s.studentId} className="flex flex-wrap items-center justify-between gap-2 p-2 text-sm">
-          <span>{s.name} <span className="text-xs text-foreground-500">· {dayTime(s.at)}</span></span>
+          <span>{s.name} <span className="text-xs text-foreground-500">· {dayTime(s.at)}</span>{s.replied ? <span className="ml-2 rounded-full bg-primary-100 px-2 py-0.5 text-xs font-semibold text-primary-800">Answered you</span> : null}</span>
           {s.chatId ? <Button size="sm" variant="outline" onClick={() => setChat(s.chatId)}>Open chat</Button>
             : j.canEdit ? <Button size="sm" onClick={() => void run(async () => { const r = await board<{ chatId: string }>("board_job_invite", { p_ad: j.id, p_student: s.studentId }, true); if (r?.chatId) setChat(r.chatId); })} data-testid="board-job-invite">Invite to talk</Button> : null}
         </li>)}</ul> : <p className="text-xs text-foreground-500">Nobody yet.</p>}</div>
       {j.canEdit && !j.ended && j.status !== "gone" && j.status !== "removed" ? <div className="flex gap-2">
-        <Button size="sm" variant="outline" onClick={() => setForm({ id: j.id, title: j.title, details: j.details, daysHours: String(j.extra.daysHours ?? ""), pay: String(j.extra.pay ?? ""), place: String(j.extra.place ?? ""), days: j.showDays ?? 30, key: newKey() })}>Edit</Button>
-        <Button size="sm" variant="outline" className="!text-red-700" onClick={() => void run(() => board("board_job_close", { p_ad: j.id }, true))} data-testid="board-job-close">Close job</Button></div> : null}
+        {/* // rule-policy: technical board-staff-posts 2026-12-24 owner (BOARD-STAFF-POSTS): words and layout of the staff screens; the database decides; no configurable value. */}
+        <Button size="sm" variant="outline" data-testid="board-post-edit" onClick={() => j.kind !== "job" ? setAd(adForm(j)) : setForm({ id: j.id, title: j.title, details: j.details, daysHours: String(j.extra.daysHours ?? ""), pay: String(j.extra.pay ?? ""), place: String(j.extra.place ?? ""), days: j.showDays ?? 30, key: newKey() })}>Edit</Button>
+        <Button size="sm" variant="outline" className="!text-red-700" onClick={() => void run(() => board("board_job_close", { p_ad: j.id }, true))} data-testid="board-job-close">Close it</Button></div> : null}
     </Card>)}</div>}</Loadable>
     {form ? <JobDrawer value={form} admin={admin} onClose={() => setForm(null)} onSaved={() => { setForm(null); q.again(); }} /> : null}
-    {chat ? <ChatDrawer id={chat} staffView onClose={() => setChat(null)} /> : null}
+    {ad ? <StaffAdDrawer value={ad} admin={admin} onClose={() => setAd(null)} onSaved={() => { setAd(null); q.again(); }} /> : null}
+    {chat ? <ChatDrawer id={chat} staffView onClose={() => { setChat(null); q.again(); }} /> : null}
   </div>;
 }
 
-function JobDrawer({ value, admin, onClose, onSaved }: { value: JobForm; admin: boolean; onClose: () => void; onSaved: () => void }) {
+export function JobDrawer({ value, admin, onClose, onSaved }: { value: JobForm; admin: boolean; onClose: () => void; onSaved: () => void }) {
   const [f, setF] = useState(value);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -71,22 +88,21 @@ function JobDrawer({ value, admin, onClose, onSaved }: { value: JobForm; admin: 
 // ---------------------------------------------------------------------------------------------------------------------------------
 // Discussions
 // ---------------------------------------------------------------------------------------------------------------------------------
-export function TopicsTab({ admin }: { admin: boolean }) {
+export function TopicsTab({ admin, onPost }: { admin: boolean; onPost: () => void }) {
   const [state, setState] = useState("open");
   const [q, setQ] = useState("");
   const [search, setSearch] = useState("");
   const data = useBoardData<Topic[]>("board_topics_admin", { p: { state, q: search } });
   const [open, setOpen] = useState<string | null>(null);
-  const [ask, setAsk] = useState(false);
   const [err, setErr] = useState("");
   const act = async (id: string, action: string) => { setErr(""); try { await board("board_topic_admin_action", { p_id: id, p_action: action }, true); data.again(); } catch (e) { setErr(messageOf(e)); } };
   return <div className="space-y-3">
     <div className="flex flex-wrap items-center gap-2">
-      <form className="flex flex-1 gap-2" onSubmit={(e) => { e.preventDefault(); setSearch(q); }}><TextInput value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search discussions" /><Button type="submit" variant="outline">Search</Button></form>
-      <Button icon="ri-add-line" onClick={() => setAsk(true)}>Start a discussion</Button></div>
+      {/* // rule-policy: technical board-staff-posts 2026-12-24 owner (BOARD-STAFF-POSTS): words and layout of the staff screens; the database decides; no configurable value. */}
+      <form className="flex flex-1 gap-2" onSubmit={(e) => { e.preventDefault(); setSearch(q); }}><TextInput value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search discussions" /><Button type="submit" variant="outline">Search</Button></form></div>
     <SectionTabs tabs={[{ id: "open", label: "Open" }, { id: "waiting", label: "Waiting" }, { id: "closed", label: "Closed" }, { id: "guide", label: "Guides" }, { id: "removed", label: "Removed" }]} active={state} onChange={setState} />
     {err ? <p role="alert" className="text-sm text-red-700">{err}</p> : null}
-    <Loadable q={data} empty={(d) => !d.length}>{(rows) => <div className="space-y-2">{rows.map((t) => <Card key={t.id} className="p-3">
+    <Loadable q={data} empty={(d) => !d.length} none={state === "open" && !search ? <Nothing icon="ri-discuss-line" title="No open discussions" text="Ask students something, such as the best way to get to campus." action="Start a discussion" onClick={onPost} /> : <Nothing icon="ri-discuss-line" title={search ? "No discussion matches" : "None here"} />}>{(rows) => <div className="space-y-2">{rows.map((t) => <Card key={t.id} className="p-3">
       <div className="flex flex-wrap items-center gap-2 text-xs"><Badge>{topicOf(t.topic).label}</Badge>{t.pinned ? <Badge tone="primary">Pinned</Badge> : null}{t.guide ? <Badge tone="success">Guide</Badge> : null}
         {t.reports ? <span className="text-red-700">{t.reports} report(s)</span> : null}<span className="text-foreground-500">{t.who} · {t.replies} replies · {dayTime(t.lastAt)}</span></div>
       <button type="button" className="mt-1 text-left font-semibold text-primary-700 hover:underline" onClick={() => setOpen(t.id)}>{t.question}</button>
@@ -99,26 +115,21 @@ export function TopicsTab({ admin }: { admin: boolean }) {
       {admin && t.status === "waiting" ? <div className="mt-2"><Decide kind="topic" id={t.id} onDone={data.again} /></div> : null}
     </Card>)}</div>}</Loadable>
     {open ? <TopicDrawer id={open} staff={{ admin }} onClose={() => { setOpen(null); data.again(); }} /> : null}
-    {ask ? <AskDrawer id={null} staff onClose={() => setAsk(false)} onDone={() => { setAsk(false); data.again(); }} /> : null}
   </div>;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------
 // Announcements
 // ---------------------------------------------------------------------------------------------------------------------------------
-interface NewsForm { id?: string; kind: string; heading: string; message: string; audience: string; courseId: string; when: "now" | "later"; startsAt: string; days: number; pinned: boolean; phoneAlert: boolean; slitOffer: boolean; key: string }
-const NO_NEWS: NewsForm = { kind: "news", heading: "", message: "", audience: "all", courseId: "", when: "now", startsAt: "", days: 14, pinned: false, phoneAlert: false, slitOffer: false, key: "" };
 
-export function NewsTab({ admin }: { admin: boolean }) {
+export function NewsTab({ admin, onPost }: { admin: boolean; onPost: () => void }) {
   const q = useBoardData<News[]>("board_news_admin", {});
   const [form, setForm] = useState<NewsForm | null>(null);
   const [err, setErr] = useState("");
   return <div className="space-y-3">
-    <div className="flex items-center justify-between gap-2"><p className="text-sm text-foreground-600">{admin ? "Your announcement goes live at the time you choose." : "Your announcement waits for an Admin."}</p>
-      <Button icon="ri-add-line" onClick={() => setForm({ ...NO_NEWS, key: newKey() })} data-testid="board-news-new">New announcement</Button></div>
     {err ? <p role="alert" className="text-sm text-red-700">{err}</p> : null}
-    <Loadable q={q} empty={(d) => !d.length}>{(rows) => <div className="space-y-2">{rows.map((n) => { const k = newsKind(n.kind); return <Card key={n.id} className="space-y-2 p-4">
-      <div className="flex flex-wrap items-center gap-2 text-xs"><span className={`rounded-full px-2 py-0.5 font-semibold ${k.chip}`}>{k.label}</span><Badge tone={n.state === "live" ? "success" : "muted"}>{n.state ?? n.status}</Badge>
+    <Loadable q={q} empty={(d) => !d.length} none={<Nothing icon="ri-megaphone-line" title="No announcements yet" text="News and events for all students, one course or new students." action="Write an announcement" onClick={onPost} />}>{(rows) => <div className="space-y-2">{rows.map((n) => { const k = newsKind(n.kind); return <Card key={n.id} className="space-y-2 p-4">
+      <div className="flex flex-wrap items-center gap-2 text-xs"><span className={`rounded-full px-2 py-0.5 font-semibold ${k.chip}`}>{k.label}</span><Badge tone={n.state === "showing" ? "success" : "muted"}>{NEWS_STATE[n.state ?? ""] ?? n.state}</Badge>
         {n.pinned ? <Badge tone="primary">Top</Badge> : null}<span className="text-foreground-500">{dayTime(n.startsAt)} to {day(n.endsOn)} · {n.audience === "course" ? n.courseName : n.audience === "new" ? "New students" : "All students"} · by {n.by}</span></div>
       <p className="font-semibold">{n.heading}</p><p className="whitespace-pre-wrap text-sm">{n.message}</p>
       <p className="text-xs text-foreground-600">Read by {n.reads ?? 0}{n.kind === "event" ? ` · coming: ${typeof n.coming === "number" ? n.coming : 0}` : ""}</p>
@@ -133,7 +144,7 @@ export function NewsTab({ admin }: { admin: boolean }) {
   </div>;
 }
 
-function NewsDrawer({ value, admin, onClose, onSaved }: { value: NewsForm; admin: boolean; onClose: () => void; onSaved: () => void }) {
+export function NewsDrawer({ value, admin, onClose, onSaved }: { value: NewsForm; admin: boolean; onClose: () => void; onSaved: () => void }) {
   const [f, setF] = useState(value);
   const courses = useBoardData<{ id: string; name: string }[]>("board_courses", {});
   const [busy, setBusy] = useState(false);
@@ -147,7 +158,7 @@ function NewsDrawer({ value, admin, onClose, onSaved }: { value: NewsForm; admin
     } catch (e) { setErr(messageOf(e)); } finally { setBusy(false); }
   };
   const k = newsKind(f.kind);
-  return <Drawer title={f.id ? "Edit announcement" : "New announcement"} onClose={onClose} testId="board-news-drawer"
+  return <Drawer title={`${f.id ? "Edit" : "New"} ${value.kind === "event" ? "event" : "announcement"}`} onClose={onClose} testId="board-news-drawer"
     actions={<Button disabled={busy} onClick={() => void save()} data-testid="board-news-save">{busy ? "Saving…" : admin ? "Publish" : "Send for approval"}</Button>}>
     <div className="grid gap-6 py-4 lg:grid-cols-2">
       <div className="space-y-3">

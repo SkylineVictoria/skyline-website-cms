@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import Drawer from "@/components/ui/Drawer";
 import { Button, Card, Field, TextArea, TextInput, Toggle } from "@/pages/admin/components/ui";
 import { board, CATEGORIES, dayTime, messageOf, useBoardData, useBoardState } from "@/lib/board";
-import { Loadable } from "./BoardAdminPage";
+import { Loadable } from "./shared";
 
 interface Settings { enabled: boolean; safetyPerson: string; safetyPhone: string; afterHours: string; categoriesOff: string[]; adDays: number; adsPerStudent: number; everyReplyWaits: boolean;
   warningWords: string[]; unsafeWords: string[]; keepMonths: number; cleanupAt: string | null; phoneAlerts: boolean;

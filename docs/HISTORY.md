@@ -4,6 +4,23 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-24 APP-UPDATE: an open tab moves to a new release on the next page change; Rebuild all at the top of Documents
+- Owner: "I don't see the rebuild all button" (after ONE-DOCUMENT-FORM went live): an open tab kept running the code it loaded. Now the app checks every 5 minutes and when the tab comes back into view whether index.html names a newer main script; if so, the next move to another page loads it (nothing typed is lost; nobody is asked to do anything). Off in the dev server. Owner: "push to main".
+- "Rebuild all in the standard form" moved from the documents card to the top right of each Documents page (Students & Admissions, Agents, HR, Other documents), as an orange button.
+- Checks: type-check, lint, build, offline tests, rules check; lab browser: the button shows on Students, Agents and HR.
+- Rules: added fixed rule APP-UPDATE. rules-register: APP-UPDATE
+
+## 2026-12-24 BOARD-STAFF-POSTS: livelier Student board for staff, and SLIT posts ordinary ads (migration 20261225120000)
+- Owner: "admin screens on student board ... looks very dull and empty, allow admin to post the things also".
+- Overview (new first section, Admin and other staff): what waits (approvals, students waiting for SLIT), then the ads, announcements and discussions on the board now; an empty board offers five things to post. public.board_overview.
+- "Post to the board" on every section except Settings: announcement, event, SLIT job, discussion, ad. SLIT ad form with a photo and a live preview: public.board_staff_ad_save (an Admin's is live at once, other staff's waits), public.board_ad_limits.
+- "SLIT jobs" is now "SLIT posts" (jobs and ads, who is interested, "Answered you"). Students see "SLIT" and tap "I am interested" / "I can help" / "This is mine"; SLIT invites them to talk.
+- To approve shows the ad's photo (Admins approved without seeing it) and only the groups with something in them. All ads has pictures. Each empty section says what belongs there.
+- Rules changed: "Nothing goes on the Student board until an Admin approves it" (an Admin's own ad too). Rules added: SLIT posts show as SLIT; students answer SLIT by tapping I am interested; a new photo waits for an Admin.
+- rules-register: BOARD-STAFF-POSTS
+- Released 2026-12-24: hosted trial rolled back, then applied with its history row. All 30 suites: the same results as main, student_board 192/192.
+- Checks: student_board.sql 192/192 on the lab, 24 browser checks (computer and phone; the photo upload itself was a stand-in, its function is unchanged).
+
 ## 2026-12-24 ONE-DOCUMENT-FORM: one editor for every document, variables as coloured labels, Rebuild in the standard form
 - Owner: "same forms with variables everywhere same way so no different logics ... make variables stand out and allow user to change templates"; then "just grab variable and language from doc and create one template for each doc forget current one and allow user to change templates"; "push to main".
 - Screens only (no migration, no function change). Students, Agents, HR and other documents use the same document editor (toolbar, one "Variables" list with search and groups, click to insert); every variable shows as a coloured label ({{key}} and [Variable]; a detail the signer types in is amber); HR letters and emails moved from the simple editor to it. Agent / other documents list their own details first ("This document"), then their record's. The "keep these details" box shows the same labels. Messages get the same Variables list (search, used ones blue). Flyers and certificates unchanged.

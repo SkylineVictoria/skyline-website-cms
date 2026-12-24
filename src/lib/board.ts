@@ -168,13 +168,13 @@ export function adStatusWords(a: { status?: string; live?: boolean; ended?: bool
 }
 
 export interface Ad {
-  id: string; kind: "offer" | "need" | "job"; category: Category; title: string; details: string; extra: Record<string, unknown>;
+  id: string; kind: "offer" | "need" | "job"; slit?: boolean; category: Category; title: string; details: string; extra: Record<string, unknown>;
   priceKind: "amount" | "free" | "ask" | "none"; price: number | null; suburb: string; endsOn: string; pinned: boolean; photo: string | null;
   createdAt: string; who: string; mine: boolean; live: boolean; status?: string; sendBackNote?: string | null; sendBackFields?: string[]; removedReason?: string | null;
   showDays?: number; hidden?: boolean; ended?: boolean; chats?: number; saved?: boolean; interested?: boolean; chatId?: string | null; reported?: boolean;
   studentName?: string | null; studentId?: string | null; staffName?: string | null; hiddenReason?: string | null; warningHits?: string[]; unsafe?: boolean; reports?: number;
   history?: { action: string; note: string; by: string | null; at: string }[] | null; reportList?: { reason: string; note: string; at: string }[];
-  interestedList?: { studentId: string; name: string; at: string; invitedAt: string | null; chatId: string | null }[]; canEdit?: boolean;
+  interestedList?: { studentId: string; name: string; at: string; invitedAt: string | null; chatId: string | null; replied?: boolean }[]; canEdit?: boolean;
 }
 export interface Topic {
   id: string; topic: TopicId; question: string; details: string; who: string; mine: boolean; open: boolean; pinned: boolean; guide: boolean; hideName?: boolean | null;
@@ -215,6 +215,10 @@ export function priceWords(a: Pick<Ad, "priceKind" | "price" | "kind">): string 
   if (a.priceKind === "amount" && a.price != null) return `$${(a.price / 100).toLocaleString("en-AU", { minimumFractionDigits: a.price % 100 ? 2 : 0 })}`;
   return "";
 }
+
+/** The button a student taps on something SLIT posted (SLIT then invites them to talk). */
+// rule-policy: technical board-staff-posts 2026-12-24 owner (BOARD-STAFF-POSTS): words and layout of the staff screens; the database decides; no configurable value.
+export const interestWords = (a: Pick<Ad, "kind" | "category">) => (a.kind === "need" ? "I can help" : a.category === "lost" ? "This is mine" : "I am interested");
 
 const photoCache = new Map<string, { url: string; until: number }>();
 /** A short-lived link to a private photo (5 minutes; a new one after that). */

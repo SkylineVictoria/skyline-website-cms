@@ -3,6 +3,7 @@ import { formatPhone, normalizeUsi, PHONE_FIELDS, usiStatus } from "../validatio
 import { EXPIRY_FIELDS, getDocumentExpiryStatus, type ExpiryDocument } from "../validation/document-expiry.ts";
 import { PdfWriter, MAX_PDF_PAGES, type ImageData, type Para, type Row } from "./pdf-layout.ts";
 import { conditionMet, NON_ANSWER_TYPES, type PdfField, type PdfSection } from "./pdf-form.ts";
+import { applyForm, pinnedForm, type AddedField } from "../document-form.ts";
 import { PDF_FORM_SECTIONS } from "./pdf-form-layout.ts";
 import { intakeShownText } from "./intake-shown.ts";
 import { FALLBACK_TIME_ZONE, institutionTimeZone } from "../time-zone.ts";
@@ -140,6 +141,9 @@ function signatureImage(raw: unknown): ImageData | null {
   try { return imageFromBytes(Uint8Array.from(atob(match[2]), (c) => c.charCodeAt(0))); } catch { return null; }
 }
 
+/** The added field behind a question (null for Skyline's own). */
+const added = (field: PdfField): AddedField | undefined => (field as PdfField & { added?: AddedField }).added;
+
 /** What one answered field prints: only the chosen value(s), formatted with the shared helpers; no paragraphs means "Not provided". */
 export function fieldParas(field: PdfField, values: Record<string, unknown>, now: Date, consented: boolean): Para[] {
   const raw = values[field.name];
@@ -149,6 +153,10 @@ export function fieldParas(field: PdfField, values: Record<string, unknown>, now
     const options = field.options ?? [];
     const ticked = options.length === 1 ? (picked.length && (picked.some((p) => options[0].toLowerCase() === p.toLowerCase()) || picked.every((p) => TRUTHY.test(p))) ? [options[0]] : []) : picked;
     return ticked.map((t) => ({ spans: [text(t)], check: true }));
+  }
+  if (added(field)?.type === "signature" && formatValue(raw)) {
+    const image = signatureImage(raw);
+    return image ? [{ spans: [], image, picture: String(raw) }] : [];
   }
   if (field.name === "digital_signature") {
     const image = signatureImage(raw);
@@ -178,12 +186,20 @@ const INTERNAL_KEYS = new Set(["courses", "wizard", "provenance", "submission", 
 /** The sections and rows to print, built from the form definition; visible-but-empty fields say "Not provided", empty sections are dropped. */
 export function buildSubmissionModel(input: SubmissionPdfInput): { sections: PdfModelSection[]; consent: Record<string, unknown> | null } {
   const snap = (plain(input.snapshot) ? input.snapshot : {}) as Record<string, unknown>;
-  const values = (plain(snap.values) ? snap.values : {}) as Record<string, unknown>;
+  const values = { ...(plain(snap.values) ? snap.values : {}) } as Record<string, unknown>;
   const now = input.now ?? new Date();
   const usiPending = plain(snap.wizard) && snap.wizard.usiPending === true;
   const consent = (plain(snap.submission) && plain(snap.submission.consent) ? snap.submission.consent : null) as Record<string, unknown> | null;
-  const definition = input.sections ?? PDF_FORM_SECTIONS;
+  // DYNAMIC-DOCUMENTS: the fields of the form version this application was started with (none = Skyline's own form, exactly as before).
+  const form = pinnedForm(snap);
+  const definition = applyForm(input.sections ?? PDF_FORM_SECTIONS, form);
   const known = new Set<string>();
+  if (form) {
+    form.removed.forEach((name) => known.add(name));
+    form.added.forEach((f) => known.add(`${f.key}__doc`));
+    // SLIT's own answers are kept apart from the student's
+    if (plain(snap.staffAnswers)) for (const f of form.added) if (f.by === "staff" && snap.staffAnswers[f.key] !== undefined) values[f.key] = snap.staffAnswers[f.key];
+  }
   const sections: PdfModelSection[] = [];
   const courses = (Array.isArray(snap.courses) ? snap.courses : []).filter(plain).map((c) => {
     const title = formatValue(c.course_title ?? c.title) || formatValue(c.course_id ?? c.courseId);
@@ -203,7 +219,7 @@ export function buildSubmissionModel(input: SubmissionPdfInput): { sections: Pdf
     for (const field of section.fields) {
       // A USI the agent will add later prints as Pending (the number field is hidden while the answer is No).
       if (field.name === "usi_number" && usiStatus(values, usiPending) === "pending") { rows.push({ label: field.label, paras: [{ spans: [text("Pending", "warn")] }] }); continue; }
-      if (NON_ANSWER_TYPES.has(field.type) || field.name === "confirm_email" || !conditionMet(field.showIf, values)) continue;
+      if ((NON_ANSWER_TYPES.has(field.type) && !added(field)) || field.name === "confirm_email" || !conditionMet(field.showIf, values)) continue;
       if (field.name === "courses_of_interest") {
         if (courses.length) { rows.push(...courseRows()); coursesPrinted = true; continue; }
         const fallback = list(values[field.name]);

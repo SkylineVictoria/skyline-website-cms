@@ -16,6 +16,17 @@ repeats of the same entry were kept once. New entries go at the top, under today
 - Checks: type-check, lint, offline tests, rules check; lab browser: both compare views for a student letter, an agent letter and the HR offer letter, the Rebuild list buttons.
 - rules-register: none display only (side-by-side preview; no behaviour changes)
 
+## 2026-12-24 DYNAMIC-DOCUMENTS release 2: the fields of a document change without a developer; first the enrolment form (migration 20261225150000)
+- Owner. Documents › Fields (Admins): upload a blank PDF, scan or Word file; the AI reads its questions; each change (new, removed, renamed, type, required, wording, not sure) is decided on one screen; preview of the form and the PDF with made-up answers; Publish. Same file or same questions: "No changes found", no new version. AI off: the same screen by hand.
+- Protected questions (hr.document_field_reason, the same list in _shared/document-form.ts) cannot be removed or made optional; the message names what needs them. This replaces "keep every variable" (sign_templates_keep_needs, signing_admin): only the details something needs stay.
+- The form (agent, student, SLIT, phone), its submit check in the database, the review, application page, Request a change and the PDF read the fields of the application's own version (enrollment_applications pinned at its start; older ones keep the version they had). An Admin moves an unsigned one (application_form_move); signed ones never change.
+- A new answer only stores and prints, or fills a blank student contact detail when an Admin links it. Answers live in the application (same access rules); SLIT's own answers in application_staff_answers_save, required ones before approval / offer.
+- Restore makes a new version of form, flow and PDF together, shows the differences first and names a missing protected field. Two editors: the second is told and puts the changes on top. Each version keeps who, when, the file and the confirmed changes (form_note).
+- PDF: a new question prints in the house style in its section, long answers (4,000 characters) whole; five made-up applications (course, package, CoE, VoE, domestic) print identical to before.
+- AVETMISS: no NAT field, code or rule changes (AVM-APP-01 unchanged; the reporting questions are protected).
+- Rules added / changed: seven DYNAMIC-DOCUMENTS rules; the two "keeps every variable" rules reworded.
+- rules-register: DYNAMIC-DOCUMENTS
+
 ## 2026-12-24 ONE-DOCUMENT-FORM (2): HR lists its documents in one table like the other modules; the last two old editors replaced
 - Owner: "Check all functionality still diff screens r coming". Found and fixed: HR showed seven boxes (one per kind) where Students, Agents and Other documents show one table: HR is now one table with a "New document" menu (offer letter, the five emails, document employees sign, from a PDF). The PDF preview drawer is titled "Preview: <name>" like the HR preview. HR Send offer and Signing "compose request" (edit a copy) used the old simple editor: both use the shared document editor now (no screen uses the old one).
 - Checks: type-check, lint, build, offline tests, rules check; lab browser: HR one table (6 documents), New document menu, new email in the shared editor.

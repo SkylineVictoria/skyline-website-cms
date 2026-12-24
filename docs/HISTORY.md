@@ -9,6 +9,7 @@ repeats of the same entry were kept once. New entries go at the top, under today
 - TemplateVersionsDrawer (?versions=<id>): each version with its date; Preview, Download, Compare (what it fills vs the current one), Bring back (template_restore: saved as a new version; the in-use check still applies).
 - hr_staff_registration.sql plan 742 -> 745 (three DOCUMENT-VERSIONS cases; lab NOT RUN, no Docker). Rolled-back hosted probe passed: admin reads the latest version, unknown version P0002, non-admin 42501.
 - rules-register: DOCUMENT-VERSIONS (fixedRules entry added)
+- Released: migration applied with its history row (sync 1309 = 1309), commit A 9ef73a92, document-signing 81, drawer c4f78c9d. rules-register: DOCUMENT-VERSIONS
 
 ## 2026-12-24 DOCUMENT-WORKFLOW-COMPATIBILITY phase 1: enforced in the database (migration 20261224920000, applied 2026-12-24, pushed 75b7c50d)
 - hr.sign_template_needs(t) lists what a template needs (its {{variables}} read with the letter renderer's grammar, the opening blocks, [Bracket] variables, required signer roles, PDF signer fields per role and type, taking a payment); trigger sign_templates_keep_needs refuses an update of a template in use (active; for the application form the default one) that leaves any of them out (23514, the missing items named). Covers the Templates screen, the document-signing function (template_save, template_upload), restore and direct writes. A template not in use changes freely.

@@ -476,7 +476,8 @@ export function AgencyDialog({ q, onClose, onDone }: { q: QualificationDetail; o
 }
 
 
-/** QUALIFICATION-BRIEF: an Admin changes commencement and expected completion; the change is kept in the history. */
+/** QUALIFICATION-BRIEF: an Admin changes the start and the course end date; the change is kept in the history.
+ * COURSE-END-DATE: a changed start works the end out again (start + weeks); a typed end is a correction and needs a reason. */
 export function DatesDialog({ q, onClose, onDone }: { q: QualificationDetail; onClose: () => void; onDone: () => void }) {
   const [start, setStart] = useState(q.startDate ?? "");
   const [end, setEnd] = useState(q.endDate ?? "");
@@ -485,17 +486,19 @@ export function DatesDialog({ q, onClose, onDone }: { q: QualificationDetail; on
   const [error, setError] = useState("");
   const save = async () => {
     setBusy(true); setError("");
+    // rule-policy: technical course-end-date 2026-12-24 owner (COURSE-END-DATE): a correction of the end needs a reason; the database checks it too; no configurable value.
     try { await setQualificationDates(q.id, start, end, note.trim()); onDone(); } catch (e) { setError(e instanceof Error ? e.message : String(e)); setBusy(false); }
   };
   return (
     <Modal open title="Qualification dates" onClose={onClose}
-      footer={<><Button variant="outline" onClick={onClose} disabled={busy}>Cancel</Button><Button onClick={() => void save()} disabled={busy || !start || !end || end < start} data-testid="qualification-dates-save">Save</Button></>}>
+      footer={<><Button variant="outline" onClick={onClose} disabled={busy}>Cancel</Button><Button onClick={() => void save()} disabled={busy || !start || !end || end < start || (end !== (q.endDate ?? "") && note.trim().length < 5)} data-testid="qualification-dates-save">Save</Button></>}>
       <div className="grid gap-3 sm:grid-cols-2">
-        <div><label className={LABEL} htmlFor="q-start">Commencement</label><DatePicker id="q-start" type="date" className={INPUT} value={start} onChange={(e) => setStart(e.target.value)} data-testid="qualification-dates-start" /></div>
-        <div><label className={LABEL} htmlFor="q-end">Expected completion</label><DatePicker id="q-end" type="date" min={start} className={INPUT} value={end} onChange={(e) => setEnd(e.target.value)} data-testid="qualification-dates-end" /></div>
+        <div><label className={LABEL} htmlFor="q-start">Start date</label><DatePicker id="q-start" type="date" className={INPUT} value={start} onChange={(e) => setStart(e.target.value)} data-testid="qualification-dates-start" /></div>
+        <div><label className={LABEL} htmlFor="q-end">Course end date</label><DatePicker id="q-end" type="date" min={start} className={INPUT} value={end} onChange={(e) => setEnd(e.target.value)} data-testid="qualification-dates-end" /></div>
         {/* // rule-policy: technical qualification-brief 2026-11-27 owner (QUALIFICATION-BRIEF): fixed Qualification decisions (reasons from the list, dates, links, documents, one-step CoE); no configurable value. */}
-        <div className="sm:col-span-2"><label className={LABEL} htmlFor="q-dates-note">Note (optional, kept in the history)</label><textarea id="q-dates-note" rows={2} maxLength={500} className={INPUT} value={note} onChange={(e) => setNote(e.target.value)} /></div>
+        <div className="sm:col-span-2"><label className={LABEL} htmlFor="q-dates-note">{end !== (q.endDate ?? "") ? "Reason for the new course end date (at least 5 characters)" : "Note (optional, kept in the history)"}</label><textarea id="q-dates-note" rows={2} maxLength={500} className={INPUT} value={note} onChange={(e) => setNote(e.target.value)} /></div>
       </div>
+      {q.courseEnd?.basis === "rule" && end === (q.endDate ?? "") ? <p className="mt-2 text-xs text-foreground-600" data-testid="qualification-dates-rule">The end date is the start plus {q.courseEnd.weeks} weeks: change the start and it is worked out again.</p> : null}
       {error ? <p role="alert" className="mt-2 text-sm text-red-700">{error}</p> : null}
     </Modal>
   );

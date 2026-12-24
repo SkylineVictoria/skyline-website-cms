@@ -5,6 +5,7 @@ import { useDataVersion } from "@/lib/liveData";
 import { Button, Card, TextInput, Toggle } from "@/pages/admin/components/ui";
 import Drawer from "@/components/ui/Drawer";
 import { supabase } from "@/pages/admin/lib/supabase";
+import CourseOwnWeeks from "@/pages/admin/components/rto/CourseOwnWeeks";
 import {
   ALL_FIELDS, CODE_FIELD, CODE_PATTERN, CRICOS_SECTIONS, LOCATION_FIELDS, LOCATIONS_KEY, diffWithLookup, display, editedFields,
   emptyFields, emptyLocation, labelOf, loadCricos, lookupCricos, lookupCricosByQualification, saveCricos, siteProviderCode,
@@ -45,7 +46,7 @@ export default function CricosCourseSection({ courseId, readOnly = false, onSave
   const [warnings, setWarnings] = useState<string[]>([]);
   const [notice, setNotice] = useState("");
   const [review, setReview] = useState<{ lookup: CricosLookup; rows: DiffRow[]; take: Record<string, boolean> } | null>(null);
-  // STUDENT-COURSE-END (owner 2026-12-15): CRICOS weeks are a check, not a source: the CoE calendar's span (one pass, PreReq weeks included)
+  // COURSE-END-DATE (owner 2026-12-24): the CRICOS weeks give the course end date; here the CoE calendar's span (one pass, PreReq weeks included)
   // against the CRICOS duration; a difference is shown, no date is changed.
   // rule-policy: technical student-course-end 2026-12-15 owner (STUDENT-COURSE-END): display only; no configurable value.
   const [calendarCheck, setCalendarCheck] = useState<{ calendarWeeks: number | null; cricosWeeks: number | null; warning: string | null } | null>(null);
@@ -236,12 +237,13 @@ export default function CricosCourseSection({ courseId, readOnly = false, onSave
   }
 
   return <Card className="p-5">
+    {courseId ? <CourseOwnWeeks courseId={courseId} readOnly={readOnly} /> : null}
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div>
         <h3 className="font-heading text-lg font-semibold text-foreground-950">CRICOS register</h3>
         <p className="text-xs text-foreground-500">{record.fetchedAt ? `Last fetched from CRICOS: ${when(record.fetchedAt)}` : "Not fetched from CRICOS yet."}</p>
         {/* // rule-policy: technical student-course-end 2026-12-15 owner (STUDENT-COURSE-END): display only; no configurable value. */}
-        {calendarCheck?.warning ? <p className="mt-1 flex items-start gap-1 text-xs font-medium text-amber-900" data-testid="cricos-weeks-warning"><i className="ri-error-warning-line" aria-hidden="true" />{calendarCheck.warning}. Course dates follow the CoE calendar (PreReq weeks included); CRICOS weeks are only checked.</p> : null}
+        {calendarCheck?.warning ? <p className="mt-1 flex items-start gap-1 text-xs font-medium text-amber-900" data-testid="cricos-weeks-warning"><i className="ri-error-warning-line" aria-hidden="true" />{calendarCheck.warning}. The course end date is the start plus the CRICOS weeks; the calendar decides the last class only.</p> : null}
       </div>
       {!readOnly ? <div className="flex items-center gap-2 text-xs text-foreground-500">
         {dirty ? <span className="font-semibold text-amber-700">Unsaved changes</span> : null}

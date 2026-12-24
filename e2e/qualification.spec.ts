@@ -8,6 +8,8 @@ test.describe.configure({ mode: "serial" });
 
 const tag = Date.now().toString(36).toUpperCase();
 const ids = { course: `course-zzq-${tag}`, unit: `unit-zzq-${tag}` };
+// COURSE-END-DATE: a course without a number of weeks cannot be enrolled: the made-up courses are 52 weeks unless they say otherwise.
+test.beforeAll(() => { sql("alter table public.cms_courses alter column duration set default '52 weeks'"); });
 
 test("an Enrolled application's Qualification: list, detail, defer with a PRISMS task, student tab and application card", async ({ page }) => {
   const admin = await createAdmin("qual-admin");
@@ -32,6 +34,7 @@ test("an Enrolled application's Qualification: list, detail, defer with a PRISMS
   const intake = sql(`insert into public.course_intakes(course_id, start_date, end_date, label) values ('${ids.course}', '${inDays(40)}', '${inDays(300)}', 'ZZ later') returning id;`).split("\n")[0];
   sql(`
     insert into public.intake_units(intake_id, unit_id, start_date, end_date) values ('${intake}', '${ids.unit}', '${inDays(40)}', '${inDays(300)}');
+    insert into public.course_fee_items(course_id, intake_id, item_type, label, amount_cents, gst_treatment) values ('${ids.course}', null, 'tuition', 'Tuition fee', 230000, 'gst_free');
     update public.cms_courses set status = 'Published' where id = '${ids.course}';
   `);
   const app = sql(`
@@ -59,7 +62,7 @@ test("an Enrolled application's Qualification: list, detail, defer with a PRISMS
   await expect(page).toHaveURL(/\/admin\/students\?status=tentative$/);
   const row = page.getByTestId("students-row").filter({ hasText: `ZZQ${tag.slice(-4)}` });
   await expect(row).toContainText("Tentative");
-  await row.click();
+  await row.getByText("Zz Quentin").first().click(); // the middle of the row is the status menu
   // STUDENT-PANEL (owner, 2026-12-04): the student opens in the panel over the list.
   await expect(page).toHaveURL(new RegExp(`/admin/students\\?status=tentative&student=${student}&enrolment=${qid}$`));
   await expect(page.getByTestId("student-panel")).toBeVisible();
@@ -93,6 +96,9 @@ test("an Enrolled application's Qualification: list, detail, defer with a PRISMS
   await page.getByTestId("qualification-edit-dates").click();
   await page.getByTestId("qualification-dates-start").fill(inDays(45));
   await page.getByTestId("qualification-dates-end").fill(inDays(320));
+  // COURSE-END-DATE: a typed end date is a correction and needs a reason
+  await expect(page.getByTestId("qualification-dates-save")).toBeDisabled();
+  await page.locator("#q-dates-note").fill("Agreed with the student");
   await page.getByTestId("qualification-dates-save").click();
   await expect(page.getByText("Dates saved.", { exact: true })).toBeVisible();
   await page.getByRole("tab", { name: "Tasks & history" }).click();
@@ -105,6 +111,46 @@ test("an Enrolled application's Qualification: list, detail, defer with a PRISMS
   await expect(page.getByTestId("qualification-status")).toHaveText("Deferred");
   await page.goto(`/admin/applications/${app}`);
   await expect(page.getByTestId("qualification-card")).toContainText("Deferred");
+});
+
+// COURSE-END-DATE (owner 2026-12-24): the course end date is the start plus the weeks; the timetable only moves "Last class". Classes past the end
+// show a line to staff; a changed start works the end out again; a typed end is a correction and needs a reason of 5 characters.
+test("COURSE-END-DATE: a longer timetable shows the last class and never moves the end; start and correction from Edit dates", async ({ page }) => {
+  const admin = await createAdmin("course-end");
+  const t = `E${tag.slice(-5)}`, course = `course-ced-${tag}`;
+  const student = sql(`insert into public.enrollment_students(agency_id, full_name, email) select id, 'Zz Endy', 'zz.endy.${tag.toLowerCase()}@example.test' from public.agencies order by created_at desc limit 1 returning id`).split("\n")[0];
+  const id = sql(`set session_replication_role = replica;
+    insert into public.cms_courses(id, slug, code, name, status, mode, cricos_duration_weeks) values ('${course}', '${course}', 'CED${t}', 'ZZ Course End ${t}', 'Published', 'Face to Face', 66);
+    with i as (insert into public.course_intakes(course_id, start_date, end_date, label, study_load) values ('${course}', '2027-01-04', '2029-12-30', 'ZZ CED', 'coe') returning id)
+    insert into public.intake_enrolments(intake_id, student_id, course_id, enrolment_type, status, enrolled_on, course_start_date, course_end_date, course_end_start, course_end_weeks, course_end_basis, expected_end_date)
+      select i.id, '${student}', '${course}', 'CoE', 'active', '2027-01-04', '2027-01-04', public.course_official_end('${course}', '2027-01-04', 'coe'), '2027-01-04', 66, 'rule', '2028-11-19' from i returning id;`)
+    .split("\n").find((l) => /^[0-9a-f-]{36}$/.test(l))!;
+  const saved = () => sql(`select course_start_date || '|' || course_end_date || '|' || course_end_basis from public.intake_enrolments where id = '${id}'`);
+  expect(saved()).toBe("2027-01-04|2028-04-10|rule");
+  await signInAsAdmin(page, admin.email);
+  await page.goto(`/admin/students/${student}?enrolment=${id}`);
+  await expect(page.getByTestId("enrolment-last-class")).toHaveText("Classes run until 19 Nov 2028, 32 weeks after the course end date", { timeout: 60_000 });
+  await expect(page.getByText("Course end date", { exact: true }).first()).toBeVisible();
+  if (process.env.E2E_SHOTS_DIR) await page.screenshot({ path: `${process.env.E2E_SHOTS_DIR}/ced-qualification.png` });
+  // a changed start: the end is worked out again
+  await page.getByRole("tab", { name: "Details" }).click();
+  await page.getByTestId("qualification-edit-dates").click();
+  await expect(page.getByTestId("qualification-dates-rule")).toContainText("66 weeks");
+  await page.getByTestId("qualification-dates-start").fill("2027-01-06");
+  await page.getByTestId("qualification-dates-save").click();
+  await expect.poll(saved).toBe("2027-01-06|2028-04-17|rule");
+  // a correction of the end: 5 characters, spaces do not count
+  await expect(page.getByTestId("qualification-dates-save")).toHaveCount(0);
+  await page.getByTestId("qualification-edit-dates").click();
+  await page.getByTestId("qualification-dates-end").fill("2028-05-01");
+  const note = page.locator("#q-dates-note");
+  for (const text of ["", "     ", "abcd"]) { await note.fill(text); await expect(page.getByTestId("qualification-dates-save")).toBeDisabled(); }
+  await note.fill("Fixed");
+  await page.getByTestId("qualification-dates-save").click();
+  await expect.poll(saved).toBe("2027-01-06|2028-05-01|correction");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByTestId("enrolment-last-class")).toBeVisible();
+  if (process.env.E2E_SHOTS_DIR) await page.screenshot({ path: `${process.env.E2E_SHOTS_DIR}/ced-qualification-phone.png` });
 });
 
 // MENU-PHONE (owner 2026-11-27): "Take action" opens as a bottom sheet on phones (title, every option in full, Cancel) and as a

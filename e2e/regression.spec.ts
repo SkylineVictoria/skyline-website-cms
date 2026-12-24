@@ -7,7 +7,11 @@ import { courses } from "../src/data/courses";
 
 // Existing flows must behave exactly as before: student registration, agent registration, and the admin staff invitation.
 test.describe.configure({ mode: "serial" });
-test.beforeAll(() => { resetRateLimits(); });
+test.beforeAll(() => {
+  resetRateLimits();
+  // COURSE-END-DATE: a course without a number of weeks cannot be offered or enrolled: made-up courses are 52 weeks unless they say otherwise.
+  sql("alter table public.cms_courses alter column duration set default '52 weeks'");
+});
 
 test("student registration still works and opens the application wizard", async ({ page }) => {
   const student = person("reg-student");
@@ -4084,16 +4088,18 @@ test("MC-6: Add another course, agency files on its own course, cancel a course 
   await expect(page.getByTestId("folder-qualifications")).toHaveAttribute("aria-selected", "true", { timeout: 60_000 });
   await page.getByTestId("add-another-course").click({ timeout: 60_000 });
   await expect(page.getByTestId("add-course-form")).toBeVisible();
-  await expect(page.getByText("Intake", { exact: true })).toBeVisible();
+  await expect(page.locator('label[for="add-course-intake"]')).toHaveText("Start");
   await mc6Shot(page, "mc6-add-course-drawer");
   await choose(page.getByTestId("add-course-course"), "course-mc6b-" + tag);
-  await choose(page.getByTestId("add-course-intake"), { index: 1 });
+  // COURSE-END-DATE: the first start at least 14 days after is chosen by itself
+  await expect(page.getByTestId("add-course-intake")).not.toHaveValue("", { timeout: 30_000 });
   await choose(page.getByTestId("add-course-agency"), agencyA);
   await choose(page.getByTestId("add-course-agent"), { index: 1 });
   await page.getByTestId("add-course-note").fill("Student asked to continue to Cert IV");
   const summary = page.getByTestId("add-course-summary");
   await expect(summary).toContainText(`A6${tag}`, { timeout: 30_000 });
-  await expect(page.getByTestId("add-course-gap")).toContainText("29 days between the courses");
+  await expect(page.getByTestId("add-course-gap")).toContainText("30 days between the courses");
+  await expect(page.getByTestId("add-course-dates")).toContainText("(52 weeks)");
   await expect(page.getByTestId("add-course-fee")).toContainText("$500.00, due when");
   await expect(page.getByTestId("add-course-commission")).toContainText(`E2E mc6 A ${tag}`);
   await expect(page.getByTestId("add-course-warnings")).toContainText("Entry requirement");
@@ -4143,8 +4149,8 @@ test("MC-6: Add another course, agency files on its own course, cancel a course 
 // Certificate III 13,000 + Certificate IV 9,500 + Graduate Diploma 7,000 = 29,500; 1,000 paid now. Made-up students only (example.test).
 const mc7Courses = (tag: string, from: "dates" | "today") => {
   const list = [{ id: `m7a-${tag}`, code: `M7A${tag}`, name: "Certificate III in Package Testing", level: "Certificate III", tuition: 12000, material: 750, start: "2027-02-01", end: "2027-12-17", days: [20, 300] },
-    { id: `m7b-${tag}`, code: `M7B${tag}`, name: "Certificate IV in Package Testing", level: "Certificate IV", tuition: 9000, material: 500, start: "2028-01-31", end: "2028-12-15", days: [310, 600] },
-    { id: `m7c-${tag}`, code: `M7C${tag}`, name: "Graduate Diploma of Package Testing", level: "Graduate Diploma", tuition: 6000, material: 1000, start: "2029-02-05", end: "2029-12-14", days: [610, 900] }];
+    { id: `m7b-${tag}`, code: `M7B${tag}`, name: "Certificate IV in Package Testing", level: "Certificate IV", tuition: 9000, material: 500, start: "2028-02-21", end: "2028-12-15", days: [410, 760] },
+    { id: `m7c-${tag}`, code: `M7C${tag}`, name: "Graduate Diploma of Package Testing", level: "Graduate Diploma", tuition: 6000, material: 1000, start: "2029-03-12", end: "2029-12-14", days: [800, 1090] }];
   return list.map((c) => {
     sql(`insert into public.cms_courses(id, slug, code, name, cricos, duration, mode, status, tga_field_of_education_code, tga_anzsco_code, tga_qualification_level)
       values ('${c.id}', '${c.id}', '${c.code}', '${c.name}', '0${tag}M', '52 Weeks', 'Face-to-Face', 'Published', '0803', '511111', '${c.level}')`);
@@ -4219,18 +4225,22 @@ test("MC-7: the enrolment form: one course as before; Add another course to this
   // A Graduate Diploma, then a Certificate IV: each goes into study order by AQF level (the Certificate IV before the Graduate Diploma).
   await wizard.getByTestId("wizard-add-course").click();
   await choose(wizard.locator("#wizard-package-course-2"), list[2].label);
-  await pickIntake(wizard.getByTestId("wizard-package-row-2"));
+  // COURSE-END-DATE: the starts come from the calendar in the 12 months after the course before it ends; there is none that early.
+  await expect(wizard.getByTestId("wizard-package-intake-2-none")).toContainText(`${list[2].code} has no start after`, { timeout: 20_000 });
   await wizard.getByTestId("wizard-add-course").click();
   await choose(wizard.locator("#wizard-package-course-3"), list[1].label);
   await expect(wizard.locator("#wizard-package-course-2")).toHaveValue(list[1].label, { timeout: 15_000 });
   await expect(wizard.locator("#wizard-package-course-3")).toHaveValue(list[2].label);
-  await pickIntake(wizard.getByTestId("wizard-package-row-2"));
+  // the first start at least 14 days after is chosen by itself, for the second course and then the third
+  for (const n of [2, 3]) await expect(wizard.getByTestId(`wizard-package-intake-${n}`)).not.toHaveValue("", { timeout: 30_000 });
+  await expect(wizard.getByTestId("wizard-package-dates-1")).toContainText("(52 weeks)");
+  await expect(wizard.getByTestId("wizard-package-dates-3")).toContainText("(52 weeks)");
   const pay = wizard.getByTestId("wizard-package-pay");
   await expect(pay).toContainText("Pay now: $1,000.00", { timeout: 15_000 });
   await expect(pay).toContainText(`${list[1].code}: material fee $500.00. Due when ${list[0].code} is completed or when ${list[1].code} starts, whichever is later.`);
   await expect(pay).toContainText(`${list[2].code}: material fee $1,000.00`);
   await expect(pay).toContainText("All courses together: $29,500.00.");
-  await expect(wizard.getByTestId("wizard-package-info-2")).toContainText("Gap: 9 days after the course before.");
+  await expect(wizard.getByTestId("wizard-package-info-2")).toContainText(/Gap: (1[4-9]|2\d) days after the course before ends\./);
   await expect(wizard.getByTestId("wizard-package-blocks")).toHaveCount(0);
   await expect(wizard.getByTestId("wizard-add-course"), "at most three courses").toHaveCount(0);
   await mc6Shot(page, "mc7-form-three-courses", wizard.getByTestId("wizard-package"));
@@ -4238,11 +4248,17 @@ test("MC-7: the enrolment form: one course as before; Add another course to this
 
   // Reordered by hand: the Graduate Diploma before the Certificate IV overlaps nothing but is a lower AQF level after it -> a warning; back again.
   await wizard.getByTestId("wizard-package-up-3").click();
-  await expect(wizard.getByTestId("wizard-package-blocks")).toContainText(`The intake of ${list[1].code} starts on`);
+  await expect(wizard.getByTestId("wizard-package-blocks")).toContainText(list[2].code);
+  await expect(wizard.getByTestId("wizard-package-intake-2-none")).toContainText(`${list[2].code} has no start after`, { timeout: 20_000 });
   await expect(wizard.getByTestId("wizard-package-warnings")).toContainText(`${list[1].code} is a lower AQF level than ${list[2].code} before it.`);
   await mc6Shot(page, "mc7-form-blocked-order", wizard.getByTestId("wizard-package"));
   await wizard.getByTestId("wizard-package-down-2").click();
+  await expect(wizard.getByTestId("wizard-package-intake-3")).not.toHaveValue("", { timeout: 30_000 });
   await expect(wizard.getByTestId("wizard-package-blocks")).toHaveCount(0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await wizard.getByTestId("wizard-package").evaluate((el) => el.scrollWidth <= el.clientWidth + 1), "fits a phone").toBe(true);
+  await mc6Shot(page, "ced-form-three-courses-phone", wizard.getByTestId("wizard-package"));
+  await page.setViewportSize({ width: 1280, height: 900 });
 
   // Next saves the three courses in study order, each with its own intake.
   await wizard.getByTestId("wizard-next").click();
@@ -4296,7 +4312,7 @@ test("MC-7: the package offer letter (3 courses): one letter and one signature, 
   expect(flat, "each later course's material fee says when it is due").toContain("whenthiscoursestarts,whicheverislater");
   expect(all.split("Initial Deposit").length - 1, "the deposit is shown once").toBe(1);
   expect(all, "first commencement and last expected end").toContain("01/02/2027");
-  expect(all).toContain("14/12/2029");
+  expect(all, "COURSE-END-DATE: the last course's start plus its 52 weeks").toContain("11/03/2030");
   expect(sql(`select payment_amount_cents from public.enrollment_offer_letters where application_id = '${id}'`), "the pay link takes the first course's 1,000 only").toBe("100000");
 
   // One signature for the three courses: the student opens the link on a computer and a phone, reads every page, signs once.
@@ -4438,6 +4454,11 @@ async function mc7IssueCoe(page: import("@playwright/test").Page, adminAuth: str
   await coe.getByTestId("coe-number").fill(`COE${tag}`);
   await coe.locator("#coe-upload").setInputFiles({ name: "CoE.pdf", mimeType: "application/pdf", buffer: PDF });
   await expect(coe.getByTestId("coe-missing")).toHaveCount(0);
+  // COURSE-END-DATE: the dates to give PRISMS, one line per course
+  await expect(coe.getByTestId("coe-course-dates")).toContainText("01/02/2027 to 31/01/2028 (52 weeks)");
+  // COMPLIANCE-RULES: the Move to CoE rule on Warn is ticked through
+  const goOn = coe.getByRole("checkbox", { name: /Go on anyway/ });
+  if (await goOn.count()) await goOn.check();
   await coe.getByTestId("coe-confirm").click();
   await page.getByTestId("enrol-mailbox-close").click({ timeout: 60_000 });
   await expect.poll(() => sql(`select status from public.enrollment_applications where id = '${id}'`), { timeout: 30_000 }).toBe("awaiting_induction");
@@ -4483,6 +4504,39 @@ test("MC-7: a one-course offer letter is unchanged (before / after copies)", asy
     fs.writeFileSync(`${process.env.E2E_SHOTS_DIR}/mc7-one-course-values-${label}.json`, sql(`select jsonb_pretty(variable_values) from public.enrollment_offer_letters where application_id = '${id}'`));
   }
   expect(sql(`select payment_amount_cents from public.enrollment_offer_letters where application_id = '${id}'`)).toBe("100000");
+});
+
+// COURSE-END-DATE (owner 2026-12-24): two courses, each with its own start and its end from its own weeks (66 and 36, next Monday).
+test("COURSE-END-DATE: a two-course offer letter shows each course's start, end and weeks", async ({ page }) => {
+  test.setTimeout(240_000);
+  const admin = await createAdmin("ced-two");
+  seedSlitLetter();
+  const agency = wfAgency("ced two");
+  const tag = String(Date.now()).slice(-6);
+  const list = mc7Courses(tag, "dates").slice(0, 2);
+  sql(`update public.cms_courses set cricos_duration_weeks = 66 where id = '${list[0].id}'; update public.cms_courses set cricos_duration_weeks = 36 where id = '${list[1].id}';
+    update public.course_intakes set start_date = '2028-05-29', end_date = '2029-03-30' where id = '${list[1].intake}'`);
+  const values = { title: "Ms", first_name: "Tuva", last_name: "Duo", dob: "2000-01-31", nationality: "India", passport_number: "P3333333", mobile: "+61400000000", gender: "Female",
+    au_street: "1 Example St", au_suburb: "Melbourne", au_state: "VIC", au_zip: "3000", birth_country: "India", ec_name: "Em Contact", ec_phone: "+61411111111" };
+  const id = wfApplication(agency, "submitted", `Tuva ${tag}`, { student_email: `tuva.${tag}@example.test`, data: JSON.stringify({ values }) });
+  sql(`begin; select set_config('portal.draft_command', '${id}', true);
+    insert into public.enrollment_application_courses(application_id, course_id, course_code, course_title, intake_id, sort_order) values
+      ${list.map((c, n) => `('${id}', '${c.id}', '${c.code}', '${c.name}', '${c.intake}', ${n + 1})`).join(", ")}; commit;`);
+  await signInThroughTheForm(page, admin.email);
+  await expect(page).toHaveURL(/\/admin/);
+  await openIssueOffer(page, id);
+  const drawer = page.getByTestId("offer-letter-drawer");
+  await expect(drawer.getByTestId("offer-letter-preview")).not.toHaveAttribute("data-pages", "0", { timeout: 30_000 });
+  await expect(drawer.getByTestId("offer-course-dates")).toHaveText(["01/02/2027 to 08/05/2028 (66 weeks)", "29/05/2028 to 05/02/2029 (36 weeks)"]);
+  await drawer.getByTestId("offer-orientation").fill(orientationDay());
+  await drawer.getByLabel(/Note to issue anyway/).fill("Two courses checked");
+  await expect(drawer.getByTestId("offer-letter-preview")).toHaveAttribute("data-missing", "", { timeout: 30_000 });
+  await drawer.getByTestId("send-offer-letter").click();
+  await expect.poll(() => sql(`select status from public.enrollment_applications where id = '${id}'`)).toBe("offer_issued");
+  const bytes = letterBytes(id);
+  if (process.env.E2E_SHOTS_DIR) (await import("node:fs")).writeFileSync(`${process.env.E2E_SHOTS_DIR}/ced-two-course-letter.pdf`, bytes);
+  const all = (await pdfPages(bytes)).join(" ");
+  for (const text of ["01/02/2027 to 08/05/2028", "29/05/2028 to 05/02/2029", "66 weeks", "36 weeks"]) expect(all).toContain(text);
 });
 
 test("MC-7: a one-course letter is signed from the link as today (desktop and phone), then the CoE makes one Qualification", async ({ page, browser }) => {

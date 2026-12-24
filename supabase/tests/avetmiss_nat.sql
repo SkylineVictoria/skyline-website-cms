@@ -3,7 +3,7 @@ begin;
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project (xcpydisstlvtvcsqnjob); set skyline.allow_hosted = on to override.'; end if; end $hosted_guard$;
 -- AVETMISS-NAT (20261127060517): the NAT files build from the database's own data and a valid set passes the checker; every kind of
 -- break (code, required field, cross-file link, outcome date) is reported. Rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(59);
+select plan(60);
 
 -- The NAT files build from this database (every file present, JSON arrays).
 select ok((select bool_and(public.avetmiss_nat_build() ? f) from unnest(array['NAT00010','NAT00020','NAT00030','NAT00060','NAT00080',
@@ -226,5 +226,12 @@ update public.intake_enrolments set status = 'active' where id = '7d000000-0000-
 set local session_replication_role = origin;
 select is((select string_agg(x->>'program_id', ',' order by x->>'program_id') from jsonb_array_elements(public.avetmiss_nat_build('2026-01-01', '2026-12-31') -> 'NAT00120') x where x->>'client_id' = 'ZZNATP1'), 'ZZNAT1,ZZNAT2',
   'MC-5 once the later course is started it is reported');
+-- COURSE-END-DATE (owner 2026-12-24): the course end date (start + weeks) is planned only; the files use the activity dates and stay byte for byte the same.
+create temp table zz_nat_end as select public.avetmiss_nat_build('2026-01-01', '2026-12-31')::text j;
+set local session_replication_role = replica;
+update public.intake_enrolments set course_end_date = '2031-06-02', course_end_start = '2026-01-05', course_end_weeks = 66, course_end_basis = 'rule', expected_end_date = '2031-12-19';
+update public.cms_courses set voe_weeks = 30, domestic_weeks = 31;
+set local session_replication_role = origin;
+select ok((select z.j = public.avetmiss_nat_build('2026-01-01', '2026-12-31')::text from zz_nat_end z), 'COURSE-END-DATE changing the course end date, its weeks and the last class changes no NAT file');
 select * from finish();
 rollback;

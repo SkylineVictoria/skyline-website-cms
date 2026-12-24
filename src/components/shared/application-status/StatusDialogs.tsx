@@ -269,6 +269,9 @@ export function CoeVoeDrawer({ application, action, onClose, onDone }: { applica
         ) : null}
         {check?.rule && kind === "coe" ? <RuleGate check={check.rule} recheck={loadCheck} goOn={goOn} setGoOn={setGoOn} testId="coe-rule" /> : null}
         {check ? <p className="text-xs text-foreground-600" data-testid="coe-registration">{check.registrationNote}</p> : null}
+        {check?.courses?.length ? <div className="rounded-lg border border-background-200 px-3 py-2 text-sm" data-testid="coe-course-dates">
+          <p className="text-xs font-medium text-foreground-600">Dates for {kind === "coe" ? "PRISMS" : "the VoE"}</p>
+          <ul>{check.courses.map((c) => <li key={c.code}>{c.block ? <span className="text-red-700">{c.block}</span> : <>{c.code}: {c.start ? c.start.split("-").reverse().join("/") : "no start"} to {c.end ? c.end.split("-").reverse().join("/") : "no end"} ({c.weeks} weeks)</>}</li>)}</ul></div> : null}
         {check?.domestic ? <p className={`rounded-lg px-3 py-2 text-sm ${coeRefused ? "bg-red-50 text-red-700" : "bg-background-100 text-foreground-700"}`} role={coeRefused ? "alert" : undefined} data-testid="coe-domestic">
           A CoE is only for international students: this student is recorded as {check.residencyNote || "domestic"} (from the passport). Issue a VoE instead.</p> : null}
         <SegmentedControl<"coe" | "voe"> label="Document" value={kind} onChange={setKind} testId="coe-kind"

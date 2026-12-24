@@ -2178,6 +2178,11 @@ attendance-agent (verify_jwt off, header x-device-token): sync, punch, activity,
 Buckets staff-screenshots and desktop-app are private and have no policies: only these functions reach them.
 The desktop app is the separate repository Skyline-Desktop. Its content security policy is in vercel.json (user agent SkylineDesktop/) and carries the hashes of the two inline scripts of index.html: change them together.
 
+## Office QR (OFFICE-QR, owner 2026-12-24)
+Migration 20261225100000_office_qr. No new env names, no Edge Function change.
+- `hr.att_office_codes`: one code in use per division, no direct access. `hr_att_office_code(division, new)` (Admin) returns the link of the poster; a new code stops the old one and is logged.
+- `hr_att_scan(code, lat, lng, accuracy, client, again)` punches in through `hr.att_punch_do` with source `qr`, so `att_to_pay` and the location rules apply. No usable location: punched in with a pending request to the manager. It never punches out.
+
 ## One punch for attendance and pay (ONE-PUNCH, 2026-12-24)
 Migrations 20261225061000_attendance_app_opened, 20261225062000_one_punch. No new env names, no Edge Function change.
 - Trigger `att_to_pay` on hr.att_events writes the pay punch in hr.time_events in the same transaction and at the same `at`; `pay_to_att` on hr.time_events does the reverse for HR's corrections (source 'correction'). The pair is a row of hr.att_time_links; the setting `skyline.one_punch` stops the two from answering each other. Kinds: in / out / void one to one, any break -> break_start / break_end; source web and desktop -> web, phone -> mobile, correction -> correction.

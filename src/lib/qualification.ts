@@ -1,4 +1,5 @@
 import { supabase } from "@/pages/admin/lib/supabase";
+import type { NextStarts } from "@/pages/agency/lib/intakes";
 import { documentError } from "@/lib/documentErrors";
 
 export const QUALIFICATION_WORKSPACE_ROUTE = "/admin/lms/enrolments";
@@ -79,7 +80,7 @@ export interface QualificationDocument {
 export interface QualificationTask {
   id: string;
   // rule-policy: technical multi-course 2026-12-23 owner (MC-1): one course runs at a time; the later one waits for the one before it; no configurable value.
-  kind: "place_manually" | "prisms_report" | "refund_check" | "resume_check" | "induction_change" | "induction_placement" | "payment_plan" | "course_waiting" | "next_course_ready" | "course_dates_review";
+  kind: "place_manually" | "prisms_report" | "refund_check" | "resume_check" | "induction_change" | "induction_placement" | "payment_plan" | "course_waiting" | "next_course_ready" | "course_dates_review" | "last_class_late";
   event: string | null;
   title: string;
   detail: string | null;
@@ -91,6 +92,8 @@ export interface QualificationTask {
 }
 
 export interface QualificationDetail extends QualificationRow {
+  /** COURSE-END-DATE: what the course end date was worked out from, and the last class (staff only). */
+  courseEnd?: { start: string | null; weeks: number | null; basis: "rule" | "extension" | "correction" | null; lastClass: string | null; note: string | null; weeksNote: string | null };
   /** QUALIFICATION-BRIEF (owner 2026-11-27) */
   actualCompletionDate?: string | null; awardIssuedDate?: string | null; canEditDates?: boolean;
   personalDocuments?: { id: string; category: string; fileName: string | null; mimeType: string | null; bucket: string | null; path: string; isCurrent: boolean; createdAt: string }[];
@@ -238,7 +241,7 @@ export interface AddCourseOptions {
 export interface AddCoursePreview {
   course: { id: string; code: string; name: string; level: string | null; aqf: number | null };
   kind: "CoE" | "VoE" | "Domestic";
-  intake: { id: string; label: string; start: string; end: string | null };
+  intake: { id: string | null; label: string; start: string; end: string | null; joinDate: string | null; weeks: number | null };
   waitsFor: { id: string; code: string; name: string | null; status: string; statusLabel: string; start: string | null; end: string | null } | null;
   gapDays: number | null;
   materialFee: { cents: number | null; missing: boolean; due: string };
@@ -248,12 +251,14 @@ export interface AddCoursePreview {
   canSave: boolean;
   email: string;
 }
-export interface AddCourseInput { studentId: string; courseId: string; kind: "coe" | "voe" | "domestic"; intakeId: string; agencyId: string | null; agentId: string | null; note?: string }
+export interface AddCourseInput { studentId: string; courseId: string; kind: "coe" | "voe" | "domestic"; intakeId: string | null; start: string; agencyId: string | null; agentId: string | null; note?: string }
 export const canChangeQualifications = () => rpc<boolean>("qualification_can_change", {});
 export const addCourseOptions = (studentId: string) => rpc<AddCourseOptions>("qualification_add_course_options", { p_student: studentId });
-export const addCoursePreview = (i: AddCourseInput) => rpc<AddCoursePreview>("qualification_add_course_preview", { p_student: i.studentId, p_course: i.courseId, p_kind: i.kind, p_intake: i.intakeId, p_agency: i.agencyId, p_agent: i.agentId });
+export const addCoursePreview = (i: AddCourseInput) => rpc<AddCoursePreview>("qualification_add_course_preview", { p_student: i.studentId, p_course: i.courseId, p_kind: i.kind, p_intake: i.intakeId, p_agency: i.agencyId, p_agent: i.agentId, p_start: i.start });
+/** COURSE-END-DATE: the real starts of the course after the student's latest course ends. */
+export const addCourseStarts = (studentId: string, courseId: string, kind: AddCourseInput["kind"]) => rpc<NextStarts>("qualification_add_course_starts", { p_student: studentId, p_course: courseId, p_kind: kind });
 // rule-policy: technical multi-course 2026-12-23 owner (MC-6): Add another course (blocks, warnings, cancel, agency files); no configurable value.
-export const addCourse = (i: AddCourseInput) => rpc<{ ok: boolean; enrolmentId: string }>("qualification_add_course", { p_student: i.studentId, p_course: i.courseId, p_kind: i.kind, p_intake: i.intakeId, p_agency: i.agencyId, p_agent: i.agentId, p_note: i.note || null });
+export const addCourse = (i: AddCourseInput) => rpc<{ ok: boolean; enrolmentId: string }>("qualification_add_course", { p_student: i.studentId, p_course: i.courseId, p_kind: i.kind, p_intake: i.intakeId, p_agency: i.agencyId, p_agent: i.agentId, p_note: i.note || null, p_start: i.start });
 export const cancelAddedCourse = (id: string, reason: string) => rpc<{ ok: boolean }>("qualification_cancel_added", { p_enrolment: id, p_reason: reason });
 /** MC-6: the agency uploads a file on its own course (only it, SLIT staff and the student open it). */
 export async function addAgencyCourseFile(input: { id: string; title: string; file: File }) {
@@ -357,6 +362,7 @@ export const TASK_KIND_LABELS: Record<QualificationTask["kind"], string> = {
   course_waiting: "Course waiting",
   next_course_ready: "Next course ready",
   course_dates_review: "Review the later course's dates",
+  last_class_late: "Classes run past the course end date",
 };
 
 export const formatQualificationDate = (iso: string | null | undefined) =>

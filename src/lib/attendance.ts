@@ -119,6 +119,16 @@ export async function sendPunch(kind: PunchKind, options: { breakKey?: string; r
   return rpc<PunchAnswer>("hr_att_punch", { p_kind: kind, p_break: options.breakKey ?? null, p_lat: spot?.lat ?? null, p_lng: spot?.lng ?? null, p_accuracy: spot?.accuracy ?? null, p_reason: options.reason ?? null, p_client: options.id, p_phone: phone }, "The punch could not be recorded.");
 }
 
+/** OFFICE-QR: the code on the wall of one office (Admins), and one scan of it by the signed-in person. */
+export interface OfficeCode { division: string; address: string; madeAt: string; link: string }
+export const officeCode = (division: string, fresh: boolean) => rpc<OfficeCode>("hr_att_office_code", { p_division: division, p_new: fresh }, "The QR code could not be opened.");
+// rule-policy: technical office-qr 2026-12-24 owner (OFFICE-QR): what a scan answers; the rules are in the database.
+export type ScanAnswer = Partial<Pick<MyAttendance, "state" | "since" | "timeZone" | "day">> & { scan?: "in" | "already" | "just_out"; office?: string; refused?: string; message?: string };
+export async function scanPunch(code: string, id: string, again: boolean): Promise<ScanAnswer> {
+  const spot = await whereAmI();
+  return rpc<ScanAnswer>("hr_att_scan", { p_code: code, p_lat: spot?.lat ?? null, p_lng: spot?.lng ?? null, p_accuracy: spot?.accuracy ?? null, p_client: id, p_again: again }, "The punch could not be recorded.");
+}
+
 export { STATUS_LABEL, STATUS_TONE } from "./attendanceWords";
 export const FLAG_TEXT: Record<string, string> = { late: "Late", missing_out: "Missing punch out", outside: "Outside the office", location_waiting: "Location waiting for approval", sent_late: "Sent late", corrected: "Corrected" };
 export const KIND_TEXT: Record<string, string> = { in: "Punch in", out: "Punch out", break_start: "Break start", break_end: "Break end" };

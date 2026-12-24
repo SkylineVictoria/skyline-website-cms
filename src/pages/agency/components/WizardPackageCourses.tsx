@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import IntakeSelect from "@/pages/agency/components/IntakeSelect";
-import { intakeKey, type OpenIntake } from "@/pages/agency/lib/intakes";
+import NextStartSelect from "@/pages/agency/components/NextStartSelect";
+import { dayText } from "@/pages/agency/lib/intakes";
 import { checkApplicationPackage, type PackageCheck } from "@/pages/agency/lib/portalApplications";
 
 // MULTI-COURSE MC-7 (owner 2026-12-23): "Add another course to this application" in the enrolment form (agents, students, staff).
@@ -19,7 +19,7 @@ const money = (cents: number | null | undefined) =>
   cents == null ? "not set" : new Intl.NumberFormat("en-AU", { style: "currency", currency: "AUD" }).format(cents / 100);
 
 // rule-policy: technical multi-course 2026-12-23 owner (MC-7): package applications and offer letter (study order, blocks, first-course fees, scheduled later fees, leaving the package); no configurable value.
-export default function WizardPackageCourses({ items, courseOptions, courseIdOf, onItems, readOnly = false, error, defaultLoad, onlyLoad, className }: {
+export default function WizardPackageCourses({ items, courseOptions, courseIdOf, onItems, readOnly = false, error, defaultLoad, onlyLoad, className, firstDay, applicationId, domestic = false }: {
   items: PackageItem[];
   courseOptions: string[] | null;
   courseIdOf: (label: string) => string | null;
@@ -31,27 +31,36 @@ export default function WizardPackageCourses({ items, courseOptions, courseIdOf,
   defaultLoad?: "coe" | "voe";
   onlyLoad?: "coe" | "voe";
   className: string;
+  /** The first day of the first course (its PreReq day when there is one) and the application, for the check. */
+  firstDay?: string;
+  applicationId?: string | null;
+  domestic?: boolean;
 }) {
   const [check, setCheck] = useState<PackageCheck | null>(null);
   const [checkError, setCheckError] = useState("");
   const sortNext = useRef(false);
   const many = items.length > 1;
-  const ids = useMemo(() => items.map((item) => ({ courseId: item.course ? courseIdOf(item.course) ?? "" : "", intakeId: item.intakeId || null })), [items, courseIdOf]);
-  const key = JSON.stringify(ids);
+  const wanted = onlyLoad ?? defaultLoad ?? null;
+  const ids = useMemo(() => items.map((item) => ({ courseId: item.course ? courseIdOf(item.course) ?? "" : "", intakeId: item.intakeId || null, joinDate: item.joinDate || null, side: wanted, domestic })), [items, courseIdOf, wanted, domestic]);
+  const key = JSON.stringify([ids, firstDay ?? ""]);
 
   useEffect(() => {
-    if (!many || ids.some((item) => !item.courseId)) { setCheck(null); return; }
+    // one course: its dates only; a course being added is checked with the ones before it, so its starts can be offered
+    const known = ids.findIndex((item) => !item.courseId);
+    const rows = known === -1 ? ids : ids.slice(0, known);
+    if (!rows.length || (!many && !rows[0].intakeId && !rows[0].joinDate)) { setCheck(null); return; }
     let live = true;
     const timer = window.setTimeout(() => {
-      checkApplicationPackage(ids).then((result) => {
+      checkApplicationPackage(rows.map((item, index) => ({ ...item, applicationId: applicationId ?? null, firstDay: index === 0 ? firstDay || null : null }))).then((result) => {
         if (!live) return;
         setCheck(result); setCheckError("");
         // A course just added goes into study order by AQF level (lowest first); the order can still be changed by hand.
-        if (sortNext.current) {
+        if (sortNext.current && rows.length === items.length) {
           sortNext.current = false;
           const rank = (index: number) => result.courses[index]?.aqf ?? 99;
           const order = items.map((_, index) => index).sort((a, b) => rank(a) - rank(b) || a - b);
-          if (order.some((at, index) => at !== index)) onItems(order.map((at) => items[at]));
+          // the starts of the later courses depend on the course before: they are chosen again in the new order
+          if (order.some((at, index) => at !== index)) onItems(order.map((at, index) => (index === 0 ? items[at] : { ...items[at], intakeId: "", intakeLabel: "", joinDate: "" })));
         }
       }, (e: unknown) => { if (live) setCheckError(e instanceof Error ? e.message : "The courses could not be checked."); });
     }, 250);
@@ -63,20 +72,24 @@ export default function WizardPackageCourses({ items, courseOptions, courseIdOf,
   const move = (index: number, by: -1 | 1) => {
     const next = [...items];
     [next[index], next[index + by]] = [next[index + by], next[index]];
-    onItems(next);
+    onItems(next.map((item, at) => (at >= Math.min(index, index + by) && at > 0 ? { ...item, intakeId: "", intakeLabel: "", joinDate: "" } : item)));
   };
   const add = () => onItems([...items, { course: "", intakeId: "", intakeLabel: "" }]);
   const remove = (index: number) => onItems(items.filter((_, at) => at !== index));
   const taken = (index: number) => new Set(items.filter((_, at) => at !== index).map((item) => item.course));
 
   if (!many) {
-    if (readOnly || !items[0]?.course) return null;
+    if (!items[0]?.course) return null;
+    const one = check?.courses[0];
     return (
-      <div data-testid="wizard-package-add-wrap">
-        <button type="button" onClick={add} data-testid="wizard-add-course"
+      <div className="space-y-2" data-testid="wizard-package-add-wrap">
+        {one?.start && one.end ? <p className="text-sm text-foreground-700" data-testid="wizard-course-end">Course end date: <b>{dayText(one.end)}</b> ({one.weeks} weeks from {dayText(one.start)})</p> : null}
+        {check?.blocks.filter((text) => text.startsWith("Add the number of weeks")).map((text) => <p key={text} role="alert" className="text-xs text-red-700" data-testid="wizard-course-weeks">{text}</p>)}
+        {check?.warnings.filter((text) => text.endsWith("add the CRICOS weeks.")).map((text) => <p key={text} className="text-xs text-amber-900" data-testid="wizard-course-weeks-note">{text}</p>)}
+        {readOnly ? null : <button type="button" onClick={add} data-testid="wizard-add-course"
           className="inline-flex items-center gap-1.5 text-sm font-medium text-primary-700 hover:text-primary-800">
           <i className="ri-add-line" aria-hidden="true" /> Add another course to this application
-        </button>
+        </button>}
       </div>
     );
   }
@@ -86,7 +99,7 @@ export default function WizardPackageCourses({ items, courseOptions, courseIdOf,
     <section id="wizard-course_package" tabIndex={-1} className="space-y-3 rounded-lg border border-background-200 bg-background-50 p-3 sm:p-4" data-testid="wizard-package" aria-label="Courses in this application">
       <div>
         <h3 className="text-sm font-semibold text-foreground-900">Courses in this application</h3>
-        <p className="text-xs text-foreground-600">In study order: one offer letter and one signature for all of them. Each course has its own intake.</p>
+        <p className="text-xs text-foreground-600">In study order: one offer letter and one signature for all of them. Each course has its own start, after the course before it ends.</p>
       </div>
       <ol className="space-y-3">
         {items.map((item, index) => {
@@ -104,7 +117,7 @@ export default function WizardPackageCourses({ items, courseOptions, courseIdOf,
                 )}
               </div>
               {index === 0 || readOnly ? (
-                <p className="mt-1 text-sm font-medium text-foreground-900">{item.course || "—"}<span className="block text-xs font-normal text-foreground-600">Intake: {item.intakeLabel || info?.intake?.label || "not chosen"}{index === 0 && !readOnly ? " (change it above)" : ""}</span></p>
+                <p className="mt-1 text-sm font-medium text-foreground-900">{item.course || "—"}<span className="block text-xs font-normal text-foreground-600">{index === 0 ? "Intake: " : "Start: "}{index > 0 && info?.start ? dayText(info.start) : item.intakeLabel || info?.intake?.label || "not chosen"}{index === 0 && !readOnly ? " (change it above)" : ""}</span></p>
               ) : (
                 <div className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div>
@@ -116,17 +129,18 @@ export default function WizardPackageCourses({ items, courseOptions, courseIdOf,
                     </select>
                   </div>
                   <div>
-                    <label htmlFor={`wizard-package-intake-${index + 1}`} className="mb-1 block text-xs font-medium text-foreground-700">Intake</label>
-                    <IntakeSelect id={`wizard-package-intake-${index + 1}`} courseId={item.course ? courseIdOf(item.course) : null} className={className}
-                      value={intakeKey(item.intakeId, item.intakeLabel, item.joinDate)} defaultLoad={defaultLoad} onlyLoad={onlyLoad}
-                      onChange={(intake: OpenIntake | null) => set(index, { intakeId: intake?.id ?? "", intakeLabel: intake?.display ?? "", joinDate: intake?.joinDate ?? "" })} />
+                    <label htmlFor={`wizard-package-intake-${index + 1}`} className="mb-1 block text-xs font-medium text-foreground-700">Start</label>
+                    <NextStartSelect id={`wizard-package-intake-${index + 1}`} courseId={item.course ? courseIdOf(item.course) : null} className={className}
+                      side={info?.side ?? wanted ?? row(0)?.side ?? "coe"} after={row(index - 1)?.end ?? null} previous={row(index - 1)?.code ?? "the course before"} value={item.joinDate ?? ""}
+                      onChange={(start) => set(index, { intakeId: start?.intakeId ?? "", intakeLabel: start ? `Starts ${dayText(start.startsOn)}` : "", joinDate: start?.joinDate ?? "" })} />
                   </div>
                 </div>
               )}
               {info ? (
                 <p className="mt-2 text-xs text-foreground-600" data-testid={`wizard-package-info-${index + 1}`}>
+                  {info.start && info.end ? <span className="mr-2" data-testid={`wizard-package-dates-${index + 1}`}>{dayText(info.start)} to {dayText(info.end)} ({info.weeks} weeks).</span> : null}
                   {/* // rule-policy: technical multi-course 2026-12-23 owner (MC-7): package applications and offer letter (study order, blocks, first-course fees, scheduled later fees, leaving the package); no configurable value. */}
-                  {info.gapDays != null ? <span className="mr-2">{info.gapDays === 0 ? "Starts straight after the course before." : `Gap: ${info.gapDays} day${info.gapDays === 1 ? "" : "s"} after the course before.`}</span> : null}
+                  {info.gapDays != null ? <span className="mr-2">{info.gapDays <= 0 ? "Starts before the course before it ends." : `Gap: ${info.gapDays} day${info.gapDays === 1 ? "" : "s"} after the course before ends.`}</span> : null}
                   {index === 0 ? <span>Pay now: {money((info.enrolCents ?? 0) + (info.materialCents ?? 0))}</span> : <span>Later: material fee {money(info.materialCents)}</span>}
                 </p>
               ) : null}

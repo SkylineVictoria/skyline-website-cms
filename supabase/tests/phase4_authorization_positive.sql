@@ -1,5 +1,7 @@
 -- Positive preservation + direct mutation boundaries, synthetic and rollback-only.
 begin;
+-- COURSE-END-DATE: the made-up courses of this suite run 52 weeks (a course without weeks makes no Qualification).
+alter table public.cms_courses alter column duration set default '52 weeks';
 -- Hosted guard: test suites run on a local stack only (set skyline.allow_hosted = on in the session to override; see scripts/lab/hosted-guard.mjs).
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project (xcpydisstlvtvcsqnjob); set skyline.allow_hosted = on to override.'; end if; end $hosted_guard$;
 select plan(1098);
@@ -431,7 +433,7 @@ select throws_imatching($$select public.portal_offer_letter_issue_template('4300
 select throws_imatching($$select public.portal_offer_letter_issue_template('43000000-0000-0000-0000-0000000000f0','73000000-0000-0000-0000-0000000000a1',1,'Offer.pdf',pg_temp.loo(),'[{"key":"student.passport_number","mode":"source","value":"X1"}]')$$,'cannot be typed in on the offer letter','nor saved to its source from the letter');
 reset role;
 -- OFFER-LETTER-OVERRIDES (20261221130000): the course keeps no CRICOS code (typed on the letter below) and no duration
-update public.cms_courses set duration = '' where id = 'loo-course';
+update public.cms_courses set duration = '', cricos_duration_weeks = 52 where id = 'loo-course';
 update public.course_fee_setups set material_fee = 500 where course_id = 'loo-course';
 -- fixture only: the intake starts two months from today, so the orientation checks do not depend on the date the suite runs
 update public.course_intakes set start_date = (now() at time zone public.institution_tz())::date + 60, end_date = (now() at time zone public.institution_tz())::date + 425 where id = '53000000-0000-0000-0000-0000000000f1';
@@ -585,7 +587,7 @@ select is((select v->'values'->'course.name'->>'value' || '|' || (v->'values'->'
 select is((select jsonb_array_length(v->'courses') from pk_v),2,'one value set per course of the application');
 select is((select (v->'courses'->1->'course.code_and_name'->>'value') || '|' || (v->'courses'->1->'fees.total'->>'value') from pk_v),'PKB2 Diploma of Packaging|AUD$16,000.00','the second course has its own course and fee values (MC-7: the application fee is paid with the first course only)');
 select is((select v->'values'->'fees.combined_total'->>'value' from pk_v),'AUD$30,250.00','the combined total of the courses (MC-7)');
-select is((select (v->'values'->'offer.first_start_date'->>'value') || '|' || (v->'values'->'offer.last_end_date'->>'value') from pk_v),'01/02/2027|02/02/2029','first start and last end across the courses');
+select is((select (v->'values'->'offer.first_start_date'->>'value') || '|' || (v->'values'->'offer.last_end_date'->>'value') from pk_v),'01/02/2027|05/02/2029','first start and last end across the courses');
 select ok((select (v->'values'->'course.campus'->>'value') <> '' and (v->'values'->'course.campus'->>'source') like 'Website settings%' from pk_v),'without a campus the location is the head office address');
 select ok((select (v->'values'->'institute.legal_name'->>'value') <> '' and (v->'values'->'institute.abn'->>'value') <> '' from pk_v),'the legal name and ABN come from the Website settings');
 select is(cardinality(public.letter_template_unmapped('<p>{{#each courses}}</p><p>{{course.code_and_name}}</p><p>{{/each}}</p><p>{{#if multiple_courses}}</p><p>{{fees.combined_total}}</p><p>{{/if}}</p>')),0,'the block markers are allowed');

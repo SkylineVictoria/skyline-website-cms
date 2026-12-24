@@ -1,4 +1,6 @@
 begin;
+-- COURSE-END-DATE: the made-up courses of this suite run 52 weeks (a course without weeks makes no Qualification).
+alter table public.cms_courses alter column duration set default '52 weeks';
 -- Hosted guard: test suites run on a local stack only (set skyline.allow_hosted = on in the session to override; see scripts/lab/hosted-guard.mjs).
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project (xcpydisstlvtvcsqnjob). Use a local lab; see scripts/lab/hosted-guard.mjs.'; end if; end $hosted_guard$;
 -- PAYMENT-CHARTS (owner 2026-12-09, 20261209390000-396000; replaces the STUDENT-PAYMENTS cases): the client's charts 01-05F.
@@ -276,11 +278,11 @@ select is((select status from public.payment_plan_templates where id = pg_temp.v
   'active|none', 'PLAN-NO-APPROVAL the plan is active at once: no RTO Manager / CEO step');
 select is((select approved_at is not null and submitted_by_name is not null from public.payment_plan_templates where id = pg_temp.v('lib1')), true,
   'PLAN-NO-APPROVAL who activated it and when are kept');
-select is((select (x->>'courseEndSource') || '|' || (x->>'courseEndDate' = (current_date + 420)::text) || '|' || (x->'warnings'->>0 like 'The last instalment (%) is due after the end of the CoE intake starting %')
+select is((select (x->>'courseEndSource') || '|' || (x->>'courseEndDate' = public.course_end_from(current_date + 60, 52)::text) || '|' || (coalesce(x->'warnings'->>0, '') not like '%intake starting%')
            from (select public.payment_library_admin('preview', jsonb_build_object('plan', jsonb_build_object('name', 'X', 'courseId', 'course-sp-test', 'amountCents', 30000, 'frequency', 'monthly'),
-             'startDate', current_date + 60)) x) y), 'intake|true|true', 'INTAKE-END the preview ends at the dated intake starting that day, and warns per intake');
+             'startDate', current_date + 60)) x) y), 'course|true|true', 'COURSE-END-DATE the preview ends at the start plus the course''s weeks, never at an intake''s own end');
 select is((select (x->>'courseEndSource') || '|' || (select count(*) from jsonb_array_elements_text(x->'warnings') w where w like 'The last instalment%') from (select public.payment_library_admin('preview', jsonb_build_object('plan', jsonb_build_object('name', 'X',
-             'courseId', 'course-sp-test', 'amountCents', 100000, 'frequency', 'monthly'), 'startDate', current_date + 60)) x) y), 'intake|0', 'INTAKE-END ...no warning when the plan ends in time');
+             'courseId', 'course-sp-test', 'amountCents', 100000, 'frequency', 'monthly'), 'startDate', current_date + 60)) x) y), 'course|0', 'INTAKE-END ...no warning when the plan ends in time');
 select is((select x->>'courseEndSource' from (select public.payment_library_admin('preview', jsonb_build_object('plan', jsonb_build_object('name', 'X', 'courseId', 'course-sp-test',
              'amountCents', 100000, 'frequency', 'monthly'), 'startDate', current_date + 5)) x) y), 'course', 'INTAKE-END a start with no dated intake uses the course length');
 select is((select count(*)::int from jsonb_array_elements(public.payment_library_admin('preview', jsonb_build_object('plan', jsonb_build_object('name', 'X', 'courseId', 'course-sp-test',
@@ -309,7 +311,7 @@ select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
 select is((select (x->>'courseEndSource') || '|' || (y->>'courseEndSource') from (select
     public.payment_library_admin('preview', jsonb_build_object('plan', jsonb_build_object('name', 'X', 'courseId', 'course-sp-test', 'amountCents', 100000, 'frequency', 'monthly', 'studyLoad', 'coe'), 'startDate', current_date + 60)) x,
     public.payment_library_admin('preview', jsonb_build_object('plan', jsonb_build_object('name', 'X', 'courseId', 'course-sp-test', 'amountCents', 100000, 'frequency', 'monthly', 'studyLoad', 'voe'), 'startDate', current_date + 60)) y) z),
-  'intake|course', 'SIDE a CoE plan is checked against the CoE intake; a VoE plan against VoE intakes only (none starts that day: the course length)');
+  'course|course', 'SIDE a CoE plan and a VoE plan are both checked against the start plus the course''s weeks');
 select is(pg_temp.probe($$select public.payment_library_admin('save', '{"plan": {"name": "SP side", "courseId": "course-sp-test", "amountCents": 200000, "frequency": "monthly", "studyLoad": "x"}}')$$),
   'refused: Choose who the plan is for: CoE, VoE or Both.', 'SIDE only CoE, VoE or Both');
 select pg_temp.put('libc', (public.payment_library_admin('save', '{"plan": {"name": "SP CoE 2,000", "courseId": "course-sp-test", "amountCents": 200000, "frequency": "monthly", "studyLoad": "coe"}}')->>'id'));
@@ -438,11 +440,11 @@ select is(pg_temp.probe(format($$select public.student_payment_plan_admin('activ
 -- PLAN-LAST-INSTALMENT (owner 2026-12-22, replaces PLAN-QUAL-END's approval): the Qualification ends before the last instalment: nobody can
 -- confirm it (no approval route); the two ways to fit the dates keep the total to the cent; exactly 7 days before the end passes, 6 does not.
 select pg_temp.as_postgres();
-create temp table zz_q1end as select expected_end_date d from public.intake_enrolments where id = pg_temp.v('q1');
+create temp table zz_q1end as select course_end_date d from public.intake_enrolments where id = pg_temp.v('q1');
 create temp table zz_p1rows as select pg_temp.rows(pg_temp.v('p1'), null, null) r;
 grant select on zz_p1rows to public;
 set local session_replication_role = replica;
-update public.intake_enrolments set expected_end_date = current_date + 200 where id = pg_temp.v('q1');
+update public.intake_enrolments set course_end_date = current_date + 200 where id = pg_temp.v('q1');
 set local session_replication_role = origin;
 select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
 select is((select (x->>'ok') || '|' || (x->>'source') || '|' || (x->>'courseEnd' = (current_date + 200)::text) || '|' || (x->>'latestAllowed' = (current_date + 193)::text)
@@ -480,26 +482,26 @@ select is((select pg_get_functiondef('public.payment_plan_induction_draft(uuid)'
   'PLAN-LAST-INSTALMENT the automatic draft at induction uses option (a)');
 -- exactly 7 days before the end passes, 6 days is refused
 set local session_replication_role = replica;
-update public.intake_enrolments set expected_end_date = (select max(due_date) from public.payment_plan_instalments where plan_id = pg_temp.v('p1') and kind = 'tuition' and excluded_at is null) + 7
+update public.intake_enrolments set course_end_date = (select max(due_date) from public.payment_plan_instalments where plan_id = pg_temp.v('p1') and kind = 'tuition' and excluded_at is null) + 7
  where id = pg_temp.v('q1');
 set local session_replication_role = origin;
 select is(public.payment_plan_checks(pg_temp.v('p1'))->'lastInstalment'->>'ok', 'true', 'PLAN-LAST-INSTALMENT exactly 7 days before the course end passes');
 set local session_replication_role = replica;
-update public.intake_enrolments set expected_end_date = expected_end_date - 1 where id = pg_temp.v('q1');
+update public.intake_enrolments set course_end_date = course_end_date - 1 where id = pg_temp.v('q1');
 set local session_replication_role = origin;
 select is(public.payment_plan_checks(pg_temp.v('p1'))->'lastInstalment'->>'ok', 'false', 'PLAN-LAST-INSTALMENT 6 days before is refused');
 -- back to the suite's dates and rows; the Admin confirms; the plan's course end is saved then
 set local session_replication_role = replica;
-update public.intake_enrolments set expected_end_date = (select d from zz_q1end) where id = pg_temp.v('q1');
+update public.intake_enrolments set course_end_date = (select d from zz_q1end) where id = pg_temp.v('q1');
 set local session_replication_role = origin;
 select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
 select lives_ok(format($$select public.student_payment_plan_admin('save_draft', %L)$$, jsonb_build_object('planId', pg_temp.v('p1'), 'rows', (select r from zz_p1rows))),
   'PLAN-LAST-INSTALMENT the draft is put back');
 select lives_ok(format($$select public.student_payment_plan_admin('activate', '{"planId": "%s"}')$$, pg_temp.v('p1')), 'PLAN-LAST-INSTALMENT within the limit the Admin confirms the plan');
 select pg_temp.as_postgres();
-select is((select (p.course_end = least(e.expected_end_date, e.course_end_date))::text || '|' || (public.qualification_course_end_info(e.id)->>'source')
-  from public.student_payment_plans p join public.intake_enrolments e on e.id = p.intake_enrolment_id where p.id = pg_temp.v('p1')), 'true|plan',
-  'PLAN-LAST-INSTALMENT the course end is saved on the plan when it is first confirmed');
+select is((select (p.course_end = e.course_end_date)::text || '|' || (public.qualification_course_end_info(e.id)->>'source')
+  from public.student_payment_plans p join public.intake_enrolments e on e.id = p.intake_enrolment_id where p.id = pg_temp.v('p1')), 'true|qualification',
+  'PLAN-LAST-INSTALMENT the course end is saved on the plan when it is first confirmed; the Qualification''s course end date stays the source');
 select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
 select is((select status || '|' || total_cents from public.student_payment_plans where id = pg_temp.v('p1')) || '|' ||
           (select count(*) from public.payment_plan_instalments where plan_id = pg_temp.v('p1') and invoice_id is not null), 'active|950000|0',
@@ -2190,17 +2192,17 @@ create function pg_temp.pdf(p_text text) returns jsonb language sql immutable as
 grant execute on function pg_temp.li(text), pg_temp.lim(), pg_temp.ce(), pg_temp.pdf(text) to public;
 select is((select (p.activated_at is not null)::text || '|' || (pg_temp.ce()->>'source') || '|' || (pg_temp.ce()->>'courseEnd' = p.course_end::text)
   || '|' || ((select count(*) from public.payment_plan_instalments i left join public.student_invoices v on v.id = i.invoice_id where i.plan_id = p.id and coalesce(v.paid_cents, 0) > 0) > 0)
-  from public.student_payment_plans p where p.id = pg_temp.v('p3')), 'true|plan|true|true', 'PLAN-LAST-INSTALMENT a confirmed, part-paid plan uses the course end saved on it');
+  from public.student_payment_plans p where p.id = pg_temp.v('p3')), 'true|qualification|true|true', 'PLAN-LAST-INSTALMENT a confirmed, part-paid plan has the Qualification''s course end date');
 -- the timetable moves later, then earlier: the course end and the plan stay; the student shows under Needs attention
-update public.intake_enrolments set course_end_date = course_end_date + 60 where id = pg_temp.v('q3');
+update public.intake_enrolments set expected_end_date = course_end_date + 60 where id = pg_temp.v('q3');
 select is((pg_temp.ce()->>'courseEnd' = pg_temp.li('end0'))::text || '|' || (pg_temp.ce()->>'timetableDiffers') || '|' ||
   ((select course_end::text from public.student_payment_plans where id = pg_temp.v('p3')) = pg_temp.li('end0')) || '|' ||
   (select count(*) from public.qualification_tasks where enrolment_id = pg_temp.v('q3') and kind = 'payment_plan' and event = 'course_end_check' and status = 'open'),
-  'true|true|true|1', 'PLAN-LAST-INSTALMENT a timetable that moves later does not move the course end; the student shows under Needs attention');
-update public.intake_enrolments set course_end_date = pg_temp.li('end0')::date - 30 where id = pg_temp.v('q3');
+  'true|true|true|0', 'COURSE-END-DATE a timetable that moves later does not move the course end or the plan');
+update public.intake_enrolments set expected_end_date = pg_temp.li('end0')::date - 30 where id = pg_temp.v('q3');
 select is((pg_temp.ce()->>'courseEnd' = pg_temp.li('end0'))::text || '|' || (pg_temp.rows(pg_temp.v('p3'), null, null)::text = pg_temp.li('rows0')) || '|' ||
   (select count(*) from public.qualification_tasks where enrolment_id = pg_temp.v('q3') and kind = 'payment_plan' and event = 'course_end_check' and status = 'open'),
-  'true|true|1', 'PLAN-LAST-INSTALMENT a timetable that moves earlier changes nothing on the plan; the student stays under Needs attention');
+  'true|true|0', 'COURSE-END-DATE a timetable that moves earlier changes nothing on the plan');
 update public.intake_enrolments set course_end_date = pg_temp.li('tt0')::date where id = pg_temp.v('q3');
 update public.qualification_tasks set status = 'done', closed_at = now() where enrolment_id = pg_temp.v('q3') and kind = 'payment_plan' and event = 'course_end_check' and status = 'open';
 -- direct database changes: exactly 7 days before the end passes, 6 days is refused; tuition only
@@ -2253,8 +2255,8 @@ select is((pg_temp.ce()->>'source') || '|' || (pg_temp.ce()->>'courseEnd' = (pg_
   (jsonb_array_length(pg_temp.ce()->'superseded')) || '|' ||
   (select count(*) from public.intake_enrolment_documents where enrolment_id = pg_temp.v('q3') and kind = 'coe' and source_table = 'qualification_end_extensions'),
   'extension|true|true|true|E0ZZ1001|true|1|1', 'PLAN-LAST-INSTALMENT ...the new end applies; the issued CoE stays untouched and shows as superseded; the document is kept');
-select is((pg_temp.rows(pg_temp.v('p3'), null, null)::text = pg_temp.li('rows0'))::text || '|' || ((select course_end_date::text from public.intake_enrolments where id = pg_temp.v('q3')) = pg_temp.li('tt0')),
-  'true|true', 'PLAN-LAST-INSTALMENT ...no payment date, class or unit date moves by itself');
+select is((pg_temp.rows(pg_temp.v('p3'), null, null)::text = pg_temp.li('rows0'))::text || '|' || ((select course_end_date || '|' || course_end_basis from public.intake_enrolments where id = pg_temp.v('q3')) = (pg_temp.li('tt0')::date + 90) || '|extension'),
+  'true|true', 'PLAN-LAST-INSTALMENT ...the course end date is the extended one; no payment date moves by itself');
 select pg_temp.as_user('a9100000-0000-0000-0000-000000000001');
 select lives_ok(format($$select public.student_payment_plan_admin('propose', %L)$$, jsonb_build_object('planId', pg_temp.v('p3'), 'reason', 'ZZ change payment dates after the extension',
   'rows', (select jsonb_agg(case when (x->>'id') = pg_temp.li('last') then x || jsonb_build_object('dueDate', pg_temp.lim()) else x end) from jsonb_array_elements(pg_temp.rows(pg_temp.v('p3'), null, null)) x))),

@@ -11,7 +11,7 @@ import OldPunch from "./OldPunch";
 import RequestCard from "./Requests";
 import ShotViewer from "./ShotViewer";
 
-const SOURCE: Record<string, string> = { web: "website", phone: "phone", desktop: "desktop app", correction: "correction" };
+const SOURCE: Record<string, string> = { web: "website", phone: "phone", desktop: "desktop app", correction: "correction", qr: "office QR" };
 /** Where a punch was; "without a location" is said only when a location was asked for. */
 const placeOf = (p: PlaceNote) => (p.place === "not_checked" ? "" : p.place === "anywhere" ? "works from anywhere" : placeSentence(p).replace("your manager", "the manager"));
 

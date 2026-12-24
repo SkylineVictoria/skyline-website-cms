@@ -424,7 +424,7 @@ export function EnrolmentDetail({ id, row, onChanged, compact = false, student =
         </div>
         <dl className="mt-4 grid grid-cols-2 gap-3 text-sm sm:grid-cols-5">
           {([
-            ["Start", fmt(q?.startDate ?? row?.startDate)], ["Expected end", fmt(row?.expectedEnd ?? (q as { expectedEnd?: string | null } | null)?.expectedEnd ?? q?.endDate)],
+            ["Start", fmt(q?.startDate ?? row?.startDate)], ["Course end date", fmt(q?.endDate ?? row?.expectedEnd)], ...(!student && q?.courseEnd?.lastClass ? [["Last class", fmt(q.courseEnd.lastClass)]] : []),
             ["Cohort / intake", row?.homeCohort ?? q?.intakeName ?? "—"], ...(student ? [] : [["Consultant", row?.agentName ?? "—"]]),
           ] as [string, string][]).map(([label, value]) => <div key={label}><dt className="text-xs text-foreground-500">{label}</dt><dd className="truncate font-semibold text-foreground-900">{value || "—"}</dd></div>)}
           <div><dt className="text-xs text-foreground-500">Units</dt><dd className="font-semibold text-foreground-900">{unitsDone} of {unitsTotal}
@@ -450,6 +450,8 @@ export function EnrolmentDetail({ id, row, onChanged, compact = false, student =
         </>;
       })()}
       {error ? <p role="alert" className="rounded-lg bg-red-50 p-2 text-sm text-red-700">{error}</p> : null}
+      {!student && q?.courseEnd?.note ? <p className="rounded-lg border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900" data-testid="enrolment-last-class"><i className="ri-alarm-warning-line mr-1" aria-hidden="true" />{q.courseEnd.note}</p> : null}
+      {!student && q?.courseEnd?.weeksNote ? <p className="text-xs text-amber-900" data-testid="enrolment-weeks-note">{q.courseEnd.weeksNote}</p> : null}
       {notice ? <p role="status" className="rounded-lg bg-green-50 p-2 text-sm text-green-800">{notice}</p> : null}
       <div className="flex flex-wrap gap-1 border-b border-background-300" role="tablist" aria-label="Enrolment tabs">
         {tabs.map((item) => <button key={item.id} type="button" role="tab" aria-selected={tab === item.id} onClick={() => selectTab(item.id)}
@@ -460,7 +462,7 @@ export function EnrolmentDetail({ id, row, onChanged, compact = false, student =
         : tab === "details" && student ? <dl className="grid gap-3 text-sm sm:grid-cols-2" data-testid="my-qualification-details">
           {([
             ["Student number", q.studentNumber ?? "—"], ["Enrolment type", q.type], ["CoE number", q.coeNumber ?? "—"], ["VoE number", q.voeNumber ?? "—"],
-            ["Start", fmt(q.startDate)], ["Expected end", fmt((q as { expectedEnd?: string | null }).expectedEnd ?? q.endDate)], ["Joined", fmt(q.enrolledOn)], ["Resumes", fmt(q.resumeDate)],
+            ["Start", fmt(q.startDate)], ["Course end date", fmt(q.endDate ?? (q as { expectedEnd?: string | null }).expectedEnd)], ["Joined", fmt(q.enrolledOn)], ["Resumes", fmt(q.resumeDate)],
             ["Cancelled on", fmt(q.withdrawnOn)],
           ] as [string, string][]).map(([label, value]) => <div key={label}><dt className="text-xs text-foreground-500">{label}</dt><dd className="text-foreground-900">{value || "—"}</dd></div>)}
         </dl>
@@ -470,7 +472,7 @@ export function EnrolmentDetail({ id, row, onChanged, compact = false, student =
               ["Student", <Link key="student" className="text-primary-700 hover:underline" to={`/admin/students/${q.studentId}`}>{studentName}</Link>],
               ["Student number", q.studentNumber ?? "—"], ["Email", row?.email ?? "—"], ["USI", row?.usi ?? "Not recorded"],
               ["Enrolment type", q.type], ["CoE number", q.coeNumber ?? "—"], ["VoE number", q.voeNumber ?? "—"],
-              ["Start", fmt(q.startDate)], ["Expected end", fmt(row?.expectedEnd ?? q.endDate)], ["Joined", fmt(q.enrolledOn)], ["Resumes", fmt(q.resumeDate)],
+              ["Start", fmt(q.startDate)], ["Course end date", fmt(q.endDate ?? row?.expectedEnd)], ["Last class (timetable)", fmt(q.courseEnd?.lastClass)], ["Joined", fmt(q.enrolledOn)], ["Resumes", fmt(q.resumeDate)],
               ["Cancelled on", fmt(q.withdrawnOn)], ["Actual completion", fmt(q.actualCompletionDate)], ["Award issued", fmt(q.awardIssuedDate)],
               ["Study reason", q.studyReason ?? "—"], ["Funding", q.fundingSource ?? "—"],
               // MULTI-COURSE (MC-2): the agency and agent of this Qualification

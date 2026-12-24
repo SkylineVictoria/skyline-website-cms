@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Badge, Button, Card, Field, Modal, PageHeader, SectionTabs, Select, TextArea, TextInput, Toggle } from "./components/ui";
 import LoadingState from "@/components/ui/LoadingState";
+import OfficeQr from "@/components/attendance/OfficeQr";
 import NoticeText from "@/components/attendance/NoticeText";
 import { attConfig, mb, saveConfig, storagePerMonth, uploadRelease, whereAmI, type AttConfig, type AttRules, type AttSettings, type BreakRule } from "@/lib/attendance";
 import { announceDataChanged, useDataChanged } from "@/lib/liveData";
@@ -18,7 +19,7 @@ const ZONES = ["Australia/Melbourne", "Australia/Sydney", "Australia/Canberra", 
 const STATES = ["VIC", "NSW", "ACT", "QLD", "SA", "TAS", "WA", "NT"];
 const INTERVALS: [number, string][] = [[300, "5 minutes"], [180, "3 minutes"], [60, "1 minute"], [30, "30 seconds"]];
 const AVERAGE = 110_000; // rule-policy: technical staff-attendance 2026-12-24 owner (STAFF-ATTENDANCE): the picture size used for the estimate until real ones exist
-const LOG: Record<string, string> = { settings: "Settings changed", division: "Division saved", department: "Department saved", rules: "Hours, breaks or location changed", person: "Person's place changed", device_cancelled: "Computer cancelled", device_allowed: "Computer allowed again", device_linked: "Computer linked", release_added: "App version added", release_current: "Current app version changed", app_downloaded: "App downloaded", notice: "Notice changed", notice_accepted: "Notice accepted" };
+const LOG: Record<string, string> = { settings: "Settings changed", division: "Division saved", department: "Department saved", rules: "Hours, breaks or location changed", person: "Person's place changed", device_cancelled: "Computer cancelled", device_allowed: "Computer allowed again", device_linked: "Computer linked", release_added: "App version added", release_current: "Current app version changed", app_downloaded: "App downloaded", office_qr: "Office QR code made", notice: "Notice changed", notice_accepted: "Notice accepted" };
 const summary = (r: AttRules) => [r.start && r.finish ? `${r.start} to ${r.finish}` : "", r.workDays ? weekdayNames(r.workDays) : "", r.lateMinutes != null ? `late after ${r.lateMinutes} min` : "", r.breaks ? r.breaks.filter((b) => b.on !== false).map((b) => `${b.name} ${b.minutes} min${b.times > 1 ? ` × ${b.times}` : ""}`).join(", ") || "no breaks" : ""].filter(Boolean).join(" · ");
 const num = (v: string) => (v === "" ? undefined : Number(v));
 
@@ -142,6 +143,7 @@ export default function AttendanceSettingsPage() {
   const [form, setForm] = useState<AttSettings | null>(null);
   const [drawer, setDrawer] = useState<{ kind: "division" | "department" | "person"; id: string | null } | null>(null);
   const [own, setOwn] = useState<{ at: Scope; base: AttRules } | null>(null);
+  const [qr, setQr] = useState<{ id: string; name: string } | null>(null);
   const [search, setSearch] = useState("");
   const [upload, setUpload] = useState<{ file: File | null; version: string; notes: string; signature: string } | null>(null);
   const take = (c: AttConfig) => { setConfig(c); setForm(c.settings); };
@@ -189,7 +191,8 @@ export default function AttendanceSettingsPage() {
     {tab === "divisions" ? <><div className="mb-3 flex justify-end"><Button icon="ri-add-line" onClick={() => setDrawer({ kind: "division", id: null })} data-testid="add-division">Add a division</Button></div>
       <Rows head={["Division", "Location", "Hours and breaks", ""]}>{config.divisions.map((d) => <tr key={d.id} className="border-t border-background-200"><td className={cell}><p className="font-semibold text-foreground-950">{d.name} {d.active ? null : <Badge>Not active</Badge>}</p><p className="text-foreground-600">{d.address}</p></td>
         <td className={cell}>{d.rules.radius} m · {d.rules.outside === "flag" ? "allow and flag" : "block outside"}<span className="block text-xs text-foreground-600">{d.rules.timeZone?.replace("Australia/", "")} time</span></td><td className={cell}>{summary(d.rules)}{next(d.next)}{d.holidays ? null : <span className="mt-1 block text-xs text-amber-800">No public holidays loaded for {d.state}</span>}</td>
-        <td className={cell}><Button size="sm" variant="outline" onClick={() => setDrawer({ kind: "division", id: d.id })}>Edit</Button></td></tr>)}</Rows></> : null}
+        <td className={cell}><span className="flex gap-2"><Button size="sm" variant="outline" onClick={() => setDrawer({ kind: "division", id: d.id })}>Edit</Button><Button size="sm" icon="ri-qr-code-line" disabled={!d.active} onClick={() => setQr({ id: d.id, name: d.name })} data-testid="open-office-qr">Office QR</Button></span></td></tr>)}</Rows></> : null}
+    {qr ? <OfficeQr division={qr} on={s.attendance_on} onClose={() => { setQr(null); void load(); }} /> : null}
     {tab === "departments" ? <><div className="mb-3 flex justify-end"><Button icon="ri-add-line" onClick={() => setDrawer({ kind: "department", id: null })} data-testid="add-department">Add a department</Button></div>
       <Rows head={["Department", "Division", "Manager", "Own hours and breaks", ""]} empty={config.departments.length ? undefined : "No departments yet."}>{config.departments.map((d) => <tr key={d.id} className="border-t border-background-200"><td className={`${cell} font-semibold`}>{d.name} {d.active ? null : <Badge>Not active</Badge>}</td><td className={cell}>{divisionName(d.divisionId)}</td><td className={cell}>{d.manager ?? "–"}</td><td className={cell}>{summary(d.rules) || "Same as the division"}{next(d.next)}</td>
         <td className={cell}><span className="flex gap-2"><Button size="sm" variant="outline" onClick={() => setDrawer({ kind: "department", id: d.id })}>Edit</Button><Button size="sm" variant="outline" onClick={() => setOwn({ at: { scope: "department", id: d.id, name: d.name, rules: d.rules, today: config.divisions.find((x) => x.id === d.divisionId)?.today ?? "" }, base: divisionRules(d.divisionId) })}>Hours</Button></span></td></tr>)}</Rows></> : null}

@@ -16,7 +16,7 @@ export interface CourseEndInfo {
   enrolmentId: string; planId: string | null;
   courseEnd: string | null; source: CourseEndSource | null; sourceLabel: string | null; days: number; latestAllowed: string | null;
   lastDue: string | null; ok: boolean; message: string | null;
-  timetableEnd: string | null; savedEnd: string | null; timetableDiffers: boolean; originalEnd: string | null;
+  timetableEnd: string | null; savedEnd: string | null; timetableDiffers: boolean; lastClassNote: string | null; originalEnd: string | null;
   extensionId: string | null; extensionKind: "coe" | "voe" | null; extensionNumber: string | null;
   currentDocument: { kind: string | null; number: string | null; extension: boolean } | null;
   superseded: { kind: string | null; number: string | null; at: string | null }[];

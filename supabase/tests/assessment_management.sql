@@ -1,4 +1,6 @@
 begin;
+-- COURSE-END-DATE: the made-up courses of this suite run 52 weeks (a course without weeks makes no Qualification).
+alter table public.cms_courses alter column duration set default '52 weeks';
 -- CLASS-DELIVERY: this suite's results were written before the delivered-hours rule (tested in continuous_enrolment.sql, catch-up-delivery)
 update public.unit_delivery_settings set active_from = 'infinity';
 -- Hosted guard: test suites run on a local stack only (set skyline.allow_hosted = on in the session to override; see scripts/lab/hosted-guard.mjs).

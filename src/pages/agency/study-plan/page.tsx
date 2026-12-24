@@ -70,7 +70,7 @@ function PlanCard({ plan: p, onChanged }: { plan: Plan; onChanged: () => void })
         <div><h2 className="font-heading text-lg font-semibold text-foreground-900">{p.courseCode} {p.courseName}</h2><p className="text-sm text-foreground-600">{p.type} · <span className="capitalize">{p.status}</span></p></div>
       </div>
       <div className="grid gap-3 sm:grid-cols-3">
-        <div className="rounded-lg bg-background-100 p-3"><p className="text-xs text-foreground-500">Expected completion</p><p className="font-semibold text-foreground-900">{date(p.expectedEnd)}</p>
+        <div className="rounded-lg bg-background-100 p-3"><p className="text-xs text-foreground-500">Course end date</p><p className="font-semibold text-foreground-900">{date(p.expectedEnd)}</p>
           {p.originalEnd && p.expectedEnd && p.originalEnd !== p.expectedEnd ? <p className="text-xs text-amber-700">Changed from {date(p.originalEnd)}</p> : null}</div>
         <div className="rounded-lg bg-background-100 p-3"><p className="text-xs text-foreground-500">Units completed</p><p className="font-semibold text-foreground-900">{done.length} of {p.units.length}</p>
           <div className="mt-1 h-2 rounded-full bg-background-200"><div className="h-2 rounded-full bg-primary-500" style={{ width: `${pct}%` }} /></div></div>

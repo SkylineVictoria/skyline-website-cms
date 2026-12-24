@@ -1,4 +1,6 @@
 begin;
+-- COURSE-END-DATE: the made-up courses of this suite run 52 weeks (a course without weeks makes no Qualification).
+alter table public.cms_courses alter column duration set default '52 weeks';
 -- Hosted guard: test suites run on a local stack only (set skyline.allow_hosted = on in the session to override; see scripts/lab/hosted-guard.mjs).
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project (xcpydisstlvtvcsqnjob); set skyline.allow_hosted = on to override.'; end if; end $hosted_guard$;
 -- QUALIFICATION (20261128003517): the course enrolment record (intake_enrolments) as the Qualification: statuses and allowed moves,
@@ -6,7 +8,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- Enrolled application through the placement path (tentative, CoE copied), In Progress sets the application Active, no Active by hand,
 -- Admin undo, paused attendance, the portal view without notes, the daily start and no-show. Fixtures only; rolled back.
 -- Run: node scripts/lab/staff-lab.mjs sql
-select plan(223);
+select plan(247);
 -- USI-VERIFIED-PLACEMENT (20261207240000): these fixture students come through an application, so (as for a real student) the USI their
 -- record holds counts as verified by the USI Registry: each fixture application gets a valid application_usi row for that USI.
 create function pg_temp.fx_usi_valid() returns trigger language plpgsql as $fx$ begin
@@ -468,6 +470,7 @@ select pg_temp.as_postgres();
 insert into public.cms_courses(id, slug, code, name, status, mode, tga_field_of_education_code, tga_anzsco_code, tga_qualification_level) values
  ('course-q-mc3a', 'q-mc3a', 'Q3A', 'Q Cert III', 'Published', 'Face to Face', '0403', '331212', 'Certificate III'), ('course-q-mc3b', 'q-mc3b', 'Q3B', 'Q Cert IV', 'Published', 'Face to Face', '0403', '331212', 'Certificate IV'),
  ('course-q-mc3c', 'q-mc3c', 'Q3C', 'Q Graduate Diploma', 'Published', 'Face to Face', '0403', '331212', 'Graduate Diploma'), ('course-q-mc3d', 'q-mc3d', 'Q3D', 'Q No Material', 'Published', 'Face to Face', '0403', '331212', 'Diploma');
+update public.cms_courses set duration = '40 weeks' where id in ('course-q-mc3a', 'course-q-mc3b', 'course-q-mc3c', 'course-q-mc3d');
 insert into public.course_fee_items(course_id, item_type, label, amount_cents, gst_treatment) values
  ('course-q-mc3a', 'application', 'Application fee', 25000, 'gst_free'), ('course-q-mc3a', 'material', 'Material fee', 75000, 'gst_free'), ('course-q-mc3a', 'tuition', 'Tuition', 1200000, 'gst_free'),
  ('course-q-mc3b', 'material', 'Material fee', 50000, 'gst_free'), ('course-q-mc3b', 'tuition', 'Tuition', 600000, 'gst_free'),
@@ -477,7 +480,7 @@ insert into public.course_intakes(id, course_id, start_date, end_date, label) va
  ('f6000000-0000-0000-0000-0000000003a1', 'course-q-mc3a', current_date - 10, current_date + 300, 'Q3A'),
  ('f6000000-0000-0000-0000-0000000003b1', 'course-q-mc3b', current_date + 310, current_date + 600, 'Q3B'),
  ('f6000000-0000-0000-0000-0000000003c1', 'course-q-mc3c', current_date + 610, current_date + 900, 'Q3C'),
- ('f6000000-0000-0000-0000-0000000003d1', 'course-q-mc3d', current_date + 910, current_date + 1200, 'Q3D');
+ ('f6000000-0000-0000-0000-0000000003d1', 'course-q-mc3d', current_date + 320, current_date + 1200, 'Q3D');
 -- three students: one, two and three courses, each through one application
 insert into public.enrollment_students(id, agency_id, full_name, email) values
  ('e6000000-0000-0000-0000-0000000003e1', 'c6000000-0000-0000-0000-000000000001', 'Zz One Course', 'q.mc3one@example.test'),
@@ -623,6 +626,9 @@ select is((select count(*) from public.qualification_tasks where student_id = 'e
 select is((select count(*) from public.notification_deliveries where event ~* 'induction'), (select deliveries from mc4_counts), 'MC-4: no induction email or reminder was queued (the new course''s welcome is the only email)');
 -- the course before it is extended, then deferred: the later course stays Tentative, one Review the dates task, nothing moves
 update public.intake_enrolments set expected_end_date = current_date + 330 where id = 'd6000000-0000-0000-0000-0000000004a2';
+select is((select count(*)::int from public.qualification_tasks where enrolment_id = 'd6000000-0000-0000-0000-0000000004b2' and kind = 'course_dates_review' and status = 'open'), 0,
+  'COURSE-END-DATE a longer timetable is no extension: the later course needs no review');
+update public.intake_enrolments set course_end_date = current_date + 330 where id = 'd6000000-0000-0000-0000-0000000004a2';
 select is((select count(*)::int from public.qualification_tasks where enrolment_id = 'd6000000-0000-0000-0000-0000000004b2' and kind = 'course_dates_review' and status = 'open'), 1,
   'MC-4: extending the course before it tells an Admin to review the later course''s dates');
 select pg_temp.try($$update public.intake_enrolments set status = 'deferred', resume_date = current_date + 60 where id = 'd6000000-0000-0000-0000-0000000004a2'$$);
@@ -667,14 +673,14 @@ select ok(pg_temp.try($$select public.qualification_add_course_preview('e6000000
 select pg_temp.as_user('a6000000-0000-0000-0000-000000000001');
 select is((select (j -> 'waitsFor' ->> 'code') || '|' || (j ->> 'gapDays') || '|' || (j -> 'materialFee' ->> 'cents') || '|' || (j ->> 'canSave') || '|' || (j -> 'commission' ->> 'text')
            from (select pg_temp.mc6_preview('e6000000-0000-0000-0000-0000000006e1', 'course-q-mc3b', 'f6000000-0000-0000-0000-0000000003b1', 'c6000000-0000-0000-0000-000000000001', 'b6000000-0000-0000-0000-0000000006a1') j) z),
-  'Q3A|9|50000|true|Q Agency (Q Agent Six) gets commission on this course under its agreement.',
+  'Q3A|10|50000|true|Q Agency (Q Agent Six) gets commission on this course under its agreement.',
   'MC-6: the summary shows the course it waits for, the gap, the material fee and who gets commission');
 select ok((select (j -> 'materialFee' ->> 'due') like '$500.00, due when Q3A is completed or when Q3B starts%whichever is later. It waits for the signed offer%'
            from (select pg_temp.mc6_preview('e6000000-0000-0000-0000-0000000006e1', 'course-q-mc3b', 'f6000000-0000-0000-0000-0000000003b1', null, null) j) z),
   'MC-6: the material fee and when it is due');
 select is((select j -> 'blocks' ->> 0 from (select pg_temp.mc6_preview('e6000000-0000-0000-0000-0000000006e1', 'course-q-mc3a', 'f6000000-0000-0000-0000-0000000006a2', null, null) j) z),
   'Q3A is already open for this student.', 'MC-6: the same course twice while one is open is blocked');
-select ok((select j -> 'blocks' ->> 0 like 'The intake starts on %, before Q3A ends (%).' from (select pg_temp.mc6_preview('e6000000-0000-0000-0000-0000000006e1', 'course-q-mc3b', 'f6000000-0000-0000-0000-0000000006b2', null, null) j) z),
+select ok((select j -> 'blocks' ->> 0 like 'The course starts on %, before Q3A ends (%).' from (select pg_temp.mc6_preview('e6000000-0000-0000-0000-0000000006e1', 'course-q-mc3b', 'f6000000-0000-0000-0000-0000000006b2', null, null) j) z),
   'MC-6: an intake that starts before the earlier course ends is blocked');
 select is((select j -> 'blocks' ->> 0 from (select pg_temp.mc6_preview('e6000000-0000-0000-0000-0000000006e1', 'course-q-mc3b', 'f6000000-0000-0000-0000-0000000003b1', 'c6000000-0000-0000-0000-000000000062', null) j) z),
   'Q Agency No Agreement has no signed agreement in force: choose Direct or another agency.', 'MC-6: an agency without a signed agreement is blocked');
@@ -688,9 +694,9 @@ update public.enrollment_students set details = coalesce(details, '{}'::jsonb) |
 set local session_replication_role = origin;
 select pg_temp.as_user('a6000000-0000-0000-0000-000000000001');
 select is((select j -> 'warnings' from (select pg_temp.mc6_preview('e6000000-0000-0000-0000-0000000006e1', 'course-q-mc3b', 'f6000000-0000-0000-0000-0000000003b1', null, null) j) z),
-  jsonb_build_array(format('The passport expires on %s, before the course ends (%s).', to_char(current_date + 400, 'DD Mon YYYY'), to_char(current_date + 600, 'DD Mon YYYY'))),
-  'MC-6: a passport ending before the course ends is a warning');
-select ok((select (j -> 'warnings' ->> 0) like 'Q3A is a lower AQF level (3) than a course the student already has (level 4).'
+  jsonb_build_array('Add the CRICOS weeks.', 'It starts 10 days after Q3A ends; 14 days are suggested.', format('The passport expires on %s, before the course ends (%s).', to_char(current_date + 400, 'DD Mon YYYY'), to_char(public.course_end_from(current_date + 310, 40), 'DD Mon YYYY'))),
+  'MC-6: a passport ending before the course ends is a warning; under the suggested gap is a warning');
+select ok((select j -> 'warnings' ? 'Q3A is a lower AQF level (3) than a course the student already has (level 4).'
            from (select pg_temp.mc6_preview('e6000000-0000-0000-0000-0000000006e2', 'course-q-mc3a', 'f6000000-0000-0000-0000-0000000006a2', null, null) j) z),
   'MC-6: a lower AQF level is a warning');
 select lives_ok($$select public.qualification_add_course('e6000000-0000-0000-0000-0000000006e1', 'course-q-mc3b', 'coe', 'f6000000-0000-0000-0000-0000000003b1',
@@ -749,8 +755,8 @@ select pg_temp.as_user('a6000000-0000-0000-0000-000000000002');
 select is((select (j ->> 'payNowCents') || '|' || (j ->> 'totalCents') || '|' || (select string_agg(coalesce(c ->> 'gapDays', '-'), ',') from jsonb_array_elements(j -> 'courses') c) || '|'
            || jsonb_array_length(j -> 'blocks') || '|' || jsonb_array_length(j -> 'warnings') || '|' || (j -> 'later' -> 0 ->> 'due')
            from (select public.application_package_check(pg_temp.mc7_items('a', 'b', 'c')) j) z),
-  '100000|2950000|-,9,9|0|0|Due when Q3A is completed or when Q3B starts, whichever is later.', 'MC-7: three courses: 29,500 in total, 1,000 now (first course), gaps, the later fee''s due line');
-select ok((select (j -> 'blocks' ->> 0) like 'The intake of Q3B starts on %, before Q3C ends (%): choose a later intake or change the order.' and (j -> 'warnings' ->> 0) = 'Q3B is a lower AQF level than Q3C before it.'
+  '100000|2950000|-,' || (current_date + 310 - public.course_end_from(current_date - 10, 40)) || ',' || (current_date + 610 - public.course_end_from(current_date + 310, 40)) || '|0|3|Due when Q3A is completed or when Q3B starts, whichever is later.', 'MC-7: three courses: 29,500 in total, 1,000 now (first course), the gap from each course end (start + weeks), the later fee''s due line');
+select ok((select (j -> 'blocks' ->> 0) = 'Q3B has no start after ' || to_char(public.course_end_from(current_date + 610, 40) + 6, 'FMDD Mon YYYY') || ': extend its calendar' and j -> 'warnings' @> '["Q3B is a lower AQF level than Q3C before it."]'
            from (select public.application_package_check(pg_temp.mc7_items('c', 'b')) j) z), 'MC-7: a course starting before the one before it ends is blocked; a falling AQF level is a warning');
 select is((select string_agg(b, ' | ') from jsonb_array_elements_text(public.application_package_check(pg_temp.mc7_items('a', 'b', 'c', 'a')) -> 'blocks') b where b like '%at most%' or b like '%twice%'),
   'An application holds at most three courses. | Q3A is on the application twice.', 'MC-7: at most three courses, never the same course twice');
@@ -773,7 +779,7 @@ select is((select string_agg(c -> 'course.code' ->> 'value', ',' order by n) fro
   'Q3A,Q3B,Q3C', 'MC-7: the letter lists the courses in study order');
 -- before the letter is sent: a later course without a material fee is blocked
 set local session_replication_role = replica;
-insert into public.course_intakes(id, course_id, start_date, end_date, label) values ('f6000000-0000-0000-0000-0000000003d1', 'course-q-mc3d', current_date + 910, current_date + 1200, 'Q3D') on conflict (id) do nothing;
+insert into public.course_intakes(id, course_id, start_date, end_date, label) values ('f6000000-0000-0000-0000-0000000003d1', 'course-q-mc3d', current_date + 320, current_date + 1200, 'Q3D') on conflict (id) do nothing;
 insert into public.enrollment_applications(id, agency_id, student_id, status) values ('a6000000-0000-0000-0000-0000000007e1', 'c6000000-0000-0000-0000-000000000001', 'e6000000-0000-0000-0000-0000000003e3', 'submitted');
 insert into public.enrollment_application_courses(application_id, course_id, intake_id, sort_order) values
  ('a6000000-0000-0000-0000-0000000007e1', 'course-q-mc3a', 'f6000000-0000-0000-0000-0000000003a1', 1), ('a6000000-0000-0000-0000-0000000007e1', 'course-q-mc3d', 'f6000000-0000-0000-0000-0000000003d1', 2);
@@ -822,5 +828,91 @@ select is((select string_agg(c.code || ':' || e.status || ':' || l.state, ',' or
   'Q3B:withdrawn:cancelled,Q3C:withdrawn:cancelled', 'MC-7: the later courses are withdrawn and their scheduled fees removed');
 select is((select public.finance_refund_breakdown(null, 'd6000000-0000-0000-0000-0000000007b1', null) ->> 'stage'), 'before_course_start', 'MC-7: the agreed refund rule applies (a later course not started)');
 select is((select status from public.intake_enrolments where id = 'd6000000-0000-0000-0000-0000000007a1'), 'active', 'MC-7: the course already running is not touched');
+-- ---------------------------------------------------------------- COURSE-END-DATE (owner 2026-12-24)
+select is(array[public.course_end_from('2025-03-10', 66), public.course_end_from('2026-07-06', 36), public.course_end_from('2027-04-05', 52), public.course_end_from('2026-01-01', 66)],
+  array['2026-06-15', '2027-03-15', '2028-04-03', '2027-04-12']::date[], 'COURSE-END-DATE start + weeks, moved to the next Monday (the owner''s four examples)');
+select is(public.course_last_class_note('2028-11-19', '2028-05-01') || '|' || coalesce(public.course_last_class_note('2028-05-01', '2028-05-01'), 'none'),
+  'Classes run until 19 Nov 2028, 29 weeks after the course end date|none', 'COURSE-END-DATE the staff line about the last class');
+select pg_temp.as_postgres();
+set local session_replication_role = replica;
+insert into public.cms_courses(id, slug, code, name, status, mode, duration, cricos_duration_weeks, voe_weeks, domestic_weeks) values
+ ('course-q-ce1', 'q-ce1', 'QCE1', 'Q End One', 'Published', 'Face to Face', '99 weeks', 66, 40, null), ('course-q-ce2', 'q-ce2', 'QCE2', 'Q End Two', 'Published', 'Face to Face', '52', null, null, null),
+ ('course-q-ce3', 'q-ce3', 'QCE3', 'Q End Three', 'Published', 'Face to Face', '12 months', null, null, null);
+insert into public.cms_course_units(id, course_id, code, name) values ('unit-q-ce2a', 'course-q-ce2', 'QE1', 'Running unit'), ('unit-q-ce2b', 'course-q-ce2', 'QE2', 'Next unit'), ('unit-q-ce2c', 'course-q-ce2', 'QE3', 'Last unit');
+insert into public.course_intakes(id, course_id, start_date, end_date, label, ongoing, study_load, is_active, status) values
+ ('f6000000-0000-0000-0000-000000000ce1', 'course-q-ce1', current_date - 30, null, 'QCE1', true, 'coe', true, 'open'), ('f6000000-0000-0000-0000-000000000ce2', 'course-q-ce2', current_date - 30, null, 'QCE2', true, 'coe', true, 'open'),
+ ('f6000000-0000-0000-0000-000000000ce3', 'course-q-ce3', current_date - 30, null, 'QCE3', true, 'coe', true, 'open');
+insert into public.course_fee_items(course_id, item_type, label, amount_cents, gst_treatment, included_in_total, refundable) select 'course-q-ce' || n, k, k, 50000, 'gst_free', true, false from generate_series(1, 3) n, unnest(array['material', 'tuition']) k;
+-- the owner's example: the course before ends 1 Dec; a unit runs 25 Nov to 11 Dec; the next units start 7, 8, 14 and 15 days after the end
+insert into public.course_coe_units(course_id, cycle, unit_id, weeks, sort, start_date, end_date) values
+ ('course-q-ce2', 1, 'unit-q-ce2a', 2, 1, '2027-11-25', '2027-12-11'), ('course-q-ce2', 1, 'unit-q-ce2b', 1, 2, '2027-12-07', '2027-12-13'), ('course-q-ce2', 1, 'unit-q-ce2c', 1, 3, '2027-12-08', '2027-12-13'),
+ ('course-q-ce2', 2, 'unit-q-ce2a', 1, 4, '2027-12-14', '2027-12-14'), ('course-q-ce2', 2, 'unit-q-ce2b', 1, 5, '2027-12-15', '2027-12-21'), ('course-q-ce2', 2, 'unit-q-ce2c', 1, 6, '2029-02-05', '2029-02-11');
+set local session_replication_role = origin;
+select is(array[public.course_official_weeks('course-q-ce1', 'coe'), public.course_official_weeks('course-q-ce1', 'voe'), public.course_official_weeks('course-q-ce1', 'domestic'), public.course_official_weeks('course-q-ce2', 'domestic'), public.course_official_weeks('course-q-ce3', 'coe')],
+  array[66, 40, 40, 52, null], 'COURSE-END-DATE the weeks: the course''s own VoE / domestic weeks, else the CRICOS weeks, else a duration in weeks; months are no weeks');
+select is((select string_agg((x ->> 'joinDate') || ':' || (x ->> 'gapDays') || ':' || (x ->> 'suggested'), ',') from jsonb_array_elements(skyline_private.course_next_starts('course-q-ce2', 'coe', '2027-12-01') -> 'starts') x)
+  || '|' || (skyline_private.course_next_starts('course-q-ce2', 'coe', '2027-12-01') ->> 'suggested'),
+  '2027-12-08:7:false,2027-12-14:13:false,2027-12-15:14:true|2027-12-15', 'COURSE-END-DATE the running unit (25 Nov) and the start after 6 days are never offered; 7 and 13 days are for staff; the first start 14 days on is suggested; nothing past 12 months');
+select is(skyline_private.course_next_starts('course-q-ce2', 'coe', '2030-01-01') ->> 'message', 'QCE2 has no start after 7 Jan 2030: extend its calendar', 'COURSE-END-DATE no later start: extend the calendar, no made-up dates');
+create function pg_temp.ce_pack(p_second date, p_third date default null) returns jsonb language sql as $$
+  select jsonb_build_array(jsonb_build_object('courseId', 'course-q-ce1', 'intakeId', 'f6000000-0000-0000-0000-000000000ce1', 'joinDate', '2026-08-24'),
+    jsonb_build_object('courseId', 'course-q-ce2', 'intakeId', 'f6000000-0000-0000-0000-000000000ce2', 'joinDate', p_second))
+   || case when p_third is null then '[]'::jsonb else jsonb_build_array(jsonb_build_object('courseId', 'course-q-mc3a', 'intakeId', 'f6000000-0000-0000-0000-0000000003a1', 'joinDate', p_third)) end $$;
+select pg_temp.as_user('a6000000-0000-0000-0000-000000000002');
+-- 24 Aug 2026 + 66 weeks = Mon 29 Nov 2027: 8 Dec is 9 days later, 7 Dec 8 days, 14 Dec 15 days
+select is((select (j -> 'courses' -> 0 ->> 'end') || '|' || (j -> 'courses' -> 0 ->> 'weeks') || '|' || (j -> 'courses' -> 1 ->> 'start') || '|' || (j -> 'courses' -> 1 ->> 'end') || '|' || (j -> 'courses' -> 1 ->> 'gapDays') || '|' ||
+    (select count(*) from jsonb_array_elements_text(j -> 'blocks') b where b ~ 'start|QCE2 ends|weeks') from (select public.application_package_check(pg_temp.ce_pack('2027-12-14')) j) z),
+  '2027-11-29|66|2027-12-14|2028-12-18|15|0', 'COURSE-END-DATE two courses: each start, end, weeks and the gap');
+select ok((select j -> 'warnings' @> '["QCE2 starts 9 days after QCE1 ends; 14 days are suggested.", "QCE2: add the CRICOS weeks."]' from (select public.application_package_check(pg_temp.ce_pack('2027-12-08')) j) z),
+  'COURSE-END-DATE staff may choose an earlier start than suggested: a warning; no CRICOS weeks: staff are told');
+select ok((select j -> 'blocks' ? 'QCE2 starts on 25 Nov 2027, before QCE1 ends (29 Nov 2027): choose a start at least 7 days after it.' from (select public.application_package_check(pg_temp.ce_pack('2027-11-25')) j) z)
+  and (select j -> 'blocks' ? 'QCE2 does not start on 10 Dec 2027 in its calendar: choose a start from the list.' from (select public.application_package_check(pg_temp.ce_pack('2027-12-10')) j) z),
+  'COURSE-END-DATE a start before the course before it ends, or one that is not in the calendar, is blocked');
+select ok((select j -> 'blocks' ? 'Add the number of weeks for QCE3.' from (select public.application_package_check('[{"courseId": "course-q-ce3", "intakeId": "f6000000-0000-0000-0000-000000000ce3", "joinDate": "2027-02-01"}]') j) z), 'COURSE-END-DATE a course without weeks is blocked');
+select is((select (j -> 'courses' -> 2 ->> 'gapDays') is not null and jsonb_array_length(j -> 'courses') = 3 from (select public.application_package_check(pg_temp.ce_pack('2027-12-14', '2029-01-15')) j) z), true, 'COURSE-END-DATE three courses are worked out one after the other');
+select pg_temp.as_postgres();
+-- a new Qualification keeps its start, weeks and end; the timetable only moves the last class
+insert into public.enrollment_students(id, agency_id, full_name, email) values ('e6000000-0000-0000-0000-000000000ce1', 'c6000000-0000-0000-0000-000000000001', 'Zz End Date', 'q.ce1@example.test'),
+ ('e6000000-0000-0000-0000-000000000ce2', 'c6000000-0000-0000-0000-000000000001', 'Zz End Date Two', 'q.ce2@example.test');
+select set_config('rto.auto_place', 'on', true);
+create temp table ce_ids(k text primary key, id uuid);
+grant select on ce_ids to public;
+update public.enrollment_students set sex_code = 'M', birth_country_code = '1101', home_language_code = '1201', indigenous_status_code = '4', residency_status = 'international',
+  school_level_code = '12', school_level_year = '2017', at_school_flag = 'N', labour_force_code = '01', disability_flag = 'N', prior_education_flag = 'N',
+  details = coalesce(details, '{}'::jsonb) || jsonb_build_object('first_name', 'Zz', 'last_name', 'End', 'dob', '2000-01-01', 'usi_number', case when id::text like '%ce1' then 'ABCDE12346' else 'ABCDE12347' end, 'au_street', '1 Test St', 'au_suburb', 'Melbourne', 'au_zip', '3000', 'au_state', 'VIC')
+ where id in ('e6000000-0000-0000-0000-000000000ce1', 'e6000000-0000-0000-0000-000000000ce2');
+with x as (insert into public.intake_enrolments(intake_id, student_id, course_id, enrolment_type, status, enrolled_on, course_start_date, study_reason_code)
+  values ('f6000000-0000-0000-0000-000000000ce1', 'e6000000-0000-0000-0000-000000000ce1', 'course-q-ce1', 'CoE', 'tentative', current_date, '2026-01-01', '01') returning id) insert into ce_ids select 'a', id from x;
+with x as (insert into public.intake_enrolments(intake_id, student_id, course_id, enrolment_type, status, enrolled_on, course_start_date, study_reason_code)
+  values ('f6000000-0000-0000-0000-000000000ce1', 'e6000000-0000-0000-0000-000000000ce2', 'course-q-ce1', 'VoE', 'tentative', current_date, '2027-02-01', '01') returning id) insert into ce_ids select 'b', id from x;
+select is((select string_agg(k.k || ':' || e.course_end_start || ':' || e.course_end_weeks || ':' || e.course_end_date || ':' || e.course_end_basis, ',' order by k.k) from ce_ids k join public.intake_enrolments e on e.id = k.id),
+  'a:2026-01-01:66:2027-04-12:rule,b:2027-02-01:40:2027-11-08:rule', 'COURSE-END-DATE the Qualification saves its start, weeks and end (CoE and VoE)');
+update public.intake_enrolments set expected_end_date = '2027-11-01' where id = (select id from ce_ids where k = 'a');
+update public.intake_enrolments set expected_end_date = '2028-01-03' where id = (select id from ce_ids where k = 'b');
+select is((select string_agg(course_end_date::text, ',' order by course_end_date) from public.intake_enrolments where id in (select id from ce_ids)), '2027-04-12,2027-11-08', 'COURSE-END-DATE a longer timetable moves the last class, never the course end date');
+select is((select count(*) || '|' || min(detail) from public.qualification_tasks where kind = 'last_class_late' and event = 'course-q-ce1' and status = 'open'),
+  '1|2 students. The longest: classes run until 1 Nov 2027, 29 weeks after the course end date. Nothing was changed: extend the CoE / VoE or shorten the timetable.', 'COURSE-END-DATE one Needs attention item per course');
+select ok((select prosrc !~ 'course_end_date *=' from pg_proc where oid = 'public.student_timeline_sync(uuid)'::regprocedure) and (select prosrc !~ 'course_end_date *=' from pg_proc where oid = 'public.enrolment_sync_course_start(uuid)'::regprocedure),
+  'COURSE-END-DATE the timetable and scheduling never write the course end date');
+insert into public.course_intakes(id, course_id, start_date, end_date, label, study_load, is_active, status) values ('f6000000-0000-0000-0000-000000000ce4', 'course-q-ce1', current_date + 5, current_date + 700, 'QCE1 dated', 'coe', true, 'open');
+update public.intake_enrolments set intake_id = 'f6000000-0000-0000-0000-000000000ce4' where id = (select id from ce_ids where k = 'a');
+select is((select course_end_date::text from public.intake_enrolments where id = (select id from ce_ids where k = 'a')), '2027-04-12', 'COURSE-END-DATE a changed intake never changes it');
+select pg_temp.as_user('a6000000-0000-0000-0000-000000000001');
+select is((select (j -> 'courseEnd' ->> 'note') || '|' || (j -> 'courseEnd' ->> 'weeks') from (select public.qualification_get((select id from ce_ids where k = 'b')) j) z), 'Classes run until 3 Jan 2028, 8 weeks after the course end date|40', 'COURSE-END-DATE staff see it on the Qualification');
+select ok(pg_temp.try($$select public.qualification_set_dates((select id from ce_ids where k = 'b'), '2027-02-01', '2027-12-06', null)$$) like 'refused%Give the reason for the new course end date (at least 5 characters).%', 'COURSE-END-DATE an Admin''s correction needs a reason');
+select lives_ok($$select public.qualification_set_dates((select id from ce_ids where k = 'b'), '2027-02-08', '2027-11-08', null)$$, 'COURSE-END-DATE the Admin changes the start');
+select pg_temp.as_postgres();
+select is((select course_end_start || ':' || course_end_date from public.intake_enrolments where id = (select id from ce_ids where k = 'b')) || '|' ||
+  (select count(*) from public.intake_enrolment_status_history where enrolment_id = (select id from ce_ids where k = 'b') and note like '%moved from 08/11/2027 to 15/11/2027 (40 weeks).'), '2027-02-08:2027-11-15|1', 'COURSE-END-DATE a changed start works the end out again; the old one is kept in the history');
+select pg_temp.as_user('a6000000-0000-0000-0000-000000000001');
+select lives_ok($$select public.qualification_end_extend((select id from ce_ids where k = 'b'), 'voe', 'V0ZZCE1', '2028-02-07', 'ZZ extension', 'voe.pdf', encode(convert_to('%PDF-1.4' || chr(10) || 'zz' || chr(10) || '%%EOF', 'UTF8'), 'base64'),
+  encode(sha256(convert_to('%PDF-1.4' || chr(10) || 'zz' || chr(10) || '%%EOF', 'UTF8')), 'hex'))$$, 'COURSE-END-DATE an extended VoE is added');
+select pg_temp.as_postgres();
+select is((select e.course_end_date || ':' || e.course_end_basis || ':' || x.previous_end_date from public.intake_enrolments e join public.qualification_end_extensions x on x.intake_enrolment_id = e.id where e.id = (select id from ce_ids where k = 'b')),
+  '2028-02-07:extension:2027-11-15', 'COURSE-END-DATE the extension moves the end; the old one is kept');
+select is((select coalesce(max(detail), 'none') from public.qualification_tasks where kind = 'last_class_late' and event = 'course-q-ce1' and status = 'open'),
+  '1 student. The longest: classes run until 1 Nov 2027, 29 weeks after the course end date. Nothing was changed: extend the CoE / VoE or shorten the timetable.', 'COURSE-END-DATE the item counts the students still late');
+update public.intake_enrolments set expected_end_date = '2027-03-01' where id = (select id from ce_ids where k = 'a');
+select is((select status from public.qualification_tasks where kind = 'last_class_late' and event = 'course-q-ce1'), 'done', 'COURSE-END-DATE the item closes when no classes run past the end');
 select * from finish();
 rollback;

@@ -1,4 +1,6 @@
 begin;
+-- COURSE-END-DATE: the made-up courses of this suite run 52 weeks (a course without weeks makes no Qualification).
+alter table public.cms_courses alter column duration set default '52 weeks';
 -- Hosted guard: test suites run on a local stack only (set skyline.allow_hosted = on in the session to override; see scripts/lab/hosted-guard.mjs).
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project.'; end if; end $hosted_guard$;
 -- ACM (owner 2026-12-10, SLIT-ACM-001..009; migrations 20261211000000-003000): Agent Commission Management.

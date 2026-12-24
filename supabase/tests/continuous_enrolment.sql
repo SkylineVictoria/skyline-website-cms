@@ -4,6 +4,8 @@
 -- are checked only for "the new code does not touch them"), 29 (a true concurrent run needs two sessions; the guard's row lock is asserted instead).
 -- Run: node scripts/lab/staff-lab.mjs sql   (fresh lab).  Hosted: refused unless skyline.allow_hosted = on; add skyline.suite_report = raise to roll back and report.
 begin;
+-- COURSE-END-DATE: the made-up courses of this suite run 52 weeks (a course without weeks makes no Qualification).
+alter table public.cms_courses alter column duration set default '52 weeks';
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run on the hosted project.'; end if; end $hosted_guard$;
 create temp table ce_results (n serial, scenario text, name text, ok boolean, detail text);
 create function pg_temp.chk(p_scn text, p_name text, p_ok boolean, p_detail text default null) returns void language sql as $$ insert into ce_results(scenario, name, ok, detail) values (p_scn, p_name, coalesce(p_ok, false), p_detail) $$;
@@ -4214,8 +4216,8 @@ begin
   and u.cycle = (select x.cycle from public.course_coe_units x where x.course_id = cN and x.end_date >= s0 order by x.start_date limit 1);
  perform pg_temp.chk('offer-master-start', 'no intake yet: the offer start date is the chosen master start',
   v_lv->'values'->'course.start_date'->>'raw' = s0::text and v_lv->'values'->'offer.first_start_date'->>'raw' = s0::text, left(coalesce(v_lv->'values'->>'course.start_date', 'null'), 300));
- perform pg_temp.chk('offer-master-start', 'no intake yet: the offer end date is that start + the course length on the CoE master',
-  v_mend is not null and v_lv->'values'->'course.end_date'->>'raw' = v_mend::text and not (v_lv->'values'->'course.end_date'->>'missing')::boolean,
+ perform pg_temp.chk('offer-master-start', 'COURSE-END-DATE no intake yet: the offer end date is that start + the course''s weeks',
+  v_mend is not null and v_lv->'values'->'course.end_date'->>'raw' = public.course_end_from(s0, 52)::text and not (v_lv->'values'->'course.end_date'->>'missing')::boolean,
   coalesce(v_mend::text, 'no master end') || ' | ' || left(coalesce(v_lv->'values'->>'course.end_date', 'null'), 300));
  perform pg_temp.chk('offer-master-start', 'no intake yet: hours per week are the CoE side''s weekly study hours',
   v_lv->'values'->'course.hours_per_week'->>'raw' = trim_scale(public.rule_num('lms.coe_weekly_study_hours', 20))::text, left(coalesce(v_lv->'values'->>'course.hours_per_week', 'null'), 300));
@@ -4267,15 +4269,15 @@ begin
   -- STUDENT-COURSE-START (owner 2026-12-15): the offer letter's start, its first start (the orientation limit) and the shared source are the enrolment's start
   update public.intake_enrolments set course_start_date = s0 - 7 where id = v_oe;
   v_lv := public.application_letter_values(v_oapp);
-  perform pg_temp.chk('student-course-start', 'the offer letter start, its first start (orientation limit) and the shared source are the enrolment''s first class',
-   public.student_course_start(v_oapp, cN) = s0 - 7 and v_lv->'values'->'course.start_date'->>'raw' = (s0 - 7)::text and v_lv->'values'->'offer.first_start_date'->>'raw' = (s0 - 7)::text,
+  perform pg_temp.chk('student-course-start', 'the offer letter start, its first start (orientation limit) and the shared source are the start the end date was worked out from (a moved first class does not change it)',
+   public.student_course_start(v_oapp, cN) = s0 and v_lv->'values'->'course.start_date'->>'raw' = s0::text and v_lv->'values'->'offer.first_start_date'->>'raw' = s0::text,
    coalesce(public.student_course_start(v_oapp, cN)::text, 'null') || ' ' || left(coalesce(v_lv->'values'->>'course.start_date', 'null'), 200));
   perform pg_temp.chk('student-course-start', 'before an enrolment the shared start is the application''s planned start',
    public.enrolment_application_start(v_oapp, cN) = s0 and public.student_course_start(v_oapp, 'zz-ce-no-such-course') is null);
   -- STUDENT-COURSE-END (owner 2026-12-15): the end is one pass through the master calendar (each unit once) from the chosen start; the letter
   -- and the shared source read the enrolment's end; CRICOS weeks are a check (warning), never a source
-  perform pg_temp.chk('student-course-end', 'the enrolment ends on one pass through the master calendar from the chosen start (each unit once, all inside it)',
-   (select e.course_end_date = public.course_pass_end(cN, 'coe', s0, null) and e.course_end_date >= s0
+  perform pg_temp.chk('student-course-end', 'COURSE-END-DATE the enrolment ends on its start + the course''s weeks; one pass through the master calendar is inside it',
+   (select e.course_end_date = public.course_end_from(s0, 52) and e.course_end_date >= s0
       and not exists (select 1 from (select distinct u.unit_id from public.course_coe_units u where u.course_id = cN) u
                        where not exists (select 1 from public.course_coe_units m where m.course_id = cN and m.unit_id = u.unit_id and m.start_date >= s0 and m.end_date <= e.course_end_date))
       from public.intake_enrolments e where e.id = v_oe),
@@ -4286,7 +4288,7 @@ begin
    left(coalesce(v_lv->'values'->>'course.end_date', 'null'), 200));
   perform pg_temp.chk('student-course-end', 'CRICOS weeks not set or different: the calendar check warns and changes no date',
    public.course_calendar_check(cN, 'coe')->>'warning' like 'Calendar runs % weeks, CRICOS says not set'
-   and (select course_end_date from public.intake_enrolments where id = v_oe) = public.course_pass_end(cN, 'coe', s0, null),
+   and (select course_end_date from public.intake_enrolments where id = v_oe) = public.course_end_from(s0, 52),
    public.course_calendar_check(cN, 'coe')::text);
   update public.cms_courses set cricos_duration_weeks = (public.course_calendar_check(cN, 'coe')->>'calendarWeeks')::int where id = cN;
   perform pg_temp.chk('student-course-end', 'CRICOS weeks equal to the calendar span: no warning', (public.course_calendar_check(cN, 'coe')->>'match')::boolean
@@ -5563,8 +5565,8 @@ begin
   and not exists (select 1 from public.class_sessions c join public.intake_batch_units u on u.id = c.unit_batch_id
                    where u.batch_id = pp and u.end_date >= t1 and not c.soft and c.room_id is not null),
   (select string_agg(x.before || ':' || x.students, ' ') from public.prereq_master_runs(pp) x));
- perform pg_temp.chk('student-place', 'the Qualification''s course start and end follow the timeline (first class, last class)',
-  (select course_start_date = (o->0->>'date')::date and course_end_date = t3 + 27 and planned_start_date = (o->0->>'date')::date from public.intake_enrolments where id = ea),
+ perform pg_temp.chk('student-place', 'the Qualification''s first class and last class follow the timeline; the course end date does not (COURSE-END-DATE)',
+  (select course_start_date = (o->0->>'date')::date and expected_end_date = t3 + 27 and course_end_date = public.course_end_from(course_end_start, course_end_weeks) and planned_start_date = (o->0->>'date')::date from public.intake_enrolments where id = ea),
   (select course_start_date || ' to ' || course_end_date from public.intake_enrolments where id = ea));
  perform pg_temp.chk('student-place', 'student_timeline is what the placement returned (first / last class and every unit)',
   public.student_timeline(ea)->'items' = s->'timeline'->'items' and public.student_timeline(ea)->>'first' = s->'timeline'->>'first');
@@ -5685,11 +5687,12 @@ begin
         where a.enrolment_id = eb and a.allocation_status = 'active' and u.batch_id = pp) = t3 + 6
   and public.prereq_chain_problem(eb) is null,
   (select string_agg(x.start_date || '>' || x.end_date || '>' || coalesce(x.before::text, '-') || ':' || x.students, ' ') from public.prereq_master_runs(pp) x));
- perform pg_temp.chk('master-change', 'every student''s course end follows the shared timeline (unit 3 now ends a week later)',
+ perform pg_temp.chk('master-change', 'every student''s last class follows the shared timeline (unit 3 now ends a week later); no course end date moves',
   (s->>'timelines')::int >= 3
-  and (select course_end_date from public.intake_enrolments where id = eb) = t3 + 34 and (select course_end_date from public.intake_enrolments where id = ed) = t3 + 34
-  and (select course_end_date from public.intake_enrolments where id = ea) = t3 + 34,
-  (select string_agg(e.id::text || '=' || e.course_end_date, ' ') from public.intake_enrolments e where e.id in (ea, eb, ed)) || ' / ' || left(s::text, 300));
+  and (select expected_end_date from public.intake_enrolments where id = eb) = t3 + 34 and (select expected_end_date from public.intake_enrolments where id = ed) = t3 + 34
+  and (select expected_end_date from public.intake_enrolments where id = ea) = t3 + 34
+  and (select bool_and(course_end_date = public.course_end_from(course_end_start, course_end_weeks)) from public.intake_enrolments where id in (ea, eb, ed)),
+  (select string_agg(e.id::text || '=' || e.expected_end_date || '/' || e.course_end_date, ' ') from public.intake_enrolments e where e.id in (ea, eb, ed)) || ' / ' || left(s::text, 300));
  perform pg_temp.chk('master-change', 'a past class stays as it was',
   v_past is not null and (select session_date = v_today - 7 and status = 'scheduled' and unit_batch_id is not null from public.class_sessions where id = v_past),
   coalesce(v_past::text, 'no past class: ' || coalesce(v_ctx, '')));

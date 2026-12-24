@@ -3,7 +3,7 @@ begin;
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project (xcpydisstlvtvcsqnjob); set skyline.allow_hosted = on to override.'; end if; end $hosted_guard$;
 -- APPLICATION-STUDENT-SIGNS (20261125190517): agent fills, only the student (and, under 18, a parent / guardian) signs and submits.
 -- Synthetic fixtures, rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(441);
+select plan(459);
 
 -- Invitation settings as published on hosted (the lab has none); everything else reads the real rules.
 alter function public.business_rule_evaluate(text, text, jsonb) rename to business_rule_evaluate_t0;
@@ -1231,6 +1231,50 @@ select pg_temp.as_user('b5100000-0000-0000-0000-000000000004');
 select throws_like($$select public.signing_admin('template_restore', (select id from ro), '{"version":99}')$$, 'This version cannot be brought back: Skyline cannot fill %shoe_size%', 'LETTER-CLEANUP a version Skyline cannot fill is refused and names the detail');
 reset role;
 select is((select status from hr.sign_templates where id = (select id from ro)), 'active', 'LETTER-CLEANUP the letter in use stays in use');
+-- PRINTED-VERSION (20261226140000): the version a document prints is a detail, filled with the version it is made from.
+select is(hr.document_version_detail('<p>LETTER  |  Version 1.1  |  Page {{page.number}}</p>'), '<p>LETTER  |  Version {{document.version}}  |  Page {{page.number}}</p>', 'PRINTED-VERSION a typed number becomes the detail, nothing else changes');
+select is(hr.document_version_detail('A · Version Oct 2024 · B'), 'A · Version {{document.version}} · B', 'PRINTED-VERSION a typed month and year too');
+select is(hr.document_version_detail('<b>Version</b> <i>JAN 2026</i>'), '<b>Version</b> <i>{{document.version}}</i>', 'PRINTED-VERSION also across formatting');
+select is(hr.document_version_detail('Act 2000 (or most recent version of this Act), agreement (version {{agreement.version}}), RTO 45989 | CRICOS 04114B | ABN 20 643 760 721'), 'Act 2000 (or most recent version of this Act), agreement (version {{agreement.version}}), RTO 45989 | CRICOS 04114B | ABN 20 643 760 721', 'PRINTED-VERSION other words and numbers stay');
+select is(public.letter_template_unmapped('{{document.version}}'), '{}'::text[], 'PRINTED-VERSION letters know the detail');
+select ok(public.letter_standard_footer('T') like '%T  |  Version {{document.version}}  |%', 'PRINTED-VERSION the standard footer prints the detail');
+create temp table pv(cat text, body text); grant all on pv to authenticated;
+insert into pv values ('student_offer_letter', '<p>{{student.full_name}} {{course.code_and_name}} {{course.start_date}} {{fees.total}} {{fees.tuition}} {{fees.deposit}}</p>'), ('application_form', '<p>{{application.answers}} {{application.declarations}} {{application.signatures}}</p>');
+create temp table pw(cat text, step text, id uuid, l text, foot text, st text); grant all on pw to authenticated;
+create function pg_temp.pv_run(c text, b text) returns void language plpgsql security definer as $$
+declare v_id uuid; r record; d jsonb;
+begin
+  d := jsonb_build_object('name', 'ZZ printed ' || c, 'title', 'ZZ', 'kind', 'text', 'category', c, 'audience', 'student', 'body_html', b, 'body', 'x', 'header_html', '<p>head</p>', 'footer_html', '<p>ZZ  |  Version 1.0  |  Page {{page.number}}</p>',
+    'signing_mode', 'sequential', 'expiry_days', 30, 'reminder_days', 0, 'roles', '[{"key":"signer1","label":"Signer","order":1,"required":true}]'::jsonb, 'fields', '[]'::jsonb);
+  v_id := (public.signing_admin('template_save', null, d)->>'id')::uuid;
+  d := d || jsonb_build_object('footer_html', hr.document_version_detail(d->>'footer_html'));
+  perform public.signing_admin('template_save', v_id, d); insert into pw select c, 'detail', v_id, version_major || '.' || version_minor, (hr.document_printed(t)).footer_html, status from hr.sign_templates t where id = v_id;
+  perform public.signing_admin('template_save', v_id, d || jsonb_build_object('header_html', '<p>new head</p>')); insert into pw select c, 'new version', v_id, version_major || '.' || version_minor, (hr.document_printed(t)).footer_html, status from hr.sign_templates t where id = v_id;
+  perform public.signing_admin('template_restore', v_id, '{"version":1}'); insert into pw select c, 'restored', v_id, version_major || '.' || version_minor, (hr.document_printed(t)).footer_html, status from hr.sign_templates t where id = v_id;
+  insert into pw select c, 'stored ' || version, v_id, version_major || '.' || version_minor, hr.document_printed(snapshot)->>'footer_html', '' from hr.sign_template_versions where template_id = v_id;
+end $$;
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000004');
+select lives_ok($$ select pg_temp.pv_run(cat, body) from pv $$, 'PRINTED-VERSION save, save again, restore');
+select is((select string_agg(l || '=' || foot, ' ' order by l) from pw where cat = c and step in ('detail', 'new version', 'restored')),
+  '1.1=<p>ZZ  |  Version 1.1  |  Page {{page.number}}</p> 1.2=<p>ZZ  |  Version 1.2  |  Page {{page.number}}</p> 1.3=<p>ZZ  |  Version 1.3  |  Page {{page.number}}</p>', 'PRINTED-VERSION each version prints its own number, always a minor step: ' || c) from unnest(array['student_offer_letter', 'application_form']) c;
+select is((select string_agg(foot, '' order by step) from pw where cat = c and step like 'stored%'),
+  '<p>ZZ  |  Version 1.0  |  Page {{page.number}}</p><p>ZZ  |  Version 1.1  |  Page {{page.number}}</p><p>ZZ  |  Version 1.2  |  Page {{page.number}}</p><p>ZZ  |  Version 1.3  |  Page {{page.number}}</p>', 'PRINTED-VERSION made from an older version prints that version: ' || c) from unnest(array['student_offer_letter', 'application_form']) c;
+select is((select x->>'footerHtml' from jsonb_array_elements(public.letter_templates()) x where x->>'id' = (select id::text from pw where cat = 'student_offer_letter' limit 1)), '<p>ZZ  |  Version 1.3  |  Page {{page.number}}</p>', 'PRINTED-VERSION the offer letter staff send prints it');
+reset role;
+select is((select footer_html from hr.sign_templates where id = (select id from pw where cat = 'student_offer_letter' limit 1)), '<p>ZZ  |  Version {{document.version}}  |  Page {{page.number}}</p>', 'PRINTED-VERSION a restored version keeps the detail, not its old typed number');
+select is(hr.sign_template_details(t), hr.sign_template_details(u), 'PRINTED-VERSION adding or removing it changes no details'), is(hr.sign_template_needs(t), hr.sign_template_needs(u), 'PRINTED-VERSION nor what a version needs')
+  from (select (jsonb_populate_record(x, '{"footer_html":"<p>{{document.version}}</p>"}')).* from hr.sign_templates x where id = (select id from pw limit 1)) t, (select (jsonb_populate_record(x, '{"footer_html":"<p>-</p>"}')).* from hr.sign_templates x where id = (select id from pw limit 1)) u;
+-- the enrolment form: an application prints the version it was started with, before and after a newer version
+set local session_replication_role = replica;
+update hr.sign_templates set footer_html = '<p>Version {{document.version}}</p>', use_letterhead = false where id = (select id from dd);
+update hr.sign_template_versions set snapshot = snapshot || '{"footer_html":"<p>Version {{document.version}}</p>","use_letterhead":false}' where template_id = (select id from dd);
+create temp table pf as select a.id, v.version, v.version_major || '.' || v.version_minor l from public.enrollment_applications a, hr.sign_template_versions v where a.id = 'e5200000-0000-0000-0000-0000000000f2' and v.template_id = (select id from dd) and v.version in ((select v from lk), (select version from hr.sign_templates where id = (select id from dd)));
+set local session_replication_role = origin;
+create function pg_temp.form_foot(n integer) returns text language plpgsql as $$ begin
+  update public.application_form_used set template_version = n where application_id = 'e5200000-0000-0000-0000-0000000000f2'; return skyline_private.application_form_parts('e5200000-0000-0000-0000-0000000000f2')->>'footer_html'; end $$;
+select is(pg_temp.form_foot(version), '<p>Version ' || l || '</p>', 'PRINTED-VERSION an application prints the form version it was made from: ' || l) from pf order by version;
+-- an uploaded PDF is left as it is
+select is((hr.document_printed(t)).title, 'V {{document.version}}', 'PRINTED-VERSION an uploaded PDF is not touched') from (select (jsonb_populate_record(null::hr.sign_templates, '{"kind":"pdf","title":"V {{document.version}}","version":3}')).*) t;
 -- DYNAMIC-DOCUMENTS release 3 (20261226100000): the agent application form, the agreement and the referee form on the same engine.
 reset role;
 delete from hr.sign_templates where system_key in ('agent_application_form', 'agent_agreement', 'agent_referee_check_form');

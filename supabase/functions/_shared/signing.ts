@@ -58,7 +58,7 @@ export const signingToday = (now = new Date()) => new Intl.DateTimeFormat("en-AU
 /** Every variable of a template: its title, its text and the values its sender-filled fields print. */
 export function templateVariables(template: { title?: string | null; body?: string | null; fields?: Array<{ role?: string; value?: string }> | null }): string[] {
   const parts = [template.title ?? "", template.body ?? "", ...(template.fields ?? []).filter((f) => f.role === "sender").map((f) => f.value ?? "")];
-  return signingVariables(parts.join("\n"));
+  return signingVariables(parts.join("\n")).filter((key) => key !== "document.version"); // PRINTED-VERSION: filled by itself
 }
 /** Fills what can be filled and shows the rest as [name]: for a preview and for placing fields before a real person is chosen. */
 export function sampleFill(source: string, values: Record<string, unknown>): string {

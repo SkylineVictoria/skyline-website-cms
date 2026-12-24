@@ -11,6 +11,7 @@ import type { StudentLetterSource } from "../_shared/student-letter.ts";
 import { institutionTimeZone, setInstitutionTimeZoneFrom, TIME_ZONE_RULE } from "../_shared/time-zone.ts";
 import { checkRecipients, fillHtmlVariables, fillSigningTemplate, renderSigningCodeEmail, renderSigningEmail, sampleFill, signingHtml, signingNameValid, signingToday, signingVariables, templateVariables, SIGNING_CONSENT,
   type SigningMailJob } from "../_shared/signing.ts";
+import { printedDocument, printVersion, versionNumber } from "../_shared/document-version.ts";
 import { toBase64 } from "../_shared/notification/attachment.ts";
 import { newCode, newLinkToken, sendText, sha256Hex as sha256Text } from "../_shared/contact-links.ts";
 import { letterAnswers, placeQuestions, takesQuestions } from "../_shared/letter-questions.ts";
@@ -815,6 +816,10 @@ export async function handleSigning(call: SigningCall, ports: SigningPorts): Pro
     /** A template's document for a set of values: a letter from its text, or its PDF. `sample` shows [name] for what is still missing. */
     // deno-lint-ignore no-explicit-any
     const templateDocument = async (template: Record<string, any>, values: Record<string, unknown>, sample: boolean, editedText: unknown = null, editedHtml: unknown = null) => {
+      // PRINTED-VERSION: {{document.version}} prints the version of the document used (an earlier version prints its own)
+      template = printedDocument(template);
+      if (typeof editedHtml === "string") editedHtml = printVersion(editedHtml, versionNumber(template));
+      if (typeof editedText === "string") editedText = printVersion(editedText, versionNumber(template));
       const fill = (source: string) => sample ? sampleFill(source, values) : fillSigningTemplate(source, values);
       const title = fill(String(template.title ?? ""));
       const senderFields = (Array.isArray(template.fields) ? template.fields : []).map((f: Record<string, unknown>) => f.role === "sender" ? { ...f, value: String(f.value ?? "").trim() ? fill(String(f.value)).trim() : "" } : f);

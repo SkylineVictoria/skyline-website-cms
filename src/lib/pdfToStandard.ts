@@ -134,3 +134,17 @@ export async function pdfToDocumentHtml(bytes: Uint8Array, fields: ReadonlyArray
   } finally { void task.destroy(); }
   return { html: out.join("\n"), tokens: [...tokens] };
 }
+
+const escAttr = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+const AUTOMATIC = /^(page number|total pages|date|today's date|student initial)$/i;
+const keyWords = (key: string) => key.replace(/[._]+/g, " ").replace(/\b(referee|form)$/i, "").trim().replace(/^\w/, (c) => c.toUpperCase());
+
+/** The document's HTML with {{variables}} and [signer boxes] as coloured labels (the editor's chip colours). */
+export function withChips(html: string, labels: Record<string, string>): string {
+  return html
+    .replace(/\{\{\s*([a-z][a-z0-9_.]*)(?:\|[^}]*)?\s*\}\}/gi, (_, key: string) =>
+      `<span class="var-chip" title="Filled from the record">${escAttr(labels[key] ?? keyWords(key))}</span>`)
+    .replace(/\[([^[\]<>]{1,80})\]/g, (_, name: string) => AUTOMATIC.test(name.trim())
+      ? `<span class="var-chip" data-block title="Filled in automatically">${escAttr(name)}</span>`
+      : `<span class="var-chip" data-signer title="The signer fills this in">Signer fills in · ${escAttr(name)}</span>`);
+}

@@ -4,6 +4,11 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-24 PDF-PREVIEW-STANDARD: Preview of an uploaded PDF opens the standard form made from it, variables as coloured labels
+- Owner (phone, Preview: Agent Agreement): "i can't see proper view and also variables are not showing properly can't see what we discussed". Preview of an uploaded PDF now opens on "Standard form": the PDF's words, tables and boxes on the standard letterhead, made in the browser, with blue labels for details filled from the record and yellow "Signer fills in" labels; "Uploaded PDF" is the second tab (the PDF as its flow prints it). "Make it editable" opens the editable draft. Nothing is saved; the uploaded PDF stays in use.
+- Lab (phone): the real blank Agent Referee Check Form with its live boxes: three tables, Agency name / Agency office address / Referee email in blue, six referee boxes in yellow; Uploaded PDF tab unchanged.
+- rules-register: none display only (a preview)
+
 ## 2026-12-24 AVETMISS-CI-FIX: the GitHub test database starts at any hour (tests only; hosted unchanged)
 - Cause: UPLOAD-50MB (20261224950000) and UPLOAD-DIRECT (20261225020000) publish the upload sizes from the UTC date and read them back on the Melbourne date. In a database built between 13:00 and 24:00 UTC the rules' first versions start "tomorrow" and win, so the migration stopped. Hosted was never affected (first versions 20 and 23 Nov 2026). Fix: a lab-only step in scripts/lab/staff-lab.mjs dates those first versions as on hosted, like the password rules on 12 Dec; the applied migrations, the limits (50 MB, unit files 500 MB) and every AVETMISS test are unchanged.
 - Other workflows: SLIT Business Rules and LMS build verification start no database. Deploy Edge Functions fails for another reason: the access token is refused (401, known).

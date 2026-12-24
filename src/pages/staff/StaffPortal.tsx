@@ -26,7 +26,9 @@ import MyHoursSummary from "./components/MyHoursSummary";
 import MyLeave from "./components/MyLeave";
 import HolidaysList from "./components/HolidaysList";
 import StaffHomePage from "./StaffHomePage";
+import MyAttendance from "@/components/attendance/MyAttendance";
 import PunchPanel from "@/components/attendance/PunchPanel";
+import RecordedLink from "@/components/attendance/RecordedLink";
 import { useMyAttendance } from "@/components/attendance/useMyAttendance";
 
 /**
@@ -141,9 +143,8 @@ export default function StaffPortalLayout() {
     { to: "/staff/cohorts", label: "Intake / Batches", icon: "ri-group-2-line" },
     // rule-policy: technical reschedule-board 2026-12-06 owner (CLASS-NEVER-CANCELLED / RESCHEDULE-BOARD): classes only rescheduled, never cancelled; trainers and admins reschedule; no configurable value.
     { to: "/staff/reschedule", label: "Reschedule classes", icon: "ri-calendar-event-line" },
-    // rule-policy: technical staff-attendance 2026-12-24 owner (STAFF-ATTENDANCE): menu items while attendance is on (Settings › Attendance); the older punch clock feeds pay and is named so.
-    ...(attendance.on ? [{ to: "/staff/attendance", label: "My attendance", icon: "ri-user-follow-line" }, ...(attendance.manager ? [{ to: "/staff/team/attendance", label: "Team attendance", icon: "ri-group-line" }] : [])] : []),
-    { to: "/staff/timesheet", label: attendance.on ? "Pay timesheet" : "Punch in / out", icon: "ri-time-line" },
+    // rule-policy: technical staff-attendance 2026-12-24 owner (STAFF-ATTENDANCE): one Attendance while it is on (Settings › Attendance), the old Punch in / out while it is off (ONE-PUNCH).
+    ...(attendance.on ? [{ to: "/staff/attendance", label: "Attendance", icon: "ri-user-follow-line" }, ...(attendance.manager ? [{ to: "/staff/team/attendance", label: "Team attendance", icon: "ri-group-line" }] : [])] : [{ to: "/staff/timesheet", label: "Punch in / out", icon: "ri-time-line" }]),
     { to: "/staff/leave", label: "Leave & holidays", icon: "ri-sun-line" },
     { to: "/staff/documents", label: "My documents", icon: "ri-folder-3-line" },
     { to: "/staff/bookings", label: "Bookings", icon: "ri-calendar-check-line" },
@@ -204,14 +205,24 @@ export function StaffDashboardPage() {
           {/* TRAINER-DELIVERY-DAY (owner, 2026-12-02): the trainer's classes day by day with Punch in */}
           <TrainerDeliveryDay className="mt-5" />
         </div>
-        <div className="max-sm:order-first max-sm:[&>section]:mb-0">{attendance.me?.on ? <div className="mb-5"><PunchPanel me={attendance.me} load={attendance.load} setMe={attendance.setMe} /></div> : null}<Section title={attendance.me?.on ? "Pay timesheet" : "Punch card"}><PunchCard /></Section></div>
+        <div className="max-sm:order-first max-sm:[&>section]:mb-0">{attendance.me?.on ? <div className="mb-5"><PunchPanel me={attendance.me} load={attendance.load} /></div> : attendance.me || attendance.error ? <Section title="Punch card"><PunchCard /></Section> : null}</div>
       </div>
     </div>
   );
 }
 
+/** STAFF-ATTENDANCE (owner 2026-12-24): a staff member's own attendance. */
+export function StaffMyAttendancePage() {
+  const { me } = useStaff();
+  return <div className="mx-auto max-w-5xl"><StaffPageTitle title="Attendance" intro="Punch in when you start, start and end your breaks, and punch out when you finish." /><MyAttendance trainer={me.role === "trainer"} /></div>;
+}
+
 export function StaffTimesheetPage() {
   const [punches, setPunches] = useState(0); // bumped after each punch so the summary re-reads
+  const attendance = useMyAttendance();
+  // ONE-PUNCH: while attendance is on this old address opens the one Attendance page
+  if (attendance.me?.on) return <Navigate to="/staff/attendance" replace />;
+  if (!attendance.me && !attendance.error) return <LoadingState variant="page" />;
   return (
     <div className="mx-auto max-w-5xl">
       {/* // rule-policy: technical trainer-hours 2026-12-06 owner (TRAINER-HOURS): days worked from punches, hours from delivered classes; no configurable value. */}
@@ -320,6 +331,7 @@ export function StaffProfilePage() {
           <Row label="Emergency contact" value={[p.emergency_name, p.emergency_relationship, p.emergency_phone_e164].filter(Boolean).join(" · ")} />
         </dl>
       </Section>
+      <RecordedLink />
       <PasswordSection className="mb-5" />
     </div>
   );

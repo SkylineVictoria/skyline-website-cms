@@ -42,6 +42,16 @@ test.beforeAll(async () => {
   sql(`update hr.employment set manager_id = '${manager.id}' where profile_id = '${worker.id}'`);
 });
 
+test("ONE-PUNCH: while attendance is off the old punch card works as before", async ({ browser, baseURL }) => {
+  const c = await browser.newContext({ baseURL }), page = await c.newPage();
+  await enter(page, manager.email, "/staff/timesheet");
+  await expect(page.getByRole("link", { name: "Punch in / out", exact: true })).toBeVisible(); await expect(page.getByRole("link", { name: "Attendance", exact: true })).toHaveCount(0);
+  await page.getByTestId("punch-punch_in").click(); await expect(page.getByTestId("punch-state")).toHaveText("Working");
+  await page.getByTestId("punch-punch_out").click(); await expect(page.getByTestId("punch-state")).toHaveText("Off the clock");
+  await page.goto("/staff"); await expect(page.getByTestId("punch-state")).toBeVisible(); await expect(page.getByTestId("punch-panel")).toHaveCount(0); await c.close();
+  expect(sql(`select string_agg(kind, ',' order by at) from hr.time_events where profile_id = '${manager.id}'`)).toBe("punch_in,punch_out"); expect(sql(`select count(*) from hr.att_events where profile_id = '${manager.id}'`)).toBe("0");
+});
+
 test("an Admin switches attendance on, adds a division and a department", async ({ page }) => {
   await signInAsAdmin(page, admin.email);
   await page.goto("/admin/settings/attendance");
@@ -77,8 +87,10 @@ test("website: no location, outside, inside, breaks, and the same state on a pho
   const cancel = page.getByRole("button", { name: "Cancel", exact: true }); if (await cancel.isVisible()) await cancel.click();
   await web.setGeolocation(OFFICE);
   await page.waitForTimeout(500);
+  await expect(page.getByTestId("punch-where")).toHaveText("Melbourne office");
   await page.getByTestId("punch-in").click();
   await expect(page.getByTestId("punch-panel")).toHaveAttribute("data-state", "in");
+  await expect(page.getByTestId("last-punch")).toHaveText(/^Punched in .+ at Melbourne office \(\d+ m away\)$/);
   const phone = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1" }), mobile = await phone.newPage();
   await enter(mobile, worker.email, "/staff/attendance");
   await mobile.getByTestId("break-tea").click();
@@ -89,6 +101,18 @@ test("website: no location, outside, inside, breaks, and the same state on a pho
   await expect(page.getByTestId("punch-panel")).toHaveAttribute("data-state", "in");
   await expect(page.getByTestId("break-tea")).toBeDisabled();
   expect(sql(`select string_agg(source, ',' order by at) from hr.att_events where profile_id = '${worker.id}'`)).toBe("web,phone,web");
+  // ONE-PUNCH: the same presses are in the pay punches, at the same times, and nothing about recording is on the person's screen
+  expect(sql(`select string_agg(t.kind || '/' || t.source, ',' order by t.at) || ' ' || bool_and(t.at = e.at) from hr.time_events t join hr.att_time_links l on l.time_event_id = t.id join hr.att_events e on e.id = l.att_event_id where t.profile_id = '${worker.id}'`)).toBe("punch_in/web,break_start/mobile,break_end/web true");
+  await expect(page.getByTestId("my-breaks")).toContainText("Tea");
+  for (const text of [/activity/i, /idle/i, /screenshot/i, /recording/i, /not running/i, /what is recorded/i]) await expect(page.getByRole("main").getByText(text)).toHaveCount(0);
+  const wide = await mobile.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth); expect(wide, "no sideways scrolling at 390").toBeLessThanOrEqual(0); await picture(mobile, "one-punch-phone");
+  await picture(page, "one-punch-attendance");
+  await expect(page.getByRole("link", { name: "Attendance", exact: true })).toHaveCount(1);
+  for (const name of ["Punch in / out", "Pay timesheet", "My attendance"]) await expect(page.getByRole("link", { name, exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "My hours", exact: true }).click(); await expect(page.getByTestId("my-hours")).toBeVisible(); await expect(page.getByTestId("my-hours").getByRole("button", { name: /punch/i })).toHaveCount(0); await picture(page, "one-punch-my-hours");
+  await page.getByRole("button", { name: "Week", exact: true }).click(); await expect(page.getByTestId("week-view").getByRole("columnheader", { name: "Location" })).toBeVisible({ timeout: 20_000 }); await expect(page.getByTestId("week-view").getByRole("columnheader", { name: /active|activity/i })).toHaveCount(0);
+  await page.goto("/staff/timesheet"); await expect(page).toHaveURL(/\/staff\/attendance$/); await expect(page.getByTestId("punch-panel")).toBeVisible();
+  await page.goto("/staff"); await expect(page.getByTestId("punch-panel")).toBeVisible(); await expect(page.getByTestId("punch-state")).toHaveCount(0); await picture(page, "one-punch-staff-home");
   await page.getByTestId("get-desktop-app").click();
   await expect(page.getByTestId("app-not-available")).toBeVisible();
   await expect(page.getByTestId("notice-text")).toContainText("5 minutes");
@@ -106,7 +130,8 @@ test("DESKTOP-LINK-FIX: an app that refuses or does not answer is shown with the
   await expect(bar).toContainText("The desktop app could not start recording", { timeout: 30_000 }); await expect(bar).toContainText("The app and this page cannot reach each other."); await picture(page, "desktop-problem");
   await page.getByTestId("desktop-retry").click(); await expect(bar).toBeVisible();
   await page.evaluate(() => { (window as unknown as Record<string, unknown>).works = true; });
-  await page.getByTestId("desktop-retry").click(); await expect(page.getByTestId("notice-accept")).toBeVisible({ timeout: 15_000 }); await expect(bar).toHaveCount(0);
+  // the app also asks again by itself, so the bar can be gone before the press
+  await page.getByTestId("desktop-retry").click({ timeout: 5000 }).catch(() => undefined); await expect(page.getByTestId("notice-accept")).toBeVisible({ timeout: 15_000 }); await expect(bar).toHaveCount(0);
   // the tray is told the reason, then that it is gone
   expect(await page.evaluate(() => (window as unknown as { told: string[] }).told)).toEqual([expect.stringContaining("cannot reach each other"), ""]);
   await app.close();
@@ -127,6 +152,7 @@ test("the desktop app's function: notice, link, recording, tray punches, screens
   // DESKTOP-LINK-FIX: a click beside the notice does not close it; "Not now" leaves a bar; the bar and the tray open it again
   await page.mouse.click(300, 400); await expect(page.getByTestId("notice-accept")).toBeVisible();
   await page.getByRole("button", { name: "Not now" }).click(); await expect(page.getByTestId("notice-accept")).toHaveCount(0);
+  expect(sql(`select app_version from hr.att_app_opened where profile_id = '${worker.id}'`)).toBe("1.0.0"); // the Attendance screen can say "App installed, notice not accepted"
   await expect(page.getByTestId("desktop-setup-bar")).toContainText("Finish setting up the desktop app"); await picture(page, "desktop-setup-bar");
   await page.waitForTimeout(21_000); await expect(page.getByTestId("notice-accept")).toHaveCount(0); await expect(page.getByTestId("desktop-setup-bar")).toBeVisible();
   await page.getByTestId("desktop-setup-open").click(); await expect(page.getByTestId("notice-accept")).toBeVisible();
@@ -134,7 +160,8 @@ test("the desktop app's function: notice, link, recording, tray punches, screens
   await page.evaluate(() => window.dispatchEvent(new Event("skyline:desktop-setup"))); await expect(page.getByTestId("notice-accept")).toBeVisible();
   await page.getByTestId("notice-accept").click();
   await expect.poll(async () => (await agent({ action: "sync", recording: true })).body.record, { timeout: 30_000 }).toBe(true);
-  await expect(page.getByTestId("recording-sign")).toBeVisible({ timeout: 25_000 });
+  await expect(page.getByTestId("desktop-setup-bar")).toHaveCount(0); await expect(page.getByTestId("recording-sign")).toHaveCount(0); // the sign is in the tray
+  const second = await app.newPage(); await second.goto("/staff/profile"); await expect(second.getByTestId("recorded-link")).toContainText(/You accepted it on/); await second.getByRole("button", { name: "What Skyline Desktop records" }).click(); await expect(second.getByTestId("notice-text")).toBeVisible(); await picture(second, "one-punch-profile-link"); await second.close();
   // two screens of one moment (small drawn pictures)
   const jpeg = async (text: string) => Buffer.from(((await page.evaluate((t) => { const c = document.createElement("canvas"); c.width = 1280; c.height = 720; const x = c.getContext("2d")!; x.fillStyle = "#1f4e79"; x.fillRect(0, 0, 1280, 720); x.fillStyle = "#fff"; x.font = "64px sans-serif"; x.fillText(t, 80, 360); return c.toDataURL("image/jpeg", 0.45); }, text))).split(",")[1], "base64");
   const group = randomUUID();
@@ -146,7 +173,33 @@ test("the desktop app's function: notice, link, recording, tray punches, screens
   expect((await agent({ action: "sync" })).body.record).toBe(false);
   await expect(page.getByTestId("punch-panel")).toHaveAttribute("data-state", "break", { timeout: 25_000 });
   expect((await agent({ action: "punch", id: randomUUID(), kind: "break_end" })).body.state).toBe("in");
+  expect(sql(`select count(*) from hr.att_events e where e.profile_id = '${worker.id}' and not exists (select 1 from hr.att_time_links l where l.att_event_id = e.id)`)).toBe("0"); // the tray's presses are in pay too
+  // the person gets no screenshot by a direct call either
+  const direct = await page.evaluate(async ({ fn, id }) => { const k = Object.keys(localStorage).find((x) => x.startsWith("sb-") && x.endsWith("-auth-token"))!, t = (JSON.parse(localStorage.getItem(k)!) as { access_token: string }).access_token; const r = await fetch(`${fn}/attendance-files`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${t}` }, body: JSON.stringify({ action: "open", ids: [id] }) }); return { status: r.status, body: await r.text() }; }, { fn: FN, id: sql(`select id from hr.att_shots where profile_id = '${worker.id}' limit 1`) });
+  expect(direct.status).toBe(403); expect(direct.body).toContain("Ask HR for a copy");
   await app.close();
+});
+
+test("ONE-PUNCH: an old punch still open is shown to the person and to HR, asked for and approved; outside waits for the manager; anywhere", async ({ browser, baseURL }) => {
+  sql(`set session_replication_role = replica; insert into hr.time_events(profile_id, kind, at, source, recorded_by) values ('${other.id}', 'punch_in', now() - interval '26 hours', 'web', '${other.id}'); update hr.employment set manager_id = '${manager.id}' where profile_id = '${other.id}'; insert into hr.att_people(profile_id, starts_on, division_id, anywhere) select '${manager.id}', current_date - 2, id, true from hr.att_divisions where name = 'Melbourne'; update hr.att_rules set rules = rules || '{"outside":"flag"}' where scope = 'division' and scope_id = (select id from hr.att_divisions where name = 'Melbourne')`);
+  const c = await browser.newContext({ baseURL, permissions: ["geolocation"], geolocation: { ...OFFICE, latitude: -37.82 } }), page = await c.newPage();
+  await enter(page, other.email, "/staff/attendance");
+  await expect(page.getByTestId("old-punch")).toContainText("Old punch still open");
+  await page.getByTestId("punch-in").click();
+  await expect(page.getByTestId("last-punch")).toContainText(/outside the office \(\d+ m away\): waiting for your manager/); await picture(page, "one-punch-old-open-and-outside");
+  await page.getByTestId("old-punch-correct").click();
+  await page.getByTestId("old-punch-time").fill(sql(`select to_char((now() - interval '20 hours') at time zone 'Australia/Melbourne', 'YYYY-MM-DD"T"HH24:MI')`));
+  await page.getByTestId("old-punch-reason").fill("I forgot to punch out"); await page.getByTestId("old-punch-send").click();
+  await expect(page.getByTestId("old-punch")).toContainText("waiting for your manager"); await c.close();
+  const b = await browser.newContext({ baseURL }), boss = await b.newPage(); await enter(boss, manager.email, "/staff/attendance");
+  await expect(boss.getByTestId("punch-where")).toHaveText("Works from anywhere");
+  await boss.goto("/staff/team/attendance"); const row = boss.getByTestId("att-row").filter({ hasText: "Riley Example" });
+  await expect(row).toContainText("Old punch still open"); await expect(row.getByTestId("att-place")).toContainText("Outside"); await expect(row.getByTestId("att-place")).toContainText("Waiting");
+  await boss.getByTestId("open-requests").click(); const asked = boss.getByTestId("att-request").filter({ hasText: "Old punch" }); await asked.getByTestId("request-approve").click(); await expect(asked).toHaveCount(0);
+  await boss.getByTestId("request-approve").click(); await expect(boss.getByText("Nothing is waiting.")).toBeVisible(); await b.close();
+  expect(sql(`select round(sum(worked_minutes) / 60.0) from hr.shifts('${other.id}', current_date - 3, current_date + 1) where not is_open`)).toBe("6");
+  // the later tests start as before
+  sql(`set session_replication_role = replica; delete from hr.att_time_links l using hr.att_events e where e.id = l.att_event_id and e.profile_id = '${other.id}'; delete from hr.time_events where profile_id = '${other.id}'; delete from hr.att_requests where profile_id = '${other.id}'; delete from hr.att_events where profile_id = '${other.id}'; delete from hr.att_days where profile_id = '${other.id}'; update hr.employment set manager_id = null where profile_id = '${other.id}'; update hr.att_rules set rules = rules || '{"outside":"block"}' where scope = 'division' and scope_id = (select id from hr.att_divisions where name = 'Melbourne')`);
 });
 
 test("the Admin screen: rows, filters, the day drawer, screenshots, and each view logged", async ({ page }) => {
@@ -157,6 +210,7 @@ test("the Admin screen: rows, filters, the day drawer, screenshots, and each vie
   await expect(row).toHaveAttribute("data-status", /in|idle/);
   await page.getByTestId("att-search").fill("Example");
   await expect(page.getByTestId("att-row")).toHaveCount(3);
+  await expect(row.getByTestId("att-place")).toContainText("Melbourne"); await expect(page.getByTestId("att-table").getByRole("columnheader", { name: "Location" })).toBeVisible();
   await picture(page, "attendance-today");
   await page.getByTestId("tile-present").click(); await expect(page.getByTestId("att-row")).toHaveCount(1); await page.getByTestId("tile-present").click();
   await row.click();
@@ -169,6 +223,9 @@ test("the Admin screen: rows, filters, the day drawer, screenshots, and each vie
   await picture(page, "attendance-screenshot");
   expect(Number(sql("select count(*) from hr.att_shot_views where viewer_name = 'E2E Admin'"))).toBeGreaterThanOrEqual(2);
   await page.keyboard.press("Escape");
+  // ONE-PUNCH: an Admin exports the person's own records; it is logged
+  await page.getByTestId("export-records").click(); const [file] = await Promise.all([page.waitForEvent("download"), page.getByTestId("export-run").click()]); expect(file.suggestedFilename()).toMatch(/^Alex-Example-.*\.zip$/); await expect(page.getByTestId("export-done")).toContainText("2 screenshots saved");
+  expect(sql(`select count(*) from hr.att_log where action = 'data_exported' and profile_id = '${worker.id}'`)).toBe("1"); await page.getByRole("button", { name: "Close", exact: true }).last().click();
   await page.getByTestId("attendance-person").getByRole("button", { name: "Month", exact: true }).click();
   await expect(page.getByTestId("month-view").getByRole("row").nth(5)).toBeVisible();
   await picture(page, "attendance-person-month");

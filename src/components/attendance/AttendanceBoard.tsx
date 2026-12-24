@@ -11,17 +11,19 @@ import { attBoard, attGrid, attRequests, hm, STATUS_LABEL, type AttRequest, type
 import { CARDS, LEGEND, matchesStatus, netOf, rangeOf, sortRows, stepDate, type SortKey, type Span } from "@/lib/attendanceTable";
 import { useDataChanged } from "@/lib/liveData";
 import { addDays, fmtDate, fmtTime, isoToday, tzAbbrev } from "@/lib/hrTime";
-import { AgentState, Breaks, DayCell, DoneCell, Notes, StatusChip, Who } from "./AttendanceParts";
+import { AgentState, Breaks, DayCell, DoneCell, Notes, Places, StatusChip, Who } from "./AttendanceParts";
 import DayView from "./DayView";
+import ExportRecords from "./ExportRecords";
 import MonthView from "./MonthView";
 import RequestCard from "./Requests";
 
-function PersonDrawer({ profileId, name, date, today, onDate, onClose }: { profileId: string; name: string; date: string; today: string; onDate: (d: string) => void; onClose: () => void }) {
+function PersonDrawer({ profileId, name, date, today, isAdmin, onDate, onClose }: { profileId: string; name: string; date: string; today: string; isAdmin: boolean; onDate: (d: string) => void; onClose: () => void }) {
   const [tab, setTab] = useState("day");
   return <Drawer title={name} onClose={onClose} testId="attendance-person">
     <div className="pt-4"><SectionTabs active={tab} onChange={setTab} tabs={[{ id: "day", label: "Day" }, { id: "week", label: "Week" }, { id: "month", label: "Month" }]} /></div>
     {tab === "day" ? <><div className="mb-4 w-48"><TextInput type="date" aria-label="Day" value={date} max={today} required onChange={(e) => e.target.value && onDate(e.target.value)} /></div><DayView profileId={profileId} date={date} live={date === today} /></>
       : <MonthView key={tab} profileId={profileId} today={date} span={tab as "week" | "month"} onDay={(d) => { onDate(d); setTab("day"); }} />}
+    {isAdmin ? <div className="mt-6 border-t border-background-200 pt-4"><ExportRecords profileId={profileId} name={name} today={today} /></div> : null}
   </Drawer>;
 }
 
@@ -46,7 +48,7 @@ function useHeaderHeight(): number {
 }
 const place = (r: DayRow) => [r.department, r.division].filter(Boolean).join(" · ");
 const COLUMNS: { label: string; sort?: SortKey; title?: string }[] = [
-  { label: "Person", sort: "name" }, { label: "Status", sort: "status" }, { label: "In", sort: "in", title: "Punch in" }, { label: "Breaks", title: "Minutes used / allowed" }, { label: "Out", sort: "out", title: "Punch out" }, { label: "Net work", sort: "net", title: "Without breaks" },
+  { label: "Person", sort: "name" }, { label: "Status", sort: "status" }, { label: "In", sort: "in", title: "Punch in" }, { label: "Breaks", title: "Minutes used / allowed" }, { label: "Out", sort: "out", title: "Punch out" }, { label: "Location", title: "Where the punch in and out were" }, { label: "Net work", sort: "net", title: "Without breaks" },
   { label: "Active", sort: "active" }, { label: "Idle", sort: "idle" }, { label: "Activity", sort: "activity" }, { label: "App", title: "The desktop app" }, { label: "Shots", sort: "shots", title: "Screenshots taken" }, { label: "Done / Not done", sort: "done" },
 ];
 const Fact = ({ name, children }: { name: string; children: ReactNode }) => <div className="min-w-0"><dt className="text-2xs text-foreground-600">{name}</dt><dd className="text-xs font-medium text-foreground-900">{children}</dd></div>;
@@ -132,14 +134,14 @@ export default function AttendanceBoard() {
         <tbody>{rows.map((r) => <tr key={r.profileId} className="cursor-pointer align-top hover:bg-primary-50 [&>td]:border-b [&>td]:border-background-200 [&>td]:px-1.5 [&>td]:py-1.5 [&:last-child>td]:border-0" onClick={() => put({ open: r.profileId, day: r.date })} data-testid="att-row" data-status={r.status}>
           <td className="max-w-[11rem] !pl-3"><button type="button" className="sr-only">Open {r.name}</button><Who person={r} place={place(r)} isAdmin={!!screen?.isAdmin} /></td>
           <td className="max-w-[8rem]"><StatusChip row={r} /><Notes row={r} waiting={r.waiting} /></td>
-          <td className="whitespace-nowrap">{at(r.firstIn, r.timeZone)}{r.office && r.office !== r.division ? <span className="block max-w-[5rem] truncate text-2xs text-foreground-500" title={r.office}>{r.office}</span> : null}</td>
-          <td><Breaks row={r} /></td><td className="whitespace-nowrap">{at(r.lastOut, r.timeZone)}</td>
+          <td className="whitespace-nowrap">{at(r.firstIn, r.timeZone)}</td>
+          <td><Breaks row={r} /></td><td className="whitespace-nowrap">{at(r.lastOut, r.timeZone)}</td><td className="max-w-[9rem]"><Places row={r} /></td>
           <td className="whitespace-nowrap font-semibold">{hm(netOf(r))}{r.grossMinutes != null ? <span className="block text-2xs font-normal text-foreground-500">{hm(r.grossMinutes)} in all</span> : null}</td>
           <td className="whitespace-nowrap">{hm(r.activeMinutes)}</td><td className="whitespace-nowrap">{hm(r.idleMinutes)}</td><td>{r.activityPercent == null ? "–" : `${r.activityPercent}%`}</td><td><AgentState row={r} /></td><td>{r.shots || "–"}</td>
           <td className="max-w-[10rem]"><DoneCell row={r} agentOn={agentOn} /></td></tr>)}</tbody></table>
         : <ul className="grid gap-2 md:grid-cols-2">{rows.map((r) => <li key={r.profileId} className="min-w-0 cursor-pointer rounded-card border border-background-200 bg-background-50 p-3" onClick={() => put({ open: r.profileId, day: r.date })} data-testid="att-row" data-status={r.status}>
           <div className="flex items-start justify-between gap-2"><Who person={r} place={place(r)} isAdmin={!!screen?.isAdmin} /><span className="max-w-[45%] shrink-0 text-right"><StatusChip row={r} /><Notes row={r} waiting={r.waiting} /></span></div>
-          <dl className="my-2.5 grid grid-cols-3 gap-x-2 gap-y-1.5"><Fact name="In">{at(r.firstIn, r.timeZone)}</Fact><Fact name="Out">{at(r.lastOut, r.timeZone)}</Fact><Fact name="Net work">{hm(netOf(r))}</Fact><Fact name="Breaks"><Breaks row={r} /></Fact>
+          <dl className="my-2.5 grid grid-cols-3 gap-x-2 gap-y-1.5"><Fact name="In">{at(r.firstIn, r.timeZone)}</Fact><Fact name="Out">{at(r.lastOut, r.timeZone)}</Fact><Fact name="Net work">{hm(netOf(r))}</Fact><Fact name="Breaks"><Breaks row={r} /></Fact><Fact name="Location"><Places row={r} /></Fact>
             <Fact name="Active / idle">{r.activeMinutes == null ? "–" : `${hm(r.activeMinutes)} / ${hm(r.idleMinutes)}`}</Fact><Fact name="Activity">{r.activityPercent == null ? "–" : `${r.activityPercent}%`}</Fact><Fact name="App"><AgentState row={r} /></Fact><Fact name="Screenshots">{r.shots || "–"}</Fact></dl>
           <DoneCell row={r} agentOn={agentOn} /><button type="button" className="sr-only">Open {r.name}</button></li>)}</ul>
       : <>
@@ -155,7 +157,7 @@ export default function AttendanceBoard() {
               {p.days.map((d, i) => <div key={d.date} style={i ? undefined : { gridColumnStart: ((new Date(`${d.date}T00:00:00Z`).getUTCDay() + 6) % 7) + 1 }}><DayCell row={d} name={p.name} agentOn={agentOn} big onOpen={() => put({ open: p.profileId, day: d.date })} /></div>)}</div></li>)}</ul>}
         <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-foreground-700" aria-label="What the colours mean">{LEGEND.map((l) => <li key={l.name} className="inline-flex items-center gap-1.5"><span aria-hidden="true" className={`flex h-4 w-5 items-center justify-center rounded text-2xs ${l.tone}`}><i className={l.icon} /></span>{l.name}</li>)}</ul></>}
 
-    {open ? <PersonDrawer key={open} profileId={open} name={person?.name ?? "Attendance"} today={personToday} date={params.get("day") || date || personToday} onDate={(d) => put({ day: d })} onClose={() => put({ open: null, day: null })} /> : null}
+    {open ? <PersonDrawer key={open} profileId={open} name={person?.name ?? "Attendance"} today={personToday} isAdmin={!!screen?.isAdmin} date={params.get("day") || date || personToday} onDate={(d) => put({ day: d })} onClose={() => put({ open: null, day: null })} /> : null}
     {showRequests ? <Drawer title="Requests waiting" width="narrow" testId="attendance-requests" onClose={() => put({ requests: null })}><div className="space-y-3 pt-4">
       {!requests ? <LoadingState variant="list" /> : requests.length ? requests.map((q) => <RequestCard key={q.id} q={q} showName canDecide={!q.mine} mine={q.mine} onDone={() => { void loadRequests(); void load(); }} />) : <p className="text-sm text-foreground-600">Nothing is waiting.</p>}</div></Drawer> : null}
   </div>;

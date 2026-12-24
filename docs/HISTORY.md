@@ -4,6 +4,12 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-24 DYNAMIC-DOCUMENTS release 3: agent agreement and agent onboarding on the same engine (migration 20261226100000)
+- The Agent Application Form, the Agent Agreement and the Referee Check Form use Documents, Fields: add, remove, rename; questions for the agency, the referee or SLIT. New answers print on added pages in the style of the document; the printed words of a removed or renamed question are covered. A document without field changes is built exactly as before (the same stored blank).
+- An onboarding remembers the versions it was sent with; an Admin moves an unsigned one (new link, answers kept, only the missing ones asked). The server checks the added answers when it is signed. Text answers up to 150 characters, long text up to 1,000: they always fit their box.
+- Fixed on the way: a question added by hand now has its own name for good, so two documents or two Admins never share one.
+- Rules added: three under Agents (fixedRules.ts). Commission, agreement terms and signatures are never linked to an added question. rules-register: DYNAMIC-DOCUMENTS
+
 ## 2026-12-24 BRING-A-FRIEND: a student invites a friend and gets money off the next invoice (switch OFF)
 - Owner's one-time approval in the task "BUILD BRING A FRIEND IN SKYLINE". Migration bring_a_friend: friend_settings, friend_confirmations, friend_links, friend_invites, friend_credit_uses, friend_history (no policies, no direct access; every rule in functions). Screens: /agency/friends (student), /friend/<code> (public), /admin/friends (Friends, Credits, Settings) and a card in Website Settings (the only way in while off).
 - Reused: social-enquiry (human check; `kind: "friend"` calls friend_join, works while Social is off), social_leads / social_consents, referralCode of the enrolment form (filled from the link this browser remembers), finance_credit_notes (source friend_credit, reason "Bring a friend credit") and finance_approvals (CEO), approvals_waiting, system_tick_tasks row bring-a-friend (daily 20:20 UTC: stages, open credits, 12-month deletion).

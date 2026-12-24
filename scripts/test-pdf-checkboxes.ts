@@ -278,3 +278,28 @@ test("DYNAMIC-DOCUMENTS the printed form: unchanged without field changes; a new
   const out = html({ removed: ["hear_about"], changed: {}, added: [F("x_laptop", "Own laptop?", "yes_no"), F("x_story", "Your story", "long_text")] }, { x_laptop: "Yes", x_story: long });
   assert.match(out, /Own laptop\?/); assert.match(out, /The very end/); assert.doesNotMatch(out, /hear about/i); assert.match(html(null), /hear about/i);
 });
+
+/* release 3: the agent documents */
+const af = await load.import<typeof import("../supabase/functions/_shared/agent-form.ts")>("../supabase/functions/_shared/agent-form.ts");
+const sp = await load.import<typeof import("../supabase/functions/_shared/signing-pdf.ts")>("../supabase/functions/_shared/signing-pdf.ts");
+const A = (key: string, label: string, type: string, o: object = {}) => F(key, label, type, { required: true, step: "agency", by: "agent", ...o });
+test("DYNAMIC-DOCUMENTS agents: no added question, no added page; the longest answers stay in their boxes and on their page", async () => {
+  assert.deepEqual(af.layoutAdded("form", null, 3, "agent").pages, []); assert.equal(af.requestForm(af.readAgentForm(null)), null);
+  const words = "Mmmm wwww ".repeat(200), choice = words.slice(0, 200).trim();
+  const form = af.readAgentForm({ removed: [], changed: {}, added: [...Array.from({ length: 30 }, (_, i) => A(`x_t_${"abcdefghijklmnopqrstuvwxyzabcd"[i]}${i > 25 ? "z" : "y"}`, "Zz question ".repeat(1 + (i % 9)), "text")), A("x_l", "Plan", "long_text"), A("x_c", "One", "choice", { choices: [choice, "B"] })] })!;
+  const page = af.layoutAdded("form", form, 3, "agent"), { PDFDocument, StandardFonts } = await import("pdf-lib"), font = await (await PDFDocument.create()).embedFont(StandardFonts.Helvetica);
+  assert.ok(page.pages.length > 1); assert.equal(page.fields.length, 32);
+  for (const f of page.fields) {
+    assert.ok(f.y > 0.15 && f.y + f.h < 0.95 && f.page >= 3 && f.page < 3 + page.pages.length, f.key);
+    const text = f.key === "x_l" ? "Zz words of an answer. ".repeat(43).trim() : f.key === "x_c" ? choice : "Zz words of an answer ".repeat(7).slice(0, 150).trim(), w = f.w * af.PAGE_W - 2, h = f.h * af.PAGE_H;
+    const t = sp.layoutText(font, text, w, h); assert.ok(t.lines.every((l) => font.widthOfTextAtSize(l, t.size) <= w) && t.lines.length * t.size * 1.2 <= h + 0.01, `${f.key}: ${t.size}, ${t.lines.length} lines`);
+  }
+});
+test("DYNAMIC-DOCUMENTS agents: what is asked, of whom, and what is refused", () => {
+  const form = af.readRequestForm({ added: [A("x_ins", "Insured?", "yes_no"), A("x_no", "Policy", "number", { showIf: { field: "x_ins", equals: ["Yes"] } }), A("x_slit", "Region", "text", { by: "staff" })], labels: {}, help: {} });
+  assert.deepEqual(af.askedOf(form).map((f) => f.key), ["x_ins", "x_no"]);
+  assert.deepEqual(Object.keys(af.addedProblems(af.askedOf(form), {})), ["x_ins"]); assert.deepEqual(Object.keys(af.addedProblems(af.askedOf(form), { x_ins: "Yes", x_no: "abc" })), ["x_no"]);
+  assert.deepEqual(af.addedProblems(af.askedOf(form), { x_ins: "No" }), {});
+  assert.notEqual(af.agentAnswerProblem(A("x_a", "A", "text"), "a".repeat(151)), ""); assert.equal(af.agentAnswerProblem(A("x_a", "A", "text"), "a".repeat(150)), "");
+  assert.equal(af.printAdded("x_when", "2027-02-15"), "15/02/2027"); assert.equal(af.printAdded("agent_abn", "2027-02-15"), "2027-02-15");
+});

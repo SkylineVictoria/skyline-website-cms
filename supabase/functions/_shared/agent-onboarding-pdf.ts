@@ -2,7 +2,8 @@
 // plain pages (the Sign module prints and overlays its own fields), joining them into the one document the agent signs, and splitting
 // the signed document back into the two files kept on the agency. Runtime-neutral (Deno function and the offline tests); pdf-lib comes
 // from the function's import map or node_modules. Loaded lazily by the function (the PDF engine never loads at boot).
-import { PDFDocument, PDFRadioGroup, PDFRef, rgb, StandardFonts } from "pdf-lib";
+import { clip, endPath, popGraphicsState, pushGraphicsState, rectangle, PDFDocument, PDFRadioGroup, PDFRef, rgb, StandardFonts } from "pdf-lib";
+import { PAGE_H, PAGE_W, STRIP_H, wrapLabel, type AddedPages, type AgentForm } from "./agent-form.ts";
 import { AGENT_ONBOARDING_DOCS, placeTemplateFields, type OnboardingDoc, type PlacedField, type WidgetBox } from "./agent-onboarding.ts";
 
 export interface BlankTemplate { fields: PlacedField[]; flattened: Uint8Array; pages: number }
@@ -43,15 +44,70 @@ export async function readBlankTemplate(doc: OnboardingDoc, bytes: Uint8Array): 
   return { fields, flattened: await pdf.save(), pages: pages.length };
 }
 
+/**
+ * DYNAMIC-DOCUMENTS: a document's form drawn into it. The printed words of a renamed or removed question are covered (in the colour of the
+ * page there) and the new words written; the added questions get pages of their own after `last` (0-based), under the document's own
+ * letterhead, in its table style. `first` is the document's first page. The answers are not drawn here: they are fields like any other.
+ */
+export async function drawAgentForm(pdf: PDFDocument, form: AgentForm, layout: AddedPages, place: { first: number; last: number; source: string; title: string }): Promise<void> {
+  const [regular, bold] = [await pdf.embedFont(StandardFonts.Helvetica), await pdf.embedFont(StandardFonts.HelveticaBold)];
+  const latin = (t: string) => t.normalize("NFKC").replace(/[^\x20-\x7e\xa0-\xff\u2018\u2019\u201c\u201d\u2013\u2014\u2022\u2026]/g, "");
+  const pages = pdf.getPages();
+  if (form.printed?.source === place.source) for (const spot of form.printed.spots) {
+    const page = pages[place.first + spot.page - 1];
+    const label = form.removed.includes(spot.name) ? "" : form.changed[spot.name]?.label ?? null;
+    if (!page || label === null) continue;
+    const { width: W, height: H } = page.getSize(), [r, g, b] = [1, 3, 5].map((i) => parseInt(spot.color.slice(i, i + 2), 16) / 255);
+    const box = { x: spot.x * W, y: H - (spot.y + spot.h) * H, width: spot.w * W, height: spot.h * H };
+    page.drawRectangle({ x: box.x - 1, y: box.y - 1.5, width: box.width + 2, height: box.height + 3, color: rgb(r, g, b) });
+    if (!label) continue;
+    // the same size as the words it replaces, smaller only when the new ones are longer
+    let size = 9, lines = wrapLabel(latin(label), box.width + 8, size);
+    while (size > 5.5 && (lines.length * size * 1.15 > Math.max(box.height + 3, size * 1.2) || lines.some((l) => regular.widthOfTextAtSize(l, size) > box.width + 8))) { size -= 0.5; lines = wrapLabel(latin(label), box.width + 8, size); }
+    lines.forEach((l, i) => page.drawText(l, { x: box.x, y: box.y + box.height - size * (0.9 + i * 1.15), size, font: regular, color: rgb(0, 0, 0) }));
+  }
+  if (!layout.pages.length) return;
+  const own = pages[place.last], { width: OW, height: OH } = own.getSize();
+  // the letterhead: the line across the top, then only the badge that hangs below it (never the title or a side bar of that page)
+  const head = await pdf.embedPage(own, { left: 0, right: OW, bottom: OH - STRIP_H, top: OH });
+  const shape = [[0, 0, PAGE_W, 100], [45, 100, 125, 23], [85, 123, 40, STRIP_H - 123]].map(([x, y, w, h]) => rectangle(x, PAGE_H - y - h, w, h));
+  const grey = rgb(0.75, 0.75, 0.75), line = rgb(0.55, 0.55, 0.55);
+  layout.pages.forEach((rows, n) => {
+    const page = pdf.insertPage(place.last + 1 + n, [PAGE_W, PAGE_H]);
+    page.pushOperators(pushGraphicsState(), ...shape, clip(), endPath());
+    page.drawPage(head, { x: 0, y: PAGE_H - STRIP_H, width: PAGE_W, height: STRIP_H });
+    page.pushOperators(popGraphicsState());
+    const title = latin(place.title);
+    page.drawText(title, { x: Math.max(layout.left, (PAGE_W - bold.widthOfTextAtSize(title, 12)) / 2), y: PAGE_H - 154, size: 12, font: bold, color: rgb(0.45, 0.45, 0.45) });
+    for (const row of rows) {
+      const top = PAGE_H - row.y;
+      if (row.kind === "heading") { page.drawText(latin(row.text[0]), { x: layout.left, y: top - 15, size: 10.5, font: bold, color: rgb(0.1, 0.1, 0.1) }); continue; }
+      page.drawRectangle({ x: layout.left, y: top - row.h, width: layout.labelWidth, height: row.h, color: grey, borderColor: line, borderWidth: 0.6 });
+      page.drawRectangle({ x: layout.left + layout.labelWidth, y: top - row.h, width: layout.right - layout.left - layout.labelWidth, height: row.h, borderColor: line, borderWidth: 0.6 });
+      const start = top - (row.h - row.text.length * layout.line) / 2 - layout.size;
+      row.text.forEach((t, i) => page.drawText(latin(t), { x: layout.left + 6, y: start - i * layout.line, size: layout.size, font: regular, color: rgb(0, 0, 0) }));
+    }
+    const foot = `Additional questions, page ${n + 1} of ${layout.pages.length}`;
+    page.drawLine({ start: { x: layout.left - 40, y: 34 }, end: { x: layout.right, y: 34 }, thickness: 0.6, color: line });
+    page.drawText(foot, { x: layout.right - regular.widthOfTextAtSize(foot, 8), y: 23, size: 8, font: regular, color: rgb(0.2, 0.2, 0.2) });
+  });
+}
+/** One document with its form drawn into it. */
+export async function withAgentForm(bytes: Uint8Array, form: AgentForm, layout: AddedPages, source: string, title: string): Promise<Uint8Array> {
+  const pdf = await PDFDocument.load(bytes, { updateMetadata: false });
+  await drawAgentForm(pdf, form, layout, { first: 0, last: pdf.getPageCount() - 1, source, title });
+  return await pdf.save({ useObjectStreams: false });
+}
+
 /** One document from several: the pages of each, in order. */
-export async function mergePdfs(parts: Uint8Array[], edit?: (doc: PDFDocument) => void): Promise<Uint8Array> {
+export async function mergePdfs(parts: Uint8Array[], edit?: (doc: PDFDocument) => void | Promise<void>): Promise<Uint8Array> {
   const out = await PDFDocument.create();
   for (const bytes of parts) {
     const source = await PDFDocument.load(bytes, { updateMetadata: false });
     for (const page of await out.copyPages(source, source.getPageIndices())) out.addPage(page);
   }
   // A change to the merged pages before the one save (2026-11-21: the P06 Item 4 words removed); written in full, nothing old kept.
-  edit?.(out);
+  await edit?.(out);
   return await out.save({ useObjectStreams: false });
 }
 

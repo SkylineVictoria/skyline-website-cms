@@ -17,8 +17,8 @@ Owner's choices: direct connections; new Meta app (not the WhatsApp one); one sy
 | S6 Inbox (social-inbox, social-webhook) | DONE (live with the switch OFF; a real Meta call NOT RUN) |
 | S7 Campaigns | DONE |
 | S8 Library | DONE ("Let AI write them" comes with S10) |
-| S9 Results (social-insights) | TODO |
-| S10 AI and Ask me (social-maker) | TODO |
+| S9 Results (social-insights) | DONE (real numbers NOT RUN: no account connected) |
+| S10 AI and Ask me (social-maker) | IN_PROGRESS |
 | S11 Google posts and reviews | TODO |
 | S12 Other platforms | TODO |
 | S13 Video maker | TODO |

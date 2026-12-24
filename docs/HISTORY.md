@@ -4,6 +4,12 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-24 SOCIAL part 9: Results (migration 20261224830000; function social-insights; the module is OFF)
+- Social › Results (Admins and Approvers): this month or the last 3 months. Posts, leads, called, enrolled, usual reply time, Google stars (from part 11), where leads come from, best posts, and when people are active (Melbourne time). Save as PDF: one page, counts and post titles only.
+- social-insights (new, sign-in check on, service role only) reads likes, comments, shares and views of Facebook and Instagram posts once a day for 90 days, started by the existing 5-minute system tick. Meta's retired numbers (impressions, Page reach) are not used.
+- Tests: social.sql 289/289, test:social 29, browser run on phone and computer for Writer, Approver and Admin, also without internet; all suites on a fresh database: nothing new fails. Hosted: rolled-back trial passed, migration applied (Social off). NOT RUN: real numbers from Meta (no account connected).
+- rules-register: SOCIAL (two rules added; they went out with commit A a1eb7754)
+
 ## 2026-12-24 SOCIAL part 8: the Library (migration 20261224820000; no function; the module is OFF)
 - Social › Library: topic cards (Courses, Student stories, Workshop tips, Life in Melbourne, SLIT news; an Admin or Approver adds, renames, pauses), posts kept in each topic, used again or once, stopping never, on a date or after a number of times. Skyline says on the card why a post is not used now.
 - Posting times: a weekly grid from 7 am to 9 pm Melbourne time. "Fill the planner" puts a draft at every coming time for 1, 2 or 4 weeks; pressing twice adds nothing; the same post comes back after 14 days at the earliest; a time without a ready post stays empty and is named.

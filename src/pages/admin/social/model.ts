@@ -12,6 +12,9 @@ export const PLATFORMS: { id: PlatformId; label: string; icon: string; color: st
   { id: "x", label: "X", icon: "ri-twitter-x-fill", color: "#000000", group: "x", short: false, max: 280 },
   { id: "google", label: "Google Business", icon: "ri-google-fill", color: "#1A73E8", group: "google", short: false, max: 1500 },
 ];
+/** Where a lead can come from. */
+const OTHER_PLACES = [["website", "Website", "ri-global-line"], ["phone", "Phone call", "ri-phone-line"], ["visit", "Visit", "ri-map-pin-user-line"], ["event", "Event", "ri-calendar-event-line"], ["other", "Other", "ri-more-line"]] as const;
+export const PLACES = [...PLATFORMS.map((p) => ({ id: p.id as string, label: p.label, icon: p.icon })), ...OTHER_PLACES.map(([id, label, icon]) => ({ id: id as string, label: label as string, icon: icon as string }))];
 export const platform = (id: string) => PLATFORMS.find((p) => p.id === id)!;
 export interface Account { id: string; platform: PlatformId; name: string; inUse: boolean; state: "connected" | "problem"; error: string | null; checkedAt: string | null }
 // rule-policy: technical social 2026-12-23 owner (SOCIAL): fixed module rule; no configurable value.

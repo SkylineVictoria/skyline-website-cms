@@ -5,6 +5,7 @@ import PlannerTab from "./PlannerTab";
 import LeadsTab from "./LeadsTab";
 import LibraryTab from "./LibraryTab";
 import InboxTab from "./InboxTab";
+import ResultsTab from "./ResultsTab";
 import CampaignsTab from "./CampaignsTab";
 import CreateTab from "./CreateTab";
 import { useSocialState, type SocialRole } from "./api";
@@ -19,6 +20,7 @@ const TABS: { id: string; label: string; icon: string; hidden?: SocialRole; show
   { id: "inbox", label: "Inbox", icon: "ri-chat-3-line", hidden: "writer", show: () => <InboxTab /> },
   { id: "campaigns", label: "Campaigns", icon: "ri-flag-line", hidden: "writer", show: () => <CampaignsTab /> },
   { id: "leads", label: "Leads", icon: "ri-user-heart-line", hidden: "writer", show: () => <LeadsTab /> },
+  { id: "results", label: "Results", icon: "ri-bar-chart-2-line", hidden: "writer", show: () => <ResultsTab /> },
   { id: "accounts", label: "Accounts", icon: "ri-link", show: (role) => <AccountsTab role={role} /> },
 ];
 

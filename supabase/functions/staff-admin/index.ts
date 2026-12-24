@@ -132,6 +132,7 @@ Deno.serve(async (req) => {
     inspectOffer: async (bytes) => (await offerPdfModule()).inspectOfferPdf(bytes),
     upload: async (path, bytes, contentType) => { const { error } = await bucket.upload(path, bytes, { contentType, upsert: false }); return { error: error ? error.message : null }; },
     remove: async (paths) => { if (paths.length) await bucket.remove(paths); },
+    keep: async (paths, source, ref) => { for (const p of paths) await service.rpc("kept_file_add", { p_bucket: "staff-documents", p_path: p, p_source: source, p_ref: ref }); },
     sha256: async (bytes) => hex(await crypto.subtle.digest("SHA-256", new Uint8Array(bytes))),
     newId: () => crypto.randomUUID(),
     // The retention job: a verified service_role token of this project (same check as the notification worker).

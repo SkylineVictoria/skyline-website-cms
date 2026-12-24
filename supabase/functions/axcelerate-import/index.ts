@@ -267,8 +267,17 @@ Deno.serve(async (req: Request) => {
     let lastError: string | null = null;
     try {
       // AXCELERATE-DOCUMENTS: a student's portfolio files go to the private bucket (staff read them through its policy).
-      const store = async (path: string, bytes: Uint8Array, mime: string) =>
-        !(await admin.storage.from('axcelerate-documents').upload(path, bytes, { contentType: mime, upsert: true })).error;
+      // KEEP-REPLACED-FILES (2026-12-24): a file imported again never overwrites the earlier copy: that copy is moved aside first
+      // (same folder, "-replaced-<time>" added) and listed as kept with its student.
+      const docs = admin.storage.from('axcelerate-documents');
+      const store = async (path: string, bytes: Uint8Array, mime: string) => {
+        const first = await docs.upload(path, bytes, { contentType: mime, upsert: false });
+        if (!first.error) return true;
+        const aside = `${path}-replaced-${new Date().toISOString().replace(/[^0-9]/g, '').slice(0, 14)}`;
+        if ((await docs.copy(path, aside)).error) return false;
+        await admin.rpc('kept_file_add', { p_bucket: 'axcelerate-documents', p_path: aside, p_source: 'axcelerate_import', p_ref: path.split('/')[0], p_reason: 'imported again' });
+        return !(await docs.upload(path, bytes, { contentType: mime, upsert: true })).error;
+      };
       const result = await runImport({ client, rpc: (n, a) => admin.rpc(n, a), cricos, store, connection: conn.id, run: runId!, actor: who.user.id, entities, cursor, counts, deadline: started + BUDGET_MS, save });
       cursor = result.cursor; counts = result.counts;
       status = result.cancelled ? 'cancelled' : result.done ? 'done' : 'running';

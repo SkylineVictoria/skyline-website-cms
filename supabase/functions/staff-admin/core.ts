@@ -91,6 +91,8 @@ export interface AdminDeps {
   /** Service-role storage in the private staff-documents bucket. */
   upload(path: string, bytes: Uint8Array, contentType: string): Promise<{ error: string | null }>;
   remove(paths: string[]): Promise<void>;
+  /** KEEP-REPLACED-FILES: an earlier file a new one replaced stays in storage and is listed as kept (never deleted). */
+  keep?(paths: string[], source: "staff_offer" | "staff_offer_letter" | "candidate_file", ref: string | null): Promise<void>;
   sha256(bytes: Uint8Array): Promise<string>;
   newId(): string;
   /** Sends queued outbox mail now (best effort). */
@@ -344,7 +346,7 @@ export async function handleAdmin(body: Record<string, unknown>, deps: AdminDeps
         p_sha256: sha256, p_template: template.id, p_title: letter.subject, p_html: letter.html, p_values: values, p_edited: prepared.edited, p_template_html: prepared.edited ? prepared.templateHtml : null });
       if (added.error) { await deps.remove([path]); return fromDb(added.error); }
       const result = added.data as { offer: unknown; replacedPath?: string | null };
-      if (result.replacedPath) await deps.remove([result.replacedPath]);
+      if (result.replacedPath) await deps.keep?.([result.replacedPath], "staff_offer_letter", profileId); // KEEP-REPLACED-FILES
       return { status: 200, body: { offer: result.offer, pages: pdf.pages, title: letter.subject, templateName: template.name, edited: prepared.edited } };
     }
     case "offer_send_login": {
@@ -477,7 +479,7 @@ export async function handleAdmin(body: Record<string, unknown>, deps: AdminDeps
       const added = await deps.adminRpc("hr_admin_staff_offer_add", { p_id: profileId, p_path: path, p_filename: offerName(file.name), p_size: file.bytes.length, p_sha256: sha256 });
       if (added.error) { await deps.remove([path]); return fromDb(added.error); }
       const result = added.data as { offer: unknown; replacedPath?: string | null };
-      if (result.replacedPath) await deps.remove([result.replacedPath]);
+      if (result.replacedPath) await deps.keep?.([result.replacedPath], "staff_offer", profileId); // KEEP-REPLACED-FILES
       return { status: 200, body: { offer: result.offer, pages: checked.pages } };
     }
     case "revoke_invite": {
@@ -522,7 +524,7 @@ export async function handleAdmin(body: Record<string, unknown>, deps: AdminDeps
     case "candidate_file": {
       // A manual candidate's resume or cover letter (HR-02j). Admin and state first, with the caller's JWT (a non-admin or a Careers
       // applicant never gets a file stored); then the public form's content checks; stored with the service role in the person's
-      // folder; recorded as the caller. A refused record removes the stored file; a replaced file is deleted.
+      // folder; recorded as the caller. A refused record removes the stored file; a replaced file is kept (KEEP-REPLACED-FILES).
       const which = body.which === "resume" || body.which === "cover_letter" ? body.which : null;
       if (!which) return { status: 400, body: { error: "Choose the resume or the cover letter." } };
       const file = deps.file;
@@ -544,7 +546,7 @@ export async function handleAdmin(body: Record<string, unknown>, deps: AdminDeps
       const recorded = await deps.adminRpc("hr_admin_candidate_file", { p_application: applicationId, p_which: which, p_path: path, p_filename: name, p_mime: RESUME_TYPES[kind], p_size: file.bytes.length });
       if (recorded.error) { await deps.remove([path]); return fromDb(recorded.error); }
       const result = recorded.data as { replacedPath?: string | null } | null;
-      if (result?.replacedPath) await deps.remove([result.replacedPath]);
+      if (result?.replacedPath) await deps.keep?.([result.replacedPath], "candidate_file", candidate.profileId); // KEEP-REPLACED-FILES
       return { status: 200, body: { ok: true, which, filename: name } };
     }
     case "purge": {

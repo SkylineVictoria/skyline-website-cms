@@ -10,6 +10,20 @@ import { pdfBytes, signingAction, signingAdmin, type SigningTemplate } from "@/l
 // does not, and the other way round). Restore saves that version again as a new version: nothing is overwritten.
 // rule-policy: technical document-versions 2026-12-24 owner (DOCUMENT-VERSIONS): version history display; no configurable value.
 
+interface WhereUsed {
+  connections: { kind: string; label: string }[];
+  made: { requests: number; signed: number; byVersion: { version: number; n: number }[]; staffOffers: number; studentOffers: number; applicationForms: number; lastUsedAt: string | null };
+}
+const usageLine = (u: WhereUsed) => {
+  const parts = [
+    u.made.requests ? `${u.made.requests} signing request${u.made.requests === 1 ? "" : "s"} (${u.made.signed} signed)` : "",
+    u.made.staffOffers ? `${u.made.staffOffers} staff offer letter${u.made.staffOffers === 1 ? "" : "s"}` : "",
+    u.made.studentOffers ? `${u.made.studentOffers} student offer letter${u.made.studentOffers === 1 ? "" : "s"}` : "",
+    u.made.applicationForms ? `${u.made.applicationForms} application form${u.made.applicationForms === 1 ? "" : "s"}` : "",
+  ].filter(Boolean);
+  const before = u.made.byVersion.find((b) => b.version === 0)?.n ?? 0;
+  return parts.length ? `Made from it: ${parts.join(", ")}${u.made.lastUsedAt ? `; last ${new Date(u.made.lastUsedAt).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" })}` : ""}${before ? ` (${before} from before versions were recorded)` : ""}.` : "Nothing has been made from it yet.";
+};
 interface VersionRow { version: number; created_at: string; name: string; title?: string }
 type Snapshot = TemplateParts & { kind?: string; name?: string; source_path?: string | null };
 
@@ -29,6 +43,7 @@ export default function TemplateVersionsDrawer({ template, onClose, onRestored }
   const [busy, setBusy] = useState("");
   const [shown, setShown] = useState<{ version: number; pdf: Uint8Array } | null>(null);
   const [changes, setChanges] = useState<Record<number, { added: string[]; dropped: string[] }>>({});
+  const [used, setUsed] = useState<WhereUsed | null>(null);
   const current = usedVariables(template);
 
   const load = useCallback(async () => {
@@ -36,6 +51,14 @@ export default function TemplateVersionsDrawer({ template, onClose, onRestored }
     catch (e) { setError(e instanceof Error ? e.message : "The versions could not be loaded."); setVersions([]); }
   }, [template.id]);
   useEffect(() => { void load(); }, [load, template.version]);
+  // DOCUMENT-WHERE-USED: what the document is connected to and what was made from it
+  // rules-register: none (read-only view of where a document is used)
+  useEffect(() => {
+    let live = true;
+    void supabase.rpc("signing_template_where_used", { p_id: template.id }).then(({ data }) => { if (live) setUsed((data as WhereUsed | null) ?? null); });
+    return () => { live = false; };
+  }, [template.id, template.version]);
+  const madeBy = (version: number) => used?.made.byVersion.find((b) => b.version === version)?.n ?? 0;
 
   const run = async (key: string, work: () => Promise<void>) => {
     if (busy) return;
@@ -69,6 +92,13 @@ export default function TemplateVersionsDrawer({ template, onClose, onRestored }
     <Modal open title={`Versions · ${template.name}`} width="max-w-3xl" onClose={onClose}>
       <div className="space-y-3" data-testid="template-versions">
         <p className="text-sm text-foreground-600">Every saved version is kept. Letters and requests already made keep the version they were made from.</p>
+        {used ? <div className="rounded-md border border-background-200 bg-background-50 px-3 py-2 text-sm" data-testid="template-where-used">
+          <p className="font-semibold text-foreground-950">Where used</p>
+          {used.connections.length ? <ul className="ml-4 list-disc text-foreground-700">{used.connections.map((c) => <li key={c.label}>{c.label}</li>)}</ul>
+            // rule-policy: technical document-where-used 2026-12-24 owner (DOCUMENT-WHERE-USED): read-only display of where a document is used; no configurable value.
+            : <p className="text-foreground-600">Not linked to a payment plan or unit{template.is_default ? "" : ", and not the default"}.</p>}
+          <p className="mt-1 text-xs text-foreground-600">{usageLine(used)}</p>
+        </div> : null}
         {error ? <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-800" role="alert">{error}</p> : null}
         {versions === null ? <p className="text-sm text-foreground-500">Loading versions…</p>
           : !versions.length ? <p className="text-sm text-foreground-500">No earlier versions are on file for this document.</p>
@@ -81,7 +111,7 @@ export default function TemplateVersionsDrawer({ template, onClose, onRestored }
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="min-w-0">
                       <p className="text-sm font-semibold text-foreground-950">v{v.version} {isCurrent ? <Badge tone="success">Current</Badge> : null}</p>
-                      <p className="truncate text-xs text-foreground-600">{when(v.created_at)}{v.name && v.name !== template.name ? ` · named “${v.name}”` : ""}</p>
+                      <p className="truncate text-xs text-foreground-600">{when(v.created_at)}{madeBy(v.version) ? ` · used for ${madeBy(v.version)} document${madeBy(v.version) === 1 ? "" : "s"}` : ""}{v.name && v.name !== template.name ? ` · named “${v.name}”` : ""}</p>
                     </div>
                     <div className="flex flex-wrap gap-1.5">
                       <Button size="sm" variant="outline" disabled={Boolean(busy)} onClick={() => void preview(v.version)} data-testid="template-version-preview">Preview</Button>

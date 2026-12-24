@@ -55,14 +55,15 @@ Deno.serve(async (request) => {
     .update({ state: "cancelled", lease_expires_at: null, updated_at: new Date().toISOString() })
     .eq("document_id", documentId)
     .in("state", ["queued", "processing"]);
-  // Storage and SQL cannot be one transaction. Delete the object first; on a
-  // subsequent row-delete failure, mark the row for reconciliation instead.
-  const { error: storageError } = await admin.storage.from(String(document.bucket_name)).remove([String(document.storage_path)]);
+  // KEEP-REPLACED-FILES (owner 2026-12-24; CLAUDE.md: application documents and files are never deleted): the document leaves the
+  // draft, its file stays in storage and is listed as kept with its application.
+  const kept = await admin.rpc("kept_file_add", { p_bucket: String(document.bucket_name), p_path: String(document.storage_path), p_source: "draft_document_removed", p_ref: String(document.application_id), p_reason: "removed from a draft" });
+  const storageError = kept.error;
   // A prior successful request can leave the row while the object is already
   // gone. Treat that as the intended idempotent outcome, not a false failure.
   if (storageError && !/not found|does not exist|unknown key/i.test(storageError.message)) {
     await admin.from("enrollment_document_deletion_recovery").upsert({ document_id: document.id, application_id: document.application_id, bucket_name: document.bucket_name, storage_path: document.storage_path, state: "storage_failed", last_error: storageError.message, requested_at: new Date().toISOString() });
-    return reply({ ok: false, error: `Storage deletion failed: ${storageError.message}` }, 502);
+    return reply({ ok: false, error: `The document could not be taken off: ${storageError.message}` }, 502);
   }
   const { error: rowError } = await admin.from("enrollment_application_documents").delete().eq("id", documentId);
   if (rowError) {

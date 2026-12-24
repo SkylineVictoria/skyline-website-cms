@@ -10,6 +10,21 @@ repeats of the same entry were kept once. New entries go at the top, under today
 - Checks: type-check, lint, build, offline tests; lab: 3 PDFs (one from a ZIP) queued for the AI on the unit, the progress shown, a .doc kept for hand upload; e2e "unit uploads" switches to the name folders first (not run here).
 - rules-register: UPLOAD-AI-ONE (fixedRules.ts: files added to a unit are read by the AI unless a folder is picked by hand)
 
+## 2026-12-24 KEEP-REPLACED-FILES + DOCUMENT-WHERE-USED (migrations 20261224960000, 20261224970000)
+- public.kept_files (append-only; server functions add through kept_file_add, service role only; Admins read kept_files_for(record)). A replaced file is no longer deleted: staff-admin offer upload / offer letter / candidate resume or cover letter, staff-onboarding replaced documents, guest-documents replace, portal-document-delete (a document taken off a draft: the row goes, the file stays), axcelerate-import (a re-imported file moves the earlier copy aside as <path>-replaced-<time> first). Kept as before: retention purge (HR-02h), a person removing their own onboarding upload, and removing a file whose record was refused.
+- public.signing_template_where_used(id): connections (default / application form, payment plan agreements, unit documents) and what was made from it (signing requests per version and signed, staff and student offer letters, application forms, last used). Shown at the top of Documents › ⋯ › Versions & where used, and per version ("used for N documents").
+- Tests: test:staff-registration 237/237 (kept instead of deleted); hr_staff_registration.sql plan 751 -> 755 (four KEEP-REPLACED-FILES cases; lab NOT RUN, no Docker). Rolled-back hosted probes passed (kept_file_add once per file, bad bucket 23514, edit 23514, admin list, signed-in add 42501; where-used on the three most used templates).
+- Released: migrations applied with history rows (sync 1313 = 1313); commit A 981a748c; staff-admin 37, staff-onboarding 46, guest-documents 30, portal-document-delete 33. axcelerate-import 21 deployed after the owner approved it (with AXCELERATE-DOCUMENT-IDS). rules-register: KEEP-REPLACED-FILES
+- rules-register: KEEP-REPLACED-FILES (fixedRules entry added); DOCUMENT-WHERE-USED rules-register: none (read-only view)
+## 2026-12-24 DESKTOP-LINK-FIX: Skyline Desktop could be left without its notice, so it never linked (frontend only; app 1.0.1)
+- Cause, reproduced with the installed 1.0.0 on the live site: the app and its two commands answer on https://skyline-website-cms.vercel.app (the permission was right). The notice opened by itself when the
+  desktop agent was switched on (settings saved 06:19:27 UTC, next check 06:19:35), one click on the dimmed page closed it, and nothing offered it again until the app was restarted; the tray only said "Not set up yet: open Skyline".
+- Website: only the notice's own buttons close it; "Not now" leaves a "Finish setting up the desktop app" bar; the tray's message opens it too; an app that refuses or does not answer within 10 seconds, a lost server or a
+  cancelled computer shows "The desktop app could not start recording" with the reason and Try again (`agentStatus` no longer hides errors).
+- App 1.0.1 (repository Skyline-Desktop): the tray shows the same reason, its message is clickable, and it notices a page that stopped asking. Still two commands for one address only (a test reads the built permission).
+- Rules (fixedRules.ts, DESKTOP-LINK-FIX): added "Until a person accepts the notice, the desktop app keeps offering it" and "When the desktop app cannot record, it says why".
+- rules-register: DESKTOP-LINK-FIX
+
 ## 2026-12-24 UPLOAD-50MB: unit resources up to 50 MB per file and per ZIP
 - Owner: "Don't put limit 25 mb plz make it 100 mb"; owner chose 50 MB now (the hosted project's storage takes at most 50 MB per file; 100 MB needs that project setting raised first, owner to decide). Migration 20261224950000_upload_50mb: the rules "Maximum size per uploaded file" (lms.bulk_max_mib) and "LMS learning file upload limit" (lms.unit_upload_max_bytes) may go up to 50 MiB and are published at 50 MiB (new version + audit row each); the review's size check and the installed fallback use 50; buckets unit-content and lms-bulk-resources accept 52428800 bytes (access policies unchanged). Functions unit-content-upload and lms-bulk-worker: ceiling 50. Screens: Resources says "Up to 50 MiB"; Settings lets the size go to 50. Video transcription keeps the AI provider's own 25 MB.
 - A 45 MiB ZIP (9 PDFs) checks and unpacks in 0.4 s of CPU (the server allows 2 s per call).
@@ -567,7 +582,7 @@ repeats of the same entry were kept once. New entries go at the top, under today
 - Release order: migration (probe first), then deploy digital-id-check, then the frontend. No AVETMISS data change.
 - rules-register: DIGITAL-ID (8 fixed rules in fixedRules.ts: who gets an ID, valid to, photo, QR life, printed code, public check fields, staff number, turn back on).
 
-## 2026-12-23 AXCELERATE-DOCUMENT-IDS (Edge Function axcelerate-import + rule text; NOT RELEASED, waits for the owner's approval)
+## 2026-12-23 AXCELERATE-DOCUMENT-IDS (Edge Function axcelerate-import + rule text; released 2026-12-24 with the owner's approval: axcelerate-import 21)
 - Owner: "Let's fix axelerate student import with doc why it's not coming". Every portfolio file download was refused (1,130 calls, all HTTP 412; 0 documents in Skyline).
 - Cause: aXcelerate names a file's id PORTFOLIODOCID; the import looked for FILEID / PORTFOLIOFILEID / ATTACHMENTID / DOCUMENTID, so no file id was ever sent (all 77 logged errors hold PORTFOLIODOCID).
 - Fix: the id is read and sent; when aXcelerate still refuses, the file is read through the TEMPORARYACCESSURL sent with it (this college's showDoc.cfm only, no tokens, at most 3 redirects, only to aXcelerate or its Amazon storage, 25 MB). A web page is never stored as a document; the error keeps aXcelerate's own words, never the link's access code. The document type is the portfolio type's name ("Academic History"), not "Other".

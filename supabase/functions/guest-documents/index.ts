@@ -199,7 +199,9 @@ Deno.serve(async (request) => {
           const { data: row } = await admin.from("enrollment_application_documents").select("id, storage_path").eq("id", documentId).eq("guest_link_id", linkId).maybeSingle();
           if (!row) return;
           await admin.from("enrollment_document_extraction_jobs").update({ state: "cancelled", lease_token: null, lease_expires_at: null, updated_at: new Date().toISOString() }).eq("document_id", documentId).in("state", ["queued", "processing"]);
-          await admin.storage.from("enrollment-documents").remove([String(row.storage_path)]);
+          // KEEP-REPLACED-FILES (2026-12-24): the replaced file stays in storage, listed as kept with its application
+          // rule-policy: technical document-where-used 2026-12-24 owner (DOCUMENT-WHERE-USED): read-only display of where a document is used; no configurable value.
+          await admin.rpc("kept_file_add", { p_bucket: "enrollment-documents", p_path: String(row.storage_path), p_source: "guest_upload", p_ref: applicationId });
           await admin.from("enrollment_application_documents").delete().eq("id", documentId).eq("guest_link_id", linkId);
         },
       };

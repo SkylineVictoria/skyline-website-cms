@@ -95,6 +95,26 @@ test("website: no location, outside, inside, breaks, and the same state on a pho
   await web.close(); await phone.close();
 });
 
+test("DESKTOP-LINK-FIX: an app that refuses or does not answer is shown with the reason and Try again; a browser shows nothing", async ({ browser, baseURL }) => {
+  const app = await browser.newContext({ baseURL }), page = await app.newPage();
+  await page.addInitScript((h) => { const w = window as unknown as Record<string, unknown>; w.told = []; w.__TAURI_INTERNALS__ = { invoke: (c: string, a?: { problem?: string }) => {
+    if (c !== "agent_status") return Promise.resolve(null);
+    if (!w.works) return Promise.reject("agent_status not allowed on this address");
+    (w.told as string[]).push(a?.problem ?? ""); return Promise.resolve({ hash: h, device: "ZZ-PC", os: "Windows 11", version: "1.0.1", recording: false, linked: false }); } }; }, "f".repeat(64));
+  await enter(page, worker.email, "/staff/attendance");
+  const bar = page.getByTestId("desktop-problem");
+  await expect(bar).toContainText("The desktop app could not start recording", { timeout: 30_000 }); await expect(bar).toContainText("The app and this page cannot reach each other."); await picture(page, "desktop-problem");
+  await page.getByTestId("desktop-retry").click(); await expect(bar).toBeVisible();
+  await page.evaluate(() => { (window as unknown as Record<string, unknown>).works = true; });
+  await page.getByTestId("desktop-retry").click(); await expect(page.getByTestId("notice-accept")).toBeVisible({ timeout: 15_000 }); await expect(bar).toHaveCount(0);
+  // the tray is told the reason, then that it is gone
+  expect(await page.evaluate(() => (window as unknown as { told: string[] }).told)).toEqual([expect.stringContaining("cannot reach each other"), ""]);
+  await app.close();
+  const web = await browser.newContext({ baseURL }), plain = await web.newPage(); await enter(plain, worker.email, "/staff/attendance");
+  await expect(plain.getByTestId("punch-panel")).toBeVisible(); await plain.waitForTimeout(2000);
+  await expect(plain.getByTestId("desktop-problem")).toHaveCount(0); await expect(plain.getByTestId("desktop-setup-bar")).toHaveCount(0); await web.close();
+});
+
 test("the desktop app's function: notice, link, recording, tray punches, screenshots, cancel", async ({ browser, baseURL }) => {
   test.setTimeout(120_000);
   expect((await agent({ action: "sync" })).status).toBe(401);
@@ -104,6 +124,14 @@ test("the desktop app's function: notice, link, recording, tray punches, screens
   await enter(page, worker.email, "/staff/attendance");
   await expect(page.getByTestId("notice-accept")).toBeVisible();
   expect((await agent({ action: "sync" })).status).toBe(401); // not accepted: no agent
+  // DESKTOP-LINK-FIX: a click beside the notice does not close it; "Not now" leaves a bar; the bar and the tray open it again
+  await page.mouse.click(300, 400); await expect(page.getByTestId("notice-accept")).toBeVisible();
+  await page.getByRole("button", { name: "Not now" }).click(); await expect(page.getByTestId("notice-accept")).toHaveCount(0);
+  await expect(page.getByTestId("desktop-setup-bar")).toContainText("Finish setting up the desktop app"); await picture(page, "desktop-setup-bar");
+  await page.waitForTimeout(21_000); await expect(page.getByTestId("notice-accept")).toHaveCount(0); await expect(page.getByTestId("desktop-setup-bar")).toBeVisible();
+  await page.getByTestId("desktop-setup-open").click(); await expect(page.getByTestId("notice-accept")).toBeVisible();
+  await page.getByRole("button", { name: "Not now" }).click();
+  await page.evaluate(() => window.dispatchEvent(new Event("skyline:desktop-setup"))); await expect(page.getByTestId("notice-accept")).toBeVisible();
   await page.getByTestId("notice-accept").click();
   await expect.poll(async () => (await agent({ action: "sync", recording: true })).body.record, { timeout: 30_000 }).toBe(true);
   await expect(page.getByTestId("recording-sign")).toBeVisible({ timeout: 25_000 });

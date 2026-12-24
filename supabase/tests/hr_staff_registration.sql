@@ -4,7 +4,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- Staff enrolment v2 (hr schema): phone normalisation, public apply, token links (hash only, expiry, replace, revoke, read-only
 -- after submit), documents and review, re-upload, offer and signature, activation (new login or existing login), My HR,
 -- rejection, retention, email outbox, privileges and the status log. Fixtures only; rolled back. Run: npx supabase test db
-select plan(751);
+select plan(755);
 
 -- ---------------------------------------------------------------- phone normalisation (same vectors as scripts/test-staff-registration.ts)
 select is(hr.phone_e164('+61 412 345 678'), '+61412345678', 'e164 with spaces');
@@ -1459,6 +1459,16 @@ select ok(public.template_history_deleted('flyer') @> '[{"templateId": "d0c00000
 select lives_ok($$select public.template_history_restore((select id from public.template_history where template_id = 'd0c00000-0000-0000-0000-0000000000f1' and action = 'deleted'))$$, 'TEMPLATE-HISTORY: an Admin brings it back');
 set local request.jwt.claim.sub = 'a0000000-0000-0000-0000-000000000006';
 select throws_ok($$select public.template_history_list('flyer', 'd0c00000-0000-0000-0000-0000000000f1')$$, '42501', null, 'TEMPLATE-HISTORY: someone who is not an Admin cannot see the history');
+reset role;
+-- KEEP-REPLACED-FILES (2026-12-24): a replaced file is listed as kept; the list is append-only; only server functions add to it.
+set local role service_role;
+select ok(public.kept_file_add('staff-documents', 'zz-kept/offer/old.pdf', 'staff_offer', 'zz-kept-ref'), 'KEEP-REPLACED-FILES: the server lists a replaced file as kept');
+reset role;
+select throws_ok($$update public.kept_files set path = 'x' where ref_id = 'zz-kept-ref'$$, '23514', null, 'KEEP-REPLACED-FILES: the list cannot be changed');
+set local role authenticated;
+set local request.jwt.claim.sub = 'a0000000-0000-0000-0000-000000000004';
+select is(jsonb_array_length(public.kept_files_for('zz-kept-ref')), 1, 'KEEP-REPLACED-FILES: an Admin sees the kept file of the record');
+select throws_ok($$select public.kept_file_add('staff-documents', 'zz-kept/y.pdf', 'staff_offer', 'zz')$$, '42501', null, 'KEEP-REPLACED-FILES: a signed-in user cannot add to the list');
 reset role;
 
 select * from finish();

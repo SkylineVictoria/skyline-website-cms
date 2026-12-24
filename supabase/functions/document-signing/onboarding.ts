@@ -5,6 +5,7 @@
 // database decides the stages (public.agency_onboarding_*); this module makes the PDFs and the emails. Runtime-neutral (tests mock the ports).
 import { AGENT_ONBOARDING_DOCS, AGENT_ONBOARDING_FIELDS, answerKey, composeRegistrationNumber, expiryDate, F04_RECORD_KEYS, groupOf, isPdfDate, normalizeOfficeAddress, printDate, resolveFields, signerRole, WITNESS_NAME_KEY,
   WITNESS_SIGNATURE_KEY, F04_ATTACHMENT_MAX, yesNoDefaults, optionalAnswerGroups, relaxAnswerGroups, REQUIRED_GROUP_LABELS, commissionText, isCommissionGst, type OnboardingDoc, type PlacedField } from "../_shared/agent-onboarding.ts";
+import { addedProblems, AGENT_ANSWER_MAX, AGENT_DOC_OF_KEY, applyAgentForm, layoutAdded, printAdded, readAgentForm, requestForm, resolveAdded, type AgentForm } from "../_shared/agent-form.ts";
 import { loadRules, ruleBool, ruleList, ruleNumber, ruleText } from "../_shared/business-rules.ts";
 import { checkPlacesKey, DEFAULT_MATCH_PERCENT, PLACE_F04_KEYS, placeF04Values, searchPlaceCached, searchPlaces, stateCode, type PlaceDetails } from "../_shared/google-places.ts";
 import { ABR_PREFILL_KEYS, abnWithAcn, abrFacts, acnDigits, lookupAbr, lookupAbrCached, phoneE164, printAcn, type AbrConfirmed, type AbrDetails, type AbrFacts } from "../_shared/validation/abr.ts";
@@ -33,7 +34,7 @@ export interface OnboardingContext {
   /** A draft request from a saved template for a record (the Sign module's "create": the record's values printed, the signers' fields placed). */
   createRequest?(input: Record<string, unknown>): Promise<Json>;
 }
-interface OnboardingTemplate { id: string; systemKey: string; status: string; sourcePath: string; sourceHash: string; sourcePages: number; fields: PlacedField[]; expiryDays: number; reminderDays: number }
+interface OnboardingTemplate { id: string; systemKey: string; status: string; sourcePath: string; sourceHash: string; sourcePages: number; fields: PlacedField[]; expiryDays: number; reminderDays: number; version?: number; form?: unknown }
 
 const text = (value: unknown, max: number) => String(value ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, max); // eslint-disable-line no-control-regex
 const serviceRpc = async (ports: SigningPorts, name: string, args: Record<string, unknown>) => {
@@ -140,20 +141,64 @@ export async function installBlank(ctx: OnboardingContext): Promise<Json> {
   return { id: result?.id ?? id, systemKey: spec.key, fields: read.fields.length, pages: read.pages, reused: false };
 }
 
-async function installedTemplate(ctx: OnboardingContext, which: OnboardingDoc): Promise<OnboardingTemplate> {
-  const templates = (await ctx.rpc("agency_onboarding_templates", {})) as OnboardingTemplate[];
+async function installedTemplate(ctx: OnboardingContext, which: OnboardingDoc, onboardingId?: string): Promise<OnboardingTemplate> {
+  // DYNAMIC-DOCUMENTS: an onboarding already sent keeps the versions it was sent with.
+  const templates = (onboardingId ? await ctx.rpc("agency_onboarding_templates_of", { p_onboarding: onboardingId }) : await ctx.rpc("agency_onboarding_templates", {})) as OnboardingTemplate[];
   const found = templates.find((t) => t.systemKey === AGENT_ONBOARDING_DOCS[which].key && t.status === "active");
   // The CMS reads the name in brackets and installs that blank (public/templates), then tries again.
   if (!found) throw new SigningError(`${ONBOARDING_TEMPLATES_MISSING} (${which})`);
   return found;
 }
 
-/** The document of one template for one send: the sender's values printed into it, the signer's fields to place. */
-async function buildDocument(ctx: OnboardingContext, template: OnboardingTemplate, values: Record<string, string>, title: string,
-  options: { editablePrefill?: boolean; extra?: (placed: PlacedField[]) => (PlacedField | null)[] } = {}) {
+/**
+ * DYNAMIC-DOCUMENTS: a template with the form of its version: its own fields less the removed ones, the pages the added questions are
+ * printed on, and every field resolved (printed by SLIT, or the signer's). Without a form everything is as before.
+ */
+function formOf(template: OnboardingTemplate, which: OnboardingDoc) {
+  const form = readAgentForm(template.form), own = applyAgentForm(numbered(template.fields), form), ownPages = Number(template.sourcePages) || AGENT_ONBOARDING_DOCS[which].pages;
+  const layout = layoutAdded(which, form, ownPages + 1, signerRole(which).key as PlacedField["role"]);
+  return { form, own, layout, pages: ownPages + layout.pages.length, title: ADDED_TITLE[which],
+    resolve: (values: Record<string, string>, options: { editablePrefill?: boolean } = {}, staffSignature = "") => {
+      const mine = resolveFields(own, values, options), added = resolveAdded(layout.fields, form, values, staffSignature);
+      return { printed: [...applyAgentForm(mine.printed, form), ...added.printed], recipient: [...applyAgentForm(mine.recipient, form), ...added.recipient] };
+    } };
+}
+const ADDED_TITLE: Record<OnboardingDoc, string> = { form: "AGENT APPLICATION FORM", agreement: "AGENT AGREEMENT", referee: "AGENT REFEREE CHECK FORM" };
+/** The required questions a version asks of SLIT, answered before anything is sent. */
+function staffAnswers(forms: (AgentForm | null)[], values: Record<string, string>) {
+  // rule-policy: technical dynamic-documents 2026-12-24 owner (DYNAMIC-DOCUMENTS): SLIT's own required questions come before the document is sent; no configurable value.
+  for (const form of forms) {
+    const asked = (form?.added ?? []).filter((f) => f.by === "staff" && f.type !== "signature"), wrong = addedProblems(asked, values), key = Object.keys(wrong)[0];
+    if (key) throw new SigningError(`${asked.find((f) => f.key === key)!.label}: ${wrong[key]}`);
+  }
+}
+/** Made-up answers in the document as its form is being edited (Fields › Preview): nothing is saved. */
+export async function previewForm(ctx: OnboardingContext): Promise<Json> {
+  await ctx.admin("subject_search", null, { type: "none" });
+  const which = AGENT_DOC_OF_KEY[String(ctx.body.systemKey ?? "")];
+  if (!which) throw new SigningError("Choose a document.");
+  const now = await installedTemplate(ctx, which), version = Number(ctx.body.version) || 0;
+  const old = version && version !== now.version ? await ctx.rpc("signing_template_version", { p_id: now.id, p_version: version }) as { source_path?: string; source_hash?: string; source_pages?: number; fields?: PlacedField[]; form?: unknown } : null;
+  // a stored version prints as it was stored; the one being edited, with the form given
+  const template: OnboardingTemplate = old ? { ...now, sourcePath: old.source_path ?? now.sourcePath, sourceHash: old.source_hash ?? now.sourceHash, sourcePages: old.source_pages ?? now.sourcePages, fields: old.fields ?? now.fields, form: old.form } : { ...now, form: version ? now.form : ctx.body.form };
+  const answers = ctx.body.answers && typeof ctx.body.answers === "object" ? Object.fromEntries(Object.entries(ctx.body.answers as Record<string, unknown>).map(([k, v]) => [k, text(v, AGENT_ANSWER_MAX)])) : {};
+  const { form, layout, title, resolve } = formOf(template, which);
   const source = await ctx.fileBytes(template.sourcePath, template.sourceHash);
-  const placed = numbered(template.fields);
-  const resolved = resolveFields(placed, values, options);
+  const drawn = form ? await (await onboardingPdfModule()).withAgentForm(source, form, layout, template.sourceHash, title) : source;
+  const { printed, recipient } = resolve(answers, {}, "Made-up name");
+  const shown = [...printed, ...recipient.map((f) => ({ ...f, value: f.type === "signature" ? "Made-up name" : String(printAdded(f.key, f.value)) }))].filter((f) => f.value);
+  const bytes = await (await signingPdfModule()).stampDocument(drawn, { reference: "", title: "Preview", recipients: [],
+    fields: shown.map((f) => ({ recipient_id: null, type: f.type, page: f.page, x: f.x, y: f.y, w: f.w, h: f.h, value: f.value, done: true, label: f.label })) });
+  return { pdfBase64: toBase64(bytes) };
+}
+
+/** The document of one template for one send: the sender's values printed into it, the signer's fields to place. */
+async function buildDocument(ctx: OnboardingContext, which: OnboardingDoc, template: OnboardingTemplate, values: Record<string, string>, title: string,
+  options: { editablePrefill?: boolean; extra?: (placed: PlacedField[]) => (PlacedField | null)[] } = {}) {
+  const mine = formOf(template, which), blank = await ctx.fileBytes(template.sourcePath, template.sourceHash);
+  const source = mine.form ? await (await onboardingPdfModule()).withAgentForm(blank, mine.form, mine.layout, template.sourceHash, mine.title) : blank;
+  const placed = mine.own;
+  const resolved = mine.resolve(values, options, values.admin_signature);
   const printed = [...resolved.printed, ...(options.extra?.(placed) ?? []).filter((f): f is PlacedField => !!f)], recipient = resolved.recipient;
   let bytes = source;
   if (printed.length) {
@@ -163,7 +208,7 @@ async function buildDocument(ctx: OnboardingContext, template: OnboardingTemplat
       fields: printed.map((f) => ({ recipient_id: null, type: f.type, page: f.page, x: f.x, y: f.y, w: f.w, h: f.h, value: f.value, done: true, label: f.label, inline: f.inline ?? null })) });
     pdfWorkMs += performance.now() - started;
   }
-  return { bytes, printed, recipient };
+  return { bytes, printed, recipient, pages: mine.pages, form: requestForm(mine.form) };
 }
 /** PDF time spent in buildDocument since the last call (the cpu_steps log of a call that builds documents deep inside, e.g. the referee checks). */
 let pdfWorkMs = 0;
@@ -351,17 +396,17 @@ export async function sendApplication(ctx: OnboardingContext): Promise<Json> {
   if ((await onboardingRules(ctx)).yesNoDefault) yesNoDefaults(template.fields, values);
   const title = `Agent application form: ${text(prepared.agency.name, 150)}`.slice(0, 200);
   // F04 wizard (2026-11-19): every value we hold is the contact's to correct (the Company summary's Edit), whatever its source.
-  const made = await buildDocument(ctx, template, values, title, { editablePrefill: true });
+  const made = await buildDocument(ctx, "form", template, values, title, { editablePrefill: true });
   const recipients = checkRecipients([{ name: prepared.agent!.name, email: prepared.agent!.email, role: signerRole("form").key, label: signerRole("form").label, order: 1, required: true }]);
   const id = ctx.ports.uuid();
   await ctx.store(`${id}/original.pdf`, made.bytes);
-  const record = await ctx.admin("create", id, { title, template_id: template.id, rendered_text: null, field_values: values, original_hash: await sha256Hex(made.bytes), recipients,
+  const record = await ctx.admin("create", id, { title, template_id: template.id, rendered_text: null, field_values: values, original_hash: await sha256Hex(made.bytes), recipients, form: made.form,
     fields: relaxAnswerGroups(recipientFields(made.recipient, signerRole("form").key), (await onboardingRules(ctx)).optionalGroups), subject_type: "agent", subject_id: prepared.agent!.id, category: "other", message: text(ctx.body.message, 2000) || null, edited: false,
     template_text: null, signing_mode: "sequential", expiry_days: template.expiryDays ?? (await onboardingRules(ctx)).expiryDays, reminder_days: template.reminderDays ?? (await onboardingRules(ctx)).reminderDays });
   let onboarding: Json;
   try {
     onboarding = await ctx.rpc("agency_onboarding_create", { p_agency: agencyId, p_agent: prepared.agent!.id, p_request: id,
-      p_data: { form_pages: template.sourcePages, values, message: text(ctx.body.message, 2000) || null, admin_name: text(prepared.admin?.name, 150) } });
+      p_data: { form_pages: made.pages, values, message: text(ctx.body.message, 2000) || null, admin_name: text(prepared.admin?.name, 150) } });
   } catch (error) {
     // One open onboarding per business (a double click, a retry): the draft made for this attempt is voided and never emailed.
     try { await ctx.admin("void", id, { reason: "Not sent: the business already has an onboarding in progress" }); } catch { /* left as an unsent draft */ }
@@ -453,9 +498,13 @@ async function agreementDocument(ctx: OnboardingContext, prepared: Prepared, pre
   const values = await recordValues(ctx, prepared);
   Object.assign(values, { agreement_commencement_date: period.startDate, agent_territory: territory, agent_commission_percent: commission, admin_name: adminName, admin_position: adminPosition,
     ...(preview ? {} : { admin_signed_date: isoToday(), admin_signature: adminSignature }), ...witnessValues(witness), ...periodValues(period) });
+  // DYNAMIC-DOCUMENTS: SLIT's answers to the questions this version added
+  const asked = ctx.body.added && typeof ctx.body.added === "object" ? ctx.body.added as Record<string, unknown> : {};
+  for (const [key, value] of Object.entries(asked)) if (/^x_[a-z_]{1,50}$/.test(key)) values[key] = text(value, AGENT_ANSWER_MAX);
+  if (!preview) staffAnswers([readAgentForm(template.form)], values);
   const title = `Agent agreement: ${text(prepared.agency.name, 150)}`.slice(0, 200);
   // INITIAL-FEES part 2: Tuition + non-tuition reprints Item 4 (this P06 keeps its own GST words when no GST choice is sent)
-  const built = await buildDocument(ctx, template, values, title, { extra: (placed) => [...agreementPeriodWords(placed, period),
+  const built = await buildDocument(ctx, "agreement", template, values, title, { extra: (placed) => [...agreementPeriodWords(placed, period),
     ...(commissionOn === "tuition_non_tuition" ? commissionItem4Words(placed, { commissionPercent: commission, commissionGst, commissionOn }) : [])] });
   return { template, period, territory, commission, commissionOn, adminName, adminPosition, values, title, built };
 }
@@ -480,7 +529,7 @@ export async function sendAgreement(ctx: OnboardingContext): Promise<Json> {
   const recipients = checkRecipients([{ name: prepared.agent!.name, email: prepared.agent!.email, role: signerRole("agreement").key, label: signerRole("agreement").label, order: 1, required: true }]);
   const id = ctx.ports.uuid();
   await ctx.store(`${id}/original.pdf`, made.bytes);
-  const record = await ctx.admin("create", id, { title, template_id: template.id, rendered_text: null, field_values: sentValues, original_hash: await sha256Hex(made.bytes), recipients,
+  const record = await ctx.admin("create", id, { title, template_id: template.id, rendered_text: null, field_values: sentValues, original_hash: await sha256Hex(made.bytes), recipients, form: made.form,
     fields: recipientFields(made.recipient, signerRole("agreement").key), subject_type: "agent", subject_id: prepared.agent!.id, category: AGENT_ONBOARDING_DOCS.agreement.category,
     message: text(ctx.body.message, 2000) || null, edited: false, template_text: null, signing_mode: "sequential", expiry_days: template.expiryDays ?? (await onboardingRules(ctx)).expiryDays, reminder_days: template.reminderDays ?? (await onboardingRules(ctx)).reminderDays });
   const onboarding = await ctx.rpc("agency_onboarding_agreement_create", { p_onboarding: onboardingId, p_request: id, p_data: { commencement_date: period.startDate, expiry_date: period.endDate,
@@ -612,7 +661,7 @@ async function presendInput(body: Record<string, unknown>, sending: boolean): Pr
   const raw = body.data && typeof body.data === "object" && !Array.isArray(body.data) ? body.data as Record<string, unknown> : {};
   const answers: Record<string, string> = {};
   if (raw.answers && typeof raw.answers === "object" && !Array.isArray(raw.answers)) {
-    for (const [key, value] of Object.entries(raw.answers as Record<string, unknown>)) if (/^[a-z][a-z0-9_]{0,60}$/.test(key) && !REFERENCE_KEY.test(key)) answers[key] = text(value, 500);
+    for (const [key, value] of Object.entries(raw.answers as Record<string, unknown>)) if (/^[a-z][a-z0-9_]{0,60}$/.test(key) && !REFERENCE_KEY.test(key)) answers[key] = text(value, key.startsWith("x_") ? AGENT_ANSWER_MAX : 500);
   }
   const commencementDate = text(raw.commencementDate, 10), territory = text(raw.territory, 200), commissionPercent = text(raw.commissionPercent, 10).replace(/%/g, "");
   const endDate = text(raw.endDate, 10);
@@ -645,7 +694,8 @@ const agencyIdOf = (body: Record<string, unknown>) => { const id = String(body.a
 export async function presendOpen(ctx: OnboardingContext): Promise<Json> {
   await ctx.admin("subject_search", null, { type: "none" });
   const agencyId = agencyIdOf(ctx.body);
-  const form = await installedTemplate(ctx, "form"); await installedTemplate(ctx, "referee"); await installedTemplate(ctx, "agreement");
+  const form = await installedTemplate(ctx, "form"); await installedTemplate(ctx, "referee"); const agreement = await installedTemplate(ctx, "agreement");
+  const [mine, theirs] = [formOf(form, "form"), formOf(agreement, "agreement")];
   const saved = await ctx.rpc("agency_onboarding_presend_get", { p_agency: agencyId }) as PresendSaved;
   if (saved.openStage) throw new SigningError("This business's application has already been sent. Follow it on the business page.");
   const prepared = await prepare(ctx, agencyId, saved.contact?.id ?? ctx.body.agentId);
@@ -656,13 +706,13 @@ export async function presendOpen(ctx: OnboardingContext): Promise<Json> {
   for (const key of Object.keys(answers)) if (REFERENCE_KEY.test(key)) delete answers[key];
   const rules = await onboardingRules(ctx);
   if (rules.yesNoDefault) yesNoDefaults(form.fields, answers);
-  const fields = form.fields.filter((f) => f.key && (f.type === "text" || f.type === "checkbox")).map((f) => {
-    const group = groupOf(f.key); const spec = AGENT_ONBOARDING_FIELDS[f.key];
-    return { id: f.key, key: f.key, type: f.type, label: spec?.label ?? f.label, required: spec?.required === true && !(group && rules.optionalGroups.has(group.key)), page: Number(f.page), x: 0, y: 0, w: 0, h: 0, recipient_id: null,
+  const fields = [...mine.own, ...mine.layout.fields, ...theirs.layout.fields].filter((f) => f.key && (f.type === "text" || f.type === "checkbox")).map((f) => {
+    const group = groupOf(f.key); const spec = AGENT_ONBOARDING_FIELDS[f.key], changed = mine.form?.changed[answerKey(f.key)];
+    return { id: f.key, key: f.key, type: f.type, label: changed?.label ? f.label : spec?.label ?? f.label, required: (changed?.required ?? (spec ? spec.required === true : f.required)) && !(group && rules.optionalGroups.has(group.key)), page: Number(f.page), x: 0, y: 0, w: 0, h: 0, recipient_id: null,
       value: group ? (String(answers[group.key] ?? "").toUpperCase() === group.answer ? "true" : "") : String(answers[answerKey(f.key)] ?? "") };
   });
   const record = prepared.values ?? {};
-  return { onboardingId: saved.onboardingId, agency: prepared.agency, contact: prepared.agent, fields, facts,
+  return { onboardingId: saved.onboardingId, agency: prepared.agency, contact: prepared.agent, fields, facts, form: requestForm(mine.form, theirs.form),
     acn: saved.presend?.acn ?? acnDigits(String(answers.agent_acn ?? "")),
     // The admin's MARN picked on Add business (agencies.profile.admin_marn, 2026-11-24) until staff save another.
     marn: saved.presend?.marn ?? String((prepared.agency as { profile?: Record<string, unknown> }).profile?.admin_marn ?? "").replace(/\D/g, ""), message: saved.presend?.message ?? "",
@@ -720,7 +770,10 @@ export function stepTimer(action: string) {
  */
 export async function mergedBlank(ctx: OnboardingContext, form: OnboardingTemplate, agreement: OnboardingTemplate): Promise<Uint8Array> {
   // ":i4r1" (2026-11-21): the cached blank has the P06 Item 4 GST words removed (redacted), so blanks cached before are not reused.
-  const key = `combined:${form.id}:${form.sourceHash.slice(0, 16)}:${agreement.id}:${agreement.sourceHash.slice(0, 16)}:i4r1`;
+  const [mine, theirs] = [formOf(form, "form"), formOf(agreement, "agreement")];
+  // DYNAMIC-DOCUMENTS: another form is another blank; without one the key (and the blank) is the one before.
+  const forms = mine.form || theirs.form ? `:f${(await sha256Hex(new TextEncoder().encode(JSON.stringify([mine.form, theirs.form])))).slice(0, 16)}` : "";
+  const key = `combined:${form.id}:${form.sourceHash.slice(0, 16)}:${agreement.id}:${agreement.sourceHash.slice(0, 16)}:i4r1${forms}`;
   const cached = await ctx.rpc("agency_onboarding_blank_cache_get", { p_key: key }) as { path: string; sha256: string } | null;
   if (cached?.path) {
     try { return await ctx.fileBytes(cached.path, cached.sha256); } catch { /* a missing or changed file: built again below */ }
@@ -731,9 +784,13 @@ export async function mergedBlank(ctx: OnboardingContext, form: OnboardingTempla
   // P06 Item 4 (2026-11-21): "Including/Excluding GST. This applies to eligible onshore and offshore" is removed from the blank's text
   // (true redaction) once, here; every send prints that tail again with the chosen basis (commissionGstWords).
   const { redactLineFrom } = await import("../_shared/pdf-redact.ts");
-  const formPages = Number(form.sourcePages) || AGENT_ONBOARDING_DOCS.form.pages;
+  const formPages = mine.pages;
   let redacted = false;
-  const merged = await (await onboardingPdfModule()).mergePdfs([formSource, agreementSource], (doc) => {
+  const engine = await onboardingPdfModule();
+  const merged = await engine.mergePdfs([formSource, agreementSource], async (doc) => {
+    const own = mine.pages - mine.layout.pages.length;
+    if (theirs.form) await engine.drawAgentForm(doc, theirs.form, theirs.layout, { first: own, last: doc.getPageCount() - 1, source: agreement.sourceHash, title: theirs.title });
+    if (mine.form) await engine.drawAgentForm(doc, mine.form, mine.layout, { first: 0, last: own - 1, source: form.sourceHash, title: mine.title });
     const page = doc.getPages()[formPages + ITEM4_PAGE - 1];
     if (page) redacted = redactLineFrom(doc, page, { baseline: ITEM4_BASELINE, from: ITEM4_REDACT_FROM });
   });
@@ -742,7 +799,7 @@ export async function mergedBlank(ctx: OnboardingContext, form: OnboardingTempla
   const sha = await sha256Hex(merged);
   const path = `templates/${form.id}/combined-${agreement.id}-${ctx.ports.uuid()}.pdf`;
   await ctx.store(path, merged);
-  const saved = await ctx.rpc("agency_onboarding_blank_cache_put", { p_key: key, p_path: path, p_sha256: sha, p_pages: Number(form.sourcePages) + Number(agreement.sourcePages) }) as { path: string; mine: boolean };
+  const saved = await ctx.rpc("agency_onboarding_blank_cache_put", { p_key: key, p_path: path, p_sha256: sha, p_pages: mine.pages + theirs.pages }) as { path: string; mine: boolean };
   if (saved?.mine === false) { try { await ctx.ports.storage.remove([path]); } catch { /* left for a later clean-up */ } }
   ctx.commit();
   timer.lap("io_store"); timer.done({ bytes: merged.length, built: true });
@@ -771,16 +828,17 @@ async function buildCombined(ctx: OnboardingContext, input: { form: OnboardingTe
   slitSignatory?: SlitSignatory | null }) {
   // CPU budget (2026-11-20, 546 in production): the two blanks merged once and cached; the marks of this send are appended to that copy.
   const merged = await mergedBlank(ctx, input.form, input.agreement);
-  const formResolved = resolveFields(numbered(input.form.fields), input.values, { editablePrefill: true });
-  const formPart = { printed: formResolved.printed, recipient: formResolved.recipient };
-  const formPages = Number(input.form.sourcePages) || AGENT_ONBOARDING_DOCS.form.pages;
+  const mine = formOf(input.form, "form"), theirForm = formOf(input.agreement, "agreement");
+  const formPart = mine.resolve(input.values, { editablePrefill: true }, input.slitSignatory?.signature);
+  const formPages = mine.pages;
   // The SLIT witness (2026-11-20, owner): the agreement's SLIT witness line, name and drawn signature (admin_witness_signature prints a picture).
   const agreementValues: Record<string, string> = { agent_organisation_name: input.values.agent_legal_entity || input.values.agent_organisation_name || input.agency.name,
     agent_abn: abnWithAcn(String(input.agency.abn ?? input.values.agent_abn ?? ""), input.values.agent_acn), agreement_commencement_date: input.terms.commencementDate, agent_territory: input.terms.territory,
     agent_commission_percent: input.terms.commissionPercent, ...witnessValues(input.slitWitness),
     ...(input.slitSignatory ? { admin_name: input.slitSignatory.name, admin_position: input.slitSignatory.position, admin_signature: input.slitSignatory.signature, admin_signed_date: input.slitSignatory.signedOn } : {}) };
-  const placed = numbered(input.agreement.fields);
-  const { printed, recipient } = resolveFields(placed, agreementValues);
+  for (const f of theirForm.form?.added ?? []) if (input.values[f.key]) agreementValues[f.key] = input.values[f.key];
+  const placed = theirForm.own;
+  const { printed, recipient } = theirForm.resolve(agreementValues, {}, input.slitSignatory?.signature);
   const nameBox = placed.find((f) => f.key === WITNESS_NAME_KEY) ?? null, signatureBox = placed.find((f) => f.key === WITNESS_SIGNATURE_KEY) ?? null;
   const print: PlacedField[] = [...printed];
   print.push(...commissionItem4Words(placed, input.terms));
@@ -804,7 +862,7 @@ async function buildCombined(ctx: OnboardingContext, input: { form: OnboardingTe
   timer.lap("stamp"); timer.done({ fields: stamped.length, bytes: bytes.length });
   const role = signerRole("form").key;
   // The stored field values never keep the SLIT signature picture (as before: the request's own copy of the agreement has it).
-  return { bytes, formPages, agreementValues: Object.fromEntries(Object.entries(agreementValues).filter(([key]) => key !== "admin_signature")), printed: formPart.printed.length + print.length,
+  return { bytes, formPages, form: requestForm(mine.form, theirForm.form), agreementValues: Object.fromEntries(Object.entries(agreementValues).filter(([key]) => key !== "admin_signature")), printed: formPart.printed.length + print.length,
     fields: [...recipientFields(formPart.recipient, role), ...recipientFields(theirs.map((f) => ({ ...f, page: f.page + formPages })), role)],
     witnessBox: !input.agentWitness && signatureBox ? { page: signatureBox.page + formPages, x: signatureBox.x, y: signatureBox.y, w: signatureBox.w, h: signatureBox.h } : null };
 }
@@ -896,6 +954,7 @@ export async function presendSend(ctx: OnboardingContext): Promise<Json> {
   // What staff entered wins over our records and the register; the references stay for the agency admin.
   const values: Record<string, string> = { ...base, ...input.answers };
   for (const key of Object.keys(values)) if (REFERENCE_KEY.test(key)) delete values[key];
+  staffAnswers([readAgentForm(form.form), readAgentForm(agreement.form)], values);
   const acn = input.acn || acnDigits(values.agent_acn ?? "");
   if (acn) values.agent_acn = acn; else delete values.agent_acn;
   if (input.marn) values.agent_marn = input.marn;
@@ -909,7 +968,7 @@ export async function presendSend(ctx: OnboardingContext): Promise<Json> {
   const recipients = checkRecipients([{ name: prepared.agent!.name, email: prepared.agent!.email, role: signerRole("form").key, label: signerRole("form").label, order: 1, required: true }]);
   const id = ctx.ports.uuid();
   await ctx.store(`${id}/original.pdf`, made.bytes);
-  const record = await ctx.admin("create", id, { title, template_id: form.id, rendered_text: null, field_values: { ...values, ...made.agreementValues }, original_hash: await sha256Hex(made.bytes), recipients,
+  const record = await ctx.admin("create", id, { title, template_id: form.id, rendered_text: null, field_values: { ...values, ...made.agreementValues }, original_hash: await sha256Hex(made.bytes), recipients, form: made.form,
     fields: relaxAnswerGroups(made.fields, (await onboardingRules(ctx)).optionalGroups), subject_type: "agent", subject_id: prepared.agent!.id, category: "other", message: input.message || null, edited: false,
     template_text: null, signing_mode: "sequential", expiry_days: form.expiryDays ?? (await onboardingRules(ctx)).expiryDays, reminder_days: form.reminderDays ?? (await onboardingRules(ctx)).reminderDays });
   let onboarding: Json;
@@ -936,7 +995,7 @@ export async function presendSend(ctx: OnboardingContext): Promise<Json> {
  */
 async function issueAgreement(ctx: OnboardingContext, onboardingId: string, prepared: Prepared, slitWitnessPrinted = false): Promise<Json> {
   const timer = stepTimer("onboarding_issue_agreement");
-  const template = await installedTemplate(ctx, "agreement");
+  const template = await installedTemplate(ctx, "agreement", onboardingId);
   const file = await ctx.rpc("agency_onboarding_file", { p_id: onboardingId, p_kind: "agreement" }) as { name: string; base64: string };
   const signed = Uint8Array.from(atob(String(file?.base64 ?? "")), (c) => c.charCodeAt(0));
   timer.lap("io_read_agreement");
@@ -1063,8 +1122,9 @@ export async function sendRefereeChecks(ctx: Pick<OnboardingContext, "ports" | "
     const values: Record<string, string> = { agent_agency_name: follow.values?.agent_agency_name ?? follow.agency.name, agent_office_address: follow.values?.agent_office_address ?? "",
       referee_organisation: referee.organisation, referee_address: referee.address, referee_contact_person_1: [referee.name, referee.positionTitle].filter((v) => v && v.trim()).join(", "),
       referee_phone: referee.phone, referee_email: referee.email };
-    const source = await ctx.fileBytes(template.sourcePath, template.sourceHash);
-    const { printed, recipient } = resolveFields(numbered(template.fields), values);
+    const mine = formOf(template, "referee"), blank = await ctx.fileBytes(template.sourcePath, template.sourceHash);
+    const source = mine.form ? await (await onboardingPdfModule()).withAgentForm(blank, mine.form, mine.layout, template.sourceHash, mine.title) : blank;
+    const { printed, recipient } = mine.resolve(values);
     const title = `Agent referee check: ${text(follow.agency.name, 120)} (reference ${referee.position})`.slice(0, 200);
     const bytes = printed.length ? await pdf.stampDocument(source, { reference: "", title, recipients: [],
       fields: printed.map((f) => ({ recipient_id: null, type: f.type, page: f.page, x: f.x, y: f.y, w: f.w, h: f.h, value: f.value, done: true, label: f.label })) }) : source;
@@ -1072,7 +1132,7 @@ export async function sendRefereeChecks(ctx: Pick<OnboardingContext, "ports" | "
     await ctx.store(`${id}/original.pdf`, bytes);
     const message = `${text(follow.agent.name, 80)} of ${text(follow.agency.name, 120)} has applied to become an education agent for Skyline Institute of Technology and named you as a referee. `
       + "Please review the details, complete the form and sign it online. If you would rather, you can also email the completed form to the address printed on it.";
-    await serviceRpc(ports, "agency_onboarding_referee_request_create", { p_referee: referee.id, p_data: { id, title, original_hash: await sha256Hex(bytes), template_id: template.id,
+    await serviceRpc(ports, "agency_onboarding_referee_request_create", { p_referee: referee.id, p_data: { id, title, original_hash: await sha256Hex(bytes), template_id: template.id, form: requestForm(mine.form),
       fields: recipientFields(recipient, signerRole("referee").key), message, expiry_days: template.expiryDays ?? (await onboardingRules(ctx)).expiryDays, reminder_days: template.reminderDays ?? (await onboardingRules(ctx)).reminderDays,
       values: Object.fromEntries(Object.entries(values).filter(([key]) => key !== "referee_email")) } });
     ctx.commit();
@@ -1228,7 +1288,7 @@ export async function uploadRefereeForm(ctx: OnboardingContext): Promise<Json> {
  */
 const reviewChanges = (value: unknown): Record<string, string> => {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new SigningError("Nothing to save.");
-  return Object.fromEntries(Object.entries(value as Record<string, unknown>).filter(([key]) => /^[a-z][a-z0-9_]{0,60}$/.test(key)).map(([key, v]) => [key, text(v, 500)]));
+  return Object.fromEntries(Object.entries(value as Record<string, unknown>).filter(([key]) => /^[a-z][a-z0-9_]{0,60}$/.test(key)).map(([key, v]) => [key, text(v, key.startsWith("x_") ? AGENT_ANSWER_MAX : 500)]));
 };
 /** The F04 field values from the onboarding's answers (text by key, a tick box "true" when it is the answer, the registration box from ACN + MARN). */
 export function valuesFromAnswers(fields: Array<{ key?: string | null; type: string; value?: string | null }>, answers: Record<string, string>): string[] {
@@ -1237,7 +1297,7 @@ export function valuesFromAnswers(fields: Array<{ key?: string | null; type: str
     const group = groupOf(f.key);
     if (group) return String(answers[group.key] ?? "").toUpperCase() === group.answer ? "true" : "false";
     if (answerKey(f.key) === "agent_registration_number") return composeRegistrationNumber(answers.agent_acn, answers.agent_marn);
-    return String(answers[answerKey(f.key)] ?? "");
+    return String(printAdded(f.key, answers[answerKey(f.key)] ?? ""));
   });
 }
 interface RevisionSource {
@@ -1284,7 +1344,7 @@ export async function correctionSend(ctx: OnboardingContext): Promise<Json> {
   const message = text(ctx.body.message, 2000);
   const review = await ctx.rpc("agency_onboarding_review_get", { p_onboarding: onboardingId }) as ReviewData;
   if (review.contact?.role !== "agency_admin" || !review.contact.email) throw new SigningError("The correction goes only to the business's agency admin (point of contact).");
-  const template = await installedTemplate(ctx, "form");
+  const template = await installedTemplate(ctx, "form", onboardingId);
   const answers = review.answers ?? {};
   const values: Record<string, string> = { ...answers, agent_registration_number: composeRegistrationNumber(answers.agent_acn, answers.agent_marn) };
   const title = `Agent application ${review.combined ? "and agreement " : "form "}(correction): ${text(review.agency.name, 140)}`.slice(0, 200);
@@ -1292,19 +1352,19 @@ export async function correctionSend(ctx: OnboardingContext): Promise<Json> {
   // The witnesses already given (SLIT's before sending, the agency's with the first signature) are printed and stay as they are.
   const made = review.combined && review.terms
     ? await (async () => {
-      const combined = await buildCombined(ctx, { form: template, agreement: await installedTemplate(ctx, "agreement"), values, agency: { name: review.agency.name, abn: review.agency.abn ?? null },
+      const combined = await buildCombined(ctx, { form: template, agreement: await installedTemplate(ctx, "agreement", onboardingId), values, agency: { name: review.agency.name, abn: review.agency.abn ?? null },
         terms: { commencementDate: String(review.terms!.commencementDate ?? ""), territory: String(review.terms!.territory ?? ""), commissionPercent: String(review.terms!.commissionPercent ?? ""),
           commissionGst: review.terms!.commissionGst ?? null, commissionOn: review.terms!.commissionOn ?? null, endDate: review.terms!.expiryDate ?? null, version: review.terms!.version ?? null },
         slitWitness: review.slitWitness?.png && review.slitWitness.name ? { name: review.slitWitness.name, png: review.slitWitness.png } : null,
         agentWitness: review.witness?.png && review.witness.name ? { name: review.witness.name, png: review.witness.png } : null, title, slitSignatory: storedSignatory(review.slitSignatory) });
-      return { bytes: combined.bytes, fields: combined.fields };
+      return { bytes: combined.bytes, fields: combined.fields, form: combined.form };
     })()
-    : await (async () => { const single = await buildDocument(ctx, template, values, title, { editablePrefill: true }); return { bytes: single.bytes, fields: recipientFields(single.recipient, signerRole("form").key) }; })();
+    : await (async () => { const single = await buildDocument(ctx, "form", template, values, title, { editablePrefill: true }); return { bytes: single.bytes, fields: recipientFields(single.recipient, signerRole("form").key), form: single.form }; })();
   const recipients = checkRecipients([{ name: review.contact.name, email: review.contact.email, role: signerRole("form").key, label: signerRole("form").label, order: 1, required: true }]);
   const id = ctx.ports.uuid();
   await ctx.store(`${id}/original.pdf`, made.bytes);
   const intro = "SLIT has reviewed your agent application and asks you to correct the highlighted answers, then sign again.";
-  const record = await ctx.admin("create", id, { title, template_id: template.id, rendered_text: null, field_values: values, original_hash: await sha256Hex(made.bytes), recipients,
+  const record = await ctx.admin("create", id, { title, template_id: template.id, rendered_text: null, field_values: values, original_hash: await sha256Hex(made.bytes), recipients, form: made.form,
     fields: relaxAnswerGroups(made.fields, (await onboardingRules(ctx)).optionalGroups), subject_type: "agent", subject_id: review.contact.id, category: "other", message: [intro, message].filter(Boolean).join("\n\n").slice(0, 2000), edited: false,
     template_text: null, signing_mode: "sequential", expiry_days: template.expiryDays ?? (await onboardingRules(ctx)).expiryDays, reminder_days: template.reminderDays ?? (await onboardingRules(ctx)).reminderDays });
   let correction: Json;
@@ -1315,6 +1375,41 @@ export async function correctionSend(ctx: OnboardingContext): Promise<Json> {
   }
   ctx.commit();
   return await sendRequest(ctx, id, { reference: record.reference, round: correction.round, stage: correction.stage, to: review.contact.email, flagged: Object.keys(flags).length });
+}
+
+interface MoveSource { id: string; stage: string; canMove: boolean; behind: boolean; own: string; current: string; agency: { id: string; name: string; abn: string | null }; contact: { id: string; name: string; email: string };
+  values: Record<string, string>; draft: { answers?: Record<string, string>; acn?: string; marn?: string } | null; message: string | null; terms: NonNullable<ReviewData["terms"]>; slitSignatory: ReviewData["slitSignatory"]; slitWitness: { name: string; png: string } | null }
+/**
+ * DYNAMIC-DOCUMENTS: an application sent and not signed yet goes out again on the current versions, with everything SLIT and the agency had
+ * already filled in; the old link stops. A signed one never changes (the database refuses).
+ */
+export async function moveVersion(ctx: OnboardingContext): Promise<Json> {
+  await ctx.admin("subject_search", null, { type: "none" });
+  const onboardingId = String(ctx.body.onboardingId ?? "");
+  if (!UUID.test(onboardingId)) throw new SigningError("Choose an onboarding.");
+  const now = await ctx.rpc("agency_onboarding_move_get", { p_onboarding: onboardingId }) as MoveSource;
+  if (!now.behind) throw new SigningError("This application is already on the current version.");
+  const signatory = storedSignatory(now.slitSignatory);
+  if (!now.canMove || !signatory) throw new SigningError("This application is signed or closed, so it stays on its own version.");
+  const form = await installedTemplate(ctx, "form"), agreement = await installedTemplate(ctx, "agreement");
+  const values: Record<string, string> = { ...now.values, ...Object.fromEntries(Object.entries(now.draft?.answers ?? {}).filter(([, v]) => String(v ?? "").trim()).map(([k, v]) => [k, text(v, k.startsWith("x_") ? AGENT_ANSWER_MAX : 500)])) };
+  const given = ctx.body.added && typeof ctx.body.added === "object" ? ctx.body.added as Record<string, unknown> : {};
+  for (const [key, value] of Object.entries(given)) if (/^x_[a-z_]{1,50}$/.test(key)) values[key] = text(value, AGENT_ANSWER_MAX);
+  staffAnswers([readAgentForm(form.form), readAgentForm(agreement.form)], values);
+  const title = `Agent application and agreement: ${text(now.agency.name, 150)}`.slice(0, 200);
+  const made = await buildCombined(ctx, { form, agreement, values, agency: now.agency, terms: { commencementDate: String(now.terms.commencementDate ?? ""), territory: String(now.terms.territory ?? ""), commissionPercent: String(now.terms.commissionPercent ?? ""),
+    commissionGst: now.terms.commissionGst ?? null, commissionOn: now.terms.commissionOn ?? null, endDate: now.terms.expiryDate ?? null, version: now.terms.version ?? null }, slitWitness: now.slitWitness, agentWitness: null, title, slitSignatory: signatory });
+  const rules = await onboardingRules(ctx), id = ctx.ports.uuid();
+  const recipients = checkRecipients([{ name: now.contact.name, email: now.contact.email, role: signerRole("form").key, label: signerRole("form").label, order: 1, required: true }]);
+  await ctx.store(`${id}/original.pdf`, made.bytes);
+  await ctx.admin("create", id, { title, template_id: form.id, rendered_text: null, field_values: { ...values, ...made.agreementValues }, original_hash: await sha256Hex(made.bytes), recipients, form: made.form,
+    fields: relaxAnswerGroups(made.fields, rules.optionalGroups), subject_type: "agent", subject_id: now.contact.id, category: "other", message: now.message, edited: false,
+    template_text: null, signing_mode: "sequential", expiry_days: form.expiryDays ?? rules.expiryDays, reminder_days: form.reminderDays ?? rules.reminderDays });
+  let moved: Json;
+  try { moved = await ctx.rpc("agency_onboarding_move", { p_onboarding: onboardingId, p_request: id, p_data: { form_pages: made.formPages, values, witness_box: made.witnessBox } }); }
+  catch (error) { try { await ctx.admin("void", id, { reason: "Not sent: the application could not be moved" }); } catch { /* left as an unsent draft */ } throw error; }
+  ctx.commit();
+  return await sendRequest(ctx, id, { ...moved, to: now.contact.email });
 }
 
 /** Approve and activate agency: the business goes Active; the P06 goes to the agency admin with the SLIT signatory filled in (as Send agreement). */
@@ -1482,6 +1577,8 @@ export async function changeBusinessContactEmail(ctx: OnboardingContext): Promis
 
 export const ONBOARDING_ACTIONS: Record<string, (ctx: OnboardingContext) => Promise<Json>> = {
   agent_onboarding_review_save: reviewSave,
+  agent_onboarding_form_preview: previewForm,
+  agent_onboarding_move_version: moveVersion,
   agent_onboarding_presend_open: presendOpen,
   agent_onboarding_presend_save: presendSave,
   agent_onboarding_presend_send: presendSend,

@@ -4,7 +4,8 @@ import PdfPages from "@/components/signing/PdfPages";
 import AddedFields from "@/components/shared/wizard/AddedFieldInput";
 import DocumentFieldEditor from "./DocumentFieldEditor";
 import { supabase } from "@/pages/admin/lib/supabase";
-import { formSpecOf } from "@/lib/documentForms";
+import { agentDocOf, formSpecOf } from "@/lib/documentForms";
+import { printedSpots } from "@/lib/agentFormSpots";
 import { readBlankDocument, type BlankDocument } from "@/lib/documentFile";
 import { formPreview } from "@/lib/documentPreview";
 import { signingAction, type SigningTemplate } from "@/lib/signingApi";
@@ -21,7 +22,7 @@ const KIND: Record<RowKind, string> = { same: "Same", new: "New", removed: "Not 
 interface State { version: number; label: string; form: FormDelta; note: { sha256?: string; file?: string } | null; reasons: Record<string, string>; started: number | null; inUse: boolean }
 
 export default function DocumentFormDrawer({ template, onClose, onPublished }: { template: SigningTemplate; onClose: () => void; onPublished: (message: string) => void }) {
-  const spec = useMemo(() => formSpecOf(template)!, [template.category]); // eslint-disable-line react-hooks/exhaustive-deps -- the form depends on the kind of document only
+  const spec = useMemo(() => formSpecOf(template)!, [template.id]); // eslint-disable-line react-hooks/exhaustive-deps -- the form depends on the kind of document only
   const [step, setStep] = useState(0);
   const [state, setState] = useState<State | null>(null);
   const [form, setForm] = useState<FormDelta>(EMPTY_FORM);
@@ -39,6 +40,8 @@ export default function DocumentFormDrawer({ template, onClose, onPublished }: {
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [conflict, setConflict] = useState("");
+  // the printed words of renamed and removed questions on the pages of a PDF document
+  const [spots, setSpots] = useState<Awaited<ReturnType<typeof printedSpots>> | null>(null);
   const [notice, setNotice] = useState("");
   const skyline = useMemo(() => currentFields(spec.sections, null, spec.steps), [spec]);
 
@@ -110,16 +113,20 @@ export default function DocumentFormDrawer({ template, onClose, onPublished }: {
   }));
   const edit = (f: AddedField) => setForm((x) => ({ ...x, added: x.added.map((a) => (a.key === f.key ? f : a)) }));
   const addByHand = () => {
-    const made = newField({ label: "New question", type: "text" }, form, { steps: spec.steps, who: spec.who, current: nowFields });
+    // its own name for good: a question added by hand in another document, by another Admin or in a later version is never taken for this one
+    const made = { ...newField({ label: "New question", type: "text" }, form, { steps: spec.steps, who: spec.who, current: nowFields }), key: `x_new_question_${Array.from(crypto.getRandomValues(new Uint8Array(10)), (b) => String.fromCharCode(97 + (b % 26))).join("")}` };
     setForm({ ...form, added: [...form.added, made] }); setOpen(made.key); setAll(true);
   };
 
-  useEffect(() => { if (step !== 2) return; const sample = Object.fromEntries(form.added.map((f) => [f.key, sampleAnswer(f)])); setAnswers(sample); setPdf(null);
-    void run("preview", async () => setPdf(await formPreview(template, form, sample))); // eslint-disable-next-line react-hooks/exhaustive-deps -- when the preview opens
+  useEffect(() => { if (step !== 2) return; const sample = Object.fromEntries(form.added.map((f) => [f.key, sampleAnswer(f)])); setAnswers(sample); setPdf(null); setSpots(null);
+    void run("preview", async () => {
+      const found = agentDocOf(template) ? await printedSpots(template, form, labelOf) : null; setSpots(found);
+      setPdf(await formPreview(template, found?.printed ? { ...form, printed: found.printed } as FormDelta : form, sample));
+    }); // eslint-disable-next-line react-hooks/exhaustive-deps -- when the preview opens
   }, [step]);
   const publish = () => run("publish", async () => {
     try {
-      const clean = { ...form, added: form.added.map((f) => ({ ...f, choices: f.choices?.map((c) => c.trim()).filter(Boolean) })), names: Object.fromEntries(skyline.map((f) => [f.name, f.label])) };
+      const clean = { ...form, added: form.added.map((f) => ({ ...f, choices: f.choices?.map((c) => c.trim()).filter(Boolean) })), names: Object.fromEntries(skyline.map((f) => [f.name, f.label])), ...(spots?.printed ? { printed: spots.printed } : {}) };
       const r = await signingAction<{ unchanged: boolean; label: string }>({ action: "document_form_publish", id: template.id, version: state!.version, form: clean, note: { changes: lines } }, doc?.file);
       onPublished(r.unchanged ? `No changes found. “${template.name}” stays at v${r.label}.` : `“${template.name}” is now v${r.label}: the form, the steps and the PDF together. Applications already started keep theirs.`);
     } catch (e) {
@@ -232,6 +239,7 @@ export default function DocumentFormDrawer({ template, onClose, onPublished }: {
           errors={Object.fromEntries(form.added.filter((f) => conditionHolds(f.showIf, answers)).map((f) => [f.key, answerProblem(f, answers[f.key])]))} /></section>)}
         {change.removed.length ? <p>No longer asked: {change.removed.join(", ")}.</p> : null}</div>
       <h3 className="font-heading font-semibold">The PDF</h3>
+      {spots?.unfound.length ? <p className="rounded-md bg-amber-50 px-3 py-2" data-testid="form-unfound">The printed page keeps its old words for {spots.unfound.map(labelOf).join(", ")} until you replace its PDF.</p> : null}
       {pdf ? <PdfPages source={pdf} maxWidth={680} /> : <p className="text-foreground-600">{busy ? "Making the PDF…" : "The PDF could not be made."}</p>}
     </div>
 

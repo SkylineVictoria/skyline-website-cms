@@ -4,7 +4,7 @@ import { Badge, Button, Modal } from "@/pages/admin/components/ui";
 import PdfPages from "@/components/signing/PdfPages";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { usedVariables, type TemplateParts } from "@/lib/templateVariablesUsed";
-import { formSpecOf } from "@/lib/documentForms";
+import { agentDocOf, formSpecOf } from "@/lib/documentForms";
 import { formPreview } from "@/lib/documentPreview";
 import { currentFields, describeChange, readForm, sampleAnswer } from "../../../../../supabase/functions/_shared/document-form";
 import { pdfBytes, signingAction, signingAdmin, type SigningTemplate } from "@/lib/signingApi";
@@ -90,6 +90,7 @@ export default function TemplateVersionsDrawer({ template, onClose, onRestored, 
   const previewOf = async (version: number) => {
     // the enrolment form prints with that version's own fields
     if (template.category === "application_form") { const old = await versionOf(version); const form = readForm(old.form); return formPreview({ ...template, title: old.title ?? template.title, body_html: old.body_html }, form, Object.fromEntries((form?.added ?? []).map((f) => [f.key, sampleAnswer(f)]))); }
+    if (agentDocOf(template)) { const old = readForm((await versionOf(version)).form); if (old) return formPreview(template, old, Object.fromEntries(old.added.map((f) => [f.key, sampleAnswer(f)])), version); }
     return pdfBytes((await signingAction<{ pdfBase64: string }>({ action: "template_preview", id: template.id, version })).pdfBase64);
   };
   const preview = (version: number) => run(`preview-${version}`, async () => setShown({ version, pdf: await previewOf(version) }));

@@ -39,7 +39,7 @@ export default function F04ReviewDialog({ onboardingId, agencyName, onClose, onD
     return {
       id: review.requestId, reference: "", title: `Agency application: ${agencyName}`, state: "signed", message: null, expiresAt: null, signedAt: review.signedAt, consent: "", documentHash: "", url: "",
       recipient: { id: review.contact.id, name: review.contact.name, email: review.contact.email, state: "signed" },
-      fields: reviewFields(review.fields, review.answers), signers: [], onboarding: { id: review.onboardingId, kind: "application", agencyName },
+      form: review.form, fields: reviewFields(review.fields, review.answers), signers: [], onboarding: { id: review.onboardingId, kind: "application", agencyName },
       application: { draft: null, facts: review.facts, savedAt: null, prefill: { agent_acn: review.answers.agent_acn || review.acn || "", agent_marn: review.answers.agent_marn ?? "" }, filled: [], attachments: review.attachments, correction: null },
     } as unknown as SigningView;
   }, [review, agencyName]);

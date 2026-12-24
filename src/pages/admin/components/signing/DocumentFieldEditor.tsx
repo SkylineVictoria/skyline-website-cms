@@ -14,14 +14,14 @@ export default function DocumentFieldEditor({ field, spec, fields, fixedType, on
     <Field label="Question" required><TextInput value={field.label} maxLength={200} onChange={(e) => set({ label: e.target.value })} data-testid="field-label" /></Field>
     <Field label="Type" hint={fixedType ? "Kept while in use. For another type, remove it and add a new question." : undefined}>
       <Select value={field.type} disabled={fixedType} data-testid="field-type" onChange={(e) => { const type = e.target.value as FormFieldType; set({ type, choices: type === "choice" ? field.choices ?? ["", ""] : undefined }); }}>
-        {FIELD_TYPES.map((t) => <option key={t} value={t}>{FIELD_TYPE_LABEL[t]}</option>)}</Select></Field>
+        {(spec.types ?? FIELD_TYPES).map((t) => <option key={t} value={t}>{FIELD_TYPE_LABEL[t]}</option>)}</Select></Field>
     {field.type === "choice" ? <label className="block text-sm sm:col-span-2"><span className="mb-1.5 block text-label font-medium text-foreground-800">Choices, one on each line</span>
       <textarea rows={4} className="w-full rounded-md border border-background-300 px-3 py-2 text-sm" value={(field.choices ?? []).join("\n")} onChange={(e) => set({ choices: e.target.value.split("\n") })} data-testid="field-choices" /></label> : null}
     <Field label="Step"><Select value={field.step} onChange={(e) => set({ step: e.target.value })} data-testid="field-step">{spec.steps.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}</Select></Field>
     <Field label="Who fills it in"><Select value={field.by} onChange={(e) => set({ by: e.target.value as FilledBy })} data-testid="field-by">{spec.who.map((w) => <option key={w} value={w}>{spec.whoLabel[w]}</option>)}</Select></Field>
     <Field label="Help text (optional)"><TextInput value={field.help ?? ""} maxLength={500} onChange={(e) => set({ help: e.target.value || undefined })} /></Field>
-    <Field label="What does it do?"><Select value={field.link ?? ""} onChange={(e) => set({ link: e.target.value || undefined })} data-testid="field-link">
-      <option value="">Only store and print</option>{["text", "long_text"].includes(field.type) ? spec.links.map((l) => <option key={l.value} value={l.value}>{l.label}</option>) : null}</Select></Field>
+    {spec.links.length ? <Field label="What does it do?"><Select value={field.link ?? ""} onChange={(e) => set({ link: e.target.value || undefined })} data-testid="field-link">
+      <option value="">Only store and print</option>{["text", "long_text"].includes(field.type) ? spec.links.map((l) => <option key={l.value} value={l.value}>{l.label}</option>) : null}</Select></Field> : null}
     <Field label="Shown"><Select value={field.showIf?.field ?? ""} data-testid="field-show" onChange={(e) => set({ showIf: e.target.value ? { field: e.target.value, equals: [] } : undefined })}>
       <option value="">Always</option>{shownBy.map((f) => <option key={f.name} value={f.name}>{`Only by “${f.label}”`}</option>)}</Select></Field>
     {field.showIf ? <Field label="When the answer is"><Select value={field.showIf.equals[0] ?? ""} data-testid="field-show-answer" onChange={(e) => set({ showIf: { field: field.showIf!.field, equals: e.target.value ? [e.target.value] : [] } })}>

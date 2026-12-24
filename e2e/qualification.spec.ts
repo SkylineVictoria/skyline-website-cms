@@ -504,6 +504,108 @@ test.describe("Fields of a document", () => {
     await page.getByTestId("form-move-confirm").click();
     await expect.poll(() => sql(`select jsonb_array_length(data->'form'->'fields'->'added') from public.enrollment_applications where id = '${old}'`), { timeout: 15_000 }).toBe("5");
   });
+
+  // Release 3: the agent application form, the agreement and the referee form on the same engine.
+  test("agents: added questions before sending, for the agency (390 px) and a referee; removed ones go; an unsigned one moves", async ({ page, browser }) => {
+    test.setTimeout(300_000);
+    const { createHash, randomBytes } = await import("node:crypto"), { readFileSync } = await import("node:fs"), { PDFDocument } = await import("pdf-lib");
+    const n = `${Date.now()}`.slice(-6), admin = await createAdmin("dyn-agents"), mail = `zz.dyn.${n}@blackhole.postmarkapp.com`;
+    const session = await (await import("./support")).signedInClient(admin.email); const jwt = (await session.auth.getSession()).data.session!.access_token;
+    const { E2E_API_URL, E2E_ANON_KEY } = await import("./env");
+    const call = async (body: Record<string, unknown>, file?: Buffer) => {
+      const init: RequestInit = file ? (() => { const f = new FormData(); f.set("data", JSON.stringify(body)); f.set("file", new File([new Uint8Array(file)], "blank.pdf", { type: "application/pdf" })); return { body: f }; })() : { body: JSON.stringify(body), headers: { "content-type": "application/json" } };
+      const r = await fetch(`${E2E_API_URL}/functions/v1/document-signing`, { method: "POST", ...init, headers: { ...(init.headers as Record<string, string> ?? {}), authorization: `Bearer ${jwt}`, apikey: E2E_ANON_KEY } });
+      const out = await r.json() as Record<string, never>; expect(r.status, JSON.stringify(out).slice(0, 400)).toBeLessThan(300); return out as Record<string, string> & Record<string, never>;
+    };
+    if (sql("select count(*) from hr.sign_templates where system_key like 'agent_%form' or system_key = 'agent_agreement'") !== "3")
+      for (const [which, name] of [["form", "agent_application_form"], ["agreement", "agent_agreement"], ["referee", "agent_referee_check_form"]] as const) await call({ action: "agent_onboarding_install", which }, readFileSync(`public/templates/${name}_template_blank.pdf`));
+    const KEYS = "('agent_application_form', 'agent_agreement', 'agent_referee_check_form')";
+    const reset = () => sql(`update hr.sign_templates set form = null, version = version + 1 where system_key in ${KEYS} and form is not null; select count(hr.sign_template_version(t.id, t.created_by)::text) from hr.sign_templates t where t.system_key in ${KEYS} and not exists (select 1 from hr.sign_template_versions v where v.template_id = t.id and v.version = t.version)`); reset();
+    const agency = sql(`insert into public.agencies(name, code, business_email, country, status) values ('ZZ Dyn Agents ${n}', 'ZDA-${n}', '${mail}', 'Australia', 'Inactive') returning id`).split("\n")[0];
+    const contact = sql(`insert into public.agents(business_id, full_name, email, phone, role, status) values ('${agency}', 'Zz Contact', '${mail}', '+61390001234', 'agency_admin', 'Inactive') returning id`).split("\n")[0];
+    const data = (answers: Record<string, string>) => ({ answers, message: "", commencementDate: inDays(7), endDate: "", territory: "Victoria", commissionPercent: "20", commissionGst: "exclusive", commissionOn: "tuition", adminName: "Zz Signatory", adminPosition: "CEO", witnessName: "", witnessPng: null, adminSignature: { kind: "typed", name: "Zz Signatory" } });
+    await call({ action: "agent_onboarding_presend_save", agencyId: agency, data: { agentId: contact, ...data({}) } });
+    await call({ action: "agent_onboarding_presend_send", agencyId: agency, data: data({}) });
+    const row = () => sql(`select id || '|' || application_request_id from public.agency_onboarding where agency_id = '${agency}'`).split("|");
+    const [onboarding, first] = row();
+    expect(sql(`select coalesce(form::text, 'none') from hr.sign_requests where id = '${first}'`), "no fields changed: nothing about them on the request").toBe("none");
+    const link = (request: string) => { const token = randomBytes(32).toString("hex"); sql(`insert into hr.sign_tokens(token_hash, recipient_id) select '${createHash("sha256").update(token).digest("hex")}', id from hr.sign_recipients where request_id = '${request}' limit 1`);
+      sql(`update hr.sign_recipients set state = 'sent' where request_id = '${request}' and state = 'pending'; update hr.sign_requests set state = 'sent', expires_at = now() + interval '9 days' where id = '${request}' and state in ('draft', 'sending', 'email_failed')`); return token; };
+    const declared = Object.fromEntries(["dha_policies", "education_policies", "national_code", "conflicts_of_interest", "code_of_ethics"].map((k) => [k, true]));
+    const ref = (i: number) => ({ [`ref${i}_contact_name`]: `Zz Referee ${i}`, [`ref${i}_organisation`]: `Zz Org ${i}`, [`ref${i}_position`]: "Manager", [`ref${i}_email`]: `zz.ref${i}.${n}@blackhole.postmarkapp.com`, [`ref${i}_phone`]: `+6139000123${i}`, [`ref${i}_address`]: "1 Zz St" });
+    const typed = { agent_legal_entity: `ZZ Dyn Agents ${n}`, agent_trading_name: `ZZ Dyn Agents ${n}`, agent_agency_name: `ZZ Dyn Agents ${n}`, agent_abn: "51824753556", agent_year_founded: "2015", contact_title: "Mr", contact_given_name: "Zz", contact_family_name: "Contact", contact_position: "Director", contact_email: mail, contact_phone: "+61390001234",
+      office_street_address: "1 Zz Street", office_suburb: "Melbourne", office_state: "VIC", office_postcode: "3000", office_country: "Australia", services_provided: "Course counselling", popular_courses: "Automotive", promotion_plan: "Open days", agent_years_as_education_agent: "5", students_recruited_per_year: "10", number_of_offices: "1", staff_count: "7", slit_recruitment_target: "5",
+      org_chart_attached: "NO", business_profile_attached: "NO", litigation_involved: "NO", eatc_completed: "NO", works_with_sub_agents: "NO", gst_registered: "YES", declarant_name: "Zz Contact", declarant_role: "Director", ...ref(1), ...ref(2) };
+    sql(`insert into public.agency_onboarding_drafts(request_id, recipient_id, draft) select '${first}', id, '${JSON.stringify({ answers: typed, acn: "", marn: "", declarations: declared, step: 0, stepId: "business" })}' from hr.sign_recipients where request_id = '${first}' on conflict (request_id) do update set draft = excluded.draft`);
+    const oldToken = link(first);
+
+    // an Admin changes the fields of the three documents: the same screen as the enrolment form, by hand
+    await signInAsAdmin(page, admin.email); await page.setViewportSize({ width: 1280, height: 900 });
+    await page.route("http://kong:8000/**", (r) => r.continue({ url: r.request().url().replace("http://kong:8000", E2E_API_URL) }));
+    const template = (key: string) => sql(`select id from hr.sign_templates where system_key = '${key}'`);
+    const edit = async (key: string, questions: Array<{ label: string; type?: string; by?: string }>, remove?: string) => {
+      await page.goto(`/admin/staff/templates?module=agents&fields=${template(key)}`);
+      await page.getByTestId("form-by-hand").click({ timeout: 30_000 });
+      if (remove) await page.getByTestId(`form-question-${remove}`).getByTestId("question-remove").click();
+      for (const q of questions) {
+        await page.getByTestId("form-add").click(); const editor = page.locator('[data-testid^="field-editor-x_new_question"]');
+        await editor.getByTestId("field-label").fill(q.label); if (q.type) await choose(editor.getByTestId("field-type"), { value: q.type }); if (q.by) await choose(editor.getByTestId("field-by"), { value: q.by }); await editor.getByTestId("field-required").check();
+        await page.getByTestId("question-edit").filter({ hasText: "Close" }).click();
+      }
+      await page.getByTestId("form-next").click(); await expect(page.getByTestId("form-step-preview").locator("canvas").first()).toBeVisible({ timeout: 90_000 }); await snap(page, `dynamic-${key}-preview`);
+      await page.getByTestId("form-next").click(); await page.getByTestId("form-publish").click(); await expect(page.getByText(/is now v/)).toBeVisible({ timeout: 30_000 });
+    };
+    await edit("agent_application_form", [{ label: "Do you have insurance?", type: "yes_no" }, { label: "Marketing plan", type: "long_text" }, { label: "SLIT region", by: "staff" }], "agent_fax");
+    await edit("agent_agreement", [{ label: "Bank account country" }]);
+    await edit("agent_referee_check_form", [{ label: "Would you work with them again?", type: "yes_no" }]);
+    expect(sql(`select jsonb_array_length(form->'printed'->'spots') from hr.sign_templates where system_key = 'agent_application_form'`), "the removed question's words are found in the document").toBe("1");
+
+    // the one already sent keeps its questions until an Admin moves it
+    const phone = await browser.newContext({ baseURL: `http://127.0.0.1:${E2E_PORT}`, viewport: { width: 390, height: 844 } }); const p = await phone.newPage();
+    await phone.route("http://kong:8000/**", (r) => r.continue({ url: r.request().url().replace("http://kong:8000", E2E_API_URL) }));
+    await p.goto(`/sign#t=${oldToken}`); await expect(p.getByTestId("f04-next")).toBeVisible({ timeout: 60_000 }); await expect(p.getByTestId("added-fields")).toHaveCount(0);
+    await page.goto(`/admin/agencies/${agency}?tab=onboarding`);
+    await expect(page.getByTestId("onboarding-move")).toBeVisible({ timeout: 45_000 }); await page.getByTestId("onboarding-move").click();
+    await expect(page.getByTestId("onboarding-move-confirm")).toBeDisabled(); await page.locator('[data-testid="onboarding-move-dialog"] input').first().fill("Zz South"); await snap(page, "dynamic-agent-move");
+    await page.getByTestId("onboarding-move-confirm").click();
+    await expect.poll(() => row()[1], { timeout: 60_000 }).not.toBe(first);
+    const second = row()[1]; expect(sql(`select state from hr.sign_requests where id = '${first}'`)).toBe("void");
+
+    // the agency, on a phone: only the missing answers, then the signature
+    const token = link(second);
+    await p.goto("about:blank"); await p.goto(`/sign#t=${token}`); await expect(p.getByTestId("f04-next")).toBeVisible({ timeout: 60_000 });
+    for (let i = 0; i < 6 && !(await p.getByTestId("f04-submit").count()); i++) {
+      const box = p.getByTestId("added-fields");
+      if (await box.count()) {
+        await expect(p.getByTestId("f04-next")).toBeDisabled(); await expect(box).not.toContainText("SLIT region");
+        for (const yes of await box.getByLabel("Yes").all()) await yes.check(); for (const t of await box.getByRole("textbox").all()) await t.fill("Made-up answer. ".repeat((await t.evaluate((e) => e.tagName)) === "TEXTAREA" ? 20 : 9).trim());
+        await box.scrollIntoViewIfNeeded(); await snap(p, `dynamic-agent-phone-${i}`);
+      }
+      expect(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+      await p.getByTestId("f04-next").click();
+    }
+    await expect(p.getByTestId("f04-review")).toContainText("Marketing plan"); await expect(p.getByTestId("f04-review")).toContainText("Bank account country"); await snap(p, "dynamic-agent-review");
+    await p.getByTestId("f04-witness-name").fill("Zz Witness");
+    const canvas = p.getByTestId("f04-witness").locator("canvas"); await canvas.scrollIntoViewIfNeeded(); const at = (await canvas.boundingBox())!;
+    await p.mouse.move(at.x + 20, at.y + 30); await p.mouse.down(); await p.mouse.move(at.x + 120, at.y + 70, { steps: 8 }); await p.mouse.move(at.x + 180, at.y + 25, { steps: 8 }); await p.mouse.up();
+    for (const pw of await p.locator('input[autocomplete="new-password"]').all()) await pw.fill("Zz-Made-up-2026");
+    await p.getByTestId("f04-consent").check(); await expect(p.getByTestId("f04-next-hint")).toHaveCount(0); await p.getByTestId("f04-submit").click();
+    await expect.poll(() => sql(`select state from hr.sign_requests where id = '${second}'`), { timeout: 90_000 }).toBe("signed");
+    expect(sql(`select string_agg(key || '=' || left(coalesce(value, ''), 14), ',' order by key) from hr.sign_fields where request_id = '${second}' and key like 'x\\_%'`)).toContain("Made-up answer");
+    const signed = sql(`select signed_path from hr.sign_requests where id = '${second}'`), before = sql(`select original_path from hr.sign_requests where id = '${first}'`);
+    const file = async (path: string) => { const { data } = await (await import("./support")).serviceClient().storage.from("signing-documents").download(path); return new Uint8Array(await data!.arrayBuffer()); };
+    const bytes = await file(signed); if (process.env.E2E_SHOTS_DIR) (await import("node:fs")).writeFileSync(`${process.env.E2E_SHOTS_DIR}/agent-signed.pdf`, bytes);
+    expect((await PDFDocument.load(bytes)).getPageCount(), "one page of answers in the form and one in the agreement").toBe((await PDFDocument.load(await file(before))).getPageCount() + 2);
+
+    // a referee answers the new question on the ordinary signing page
+    await expect.poll(() => sql(`select count(*) from public.agency_onboarding_referees where onboarding_id = '${onboarding}'`), { timeout: 60_000 }).toBe("2");
+    if (!sql(`select coalesce(string_agg(request_id::text, ','), '') from public.agency_onboarding_referees where onboarding_id = '${onboarding}' and position = 1`)) await call({ action: "agent_onboarding_send_referees", onboardingId: onboarding });
+    const refRequest = sql(`select request_id from public.agency_onboarding_referees where onboarding_id = '${onboarding}' and position = 1`);
+    await p.goto("about:blank"); await p.goto(`/sign#t=${link(refRequest)}`);
+    await expect(p.getByTestId("signer-added")).toContainText("Would you work with them again?", { timeout: 60_000 }); await expect(p.getByTestId("added-missing")).toBeVisible();
+    await p.getByTestId("signer-added").getByLabel("Yes").check(); await expect(p.getByTestId("added-missing")).toHaveCount(0); await snap(p, "dynamic-referee-phone");
+    reset();
+  });
 });
 
 // LETTERHEAD-DESIGNER (owner 2026-11-28): five checked designs from the brand, previews on three samples, applied where the admin chooses.

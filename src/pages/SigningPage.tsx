@@ -19,6 +19,9 @@ import { isTokenFieldLabel, tokenFieldName } from "../../supabase/functions/_sha
 import { checkApplicationAnswers, F04_TITLES } from "../../supabase/functions/_shared/validation/abr";
 import { ruleNumber, ruleText } from "@/lib/businessRules";
 import SearchableSelect from "@/components/ui/SearchableSelect";
+import AddedFields from "@/components/shared/wizard/AddedFieldInput";
+import { addedProblems, askedOf, conditionValues, printAdded, readRequestForm } from "../../supabase/functions/_shared/agent-form";
+import { conditionHolds } from "../../supabase/functions/_shared/document-form";
 import { SIGNATURE_FONT_CLASS } from "@/components/signing/signatureImage";
 
 /*
@@ -299,16 +302,24 @@ export default function SigningPage() {
     if (g && on && view) for (const o of view.fields) if (o.id !== f.id && fieldGroup(o.key)?.key === g.key) next[o.id] = "false";
     return next;
   });
+  // DYNAMIC-DOCUMENTS: the questions this version added are answered below the document and printed on its pages
+  const added = canSign ? askedOf(readRequestForm(view.form)).filter((q) => view.fields.some((f) => f.key === q.key)) : [];
+  const isAdded = (f: { key?: string | null }) => added.some((q) => q.key === f.key);
+  const byKey: Record<string, string> = {};
+  if (added.length && view) for (const f of view.fields) { if (!f.key) continue; const g = fieldGroup(f.key); if (g) { if (values[f.id] === "true") byKey[g.key] = g.answer; } else byKey[f.key.replace(/_(form|referee)$/, "")] = values[f.id] ?? ""; }
+  const addedWrong = addedProblems(added, byKey);
+  const setAdded = (key: string, value: string) => setValues((current) => ({ ...current, ...Object.fromEntries((view?.fields ?? []).filter((f) => f.key === key).map((f) => [f.id, value])) }));
+  const settledValue = (f: { key?: string | null } | undefined, value: string) => { const q = f && added.find((x) => x.key === f.key); return !q ? value : conditionHolds(q.showIf, conditionValues(byKey)) ? value.replace(/\s*[\r\n]+\s*/g, " ").trim() : ""; };
   const seenGroups = new Set<string>();
   // rule-policy: technical offer-autofill 2026-12-07 owner (OFFER-AUTOFILL): no pay-more answer, only the orientation date is entered, course / fee values come from LMS; fixed, no configurable value.
-  const missing = canSign ? view.fields.filter((f) => f.required && !auto(f) && ((f.type === "text" && !(values[f.id] ?? "").trim()) || (f.type === "checkbox" && values[f.id] !== "true" && !groupTicked(f))))
+  const missing = canSign ? view.fields.filter((f) => f.required && !isAdded(f) && !auto(f) && ((f.type === "text" && !(values[f.id] ?? "").trim()) || (f.type === "checkbox" && values[f.id] !== "true" && !groupTicked(f))))
     .filter((f) => { const g = fieldGroup(f.key); if (!g) return true; if (seenGroups.has(g.key)) return false; seenGroups.add(g.key); return true; }) : [];
-  const sentValues = () => Object.fromEntries(Object.entries(values).filter(([id]) => !view?.fields.some((f) => f.id === id && auto(f))));
+  const sentValues = () => Object.fromEntries(Object.entries(values).filter(([id]) => !view?.fields.some((f) => f.id === id && auto(f))).map(([id, v]) => [id, settledValue(view?.fields.find((f) => f.id === id), v)]));
   const signatureReady = method === "typed" ? name.trim().length >= 2 : !!picture;
   // Agent Application Form: the title comes from the list; the two referees need different emails (refused); the same contact name is a warning.
   const application = canSign && view.onboarding?.kind === "application" ? checkApplicationAnswers(Object.fromEntries(view.fields.filter((f) => f.type === "text" && f.key).map((f) => [f.key!, values[f.id] ?? ""])),
     { refereeEmailsDistinct: ruleText("agents.referee_emails_must_differ", "Must be different") !== "May be the same" }) : { error: null, warnings: [] };
-  const ready = canSign && agreed && name.trim().length >= 2 && signatureReady && !missing.length && !application.error && (!view.requireCode || !!codeSession) && !payFirst;
+  const ready = canSign && agreed && name.trim().length >= 2 && signatureReady && !missing.length && !Object.keys(addedWrong).length && !application.error && (!view.requireCode || !!codeSession) && !payFirst;
   const goTo = (id: string) => document.querySelector(`[data-field="${id}"]`)?.scrollIntoView({ behavior: "smooth", block: "center" });
   // TPL-02: a [token] of the template is one question, however often it appears; its answer fills every copy of it.
   const tokenLabels = canSign ? [...new Set(view.fields.filter((f) => f.type === "text" && isTokenFieldLabel(f.label)).map((f) => f.label))] : [];
@@ -439,7 +450,7 @@ export default function SigningPage() {
             : offer ? <p className={`${card} text-sm text-foreground-700`}>Hello {view.recipient.name}. Read every page of your offer letter. Your initials go on every page, and your signature and the date in the signature block. Then sign at the bottom.{hasPayment || offerState?.hasPayment ? ` Your offer is accepted as soon as you sign; the ${depositLabel} initial deposit is paid by card on this page afterwards.` : ""}</p>
             /* AGREEMENT-PERIOD-RENEWAL (2026-12-11): a P06 sent on its own (a renewal, or the agreement after an approved application) is not the combined pack */
             : view.onboarding?.kind === "agreement" ? <p className={`${card} text-sm text-foreground-700`} data-testid="onboarding-intro">Hello {view.recipient.name}. This is the Agent Agreement (P06) for <strong>{view.onboarding.agencyName}</strong>. What we already hold is printed, including the agreement period and version on Schedule 1. Read every page, fill in the highlighted fields, then sign at the bottom.</p>
-            : view.onboarding ? <p className={`${card} text-sm text-foreground-700`} data-testid="onboarding-intro">Hello {view.recipient.name}. These are the consultant onboarding documents for <strong>{view.onboarding.agencyName}</strong>: the Agent Application Form (pages 1 to {view.onboarding.formPages}) and the Agent Agreement (from page {view.onboarding.formPages + 1}). What we already hold is printed. Fill in the highlighted fields, answer each Yes / No question, give two references, then sign once at the bottom: your signature goes on both documents.</p>
+            : view.onboarding && view.onboarding.kind !== "referee" ? <p className={`${card} text-sm text-foreground-700`} data-testid="onboarding-intro">Hello {view.recipient.name}. These are the consultant onboarding documents for <strong>{view.onboarding.agencyName}</strong>: the Agent Application Form (pages 1 to {view.onboarding.formPages}) and the Agent Agreement (from page {view.onboarding.formPages + 1}). What we already hold is printed. Fill in the highlighted fields, answer each Yes / No question, give two references, then sign once at the bottom: your signature goes on both documents.</p>
             : <p className={`${card} text-sm text-foreground-700`}>Hello {view.recipient.name}. You are signing as <strong>{view.recipient.role}</strong>. Read the complete document, fill in the highlighted fields, then sign at the bottom.</p>}
           {view.message && !mine && !complete && <p className="whitespace-pre-wrap rounded-xl border border-background-200 bg-white p-3 text-sm"><span className="font-semibold">Message from the sender: </span>{view.message}</p>}
           {view.signers.length > 1 && <ol className="flex flex-wrap gap-2 text-xs" aria-label="Signers">{view.signers.map((s, i) => <li key={i} className={`rounded-full border bg-white px-3 py-1 ${s.me ? "border-primary-500 font-semibold" : "border-background-300"}`}>
@@ -451,7 +462,7 @@ export default function SigningPage() {
           <section className="overflow-hidden rounded-xl border border-background-200 bg-white" aria-label="Document">
             <div className="flex flex-wrap items-center gap-2 border-b border-background-200 px-3 py-2 sm:px-4">
               <i className="ri-file-text-line text-base text-foreground-500" aria-hidden="true" />
-              <span className="text-sm font-medium text-foreground-900">{offer ? "Offer letter" : view.onboarding?.kind === "agreement" ? "Agent agreement" : view.onboarding ? "Application form and agreement" : "Document"}</span>
+              <span className="text-sm font-medium text-foreground-900">{offer ? "Offer letter" : view.onboarding?.kind === "agreement" ? "Agent agreement" : view.onboarding && view.onboarding.kind !== "referee" ? "Application form and agreement" : "Document"}</span>
               {pages > 0 && <span className="text-xs text-foreground-500" data-testid="page-count">{pages} page{pages === 1 ? "" : "s"}</span>}
               <div className="ml-auto flex items-center gap-1" role="group" aria-label="Zoom">
                 <button type="button" aria-label="Zoom out" disabled={zoom <= ZOOMS[0]} onClick={() => setZoom(ZOOMS[Math.max(0, ZOOMS.indexOf(zoom) - 1)])} className="flex h-8 w-8 items-center justify-center rounded-md border border-background-300 text-foreground-700 hover:bg-background-100 disabled:opacity-40"><i className="ri-zoom-out-line" aria-hidden="true" /></button>
@@ -468,6 +479,8 @@ export default function SigningPage() {
                 if (auto(f)) return <div key={f.id} data-field={f.id} data-auto-field="true" title={AUTO_TITLE} aria-label={`${f.label}: ${AUTO_TITLE}`}
                   className="absolute flex cursor-not-allowed items-center gap-1 overflow-hidden rounded-sm border-2 border-dashed border-background-400 bg-background-200/80 px-1 text-2xs text-foreground-500 sm:text-xs" style={style}>
                   {f.type === "checkbox" ? <input type="checkbox" disabled aria-hidden="true" className="h-3 w-3" /> : null}<span className="truncate">{f.label}</span></div>;
+                if (isAdded(f)) return <button key={f.id} type="button" data-field={f.id} aria-label={f.label} onClick={() => document.querySelector(`[data-field="${f.key}"]`)?.scrollIntoView({ behavior: "smooth", block: "center" })}
+                  className={`${canvasFrame(Boolean(addedWrong[f.key!]))} overflow-hidden px-1 text-left text-2xs sm:text-xs`} style={style}>{printAdded(f.key, settledValue(f, values[f.id] ?? "")) || "Answer below"}</button>;
                 // The contact's title on the Agent Application Form is chosen from a list (Mr, Mrs, Ms, Miss, Dr, Other).
                 if (f.type === "text" && f.key === "contact_title") return <SearchableSelect key={f.id} data-field={f.id} aria-label={f.label || "Title"} value={values[f.id] ?? ""}
                   onChange={(e) => setText(f, e.target.value)} className={`${frame} px-1 text-base leading-none sm:text-sm`} style={style} data-testid="contact-title">
@@ -493,6 +506,9 @@ export default function SigningPage() {
 
           {canSign && <form ref={signPanel} className={`${card} space-y-5`} onSubmit={(e) => { e.preventDefault(); void sign(); }} aria-labelledby="sign-heading">
             <h2 id="sign-heading" className="font-heading text-lg font-semibold text-foreground-950">{offer ? "Sign your offer letter" : "Sign this document"}</h2>
+            {added.length > 0 && <fieldset className="rounded-lg border border-background-200 bg-background-50 p-3" data-testid="signer-added"><legend className="px-1 text-sm font-semibold">Questions to answer</legend>
+              <AddedFields fields={added} answers={conditionValues(byKey)} errors={Object.fromEntries(Object.entries(addedWrong).filter(([k, m]) => (byKey[k] ?? "") !== "" || m !== "Answer this question."))} onChange={setAdded} idPrefix="sign-" />
+              {Object.keys(addedWrong).length ? <p className="mt-3 text-sm text-red-700" data-testid="added-missing">Still to answer: {added.filter((q) => addedWrong[q.key]).map((q) => q.label).join(", ")}.</p> : null}</fieldset>}
             {tokenLabels.length > 0 && <fieldset className="space-y-3 rounded-lg border border-background-200 bg-background-50 p-3" data-testid="signer-details">
               <legend className="px-1 text-sm font-semibold">Details to fill in</legend>
               <p className="text-sm text-foreground-600">These go into the document wherever they appear. Answer each one before you sign.</p>

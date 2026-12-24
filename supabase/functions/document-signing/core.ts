@@ -3,6 +3,7 @@
 // (public.signing_admin, CMS Admin only) for administrator actions, the service RPC (public.signing_service) for link holders, whose only
 // credential is the token of an emailed link. No file is ever reachable by a public URL: links are signed for a few minutes after the
 // stored bytes were re-hashed against the recorded sha256.
+import { askedOf, printAdded, readRequestForm } from "../_shared/agent-form.ts";
 import { MAX_OFFER_BYTES } from "../_shared/offer-rules.ts";
 import { loadRules, ruleNumber, ruleObject, type RuleValues } from "../_shared/business-rules.ts";
 import type { Letterhead } from "../_shared/letterhead.ts";
@@ -401,9 +402,9 @@ export async function handleSigning(call: SigningCall, ports: SigningPorts): Pro
         // The organisation chart / business profile, uploaded on the wizard's Agency step: kept with the application, opened by staff.
         waitingApplication();
         const kind = String(body.kind ?? "");
-        if (!(kind in F04_ATTACHMENTS)) throw new SigningError("Say which file this is.");
+        if (!(kind in F04_ATTACHMENTS) && !askedOf(readRequestForm(record.form)).some((f) => f.key === kind && f.type === "file")) throw new SigningError("Say which file this is.");
         const open = await ports.serviceRpc!("agency_onboarding_correction_of", { p_request: record.id }).catch(() => null) as F04Correction | null;
-        if (open && !correctionEditable(`attach_${kind}`, open.flags ?? {})) throw new SigningError("Only the answers SLIT asked you to correct can be changed: this file was not flagged.");
+        if (open && !correctionEditable(kind.startsWith("x_") ? kind : `attach_${kind}`, open.flags ?? {})) throw new SigningError("Only the answers SLIT asked you to correct can be changed: this file was not flagged.");
         if (action === "attachment_remove") {
           await ports.serviceRpc!("agency_onboarding_attachment_remove", { p_request: record.id, p_recipient: record.recipient.id, p_kind: kind });
           return { removed: true, kind };
@@ -557,6 +558,9 @@ export async function handleSigning(call: SigningCall, ports: SigningPorts): Pro
           signTimer?.lap("io_download");
           // The witness's drawn signature is printed in the agreement's witness box (never a typed field).
           const box = (plan.onboarding as typeof combinedPlan)?.witness?.box ?? combinedPlan?.witness?.box ?? null;
+          // DYNAMIC-DOCUMENTS: an added date is printed dd/mm/yyyy
+          const keyOfField = new Map(((record.fields ?? []) as Array<{ id: string; key?: string | null }>).map((f) => [f.id, f.key]));
+          plan.fields = (plan.fields as Array<{ id: string; value: string | null }>).map((f) => ({ ...f, value: printAdded(keyOfField.get(f.id), f.value) }));
           const stampFields = witnessPng && box ? [...plan.fields, { recipient_id: null, type: "signature", page: Number(box.page), x: Number(box.x), y: Number(box.y), w: Number(box.w), h: Number(box.h),
             value: `data:image/png;base64,${witnessPng}`, done: true, label: "Witness signature" }] : plan.fields;
           // The combined application form + agreement (15 pages): the signature appended as an incremental update (CPU budget, 2026-11-20).
@@ -687,7 +691,7 @@ export async function handleSigning(call: SigningCall, ports: SigningPorts): Pro
       const path = done ? record.signed_path : record.current_path ?? record.original_path;
       const expected = done ? record.signed_hash : record.current_hash ?? record.original_hash;
       return { id: record.id, reference: record.reference, title: record.title, state: record.state, message: record.message, expiresAt: record.expires_at, signedAt: record.signed_at,
-        recipient: record.recipient, fields, signers: record.signers, consent: SIGNING_CONSENT, documentHash: record.original_hash,
+        recipient: record.recipient, fields, form: record.form ?? null, signers: record.signers, consent: SIGNING_CONSENT, documentHash: record.original_hash,
         requireCode: record.require_code === true || emailPending, offer: record.offer ?? null, onboarding: record.onboarding ?? null, application,
         codeTo: record.require_code === true || emailPending ? maskEmail(record.recipient?.email ?? "") : null,
         // Only the signed document: the completion certificate (audit record: IP, browser, history) never goes to a link holder (owner 2026-11-20).

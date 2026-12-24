@@ -13,7 +13,9 @@ import TemplateVersionsDrawer from "@/pages/admin/components/signing/TemplateVer
 import DocumentCheck from "@/pages/admin/components/signing/DocumentCheck";
 import KeptFiles from "@/pages/admin/components/signing/KeptFiles";
 import DocumentFormDrawer from "@/pages/admin/components/signing/DocumentFormDrawer";
-import { formSpecOf } from "@/lib/documentForms";
+import { agentDocOf, formSpecOf } from "@/lib/documentForms";
+import { formPreview } from "@/lib/documentPreview";
+import { readForm, sampleAnswer } from "../../../supabase/functions/_shared/document-form";
 import ReplaceWizard from "@/pages/admin/components/signing/ReplaceWizard";
 import CompareDocuments from "@/pages/admin/components/signing/CompareDocuments";
 import { LetterTestDialog } from "@/pages/admin/components/signing/LetterTemplateTools";
@@ -111,6 +113,8 @@ export default function TemplatesPage() {
   const preview = (t: SigningTemplate) => {
     if (isTemplateType(t.category) && t.kind !== "pdf") { setPreviewing(t); return; }
     if (isStudentLetterCategory(t.category) && t.kind !== "pdf") { void act(`preview-${t.id}`, async () => setLetterPreview({ template: t, registry: await loadLetterRegistry() }), ""); return; }
+    const form = agentDocOf(t) ? readForm(t.form) : null;
+    if (form) { void act(`preview-${t.id}`, async () => setPdfPreview({ name: t.name, bytes: await formPreview(t, form, Object.fromEntries(form.added.map((f) => [f.key, sampleAnswer(f)])), t.version) }), ""); return; }
     void act(`preview-${t.id}`, async () => setPdfPreview({ name: t.name, bytes: pdfBytes((await signingAction<{ pdfBase64: string }>({ action: "template_preview", id: t.id })).pdfBase64) }), "");
   };
   // DOCUMENT-VERSIONS: the Versions drawer, its document in the address (?versions=<id>) so it stays open over the list.

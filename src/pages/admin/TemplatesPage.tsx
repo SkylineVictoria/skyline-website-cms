@@ -2,7 +2,7 @@ import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import LoadingState from "@/components/ui/LoadingState";
-import { Badge, Button, Card, Modal, PageHeader, SectionTabs } from "@/pages/admin/components/ui";
+import { Badge, Button, Card, Modal, PageHeader } from "@/pages/admin/components/ui";
 import PdfPages from "@/components/signing/PdfPages";
 import FlyerTemplatesCard from "@/pages/admin/components/FlyerTemplatesCard";
 import CertificateTemplatesCard from "@/pages/admin/components/CertificateTemplatesCard";
@@ -32,10 +32,9 @@ const NEW_IN: Partial<Record<TemplateModule, { category: string; audience: Signi
  * version that must keep the same variables; the earlier version stays on file and letters already made keep their own copy.
  */
 export default function TemplatesPage() {
-  const [params, setParams] = useSearchParams();
+  const [params] = useSearchParams();
   const moduleParam = params.get("module");
   const active: TemplateModule = isTemplateModule(moduleParam) ? moduleParam : "students";
-  const setModule = (id: string) => { const next = new URLSearchParams(params); next.set("module", id); setParams(next); };
   const [templates, setTemplates] = useState<SigningTemplate[] | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -67,39 +66,63 @@ export default function TemplatesPage() {
   // rule-policy: technical templates-hub 2026-12-22 owner (TEMPLATES-HUB): display of whether a template is used; no configurable value.
   const inUse = (t: SigningTemplate) => t.status === "active" && (t.category !== "application_form" || t.is_default === true);
 
+  // DOCUMENTS-TABLE (owner 2026-12-24: "fix ui and make it look proper showing version, status"): one table row per document: name and
+  // type, version, status, last update; Preview and Replace up front, the rest under More.
   const row = (t: SigningTemplate) => {
     const vars = t.kind === "pdf" ? [] : usedVariables(t);
+    const kind = t.kind === "pdf" ? `PDF, ${t.source_pages ?? "?"} pages` : t.kind === "email" ? "Email" : "Text";
     return (
-      <li key={t.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5" data-testid="template-row" data-template-id={t.id}>
-        <div className="min-w-0 flex-1 basis-56">
-          <p className="text-sm font-semibold text-foreground-950">{t.name}
-            {/* // rule-policy: technical templates-hub 2026-12-22 owner (TEMPLATES-HUB): display of whether a template is used; no configurable value. */}
-            <span className="ml-2 align-middle">{t.status === "archived" ? <Badge tone="muted">Archived</Badge> : inUse(t) ? <Badge tone="success">In use</Badge> : <Badge tone="muted">Not in use</Badge>}</span></p>
+      <tr key={t.id} className="align-middle hover:bg-background-50" data-testid="template-row" data-template-id={t.id}>
+        <td className="px-3 py-2.5">
+          <p className="text-sm font-semibold text-foreground-950">{t.name}</p>
           <p className="truncate text-xs text-foreground-600" title={vars.join(", ")}>
-            {SIGN_CATEGORIES[t.category]?.label ?? TEMPLATE_TYPES.find((x) => x.type === t.category)?.label ?? t.category}
-            {` · ${t.kind === "pdf" ? `PDF, ${t.source_pages ?? "?"} pages` : t.kind === "email" ? "Email" : "Text"}`}
-            {vars.length ? ` · ${vars.length} variable${vars.length === 1 ? "" : "s"}` : ""}{` · version ${t.version} · updated ${day(t.updated_at)}`}
+            {SIGN_CATEGORIES[t.category]?.label ?? TEMPLATE_TYPES.find((x) => x.type === t.category)?.label ?? t.category} · {kind}{vars.length ? ` · ${vars.length} variable${vars.length === 1 ? "" : "s"}` : ""}
           </p>
-        </div>
-        <div className="flex flex-wrap gap-1.5">
-          <Button size="sm" variant="outline" disabled={busy === `preview-${t.id}`} onClick={() => preview(t)} data-testid="template-preview">Preview</Button>
-          {/* // rule-policy: technical templates-hub 2026-12-22 owner (TEMPLATES-HUB): display / design data; no configurable value. */}
-          {t.status === "archived" ? (
-            <Button size="sm" variant="outline" disabled={Boolean(busy)} onClick={() => void act(`restore-${t.id}`, () => signingAdmin("template_archive", t.id), "The template was restored.")} data-testid="template-restore">Restore</Button>
-          ) : <>
-            <Button size="sm" variant="outline" onClick={() => setEditing({ template: t, keep: vars })} data-testid="template-replace"
-              title="Write or upload a new version that keeps the same variables">Replace</Button>
-            <Button size="sm" variant="ghost" onClick={() => setEditing({ template: t })} data-testid="template-edit">Edit</Button>
-            <Button size="sm" variant="ghost" disabled={Boolean(busy)} onClick={() => void act(`copy-${t.id}`, () => signingAction({ action: "template_duplicate", id: t.id }), "A copy was made.")} data-testid="template-duplicate">Duplicate</Button>
-            <Button size="sm" variant="ghost" disabled={Boolean(busy)}
-              onClick={() => { if (window.confirm(`Archive “${t.name}”? It stays on file and can be restored, but is not used.`)) void act(`archive-${t.id}`, () => signingAdmin("template_archive", t.id), "The template was archived."); }} data-testid="template-archive">Archive</Button>
-          </>}
-          <Button size="sm" variant="ghost" disabled={Boolean(busy)}
-            onClick={() => { if (window.confirm(`Delete “${t.name}”? Letters and requests already made from it keep their own copy.`)) void act(`delete-${t.id}`, () => signingAdmin("template_delete", t.id), "The template was deleted."); }} data-testid="template-delete">Delete</Button>
-        </div>
-      </li>
+        </td>
+        <td className="whitespace-nowrap px-3 py-2.5 text-sm font-semibold text-foreground-900" data-testid="template-version">v{t.version}</td>
+        {/* // rule-policy: technical templates-hub 2026-12-22 owner (TEMPLATES-HUB): display of whether a template is used; no configurable value. */}
+        <td className="whitespace-nowrap px-3 py-2.5">{t.status === "archived" ? <Badge tone="muted">Archived</Badge> : inUse(t) ? <Badge tone="success">In use</Badge> : <Badge tone="muted">Not in use</Badge>}</td>
+        <td className="whitespace-nowrap px-3 py-2.5 text-sm text-foreground-600">{day(t.updated_at)}</td>
+        <td className="px-3 py-2.5">
+          <div className="flex items-center justify-end gap-1.5">
+            <Button size="sm" variant="outline" disabled={busy === `preview-${t.id}`} onClick={() => preview(t)} data-testid="template-preview">Preview</Button>
+            {/* // rule-policy: technical templates-hub 2026-12-22 owner (TEMPLATES-HUB): display / design data; no configurable value. */}
+            {t.status === "archived" ? (
+              <Button size="sm" variant="outline" disabled={Boolean(busy)} onClick={() => void act(`restore-${t.id}`, () => signingAdmin("template_archive", t.id), "The template was restored.")} data-testid="template-restore">Restore</Button>
+            ) : (
+              <Button size="sm" variant="outline" onClick={() => setEditing({ template: t, keep: vars })} data-testid="template-replace"
+                title="Write or upload a new version that keeps the same variables">New version</Button>
+            )}
+            <details className="relative">
+              <summary className="flex h-8 w-8 cursor-pointer list-none items-center justify-center rounded-md border border-background-300 text-foreground-700 hover:bg-background-100" aria-label={`More for ${t.name}`} data-testid="template-more"><i className="ri-more-2-fill" aria-hidden="true" /></summary>
+              <div className="absolute right-0 z-20 mt-1 w-40 rounded-md border border-background-200 bg-white py-1 text-sm shadow-lg">
+{/* // rule-policy: technical documents-table 2026-12-24 owner (DOCUMENTS-TABLE): documents table layout and words; no configurable value. */}
+                {t.status !== "archived" ? <>
+                  <button type="button" className="block w-full px-3 py-2 text-left hover:bg-background-50" onClick={() => setEditing({ template: t })} data-testid="template-edit">Edit</button>
+                  <button type="button" className="block w-full px-3 py-2 text-left hover:bg-background-50 disabled:opacity-50" disabled={Boolean(busy)} onClick={() => void act(`copy-${t.id}`, () => signingAction({ action: "template_duplicate", id: t.id }), "A copy was made.")} data-testid="template-duplicate">Duplicate</button>
+                  <button type="button" className="block w-full px-3 py-2 text-left hover:bg-background-50 disabled:opacity-50" disabled={Boolean(busy)}
+                    onClick={() => { if (window.confirm(`Archive “${t.name}”? It stays on file and can be restored, but is not used.`)) void act(`archive-${t.id}`, () => signingAdmin("template_archive", t.id), "The template was archived."); }} data-testid="template-archive">Archive</button>
+                </> : null}
+                <button type="button" className="block w-full px-3 py-2 text-left text-red-700 hover:bg-red-50 disabled:opacity-50" disabled={Boolean(busy)}
+                  onClick={() => { if (window.confirm(`Delete “${t.name}”? Letters and requests already made from it keep their own copy.`)) void act(`delete-${t.id}`, () => signingAdmin("template_delete", t.id), "The template was deleted."); }} data-testid="template-delete">Delete</button>
+              </div>
+            </details>
+          </div>
+        </td>
+      </tr>
     );
   };
+  const table = (list: SigningTemplate[]) => (
+    <div className="overflow-x-auto rounded-md border border-background-200">
+      <table className="w-full min-w-[640px] text-left">
+        <thead className="bg-background-50 text-xs font-semibold uppercase tracking-wide text-foreground-500">
+{/* // rule-policy: technical documents-table 2026-12-24 owner (DOCUMENTS-TABLE): documents table layout and words; no configurable value. */}
+          <tr><th className="px-3 py-2">Document</th><th className="px-3 py-2">Version</th><th className="px-3 py-2">Status</th><th className="px-3 py-2">Updated</th><th className="px-3 py-2"><span className="sr-only">Actions</span></th></tr>
+        </thead>
+        <tbody className="divide-y divide-background-200">{list.map(row)}</tbody>
+      </table>
+    </div>
+  );
   // rule-policy: technical templates-hub 2026-12-22 owner (TEMPLATES-HUB): display / design data; no configurable value.
   const visible = (list: SigningTemplate[]) => list.filter((t) => showArchived || t.status !== "archived")
     .sort((a, b) => Number(inUse(b)) - Number(inUse(a)) || a.name.localeCompare(b.name));
@@ -109,10 +132,9 @@ export default function TemplatesPage() {
 
   return (
     <div>
-      <PageHeader title="Templates" description="Every template the system uses, by module. In use = the one used now. Replace writes a new version that keeps the same variables; the earlier version stays on file."
+      {/* DOCUMENTS-TABLE (owner 2026-12-24: "student page cant show agents, hr all other"): the menu picks the module; no module chips here. */}
+      <PageHeader title={mod.label} description={`${mod.description} In use = the one used now. New version keeps the same variables; earlier versions stay on file.`}
         actions={active === "messages" || active === "flyers" || active === "certificates" ? undefined : <label className="flex cursor-pointer items-center gap-2 text-sm text-foreground-700"><input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} data-testid="templates-show-archived" /> Show archived</label>} />
-      <SectionTabs tabs={TEMPLATE_MODULES.map((m) => ({ id: m.id, label: m.label, icon: m.icon }))} active={active} onChange={setModule} />
-      <p className="mb-4 mt-3 text-sm text-foreground-600">{mod.description}</p>
       {error ? <p role="alert" className={`mb-4 ${ALERT}`} data-testid="templates-error">{error}</p> : null}
       {notice ? <p role="status" className={`mb-4 ${NOTICE}`} data-testid="templates-notice">{notice}</p> : null}
 
@@ -130,21 +152,22 @@ export default function TemplatesPage() {
                   <Button size="sm" variant="outline" icon="ri-add-line" data-testid={`template-new-${spec.type}`}
                     onClick={() => setEditing({ template: null, kind: spec.kind === "email" ? "email" : "text", category: spec.type })}>New {spec.label.toLowerCase()}</Button>
                 </div>
-                {list.length ? <ul className="divide-y divide-background-200 rounded-md border border-background-200">{list.map(row)}</ul>
+                {list.length ? table(list)
                   : <p className="text-sm text-foreground-500">None yet{spec.kind === "email" ? ": the built-in email is used until you add one" : ""}.</p>}
               </section></Card>
             );
           }) : null}
           <Card className="p-5"><section data-testid={`templates-module-${active}`}>
             <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
-              <h2 className="font-heading text-base font-bold text-foreground-950">{active === "hr" ? "Documents employees sign" : mod.label}</h2>
+{/* // rule-policy: technical documents-table 2026-12-24 owner (DOCUMENTS-TABLE): documents table layout and words; no configurable value. */}
+              <h2 className="font-heading text-base font-bold text-foreground-950">{active === "hr" ? "Documents employees sign" : `${mine.length} ${mine.length === 1 ? "document" : "documents"}`}</h2>
               {fresh ? <span className="flex gap-1.5">
                 <Button size="sm" variant="outline" icon="ri-add-line" onClick={() => setEditing({ template: null, kind: "text", category: fresh.category, audience: fresh.audience })} data-testid="template-new-document">New document</Button>
                 <Button size="sm" variant="outline" icon="ri-file-pdf-2-line" onClick={() => setEditing({ template: null, kind: "pdf", category: fresh.category, audience: fresh.audience })} data-testid="template-new-pdf">New from a PDF</Button>
               </span> : null}
             </div>
             {/* // rule-policy: technical templates-hub 2026-12-22 owner (TEMPLATES-HUB): display / design data; no configurable value. */}
-            {mine.length ? <ul className="divide-y divide-background-200 rounded-md border border-background-200">{mine.map(row)}</ul>
+            {mine.length ? table(mine)
               : <p className="text-sm text-foreground-500">No templates here yet.</p>}
           </section></Card>
         </div>

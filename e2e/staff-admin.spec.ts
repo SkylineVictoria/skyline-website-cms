@@ -372,11 +372,13 @@ test("HRMS > Templates: create with placeholders, preview with a real employee, 
   await page.getByRole("button", { name: "Close" }).last().click();
 
   // Duplicate, archive and restore.
+  await row.getByTestId("template-more").click(); // DOCUMENTS-TABLE: under More
   await row.getByTestId("template-duplicate").click();
   await expect(page.getByTestId("templates-notice")).toContainText("copy");
   const copy = page.getByTestId("template-row").filter({ hasText: `${name} (copy)` });
   await expect(copy).toHaveCount(1);
   page.once("dialog", (d) => { void d.accept(); });
+  await copy.getByTestId("template-more").click(); // DOCUMENTS-TABLE: under More
   await copy.getByTestId("template-archive").click();
   await expect(copy).toHaveCount(0);
   await page.getByTestId("templates-show-archived").check();
@@ -392,6 +394,7 @@ test("HRMS > Templates: create with placeholders, preview with a real employee, 
   await page.getByRole("button", { name: "Cancel" }).click();
   await page.goto("/admin/staff/templates?module=hr");
   page.once("dialog", (dialog) => { void dialog.accept(); });
+  await copy.getByTestId("template-more").click(); // DOCUMENTS-TABLE: under More
   await copy.getByTestId("template-delete").click();
   await expect(copy).toHaveCount(0);
   sql(`delete from hr.sign_template_versions where template_id in (select id from hr.sign_templates where name like 'E2E letter %'); delete from hr.sign_templates where name like 'E2E letter %'`);

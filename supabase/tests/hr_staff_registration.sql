@@ -4,7 +4,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- Staff enrolment v2 (hr schema): phone normalisation, public apply, token links (hash only, expiry, replace, revoke, read-only
 -- after submit), documents and review, re-upload, offer and signature, activation (new login or existing login), My HR,
 -- rejection, retention, email outbox, privileges and the status log. Fixtures only; rolled back. Run: npx supabase test db
-select plan(742);
+select plan(745);
 
 -- ---------------------------------------------------------------- phone normalisation (same vectors as scripts/test-staff-registration.ts)
 select is(hr.phone_e164('+61 412 345 678'), '+61412345678', 'e164 with spaces');
@@ -1433,6 +1433,17 @@ select throws_ok($$update hr.sign_templates set roles = '[]' where id = 'd0c0000
 update hr.sign_templates set status = 'archived' where id = 'd0c00000-0000-0000-0000-000000000001';
 select lives_ok($$update hr.sign_templates set body_html = '<p>anything</p>', roles = '[]' where id = 'd0c00000-0000-0000-0000-000000000001'$$,
   'DOCUMENT-WORKFLOW-COMPATIBILITY: a template not in use may change freely');
+-- DOCUMENT-VERSIONS (2026-12-24): an Admin opens an earlier version as it was saved; nobody else can.
+insert into hr.sign_template_versions(template_id, version, snapshot, created_by)
+  select id, 1, to_jsonb(x) || '{"body_html": "<p>first {{student.first_name}}</p>"}', 'a0000000-0000-0000-0000-000000000004' from hr.sign_templates x where id = 'd0c00000-0000-0000-0000-000000000001'
+  on conflict do nothing;
+set local role authenticated;
+set local request.jwt.claim.sub = 'a0000000-0000-0000-0000-000000000004';
+select is(public.signing_template_version('d0c00000-0000-0000-0000-000000000001', 1)->>'body_html', '<p>first {{student.first_name}}</p>', 'DOCUMENT-VERSIONS: an Admin opens version 1 as it was saved');
+select throws_ok($$select public.signing_template_version('d0c00000-0000-0000-0000-000000000001', 99)$$, 'P0002', null, 'DOCUMENT-VERSIONS: a version that was never saved is not found');
+set local request.jwt.claim.sub = 'a0000000-0000-0000-0000-000000000006';
+select throws_ok($$select public.signing_template_version('d0c00000-0000-0000-0000-000000000001', 1)$$, '42501', null, 'DOCUMENT-VERSIONS: someone who is not an Admin cannot open earlier versions');
+reset role;
 
 select * from finish();
 rollback;

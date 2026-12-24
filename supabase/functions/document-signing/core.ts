@@ -785,6 +785,12 @@ export async function handleSigning(call: SigningCall, ports: SigningPorts): Pro
       try { return await ports.admin(operation, id as string | null, data); }
       catch (error) { const e = error as RpcError; throw new SigningError(e.message, e.code === "42501" ? 403 : 400); }
     };
+    /** An earlier version of a template as it was saved (Admins only; read-only). */
+    const templateVersion = async (id: unknown, version: unknown) => {
+      if (!UUID.test(String(id)) || !Number.isInteger(Number(version))) throw new SigningError("Version not found.", 404);
+      try { return await ports.callerRpc!("signing_template_version", { p_id: id, p_version: Number(version) }) as Record<string, any>; }
+      catch (error) { const e = error as RpcError; throw new SigningError(e.message, e.code === "42501" ? 403 : 404); }
+    };
     /** A template's document for a set of values: a letter from its text, or its PDF. `sample` shows [name] for what is still missing. */
     // deno-lint-ignore no-explicit-any
     const templateDocument = async (template: Record<string, any>, values: Record<string, unknown>, sample: boolean, editedText: unknown = null, editedHtml: unknown = null) => {
@@ -956,7 +962,8 @@ export async function handleSigning(call: SigningCall, ports: SigningPorts): Pro
     if (action === "template_preview") {
       // A saved template, or the one being edited (text only): the populated document, never stored.
       let template = body.template as Record<string, unknown> | undefined;
-      if (body.id) { const context = await admin("list"); template = context.templates.find((t: { id: string }) => t.id === body.id); }
+      if (body.id && body.version != null) template = await templateVersion(body.id, body.version);
+      else if (body.id) { const context = await admin("list"); template = context.templates.find((t: { id: string }) => t.id === body.id); }
       else await admin("subject_search", null, { type: "none" });
       if (!template) throw new SigningError("Template not found.", 404);
       if (!body.id && template.kind === "pdf") throw new SigningError("Save the PDF template before previewing it.");
@@ -968,8 +975,9 @@ export async function handleSigning(call: SigningCall, ports: SigningPorts): Pro
       return { title: made.title, pdfBase64: toBase64(bytes), variables: templateVariables(template as never), values, signerFields: made.generated };
     }
     if (action === "template_url") {
-      const context = await admin("list");
-      const template = context.templates.find((t: { id: string }) => t.id === body.id);
+      // The current PDF, or an earlier version's (its file is kept: a new upload never replaces the old one).
+      const template = body.version != null ? await templateVersion(body.id, body.version)
+        : (await admin("list")).templates.find((t: { id: string }) => t.id === body.id);
       if (!template || template.kind !== "pdf") throw new SigningError("Template not found.", 404);
       return { url: await fileUrl(template.source_path, template.source_hash) };
     }

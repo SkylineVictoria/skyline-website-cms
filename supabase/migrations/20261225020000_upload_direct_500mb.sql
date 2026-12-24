@@ -3,6 +3,8 @@
 -- never passes through the function's memory. This migration lets the database and storage hold them:
 --  * unit_contents.size_bytes may be up to 500 MiB (was 25 MiB; every existing row fits);
 --  * bucket unit-content accepts 500 MiB per object and the video types video/mp4 and video/webm (access policies unchanged);
+--  * every bucket that has no size of its own is set to 50 MiB, the project-wide size it has today, so raising the project's storage
+--    setting to 500 MiB changes nothing for it (certificates, cms-media, student-documents, enrollment-documents and the like);
 --  * the rule lms.unit_upload_max_bytes ("LMS learning file upload limit") may go up to 500 MiB and is published at 500 MiB.
 -- AI Bulk Upload keeps its own 50 MiB (lms.bulk_max_mib, bucket lms-bulk-resources): bigger files are filed by hand.
 -- The project's storage file size setting is raised to 500 MiB alongside (Supabase project settings, not SQL).
@@ -19,6 +21,9 @@ alter table public.unit_contents add constraint unit_contents_size_bytes_check c
 update storage.buckets set file_size_limit = 524288000,
   allowed_mime_types = (select array_agg(distinct t) from unnest(coalesce(allowed_mime_types, '{}') || array['video/mp4', 'video/webm']) t)
   where id = 'unit-content';
+
+-- rule-policy: technical upload-direct 2026-12-24 owner (UPLOAD-DIRECT): buckets without a size keep today's project-wide 50 MiB; no new value.
+update storage.buckets set file_size_limit = 52428800 where file_size_limit is null;
 
 do $$
 declare r public.business_rules; cur public.business_rule_versions; d jsonb; vid uuid; nextv int;

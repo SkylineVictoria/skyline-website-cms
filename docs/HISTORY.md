@@ -4,6 +4,11 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-24 BOARD-CLEANUP-WHERE: the student board clean-up names the rows it updates
+- Owner: "fix the board cleanup migration". board_cleanup_tick (20261224890000) recorded its last run with an UPDATE without WHERE; it worked (system tick, no API guard) but failed continuous_enrolment SAFE-DELETES. Migration 20261224990000_board_cleanup_where edits that one statement in place ("where id is not null": every organisation's settings row, as before); no data changed.
+- Lab: applied and re-run; continuous_enrolment 817 ok, 0 failed (SAFE-DELETES passes); student_board 163/163; the clean-up runs ok. Hosted: rolled-back probe (fix in place, 1 settings row, clean-up ok), then applied with its history row.
+- rules-register: none (statement wording only; no behaviour change)
+
 ## 2026-12-24 DOCUMENT-CENTRE: one drawer per document, Document check and Kept files (migration 20261224980000)
 - Owner: "finish remaining and push" (the two document versioning briefs). Documents: click a document's name for its drawer: Details (kind, status, version, who signs, boxes, payment), Variables (what it fills), Versions (preview, download, compare, bring back, who saved each), Where used.
 - Documents › Document check: counts (documents, in use, to fix, kept earlier files) and findings with what to do: no default application form, a PDF without boxes or without a signature box for a required signer, an empty letter, an email without subject, a payment nobody signs for, two documents of one kind with one name, a kind with nothing in use. On hosted today: no findings (22 documents).

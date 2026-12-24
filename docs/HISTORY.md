@@ -13,6 +13,8 @@ repeats of the same entry were kept once. New entries go at the top, under today
 - Migration 20261226150000. No Edge Function change.
 - Checks: staff_attendance 367 (63 new), attendance e2e; the real app against the lab.
 - Rules: added five QR-TO-COMPUTER entries, changed two (fixedRules.ts). rules-register: QR-TO-COMPUTER
+- Released: f6a11fe0 (database, rules), 5bea8243 (screens; the rules of f6a11fe0, rules-register: QR-TO-COMPUTER). Punches, pay hours, approvals and timesheets on hosted were identical before and after.
+- Skyline Desktop 1.0.2 is uploaded by the owner in Settings › Attendance › Desktop app.
 
 ## 2026-12-24 PRINTED-VERSION: the version in a footer is a detail filled with the real version
 - New detail "Document version" ({{document.version}}, Page group). The document keeps the detail; the database writes the number of the version used when it hands a letter or the enrolment form out for printing (hr.document_printed in student_letter_data, completion_letter_data, payment_scholarship_letter_data, letter_templates, application_date_sources, application_form_parts); document-signing and the previews fill it with _shared/document-version.ts. An earlier version prints its own number.

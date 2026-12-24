@@ -4,7 +4,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- Policy-only test: native Storage's API sets this transaction-local context.
 -- RLS remains enabled; real byte/API deletion is covered by native-auth-storage.
 set local storage.allow_delete_query = 'true';
-select plan(529);
+select plan(536);
 -- UPLOAD-PATHS fixture: an Admin and a unit, for the unit-content bucket (files go only through unit-content-upload).
 insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values
  ('35000000-0000-0000-0000-000000000009', 'storage.admin@example.test', now(), '{}', 'authenticated', 'authenticated');
@@ -1157,6 +1157,35 @@ set local request.jwt.claim.sub = '35000000-0000-0000-0000-0000000000c1';
 select is((select count(*)::int from storage.objects where bucket_id = 'compliance-more'), 0, 'MORE: an agent opens no register file');
 reset role; set local role anon;
 select throws_ok($$ select count(*) from storage.objects where bucket_id = 'compliance-more' $$, '42501', null, 'MORE: the public opens no register file');
+reset role;
+-- STUDENT-BOARD: ad photos (bucket board-photos): read only by people who may see the ad, never written from the browser
+reset role; select set_config('request.jwt.claims', '', true);
+create temp table zz_bp on commit drop as select gen_random_uuid() as id;
+grant select on zz_bp to authenticated, anon;
+insert into public.board_settings(tenant_id, enabled, safety_person, safety_phone, after_hours) values (null, true, 'Zz', '1', 'Zz') on conflict (tenant_id) do update set enabled = true;
+insert into public.board_ads(id, kind, category, title, staff_user, status, ends_on, photo_path) select id, 'job', 'jobs', 'ZZ storage job', null, 'removed', current_date + 5, 'main/' || id || '/5b0000ef-0000-0000-0000-000000000002.jpg' from zz_bp;
+update public.board_ads set status = 'live', past_student = true where id = (select id from zz_bp);
+insert into storage.objects(bucket_id, name, metadata) select 'board-photos', 'main/' || id || '/5b0000ef-0000-0000-0000-000000000002.jpg', '{"mimetype":"image/jpeg","size":900}' from zz_bp;
+set local role authenticated;
+set local request.jwt.claim.sub = '35000000-0000-0000-0000-000000000009';
+select is((select count(*)::int from storage.objects where bucket_id = 'board-photos'), 1, 'BOARD: an admin opens an ad photo');
+select throws_ok($$ insert into storage.objects(bucket_id, name) select 'board-photos', 'main/' || id || '/5b0000ef-0000-0000-0000-000000000003.jpg' from zz_bp $$, '42501', null, 'BOARD: nobody writes a photo from the browser');
+reset role; set local role authenticated;
+set local request.jwt.claim.sub = '35000000-0000-0000-0000-0000000000d1';
+select is((select count(*)::int from storage.objects where bucket_id = 'board-photos'), 1, 'BOARD: a current student opens the photo of a live ad');
+reset role; update public.board_ads set hidden = true where id = (select id from zz_bp); set local role authenticated;
+set local request.jwt.claim.sub = '35000000-0000-0000-0000-0000000000d1';
+select is((select count(*)::int from storage.objects where bucket_id = 'board-photos'), 0, 'BOARD: a student opens no photo of an ad that is not on the board');
+reset role; set local role authenticated;
+set local request.jwt.claim.sub = '35000000-0000-0000-0000-0000000000c1';
+select is((select count(*)::int from storage.objects where bucket_id = 'board-photos'), 0, 'BOARD: an agent opens no photo');
+reset role; set local role anon;
+select throws_ok($$ select count(*) from storage.objects where bucket_id = 'board-photos' $$, '42501', null, 'BOARD: the public opens no photo');
+reset role;
+update public.board_settings set enabled = false where tenant_id is null;
+set local role authenticated;
+set local request.jwt.claim.sub = '35000000-0000-0000-0000-000000000009';
+select is((select count(*)::int from storage.objects where bucket_id = 'board-photos'), 0, 'BOARD: with the board off nobody opens a photo');
 reset role;
 -- Switch view
 reset role;

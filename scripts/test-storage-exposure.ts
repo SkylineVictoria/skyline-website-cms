@@ -10,6 +10,7 @@
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
+import { cleanPhoto, photoKind } from "../supabase/functions/_shared/board/photo";
 
 const ROOT = process.env.STORAGE_EXPOSURE_ROOT || process.cwd();
 const MAX_SECONDS = 600;
@@ -175,6 +176,33 @@ for (const w of WRAPPERS) {
       judge(`${f}:${lineOf(text, at)} (${w.name})`, `${f}:${args[w.index] ?? ""}`, args[w.index], w.fallback, text);
     }
   }
+}
+
+// STUDENT-BOARD (owner 2026-12-23): a board photo is checked from its own bytes and its hidden details (location, camera, text) are taken out.
+{
+  const ok = (cond: boolean, name: string) => { if (cond) console.log(`ok - ${name}`); else { failures++; console.error(`not ok - ${name}`); } };
+  const has = (b: Uint8Array, text: string) => Buffer.from(b).includes(Buffer.from(text, "latin1"));
+  const seg = (marker: number, body: string | number[]) => { const data = typeof body === "string" ? [...Buffer.from(body, "latin1")] : body; return [0xff, marker, (data.length + 2) >> 8, (data.length + 2) & 0xff, ...data]; };
+  const jpeg = Uint8Array.from([0xff, 0xd8, ...seg(0xe0, "JFIF\0\x01\x01"), ...seg(0xe1, "Exif\0\0GPS-LATITUDE-37.8"), ...seg(0xe2, "ICC_PROFILE\0data"), ...seg(0xed, "Photoshop 3.0 IPTC"), ...seg(0xfe, "my phone 0400"),
+    ...seg(0xdb, [0, 1, 2]), ...seg(0xda, [0, 1]), 0x11, 0x22, 0xff, 0xd9]);
+  const j = cleanPhoto(jpeg);
+  ok(j.ok && j.kind === "jpg", "board photo: a JPEG is accepted");
+  ok(j.ok && !has(j.bytes, "GPS-LATITUDE") && !has(j.bytes, "Photoshop") && !has(j.bytes, "my phone"), "board photo: JPEG location, IPTC and comment are taken out");
+  ok(j.ok && has(j.bytes, "JFIF") && has(j.bytes, "ICC_PROFILE") && j.bytes[j.bytes.length - 1] === 0xd9, "board photo: the JPEG picture and its colours stay");
+  const crcless = (type: string, data: string) => { const d = Buffer.from(data, "latin1"); const len = Buffer.alloc(4); len.writeUInt32BE(d.length); return [...len, ...Buffer.from(type, "latin1"), ...d, 0, 0, 0, 0]; };
+  const png = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, ...crcless("IHDR", "0123456789abc"), ...crcless("tEXt", "Author\0Secret Name"), ...crcless("eXIf", "GPS"), ...crcless("IDAT", "pixels"), ...crcless("IEND", "")]);
+  const pn = cleanPhoto(png);
+  ok(pn.ok && pn.kind === "png" && !has(pn.bytes, "Secret Name") && !has(pn.bytes, "eXIf") && has(pn.bytes, "IDAT") && has(pn.bytes, "IEND"), "board photo: PNG text and EXIF chunks are taken out");
+  const chunk = (type: string, data: string) => { const d = Buffer.from(data, "latin1"); const len = Buffer.alloc(4); len.writeUInt32LE(d.length); return [...Buffer.from(type, "latin1"), ...len, ...d, ...(d.length % 2 ? [0] : [])]; };
+  const body = [...Buffer.from("WEBP", "latin1"), ...chunk("VP8X", "\x0c\0\0\0\0\0\0\0\0\0"), ...chunk("VP8 ", "frame"), ...chunk("EXIF", "GPS here"), ...chunk("XMP ", "<x:creator>Me</x:creator>")];
+  const size = Buffer.alloc(4); size.writeUInt32LE(body.length);
+  const webp = Uint8Array.from([...Buffer.from("RIFF", "latin1"), ...size, ...body]);
+  const w = cleanPhoto(webp);
+  ok(w.ok && w.kind === "webp" && !has(w.bytes, "GPS here") && !has(w.bytes, "creator") && has(w.bytes, "VP8 ") && (w.bytes[20] & 0x0c) === 0, "board photo: WebP EXIF and XMP are taken out and their flags cleared");
+  ok(w.ok && Buffer.from(w.bytes).readUInt32LE(4) === w.bytes.length - 8, "board photo: the WebP size is corrected");
+  ok(photoKind(Buffer.from("<svg onload=alert(1)>", "latin1")) === null && !cleanPhoto(Buffer.from("GIF89a....", "latin1")).ok, "board photo: anything but JPEG, PNG or WebP is refused, whatever its name");
+  ok(!cleanPhoto(new Uint8Array(5 * 1024 * 1024 + 1).fill(0xff)).ok, "board photo: a photo over 5 MB is refused");
+  ok(!cleanPhoto(Uint8Array.from([0xff, 0xd8, 0xff, 0xe1, 0xff, 0xff])).ok, "board photo: a broken JPEG is refused, not stored");
 }
 
 if (failures) { console.error(`\n${failures} storage exposure check(s) failed.`); process.exit(1); }

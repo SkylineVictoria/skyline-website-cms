@@ -4,6 +4,13 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-24 CONVERT-REFEREE-FORM: the PDF converter keeps tables and drops the PDF's own letterhead; Agent Referee Check Form tried in the lab
+- Owner: "Start converting the agent referee check form". Hosted (read only): the form is version 2, 10 boxes, every box already linked to its onboarding detail (Agency name, office address, referee organisation, address, two contact people, phone, fax, email, signature).
+- "Make an editable version from this PDF" now keeps tables drawn on the PDF as tables (the workbook reader's closed boxes: a label cell beside its box cell, a heading cell across the table, two-line labels kept in one cell) and leaves out the PDF's own letterhead and footer lines (address, RTO / CRICOS, email, phone, page x of y, version), which the standard letterhead replaces.
+- Lab (the real blank F05 with the live boxes): the draft reads AGENT REFEREE CHECK FORM, the standards table, the email line, the agent table with Agent agency name / Agent office address and the referee table with six signer boxes and Referee email, and no repeated letterhead or footer.
+- Open for the switch-over (not done): a signer box in a written document carries its label ([Referee phone]), not the onboarding link, so before onboarding uses the new version the signing function has to map those labels to the links (a function change, deployed first). Until then the PDF stays in use.
+- rules-register: none converter output only (no rule changed)
+
 ## 2026-12-24 BOX-MAP: one way for every document: read the boxes on upload, link each from a list
 - Owner: "upload doc once grab all variables and content"; "don't treat [agent forms] specially ... allow form to be read on the fly ... which fields we will put and what we need, use to select"; "We have created same thing in assessment". Built locally while another session pushed main; released once it finished (owner: "go").
 - A new PDF is read the moment it is chosen (src/lib/documentBoxMap.ts): a fillable PDF's own fields (their names are the links for the agent forms), then the assessment workbook reader (pdfTemplate/candidates: drawn boxes, cells, tick squares, lines), then blank space after "Label:". Each box is placed and linked where its words match; with no known form, the agent form whose details match best is used. Place fields has "Find the boxes" for an existing document (new boxes only, nothing moved).

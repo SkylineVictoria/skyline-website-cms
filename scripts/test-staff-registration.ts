@@ -7268,6 +7268,19 @@ test("BOX-MAP: boxes are linked from a list, guessed from their words, and the f
   assert.ok(blanks[0].x > (72 + 80) / 612 && blanks[0].x + blanks[0].w < 1);
 });
 
+test("STANDARD-PDF-VERSION: every box moves to where the standard form prints it and keeps its link; a box not found stops the save", async () => {
+  const p = await load.import<typeof import("../src/lib/standardToPdf.ts")>("../src/lib/standardToPdf.ts");
+  const box = (key: string, type = "text", w = 0.5) => ({ id: key, key, type, role: "signer", label: key, page: 1, x: 0.1, y: 0.1, w, h: 0.02, required: true, value: null }) as never;
+  const original = [box("referee_phone"), box("referee_signature", "signature"), box("referee_fax", "text", 0.2)];
+  const placed = [{ label: "[Box 1]", page: 1, x: 0.5, y: 0.4, w: 0.15, h: 0.016 }, { label: "[Box 1]", page: 2, x: 0.1, y: 0.1, w: 0.1, h: 0.01 }, { label: "[Box 2]", page: 1, x: 0.5, y: 0.5, w: 0.15, h: 0.016 }, { label: "[Box 3]", page: 1, x: 0.5, y: 0.45, w: 0.15, h: 0.016 }];
+  const r = p.placeBoxes(original, placed);
+  assert.deepEqual(r.missing, []);
+  const [phone, signature, fax] = r.fields as unknown as Array<{ key: string; page: number; x: number; y: number; w: number; h: number; required: boolean }>;
+  assert.equal(phone.key, "referee_phone"); assert.equal(phone.page, 1); assert.equal(phone.y, 0.4); assert.ok(Math.abs(phone.w - 0.42) < 1e-9, "as wide as before, up to the right margin");
+  assert.equal(signature.h, 0.045); assert.ok(Math.abs(signature.y + signature.h - 0.516) < 1e-9, "the signature box ends on its line"); assert.equal(signature.w, 0.3);
+  assert.equal(fax.w, 0.2); assert.equal(phone.required, true);
+  assert.deepEqual(p.placeBoxes(original, placed.slice(0, 2)).missing, ["referee_signature", "referee_fax"]);
+});
 test("PDF-TO-STANDARD: drawn tables stay tables and the PDF's own letterhead and footer lines are left out", async () => {
   const p = await load.import<typeof import("../src/lib/pdfToStandard.ts")>("../src/lib/pdfToStandard.ts");
   const piece = (x: number, y: number, text: string, box = false) => ({ x, y, h: 0.012, text, box });

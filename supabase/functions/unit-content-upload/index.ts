@@ -8,6 +8,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2.57.4";
 import { extractEntry, readArchive } from "../lms-bulk-worker/archive.ts";
 import { CATEGORIES, type Category, contentMatches, extensionOf, MIME, safeName, skipReason, storedTitle, titleFromName } from "./files.ts";
+import { centralDirectory, directoryNames, headMatches, isOffice, officeNamesOk } from "./direct.ts";
 
 const url = Deno.env.get("SUPABASE_URL") ?? "";
 const anon = Deno.env.get("SUPABASE_ANON_KEY") ?? Deno.env.get("SUPABASE_PUBLISHABLE_KEY") ?? "";
@@ -39,6 +40,94 @@ Deno.serve(async (request) => {
   const tenant = request.headers.get("x-tenant-domain");
   const caller = createClient(url, anon, { global: { headers: { Authorization: token, ...(tenant ? { "x-tenant-domain": tenant } : {}) } }, auth: { persistSession: false } });
   const admin = createClient(url, service, { auth: { persistSession: false, autoRefreshToken: false } });
+
+  // UPLOAD-DIRECT (owner 2026-12-24): big files (up to the unit's limit, 500 MB) go straight to storage. "prepare" checks the caller, the
+  // type and the size and returns a one-time upload link into incoming/<unit>/ (not readable by students or trainers); "finish" checks
+  // the stored file in parts (direct.ts), moves it into the unit and writes the unit_contents row with the caller's token.
+  if ((request.headers.get("content-type") ?? "").includes("application/json")) {
+    let body: Record<string, unknown>;
+    try { body = await request.json() as Record<string, unknown>; } catch { return json({ message: "The upload details are not valid." }, 400); }
+    const unitId = typeof body.unitId === "string" && /^[A-Za-z0-9._-]+$/.test(body.unitId) ? body.unitId : "";
+    const name = typeof body.name === "string" ? (body.name.split("/").at(-1) ?? "").slice(0, 200) : "";
+    const extension = extensionOf(name);
+    if (!unitId || !name) return json({ message: "Choose a unit and a file." }, 400);
+    if (!Object.hasOwn(MIME, extension)) return json({ message: `.${extension || "?"} files are not accepted. Use PDF, Word, PowerPoint, Excel, an image or a video.` }, 422);
+    // rule-policy: technical upload-direct 2026-12-24 owner (UPLOAD-DIRECT): upload steps and checks of a big unit file; sizes come from Business Rules.
+    const { data: limitData, error: limitError } = await caller.rpc("unit_learning_file_limit", { p_unit_id: unitId, p_extension: extension });
+    // rule-policy: technical upload-direct 2026-12-24 owner (UPLOAD-DIRECT): upload steps and checks of a big unit file; sizes come from Business Rules.
+    if (limitError) return json({ message: limitError.code === "42501" ? "Only an Admin or RTO Manager can upload unit files." : "The unit's file limit could not be checked." }, limitError.code === "42501" ? 403 : 500);
+    const limit = Number(limitData);
+    const storage = admin.storage.from("unit-content");
+    if (body.action === "prepare") {
+      const size = Number(body.size);
+      if (!Number.isFinite(size) || size < 1) return json({ message: "The file is empty." }, 422);
+      // rule-policy: technical upload-direct 2026-12-24 owner (UPLOAD-DIRECT): the unit's published limit (lms.unit_upload_max_bytes) per file.
+      if (size > limit) return json({ message: `The file is larger than the ${Math.floor(limit / MIB)} MB limit.` }, 413);
+      const path = `incoming/${unitId}/${crypto.randomUUID()}-${safeName(name)}`;
+      const signed = await storage.createSignedUploadUrl(path);
+      if (signed.error || !signed.data) return json({ message: "The upload could not be started. Try again." }, 500);
+      return json({ path, token: signed.data.token, contentType: MIME[extension] });
+    }
+    if (body.action !== "finish") return json({ message: "Unknown upload step." }, 400);
+    const path = typeof body.path === "string" ? body.path : "";
+    // rule-policy: technical upload-direct 2026-12-24 owner (UPLOAD-DIRECT): upload steps and checks of a big unit file; sizes come from Business Rules.
+    const prefix = `incoming/${unitId}/`;
+    if (!path.startsWith(prefix) || !/^[0-9a-f-]{36}-[A-Za-z0-9._-]+$/.test(path.slice(prefix.length)) || extensionOf(path) !== extensionOf(safeName(name))) {
+      return json({ message: "The uploaded file was not found." }, 400);
+    }
+    // rule-policy: technical upload-direct 2026-12-24 owner (UPLOAD-DIRECT): upload steps and checks of a big unit file; sizes come from Business Rules.
+    const refuse = async (message: string, status = 422) => { await storage.remove([path]); return json({ message }, status); };
+    const objectUrl = `${url}/storage/v1/object/authenticated/unit-content/${path.split("/").map(encodeURIComponent).join("/")}`;
+    const range = async (spec: string) => {
+      const reply = await fetch(objectUrl, { headers: { Authorization: `Bearer ${service}`, apikey: service, Range: `bytes=${spec}` } });
+      if (!reply.ok) throw new Error(String(reply.status));
+      return { bytes: new Uint8Array(await reply.arrayBuffer()), total: Number(reply.headers.get("content-range")?.split("/")[1] ?? reply.headers.get("content-length")), type: reply.headers.get("content-type") ?? "" };
+    };
+    let first;
+    try { first = await range("0-65535"); } catch { return json({ message: "The uploaded file was not found. Upload it again." }, 404); }
+    const size = first.total;
+    if (!Number.isFinite(size) || size < 1) return refuse("The file is empty.");
+    // rule-policy: technical upload-direct 2026-12-24 owner (UPLOAD-DIRECT): the unit's published limit (lms.unit_upload_max_bytes) per file.
+    if (size > limit) return refuse(`The file is larger than the ${Math.floor(limit / MIB)} MB limit.`);
+    if (!first.type.startsWith(MIME[extension])) return refuse(`The content is not a real .${extension} file.`);
+    let real = false;
+    try {
+      // rule-policy: technical upload-direct 2026-12-24 owner (UPLOAD-DIRECT): files up to 50 MB are read whole (every check of files.ts); bigger ones in parts.
+      if (size <= 50 * MIB) {
+        const whole = await storage.download(path);
+        real = !!whole.data && contentMatches(new Uint8Array(await whole.data.arrayBuffer()), extension, Math.max(size, 50 * MIB));
+      } else if (isOffice(extension)) {
+        const tail = (await range(`-${Math.min(size, 65557)}`)).bytes;
+        const where = centralDirectory(tail);
+        const names = where && where.size <= 8 * MIB ? directoryNames((await range(`${where.offset}-${where.offset + where.size - 1}`)).bytes, where.count) : null;
+        real = !!names && first.bytes[0] === 0x50 && first.bytes[1] === 0x4b && officeNamesOk(names, extension);
+      } else {
+        const tail = extension === "pdf" ? (await range("-2048")).bytes : new Uint8Array();
+        real = headMatches(first.bytes, tail, extension);
+      }
+    } catch { real = false; }
+    if (!real) return refuse(size > 50 * MIB && ["txt", "csv"].includes(extension) ? "Text files are accepted up to 50 MB." : `The content is not a real .${extension} file.`);
+    const finalPath = `${unitId}/${crypto.randomUUID().slice(0, 8)}-${safeName(name)}`;
+    const moved = await storage.move(path, finalPath);
+    if (moved.error) return refuse("The file could not be stored. Try again.", 500);
+    // rule-policy: technical upload-direct 2026-12-24 owner (UPLOAD-DIRECT): the folder names come from the upload settings, as for the other uploads.
+    const read = await admin.rpc("lms_bulk_policy", { p_tenant: (await admin.from("cms_course_units").select("tenant_id").eq("id", unitId).maybeSingle()).data?.tenant_id ?? null });
+    const settings = (read.data ?? {}) as Record<string, unknown>;
+    const labels = { learning: String(settings.learning_label ?? ""), assessment: String(settings.assessment_label ?? ""),
+      self_assessment: String(settings.self_assessment_label ?? ""), assessor: String(settings.assessor_label ?? "") };
+    const folder: Category = (CATEGORIES as readonly string[]).includes(String(body.category)) ? body.category as Category : "learning";
+    const visible = (folder === "learning" || folder === "self_assessment") && body.visible !== false;
+    const row = await caller.from("unit_contents").insert({
+      unit_id: unitId, kind: "file", title: storedTitle(folder, typeof body.title === "string" && body.title.trim() ? body.title : titleFromName(name), labels),
+      body: String(body.description ?? "").slice(0, 20000), storage_path: finalPath, file_name: name, mime_type: MIME[extension], size_bytes: size,
+      sort: Number.isInteger(body.sort) ? body.sort : 0, visible_to_students: visible,
+    }).select("id").single();
+    if (row.error || !row.data) {
+      await storage.remove([finalPath]);
+      return json({ message: row.error?.code === "23514" || row.error?.code === "22023" ? row.error.message : "The file could not be added to the unit." }, 422);
+    }
+    return json({ id: row.data.id });
+  }
 
   let form: FormData;
   try { form = await request.formData(); } catch { return json({ message: "Send the files as a form upload." }, 400); }

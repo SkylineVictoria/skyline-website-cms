@@ -4,7 +4,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- Policy-only test: native Storage's API sets this transaction-local context.
 -- RLS remains enabled; real byte/API deletion is covered by native-auth-storage.
 set local storage.allow_delete_query = 'true';
-select plan(540);
+select plan(544);
 -- UPLOAD-PATHS fixture: an Admin and a unit, for the unit-content bucket (files go only through unit-content-upload).
 insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values
  ('35000000-0000-0000-0000-000000000009', 'storage.admin@example.test', now(), '{}', 'authenticated', 'authenticated');
@@ -1425,9 +1425,14 @@ select is(pg_temp.mc_try($$select public.qualification_document_get('7daa0000-00
 reset role;
 select set_config('request.jwt.claims', '', true);
 -- UPLOAD-50MB (owner 2026-12-24): unit resources up to 50 MiB per file and per ZIP.
-select is((select file_size_limit from storage.buckets where id = 'unit-content'), 52428800::bigint, 'UPLOAD-50MB: the unit-content bucket accepts 50 MiB');
+-- UPLOAD-DIRECT (owner 2026-12-24): unit files go straight to storage, up to 500 MiB, videos included.
+select is((select file_size_limit from storage.buckets where id = 'unit-content'), 524288000::bigint, 'UPLOAD-DIRECT: the unit-content bucket accepts 500 MiB');
+select ok((select 'video/mp4' = any(allowed_mime_types) and 'video/webm' = any(allowed_mime_types) and 'application/pdf' = any(allowed_mime_types) from storage.buckets where id = 'unit-content'), 'UPLOAD-DIRECT: the unit-content bucket takes MP4 and WebM videos and keeps its document types');
+select is((select count(*) from storage.buckets where file_size_limit is null), 0::bigint, 'UPLOAD-DIRECT: every bucket has its own size, so the project-wide 500 MiB setting widens none of them');
+select ok((select pg_get_constraintdef(oid) like '%524288000%' from pg_constraint where conname = 'unit_contents_size_bytes_check'), 'UPLOAD-DIRECT: a unit file row may record up to 500 MiB');
+select ok(not exists (select 1 from public.unit_contents where storage_path like 'incoming/%') and not exists (select 1 from public.cms_course_units where id = 'incoming'), 'UPLOAD-DIRECT: an upload that is not checked yet (incoming/) belongs to no unit row, so students and trainers cannot read it');
 select is((select file_size_limit from storage.buckets where id = 'lms-bulk-resources'), 52428800::bigint, 'UPLOAD-50MB: the AI Bulk Upload bucket accepts 50 MiB');
 select is(public.business_rule_evaluate('', 'lms.bulk_max_mib', '{}'), '50'::jsonb, 'UPLOAD-50MB: the upload size rule is published at 50 MiB');
-select is(public.business_rule_evaluate('', 'lms.unit_upload_max_bytes', '{}'), '52428800'::jsonb, 'UPLOAD-50MB: the learning file limit is published at 50 MiB');
+select is(public.business_rule_evaluate('', 'lms.unit_upload_max_bytes', '{}'), '524288000'::jsonb, 'UPLOAD-DIRECT: the learning file limit is published at 500 MiB');
 select * from finish();
 rollback;

@@ -60,3 +60,22 @@ Deno.test("titles carry the category, learning stays plain", () => {
   verify(storedTitle("learning", "Assessments: overview", labels) === "Learning Materials: Assessments: overview", "ambiguous learning title");
   verify(storedTitle("self_assessment", "  ", labels) === "Self-Assessment: Document", "blank title");
 });
+
+// UPLOAD-DIRECT: a big file is checked in parts (first bytes, a PDF's last bytes, an Office package's ZIP directory).
+Deno.test("UPLOAD-DIRECT: a big file's parts are checked like the whole file", async () => {
+  const { centralDirectory, directoryNames, headMatches, officeNamesOk } = await import("./direct.ts");
+  const docx = zipSync({ "[Content_Types].xml": new TextEncoder().encode("<Types/>"), "word/document.xml": new TextEncoder().encode("<w:document/>") });
+  const where = centralDirectory(docx.subarray(Math.max(0, docx.length - 65557)));
+  if (!where) throw new Error("no directory");
+  const names = directoryNames(docx.subarray(where.offset, where.offset + where.size), where.count) ?? [];
+  if (!officeNamesOk(names, "docx")) throw new Error("a real Word package is refused");
+  const macro = zipSync({ "[Content_Types].xml": new Uint8Array([1]), "word/document.xml": new Uint8Array([1]), "word/vbaProject.bin": new Uint8Array([1]) });
+  const m = centralDirectory(macro)!;
+  if (officeNamesOk(directoryNames(macro.subarray(m.offset, m.offset + m.size), m.count) ?? [], "docx")) throw new Error("a macro package is accepted");
+  const pdfHead = new TextEncoder().encode("%PDF-1.7\n"), pdfTail = new TextEncoder().encode("trailer\n%%EOF\n");
+  if (!headMatches(pdfHead, pdfTail, "pdf") || headMatches(pdfHead, new TextEncoder().encode("trailer"), "pdf")) throw new Error("PDF parts");
+  const mp4 = new Uint8Array([0, 0, 0, 24, ...new TextEncoder().encode("ftypisom")]);
+  if (!headMatches(mp4, new Uint8Array(), "mp4") || headMatches(pdfHead, new Uint8Array(), "mp4")) throw new Error("MP4 head");
+  if (!headMatches(new Uint8Array([0x1a, 0x45, 0xdf, 0xa3]), new Uint8Array(), "webm")) throw new Error("WebM head");
+  if (headMatches(new TextEncoder().encode("hello"), new Uint8Array(), "txt")) throw new Error("a big text file is accepted");
+});

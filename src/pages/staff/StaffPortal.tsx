@@ -25,7 +25,6 @@ import MyHoursSummary from "./components/MyHoursSummary";
 import MyLeave from "./components/MyLeave";
 import HolidaysList from "./components/HolidaysList";
 import StaffHomePage from "./StaffHomePage";
-import DesktopAppMenu from "@/components/attendance/DesktopAppMenu";
 import PunchPanel from "@/components/attendance/PunchPanel";
 import { useMyAttendance } from "@/components/attendance/useMyAttendance";
 
@@ -162,7 +161,7 @@ export default function StaffPortalLayout() {
     <WorkspaceShell portalLabel={portal} workspaceName={me.employment?.jobTitle || portal} roleLabel={roleLabel}
       roleSuffix={me.employment?.department ? <span className="text-foreground-400">&middot; {me.employment.department}</span> : null}
       nav={nav} displayName={fullName(me) || me.profile.email} email={me.profile.email} profileTo="/staff/profile"
-      notificationsTo="/staff/assessments?tab=notifications" crumbs={crumbs} onSignOut={signOut} sidebarFooter={<DesktopAppMenu />}>
+      notificationsTo="/staff/assessments?tab=notifications" crumbs={crumbs} onSignOut={signOut} staff>
       {error ? <p role="alert" className="mb-4 rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-primary-900">{error}</p> : null}
       <StaffContext.Provider value={{ me, team }}><Outlet /><RecordDrawer area="staff" /></StaffContext.Provider>
     </WorkspaceShell>

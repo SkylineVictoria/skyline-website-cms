@@ -7091,7 +7091,61 @@ test("COMPLIANCE-MENU: every Compliance section is a sub-menu link; the LMS Comp
   const menu = read("src/pages/admin/components/AdminMenu.tsx");
   for (const t of ["overview", "calendar", "policies", "registers", "validation", "more", "pack", "auditor"]) assert.match(menu, new RegExp(`route: "/admin/compliance\\?tab=${t}"`), t);
   assert.match(menu, /route: "\/admin\/lms\/compliance-registers"/);
-  assert.match(menu, /if \(path === "\/admin\/compliance"\) return expected\.get\("tab"\) === \(actual\.get\("tab"\) \|\| "overview"\)/);
+  assert.match(read("src/lib/menuMatch.ts"), /"\/admin\/compliance": \["tab", "overview"\]/);
   assert.doesNotMatch(read("src/pages/admin/lms/lmsConfig.ts"), /\{ id: "compliance", label: "Compliance"/);
   assert.match(read("src/pages/admin/compliance/RegistersTab.tsx"), /access\.read \? REGISTERS\[0\]\?\.id/, "the first register opens by default");
+});
+
+// STAFF-USERS / INSTALL-BUTTON / ATTENDANCE-TABLE (owner 2026-12-24)
+test("install buttons: phone, tablet, Chrome and Edge on a computer, and inside both apps", async () => {
+  const { deviceOf, appButtons } = await load.import<typeof import("../src/lib/device.ts")>("../src/lib/device.ts");
+  const win = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/140.0.0.0 Safari/537.36", mac = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/18.0 Safari/605.1.15";
+  assert.equal(deviceOf("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)", 5, true), "handheld");
+  assert.equal(deviceOf("Mozilla/5.0 (Linux; Android 15; SM-X710)", 5, true), "handheld");
+  assert.equal(deviceOf(mac, 5, true), "handheld", "an iPad");
+  for (const [agent, touch] of [[win, 0], [win + " Edg/140.0.0.0", 0], [win, 10], [mac, 0]] as const) assert.equal(deviceOf(agent, touch, false), "computer");
+  const base = { device: "computer" as const, inDesktopApp: false, installed: false, offer: true, phone: true, desktop: null };
+  assert.deepEqual(appButtons({ ...base, device: "handheld" }), ["phone"]);
+  assert.deepEqual(appButtons({ ...base, device: "handheld", desktop: { on: true, admin: true } }), ["phone"]);
+  assert.deepEqual(appButtons({ ...base, device: "handheld", installed: true }), []);
+  assert.deepEqual(appButtons(base), ["computer"], "students and agencies");
+  assert.deepEqual(appButtons({ ...base, installed: true }), []);
+  assert.deepEqual(appButtons({ ...base, desktop: undefined }), [], "still asking");
+  assert.deepEqual(appButtons({ ...base, desktop: { on: true, admin: false } }), ["desktop"], "never two install buttons");
+  assert.deepEqual(appButtons({ ...base, offer: false, desktop: { on: false, admin: false } }), [], "download off: staff see nothing about it");
+  assert.deepEqual(appButtons({ ...base, offer: false, desktop: { on: false, admin: true } }), ["desktop-off"]);
+  for (const desktop of [null, { on: true, admin: true }, { on: false, admin: true }]) assert.deepEqual(appButtons({ ...base, inDesktopApp: true, desktop }), []);
+});
+test("attendance table: what is done and what is missing, in plain words", async () => {
+  const t = await load.import<typeof import("../src/lib/attendanceTable.ts")>("../src/lib/attendanceTable.ts");
+  type Row = Parameters<typeof t.dayChecks>[0];
+  const lunch = { key: "lunch", name: "Lunch", allowed: 30, times: 1, used: 1, minutes: 30, overBy: 0 };
+  const row = (c: Partial<Row>): Row => ({ date: "2026-12-14", today: false, timeZone: "Australia/Melbourne", divisionId: "d", division: "Melbourne", departmentId: null, department: null, status: "out", breakName: null, missingDate: null, leave: null, holiday: null, start: "09:00", finish: "17:30", firstIn: "2026-12-13T22:00:00Z", lastOut: "2026-12-14T06:30:00Z", open: false, lateBy: null, office: null, grossMinutes: 510, netMinutes: 480, expectedMinutes: 480, breakMinutes: 30, breaks: [lunch], activeMinutes: 400, idleMinutes: 80, activityPercent: 83, shots: 3, flags: [], online: false, recording: false, ...c });
+  const words = (r: Row, agent = true) => t.dayChecks(r, agent).filter((c) => c.text).map((c) => c.text);
+  assert.equal(t.dayResult(t.dayChecks(row({}), true)), "done");
+  assert.deepEqual(words(row({ lateBy: 25, netMinutes: 360, breaks: [{ ...lunch, minutes: 42, overBy: 12 }], activeMinutes: null })), ["Late by 25 min", "Lunch over by 12 min", "2 h short", "Desktop app did not run"]);
+  assert.deepEqual(words(row({ activeMinutes: null }), false), [], "the app is not asked for while it is off");
+  assert.deepEqual(words(row({ status: "missing", lastOut: null, netMinutes: null })), ["No punch out"]);
+  assert.deepEqual(words(row({ status: "absent", firstIn: null })), ["No punch in"]);
+  assert.deepEqual(words(row({ status: "in", open: true, online: true, lastOut: null, netMinutes: 120 })), ["6 h to go", "Not punched out yet"]);
+  assert.equal(t.dayResult(t.dayChecks(row({ status: "in", open: true, online: true, lastOut: null, netMinutes: 120 }), true)), "wait");
+  for (const status of ["leave", "holiday", "off", "future"] as const) assert.equal(t.dayResult(t.dayChecks(row({ status, firstIn: null }), true)), "none");
+  assert.deepEqual(t.rangeOf("week", "2026-12-24"), ["2026-12-21", "2026-12-27"]); assert.deepEqual(t.rangeOf("month", "2028-02-10"), ["2028-02-01", "2028-02-29"]);
+  assert.equal(t.stepDate("month", "2026-01-31", 1), "2026-02-01"); assert.equal(t.stepDate("month", "2026-01-31", -1), "2025-12-01"); assert.equal(t.monday("2026-12-27"), "2026-12-21");
+  const card = (key: string, r: Row) => t.matchesStatus(r, 0, key);
+  assert.ok(card("present", row({})) && card("late", row({ lateBy: 5 })) && card("leave", row({ status: "leave", firstIn: null })) && card("missing", row({ status: "late", firstIn: null })) && card("no_out", row({ missingDate: "2026-12-11" })) && !card("no_out", row({})));
+  const people = [["B", null], ["A", 100], ["C", 50]].map(([name, netMinutes]) => ({ ...row({ netMinutes: netMinutes as number | null }), profileId: String(name), name: String(name), photo: null, divisionSet: true, waiting: 0 }));
+  assert.equal(t.sortRows(people, "net", false, true).map((p) => p.name).join(""), "CAB"); assert.equal(t.sortRows(people, "net", true, true).map((p) => p.name).join(""), "ACB", "no time is always last");
+});
+test("people: each filter shows as many rows as its number", async () => {
+  process.env.VITE_PUBLIC_SUPABASE_URL ??= "http://127.0.0.1:1"; process.env.VITE_PUBLIC_SUPABASE_ANON_KEY ??= "offline"; // no call is made
+  const p = await load.import<typeof import("../src/lib/people.ts")>("../src/lib/people.ts");
+  type P = Parameters<typeof p.accessOf>[0];
+  const one = (key: string, c: Partial<P>): P => ({ key, staffId: null, staffNumber: null, staffStatus: null, staffRole: null, staffLinked: false, staffStage: null, cmsId: null, cmsRole: null, cmsStatus: null, rtoManager: false, name: key, email: `${key}@blackhole.postmarkapp.com`, active: true, matchedBy: null, jobTitle: null, photo: null, finance: [], login: "active", lastSignInAt: null, mfa: false, me: false, ...c });
+  const staff = { staffId: "s", staffStatus: "active" as const, staffRole: "trainer" }, admin = { cmsId: "c", cmsRole: "Admin" as const, cmsStatus: "Active" };
+  const all = [one("staff", staff), one("admin", admin), one("both", { ...staff, ...admin, rtoManager: true, finance: ["finance.ceo"] }), one("nologin", { ...staff, login: "none" }), one("gone", { ...staff, staffStatus: "inactive", active: false })];
+  const names = (f: Parameters<typeof p.filterPeople>[1], q = "") => p.filterPeople(all, f, q).map((x) => x.key).join(",");
+  assert.equal(names("all"), "staff,admin,both,nologin"); assert.equal(names("admins"), "admin,both"); assert.equal(names("staff"), "staff,both,nologin"); assert.equal(names("nologin"), "nologin"); assert.equal(names("inactive"), "gone"); assert.equal(names("all", "BOTH"), "both");
+  assert.deepEqual(p.accessLabels(all[0]), ["Staff only"]); assert.deepEqual(p.accessLabels(all[2]), ["Admin", "RTO Manager", "CEO"]); assert.deepEqual(p.accessLabels(all[4]), ["No access"]);
+  assert.equal(p.accessOf({ ...all[1], cmsStatus: "Inactive" }), null); assert.equal(p.roleLabel(all[1]), "Not a staff member"); assert.equal(p.roleLabel(all[0]), "Trainer");
 });

@@ -11,6 +11,7 @@ import type {
   AdminSettings,
   AdminUser,
   DocItem,
+  CmsDocumentFileVersion,
   FooterConfig,
   NavMenuItem,
   Revision,
@@ -207,6 +208,7 @@ function tableSets(d: AdminData): Record<string, Row[]> {
       mime_type: doc.mimeType ?? null,
       file_size: doc.fileSize ?? null,
       assistant_publication_approved: doc.assistantPublicationApproved ?? false,
+      ...(doc.fileHistory?.length ? { file_history: doc.fileHistory } : {}), // VERSION-KEEP-FILES: sent only when a file was replaced
     })),
     cms_navigation_items: d.navigation.flatMap((item, i) => {
       const parent: Row = {
@@ -397,7 +399,8 @@ function documentsFromRows(rows: Row[]): DocItem[] {
     docsCount: Number(d.docs_count ?? 1),
     status: (d.status === "Published" ? "Published" : "Draft") as DocItem["status"],
     displayOrder: Number(d.display_order ?? 0),
-    originalFileName: str(d.original_file_name), storageFileName: str(d.storage_file_name), bucketName: str(d.bucket_name), storagePath: str(d.storage_path), mimeType: str(d.mime_type), fileSize: Number(d.file_size ?? 0) || undefined, assistantPublicationApproved: bool(d.assistant_publication_approved),
+    // rule-policy: technical version-keep-files 2026-12-24 owner (VERSION-KEEP-FILES): earlier document files read back; no configurable value.
+    originalFileName: str(d.original_file_name), storageFileName: str(d.storage_file_name), bucketName: str(d.bucket_name), storagePath: str(d.storage_path), mimeType: str(d.mime_type), fileSize: Number(d.file_size ?? 0) || undefined, assistantPublicationApproved: bool(d.assistant_publication_approved), fileHistory: Array.isArray(d.file_history) ? (d.file_history as CmsDocumentFileVersion[]) : [],
   }));
 }
 

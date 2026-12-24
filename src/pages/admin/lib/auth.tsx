@@ -243,31 +243,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const can: AuthContextValue["can"] = useCallback(() => user?.role === "Admin", [user]);
 
-  // Updates CMS profile rows (name/role/status) only — never auth credentials.
-  const saveUsers = useCallback((next: AdminUser[]) => {
-    const removed = usersRef.current.filter((u) => !next.some((n) => n.id === u.id)).map((u) => u.id);
-    setUsers(next);
-    void (async () => {
-      try {
-        const rows = next.map((u) => ({
-          id: u.id,
-          name: u.name,
-          email: u.email,
-          role: u.role,
-          status: u.status,
-          last_login: u.lastLogin,
-        }));
-        if (rows.length) await supabase.from("cms_users").upsert(rows);
-        if (removed.length) await supabase.from("cms_users").delete().in("id", removed);
-      } catch (e) {
-        console.error("Could not save users", e);
-      }
-    })();
-  }, []);
-
   const value = useMemo(
-    () => ({ user, authLoading, authError, retryAuth, users, login, logout, can, saveUsers, refreshUsers, changePassword, verifyAndChangePassword, sendPasswordReset }),
-    [user, authLoading, authError, retryAuth, users, login, logout, can, saveUsers, refreshUsers, changePassword, verifyAndChangePassword, sendPasswordReset],
+    () => ({ user, authLoading, authError, retryAuth, users, login, logout, can, refreshUsers, changePassword, verifyAndChangePassword, sendPasswordReset }),
+    [user, authLoading, authError, retryAuth, users, login, logout, can, refreshUsers, changePassword, verifyAndChangePassword, sendPasswordReset],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

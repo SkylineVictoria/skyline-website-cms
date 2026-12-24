@@ -1,24 +1,29 @@
-import ResponsiveTable from "@/components/ui/ResponsiveTable";
-import { useEffect, useRef, useState } from "react";
-import { useDataChanged } from "@/lib/liveData";
+// STAFF-USERS (owner 2026-12-24): Users & Permissions is one list of people: every staff member and every Admin or Editor, once each. The Employees page
+// shows the same people and the same count (people_counts). Nobody is merged, given access or emailed by opening this page.
+// rule-policy: technical staff-users 2026-12-24 owner (STAFF-USERS): columns, filters and drawers; the database decides every change.
+import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { TEXT_INVITE_LABEL } from "@/lib/textInvite";
-import { useAuth, passwordResetUrl } from "@/pages/admin/lib/authContext";
-import { supabase } from "@/pages/admin/lib/supabase";
-import { useAdminData } from "@/pages/admin/lib/storeContext";
-import { Badge, Button, Card, ConfirmDialog, Field, Modal, PageHeader, Select, TextInput, Toggle } from "@/pages/admin/components/ui";
-import { useToast } from "@/pages/admin/components/toastContext";
-import type { AdminUser, Role } from "@/pages/admin/lib/types";
-import RtoManagerToggle from "@/pages/admin/components/rto/RtoManagerToggle";
-import FinanceRoleToggles from "@/components/finance/staff/FinanceRoleToggles";
-import StudentSupportToggle from "@/components/finance/staff/StudentSupportToggle";
-import DraftStatus from "@/pages/admin/components/DraftStatus";
-import DraftResume from "@/pages/admin/components/DraftResume";
-import { useSlotDraft } from "@/pages/admin/lib/useSlotDraft";
+import LoadingState from "@/components/ui/LoadingState";
+import ResponsiveTable from "@/components/ui/ResponsiveTable";
 import EmailField from "@/components/identity/EmailField";
-import { isEmailTakenError, normalizeEmail } from "@/lib/identity/email";
+import PersonFace from "@/components/staff/PersonFace";
 import { PhoneInput } from "@/components/feature/applicationInputs";
+import { accessLabels, filterPeople, lastSignIn, LOGIN_LABEL, peopleList, PEOPLE_FILTERS, roleLabel, type People, type PeopleFilter, type Person } from "@/lib/people";
+import { isEmailTakenError, normalizeEmail } from "@/lib/identity/email";
+import { useDataChanged } from "@/lib/liveData";
+import { staffAdminActions } from "@/lib/staffApi";
+import { TEXT_INVITE_LABEL } from "@/lib/textInvite";
+import DraftResume from "@/pages/admin/components/DraftResume";
+import DraftStatus from "@/pages/admin/components/DraftStatus";
+import { Badge, Button, Card, ConfirmDialog, EmptyState, Field, Modal, PageHeader, Select, SidePopups, TextInput } from "@/pages/admin/components/ui";
+import { useToast } from "@/pages/admin/components/toastContext";
+import { passwordResetUrl, useAuth } from "@/pages/admin/lib/authContext";
+import { useAdminData } from "@/pages/admin/lib/storeContext";
+import type { AdminUser, Role } from "@/pages/admin/lib/types";
+import { useSlotDraft } from "@/pages/admin/lib/useSlotDraft";
 import TwoStepSignInPanel from "@/pages/admin/security/TwoStepSignInPanel";
+import { callAdminUsers } from "@/pages/admin/users/api";
+import PersonPanel from "@/pages/admin/users/PersonPanel";
 
 const PERMISSIONS: { area: string; admin: boolean; editor: boolean }[] = [
   { area: "Dashboard", admin: true, editor: true },
@@ -26,7 +31,7 @@ const PERMISSIONS: { area: string; admin: boolean; editor: boolean }[] = [
   { area: "Pages", admin: true, editor: true },
   { area: "Header & Navigation", admin: true, editor: true },
   { area: "Footer", admin: true, editor: true },
-  { area: "Website Settings", admin: true, editor: false },
+  { area: "Website settings", admin: true, editor: false },
   { area: "Media Library", admin: true, editor: true },
   { area: "Documents & Policies", admin: true, editor: true },
   { area: "Forms", admin: true, editor: true },
@@ -34,433 +39,124 @@ const PERMISSIONS: { area: string; admin: boolean; editor: boolean }[] = [
   { area: "Users & Permissions", admin: true, editor: false },
   { area: "Activity Log", admin: true, editor: false },
 ];
+const emptyUser = (): AdminUser => ({ id: "", name: "", email: "", role: "Editor", status: "Active", lastLogin: "—" });
 
-const emptyUser = (): AdminUser => ({
-  id: "",
-  name: "",
-  email: "",
-  role: "Editor",
-  status: "Active",
-  lastLogin: "—",
-});
+export default function UsersPage() { return <SidePopups><UsersScreen /></SidePopups>; }
 
-type EdgeResult = { ok: boolean; error?: string; data?: Record<string, unknown> | null; body?: unknown };
-
-/**
- * All auth provisioning goes through the `cms-admin-users` Edge Function,
- * which uses the official Supabase Auth Admin API. The CMS never writes the
- * auth schema directly and never handles raw passwords.
- */
-async function callAdminUsers(body: Record<string, unknown>): Promise<EdgeResult> {
-  const { data, error } = await supabase.functions.invoke("cms-admin-users", { body });
-  if (error) {
-    let message = error.message || "Request failed.";
-    let body: unknown = null;
-    try {
-      const ctx = (error as { context?: Response }).context;
-      if (ctx && typeof ctx.json === "function") {
-        const parsed = (await ctx.json()) as { error?: string } | null;
-        body = parsed;
-        if (parsed?.error) message = parsed.error;
-      }
-    } catch {
-      /* keep the default message */
-    }
-    return { ok: false, error: message, data: null, body };
-  }
-  const payload = (data ?? null) as Record<string, unknown> | null;
-  if (payload && typeof payload.error === "string") {
-    return { ok: false, error: payload.error, data: null };
-  }
-  return { ok: true, data: payload };
-}
-
-export default function UsersPage() {
-  const { user, users, saveUsers, refreshUsers, can } = useAuth();
+function UsersScreen() {
+  const { refreshUsers } = useAuth();
   const { logActivity, reload } = useAdminData();
   const { push } = useToast();
-  const [editing, setEditing] = useState<AdminUser | null>(null);
-  useDataChanged(() => { if (!editing) void refreshUsers().catch(() => undefined); });
-  const slot = useSlotDraft<AdminUser>("user", (id) => users.find((u) => u.id === id) ?? null, emptyUser);
-  const draft = slot.draft;
-  const setDraft = slot.setDraft;
-  const [pendingDelete, setPendingDelete] = useState<AdminUser | null>(null);
+  const [params, setParams] = useSearchParams();
+  const [data, setData] = useState<People | null>(null);
+  const [error, setError] = useState("");
+  const [filter, setFilter] = useState<PeopleFilter>("all");
+  const [search, setSearch] = useState("");
   const [busy, setBusy] = useState(false);
-  const [inviteLink, setInviteLink] = useState<string | null>(null);
-  // CONTACT-VERIFY: an optional mobile on a new invitation; the invitation then also goes by text with its own link.
+  const [link, setLink] = useState<string | null>(null);
+  const [sendTo, setSendTo] = useState<Person | null>(null);
+  const [removing, setRemoving] = useState<Person | null>(null);
+  const [removeReason, setRemoveReason] = useState("");
+  const slot = useSlotDraft<AdminUser>("user", () => null, emptyUser);
+  const draft = slot.draft, setDraft = slot.setDraft;
   const [inviteMobile, setInviteMobile] = useState("");
-  // One email per CMS user: the live check and the server's answer both show under the email field.
+  const [inviteReason, setInviteReason] = useState("");
   const [emailError, setEmailError] = useState<unknown>(null);
   const [emailBlocking, setEmailBlocking] = useState(false);
+  const load = useCallback(async () => {
+    try { setData(await peopleList()); setError(""); } catch (e) { setError(e instanceof Error ? e.message : "The list could not be loaded."); }
+  }, []);
+  useEffect(() => { void load(); }, [load]);
+  useDataChanged(load);
 
-  const readOnly = !can("governance");
-  // EMAIL-IN-USE-WHERE (owner 2026-12-08): /admin/users?user=<id> (e.g. from "email already in use") opens that user, in the record drawer.
-  const [params] = useSearchParams();
-  const askedUser = params.get("user");
-  const openedFor = useRef<string | null>(null);
-  useEffect(() => {
-    if (!askedUser || readOnly || openedFor.current === askedUser) return;
-    const found = users.find((u) => u.id === askedUser);
-    if (!found) return;
-    openedFor.current = askedUser;
-    setEditing(found);
-    slot.openEdit(found.id, { ...found });
-  }, [askedUser, readOnly, users, slot]);
+  // ?person=<key> opens someone here; ?user=<id of an Admin or Editor> comes from other screens (EMAIL-IN-USE-WHERE, attendance) in the record drawer.
+  const asked = params.get("user"), people = data?.people ?? [];
+  const open = people.find((p) => p.key === params.get("person")) ?? (asked ? people.find((p) => p.cmsId === asked) : undefined);
+  const show = (key: string | null) => setParams((old) => { const n = new URLSearchParams(old); n.delete("user"); if (key) n.set("person", key); else n.delete("person"); return n; }, { replace: !key });
+  const changed = (message: string) => { push(message); void load(); void refreshUsers(); };
+  const shown = filterPeople(people, filter, search);
+  const twins = new Set((data?.duplicates ?? []).flatMap((d) => [d.a, d.b]));
 
-  const openNew = () => {
-    setEditing(null);
-    slot.openNew();
-  };
-  const openEdit = (u: AdminUser) => {
-    setEditing(u);
-    slot.openEdit(u.id, { ...u });
-  };
-  const resumeDraft = (id: string) => { setEditing(id === "new" ? null : users.find((u) => u.id === id) ?? null); slot.resume(id); };
-  const close = () => {
-    slot.close();
-    setEditing(null);
-    setEmailError(null);
-  };
-
-  const save = async () => {
-    if (!draft) return;
-    if (!draft.name.trim() || !draft.email.trim()) {
-      push("Name and email are required", "error");
-      return;
-    }
-    if (emailBlocking) return;
-    const email = normalizeEmail(draft.email);
-    setEmailError(null);
-    if (editing) {
-      // Only this row, and the result is checked: the identity trigger may refuse a changed email.
-      setBusy(true);
-      const { error } = await supabase.from("cms_users")
-        .update({ name: draft.name.trim(), email, role: draft.role, status: draft.status }).eq("id", draft.id);
-      setBusy(false);
-      if (error) {
-        if (isEmailTakenError(error)) { setEmailError(error); return; }
-        push("Could not save the user", "error");
-        return;
-      }
-      saveUsers(users.map((u) => (u.id === draft.id ? { ...draft, name: draft.name.trim(), email } : u)));
-      logActivity("Updated", draft.name, "Users");
-      push("User updated");
-      close();
-      return;
-    }
-
-    // New staff member — create the account via the official Admin API.
-    setBusy(true);
-    const res = await callAdminUsers({
-      action: "invite",
-      email,
-      name: draft.name.trim(),
-      role: draft.role,
-      redirectTo: passwordResetUrl(),
-      ...(inviteMobile.trim() ? { mobile: inviteMobile.trim() } : {}),
-    });
+  const closeInvite = () => { slot.close(); setEmailError(null); setInviteMobile(""); setInviteReason(""); };
+  const invite = async () => {
+    if (!draft || emailBlocking) return;
+    setBusy(true); setEmailError(null);
+    const r = await callAdminUsers({ action: "invite", email: normalizeEmail(draft.email), name: draft.name.trim(), role: draft.role, reason: inviteReason.trim(), redirectTo: passwordResetUrl(), ...(inviteMobile.trim() ? { mobile: inviteMobile.trim() } : {}) });
     setBusy(false);
-    if (!res.ok) {
-      if (isEmailTakenError(res.body)) { setEmailError(res.body); return; }
-      push(res.error ?? "Could not create the invitation", "error");
-      return;
-    }
-    await refreshUsers();
-    reload();
-    logActivity("Invited", draft.name, "Users");
-    const link = typeof res.data?.inviteLink === "string" ? (res.data?.inviteLink as string) : null;
-    const text = typeof res.data?.text === "string" ? (res.data.text as string) : null;
+    if (!r.ok) { if (isEmailTakenError(r.body)) setEmailError(r.body); else push(r.error ?? "Could not create the invitation", "error"); return; }
+    logActivity("Invited", draft.name, "Users"); reload();
+    const text = typeof r.data?.text === "string" ? r.data.text : null;
     if (text) push(TEXT_INVITE_LABEL[text] ?? "The text message was not sent", text === "sent" ? "success" : "error");
-    setInviteMobile("");
-    if (res.data?.emailSent) push("Invitation email sent");
-    else if (link) setInviteLink(link);
-    else push("Invitation created");
-    close();
+    if (!r.data?.emailSent && typeof r.data?.inviteLink === "string") setLink(r.data.inviteLink);
+    closeInvite(); changed(r.data?.emailSent ? "Invitation email sent" : "Invitation created");
+  };
+  const sendLink = async () => {
+    if (!sendTo?.staffId) return;
+    const p = sendTo; setSendTo(null); setBusy(true);
+    try { const r = await staffAdminActions.inviteLogin(p.staffId as string); if (r.link) setLink(r.link); changed(r.link ? "Email sending is off: copy the link." : `Sign-in link sent to ${p.email}.`); }
+    catch (e) { push(e instanceof Error ? e.message : "The sign-in link could not be sent.", "error"); } finally { setBusy(false); }
+  };
+  const reset = async (p: Person) => {
+    setBusy(true); const r = await callAdminUsers({ action: "reset", email: p.email, redirectTo: passwordResetUrl() }); setBusy(false);
+    if (!r.ok) { push(r.error ?? "Could not create a reset link", "error"); return; }
+    if (typeof r.data?.link === "string") { setLink(r.data.link); logActivity("Password reset", p.name, "Users"); }
+  };
+  const remove = async () => {
+    if (!removing) return;
+    setBusy(true); const r = await callAdminUsers({ action: "delete", email: removing.email, reason: removeReason.trim() }); setBusy(false);
+    if (!r.ok) { push(r.error ?? "Could not remove the user", "error"); return; }
+    logActivity("Removed", removing.name, "Users"); setRemoving(null); setRemoveReason(""); show(null);
+    // CMS-USER-REMOVE (owner 2026-12-08): the user is deleted; their sign-in too unless another role still uses it
+    changed(r.data?.signInRemoved === true ? "User removed. Their sign-in was deleted too." : "User removed. Their sign-in stays because they also use it elsewhere.");
   };
 
-  const sendReset = async (u: AdminUser) => {
-    setBusy(true);
-    const res = await callAdminUsers({ action: "reset", email: u.email, redirectTo: passwordResetUrl() });
-    setBusy(false);
-    if (!res.ok) {
-      push(res.error ?? "Could not create a reset link", "error");
-      return;
-    }
-    const link = typeof res.data?.link === "string" ? (res.data?.link as string) : null;
-    if (link) {
-      setInviteLink(link);
-      logActivity("Password reset", u.name, "Users");
-    } else {
-      push("Reset email sent");
-    }
-  };
-
-  const confirmDelete = async () => {
-    if (!pendingDelete) return;
-    if (pendingDelete.email === user?.email) {
-      push("You cannot remove your own account", "error");
-      setPendingDelete(null);
-      return;
-    }
-    setBusy(true);
-    const res = await callAdminUsers({ action: "delete", email: pendingDelete.email });
-    setBusy(false);
-    if (!res.ok) {
-      push(res.error ?? "Could not remove the user", "error");
-      return;
-    }
-    await refreshUsers();
-    reload();
-    logActivity("Removed", pendingDelete.name, "Users");
-    // CMS-USER-REMOVE (owner 2026-12-08): the CMS user is deleted; its sign-in too unless another role still uses it
-    push(res.data?.signInRemoved === true ? "User removed. Their sign-in was deleted too." : "User removed. Their sign-in stays because they also use it elsewhere (staff or portal).", "info");
-    setPendingDelete(null);
-  };
-
-  const copyLink = async () => {
-    if (!inviteLink) return;
-    try {
-      await navigator.clipboard.writeText(inviteLink);
-      push("Link copied to clipboard");
-    } catch {
-      push("Copy failed — select and copy the link manually", "error");
-    }
-  };
-
-  return (
-    <div>
-      <PageHeader
-        title="Users & Permissions"
-        description="Staff accounts and what each role is allowed to manage."
-        breadcrumb="Governance"
-        actions={
-          !readOnly ? (
-            <Button icon="ri-user-add-line" onClick={openNew}>
-              Invite user
-            </Button>
-          ) : undefined
-        }
-      />
-      <DraftResume items={slot.pending.map((d) => ({ id: d.id, label: d.id === "new" ? "New user invitation (not sent yet)" : `User: ${users.find((u) => u.id === d.id)?.name ?? d.id}` }))} onResume={resumeDraft} onDiscard={slot.dropPending} />
-
-      {readOnly ? (
-        <div className="mb-4 flex items-center gap-2 rounded-md border border-primary-200 bg-primary-50 px-4 py-3 text-label text-primary-900">
-          <i className="ri-lock-line" aria-hidden="true" />
-          Only Administrators can manage users. You can view this page in read-only mode.
-        </div>
-      ) : null}
-
-      <Card className="mb-5">
-        <div className="">
-          <ResponsiveTable>
-            <thead>
-              <tr className="border-b border-background-200 text-xs uppercase tracking-wide text-foreground-500">
-                <th className="px-4 py-3 font-medium">User</th>
-                <th className="px-4 py-3 font-medium">Role</th>
-                <th className="px-4 py-3 font-medium">Status</th>
-                <th className="px-4 py-3 font-medium">Last sign-in</th>
-                <th className="px-4 py-3 text-right font-medium">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-background-200">
-              {users.map((u) => (
-                <tr key={u.id} className="hover:bg-background-50">
-                  <td className="px-4 py-3">
-                    <div className="flex items-center gap-3">
-                      <span className="flex h-9 w-9 items-center justify-center rounded-full bg-secondary-100 text-xs font-semibold text-secondary-900">
-                        {u.name.split(" ").map((n) => n[0]).slice(0, 2).join("")}
-                      </span>
-                      <div>
-                        <p className="font-medium text-foreground-900">
-                          {u.name} {u.email === user?.email ? <span className="text-xs text-foreground-400">(you)</span> : null}
-                        </p>
-                        <p className="text-xs text-foreground-500">{u.email}</p>
-                      </div>
-                    </div>
-                  </td>
-                  <td className="px-4 py-3">
-                    <Badge tone={u.role === "Admin" ? "primary" : "secondary"}>{u.role}</Badge>
-                  </td>
-                  <td className="px-4 py-3">
-                    <Badge tone={u.status === "Active" ? "primary" : "muted"}>{u.status}</Badge>
-                  </td>
-                  <td className="px-4 py-3 text-xs text-foreground-500">{u.lastLogin}</td>
-                  <td className="px-4 py-3">
-                    <div className="flex items-center justify-end gap-1">
-                      <button
-                        type="button"
-                        disabled={readOnly || busy}
-                        onClick={() => sendReset(u)}
-                        aria-label="Send password reset"
-                        title="Send a password reset link"
-                        className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-md text-foreground-500 hover:bg-background-100 disabled:cursor-not-allowed disabled:opacity-40"
-                      >
-                        <i className="ri-lock-password-line" aria-hidden="true" />
-                      </button>
-                      <button
-                        type="button"
-                        disabled={readOnly}
-                        onClick={() => openEdit(u)}
-                        aria-label="Edit"
-                        className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-md text-foreground-500 hover:bg-background-100 disabled:cursor-not-allowed disabled:opacity-40"
-                      >
-                        <i className="ri-pencil-line" aria-hidden="true" />
-                      </button>
-                      <button
-                        type="button"
-                        disabled={readOnly || busy}
-                        onClick={() => setPendingDelete(u)}
-                        aria-label="Remove"
-                        className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-md text-foreground-500 hover:bg-background-100 disabled:cursor-not-allowed disabled:opacity-40"
-                      >
-                        <i className="ri-delete-bin-line" aria-hidden="true" />
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </ResponsiveTable>
-        </div>
-      </Card>
-
-      <Card className="p-5">
-        <h2 className="mb-1 font-heading text-base font-semibold text-foreground-950">Permissions by role</h2>
-        <p className="mb-4 text-sm text-foreground-500">The default access each role has in the CMS.</p>
-        <div className="">
-          <ResponsiveTable>
-            <thead>
-              <tr className="border-b border-background-200 text-xs uppercase tracking-wide text-foreground-500">
-                <th className="px-3 py-2.5 font-medium">Area</th>
-                <th className="px-3 py-2.5 text-center font-medium">Admin</th>
-                <th className="px-3 py-2.5 text-center font-medium">Editor</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-background-200">
-              {PERMISSIONS.map((p) => (
-                <tr key={p.area}>
-                  <td className="px-3 py-2.5 text-foreground-800">{p.area}</td>
-                  <td className="px-3 py-2.5 text-center">
-                    {p.admin ? <i className="ri-check-line text-primary-600" aria-hidden="true" /> : <i className="ri-subtract-line text-foreground-300" aria-hidden="true" />}
-                  </td>
-                  <td className="px-3 py-2.5 text-center">
-                    {p.editor ? <i className="ri-check-line text-primary-600" aria-hidden="true" /> : <i className="ri-subtract-line text-foreground-300" aria-hidden="true" />}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </ResponsiveTable>
-        </div>
-      </Card>
-
-      <Modal
-        open={!!draft}
-        title={editing ? "Edit user" : "Invite user"}
-        onClose={close}
-        footer={
-          <>
-            <Button variant="outline" onClick={close}>
-              Cancel
-            </Button>
-            <Button icon="ri-check-line" onClick={save} disabled={busy || emailBlocking}>
-              {editing ? "Save changes" : busy ? "Sending invite…" : "Send invite"}
-            </Button>
-          </>
-        }
-      >
-        {draft ? (
-          <div className="space-y-4">
-            <DraftStatus draft={slot} />
-            <Field label="Full name" required>
-              <TextInput value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
-            </Field>
-            <Field label="Email" required>
-              <EmailField
-                value={draft.email}
-                onChange={(email) => setDraft({ ...draft, email })}
-                kind="staff"
-                context="admin"
-                recordId={editing?.id ?? null}
-                savedEmail={editing?.email ?? null}
-                serverError={emailError}
-                onStatusChange={(_status, blocking) => setEmailBlocking(blocking)}
-              />
-            </Field>
-            {!editing && (
-              <Field label="Mobile (optional)" hint="The invitation also goes by text. Opened from the text, they confirm their email with a code.">
-                <PhoneInput id="invite-mobile" name="invite_mobile" kind="mobile" value={inviteMobile} onChange={setInviteMobile} testId="invite-mobile" />
-              </Field>
-            )}
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <Field label="Role">
-                <Select value={draft.role} onChange={(e) => setDraft({ ...draft, role: e.target.value as Role })}>
-                  <option value="Admin">Admin</option>
-                  <option value="Editor">Editor</option>
-                </Select>
-              </Field>
-              <Field label="Account status">
-                <Select value={draft.status} onChange={(e) => setDraft({ ...draft, status: e.target.value as AdminUser["status"] })}>
-                  <option value="Active">Active</option>
-                  <option value="Inactive">Inactive</option>
-                </Select>
-              </Field>
-            </div>
-            {editing ? <RtoManagerToggle userId={editing.id} /> : null}
-            {/* PAYMENT-CHARTS (owner 2026-12-09): CEO / Accountant are permissions of an Admin login, next to the RTO Manager flag. */}
-            {editing ? <FinanceRoleToggles userId={editing.id} /> : null}
-            {editing ? <StudentSupportToggle userId={editing.id} /> : null}
-            {!editing ? (
-              <p className="rounded-md border border-background-200 bg-background-100 px-3 py-2.5 text-xs leading-relaxed text-foreground-600">
-                <i className="ri-shield-keyhole-line mr-1 text-primary-600" aria-hidden="true" />
-                New staff members are created through Supabase Auth and receive a secure link to set their
-                own password. No password is set or stored here.
-              </p>
-            ) : null}
-            {editing ? (
-              <Toggle
-                checked={draft.status === "Active"}
-                onChange={(v) => setDraft({ ...draft, status: v ? "Active" : "Inactive" })}
-                label="Account active"
-              />
-            ) : null}
-          </div>
-        ) : null}
-      </Modal>
-
-      <Modal
-        open={!!inviteLink}
-        title="Secure one-time link"
-        onClose={() => setInviteLink(null)}
-        footer={
-          <>
-            <Button variant="outline" onClick={() => setInviteLink(null)}>
-              Close
-            </Button>
-            <Button icon="ri-file-copy-line" onClick={copyLink}>
-              Copy link
-            </Button>
-          </>
-        }
-      >
-        <p className="mb-3 text-sm text-foreground-700">
-          Share this single-use link with the staff member so they can set their own password. It
-          expires shortly and cannot be reused.
-        </p>
-        <div className="flex items-center gap-2 rounded-md border border-background-200 bg-background-100 px-3 py-2.5">
-          <code className="flex-1 truncate text-xs text-foreground-700">{inviteLink}</code>
-        </div>
-      </Modal>
-
-      {!readOnly ? <div className="mb-5"><h2 className="mb-2 text-base font-semibold text-foreground-900">Two-step sign-in</h2><TwoStepSignInPanel /></div> : null}
-
-      <ConfirmDialog
-        open={!!pendingDelete}
-        title="Remove user"
-        message={`Remove "${pendingDelete?.name}"? They are deleted from the CMS users and lose access to the CMS. Their sign-in is deleted too, unless they also use it as staff or in the portal. To keep them but block access, turn off Account active instead.`}
-        confirmLabel="Remove user"
-        onConfirm={confirmDelete}
-        onCancel={() => setPendingDelete(null)}
-      />
+  return <div>
+    <PageHeader title="Users & Permissions" breadcrumb="Governance" description="Everyone who works here: staff, Admins and Editors, once each. Being staff opens the Staff Portal only; Admin and Editor access is given separately, with a reason."
+      actions={<Button icon="ri-user-add-line" onClick={() => slot.openNew()}>Invite user</Button>} />
+    <DraftResume items={slot.pending.filter((d) => d.id === "new").map((d) => ({ id: d.id, label: "New user invitation (not sent yet)" }))} onResume={(id) => slot.resume(id)} onDiscard={slot.dropPending} />
+    <div className="mb-4 flex flex-wrap items-center gap-3">
+      <div role="tablist" aria-label="Filter people" className="inline-flex max-w-full overflow-x-auto rounded-md border border-background-300 p-0.5">{PEOPLE_FILTERS.map((f) => <button key={f.id} type="button" role="tab" aria-selected={filter === f.id} onClick={() => setFilter(f.id)} data-testid={`people-${f.id}`}
+        className={`cursor-pointer whitespace-nowrap rounded px-3 py-1.5 text-sm ${filter === f.id ? "bg-primary-500 font-semibold text-background-50" : "text-foreground-700 hover:bg-background-100"}`}>{f.label}{data ? ` ${f.count(data.counts)}` : ""}</button>)}</div>
+      <div className="w-full sm:w-72"><TextInput type="search" aria-label="Search people" placeholder="Search name, email or staff number" value={search} onChange={(e) => setSearch(e.target.value)} /></div>
+      {data ? <p className="text-sm text-foreground-600" data-testid="people-count">{data.counts.staff} staff and {data.counts.admins} with admin access, {data.counts.both} of them both: {data.counts.people} people</p> : null}
     </div>
-  );
+    {error ? <p role="alert" className="mb-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{error} <button type="button" className="cursor-pointer font-semibold underline" onClick={() => void load()}>Try again</button></p> : null}
+    {!data ? error ? null : <LoadingState variant="table" columns={7} label="Loading people" /> : <Card className="data-table-frame mb-5">
+      {shown.length ? <table className="data-table w-full text-left text-sm" data-testid="people-table">
+        <thead className="border-b border-background-200 text-xs uppercase text-foreground-500"><tr>{["Name", "Email", "Staff role", "System access", "Login", "Two-step", "Last sign-in"].map((h) => <th key={h} className="px-4 py-3 font-medium">{h}</th>)}</tr></thead>
+        <tbody>{shown.map((p) => <tr key={p.key} className="border-b border-background-100 last:border-0 hover:bg-background-100/60" data-testid="person-row" data-key={p.key}>
+          <td data-label="Name" className="px-4 py-3"><button type="button" onClick={() => show(p.key)} className="flex cursor-pointer items-center gap-2.5 text-left font-medium text-primary-700 hover:underline"><PersonFace name={p.name} photo={p.photo} /><span>{p.name}{p.me ? <span className="text-xs text-foreground-500"> (you)</span> : null}{twins.has(p.key) ? <span className="block text-xs font-semibold text-amber-800">Possible duplicate</span> : null}</span></button></td>
+          <td data-label="Email" className="break-all px-4 py-3">{p.email}</td>
+          <td data-label="Staff role" className="px-4 py-3">{roleLabel(p)}{p.staffStatus === "inactive" ? <span className="block text-xs text-foreground-500">Inactive</span> : null}{!p.staffId && p.active && !p.staffStage ? <button type="button" onClick={() => show(p.key)} className="block cursor-pointer text-xs font-semibold text-primary-700 underline">Add staff record</button> : null}</td>
+          <td data-label="System access" className="px-4 py-3"><span className="flex flex-wrap gap-1">{accessLabels(p).map((l) => <Badge key={l} tone={l === "Admin" || l === "Editor" ? "primary" : l === "Staff only" || l === "No access" ? "muted" : "secondary"}>{l}</Badge>)}</span></td>
+          <td data-label="Login" className="px-4 py-3">{LOGIN_LABEL[p.login]}{p.login === "none" && p.staffStatus === "active" ? <button type="button" disabled={busy} onClick={() => setSendTo(p)} data-testid="row-send-link" className="block cursor-pointer text-xs font-semibold text-primary-700 underline disabled:opacity-50">Send sign-in link</button> : null}</td>
+          <td data-label="Two-step" className="px-4 py-3">{p.mfa ? "Set up" : "Not set up"}</td>
+          <td data-label="Last sign-in" className="px-4 py-3 text-foreground-600">{lastSignIn(p.lastSignInAt)}</td></tr>)}</tbody></table>
+        : <EmptyState icon="ri-team-line" title="Nobody here" description={search ? "Try another search." : "Nobody matches this filter."} />}</Card>}
+
+    <div className="mb-5"><h2 className="mb-2 text-base font-semibold text-foreground-900">Two-step sign-in</h2><TwoStepSignInPanel /></div>
+    <Card className="p-5"><h2 className="mb-1 font-heading text-base font-semibold text-foreground-950">What each access opens</h2><p className="mb-4 text-sm text-foreground-600">Staff only opens the Staff Portal and none of these.</p>
+      <ResponsiveTable><thead><tr className="border-b border-background-200 text-xs uppercase tracking-wide text-foreground-500"><th className="px-3 py-2.5 font-medium">Area</th><th className="px-3 py-2.5 text-center font-medium">Admin</th><th className="px-3 py-2.5 text-center font-medium">Editor</th></tr></thead>
+        <tbody className="divide-y divide-background-200">{PERMISSIONS.map((p) => <tr key={p.area}><td className="px-3 py-2.5 text-foreground-800">{p.area}</td>{[p.admin, p.editor].map((yes, i) => <td key={i} className="px-3 py-2.5 text-center"><i className={yes ? "ri-check-line text-primary-600" : "ri-subtract-line text-foreground-300"} aria-label={yes ? "Yes" : "No"} /></td>)}</tr>)}</tbody></ResponsiveTable></Card>
+
+    {open && data ? <PersonPanel key={open.key} person={open} people={people} duplicates={data.duplicates} busy={busy} onClose={() => show(null)} onOpen={show} onChanged={changed} onSendLink={setSendTo} onReset={(p) => void reset(p)} onRemove={(p) => { setRemoveReason(""); setRemoving(p); }} /> : null}
+    <Modal open={!!draft} title="Invite user" onClose={closeInvite} footer={<><Button variant="outline" onClick={closeInvite}>Cancel</Button>
+      <Button icon="ri-check-line" onClick={() => void invite()} disabled={busy || emailBlocking || !draft?.name.trim() || !draft?.email.trim() || inviteReason.trim().length < 5}>{busy ? "Sending invite…" : "Send invite"}</Button></>}>
+      {draft ? <div className="space-y-4"><DraftStatus draft={slot} />
+        <p className="text-sm text-foreground-700">This gives access to the admin site. To add a staff member without it, use HR, Employees.</p>
+        <Field label="Full name" required><TextInput value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} /></Field>
+        <Field label="Email" required><EmailField value={draft.email} onChange={(email) => setDraft({ ...draft, email })} kind="staff" context="admin" recordId={null} savedEmail={null} serverError={emailError} onStatusChange={(_s, b) => setEmailBlocking(b)} /></Field>
+        <Field label="Mobile (optional)" hint="The invitation also goes by text. Opened from the text, they confirm their email with a code."><PhoneInput id="invite-mobile" name="invite_mobile" kind="mobile" value={inviteMobile} onChange={setInviteMobile} testId="invite-mobile" /></Field>
+        <Field label="Access"><Select value={draft.role} onChange={(e) => setDraft({ ...draft, role: e.target.value as Role })}><option value="Admin">Admin</option><option value="Editor">Editor</option></Select></Field>
+        <Field label="Reason" required hint="At least 5 characters. Kept in the log."><TextInput value={inviteReason} onChange={(e) => setInviteReason(e.target.value)} data-testid="invite-reason" /></Field>
+        <p className="rounded-md border border-background-200 bg-background-100 px-3 py-2.5 text-xs text-foreground-600">They get a secure link to choose their own password. No password is set or kept here.</p></div> : null}</Modal>
+    <ConfirmDialog open={!!sendTo} title="Send sign-in link" message={`Send a sign-in link to ${sendTo?.email}? They choose their own password from it, then sign in to the Staff Portal.`} confirmLabel="Send sign-in link" onConfirm={() => void sendLink()} onCancel={() => setSendTo(null)} />
+    <Modal open={!!removing} title={`Remove ${removing?.name ?? "user"}`} onClose={() => setRemoving(null)} footer={<><Button variant="outline" onClick={() => setRemoving(null)}>Cancel</Button><Button variant="danger" disabled={busy || removeReason.trim().length < 5} onClick={() => void remove()}>Remove user</Button></>}>
+      <p className="mb-3 text-sm text-foreground-700">They are deleted from the users and lose access to the admin site. Their sign-in is deleted too, unless they also use it as staff or in the portal. To keep them but block access, choose No access instead.</p>
+      <Field label="Reason" required hint="At least 5 characters. Kept in the log."><TextInput value={removeReason} onChange={(e) => setRemoveReason(e.target.value)} /></Field></Modal>
+    <Modal open={!!link} title="Secure one-time link" onClose={() => setLink(null)} footer={<><Button variant="outline" onClick={() => setLink(null)}>Close</Button>
+      <Button icon="ri-file-copy-line" onClick={() => { navigator.clipboard.writeText(link ?? "").then(() => push("Link copied"), () => push("Copy failed: select the link and copy it", "error")); }}>Copy link</Button></>}>
+      <p className="mb-3 text-sm text-foreground-700">Give this link to the person so they can choose their own password. It works once and only for a short time.</p>
+      <code className="block break-all rounded-md border border-background-200 bg-background-100 px-3 py-2.5 text-xs text-foreground-700">{link}</code></Modal>
+  </div>;
 }

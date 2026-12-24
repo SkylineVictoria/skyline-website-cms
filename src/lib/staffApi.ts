@@ -276,7 +276,8 @@ async function adminRpc(name: string, args: Record<string, unknown>, fallback: s
   if (error) fail(error, fallback);
   return data as StaffDetail;
 }
-export const adminDeactivateStaff = (id: string, note: string) => adminRpc("hr_admin_staff_deactivate", { p_id: id, p_note: note || null }, "That could not be done.");
+/** `removeAccess`: for someone who is also an Admin or Editor, whether that access goes too; null is refused by the database for them (STAFF-USERS). */
+export const adminDeactivateStaff = (id: string, note: string, removeAccess: boolean | null = null) => adminRpc("hr_admin_staff_deactivate", { p_id: id, p_note: note || null, p_remove_access: removeAccess }, "That could not be done.");
 export const adminReactivateStaff = (id: string, note: string) => adminRpc("hr_admin_staff_activate", { p_id: id, p_note: note || null }, "That could not be done.");
 export const adminReopenStaff = (id: string, note: string) => adminRpc("hr_staff_reopen", { p_id: id, p_note: note }, "That could not be done.");
 

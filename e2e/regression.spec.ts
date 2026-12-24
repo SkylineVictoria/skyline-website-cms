@@ -823,6 +823,8 @@ test("identity email: Admin > Users flags another CMS user's email live, a free 
   await shot(page, "identity-users-taken");
   await email.fill(person("idx-users-free").email);
   await expect(dialog.getByTestId("email-available")).toContainText("Email available");
+  await expect(dialog.getByRole("button", { name: "Send invite" })).toBeDisabled(); // STAFF-USERS: a reason is needed
+  await dialog.getByTestId("invite-reason").fill("Runs admissions");
   await expect(dialog.getByRole("button", { name: "Send invite" })).toBeEnabled();
   await shot(page, "identity-users-free");
 });

@@ -262,6 +262,42 @@ select is((select max(version) from hr.att_notices), 2, 'a new interval makes a 
 select is(public.hr_att_agent(repeat('b', 64), 'sync')->>'agent', 'false', 'and recording waits until it is accepted');
 select matches((select lines->1->>'text' from hr.att_notices where version = 2), 'every minute', 'the notice states the interval');
 
+-- ---------------------------------------------------------------- the table: day, week and month (a past Monday to Sunday of person 5)
+create function pg_temp.mon(n int) returns date language sql as $$ select date_trunc('week', now() at time zone 'Australia/Melbourne')::date - 42 + n $$;
+create function pg_temp.cell(n int) returns jsonb language sql as $$ select d from jsonb_array_elements(public.hr_att_grid(pg_temp.mon(0), pg_temp.mon(6))->'people') p, jsonb_array_elements(p->'days') d where p->>'name' = 'Zz Att5' and d->>'date' = pg_temp.mon(n)::text $$;
+set local session_replication_role = replica;
+update hr.att_rules set starts_on = pg_temp.mon(-14) where scope = 'division' and starts_on = (select min(starts_on) from hr.att_rules);
+delete from hr.public_holidays where holiday_date between pg_temp.mon(0) and pg_temp.mon(6);
+insert into hr.att_log(action, detail, at) values ('settings', '{"changed":{"attendance_on":{"from":false,"to":true}}}', pg_temp.mon(-7)::timestamp + interval '15 hours');
+update hr.staff_profiles set created_at = pg_temp.mon(-60) where id = pg_temp.p(5);
+insert into hr.public_holidays(holiday_date, name, state, status) values (pg_temp.mon(4), 'Zz Holiday', 'VIC', 'confirmed');
+insert into hr.leave_requests(profile_id, leave_type_id, start_date, end_date, unit, quantity, hours, status, created_by) select pg_temp.p(5), id, pg_temp.mon(3), pg_temp.mon(3), 'days', 1, 7.6, 'approved', '7d000000-0000-0000-0000-000000000001' from hr.leave_types order by sort_order limit 1;
+set local session_replication_role = origin;
+select pg_temp.day(5, pg_temp.mon(0), 'in 09:00', 'break_start:tea 10:30', 'break_end 10:45', 'break_start:lunch 12:30', 'break_end 13:12', 'out 17:00');
+select pg_temp.day(5, pg_temp.mon(1), 'in 09:35', 'out 15:00');
+select pg_temp.day(5, pg_temp.mon(2), 'in 09:00');
+select pg_temp.be(6);
+select is((select row(c->>'status', c->>'grossMinutes', c->>'netMinutes', c->>'expectedMinutes', c->>'breakMinutes', c->>'open')::text from pg_temp.cell(0) c), '(out,480,423,435,57,false)', 'a whole day: 8 h in all, 42 + 15 min of breaks, 7 h 15 min expected');
+select is((select string_agg(b->>'name' || ' ' || (b->>'minutes') || '/' || (b->>'allowed') || ' over ' || (b->>'overBy') || ' x' || (b->>'used'), ', ' order by b->>'name') from pg_temp.cell(0) c, jsonb_array_elements(c->'breaks') b), 'Lunch 42/30 over 12 x1, Tea 15/15 over 0 x1', 'each break: used, allowed and over by');
+select is((select row(c->>'status', c->>'lateBy', c->>'netMinutes')::text from pg_temp.cell(1) c), '(out,35,325)', 'a late start and a short day');
+select is((select row(c->>'status', c->>'lastOut', c->>'grossMinutes', c->>'netMinutes')::text from pg_temp.cell(2) c), '(missing,,,0)', 'no punch out: flagged, no hours guessed');
+select is((select row(c->>'status', c->>'expectedMinutes')::text from pg_temp.cell(3) c), '(leave,)', 'on leave: nothing is expected');
+select is((select row(c->>'status', c->>'holiday', c->>'expectedMinutes')::text from pg_temp.cell(4) c), '(holiday,"Zz Holiday",)', 'a public holiday');
+select is((select c->>'status' from pg_temp.cell(5) c), 'off', 'Saturday is a day off');
+select is((select string_agg(d->>'status', ',' order by d->>'date') from jsonb_array_elements(public.hr_att_grid(pg_temp.mon(-7), pg_temp.mon(-5))->'people') p, jsonb_array_elements(p->'days') d where p->>'name' = 'Zz Att5'), 'unused,absent,absent', 'switched on during a day: that day is not missed, the next ones are');
+select is((select string_agg(distinct d->>'status', ',') from jsonb_array_elements(public.hr_att_grid(pg_temp.mon(0), pg_temp.mon(2))->'people') p, jsonb_array_elements(p->'days') d where p->>'name' = 'Zz Att4'), 'unused', 'before a person was on the staff list no day is missed');
+select is((select r - array['profileId', 'name', 'photo', 'divisionSet', 'waiting', 'hasApp', 'lastSeenAt'] from jsonb_array_elements(public.hr_att_board(pg_temp.mon(0))->'rows') r where r->>'name' = 'Zz Att5'), pg_temp.cell(0), 'the day table and the week show the same');
+select is((select string_agg(p->>'name', ',') from jsonb_array_elements(public.hr_att_grid(pg_temp.mon(0), pg_temp.mon(6))->'people') p), 'Zz Att4,Zz Att5', 'a manager''s week holds their team only');
+select is((select row(p->>'divisionSet')::text from jsonb_array_elements(public.hr_att_grid(pg_temp.mon(0), pg_temp.mon(6))->'people') p where p->>'name' = 'Zz Att5'), '(false)', 'nobody chose a division for person 5, and the screen says so');
+select is(pg_temp.err($$select public.hr_att_grid(current_date - 40, current_date)$$), 'Choose a week or a month.', 'at most one month');
+select is((select string_agg(distinct d->>'status', ',') from jsonb_array_elements(public.hr_att_grid(pg_temp.ago(-7), pg_temp.ago(-7))->'people') p, jsonb_array_elements(p->'days') d where d->>'status' not in ('off', 'holiday', 'leave')), case when extract(isodow from pg_temp.ago(-7)) < 6 and not exists (select 1 from hr.public_holidays h where h.holiday_date = pg_temp.ago(-7) and h.state = 'VIC' and h.status = 'confirmed' and not h.is_optional) then 'future' end, 'a day to come is not a missed day');
+select is(public.hr_att_board()->'noStaff', '[]'::jsonb, 'a manager is not told who has no staff record');
+select pg_temp.be(1);
+select ok(exists (select 1 from jsonb_array_elements(public.hr_att_board()->'noStaff') x where x->>'name' = 'Zz Att Admin'), 'an Admin sees the Admins without a staff record');
+select pg_temp.be(3);
+select is(pg_temp.err($$select public.hr_att_grid(current_date, current_date)$$), 'Only an Admin or a manager can open this.', 'staff cannot open the week or month of others');
+select pg_temp.be(1);
+
 -- the installer
 select is(public.hr_att_release_info()->'release', 'null'::jsonb, 'no installer yet');
 select ok(public.hr_att_release_start('1.0.0', 'Skyline.exe', '', '') is not null, 'an Admin starts an upload');

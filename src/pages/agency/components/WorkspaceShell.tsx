@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Link, NavLink, useLocation } from "react-router-dom";
-import { InstallAppHint, InstallAppMenuItem } from "@/components/portal/InstallAppPrompt";
+import { Link, useLocation } from "react-router-dom";
+import { AppMenuItems, InstallAppHint } from "@/components/portal/InstallAppPrompt";
+import { activeNav } from "@/lib/menuMatch";
 
 export interface NavEntry {
   to: string;
@@ -24,6 +25,8 @@ interface Props {
   roleSuffix?: ReactNode;
   nav: NavEntry[];
   sidebarFooter?: ReactNode;
+  /** The staff workspace: the desktop app is offered on a computer. */
+  staff?: boolean;
   displayName: string;
   email?: string;
   /** Header links; left out when the workspace has no such page. */
@@ -48,8 +51,9 @@ function initialsOf(name: string): string {
  * sticky header with the workspace name, role and user menu, optional breadcrumb, and the page body. Presentational only;
  * the caller decides who is signed in and what the navigation holds.
  */
-export default function WorkspaceShell({ portalLabel, workspaceName, roleLabel, roleSuffix, nav, sidebarFooter, displayName, email, profileTo, notificationsTo, crumbs, onSignOut, children }: Props) {
+export default function WorkspaceShell({ portalLabel, workspaceName, roleLabel, roleSuffix, nav, sidebarFooter, displayName, email, profileTo, notificationsTo, crumbs, onSignOut, children, staff = false }: Props) {
   const location = useLocation();
+  const current = activeNav(nav, location.pathname);
   const [menuOpen, setMenuOpen] = useState(false);
   const [userMenu, setUserMenu] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -80,23 +84,21 @@ export default function WorkspaceShell({ portalLabel, workspaceName, roleLabel, 
       </div>
       <div className="flex-1 overflow-y-auto px-3 py-3">
         {nav.map((item) => (
-          <NavLink
+          <Link
             key={item.to}
             to={item.to}
-            end={item.end}
+            aria-current={item === current ? "page" : undefined}
             onClick={() => setMenuOpen(false)}
-            className={({ isActive }) =>
-              `mb-0.5 flex items-center gap-2.5 rounded-md px-3 py-2 text-label font-medium transition-colors ${
-                isActive ? "bg-primary-500 text-background-50" : "text-foreground-700 hover:bg-background-100"
-              }`
-            }
+            className={`mb-0.5 flex items-center gap-2.5 rounded-md px-3 py-2 text-label font-medium transition-colors ${
+              item === current ? "bg-primary-500 text-background-50" : "text-foreground-700 hover:bg-background-100"
+            }`}
           >
             <i className={`${item.icon} text-lg`} aria-hidden="true" />
             <span className="truncate">{item.label}</span>
-          </NavLink>
+          </Link>
         ))}
       </div>
-      <div className="border-t border-background-200 px-3 py-3"><InstallAppMenuItem />{sidebarFooter}</div>
+      <div className="border-t border-background-200 px-3 py-3"><AppMenuItems staff={staff} />{sidebarFooter}</div>
     </nav>
   );
 

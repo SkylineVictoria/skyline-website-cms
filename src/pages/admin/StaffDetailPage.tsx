@@ -24,6 +24,7 @@ import {
   EMPLOYEE_STATUS_LABEL, employeeDocumentUrl, getEmployee, removeEmployeeDocument, setEmployeeStatus, type EmployeeDetail,
 } from "@/lib/employeesApi";
 import { STAFF_EMPLOYEES_PATH } from "@/pages/admin/lib/staffRoutes";
+import DeactivateStaff from "@/components/staff/DeactivateStaff";
 import { formatPhone } from "../../../supabase/functions/_shared/validation/phone";
 
 const fullName = (e: EmployeeDetail) => [e.firstName, e.lastName].filter(Boolean).join(" ") || e.email;
@@ -239,7 +240,8 @@ function SimpleEmployeePage({ onStatus }: { onStatus: (status: string) => void }
       ) : null}
       {editing ? <EmployeeFormDialog id={employee.id} initial={{ firstName: employee.firstName, lastName: employee.lastName, email: employee.email, phone: employee.phone }}
         onClose={() => setEditing(false)} onSaved={() => { setEditing(false); setNotice("Details saved."); setBankVersion((v) => v + 1); void load(); }} /> : null}
-      {confirmStatus ? (
+      {confirmStatus && active ? <DeactivateStaff id={employee.id} name={fullName(employee)} onClose={() => setConfirmStatus(false)} onDone={(m) => { setConfirmStatus(false); setNotice(m); void load(); }} /> : null}
+      {confirmStatus && !active ? (
         <Modal closable={!busy} open title={active ? "Make inactive" : "Make active"} onClose={() => { if (!busy) setConfirmStatus(false); }}
           footer={<><Button variant="outline" disabled={busy} onClick={() => setConfirmStatus(false)}>Cancel</Button>
             <Button disabled={busy} data-testid="employee-status-confirm" onClick={() => { setConfirmStatus(false); void act(() => setEmployeeStatus(employee.id, active ? "inactive" : "active"), active ? "Marked inactive." : "Marked active."); }}>{active ? "Make inactive" : "Make active"}</Button></>}>

@@ -11,6 +11,8 @@
 export type FixedRule = { topic: string; name: string; why: string; source: "law" | "system"; ref?: string; since?: string };
 
 export const FIXED_RULES: FixedRule[] = [
+  // rule-policy: technical version-keep-files 2026-12-24 owner (VERSION-KEEP-FILES): display; no configurable value.
+  { topic: "website", name: "A replaced document file is kept as an earlier version; it is never deleted", why: "Uploading a new file for a form or policy makes a new version. Earlier versions stay listed in the document's drawer, can be opened, and can never be removed from the list or changed.", source: "system", ref: "VERSION-KEEP-FILES", since: "2026-12-24" },
   // PRIVACY-REGISTERS + PRIVACY-POLICY + FORM-DESTINATION (2026-12-22, compliance check of the general Australian laws)
   // rule-policy: regulatory privacy-registers 2026-12-22 owner (PRIVACY-REGISTERS): plain-word entries for display; source https://www.oaic.gov.au/privacy/notifiable-data-breaches
   { topic: "system", name: "A suspected data breach must be assessed within 30 calendar days", why: "Record it on Compliance › Complaints and notices the day it is suspected. If it is likely to cause serious harm, report it to the OAIC and the people affected straight away; the OAIC date is needed to close it. If it is not notifiable, the reasons are kept.", source: "law", ref: "PRIVACY-REGISTERS", since: "2026-12-22" },
@@ -836,4 +838,13 @@ export const FIXED_RULES: FixedRule[] = [
   { topic: "staff", name: "Punches made offline keep their time and are marked as sent late", why: "If one no longer fits the day, it goes to the manager as a request instead of being lost.", source: "system", ref: "STAFF-ATTENDANCE", since: "2026-12-24" },
   { topic: "staff", name: "Screenshots and idle data are deleted after the days set in Settings › Attendance", why: "The punches themselves are kept.", source: "system", ref: "STAFF-ATTENDANCE", since: "2026-12-24" },
   { topic: "staff", name: "Only a signed version of the desktop app installs by itself", why: "A version without a signature can only be downloaded by hand by signed-in staff.", source: "system", ref: "STAFF-ATTENDANCE", since: "2026-12-24" },
+  { topic: "staff", name: "Being staff opens the Staff Portal only", why: "Admin and Editor access is given separately in Users & Permissions, with a reason that is kept in the log. Nobody becomes an Admin by being added as staff.", source: "system", ref: "STAFF-USERS", since: "2026-12-24" },
+  { topic: "staff", name: "Everyone who works here is in one list, once each", why: "Users & Permissions matches a staff record and an admin account by their login first, then by email. The staff page and this list count the same people.", source: "system", ref: "STAFF-USERS", since: "2026-12-24" },
+  { topic: "staff", name: "The last Admin cannot be removed or switched off", why: "Give another person Admin access first.", source: "system", ref: "STAFF-USERS", since: "2026-12-24" },
+  { topic: "staff", name: "Deactivating a staff member blocks their login", why: "If they are also an Admin or Editor you must choose whether that access goes too. Making them active again does not bring admin access back.", source: "system", ref: "STAFF-USERS", since: "2026-12-24" },
+  { topic: "staff", name: "A sign-in link is only sent when an Admin sends it", why: "A staff member without a login shows “No login” with the button beside them.", source: "system", ref: "STAFF-USERS", since: "2026-12-24" },
+  { topic: "staff", name: "Two records that may be one person are never joined by the system", why: "They show as “Possible duplicate” and an Admin decides.", source: "system", ref: "STAFF-USERS", since: "2026-12-24" },
+  { topic: "staff", name: "An Admin without a staff record cannot punch in", why: "“Add staff record” in Users & Permissions makes one. It is never made automatically.", source: "system", ref: "STAFF-USERS", since: "2026-12-24" },
+  { topic: "staff", name: "Nobody misses a day on which attendance was off", why: "Days before attendance was switched on, or before a person was on the staff list, show “Not in use” instead of “Did not punch in”.", source: "system", ref: "STAFF-USERS", since: "2026-12-24" },
+  { topic: "staff", name: "Staff see the desktop app only while “Download link” is on", why: "While it is off, Admins see “Desktop app: off” in their menu and staff see nothing.", source: "system", ref: "STAFF-USERS", since: "2026-12-24" },
 ];

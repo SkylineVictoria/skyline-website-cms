@@ -46,6 +46,7 @@ test("an Admin switches attendance on, adds a division and a department", async 
   await signInAsAdmin(page, admin.email);
   await page.goto("/admin/settings/attendance");
   await expect(page.getByTestId("switch-agent_on").getByRole("switch")).toBeDisabled();
+  await expect(page.getByTestId("needs-shots_on")).toHaveText("Switch on Attendance, then Desktop agent first.");
   for (const key of ["attendance_on", "agent_on", "shots_on", "download_on"]) { await page.getByTestId(`switch-${key}`).getByRole("switch").click(); await expect(page.getByTestId(`switch-${key}`).getByRole("switch")).toHaveAttribute("aria-checked", "true"); }
   await picture(page, "settings-switches");
   await page.getByRole("button", { name: "Divisions", exact: true }).click();
@@ -129,7 +130,7 @@ test("the Admin screen: rows, filters, the day drawer, screenshots, and each vie
   await page.getByTestId("att-search").fill("Example");
   await expect(page.getByTestId("att-row")).toHaveCount(3);
   await picture(page, "attendance-today");
-  await page.getByTestId("tile-in").click(); await expect(page.getByTestId("att-row")).toHaveCount(1); await page.getByTestId("tile-in").click();
+  await page.getByTestId("tile-present").click(); await expect(page.getByTestId("att-row")).toHaveCount(1); await page.getByTestId("tile-present").click();
   await row.click();
   await expect(page.getByTestId("timeline")).toBeVisible();
   await expect(page.getByTestId("shot-moment")).toHaveCount(1);
@@ -177,6 +178,7 @@ test("a correction: asked by the person, decided by their manager; another manag
 });
 
 test("an installer: uploaded by an Admin, downloaded by staff, never seen by a student; a cancelled computer", async ({ browser, baseURL }) => {
+  test.setTimeout(180_000);
   const c = await browser.newContext({ baseURL }), page = await c.newPage();
   await signInAsAdmin(page, admin.email);
   await page.goto("/admin/settings/attendance");
@@ -185,6 +187,14 @@ test("an installer: uploaded by an Admin, downloaded by staff, never seen by a s
   await page.getByTestId("upload-file").setInputFiles({ name: "Skyline_1.0.0_setup.exe", mimeType: "application/octet-stream", buffer: Buffer.concat([Buffer.from("MZ"), randomBytes(200_000)]) });
   await page.getByTestId("upload-send").click();
   await expect(page.getByText("Current", { exact: true })).toBeVisible();
+  // INSTALL-BUTTON: off, staff see nothing and an Admin a grey line; the switch sits beside the message
+  await page.getByTestId("download-switch").getByRole("switch").click();
+  await expect(page.getByTestId("download-note")).toContainText("Uploaded 1.0.0. Staff cannot see it until you switch on Download link.");
+  await expect(page.getByTestId("desktop-app-off")).toBeVisible(); await expect(page.getByTestId("get-desktop-app")).toHaveCount(0);
+  await picture(page, "9-settings-uploaded");
+  { const c0 = await browser.newContext({ baseURL }), s = await c0.newPage(); await enter(s, other.email, "/staff"); await expect(s.getByRole("link", { name: "My profile" }).first()).toBeVisible({ timeout: 60_000 }); await s.waitForTimeout(1500); await expect(s.getByTestId("desktop-app-off")).toHaveCount(0); await expect(s.getByTestId("get-desktop-app")).toHaveCount(0); await c0.close(); }
+  await page.getByTestId("download-switch").getByRole("switch").click();
+  await expect(page.getByTestId("get-desktop-app")).toBeVisible(); await expect(page.getByTestId("desktop-app-off")).toHaveCount(0);
   await picture(page, "settings-desktop-app");
   await page.getByTestId("cancel-device").click();
   await expect(page.getByText(/Cancelled: Cancelled by an Admin/)).toBeVisible();
@@ -199,6 +209,96 @@ test("an installer: uploaded by an Admin, downloaded by staff, never seen by a s
   await c2.close();
   const student = await createStudentLogin("att-student"), c3 = await browser.newContext({ baseURL }), theirs = await c3.newPage();
   await signInThroughTheForm(theirs, student.email); await theirs.waitForURL((u) => !u.pathname.startsWith("/login"), { timeout: 30_000 });
-  await theirs.waitForLoadState("networkidle"); await expect(theirs.getByTestId("get-desktop-app")).toHaveCount(0);
+  await theirs.waitForTimeout(3000); await expect(theirs.getByTestId("get-desktop-app")).toHaveCount(0);
   await c3.close();
+  // an agency on a computer: one install button, and only when the browser offers it
+  const agent2 = await createStudentLogin("att-agency"); sql(`set session_replication_role = replica; update public.agency_memberships set role = 'agent', student_id = null where agency_id = '${agent2.agency}'`);
+  const c4 = await browser.newContext({ baseURL }), agency = await c4.newPage();
+  await signInThroughTheForm(agency, agent2.email); await expect(agency.getByRole("link", { name: "Bookings" }).first()).toBeVisible({ timeout: 60_000 });
+  await expect(agency.getByTestId("install-computer")).toHaveCount(0); await expect(agency.getByTestId("get-desktop-app")).toHaveCount(0);
+  await agency.evaluate(() => window.dispatchEvent(Object.assign(new Event("beforeinstallprompt"), { prompt: () => Promise.resolve(), userChoice: Promise.resolve({ outcome: "dismissed" }) })));
+  await expect(agency.getByTestId("install-computer")).toHaveText("Install Skyline on this computer");
+  await c4.close();
+});
+
+test("ATTENDANCE-TABLE: late, long break, no punch out, on leave, holiday; day, week, month, phone and dark", async ({ page }) => {
+  test.setTimeout(180_000);
+  // a past Monday to Sunday with made-up people
+  const mon = sql("select date_trunc('week', now() at time zone 'Australia/Melbourne')::date - 21"), day = (n: number) => sql(`select '${mon}'::date + ${n}`);
+  const mel = sql("select id from hr.att_divisions where name = 'Melbourne'");
+  sql(`set session_replication_role = replica; update hr.att_rules set starts_on = '${mon}'::date - 60 where scope = 'division' and starts_on = (select min(starts_on) from hr.att_rules where scope_id = '${mel}') and scope_id = '${mel}';
+    delete from hr.public_holidays where holiday_date between '${mon}' and '${mon}'::date + 6; insert into hr.public_holidays(holiday_date, name, state, status) values ('${mon}'::date + 4, 'Example Day', 'VIC', 'confirmed')`);
+  sql(`set session_replication_role = replica; insert into hr.att_log(action, detail, at) values ('settings', '{"changed":{"attendance_on":{"from":false,"to":true}}}', '${mon}'::date - 60)`);
+  const names = ["Bailey", "Casey", "Drew", "Emery"], people: Record<string, string> = { Alex: worker.id };
+  for (const n of names) people[n] = (await staff(n, "Example")).id;
+  sql("set session_replication_role = replica; update hr.staff_profiles set status = 'inactive' where first_name = 'Zz'; update hr.staff_profiles set created_at = now() - interval '90 days' where last_name = 'Example'");
+  const punch = (who: string, n: number, events: [string, string][]) => {
+    const [d, id] = [day(n), randomUUID()];
+    sql(`set session_replication_role = replica; insert into hr.att_days(id, profile_id, work_date, division_id, rules) values ('${id}', '${people[who]}', '${d}', '${mel}', hr.att_rules_for('${people[who]}', '${d}'));` + events.map(([kind, at]) => { const [k, b] = kind.split(":"); return `insert into hr.att_events(profile_id, day_id, kind, break_key, at, source, place, place_division_id) values ('${people[who]}', '${id}', '${k}', ${b ? `'${b}'` : "null"}, (timestamp '${d} ${at}') at time zone 'Australia/Melbourne', 'web', 'inside', '${mel}');`; }).join(""));
+  };
+  const good: [string, string][] = [["in", "08:55"], ["break_start:tea", "10:30"], ["break_end", "10:44"], ["break_start:lunch", "12:30"], ["break_end", "13:00"], ["out", "17:45"]];
+  sql(`set session_replication_role = replica; delete from hr.att_events where day_id in (select id from hr.att_days where work_date between '${mon}' and '${mon}'::date + 6); delete from hr.att_days where work_date between '${mon}' and '${mon}'::date + 6`);
+  for (const w of ["Alex", "Bailey", "Casey"]) for (const n of [1, 2, 3]) punch(w, n, good);
+  punch("Alex", 0, good); punch("Bailey", 0, [["in", "09:40"], ["break_start:lunch", "12:30"], ["break_end", "13:12"], ["out", "15:30"]]); punch("Casey", 0, [["in", "09:00"]]);
+  // the rest of that month, so the month picture has something to show
+  sql(`set session_replication_role = replica; with n as (select p.id as person, d::date as day, gen_random_uuid() as id, row_number() over () as k from (values ('${people.Alex}'::uuid), ('${people.Bailey}'), ('${people.Casey}'), ('${people.Drew}'), ('${people.Emery}')) p(id), generate_series(date_trunc('month', '${mon}'::date), '${mon}'::date - 1, interval '1 day') d where extract(isodow from d) < 6),
+    a as (insert into hr.att_days(id, profile_id, work_date, division_id, rules) select id, person, day, '${mel}', hr.att_rules_for(person, day) from n where k % 11 <> 0 on conflict do nothing returning id, profile_id, work_date)
+    insert into hr.att_events(profile_id, day_id, kind, break_key, at, source, place, place_division_id) select a.profile_id, a.id, e.kind, e.b, (a.work_date + e.t::time) at time zone 'Australia/Melbourne', 'web', 'inside', '${mel}' from a, (values ('in', null, '08:50'), ('break_start', 'lunch', '12:30'), ('break_end', null, '12:58'), ('out', null, '17:45')) e(kind, b, t) where not (e.kind = 'out' and extract(day from a.work_date)::int % 9 = 0)`);
+  sql(`set session_replication_role = replica; insert into hr.leave_requests(profile_id, leave_type_id, start_date, end_date, unit, quantity, hours, status, created_by) select '${people.Drew}', id, '${mon}', '${mon}', 'days', 1, 7.6, 'approved', (select auth_user_id from public.cms_users where email = '${admin.email}') from hr.leave_types order by sort_order limit 1`);
+  await signInAsAdmin(page, admin.email); await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`/admin/staff/attendance?date=${mon}`);
+  const row = (n: string) => page.getByTestId("att-row").filter({ hasText: `${n} Example` });
+  await expect(row("Alex")).toHaveAttribute("data-status", "out");
+  await expect(row("Bailey").getByTestId("done")).toContainText("Late by 40 min"); await expect(row("Bailey").getByTestId("done")).toContainText("Lunch over by 12 min"); await expect(row("Bailey").getByTestId("done")).toContainText(/short/);
+  await expect(row("Casey")).toHaveAttribute("data-status", "missing"); await expect(row("Casey").getByTestId("done")).toContainText("No punch out");
+  await expect(row("Drew")).toHaveAttribute("data-status", "leave"); await expect(row("Emery").getByTestId("done")).toContainText("No punch in");
+  await expect(row("Emery").getByTestId("choose-division")).toBeVisible(); await expect(page.getByTestId("no-staff-record")).toContainText("Add staff record");
+  const flat = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), "no sideways scrolling").toBeLessThanOrEqual(0);
+  await flat(); await picture(page, "4-attendance-day");
+  await page.getByRole("button", { name: "Net work" }).click(); await expect(page.locator("th[aria-sort]")).toHaveCount(1);
+  await page.getByTestId("tile-late").click(); await expect(page.getByTestId("att-row")).toHaveCount(1); await page.getByTestId("tile-late").click();
+  await page.getByTestId("tile-no_out").click(); await expect(row("Casey")).toHaveCount(1); await expect(row("Alex")).toHaveCount(0); await page.getByTestId("tile-no_out").click();
+  await page.goto(`/admin/staff/attendance?date=${day(4)}`); await expect(row("Emery")).toHaveAttribute("data-status", "holiday"); await expect(row("Emery").getByTestId("done")).toHaveAttribute("data-result", "none");
+  await page.goto(`/admin/staff/attendance?view=week&date=${mon}`);
+  const cell = (n: string, d: string) => page.getByTestId("grid-row").filter({ hasText: `${n} Example` }).locator(`[data-date="${d}"]`);
+  await expect(cell("Alex", mon)).toBeVisible(); await expect(cell("Bailey", mon)).toHaveAttribute("data-look", "Something missing"); await expect(cell("Casey", mon)).toHaveAttribute("data-look", "No punch in or out");
+  await expect(cell("Drew", mon)).toHaveAttribute("data-look", "Leave"); await expect(cell("Emery", day(4))).toHaveAttribute("data-look", "Public holiday"); await expect(cell("Emery", day(5))).toHaveAttribute("data-look", "Nothing expected");
+  await flat(); await picture(page, "5-attendance-week");
+  await cell("Bailey", mon).click(); await expect(page.getByTestId("timeline")).toBeVisible(); await expect(page).toHaveURL(new RegExp(`day=${mon}`)); await page.keyboard.press("Escape");
+  await page.getByTestId("view-month").click(); await expect(page.getByTestId("grid-row").first().getByTestId("day-cell").nth(27)).toBeVisible(); await flat(); await picture(page, "6-attendance-month");
+  await page.evaluate(() => document.documentElement.classList.add("dark")); await picture(page, "6b-attendance-month-dark");
+  await page.setViewportSize({ width: 390, height: 844 }); await page.goto(`/admin/staff/attendance?date=${mon}`);
+  await expect(row("Bailey")).toBeVisible(); await flat(); await picture(page, "7-attendance-phone-day"); await row("Bailey").scrollIntoViewIfNeeded(); await picture(page, "7b-attendance-phone-day-cards");
+  await page.goto(`/admin/staff/attendance?view=month&date=${mon}`); await expect(cell("Alex", mon)).toBeVisible(); await flat(); await page.getByTestId("grid-row").first().scrollIntoViewIfNeeded(); await picture(page, "8-attendance-phone-month");
+  await page.goto(`/admin/settings/attendance?tab=people&person=${people.Emery}`); await expect(page.getByTestId("save-person")).toBeVisible();
+});
+
+test("MENU-ONE-ACTIVE: every admin menu link has one active link and one open group", async ({ page }) => {
+  test.setTimeout(240_000);
+  await signInAsAdmin(page, admin.email); await page.setViewportSize({ width: 1440, height: 900 });
+  const nav = page.locator("aside nav, aside").first(), groups = nav.locator("button.admin-nav-module");
+  await expect(groups.first()).toBeVisible();
+  await page.addStyleTag({ content: "*{transition:none!important}" });
+  // every link: open each group in turn
+  const links = new Map<string, string>(); // address -> its group
+  for (const a of await nav.locator("a.admin-nav-item").all()) links.set((await a.getAttribute("href")) ?? "", "");
+  for (let i = 0, n = await groups.count(); i < n; i++) {
+    const g = groups.nth(i), name = (await g.getAttribute("title")) ?? "";
+    if ((await g.getAttribute("aria-expanded")) !== "true") await g.click();
+    await expect(g).toHaveAttribute("aria-expanded", "true");
+    for (const a of await g.locator("xpath=following-sibling::ul").locator("a.admin-nav-item").all()) links.set((await a.getAttribute("href")) ?? "", name);
+  }
+  expect(links.size).toBeGreaterThan(40);
+  const wrong: string[] = [];
+  for (const [to, group] of links) {
+    if (!to.startsWith("/admin")) continue;
+    await page.evaluate((u) => { window.history.pushState({}, "", u); window.dispatchEvent(new PopStateEvent("popstate")); }, to);
+    await page.waitForTimeout(150);
+    if (new URL(page.url()).pathname + new URL(page.url()).search !== to) continue; // an address that leads on to another page
+    const seen = await nav.evaluate((el) => ({ active: [...el.querySelectorAll('a.admin-nav-item[aria-current="page"]')].map((a) => a.getAttribute("href")), open: [...el.querySelectorAll('button.admin-nav-module[aria-expanded="true"]')].map((b) => b.getAttribute("title")) }));
+    if (seen.active.length !== 1 || seen.active[0] !== to || seen.open.length > 1 || (group && seen.open[0] !== group)) wrong.push(`${group} ${to}: ${JSON.stringify(seen)}`);
+  }
+  expect(wrong).toEqual([]);
+  await page.goto("/admin/settings/attendance"); await expect(page.getByTestId("attendance-settings")).toBeVisible(); await picture(page, "10-menu-settings-attendance");
+  await page.goto("/admin/settings"); await expect(page.getByRole("heading", { name: "Website settings", exact: true })).toBeVisible();
 });

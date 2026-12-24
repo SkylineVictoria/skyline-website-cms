@@ -139,17 +139,14 @@ export default function DocumentsPage() {
     let stored: Awaited<ReturnType<typeof uploadCmsDocument>> | undefined;
     try {
       stored = await uploadCmsDocument(file, draft.category === "Policies" ? "policies" : "forms", draft.id, draft.id);
-      const oldBucket = draft.bucketName;
-      const oldPath = draft.storagePath;
-      const next = { ...draft, name: draft.name || stored.originalFileName, fileName: stored.originalFileName, url: stored.url, sizeLabel: stored.mimeType || "Document", originalFileName: stored.originalFileName, storageFileName: stored.storageFileName, bucketName: stored.bucketName, storagePath: stored.storagePath, mimeType: stored.mimeType, fileSize: stored.fileSize };
+      // VERSION-KEEP-FILES (owner 2026-12-24, MANDATORY-DOCUMENT-VERSIONING): a replaced file is kept as an earlier version, never deleted.
+      // rule-policy: technical version-keep-files 2026-12-24 owner (VERSION-KEEP-FILES): a replaced document file is kept; no configurable value.
+      const history = [...(draft.fileHistory ?? [])];
+      if (draft.storagePath || draft.url) history.push({ version: history.length + 1, fileName: draft.originalFileName || draft.fileName, bucketName: draft.bucketName, storagePath: draft.storagePath,
+        url: draft.url, mimeType: draft.mimeType, fileSize: draft.fileSize, replacedAt: new Date().toISOString() });
+      const next = { ...draft, fileHistory: history, name: draft.name || stored.originalFileName, fileName: stored.originalFileName, url: stored.url, sizeLabel: stored.mimeType || "Document", originalFileName: stored.originalFileName, storageFileName: stored.storageFileName, bucketName: stored.bucketName, storagePath: stored.storagePath, mimeType: stored.mimeType, fileSize: stored.fileSize };
       await saveNow((state) => ({ ...state, documents: state.documents.map((document) => document.id === next.id ? next : document) }));
-      try { if (oldPath) await removeCmsObject(oldBucket, oldPath); }
-      catch (error) {
-        await saveNow((state) => ({ ...state, documents: state.documents.map((document) => document.id === draft.id ? draft : document) }));
-        await removeCmsObject(stored.bucketName, stored.storagePath).catch(() => undefined);
-        throw error;
-      }
-      setEditing(next); slot.openEdit(next.id, next); push("File uploaded and document record verified.");
+      setEditing(next); slot.openEdit(next.id, next); push(history.length ? `New file saved as version ${history.length + 1}. The earlier file is kept.` : "File uploaded and document record verified.");
     } catch (error) {
       if (stored) await removeCmsObject(stored.bucketName, stored.storagePath).catch(() => undefined);
       push(error instanceof Error ? error.message : "Upload failed.", "error");
@@ -333,9 +330,19 @@ export default function DocumentsPage() {
               <Field label="File name"><TextInput value={draft.originalFileName || draft.fileName} readOnly placeholder="No file uploaded" /></Field>
             </div>
             <p className="rounded-md border border-background-300 p-3 text-sm">Website uploads are public. Draft or unpublished status hides the listing, but anyone with the file URL can still open it. Upload only approved public material here. Private student and agency documents belong in the private portal workflow.</p>
-            <Field label="Document file" hint={editing ? "Each upload receives a unique Storage path; upload again to replace." : "Save the record first, then upload its file."}>
+            <Field label="Document file" hint={editing ? "Uploading again makes a new version; earlier files are kept." : "Save the record first, then upload its file."}>
               <div className="flex gap-2"><TextInput value={draft.storagePath || draft.url} readOnly placeholder="No file uploaded" /><input ref={documentInput} className="hidden" type="file" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.rtf,.csv" onChange={(event) => void uploadDocument(event.target.files?.[0])} /><Button variant="outline" disabled={!editing || uploading} onClick={() => documentInput.current?.click()}>{uploading ? "Uploading…" : "Upload / replace"}</Button></div>
             </Field>
+            {draft.fileHistory?.length ? (
+              <details className="rounded-lg border border-background-200 p-3 text-sm" data-testid="document-file-history">
+                <summary className="cursor-pointer font-semibold">Version {draft.fileHistory.length + 1} (current) · {draft.fileHistory.length} earlier {draft.fileHistory.length === 1 ? "version" : "versions"}</summary>
+                <ul className="mt-2 space-y-1">{[...draft.fileHistory].reverse().map((v) => (
+                  <li key={`${v.version}-${v.storagePath ?? v.url}`} className="flex flex-wrap items-center justify-between gap-2">
+                    <span>Version {v.version} · {v.fileName} · replaced {new Date(v.replacedAt).toLocaleDateString("en-AU")}</span>
+                    {v.url ? <a className="font-medium text-primary-700 underline" href={v.url} target="_blank" rel="noreferrer">Open</a> : <span className="text-foreground-500">Original file unavailable</span>}
+                  </li>))}</ul>
+              </details>
+            ) : null}
             <Field label="Description">
               <TextArea rows={3} value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} />
             </Field>

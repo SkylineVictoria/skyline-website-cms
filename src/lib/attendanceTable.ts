@@ -1,0 +1,87 @@
+// ATTENDANCE-TABLE (owner 2026-12-24): what a day of attendance still misses, in plain words, and the counts, order and dates of the attendance table.
+// Nothing here decides anything: every figure comes from the database (hr_att_board / hr_att_grid).
+// rule-policy: technical attendance-table 2026-12-24 owner (ATTENDANCE-TABLE): wording and order of the table; no configurable value.
+import type { BoardRow, BoardStatus, DayRow } from "./attendance";
+import { STATUS_LABEL } from "./attendanceWords";
+import { addDays } from "./hrTime";
+
+export type CheckState = "done" | "not" | "wait";
+export interface Check { key: "in" | "breaks" | "hours" | "out" | "agent"; label: string; state: CheckState; /** What is missing; empty when done. */ text: string }
+/** 135 -> "2 h 15 min" */
+const span = (m: number) => (m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}`);
+
+/** Punched in on time, breaks within the limit, full hours, punched out, desktop app running (only while Settings has it on). Nothing is expected on a day
+ *  off, on leave, on a public holiday or on a day to come. */
+export function dayChecks(r: DayRow, agentOn: boolean): Check[] {
+  if (!r.firstIn) {
+    if (r.status === "not_in") return [{ key: "in", label: "Punched in on time", state: "wait", text: "Not in yet" }];
+    if (r.status === "late" || r.status === "absent") return [{ key: "in", label: "Punched in on time", state: "not", text: "No punch in" }];
+    return [];
+  }
+  const missing = r.status === "missing" && !r.open, over = r.breaks.filter((b) => b.overBy > 0), short = r.expectedMinutes == null ? 0 : r.expectedMinutes - (r.netMinutes ?? 0);
+  const checks: Check[] = [
+    { key: "in", label: "Punched in on time", state: r.lateBy ? "not" : "done", text: r.lateBy ? `Late by ${span(r.lateBy)}` : "" },
+    { key: "breaks", label: "Breaks within the limit", state: over.length ? "not" : "done", text: over.map((b) => `${b.name} over by ${span(b.overBy)}`).join(", ") },
+    // without a punch out the hours are not known, so nothing is said about them
+    ...(missing ? [] : [{ key: "hours" as const, label: "Full hours", state: short <= 0 ? "done" as const : r.open ? "wait" as const : "not" as const, text: short <= 0 ? "" : r.open ? `${span(short)} to go` : `${span(short)} short` }]),
+    { key: "out", label: "Punched out", state: missing ? "not" : r.open ? "wait" : "done", text: missing ? "No punch out" : r.open ? "Not punched out yet" : "" },
+  ];
+  if (agentOn) {
+    const ran = r.open ? r.online : r.activeMinutes != null;
+    checks.push({ key: "agent", label: "Desktop app running", state: ran ? "done" : "not", text: ran ? "" : r.open ? "Desktop app is not running" : "Desktop app did not run" });
+  }
+  return checks;
+}
+export type DayResult = "done" | "not" | "wait" | "none";
+export const dayResult = (checks: Check[]): DayResult => (!checks.length ? "none" : checks.some((c) => c.state === "not") ? "not" : checks.some((c) => c.state === "wait") ? "wait" : "done");
+
+/** The cards above the table. A person can be in more than one (present and late). */
+export type CardKey = "present" | "break" | "late" | "leave" | "missing" | "no_out";
+export const CARDS: { key: CardKey; label: string; has: (r: DayRow) => boolean }[] = [
+  { key: "present", label: "Present", has: (r) => !!r.firstIn }, { key: "break", label: "On break", has: (r) => r.status === "break" }, { key: "late", label: "Late", has: (r) => !!r.lateBy },
+  { key: "leave", label: "On leave", has: (r) => r.status === "leave" }, { key: "missing", label: "Missing", has: (r) => r.status === "late" || r.status === "absent" },
+  { key: "no_out", label: "Not punched out", has: (r) => r.status === "missing" || !!r.missingDate },
+];
+/** A card, a status or "waiting" (a request to decide). */
+export const matchesStatus = (r: DayRow, waiting: number, wanted: string): boolean =>
+  !wanted || (wanted === "waiting" ? waiting > 0 : CARDS.find((c) => c.key === wanted)?.has(r) ?? r.status === wanted);
+
+/** Without a punch out the hours are not known. */
+export const netOf = (r: DayRow): number | null => (r.firstIn && r.status !== "missing" ? r.netMinutes : null);
+export type SortKey = "name" | "status" | "in" | "out" | "net" | "active" | "idle" | "activity" | "shots" | "done";
+const ORDER: BoardStatus[] = ["missing", "late", "absent", "break", "idle", "in", "not_in", "out", "leave", "holiday", "off", "unused", "future"];
+export function sortRows(rows: BoardRow[], key: SortKey, down: boolean, agentOn: boolean): BoardRow[] {
+  const value = (r: BoardRow): string | number | null => key === "name" ? r.name.toLowerCase() : key === "status" ? ORDER.indexOf(r.status) : key === "in" ? r.firstIn && Date.parse(r.firstIn) : key === "out" ? r.lastOut && Date.parse(r.lastOut)
+    : key === "net" ? netOf(r) : key === "active" ? r.activeMinutes : key === "idle" ? r.idleMinutes : key === "activity" ? r.activityPercent : key === "shots" ? r.shots : dayChecks(r, agentOn).filter((c) => c.state === "not").length;
+  return [...rows].sort((a, b) => {
+    const x = value(a), y = value(b);
+    if (x === y || (x == null && y == null)) return a.name.localeCompare(b.name);
+    if (x == null) return 1; // nothing to compare: always last
+    if (y == null) return -1;
+    return (x < y ? -1 : 1) * (down ? -1 : 1);
+  });
+}
+
+export type Span = "day" | "week" | "month";
+export const monday = (iso: string): string => addDays(iso, -((new Date(`${iso}T00:00:00Z`).getUTCDay() + 6) % 7));
+/** First and last day shown for a date. */
+export function rangeOf(span: Span, date: string): [string, string] {
+  if (span === "day") return [date, date];
+  if (span === "week") { const m = monday(date); return [m, addDays(m, 6)]; }
+  const [y, m] = date.split("-").map(Number);
+  return [`${date.slice(0, 7)}-01`, new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10)];
+}
+/** The same view one step earlier or later. */
+export function stepDate(span: Span, date: string, by: number): string {
+  if (span !== "month") return addDays(date, by * (span === "week" ? 7 : 1));
+  const [y, m] = date.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1 + by, 1)).toISOString().slice(0, 10);
+}
+
+export const statusText = (r: DayRow): string => r.status === "break" && r.breakName ? `On ${r.breakName.toLowerCase()}` : r.status === "leave" && r.leave ? r.leave : r.status === "holiday" && r.holiday ? r.holiday : STATUS_LABEL[r.status];
+/** What the colours of a week or month mean. */
+export const LEGEND: { name: string; tone: string; icon: string }[] = [
+  { name: "Done", tone: "bg-background-300 text-foreground-900", icon: "ri-check-line" }, { name: "Something missing", tone: "bg-primary-200 text-primary-900", icon: "ri-error-warning-line" },
+  { name: "No punch in or out", tone: "bg-primary-600 text-background-50", icon: "ri-close-line" }, { name: "Working now", tone: "border border-primary-500 text-primary-800", icon: "ri-time-line" },
+  { name: "Leave", tone: "bg-background-200 text-foreground-800", icon: "ri-suitcase-line" }, { name: "Public holiday", tone: "bg-background-200 text-foreground-800", icon: "ri-sun-line" }, { name: "Nothing expected", tone: "border border-dashed border-background-300 text-foreground-500", icon: "" },
+];

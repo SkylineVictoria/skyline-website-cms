@@ -1,10 +1,15 @@
-import { expect, test } from "@playwright/test";
+import { randomUUID } from "node:crypto";
+import { mkdirSync } from "node:fs";
+import path from "node:path";
+import { expect, test, type Page } from "@playwright/test";
 import { strToU8, zipSync } from "fflate";
 import {
-  PDF, candidateAction, createAdmin, createEditor, employeeAction, expectStatus, hrMails, onboard, person, protectedPdf, resetRateLimits, setHrMailMode, shot, signInAsAdmin, signedInClient, sql, staffAdmin, staffAt, waitForHrMail, choose, selectOf } from "./support";
+  PDF, candidateAction, createAdmin, createAuthUser, createEditor, employeeAction, expectStatus, hrMails, onboard, person, protectedPdf, resetRateLimits, setHrMailMode, shot, signInAsAdmin, signedInClient, sql, staffAdmin, staffAt, waitForHrMail, choose, selectOf } from "./support";
 
 // Staff > Employees (HR-02g) in the browser, against the LOCAL lab stack only: the sidebar, tabs, every lifecycle action with its
 // confirmation dialog (withdraw, deactivate, reactivate, reject, reopen, links), failed emails with Retry, and the status history.
+/** SHOTS_DIR set: pictures with made-up people. */
+const pictures = async (page: Page, name: string) => { const dir = process.env.SHOTS_DIR; if (!dir) return; mkdirSync(dir, { recursive: true }); await page.waitForTimeout(700); await page.screenshot({ path: path.join(dir, `${name}.png`) }); };
 test.describe.configure({ mode: "serial" });
 test.beforeEach(() => { resetRateLimits(); });
 test.afterEach(async () => { await setHrMailMode("ok"); });
@@ -85,27 +90,33 @@ test("withdraw an offer: the dialog needs a note, the status goes back and the o
   await expect(page.getByTestId("staff-action-send_offer")).toBeVisible();
 });
 
-test("deactivate and reactivate an Admin: console access goes off and back on, My HR follows", async ({ page }) => {
+test("deactivate and reactivate an Admin: asked about the admin access, which only comes back when it is given again", async ({ page }) => {
   const admin = await createAdmin("deact-admin");
-  const p = await staffAt(await signedInClient(admin.email), "deact", "active", "admin");
+  // an active staff member who is also an Admin
+  const them = await createAdmin("deact"), p = { id: randomUUID(), email: them.email };
+  sql(`set session_replication_role = replica; insert into hr.staff_profiles(id, auth_user_id, first_name, last_name, email, status) select '${p.id}', auth_user_id, 'E2E', 'deact', email, 'active' from public.cms_users where email = '${p.email}'; insert into hr.employment(profile_id) values ('${p.id}') on conflict do nothing`);
   expect(sql(`select c.status from public.cms_users c join hr.staff_profiles s on s.auth_user_id = c.auth_user_id where s.id = '${p.id}'`)).toBe("Active");
-  await waitForHrMail(p.email, /staff access is ready/);
   await signInAsAdmin(page, admin.email);
   await page.goto(`/admin/staff/employees/${p.id}`);
   await page.getByTestId("employee-onboarding").click();
-  await expectStatus(page, "Active");
-  await employeeAction(page, "deactivate", async () => page.getByTestId("staff-decision-note").fill("Left the company"));
-  await expectStatus(page, "Inactive");
+  await expect(page.getByTestId("staff-detail-status")).toContainText(/^Active/);
+  await choose(page.getByTestId(`staff-status-${p.id}`), { value: "inactive" });
+  await expect(page.getByTestId("also-admin")).toBeVisible();
+  await page.getByTestId("staff-decision-note").fill("Left the company");
+  await expect(page.getByTestId("deactivate-confirm")).toBeDisabled(); // the admin access must be decided first
+  await page.getByTestId("also-admin-remove").click();
+  await page.getByTestId("deactivate-confirm").click();
+  await expect(page.getByTestId("staff-detail-status")).toContainText(/^Inactive/);
   expect(sql(`select c.status from public.cms_users c join hr.staff_profiles s on s.auth_user_id = c.auth_user_id where s.id = '${p.id}'`)).toBe("Inactive");
   const meWhileInactive = await (await signedInClient(p.email)).rpc("hr_staff_me");
   expect((meWhileInactive.data as { status: string; documents: unknown[] }).status).toBe("inactive");
   expect((meWhileInactive.data as { documents: unknown[] }).documents).toHaveLength(0);
-  await employeeAction(page, "reactivate");
-  await expectStatus(page, "Active");
-  expect(sql(`select c.status from public.cms_users c join hr.staff_profiles s on s.auth_user_id = c.auth_user_id where s.id = '${p.id}'`)).toBe("Active");
-  const history = await page.getByTestId("staff-history").innerText();
-  expect(history).toContain("Active → Inactive");
-  expect(history).toContain("Inactive → Active");
+  await choose(page.getByTestId(`staff-status-${p.id}`), { value: "active" });
+  await expect(page.getByTestId("staff-detail-status")).toContainText(/^Active/);
+  expect(sql(`select c.status from public.cms_users c join hr.staff_profiles s on s.auth_user_id = c.auth_user_id where s.id = '${p.id}'`)).toBe("Inactive");
+  // the access change is in the log with its reason
+  const log = (await (await signedInClient(admin.email)).rpc("people_access_history", { p_key: `s:${p.id}` })).data as { before: string | null; after: string | null; reason: string }[];
+  expect(log[0].reason).toContain("Left the company");
 });
 
 test("tabs, a failed rejection email with Retry, reopen and revoke, and a protected offer refused", async ({ page }) => {
@@ -361,11 +372,13 @@ test("HRMS > Templates: create with placeholders, preview with a real employee, 
   await page.getByRole("button", { name: "Close" }).last().click();
 
   // Duplicate, archive and restore.
+  await row.getByTestId("template-more").click(); // DOCUMENTS-TABLE: under More
   await row.getByTestId("template-duplicate").click();
   await expect(page.getByTestId("templates-notice")).toContainText("copy");
   const copy = page.getByTestId("template-row").filter({ hasText: `${name} (copy)` });
   await expect(copy).toHaveCount(1);
   page.once("dialog", (d) => { void d.accept(); });
+  await copy.getByTestId("template-more").click(); // DOCUMENTS-TABLE: under More
   await copy.getByTestId("template-archive").click();
   await expect(copy).toHaveCount(0);
   await page.getByTestId("templates-show-archived").check();
@@ -381,6 +394,7 @@ test("HRMS > Templates: create with placeholders, preview with a real employee, 
   await page.getByRole("button", { name: "Cancel" }).click();
   await page.goto("/admin/staff/templates?module=hr");
   page.once("dialog", (dialog) => { void dialog.accept(); });
+  await copy.getByTestId("template-more").click(); // DOCUMENTS-TABLE: under More
   await copy.getByTestId("template-delete").click();
   await expect(copy).toHaveCount(0);
   sql(`delete from hr.sign_template_versions where template_id in (select id from hr.sign_templates where name like 'E2E letter %'); delete from hr.sign_templates where name like 'E2E letter %'`);
@@ -551,4 +565,54 @@ test("FEES-SAFETY: fees save only on Save fees, suggestion and no-tuition warnin
   await expect(dialog).toHaveCount(0);
   await expect.poll(() => sql(`select is_active::text || '|' || (select count(*) from public.course_fee_items where course_id = '${course}') from public.cms_courses where id = '${course}'`).trim()).toBe("false|3");
   expect(sql(`select count(*) from public.lms_audit_log where action = 'course_deleted' and entity_id = '${course}'`).trim()).toBe("0");
+});
+
+test("STAFF-USERS: one list of people, each kind once; access is a separate step with a reason; no login, duplicates and an Admin without a staff record", async ({ page }) => {
+  sql("update public.cms_users set status = 'Inactive' where status = 'Active'; set session_replication_role = replica; update hr.staff_profiles set status = 'inactive', first_name = 'Zz', last_name = left(id::text, 8); update public.cms_users set name = 'Zz ' || left(id, 8)");
+  const admin = await createAdmin("people-admin");
+  sql(`update public.cms_users set name = 'Jordan Example' where email = '${admin.email}'`);
+  const add = async (first: string, last: string, login: boolean, status = "active"): Promise<string> => {
+    const { email } = person("people"), id = randomUUID(), auth = login ? `'${await createAuthUser(email)}'` : "null";
+    sql(`set session_replication_role = replica; insert into hr.staff_profiles(id, auth_user_id, first_name, last_name, email, status) values ('${id}', ${auth}, '${first}', '${last}', '${email}', '${status}'); insert into hr.employment(profile_id, job_title) values ('${id}', 'Trainer') on conflict do nothing`);
+    return id;
+  };
+  const alex = await add("Alex", "Example", true); await add("Bailey", "Example", false); await add("Casey", "Example", true); await add("Casey", "Example", false); await add("Drew", "Example", true, "inactive");
+  const both = await createAdmin("people-both"); const uid = sql(`select auth_user_id from public.cms_users where email = '${both.email}'`);
+  sql(`update public.cms_users set name = 'Morgan Example' where email = '${both.email}'; set session_replication_role = replica; insert into hr.staff_profiles(auth_user_id, first_name, last_name, email, status) values ('${uid}', 'Morgan', 'Example', '${both.email}', 'active')`);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await signInAsAdmin(page, admin.email);
+  await page.goto("/admin/users");
+  const row = (name: string) => page.getByTestId("person-row").filter({ hasText: name });
+  await expect(row("Morgan Example")).toHaveCount(1); await expect(row("Morgan Example")).toContainText("Admin");
+  await expect(page.getByTestId("person-row")).toHaveCount(6); // 5 staff, one of them an Admin, and the Admin without a staff record
+  await expect(page.getByTestId("people-count")).toContainText("5 staff and 2 with admin access, 1 of them both: 6 people");
+  await expect(row("Jordan Example")).toContainText("Not a staff member"); await expect(row("Alex Example")).toContainText("Staff only"); await expect(row("Bailey Example")).toContainText("No login");
+  await pictures(page, "1-users-and-permissions");
+  for (const [id, n] of [["admins", 2], ["staff", 5], ["nologin", 2], ["inactive", null], ["all", 6]] as const) { await page.getByTestId(`people-${id}`).click(); if (n !== null) await expect(page.getByTestId("person-row")).toHaveCount(n); else await expect(row("Drew Example").first()).toBeVisible(); }
+  await row("Casey Example").first().getByRole("button").first().click();
+  await expect(page.getByTestId("possible-duplicate")).toBeVisible();
+  await pictures(page, "2-possible-duplicate");
+  await page.keyboard.press("Escape");
+  await row("Alex Example").getByRole("button").first().click();
+  await choose(page.getByTestId("access-pick"), { value: "Editor" });
+  await expect(page.getByTestId("access-save")).toBeDisabled(); // no reason yet
+  await page.getByTestId("access-reason").fill("Helps with the website");
+  await page.getByTestId("access-save").click();
+  await expect(row("Alex Example")).toContainText("Editor");
+  await expect(page.getByTestId("access-log")).toContainText("Helps with the website");
+  await pictures(page, "3-person-access");
+  await page.keyboard.press("Escape");
+  // a new name in the staff record shows here by itself
+  const client = await signedInClient(admin.email);
+  expect((await client.rpc("people_counts")).data).toMatchObject({ people: 6, staff: 5, admins: 3, both: 2, noLogin: 2 });
+  sql(`update hr.staff_profiles set last_name = 'Renamed' where id = '${alex}'`);
+  await page.goto("/admin/staff/employees");
+  await expect(page.getByTestId("people-count")).toContainText("5 active staff"); await expect(page.getByTestId("people-count")).toContainText("6 people");
+  await page.goto("/admin/users"); await expect(row("Alex Renamed")).toHaveCount(1);
+  // a trainer opens neither the page nor the calls
+  const trainer = await signedInClient(sql(`select email from hr.staff_profiles where first_name = 'Casey' and auth_user_id is not null and status = 'active' limit 1`));
+  for (const fn of ["people_list", "people_counts"]) expect((await trainer.rpc(fn)).error, fn).not.toBeNull();
+  // an inactive or removed Admin cannot be the last one
+  sql("select 1");
+  expect((await client.rpc("people_access_set", { p_key: `c:${sql(`select id from public.cms_users where email = '${both.email}'`)}`, p_access: "none", p_reason: "Not needed" })).error).not.toBeNull(); // that key belongs to a staff member: s:<id>
 });

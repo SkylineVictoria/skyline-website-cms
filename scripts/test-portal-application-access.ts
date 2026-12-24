@@ -25,7 +25,8 @@ test('agency directory fills real business fields, starts the added business ina
   assert.ok(validateAgencyForm(form).errors.businessEmail, 'missing directory email must be completed before creating');
   assert.equal(directoryAgencyToForm({ ...agency, phone: '', primaryContact: '' }).phone, '');
 });
-import { menuTree, menuActive, menuIcon, type AdminMenuItem } from "../src/pages/admin/lib/adminMenu.ts";
+import { activeNav, activePath, type MenuLink } from "../src/lib/menuMatch.ts";
+import { menuTree, menuIcon, type MenuNode, type AdminMenuItem } from "../src/pages/admin/lib/adminMenu.ts";
 import { canManagePortalUsers, portalAccessMessage, portalLanding } from "../src/pages/agency/lib/applicationAccess.ts";
 // ---- Application statuses from the database (20261113260000): the frontend helpers read the catalogue the migration seeds ----
 import { actionsFor, canSubmitFrom, currentStatuses, isEditableStatus, parseWorkflow, statusInfo } from "../src/lib/applicationStatuses.ts";
@@ -44,14 +45,44 @@ const seededWorkflow = (() => {
 
 import { availableActions, csvCell, EXPORT_COLUMNS, exportCsv, EXCEPTION_TEXT, normaliseCoeNumber, registrationChecklist, registrationWarning, validateCorrection, verifyBlockers } from "../src/pages/agency/lib/registrationWorkbench.ts";
 
+const links = (nodes: MenuNode[]): MenuLink[] => nodes.map((n) => ({ id: n.id, route: n.route ?? undefined, under: true, children: links(n.children) }));
+// MENU-ONE-ACTIVE (owner 2026-12-24): the longest matching link only, and only its group
+test("one active link: every configured link opens its own group only", () => {
+  const rows: [string, string | null, string | null][] = [["dashboard", null, "/admin"], ["import", null, "/admin/integrations/axcelerate"], ["admin", null, null], ["users", "admin", "/admin/users"], ["rules", "admin", "/admin/business-rules"], ["master", null, null], ["students", "master", "/admin/students"], ["fees", "master", "/admin/course-fees"],
+    ["hr", null, null], ["employees", "hr", "/admin/staff/employees"], ["leave", "hr", "/admin/staff/leave"], ["templates", "hr", "/admin/staff/templates"], ["site", null, null], ["catalogue", "site", "/admin/courses"], ["statuses", "site", "/admin/settings/application-statuses"], ["settings", "site", "/admin/settings"], ["candidates", "site", "/admin/staff/candidates"], ["conn", null, "/admin/integrations"]];
+  const menu: MenuLink[] = rows.filter((r) => !r[1]).map(([id, , route]) => ({ id, route: route ?? undefined, under: true, children: rows.filter((r) => r[1] === id).map(([c, , to]) => ({ id: c, route: to ?? undefined, under: true })) }));
+  menu.push({ id: "set", children: [{ id: "set-attendance", route: "/admin/settings/attendance" }] });
+  for (const [id, parent, route] of rows) if (route) { const want = parent ? [parent, id] : [id]; assert.deepEqual(activePath(menu, route), want, route); if (!["/admin", "/admin/settings"].includes(route)) assert.deepEqual(activePath(menu, `${route}/one-record`), want, route); }
+  assert.deepEqual(activePath(menu, "/admin/settings/attendance"), ["set", "set-attendance"], "never Website settings too");
+  assert.deepEqual(activePath(menu, "/admin/settings/something-new"), [], "Website settings holds no other page");
+  assert.deepEqual(activePath(menu, "/admin/courses/c1/fees"), ["master", "fees"]);
+  assert.deepEqual(activePath(menu, "/admin/nowhere"), []);
+});
+test("one active link: a tab in the address, its default, and the linked pages of a link", () => {
+  const menu: MenuLink[] = [{ id: "c", children: [{ id: "o", route: "/admin/compliance?tab=overview" }, { id: "p", route: "/admin/compliance?tab=policies" }] }, { id: "batches", route: "/admin/batches", under: true, related: [{ id: "roll", route: "/admin/batches/roll" }] }];
+  assert.deepEqual(activePath(menu, "/admin/compliance"), ["c", "o"]);
+  assert.deepEqual(activePath(menu, "/admin/compliance", "?tab=policies&x=1"), ["c", "p"]);
+  assert.deepEqual(activePath(menu, "/admin/batches/roll"), ["batches", "roll"]);
+  assert.deepEqual(activePath(menu, "/admin/batches/b1"), ["batches"]);
+});
+test("one active link: the staff and agency menus", () => {
+  const nav = (file: string) => [...readFileSync(file, "utf8").matchAll(/to: "(\/(?:staff|agency)[^"]*)", label: [^\n]*?icon: "[^"]*"(, end: true)?/g)].map((m) => ({ to: m[1], end: !!m[2] }));
+  for (const file of ["src/pages/staff/StaffPortal.tsx", "src/pages/agency/components/PortalLayout.tsx"]) {
+    const all = nav(file), items = [...new Map(all.map((n) => [n.to, n])).values()];
+    assert.ok(items.length >= 15, file);
+    for (const n of items) { assert.equal(activeNav(items, n.to)?.to, n.to); if (!n.end) assert.equal(activeNav(items, `${n.to}/one-record`)?.to, n.to); }
+  }
+  assert.equal(activeNav([{ to: "/staff", end: true }, { to: "/staff/attendance" }], "/staff/attendance")?.to, "/staff/attendance");
+  assert.equal(activeNav([{ to: "/staff", end: true }], "/staff/attendance"), null);
+});
 test('admin menu: order, nesting and active deep links follow backend rows', () => {
   const row = (id: string, parent_id: string | null, route: string | null, sort_order = 0): AdminMenuItem =>
     ({ id, parent_id, route, sort_order, label: id, icon_key: 'pages', is_enabled: true, open_in_new_tab: false });
   const tree = menuTree([row('site', null, null, 20), row('pages', 'site', '/admin/pages'), row('home', null, '/admin', 0)]);
   assert.deepEqual(tree.map(n => n.id), ['home', 'site']);
-  assert.equal(menuActive(tree[1], '/admin/pages/a-page'), true);
-  assert.equal(menuActive(tree[0], '/admin/pages'), false);
-  assert.equal(menuActive(tree[1], '/admin/pages-lookalike'), false);
+  assert.deepEqual(activePath(links(tree), '/admin/pages/a-page'), ['site', 'pages']);
+  assert.deepEqual(activePath(links(tree), '/admin'), ['home']);
+  assert.deepEqual(activePath(links(tree), '/admin/pages-lookalike'), []);
   // The Documents & Signatures row (20261110154917) is a top-level link: it must be shown, and active on its pages.
   // INDUCTIONS-MENU (2026-12-10): Students › Inductions (agency_inductions, 2026-12-09) and HR › Trainer hours (staff_trainer_hours, 2026-12-06)
   // were dropped here because their routes were not listed
@@ -61,7 +92,7 @@ test('admin menu: order, nesting and active deep links follow backend rows', () 
   assert.deepEqual(menuTree([row('finance', null, null, 50), row('finance_payments', 'finance', '/admin/finance/payments', 10), row('finance_commissions', 'finance', '/admin/finance/commissions', 15), row('finance_invoices', 'finance', '/admin/finance/invoices', 20)])[0].children.map(n => n.route), ['/admin/finance/payments', '/admin/finance/commissions', '/admin/finance/invoices']);
   const signing = menuTree([row('document_signing', null, '/admin/signing', 85)]);
   assert.deepEqual(signing.map(n => n.id), ['document_signing']);
-  assert.equal(menuActive(signing[0], '/admin/signing'), true);
+  assert.deepEqual(activePath(links(signing), '/admin/signing'), ['document_signing']);
 });
 test('admin menu: denied parents, disabled rows, cycles and unsafe routes fail closed', () => {
   const row = (id: string, parent_id: string | null, route: string | null): AdminMenuItem =>

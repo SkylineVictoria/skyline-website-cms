@@ -3,6 +3,7 @@ import { RouterProvider } from "react-router-dom";
 import { appRouter } from "./router";
 import { I18nextProvider } from "react-i18next";
 import i18n from "./i18n";
+import SessionWatch from "@/components/account/SessionWatch";
 import ViewAsBanner from "@/components/base/ViewAsBanner";
 import { inDesktopApp } from "@/lib/desktopApp";
 
@@ -24,6 +25,7 @@ function App() {
     <I18nextProvider i18n={i18n}>
       <RouterProvider router={appRouter} />
       <ViewAsBanner />
+      <SessionWatch />
       {inDesktopApp() ? <Suspense fallback={null}><DesktopAgentBridge /></Suspense> : null}
     </I18nextProvider>
   );

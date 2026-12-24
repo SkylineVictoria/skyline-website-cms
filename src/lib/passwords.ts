@@ -15,3 +15,12 @@ export function passwordProblem(password: string, confirmation?: string): string
   if (confirmation !== undefined && password !== confirmation) return "The two passwords do not match.";
   return null;
 }
+
+/** The same rules one by one, shown before typing and ticked as they are met (CHANGE-PASSWORD). `current` is the password being replaced. */
+export function passwordRules(current?: string): { id: string; label: string; ok: (password: string) => boolean }[] {
+  return [
+    { id: "length", label: `At least ${MIN_PASSWORD_LENGTH} characters`, ok: (p) => p.length >= MIN_PASSWORD_LENGTH && p.length <= MAX_PASSWORD_LENGTH },
+    { id: "org", label: "Does not contain “Skyline” or “SLIT”", ok: (p) => p !== "" && !/skyline|slit/i.test(p) },
+    ...(current === undefined ? [] : [{ id: "different", label: "Different from your current password", ok: (p: string) => p !== "" && p !== current }]),
+  ];
+}

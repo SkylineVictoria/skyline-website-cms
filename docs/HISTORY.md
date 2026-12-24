@@ -4,6 +4,13 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-24 CHANGE-PASSWORD: everyone changes their own password in their own profile (migration 20261225010000; account-password new, cms-admin-users, staff-onboarding)
+- One shared section "Password and sign-in" (src/components/account): Staff Portal › My profile, student and agency My profile, and Admin › My account (menu under the person's name; Website settings keeps a one-line link). Rules tick as they are met, show / hide eyes, clear reasons, "Email me a reset link", two-step sign-in status and set-up.
+- After a change this device stays signed in, all others (Skyline Desktop too) are signed out; the "Your password was changed" email has no password in it. Users & Permissions: "Send password reset link" for staff and Admins; the link is no longer shown to the Admin.
+- In Switch view the section is locked and the server refuses; an inactive login cannot change or reset. An applicant who is not enrolled yet can open My profile, which holds only this section. No existing password, session or permission changes.
+- Rules (fixedRules.ts, CHANGE-PASSWORD): seven added.
+- rules-register: CHANGE-PASSWORD
+
 ## 2026-12-24 BOARD-CLEANUP-WHERE: the student board clean-up names the rows it updates
 - Owner: "fix the board cleanup migration". board_cleanup_tick (20261224890000) recorded its last run with an UPDATE without WHERE; it worked (system tick, no API guard) but failed continuous_enrolment SAFE-DELETES. Migration 20261224990000_board_cleanup_where edits that one statement in place ("where id is not null": every organisation's settings row, as before); no data changed.
 - Lab: applied and re-run; continuous_enrolment 817 ok, 0 failed (SAFE-DELETES passes); student_board 163/163; the clean-up runs ok. Hosted: rolled-back probe (fix in place, 1 settings row, clean-up ok), then applied with its history row.

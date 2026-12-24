@@ -146,7 +146,8 @@ export default function PortalLayout() {
   }, [isStudent, scopeEpoch]);
   // rule-policy: technical student-application-only 2026-12-08 owner (STUDENT-APPLICATION-ONLY): applicants see My applications only; no configurable value.
   const applicantOnly = isStudent && enrolled !== true;
-  const applicantPath = (path: string) => path.startsWith("/agency/applications") || path.startsWith("/agency/notifications");
+  const applicantPath = (path: string) => path.startsWith("/agency/applications") || path.startsWith("/agency/notifications")
+    || path === "/agency/profile"; // CHANGE-PASSWORD: My profile holds only their password and sign-in until they are enrolled
   useEffect(() => {
     // rule-policy: technical student-application-only 2026-12-08 owner (STUDENT-APPLICATION-ONLY): applicants see My applications only; no configurable value.
     if (isStudent && enrolled === false && !applicantPath(location.pathname)) navigate("/agency/applications", { replace: true });

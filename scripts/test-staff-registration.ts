@@ -5269,7 +5269,7 @@ test("Students (2026-11-24): the finish-application link asks for a password; ag
   assert.ok(fn.includes('ctx?.role === "agent" && ((action === "invite" && parsed.role === "student") || action === "resend")'));
   // Since 2026-11-26 the password is created at the signature (SignPasswordFields, portal_my_password_set via hasPortalLogin).
   const signPw = read("src/pages/agency/components/ApplicationHandoff.tsx") + read("src/pages/agency/lib/handoff.ts");
-  assert.ok(signPw.includes('supabase.rpc("portal_my_password_created")') && signPw.includes("supabase.auth.updateUser({ password: value.password })") && signPw.includes("passwordProblem(pw, again)"));
+  assert.ok(signPw.includes('supabase.rpc("portal_my_password_created")') && signPw.includes("saveNewPassword(value.password)") && signPw.includes("passwordProblem(pw, again)"));
   const detail = read("src/pages/agency/applications/detail/page.tsx");
   assert.equal((detail.match(/<StudentPortalInvite /g) ?? []).length, 2, "both the incomplete and the full application views");
   const ui = read("src/pages/agency/components/StudentPortalInvite.tsx");

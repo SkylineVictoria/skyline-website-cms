@@ -1,4 +1,5 @@
 import { supabase } from "@/pages/admin/lib/supabase";
+import { saveNewPassword } from "@/lib/accountPassword";
 import { passwordRecoveryUrl } from "@/lib/siteUrl";
 import { applicantAgeRange } from "@/pages/agency/lib/admissionsRules";
 import { agentEnrolPayload, studentEnrolPayload, type AgentEnrolForm, type StudentEnrolForm } from "@/lib/enrolForm";
@@ -73,8 +74,8 @@ export async function enrolAgent(form: AgentEnrolForm, website = ""): Promise<En
 export async function claimStudentAccount(email: string, code: string, password: string): Promise<string> {
   const { data, error } = await supabase.auth.verifyOtp({ email, token: code.replace(/\s/g, ""), type: "email" });
   if (error || !data.user) throw new Error("That code is not right or has expired. Check the latest email, or send a new code.");
-  const { error: passwordError } = await supabase.auth.updateUser({ password });
-  if (passwordError) throw new Error(passwordError.message);
+  const saved = await saveNewPassword(password);
+  if (!saved.ok) throw new Error(saved.error);
   await supabase.rpc("portal_resolve_access").then(() => undefined, () => undefined);
   return data.user.id;
 }

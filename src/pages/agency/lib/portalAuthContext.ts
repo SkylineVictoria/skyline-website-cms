@@ -74,7 +74,6 @@ export interface PortalAuthValue {
   requestReset: (email: string) => Promise<ActionResult>;
   reloadIdentity: () => Promise<void>;
   updateOwnProfile: (patch: Partial<Pick<PortalProfile, "fullName" | "phone" | "jobTitle">>) => Promise<ActionResult>;
-  changeOwnPassword: (currentPassword: string, password: string) => Promise<ActionResult>;
 }
 
 export const PortalAuthContext = createContext<PortalAuthValue | null>(null);

@@ -55,6 +55,7 @@ function UsersScreen() {
   const [busy, setBusy] = useState(false);
   const [link, setLink] = useState<string | null>(null);
   const [sendTo, setSendTo] = useState<Person | null>(null);
+  const [resetTo, setResetTo] = useState<Person | null>(null);
   const [removing, setRemoving] = useState<Person | null>(null);
   const [removeReason, setRemoveReason] = useState("");
   const slot = useSlotDraft<AdminUser>("user", () => null, emptyUser);
@@ -96,10 +97,11 @@ function UsersScreen() {
     try { const r = await staffAdminActions.inviteLogin(p.staffId as string); if (r.link) setLink(r.link); changed(r.link ? "Email sending is off: copy the link." : `Sign-in link sent to ${p.email}.`); }
     catch (e) { push(e instanceof Error ? e.message : "The sign-in link could not be sent.", "error"); } finally { setBusy(false); }
   };
-  const reset = async (p: Person) => {
-    setBusy(true); const r = await callAdminUsers({ action: "reset", email: p.email, redirectTo: passwordResetUrl() }); setBusy(false);
-    if (!r.ok) { push(r.error ?? "Could not create a reset link", "error"); return; }
-    if (typeof r.data?.link === "string") { setLink(r.data.link); logActivity("Password reset", p.name, "Users"); }
+  const reset = async () => {
+    if (!resetTo) return;
+    const p = resetTo; setResetTo(null);
+    setBusy(true); const r = await callAdminUsers({ action: "reset", key: p.key, redirectTo: passwordResetUrl() }); setBusy(false);
+    push(r.ok ? `Reset link sent to ${p.email}.` : r.error ?? "The reset link could not be sent.", r.ok ? undefined : "error");
   };
   const remove = async () => {
     if (!removing) return;
@@ -139,7 +141,7 @@ function UsersScreen() {
       <ResponsiveTable><thead><tr className="border-b border-background-200 text-xs uppercase tracking-wide text-foreground-500"><th className="px-3 py-2.5 font-medium">Area</th><th className="px-3 py-2.5 text-center font-medium">Admin</th><th className="px-3 py-2.5 text-center font-medium">Editor</th></tr></thead>
         <tbody className="divide-y divide-background-200">{PERMISSIONS.map((p) => <tr key={p.area}><td className="px-3 py-2.5 text-foreground-800">{p.area}</td>{[p.admin, p.editor].map((yes, i) => <td key={i} className="px-3 py-2.5 text-center"><i className={yes ? "ri-check-line text-primary-600" : "ri-subtract-line text-foreground-300"} aria-label={yes ? "Yes" : "No"} /></td>)}</tr>)}</tbody></ResponsiveTable></Card>
 
-    {open && data ? <PersonPanel key={open.key} person={open} people={people} duplicates={data.duplicates} busy={busy} onClose={() => show(null)} onOpen={show} onChanged={changed} onSendLink={setSendTo} onReset={(p) => void reset(p)} onRemove={(p) => { setRemoveReason(""); setRemoving(p); }} /> : null}
+    {open && data ? <PersonPanel key={open.key} person={open} people={people} duplicates={data.duplicates} busy={busy} onClose={() => show(null)} onOpen={show} onChanged={changed} onSendLink={setSendTo} onReset={setResetTo} onRemove={(p) => { setRemoveReason(""); setRemoving(p); }} /> : null}
     <Modal open={!!draft} title="Invite user" onClose={closeInvite} footer={<><Button variant="outline" onClick={closeInvite}>Cancel</Button>
       <Button icon="ri-check-line" onClick={() => void invite()} disabled={busy || emailBlocking || !draft?.name.trim() || !draft?.email.trim() || inviteReason.trim().length < 5}>{busy ? "Sending invite…" : "Send invite"}</Button></>}>
       {draft ? <div className="space-y-4"><DraftStatus draft={slot} />
@@ -151,6 +153,7 @@ function UsersScreen() {
         <Field label="Reason" required hint="At least 5 characters. Kept in the log."><TextInput value={inviteReason} onChange={(e) => setInviteReason(e.target.value)} data-testid="invite-reason" /></Field>
         <p className="rounded-md border border-background-200 bg-background-100 px-3 py-2.5 text-xs text-foreground-600">They get a secure link to choose their own password. No password is set or kept here.</p></div> : null}</Modal>
     <ConfirmDialog open={!!sendTo} title="Send sign-in link" message={`Send a sign-in link to ${sendTo?.email}? They choose their own password from it, then sign in to the Staff Portal.`} confirmLabel="Send sign-in link" onConfirm={() => void sendLink()} onCancel={() => setSendTo(null)} />
+    <ConfirmDialog open={!!resetTo} title="Send password reset link" message={`Email a password reset link to ${resetTo?.email}? They choose the new password themselves. This is kept in the Activity log.`} confirmLabel="Send reset link" onConfirm={() => void reset()} onCancel={() => setResetTo(null)} />
     <Modal open={!!removing} title={`Remove ${removing?.name ?? "user"}`} onClose={() => setRemoving(null)} footer={<><Button variant="outline" onClick={() => setRemoving(null)}>Cancel</Button><Button variant="danger" disabled={busy || removeReason.trim().length < 5} onClick={() => void remove()}>Remove user</Button></>}>
       <p className="mb-3 text-sm text-foreground-700">They are deleted from the users and lose access to the admin site. Their sign-in is deleted too, unless they also use it as staff or in the portal. To keep them but block access, choose No access instead.</p>
       <Field label="Reason" required hint="At least 5 characters. Kept in the log."><TextInput value={removeReason} onChange={(e) => setRemoveReason(e.target.value)} /></Field></Modal>

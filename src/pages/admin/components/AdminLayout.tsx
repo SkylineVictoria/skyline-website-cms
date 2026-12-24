@@ -192,6 +192,10 @@ export default function AdminLayout() {
                       ))}
                     </div>
                   </div>
+                  <Link to="/admin/my-account" onClick={() => setUserMenu(false)} data-testid="my-account-open"
+                    className="flex w-full items-center gap-2 border-b border-background-200 px-3 py-2 text-label text-foreground-700 hover:bg-background-100">
+                    <i className="ri-user-settings-line text-base" aria-hidden="true" />My account
+                  </Link>
                   <button type="button" data-testid="my-id-open" onClick={() => { setUserMenu(false); setMyId(true); }}
                     className="flex w-full items-center gap-2 border-b border-background-200 px-3 py-2 text-label text-foreground-700 hover:bg-background-100">
                     <i className="ri-id-card-line text-base" aria-hidden="true" />My cards (ID and business card)

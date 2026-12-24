@@ -10,6 +10,7 @@ import { useAuth } from "@/pages/admin/lib/authContext";
 import { useSocialState } from "@/pages/admin/social/api";
 import { SOCIAL_TABS } from "@/pages/admin/social/tabs";
 import { useBoardState } from "@/lib/board";
+import { boardTabsFor } from "@/pages/admin/board/tabs";
 import { activePath, type MenuLink } from "@/lib/menuMatch";
 import { menuIcon, menuTree, type AdminMenuItem, type MenuNode } from "@/pages/admin/lib/adminMenu";
 import MenuEditorDialog, { type MenuLayout } from "@/pages/admin/components/MenuEditorDialog";
@@ -110,7 +111,7 @@ const LATER = new Set(["/admin/settings/application-statuses"]);
 const HIDDEN = new Set(["/admin/signing/templates", "/admin/signing/sent", "/admin/signing/signed", "/admin/signing/partial", "/admin/signing/declined", "/admin/signing/expired",
   "/admin/signing/void", "/admin/courses/intakes", "/admin/intakes", "/admin/qualifications", "/admin/lms/enrolments"]);
 
-function groupedModules(configured: Entry[], counts: Counts | null = null, socialOn = false, socialAdmin = false, socialRole: string | null = null, board: { show: boolean; badge?: number } = { show: false }): Entry[] {
+function groupedModules(configured: Entry[], counts: Counts | null = null, socialOn = false, socialAdmin = false, socialRole: string | null = null, board: { show: boolean; badge?: number; admin?: boolean; on?: boolean } = { show: false }): Entry[] {
   const byRoute = leaves(configured);
   const used = new Set<string>();
   const take = (route: string, label?: string): Entry | null => {
@@ -179,7 +180,11 @@ function groupedModules(configured: Entry[], counts: Counts | null = null, socia
         return hub ? TEMPLATE_MODULES.map((m) => ({ ...hub, configured: undefined, under: false, id: `templates-${m.id}`, label: m.label, icon: m.icon, route: `/admin/staff/templates?module=${m.id}` })) : [];
       }
       // rule-policy: technical student-board 2026-12-23 owner (STUDENT-BOARD): the link shows for an Admin always (to reach its settings) and for other staff while it is on; no configurable value.
-      if (slot === "@board") return board.show ? [{ id: "student-board", label: "Student board", icon: "ri-layout-grid-line", route: "/admin/board", badge: board.badge || undefined }] : [];
+      // BOARD-MENU (owner 2026-12-24: "have sub menu"): one sub-link per section the person may open; while off, an Admin gets Settings to turn it on.
+      if (slot === "@board") return board.show ? [{ id: "student-board", label: board.on ? "Student board" : "Student board (off)", icon: "ri-layout-grid-line", badge: board.badge || undefined,
+        children: boardTabsFor(Boolean(board.admin), Boolean(board.on)).map((t) => ({ id: `board-${t.id}`, label: t.id === "settings" && !board.on ? "Settings: turn on" : t.label, icon: t.icon,
+    // rule-policy: technical board-menu 2026-12-24 owner (BOARD-MENU): board sub-links in the menu; no configurable value.
+          route: `/admin/board?tab=${t.id}`, badge: t.id === "approve" ? board.badge || undefined : undefined })) }] : [];
       if (slot === "@website") return (websiteNode?.children ?? []).flatMap((child) => { const e = child.route && !LATER.has(child.route) ? take(child.route) : null; return e ? [e] : []; });
       if (typeof slot === "string") {
         // The Communication Hub is shown wherever the configured menu shows Communications.
@@ -417,7 +422,8 @@ export default function AdminMenu({ close, collapsed = false }: { close: () => v
     { id: "trainer-assessments", label: "Assessments & results", icon: "ri-file-list-3-line", route: "/staff/assessments", badge: counts?.toMark },
   ];
   const standardMenu = [...dashboardEntries, ...(nodes ? groupedModules(main.filter((entry) => entry.route !== "/admin"), counts ? { ...counts, batchesToFix: fix.batches } : null, Boolean(socialState?.on), Boolean(socialState?.canSwitch), socialState?.role ?? null,
-    { show: Boolean(boardState?.role && (boardState.on || boardState.role === "admin")), badge: boardState?.unread?.toApprove }) : [])];
+    // rule-policy: technical board-menu 2026-12-24 owner (BOARD-MENU): board sub-links in the menu; no configurable value.
+    { show: Boolean(boardState?.role && (boardState.on || boardState.role === "admin")), badge: boardState?.unread?.toApprove, admin: boardState?.role === "admin", on: Boolean(boardState?.on) }) : [])];
   const menu = trainerOnly ? trainerMenu : arranged(standardMenu, layout);
   const footer = nodes?.filter((entry) => entry.route === "/") ?? [publicWebsite];
   const terms = collapsed ? [] : query.toLowerCase().trim().split(/\s+/).filter(Boolean);

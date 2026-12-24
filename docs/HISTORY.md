@@ -4,6 +4,10 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-24 BOARD-MENU (frontend)
+- Owner: "how do activate it and have sub menu fix ui": the Student board sections (To approve, All ads, SLIT jobs, Discussions, Announcements, Students, Settings) are sub-links of Student board in the main menu (only the ones the person may open; the To approve count on its link); the page drops its tab row and is titled "Student board · <section>". While the board is off, an Admin sees "Student board (off)" with "Settings: turn on", and the page explains the two steps (fill in and save the safety contacts, then Turn on). Who may switch it and what it needs are unchanged.
+- rules-register: none (menu placement and wording)
+
 ## 2026-12-24 VERSION-KEEP-FILES + DOCUMENTS-MENU (frontend)
 - Owner's version management brief (MANDATORY-DOCUMENT-VERSIONING), first step: Website › Documents & Policies no longer deletes the earlier Storage file when a document's file is replaced; the earlier file is kept as version 1, 2, ... in the document's fileHistory and listed (Open) in its drawer. Files replaced before this change were already deleted and cannot be recovered.
 - Migration 20261224910000 (NOT applied yet: waits for the owner's release approval): cms_documents.file_history (jsonb list, default empty) so the earlier-files list survives a reload (the audit found it was kept only in the browser); a trigger refuses removing or changing a listed earlier version. Rolled-back hosted probe passed (28 of 28 rows start empty; append ok; shrink, change and a non-list refused; other updates unaffected). Lab NOT RUN (no Docker here).

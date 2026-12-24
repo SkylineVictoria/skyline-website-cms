@@ -19,7 +19,7 @@ import { isTemplateType, sanitizeTemplateHtml, templateText, textToHtml } from "
 // DESIGN-PICKER (owner 2026-12-24: "Generate design is no need. details found no need since variable not getting changed mismatched is no
 // need it should give user 5 ui design to pick at time and he can choose another 5 and so on"): the AI makes five designs at once, each
 // keeping the details of the version in use (a detail the AI still lost is added at the end, one it made up is taken out), and Show 5 more
-// makes the next five. A PDF upload still shows what it cannot fill, in the same step.
+// makes the next five. A PDF upload still shows what it cannot fill, in the same step. rules-register: DESIGN-PICKER (fixedRules.ts)
 const STEPS = ["Document", "How", "Pick a design", "Preview", "Check", "Publish"] as const;
 // rule-policy: technical design-picker 2026-12-24 owner (DESIGN-PICKER): design looks and the variation number; no configurable value.
 const STYLES = ["formal", "modern", "compact", "classic", "minimal", "bold", "elegant", "corporate", "friendly", "boxed", "two-column", "timeline", "letterhead", "banded", "airy"] as const;

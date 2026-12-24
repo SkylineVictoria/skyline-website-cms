@@ -18,7 +18,8 @@ export interface SigningTemplate {
   system_key?: string | null;
   /** Application form templates: the one that prints every newly signed application (application_form_template_set_default). */
   is_default?: boolean;
-  version: number; roles: SigningRole[]; fields: TemplateField[]; signing_mode: "sequential" | "parallel"; expiry_days: number; reminder_days: number; source_pages: number | null; updated_at: string; created_at?: string;
+  // rule-policy: technical doc-version-minor-major 2026-12-24 owner (DOC-VERSION-MINOR-MAJOR): version labels and flows display; no configurable value.
+  version: number; version_major?: number | null; version_minor?: number | null; roles: SigningRole[]; fields: TemplateField[]; signing_mode: "sequential" | "parallel"; expiry_days: number; reminder_days: number; source_pages: number | null; updated_at: string; created_at?: string;
   /** Stripe: requests made from the template ask the signer for this payment (hr.sign_templates payment_* columns). */
   payment_enabled?: boolean; payment_amount_cents?: number | null; payment_currency?: string | null; payment_description?: string | null; payment_timing?: PaymentTiming | null;
 }

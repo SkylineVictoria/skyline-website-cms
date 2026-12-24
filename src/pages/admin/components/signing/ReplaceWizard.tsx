@@ -5,6 +5,8 @@ import { isStudentLetterCategory, rehostImagesIn } from "@/lib/offerLetters";
 import { addAtEnd, compareVariables, fieldsPastLastPage, writeInstead } from "@/lib/replaceGaps";
 import { pdfBytes, signingAction, signingAdmin, type SigningTemplate } from "@/lib/signingApi";
 import { supabase } from "@/pages/admin/lib/supabase";
+import { Link } from "react-router-dom";
+import { nextVersionLabel, versionLabel, type FlowLink } from "./documentFlows";
 import { richPlainText, sanitizeRichHtml } from "../../../../../supabase/functions/_shared/rich-html";
 import { isTemplateType, sanitizeTemplateHtml, templateText, textToHtml } from "../../../../../supabase/functions/_shared/hr-template";
 
@@ -28,22 +30,10 @@ type Option = { style: string; html: string } | { style: string; error: string }
 type Draft = { kind: "text"; html: string; style: string } | { kind: "pdf"; file: File; pages: number };
 interface WhereUsed { connections: { kind: string; label: string }[]; made: { requests: number; staffOffers: number; studentOffers: number; applicationForms: number } }
 
-/** The flows that make documents from this one: what a broken version would stop or spoil. */
-// rule-policy: technical replace-wizard 2026-12-24 owner (REPLACE-WIZARD): display of the flows a document feeds; no configurable value.
-function documentFlows(t: Pick<SigningTemplate, "category" | "status" | "system_key">, used: WhereUsed | null): string[] {
-  const flows = (used?.connections ?? []).map((c) => c.label);
-  // rule-policy: technical replace-wizard 2026-12-24 owner (REPLACE-WIZARD): wizard display; no configurable value.
-  if (t.status === "active" && isStudentLetterCategory(t.category)) flows.push("Student offer letters are made from it");
-  // rule-policy: technical replace-wizard 2026-12-24 owner (REPLACE-WIZARD): wizard display; no configurable value.
-  if (t.status === "active" && isTemplateType(t.category)) flows.push("Staff letters and emails are made from it");
-  if (t.system_key) flows.push("Agent onboarding sends it to every new agent");
-  const made = used ? used.made.requests + used.made.staffOffers + used.made.studentOffers + used.made.applicationForms : 0;
-  if (made) flows.push(`${made} document${made === 1 ? " was" : "s were"} made from it (they keep their own version)`);
-  return [...new Set(flows)];
-}
-
-export default function ReplaceWizard({ template, inUse, onClose, onPublished }: {
+export default function ReplaceWizard({ template, flowLinks, inUse, onClose, onPublished }: {
   template: SigningTemplate; inUse: boolean; onClose: () => void;
+  /** DOC-FLOWS-COLUMN: the flows that make documents from it, each with the screen it lives on. */
+  flowLinks: FlowLink[];
   /** Published: the message, and for a PDF whether staff want to adjust its boxes next. */
   onPublished: (message: string, adjustBoxes?: boolean) => void;
 }) {
@@ -72,7 +62,9 @@ export default function ReplaceWizard({ template, inUse, onClose, onPublished }:
     void supabase.rpc("signing_template_where_used", { p_id: template.id }).then(({ data }) => { if (live) setUsed((data as WhereUsed | null) ?? { connections: [], made: { requests: 0, staffOffers: 0, studentOffers: 0, applicationForms: 0 } }); });
     return () => { live = false; };
   }, [template.id]);
-  const flows = documentFlows(template, used);
+  // The flows (with links) plus how many documents were made from it: what a broken version would stop or spoil.
+  const madeCount = used ? used.made.requests + used.made.staffOffers + used.made.studentOffers + used.made.applicationForms : 0;
+  const flows = flowLinks.map((f) => f.label).concat(madeCount ? [`${madeCount} document${madeCount === 1 ? " was" : "s were"} made from it (they keep their own version)`] : []);
   // Manual upload: off by default while a flow depends on the document (a hand-made file may not fill what the flow needs).
   // rule-policy: technical replace-wizard 2026-12-24 owner (REPLACE-WIZARD): wizard display; no configurable value.
   const manualAllowed = manual ? manual === "yes" : used !== null && flows.length === 0;
@@ -86,6 +78,9 @@ export default function ReplaceWizard({ template, inUse, onClose, onPublished }:
   // An AI design must be fixed; a manual PDF over a written document can only be accepted (the flows stop filling those details).
   const blocked = lostBoxes.length > 0 || (draft?.kind === "text" ? Boolean(gaps?.missing.length) : Boolean(gaps?.missing.length) && !accept);
 
+  // DOC-VERSION-MINOR-MAJOR: the same details = a minor version, changed details = a major version (the database sets it the same way).
+  const sameDetails = !gaps || (!gaps.missing.length && !gaps.added.length);
+  const next = nextVersionLabel(template, sameDetails);
   const html = () => { const h = draft?.kind === "text" ? draft.html : ""; return sections ? sanitizeRichHtml(h) : sanitizeTemplateHtml(h); };
   const payload = (body: string | null) => ({
     name: template.name, title: template.title, subject: template.subject ?? null, kind: body === null ? "pdf" : template.kind,
@@ -139,7 +134,7 @@ export default function ReplaceWizard({ template, inUse, onClose, onPublished }:
       if (loo && /<img\b[^>]*\ssrc="data:/.test(body)) { const r = await rehostImagesIn(body); if (r.failed) throw new Error(`${r.failed} picture(s) could not be copied to the picture store. Generate the design again.`); body = r.html; }
       await signingAdmin("template_save", template.id, payload(body));
     }
-    setDone(`“${template.name}” is now version ${template.version + 1}. Version ${template.version} stays on file.`);
+    setDone(`“${template.name}” is now ${next}. ${versionLabel(template)} stays on file.`);
   });
 
   const canNext = [used !== null, Boolean(how), Boolean(draft) && !blocked, true, !blocked][step] ?? false;
@@ -149,7 +144,7 @@ export default function ReplaceWizard({ template, inUse, onClose, onPublished }:
       <Button onClick={() => onPublished(done)} data-testid="replace-done">Done</Button></div>
     : <div className="flex justify-between gap-2">
       <Button variant="outline" disabled={busy || step === 0} onClick={() => setStep((s) => Math.max(0, s - 1))}>Back</Button>
-      {step === 5 ? <Button disabled={busy || blocked} onClick={() => void publish()} data-testid="replace-publish">{busy ? "Publishing…" : `Publish version ${template.version + 1}`}</Button>
+      {step === 5 ? <Button disabled={busy || blocked} onClick={() => void publish()} data-testid="replace-publish">{busy ? "Publishing…" : `Publish ${next}`}</Button>
         : <Button disabled={busy || !canNext} onClick={() => setStep((s) => s + 1)} data-testid="replace-next">Next</Button>}
     </div>;
   const choice = (id: "ai" | "pdf", title: string, text: string, off: string) => <button type="button" disabled={Boolean(off)} onClick={() => setHow(id)} data-testid={`replace-how-${id}`}
@@ -170,14 +165,15 @@ export default function ReplaceWizard({ template, inUse, onClose, onPublished }:
     : step === 0 ? <div className="space-y-3 text-sm" data-testid="replace-step-document">
       <dl className="grid grid-cols-[10rem_1fr] gap-x-3 gap-y-1.5">
         {/* // rule-policy: technical replace-wizard 2026-12-24 owner (REPLACE-WIZARD): wizard display; no configurable value. */}
-        <dt className="text-foreground-500">Status</dt><dd>{inUse ? <Badge tone="success">In use</Badge> : <Badge tone="muted">Not in use</Badge>} v{template.version}</dd>
+        <dt className="text-foreground-500">Status</dt><dd>{inUse ? <Badge tone="success">In use</Badge> : <Badge tone="muted">Not in use</Badge>} {versionLabel(template)}</dd>
         <dt className="text-foreground-500">Kind</dt><dd>{template.kind === "pdf" ? `PDF, ${template.source_pages ?? "?"} pages, ${template.fields.length} box${template.fields.length === 1 ? "" : "es"}` : template.kind === "email" ? "Email" : "Written document"}</dd>
         <dt className="text-foreground-500">Signers</dt><dd>{signers.length ? signers.join(", ") : "No one signs it"}</dd>
         {written ? <><dt className="text-foreground-500">Fills in</dt><dd>{compareVariables(template, template).kept.length ? tokenList(compareVariables(template, template).kept, "secondary") : "No details"}</dd></> : null}
       </dl>
       <div className={`rounded-md border px-3 py-2 ${flows.length ? "border-amber-300 bg-amber-50" : "border-background-300"}`} data-testid="replace-flows">
         <p className="font-medium">{used === null ? "Checking what depends on it…" : flows.length ? "Flows that depend on this document (a wrong version can break them)" : "Nothing depends on this document yet."}</p>
-        {flows.length ? <ul className="ml-4 mt-1 list-disc text-foreground-700">{flows.map((f) => <li key={f}>{f}</li>)}</ul> : null}
+        {flows.length ? <ul className="ml-4 mt-1 list-disc text-foreground-700">{flowLinks.map((f) => <li key={f.label}>{f.link ? <Link to={f.link} className="text-primary-700 underline" data-testid="replace-flow-link">{f.label}</Link> : f.label}</li>)}
+          {madeCount ? <li>{flows[flows.length - 1]}</li> : null}</ul> : null}
       </div>
       <label className="flex flex-wrap items-center gap-2">
         <span className="font-medium">Allow manual upload (PDF)</span>
@@ -237,7 +233,8 @@ export default function ReplaceWizard({ template, inUse, onClose, onPublished }:
     </div>
 
     : step === 4 ? <ul className="space-y-1.5 text-sm" data-testid="replace-step-check">
-      <li>Version: v{template.version} → <strong>v{template.version + 1}</strong> ({draft?.kind === "pdf" ? "uploaded PDF" : `AI design, ${draft?.kind === "text" ? styleName(draft.style) : ""}`})</li>
+      {/* // rule-policy: technical doc-version-minor-major 2026-12-24 owner (DOC-VERSION-MINOR-MAJOR): version labels and flows display; no configurable value. */}
+      <li>Version: {versionLabel(template)} → <strong>{next}</strong> ({sameDetails ? "minor: the same details" : "major: the details change"}) · ({draft?.kind === "pdf" ? "uploaded PDF" : `AI design, ${draft?.kind === "text" ? styleName(draft.style) : ""}`})</li>
       {gaps ? <li>Variables: {gaps.kept.length} matching, <span className={gaps.missing.length ? "text-red-800" : "text-success-800"}>{gaps.missing.length} missing</span>{gaps.added.length ? `, ${gaps.added.length} not in the version in use` : ""}</li> : null}
       {draft?.kind === "pdf" ? <li>Pages: {draft.pages}; boxes: {template.fields.length} kept{lostBoxes.length ? `, ${lostBoxes.length} without a page` : ""}</li> : null}
       <li>Signers: {signers.length ? signers.join(", ") : "none"} (unchanged)</li>
@@ -246,8 +243,8 @@ export default function ReplaceWizard({ template, inUse, onClose, onPublished }:
     </ul>
 
     : <div className="space-y-2 text-sm" data-testid="replace-step-publish">
-      <p>Publish <strong>{template.name}</strong> as version {template.version + 1}? {inUse ? "It is in use: documents made from now on use the new version." : "It is not in use yet."}</p>
-      <p className="text-foreground-600">Version {template.version} stays on file and can be brought back from Versions.</p>
+      <p>Publish <strong>{template.name}</strong> as {next}? {inUse ? "It is in use: documents made from now on use the new version." : "It is not in use yet."}</p>
+      <p className="text-foreground-600">{versionLabel(template)} stays on file and can be brought back from Versions.</p>
     </div>}
   </Modal>;
 }

@@ -4,7 +4,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- Staff enrolment v2 (hr schema): phone normalisation, public apply, token links (hash only, expiry, replace, revoke, read-only
 -- after submit), documents and review, re-upload, offer and signature, activation (new login or existing login), My HR,
 -- rejection, retention, email outbox, privileges and the status log. Fixtures only; rolled back. Run: npx supabase test db
-select plan(755);
+select plan(766);
 
 -- ---------------------------------------------------------------- phone normalisation (same vectors as scripts/test-staff-registration.ts)
 select is(hr.phone_e164('+61 412 345 678'), '+61412345678', 'e164 with spaces');
@@ -1415,6 +1415,31 @@ set local request.jwt.claim.sub = 'a0000000-0000-0000-0000-000000000004';
 select is(public.hr_admin_staff_doc_rename((select id from hr.staff_documents where profile_id = pg_temp.v('tm') and category = 'Other'), '  Trainer matrix ')->>'title', 'Trainer matrix', 'STAFF-DOC-RENAME: the Admin''s name is kept (trimmed) and shown with the document');
 select is(public.hr_admin_staff_doc_rename((select id from hr.staff_documents where profile_id = pg_temp.v('tm') and category = 'Other'), '')->>'title', null, 'STAFF-DOC-RENAME: an empty name goes back to the document type');
 select throws_ok($$select public.hr_admin_staff_doc_rename((select id from hr.staff_documents where profile_id = pg_temp.v('tm') and category = 'Other'), repeat('x', 121))$$, '23514', null, 'STAFF-DOC-RENAME: at most 120 characters');
+reset role;
+
+-- DOC-VERSION-MINOR-MAJOR (2026-12-24): same details = a minor version, changed details = a major version. DOC-FLOWS-COLUMN: the flows list.
+reset role;
+insert into hr.sign_templates (id, name, title, body, body_html, kind, audience, category, status, version, roles, fields, created_by)
+  values ('d0c00000-0000-0000-0000-00000000aa01', 'ZZ version letter', 'Letter for {{first_name}}', null, '<p>Dear {{first_name}}, [Course Name].</p>', 'text', 'any', 'other', 'archived', 1, '[]', '[]', 'a0000000-0000-0000-0000-000000000004');
+select is((select version_major || '.' || version_minor from hr.sign_templates where id = 'd0c00000-0000-0000-0000-00000000aa01'), '1.0', 'DOC-VERSION-MINOR-MAJOR: a new document starts at 1.0');
+update hr.sign_templates set body_html = '<h1>Welcome</h1><p>Dear {{ first_name|upper }}, your course: [Course Name].</p>', version = version + 1 where id = 'd0c00000-0000-0000-0000-00000000aa01';
+select is((select version_major || '.' || version_minor from hr.sign_templates where id = 'd0c00000-0000-0000-0000-00000000aa01'), '1.1', 'DOC-VERSION-MINOR-MAJOR: new wording with the same details is a minor version');
+update hr.sign_templates set body_html = body_html || '<p>Starts {{start_date}}</p>', version = version + 1 where id = 'd0c00000-0000-0000-0000-00000000aa01';
+select is((select version_major || '.' || version_minor from hr.sign_templates where id = 'd0c00000-0000-0000-0000-00000000aa01'), '2.0', 'DOC-VERSION-MINOR-MAJOR: an added detail is a major version');
+update hr.sign_templates set body_html = replace(body_html, '<p>Starts {{start_date}}</p>', ''), version = version + 1 where id = 'd0c00000-0000-0000-0000-00000000aa01';
+select is((select version_major || '.' || version_minor from hr.sign_templates where id = 'd0c00000-0000-0000-0000-00000000aa01'), '3.0', 'DOC-VERSION-MINOR-MAJOR: a dropped detail is a major version');
+update hr.sign_templates set status = 'archived' where id = 'd0c00000-0000-0000-0000-00000000aa01';
+select is((select version_major || '.' || version_minor from hr.sign_templates where id = 'd0c00000-0000-0000-0000-00000000aa01'), '3.0', 'DOC-VERSION-MINOR-MAJOR: a save that makes no new version keeps the label');
+insert into hr.sign_template_versions(template_id, version, snapshot, created_by) select id, version, to_jsonb(t), created_by from hr.sign_templates t where id = 'd0c00000-0000-0000-0000-00000000aa01';
+select is((select version_major || '.' || version_minor from hr.sign_template_versions where template_id = 'd0c00000-0000-0000-0000-00000000aa01' and version = 4), '3.0', 'DOC-VERSION-MINOR-MAJOR: a kept version records its label');
+select is((select count(*)::int from hr.sign_templates where version_major is null), 0, 'DOC-VERSION-MINOR-MAJOR: every document has a version label');
+set local role authenticated;
+set local request.jwt.claim.sub = 'a0000000-0000-0000-0000-000000000004';
+select ok(public.signing_admin('template_versions', 'd0c00000-0000-0000-0000-00000000aa01') -> 0 ? 'version_major', 'DOC-VERSION-MINOR-MAJOR: the versions list carries the label');
+select is(jsonb_typeof(public.signing_template_flows()), 'object', 'DOC-FLOWS-COLUMN: an Admin gets the flows of every document');
+select ok(public.signing_template_flows() ? 'd0c00000-0000-0000-0000-00000000aa01', 'DOC-FLOWS-COLUMN: a document with no flows is listed (with none)');
+set local request.jwt.claim.sub = 'a0000000-0000-0000-0000-000000000006';
+select throws_ok($$select public.signing_template_flows()$$, null, null, 'DOC-FLOWS-COLUMN: someone who is not an Admin cannot list the flows');
 reset role;
 
 -- DOCUMENT-WORKFLOW-COMPATIBILITY (2026-12-24): a template in use keeps the variables, blocks and signer roles its workflow fills.

@@ -970,7 +970,10 @@ export async function handleSigning(call: SigningCall, ports: SigningPorts): Pro
       const { DESIGN_STYLES, redesign } = await import("../_shared/document-redesign.ts");
       const style = (DESIGN_STYLES as readonly unknown[]).includes(body.style) ? body.style as typeof DESIGN_STYLES[number] : "formal";
       if (!ports.designer) throw new SigningError("The AI designer is not set up.", 503);
-      try { return await redesign(html, style, ports.designer); }
+      // DESIGN-PICKER: a variation number makes a later round of the same style look different (0 = the style as described).
+      const asked = typeof body.variant === "number" ? body.variant : -1;
+      const variant = Number.isInteger(asked) && asked >= 0 && asked <= 50 ? asked : 0;
+      try { return await redesign(html, style, ports.designer, variant); }
       catch (e) { throw new SigningError(e instanceof Error && /AI designer/.test(e.message) ? e.message : "The AI designer could not make a design. Please try again.", 502); }
     }
     if (action === "template_preview") {

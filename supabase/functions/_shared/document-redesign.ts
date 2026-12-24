@@ -5,12 +5,30 @@
 // Runtime-neutral: document-signing (Deno) and the offline tests (Node) load it.
 import { usedVariables } from "./template-variables-used.ts";
 
-export const DESIGN_STYLES = ["formal", "modern", "compact"] as const;
+// DESIGN-PICKER (owner 2026-12-24: "give user 5 ui design to pick at time and he can choose another 5 and so on"): fifteen looks, five
+// at a time; after the fifteenth the wizard asks again with a variation number, so every round looks different.
+// rule-policy: technical design-picker 2026-12-24 owner (DESIGN-PICKER): design looks and the variation number; no configurable value.
+export const DESIGN_STYLES = ["formal", "modern", "compact", "classic", "minimal", "bold", "elegant", "corporate", "friendly", "boxed",
+  "two-column", "timeline", "letterhead", "banded", "airy"] as const;
 export type DesignStyle = typeof DESIGN_STYLES[number];
 const BRIEF: Record<DesignStyle, string> = {
   formal: "formal and traditional: clear numbered headings, generous spacing, bordered tables for key facts, a calm dark navy accent colour",
   modern: "modern and clean: short headings, a single accent colour, key facts in a two-column table without heavy borders, short paragraphs",
   compact: "compact and easy to scan: fewer, tighter paragraphs, bulleted lists for conditions, key facts in a small table, fits on fewer pages",
+  classic: "classic business letter: left-aligned, plain serif-like feel through spacing, underlined section titles, no coloured backgrounds",
+  // rule-policy: technical design-picker 2026-12-24 owner (DESIGN-PICKER): design looks and the variation number; no configurable value.
+  minimal: "minimal: lots of white space, small grey section labels in capitals, thin horizontal rules between sections, no tables unless needed",
+  bold: "bold: large dark headings, a strong orange accent bar (background-color) behind each section title in white text, key facts highlighted",
+  elegant: "elegant: centred title, refined spacing, a deep burgundy accent colour, italic subheadings, thin borders",
+  corporate: "corporate report: numbered sections 1, 1.1, a summary table at the top with the key facts, blue-grey header cells",
+  // rule-policy: technical design-picker 2026-12-24 owner (DESIGN-PICKER): design looks and the variation number; no configurable value.
+  friendly: "friendly and welcoming: warm short sentences, a teal accent colour, headings phrased plainly, checklists for what to do next",
+  boxed: "boxed: each section inside a light grey box (background-color and padding) with a coloured left border, compact headings",
+  "two-column": "two-column feel: key facts in a two-column table (label | value) for each section, labels in bold grey, values plain",
+  timeline: "step by step: sections presented as numbered steps in order, each step with a short bold title and its details below",
+  letterhead: "official letter: date and reference at the top right, a formal greeting, body in paragraphs, a clear sign-off block at the end",
+  banded: "banded: alternating very light shaded rows in every table, a dark green accent colour for headings, clear spacing",
+  airy: "light and airy: large line spacing, small headings in an accent purple, short paragraphs, facts as short bulleted lists",
 };
 
 /** Pictures are replaced by markers before the AI sees the body, and put back after (data URIs can be large; nothing of them is sent). */
@@ -29,11 +47,12 @@ export function designProblems(before: string, after: string): { missing: string
   return { missing: a.filter((v) => !b.includes(v)), added: b.filter((v) => !a.includes(v)) };
 }
 
-export function designPrompt(html: string, style: DesignStyle, problems: string[]): string {
+export function designPrompt(html: string, style: DesignStyle, problems: string[], variant = 0): string {
   const vars = usedVariables({ body_html: html });
   return [
     "You are a senior document designer for an Australian registered training organisation. Redesign the body of the document below.",
     `Style: ${BRIEF[style]}.`,
+    ...(variant > 0 ? [`This is variation ${variant} of this style: choose a clearly different layout, colour and heading treatment from the usual one.`] : []),
     "Keep the meaning and every fact; you may improve the order, headings, layout and wording for clarity, in Australian English.",
     `Keep every variable exactly as written, including its braces or square brackets and any |modifier: ${vars.join(", ") || "(none)"}.`,
     "Keep every {{#each ...}} / {{/each}} and {{#if ...}} / {{/if}} pair around the content it repeats or shows. Add no new variables.",
@@ -55,12 +74,12 @@ export const cleanDesign = (text: string) => text.trim().replace(/^```(?:html)?\
  * One design in the given style, checked; `ask` sends a prompt to the model and returns its text. Returns the design with any variables
  * still missing or added after three tries (the wizard shows them), or throws when the model gave no usable answer.
  */
-export async function redesign(html: string, style: DesignStyle, ask: (prompt: string) => Promise<string>): Promise<{ html: string; missing: string[]; added: string[]; tries: number }> {
+export async function redesign(html: string, style: DesignStyle, ask: (prompt: string) => Promise<string>, variant = 0): Promise<{ html: string; missing: string[]; added: string[]; tries: number }> {
   const { html: safe, images } = protectImages(html);
   let problems: string[] = [];
   let best: { html: string; missing: string[]; added: string[]; tries: number } | null = null;
   for (let tries = 1; tries <= 3; tries++) {
-    const answer = cleanDesign(await ask(designPrompt(safe, style, problems)));
+    const answer = cleanDesign(await ask(designPrompt(safe, style, problems, variant)));
     if (!answer || !/<\w/.test(answer)) { problems = ["The answer was not HTML."]; continue; }
     const check = designProblems(safe, answer);
     const lostImages = images.map((_, i) => `IMAGE${i + 1}`).filter((m) => !answer.includes(`"${m}"`));

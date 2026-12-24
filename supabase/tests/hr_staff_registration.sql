@@ -4,7 +4,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- Staff enrolment v2 (hr schema): phone normalisation, public apply, token links (hash only, expiry, replace, revoke, read-only
 -- after submit), documents and review, re-upload, offer and signature, activation (new login or existing login), My HR,
 -- rejection, retention, email outbox, privileges and the status log. Fixtures only; rolled back. Run: npx supabase test db
-select plan(737);
+select plan(742);
 
 -- ---------------------------------------------------------------- phone normalisation (same vectors as scripts/test-staff-registration.ts)
 select is(hr.phone_e164('+61 412 345 678'), '+61412345678', 'e164 with spaces');
@@ -1416,6 +1416,23 @@ select is(public.hr_admin_staff_doc_rename((select id from hr.staff_documents wh
 select is(public.hr_admin_staff_doc_rename((select id from hr.staff_documents where profile_id = pg_temp.v('tm') and category = 'Other'), '')->>'title', null, 'STAFF-DOC-RENAME: an empty name goes back to the document type');
 select throws_ok($$select public.hr_admin_staff_doc_rename((select id from hr.staff_documents where profile_id = pg_temp.v('tm') and category = 'Other'), repeat('x', 121))$$, '23514', null, 'STAFF-DOC-RENAME: at most 120 characters');
 reset role;
+
+-- DOCUMENT-WORKFLOW-COMPATIBILITY (2026-12-24): a template in use keeps the variables, blocks and signer roles its workflow fills.
+reset role;
+insert into hr.sign_templates (id, name, title, body, body_html, kind, audience, category, status, version, roles, fields)
+values ('d0c00000-0000-0000-0000-000000000001', 'ZZ compat letter', 'Letter for {{student.full_name}}', '', '<p>Dear {{student.first_name|title}}</p>{{#each courses}}<p>{{course.name}}</p>{{/each}}',
+  'text', 'any', 'other', 'active', 1, '[{"key":"signer1","label":"Signer","order":1,"required":true}]', '[]');
+select lives_ok($$update hr.sign_templates set body_html = '<h1>New design</h1><p>Hi {{student.first_name|upper}}</p>{{#each courses}}<p><b>{{course.name}}</b></p>{{/each}}' where id = 'd0c00000-0000-0000-0000-000000000001'$$,
+  'DOCUMENT-WORKFLOW-COMPATIBILITY: a new design that keeps every variable and block is saved (a modifier may change)');
+select throws_ok($$update hr.sign_templates set body_html = '<p>Hi {{student.first_name}}</p>{{#each courses}}<p>{{course.name}}</p>{{/each}}', title = 'Letter' where id = 'd0c00000-0000-0000-0000-000000000001'$$,
+  '23514', null, 'DOCUMENT-WORKFLOW-COMPATIBILITY: dropping a variable of a template in use is refused');
+select throws_ok($$update hr.sign_templates set body_html = '<p>Hi {{student.first_name}}</p><p>{{course.name}}</p>' where id = 'd0c00000-0000-0000-0000-000000000001'$$,
+  '23514', null, 'DOCUMENT-WORKFLOW-COMPATIBILITY: dropping the per-course block is refused');
+select throws_ok($$update hr.sign_templates set roles = '[]' where id = 'd0c00000-0000-0000-0000-000000000001'$$,
+  '23514', null, 'DOCUMENT-WORKFLOW-COMPATIBILITY: dropping a required signer role is refused');
+update hr.sign_templates set status = 'archived' where id = 'd0c00000-0000-0000-0000-000000000001';
+select lives_ok($$update hr.sign_templates set body_html = '<p>anything</p>', roles = '[]' where id = 'd0c00000-0000-0000-0000-000000000001'$$,
+  'DOCUMENT-WORKFLOW-COMPATIBILITY: a template not in use may change freely');
 
 select * from finish();
 rollback;

@@ -1,6 +1,8 @@
 import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useState } from "react";
 import { Badge, Button, Card, Field, Modal, Select, TextArea } from "@/pages/admin/components/ui";
+import ReasonBox, { NeedsButton } from "@/components/ui/ReasonBox";
+import { reasonMissing } from "@/lib/reason";
 import { cancelOptionalHoliday, decideOptionalHoliday, listOptionalHolidayRequests, type OptionalRequest, type OptionalStatus } from "@/lib/hrmsApi";
 import { LEAVE_STATUS_LABEL, fmtDate, fmtDateTime, hoursLabel } from "@/lib/hrTime";
 
@@ -79,11 +81,11 @@ export default function OptionalHolidayApprovals({ refreshKey = 0, onChanged }: 
         </Card>
       ) : null}
       <Modal open={dialog !== null} title={dialog?.kind === "approved" ? "Approve the optional holiday" : dialog?.kind === "rejected" ? "Reject the optional holiday" : "Cancel the optional holiday"} onClose={() => setDialog(null)}
-        footer={<><Button variant="outline" onClick={() => setDialog(null)}>Back</Button><Button disabled={busy} onClick={() => void act()} data-testid="optional-decision-confirm">{dialog?.kind === "approved" ? "Approve" : dialog?.kind === "rejected" ? "Reject" : "Cancel the day"}</Button></>}>
+        footer={<><Button variant="outline" onClick={() => setDialog(null)}>Back</Button><NeedsButton missing={dialog?.kind === "rejected" ? [reasonMissing(note)] : []} disabled={busy} onClick={() => void act()} data-testid="optional-decision-confirm">{dialog?.kind === "approved" ? "Approve" : dialog?.kind === "rejected" ? "Refuse request" : "Cancel the day"}</NeedsButton></>}>
         {dialog ? (
           <div className="space-y-3" data-testid="optional-decision-dialog">
             <p className="text-sm text-foreground-800">{dialog.row.personName}: {dialog.row.name}, {fmtDate(dialog.row.date)}, {hoursLabel(dialog.row.hours)} {dialog.row.isPaid ? "paid" : "unpaid"}.</p>
-            <Field label="Note (optional)"><TextArea rows={3} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} data-testid="optional-decision-note" /></Field>
+            {dialog.kind === "rejected" ? <ReasonBox value={note} onChange={setNote} hint="They see this" testId="optional-decision-note" /> : <Field label="Note (optional)"><TextArea rows={3} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} data-testid="optional-decision-note" /></Field>}
             {dialogError ? <p role="alert" className={ALERT} data-testid="optional-decision-error">{dialogError}</p> : null}
           </div>
         ) : null}

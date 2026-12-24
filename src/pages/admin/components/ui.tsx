@@ -1,5 +1,6 @@
 import { useOverlayRoot } from "@/router/recordDrawerCore";
 import { holdPullToRefresh } from "@/lib/pullToRefresh";
+import { useKeyboardInset } from "@/lib/keyboardInset";
 import LoadingState, { BrandLoader, type LoadingVariant } from "@/components/ui/LoadingState";
 import { Toast, ToastAction, ToastContext, useToast } from "./toastContext";
 import { ModalSideContext, WizardBarContext } from "./sidePopups";
@@ -414,6 +415,7 @@ export function Modal({
 }) {
   const overlayRoot = useOverlayRoot();
   const wizardBar = useContext(WizardBarContext);
+  const keyboard = useKeyboardInset(open);
   // ALL-DRAWERS (owner 2026-12-10: "drawers plz no popups"): every Modal of the app slides in from the right as a drawer; the centred
   // dialog is gone (a SidePopups block still marks screens shown inside one, see useSidePopups).
   // rule-policy: technical all-drawers 2026-12-10 owner (ALL-DRAWERS): every dialog is a right-side drawer; no configurable value.
@@ -439,7 +441,7 @@ export function Modal({
   return createPortal(
     <div className="fixed inset-0 z-[80]" role="presentation">
       <div className={`${swap ? "" : "drawer-backdrop "}absolute inset-0 bg-foreground-950/55 backdrop-blur-[3px]`} onClick={keepOpen ? undefined : onClose} aria-hidden="true" />
-      <div role="dialog" aria-modal="true" aria-label={title} data-testid="side-popup"
+      <div role="dialog" aria-modal="true" aria-label={title} data-testid="side-popup" style={keyboard ? { bottom: keyboard } : undefined}
         className={`${swap ? "step-swap-in" : "drawer-panel"} absolute inset-y-0 right-0 flex w-full ${width} flex-col border-l border-background-200 bg-background-50 shadow-xl`}>
         <div className="flex shrink-0 items-center justify-between border-b border-background-200 px-5 py-3.5">
           <h2 className="font-heading text-base font-semibold text-foreground-950">{title}</h2>
@@ -451,7 +453,7 @@ export function Modal({
         </div>
         <div className="relative flex min-h-0 flex-1 flex-col" aria-busy={busy ? true : undefined}>
           <div className={fill ? "flex min-h-0 flex-1 flex-col overflow-hidden px-5 py-4" : "min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4"}>{wizardBar ? <div className="mb-3 shrink-0">{wizardBar}</div> : null}<WizardBarContext.Provider value={null}>{children}</WizardBarContext.Provider></div>
-          {footer ? <div className="flex shrink-0 justify-end gap-2 border-t border-background-200 px-5 py-3.5">{footer}</div> : null}
+          {footer ? <div className="flex shrink-0 items-start justify-end gap-2 border-t border-background-200 px-5 py-3.5">{footer}</div> : null}
           {busy ? <BusyCover label={busy} /> : null}
         </div>
       </div>

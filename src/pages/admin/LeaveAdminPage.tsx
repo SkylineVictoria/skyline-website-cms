@@ -2,6 +2,8 @@ import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Badge, Button, Card, Field, Modal, PageHeader, SectionTabs, Select, TextArea, TextInput, Toggle } from "@/pages/admin/components/ui";
+import ReasonBox, { NeedsButton } from "@/components/ui/ReasonBox";
+import { reasonMissing } from "@/lib/reason";
 import Drawer from "@/components/ui/Drawer";
 import LeaveApprovals from "@/pages/admin/components/hrms/LeaveApprovals";
 import {
@@ -317,7 +319,7 @@ function OpeningBalances({ refreshKey, onSaved }: { refreshKey: number; onSaved:
         {/* // rule-policy: technical leave-au 2026-12-06 owner (LEAVE-AU): Australian leave module (NES types, leave managers, calendar, reports); no configurable value. */}
         <p className="text-sm text-foreground-700">Type each person&rsquo;s balance in hours as at today, e.g. from the last payslip or the previous payroll system. Only changed cells are saved, each as an opening-balance entry for the difference, so the ledger shows where every hour came from. Full-time 38 h a week: 4 weeks annual leave = 152 h, 10 days personal / carer&rsquo;s leave = 76 h.</p>
         {/* // rule-policy: technical leave-au 2026-12-06 owner (LEAVE-AU): Australian leave module (NES types, leave managers, calendar, reports); no configurable value. */}
-        <div className="mt-3 max-w-xl"><Field label="Reason (kept with each entry)" required><TextInput value={reason} maxLength={200} onChange={(e) => setReason(e.target.value)} data-testid="leave-opening-reason" /></Field></div>
+        <div className="mt-3 max-w-xl"><ReasonBox rows={1} max={200} value={reason} onChange={setReason} hint="Kept with each entry" testId="leave-opening-reason" /></div>
       </Card>
       {error ? <p role="alert" className={ALERT}>{error}</p> : null}
       {/* // rule-policy: technical leave-au 2026-12-06 owner (LEAVE-AU): Australian leave module (NES types, leave managers, calendar, reports); no configurable value. */}
@@ -338,7 +340,7 @@ function OpeningBalances({ refreshKey, onSaved }: { refreshKey: number; onSaved:
             </tbody>
           </table>
           <div className="flex items-center gap-3 border-t border-background-200 p-3">
-            <Button disabled={busy || !changes.length || !reason.trim()} onClick={() => void save()} data-testid="leave-opening-save">{busy ? "Saving…" : `Save ${changes.length || ""} balance${changes.length === 1 ? "" : "s"}`}</Button>
+            <NeedsButton missing={[changes.length ? "" : "a changed balance", reasonMissing(reason)]} disabled={busy} onClick={() => void save()} data-testid="leave-opening-save">{busy ? "Saving…" : `Save ${changes.length || ""} balance${changes.length === 1 ? "" : "s"}`}</NeedsButton>
             <span className="text-xs text-foreground-500">The grey number in each box is the current balance.</span>
           </div>
         </Card>
@@ -460,7 +462,7 @@ function Balances({ staff, types }: { staff: Staff; types: LeaveType[] }) {
       {error ? <p role="alert" className={ALERT}>{error}</p> : null}
       {data ? <BalanceTable data={data} onAdjust={(leaveTypeId) => { setAdjust({ leaveTypeId, hours: "", reason: "", kind: "adjustment" }); setDialogError(""); }} /> : null}
       <Modal open={adjust !== null} title="Adjust a balance" onClose={() => setAdjust(null)}
-        footer={<><Button variant="outline" onClick={() => setAdjust(null)}>Cancel</Button><Button disabled={busy} onClick={() => void save()} data-testid="leave-adjust-save">Save</Button></>}>
+        footer={<><Button variant="outline" onClick={() => setAdjust(null)}>Cancel</Button><NeedsButton missing={[Number(adjust?.hours) ? "" : "the hours", reasonMissing(adjust?.reason ?? "")]} disabled={busy} onClick={() => void save()} data-testid="leave-adjust-save">Save</NeedsButton></>}>
         {adjust ? (
           <div className="space-y-3" data-testid="leave-adjust-dialog">
             <Field label="Leave type"><Select value={adjust.leaveTypeId} onChange={(e) => setAdjust({ ...adjust, leaveTypeId: e.target.value })}>
@@ -468,7 +470,7 @@ function Balances({ staff, types }: { staff: Staff; types: LeaveType[] }) {
             </Select></Field>
             <Field label="Entry"><Select value={adjust.kind} onChange={(e) => setAdjust({ ...adjust, kind: e.target.value as "adjustment" | "opening" })}><option value="adjustment">Adjustment</option><option value="opening">Opening balance</option></Select></Field>
             <Field label="Hours (negative to deduct)" required><TextInput type="number" step="0.25" value={adjust.hours} onChange={(e) => setAdjust({ ...adjust, hours: e.target.value })} data-testid="leave-adjust-hours" /></Field>
-            <Field label="Reason" required><TextArea rows={2} maxLength={500} value={adjust.reason} onChange={(e) => setAdjust({ ...adjust, reason: e.target.value })} data-testid="leave-adjust-reason" /></Field>
+            <ReasonBox rows={2} value={adjust.reason} onChange={(reason) => setAdjust({ ...adjust, reason })} testId="leave-adjust-reason" />
             {dialogError ? <p role="alert" className={ALERT}>{dialogError}</p> : null}
           </div>
         ) : null}

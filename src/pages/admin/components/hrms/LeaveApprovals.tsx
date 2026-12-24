@@ -1,6 +1,8 @@
 import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useState } from "react";
 import { Badge, Button, Card, Field, Modal, Select, TextArea } from "@/pages/admin/components/ui";
+import ReasonBox, { NeedsButton } from "@/components/ui/ReasonBox";
+import { reasonMissing } from "@/lib/reason";
 import { cancelLeave, decideLeave, leaveEvidenceUrl, listLeave, type LeaveRequest, type LeaveStatus } from "@/lib/hrmsApi";
 import { LEAVE_STATUS_LABEL, fmtDate, fmtDateTime, hoursLabel } from "@/lib/hrTime";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -102,7 +104,7 @@ export default function LeaveApprovals({ refreshKey = 0 }: { refreshKey?: number
       ) : null}
       {/* // rule-policy: technical class-never-cancelled 2026-12-06 owner (CLASS-NEVER-CANCELLED): a trainer's leave is approved after their classes on those days are rescheduled; the database checks it; no configurable value. */}
       <Modal open={dialog !== null} title={dialog?.kind === "approved" ? "Approve leave" : dialog?.kind === "rejected" ? "Reject leave" : "Cancel leave"} onClose={() => setDialog(null)}
-        footer={<><Button variant="outline" onClick={() => setDialog(null)}>Back</Button><Button disabled={busy || (dialog?.kind === "approved" && (classes === null || classes.some((c) => !c.move && !picks[c.id])))} onClick={() => void act()} data-testid="leave-decision-confirm">{dialog?.kind === "approved" ? "Approve" : dialog?.kind === "rejected" ? "Reject" : "Cancel the leave"}</Button></>}>
+        footer={<><Button variant="outline" onClick={() => setDialog(null)}>Back</Button><NeedsButton missing={dialog?.kind === "rejected" ? [reasonMissing(note)] : []} disabled={busy || (dialog?.kind === "approved" && (classes === null || classes.some((c) => !c.move && !picks[c.id])))} onClick={() => void act()} data-testid="leave-decision-confirm">{dialog?.kind === "approved" ? "Approve" : dialog?.kind === "rejected" ? "Refuse request" : "Cancel the leave"}</NeedsButton></>}>
         {dialog ? (
           <div className="space-y-3" data-testid="leave-decision-dialog">
             <p className="text-sm text-foreground-800">{dialog.row.personName}: {dialog.row.leaveTypeName}, {fmtDate(dialog.row.startDate)}{dialog.row.endDate !== dialog.row.startDate ? ` – ${fmtDate(dialog.row.endDate)}` : ""}, {hoursLabel(dialog.row.hours)}.</p>
@@ -111,7 +113,7 @@ export default function LeaveApprovals({ refreshKey = 0 }: { refreshKey?: number
               : <LeaveClassMoves admin classes={classes} from={dialog.row.startDate} to={dialog.row.endDate} profileId={dialog.row.profileId} picks={picks}
                   onPick={(id, m) => setPicks((x) => ({ ...x, [id]: m }))} />) : null}
             {dialog.kind === "rejected" ? <p className="text-sm text-foreground-700">The trainer&rsquo;s classes stay at their usual times.</p> : null}
-            <Field label="Note (optional)"><TextArea rows={3} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} data-testid="leave-decision-note" /></Field>
+            {dialog.kind === "rejected" ? <ReasonBox value={note} onChange={setNote} hint="They see this" testId="leave-decision-note" /> : <Field label="Note (optional)"><TextArea rows={3} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} data-testid="leave-decision-note" /></Field>}
             {dialogError ? <p role="alert" className={ALERT} data-testid="leave-decision-error">{dialogError}</p> : null}
           </div>
         ) : null}

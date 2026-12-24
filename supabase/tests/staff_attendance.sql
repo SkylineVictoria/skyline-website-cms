@@ -85,7 +85,7 @@ select pg_temp.be(2);
 select is(public.hr_att_requests(), '[]'::jsonb, 'another team''s manager does not see it');
 select is(pg_temp.err(format($$select public.hr_att_decide(%L, true)$$, (select id from hr.att_requests where profile_id = pg_temp.p(5)))), 'Only the person''s manager or an Admin can decide this.', 'nor decide it');
 select pg_temp.be(6);
-select is(pg_temp.err(format($$select public.hr_att_decide(%L, false, '')$$, (select id from hr.att_requests where profile_id = pg_temp.p(5)))), 'Write why you refuse it.', 'a refusal needs a reason');
+select is(pg_temp.err(format($$select public.hr_att_decide(%L, false, '')$$, (select id from hr.att_requests where profile_id = pg_temp.p(5)))), 'Write a reason of at least 5 characters.', 'a refusal needs a reason');
 select is(public.hr_att_decide((select id from hr.att_requests where profile_id = pg_temp.p(5)), false, 'You were not at work')->>'status', 'refused', 'their manager refuses it');
 select pg_temp.be(5);
 select is(public.hr_att_me()->>'state', 'out', 'a refused punch in does not count');
@@ -143,7 +143,7 @@ select pg_temp.be(4);
 select ok(public.hr_att_me()->'missing' ? pg_temp.ago(20)::text, 'the person is told which day');
 select is(public.hr_att_me()->>'state', 'in', 'and can still work today');
 create function pg_temp.at(d date, t text) returns text language sql as $$ select ((d::text || ' ' || t)::timestamp at time zone 'Australia/Melbourne')::text $$;
-select is(pg_temp.err(format($$select public.hr_att_correction(null, %L, jsonb_build_array(jsonb_build_object('action','add','kind','out','at',%L)), '')$$, pg_temp.ago(20), pg_temp.at(pg_temp.ago(20), '17:00'))), 'Write the reason for the correction.', 'a correction needs a reason');
+select is(pg_temp.err(format($$select public.hr_att_correction(null, %L, jsonb_build_array(jsonb_build_object('action','add','kind','out','at',%L)), '')$$, pg_temp.ago(20), pg_temp.at(pg_temp.ago(20), '17:00'))), 'Write a reason of at least 5 characters.', 'a correction needs a reason');
 select is(public.hr_att_correction(null, pg_temp.ago(20), jsonb_build_array(jsonb_build_object('action', 'add', 'kind', 'out', 'at', pg_temp.at(pg_temp.ago(20), '17:00')),
   jsonb_build_object('action', 'change', 'eventId', (select id from hr.att_events where profile_id = pg_temp.p(4) and kind = 'in' order by at limit 1), 'at', pg_temp.at(pg_temp.ago(20), '08:30'))), 'I forgot to punch out')->>'status', 'pending', 'asked');
 select is(public.hr_att_day(null, pg_temp.ago(20))->'day'->>'missing', 'true', 'nothing changes until it is approved');
@@ -501,6 +501,90 @@ select is((select pg_temp.scan(code) from qr where n = 1)->>'refused', 'code', '
 select is((select pg_temp.scan(code) from qr where n = 2)->>'scan', 'already', 'the new one works');
 select ok(not has_table_privilege('authenticated', 'hr.att_office_codes', 'select') and not has_function_privilege('anon', 'public.hr_att_scan(text,double precision,double precision,double precision,uuid,boolean)', 'execute'), 'the codes are not readable and a scan needs a sign-in');
 
+
+-- ATTENDANCE-APPROVALS (owner 2026-12-24): one waiting list, the reason limit, own requests, a manager's team only, and the person is told
+set local session_replication_role = replica;
+delete from hr.att_requests; delete from hr.leave_requests; delete from hr.optional_holiday_requests; delete from hr.time_events; delete from hr.timesheet_approvals; delete from public.asm_notifications;
+update hr.employment set manager_id = pg_temp.p(6) where profile_id = pg_temp.p(5);
+insert into hr.leave_requests(id, profile_id, leave_type_id, start_date, end_date, unit, quantity, hours, note, status, created_at, created_by) select x.id::uuid, pg_temp.p(x.n), t.id, pg_temp.ago(-20), pg_temp.ago(-20), 'days', 1, 7.6, 'Family', 'pending', now() - x.w::interval, '7d000000-0000-0000-0000-000000000001'
+ from (values ('7d0000d0-0000-0000-0000-000000000003', 3, '3 days'), ('7d0000d0-0000-0000-0000-000000000005', 5, '1 day')) x(id, n, w), (select id from hr.leave_types where not requires_balance order by code limit 1) t;
+insert into hr.pay_schedules(id, name, frequency, anchor_date) values ('7d0000e0-0000-0000-0000-000000000001', 'ZZ approvals', 'fortnightly', date_trunc('week', pg_temp.ago(20))::date);
+insert into hr.pay_periods(id, schedule_id, start_date, end_date, pay_date, status) values ('7d0000e0-0000-0000-0000-000000000002', '7d0000e0-0000-0000-0000-000000000001', pg_temp.ago(20), pg_temp.ago(7), pg_temp.ago(3), 'open'), ('7d0000e0-0000-0000-0000-000000000003', '7d0000e0-0000-0000-0000-000000000001', pg_temp.ago(6), pg_temp.ago(-7), pg_temp.ago(-9), 'open');
+insert into hr.employee_pay(profile_id, pay_schedule_id) values (pg_temp.p(3), '7d0000e0-0000-0000-0000-000000000001'), (pg_temp.p(4), '7d0000e0-0000-0000-0000-000000000001') on conflict (profile_id) do update set pay_schedule_id = excluded.pay_schedule_id;
+insert into hr.time_events(profile_id, kind, at, source, recorded_by) select pg_temp.p(3), k, (pg_temp.ago(d) + t::time) at time zone 'Australia/Melbourne', 'web', '7d000000-0000-0000-0000-000000000003' from (values ('punch_in', '09:00', 10), ('punch_out', '17:00', 10), ('punch_in', '09:00', 2), ('punch_out', '17:00', 2)) x(k, t, d);
+-- the Admin of this file also has a staff record and asks for leave: another Admin must decide
+insert into hr.staff_profiles(id, auth_user_id, first_name, last_name, email, status) values ('7d0000a0-0000-0000-0000-0000000000b1', '7d000000-0000-0000-0000-000000000001', 'Zz', 'Boss', 'zz.att1@example.test', 'active');
+insert into hr.leave_requests(id, profile_id, leave_type_id, start_date, end_date, unit, quantity, hours, status, created_by) select '7d0000d0-0000-0000-0000-000000000001', '7d0000a0-0000-0000-0000-0000000000b1', id, pg_temp.ago(-30), pg_temp.ago(-30), 'days', 1, 7.6, 'pending', '7d000000-0000-0000-0000-000000000001' from hr.leave_types where not requires_balance order by code limit 1;
+insert into hr.att_requests(id, profile_id, kind, work_date, reason, changes, created_at) values ('7d0000d0-0000-0000-0000-0000000000c4', pg_temp.p(4), 'correction', pg_temp.ago(1), 'Forgot the tea break', jsonb_build_array(jsonb_build_object('action', 'add', 'kind', 'in', 'at', (pg_temp.ago(1) + time '09:00') at time zone 'Australia/Melbourne')), now() - interval '2 days');
+set local session_replication_role = origin;
+create function pg_temp.waiting(team boolean default false) returns text language sql as $$ select coalesce(string_agg(e->>'kind' || ' ' || (e->>'who'), ', ' order by n), '') from jsonb_array_elements(public.approvals_waiting(team)) with ordinality x(e, n) where e->>'kind' ~ '^(att_|leave|optional|timesheet)' $$;
+select pg_temp.be(1);
+select is(pg_temp.waiting(), 'timesheet Zz Att3, leave Zz Att3, att_correction Zz Att4, leave Zz Att5, leave Zz Boss', 'an Admin sees each request once, oldest first; an ended pay period with hours waits, the running one does not');
+select is(pg_temp.waiting(true), '', 'an Admin who manages nobody has an empty team card');
+select is((select string_agg(e->>'mine', ',') from jsonb_array_elements(public.approvals_waiting()) e where e->>'who' = 'Zz Boss'), 'true', 'their own request is marked as their own');
+select is(pg_temp.err($$select public.hr_leave_decide('7d0000d0-0000-0000-0000-000000000001', 'approved', null)$$), 'You cannot approve your own leave.', 'and they cannot approve it');
+select is((select row(e->>'what', e->>'cannot', e->>'periodId')::text from jsonb_array_elements(public.approvals_waiting()) e where e->>'kind' = 'timesheet'), '("8 hours worked",,7d0000e0-0000-0000-0000-000000000002)', 'the timesheet says what is in it');
+select pg_temp.be(2);
+select is(pg_temp.waiting(true), 'timesheet Zz Att3, leave Zz Att3, att_correction Zz Att4', 'a manager sees their own team only');
+select pg_temp.be(6); select is(pg_temp.waiting(true), 'att_correction Zz Att4, leave Zz Att5', 'another manager sees theirs: who reports to them, and the attendance of the department they manage');
+select pg_temp.be(3); select is(pg_temp.waiting(true) || pg_temp.waiting(), '', 'a staff member sees nobody''s, not even their own');
+-- 0, 4 and 5 characters, and spaces
+select pg_temp.be(2);
+create function pg_temp.reasons(q text) returns text language sql as $$ select string_agg(case when pg_temp.err(format(q, r)) = 'Write a reason of at least 5 characters.' then 'no' else 'yes' end, ',' order by n) from unnest(array['', 'abcd', '        ', '  ab  ']) with ordinality x(r, n) $$;
+select is(pg_temp.reasons($$select public.hr_att_decide('7d0000d0-0000-0000-0000-0000000000c4', false, %L)$$), 'no,no,no,no', 'refuse attendance: 5 characters');
+select is(pg_temp.reasons($$select public.hr_leave_decide('7d0000d0-0000-0000-0000-000000000003', 'rejected', %L)$$), 'no,no,no,no', 'refuse leave: 5 characters');
+select is(pg_temp.reasons($$select public.hr_timesheet_decide('7d0000e0-0000-0000-0000-000000000002', pg_temp.p(3), 'rejected', %L)$$), 'no,no,no,no', 'refuse a timesheet: 5 characters');
+select is(pg_temp.reasons($$select public.hr_admin_time_correct(pg_temp.p(3), null, 'punch_in', now() - interval '1 hour', %L)$$), 'no,no,no,no', 'correct a punch: 5 characters');
+select is(pg_temp.reasons($$select public.hr_att_correction(pg_temp.p(4), pg_temp.ago(1), '[]', %L)$$), 'no,no,no,no', 'ask for a correction: 5 characters');
+select pg_temp.be(1);
+select is(pg_temp.reasons($$select public.hr_admin_leave_adjust(pg_temp.p(3), (select id from hr.leave_types where requires_balance limit 1), 1, %L)$$), 'no,no,no,no', 'adjust a leave balance: 5 characters');
+select is(pg_temp.reasons($$select public.hr_admin_staff_reject(pg_temp.p(3), %L)$$), 'no,no,no,no', 'reject a staff application: 5 characters');
+select is(pg_temp.reasons($$select public.hr_staff_reopen(pg_temp.p(3), %L)$$), 'no,no,no,no', 'reopen one: 5 characters');
+select is(pg_temp.reasons($$select public.hr_admin_staff_offer_withdraw(pg_temp.p(3), %L)$$), 'no,no,no,no', 'withdraw an offer: 5 characters');
+-- the decisions: gone from the list, and the person is told what, by whom and why
+select pg_temp.be(2);
+select is(public.hr_att_decide('7d0000d0-0000-0000-0000-0000000000c4', false, 'abcde')->>'status', 'refused', 'exactly 5 characters is enough');
+select is(public.hr_leave_decide('7d0000d0-0000-0000-0000-000000000003', 'approved', null)->>'status', 'approved', 'approving needs no reason');
+select is(public.hr_timesheet_decide('7d0000e0-0000-0000-0000-000000000002', pg_temp.p(3), 'approved')->'approval'->>'status', 'approved', 'the timesheet too');
+select is(pg_temp.waiting(true), '', 'nothing waits for this manager any more');
+select is((select string_agg(right(recipient_auth_user::text, 1) || ' ' || title || ' | ' || body, E'\n' order by title) from public.asm_notifications where event = 'staff_decision'),
+ '4 Your attendance correction was refused | ' || to_char(pg_temp.ago(1), 'DD/MM/YYYY') || ', by Zz Att2. Reason: abcde' || E'\n3 Your ' || (select lower(name) from hr.leave_types where not requires_balance order by code limit 1) || ' was approved | ' || to_char(pg_temp.ago(-20), 'DD/MM/YYYY') || ', by Zz Att2.'
+ || E'\n3 Your timesheet was approved | ' || to_char(pg_temp.ago(20), 'DD/MM/YYYY') || ' to ' || to_char(pg_temp.ago(7), 'DD/MM/YYYY') || ', by Zz Att2.', 'each person is told once: what, by whom and why');
+select is((select count(*)::int from public.notification_deliveries where recipient_email like 'zz.att%'), 0, 'and no email is sent');
+-- every other approval in Skyline: one waiting row of each kind is listed once; what this login cannot decide is not
+set local session_replication_role = replica;
+update public.cms_users set rto_manager = true where id = 'zz-att-1';
+insert into public.cms_permissions(user_id, permission) values ('7d000000-0000-0000-0000-000000000001', 'finance.ceo'), ('7d000000-0000-0000-0000-000000000001', 'finance.accountant');
+update public.board_settings set enabled = true; insert into public.board_settings(enabled) select true where not exists (select 1 from public.board_settings);
+update public.social_settings set enabled = true; insert into public.social_settings(enabled) select true where not exists (select 1 from public.social_settings);
+create temp table seen as select e->>'id' id from jsonb_array_elements('[]'::jsonb) e; grant all on seen to public;
+select pg_temp.be(1); insert into seen select e->>'id' from jsonb_array_elements(public.approvals_waiting()) e;
+insert into public.agencies(id, code, name) values ('7d0000f0-0000-0000-0000-000000000001', 'ZZATT', 'Zz Agency');
+insert into public.enrollment_students(id, agency_id, full_name) values ('7d0000f0-0000-0000-0000-000000000002', '7d0000f0-0000-0000-0000-000000000001', 'Zz Student');
+insert into public.intake_enrolments(id, student_id, intake_id, course_id) values ('7d0000f0-0000-0000-0000-000000000003', '7d0000f0-0000-0000-0000-000000000002', gen_random_uuid(), 'zz-none');
+insert into public.class_reschedule_requests(id, session_id, kind, data, requested_by) values ('7d0000f0-0000-0000-0000-000000000010', gen_random_uuid(), 'later', '{"reason":"unwell"}', '7d000000-0000-0000-0000-000000000001');
+insert into public.student_absence_requests(student_id, from_date, to_date, reason) values ('7d0000f0-0000-0000-0000-000000000002', current_date, current_date, 'Doctor');
+insert into public.qualification_deferral_requests(enrolment_id, effective_on, resume_date, reason) values ('7d0000f0-0000-0000-0000-000000000003', current_date, current_date + 30, 'Family');
+insert into public.qualification_return_requests(enrolment_id, return_on) values ('7d0000f0-0000-0000-0000-000000000003', current_date + 10);
+insert into public.asm_reassessments(attempt_id, student_id, requested_role, state) values (gen_random_uuid(), '7d0000f0-0000-0000-0000-000000000002', 'student', 'requested');
+insert into public.student_breaks(enrolment_id, requested_start_date, requested_end_date, reason, approval_status) values ('7d0000f0-0000-0000-0000-000000000003', current_date, current_date + 9, 'Travel', 'requested');
+insert into public.student_letter_requests(student_id, type, status) values ('7d0000f0-0000-0000-0000-000000000002', 'enrolment', 'requested');
+insert into public.finance_approvals(subject_type, subject_id, step, role, status, action, summary) values ('refund', gen_random_uuid(), 1, 'rto_manager', 'pending', 'approve', 'Zz refund'), ('plan_activation', gen_random_uuid(), 1, 'ceo', 'pending', 'approve', 'Zz plan: on its own card');
+insert into public.acm_bank_accounts(agency_id, version, holder_enc, status) values ('7d0000f0-0000-0000-0000-000000000001', 1, '\x00', 'pending');
+insert into public.compliance_rule_requests(rule_id, from_mode, to_mode, reason, asked_by, asker_name, state) select id, 'warn', 'block', 'A made-up reason', gen_random_uuid(), 'Zz Asker', 'waiting' from public.compliance_rules order by id limit 1;
+insert into public.compliance_policies(id, slug, title) values ('7d0000f0-0000-0000-0000-000000000004', 'zz-att', 'Zz policy'); insert into public.compliance_policy_versions(policy_id, version_no, state) values ('7d0000f0-0000-0000-0000-000000000004', 1, 'awaiting');
+insert into hr.staff_applications(id, profile_id, submitted_at) values ('7d0000f0-0000-0000-0000-000000000005', pg_temp.p(5), now()); insert into hr.staff_documents(application_id, profile_id, category, storage_path, filename, mime_type, file_size, status) values ('7d0000f0-0000-0000-0000-000000000005', pg_temp.p(5), 'Visa', 'zz/none.pdf', 'none.pdf', 'application/pdf', 10, 'pending');
+insert into public.board_topics(topic, question, status, student_id) values ('study', 'Is this a question?', 'waiting', '7d0000f0-0000-0000-0000-000000000002');
+insert into public.social_posts(body, status) values ('Zz post', 'waiting');
+set local session_replication_role = origin;
+select pg_temp.be(1);
+select is((select string_agg(e->>'kind', ',' order by e->>'kind') from jsonb_array_elements(public.approvals_waiting()) e where e->>'id' not in (select id from seen)), 'agency_bank,board,class_change,compliance_rule,deferral,deferral_return,finance,letter,policy,reassessment,social,staff_document,student_break,student_leave', 'one line for each other kind of approval, each listed once');
+select ok((select bool_and(coalesce(e->>'who', '') <> '' and e->>'at' is not null and e->>'id' is not null) from jsonb_array_elements(public.approvals_waiting()) e), 'each says who and since when');
+select is(pg_temp.err($$select public.class_reschedule_decide('7d0000f0-0000-0000-0000-000000000010', true, null, null)$$), 'You cannot approve your own request. Another Admin must decide.', 'an Admin cannot approve the reschedule they asked for');
+select is((select count(*)::int from jsonb_array_elements(public.approvals_waiting(true)) e), 0, 'none of these is on a team card');
+select pg_temp.be(5); select is((select count(*)::int from jsonb_array_elements(public.approvals_waiting()) e), 0, 'and a staff member without a login to the admin site sees none');
+
+select ok(not has_function_privilege('anon', 'public.approvals_waiting(boolean)', 'execute') and not has_function_privilege('authenticated', 'hr.need_reason(text)', 'execute') and not has_function_privilege('authenticated', 'hr.decision_notice()', 'execute'), 'only signed-in people can ask for the list');
 
 select * from finish();
 rollback;

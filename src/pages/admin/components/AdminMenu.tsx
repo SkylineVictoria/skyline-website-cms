@@ -15,6 +15,7 @@ import { activePath, type MenuLink } from "@/lib/menuMatch";
 import { menuIcon, menuTree, type AdminMenuItem, type MenuNode } from "@/pages/admin/lib/adminMenu";
 import MenuEditorDialog, { type MenuLayout } from "@/pages/admin/components/MenuEditorDialog";
 import "./AdminMenu.css";
+import { attendanceWaiting, useApprovals } from "@/lib/approvals";
 import { needsTotal, refreshNeedsAction, useNeedsAction } from "@/lib/needsAction";
 import { AppMenuItems } from "@/components/portal/InstallAppPrompt";
 
@@ -424,7 +425,11 @@ export default function AdminMenu({ close, collapsed = false }: { close: () => v
   const standardMenu = [...dashboardEntries, ...(nodes ? groupedModules(main.filter((entry) => entry.route !== "/admin"), counts ? { ...counts, batchesToFix: fix.batches } : null, Boolean(socialState?.on), Boolean(socialState?.canSwitch), socialState?.role ?? null,
     // rule-policy: technical board-menu 2026-12-24 owner (BOARD-MENU): board sub-links in the menu; no configurable value.
     { show: Boolean(boardState?.role && (boardState.on || boardState.role === "admin")), badge: boardState?.unread?.toApprove, admin: boardState?.role === "admin", on: Boolean(boardState?.on) }) : [])];
-  const menu = trainerOnly ? trainerMenu : arranged(standardMenu, layout);
+  // ATTENDANCE-APPROVALS (owner 2026-12-24): the attendance requests waiting, the same rows as on the Overview card
+  const { list: approvals } = useApprovals(false, Boolean(user && !user.mustChangePassword));
+  const attendance = attendanceWaiting(approvals);
+  const badged = (entries: Entry[]): Entry[] => entries.map((e) => (e.id === "staff-attendance" ? { ...e, badge: attendance || undefined } : e.children ? { ...e, children: badged(e.children) } : e));
+  const menu = trainerOnly ? trainerMenu : badged(arranged(standardMenu, layout));
   const footer = nodes?.filter((entry) => entry.route === "/") ?? [publicWebsite];
   const terms = collapsed ? [] : query.toLowerCase().trim().split(/\s+/).filter(Boolean);
   const matches = terms.length ? destinations([...menu, ...footer]).filter(({ entry, trail }) =>

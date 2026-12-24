@@ -248,7 +248,7 @@ export async function onboard(body: Record<string, unknown>, file?: { bytes: Buf
 export async function staffAt(adminClient: SupabaseClient, label: string, target: "documents_submitted" | "offer_sent" | "offer_signed" | "active", role: "admin" | "trainer" = "trainer"): Promise<{ id: string; email: string; local: string; token: string; offerToken?: string }> {
   const p = await applyAsStaff(label);
   await staffAdmin(adminClient, { action: "send_invite", profileId: p.id, purpose: "documents" });
-  const token = linkToken((await waitForHrMail(p.email, /details and documents/i)).text);
+  const token = linkToken((await waitForHrMail(p.email, /your documents/i)).text);
   const saved = await onboard({ action: "save", t: token, patch: { first_name: "E2E", last_name: label, date_of_birth: "1990-05-06", address_street: "1 E2E St", address_suburb: "Melbourne", address_state: "VIC", address_postcode: "3000",
     address_country: "Australia", emergency_name: "Em", emergency_relationship: "Sibling", emergency_phone: "+61 422 333 444", is_australian_citizen: true, nationality: "Australian", passport_number: "PE1234567",
     tax_residency: "resident", tax_free_threshold: "yes", study_loan: "no", super_choice: "default" } });
@@ -353,7 +353,7 @@ export async function candidateAction(page: Page, action: string, fill?: () => P
  * sign-in. Used by the Enroll now journey and the Careers journey. Each step is screenshotted when E2E_SHOTS_DIR is set.
  */
 export async function journeyFromDocumentLink(visitor: Page, office: Page, baseURL: string, who: { email: string; profileId: string; fullName: string; street: string; jobTitle?: string }): Promise<void> {
-  const token = linkToken((await waitForHrMail(who.email, /details and documents/i)).text);
+  const token = linkToken((await waitForHrMail(who.email, /your documents/i)).text);
 
   // The applicant's wizard on /staff/onboard (no login): documents first, details read from them, the rest typed, bank details, review.
   await visitor.goto(`/staff/onboard#t=${token}`);

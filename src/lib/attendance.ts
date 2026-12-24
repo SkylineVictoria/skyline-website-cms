@@ -2,6 +2,7 @@
 // for the private files); the server sets every time and decides who sees what. The server also writes the pay punch of every press (ONE-PUNCH).
 // rule-policy: technical staff-attendance 2026-12-24 owner (STAFF-ATTENDANCE): screen types and calls; the rules are in the database and Settings › Attendance.
 import { supabase } from "@/pages/admin/lib/supabase";
+import { fmtDateTime, fmtTime } from "@/lib/hrTime";
 
 export type PunchKind = "in" | "out" | "break_start" | "break_end";
 export interface BreakOption { key: string; name: string; start: string; minutes: number; times: number; used: number }
@@ -156,3 +157,10 @@ export function storagePerMonth(intervalSeconds: number, averageBytes: number, s
   return { files: count, bytes: count * averageBytes };
 }
 export const mb = (bytes: number): string => (bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.max(bytes ? 0.1 : 0, bytes / 1e6).toFixed(bytes < 1e7 ? 1 : 0)} MB`);
+/** What a request asks, one line per change: the old time and the new one. */
+export function requestLines(q: AttRequest): string[] {
+  if (q.kind === "location") return [`${KIND_TEXT[q.event?.kind ?? "in"]} at ${fmtTime(q.event?.at, q.timeZone)} ${q.event?.place === "outside" ? `outside the office${q.event.distance != null ? ` (${q.event.distance} m away)` : ""}` : "without a usable location"}`];
+  if (q.kind === "old_punch") return q.changes.map((c) => `Old punch: in ${fmtDateTime(c.oldIn, q.timeZone)}, punch out ${fmtDateTime(c.at, q.timeZone)}`);
+  return q.changes.map((c) => c.action === "add" ? `Add ${KIND_TEXT[c.kind ?? "in"].toLowerCase()} at ${fmtTime(c.at, q.timeZone)}` : c.action === "remove" ? `Remove ${KIND_TEXT[c.wasKind ?? "in"].toLowerCase()} at ${fmtTime(c.was, q.timeZone)}`
+    : `${KIND_TEXT[c.wasKind ?? "in"]}: ${fmtTime(c.was, q.timeZone)} to ${fmtTime(c.at, q.timeZone)}`);
+}

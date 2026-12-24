@@ -10,6 +10,8 @@ import StudentSupportToggle from "@/components/finance/staff/StudentSupportToggl
 import RtoManagerToggle from "@/pages/admin/components/rto/RtoManagerToggle";
 import { HrLink } from "@/pages/admin/components/Recruitment";
 import { Badge, Button, Field, Select, TextInput } from "@/pages/admin/components/ui";
+import ReasonBox, { NeedsButton } from "@/components/ui/ReasonBox";
+import { reasonMissing } from "@/lib/reason";
 import { isEmailTakenError, normalizeEmail } from "@/lib/identity/email";
 import { accessHistory, accessLabels, accessOf, addStaffRecord, joinStaffRecord, lastSignIn, LOGIN_LABEL, notDuplicate, roleLabel, setAccess, type AccessChange, type Duplicate, type Person, type SystemAccess } from "@/lib/people";
 import { staffEmployeePath } from "@/pages/admin/lib/staffRoutes";
@@ -89,8 +91,8 @@ export default function PersonPanel({ person: p, people, duplicates, busy: sendi
       <Field label="Access"><Select value={next || (access ?? "none")} disabled={busy || !!blocked} onChange={(e) => setNext(e.target.value as SystemAccess)} data-testid="access-pick">
         <option value="none">{p.staffStatus === "active" ? "Staff only" : "No access"}</option><option value="Editor">Editor</option><option value="Admin">Admin</option></Select></Field>
       {blocked ? <p className={NOTE} data-testid="access-blocked">{blocked}</p> : next && next !== (access ?? "none") ? <>
-        <Field label="Reason" required hint="At least 5 characters. Kept in the log."><TextInput value={reason} onChange={(e) => setReason(e.target.value)} data-testid="access-reason" /></Field>
-        <Button disabled={busy || reason.trim().length < 5} onClick={() => void act(() => setAccess(p.key, next, reason.trim()), next === "none" ? "Access removed." : `${next} access given.`)} data-testid="access-save">{next === "none" ? `Remove ${access} access` : `Give ${next} access`}</Button></> : null}
+        <ReasonBox rows={2} value={reason} onChange={setReason} hint="Kept in the log" testId="access-reason" />
+        <NeedsButton missing={[reasonMissing(reason)]} disabled={busy} onClick={() => void act(() => setAccess(p.key, next, reason.trim()), next === "none" ? "Access removed." : `${next} access given.`)} data-testid="access-save">{next === "none" ? `Remove ${access} access` : `Give ${next} access`}</NeedsButton></> : null}
       {log?.length ? <ul className="space-y-1.5" data-testid="access-log">{log.map((l, i) => <li key={l.at + i} className="rounded border border-background-200 px-2.5 py-1.5 text-xs">{new Date(l.at).toLocaleDateString("en-AU", { timeZone: "Australia/Melbourne" })}: {l.before ?? "No access"} → {l.after ?? "No access"}{l.by ? ` by ${l.by}` : ""}{l.reason ? `. ${l.reason}` : ""}</li>)}</ul> : null}
     </Part>
     {access && p.cmsId ? <div className="space-y-3"><RtoManagerToggle userId={p.cmsId} /><FinanceRoleToggles userId={p.cmsId} /><StudentSupportToggle userId={p.cmsId} /></div> : null}

@@ -1,7 +1,9 @@
 // STAFF-ATTENDANCE (owner 2026-12-24): ask for a time to be corrected, with a reason. A manager decides; the original time stays in the record.
 // rule-policy: technical staff-attendance 2026-12-24 owner (STAFF-ATTENDANCE): form layout; the checks are in the database.
 import { useMemo, useState } from "react";
-import { Button, Field, Modal, Select, TextArea, TextInput } from "@/pages/admin/components/ui";
+import { Button, Modal, Select, TextInput } from "@/pages/admin/components/ui";
+import ReasonBox, { NeedsButton } from "@/components/ui/ReasonBox";
+import { reasonMissing } from "@/lib/reason";
 import { askCorrection, KIND_TEXT, type DayDetail, type PunchKind } from "@/lib/attendance";
 import { announceDataChanged } from "@/lib/liveData";
 import { addDays, fmtDate, fmtTime, instantToZoned, zonedToInstant } from "@/lib/hrTime";
@@ -29,7 +31,7 @@ export default function CorrectionForm({ detail, profileId, onClose, onDone }: {
   const patch = (id: string, c: Partial<Change>) => setChanges((o) => ({ ...o, [id]: { ...o[id], ...c } }));
   const patchAdded = (id: number, c: Partial<Added>) => setAdded((o) => o.map((a) => (a.id === id ? { ...a, ...c } : a)));
   return <Modal open width="max-w-xl" title={`Correct ${fmtDate(detail.date)}`} onClose={onClose}
-    footer={<><Button variant="outline" onClick={onClose}>Cancel</Button><Button disabled={busy || !list.length || reason.trim().length < 5} onClick={() => void send()} data-testid="correction-send">Send for approval</Button></>}>
+    footer={<><Button variant="outline" onClick={onClose}>Cancel</Button><NeedsButton missing={[list.length ? "" : "a changed or added time", reasonMissing(reason)]} disabled={busy} onClick={() => void send()} data-testid="correction-send">Send for approval</NeedsButton></>}>
     <p className="text-sm text-foreground-600">Change only what is wrong. The original times are kept, and nothing changes until it is approved.</p>
     <div className="mt-4 space-y-3">{events.map((e) => { const c = changes[e.id]; return c ? <div key={e.id} className="flex flex-wrap items-center gap-3 text-sm">
       <span className="w-40 text-foreground-800">{KIND_TEXT[e.kind]} ({fmtTime(e.at, zone)})</span>
@@ -45,7 +47,7 @@ export default function CorrectionForm({ detail, profileId, onClose, onDone }: {
       <button type="button" className="cursor-pointer underline" onClick={() => setAdded((o) => o.filter((x) => x.id !== a.id))}>Remove</button>
     </div>)}</div>
     <div className="mt-3"><Button size="sm" variant="outline" icon="ri-add-line" onClick={() => setAdded((o) => [...o, { id: Date.now(), kind: "out", breakKey: "", time: "", next: false }])}>Add a missing time</Button></div>
-    <div className="mt-4"><Field label="Reason" required><TextArea rows={3} value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} data-testid="correction-reason" /></Field></div>
+    <div className="mt-4"><ReasonBox value={reason} onChange={setReason} testId="correction-reason" /></div>
     {error ? <p role="alert" className="mt-3 text-sm text-primary-800">{error}</p> : null}
   </Modal>;
 }

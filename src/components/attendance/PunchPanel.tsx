@@ -2,7 +2,9 @@
 // the phone and the desktop app always show the same. A refused location offers a request to the manager.
 // rule-policy: technical staff-attendance 2026-12-24 owner (STAFF-ATTENDANCE): screen layout; the rules are in the database and Settings › Attendance.
 import { useRef, useState } from "react";
-import { Button, Modal, TextArea } from "@/pages/admin/components/ui";
+import { Button, Modal } from "@/pages/admin/components/ui";
+import ReasonBox, { NeedsButton } from "@/components/ui/ReasonBox";
+import { reasonMissing } from "@/lib/reason";
 import LoadingState from "@/components/ui/LoadingState";
 import { hm, officeName, placeSentence, sendPunch, type MyAttendance, type PunchKind } from "@/lib/attendance";
 import { agentPunchChanged } from "@/lib/desktopApp";
@@ -77,10 +79,10 @@ export default function PunchPanel({ me, load }: { me: MyAttendance | null; load
 
     <Modal open={!!ask} title="Your location could not be used" onClose={() => { setAsk(null); setReason(""); }}
       footer={<><Button variant="outline" onClick={() => { setAsk(null); setReason(""); }}>Cancel</Button>
-        <Button disabled={!!busy || reason.trim().length < 5} onClick={() => ask && void punch(ask.kind, undefined, reason.trim())} data-testid="location-send">Send to my manager</Button></>}>
+        <NeedsButton missing={[reasonMissing(reason)]} disabled={!!busy} onClick={() => ask && void punch(ask.kind, undefined, reason.trim())} data-testid="location-send">Send to my manager</NeedsButton></>}>
       <p className="text-sm text-foreground-800">{ask?.text}</p>
       <p className="mt-3 text-sm text-foreground-600">Turn on location for this device and try again, or tell your manager why you need this punch. It counts now, and your manager approves or refuses it.</p>
-      <div className="mt-3"><TextArea aria-label="Reason" placeholder="Reason" value={reason} maxLength={500} onChange={(e) => setReason(e.target.value)} data-testid="location-reason" /></div>
+      <div className="mt-3"><ReasonBox value={reason} onChange={setReason} testId="location-reason" /></div>
       <div className="mt-3"><Button size="sm" variant="outline" disabled={!!busy} onClick={() => ask && void punch(ask.kind)}>Try my location again</Button></div>
       {error ? <p role="alert" className="mt-3 text-sm text-primary-800">{error}</p> : null}
     </Modal>

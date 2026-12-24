@@ -2,6 +2,8 @@ import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import { AdminError, Badge, Button, Card, Field, Modal, Select, TextArea, TextInput } from "@/pages/admin/components/ui";
+import ReasonBox, { NeedsButton } from "@/components/ui/ReasonBox";
+import { reasonMissing } from "@/lib/reason";
 import PeriodPicker from "./PeriodPicker";
 import {
   correctTime, decideTimesheet, employeePunches, periodTimesheets, setPeriodStatus,
@@ -159,18 +161,18 @@ export default function TimesheetTable({ team, admin, initialPeriodId }: { team:
       ) : null}
 
       <Modal open={decision !== null} title={decision?.kind === "approved" ? "Approve timesheet" : "Reject timesheet"} onClose={() => setDecision(null)}
-        footer={<><Button variant="outline" onClick={() => setDecision(null)}>Cancel</Button><Button disabled={Boolean(busy)} onClick={() => void decide()} data-testid="decision-confirm">{decision?.kind === "approved" ? "Approve" : "Reject"}</Button></>}>
+        footer={<><Button variant="outline" onClick={() => setDecision(null)}>Cancel</Button><NeedsButton missing={decision?.kind === "rejected" ? [reasonMissing(note)] : []} disabled={Boolean(busy)} onClick={() => void decide()} data-testid="decision-confirm">{decision?.kind === "approved" ? "Approve" : "Refuse timesheet"}</NeedsButton></>}>
         {decision ? (
           <div className="space-y-3" data-testid="decision-dialog">
             <p className="text-sm text-foreground-800">{decision.row.name}: {hoursLabel(decision.row.workedHours)} worked, {hoursLabel(decision.row.paidLeaveHours)} paid leave, {hoursLabel(decision.row.holidayHours)} paid holidays, {hoursLabel(decision.row.overtimeHours)} overtime.</p>
-            <Field label="Note (optional)"><TextArea rows={3} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} data-testid="decision-note" /></Field>
+            {decision.kind === "rejected" ? <ReasonBox value={note} onChange={setNote} hint="They see this" testId="decision-note" /> : <Field label="Note (optional)"><TextArea rows={3} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} data-testid="decision-note" /></Field>}
             {dialogError ? <p role="alert" className={ALERT}>{dialogError}</p> : null}
           </div>
         ) : null}
       </Modal>
 
       <Modal open={correction !== null} title={correction?.supersedes ? (correction.kind === "void" ? "Void a punch" : "Correct a punch") : "Add a punch"} onClose={() => setCorrection(null)}
-        footer={<><Button variant="outline" onClick={() => setCorrection(null)}>Cancel</Button><Button disabled={busy === "correction"} onClick={() => void saveCorrection()} data-testid="correction-save">Save correction</Button></>}>
+        footer={<><Button variant="outline" onClick={() => setCorrection(null)}>Cancel</Button><NeedsButton missing={[correction && correction.kind !== "void" && !correction.at ? "the time" : "", reasonMissing(correction?.reason ?? "")]} disabled={busy === "correction"} onClick={() => void saveCorrection()} data-testid="correction-save">Save correction</NeedsButton></>}>
         {correction ? (
           <div className="space-y-3" data-testid="correction-dialog">
             <Field label="Punch"><Select value={correction.kind} onChange={(e) => setCorrection({ ...correction, kind: e.target.value as PunchKind | "void" })} data-testid="correction-kind">
@@ -181,7 +183,7 @@ export default function TimesheetTable({ team, admin, initialPeriodId }: { team:
                 <TextInput type="datetime-local" value={correction.at} onChange={(e) => setCorrection({ ...correction, at: e.target.value })} data-testid="correction-at" />
               </Field>
             ) : <p className="text-sm text-foreground-700">The punch is removed from the timesheet. The original row stays in the record.</p>}
-            <Field label="Reason" required><TextArea rows={2} maxLength={500} value={correction.reason} onChange={(e) => setCorrection({ ...correction, reason: e.target.value })} data-testid="correction-reason" /></Field>
+            <ReasonBox rows={2} value={correction.reason} onChange={(reason) => setCorrection({ ...correction, reason })} testId="correction-reason" />
             {dialogError ? <p role="alert" className={ALERT} data-testid="correction-error">{dialogError}</p> : null}
           </div>
         ) : null}

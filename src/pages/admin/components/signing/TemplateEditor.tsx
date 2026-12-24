@@ -346,7 +346,7 @@ export default function TemplateEditor({ template, onClose, onSaved, newKind = "
     // TEMPLATES-HUB: a replacement keeps the variables of the template it replaces, so it fills the same details.
     // rule-policy: technical templates-hub 2026-12-22 owner (TEMPLATES-HUB): a replacement keeps the same variables; no configurable value.
     const dropped = keepVariables?.length && draft.kind !== "pdf" ? droppedVariables(keepVariables, draft) : [];
-    if (dropped.length) throw new Error(`The new version leaves out ${dropped.join(", ")}. Add ${dropped.length === 1 ? "it" : "them"} back so the template fills the same details as before.`);
+    if (dropped.length) throw new Error(`The new version leaves out ${dropped.join(", ")}. Add ${dropped.length === 1 ? "it" : "them"} back so the template fills the same details as before. To make a document that needs different details, Duplicate it and edit the copy (a copy not in use can change freely).`);
     if (loo && !confirmed) { await rehostSections(); setLetterCheck(true); return; }
     if (sections && !loo && !afm && !confirmed) { setConfirming(sectionsReport(draft, draft.title)); return; }
     setConfirming(null); setLetterCheck(false);
@@ -433,7 +433,7 @@ export default function TemplateEditor({ template, onClose, onSaved, newKind = "
     <div className="space-y-5" data-testid="template-dialog">
       {error && <p role="alert" className={ALERT} data-testid="template-error">{error}</p>}
       {keepVariables ? <div className="rounded-md border border-secondary-200 bg-secondary-50 px-3 py-2 text-sm text-secondary-900" data-testid="template-replace-keep">
-        <p className="font-medium">Replace this template: write or paste the new version below.{draft.kind === "pdf" ? " Upload the new PDF and place the same fields." : " Keep these variables so it fills the same details:"}</p>
+        <p className="font-medium">{/* DOCUMENT-WORKFLOW-COMPATIBILITY (owner 2026-12-24): Edit and New version both keep what the workflow needs. */}Saving makes a new version.{draft.kind === "pdf" ? " Upload the new PDF and place the same fields." : " Change the design and wording freely, but keep these variables and blocks so it fills the same details:"}</p>
         {keepVariables.length && draft.kind !== "pdf" ? <p className="mt-1.5 flex flex-wrap gap-1">{keepVariables.map((v) => {
           const kept = !droppedVariables([v], draft).length;
           return <code key={v} className={`rounded px-1.5 py-0.5 text-xs ${kept ? "bg-background-50 text-foreground-800" : "bg-primary-100 text-primary-900 line-through"}`}>{v}</code>;

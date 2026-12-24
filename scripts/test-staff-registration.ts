@@ -5748,6 +5748,11 @@ test("TEMPLATES-HUB: a template's variables are read from every part; a replacem
   assert.deepEqual(v.usedVariables(before), ["[Start Date]", "{{course.code}}", "{{first_name}}", "{{full_name}}"]);
   assert.deepEqual(v.droppedVariables(v.usedVariables(before), { ...before, body_html: "<p>Hello {{first_name}}</p>" }), ["[Start Date]"]);
   assert.deepEqual(v.droppedVariables(v.usedVariables(before), before), []);
+  // DOCUMENT-WORKFLOW-COMPATIBILITY: the renderer's grammar: modifiers, course slots and blocks.
+  const offer = { body_html: "<p>{{ STUDENT.full_name|upper }} {{letter.signatory_signature|h36}}</p>{{#each courses}}<p>{{course.name}}</p>{{#if discount}}<p>{{fees.discount}}</p>{{/if}}{{/each}}{{#if multiple_courses}}<p>{{course.name#1}}</p>{{/if}}" };
+  assert.deepEqual(v.usedVariables(offer), ["{{#each courses}}", "{{#if discount}}", "{{#if multiple_courses}}", "{{course.name#1}}", "{{course.name}}", "{{fees.discount}}", "{{letter.signatory_signature}}", "{{student.full_name}}"]);
+  assert.deepEqual(v.droppedVariables(v.usedVariables(offer), { body_html: offer.body_html.replace("|upper", "|title") }), [], "a changed modifier is a design change");
+  assert.deepEqual(v.droppedVariables(v.usedVariables(offer), { body_html: offer.body_html.replace("{{#each courses}}", "").replace("{{/each}}", "") }), ["{{#each courses}}"], "dropping a repeating block is caught");
   assert.equal(m.templateModule({ category: "student_offer_letter", audience: "student" }), "students");
   assert.equal(m.templateModule({ category: "offer_email", audience: "employee" }), "hr");
   assert.equal(m.templateModule({ category: "other", audience: "agent" }), "agents");

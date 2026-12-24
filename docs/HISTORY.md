@@ -4,6 +4,11 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-24 UPLOAD-ONE-STEP: a unit's Resources asks for the files once
+- Owner: "It's duplicate things asking again and again fix ui no clutter" (BSBOPS601 › Resources). "Upload ZIP package" and "+ Add files" opened a second box that asked to choose files again. Now one button, "Add files or ZIP", opens the file picker at once; the list "Check the files (n)" appears with the picked files and the upload box hides meanwhile; the list has "+ Add more", one row per file (title, then folder and Students), and the description opens with "+ Description". Learning content › File (no files picked yet) keeps its own Choose files / Choose ZIP.
+- Checks: type-check, lint, build, offline tests; lab screenshots of both steps; e2e regression "unit uploads" updated to the new step (not run here).
+- rules-register: none (layout only)
+
 ## 2026-12-24 DOCUMENT-VERSIONS: every version of a document opens from Documents › ⋯ › Versions (migration 20261224930000, applied 2026-12-24; document-signing 81; pushed)
 - public.signing_template_version(id, version): an Admin reads a saved version as it was (read-only; P0002 when not saved, 42501 for non-admins). document-signing template_preview / template_url take `version` (an earlier PDF's file is kept, so it downloads as uploaded).
 - TemplateVersionsDrawer (?versions=<id>): each version with its date; Preview, Download, Compare (what it fills vs the current one), Bring back (template_restore: saved as a new version; the in-use check still applies).

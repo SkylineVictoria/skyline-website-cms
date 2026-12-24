@@ -37,6 +37,7 @@ export default function UnitFileUploader({ unitId, initialFiles, onSaved, onClos
   const [refused, setRefused] = useState<string[]>([]);
   const [showAll, setShowAll] = useState(true);
   const [running, setRunning] = useState(false);
+  const [describing, setDescribing] = useState<Set<string>>(new Set());
   const filesInput = useRef<HTMLInputElement>(null);
   const zipInput = useRef<HTMLInputElement>(null);
   // rule-policy: technical unit-uploads 2026-12-04 owner (UNIT-UPLOADS): uploader display and checks; sizes from Business Rules, no new value.
@@ -83,6 +84,9 @@ export default function UnitFileUploader({ unitId, initialFiles, onSaved, onClos
       return [...old, ...next.filter(row => !known.has(row.key))].sort((a, b) => byName(sortName(a), sortName(b)) || byName(a.name, b.name));
     });
   };
+  // UPLOAD-ONE-STEP (owner 2026-12-24): opened with files already picked, it shows the list only (no repeated intro, one "Add more").
+  // rule-policy: technical upload-one-step 2026-12-24 owner (UPLOAD-ONE-STEP): uploader layout only; no configurable value.
+  const picked = Boolean(initialFiles?.length);
   const initial = useRef(initialFiles);
   useEffect(() => { if (policy && initial.current?.length) { void add(initial.current); initial.current = undefined; } });
 
@@ -142,11 +146,11 @@ export default function UnitFileUploader({ unitId, initialFiles, onSaved, onClos
   return <section className="space-y-3 rounded-xl border border-primary-200 bg-background-50 p-4" aria-label="Add files to this unit" data-testid="unit-file-uploader"
     onDragOver={event => event.preventDefault()} onDrop={event => { event.preventDefault(); if (!running) void add(Array.from(event.dataTransfer.files)); }}>
     <div className="flex flex-wrap items-start justify-between gap-3">
-      <div>
+      {picked ? <h3 className="font-heading font-bold text-foreground-950">Check the files{rows.length ? ` (${rows.length})` : ""}</h3> : <div>
         <h3 className="font-heading font-bold text-foreground-950">Add files to this unit</h3>
         {/* // rule-policy: technical unit-uploads 2026-12-04 owner (UNIT-UPLOADS): uploader display and checks; sizes from Business Rules, no new value. */}
         <p className="text-sm text-foreground-600">PDF, Word, PowerPoint, Excel, images, or a ZIP of them. Drop them here or choose them.{policy ? ` Up to ${maxBytes / MIB} MiB per file and per ZIP.` : ""}</p>
-      </div>
+      </div>}
       {/* // rule-policy: technical unit-uploads 2026-12-04 owner (UNIT-UPLOADS): uploader display and checks; sizes from Business Rules, no new value. */}
       <button type="button" className={button} onClick={onClose} disabled={running}>Close</button>
     </div>
@@ -161,9 +165,10 @@ export default function UnitFileUploader({ unitId, initialFiles, onSaved, onClos
         </SearchableSelect></label>
       <div className="flex flex-wrap items-center gap-2">
         {/* // rule-policy: technical unit-uploads 2026-12-04 owner (UNIT-UPLOADS): uploader display and checks; sizes from Business Rules, no new value. */}
-        <button type="button" className={button} disabled={!policy || running} onClick={() => filesInput.current?.click()}>Choose files</button>
-        {/* // rule-policy: technical unit-uploads 2026-12-04 owner (UNIT-UPLOADS): uploader display and checks; sizes from Business Rules, no new value. */}
-        <button type="button" className={button} disabled={!policy || running} onClick={() => zipInput.current?.click()}>Choose ZIP</button>
+        {picked ? <button type="button" className={button} disabled={!policy || running} onClick={() => filesInput.current?.click()} data-testid="uploader-add-more">+ Add more</button> : <>
+          <button type="button" className={button} disabled={!policy || running} onClick={() => filesInput.current?.click()}>Choose files</button>
+          {/* // rule-policy: technical unit-uploads 2026-12-04 owner (UNIT-UPLOADS): uploader display and checks; sizes from Business Rules, no new value. */}
+          <button type="button" className={button} disabled={!policy || running} onClick={() => zipInput.current?.click()}>Choose ZIP</button></>}
         <input ref={filesInput} className="hidden" type="file" multiple accept={UNIT_FILE_ACCEPT} data-testid="uploader-files"
           onChange={event => { void add(Array.from(event.currentTarget.files ?? [])); event.currentTarget.value = ""; }} />
         <input ref={zipInput} className="hidden" type="file" multiple accept=".zip,application/zip" data-testid="uploader-zip"
@@ -180,29 +185,33 @@ export default function UnitFileUploader({ unitId, initialFiles, onSaved, onClos
     {/* // rule-policy: technical unit-uploads 2026-12-04 owner (UNIT-UPLOADS): uploader display and checks; sizes from Business Rules, no new value. */}
     {rows.length > 0 && <ol className="divide-y divide-background-200 rounded-lg border border-background-200" data-testid="uploader-rows">
       {/* // rule-policy: technical unit-uploads 2026-12-04 owner (UNIT-UPLOADS): uploader display and checks; sizes from Business Rules, no new value. */}
-      {rows.map(row => <li key={row.key} className="grid gap-2 p-2.5 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,11rem)_auto] sm:items-center" data-testid="uploader-row">
-        <div className="min-w-0">
-          {/* // rule-policy: technical unit-uploads 2026-12-04 owner (UNIT-UPLOADS): uploader display and checks; sizes from Business Rules, no new value. */}
-          <input className={input} value={row.title} maxLength={180} aria-label={`Title for ${row.name}`} disabled={running || row.state === "done"}
-            onChange={e => update(row.key, { title: e.target.value })} />
-          <p className="mt-1 break-all text-xs text-foreground-500">{row.name} · {size(row.size)}</p>
-          {row.reason && <p className="text-xs text-foreground-500" data-testid="uploader-row-reason">{row.reason}</p>}
-        </div>
-        {/* // rule-policy: technical unit-uploads 2026-12-04 owner (UNIT-UPLOADS): uploader display and checks; sizes from Business Rules, no new value. */}
-        <input className={input} value={row.description} maxLength={2000} placeholder="Description (optional)" aria-label={`Description for ${row.name}`}
-          disabled={running || row.state === "done"} onChange={e => update(row.key, { description: e.target.value })} />
-        <SearchableSelect className={input} value={row.category} disabled={running || row.state === "done"} aria-label={`Folder for ${row.name}`} data-testid="uploader-row-category"
-          onChange={e => pickCategory(row.key, e.target.value as Category)}>
-          {categories.map(c => <option key={c} value={c}>{categoryLabel(c, policy)}</option>)}
-        </SearchableSelect>
-        <div className="flex items-center gap-3 text-xs">
-          <label className="flex items-center gap-1"><input type="checkbox" checked={row.visible && studentFolder(row.category)} disabled={!studentFolder(row.category) || running || row.state === "done"}
-            onChange={e => update(row.key, { visible: e.target.checked })} aria-label={`Show ${row.name} to students`} />Students</label>
-          <span className={`min-w-16 font-semibold ${stateTone[row.state]}`} data-testid="uploader-row-state">{stateText[row.state]}</span>
-          {row.state !== "done" && !running && <button type="button" className="rounded p-1 text-foreground-500 hover:bg-background-100" aria-label={`Remove ${row.name}`}
+      {rows.map(row => <li key={row.key} className="space-y-2 p-3" data-testid="uploader-row">
+        <div className="flex items-start gap-2">
+          <div className="min-w-0 flex-1">
+            {/* // rule-policy: technical unit-uploads 2026-12-04 owner (UNIT-UPLOADS): uploader display and checks; sizes from Business Rules, no new value. */}
+            <input className={input} value={row.title} maxLength={180} aria-label={`Title for ${row.name}`} disabled={running || row.state === "done"}
+              onChange={e => update(row.key, { title: e.target.value })} />
+            <p className="mt-1 break-all text-xs text-foreground-500">{row.name} · {size(row.size)}{row.reason ? <span data-testid="uploader-row-reason"> · {row.reason}</span> : null}</p>
+          </div>
+          <span className={`pt-2 text-xs font-semibold ${stateTone[row.state]}`} data-testid="uploader-row-state">{stateText[row.state]}</span>
+          {row.state !== "done" && !running && <button type="button" className="rounded p-1.5 text-foreground-500 hover:bg-background-100" aria-label={`Remove ${row.name}`}
             onClick={() => setRows(old => old.filter(r => r.key !== row.key))}><i className="ri-close-line" aria-hidden="true" /></button>}
         </div>
-        {row.error && <p className="text-xs text-red-800 dark:text-red-300 sm:col-span-4">{row.error}</p>}
+        <div className="flex flex-wrap items-center gap-3">
+          <SearchableSelect className={input + " max-w-[16rem]"} value={row.category} disabled={running || row.state === "done"} aria-label={`Folder for ${row.name}`} data-testid="uploader-row-category"
+            onChange={e => pickCategory(row.key, e.target.value as Category)}>
+            {categories.map(c => <option key={c} value={c}>{categoryLabel(c, policy)}</option>)}
+          </SearchableSelect>
+          <label className="flex items-center gap-1 text-sm"><input type="checkbox" checked={row.visible && studentFolder(row.category)} disabled={!studentFolder(row.category) || running || row.state === "done"}
+            onChange={e => update(row.key, { visible: e.target.checked })} aria-label={`Show ${row.name} to students`} />Students</label>
+          {/* // rule-policy: technical upload-one-step 2026-12-24 owner (UPLOAD-ONE-STEP): the optional description opens on request; no configurable value. */}
+          {!describing.has(row.key) && !row.description && row.state !== "done" && <button type="button" className="text-sm font-semibold text-primary-700 hover:underline dark:text-primary-300"
+            onClick={() => setDescribing(old => new Set(old).add(row.key))}>+ Description</button>}
+        </div>
+        {/* // rule-policy: technical unit-uploads 2026-12-04 owner (UNIT-UPLOADS): uploader display and checks; sizes from Business Rules, no new value. */}
+        {(describing.has(row.key) || row.description) && <input className={input} value={row.description} maxLength={2000} placeholder="Description (optional)" aria-label={`Description for ${row.name}`}
+          disabled={running || row.state === "done"} onChange={e => update(row.key, { description: e.target.value })} />}
+        {row.error && <p className="text-xs text-red-800 dark:text-red-300">{row.error}</p>}
       </li>)}
     </ol>}
     {skipped.length > 0 && <details className="rounded-lg border border-background-200 p-2.5 text-sm" data-testid="uploader-skipped" open>

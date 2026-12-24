@@ -9,6 +9,7 @@ import CertificateTemplatesCard from "@/pages/admin/components/CertificateTempla
 import CommunicationTemplates from "@/pages/admin/components/CommunicationTemplates";
 import TemplateEditor from "@/pages/admin/components/signing/TemplateEditor";
 import TemplatePreviewDialog from "@/pages/admin/components/signing/TemplatePreviewDialog";
+import TemplateVersionsDrawer from "@/pages/admin/components/signing/TemplateVersionsDrawer";
 import { usedVariables } from "@/lib/templateVariablesUsed";
 import { pdfBytes, signingAction, signingAdmin, type SigningContext, type SigningTemplate } from "@/lib/signingApi";
 import { TEMPLATE_MODULES, isTemplateModule, templateModule, type TemplateModule } from "@/pages/admin/lib/templateModules";
@@ -32,7 +33,7 @@ const NEW_IN: Partial<Record<TemplateModule, { category: string; audience: Signi
  * version that must keep the same variables; the earlier version stays on file and letters already made keep their own copy.
  */
 export default function TemplatesPage() {
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const moduleParam = params.get("module");
   const active: TemplateModule = isTemplateModule(moduleParam) ? moduleParam : "students";
   const [templates, setTemplates] = useState<SigningTemplate[] | null>(null);
@@ -62,6 +63,10 @@ export default function TemplatesPage() {
     if (isTemplateType(t.category) && t.kind !== "pdf") { setPreviewing(t); return; }
     void act(`preview-${t.id}`, async () => setPdfPreview(pdfBytes((await signingAction<{ pdfBase64: string }>({ action: "template_preview", id: t.id })).pdfBase64)), "");
   };
+  // DOCUMENT-VERSIONS: the Versions drawer, its document in the address (?versions=<id>) so it stays open over the list.
+  const versionsId = params.get("versions");
+  const versionsOf = versionsId ? templates?.find((t) => t.id === versionsId) ?? null : null;
+  const openVersions = (id: string | null) => setParams((p) => { const n = new URLSearchParams(p); if (id) n.set("versions", id); else n.delete("versions"); return n; }, { replace: !id });
   // In use: an active template (for the application form, the default one that prints new applications).
   // rule-policy: technical templates-hub 2026-12-22 owner (TEMPLATES-HUB): display of whether a template is used; no configurable value.
   const inUse = (t: SigningTemplate) => t.status === "active" && (t.category !== "application_form" || t.is_default === true);
@@ -97,6 +102,7 @@ export default function TemplatesPage() {
               <summary className="flex h-8 w-8 cursor-pointer list-none items-center justify-center rounded-md border border-background-300 text-foreground-700 hover:bg-background-100" aria-label={`More for ${t.name}`} data-testid="template-more"><i className="ri-more-2-fill" aria-hidden="true" /></summary>
               <div className="absolute right-0 z-20 mt-1 w-40 rounded-md border border-background-200 bg-white py-1 text-sm shadow-lg">
 {/* // rule-policy: technical documents-table 2026-12-24 owner (DOCUMENTS-TABLE): documents table layout and words; no configurable value. */}
+                <button type="button" className="block w-full px-3 py-2 text-left hover:bg-background-50" onClick={() => openVersions(t.id)} data-testid="template-versions-open">Versions</button>
                 {t.status !== "archived" ? <>
                   <button type="button" className="block w-full px-3 py-2 text-left hover:bg-background-50" onClick={() => setEditing({ template: t, keep: inUse(t) ? vars : undefined })} data-testid="template-edit">Edit</button>
                   <button type="button" className="block w-full px-3 py-2 text-left hover:bg-background-50 disabled:opacity-50" disabled={Boolean(busy)} onClick={() => void act(`copy-${t.id}`, () => signingAction({ action: "template_duplicate", id: t.id }), "A copy was made.")} data-testid="template-duplicate">Duplicate</button>
@@ -177,6 +183,7 @@ export default function TemplatesPage() {
         template={editing.template} newKind={editing.kind} newCategory={editing.category} audience={editing.audience} keepVariables={editing.keep}
         onClose={() => setEditing(null)} onSaved={(message) => { setEditing(null); setNotice(message); setError(""); void load(); }} /> : null}
       {previewing ? <TemplatePreviewDialog template={{ id: previewing.id, type: previewing.category as TemplateType, name: previewing.name, subject: previewing.subject ?? previewing.title, bodyHtml: previewing.body_html?.trim() ? previewing.body_html : textToHtml(previewing.body ?? "") }} onClose={() => setPreviewing(null)} /> : null}
+      {versionsOf ? <TemplateVersionsDrawer template={versionsOf} onClose={() => openVersions(null)} onRestored={(message) => { setNotice(message); setError(""); void load(); }} /> : null}
       {pdfPreview ? <Modal open title="Template preview (PDF)" width="max-w-4xl" onClose={() => setPdfPreview(null)}><PdfPages source={pdfPreview} /></Modal> : null}
     </div>
   );

@@ -127,8 +127,8 @@ insert into t select 'fn_now', p.id::text from hr.pay_periods p where p.schedule
 select pg_temp.as('b0000000-0000-0000-0000-000000000005');
 select throws_ok($$select public.hr_admin_time_correct('c0000000-0000-0000-0000-000000000003', pg_temp.v('eve_out'), 'punch_out', now(), 'nope')$$, 'Only HR or the person''s manager can do this.', 'an unrelated employee cannot correct');
 select pg_temp.as('b0000000-0000-0000-0000-000000000002');
-select throws_ok($$select public.hr_admin_time_correct('c0000000-0000-0000-0000-000000000003', pg_temp.v('eve_out'), 'punch_out', now(), '')$$, 'A reason is required for a correction.', 'a correction needs a reason (RPC)');
-select throws_ok($$select public.hr_admin_time_correct('c0000000-0000-0000-0000-000000000003', pg_temp.v('eve_out'), 'punch_out', (select v::timestamptz from t where k = 'eve_in_at') - interval '1 minute', 'typo')$$,
+select throws_ok($$select public.hr_admin_time_correct('c0000000-0000-0000-0000-000000000003', pg_temp.v('eve_out'), 'punch_out', now(), '')$$, 'Write a reason of at least 5 characters.', 'a correction needs a reason (RPC)');
+select throws_ok($$select public.hr_admin_time_correct('c0000000-0000-0000-0000-000000000003', pg_temp.v('eve_out'), 'punch_out', (select v::timestamptz from t where k = 'eve_in_at') - interval '1 minute', 'a typo')$$,
  'That correction would put the punches out of order (in, break, end break, out).', 'a punch-out before the punch-in is refused');
 select lives_ok($$select public.hr_admin_time_correct('c0000000-0000-0000-0000-000000000003', pg_temp.v('eve_out'), 'punch_out', now() + interval '1 minute', 'Forgot to punch out at the right time')$$, 'the manager corrects the punch-out');
 select throws_ok($$select public.hr_admin_time_correct('c0000000-0000-0000-0000-000000000003', pg_temp.v('eve_out'), 'punch_out', now(), 'again')$$, 'That punch was already corrected; correct the latest version.', 'the superseded row cannot be corrected twice');
@@ -218,7 +218,7 @@ select throws_ok($$select public.hr_leave_request(jsonb_build_object('leaveTypeI
  'Long service leave can be taken after 7.0 years of service.', 'long service leave waits for 7 years');
 select pg_temp.as('b0000000-0000-0000-0000-000000000001');
 select lives_ok($$select public.hr_admin_leave_adjust('c0000000-0000-0000-0000-000000000003', pg_temp.v('annual'), 40, 'Opening balance from the old HRMS', 'opening')$$, 'HR enters an opening balance');
-select throws_ok($$select public.hr_admin_leave_adjust('c0000000-0000-0000-0000-000000000003', pg_temp.v('annual'), 5, '')$$, 'A reason is required.', 'an adjustment needs a reason');
+select throws_ok($$select public.hr_admin_leave_adjust('c0000000-0000-0000-0000-000000000003', pg_temp.v('annual'), 5, '')$$, 'Write a reason of at least 5 characters.', 'an adjustment needs a reason');
 select pg_temp.as('b0000000-0000-0000-0000-000000000003');
 insert into t select 'lr1', (public.hr_leave_request(jsonb_build_object('leaveTypeId', pg_temp.v('annual'), 'startDate', '2026-12-07', 'endDate', '2026-12-08', 'unit', 'days', 'quantity', 2, 'note', 'Short break')))->>'id';
 select is((select r->>'status' from jsonb_array_elements((public.hr_leave_my())->'requests') r where r->>'id' = pg_temp.v('lr1')::text), 'pending', 'an employee request is pending');

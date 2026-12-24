@@ -406,9 +406,9 @@ select is((select status || '/' || coalesce(auth_user_id::text, 'none') from hr.
 -- ---------------------------------------------------------------- reject, reopen, re-apply
 set local role authenticated;
 set local request.jwt.claim.sub = 'a0000000-0000-0000-0000-000000000004';
-select throws_ok($$select public.hr_admin_staff_reject(pg_temp.v('w1'), '')$$, '22023', 'Add a note explaining the decision.', 'a rejection needs a note');
+select throws_ok($$select public.hr_admin_staff_reject(pg_temp.v('w1'), '')$$, '22023', 'Write a reason of at least 5 characters.', 'a rejection needs a note');
 select lives_ok($$select public.hr_admin_staff_reject(pg_temp.v('w1'), 'Not suitable', false)$$, 'reject without an email');
-select throws_ok($$select public.hr_admin_staff_reject(pg_temp.v('s1'), 'x')$$, '23514', 'Only an application in progress can be rejected.', 'an active person is deactivated, not rejected');
+select throws_ok($$select public.hr_admin_staff_reject(pg_temp.v('s1'), 'Not right')$$, '23514', 'Only an application in progress can be rejected.', 'an active person is deactivated, not rejected');
 reset role;
 select is((select count(*)::int from hr.staff_emails where profile_id = pg_temp.v('w1') and kind = 'rejected'), 0, 'unticked: no rejection email');
 insert into t select 'r1', public.hr_svc_apply('Rita', 'Rejected', 'rita@example.test', '0400 000 601')->>'profileId';
@@ -1043,7 +1043,7 @@ set local role authenticated;
 set local request.jwt.claim.sub = 'a0000000-0000-0000-0000-000000000004';
 select is(public.hr_admin_onboarding(pg_temp.v('f2'))->>'stage', 'pay_details', 'after a withdrawal the stage is back at Pay details added');
 select lives_ok($$select public.hr_admin_staff_employment_save(pg_temp.v('f2'), '{"jobTitle":"Trainer","employmentType":"contract"}')$$, 'Contract is an employment type');
-select throws_ok($$select public.hr_admin_staff_reject(pg_temp.v('f2'), '  ', false)$$, '22023', 'Add a note explaining the decision.', 'withdrawing needs a reason');
+select throws_ok($$select public.hr_admin_staff_reject(pg_temp.v('f2'), '  ', false)$$, '22023', 'Write a reason of at least 5 characters.', 'withdrawing needs a reason');
 select lives_ok($$select public.hr_admin_staff_reject(pg_temp.v('f2'), 'Took another role', false)$$, 'an application is withdrawn at any stage with a reason');
 select is((public.hr_admin_onboarding(pg_temp.v('f2'))->>'closed') || '/' || (public.hr_admin_onboarding(pg_temp.v('f2'))->'steps'->4->>'state') || '/' || (public.hr_admin_onboarding(pg_temp.v('f2'))->'steps'->6->>'state'), 'rejected/done/todo',
  'a withdrawn application keeps the steps it reached and has no current step');

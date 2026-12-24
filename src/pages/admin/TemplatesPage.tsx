@@ -17,6 +17,7 @@ import { documentFlowLinks, versionLabel, type FlowLink } from "@/pages/admin/co
 import { Link } from "react-router-dom";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { usedVariables } from "@/lib/templateVariablesUsed";
+import { canRebuild, rebuildDocument, saveRebuilt } from "@/pages/admin/components/signing/standardTemplate";
 import { pdfBytes, signingAction, signingAdmin, type SigningContext, type SigningTemplate } from "@/lib/signingApi";
 import { TEMPLATE_MODULES, isTemplateModule, templateModule, type TemplateModule } from "@/pages/admin/lib/templateModules";
 import { SIGN_CATEGORIES } from "../../../supabase/functions/_shared/signing";
@@ -46,7 +47,27 @@ export default function TemplatesPage() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [showArchived, setShowArchived] = useState(false);
-  const [editing, setEditing] = useState<{ template: SigningTemplate | null; kind?: "text" | "email" | "pdf"; category?: string; audience?: SigningTemplate["audience"]; keep?: string[] } | null>(null);
+  const [editing, setEditing] = useState<{ template: SigningTemplate | null; kind?: "text" | "email" | "pdf"; category?: string; audience?: SigningTemplate["audience"]; keep?: string[]; start?: { body_html: string; header_html: string; footer_html: string } } | null>(null);
+  // ONE-DOCUMENT-FORM: rebuild one document (opens it for checking) or every document of the module (saved as new versions).
+  const [rebuildAll, setRebuildAll] = useState<{ list: SigningTemplate[]; done: Record<string, string>; running: boolean } | null>(null);
+  const rebuildOne = async (t: SigningTemplate) => {
+    setBusy(`rebuild-${t.id}`); setError("");
+    try { setEditing({ template: t, keep: usedVariables(t), start: await rebuildDocument(t) }); }
+    catch (e) { setError(e instanceof Error ? e.message : "The document could not be rebuilt. Please try again."); }
+    finally { setBusy(""); }
+  };
+  const runRebuildAll = async () => {
+    if (!rebuildAll) return;
+    setRebuildAll({ ...rebuildAll, running: true });
+    const done: Record<string, string> = {};
+    for (const t of rebuildAll.list) {
+      try { await saveRebuilt(t, await rebuildDocument(t)); done[t.id] = "Rebuilt"; }
+      catch (e) { done[t.id] = e instanceof Error ? e.message : "Could not be rebuilt"; }
+      setRebuildAll((r) => (r ? { ...r, done: { ...done } } : r));
+    }
+    setRebuildAll((r) => (r ? { ...r, running: false } : r));
+    void load();
+  };
   const [previewing, setPreviewing] = useState<SigningTemplate | null>(null);
   const [pdfPreview, setPdfPreview] = useState<Uint8Array | null>(null);
   const [busy, setBusy] = useState("");
@@ -126,6 +147,7 @@ export default function TemplatesPage() {
                 <button type="button" className="block w-full px-3 py-2 text-left hover:bg-background-50" onClick={() => openVersions(t.id)} data-testid="template-versions-open">Versions &amp; where used</button>
                 {t.status !== "archived" ? <>
                   <button type="button" className="block w-full px-3 py-2 text-left hover:bg-background-50" onClick={() => setEditing({ template: t, keep: inUse(t) ? vars : undefined })} data-testid="template-edit">Edit</button>
+                  {canRebuild(t) ? <button type="button" className="block w-full px-3 py-2 text-left hover:bg-background-50 disabled:opacity-50" disabled={Boolean(busy)} onClick={() => void rebuildOne(t)} data-testid="template-rebuild">Rebuild in the standard form</button> : null}
                   <button type="button" className="block w-full px-3 py-2 text-left hover:bg-background-50 disabled:opacity-50" disabled={Boolean(busy)} onClick={() => void act(`copy-${t.id}`, () => signingAction({ action: "template_duplicate", id: t.id }), "A copy was made.")} data-testid="template-duplicate">Duplicate</button>
                   <button type="button" className="block w-full px-3 py-2 text-left hover:bg-background-50 disabled:opacity-50" disabled={Boolean(busy)}
                     onClick={() => { if (window.confirm(`Archive “${t.name}”? It stays on file and can be restored, but is not used.`)) void act(`archive-${t.id}`, () => signingAdmin("template_archive", t.id), "The template was archived."); }} data-testid="template-archive">Archive</button>
@@ -188,9 +210,14 @@ export default function TemplatesPage() {
             <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
 {/* // rule-policy: technical documents-table 2026-12-24 owner (DOCUMENTS-TABLE): documents table layout and words; no configurable value. */}
               <h2 className="font-heading text-base font-bold text-foreground-950">{active === "hr" ? "Documents employees sign" : `${mine.length} ${mine.length === 1 ? "document" : "documents"}`}</h2>
-              {fresh ? <span className="flex gap-1.5">
+              {fresh || active === "hr" ? <span className="flex gap-1.5">
+                {/* // rule-policy: technical one-document-form 2026-12-24 owner (ONE-DOCUMENT-FORM): one document form and variable chips; no configurable value. */}
+                {(() => { const all = visible(templates.filter((t) => templateModule(t) === active && t.status !== "archived" && canRebuild(t))); return all.length
+                  ? <Button size="sm" variant="outline" icon="ri-magic-line" onClick={() => setRebuildAll({ list: all, done: {}, running: false })} data-testid="template-rebuild-all">Rebuild all in the standard form</Button> : null; })()}
+                {fresh ? <>
                 <Button size="sm" variant="outline" icon="ri-add-line" onClick={() => setEditing({ template: null, kind: "text", category: fresh.category, audience: fresh.audience })} data-testid="template-new-document">New document</Button>
                 <Button size="sm" variant="outline" icon="ri-file-pdf-2-line" onClick={() => setEditing({ template: null, kind: "pdf", category: fresh.category, audience: fresh.audience })} data-testid="template-new-pdf">New from a PDF</Button>
+                </> : null}
               </span> : null}
             </div>
             {/* // rule-policy: technical templates-hub 2026-12-22 owner (TEMPLATES-HUB): display / design data; no configurable value. */}
@@ -201,7 +228,7 @@ export default function TemplatesPage() {
       ) : null}
 
       {editing ? <TemplateEditor savedTemplates={templates ?? []} lockCategory={!!editing.template || isTemplateType(editing.category ?? "")} separateLetterTitle={isTemplateType(editing.template?.category ?? editing.category ?? "")}
-        template={editing.template} newKind={editing.kind} newCategory={editing.category} audience={editing.audience} keepVariables={editing.keep}
+        template={editing.template} start={editing.start} newKind={editing.kind} newCategory={editing.category} audience={editing.audience} keepVariables={editing.keep}
         onClose={() => setEditing(null)} onSaved={(message) => { setEditing(null); setNotice(message); setError(""); void load(); }} /> : null}
       {previewing ? <TemplatePreviewDialog template={{ id: previewing.id, type: previewing.category as TemplateType, name: previewing.name, subject: previewing.subject ?? previewing.title, bodyHtml: previewing.body_html?.trim() ? previewing.body_html : textToHtml(previewing.body ?? "") }} onClose={() => setPreviewing(null)} /> : null}
       {versionsOf ? <TemplateVersionsDrawer key={versionsOf.id} initialTab={params.get("doctab") === "details" ? "details" : "versions"} template={versionsOf} onClose={() => openVersions(null)} onRestored={(message) => { setNotice(message); setError(""); void load(); }} /> : null}
@@ -213,6 +240,18 @@ export default function TemplatesPage() {
       </Modal> : null}
       {replacing ? <ReplaceWizard key={replacing.id} template={replacing} flowLinks={documentFlowLinks(replacing, connections[replacing.id])} inUse={inUse(replacing)} onClose={() => openReplace(null)}
         onPublished={(message, adjust) => { const id = replacing.id; openReplace(null); setNotice(message); setError(""); void editAfter(adjust ? id : null); }} /> : null}
+      {rebuildAll ? <Modal open title="Rebuild in the standard form" closable={!rebuildAll.running} onClose={() => { if (!rebuildAll.running) setRebuildAll(null); }}
+        footer={<div className="flex w-full justify-end gap-2"><Button variant="outline" disabled={rebuildAll.running} onClick={() => setRebuildAll(null)}>{Object.keys(rebuildAll.done).length ? "Close" : "Cancel"}</Button>
+          {!Object.keys(rebuildAll.done).length ? <Button disabled={rebuildAll.running} onClick={() => void runRebuildAll()} data-testid="template-rebuild-run">{`Rebuild ${rebuildAll.list.length} document${rebuildAll.list.length === 1 ? "" : "s"}`}</Button> : null}</div>}>
+        <div className="space-y-3 text-sm" data-testid="template-rebuild-list">
+          <p className="text-foreground-700">Each document keeps its own wording and variables, and gets the standard letterhead, title and footer. Fonts, colours and its old header and footer are not kept. Each is saved as a new version: the current one stays on file under Versions and can be brought back. You can change any of them afterwards.</p>
+          <ul className="divide-y divide-background-200 rounded-md border border-background-300">{rebuildAll.list.map((t) => <li key={t.id} className="flex items-center justify-between gap-3 px-3 py-2">
+            <span className="font-medium">{t.name}</span>
+            <span className={rebuildAll.done[t.id] === "Rebuilt" ? "text-success-800" : rebuildAll.done[t.id] ? "text-red-800" : "text-foreground-500"}>{rebuildAll.done[t.id] ?? (rebuildAll.running ? "Waiting…" : versionLabel(t))}</span>
+          </li>)}</ul>
+          <p className="text-xs text-foreground-600">Ready-made PDFs are not listed: they have no wording to take.</p>
+        </div>
+      </Modal> : null}
       {pdfPreview ? <Modal open title="Template preview (PDF)" width="max-w-4xl" onClose={() => setPdfPreview(null)}><PdfPages source={pdfPreview} /></Modal> : null}
     </div>
   );

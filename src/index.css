@@ -417,6 +417,8 @@
 }
 .rte-content .var-chip[data-block] { background: #ede9fe; color: #4c1d95; border-color: #c4b5fd; font-weight: 600; }
 .rte-content .var-chip[data-unknown] { background: #fee2e2; color: #991b1b; border-color: #fca5a5; }
+/* ONE-DOCUMENT-FORM: a detail the signer types in, and a document variable written in [brackets]. */
+.rte-content .var-chip[data-signer] { background: #fef3c7; color: #78350f; border-color: #fcd34d; }
 ::highlight(tpl-known) { background-color: #dbeafe; }
 ::highlight(tpl-field) { background-color: #fde68a; }
 ::highlight(tpl-auto) { background-color: #dcfce7; }

@@ -4,6 +4,15 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-24 WORKBOOK-CODE-VOTE + WORKBOOK-MIXED-PAGES: the BSBOPS601 Student Pack is read properly (frontend only)
+- Owner: "This workbook names BSBCRT611, not the selected BSBOPS601" is wrong, and "ai is not scanning uploaded and putting properly". The pack's cover header still says Unit Code: BSBCRT611 (pages 2-113 say BSBOPS601); its pages mix A4 and Letter.
+- workbookCodes.ts: the unit / qualification code labelled on the most pages wins ("Unit of competency Code" first), not the first one seen.
+- candidates.ts pageChrome: the running header is matched within a few points (from the nearer edge, or 12 points sideways), so A4 and Letter pages share it; before, the question pages had no header, Task headings looked too low and no task (so no question) was found: 0 questions, 507 areas sent to the AI (78 calls, US$0.13).
+- generic.ts: lettered questions (A1., B2)) keyed by their part (Task 2.1 -> 2.1.A1); a results sheet / checklist after a task is the trainer's and the next, higher task's heading starts the student's pages again; the evaluation form is the student's; "Satisfactory response Yes ☐ No ☐" (word before each box) beside a question is the trainer's Yes / No.
+- Result on the pack: 62 questions, 261 fields, 375 areas left for the AI (details, trainer and evaluation pages only). The six other workbooks uploaded on hosted read identically before and after. test:assessment-registry 89/89 (the pack's cases with ASM_WORKBOOK_4).
+- The existing BSBOPS601 assessment: open its PDF template tab and press Find fields again.
+- rules-register: none (how a workbook PDF is read; no rule changes)
+
 ## 2026-12-24 UPLOAD-ONE-STEP: a unit's Resources asks for the files once
 - Owner: "It's duplicate things asking again and again fix ui no clutter" (BSBOPS601 › Resources). "Upload ZIP package" and "+ Add files" opened a second box that asked to choose files again. Now one button, "Add files or ZIP", opens the file picker at once; the list "Check the files (n)" appears with the picked files and the upload box hides meanwhile; the list has "+ Add more", one row per file (title, then folder and Students), and the description opens with "+ Description". Learning content › File (no files picked yet) keeps its own Choose files / Choose ZIP.
 - Checks: type-check, lint, build, offline tests; lab screenshots of both steps; e2e regression "unit uploads" updated to the new step (not run here).

@@ -16,6 +16,45 @@ function check(name: string, ok: boolean, detail?: unknown) {
 const workbookPath = [process.env.ASM_WORKBOOK, "DNT_RII50520_RIICWD525E_Select Pavement surfacing.pdf", `${process.env.USERPROFILE ?? process.env.HOME}/Downloads/DNT_RII50520_RIICWD525E_Select Pavement surfacing.pdf`].find((p) => p && existsSync(p));
 void writeFileSync;
 
+// WORKBOOK-CODE-VOTE (owner 2026-12-24): a stale "Unit Code" header on the cover loses to the pages after it
+{
+  const { codesFromPages } = await import("../src/lib/assessment/pdfTemplate/workbookCodes");
+  const hdr = (code: string) => `Version Number: 2 (Review date: 21/09/2024) Unit Code: ${code} Page 1 of 112 RTO: 45989`;
+  const pages = [`Version Number: 1 Unit Code: BSBCRT611 Page 0 of 112 Student Assessment Pack BSBOPS601 Develop and implement business plans`,
+    hdr("BSBOPS601"), hdr("BSBOPS601"), hdr("BSBOPS601"),
+    `${hdr("BSBOPS601")} 16. Qualification and unit of competency Qualification/Course/Program Details Code: BSB80120 Name: Graduate Diploma of Management Unit of competency Code: BSBOPS601 Name: Develop and implement business plans`];
+  const got = codesFromPages(pages);
+  check("WORKBOOK-CODE-VOTE: the BSBOPS601 pack with a BSBCRT611 cover header reads BSBOPS601 / BSB80120", got.unit === "BSBOPS601" && got.qualification === "BSB80120", got);
+  const plain = codesFromPages([hdr("RIICWD525E"), "Qualification: RII50520 Diploma"]);
+  check("WORKBOOK-CODE-VOTE: a single labelled unit and qualification are read as before", plain.unit === "RIICWD525E" && plain.qualification === "RII50520", plain);
+  const loose = codesFromPages(["BSBWHS521 is assessed with BSBWHS521 and BSBOPS601"]);
+  check("WORKBOOK-CODE-VOTE: with no label, the code printed most often", loose.unit === "BSBWHS521", loose);
+}
+
+// WORKBOOK-MIXED-PAGES (owner 2026-12-24): lettered questions, a header on A4 and Letter pages, and the BSBOPS601 pack itself
+{
+  const { questionLabel, detectAny } = await import("../src/lib/assessment/pdfTemplate/generic");
+  const { pageChrome } = await import("../src/lib/assessment/pdfTemplate/candidates");
+  check("WORKBOOK-MIXED-PAGES: \"A1. What is ...\" is a question label; \"A1 grade\" and \"ABC123.\" are not",
+    questionLabel("A1. What is the name of the business?")?.num === "A1" && !questionLabel("A1 grade of steel") && !questionLabel("ABC123. text"));
+  const page = (n: number, W: number, H: number, dx: number) => ({ page: n, W, H, rects: [], lines: [], curves: [],
+    texts: [{ s: "Level 8, 310 King Street", x: 472 + dx, y: 12, w: 90, h: 11 }, { s: "Phone: +61 3 9125 1661", x: 467 + dx, y: 66, w: 95, h: 11 }, { s: `Body ${n}`, x: 60, y: 300 + n, w: 50, h: 10 }] });
+  const ch = pageChrome([page(1, 595.32, 842, 0), page(2, 595.32, 842, 0), page(3, 612, 792, 6.4), page(4, 612, 792, 6.4), page(5, 612, 792, 6.4)] as never);
+  check("WORKBOOK-MIXED-PAGES: the header is found on A4 and on Letter pages alike", ch.every((c) => c.top > 70 && c.top < 80), ch);
+  const pack = [process.env.ASM_WORKBOOK_4, `${process.env.USERPROFILE ?? process.env.HOME}/Downloads/BSBOPS601_Student Pack V1.0 - Skyline_(EDITABLE).pdf`].find((p) => p && existsSync(p));
+  if (!pack) console.log("SKIP - WORKBOOK-MIXED-PAGES BSBOPS601 (file not found; set ASM_WORKBOOK_4)");
+  else {
+    const { pageModel } = await import("../src/lib/assessment/pdfTemplate/pageModel");
+    const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
+    const doc = await pdfjs.getDocument({ data: new Uint8Array(readFileSync(pack)), verbosity: 0 }).promise;
+    const ms = []; for (let n = 1; n <= doc.numPages; n++) ms.push(await pageModel(pdfjs as never, await doc.getPage(n) as never, n));
+    const t = detectAny(ms, { path: "x/y.pdf", sha256: "d".repeat(64) }, "2026-12-24T00:00:00Z").template;
+    check("WORKBOOK-MIXED-PAGES BSBOPS601: Task 1 Q1.1-Q1.19 and Task 2's lettered questions by part (2.1.A1 ...)", t.questions.length === 62 && t.questions[0].key === "1.1" && t.questions.some((q) => q.key === "2.3.F1"), t.questions.length);
+    check("WORKBOOK-MIXED-PAGES BSBOPS601: each question's Satisfactory Yes / No is the trainer's", t.fields.filter((f) => f.page === 10 && f.kind === "yes_no").every((f) => f.role === "trainer" && f.questionKey === "1.1"));
+    check("WORKBOOK-MIXED-PAGES BSBOPS601: results sheets and checklists are the trainer's; the evaluation form the student's", [29, 103, 109].every((n) => t.pages[n - 1].audience === "trainer") && [31, 41, 111].every((n) => t.pages[n - 1].audience === "student"));
+  }
+}
+
 // OFFICE-USE-IN-BOX (owner 2026-12-02): office use is stamped into the workbook's own box (auto-placed fields), never on an added page;
 // ticks and boxes are drawn as shapes (no font glyphs)
 {

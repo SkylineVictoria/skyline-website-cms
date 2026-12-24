@@ -29,6 +29,9 @@ export function questionLabel(s: string): { num: string; display: string } | nul
   if (m) return { num: m[1], display: `Q${m[1]}` };
   m = /^(\d+(?:\.\d+)+)\.?\s+\S/.exec(t);
   if (m) return { num: m[1], display: m[1] };
+  // lettered questions "A1. What is ...", "B2) ..." (WORKBOOK-MIXED-PAGES, 2026-12-24)
+  m = /^([A-Z]\d{1,2})[.)]\s+\S/.exec(t);
+  if (m) return { num: m[1], display: m[1] };
   m = /^(\d{1,2})[.)]\s+\S/.exec(t);
   if (m) return { num: m[1], display: `${m[1]}.` };
   m = /^\(?([a-z])\)\s+\S/.exec(t);
@@ -62,6 +65,8 @@ const TRAINER_SECTION = /^(office use only|for (the )?assessor use only|assessor
 const EVALUATION = /evaluation form/i;
 const APPENDIX = /^appendix\b/i;
 const TASK_HEADING = /^(assessment\s+)?task\s*[-–]?\s*(\d+)\b/i;
+const TASK_TRAINER_WORDS = /\b(results?\s+sheet|marking|outcome|checklist|assessor)\b/i;
+const SUBTASK = /^(?:assessment\s+)?task\s*(\d+\.\d+)\b/i;
 
 interface Label { page: number; y: number; x: number; num: string; display: string; text: string; task: number | null; rowIndex: number; strong: boolean; key?: string }
 interface Row extends Box { s: string }
@@ -93,17 +98,26 @@ export function detectGeneric(models: PageModel[], pdf: DetectInput, at = new Da
 
   // ---------- pages: tasks, trainer section, evaluation ----------
   const pages: TemplatePage[] = []; const tasks: TemplateTask[] = [];
-  let task: number | null = null; let trainer = false; let evaluation = false; let appendix = false;
+  // rule-policy: technical workbook-mixed-pages 2026-12-24 owner (WORKBOOK-MIXED-PAGES): how a workbook PDF is read; no configurable value.
+  let task: number | null = null; let trainer = false; let evaluation = false; let appendix = false; let maxStudentTask = 0;
   models.forEach((m, i) => {
     const rs = rowsOf[i];
     const head = rs.slice(0, 3).map((r) => r.s).join(" ");
-    if (rs.slice(0, 2).some((r) => TRAINER_SECTION.test(r.s))) trainer = true;
-    if (!trainer && rs.slice(0, 2).some((r) => EVALUATION.test(r.s))) evaluation = true;
+    // WORKBOOK-MIXED-PAGES (2026-12-24): a results sheet after each task ("Assessment Task 1 - Results Sheet"); the next, higher task's
+    // own heading starts the student's pages again (a marking checklist for an earlier task stays the trainer's)
+    const sth = rs.find((r) => r.h >= 13 && TASK_HEADING.test(r.s) && r.y < chrome[i].top + 120);
+    const sthNo = sth ? Number(TASK_HEADING.exec(sth.s)![2]) : null;
+    // rule-policy: technical workbook-mixed-pages 2026-12-24 owner (WORKBOOK-MIXED-PAGES): how a workbook PDF is read; no configurable value.
+    if (trainer && sth && sthNo != null && sthNo > maxStudentTask && !TASK_TRAINER_WORDS.test(sth.s)) trainer = false;
+    if (rs.slice(0, 2).some((r) => TRAINER_SECTION.test(r.s) || (TASK_HEADING.test(r.s) && TASK_TRAINER_WORDS.test(r.s)))) trainer = true;
+    // the learner's evaluation form is the student's, also when it follows the trainer's pages (WORKBOOK-MIXED-PAGES)
+    if (rs.slice(0, 2).some((r) => EVALUATION.test(r.s) && !TRAINER_SECTION.test(r.s))) { evaluation = true; trainer = false; }
     if (!trainer && !evaluation && rs.slice(0, 1).some((r) => APPENDIX.test(r.s))) appendix = true;
     const th = rs.find((r) => r.h >= 13 && TASK_HEADING.test(r.s) && r.y < chrome[i].top + 120);
     let kind: PageKind = "info";
     if (th && !trainer) {
-      task = Number(TASK_HEADING.exec(th.s)![2]); appendix = false; evaluation = false;
+      // rule-policy: technical workbook-mixed-pages 2026-12-24 owner (WORKBOOK-MIXED-PAGES): how a workbook PDF is read; no configurable value.
+      task = Number(TASK_HEADING.exec(th.s)![2]); appendix = false; evaluation = false; maxStudentTask = Math.max(maxStudentTask, task);
       const title = rs.find((r) => r.y > th.y + 2)?.s ?? th.s;
       tasks.push({ number: String(task), title: title.slice(0, 200), firstPage: m.page, lastPage: m.page });
       kind = "task_start";
@@ -122,12 +136,18 @@ export function detectGeneric(models: PageModel[], pdf: DetectInput, at = new Da
 
   // ---------- question labels (student task pages) ----------
   const labels: Label[] = [];
+  // the part of a task ("Task 2.1: ...") that lettered questions (A1., B1.) restart in
+  let sub: { task: number; part: string } | null = null;
   models.forEach((m, i) => {
     const p = pages[i];
     if (p.audience !== "student" || p.task == null) return;
+    if (sub && sub.task !== p.task) sub = null;
     rowsOf[i].forEach((r, k) => {
+      const part = SUBTASK.exec(r.s)?.[1];
+      if (part && Number(part.split(".")[0]) === p.task) sub = { task: p.task!, part };
       const q = questionLabel(r.s);
       if (!q) return;
+      if (/^[A-Z]\d/.test(q.num) && sub) q.num = `${sub.part}.${q.num}`;
       // a numbered instruction ("1. Ensure you answer...") is a label only if an empty area follows before the next label
       // the label with the question text under it (until the next label or empty area)
       const nextStop = Math.min(...rowsOf[i].slice(k + 1).filter((x) => questionLabel(x.s)).map((x) => x.y), ...(byPage.get(m.page) ?? []).filter((c) => c.box.y > r.y + 2).map((c) => c.box.y), chrome[i].bottom);
@@ -150,7 +170,7 @@ export function detectGeneric(models: PageModel[], pdf: DetectInput, at = new Da
   const anyRepeat = [...tasksOfNum.values()].some((s) => s.size > 1);
   const keyUsed = new Set<string>();
   for (const l of labels) {
-    let k = l.task != null && anyRepeat ? `${l.task}.${l.num}` : l.num;
+    let k = l.task != null && anyRepeat && !l.num.startsWith(`${l.task}.`) ? `${l.task}.${l.num}` : l.num;
     if (keyUsed.has(k)) { let n = 2; while (keyUsed.has(`${k}-${n}`)) n++; k = `${k}-${n}`; }
     keyUsed.add(k); l.key = k;
   }
@@ -192,12 +212,20 @@ export function detectGeneric(models: PageModel[], pdf: DetectInput, at = new Da
     for (const t of ticks) { const k = `${t.table?.id ?? "free"}:${Math.round(t.box.y / 4)}`; if (!rowsOfTicks.has(k)) rowsOfTicks.set(k, []); rowsOfTicks.get(k)!.push(t); }
     for (const [k, row] of rowsOfTicks) {
       row.sort((a, b) => a.box.x - b.box.x);
-      const opts = row.map((t) => (t.tickLabel || t.column).trim().toLowerCase());
+      // WORKBOOK-MIXED-PAGES (2026-12-24): "Yes ☐ No ☐" prints each word before its box: then the word just before each box names it
+      const before = row.map((t) => (/(\S+)\s*$/.exec(t.left ?? "")?.[1] ?? "").toLowerCase().replace(/[^a-z]/g, ""));
+      const optWord = /^(yes|y|no|n|s|satisfactory|competent|c|ns|nys|nyc)$/;
+      const opts = aud === "student" && before.every((w) => optWord.test(w)) && new Set(before).size === row.length ? before : row.map((t) => (t.tickLabel || t.column).trim().toLowerCase());
       const yesNo = row.length === 2 && /^(yes|y|s|satisfactory|competent|c)$/.test(opts[0]) && /^(no|n|ns|nys|not satisfactory|not yet competent|nyc)$/.test(opts[1]);
       const rating = row.length >= 3 && row.length <= 7 && opts.every((o, i) => o === String(i + 1));
       const group = `g${page}-${k.replace(/[^a-z0-9]+/gi, "-")}`;
       const rowLabel = (row[0].left || row[0].above).slice(0, 160);
-      if (yesNo) {
+      // the trainer's "Satisfactory response Yes / No" beside a question (as on the SLIT design): the trainer's mark, never the student's
+      const satisfactory = yesNo && aud === "student" && /satisfactory/i.test(`${row[0].left ?? ""} ${(row[0].above ?? "").slice(-80)}`);
+      const sq = satisfactory ? labelFor(row[0]) : null;
+      if (satisfactory && sq) {
+        row.forEach((t, i) => add(t, { role: "trainer", kind: "yes_no", questionKey: keyOf(sq), label: "Satisfactory", group: `q.${keyOf(sq)}`, option: i === 0 ? "yes" : "no" }));
+      } else if (yesNo) {
         const q = aud === "student" ? labelFor(row[0]) : null;
         const checklist = aud === "trainer" ? checklistRow(row[0], labels, p.task) : null;
         row.forEach((t, i) => add(t, { role: aud, kind: "yes_no", questionKey: checklist?.label ? keyOf(checklist.label) : q ? keyOf(q) : null, label: rowLabel, group, option: i === 0 ? "yes" : "no", checklist: checklist?.kind ?? null }));

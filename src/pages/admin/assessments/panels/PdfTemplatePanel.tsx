@@ -6,10 +6,10 @@ import { SkeletonLines } from "@/pages/admin/components/rto/overlay";
 import { ErrorNote } from "@/pages/admin/components/rto/shared";
 import FieldEditor, { type EditorField, type EditorOwner, type EditorSlot, type FieldKindSpec } from "@/components/signing/FieldEditor";
 import { AUTO_KEYS, SUBMISSION_OPTIONS, templateProblems, type AutoKey, type FieldKind, type FieldRole, type PdfTemplate, type TemplateField } from "@/lib/assessment/pdfTemplate/model";
-import { detectWorkbookAny, downloadWorkbook, loadTemplate, saveLayoutProfile, saveTemplate, unitInWorkbook, uploadWorkbook, type AnyLayoutRun, type TemplateState } from "@/lib/assessment/pdfTemplate/api";
+import { detectWorkbookAny, downloadWorkbook, loadTemplate, saveLayoutProfile, saveTemplate, unitInWorkbook, unitOnPage, uploadWorkbook, type AnyLayoutRun, type TemplateState } from "@/lib/assessment/pdfTemplate/api";
 import { toFraction } from "@/lib/assessment/pdfTemplate/model";
 import { checklistRole } from "@/lib/assessment/pdfTemplate/output";
-import { checkUnit, unitDecisionError, type UnitCheck } from "@/lib/assessment/workbookFiling";
+import { checkUnit, type UnitCheck } from "@/lib/assessment/workbookFiling";
 import { takePendingWorkbook } from "@/lib/assessment/pdfTemplate/pending";
 import { asmAdmin } from "@/pages/admin/lib/assessments";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -77,17 +77,18 @@ export default function PdfTemplatePanel({ assessmentId, editable, onChanged, un
   const fileInput = useRef<HTMLInputElement>(null);
   // OFFICE-USE-IN-BOX: a new workbook finds its office-use box again
   const [officeScan, setOfficeScan] = useState(0);
-  // ASM-UNIT-CHECK: the unit the uploaded workbook names, against the assessment's unit; a mismatch waits for Switch or Keep (with a
-  // reason) before the template can be saved, and the decision is audited (asm_import_unit_check)
+  // WORKBOOK-UNIT-EXACT (owner 2026-12-24): the unit printed in the uploaded workbook must be the assessment's; otherwise Switch or another
+  // file. No code read: a person shows the page, and it must still match. The database checks the same when it is saved.
   const [unitCheck, setUnitCheck] = useState<UnitCheck | null>(null);
-  const [keepReason, setKeepReason] = useState("");
+  const [unitPage, setUnitPage] = useState("");
   // the unit the uploaded workbook names, waiting to be compared: the assessment's unit arrives with the course (course_get), which
   // can still be loading when the PDF is uploaded; saving waits until the comparison is made
   const [workbookUnit, setWorkbookUnit] = useState<{ code: string | null; name: string | null } | null>(null);
   useEffect(() => {
     if (!workbookUnit || !unit) return;
     const check = checkUnit(workbookUnit, { code: unit.code, name: unit.name });
-    setUnitCheck(check.status === "mismatch" ? check : null); setKeepReason(""); setWorkbookUnit(null);
+    setUnitCheck(check.status === "match" ? null : check); setWorkbookUnit(null);
+    if (workbookUnit.code) { const code = workbookUnit.code.toUpperCase(); setTemplate((t) => (t ? { ...t, pdf: { ...t.pdf, unitCode: code } } : t)); }
   }, [workbookUnit, unit]);
 
   // the storage path of the workbook whose bytes are on screen: after Save draft the saved workbook is that one, so it is not
@@ -151,7 +152,7 @@ export default function PdfTemplatePanel({ assessmentId, editable, onChanged, un
       // the unit the workbook names, read from its own copy before the page viewer takes the bytes
       const named = await unitInWorkbook(bytes.slice()).catch(() => ({ code: null, name: null }));
       setPdf(bytes); shownPath.current = where.path; setTemplate(found); setFields(found.fields.map(toEditor)); setDirty(true);
-      setUnitCheck(null); setWorkbookUnit(named); setOfficeScan((n) => n + 1);
+      setUnitCheck(null); setUnitPage(""); setWorkbookUnit(named); setOfficeScan((n) => n + 1);
       toast.push(`${found.questions.length} questions and ${found.fields.length} fields found${found0.ai.added ? ` (${found0.ai.added} set by AI: accept or reject them)` : ""}. Check them, then save.`, "success");
       if (found0.ai.stopped) setError(found0.ai.stopped);
     } catch (e) { autoSave.current = false; setError((e as Error).message); } finally { setBusy(null); }
@@ -165,22 +166,29 @@ export default function PdfTemplatePanel({ assessmentId, editable, onChanged, un
       setTemplate(found); setFields(found.fields.map(toEditor)); setDirty(true);
     } catch (e) { setError((e as Error).message); } finally { setBusy(null); }
   };
-  const decideUnit = async (kind: "switched" | "kept") => {
-    if (!unitCheck) return;
-    const why = unitDecisionError({ kind, reason: keepReason });
-    if (why) { setError(why); return; }
-    const target = units.find((u) => u.code.toUpperCase() === (unitCheck.found.code ?? "").toUpperCase()) ?? null;
+  const switchTo = unitCheck?.status === "mismatch" ? units.find((u) => u.code.trim().toUpperCase() === (unitCheck.found.code ?? "").trim().toUpperCase()) ?? null : null;
+  const switchUnit = async () => {
+    if (!unitCheck || !switchTo) return;
     try {
-      if (kind === "switched") {
-        if (!target) { setError(`${unitCheck.found.code} is not a unit of this qualification in Skyline. Keep ${unit?.code ?? "the selected unit"} with a reason, or add the unit to the course first.`); return; }
-        await asmAdmin("assessment_update", { id: assessmentId, unitId: target.id });
-      }
-      const { error: e } = await supabase.rpc("asm_import_unit_check", { p_assessment: assessmentId, p_decision: { kind, reason: keepReason, foundCode: unitCheck.found.code, foundTitle: unitCheck.found.name, selectedCode: unitCheck.selected.code, selectedTitle: unitCheck.selected.name } });
+      await asmAdmin("assessment_update", { id: assessmentId, unitId: switchTo.id });
+      const { error: e } = await supabase.rpc("asm_import_unit_check", { p_assessment: assessmentId, p_decision: { kind: "switched", foundCode: unitCheck.found.code, foundTitle: unitCheck.found.name, selectedCode: unitCheck.selected.code, selectedTitle: unitCheck.selected.name } });
       if (e) throw new Error(e.message);
       setUnitCheck(null); setError(null);
-      toast.push(kind === "switched" ? `The assessment is now filed under ${target?.code}.` : `Kept under ${unit?.code}; the reason is recorded.`, "success");
-      if (kind === "switched") onChanged();
+      toast.push(`The assessment is now filed under ${switchTo.code}.`, "success");
+      onChanged();
     } catch (e) { setError((e as Error).message); }
+  };
+  /** No code was read by itself: the page a person points at is read, and the code there must still be this unit's. */
+  const readUnitPage = async () => {
+    const n = Number(unitPage);
+    if (!pdf || !template || !unit) return;
+    if (!Number.isInteger(n) || n < 1 || n > template.pdf.pages) { setError(`Give a page number from 1 to ${template.pdf.pages}.`); return; }
+    setBusy(`Reading page ${n}…`);
+    try {
+      const on = await unitOnPage(pdf.slice(), n);
+      if (!on.code) { setError(on.hasText ? `No unit code is printed on page ${n}. Try another page.` : `Page ${n} is a picture without readable text. Upload a PDF with text in it.`); return; }
+      setError(null); setTemplate({ ...template, pdf: { ...template.pdf, unitPage: n } }); setWorkbookUnit({ code: on.code, name: null });
+    } catch (e) { setError((e as Error).message); } finally { setBusy(null); }
   };
   const save = async () => {
     if (!current || problems.length || unitCheck || workbookUnit) return;
@@ -246,12 +254,14 @@ export default function PdfTemplatePanel({ assessmentId, editable, onChanged, un
     </div>
     {busy ? <p role="status" className="rounded-lg bg-background-100 px-3 py-2 text-sm text-foreground-700">{busy}</p> : null}
     {unitCheck ? <div className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950" role="alert" data-testid="unit-mismatch">
-      <p className="font-medium">{unitCheck.message}. Saving waits until you choose.</p>
-      <div className="flex flex-wrap items-center gap-2">
-        <Button size="sm" onClick={() => void decideUnit("switched")} data-testid="unit-switch">Switch to {unitCheck.found.code ?? unitCheck.found.name}</Button>
-        <input className="min-w-[14rem] flex-1 rounded-md border border-amber-300 bg-white px-2 py-1.5" placeholder={`Why it belongs to ${unitCheck.selected.code ?? "the selected unit"} (at least 5 characters)`} value={keepReason} onChange={(e) => setKeepReason(e.target.value)} aria-label="Reason to keep the selected unit" data-testid="unit-keep-reason" />
-        <Button size="sm" variant="outline" disabled={keepReason.trim().length < 5} onClick={() => void decideUnit("kept")} data-testid="unit-keep">Keep {unitCheck.selected.code}</Button>
-      </div>
+      <p className="font-medium">{unitCheck.message}</p>
+      {unitCheck.status === "mismatch"
+        ? switchTo ? <Button size="sm" onClick={() => void switchUnit()} data-testid="unit-switch">Switch to {switchTo.code}</Button>
+          : <p>{unitCheck.found.code} is not a unit of this course in Skyline.</p>
+        : <div className="flex flex-wrap items-center gap-2">
+          <label className="flex items-center gap-2">Page <input type="number" min={1} max={template?.pdf.pages} className="w-24 rounded-md border border-amber-300 bg-white px-2 py-1.5" value={unitPage} onChange={(e) => setUnitPage(e.target.value)} data-testid="unit-page" /></label>
+          <Button size="sm" disabled={!!busy || !unitPage} onClick={() => void readUnitPage()} data-testid="unit-page-read">Read this page</Button>
+        </div>}
     </div> : null}
     {error ? <ErrorNote text={error} /> : null}
     {problems.length ? <div className="rounded-lg border border-accent-300 bg-accent-50 px-3 py-2 text-sm text-foreground-800" data-testid="pdf-template-problems">

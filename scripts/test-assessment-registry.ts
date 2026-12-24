@@ -157,15 +157,14 @@ void writeFileSync;
   check("mark: the link opens the staff marking page of that attempt", markingPath("a b") === "/staff/assessments/attempts/a%20b");
 }
 
-// ASM-UNIT-CHECK: the unit a workbook names against the assessment's unit (the PDF template tab; decisions audited)
+// WORKBOOK-UNIT-EXACT: the unit code printed in a workbook must be the assessment's exactly (the PDF template tab; the database checks the same)
 {
-  const { checkUnit, unitDecisionError } = await import("../src/lib/assessment/workbookFiling");
-  const sel = { code: "BSBHRM613", name: "Contribute to the development of learning and development strategies" };
-  check("unit: a matching unit passes silently (no message)", checkUnit({ code: "RIICWD525E", name: "Select pavement surfacing" }, { code: "riicwd525e", name: "Select Pavement Surfacing" }).status === "match" && checkUnit({ code: "RIICWD525E", name: "Select" }, { code: "RIICWD525E", name: "x" }).message === null);
-  const mm = checkUnit({ code: "RIICWD525E", name: "Select Pavement surfacing" }, sel);
-  check("unit: a mismatch blocks with 'This workbook looks like RIICWD525E but you selected BSBHRM613'", mm.status === "mismatch" && mm.message === "This workbook looks like RIICWD525E but you selected BSBHRM613", mm);
-  check("unit: without a code in the PDF the titles are compared", checkUnit({ code: null, name: "Select pavement surfacing" }, { code: "RIICWD525E", name: "Select Pavement surfacing" }).status === "match" && checkUnit({ code: null, name: "Select pavement surfacing" }, sel).status === "mismatch" && checkUnit({ code: null, name: null }, sel).status === "unknown");
-  check("unit: 'Keep' without a reason is rejected; with one, and 'Switch', are accepted", unitDecisionError({ kind: "kept", reason: " " }) !== null && unitDecisionError({ kind: "kept", reason: "Mapped by compliance" }) === null && unitDecisionError({ kind: "switched", reason: "" }) === null);
+  const { checkUnit } = await import("../src/lib/assessment/workbookFiling");
+  const at = (found: string | null, chosen: string) => checkUnit({ code: found, name: "Same title" }, { code: chosen, name: "Same title" });
+  check("unit: the same code passes silently (case and spaces aside)", at(" riicwd525e ", "RIICWD525E").status === "match" && at("RIICWD525E", "RIICWD525E").message === null);
+  check("unit: another unit's workbook is blocked with what to do", at("AURTTF101", "AURETR123").status === "mismatch" && at("AURTTF101", "AURETR123").message === "This workbook is for AURTTF101. You chose AURETR123. Upload the right file or switch to AURTTF101.");
+  check("unit: another release is another unit, whatever its title", at("AURTTK002", "AURTTK102").status === "mismatch");
+  check("unit: no code read is never a match, even with the same title", at(null, "RIICWD525E").status === "unreadable");
 }
 
 {

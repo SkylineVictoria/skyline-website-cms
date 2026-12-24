@@ -9,7 +9,6 @@ import { PaymentPanel } from "./PaymentForm";
 import { SIGN_CATEGORIES, signingVariables, templateVariables } from "../../../../../supabase/functions/_shared/signing";
 import { templatePlaceholders, templateValues } from "../../../../../supabase/functions/_shared/hr-template";
 import { templatePerson } from "@/lib/hrTemplatesApi";
-import RichTextEditor from "@/pages/admin/components/hrms/TemplateEditor";
 import DocRichTextEditor from "@/pages/admin/components/RichTextEditor";
 import { richPlainText } from "../../../../../supabase/functions/_shared/rich-html";
 import { tokenReport, variableKeys } from "../../../../../supabase/functions/_shared/template-variables";
@@ -203,7 +202,8 @@ export default function ComposeRequest({ templates, templatesLoading = false, pr
         {copyText !== null && <section className="space-y-2"><h3 className="font-semibold">Text of this copy</h3>
           <p className="text-sm text-foreground-600">Changes apply to this request only; the template is not changed. The history records that this copy was edited.</p>
           {copyIsHtml && template?.bracket_variables ? <DocRichTextEditor mode="document" value={copyText} onChange={setCopyText} minHeight={260} label="Body of this copy" />
-            : copyIsHtml ? <RichTextEditor value={copyText} onChange={setCopyText} placeholders={[]} minHeight={260} /> : <TextArea rows={10} value={copyText} maxLength={40000} onChange={(e) => setCopyText(e.target.value)} data-testid="copy-text" />}
+            // rule-policy: technical one-document-form 2026-12-24 owner (ONE-DOCUMENT-FORM): one document form; no configurable value.
+            : copyIsHtml ? <DocRichTextEditor mode="document" value={copyText} onChange={setCopyText} minHeight={260} label="Body of this copy" /> : <TextArea rows={10} value={copyText} maxLength={40000} onChange={(e) => setCopyText(e.target.value)} data-testid="copy-text" />}
           {copyLeft.length > 0 && <p role="alert" className="text-sm text-red-700">Still to fill in: {copyLeft.map((k) => `{{${k}}}`).join(", ")}</p>}
           <button type="button" className="text-sm text-primary-700 underline" onClick={() => setCopyText(null)}>Discard my edits</button></section>}
         {variables.length > 0 && copyText === null && <section><h3 className="mb-2 font-semibold">Variables</h3><div className="grid gap-3 md:grid-cols-2">{variables.map((key) => <Field key={key} label={`{{${key}}}`} required hint={subject?.values[key] && typed[key] === undefined ? "Filled from the record. You can correct it here." : undefined}>

@@ -4,6 +4,11 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-24 ONE-DOCUMENT-FORM (2): HR lists its documents in one table like the other modules; the last two old editors replaced
+- Owner: "Check all functionality still diff screens r coming". Found and fixed: HR showed seven boxes (one per kind) where Students, Agents and Other documents show one table: HR is now one table with a "New document" menu (offer letter, the five emails, document employees sign, from a PDF). The PDF preview drawer is titled "Preview: <name>" like the HR preview. HR Send offer and Signing "compose request" (edit a copy) used the old simple editor: both use the shared document editor now (no screen uses the old one).
+- Checks: type-check, lint, build, offline tests, rules check; lab browser: HR one table (6 documents), New document menu, new email in the shared editor.
+- rules-register: ONE-DOCUMENT-FORM (rule unchanged)
+
 ## 2026-12-24 APP-UPDATE: an open tab moves to a new release on the next page change; Rebuild all at the top of Documents
 - Owner: "I don't see the rebuild all button" (after ONE-DOCUMENT-FORM went live): an open tab kept running the code it loaded. Now the app checks every 5 minutes and when the tab comes back into view whether index.html names a newer main script; if so, the next move to another page loads it (nothing typed is lost; nobody is asked to do anything). Off in the dev server. Owner: "push to main".
 - "Rebuild all in the standard form" moved from the documents card to the top right of each Documents page (Students & Admissions, Agents, HR, Other documents), as an orange button.

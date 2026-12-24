@@ -1,3 +1,4 @@
+import type { FormDelta } from "../../../../supabase/functions/_shared/document-form";
 import { TITLE_CHOICES } from "@/pages/agency/lib/wizardFinish";
 import { useEffect, useState, type ReactNode } from "react";
 import { PhoneInput } from "@/components/feature/applicationInputs";
@@ -37,10 +38,12 @@ export const FIRST_NAME_SPACE_HINT = "Put middle names in the Middle name field;
  * (portalSections), so the wizard and the form always offer the same answers and the database's submission check accepts them.
  */
 // rule-policy: technical oshc-tick-no-certificate 2026-12-19 owner (OSHC-TICK-NO-CERTIFICATE): healthUploaded only decides whether the own-cover tick shows; no configurable value.
-export default function WizardFinishSteps({ question, answers, errors, onChange, onAddress, summary, studentRole, onEdit, version = 0, passportCountry = "", onDeclarations, extraActions, signExtras, international = false, healthUploaded = false, identityLocked = false }: {
+export default function WizardFinishSteps({ form = null, question, answers, errors, onChange, onAddress, summary, studentRole, onEdit, version = 0, passportCountry = "", onDeclarations, extraActions, signExtras, international = false, healthUploaded = false, identityLocked = false }: {
   /** APPLICATION-IDENTITY-LOCK (owner 2026-12-22): the student already has a signed application or a Qualification; the identity details
    * come from the student record and only SLIT staff change them (a blank one may still be filled once). The database enforces it. */
   identityLocked?: boolean;
+  /** DYNAMIC-DOCUMENTS: what this application's form version changes on Skyline's own questions. */
+  form?: FormDelta | null;
   /** OSHC-TICK-NO-CERTIFICATE: a health insurance certificate is uploaded on this application. */
   healthUploaded?: boolean;
   /** ACM Q10: an overseas student (student visa) answers the previous-study questions on Study details. */
@@ -68,6 +71,11 @@ export default function WizardFinishSteps({ question, answers, errors, onChange,
   signExtras?: ReactNode;
 }) {
   const v = (name: string) => answers[name] ?? "";
+  // DYNAMIC-DOCUMENTS: a question this form version removed is not asked; a changed label, help or required follows the version.
+  const gone = (name: string) => Boolean(form?.removed.includes(name));
+  const labelFor = (name: string, label: string) => form?.changed[name]?.label ?? label;
+  const helpFor = (name: string) => (form?.changed[name]?.help ? <p className="mt-1 text-xs text-foreground-600">{form.changed[name].help}</p> : null);
+  const mustAnswer = (name: string, required: boolean) => form?.changed[name]?.required ?? required;
   // HOME-ADDRESS-SEARCH: the home country typed or picked, else the country on the passport (citizenship / nationality); never Australia.
   const homeCountry = [v("home_country"), v("citizenship"), v("nationality")].map((c) => c.replace(/\s+-\s+\d+$/, "").trim()).find((c) => c && !/^australia$/i.test(c)) ?? "";
   const { codes, error: codesError } = useAvetmissCodes();
@@ -89,26 +97,27 @@ export default function WizardFinishSteps({ question, answers, errors, onChange,
   const ask = (name: string) => !lockedHere(name) && (!prefilled.has(name) || Boolean(errors[name]) || !String(answers[name] ?? "").trim()
     || (firstHasSpace && (name === "first_name" || name === "middle_name")));
   // rule-policy: technical email-message 2026-12-21 owner (EMAIL-MESSAGE): the email check shown on leaving the field; no configurable value.
-  const text = (name: string, label: string, props: { required?: boolean; placeholder?: string; maxLength?: number; upper?: boolean; type?: string } = {}) => (
-    <WizardTextField id={`wizard-${name}`} name={name} label={label} value={v(name)} required={props.required ?? true} maxLength={props.maxLength ?? 200}
+  const text = (name: string, label: string, props: { required?: boolean; placeholder?: string; maxLength?: number; upper?: boolean; type?: string } = {}) => gone(name) ? null : (
+    <WizardTextField id={`wizard-${name}`} name={name} label={labelFor(name, label)} value={v(name)} required={mustAnswer(name, props.required ?? true)} maxLength={props.maxLength ?? 200}
       error={errors[name] || (name === "email" && emailLeft && v(name).trim() ? emailProblem(v(name)) : "")} onBlur={name === "email" ? () => setEmailLeft(true) : undefined}
-      placeholder={props.placeholder} upper={props.upper} type={props.type} onChange={(value) => onChange(name, value)} />
+      placeholder={props.placeholder} upper={props.upper} type={props.type} onChange={(value) => onChange(name, value)}>{helpFor(name)}</WizardTextField>
   );
   // #wizard-title is the wizard's heading: the person's title field gets its own id
   const fieldId = (name: string) => (name === "title" ? "wizard-person-title" : `wizard-${name}`);
-  const select = (name: string, label: string, options: string[] = optionsOf(name), required = true) => (
+  const select = (name: string, label: string, options: string[] = optionsOf(name), required = true) => gone(name) ? null : (
     <div>
-      <Label htmlFor={fieldId(name)} required={required}>{label}</Label>
+      <Label htmlFor={fieldId(name)} required={mustAnswer(name, required)}>{labelFor(name, label)}</Label>
       <SearchableSelect id={fieldId(name)} name={name} value={v(name)} aria-invalid={Boolean(errors[name])} className={INPUT} onChange={(e) => onChange(name, e.target.value)}>
         <option value="">Select</option>
         {options.map((option) => <option key={option} value={option}>{option}</option>)}
       </SearchableSelect>
+      {helpFor(name)}
       <FieldError text={errors[name]} />
     </div>
   );
-  const radios = (name: string, label: string, options: string[] = optionsOf(name)) => (
+  const radios = (name: string, label: string, options: string[] = optionsOf(name)) => gone(name) ? null : (
     <fieldset>
-      <legend className={LABEL}>{label} <span className="text-primary-600">*</span></legend>
+      <legend className={LABEL}>{labelFor(name, label)}{mustAnswer(name, true) ? <span className="text-primary-600"> *</span> : null}</legend>
       <div className="flex flex-col gap-2 text-sm sm:flex-row sm:flex-wrap sm:gap-x-5">
         {options.map((option) => (
           <label key={option} className="flex items-start gap-2">
@@ -116,6 +125,7 @@ export default function WizardFinishSteps({ question, answers, errors, onChange,
           </label>
         ))}
       </div>
+      {helpFor(name)}
       <FieldError text={errors[name]} />
     </fieldset>
   );

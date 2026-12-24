@@ -1,3 +1,4 @@
+import { detailReason } from "../../../../../supabase/functions/_shared/document-form";
 import { useEffect, useState } from "react";
 import { Badge, Button, Modal } from "@/pages/admin/components/ui";
 import PdfPages from "@/components/signing/PdfPages";
@@ -76,7 +77,10 @@ export default function ReplaceWizard({ template, flowLinks, inUse, onClose, onP
   const lostBoxes = draft?.kind === "pdf" ? fieldsPastLastPage(template.fields, draft.pages) : [];
   const mismatch = Boolean(gaps?.missing.length || gaps?.added.length) || lostBoxes.length > 0;
   // An AI design must be fixed; a manual PDF over a written document can only be accepted (the flows stop filling those details).
-  const blocked = lostBoxes.length > 0 || (draft?.kind === "text" ? Boolean(gaps?.missing.length) : Boolean(gaps?.missing.length) && !accept);
+  // DYNAMIC-DOCUMENTS: a detail something needs cannot be left out of a document in use; the others may, once confirmed.
+  // rule-policy: technical dynamic-documents 2026-12-24 owner (DYNAMIC-DOCUMENTS): the details a document in use keeps because something needs them; no configurable value.
+  const needed = inUse ? (gaps?.missing ?? []).filter((v) => detailReason(v)) : [];
+  const blocked = lostBoxes.length > 0 || needed.length > 0 || (draft?.kind === "text" ? Boolean(gaps?.missing.length) : Boolean(gaps?.missing.length) && !accept);
 
   // DOC-VERSION-MINOR-MAJOR: the same details = a minor version, changed details = a major version (the database sets it the same way).
   const sameDetails = !gaps || (!gaps.missing.length && !gaps.added.length);
@@ -89,6 +93,7 @@ export default function ReplaceWizard({ template, flowLinks, inUse, onClose, onP
     audience: template.audience, category: template.category, signing_mode: template.signing_mode, expiry_days: template.expiry_days,
     reminder_days: template.reminder_days, roles: template.roles, fields: template.fields,
     // payment left out on purpose: the saved payment settings stay as they are.
+    expected_version: template.version,
   });
 
   /** A design with the details of the version in use: a lost detail is added at the end, a made-up one taken out. */
@@ -217,7 +222,8 @@ export default function ReplaceWizard({ template, flowLinks, inUse, onClose, onP
         <input type="file" accept="application/pdf,.pdf" className="mt-2 block" disabled={busy} data-testid="replace-pdf" onChange={(e) => { const f = e.target.files?.[0]; if (f) void readPdf(f); e.target.value = ""; }} /></label>}
       {draft?.kind === "pdf" ? <div className="space-y-2" data-testid="replace-pdf-check">
         <p>The new PDF has <strong>{draft.pages}</strong> page{draft.pages === 1 ? "" : "s"}. {lostBoxes.length ? <span className="text-red-800">{lostBoxes.length} box{lostBoxes.length === 1 ? " is" : "es are"} on a page it does not have: upload a PDF with at least {Math.max(...template.fields.map((f) => f.page))} pages.</span> : template.fields.length ? <span className="text-success-800">Every box has its page.</span> : null}</p>
-        {gaps?.missing.length ? <label className="flex items-start gap-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-red-900">
+        {needed.length ? <p className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-red-900" role="alert" data-testid="replace-needed">This document is in use and the PDF leaves out {needed.map((v) => `${v} (${detailReason(v)})`).join(", ")}. Use the AI design, or duplicate the document and change the copy.</p>
+          : gaps?.missing.length ? <label className="flex items-start gap-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-red-900">
           <input type="checkbox" className="mt-0.5 h-4 w-4" checked={accept} onChange={(e) => setAccept(e.target.checked)} data-testid="replace-accept" />
           <span>I understand the PDF fills none of {gaps.missing.join(", ")}{flows.length ? ", and the flows that depend on this document will print it without them" : ""}.</span></label> : null}
       </div> : null}

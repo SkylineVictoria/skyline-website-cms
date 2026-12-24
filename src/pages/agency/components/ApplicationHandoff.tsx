@@ -11,6 +11,9 @@ import { passwordProblem } from "@/lib/passwords";
 import { STUDENT_STATUS_LABEL } from "@/lib/applicationStatuses";
 import { studentSigningView } from "@/lib/studentSigning";
 import { portalSections } from "@/pages/agency/lib/portalSections";
+import { getApplication } from "@/pages/agency/lib/portalApplications";
+import SearchableSelect from "@/components/ui/SearchableSelect";
+import { applyForm, pinnedForm, type FormDelta } from "../../../../supabase/functions/_shared/document-form";
 import { PhoneInput } from "@/components/feature/applicationInputs";
 
 const when = (value: string | null | undefined) => (value ? new Date(value).toLocaleString() : "—");
@@ -135,12 +138,24 @@ const show = (value: unknown) => (value === null || value === undefined || value
 
 /** The form's own label for a saved answer ("Date of Birth", not date_of_birth). */
 const FIELD_LABEL = new Map(portalSections.flatMap((section) => section.fields.map((field) => [field.name, field.label] as const)));
-const labelOf = (name: string) => FIELD_LABEL.get(name) || name.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
+const labelOf = (name: string, form?: FormDelta | null) => form?.added.find((f) => f.key === name)?.label || form?.changed[name]?.label || FIELD_LABEL.get(name) || name.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
+
+/** The form version the application was started with (null = Skyline's own form). */
+function useApplicationForm(applicationId: string): FormDelta | null {
+  const [form, setForm] = useState<FormDelta | null>(null);
+  useEffect(() => {
+    if (!applicationId) return undefined;
+    let live = true;
+    void getApplication(applicationId, false).then((a) => { if (live) setForm(pinnedForm(a?.data)); }, () => undefined);
+    return () => { live = false; };
+  }, [applicationId]);
+  return form;
+}
 
 /** A long answer (the ticked declarations) as a short line, the whole text one click away. */
 function DiffValue({ value, strike = false }: { value: unknown; strike?: boolean }) {
   const [open, setOpen] = useState(false);
-  const text = Array.isArray(value) && value.length > 2 && !open ? `${value.length} items agreed` : show(value);
+  const text = typeof value === "string" && value.startsWith("data:image/") ? "Signed" : Array.isArray(value) && value.length > 2 && !open ? `${value.length} items agreed` : show(value);
   const long = text.length > 140 && !open;
   return (
     <span className={strike ? "text-foreground-600 line-through" : "font-medium text-foreground-900"}>
@@ -154,6 +169,7 @@ function DiffValue({ value, strike = false }: { value: unknown; strike?: boolean
 
 /** What the student changed: the application sent vs submitted (or the current draft while it is still with them). */
 export function HandoffDiffView({ applicationId, viewer = "staff" }: { applicationId: string; viewer?: "staff" | "student" }) {
+  const form = useApplicationForm(applicationId);
   const [diff, setDiff] = useState<HandoffDiff | null>(null);
   useEffect(() => { getHandoffDiff(applicationId).then(setDiff, () => setDiff(null)); }, [applicationId]);
   if (!diff?.source) return null;
@@ -168,9 +184,9 @@ export function HandoffDiffView({ applicationId, viewer = "staff" }: { applicati
         <div className="overflow-x-auto rounded-lg border border-background-200">
           <table className="w-full text-left text-xs">
             <thead className="bg-background-100 text-foreground-600"><tr><th className="px-3 py-2">Question</th><th className="px-3 py-2">{viewer === "student" ? "Your consultant entered" : "Sent to the student"}</th><th className="px-3 py-2">{viewer === "student" ? "Your answer" : "Student's answer"}</th></tr></thead>
-            <tbody>{diff.changes.map((c) => (
+            <tbody>{diff.changes.filter((c) => !c.field.endsWith("__doc")).map((c) => (
               <tr key={c.field} className="border-t border-background-200 align-top">
-                <td className="px-3 py-2 font-medium text-foreground-800">{labelOf(c.field)}</td>
+                <td className="px-3 py-2 font-medium text-foreground-800">{labelOf(c.field, form)}</td>
                 <td className="px-3 py-2"><DiffValue value={c.before} strike /></td>
                 <td className="px-3 py-2"><DiffValue value={c.after} /></td>
               </tr>))}</tbody>
@@ -314,11 +330,15 @@ export function HandoffStrip({ applicationId, handoff, onChanged, onOpen, viewer
 export function RequestChangeButton({ applicationId, onDone, label = "Request a change" }: { applicationId: string; onDone: () => void; label?: string }) {
   const [open, setOpen] = useState(false);
   const [note, setNote] = useState("");
+  const [question, setQuestion] = useState("");
+  const form = useApplicationForm(open ? applicationId : "");
+  // DYNAMIC-DOCUMENTS: every question of this application's own form version, the added ones too
+  const questions = applyForm(portalSections, form).flatMap((s) => s.fields.filter((f) => !["static", "table", "terms"].includes(f.type) && f.added?.by !== "staff" && f.name !== "checklist").map((f) => f.label));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const send = async () => {
     setBusy(true); setError("");
-    try { await requestApplicationChange(applicationId, note.trim()); setOpen(false); onDone(); }
+    try { await requestApplicationChange(applicationId, `${question ? `${question}: ` : ""}${note.trim()}`); setOpen(false); onDone(); }
     catch (e) { setError(e instanceof Error ? e.message : "The request could not be sent."); }
     finally { setBusy(false); }
   };
@@ -329,6 +349,9 @@ export function RequestChangeButton({ applicationId, onDone, label = "Request a 
       </button>
       <Modal open={open} title="Request a change" onClose={() => setOpen(false)}
         footer={<><Button variant="ghost" onClick={() => setOpen(false)}>Cancel</Button><Button disabled={busy || note.trim().length < 3} onClick={() => void send()}>{busy ? "Sending…" : "Send to my consultant"}</Button></>}>
+        <label className="mb-1 block text-sm" htmlFor="request-change-question">Which question is it about? (optional)</label>
+        <SearchableSelect id="request-change-question" value={question} onChange={(e) => setQuestion(e.target.value)} className="mb-3 w-full rounded-md border border-background-300 px-3 py-2 text-sm">
+          <option value="">Something else</option>{[...new Set(questions)].map((q) => <option key={q} value={q}>{q}</option>)}</SearchableSelect>
         <label className="block text-sm" htmlFor="request-change-note">What should your consultant change? (for example the course, intake or fees)</label>
         <textarea id="request-change-note" value={note} onChange={(e) => setNote(e.target.value)} maxLength={2000} rows={4}
           className="mt-2 w-full rounded-md border border-background-300 px-3 py-2 text-sm" />

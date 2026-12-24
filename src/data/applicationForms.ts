@@ -1,4 +1,5 @@
 import { registeredAgentsPage } from "@/data/pages";
+import type { AddedField } from "../../supabase/functions/_shared/document-form";
 import { COUNTRY_OPTIONS } from "@/pages/agency/lib/countryOptions";
 
 export type AppFieldType =
@@ -11,6 +12,7 @@ export type AppFieldType =
   | "radio"
   | "checkbox"
   | "file"
+  | "signature"
   | "terms"
   | "static"
   | "table";
@@ -44,6 +46,8 @@ export type AppField = {
   defaultToday?: boolean;
   /** File fields only: allow the applicant to attach more than one file. */
   multiple?: boolean;
+  /** DYNAMIC-DOCUMENTS: a question a document version added (its own type, who fills it, what it is linked to). */
+  added?: AddedField;
 };
 
 export type AppSection = {

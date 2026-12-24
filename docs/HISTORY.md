@@ -16,6 +16,11 @@ repeats of the same entry were kept once. New entries go at the top, under today
 - Checks: type-check, lint, offline tests, rules check; lab browser: both compare views for a student letter, an agent letter and the HR offer letter, the Rebuild list buttons.
 - rules-register: none display only (side-by-side preview; no behaviour changes)
 
+## 2026-12-24 DYNAMIC-DOCUMENTS (2B): the screens of release 2
+- Documents › Fields, the added questions in the wizard, the student's page, the application page (For SLIT to fill in, Move to the version in use), review, Request a change, Restore with the differences first. Function first: document-signing 84, notification-delivery 45.
+- Checks: type-check, lint, build, 19 offline test groups, both rule checks, deno check; lab suites (application_student_signs 363/366 and the others: only the known failures, compared with the version before); browser: scan, Word, same file, 16 to 17, 17 to 16, renamed, protected, two editors, AI off, restore; agent, student (390 px) and SLIT; hosted probe with file reads; hosted records, payments, commission, signing and NAT files identical before and after the apply.
+- rules-register: DYNAMIC-DOCUMENTS
+
 ## 2026-12-24 DYNAMIC-DOCUMENTS release 2: the fields of a document change without a developer; first the enrolment form (migration 20261225150000)
 - Owner. Documents › Fields (Admins): upload a blank PDF, scan or Word file; the AI reads its questions; each change (new, removed, renamed, type, required, wording, not sure) is decided on one screen; preview of the form and the PDF with made-up answers; Publish. Same file or same questions: "No changes found", no new version. AI off: the same screen by hand.
 - Protected questions (hr.document_field_reason, the same list in _shared/document-form.ts) cannot be removed or made optional; the message names what needs them. This replaces "keep every variable" (sign_templates_keep_needs, signing_admin): only the details something needs stay.

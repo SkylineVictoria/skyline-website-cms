@@ -12,6 +12,8 @@ import TemplatePreviewDialog from "@/pages/admin/components/signing/TemplatePrev
 import TemplateVersionsDrawer from "@/pages/admin/components/signing/TemplateVersionsDrawer";
 import DocumentCheck from "@/pages/admin/components/signing/DocumentCheck";
 import KeptFiles from "@/pages/admin/components/signing/KeptFiles";
+import DocumentFormDrawer from "@/pages/admin/components/signing/DocumentFormDrawer";
+import { formSpecOf } from "@/lib/documentForms";
 import ReplaceWizard from "@/pages/admin/components/signing/ReplaceWizard";
 import CompareDocuments from "@/pages/admin/components/signing/CompareDocuments";
 import { LetterTestDialog } from "@/pages/admin/components/signing/LetterTemplateTools";
@@ -116,6 +118,10 @@ export default function TemplatesPage() {
   const versionsOf = versionsId ? templates?.find((t) => t.id === versionsId) ?? null : null;
   const openVersions = (id: string | null, tab?: "details" | "versions") => setParams((p) => { const n = new URLSearchParams(p); if (id) n.set("versions", id); else n.delete("versions"); if (id && tab) n.set("doctab", tab); else n.delete("doctab"); return n; }, { replace: !id });
   // REPLACE-WIZARD: the new-version wizard, its document in the address (?replace=<id>) so it stays open over the list.
+  // DYNAMIC-DOCUMENTS: the fields of a document's form, the document in the address (?fields=<id>).
+  const fieldsId = params.get("fields");
+  const fieldsOf = fieldsId ? templates?.find((t) => t.id === fieldsId && t.status === "active" && formSpecOf(t)) ?? null : null;
+  const openFields = (id: string | null) => setParams((p) => { const n = new URLSearchParams(p); if (id) n.set("fields", id); else n.delete("fields"); return n; }, { replace: !id });
   const replaceId = params.get("replace");
   const replacing = replaceId ? templates?.find((t) => t.id === replaceId) ?? null : null;
   const openReplace = (id: string | null) => setParams((p) => { const n = new URLSearchParams(p); if (id) n.set("replace", id); else n.delete("replace"); return n; }, { replace: !id });
@@ -149,6 +155,7 @@ export default function TemplatesPage() {
           <div className="flex items-center justify-end gap-1.5">
             <Button size="sm" variant="outline" disabled={busy === `preview-${t.id}`} onClick={() => preview(t)} data-testid="template-preview">Preview</Button>
             {/* // rule-policy: technical templates-hub 2026-12-22 owner (TEMPLATES-HUB): display / design data; no configurable value. */}
+            {t.status !== "archived" && formSpecOf(t) ? <Button size="sm" variant="outline" onClick={() => openFields(t.id)} data-testid="template-fields" title="Add, remove or change what the form asks; upload the new document or edit by hand">Fields</Button> : null}
             {t.status === "archived" ? (
               <Button size="sm" variant="outline" disabled={Boolean(busy)} onClick={() => void act(`restore-${t.id}`, () => signingAdmin("template_archive", t.id), "The template was restored.")} data-testid="template-restore">Restore</Button>
             ) : (
@@ -252,6 +259,7 @@ export default function TemplatesPage() {
           {f.link ? <Link to={f.link} className="font-medium text-primary-700 hover:underline" data-testid="template-flow-link" onClick={() => setFlowsOf(null)}>{f.label} →</Link> : <span className="font-medium">{f.label}</span>}
         </li>)}</ul>
       </Modal> : null}
+      {fieldsOf ? <DocumentFormDrawer key={fieldsOf.id} template={fieldsOf} onClose={() => openFields(null)} onPublished={(message) => { openFields(null); setNotice(message); setError(""); void load(); }} /> : null}
       {replacing ? <ReplaceWizard key={replacing.id} template={replacing} flowLinks={documentFlowLinks(replacing, connections[replacing.id])} inUse={inUse(replacing)} onClose={() => openReplace(null)}
         onPublished={(message, adjust) => { const id = replacing.id; openReplace(null); setNotice(message); setError(""); void editAfter(adjust ? id : null); }} /> : null}
       {rebuildAll ? <Modal open title="Rebuild in the standard form" closable={!rebuildAll.running} onClose={() => { if (!rebuildAll.running) setRebuildAll(null); }}

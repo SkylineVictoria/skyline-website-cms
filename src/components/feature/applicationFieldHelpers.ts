@@ -10,6 +10,7 @@ export function isConditionMet(condition: FieldCondition | undefined, values: Re
 }
 
 export function isFieldFilled(form: HTMLFormElement, field: AppField): boolean {
+  if (field.added) return Boolean(form.querySelector<HTMLInputElement>(`input[type="hidden"][name="${field.name}"]`)?.value.trim());
   if (field.type === "checkbox") {
     const nodes = form.querySelectorAll<HTMLInputElement>(`input[name="${field.name}[]"]`);
     return Array.from(nodes).some((node) => node.checked);

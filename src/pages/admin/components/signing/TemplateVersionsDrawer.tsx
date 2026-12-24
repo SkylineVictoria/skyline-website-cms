@@ -4,6 +4,9 @@ import { Badge, Button, Modal } from "@/pages/admin/components/ui";
 import PdfPages from "@/components/signing/PdfPages";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { usedVariables, type TemplateParts } from "@/lib/templateVariablesUsed";
+import { formSpecOf } from "@/lib/documentForms";
+import { formPreview } from "@/lib/documentPreview";
+import { currentFields, describeChange, readForm, sampleAnswer } from "../../../../../supabase/functions/_shared/document-form";
 import { pdfBytes, signingAction, signingAdmin, type SigningTemplate } from "@/lib/signingApi";
 
 // DOCUMENT-VERSIONS (owner 2026-12-24: "lets finish whole versioning"): every saved version of a document, newest first.
@@ -26,7 +29,8 @@ const usageLine = (u: WhereUsed) => {
   return parts.length ? `Made from it: ${parts.join(", ")}${u.made.lastUsedAt ? `; last ${new Date(u.made.lastUsedAt).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" })}` : ""}${before ? ` (${before} from before versions were recorded)` : ""}.` : "Nothing has been made from it yet.";
 };
 interface VersionRow { version: number; version_major?: number | null; version_minor?: number | null; created_at: string; name: string; title?: string }
-type Snapshot = TemplateParts & { kind?: string; name?: string; source_path?: string | null };
+type FormNote = { file?: string; path?: string; changes?: string[]; restoredFrom?: number } | null;
+type Snapshot = TemplateParts & { kind?: string; name?: string; source_path?: string | null; form?: unknown; form_note?: FormNote };
 
 // rule-policy: technical document-versions 2026-12-24 owner (DOCUMENT-VERSIONS): date display format; no configurable value.
 const when = (iso: string) => new Date(iso).toLocaleString("en-AU", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
@@ -44,7 +48,13 @@ export default function TemplateVersionsDrawer({ template, onClose, onRestored, 
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
   const [shown, setShown] = useState<{ version: number; pdf: Uint8Array } | null>(null);
-  const [changes, setChanges] = useState<Record<number, { added: string[]; dropped: string[] }>>({});
+  const [changes, setChanges] = useState<Record<number, { added: string[]; dropped: string[]; form: string[]; note: FormNote }>>({});
+  // DYNAMIC-DOCUMENTS: what bringing a version back changes is shown first
+  const [asking, setAsking] = useState<{ version: number; label: string; lines: string[] } | null>(null);
+  const spec = formSpecOf(template);
+  const labels = new Map(spec ? currentFields(spec.sections, null, spec.steps).map((f) => [f.name, f.label]) : []);
+  const linesOf = (from: unknown, to: unknown) => { const d = describeChange(readForm(from), readForm(to), (n) => labels.get(n) ?? n); return [...d.added.map((l) => `Asks ${l}`), ...d.removed.map((l) => `No longer asks ${l}`), ...d.changed, ...d.wording]; };
+  const versionOf = async (version: number) => { const { data, error: e } = await supabase.rpc("signing_template_version", { p_id: template.id, p_version: version }); if (e) throw new Error(e.message); return data as Snapshot; };
   const [used, setUsed] = useState<WhereUsed | null>(null);
   const current = usedVariables(template);
 
@@ -76,7 +86,12 @@ export default function TemplateVersionsDrawer({ template, onClose, onRestored, 
     setBusy(key); setError("");
     try { await work(); } catch (e) { setError(e instanceof Error ? e.message : "That could not be done."); } finally { setBusy(""); }
   };
-  const previewOf = async (version: number) => pdfBytes((await signingAction<{ pdfBase64: string }>({ action: "template_preview", id: template.id, version })).pdfBase64);
+  const openFile = (version: number) => run(`file-${version}`, async () => { const { url } = await signingAction<{ url: string }>({ action: "document_form_file", id: template.id, version }); window.open(url, "_blank", "noopener"); });
+  const previewOf = async (version: number) => {
+    // the enrolment form prints with that version's own fields
+    if (template.category === "application_form") { const old = await versionOf(version); const form = readForm(old.form); return formPreview({ ...template, title: old.title ?? template.title, body_html: old.body_html }, form, Object.fromEntries((form?.added ?? []).map((f) => [f.key, sampleAnswer(f)]))); }
+    return pdfBytes((await signingAction<{ pdfBase64: string }>({ action: "template_preview", id: template.id, version })).pdfBase64);
+  };
   const preview = (version: number) => run(`preview-${version}`, async () => setShown({ version, pdf: await previewOf(version) }));
   const save = (version: number) => run(`download-${version}`, async () => {
     if (template.kind === "pdf") {
@@ -86,15 +101,19 @@ export default function TemplateVersionsDrawer({ template, onClose, onRestored, 
     } else download(await previewOf(version), fileName(template, version));
   });
   const compare = (version: number) => run(`compare-${version}`, async () => {
-    const { data, error: e } = await supabase.rpc("signing_template_version", { p_id: template.id, p_version: version });
-    if (e) throw new Error(e.message);
-    const old = (data as Snapshot).kind === "pdf" ? [] : usedVariables(data as Snapshot);
-    setChanges((c) => ({ ...c, [version]: { added: current.filter((x) => !old.includes(x)), dropped: old.filter((x) => !current.includes(x)) } }));
+    const data = await versionOf(version);
+    const old = data.kind === "pdf" ? [] : usedVariables(data);
+    setChanges((c) => ({ ...c, [version]: { added: current.filter((x) => !old.includes(x)), dropped: old.filter((x) => !current.includes(x)), form: linesOf(data.form, template.form), note: data.form_note ?? null } }));
+  });
+  const ask = (v: VersionRow) => run(`ask-${v.version}`, async () => {
+    const old = await versionOf(v.version);
+    const was = old.kind === "pdf" ? [] : usedVariables(old);
+    setAsking({ version: v.version, label: versionLabel(v), lines: [...linesOf(template.form, old.form), ...was.filter((x) => !current.includes(x)).map((x) => `Fills ${x} again`), ...current.filter((x) => !was.includes(x)).map((x) => `No longer fills ${x}`)] });
   });
   const restore = (version: number) => {
-    if (!window.confirm(`Bring back version ${version} of “${template.name}”? It is saved as a new version; every version stays on file.`)) return;
     void run(`restore-${version}`, async () => {
-      await signingAdmin("template_restore", template.id, { version });
+      await signingAdmin("template_restore", template.id, { version, expected_version: template.version });
+      setAsking(null);
       onRestored(`Version ${version} was saved again as the newest version.`);
     });
   };
@@ -122,7 +141,7 @@ export default function TemplateVersionsDrawer({ template, onClose, onRestored, 
           <dt className="text-foreground-600">Payment</dt><dd>{template.payment_enabled ? "Takes a payment when signed" : "No payment"}</dd>
         </dl> : null}
         {tab === "variables" ? <div className="space-y-2 text-sm" data-testid="document-variables">
-          <p className="text-foreground-600">The details this document fills in. A version of a document in use must keep every one of them; to change them, duplicate the document.</p>
+          <p className="text-foreground-600">The details this document fills in. A new version of a document in use keeps the ones something needs (names, course, fees, signatures); others may be left out.</p>
           {template.kind === "pdf" ? <p className="text-foreground-700">A PDF fills its boxes: {(template.fields ?? []).filter((f) => f.role === "sender").map((f) => f.label || f.value || f.type).join(", ") || "none filled by SLIT"}.</p>
             : current.length ? <ul className="flex flex-wrap gap-1.5">{current.map((v) => <li key={v}><code className="rounded bg-background-100 px-1.5 py-0.5 text-xs">{v}</code></li>)}</ul>
             : <p className="text-foreground-600">It fills no details.</p>}
@@ -155,13 +174,19 @@ export default function TemplateVersionsDrawer({ template, onClose, onRestored, 
                       {!isCurrent && template.kind !== "pdf" ? <Button size="sm" variant="outline" disabled={Boolean(busy)} onClick={() => void compare(v.version)} data-testid="template-version-compare">Compare</Button> : null}
                       {/* // rule-policy: technical document-versions 2026-12-24 owner (DOCUMENT-VERSIONS): an archived document is restored before an earlier version is brought back; display only. */}
                       {!isCurrent ? <Button size="sm" variant="outline" disabled={Boolean(busy) || template.status === "archived"} title={template.status === "archived" ? "Restore the document from the archive first" : undefined}
-                        onClick={() => restore(v.version)} data-testid="template-version-restore">Bring back</Button> : null}
+                        onClick={() => void ask(v)} data-testid="template-version-restore">Bring back</Button> : null}
                     </div>
                   </div>
                   {diff ? <p className="mt-1.5 text-xs text-foreground-700" data-testid="template-version-diff">
-                    {!diff.added.length && !diff.dropped.length ? "Fills the same details as the current version (wording or design changed)."
+                    {diff.note?.file ? <>From {diff.note.file}{diff.note.path ? <> (<button type="button" className="font-semibold text-primary-700 hover:underline" onClick={() => void openFile(v.version)}>open</button>)</> : null}. </> : null}{diff.note?.changes?.length ? <>Confirmed changes: {diff.note.changes.join("; ")}. </> : null}
+                    {diff.form.length ? <>In the current version: {diff.form.join("; ")}. </> : null}
+                    {!diff.added.length && !diff.dropped.length && diff.form.length ? null : !diff.added.length && !diff.dropped.length ? "Fills the same details as the current version (wording or design changed)."
                       : <>{diff.added.length ? <>The current version adds {diff.added.join(", ")}. </> : null}{diff.dropped.length ? <>This version also filled {diff.dropped.join(", ")}.</> : null}</>}
                   </p> : null}
+                  {asking?.version === v.version ? <div className="mt-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm" data-testid="template-restore-ask">
+                    <p className="font-medium">Bring back {asking.label}? It is saved as a new version, with its wording, form and PDF together. Every version stays on file.</p>
+                    {asking.lines.length ? <ul className="ml-4 mt-1 list-disc">{asking.lines.map((l) => <li key={l}>{l}</li>)}</ul> : <p className="mt-1">Only the wording or look changes.</p>}
+                    <div className="mt-2 flex gap-2"><Button size="sm" disabled={Boolean(busy)} onClick={() => restore(v.version)} data-testid="template-restore-confirm">Bring back</Button><Button size="sm" variant="outline" disabled={Boolean(busy)} onClick={() => setAsking(null)}>Cancel</Button></div></div> : null}
                   {shown?.version === v.version ? <div className="mt-2 rounded-md border border-background-200"><PdfPages source={shown.pdf} /></div> : null}
                 </li>
               );

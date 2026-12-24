@@ -1,3 +1,4 @@
+import { detailReason } from "../../../../../supabase/functions/_shared/document-form";
 import { useEffect, useId, useMemo, useState } from "react";
 import { ruleNumber, ruleText } from "@/lib/businessRules";
 import { Button, Field, Modal, Select, TextInput, Toggle } from "../ui";
@@ -360,13 +361,14 @@ export default function TemplateEditor({ template, onClose, onSaved, newKind = "
     check();
     // TEMPLATES-HUB: a replacement keeps the variables of the template it replaces, so it fills the same details.
     // rule-policy: technical templates-hub 2026-12-22 owner (TEMPLATES-HUB): a replacement keeps the same variables; no configurable value.
-    const dropped = keepVariables?.length && draft.kind !== "pdf" ? droppedVariables(keepVariables, draft) : [];
-    if (dropped.length) throw new Error(`The new version leaves out ${dropped.join(", ")}. Add ${dropped.length === 1 ? "it" : "them"} back so the template fills the same details as before. To make a document that needs different details, Duplicate it and edit the copy (a copy not in use can change freely).`);
+    // DYNAMIC-DOCUMENTS: only the ones something needs; others may go.
+    const dropped = (keepVariables?.length && draft.kind !== "pdf" ? droppedVariables(keepVariables, draft) : []).filter((v) => detailReason(v));
+    if (dropped.length) throw new Error(`The new version leaves out ${dropped.map((v) => `${v} (${detailReason(v)})`).join(", ")}. Add ${dropped.length === 1 ? "it" : "them"} back so the template fills the same details as before. To make a document that needs different details, Duplicate it and edit the copy (a copy not in use can change freely).`);
     if (loo && !confirmed) { await rehostSections(); setLetterCheck(true); return; }
     if (sections && !loo && !afm && !confirmed) { setConfirming(sectionsReport(draft, draft.title)); return; }
     setConfirming(null); setLetterCheck(false);
-    const saved = draft.kind === "pdf" && file ? await signingAction<{ id?: string } | null>({ action: "template_upload", id: draft.id, template: payload() }, file)
-      : await signingAdmin<{ id?: string } | null>("template_save", draft.id, payload());
+    const saved = draft.kind === "pdf" && file ? await signingAction<{ id?: string } | null>({ action: "template_upload", id: draft.id, template: { ...payload(), ...(template?.id && draft.id === template.id ? { expected_version: template.version } : {}) } }, file)
+      : await signingAdmin<{ id?: string } | null>("template_save", draft.id, { ...payload(), ...(template?.id && draft.id === template.id ? { expected_version: template.version } : {}) });
     const savedId = saved?.id ?? draft.id;
     if (sections && savedId && onLetterhead !== (template?.use_letterhead === true)) {
       const { error: lhError } = await supabase.rpc("sign_template_use_letterhead", { p_id: savedId, p_on: onLetterhead });

@@ -6,6 +6,7 @@ import WizardUsiStep from "@/pages/agency/components/WizardUsiStep";
 import { intakeKey, type OpenIntake } from "@/pages/agency/lib/intakes";
 import { ENGLISH_LANGUAGE_CODE, ENGLISH_ONLY, OTHER_LANGUAGE, type WizardQuestion } from "@/pages/agency/lib/wizardConfig";
 import SearchableSelect from "@/components/ui/SearchableSelect";
+import type { FormDelta } from "../../../../supabase/functions/_shared/document-form";
 import { avetmissOptions, useAvetmissCodes } from "@/lib/avetmissCodes";
 
 /**
@@ -14,8 +15,10 @@ import { avetmissOptions, useAvetmissCodes } from "@/lib/avetmissCodes";
  * error line and the emergency contact fields are the shared wizard components (also used by staff onboarding).
  */
 // rule-policy: technical usi-wizard-locate USI-WIZARD-LOCATE (owner 2026-12-08): wizard USI step (permission first, automatic search, Is this yours?, automatic Verify); copied USI checks, wording and states only, limits stay in usi_limits(); no configurable value.
-export default function WizardQuestionStep({ packageSlot, shownStart, question, answers, errors, courseOptions, courseIdOf, onChange, onIntake, onIntakesLoaded, onIntakeBusy, canAddIntake = false, onAddIntake, intakeReload = 0, applicationId, onGoTo, onSave, defaultLoad, onlyLoad, lockedNote }: {
+export default function WizardQuestionStep({ form = null, packageSlot, shownStart, question, answers, errors, courseOptions, courseIdOf, onChange, onIntake, onIntakesLoaded, onIntakeBusy, canAddIntake = false, onAddIntake, intakeReload = 0, applicationId, onGoTo, onSave, defaultLoad, onlyLoad, lockedNote }: {
   question: WizardQuestion;
+  /** DYNAMIC-DOCUMENTS: what this application's form version changes on Skyline's own questions. */
+  form?: FormDelta | null;
   /** MC-7: the courses of a package application ("Add another course to this application"), under the course and intake. */
   packageSlot?: ReactNode;
   answers: Record<string, string>;
@@ -55,7 +58,7 @@ export default function WizardQuestionStep({ packageSlot, shownStart, question, 
   const languages = avetmissOptions(codes, "language", answers.language_code).filter((o) => o.code !== ENGLISH_LANGUAGE_CODE)
     .sort((a, b) => a.label.localeCompare(b.label));
   const text = (name: string, label: string, props: { placeholder?: string; maxLength?: number; upper?: boolean } = {}) => (
-    <WizardTextField id={`wizard-${name}`} name={name} label={label} value={answers[name] ?? ""} error={errors[name]} maxLength={props.maxLength ?? 200}
+    <WizardTextField id={`wizard-${name}`} name={name} label={form?.changed[name]?.label ?? label} value={answers[name] ?? ""} error={errors[name]} maxLength={props.maxLength ?? 200}
       placeholder={props.placeholder} upper={props.upper} onChange={(value) => onChange(name, value)} />
   );
 
@@ -69,7 +72,7 @@ export default function WizardQuestionStep({ packageSlot, shownStart, question, 
       {question.id === "language" ? (
         <div className="space-y-4">
           <fieldset>
-            <legend className={LABEL}>Language spoken at home <span className="text-primary-600">*</span></legend>
+            <legend className={LABEL}>{form?.changed.language_home?.label ?? "Language spoken at home"} <span className="text-primary-600">*</span></legend>
             <div className="flex flex-wrap gap-4 text-sm">
               {[[OTHER_LANGUAGE, "Yes, another language"], [ENGLISH_ONLY, "No, English only"]].map(([value, label]) => (
                 <label key={value} className="flex items-center gap-2">
@@ -99,7 +102,7 @@ export default function WizardQuestionStep({ packageSlot, shownStart, question, 
       ) : null}
 
       {question.id === "emergency" ? (
-        <EmergencyContactFields idPrefix="wizard-" names={{ name: "ec_name", phone: "ec_phone", relationship: "ec_relationship" }} who="the student"
+        <EmergencyContactFields idPrefix="wizard-" names={{ name: "ec_name", phone: "ec_phone", relationship: "ec_relationship" }} who="the student" hideRelationship={form?.removed.includes("ec_relationship")}
           values={{ name: answers.ec_name ?? "", phone: answers.ec_phone ?? "", relationship: answers.ec_relationship ?? "" }}
           errors={{ name: errors.ec_name, phone: errors.ec_phone, relationship: errors.ec_relationship }}
           onChange={(field, value) => onChange(field === "name" ? "ec_name" : "ec_relationship", value)} />
@@ -118,7 +121,7 @@ export default function WizardQuestionStep({ packageSlot, shownStart, question, 
       ) : question.id === "course" ? (
         <div className="grid grid-cols-1 gap-4">
           <div>
-            <Label htmlFor="wizard-course">Course</Label>
+            <Label htmlFor="wizard-course">{form?.changed.courses_of_interest?.label ?? "Course"}</Label>
             <SearchableSelect id="wizard-course" name="course" value={answers.course ?? ""} aria-invalid={Boolean(errors.course) || courseOptions?.length === 0} disabled={!courseOptions || courseOptions.length === 0}
               className={INPUT} onChange={(e) => onChange("course", e.target.value)} data-testid="wizard-course">
               <option value="">{courseOptions === null ? "Loading courses…" : courseOptions.length === 0 ? "No courses open" : "Select a course"}</option>
@@ -128,7 +131,7 @@ export default function WizardQuestionStep({ packageSlot, shownStart, question, 
             <FieldError text={errors.course} />
           </div>
           <div>
-            <Label htmlFor="wizard-preferred_intake">Intake</Label>
+            <Label htmlFor="wizard-preferred_intake">{form?.changed.preferred_intake?.label ?? "Intake"}</Label>
             <IntakeSelect id="wizard-preferred_intake" courseId={answers.course ? courseIdOf(answers.course) : null} value={intakeKey(answers.intake_id, answers.preferred_intake, answers.intake_join_date)} error={errors.preferred_intake}
               className={INPUT} onChange={onIntake} onLoaded={onIntakesLoaded} onBusy={onIntakeBusy} canAdd={canAddIntake} onAdd={onAddIntake} reloadToken={intakeReload} defaultLoad={defaultLoad} onlyLoad={onlyLoad}
               prereqValue={answers.prereq_join_date ?? ""} onPrereq={(date) => onChange("prereq_join_date", date)}

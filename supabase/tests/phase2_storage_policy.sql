@@ -4,7 +4,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- Policy-only test: native Storage's API sets this transaction-local context.
 -- RLS remains enabled; real byte/API deletion is covered by native-auth-storage.
 set local storage.allow_delete_query = 'true';
-select plan(536);
+select plan(540);
 -- UPLOAD-PATHS fixture: an Admin and a unit, for the unit-content bucket (files go only through unit-content-upload).
 insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values
  ('35000000-0000-0000-0000-000000000009', 'storage.admin@example.test', now(), '{}', 'authenticated', 'authenticated');
@@ -1424,5 +1424,10 @@ select pg_temp.mc_as('35000000-0000-0000-0000-000000000001');
 select is(pg_temp.mc_try($$select public.qualification_document_get('7daa0000-0000-0000-0000-0000000000e3')$$), 'ok', 'MC-2 Agency to confirm: once confirmed the agency opens the course');
 reset role;
 select set_config('request.jwt.claims', '', true);
+-- UPLOAD-50MB (owner 2026-12-24): unit resources up to 50 MiB per file and per ZIP.
+select is((select file_size_limit from storage.buckets where id = 'unit-content'), 52428800::bigint, 'UPLOAD-50MB: the unit-content bucket accepts 50 MiB');
+select is((select file_size_limit from storage.buckets where id = 'lms-bulk-resources'), 52428800::bigint, 'UPLOAD-50MB: the AI Bulk Upload bucket accepts 50 MiB');
+select is(public.business_rule_evaluate('', 'lms.bulk_max_mib', '{}'), '50'::jsonb, 'UPLOAD-50MB: the upload size rule is published at 50 MiB');
+select is(public.business_rule_evaluate('', 'lms.unit_upload_max_bytes', '{}'), '52428800'::jsonb, 'UPLOAD-50MB: the learning file limit is published at 50 MiB');
 select * from finish();
 rollback;

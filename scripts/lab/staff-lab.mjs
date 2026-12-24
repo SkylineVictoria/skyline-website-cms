@@ -164,6 +164,16 @@ end $$;
  where r.id = v.rule_id and r.scope_key = '' and r.identifier in ('auth.password_min_students_agents', 'auth.password_min_staff')
    and v.state = 'published' and v.starts_on > current_date;
 `,
+  // The same for 20261224950000 (UPLOAD-50MB) and 20261225020000 (UPLOAD-DIRECT): they publish the upload sizes from the UTC date and read
+  // them back on the Melbourne date; the rules' first versions (20261120221000, 20261123030147) start on the Melbourne date, on hosted
+  // 20 and 23 Nov 2026. LAB ONLY: no later than the UTC date, as on hosted (the applied migrations are never edited).
+  "20261224949999_lab_shim_upload_rule_start.sql": `update public.business_rule_versions v
+   set starts_on = current_date, definition = jsonb_set(v.definition, '{starts_on}', to_jsonb(to_char(current_date, 'YYYY-MM-DD')))
+  from public.business_rules r
+ -- rule-policy: technical lab-replay-dates 2026-12-24 lab only: dates the two upload size rules' first versions as on hosted; no rule value changes.
+ where r.id = v.rule_id and r.scope_key = '' and r.identifier in ('lms.bulk_max_mib', 'lms.unit_upload_max_bytes')
+   and v.state = 'published' and v.starts_on > current_date;
+`,
   // LAB FIXTURE (onboarding wizard): bank details saved in plain text before 20261112090000, so the replay proves the migration
   // encrypts what is already there and empties the plain columns.
   "20261112085959_lab_fixture_plain_bank.sql": `insert into hr.employee_bank(profile_id, account_name, bsb, account_number, bank_name)

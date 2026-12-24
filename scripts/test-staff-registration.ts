@@ -5763,6 +5763,37 @@ test("DOCUMENT-CENTRE: the document check names what to fix (no default applicat
   assert.ok(found.includes("fix:Mail:This email has no subject."), found.join(" | "));
 });
 
+test("REPLACE-WIZARD: a new version is compared with the one in use (kept, missing, new); a missing detail is written where the new wording names it differently or added at the end; PDF boxes need their pages", async () => {
+  const g = await load.import<typeof import("../src/lib/replaceGaps.ts")>("../src/lib/replaceGaps.ts");
+  const before = { title: "Offer for {{full_name}}", body_html: "<p>Dear {{first_name}}, you start on [Start Date].</p>{{#each courses}}<p>{{course.name}}</p>{{/each}}" };
+  const draft = "<p>Hi {{ given_name|upper }}, starting [Start Date].</p>";
+  const gaps = g.compareVariables(before, { title: before.title, body_html: draft });
+  assert.deepEqual(gaps, { kept: ["[Start Date]", "{{full_name}}"], missing: ["{{#each courses}}", "{{course.name}}", "{{first_name}}"], added: ["{{given_name}}"] });
+  const fixed = g.addAtEnd(g.writeInstead(draft, "{{given_name}}", "{{first_name}}"), ["{{#each courses}}", "{{course.name}}"]);
+  assert.equal(fixed, "<p>Hi {{first_name}}, starting [Start Date].</p><p>{{#each courses}}{{/each}} {{course.name}}</p>");
+  assert.deepEqual(g.compareVariables(before, { title: before.title, body_html: fixed }).missing, [], "nothing missing after the fix");
+  assert.deepEqual(g.fieldsPastLastPage([{ page: 1 }, { page: 3 }], 2), [{ page: 3 }]);
+  const page = read("src/pages/admin/TemplatesPage.tsx");
+  assert.match(page, /openReplace\(t\.id\)[^\n]*data-testid="template-replace"/, "New version opens the wizard");
+  const wiz = read("src/pages/admin/components/signing/ReplaceWizard.tsx");
+  assert.ok(!/payment:/.test(wiz.replace(/\/\/.*$/gm, "")), "the wizard never sends payment settings, so they stay unchanged");
+  assert.match(wiz, /"AI new design"[\s\S]*"Upload a PDF"/, "only two ways: an AI design or a PDF upload");
+  assert.match(wiz, /manualAllowed = manual \? manual === "yes" : used !== null && flows\.length === 0/, "manual upload is off by default while a flow depends on the document");
+  assert.match(wiz, /Manual upload is set to No/, "Upload a PDF is greyed out with the reason");
+  // The AI design keeps the variables: checked on the server, with up to three tries and the reasons sent back.
+  const d = await load.import<typeof import("../supabase/functions/_shared/document-redesign.ts")>("../supabase/functions/_shared/document-redesign.ts");
+  const body = '<p>Dear {{first_name}}, your course is [Course Name].</p><img src="data:image/png;base64,AAAA">';
+  const answers = ['<h1>Welcome</h1><p>Dear {{first_name}}</p><img src="IMAGE1">', '```html\n<h1>Welcome</h1><p>Dear {{ first_name }}: [Course Name] and {{made_up}}</p><img src="IMAGE1">\n```', '<h1>Welcome</h1><p>Dear {{first_name}}: [Course Name]</p><img src="IMAGE1">'];
+  const prompts: string[] = [];
+  const made = await d.redesign(body, "modern", async (p) => { prompts.push(p); return answers[prompts.length - 1]; });
+  assert.equal(made.tries, 3); assert.deepEqual([made.missing, made.added], [[], []]);
+  assert.ok(made.html.includes('src="data:image/png;base64,AAAA"'), "the picture is put back");
+  assert.ok(!prompts.some((p) => p.includes("base64")), "no picture data goes to the AI");
+  assert.match(prompts[1], /\[Course Name\] is missing/); assert.match(prompts[2], /\{\{made_up\}\} is not a variable/);
+  const core = read("supabase/functions/document-signing/core.ts");
+  assert.match(core, /action === "template_design"[\s\S]{0,400}await admin\("subject_search"/, "Admins only");
+});
+
 test("TEMPLATES-HUB: a template's variables are read from every part; a replacement that drops one is caught; templates sort into modules", async () => {
   const v = await load.import<typeof import("../src/lib/templateVariablesUsed.ts")>("../src/lib/templateVariablesUsed.ts");
   const m = await load.import<typeof import("../src/pages/admin/lib/templateModules.ts")>("../src/pages/admin/lib/templateModules.ts");

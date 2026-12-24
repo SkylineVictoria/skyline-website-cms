@@ -349,6 +349,8 @@ export const FIXED_RULES: FixedRule[] = [
   { topic: "staff", name: "Leave can be taken as a half day, which counts as half of the person's daily work hours", why: "Choose Half day when requesting or entering leave; it covers one day.", source: "system", ref: "EMPLOYEE-PAY-HOURS", since: "2026-12-22" },
   // rule-policy: technical staff-role-wording 2026-12-22 owner (STAFF-ROLE-WORDING): display
   { topic: "staff", name: "Only trainers are asked for a USI transcript, TAE and trainer matrix during onboarding", why: "Other staff see the general document list.", source: "system", ref: "STAFF-ROLE-WORDING", since: "2026-12-22" },
+  // rule-policy: technical upload-direct 2026-12-24 owner (UPLOAD-DIRECT): display
+  { topic: "classes", name: "A unit file can be up to 500 MB, videos included; the AI reads files up to 50 MB", why: "Big files go straight to storage and are checked before students can see them (type, start and end of the file; Word, PowerPoint and Excel without macros). Files over 50 MB go to the folder picked or suggested from their name.", source: "system", ref: "UPLOAD-DIRECT", since: "2026-12-24" },
   // rule-policy: technical upload-ai-one 2026-12-24 owner (UPLOAD-AI-ONE): display
   { topic: "classes", name: "Files added to a unit are read by the AI, which names each one and puts it in its folder, unless a folder is picked by hand", why: "Use Add files or ZIP on the unit's Resources tab; files the AI is unsure about wait in AI Bulk Upload for review. Old Word, PowerPoint, Excel and text files keep the folder suggested from their name.", source: "system", ref: "UPLOAD-AI-ONE", since: "2026-12-24" },
   // rule-policy: technical upload-one-big 2026-12-22 owner (UPLOAD-ONE-BIG): display

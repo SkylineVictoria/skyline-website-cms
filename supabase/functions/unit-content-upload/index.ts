@@ -52,7 +52,9 @@ Deno.serve(async (request) => {
     const extension = extensionOf(name);
     if (!unitId || !name) return json({ message: "Choose a unit and a file." }, 400);
     if (!Object.hasOwn(MIME, extension)) return json({ message: `.${extension || "?"} files are not accepted. Use PDF, Word, PowerPoint, Excel, an image or a video.` }, 422);
+    // rule-policy: technical upload-direct 2026-12-24 owner (UPLOAD-DIRECT): upload steps and checks of a big unit file; sizes come from Business Rules.
     const { data: limitData, error: limitError } = await caller.rpc("unit_learning_file_limit", { p_unit_id: unitId, p_extension: extension });
+    // rule-policy: technical upload-direct 2026-12-24 owner (UPLOAD-DIRECT): upload steps and checks of a big unit file; sizes come from Business Rules.
     if (limitError) return json({ message: limitError.code === "42501" ? "Only an Admin or RTO Manager can upload unit files." : "The unit's file limit could not be checked." }, limitError.code === "42501" ? 403 : 500);
     const limit = Number(limitData);
     const storage = admin.storage.from("unit-content");
@@ -68,10 +70,12 @@ Deno.serve(async (request) => {
     }
     if (body.action !== "finish") return json({ message: "Unknown upload step." }, 400);
     const path = typeof body.path === "string" ? body.path : "";
+    // rule-policy: technical upload-direct 2026-12-24 owner (UPLOAD-DIRECT): upload steps and checks of a big unit file; sizes come from Business Rules.
     const prefix = `incoming/${unitId}/`;
     if (!path.startsWith(prefix) || !/^[0-9a-f-]{36}-[A-Za-z0-9._-]+$/.test(path.slice(prefix.length)) || extensionOf(path) !== extensionOf(safeName(name))) {
       return json({ message: "The uploaded file was not found." }, 400);
     }
+    // rule-policy: technical upload-direct 2026-12-24 owner (UPLOAD-DIRECT): upload steps and checks of a big unit file; sizes come from Business Rules.
     const refuse = async (message: string, status = 422) => { await storage.remove([path]); return json({ message }, status); };
     const objectUrl = `${url}/storage/v1/object/authenticated/unit-content/${path.split("/").map(encodeURIComponent).join("/")}`;
     const range = async (spec: string) => {
@@ -106,6 +110,7 @@ Deno.serve(async (request) => {
     const finalPath = `${unitId}/${crypto.randomUUID().slice(0, 8)}-${safeName(name)}`;
     const moved = await storage.move(path, finalPath);
     if (moved.error) return refuse("The file could not be stored. Try again.", 500);
+    // rule-policy: technical upload-direct 2026-12-24 owner (UPLOAD-DIRECT): the folder names come from the upload settings, as for the other uploads.
     const read = await admin.rpc("lms_bulk_policy", { p_tenant: (await admin.from("cms_course_units").select("tenant_id").eq("id", unitId).maybeSingle()).data?.tenant_id ?? null });
     const settings = (read.data ?? {}) as Record<string, unknown>;
     const labels = { learning: String(settings.learning_label ?? ""), assessment: String(settings.assessment_label ?? ""),

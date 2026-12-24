@@ -3,7 +3,7 @@ import { unzipSync } from "fflate";
 import { bulkAdmin, categories, categoryLabel, studentFolder, suggestNames, type BulkPolicy, type Category } from "@/pages/admin/lib/bulkResources";
 import { supabase } from "@/pages/admin/lib/supabase";
 import SearchableSelect from "@/components/ui/SearchableSelect";
-import { byName, extensionOf, listZip, sendUnitFiles, skipReason, titleFromName, UNIT_FILE_ACCEPT, type UploadItem } from "./unitFileUpload";
+import { byName, extensionOf, listZip, sendUnitFileDirect, skipReason, titleFromName, UNIT_FILE_ACCEPT, zipEntry, type UploadItem } from "./unitFileUpload";
 
 // UNIT-UPLOADS (owner, 2026-12-04): LMS › Units › a unit: "Upload ZIP package", "+ Add files" and "+ Add learning content › File" open this
 // plain uploader (no AI) for this unit, in place. Several files and / or ZIPs; a ZIP's documents become one item each, folders, hidden /
@@ -51,13 +51,22 @@ export default function UnitFileUploader({ unitId, initialFiles, onSaved, onClos
   const filesInput = useRef<HTMLInputElement>(null);
   const zipInput = useRef<HTMLInputElement>(null);
   // rule-policy: technical unit-uploads 2026-12-04 owner (UNIT-UPLOADS): uploader display and checks; sizes from Business Rules, no new value.
-  const maxBytes = policy ? Math.min(50, Math.floor(policy.max_mib)) * MIB : 0;
+  // UPLOAD-DIRECT (owner 2026-12-24): files go straight to storage, up to the unit's own limit (lms.unit_upload_max_bytes, 500 MB);
+  // the AI reads files up to the upload settings' size (lms.bulk_max_mib).
+  // rule-policy: technical upload-direct 2026-12-24 owner (UPLOAD-DIRECT): upload steps and checks of a big unit file; sizes come from Business Rules.
+  const [unitLimit, setUnitLimit] = useState(0);
+  // rule-policy: technical upload-direct 2026-12-24 owner (UPLOAD-DIRECT): upload steps and checks of a big unit file; sizes come from Business Rules.
+  useEffect(() => { void supabase.rpc("unit_learning_file_limit", { p_unit_id: unitId, p_extension: null }).then(({ data }) => setUnitLimit(Number(data) || 0)); }, [unitId]);
+  // rule-policy: technical upload-direct 2026-12-24 owner (UPLOAD-DIRECT): upload steps and checks of a big unit file; sizes come from Business Rules.
+  const maxBytes = policy ? Math.max(unitLimit, Math.min(50, Math.floor(policy.max_mib)) * MIB) : 0;
+  // rule-policy: technical upload-direct 2026-12-24 owner (UPLOAD-DIRECT): upload steps and checks of a big unit file; sizes come from Business Rules.
+  const aiBytes = policy ? Math.floor(policy.max_mib) * MIB : 0;
 
   // rule-policy: technical unit-uploads 2026-12-04 owner (UNIT-UPLOADS): uploader display and checks; sizes from Business Rules, no new value.
   useEffect(() => { void bulkAdmin<BulkPolicy>("policy").then(setPolicy).catch((e: unknown) => setPolicyError(e instanceof Error ? e.message : "The upload settings could not be read.")); }, []);
 
   // rule-policy: business lms.bulk_formats The AI reads only the published upload formats; other files keep a folder picked by name.
-  const aiReads = (name: string) => !!onAi && !!policy && extensionOf(name) !== "zip" && policy.formats.includes(extensionOf(name));
+  const aiReads = (name: string, bytes: number) => !!onAi && !!policy && extensionOf(name) !== "zip" && policy.formats.includes(extensionOf(name)) && bytes <= aiBytes;
   const add = async (picked: File[]) => {
     if (!policy || !picked.length) return;
     const next: Row[] = [];
@@ -73,7 +82,7 @@ export default function UnitFileUploader({ unitId, initialFiles, onSaved, onClos
         nextSkipped.push(...listing.skipped);
         for (const entry of listing.entries) next.push({ key: `${zip}/${entry.path}`, name: `${file.name} › ${entry.path}`, size: entry.size,
           source: { kind: "zip", zip, entry: entry.path }, title: titleFromName(entry.path), description: "", visible: showAll, state: "ready", category: "learning",
-          suggested: "learning", aiOk: aiReads(entry.path) });
+          suggested: "learning", aiOk: aiReads(entry.path, entry.size) });
         continue;
       }
       const reason = skipReason(file.name);
@@ -81,7 +90,7 @@ export default function UnitFileUploader({ unitId, initialFiles, onSaved, onClos
       // rule-policy: technical unit-uploads 2026-12-04 owner (UNIT-UPLOADS): uploader display and checks; sizes from Business Rules, no new value.
       if (file.size > maxBytes) { nextRefused.push(`${file.name} is larger than the ${maxBytes / MIB} MiB limit.`); continue; }
       next.push({ key: `${file.name}:${file.size}:${file.lastModified}`, name: file.name, size: file.size, source: { kind: "file", file },
-        title: titleFromName(file.name), description: "", visible: showAll, state: "ready", category: "learning", suggested: "learning", aiOk: aiReads(file.name) });
+        title: titleFromName(file.name), description: "", visible: showAll, state: "ready", category: "learning", suggested: "learning", aiOk: aiReads(file.name, file.size) });
     }
     // The folder the rules suggest for each new file (its ZIP path counts: an Assessor folder means Assessor Resources).
     try {
@@ -145,27 +154,22 @@ export default function UnitFileUploader({ unitId, initialFiles, onSaved, onClos
       setRows(old => old.map(row => todo.some(t => t.key === row.key) ? { ...row, state: "uploading", error: undefined } : row));
       const finish = (key: string, ok: boolean, error?: string) => update(key, { state: ok ? "done" : "failed", error });
       const jobs: (() => Promise<void>)[] = [];
-      for (const row of todo.filter(r => r.source.kind === "file")) {
+      // UPLOAD-DIRECT: every file (a ZIP's entries unpacked here, one at a time) goes straight to storage and is checked on the server.
+      const zipBytes: Record<string, Uint8Array> = {};
+      for (const row of todo) {
         jobs.push(async () => {
           try {
-            const reply = await sendUnitFiles(unitId, isFolder(row.category) ? row.category : row.suggested, "file", (row.source as { file: File }).file, [item(row)]);
-            const result = reply.results[0];
-            finish(row.key, !!result?.ok, result?.ok ? undefined : result?.error ?? "The file was not added.");
-          } catch (e) { finish(row.key, false, e instanceof Error ? e.message : "The file was not added."); }
-        });
-      }
-      const byZip = new Map<string, Row[]>();
-      for (const row of todo) if (row.source.kind === "zip") byZip.set(row.source.zip, [...(byZip.get(row.source.zip) ?? []), row]);
-      for (const [zip, zipRows] of byZip) {
-        jobs.push(async () => {
-          try {
-            const first = zipRows[0].category;
-            const reply = await sendUnitFiles(unitId, isFolder(first) ? first : zipRows[0].suggested, "zip", zips[zip], zipRows.map(item));
-            for (const row of zipRows) {
-              const result = reply.results.find(r => row.source.kind === "zip" && r.key === row.source.entry);
-              finish(row.key, !!result?.ok, result?.ok ? undefined : result?.error ?? "The file was not added.");
+            const folder = isFolder(row.category) ? row.category : row.suggested;
+            const { entry: _entry, category: _category, ...fields } = item(row);
+            let blob: Blob, name: string;
+            if (row.source.kind === "file") { blob = row.source.file; name = row.source.file.name; }
+            else {
+              zipBytes[row.source.zip] ??= new Uint8Array(await zips[row.source.zip].arrayBuffer());
+              blob = zipEntry(zipBytes[row.source.zip], row.source.entry); name = row.source.entry.split("/").at(-1) ?? row.source.entry;
             }
-          } catch (e) { for (const row of zipRows) finish(row.key, false, e instanceof Error ? e.message : "The ZIP was not added."); }
+            await sendUnitFileDirect(unitId, folder, blob, name, fields);
+            finish(row.key, true);
+          } catch (e) { finish(row.key, false, e instanceof Error ? e.message : "The file was not added."); }
         });
       }
       const queue = [...jobs];
@@ -186,7 +190,7 @@ export default function UnitFileUploader({ unitId, initialFiles, onSaved, onClos
       {picked ? <h3 className="font-heading font-bold text-foreground-950">Check the files{rows.length ? ` (${rows.length})` : ""}</h3> : <div>
         <h3 className="font-heading font-bold text-foreground-950">Add files to this unit</h3>
         {/* // rule-policy: technical unit-uploads 2026-12-04 owner (UNIT-UPLOADS): uploader display and checks; sizes from Business Rules, no new value. */}
-        <p className="text-sm text-foreground-600">PDF, Word, PowerPoint, Excel, images, or a ZIP of them. Drop them here or choose them.{policy ? ` Up to ${maxBytes / MIB} MiB per file and per ZIP.` : ""}</p>
+        <p className="text-sm text-foreground-600">PDF, Word, PowerPoint, Excel, images, videos, or a ZIP of them. Drop them here or choose them.{policy ? ` Up to ${Math.floor(maxBytes / MIB)} MB per file.` : ""}</p>
       </div>}
       {/* // rule-policy: technical unit-uploads 2026-12-04 owner (UNIT-UPLOADS): uploader display and checks; sizes from Business Rules, no new value. */}
       <button type="button" className={button} onClick={onClose} disabled={running}>Close</button>

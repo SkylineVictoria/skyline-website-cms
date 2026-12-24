@@ -42,6 +42,8 @@ const LONG_LINKS: Record<string, string> = {
     "TO SHORTEN: application-document links in emails to agents last comms.document_link_days (7 days; PDF_LINK_SECONDS); proposal: open them through the portal instead",
   "supabase/functions/attendance-files/index.ts:createSignedUploadUrl":
     "Settings › Attendance: an Admin uploads one installer to a path the database made; upload only (it opens nothing), and Supabase fixes it at 2 hours",
+  "supabase/functions/unit-content-upload/index.ts:createSignedUploadUrl":
+    "UPLOAD-DIRECT: an Admin / RTO Manager / the unit's trainer uploads one unit file (up to 500 MB) to a random incoming/ path the server picked; upload only (it opens nothing), the file is checked before it joins the unit, and Supabase fixes it at 2 hours",
 };
 
 let failures = 0;

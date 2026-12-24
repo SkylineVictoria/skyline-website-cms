@@ -26,6 +26,7 @@ begin
   -- rule-policy: technical upload-direct 2026-12-24 owner (UPLOAD-DIRECT): the learning file limit is published at 500 MiB and read back.
   select * into r from public.business_rules where scope_key = '' and identifier = 'lms.unit_upload_max_bytes';
   if not found then raise exception 'UPLOAD-DIRECT: rule lms.unit_upload_max_bytes is missing'; end if;
+  -- rule-policy: technical upload-direct 2026-12-24 owner (UPLOAD-DIRECT): the learning file limit may be set up to 500 MiB.
   update public.business_rules set registration = jsonb_set(registration, '{maximum}', '524288000'::jsonb) where id = r.id returning * into r;
   -- rule-policy: technical upload-direct 2026-12-24 owner (UPLOAD-DIRECT): the learning file limit is published at 500 MiB and read back.
   select * into cur from public.business_rule_versions where rule_id = r.id and state = 'published' order by starts_on desc, version desc limit 1;

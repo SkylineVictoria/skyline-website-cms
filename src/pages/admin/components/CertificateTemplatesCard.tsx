@@ -9,6 +9,7 @@ import {
 } from "@/lib/certificateTemplates";
 import { rto, type CourseDetail, type RtoCourse } from "@/pages/admin/lib/rto";
 import { useDataChanged } from "@/lib/liveData";
+import { useTemplateHistory } from "@/pages/admin/components/useTemplateHistory";
 
 /**
  * CERT-TEMPLATES (owner 2026-12-22: "Create templates for cert like flyer in course"): the certificate designs on the Templates page.
@@ -28,6 +29,7 @@ export default function CertificateTemplatesCard() {
     try { setList(await listCertificateTemplates()); setError(""); } catch (e) { setError(e instanceof Error ? e.message : "The certificate templates could not be loaded."); }
   }, []);
   useEffect(() => { void load(); }, [load]);
+  const history = useTemplateHistory("certificate", (msg) => { setNotice(msg); setError(""); void load(); });
   useDataChanged(load);
   const act = async (key: string, work: () => Promise<unknown>, done: string) => {
     if (busy) return;
@@ -37,7 +39,8 @@ export default function CertificateTemplatesCard() {
   return (
     <Card className="p-5"><section data-testid="templates-certificates">
       <div className="mb-3">
-        <h2 className="font-heading text-base font-bold text-foreground-950">Certificates</h2>
+        <div className="flex items-center justify-between gap-2"><h2 className="font-heading text-base font-bold text-foreground-950">Certificates</h2>
+          <Button size="sm" variant="ghost" icon="ri-delete-bin-line" onClick={history.openDeleted}>Deleted</Button></div>
         {/* // rule-policy: technical cert-templates 2026-12-22 owner (CERT-TEMPLATES): part of the rule recorded in fixedRules.ts; no configurable value. */}
         <p className="text-sm text-foreground-600">Designs for the Certificate and Statement of Attainment with their record of results. The default is used when a certificate is
           issued. A design only changes the look: the student, qualification, units, outcomes, dates, number, RTO code and AQF wording always come from the record.</p>
@@ -60,6 +63,7 @@ export default function CertificateTemplatesCard() {
               </div>
               <div className="flex flex-wrap gap-1.5">
                 <Button size="sm" variant="outline" disabled={!!busy} onClick={() => setEditing(t)}>Edit</Button>
+                <Button size="sm" variant="outline" onClick={() => history.openVersions(t.id)}>Versions</Button>
                 {/* // rule-policy: technical cert-templates 2026-12-22 owner (CERT-TEMPLATES): part of the rule recorded in fixedRules.ts; no configurable value. */}
                 {t.is_default ? null : <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void act(`default-${t.id}`, () => setDefaultCertificateTemplate(t.id), `“${t.name}” is now the default.`)}>Make default</Button>}
                 <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void act(`copy-${t.id}`, () => createCertificateTemplate({ ...draftOfCertificate(t), name: `${t.name} (copy)`.slice(0, 80) }), "A copy was made.")}>Copy</Button>
@@ -71,6 +75,7 @@ export default function CertificateTemplatesCard() {
           ))}
         </ul>
       )}
+      {history.drawer}
       {editing ? <CertificateTemplateEditor template={editing} onClose={() => setEditing(null)} onSaved={(msg) => { setEditing(null); setNotice(msg); void load(); }} /> : null}
     </section></Card>
   );

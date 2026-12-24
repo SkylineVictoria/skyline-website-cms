@@ -3,7 +3,7 @@ begin;
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project (xcpydisstlvtvcsqnjob); set skyline.allow_hosted = on to override.'; end if; end $hosted_guard$;
 -- APPLICATION-STUDENT-SIGNS (20261125190517): agent fills, only the student (and, under 18, a parent / guardian) signs and submits.
 -- Synthetic fixtures, rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(420);
+select plan(441);
 
 -- Invitation settings as published on hosted (the lab has none); everything else reads the real rules.
 alter function public.business_rule_evaluate(text, text, jsonb) rename to business_rule_evaluate_t0;
@@ -1137,7 +1137,7 @@ update hr.sign_template_versions set snapshot = jsonb_set(jsonb_set(jsonb_set(sn
 set local session_replication_role = origin;
 select pg_temp.as_user('b5100000-0000-0000-0000-000000000004');
 select throws_ok($$select public.signing_admin('template_restore', (select id from dd), jsonb_build_object('version', (select v - 1 from rb), 'expected_version', pg_temp.fv()))$$, '23514', '"passport number" cannot be removed: the CoE, the USI and government reporting need it.', 'DYNAMIC-DOCUMENTS a restore without a protected question is refused and names it');
-select throws_like($$select public.signing_admin('template_restore', (select id from dd), jsonb_build_object('version', (select v - 2 from rb), 'expected_version', pg_temp.fv()))$$, 'This document is in use: the new version leaves out %', 'DYNAMIC-DOCUMENTS a restore whose wording lacks a needed detail is refused and names it');
+select throws_like($$select public.signing_admin('template_restore', (select id from dd), jsonb_build_object('version', (select v - 2 from rb), 'expected_version', pg_temp.fv()))$$, 'This version cannot be brought back: it has no %', 'DYNAMIC-DOCUMENTS a restore whose wording lacks a needed detail is refused and names it');
 select is(pg_temp.fv(), (select v from rb), 'DYNAMIC-DOCUMENTS a refused restore makes no version');
 reset role;
 -- ENROLMENT-FORM-LOOK (20261226120000): version 1.0 comes back whole after a rebuild, although the rebuild gave the form a signer role it never had.
@@ -1173,6 +1173,64 @@ select ok((select data @> (select d from lkd) and status = 'draft' from public.e
 select is(skyline_private.application_form_parts('e5200000-0000-0000-0000-0000000000f1')->>'footer_html', (select s->>'footer_html' from lk), 'ENROLMENT-FORM-LOOK it now prints version 1.0');
 select is(pg_temp.signed_app(), (select h from signed0), 'ENROLMENT-FORM-LOOK a signed application is not touched');
 select ok('{{application.signatures}}' = any (hr.sign_template_needs(t)) and '{{application.declarations}}' = any (hr.sign_template_needs(t)) and not exists (select 1 from unnest(hr.sign_template_needs(t)) n where n like 'signer role %'), 'ENROLMENT-FORM-LOOK its signatures and declarations are still needed') from hr.sign_templates t where t.id = (select id from dd);
+-- LETTER-CLEANUP (20261226130000): an application without a recorded form version prints the one of its time.
+set local session_replication_role = replica;
+update hr.sign_template_versions set created_at = now() - interval '30 days' where template_id = (select id from dd) and version = (select v from lk);
+update hr.sign_template_versions set created_at = now() - interval '1 day' where template_id = (select id from dd) and version = (select v from lkv);
+insert into public.enrollment_applications(id, agency_id, student_id, status, student_name, student_email, data, created_at) select 'e5200000-0000-0000-0000-0000000000f2', agency_id, student_id, 'completed', 'ZZ Old', 'zz.old@example.test', '{"values":{"hear_about":"Agent"}}', now() - interval '20 days'
+  from public.enrollment_applications where id = 'e5100000-0000-0000-0000-000000000002';
+set local session_replication_role = origin;
+select is((skyline_private.application_form_parts('e5200000-0000-0000-0000-0000000000f2')->>'body_html'), (select s->>'body_html' from lk), 'LETTER-CLEANUP an old application without a record prints the form in use when it started');
+insert into public.application_form_used(application_id, version, template_id, template_version, template_name, title, body_html) select 'e5200000-0000-0000-0000-0000000000f2', 0, (select id from dd), v, 'ZZ', 'ZZ', '<p>x</p>' from lkv;
+select is((skyline_private.application_form_parts('e5200000-0000-0000-0000-0000000000f2')->>'version')::integer, (select v from lkv), 'LETTER-CLEANUP a recorded version is the one printed');
+-- LETTER-CLEANUP: an earlier version of every kind of document can be brought back; a protected detail that is missing is named.
+create temp table rk(cat text, kind text, v1 text, v2 text, miss text); grant all on rk to authenticated;
+insert into rk
+ select c, 'text', '<p>{{letter.student_name}} {{letter.request_details}} {{letter.attendance_percent}} {{letter.address}} {{letter.break_start}} {{letter.break_end}} {{letter.units_record}}</p>', '<p>{{letter.student_name}} {{letter.request_details}} {{letter.attendance_percent}} {{letter.address}} {{letter.break_start}} {{letter.break_end}} {{letter.units_record}} {{letter.signatory_signature|h36}} {{letter.course_code}}</p>', '{{letter.student_name}}'
+   from unnest(array['attendance_letter', 'bank_address_letter', 'enrolment_letter', 'holiday_letter', 'leave_letter', 'other_letter', 'transcript_letter']) c
+ union all values ('completion_letter', 'text', '<p>{{completion.student_name}} {{completion.completion_date}}</p>', '<p>{{completion.student_name}} {{completion.completion_date}} {{completion.signatory_signature|h36}}</p>', '{{completion.student_name}}'),
+  ('scholarship_letter', 'text', '<p>{{student.full_name}} {{scholarship.amount}}</p>', '<p>{{student.full_name}} {{scholarship.amount}} {{scholarship.schedule}}</p>', '{{scholarship.amount}}'),
+  ('student_offer_letter', 'text', '<p>{{student.full_name}} {{course.code_and_name}} {{course.start_date}} {{fees.total}} {{fees.tuition}} {{fees.deposit}}</p>', '<p>{{student.full_name}} {{course.code_and_name}} {{course.start_date}} {{fees.total}} {{fees.tuition}} {{fees.deposit}} {{fees.scholarship_amount}} {{offer.late_fee}}</p>', '{{fees.total}}'),
+  ('offer_letter', 'text', '<p>{{employee_full_name}} {{job_title}} {{pay_rate}} {{start_date}}</p>', '<p>{{employee_full_name}} {{job_title}} {{pay_rate}} {{start_date}} {{employee_address}}</p>', '{{employee_full_name}}'),
+  ('agency_agreement', 'text', '<p>{{agency.name}} {{extension.until}}</p>', '<p>{{agency.name}} {{extension.until}} {{agency.admin_email}}</p>', '{{extension.until}}'),
+  ('offer_email', 'email', '<p>{{first_name}} {{signing_link}}</p>', '<p>{{first_name}} {{signing_link}} {{link_expiry}}</p>', '{{signing_link}}'),
+  ('other', 'pdf', null, null, 'a signature field for signer1');
+create function pg_temp.restore_kind(r rk) returns text language plpgsql security definer as $$
+declare v_id uuid := gen_random_uuid(); v_f jsonb := '[{"type":"signature","role":"signer1","page":1,"x":0.1,"y":0.1,"w":0.3,"h":0.05,"required":true,"label":"Sign"}]'; o text; n int;
+begin
+  insert into hr.sign_templates(id, name, title, created_by, kind, category, body, body_html, fields, source_path, source_hash, source_pages, status, roles, subject, header_html, footer_html)
+  values (v_id, 'ZZ restore ' || r.cat, 'ZZ', 'b5100000-0000-0000-0000-000000000004', r.kind, r.cat, case when r.kind = 'text' then 'x' when r.kind = 'email' then 'x' end, r.v1, case when r.kind = 'pdf' then v_f else '[]' end, case when r.kind = 'pdf' then 'templates/' || v_id || '/zz.pdf' end, case when r.kind = 'pdf' then repeat('d', 64) end, case when r.kind = 'pdf' then 1 end,
+    'active', '[{"key":"signer1","label":"Signer","order":1,"required":true}]', case when r.kind = 'email' then 'ZZ' end, case when r.kind = 'text' and r.cat <> 'offer_letter' then '<p>first header</p>' end, case when r.kind = 'text' and r.cat <> 'offer_letter' then '<p>first footer</p>' end);
+  -- the first version was never stored: saving the next one stores it
+  update hr.sign_templates set body_html = r.v2, header_html = case when header_html is not null then '<p>second header</p>' end, footer_html = case when footer_html is not null then '<p>second footer | Page {{page.number}}</p>' end, title = 'ZZ 2', version = 2 where id = v_id;
+  insert into hr.sign_template_versions(template_id, version, snapshot) select id, version, to_jsonb(t) from hr.sign_templates t where id = v_id;
+  perform public.signing_admin('template_restore', v_id, '{"version":1,"expected_version":2}');
+  select concat_ws('/', version, status, title = 'ZZ', body_html is not distinct from r.v1, coalesce(header_html, '<p>first header</p>') = '<p>first header</p>', coalesce(footer_html, '<p>first footer</p>') = '<p>first footer</p>') into o from hr.sign_templates where id = v_id;
+  -- a version without the protected detail
+  update hr.sign_template_versions set snapshot = case when r.kind = 'pdf' then jsonb_set(snapshot, '{fields}', '[]') else jsonb_set(snapshot, '{body_html}', to_jsonb(replace(r.v1, r.miss, 'nobody'))) end where template_id = v_id and version = 2;
+  begin perform public.signing_admin('template_restore', v_id, '{"version":2,"expected_version":3}'); o := o || ' NOT REFUSED';
+  exception when check_violation then o := o || case when position(r.miss in sqlerrm) > 0 and sqlerrm like 'This version cannot be brought back%' then ' named' else ' ' || sqlerrm end; end;
+  select count(*) into n from hr.sign_templates where id = v_id and version = 3 and title = 'ZZ';
+  return o || case when n = 1 then ' unchanged' else ' CHANGED' end;
+end $$;
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000004');
+select is(pg_temp.restore_kind(r), '3/active/t/t/t/t named unchanged', 'LETTER-CLEANUP restore: ' || r.cat) from rk r;
+reset role;
+select ok(hr.document_restore_reason('text', 'consent_form', 'signer role signer1') <> '' and hr.document_restore_reason('text', 'attendance_letter', 'signer role signer1') = '', 'LETTER-CLEANUP a signer is protected only on a document that is signed');
+-- saving in the editor keeps its own rule, also right after a restore
+create temp table rs as select id from hr.sign_templates where name = 'ZZ restore attendance_letter';
+select throws_like($$update hr.sign_templates set body_html = '<p>{{letter.student_name}}</p>', version = version + 1 where id = (select id from rs)$$, 'This document is in use: the new version leaves out %', 'LETTER-CLEANUP saving without a detail is still refused after a restore');
+update hr.sign_templates set footer_html = '<p>Page {{page.number}} of {{page.total}} {{institute.phone}}</p>', version = version + 1 where id = (select id from rs);
+select is((select version_minor from hr.sign_templates where id = (select id from rs)) > 0, true, 'LETTER-CLEANUP a change of letterhead details is a minor version');
+-- a version with a detail Skyline cannot fill is refused, not archived
+set local session_replication_role = replica;
+insert into hr.sign_template_versions(template_id, version, snapshot) select t.id, 99, to_jsonb(t) || jsonb_build_object('body_html', replace(t.body_html, '</p>', ' {{student.shoe_size}}</p>')) from hr.sign_templates t where name = 'ZZ restore student_offer_letter';
+set local session_replication_role = origin;
+create temp table ro as select id from hr.sign_templates where name = 'ZZ restore student_offer_letter'; grant all on ro, rs to authenticated;
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000004');
+select throws_like($$select public.signing_admin('template_restore', (select id from ro), '{"version":99}')$$, 'This version cannot be brought back: Skyline cannot fill %shoe_size%', 'LETTER-CLEANUP a version Skyline cannot fill is refused and names the detail');
+reset role;
+select is((select status from hr.sign_templates where id = (select id from ro)), 'active', 'LETTER-CLEANUP the letter in use stays in use');
 -- DYNAMIC-DOCUMENTS release 3 (20261226100000): the agent application form, the agreement and the referee form on the same engine.
 reset role;
 delete from hr.sign_templates where system_key in ('agent_application_form', 'agent_agreement', 'agent_referee_check_form');

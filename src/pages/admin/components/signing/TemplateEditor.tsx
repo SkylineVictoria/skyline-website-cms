@@ -3,6 +3,7 @@ import { detailReason } from "../../../../../supabase/functions/_shared/document
 import { useEffect, useId, useMemo, useState } from "react";
 import { ruleNumber, ruleText } from "@/lib/businessRules";
 import { Button, Field, Modal, Select, TextInput, Toggle } from "../ui";
+import { footerFor } from "@/pages/admin/components/signing/standardTemplate";
 import FieldEditor, { type EditorField } from "@/components/signing/FieldEditor";
 import { boxesToFields, boxTargets, checkBoxMap, readBoxes } from "@/lib/documentBoxMap";
 import PdfPages from "@/components/signing/PdfPages";
@@ -216,7 +217,7 @@ export default function TemplateEditor({ template, onClose, onSaved, newKind = "
     if (template || !loo || draft.header_html.trim() || draft.footer_html.trim()) return;
     let active = true;
     void Promise.all([supabase.rpc("letter_standard_header"), supabase.rpc("letter_standard_footer", { p_title: (draft.title || (scholarshipLetter ? "SCHOLARSHIP LETTER" : "LETTER OF OFFER AND WRITTEN AGREEMENT")).toUpperCase(), p_version: "Version 1.0" })])
-      .then(([h, f]) => { if (active && !h.error && !f.error) setDraft((d) => (d.header_html.trim() || d.footer_html.trim() ? d : { ...d, header_html: String(h.data ?? ""), footer_html: String(f.data ?? "") })); });
+      .then(([h, f]) => { if (active && !h.error && !f.error) setDraft((d) => (d.header_html.trim() || d.footer_html.trim() ? d : { ...d, header_html: String(h.data ?? ""), footer_html: footerFor(d.category, String(f.data ?? "")) })); });
     return () => { active = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when a new student letter opens
   }, [template, loo]);

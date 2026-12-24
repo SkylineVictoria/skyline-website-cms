@@ -473,6 +473,28 @@ test.describe("Fields of a document", () => {
     expect(sql(`select form->'added'->0->>'label' from hr.sign_templates where id = '${FORM}'`)).toBe("Do you have your own laptop?");
   });
 
+  test("rebuilding a letter: a Student Initial blank only on the Letter of Offer, and never a second footer line", async ({ page }) => {
+    test.setTimeout(120_000);
+    const admin = await createAdmin("letter-clean"); await signInAsAdmin(page, admin.email); await page.goto("/admin/staff/templates?module=students");
+    await expect(page.locator(`[data-template-id="${FORM}"]`)).toBeVisible({ timeout: 30_000 });
+    const rows = JSON.parse(sql("select json_agg(to_jsonb(t)) from hr.sign_templates t where kind = 'text' and status = 'active' and deleted_at is null"));
+    rows.push({ ...rows.find((r: { category: string }) => r.category === "attendance_letter"), name: "ZZ Letter of Offer", title: "Letter of Offer", category: "student_offer_letter" });
+    const made = await page.evaluate(async (list) => {
+      const src = "/src/pages/admin/components/signing/standardTemplate.ts"; const m = await import(/* @vite-ignore */ src);
+      const lines = (html: string) => { const d = document.createElement("div"); d.innerHTML = html; return [...d.children].filter((e) => e.textContent?.trim()).length; };
+      const out = [];
+      for (const t of list) { const once = await m.rebuildDocument(t); const twice = await m.rebuildDocument({ ...t, ...once });
+        out.push({ name: t.name, category: t.category, footer: once.footer_html as string, blocks: lines(once.footer_html), same: twice.footer_html === once.footer_html }); }
+      // a detail only the old footer printed goes into the same line
+      out.push({ name: "extra", category: "extra", footer: (await m.rebuildDocument({ ...list.find((t: { category: string }) => t.category === "attendance_letter"), footer_html: "<p>Page {{page.number}} of {{page.total}} · {{institute.phone}} · {{letter.check_code}}</p>" })).footer_html as string, blocks: 1, same: true });
+      return out;
+    }, rows) as { name: string; category: string; footer: string; blocks: number; same: boolean }[];
+    expect(made.length).toBeGreaterThan(10);
+    for (const m of made) { expect(/Student Initial/.test(m.footer), m.name).toBe(m.category === "student_offer_letter"); expect(m.blocks, m.name).toBeLessThanOrEqual(1); expect(m.same, m.name).toBe(true); }
+    const extra = made[made.length - 1].footer; expect(extra).toMatch(/Version [^|]*\|\s*\{\{letter\.check_code\}\}\s*\|\s*Page/); expect(extra).not.toContain("institute.phone");
+    expect(made.map((m) => m.category)).toContain("student_offer_letter");
+  });
+
   test("the agent, the student and SLIT get the new questions; a started application keeps its own; moved by an Admin", async ({ page, browser }) => {
     test.setTimeout(240_000);
     const tag2 = `${Date.now()}`.slice(-6), first = `Dyna${tag2}`;

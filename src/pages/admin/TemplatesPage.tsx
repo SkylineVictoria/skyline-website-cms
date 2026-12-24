@@ -13,7 +13,7 @@ import TemplateVersionsDrawer from "@/pages/admin/components/signing/TemplateVer
 import DocumentCheck from "@/pages/admin/components/signing/DocumentCheck";
 import KeptFiles from "@/pages/admin/components/signing/KeptFiles";
 import DocumentFormDrawer from "@/pages/admin/components/signing/DocumentFormDrawer";
-import { agentDocOf, formSpecOf } from "@/lib/documentForms";
+import { agentDocOf, hasFields } from "@/lib/documentForms";
 import { formPreview } from "@/lib/documentPreview";
 import { readForm, sampleAnswer } from "../../../supabase/functions/_shared/document-form";
 import ReplaceWizard from "@/pages/admin/components/signing/ReplaceWizard";
@@ -124,7 +124,7 @@ export default function TemplatesPage() {
   // REPLACE-WIZARD: the new-version wizard, its document in the address (?replace=<id>) so it stays open over the list.
   // DYNAMIC-DOCUMENTS: the fields of a document's form, the document in the address (?fields=<id>).
   const fieldsId = params.get("fields");
-  const fieldsOf = fieldsId ? templates?.find((t) => t.id === fieldsId && t.status === "active" && formSpecOf(t)) ?? null : null;
+  const fieldsOf = fieldsId ? templates?.find((t) => t.id === fieldsId && t.status === "active" && hasFields(t)) ?? null : null;
   const openFields = (id: string | null) => setParams((p) => { const n = new URLSearchParams(p); if (id) n.set("fields", id); else n.delete("fields"); return n; }, { replace: !id });
   const replaceId = params.get("replace");
   const replacing = replaceId ? templates?.find((t) => t.id === replaceId) ?? null : null;
@@ -159,7 +159,7 @@ export default function TemplatesPage() {
           <div className="flex items-center justify-end gap-1.5">
             <Button size="sm" variant="outline" disabled={busy === `preview-${t.id}`} onClick={() => preview(t)} data-testid="template-preview">Preview</Button>
             {/* // rule-policy: technical templates-hub 2026-12-22 owner (TEMPLATES-HUB): display / design data; no configurable value. */}
-            {t.status !== "archived" && formSpecOf(t) ? <Button size="sm" variant="outline" onClick={() => openFields(t.id)} data-testid="template-fields" title="Add, remove or change what the form asks; upload the new document or edit by hand">Fields</Button> : null}
+            {t.status !== "archived" && hasFields(t) ? <Button size="sm" variant="outline" onClick={() => openFields(t.id)} data-testid="template-fields" title="Add, remove or change what the form asks; upload the new document or edit by hand">Fields</Button> : null}
             {t.status === "archived" ? (
               <Button size="sm" variant="outline" disabled={Boolean(busy)} onClick={() => void act(`restore-${t.id}`, () => signingAdmin("template_archive", t.id), "The template was restored.")} data-testid="template-restore">Restore</Button>
             ) : (

@@ -3,10 +3,13 @@ import { useSearchParams } from "react-router-dom";
 import Drawer from "@/components/ui/Drawer";
 import LoadingState from "@/components/ui/LoadingState";
 import PdfDrawer from "@/components/certificates/PdfDrawer";
+import AddedFields from "@/components/shared/wizard/AddedFieldInput";
+import { readForm } from "../../../supabase/functions/_shared/document-form";
+import { letterAnswers } from "../../../supabase/functions/_shared/letter-questions";
 import { useDataChanged } from "@/lib/liveData";
 import { supabase } from "@/pages/admin/lib/supabase";
 import {
-  ACTION_TEXT, STATUS_TEXT, letterBlob, letterCancel, letterDecide, letterMake, letterPreview, letterStaffChoices, letterStaffNew, letterStaffOpen, letterWhen, lettersStaff, missingText,
+  ACTION_TEXT, STATUS_TEXT, letterAnswersSave, letterBlob, letterCancel, letterDecide, letterMake, letterPreview, letterStaffChoices, letterStaffNew, letterStaffOpen, letterWhen, lettersStaff, missingText,
   type LetterChoice, type LetterRequest, type LetterType,
 } from "@/lib/studentLetters";
 
@@ -80,6 +83,14 @@ export default function LetterRequestsPage() {
 type Pick = { id: string; full_name: string | null; student_number: string | null };
 /** STUDENT-LETTER-STAFF-NEW (owner 2026-12-23): staff make a letter for a student: student, letter type (with the reason a type is not
  *  available), an optional note, the text of an "other" letter; it is approved and made at once, then opens in the request drawer. */
+function LetterQuestions({ form, answers, onChange }: { form: unknown; answers: Record<string, string>; onChange: (key: string, value: string) => void }) {
+  const questions = readForm(form)?.added ?? [];
+  if (!questions.length) return null;
+  const { problems } = letterAnswers(form, answers);
+  return <section className="rounded-lg border border-amber-300 bg-amber-50/60 p-3" data-testid="letter-questions"><p className="font-semibold">This letter asks</p>
+    <AddedFields idPrefix="letter-" fields={questions} answers={answers} errors={Object.fromEntries(Object.entries(problems).filter(([k]) => answers[k] !== undefined))} onChange={onChange} /></section>;
+}
+
 function NewLetterDrawer({ onClose, onMade }: { onClose: () => void; onMade: (id: string) => void }) {
   const [q, setQ] = useState("");
   const [found, setFound] = useState<Pick[]>([]);
@@ -88,8 +99,11 @@ function NewLetterDrawer({ onClose, onMade }: { onClose: () => void; onMade: (id
   const [type, setType] = useState<LetterType | "">("");
   const [details, setDetails] = useState("");
   const [text, setText] = useState("");
+  const [answers, setAnswers] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const form = choices?.find((c) => c.type === type)?.form;
+  const open = letterAnswers(form, answers).missing.length > 0;
   useEffect(() => {
     const t = q.trim().replace(/[%,()]/g, "");
     if (t.length < 2) { setFound([]); return; }
@@ -107,6 +121,7 @@ function NewLetterDrawer({ onClose, onMade }: { onClose: () => void; onMade: (id
     setBusy(true); setError("");
     try {
       const r = await letterStaffNew(student.id, type, details.trim(), text.trim());
+      if (readForm(form)) await letterAnswersSave(r.id, answers);
       const res = await letterMake(r.id);
       if (res.ok === false) setError(res.missing?.length ? `Started, but it cannot be made yet. Add ${missingText(res.missing)}, then choose Make the letter in the request.` : res.message);
       onMade(r.id);
@@ -134,11 +149,12 @@ function NewLetterDrawer({ onClose, onMade }: { onClose: () => void; onMade: (id
         {type === "other" || type === "leave" ? <label className="block font-medium">{type === "leave" ? "What the letter confirms (e.g. \"has been granted leave from 1/02/2027 to 28/02/2027; studies resume on 1/03/2027.\")" : "The letter text (printed under \"To Whom It May Concern\")"}
           {/* // rule-policy: technical student-letter-staff-new 2026-12-23 owner (STUDENT-LETTER-STAFF-NEW): business card editor fields and display; no configurable value. */}
           <textarea value={text} onChange={(e) => setText(e.target.value)} rows={6} maxLength={4000} className="mt-1 w-full rounded-lg border border-background-300 p-2 font-normal" /></label> : null}
+        {type ? <LetterQuestions key={type} form={form} answers={answers} onChange={(k, v) => setAnswers((a) => ({ ...a, [k]: v }))} /> : null}
         {type ? <label className="block font-medium">Note on the request (optional, not printed)
           {/* // rule-policy: technical student-letter-staff-new 2026-12-23 owner (STUDENT-LETTER-STAFF-NEW): business card editor fields and display; no configurable value. */}
           <textarea value={details} onChange={(e) => setDetails(e.target.value)} rows={2} maxLength={1000} className="mt-1 w-full rounded-lg border border-background-300 p-2 font-normal" /></label> : null}
         {error ? <p role="alert" className="text-red-700">{error}</p> : null}
-        <button type="button" disabled={busy || !student || !type || ((type === "other" || type === "leave") && text.trim().length < 5)} onClick={() => void make()} data-testid="letter-new-make"
+        <button type="button" disabled={busy || !student || !type || open || ((type === "other" || type === "leave") && text.trim().length < 5)} onClick={() => void make()} data-testid="letter-new-make"
           className="min-h-[44px] rounded-lg bg-primary-600 px-4 font-semibold text-white disabled:opacity-50">{busy ? "Making the letter…" : "Make the letter"}</button>
         <p className="text-foreground-600">The letter is made from the student's record with its template, numbered, signed and stored; the student is emailed once.</p>
       </div>
@@ -155,6 +171,10 @@ function StaffDrawer({ id, onClose, onChanged }: { id: string; onClose: () => vo
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [pdf, setPdf] = useState(false);
+  const [answers, setAnswers] = useState<Record<string, string> | null>(null);
+  const given = answers ?? r?.answers ?? {};
+  const asks = Boolean(readForm(r?.form)), unanswered = letterAnswers(r?.form, given).missing.length > 0;
+  const saveAnswers = async () => { if (asks && answers) { await letterAnswersSave(id, given); setAnswers(null); } };
   const load = useCallback(async () => {
     try { setR(await letterStaffOpen(id)); setError(""); } catch (e) { setError(e instanceof Error ? e.message : "The request could not be opened."); }
   }, [id]);
@@ -193,7 +213,7 @@ function StaffDrawer({ id, onClose, onChanged }: { id: string; onClose: () => vo
             </> : null}
             {/* // rule-policy: technical student-letters 2026-12-23 owner (STUDENT-LETTERS): letter request steps, words and display; no configurable value. */}
             {r.status === "approved" ? <>
-              <button type="button" disabled={busy} onClick={() => void act(() => make(r.id), "Letter made. The student was emailed once.")} className="min-h-[44px] rounded-lg bg-primary-600 px-4 font-semibold text-white disabled:opacity-50">Make the letter</button>
+              <button type="button" disabled={busy || unanswered} onClick={() => void act(async () => { await saveAnswers(); await make(r.id); }, "Letter made. The student was emailed once.")} className="min-h-[44px] rounded-lg bg-primary-600 px-4 font-semibold text-white disabled:opacity-50">Make the letter</button>
               <button type="button" onClick={() => setMode("refuse")} className="min-h-[44px] rounded-lg border border-background-300 px-4 font-semibold">Refuse</button>
             </> : null}
             {r.hasFile ? <button type="button" onClick={() => setPdf(true)} className="min-h-[44px] rounded-lg border border-background-300 px-4 font-semibold">Open letter</button> : null}
@@ -201,7 +221,9 @@ function StaffDrawer({ id, onClose, onChanged }: { id: string; onClose: () => vo
             {r.status === "ready" ? <button type="button" onClick={() => setMode("cancel")} className="min-h-[44px] rounded-lg border border-red-300 px-4 font-semibold text-red-800">Cancel letter</button> : null}
           </div>
           {/* // rule-policy: technical letter-preview 2026-12-23 owner (LETTER-PREVIEW): business card editor fields and display; no configurable value. */}
-          {r.status === "approved" && !r.hasFile ? <LetterPreviewBox id={r.id} /> : null}
+          {(r.status === "approved" && !r.hasFile) || mode === "approve" ? <LetterQuestions form={r.form} answers={given} onChange={(k, v) => setAnswers({ ...given, [k]: v })} /> : null}
+          {r.status === "approved" && answers ? <button type="button" disabled={busy || unanswered} onClick={() => void act(saveAnswers, "Answers saved.")} data-testid="letter-answers-save" className="min-h-[44px] rounded-lg border border-background-300 px-4 font-semibold disabled:opacity-50">Save and show the preview</button> : null}
+          {r.status === "approved" && !r.hasFile && !unanswered && !answers ? <LetterPreviewBox key={JSON.stringify(r.answers ?? {})} id={r.id} /> : null}
           {/* // rule-policy: technical student-letters 2026-12-23 owner (STUDENT-LETTERS): letter request steps, words and display; no configurable value. */}
           {mode === "approve" ? (
             <div className="space-y-2 rounded-lg border border-background-200 p-3">
@@ -209,9 +231,9 @@ function StaffDrawer({ id, onClose, onChanged }: { id: string; onClose: () => vo
                 {/* // rule-policy: technical student-letters 2026-12-23 owner (STUDENT-LETTERS): letter request steps, words and display; no configurable value. */}
                 <textarea value={text} onChange={(e) => setText(e.target.value)} rows={6} maxLength={4000} className="mt-1 w-full rounded-lg border border-background-300 p-2" /></label>
                 : <p>The letter is made from the student's record with its template.</p>}
-              <button type="button" disabled={busy || ((r.type === "other" || r.type === "leave") && text.trim().length < 5)}
+              <button type="button" disabled={busy || unanswered || ((r.type === "other" || r.type === "leave") && text.trim().length < 5)}
                 // rule-policy: technical student-letters 2026-12-23 owner (STUDENT-LETTERS): letter request steps, words and display; no configurable value.
-                onClick={() => void act(async () => { await letterDecide(r.id, true, "", text.trim()); await make(r.id); }, "Approved and made. The student was emailed once.")}
+                onClick={() => void act(async () => { await saveAnswers(); await letterDecide(r.id, true, "", text.trim()); await make(r.id); }, "Approved and made. The student was emailed once.")}
                 className="min-h-[44px] rounded-lg bg-foreground-900 px-4 font-semibold text-white disabled:opacity-50">Approve and make the letter</button>
             </div>
           ) : null}

@@ -4,6 +4,11 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-24 DYNAMIC-DOCUMENTS (4B): the screens of release 4
+- Fields on every written letter, "Ask staff before sending" in the editor, the questions in Issue offer letter, Letter requests, Send offer letter (staff) and Compose. Send waits for the letter redrawn with the last answer.
+- Checks: type-check, lint, build, 19 offline test groups, both rule checks, deno check; lab suites only the known failures; browser: letter questions (offer letter, student letter at 390 px), staff offer, the three Fields tests; the 16 letters in use print byte for byte as before; hosted probe, records identical. Function first: document-signing and staff-admin.
+- rules-register: DYNAMIC-DOCUMENTS
+
 ## 2026-12-24 DYNAMIC-DOCUMENTS release 4: offer letters, student letters, staff offers, contracts and other letters on the same engine (migration 20261226110000)
 - A value Skyline does not have becomes a question to staff: set up in Documents, Fields (or "Ask staff before sending" beside an unknown value in the editor), printed on its own line, answered before the letter is made. The database, document-signing and staff-admin refuse a letter with an open question. What Skyline fills (course, dates, fees) is untouched and changed only in the wording (Edit).
 - Student letters whose document asks a question wait for staff; the answers are kept on the request and never shown to the student as a question. Scholarship letters, the agreement extension letter and emails take no questions (made without staff).

@@ -4,14 +4,15 @@ import PdfPages from "@/components/signing/PdfPages";
 import AddedFields from "@/components/shared/wizard/AddedFieldInput";
 import DocumentFieldEditor from "./DocumentFieldEditor";
 import { supabase } from "@/pages/admin/lib/supabase";
-import { agentDocOf, formSpecOf } from "@/lib/documentForms";
+import { agentDocOf, formSpecOf, isLetter, letterHtml } from "@/lib/documentForms";
+import { placedForm } from "../../../../../supabase/functions/_shared/letter-questions";
 import { printedSpots } from "@/lib/agentFormSpots";
 import { readBlankDocument, type BlankDocument } from "@/lib/documentFile";
 import { formPreview } from "@/lib/documentPreview";
 import { signingAction, type SigningTemplate } from "@/lib/signingApi";
 import {
   CAN_REQUIRE, EMPTY_FORM, FIELD_TYPE_LABEL, answerProblem, applyForm, changeField, compareForm, conditionHolds, currentFields, describeChange, fieldProblem, isMajor, keepField, mergeForms, newField, readForm, removeField, resetField, sampleAnswer,
-  type AddedField, type CompareRow, type CurrentField, type FormDelta, type ReadField, type RowKind,
+  detailReason, type AddedField, type CompareRow, type CurrentField, type FormDelta, type ReadField, type RowKind,
 } from "../../../../../supabase/functions/_shared/document-form";
 
 // DYNAMIC-DOCUMENTS (owner 2026-12-24): a new version of a document's form in four steps: the document (read by the AI, or edited by hand),
@@ -19,12 +20,15 @@ import {
 // rules-register: DYNAMIC-DOCUMENTS (fixedRules.ts)
 const STEPS = ["Document", "Changes", "Preview", "Publish"] as const;
 const KIND: Record<RowKind, string> = { same: "Same", new: "New", removed: "Not in the new document", renamed: "Renamed", type: "Type changed", required: "Required changed", wording: "Wording changed", unsure: "Is it the same?" };
-interface State { version: number; label: string; form: FormDelta; note: { sha256?: string; file?: string } | null; reasons: Record<string, string>; started: number | null; inUse: boolean }
+interface State { version: number; label: string; form: FormDelta; note: { sha256?: string; file?: string } | null; reasons: Record<string, string>; started: number | null; inUse: boolean; /** A letter's wording: its questions stand in it. */ html?: string | null }
 
 export default function DocumentFormDrawer({ template, onClose, onPublished }: { template: SigningTemplate; onClose: () => void; onPublished: (message: string) => void }) {
-  const spec = useMemo(() => formSpecOf(template)!, [template.id]); // eslint-disable-line react-hooks/exhaustive-deps -- the form depends on the kind of document only
   const [step, setStep] = useState(0);
   const [state, setState] = useState<State | null>(null);
+  const letter = isLetter(template);
+  // a letter as it is saved now (the list may still hold an earlier version)
+  const live = letter && state ? { ...template, body_html: state.html ?? null, form: state.form } : template;
+  const spec = useMemo(() => formSpecOf(live)!, [template.id, state?.html]); // eslint-disable-line react-hooks/exhaustive-deps -- the form depends on the kind of document, a letter's also on its wording
   const [form, setForm] = useState<FormDelta>(EMPTY_FORM);
   const [blank, setBlank] = useState(false);
   const [doc, setDoc] = useState<BlankDocument | null>(null);
@@ -46,11 +50,14 @@ export default function DocumentFormDrawer({ template, onClose, onPublished }: {
   const skyline = useMemo(() => currentFields(spec.sections, null, spec.steps), [spec]);
 
   const fetchState = useCallback(async (): Promise<State> => {
-    const { data, error: e } = await supabase.rpc("document_form_state", { p_id: template.id, p_names: skyline.map((f) => f.name) });
+    const { data, error: e } = await supabase.rpc("document_form_state", { p_id: template.id, p_names: letter ? [] : skyline.map((f) => f.name) });
     if (e || !data) throw new Error(e?.message ?? "The document could not be opened.");
     const d = data as Omit<State, "form"> & { form: unknown };
-    return { ...d, form: readForm(d.form) ?? EMPTY_FORM };
-  }, [template.id, skyline]);
+    const saved = readForm(d.form) ?? EMPTY_FORM;
+    if (!letter) return { ...d, form: saved };
+    const html = letterHtml({ body_html: d.html && /<[a-z]/i.test(d.html) ? d.html : null, body: d.html ?? "" });
+    return { ...d, html, form: placedForm(html, saved).form };
+  }, [template.id]); // eslint-disable-line react-hooks/exhaustive-deps -- Skyline's own questions depend on the kind of document only
   useEffect(() => { let live = true; void fetchState().then((s) => { if (live) { setState(s); setForm(s.form); } }, (e: Error) => { if (live) setError(e.message); }); return () => { live = false; }; }, [fetchState]);
   const run = async (key: string, work: () => Promise<void>) => { if (busy) return; setBusy(key); setError(""); try { await work(); } catch (e) { setError(e instanceof Error ? e.message : "Please try again."); } finally { setBusy(""); } };
 
@@ -65,6 +72,13 @@ export default function DocumentFormDrawer({ template, onClose, onPublished }: {
   const next = major ? `${v1 + 1}.0` : `${v1}.${v2 + 1}`;
   const problems = form.added.map((f) => fieldProblem(f)).filter(Boolean);
 
+  /** A letter: what Skyline fills is changed in the wording (Edit), and a signature is not a question to staff. */
+  const letterRows = (list: CompareRow[]): CompareRow[] => (!letter ? list : list.filter((r) => !(r.kinds[0] === "new" && ["file", "signature"].includes(r.read?.type ?? "")))
+    .map((r) => {
+      const kinds = r.kinds.filter((k) => (r.current?.name.startsWith("x_") ? k !== "required" : ["removed", "unsure", "new", "same"].includes(k)));
+      return { ...r, kinds: kinds.length ? kinds : ["same" as const] };
+    }));
+  const created = (read: ReadField, f: FormDelta): AddedField => { const made = newField(read, f, { steps: spec.steps, who: spec.who, current: nowFields }); return letter ? { ...made, required: true, showIf: undefined } : made; };
   const reset = () => { setRows([]); setDecided({}); setKeys({}); setSame(false); setForm(base); };
   const read = (file: File) => run("read", async () => {
     reset();
@@ -75,12 +89,12 @@ export default function DocumentFormDrawer({ template, onClose, onPublished }: {
       action: "document_read", blank: true, text: d.text, pages: d.pages, current: inUseFields.map((f) => ({ name: f.name, label: f.label, type: f.type })),
       steps: spec.steps.map((s) => ({ id: s.id, label: s.label })), who: spec.who,
     });
-    const compared = compareForm(inUseFields, result.fields);
+    const compared = letterRows(compareForm(inUseFields, result.fields));
     if (compared.every((r) => r.kinds[0] === "same")) { setSame(true); return; }
     setRows(compared); setStep(1);
   });
 
-  const reasonOf = (name: string) => state?.reasons[name] ?? "";
+  const reasonOf = (name: string) => (letter && !name.startsWith("x_") ? detailReason(name) || "it is part of the wording (change it with Edit)" : state?.reasons[name] ?? "");
   const removable = (f: CurrentField) => f.name.startsWith("x_") || !reasonOf(f.name);
   // whether a question of Skyline's own form can be switched between required and optional
   const canSwitch = (f: CurrentField) => removable(f) && (f.name.startsWith("x_") || f.name in CAN_REQUIRE || Boolean(skyline.find((s) => s.name === f.name)?.required));
@@ -94,7 +108,7 @@ export default function DocumentFormDrawer({ template, onClose, onPublished }: {
     if (keys[r.id]) f = removeField(f, keys[r.id]);
     setForm(f); setDecided((d) => { const n = { ...d }; delete n[r.id]; return n; });
   };
-  const add = (r: CompareRow, f: FormDelta, said: string) => { const made = newField(r.read!, f, { steps: spec.steps, who: spec.who, current: nowFields }); setKeys((k) => ({ ...k, [r.id]: made.key })); setOpen(made.key); decide(r, said, { ...f, added: [...f.added, made] }); };
+  const add = (r: CompareRow, f: FormDelta, said: string) => { const made = created(r.read!, f); setKeys((k) => ({ ...k, [r.id]: made.key })); setOpen(made.key); decide(r, said, { ...f, added: [...f.added, made] }); };
   const accept = (r: CompareRow) => {
     const c = r.current!, n = r.read!; let f = form;
     if (r.kinds.includes("type")) { if (removable(c)) { add(r, removeField(f, c.name), "A new question replaces the old one; old answers stay"); return; } }
@@ -108,27 +122,27 @@ export default function DocumentFormDrawer({ template, onClose, onPublished }: {
   // The Admin answered an unsure pair: it becomes the matched question with its differences, or a new one and a missing one.
   const answerUnsure = (r: CompareRow, yes: boolean) => setRows((list) => list.flatMap((x) => {
     if (x.id !== r.id) return [x];
-    if (yes) return compareForm([r.current!], [{ ...r.read!, matches: r.current!.name, sure: true }]);
+    if (yes) return letterRows(compareForm([r.current!], [{ ...r.read!, matches: r.current!.name, sure: true }]));
     return [{ id: `new-u-${r.current!.name}`, kinds: ["new"], read: r.read }, { id: `removed-${r.current!.name}`, kinds: ["removed"], current: r.current }] as CompareRow[];
   }));
   const edit = (f: AddedField) => setForm((x) => ({ ...x, added: x.added.map((a) => (a.key === f.key ? f : a)) }));
   const addByHand = () => {
     // its own name for good: a question added by hand in another document, by another Admin or in a later version is never taken for this one
-    const made = { ...newField({ label: "New question", type: "text" }, form, { steps: spec.steps, who: spec.who, current: nowFields }), key: `x_new_question_${Array.from(crypto.getRandomValues(new Uint8Array(10)), (b) => String.fromCharCode(97 + (b % 26))).join("")}` };
+    const made = { ...created({ label: "New question", type: "text" }, form), key: `x_new_question_${Array.from(crypto.getRandomValues(new Uint8Array(10)), (b) => String.fromCharCode(97 + (b % 26))).join("")}` };
     setForm({ ...form, added: [...form.added, made] }); setOpen(made.key); setAll(true);
   };
 
   useEffect(() => { if (step !== 2) return; const sample = Object.fromEntries(form.added.map((f) => [f.key, sampleAnswer(f)])); setAnswers(sample); setPdf(null); setSpots(null);
     void run("preview", async () => {
       const found = agentDocOf(template) ? await printedSpots(template, form, labelOf) : null; setSpots(found);
-      setPdf(await formPreview(template, found?.printed ? { ...form, printed: found.printed } as FormDelta : form, sample));
+      setPdf(await formPreview(live, found?.printed ? { ...form, printed: found.printed } as FormDelta : form, sample));
     }); // eslint-disable-next-line react-hooks/exhaustive-deps -- when the preview opens
   }, [step]);
   const publish = () => run("publish", async () => {
     try {
       const clean = { ...form, added: form.added.map((f) => ({ ...f, choices: f.choices?.map((c) => c.trim()).filter(Boolean) })), names: Object.fromEntries(skyline.map((f) => [f.name, f.label])), ...(spots?.printed ? { printed: spots.printed } : {}) };
       const r = await signingAction<{ unchanged: boolean; label: string }>({ action: "document_form_publish", id: template.id, version: state!.version, form: clean, note: { changes: lines } }, doc?.file);
-      onPublished(r.unchanged ? `No changes found. “${template.name}” stays at v${r.label}.` : `“${template.name}” is now v${r.label}: the form, the steps and the PDF together. Applications already started keep theirs.`);
+      onPublished(r.unchanged ? `No changes found. “${template.name}” stays at v${r.label}.` : `“${template.name}” is now v${r.label}: the form, the steps and the PDF together. ${letter ? "Staff are asked its questions before a letter is made. Letters already made keep theirs." : "Applications already started keep theirs."}`);
     } catch (e) {
       const said = e instanceof Error ? e.message : "";
       if (/Nothing was overwritten/.test(said)) { setConflict(said); return; }
@@ -190,7 +204,9 @@ export default function DocumentFormDrawer({ template, onClose, onPublished }: {
               </div>) : null}
           </li>;
         })}{gone.map((f) => <li key={f.name} className="flex items-center justify-between px-3 py-2 text-sm text-foreground-500"><s>{f.label}</s><Button size="sm" variant="ghost" onClick={() => setForm(keepField(form, f.name))}>Put back</Button></li>)}</ul></section>;
-    })}</div>;
+    })}
+    {letter && skyline.length ? <details className="rounded-md border border-background-200 px-3 py-2 text-sm" data-testid="form-details"><summary className="cursor-pointer font-medium">{skyline.length} details Skyline fills by itself</summary>
+      <p className="mt-2 text-foreground-600">{skyline.map((f) => f.label).join(", ")}. To change them, use Edit.</p></details> : null}</div>;
 
   const sections = applyForm(spec.sections as { title?: string; fields: { name: string; label: string; type: string; required?: boolean; added?: AddedField }[] }[], form, spec.steps);
   const ready = [Boolean(state), !waiting && !problems.length && lines.length > 0, !busy, lines.length > 0][step];
@@ -230,9 +246,9 @@ export default function DocumentFormDrawer({ template, onClose, onPublished }: {
     </div>
 
     : step === 2 ? <div className="space-y-4 text-sm" data-testid="form-step-preview">
-      <div className="flex items-center justify-between"><h3 className="font-heading font-semibold">The form, with made-up answers</h3>
+      <div className="flex items-center justify-between"><h3 className="font-heading font-semibold">{letter ? "What staff are asked, with made-up answers" : "The form, with made-up answers"}</h3>
         <span className="flex gap-1"><Button size="sm" variant={phone ? "outline" : "primary"} onClick={() => setPhone(false)}>Computer</Button><Button size="sm" variant={phone ? "primary" : "outline"} onClick={() => setPhone(true)}>Phone</Button></span></div>
-      <div className={`mx-auto space-y-3 ${phone ? "max-w-[390px]" : ""}`} data-testid="form-preview">{sections.filter((s) => s.fields.some((f) => f.added || form.changed[f.name]) || spec.steps.length < 2).map((s, i) => <section key={i} className="rounded-md border border-background-200 p-3">
+      <div className={`mx-auto space-y-3 ${phone ? "max-w-[390px]" : ""}`} data-testid="form-preview">{letter && !form.added.length ? <p>Staff are asked nothing.</p> : null}{sections.filter((s) => s.fields.some((f) => f.added || form.changed[f.name]) || (!letter && spec.steps.length < 2)).map((s, i) => <section key={i} className="rounded-md border border-background-200 p-3">
         <h4 className="font-semibold">{s.title}</h4>
         <ul className="mt-1 text-foreground-600">{s.fields.filter((f) => !f.added && !["static", "table", "terms"].includes(f.type)).map((f) => <li key={f.name}>{f.label}{f.required ? " *" : ""}</li>)}</ul>
         <AddedFields idPrefix="preview-" fields={s.fields.flatMap((f) => (f.added ? [f.added] : []))} answers={answers} onChange={(n, v) => setAnswers((a) => ({ ...a, [n]: v }))} note={(f) => `${spec.whoLabel[f.by]} answers this.`}
@@ -246,7 +262,7 @@ export default function DocumentFormDrawer({ template, onClose, onPublished }: {
     : <div className="space-y-3 text-sm" data-testid="form-step-publish">
       <p>v{state.label} → <b>v{next}</b> ({major ? "major: the fields change" : "minor: only the wording"})</p>
       <ul className="ml-4 list-disc">{lines.map((l) => <li key={l}>{l}</li>)}</ul>
-      <p className="text-foreground-600">New ones use this version. {state.started ? `${state.started} started and unsigned ${state.started === 1 ? "application keeps" : "applications keep"} theirs; an Admin can move one from its own page. ` : ""}Signed ones never change. v{state.label} stays on file and can be brought back.</p>
+      <p className="text-foreground-600">{letter ? "Staff answer the questions before each letter is made. Letters already made never change. " : "New ones use this version. "}{state.started ? `${state.started} started and unsigned ${state.started === 1 ? "application keeps" : "applications keep"} theirs; an Admin can move one from its own page. ` : ""}{letter ? "" : "Signed ones never change. "}v{state.label} stays on file and can be brought back.</p>
     </div>}
   </Modal>;
 }

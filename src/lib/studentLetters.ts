@@ -5,11 +5,11 @@ import { supabase } from "@/pages/admin/lib/supabase";
 // rule-policy: technical student-letters 2026-12-23 owner (STUDENT-LETTERS): letter request steps, words and display; no configurable value.
 export type LetterType = "enrolment" | "attendance" | "completion" | "holiday" | "bank_address" | "other" | "transcript" | "leave";
 export type LetterStatus = "requested" | "approved" | "ready" | "refused" | "cancelled";
-export type LetterChoice = { type: LetterType; label: string; needsApproval: boolean; available: boolean; why: string | null };
+export type LetterChoice = { type: LetterType; label: string; needsApproval: boolean; available: boolean; why: string | null; /** DYNAMIC-DOCUMENTS: what the letter's document asks staff (staff screens only). */ form?: unknown };
 export type LetterRequest = {
   id: string; type: LetterType; label: string; details: string | null; status: LetterStatus; needsApproval: boolean; letterNo: string | null;
   createdAt: string; readyAt: string | null; refusedReason: string | null; cancelledReason: string | null; cancelledAt: string | null; hasFile: boolean;
-  studentId?: string; studentName?: string; studentNumber?: string | null; staffText?: string | null;
+  studentId?: string; studentName?: string; studentNumber?: string | null; staffText?: string | null; form?: unknown; answers?: Record<string, string>;
   history?: { action: string; note: string | null; at: string; by: string }[];
 };
 
@@ -47,7 +47,7 @@ const MISSING_WHERE: Record<string, string> = {
   "letter.units_record": "the units achieved: no unit is Competent, recognised or credited yet (Qualification)",
   "letter.units_summary": "",
 };
-export const missingText = (keys: string[]) => keys.map((k) => MISSING_WHERE[k] ?? k.replace(/^[a-z]+\./, "").replace(/_/g, " ")).filter(Boolean).join("; ");
+export const missingText = (keys: string[]) => keys.map((k) => k.startsWith("x_") ? `the answer to “${k.slice(2).replace(/_/g, " ")}”` : MISSING_WHERE[k] ?? k.replace(/^[a-z]+\./, "").replace(/_/g, " ")).filter(Boolean).join("; ");
 /** Makes an approved letter (the student's own standard letter, or staff for any). A missing detail leaves it with staff. */
 export async function letterMake(id: string): Promise<{ ok: true } | { ok: false; message: string; missing?: string[] }> {
   const { data, error } = await supabase.functions.invoke("certificate-sign", { body: { action: "student_letter", requestId: id } });
@@ -79,6 +79,12 @@ export async function letterDecide(id: string, approve: boolean, reason: string,
   if (error) throw fail(error, "The request could not be answered.");
   return data as LetterRequest;
 }
+/** DYNAMIC-DOCUMENTS: staff's answers to the questions of a letter that is not made yet. */
+export async function letterAnswersSave(id: string, answers: Record<string, string>): Promise<void> {
+  const { error } = await supabase.rpc("student_letter_answers_save", { p_request: id, p_answers: answers });
+  if (error) throw fail(error, "The answers could not be saved.");
+}
+
 export async function letterCancel(id: string, reason: string): Promise<LetterRequest> {
   const { data, error } = await supabase.rpc("student_letter_cancel", { p_request: id, p_reason: reason });
   if (error) throw fail(error, "The letter could not be cancelled.");

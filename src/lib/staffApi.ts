@@ -239,9 +239,9 @@ export const staffAdminActions = {
   /** Onboarding flow: the document link from the employee page (a Careers applicant is hired for their open job application). */
   sendDocuments: (profileId: string) => staffAdmin({ action: "send_documents", profileId }),
   /** Fills an offer letter template for the person and stores the PDF with the rendered letter. */
-  generateOffer: (profileId: string, templateId: string, html?: string | null) => staffAdmin({ action: "offer_generate", profileId, templateId, ...(html ? { html } : {}) }),
+  generateOffer: (profileId: string, templateId: string, html?: string | null, answers: Record<string, string> = {}) => staffAdmin({ action: "offer_generate", profileId, templateId, answers, ...(html ? { html } : {}) }),
   /** The letter as the PDF will look (same letterhead, fonts and header), filled in, with the admin's edits when given. Nothing is stored. */
-  previewOffer: (profileId: string, templateId: string, html?: string | null) => staffAdmin({ action: "offer_preview", profileId, templateId, ...(html ? { html } : {}) }),
+  previewOffer: (profileId: string, templateId: string, html?: string | null, answers: Record<string, string> = {}) => staffAdmin({ action: "offer_preview", profileId, templateId, answers, ...(html ? { html } : {}) }),
   /** Staff > Employees: a sign-in link for an ACTIVE employee who never came through onboarding (My HR: punch in / out, timesheet, leave). */
   inviteLogin: (profileId: string) => staffAdmin({ action: "invite_login", profileId }),
   /** Sends the prepared offer with the person's login (one email with a one-time set-password link). Also the resend. */

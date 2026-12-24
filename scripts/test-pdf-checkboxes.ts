@@ -303,3 +303,25 @@ test("DYNAMIC-DOCUMENTS agents: what is asked, of whom, and what is refused", ()
   assert.notEqual(af.agentAnswerProblem(A("x_a", "A", "text"), "a".repeat(151)), ""); assert.equal(af.agentAnswerProblem(A("x_a", "A", "text"), "a".repeat(150)), "");
   assert.equal(af.printAdded("x_when", "2027-02-15"), "15/02/2027"); assert.equal(af.printAdded("agent_abn", "2027-02-15"), "2027-02-15");
 });
+
+/* release 4: letters */
+const lq = await load.import<typeof import("../supabase/functions/_shared/letter-questions.ts")>("../supabase/functions/_shared/letter-questions.ts");
+const LETTER = '<h1>Offer</h1><p style="a>b">Dear {{student.full_name}},</p><table><tr><td><p>One</p></td></tr></table><p>{{#each courses}}</p><p>{{course.name}}</p><p>{{/each}}</p><p>Your bay is {{x_bay}} from Monday.</p><hr><p>Yours sincerely</p><p>SLIT</p>';
+test("DYNAMIC-DOCUMENTS letters: a letter without questions keeps its wording to the letter; a question's line comes, moves, is renamed and goes", () => {
+  for (const html of [LETTER, "plain words", "", "<p>a</p>\n<p>b<br></p> tail"]) { assert.equal(lq.topBlocks(html).join(""), html); assert.equal(lq.placeQuestions(html, null, null), html); }
+  const parts = lq.partsOf(LETTER, null).map((p) => p.label);
+  assert.ok(parts.includes("Offer") && !parts.includes("{{course.name}}") && !parts.some((p) => p.startsWith("Yours")), parts.join("; "));
+  const q = (o: object = {}) => F("x_desk", "Desk", "text", { required: true, by: "staff", step: lq.partsOf(LETTER, null)[1].id, ...o }), of = (...added: unknown[]) => ({ removed: [], changed: {}, added }) as never;
+  const one = lq.placeQuestions(LETTER, null, of(q()));
+  assert.match(one, /Dear \{\{student\.full_name\}\},<\/p><p><strong>Desk:<\/strong> \{\{x_desk\}\}<\/p>/);
+  assert.equal(lq.placedForm(one, of(q({ step: "gone" }))).form.added[0].step, q().step);
+  assert.match(lq.placeQuestions(one, of(q()), of(q({ label: "Which desk?", step: "after 1" }))), /<h1>Offer<\/h1><p><strong>Which desk\?<\/strong> \{\{x_desk\}\}/);
+  assert.equal(lq.placeQuestions(one, of(q()), null), LETTER);
+  assert.throws(() => lq.placeQuestions(LETTER, of(F("x_bay", "Bay", "text")), null), /inside a sentence/);
+});
+test("DYNAMIC-DOCUMENTS letters: an open question is named, never printed empty; answers print as typed by staff", () => {
+  const form = { added: [F("x_day", "Start day", "date", { required: true }), F("x_bay", "Bay", "number", { required: true })] };
+  assert.deepEqual(lq.letterAnswers(form, { x_day: "2027-02-15" }), { values: { x_day: "15/02/2027" }, problems: { x_bay: lq.letterAnswers(form, {}).problems.x_bay }, missing: ["Bay"] });
+  assert.equal(lq.takesQuestions({ kind: "text", category: "scholarship_letter" }), false); assert.equal(lq.takesQuestions({ kind: "email", category: "rejection" }), false); assert.equal(lq.takesQuestions({ kind: "text", category: "offer_letter" }), true);
+  assert.deepEqual(lq.questionVariables(form).map((v) => [v.key, v.sourceKind, v.required]), [["x_day", "question", true], ["x_bay", "question", true]]);
+});

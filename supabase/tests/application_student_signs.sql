@@ -3,7 +3,7 @@ begin;
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project (xcpydisstlvtvcsqnjob); set skyline.allow_hosted = on to override.'; end if; end $hosted_guard$;
 -- APPLICATION-STUDENT-SIGNS (20261125190517): agent fills, only the student (and, under 18, a parent / guardian) signs and submits.
 -- Synthetic fixtures, rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(385);
+select plan(402);
 
 -- Invitation settings as published on hosted (the lab has none); everything else reads the real rules.
 alter function public.business_rule_evaluate(text, text, jsonb) rename to business_rule_evaluate_t0;
@@ -1163,6 +1163,35 @@ select ok((select application_request_id = 'e6300000-0000-0000-0000-000000000002
   and (select state = 'void' and token_hash is null from hr.sign_requests where id = 'e6300000-0000-0000-0000-000000000001') and (select draft->'answers'->>'staff_count' = '7' from public.agency_onboarding_drafts where request_id = 'e6300000-0000-0000-0000-000000000002'), 'DYNAMIC-DOCUMENTS agents: the answers go with it, the old link stops, the onboarding stays open');
 select pg_temp.as_user('b5100000-0000-0000-0000-000000000004');
 select throws_ok($$select public.agency_onboarding_move('e6500000-0000-0000-0000-000000000001', 'e6300000-0000-0000-0000-000000000002', '{}')$$, null, null, 'DYNAMIC-DOCUMENTS agents: one on the current version does not move');
+-- DYNAMIC-DOCUMENTS release 4 (20261226110000): written documents ask staff for a value Skyline does not have.
+reset role;
+insert into hr.sign_templates(id, name, title, created_by, kind, category, audience, body, body_html) values
+ ('e7100000-0000-0000-0000-000000000001', 'ZZ Contract', 'Contract', 'b5100000-0000-0000-0000-000000000004', 'text', 'other', 'any', 'Dear {{full_name}}', '<p>Dear {{full_name}},</p><p>Yours sincerely</p>'),
+ ('e7100000-0000-0000-0000-000000000002', 'ZZ Staff offer', 'Offer', 'b5100000-0000-0000-0000-000000000004', 'text', 'offer_letter', 'employee', 'x', '<p>Dear {{first_name}}, your desk is {{x_desk_number}}.</p>');
+insert into hr.sign_template_versions(template_id, version, snapshot, created_by, version_major, version_minor) select id, version, to_jsonb(t), created_by, 1, 0 from hr.sign_templates t where id::text like 'e7100000%' on conflict do nothing;
+create function pg_temp.lsave(p jsonb, h text) returns jsonb language sql as $$ select public.document_form_save('e7100000-0000-0000-0000-000000000001', (public.document_form_state('e7100000-0000-0000-0000-000000000001')->>'version')::int, p, '{"changes":["x"]}', jsonb_build_object('html', h, 'text', 'x')) $$;
+create function pg_temp.lq(k text, l text, t text, o jsonb default '{}') returns jsonb language sql as $$ select jsonb_build_object('added', jsonb_build_array(jsonb_build_object('key', k, 'label', l, 'type', t, 'required', false, 'by', 'staff', 'step', 'after 1') || o)) $$;
+select is((select form->'added'->0->>'label' from hr.sign_templates where id = 'e7100000-0000-0000-0000-000000000002'), 'Desk number', 'DYNAMIC-DOCUMENTS letters: a value written as a question in the wording gets its question');
+select throws_ok($$update hr.sign_templates set body_html = '<p>{{x_desk_number}}</p>' where category = 'scholarship_letter'$$, '23514', null, 'DYNAMIC-DOCUMENTS letters: a letter Skyline makes by itself asks nothing');
+select is(hr.template_problem('offer_letter', 'x', '<p>{{x_desk_number}}</p>'), null, 'DYNAMIC-DOCUMENTS letters: a staff offer may ask a question');
+select ok(hr.template_problem('rejection', 'x', '<p>{{x_desk_number}}</p>') is not null, 'DYNAMIC-DOCUMENTS letters: an email never asks one');
+select is(public.letter_template_unmapped('<p>{{x_desk_number}} {{desk}}</p>')::text like '%x_desk_number%', false, 'DYNAMIC-DOCUMENTS letters: a question is not an unknown value');
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000001');
+select throws_ok($$select pg_temp.lsave(pg_temp.lq('x_bay', 'Bay', 'number'), '<p>{{x_bay}}</p>')$$, '42501', null, 'DYNAMIC-DOCUMENTS letters: only an Admin publishes');
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000004');
+select throws_ok($$select pg_temp.lsave(pg_temp.lq('x_bay', 'Bay', 'file'), '<p>{{x_bay}}</p>')$$, '22023', null, 'DYNAMIC-DOCUMENTS letters: no file or signature is asked of staff');
+select throws_ok($$select pg_temp.lsave(pg_temp.lq('x_bay', 'Bay', 'number', '{"by":"student"}'), '<p>{{x_bay}}</p>')$$, '22023', null, 'DYNAMIC-DOCUMENTS letters: only staff answer');
+select throws_ok($$select pg_temp.lsave(pg_temp.lq('x_bay', 'Bay', 'number'), '<p>Dear {{full_name}},</p>')$$, '22023', null, 'DYNAMIC-DOCUMENTS letters: a question must stand in the wording');
+select throws_ok($$select pg_temp.lsave('{"removed":["{{full_name}}"]}', '<p>x</p>')$$, '23514', null, 'DYNAMIC-DOCUMENTS letters: what Skyline fills is not removed here');
+select is(pg_temp.lsave(pg_temp.lq('x_bay', 'Bay', 'number'), '<p>Dear {{full_name}},</p><p><strong>Bay:</strong> {{x_bay}}</p><p>Yours sincerely</p>')->>'label', '2.0', 'DYNAMIC-DOCUMENTS letters: a new question is a major version, wording and question together');
+select is(pg_temp.lsave(pg_temp.lq('x_bay', 'Bay', 'number'), '<p>Dear {{full_name}},</p><p>{{x_bay}}</p>')->>'unchanged', 'true', 'DYNAMIC-DOCUMENTS letters: the same questions make no version');
+select ok((select t->'form'->'added'->0->>'required' = 'true' and t->>'body_html' like '%{{x_bay}}%' from jsonb_array_elements(public.signing_admin('list')->'templates') t where t->>'id' = 'e7100000-0000-0000-0000-000000000001'), 'DYNAMIC-DOCUMENTS letters: a letter''s question must always be answered');
+reset role;
+select is(hr.letter_answers((select form from hr.sign_templates where id = 'e7100000-0000-0000-0000-000000000001'), '{}')->>'labels', '["Bay"]', 'DYNAMIC-DOCUMENTS letters: an open question is named');
+select throws_ok($$select hr.letter_answers((select form from hr.sign_templates where id = 'e7100000-0000-0000-0000-000000000001'), '{"x_bay":"abc"}')$$, '22023', null, 'DYNAMIC-DOCUMENTS letters: a wrong answer is refused');
+select is(hr.letter_answers('{"added":[{"key":"x_day","label":"Day","type":"date","required":true}]}', '{"x_day":"2027-02-15"}')->'values'->'x_day'->>'value', '15/02/2027', 'DYNAMIC-DOCUMENTS letters: a date prints the Australian way');
+update hr.sign_templates set body_html = '<p>Dear {{full_name}},</p>', body = 'x' where id = 'e7100000-0000-0000-0000-000000000001';
+select is((select form from hr.sign_templates where id = 'e7100000-0000-0000-0000-000000000001'), null, 'DYNAMIC-DOCUMENTS letters: a question taken out of the wording is asked no more');
 reset role;
 select * from finish();
 rollback;

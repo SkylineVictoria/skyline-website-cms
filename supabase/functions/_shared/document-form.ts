@@ -301,4 +301,4 @@ export const DETAIL_REASONS: readonly (readonly [string, string])[] = [
   ["(name|email|phone|mobile|address|contact|reference|link|url|code)", "the person is named or contacted with it"],
 ];
 // rule-policy: technical dynamic-documents 2026-12-24 owner (DYNAMIC-DOCUMENTS): the details a document in use keeps because something needs them; no configurable value.
-export const detailReason = (need: string): string => /^[{[ ]*(institute|page)[.]/i.test(need) ? "" : DETAIL_REASONS.find(([words]) => new RegExp(words).test(need.toLowerCase()))?.[1] ?? "";
+export const detailReason = (need: string): string => /^([{[ ]*(institute|page)[.]|\{\{x_)/i.test(need) ? "" : DETAIL_REASONS.find(([words]) => new RegExp(words).test(need.toLowerCase()))?.[1] ?? "";

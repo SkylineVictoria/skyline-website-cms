@@ -13,7 +13,10 @@ import { checkRecipients, fillHtmlVariables, fillSigningTemplate, renderSigningC
   type SigningMailJob } from "../_shared/signing.ts";
 import { toBase64 } from "../_shared/notification/attachment.ts";
 import { newCode, newLinkToken, sendText, sha256Hex as sha256Text } from "../_shared/contact-links.ts";
-import { PLACEHOLDERS, placeholderLabels, renderTemplate, sanitizeTemplateHtml, templatePlaceholders, templateText, templateValues, type TemplatePerson } from "../_shared/hr-template.ts";
+import { letterAnswers, placeQuestions, takesQuestions } from "../_shared/letter-questions.ts";
+import { readForm } from "../_shared/document-form.ts";
+import { richPlainText, sanitizeRichHtml } from "../_shared/rich-html.ts";
+import { PLACEHOLDERS, isTemplateType, placeholderLabels, renderTemplate, sanitizeTemplateHtml, templatePlaceholders, templateText, templateValues, type TemplatePerson } from "../_shared/hr-template.ts";
 
 import { isTokenFieldLabel } from "../_shared/template-variables.ts";
 import { formatPhoneValues } from "../_shared/validation/phone.ts";
@@ -800,6 +803,15 @@ export async function handleSigning(call: SigningCall, ports: SigningPorts): Pro
       try { return await ports.callerRpc!("signing_template_version", { p_id: id, p_version: Number(version) }) as Record<string, any>; }
       catch (error) { const e = error as RpcError; throw new SigningError(e.message, e.code === "42501" ? 403 : 404); }
     };
+    /** DYNAMIC-DOCUMENTS: the answers to a written document's own questions, checked and as they print; a preview names the ones not answered yet. */
+    // deno-lint-ignore no-explicit-any
+    const withAnswers = (template: Record<string, any>, values: Record<string, unknown>, sample = false): Record<string, unknown> => {
+      if (template.kind !== "text" || !readForm(template.form)) return values;
+      const given = letterAnswers(template.form, values);
+      if (sample) return { ...values, ...Object.fromEntries((readForm(template.form)?.added ?? []).map((f) => [f.key, given.values[f.key] ?? `[${f.label}]`])) };
+      if (given.missing.length) throw new SigningError(`Answer the document's questions first: ${given.missing.join(", ")}.`);
+      return { ...values, ...given.values };
+    };
     /** A template's document for a set of values: a letter from its text, or its PDF. `sample` shows [name] for what is still missing. */
     // deno-lint-ignore no-explicit-any
     const templateDocument = async (template: Record<string, any>, values: Record<string, unknown>, sample: boolean, editedText: unknown = null, editedHtml: unknown = null) => {
@@ -914,6 +926,7 @@ export async function handleSigning(call: SigningCall, ports: SigningPorts): Pro
         if (ONBOARDING_SYSTEM_KEYS.has(String((template as { system_key?: string | null }).system_key ?? ""))) throw new SigningError(ONBOARDING_NOT_HERE);
         // The record's own values first, then what the administrator typed (a correction wins), and the two first-stage names.
         values = { current_date: signingToday(), ...(subject?.values ?? {}), ...(typeof body.values === "object" && body.values ? body.values : {}), full_name: recipients[0].name, email: recipients[0].email };
+        values = withAnswers(template, values);
         const made = await templateDocument(template, values, false, body.text, body.html);
         title = made.title; rendered = made.rendered; bytes = made.bytes; templateId = template.id; category = template.category;
         edited = made.edited; templateText = made.templateText;
@@ -1004,8 +1017,18 @@ export async function handleSigning(call: SigningCall, ports: SigningPorts): Pro
         await store(path, call.upload.bytes, pdf ? "application/pdf" : DOCX);
         Object.assign(note, { path, file: call.upload.name.slice(0, 200), sha256: await sha256Hex(call.upload.bytes) });
       }
+      // A written document: its questions stand in the wording, so the wording is published with them.
+      let wording: { html: string; text: string } | null = null;
+      const letter = (await admin("list")).templates.find((t: { id: string }) => t.id === body.id);
+      if (letter && takesQuestions(letter)) {
+        const own = String(letter.body_html ?? "").trim() || signingHtml(String(letter.body ?? ""));
+        let placed: string;
+        try { placed = placeQuestions(own, readForm(letter.form), readForm(body.form)); }
+        catch (e) { throw new SigningError(e instanceof Error ? e.message : "The questions could not be placed."); }
+        wording = { html: placed, text: isTemplateType(letter.category) ? templateText(placed) : richPlainText(sanitizeRichHtml(placed)).slice(0, 200000) };
+      }
       let saved: { unchanged: boolean };
-      try { saved = await ports.callerRpc("document_form_save", { p_id: body.id, p_version: Number(body.version), p_form: body.form ?? null, p_note: note }); }
+      try { saved = await ports.callerRpc("document_form_save", { p_id: body.id, p_version: Number(body.version), p_form: body.form ?? null, p_note: note, ...(wording ? { p_body: wording } : {}) }); }
       catch (error) { const e = error as RpcError; throw new SigningError(e.message, e.code === "42501" ? 403 : e.code === "40001" ? 409 : 400); }
       if (!saved.unchanged) staged.length = 0; else if (staged.length) await ports.storage.remove(staged.splice(0));
       return saved;
@@ -1025,9 +1048,11 @@ export async function handleSigning(call: SigningCall, ports: SigningPorts): Pro
       else await admin("subject_search", null, { type: "none" });
       if (!template) throw new SigningError("Template not found.", 404);
       if (!body.id && template.kind === "pdf") throw new SigningError("Save the PDF template before previewing it.");
+      // DYNAMIC-DOCUMENTS: the questions as they are being edited, in the saved wording (nothing is saved).
+      if (body.form !== undefined && body.id && takesQuestions(template as never)) template = { ...template, form: body.form, body_html: placeQuestions(String(template.body_html ?? "").trim() || signingHtml(String(template.body ?? "")), readForm(template.form), readForm(body.form)) };
       const subject = await subjectValues(body.subjectType, body.subjectId);
       const values = { current_date: signingToday(), ...(subject?.values ?? {}), ...(body.values && typeof body.values === "object" ? body.values : {}) };
-      const made = await templateDocument(template, values, true);
+      const made = await templateDocument(template, withAnswers(template, values, true), true);
       const sender = made.fields.filter((f: Record<string, unknown>) => f.role === "sender").map((f: Record<string, unknown>) => ({ ...f, recipient_id: null, done: true })) as unknown as import("../_shared/signing-pdf.ts").StampField[];
       const bytes = sender.length ? await (await signingPdfModule()).stampDocument(made.bytes, { reference: "PREVIEW", title: made.title, fields: sender, recipients: [] }) : made.bytes;
       return { title: made.title, pdfBase64: toBase64(bytes), variables: templateVariables(template as never), values, signerFields: made.generated };
@@ -1047,7 +1072,7 @@ export async function handleSigning(call: SigningCall, ports: SigningPorts): Pro
       if (!template) throw new SigningError("Choose a saved template or upload a PDF.");
       const subject = await subjectValues(body.subjectType, body.subjectId);
       const values = { current_date: signingToday(), ...(subject?.values ?? {}), ...(typeof body.values === "object" && body.values ? body.values : {}), full_name: recipients[0].name, email: recipients[0].email };
-      const made = await templateDocument(template, values, false, body.text, body.html);
+      const made = await templateDocument(template, withAnswers(template, values), false, body.text, body.html);
       return { pdfBase64: toBase64(made.bytes), title: made.title, text: made.rendered, templateText: made.templateText, edited: made.edited, isHtml: made.isHtml,
         recipientName: recipients[0].name, recipientEmail: recipients[0].email, variables: templateVariables(template), templateName: template.name };
     }

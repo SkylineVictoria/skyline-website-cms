@@ -37,6 +37,7 @@ export function onboardingDocOf(systemKey: string | null | undefined): Onboardin
 export function boxTargets(audience: string, systemKey?: string | null): BoxTarget[] {
   if (audience !== "agent" && audience !== "agency") return [];
   const own = onboardingDocOf(systemKey);
+  // rule-policy: technical box-map 2026-12-24 owner (BOX-MAP): the link list is the agent onboarding registry (who fills each detail, which are required); no configurable value.
   const out: BoxTarget[] = Object.entries(AGENT_ONBOARDING_FIELDS).map(([key, f]) => ({
     key, label: f.label, group: DOC_NAME[f.doc], side: f.role === "sender" ? "office" : "signer", type: f.type, required: !!f.required, doc: f.doc,
   }));
@@ -118,6 +119,7 @@ export function boxesToFields(found: FoundBox[], allTargets: BoxTarget[], signer
     placed.push(b);
     if (t) taken.add(t.key);
     const office = t?.side === "office";
+    // rule-policy: technical box-map 2026-12-24 owner (BOX-MAP): a linked box is required when its flow needs it; office boxes print from the record; no configurable value.
     out.push({ type, role: office ? "sender" : signer, page: b.page, x: b.x, y: b.y, w: b.w, h: b.h, required: !!t?.required && !office, label: (t?.label ?? b.label).slice(0, 120),
       value: office ? "" : undefined, ...(t ? { key: t.key } : {}) });
   }

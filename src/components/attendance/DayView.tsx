@@ -3,15 +3,17 @@
 import { useCallback, useEffect, useState } from "react";
 import { Badge, Button } from "@/pages/admin/components/ui";
 import LoadingState from "@/components/ui/LoadingState";
-import { attDay, FLAG_TEXT, hm, KIND_TEXT, type DayDetail } from "@/lib/attendance";
+import { attDay, FLAG_TEXT, hm, KIND_TEXT, placeSentence, type DayDetail, type PlaceNote } from "@/lib/attendance";
 import { useDataChanged } from "@/lib/liveData";
 import { fmtDate, fmtTime, tzAbbrev } from "@/lib/hrTime";
 import CorrectionForm from "./CorrectionForm";
+import OldPunch from "./OldPunch";
 import RequestCard from "./Requests";
 import ShotViewer from "./ShotViewer";
 
 const SOURCE: Record<string, string> = { web: "website", phone: "phone", desktop: "desktop app", correction: "correction" };
-const PLACE: Record<string, string> = { inside: "at the office", outside: "outside the office", approved: "location approved", pending: "location waiting for approval", refused: "location refused", anywhere: "works from anywhere", not_checked: "" };
+/** Where a punch was; "without a location" is said only when a location was asked for. */
+const placeOf = (p: PlaceNote) => (p.place === "not_checked" ? "" : p.place === "anywhere" ? "works from anywhere" : placeSentence(p).replace("your manager", "the manager"));
 
 function Figure({ label, value, hint }: { label: string; value: string; hint?: string }) {
   return <div className="rounded-md border border-background-200 bg-white px-3 py-2"><p className="text-xs text-foreground-600">{label}</p><p className="text-base font-semibold text-foreground-950">{value}</p>{hint ? <p className="text-xs text-foreground-500">{hint}</p> : null}</div>;
@@ -54,20 +56,21 @@ export default function DayView({ profileId, date, live = false }: { profileId: 
       <span className="font-semibold text-foreground-950">{fmtDate(date)}</span><span>{day ? `${day.division}${day.department ? ` · ${day.department}` : ""} · ${day.start} to ${day.finish}` : ""} {tzAbbrev(`${date}T02:00:00Z`, zone)}</span>
       {detail.leave ? <Badge>{detail.leave}</Badge> : null}{day?.flags.map((f) => <Badge key={f} tone="warn">{FLAG_TEXT[f] ?? f}{f === "late" && day.lateBy ? ` by ${hm(day.lateBy)}` : ""}</Badge>)}
     </div>
+    {detail.oldPunch && !detail.plain ? <OldPunch profileId={detail.profileId} old={detail.oldPunch} onDone={() => void load()} /> : null}
     {day ? <>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <Figure label="Net work" value={hm(day.netMinutes)} hint={day.missing ? "Punch out is missing" : undefined} /><Figure label="Breaks" value={hm(day.breakMinutes)} />
-        <Figure label="Active / idle" value={day.activeMinutes == null ? "–" : `${hm(day.activeMinutes)} / ${hm(day.idleMinutes)}`} /><Figure label="Activity" value={day.activityPercent == null ? "–" : `${day.activityPercent}%`} hint="Active / net work" />
+        <Figure label={detail.plain ? "Worked" : "Net work"} value={hm(day.netMinutes)} hint={day.missing ? "Punch out is missing" : undefined} /><Figure label="Breaks" value={hm(day.breakMinutes)} />
+        {detail.plain ? null : <><Figure label="Active / idle" value={day.activeMinutes == null ? "–" : `${hm(day.activeMinutes)} / ${hm(day.idleMinutes)}`} /><Figure label="Activity" value={day.activityPercent == null ? "–" : `${day.activityPercent}%`} hint="Active / net work" /></>}
       </div>
       <Timeline detail={detail} />
       <ul className="space-y-1 text-sm">{day.segments.filter((s) => s.kind === "break").map((s) => <li key={s.from} className="text-foreground-800">{s.name}: {fmtTime(s.from, zone)}{s.to ? ` – ${fmtTime(s.to, zone)}` : ", now"} · {hm(s.minutes)}{s.overBy ? <span className="font-semibold text-red-800"> · over by {s.overBy} min</span> : null}</li>)}</ul>
     </> : <p className="text-sm text-foreground-600">No punches on this day.</p>}
     {detail.events.length ? <div><h3 className="text-sm font-semibold text-foreground-950">Punches</h3>
       <ul className="mt-2 space-y-1 text-sm">{detail.events.filter((e) => e.kind !== "void").map((e) => { const place = day?.places.find((p) => p.at === e.at && p.kind === e.kind); return <li key={e.id} className={e.counts ? "text-foreground-800" : "text-foreground-500 line-through"}>
-        {fmtTime(e.at, zone)} · {KIND_TEXT[e.kind]}{e.kind === "break_start" ? ` (${name(e.breakKey)})` : ""} · {SOURCE[e.source] ?? e.source}{place && PLACE[place.place] !== "" ? ` · ${PLACE[place.place] ?? place.place}${place.distance != null ? ` (${place.distance} m)` : ""}` : ""}{e.late ? " · sent late" : ""}{e.counts ? "" : " · replaced"}</li>; })}</ul></div> : null}
+        {fmtTime(e.at, zone)} · {KIND_TEXT[e.kind]}{e.kind === "break_start" ? ` (${name(e.breakKey)})` : ""} · {SOURCE[e.source] ?? e.source}{place && placeOf(place) ? ` · ${placeOf(place)}` : ""}{e.late ? " · sent late" : ""}{e.counts ? "" : " · replaced"}</li>; })}</ul></div> : null}
     {detail.requests.length ? <div><h3 className="text-sm font-semibold text-foreground-950">Requests</h3><div className="mt-2 space-y-2">{detail.requests.map((q) => <RequestCard key={q.id} q={q} canDecide={detail.canDecide} mine={detail.mine} onDone={() => void load()} />)}</div></div> : null}
     {!waiting ? <Button size="sm" variant="outline" icon="ri-edit-line" onClick={() => setCorrect(true)} data-testid="ask-correction">{detail.mine ? "Ask for a correction" : "Correct a time"}</Button> : null}
-    <div><h3 className="mb-2 text-sm font-semibold text-foreground-950">Screenshots</h3><ShotViewer key={`${detail.profileId}${date}`} shots={detail.shots} timeZone={zone} profileId={detail.profileId} date={date} /></div>
+    {detail.plain ? null : <div><h3 className="mb-2 text-sm font-semibold text-foreground-950">Screenshots</h3><ShotViewer key={`${detail.profileId}${date}`} shots={detail.shots} timeZone={zone} profileId={detail.profileId} date={date} /></div>}
     {correct ? <CorrectionForm detail={detail} profileId={profileId} onClose={() => setCorrect(false)} onDone={() => { setCorrect(false); void load(); }} /> : null}
   </div>;
 }

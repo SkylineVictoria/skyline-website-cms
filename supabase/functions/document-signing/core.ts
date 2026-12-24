@@ -58,6 +58,8 @@ export interface SigningPorts {
   /** Any other RPC as the caller (the staff record's letter variables, hr_admin_template_values: Admin only in the database). */
   // deno-lint-ignore no-explicit-any
   callerRpc?(name: string, args: Record<string, unknown>): Promise<any>;
+  /** REPLACE-WIZARD: the AI model for a new document design (OpenAI, OPENAI_API_KEY): a prompt in, the model's text out. Absent = not set up. */
+  designer?(prompt: string): Promise<string>;
   /** The template-assets bucket (pictures linked from a template's header, body or footer): read only, by the path after /template-assets/. */
   assets?: { download(path: string): Promise<Uint8Array | null> };
   storage: {
@@ -958,6 +960,18 @@ export async function handleSigning(call: SigningCall, ports: SigningPorts): Pro
       const saved = await admin("template_duplicate", template.id, { new_id: newId, source_path: path });
       staged.length = 0;
       return saved;
+    }
+    if (action === "template_design") {
+      // REPLACE-WIZARD: an AI design of a written document's body that keeps its variables (checked in _shared/document-redesign.ts).
+      // rule-policy: technical replace-wizard 2026-12-24 owner (REPLACE-WIZARD): an AI design must keep the document's variables; no configurable value.
+      await admin("subject_search", null, { type: "none" });
+      const html = typeof body.html === "string" ? body.html : "";
+      if (!html.trim() || html.length > 400_000) throw new SigningError("There is no document text to design.");
+      const { DESIGN_STYLES, redesign } = await import("../_shared/document-redesign.ts");
+      const style = (DESIGN_STYLES as readonly unknown[]).includes(body.style) ? body.style as typeof DESIGN_STYLES[number] : "formal";
+      if (!ports.designer) throw new SigningError("The AI designer is not set up.", 503);
+      try { return await redesign(html, style, ports.designer); }
+      catch (e) { throw new SigningError(e instanceof Error && /AI designer/.test(e.message) ? e.message : "The AI designer could not make a design. Please try again.", 502); }
     }
     if (action === "template_preview") {
       // A saved template, or the one being edited (text only): the populated document, never stored.

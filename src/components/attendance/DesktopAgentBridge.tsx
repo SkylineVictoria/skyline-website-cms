@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button, Modal } from "@/pages/admin/components/ui";
 import { supabase } from "@/pages/admin/lib/supabase";
-import { acceptNotice, linkDevice, myAttendance, type MyAttendance } from "@/lib/attendance";
+import { acceptNotice, appOpened, linkDevice, myAttendance, type MyAttendance } from "@/lib/attendance";
 import { agentPunchChanged, agentStatus, OPEN_SETUP } from "@/lib/desktopApp";
 import { announceDataChanged, useDataChanged } from "@/lib/liveData";
 import NoticeText from "./NoticeText";
@@ -48,7 +48,7 @@ export default function DesktopAgentBridge() {
     if (!me.notice.acceptedAt) {
       setWaiting(me.notice);
       const key = `${user}:${me.notice.version}`;
-      if (shown.current !== key) { shown.current = key; setOpen(true); }
+      if (shown.current !== key) { shown.current = key; setOpen(true); void appOpened(agent.version).catch(() => undefined); /* only a note for the Attendance screen */ }
       return "";
     }
     setWaiting(null); setOpen(false);

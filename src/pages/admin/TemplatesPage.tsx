@@ -12,6 +12,7 @@ import TemplatePreviewDialog from "@/pages/admin/components/signing/TemplatePrev
 import TemplateVersionsDrawer from "@/pages/admin/components/signing/TemplateVersionsDrawer";
 import DocumentCheck from "@/pages/admin/components/signing/DocumentCheck";
 import KeptFiles from "@/pages/admin/components/signing/KeptFiles";
+import ReplaceWizard from "@/pages/admin/components/signing/ReplaceWizard";
 import { usedVariables } from "@/lib/templateVariablesUsed";
 import { pdfBytes, signingAction, signingAdmin, type SigningContext, type SigningTemplate } from "@/lib/signingApi";
 import { TEMPLATE_MODULES, isTemplateModule, templateModule, type TemplateModule } from "@/pages/admin/lib/templateModules";
@@ -48,8 +49,8 @@ export default function TemplatesPage() {
   const [busy, setBusy] = useState("");
 
   const load = useCallback(async () => {
-    try { setTemplates((await signingAdmin<SigningContext>("list")).templates); setError(""); }
-    catch (e) { setError(e instanceof Error ? e.message : "The templates could not be loaded."); }
+    try { const list = (await signingAdmin<SigningContext>("list")).templates; setTemplates(list); setError(""); return list; }
+    catch (e) { setError(e instanceof Error ? e.message : "The templates could not be loaded."); return null; }
   }, []);
   useEffect(() => { void load(); }, [load]);
   useDataChanged(load); // LIVE-DATA: reload when data changes
@@ -69,6 +70,12 @@ export default function TemplatesPage() {
   const versionsId = params.get("versions");
   const versionsOf = versionsId ? templates?.find((t) => t.id === versionsId) ?? null : null;
   const openVersions = (id: string | null, tab?: "details" | "versions") => setParams((p) => { const n = new URLSearchParams(p); if (id) n.set("versions", id); else n.delete("versions"); if (id && tab) n.set("doctab", tab); else n.delete("doctab"); return n; }, { replace: !id });
+  // REPLACE-WIZARD: the new-version wizard, its document in the address (?replace=<id>) so it stays open over the list.
+  const replaceId = params.get("replace");
+  const replacing = replaceId ? templates?.find((t) => t.id === replaceId) ?? null : null;
+  const openReplace = (id: string | null) => setParams((p) => { const n = new URLSearchParams(p); if (id) n.set("replace", id); else n.delete("replace"); return n; }, { replace: !id });
+  /** After the wizard: reload, then open the editor on the document when staff asked to adjust its boxes. */
+  const editAfter = async (id: string | null) => { const list = await load(); const t = id ? list?.find((x) => x.id === id) : null; if (t) setEditing({ template: t }); };
   // In use: an active template (for the application form, the default one that prints new applications).
   // rule-policy: technical templates-hub 2026-12-22 owner (TEMPLATES-HUB): display of whether a template is used; no configurable value.
   const inUse = (t: SigningTemplate) => t.status === "active" && (t.category !== "application_form" || t.is_default === true);
@@ -97,7 +104,7 @@ export default function TemplatesPage() {
             {t.status === "archived" ? (
               <Button size="sm" variant="outline" disabled={Boolean(busy)} onClick={() => void act(`restore-${t.id}`, () => signingAdmin("template_archive", t.id), "The template was restored.")} data-testid="template-restore">Restore</Button>
             ) : (
-              <Button size="sm" variant="outline" onClick={() => setEditing({ template: t, keep: vars })} data-testid="template-replace"
+              <Button size="sm" variant="outline" onClick={() => openReplace(t.id)} data-testid="template-replace"
                 title="Write or upload a new version that keeps the same variables">New version</Button>
             )}
             <details className="relative">
@@ -186,6 +193,8 @@ export default function TemplatesPage() {
         onClose={() => setEditing(null)} onSaved={(message) => { setEditing(null); setNotice(message); setError(""); void load(); }} /> : null}
       {previewing ? <TemplatePreviewDialog template={{ id: previewing.id, type: previewing.category as TemplateType, name: previewing.name, subject: previewing.subject ?? previewing.title, bodyHtml: previewing.body_html?.trim() ? previewing.body_html : textToHtml(previewing.body ?? "") }} onClose={() => setPreviewing(null)} /> : null}
       {versionsOf ? <TemplateVersionsDrawer key={versionsOf.id} initialTab={params.get("doctab") === "details" ? "details" : "versions"} template={versionsOf} onClose={() => openVersions(null)} onRestored={(message) => { setNotice(message); setError(""); void load(); }} /> : null}
+      {replacing ? <ReplaceWizard key={replacing.id} template={replacing} inUse={inUse(replacing)} onClose={() => openReplace(null)}
+        onPublished={(message, adjust) => { const id = replacing.id; openReplace(null); setNotice(message); setError(""); void editAfter(adjust ? id : null); }} /> : null}
       {pdfPreview ? <Modal open title="Template preview (PDF)" width="max-w-4xl" onClose={() => setPdfPreview(null)}><PdfPages source={pdfPreview} /></Modal> : null}
     </div>
   );

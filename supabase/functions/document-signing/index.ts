@@ -17,6 +17,10 @@ const json = (value: unknown, status = 200) => new Response(JSON.stringify(value
 const env: Record<string, string> = { SUPABASE_URL: Deno.env.get("SUPABASE_URL") ?? "" };
 for (const key of HR_MAIL_ENV) env[key] = Deno.env.get(key) ?? "";
 const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+// REPLACE-WIZARD: the AI document designer (OpenAI Responses API; model EF_DOCUMENT_DESIGN_MODEL, default gpt-4.1-mini).
+const OPENAI_KEY = Deno.env.get("OPENAI_API_KEY") ?? "";
+// rule-policy: technical replace-wizard 2026-12-24 owner (REPLACE-WIZARD): wizard display; no configurable value.
+const DESIGN_MODEL = (Deno.env.get("EF_DOCUMENT_DESIGN_MODEL") ?? "").trim() || "gpt-4.1-mini";
 const mail = { provider: selectHrMailProvider(env), config: readHrMailConfig(env) };
 // The F04 wizard address boxes: the SAME Geoscape key and helper as the address-search function (the key stays on the server).
 const ADDRESS_KEY = Deno.env.get("EF_ADDRESS_SEARCH_GEOSCAPE_KEY") ?? "";
@@ -82,6 +86,14 @@ Deno.serve(async (req) => {
     abr: { guid: Deno.env.get("EF_ABR_GUID") || Deno.env.get("ABR_GUID") || "" },
     // Fallback only: the Google Maps key saved in Integrations > Connections (Vault) wins (core.ts placesKey).
     places: { key: Deno.env.get("EF_GOOGLE_MAPS_KEY") || "" },
+    ...(OPENAI_KEY ? { designer: async (prompt: string) => {
+      const res = await fetch("https://api.openai.com/v1/responses", { method: "POST", headers: { authorization: `Bearer ${OPENAI_KEY}`, "content-type": "application/json" },
+        body: JSON.stringify({ model: DESIGN_MODEL, input: prompt }) });
+      // rule-policy: technical replace-wizard 2026-12-24 owner (REPLACE-WIZARD): wizard display; no configurable value.
+      if (!res.ok) throw new Error(`model ${res.status}`);
+      const out = await res.json() as { output_text?: string; output?: Array<{ content?: Array<{ type?: string; text?: string }> }> };
+      return out.output_text ?? out.output?.flatMap((o) => o.content ?? []).find((c) => c.type === "output_text")?.text ?? "";
+    } } : {}),
     address: (query) => searchAddresses(query, ADDRESS_KEY, addressFetch),
     isServiceCaller: isServiceCaller(authorization, serviceKey, env.SUPABASE_URL),
     uuid: () => crypto.randomUUID(),

@@ -1,0 +1,78 @@
+// REPLACE-WIZARD AI design (owner 2026-12-24: "Only Allow AI to generate new Design or upload pdf and show if any variable is mismatch"):
+// a new design of a written document's body. The AI gets the body HTML (pictures swapped for short markers, so no picture data leaves),
+// a style, and the variables it must keep; its answer is checked here: every variable of the version in use, exactly once or more, and
+// no new ones. A design that fails goes back with the reasons (up to three tries); the wizard still shows any mismatch before publishing.
+// Runtime-neutral: document-signing (Deno) and the offline tests (Node) load it.
+import { usedVariables } from "./template-variables-used.ts";
+
+export const DESIGN_STYLES = ["formal", "modern", "compact"] as const;
+export type DesignStyle = typeof DESIGN_STYLES[number];
+const BRIEF: Record<DesignStyle, string> = {
+  formal: "formal and traditional: clear numbered headings, generous spacing, bordered tables for key facts, a calm dark navy accent colour",
+  modern: "modern and clean: short headings, a single accent colour, key facts in a two-column table without heavy borders, short paragraphs",
+  compact: "compact and easy to scan: fewer, tighter paragraphs, bulleted lists for conditions, key facts in a small table, fits on fewer pages",
+};
+
+/** Pictures are replaced by markers before the AI sees the body, and put back after (data URIs can be large; nothing of them is sent). */
+export function protectImages(html: string): { html: string; images: string[] } {
+  const images: string[] = [];
+  const out = html.replace(/<img\b[^>]*>/gi, (tag) => { images.push(tag); return `<img src="IMAGE${images.length}">`; });
+  return { html: out, images };
+}
+export function restoreImages(html: string, images: string[]): string {
+  return html.replace(/<img\b[^>]*\bsrc="IMAGE(\d+)"[^>]*>/gi, (tag, n) => images[Number(n) - 1] ?? "");
+}
+
+/** Variables of the version in use that the design lost, and variables it made up. */
+export function designProblems(before: string, after: string): { missing: string[]; added: string[] } {
+  const a = usedVariables({ body_html: before }), b = usedVariables({ body_html: after });
+  return { missing: a.filter((v) => !b.includes(v)), added: b.filter((v) => !a.includes(v)) };
+}
+
+export function designPrompt(html: string, style: DesignStyle, problems: string[]): string {
+  const vars = usedVariables({ body_html: html });
+  return [
+    "You are a senior document designer for an Australian registered training organisation. Redesign the body of the document below.",
+    `Style: ${BRIEF[style]}.`,
+    "Keep the meaning and every fact; you may improve the order, headings, layout and wording for clarity, in Australian English.",
+    `Keep every variable exactly as written, including its braces or square brackets and any |modifier: ${vars.join(", ") || "(none)"}.`,
+    "Keep every {{#each ...}} / {{/each}} and {{#if ...}} / {{/if}} pair around the content it repeats or shows. Add no new variables.",
+    "Keep every <img src=\"IMAGEn\"> marker once, unchanged.",
+    "Use only this HTML: p, h1-h4, ul, ol, li, table, tr, td, th, strong, em, u, br, hr, blockquote, and style attributes for text-align, color,",
+    "background-color, font-size, padding, border, width and margin. No fonts, scripts, classes, links to other sites or page headers / footers.",
+    ...(problems.length ? ["Your previous design failed these checks; fix them:", ...problems.map((p) => `- ${p}`)] : []),
+    "Return only the HTML of the body.",
+    "",
+    "Document body:",
+    html,
+  ].join("\n");
+}
+
+/** Strips a code fence the model may wrap the HTML in. */
+export const cleanDesign = (text: string) => text.trim().replace(/^```(?:html)?\s*/i, "").replace(/\s*```$/, "").trim();
+
+/**
+ * One design in the given style, checked; `ask` sends a prompt to the model and returns its text. Returns the design with any variables
+ * still missing or added after three tries (the wizard shows them), or throws when the model gave no usable answer.
+ */
+export async function redesign(html: string, style: DesignStyle, ask: (prompt: string) => Promise<string>): Promise<{ html: string; missing: string[]; added: string[]; tries: number }> {
+  const { html: safe, images } = protectImages(html);
+  let problems: string[] = [];
+  let best: { html: string; missing: string[]; added: string[]; tries: number } | null = null;
+  for (let tries = 1; tries <= 3; tries++) {
+    const answer = cleanDesign(await ask(designPrompt(safe, style, problems)));
+    if (!answer || !/<\w/.test(answer)) { problems = ["The answer was not HTML."]; continue; }
+    const check = designProblems(safe, answer);
+    const lostImages = images.map((_, i) => `IMAGE${i + 1}`).filter((m) => !answer.includes(`"${m}"`));
+    const result = { html: restoreImages(answer, images), ...check, tries };
+    if (!best || check.missing.length + check.added.length < best.missing.length + best.added.length) best = result;
+    if (!check.missing.length && !check.added.length && !lostImages.length) return result;
+    problems = [
+      ...check.missing.map((v) => `${v} is missing: put it back where it belongs.`),
+      ...check.added.map((v) => `${v} is not a variable of this document: remove it.`),
+      ...lostImages.map((m) => `The picture marker ${m} is missing.`),
+    ];
+  }
+  if (!best) throw new Error("The AI designer gave no usable design. Please try again.");
+  return best;
+}

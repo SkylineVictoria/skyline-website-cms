@@ -3,7 +3,7 @@
 // rule-policy: technical attendance-table 2026-12-24 owner (ATTENDANCE-TABLE): screen layout; no configurable value.
 import { Link } from "react-router-dom";
 import PersonFace from "@/components/staff/PersonFace";
-import { FLAG_TEXT, hm, STATUS_TONE, type BoardPerson, type DayRow } from "@/lib/attendance";
+import { FLAG_TEXT, hm, placeWords, STATUS_TONE, type BoardPerson, type DayRow } from "@/lib/attendance";
 import { dayChecks, dayResult, LEGEND, netOf, statusText, type Check } from "@/lib/attendanceTable";
 import { fmtDate } from "@/lib/hrTime";
 
@@ -12,7 +12,7 @@ export function StatusChip({ row }: { row: DayRow }) {
 }
 /** What else there is to know about the day: outside the office, a location to approve, sent late, corrected, an earlier day without a punch out. */
 export function Notes({ row, waiting }: { row: DayRow; waiting: number }) {
-  const notes = [...row.flags.filter((f) => f !== "late" && f !== "missing_out").map((f) => FLAG_TEXT[f] ?? f), ...(row.missingDate && row.status !== "missing" ? [`No punch out on ${fmtDate(row.missingDate, { day: "numeric", month: "short" })}`] : []), ...(waiting && !row.flags.includes("location_waiting") ? ["Request waiting"] : [])];
+  const notes = [...row.flags.filter((f) => f !== "late" && f !== "missing_out").map((f) => FLAG_TEXT[f] ?? f), ...(row.missingDate && row.status !== "missing" ? [`No punch out on ${fmtDate(row.missingDate, { day: "numeric", month: "short" })}`] : []), ...(waiting && !row.flags.includes("location_waiting") ? ["Request waiting"] : []), ...(row.oldPunch ? ["Old punch still open"] : [])];
   return <>{notes.map((n) => <span key={n} className="mt-0.5 block text-2xs text-primary-800">{n}</span>)}</>;
 }
 export function Who({ person, place, isAdmin }: { person: BoardPerson; place: string; isAdmin: boolean }) {
@@ -22,15 +22,21 @@ export function Who({ person, place, isAdmin }: { person: BoardPerson; place: st
       ? <Link to={`/admin/settings/attendance?tab=people&person=${person.profileId}`} onClick={(e) => e.stopPropagation()} data-testid="choose-division" className="block truncate text-2xs font-semibold text-primary-700 underline" title="No division chosen yet: the first division's hours are used">Choose a division</Link>
       : <span className="block truncate text-2xs text-primary-800" title="The first division's hours are used">No division. Ask an Admin.</span>}</div></div>;
 }
+/** Where the punch in and the punch out were (ONE-PUNCH): one line when both are the same. */
+export function Places({ row }: { row: DayRow }) {
+  const list = ([["In", row.placeIn], ["Out", row.placeOut]] as const).flatMap(([label, p]) => (p ? [{ label, ...placeWords(p), quiet: p.place === "not_checked" && !p.request }] : []));
+  if (!list.length) return <span className="text-foreground-500">–</span>;
+  return <span data-testid="att-place">{list.map((p) => <span key={p.label} className="block" title={`Punch ${p.label.toLowerCase()}: ${p.quiet ? "put in by a correction" : `${p.text} ${p.distance}`}`}><span className="text-foreground-500">{p.label}:</span> {p.quiet ? "Corrected" : p.text}{p.distance ? <span className="text-foreground-600"> {p.distance}</span> : null}{p.waiting ? <span className="ml-1 whitespace-nowrap rounded-full bg-primary-100 px-1.5 text-2xs font-semibold text-primary-900">Waiting</span> : p.note ? <span className="text-2xs text-foreground-600"> · {p.note}</span> : null}</span>)}</span>;
+}
 export function Breaks({ row }: { row: DayRow }) {
   const shown = row.breaks.filter((b) => b.used > 0 || row.firstIn);
   if (!shown.length) return <span className="text-foreground-500">–</span>;
   return <>{shown.map((b) => <span key={b.key} className={`block whitespace-nowrap ${b.overBy ? "font-semibold text-primary-800" : b.used ? "" : "text-foreground-500"}`} title={`${b.name}: ${b.used ? `${b.minutes} min used` : "not taken"}, ${b.allowed} min allowed${b.times > 1 ? `, up to ${b.times} times` : ""}`}>{b.name} {b.minutes}/{b.allowed * Math.max(1, b.used)}</span>)}</>;
 }
-export function AgentState({ row }: { row: DayRow }) {
+export function AgentState({ row }: { row: DayRow & { noticeWaiting?: boolean } }) {
   if (!row.today) return <span className="text-foreground-600">{row.activeMinutes != null ? "Ran" : "–"}</span>;
-  const text = row.recording ? "Recording" : row.online ? "Online" : row.hasApp ? "Offline" : "No app";
-  return <span className="inline-flex items-center gap-1 whitespace-nowrap"><span aria-hidden="true" className={`h-2 w-2 rounded-full ${row.recording || row.online ? "bg-primary-500" : "border border-background-400"}`} />{text}</span>;
+  const text = row.recording ? "Recording" : row.online ? "Online" : row.noticeWaiting ? "App installed, notice not accepted" : row.hasApp ? "Offline" : "No app";
+  return <span className={`inline-flex items-center gap-1 ${row.noticeWaiting ? "max-w-32 whitespace-normal" : "whitespace-nowrap"}`}><span aria-hidden="true" className={`h-2 w-2 rounded-full ${row.recording || row.online ? "bg-primary-500" : "border border-background-400"}`} />{text}</span>;
 }
 const SIGN: Record<Check["state"], [string, string, string]> = { done: ["ri-check-line", "bg-background-200 text-foreground-800", "done"], not: ["ri-close-line", "bg-primary-600 text-background-50", "not done"], wait: ["ri-time-line", "border border-background-300 text-foreground-600", "not yet"] };
 /** Ticks, then only what is missing in words. */

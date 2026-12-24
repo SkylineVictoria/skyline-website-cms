@@ -3,6 +3,7 @@
  * <assessment id>/<sha256>.pdf (never replaced: a changed file has another hash), is read in the browser with pdf.js and its fields are
  * found by the detector; the template is saved on the assessment's draft (asm_template_save).
  */
+import { codesFromPages } from "./workbookCodes";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { detectTemplate } from "./detect";
 import { pageModel, type PageModel, type PdfJsLike } from "./pageModel";
@@ -239,29 +240,9 @@ async function firstPagesText(bytes: Uint8Array, pages: number): Promise<string[
   }
 }
 
-/** The code printed most often (null when none). */
-const mostCommon = (texts: string[], re: RegExp) => {
-  const counts = new Map<string, number>();
-  for (const t of texts) for (const m of t.matchAll(re)) counts.set(m[1].toUpperCase(), (counts.get(m[1].toUpperCase()) ?? 0) + 1);
-  return [...counts.entries()].sort((x, y) => y[1] - x[1])[0]?.[0] ?? null;
-};
-
-/**
- * UPLOAD-FIRST Add assessment (owner 2026-11-26) and ASM-UNIT-CHECK: the unit code and the qualification code the workbook names on its
- * first pages. Unit: a code next to "Unit Code" wins, else the code printed most often (training.gov.au unit codes: 3 letters, 2-4
- * letters, 3-4 digits, maybe a letter). Qualification: a code next to "Qualification" / "Course" wins, else the one printed most often
- * (3 letters + 5 digits, such as CPC30620; unit codes never match it). The code only: a title read from the page text picks up the
- * headers around it.
- */
+/** The unit and qualification codes the workbook names on its first pages (WORKBOOK-CODE-VOTE: see workbookCodes.ts). */
 export async function codesInWorkbook(bytes: Uint8Array, pages = 6): Promise<{ unit: string | null; qualification: string | null }> {
-  const texts = await firstPagesText(bytes, pages);
-  const UNIT = /\b([A-Z]{3}[A-Z]{2,4}\d{3,4}[A-Z]?)\b/g; const QUAL = /\b([A-Z]{3}\d{5})\b/g;
-  let unit: string | null = null; let qualification: string | null = null;
-  for (const t of texts) {
-    unit ??= /unit\s+code\s*(?:&\s*name)?\s*[:-]?\s*([A-Z]{3}[A-Z]{2,4}\d{3,4}[A-Z]?)\b/i.exec(t)?.[1].toUpperCase() ?? null;
-    qualification ??= /(?:qualification|course)\s*(?:code)?\s*(?:&\s*name)?\s*[:-]?\s*([A-Z]{3}\d{5})\b/i.exec(t)?.[1].toUpperCase() ?? null;
-  }
-  return { unit: unit ?? mostCommon(texts, UNIT), qualification: qualification ?? mostCommon(texts, QUAL) };
+  return codesFromPages(await firstPagesText(bytes, pages));
 }
 
 export async function detectWorkbook(bytes: Uint8Array, pdfInfo: { path: string; sha256: string; fileName?: string | null }, onProgress?: (page: number, pages: number) => void): Promise<PdfTemplate> {

@@ -8,6 +8,16 @@ repeats of the same entry were kept once. New entries go at the top, under today
 - Owner: "Don't put limit 25 mb plz make it 100 mb"; owner chose 50 MB now (the hosted project's storage takes at most 50 MB per file; 100 MB needs that project setting raised first, owner to decide). Migration 20261224950000_upload_50mb: the rules "Maximum size per uploaded file" (lms.bulk_max_mib) and "LMS learning file upload limit" (lms.unit_upload_max_bytes) may go up to 50 MiB and are published at 50 MiB (new version + audit row each); the review's size check and the installed fallback use 50; buckets unit-content and lms-bulk-resources accept 52428800 bytes (access policies unchanged). Functions unit-content-upload and lms-bulk-worker: ceiling 50. Screens: Resources says "Up to 50 MiB"; Settings lets the size go to 50. Video transcription keeps the AI provider's own 25 MB.
 - A 45 MiB ZIP (9 PDFs) checks and unpacks in 0.4 s of CPU (the server allows 2 s per call).
 - rules-register: none (raises the values of the registered rules lms.bulk_max_mib and lms.unit_upload_max_bytes; no new rule)
+- Released: migration 20261224950000 applied after its lab replay (1311 files, suites as the known list; phase2_storage_policy 539/540, only the known 177) and a rolled-back hosted probe, history row recorded; commit A e5731922; unit-content-upload 7 and lms-bulk-worker 9 deployed from it; commit B the screens. 100 MB needs the project storage setting raised (owner). rules-register: none (values of existing registered rules)
+
+## 2026-12-24 WORKBOOK-CODE-VOTE + WORKBOOK-MIXED-PAGES: the BSBOPS601 Student Pack is read properly (frontend only)
+- Owner: "This workbook names BSBCRT611, not the selected BSBOPS601" is wrong, and "ai is not scanning uploaded and putting properly". The pack's cover header still says Unit Code: BSBCRT611 (pages 2-113 say BSBOPS601); its pages mix A4 and Letter.
+- workbookCodes.ts: the unit / qualification code labelled on the most pages wins ("Unit of competency Code" first), not the first one seen.
+- candidates.ts pageChrome: the running header is matched within a few points (from the nearer edge, or 12 points sideways), so A4 and Letter pages share it; before, the question pages had no header, Task headings looked too low and no task (so no question) was found: 0 questions, 507 areas sent to the AI (78 calls, US$0.13).
+- generic.ts: lettered questions (A1., B2)) keyed by their part (Task 2.1 -> 2.1.A1); a results sheet / checklist after a task is the trainer's and the next, higher task's heading starts the student's pages again; the evaluation form is the student's; "Satisfactory response Yes ☐ No ☐" (word before each box) beside a question is the trainer's Yes / No.
+- Result on the pack: 62 questions, 261 fields, 375 areas left for the AI (details, trainer and evaluation pages only). The six other workbooks uploaded on hosted read identically before and after. test:assessment-registry 89/89 (the pack's cases with ASM_WORKBOOK_4).
+- The existing BSBOPS601 assessment: open its PDF template tab and press Find fields again.
+- rules-register: none (how a workbook PDF is read; no rule changes)
 
 ## 2026-12-24 UPLOAD-ONE-STEP: a unit's Resources asks for the files once
 - Owner: "It's duplicate things asking again and again fix ui no clutter" (BSBOPS601 › Resources). "Upload ZIP package" and "+ Add files" opened a second box that asked to choose files again. Now one button, "Add files or ZIP", opens the file picker at once; the list "Check the files (n)" appears with the picked files and the upload box hides meanwhile; the list has "+ Add more", one row per file (title, then folder and Students), and the description opens with "+ Description". Learning content › File (no files picked yet) keeps its own Choose files / Choose ZIP.
@@ -27,7 +37,6 @@ repeats of the same entry were kept once. New entries go at the top, under today
 - Released: migration applied with its history row (sync 1309 = 1309), commit A 9ef73a92, document-signing 81, drawer c4f78c9d. rules-register: DOCUMENT-VERSIONS
 
 ## 2026-12-24 DOCUMENT-WORKFLOW-COMPATIBILITY phase 1: enforced in the database (migration 20261224920000, applied 2026-12-24, pushed 75b7c50d)
-## 2026-12-24 DOCUMENT-WORKFLOW-COMPATIBILITY phase 1: enforced in the database (migration 20261224920000, NOT applied yet)
 - hr.sign_template_needs(t) lists what a template needs (its {{variables}} read with the letter renderer's grammar, the opening blocks, [Bracket] variables, required signer roles, PDF signer fields per role and type, taking a payment); trigger sign_templates_keep_needs refuses an update of a template in use (active; for the application form the default one) that leaves any of them out (23514, the missing items named). Covers the Templates screen, the document-signing function (template_save, template_upload), restore and direct writes. A template not in use changes freely.
 - Rolled-back hosted probe passed: 20 templates in use; same save and a new design ok; dropping {{letter.date}} from "Agreement extension letter" refused; dropping a PDF signature field refused; an archived template changes freely. Lab NOT RUN (no Docker): hr_staff_registration +5 cases (plan 742).
 - rules-register: DOCUMENT-WORKFLOW-COMPATIBILITY
@@ -44,6 +53,11 @@ repeats of the same entry were kept once. New entries go at the top, under today
 - Now the loader waits up to 45 seconds, a session that arrives late is used, and the automatic retry reuses it. Lab check: with another tab holding the lock for 25 seconds, the old code showed the error, the new one opened the board without it.
 - Checks: type-check, lint, build, offline tests pass. Frontend only.
 - rules-register: none (how long the sign-in check waits; no business rule)
+
+## 2026-12-24 BOARD-MENU (frontend)
+- Owner: "how do activate it and have sub menu fix ui": the Student board sections (To approve, All ads, SLIT jobs, Discussions, Announcements, Students, Settings) are sub-links of Student board in the main menu (only the ones the person may open; the To approve count on its link); the page drops its tab row and is titled "Student board · <section>". While the board is off, an Admin sees "Student board (off)" with "Settings: turn on", and the page explains the two steps (fill in and save the safety contacts, then Turn on). Who may switch it and what it needs are unchanged.
+- rules-register: none (menu placement and wording)
+
 ## 2026-12-24 VERSION-KEEP-FILES + DOCUMENTS-MENU (frontend)
 - Owner's version management brief (MANDATORY-DOCUMENT-VERSIONING), first step: Website › Documents & Policies no longer deletes the earlier Storage file when a document's file is replaced; the earlier file is kept as version 1, 2, ... in the document's fileHistory and listed (Open) in its drawer. Files replaced before this change were already deleted and cannot be recovered.
 - Migration 20261224910000 (NOT applied yet: waits for the owner's release approval): cms_documents.file_history (jsonb list, default empty) so the earlier-files list survives a reload (the audit found it was kept only in the browser); a trigger refuses removing or changing a listed earlier version. Rolled-back hosted probe passed (28 of 28 rows start empty; append ok; shrink, change and a non-list refused; other updates unaffected). Lab NOT RUN (no Docker here).

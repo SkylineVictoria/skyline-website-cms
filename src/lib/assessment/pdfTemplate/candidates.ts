@@ -61,23 +61,35 @@ function cluster(vals: number[], tol = 1.6): number[] {
   return out;
 }
 
-/** The running header and footer (the same text or line at the same place on most pages): never a field. */
+/**
+ * The running header and footer (the same text or line at the same place on most pages): never a field.
+ * WORKBOOK-MIXED-PAGES (owner 2026-12-24): a place is measured from the nearer page edge and matched within 4 points, so a workbook
+ * that mixes A4 and Letter pages (its header sits about 6 points further right on the wider pages; 12 points are allowed sideways)
+ * still has one header.
+ */
 export function pageChrome(models: PageModel[]): { top: number; bottom: number }[] {
-  const key = (s: string, b: Box) => `${s}|${Math.round(b.x / 3)}|${Math.round(b.y / 3)}`;
-  const counts = new Map<string, number>();
-  const per = models.map((m) => {
-    const keys = new Set<string>([...m.texts.map((t) => key(/^\d+$/.test(t.s) ? "#" : t.s, t)), ...m.lines.map((l) => key(`line${Math.round(l.w)}x${Math.round(l.h)}`, l)), ...m.rects.map((r) => key(`rect${Math.round(r.w)}x${Math.round(r.h)}`, r))]);
-    for (const k of keys) counts.set(k, (counts.get(k) ?? 0) + 1);
-    return keys;
-  });
+  const TOL = 4;
+  type Item = Box & { label: string; nx: number; ny: number; rx: number };
+  const itemsOf = (m: PageModel): Item[] => {
+    const at = (label: string, b: Box): Item => {
+      const cx = b.x + b.w / 2; const cy = b.y + b.h / 2;
+      return { ...b, label, rx: b.x, nx: cx > m.W / 2 ? -(m.W - right(b)) : b.x, ny: cy > m.H / 2 ? -(m.H - b.y) : b.y };
+    };
+    return [...m.texts.map((t) => at(/^\d+$/.test(t.s) ? "#" : t.s, t)), ...m.lines.map((l) => at(`line${Math.round(l.w)}x${Math.round(l.h)}`, l)),
+      ...m.rects.map((r) => at(`rect${Math.round(r.w)}x${Math.round(r.h)}`, r))];
+  };
+  const per = models.map(itemsOf);
+  const byLabel = new Map<string, { page: number; nx: number; ny: number; rx: number }[]>();
+  per.forEach((items, page) => { for (const it of items) { if (!byLabel.has(it.label)) byLabel.set(it.label, []); byLabel.get(it.label)!.push({ page, nx: it.nx, ny: it.ny, rx: it.rx }); } });
+  const pagesWith = (it: Item) => new Set((byLabel.get(it.label) ?? []).filter((o) => Math.abs(o.ny - it.ny) <= TOL && (Math.abs(o.nx - it.nx) <= TOL || Math.abs(o.rx - it.rx) <= 3 * TOL)).map((o) => o.page)).size;
   const min = Math.max(2, Math.ceil(models.length * 0.6));
   return models.map((m, i) => {
     let top = 0; let bot = m.H;
-    const items: Box[] = [...m.texts.map((t) => ({ ...t, k: key(/^\d+$/.test(t.s) ? "#" : t.s, t) })), ...m.lines.map((l) => ({ ...l, k: key(`line${Math.round(l.w)}x${Math.round(l.h)}`, l) })), ...m.rects.map((r) => ({ ...r, k: key(`rect${Math.round(r.w)}x${Math.round(r.h)}`, r) }))] as (Box & { k: string })[];
-    for (const it of items as (Box & { k: string })[]) {
-      if (!per[i].has(it.k) || (counts.get(it.k) ?? 0) < min) continue;
+    for (const it of per[i]) {
+      const edge = bottom(it) < m.H * 0.25 || it.y > m.H * 0.75;
+      if (!edge || pagesWith(it) < min) continue;
       if (bottom(it) < m.H * 0.25) top = Math.max(top, bottom(it));
-      else if (it.y > m.H * 0.75) bot = Math.min(bot, it.y);
+      else bot = Math.min(bot, it.y);
     }
     return { top, bottom: bot };
   });

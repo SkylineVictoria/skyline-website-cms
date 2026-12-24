@@ -10,6 +10,7 @@ import CampaignsTab from "./CampaignsTab";
 import CreateTab from "./CreateTab";
 import { useSocialState, type SocialRole } from "./api";
 import { Empty, Loading } from "./kit";
+import SocialSwitchCard from "./SocialSwitchCard";
 
 /** SOCIAL (owner 2026-12-23): Website › Social. The tabs appear as their parts are finished; the module itself stays off until an Admin
  * turns it on in Website Settings. The open tab is in the address. */
@@ -29,6 +30,8 @@ export default function SocialPage() {
   const [params, setParams] = useSearchParams(), nav = useRef<HTMLElement>(null), at = params.get("tab"), shown = !!state?.on;
   useEffect(() => { const n = nav.current, b = n?.querySelector<HTMLElement>("[aria-current=page]"); if (n && b) n.scrollLeft = b.offsetLeft - n.offsetLeft - (n.clientWidth - b.offsetWidth) / 2; }, [at, shown]);
   if (!state) return <Loading label="Opening Social" />;
+  // SOCIAL-MENU (owner 2026-12-24): an Admin turns the module on right here.
+  if (!state.on && state.canSwitch) return <div className="space-y-4" data-testid="social-off"><Empty icon="ri-share-circle-line" title="Social is switched off" note="Turn it on to plan, write and post to SLIT's social accounts. Admins and the Social team will then see it in the menu." /><SocialSwitchCard /></div>;
   if (!state.role || !state.on) return <Empty icon="ri-lock-2-line" title="Social is not open for you" note={state.canSwitch ? "It is switched off. An Admin turns it on in Website Settings." : "Ask an Admin if you need it."} />;
   const tabs = TABS.filter((t) => t.hidden !== state.role), tab = tabs.find((t) => t.id === params.get("tab")) ?? tabs[0];
   return <div className="-m-1 rounded-[20px] bg-[#ECEEF0] p-1 text-base text-[#23282D] sm:p-4" data-testid="social-page">

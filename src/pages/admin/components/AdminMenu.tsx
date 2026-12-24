@@ -90,7 +90,7 @@ const OFFICE_LAYOUT: MenuGroup[] = [
   // section with a link per module, all on the Templates page (?module=).
   // rule-policy: technical templates-hub 2026-12-22 owner (TEMPLATES-HUB): sidebar layout of an existing link; no configurable value.
   { id: "templates", label: "Templates", icon: "ri-file-copy-2-line", items: ["@templates"] },
-  { id: "website", label: "Website", icon: "ri-global-line", items: ["@website", "@social"] },
+  { id: "website", label: "Website", icon: "ri-global-line", items: ["@website"] },
   { id: "system-integrations", label: "Settings", icon: "ri-settings-3-line", items: [
     "/admin/users", "/admin/institution", "/admin/business-rules", "/admin/settings/application-statuses",
     { route: "/admin/integrations", label: "Integrations" }, { id: "settings-backups", label: "Backups", icon: "ri-cloud-line", route: "/admin/backups" }, // SHAREPOINT-BACKUP
@@ -105,7 +105,7 @@ const LATER = new Set(["/admin/settings/application-statuses"]);
 const HIDDEN = new Set(["/admin/signing/templates", "/admin/signing/sent", "/admin/signing/signed", "/admin/signing/partial", "/admin/signing/declined", "/admin/signing/expired",
   "/admin/signing/void", "/admin/courses/intakes", "/admin/intakes", "/admin/qualifications", "/admin/lms/enrolments"]);
 
-function groupedModules(configured: Entry[], counts: Counts | null = null, socialOn = false): Entry[] {
+function groupedModules(configured: Entry[], counts: Counts | null = null, socialOn = false, socialAdmin = false): Entry[] {
   const byRoute = leaves(configured);
   const used = new Set<string>();
   const take = (route: string, label?: string): Entry | null => {
@@ -173,8 +173,6 @@ function groupedModules(configured: Entry[], counts: Counts | null = null, socia
         const hub = take("/admin/staff/templates");
         return hub ? TEMPLATE_MODULES.map((m) => ({ ...hub, configured: undefined, id: `templates-${m.id}`, label: m.label, icon: m.icon, route: `/admin/staff/templates?module=${m.id}` })) : [];
       }
-      // rule-policy: security social 2026-12-23 owner (SOCIAL): the link shows only while the module is on and for its team; no configurable value.
-      if (slot === "@social") return socialOn ? [{ id: "social-module", label: "Social", icon: "ri-share-circle-line", route: "/admin/social" }] : [];
       if (slot === "@website") return (websiteNode?.children ?? []).flatMap((child) => { const e = child.route && !LATER.has(child.route) ? take(child.route) : null; return e ? [e] : []; });
       if (typeof slot === "string") {
         // The Communication Hub is shown wherever the configured menu shows Communications.
@@ -193,6 +191,13 @@ function groupedModules(configured: Entry[], counts: Counts | null = null, socia
   });
   const other = [...byRoute.values()].filter((entry) => entry.route && !used.has(entry.route) && !HIDDEN.has(entry.route)
     && entry.route !== "/admin" && entry.route !== "/");
+  // rule-policy: security social 2026-12-23 owner (SOCIAL): the link shows while the module is on and for its team; no configurable value.
+  // SOCIAL-MENU (owner 2026-12-24: "on main menu link plz"): Social is its own main menu link, after Website; an Admin always sees it
+  // (marked "off" while it is off, to turn it on there).
+  if (socialOn || socialAdmin) {
+    const at = groups.findIndex((g) => g.id === "website");
+    groups.splice(at < 0 ? groups.length : at + 1, 0, { id: "social-module", label: socialOn ? "Social" : "Social (off)", icon: "ri-share-circle-line", route: "/admin/social" });
+  }
   return other.length ? [...groups, { id: "other-modules", label: "Other", icon: "ri-more-2-line", children: other }] : groups;
 }
 
@@ -411,7 +416,7 @@ export default function AdminMenu({ close, collapsed = false }: { close: () => v
     { id: "trainer-timetable", label: "Timetable & attendance", icon: "ri-calendar-2-line", route: "/staff/timetable", badge: counts?.classesToday },
     { id: "trainer-assessments", label: "Assessments & results", icon: "ri-file-list-3-line", route: "/staff/assessments", badge: counts?.toMark },
   ];
-  const standardMenu = [...dashboardEntries, ...(nodes ? groupedModules(main.filter((entry) => entry.route !== "/admin"), counts ? { ...counts, batchesToFix: fix.batches } : null, Boolean(socialState?.on)) : [])];
+  const standardMenu = [...dashboardEntries, ...(nodes ? groupedModules(main.filter((entry) => entry.route !== "/admin"), counts ? { ...counts, batchesToFix: fix.batches } : null, Boolean(socialState?.on), Boolean(socialState?.canSwitch)) : [])];
   const menu = trainerOnly ? trainerMenu : arranged(standardMenu, layout);
   const footer = nodes?.filter((entry) => entry.route === "/") ?? [publicWebsite];
   const terms = collapsed ? [] : query.toLowerCase().trim().split(/\s+/).filter(Boolean);

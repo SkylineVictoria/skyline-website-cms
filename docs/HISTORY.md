@@ -12,6 +12,7 @@ repeats of the same entry were kept once. New entries go at the top, under today
 - To approve shows the ad's photo (Admins approved without seeing it) and only the groups with something in them. All ads has pictures. Each empty section says what belongs there.
 - Rules changed: "Nothing goes on the Student board until an Admin approves it" (an Admin's own ad too). Rules added: SLIT posts show as SLIT; students answer SLIT by tapping I am interested; a new photo waits for an Admin.
 - rules-register: BOARD-STAFF-POSTS
+- Released 2026-12-24: hosted trial rolled back, then applied with its history row. All 30 suites: the same results as main, student_board 192/192.
 - Checks: student_board.sql 192/192 on the lab, 24 browser checks (computer and phone; the photo upload itself was a stand-in, its function is unchanged).
 
 ## 2026-12-24 ONE-DOCUMENT-FORM: one editor for every document, variables as coloured labels, Rebuild in the standard form

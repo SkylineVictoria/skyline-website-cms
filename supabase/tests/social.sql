@@ -376,6 +376,63 @@ update public.social_inbox_threads set last_at = now() - interval '13 months'; s
 select is((select count(*)::int from public.social_inbox_threads where erased_at is null), 0, '12 MONTHS: conversations go 12 months after the last contact');
 update public.social_settings set enabled = false; select is(pg_temp.ev('{"id":"C8"}')->>'saved', '0', 'SWITCH: while off nothing comes in'); update public.social_settings set enabled = true;
 
+-- PART 7. Campaigns
+reset role;
+select pg_temp.be(2);
+create or replace function pg_temp.camp(p jsonb, n int default 1) returns jsonb language sql as $$ select public.social_campaign_make(jsonb_build_object('id', '5c000000-0000-0000-0000-00000000070' || n, 'kind', 'intake', 'name', 'Zz Campaign ' || n, 'courseId', 'zz-camp-c', 'startsOn', pg_temp.day(1), 'endsOn', pg_temp.day(15), 'ownerId', 'zz-social-2',
+  'answers', jsonb_build_object('audience', 'career', 'startDate', pg_temp.day(20)), 'posts', jsonb_build_array(jsonb_build_object('title', 'Zz 1', 'body', 'Start with us', 'people', 'none', 'platforms', '["facebook"]'::jsonb, 'day', pg_temp.day(1), 'time', '17:30', 'enquire', true),
+  jsonb_build_object('title', 'Zz 2', 'body', 'Come and see', 'people', 'none', 'platforms', '["facebook"]'::jsonb, 'day', pg_temp.day(3), 'time', '17:30'))) || p) $$;
+reset role; set local session_replication_role = replica;
+insert into public.cms_courses(id, slug, code, name, status, mode, is_active, tga_field_of_education_code, tga_anzsco_code, tga_qualification_level, tga_on_scope, cricos) values ('zz-camp-c', 'zz-camp-c', 'ZZK101', 'Zz Camp Course', 'Published', 'On campus', true, '0305', '321211', 'Certificate III', true, '112741D') on conflict do nothing;
+insert into public.course_intakes(course_id, start_date, is_active) values ('zz-camp-c', pg_temp.day(20), true);
+delete from public.social_leads;
+insert into public.social_leads(name, phone, course_id, stage, may_contact, last_contact_at, lost_reason) select 'Zz Old ' || i, '+6140000' || (1000 + i), 'zz-camp-c', case when i = 1 then 'lost' else 'called' end, i <= 13, now() - interval '60 days', case when i = 1 then 'Too far' end from generate_series(1, 14) i;
+insert into public.social_leads(name, phone, stage, may_contact, last_contact_at) values ('Zz New', '+61400002001', 'called', true, now()), ('Zz In', '+61400002002', 'enrolled', true, now() - interval '60 days');
+set local session_replication_role = origin;
+select pg_temp.be(3); select throws_ok($$select pg_temp.camp('{}')$$, '42501', null, 'CAMPAIGN: a Writer cannot make one'); select throws_ok($$select public.social_campaigns_list()$$, '42501', null, 'CAMPAIGN: a Writer does not see them');
+select pg_temp.be(5); select throws_ok($$select pg_temp.camp('{}')$$, '42501', null, 'CAMPAIGN: an agent, trainer or student has no access');
+select pg_temp.be(2);
+select throws_ok($$select pg_temp.camp('{"answers":{"audience":"indian students"}}')$$, '22023', null, 'CAMPAIGN: the audience comes from the list only');
+select throws_ok($$select pg_temp.camp(jsonb_build_object('answers', jsonb_build_object('startDate', pg_temp.day(21))))$$, '22023', 'Choose a real start date of this course.', 'CAMPAIGN: a made-up start date is refused');
+select throws_ok($$select pg_temp.camp('{"courseId":"zz-social-c"}')$$, '22023', null, 'CAMPAIGN: a course that is not on our scope is refused');
+select throws_ok($$select pg_temp.camp('{"ownerId":"zz-social-3"}')$$, '22023', 'Choose who follows up.', 'CAMPAIGN: only an Admin or an Approver follows up');
+select throws_ok($$select pg_temp.camp(jsonb_build_object('endsOn', pg_temp.day(2)))$$, '22023', 'A post is outside the days of the campaign.', 'CAMPAIGN: posts stay inside its days');
+select throws_ok($$select pg_temp.camp(jsonb_build_object('startsOn', pg_temp.day(-1)))$$, '22023', null, 'CAMPAIGN: it cannot start in the past');
+select throws_ok($$select pg_temp.camp('{"posts":[]}')$$, '22023', null, 'CAMPAIGN: it has posts');
+select throws_ok($$select pg_temp.camp('{"kind":"stories"}')$$, '22023', 'Choose the written permission of the student first.', 'CAMPAIGN: a student story needs written permission');
+select throws_ok($$select pg_temp.camp('{"kind":"open_day","answers":{"date":"2020-01-01","place":"Zz"}}')$$, '22023', null, 'CAMPAIGN: an open day needs a day to come');
+select is((select count(*)::int from jsonb_array_elements(public.social_campaigns_list())), 0, 'CAMPAIGN: a refusal leaves nothing behind');
+select is(pg_temp.camp('{}')->>'posts', '2', 'CAMPAIGN: two drafts are made');
+select is(pg_temp.camp('{}')->>'posts', '2', 'CAMPAIGN: a second tap makes nothing new');
+select is((select string_agg((x->>'status') || ' ' || (x->>'time'), ', ') from jsonb_array_elements(public.social_campaign_get('5c000000-0000-0000-0000-000000000701')->'plan') x), 'draft 17:30, draft 17:30', 'CAMPAIGN: they are drafts with their Melbourne time');
+select is((select count(*)::int from jsonb_array_elements(public.social_posts_list(pg_temp.day(0), pg_temp.day(7))) x where x->>'campaign' = 'Zz Campaign 1'), 2, 'CAMPAIGN: the Planner shows them with the name');
+select ok(public.social_campaign_get('5c000000-0000-0000-0000-000000000701')->'plan'->0->>'linkUrl' = public.social_campaign_get('5c000000-0000-0000-0000-000000000701')->>'link', 'CAMPAIGN: the link goes to its own enquiry page');
+select set_config('zz.k1', public.social_campaign_get('5c000000-0000-0000-0000-000000000701')->'plan'->0->>'id', true), set_config('zz.k2', public.social_campaign_get('5c000000-0000-0000-0000-000000000701')->'plan'->1->>'id', true);
+select is(public.social_post_get(current_setting('zz.k1')::uuid)->'problems', '[]'::jsonb, 'CAMPAIGN: a draft is ready to approve');
+select is(public.social_post_schedule(current_setting('zz.k1')::uuid, 1, pg_temp.day(1), '17:30')->>'status', 'scheduled', 'CAMPAIGN: each post is approved by itself');
+select is(public.social_campaign_step('5c000000-0000-0000-0000-000000000701', 'pause')->>'status', 'paused', 'PAUSE: paused');
+select throws_ok($$select public.social_post_schedule(current_setting('zz.k2')::uuid, 1, pg_temp.day(3), '17:30')$$, '22023', 'The campaign is paused.', 'PAUSE: nothing new can be approved');
+reset role; update public.social_posts set go_at = now() - interval '1 minute' where id = current_setting('zz.k1')::uuid; update public.comms_testing_mode set enabled = false;
+select is(public.social_work_claim(10), '[]'::jsonb, 'PAUSE: a waiting post does not go out');
+select public.social_tick(); select is((select status || ' ' || note from public.social_posts where id = current_setting('zz.k1')::uuid), 'draft The campaign was paused, so it did not go out.', 'PAUSE: its time passes, it goes back to draft');
+select pg_temp.be(2);
+select is(public.social_campaign_step('5c000000-0000-0000-0000-000000000701', 'resume')->>'status', 'active', 'PAUSE: it goes on');
+select is(public.social_post_schedule(current_setting('zz.k2')::uuid, 1, pg_temp.day(3), '17:30')->>'status', 'scheduled', 'PAUSE: approving works again');
+select is(public.social_campaign_step('5c000000-0000-0000-0000-000000000701', 'stop')->>'posts', '0', 'STOP: its waiting posts are cancelled');
+select throws_ok($$select public.social_campaign_step('5c000000-0000-0000-0000-000000000701', 'resume')$$, '22023', null, 'STOP: a stopped campaign stays stopped');
+-- leads and enrolled
+select is(public.social_campaign_people('zz-camp-c'), 13, 'BRING BACK: only people who said yes, quiet for 30 days, not enrolled');
+select is(pg_temp.camp('{"kind":"bring_back"}', 2)->>'leads', '13', 'BRING BACK: they join the campaign');
+reset role;
+select is((select string_agg(n::text, ',' order by d) from (select call_on d, count(*) n from public.social_leads where call_on is not null group by 1) z), '10,3', 'BRING BACK: ten calls a working day');
+select is((select count(*)::int from public.social_leads where extract(isodow from call_on) > 5), 0, 'BRING BACK: no calls on a weekend');
+select is((select stage || ' ' || owner_id from public.social_leads where name = 'Zz Old 1'), 'new zz-social-2', 'BRING BACK: a closed one opens again with its staff member');
+select is((select call_on from public.social_leads where name = 'Zz Old 14'), null, 'BRING BACK: no consent means no call');
+select is((select lead from skyline_private.social_lead_put(null, 'Zz Old 2', '+61400001002', null, '{"campaignId":"5c000000-0000-0000-0000-000000000701"}', null)), (select id from public.social_leads where name = 'Zz Old 2'), 'CAMPAIGN: the same phone stays one lead');
+update public.social_leads set stage = 'enrolled' where name = 'Zz Old 2';
+select pg_temp.be(1); select is((select (x->>'leads') || ' ' || (x->>'enrolled') from jsonb_array_elements(public.social_campaigns_list()) x where x->>'name' = 'Zz Campaign 1'), '1 1', 'CAMPAIGN: leads and enrolled are counted');
+reset role;
+
 -- LAST: every table and function of every part
 select is((select string_agg(c.relname, ', ') from pg_class c where c.relnamespace = 'public'::regnamespace and c.relname like 'social\_%' and c.relkind = 'r'
   and (not c.relrowsecurity or has_table_privilege('authenticated', c.oid, 'select, insert, update, delete') or has_table_privilege('anon', c.oid, 'select, insert, update, delete'))), null, 'RLS: every Social table has RLS and no browser grants');

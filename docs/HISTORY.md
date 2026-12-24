@@ -4,6 +4,14 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-23 SOCIAL part 7: Campaigns (migration 20261224810000; no function; the module is OFF)
+- Social › Campaigns (Admins and Approvers): fill an intake, open day, bring back old enquiries, promote a next course, student stories, announcement. One question on each screen with the plan beside it; the last button draws the pictures and puts every post in the Planner as a draft with its day and time.
+- Words are fixed sentences filled only with the answers and the course's facts; a story leaves a [gap] for the student's own words. Each post still needs its own approval. The list counts posts sent, leads and enrolled; Pause holds the posts, Stop cancels them. Paid ads show "Coming later".
+- "Bring back old enquiries" fills the call list of the follow-up person: ten calls a working day, only people who said yes to contact and heard nothing for 30 days.
+- Tests: social.sql 237/237, test:social 24, browser run 35 checks (phone and computer), all suites on a fresh database: nothing new fails. Hosted: rolled-back trial passed, migration applied (0 campaigns, Social off). NOT RUN: a real post.
+- Inbox: a deleted conversation is no longer asked for again.
+- rules-register: SOCIAL
+
 ## 2026-12-24 SKYLINE-DESKTOP: the Windows app is built and tested, not uploaded (private repository SkylineVictoria/Skyline-Desktop; no change on hosted)
 - Test installer 1.0.0 (3.9 MB, signed for updates, no code-signing certificate, so Windows says "unknown publisher"). Upload it with its .sig in Settings › Attendance › Desktop app; until then staff see "Not available yet".
 - Run for real against a local lab: notice before first use, tray punches and breaks, no picture on a break or while idle, offline punch sent late, another person signing in, a cancelled computer, no double entries, the page refused files and commands, and the Skyline window black in a picture. Old pictures (30 days) and activity (90 days) were deleted by the clean-up.

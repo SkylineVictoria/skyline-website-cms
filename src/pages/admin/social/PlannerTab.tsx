@@ -56,7 +56,7 @@ function PostDrawer({ id, role, onClose, onEdit }: { id: string; role: SocialRol
   const boss = role !== "writer", early = p && ["draft", "waiting", "scheduled"].includes(p.status), can = early && (boss || p.status !== "scheduled");
   return <Drawer title={p ? nameOf(p) : "Post"} width="narrow" testId="plan-drawer" onClose={onClose}><div className="space-y-4 py-4 text-base text-[#23282D]">
     {error ? <Note bad>{error}</Note> : null}{!p ? error ? null : <Loading label="Opening the post" /> : <>
-      <div className="flex items-center gap-2"><Tag post={p} /><span className="text-sm text-[#55595E]">{p.day ? `${dayName(p.day, true)}, ${clock(p.time)}` : "No day yet"}{p.by ? ` · by ${p.by}` : ""}</span></div>
+      <div className="flex items-center gap-2"><Tag post={p} /><span className="text-sm text-[#55595E]">{p.day ? `${dayName(p.day, true)}, ${clock(p.time)}` : "No day yet"}{p.by ? ` · by ${p.by}` : ""}{p.campaign ? ` · ${p.campaign}` : ""}</span></div>
       {p.note ? <Note bad>{p.note}</Note> : null}<Thumb media={p.media} className="h-72" whole /><p className="m-0 whitespace-pre-wrap break-words">{p.body}</p>
       {p.problems?.length && early ? <div className="rounded-xl bg-amber-50 p-3 text-amber-950"><b>Still to do</b><ul className="m-0 mt-1 pl-5">{p.problems.map((x) => <li key={x}>{x}</li>)}</ul></div> : null}
       <ul className="m-0 list-none space-y-2 p-0">{p.targets.map((t) => <li key={t.platform} className="rounded-xl bg-[#ECEEF0] p-3"><span className="flex items-center gap-2 font-semibold"><i className={`${platform(t.platform).icon} text-xl`} style={{ color: platform(t.platform).color }} aria-hidden="true" />{platform(t.platform).label}

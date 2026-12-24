@@ -407,6 +407,13 @@ export const FIXED_RULES: FixedRule[] = [
   { topic: "website", name: "Only an Admin or an Approver sees leads", why: "A Writer sees posts but no phone numbers or emails of people.", source: "system", ref: "SOCIAL", since: "2026-12-23" },
   // rule-policy: technical social 2026-12-23 owner (SOCIAL): display
   { topic: "website", name: "Someone under 18 needs a parent's or guardian's name on the enquiry page", why: "We contact the parent or guardian, not the young person.", source: "system", ref: "SOCIAL", since: "2026-12-23" },
+  { topic: "website", name: "A campaign makes drafts; every post still needs its own approval", why: "The questions make the plan. Nothing goes out before an Admin or an Approver approves it.", source: "system", ref: "SOCIAL", since: "2026-12-23" },
+  { topic: "website", name: "A paused campaign holds its posts, a stopped one cancels them", why: "A post whose time passes during a pause goes back to draft. A stopped campaign cannot start again.", source: "system", ref: "SOCIAL", since: "2026-12-23" },
+  // rule-policy: technical social SOCIAL: fixed; no configurable value.
+  { topic: "website", name: "Who a campaign is for comes from a fixed list", why: "We never choose people by nationality, race, religion or visa status.", source: "system", ref: "SOCIAL", since: "2026-12-23" },
+  // rule-policy: technical social SOCIAL: fixed; no configurable value.
+  { topic: "website", name: "Old enquiries are called again only if they said yes and heard nothing for 30 days", why: "They are spread over ten calls each working day for the staff member who follows up.", source: "system", ref: "SOCIAL", since: "2026-12-23" },
+  { topic: "website", name: "A campaign can only promote a course that is published, on scope, not paused and has a CRICOS code", why: "To fill an intake, the start date must be a real one from the course's intakes.", source: "system", ref: "SOCIAL", since: "2026-12-23" },
   { topic: "website", name: "Every reply in the Inbox is written and sent by a person, and one press sends one reply", why: "If the platform does not answer, Skyline says it could not tell and never sends it again by itself.", source: "system", ref: "SOCIAL", since: "2026-12-23" },
   // rule-policy: technical social SOCIAL: fixed; no configurable value.
   { topic: "website", name: "A private message on Facebook or Instagram can be answered for 24 hours", why: "This is the platform's rule. After that, wait until the person writes again.", source: "system", ref: "SOCIAL", since: "2026-12-23" },

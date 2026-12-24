@@ -223,3 +223,58 @@ test("induction PDF: the checklist's Yes / No columns, the confirmation and the 
   assert.deepEqual(shapes, ["box-tick", "box", "box-tick", "box", "box-tick", "box-tick", "box", "box", "box-tick"]);
   assertNoGlyphText(from);
 });
+
+/* ------------------------------------------------------------- DYNAMIC-DOCUMENTS: the fields of a document version */
+process.env.VITE_PUBLIC_SUPABASE_URL ??= "http://127.0.0.1:1"; process.env.VITE_PUBLIC_SUPABASE_ANON_KEY ??= "x";
+const df = await load.import<typeof import("../supabase/functions/_shared/document-form.ts")>("../supabase/functions/_shared/document-form.ts");
+const dr = await load.import<typeof import("../supabase/functions/_shared/document-read.ts")>("../supabase/functions/_shared/document-read.ts");
+const F = (key: string, label: string, type: string, o: object = {}) => ({ key, label, type, required: false, step: "study", by: "student", ...o }) as import("../supabase/functions/_shared/document-form.ts").AddedField;
+const NOW = [{ name: "mobile", label: "Mobile", type: "text", required: true }, { name: "dob", label: "Date of Birth", type: "date", required: true }, { name: "last_name", label: "Surname", type: "text", required: true },
+  { name: "x_size", label: "Shirt size", type: "text", required: false }, { name: "hear_about", label: "How did you hear about us?", type: "choice", required: true }] as import("../supabase/functions/_shared/document-form.ts").CurrentField[];
+
+test("DYNAMIC-DOCUMENTS compare: same, new, removed, renamed, type, required and wording changed; a doubtful pair is asked", () => {
+  const same = NOW.map((c) => ({ label: c.label, type: c.type, required: c.required }));
+  assert.ok(df.compareForm(NOW, same).every((r) => r.kinds.join() === "same"));
+  const rows = df.compareForm(NOW, [{ label: "Phone number", type: "text", required: true }, { label: "DOB", type: "text", required: true }, { label: "Family name", type: "text", help: "As in the passport" }, { label: "T shirt size", type: "number", matches: "x_size", sure: false }, { label: "Own laptop", type: "yes_no" }]);
+  const of = (name: string) => rows.find((r) => r.current?.name === name)!.kinds.join();
+  assert.equal(of("mobile"), "renamed"); assert.equal(of("dob"), "renamed,type"); assert.equal(of("last_name"), "renamed,wording"); assert.equal(of("x_size"), "unsure"); assert.equal(of("hear_about"), "removed");
+  // two phone questions: the renamed one is not swapped with the one that has those words already
+  const two = [NOW[0], { ...NOW[0], name: "agent_phone", label: "Phone Number" }];
+  const phones = df.compareForm(two, [{ label: "Phone number", type: "text", matches: "mobile", sure: true }, { label: "Phone Number", type: "text", matches: "agent_phone", sure: true }]);
+  assert.deepEqual(phones.map((r) => [r.current!.name, r.kinds.join()]), [["mobile", "renamed"], ["agent_phone", "same"]]);
+  assert.deepEqual(rows.filter((r) => r.kinds[0] === "new").map((r) => r.read!.label), ["Own laptop"]);
+});
+
+test("DYNAMIC-DOCUMENTS the AI's answer is checked: made-up matches, types and steps are dropped; a filled document and a missing tick are refused", async () => {
+  const body = { blank: true, text: "ZZ made-up blank form with enough text", current: NOW, steps: [{ id: "study", label: "Study" }], who: ["student"] };
+  const read = await dr.readDocument(body, () => Promise.resolve('Here: {"filled":false,"fields":[{"label":"Laptop?*","type":"choice","choices":["Yes","No"],"matches":"nothing","step":"fees","by":"staff"},{"label":"Laptop?","type":"text"},{"label":"","type":"text"}]}'));
+  assert.equal(read.fields.length, 1); assert.deepEqual([read.fields[0].type, read.fields[0].matches, read.fields[0].step, read.fields[0].by], ["yes_no", null, "study", "student"]);
+  await assert.rejects(dr.readDocument(body, () => Promise.resolve('{"filled":true,"fields":[]}')), /Use the blank one/);
+  await assert.rejects(dr.readDocument({ ...body, blank: false }, () => Promise.resolve("{}")), /blank/);
+  await assert.rejects(dr.readDocument(body, () => Promise.resolve("sorry")), /by hand/);
+});
+
+test("DYNAMIC-DOCUMENTS two editors: my changes go on top of theirs; what both changed is named; undo puts a question back", () => {
+  const base = { removed: [], changed: {}, added: [F("x_a", "A", "text")] };
+  const mine = df.changeField(df.removeField(base, "hear_about"), "x_a", { label: "Mine" }), theirs = df.changeField({ ...base, added: [...base.added, F("x_b", "B", "date")] }, "x_a", { required: true });
+  const m = df.mergeForms(base, mine, theirs);
+  assert.deepEqual(m.form.added.map((f) => f.label), ["Mine", "B"]); assert.deepEqual(m.form.removed, ["hear_about"]); assert.deepEqual(m.both, ["x_a"]);
+  assert.deepEqual(df.resetField(m.form, base, "hear_about").removed, []);
+  assert.equal(df.isMajor(df.describeChange(base, df.changeField(base, "x_a", { label: "B" }), String)), false); assert.equal(df.isMajor(df.describeChange(base, theirs, String)), true);
+});
+
+test("DYNAMIC-DOCUMENTS the details a document keeps are the same list on the screen and in the database", async () => {
+  const { readFileSync } = await import("node:fs");
+  const sql = readFileSync("supabase/migrations/20261225150000_dynamic_documents.sql", "utf8");
+  for (const [words, why] of df.DETAIL_REASONS) assert.ok(sql.includes(`~ '${words}' then '${why}'`), why);
+  assert.equal(df.detailReason("{{institute.name}}"), ""); assert.equal(df.detailReason("[Weather]"), ""); assert.notEqual(df.detailReason("[Course]"), "");
+});
+
+test("DYNAMIC-DOCUMENTS the printed form: unchanged without field changes; a new field prints whole in its section, a removed one does not", async () => {
+  const sample = appForm.sampleApplicationFormData(), snap = sample.snapshot as { values: Record<string, unknown> };
+  const html = (form: unknown, values: object = {}) => appForm.answersHtml({ ...sample, snapshot: { ...snap, values: { ...snap.values, hear_about: "Agent", ...values }, form: { fields: form } } });
+  assert.equal(html(null), appForm.answersHtml({ ...sample, snapshot: { ...snap, values: { ...snap.values, hear_about: "Agent" } } }));
+  const long = "Zz words. ".repeat(398) + "The very end";
+  const out = html({ removed: ["hear_about"], changed: {}, added: [F("x_laptop", "Own laptop?", "yes_no"), F("x_story", "Your story", "long_text")] }, { x_laptop: "Yes", x_story: long });
+  assert.match(out, /Own laptop\?/); assert.match(out, /The very end/); assert.doesNotMatch(out, /hear about/i); assert.match(html(null), /hear about/i);
+});

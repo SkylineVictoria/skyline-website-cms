@@ -21,6 +21,16 @@ const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 const OPENAI_KEY = Deno.env.get("OPENAI_API_KEY") ?? "";
 // rule-policy: technical replace-wizard 2026-12-24 owner (REPLACE-WIZARD): wizard display; no configurable value.
 const DESIGN_MODEL = (Deno.env.get("EF_DOCUMENT_DESIGN_MODEL") ?? "").trim() || "gpt-4.1-mini";
+// One question to the model, with pictures of a scanned blank document's pages (DYNAMIC-DOCUMENTS). No person's data is ever in it.
+async function askModel(prompt: string, pictures: string[] = []): Promise<string> {
+  const input = pictures.length ? [{ role: "user", content: [{ type: "input_text", text: prompt }, ...pictures.map((image_url) => ({ type: "input_image", image_url }))] }] : prompt;
+  const res = await fetch("https://api.openai.com/v1/responses", { method: "POST", headers: { authorization: `Bearer ${OPENAI_KEY}`, "content-type": "application/json" },
+    body: JSON.stringify({ model: DESIGN_MODEL, input }) });
+  // rule-policy: technical replace-wizard 2026-12-24 owner (REPLACE-WIZARD): wizard display; no configurable value.
+  if (!res.ok) throw new Error(`model ${res.status}`);
+  const out = await res.json() as { output_text?: string; output?: Array<{ content?: Array<{ type?: string; text?: string }> }> };
+  return out.output_text ?? out.output?.flatMap((o) => o.content ?? []).find((c) => c.type === "output_text")?.text ?? "";
+}
 const mail = { provider: selectHrMailProvider(env), config: readHrMailConfig(env) };
 // The F04 wizard address boxes: the SAME Geoscape key and helper as the address-search function (the key stays on the server).
 const ADDRESS_KEY = Deno.env.get("EF_ADDRESS_SEARCH_GEOSCAPE_KEY") ?? "";
@@ -54,7 +64,7 @@ Deno.serve(async (req) => {
     },
     storage: {
       download: async (path) => { const { data, error } = await bucket.download(path); return error || !data ? null : new Uint8Array(await data.arrayBuffer()); },
-      upload: async (path, bytes) => !(await bucket.upload(path, bytes, { contentType: "application/pdf", upsert: false })).error,
+      upload: async (path, bytes, type) => !(await bucket.upload(path, bytes, { contentType: type ?? "application/pdf", upsert: false })).error,
       remove: async (paths) => { await bucket.remove(paths); },
       signedUrl: async (path, seconds, name) => { const { data, error } = await bucket.createSignedUrl(path, seconds, name ? { download: name } : undefined); return error || !data ? null : data.signedUrl; },
     },
@@ -86,14 +96,7 @@ Deno.serve(async (req) => {
     abr: { guid: Deno.env.get("EF_ABR_GUID") || Deno.env.get("ABR_GUID") || "" },
     // Fallback only: the Google Maps key saved in Integrations > Connections (Vault) wins (core.ts placesKey).
     places: { key: Deno.env.get("EF_GOOGLE_MAPS_KEY") || "" },
-    ...(OPENAI_KEY ? { designer: async (prompt: string) => {
-      const res = await fetch("https://api.openai.com/v1/responses", { method: "POST", headers: { authorization: `Bearer ${OPENAI_KEY}`, "content-type": "application/json" },
-        body: JSON.stringify({ model: DESIGN_MODEL, input: prompt }) });
-      // rule-policy: technical replace-wizard 2026-12-24 owner (REPLACE-WIZARD): wizard display; no configurable value.
-      if (!res.ok) throw new Error(`model ${res.status}`);
-      const out = await res.json() as { output_text?: string; output?: Array<{ content?: Array<{ type?: string; text?: string }> }> };
-      return out.output_text ?? out.output?.flatMap((o) => o.content ?? []).find((c) => c.type === "output_text")?.text ?? "";
-    } } : {}),
+    ...(OPENAI_KEY ? { designer: (prompt: string) => askModel(prompt), reader: (prompt: string, pictures: string[]) => askModel(prompt, pictures) } : {}),
     address: (query) => searchAddresses(query, ADDRESS_KEY, addressFetch),
     isServiceCaller: isServiceCaller(authorization, serviceKey, env.SUPABASE_URL),
     uuid: () => crypto.randomUUID(),

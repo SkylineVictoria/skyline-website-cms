@@ -62,6 +62,8 @@ export interface Span { text: string; tone?: Tone; url?: string; underline?: boo
 export interface ImageData { bytes: Uint8Array; type: "png" | "jpg" }
 export interface Para {
   spans: Span[]; check?: boolean; bold?: boolean; size?: number; image?: ImageData;
+  /** The drawn picture as stored (a signature answer), for the HTML template. */
+  picture?: string;
   /** Letters: alignment, a hanging indent with a list marker ("•", "3."), a quote bar, and a heading kept with what follows. */
   align?: "left" | "center" | "right"; indent?: number; marker?: string; quote?: boolean; keepWithNext?: boolean;
 }

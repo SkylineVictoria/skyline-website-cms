@@ -60,11 +60,13 @@ export interface SigningPorts {
   callerRpc?(name: string, args: Record<string, unknown>): Promise<any>;
   /** REPLACE-WIZARD: the AI model for a new document design (OpenAI, OPENAI_API_KEY): a prompt in, the model's text out. Absent = not set up. */
   designer?(prompt: string): Promise<string>;
+  /** DYNAMIC-DOCUMENTS: reads a blank document (its text, or pictures of its pages when it is a scan). Absent = the AI is off. */
+  reader?(prompt: string, pictures: string[]): Promise<string>;
   /** The template-assets bucket (pictures linked from a template's header, body or footer): read only, by the path after /template-assets/. */
   assets?: { download(path: string): Promise<Uint8Array | null> };
   storage: {
     download(path: string): Promise<Uint8Array | null>;
-    upload(path: string, bytes: Uint8Array): Promise<boolean>;
+    upload(path: string, bytes: Uint8Array, type?: string): Promise<boolean>;
     remove(paths: string[]): Promise<void>;
     signedUrl(path: string, seconds: number, downloadName?: string): Promise<string | null>;
   };
@@ -299,6 +301,7 @@ export async function templateAssetImages(ports: Pick<SigningPorts, "assets">, u
   }));
   return images;
 }
+const DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 const safeName = (title: string) => (title.replace(/[^A-Za-z0-9 ._-]/g, "").trim().slice(0, 80) || "document");
 
 export async function handleSigning(call: SigningCall, ports: SigningPorts): Promise<unknown> {
@@ -309,8 +312,8 @@ export async function handleSigning(call: SigningCall, ports: SigningPorts): Pro
   if (!Array.isArray(body.recipients) && (body.recipientName || body.recipientEmail)) body.recipients = [{ name: body.recipientName, email: body.recipientEmail }];
   const action = String(body.action ?? "");
   const staged: string[] = [];
-  const store = async (path: string, bytes: Uint8Array) => {
-    if (!(await ports.storage.upload(path, bytes))) throw new SigningError("The document could not be saved.");
+  const store = async (path: string, bytes: Uint8Array, type?: string) => {
+    if (!(await ports.storage.upload(path, bytes, type))) throw new SigningError("The document could not be saved.");
     staged.push(path);
   };
   const fileBytes = async (path: string, expected: string) => {
@@ -975,6 +978,40 @@ export async function handleSigning(call: SigningCall, ports: SigningPorts): Pro
       const variant = Number.isInteger(asked) && asked >= 0 && asked <= 50 ? asked : 0;
       try { return await redesign(html, style, ports.designer, variant); }
       catch (e) { throw new SigningError(e instanceof Error && /AI designer/.test(e.message) ? e.message : "The AI designer could not make a design. Please try again.", 502); }
+    }
+    if (action === "document_read") {
+      // DYNAMIC-DOCUMENTS: the questions of a blank document, matched with the version in use. Admins only; nothing is saved.
+      await admin("subject_search", null, { type: "none" });
+      if (!ports.reader) throw new SigningError("The AI reader is off. Add, remove or change the fields by hand below.", 503);
+      const { readDocument } = await import("../_shared/document-read.ts");
+      try { return await readDocument(body, ports.reader); }
+      catch (e) { const said = e instanceof Error ? e.message : ""; throw new SigningError(/AI reader|blank|Nothing could be read/.test(said) ? said : "The AI reader could not read this document. Try again, or change the fields by hand below.", /AI reader|blank|Nothing/.test(said) ? 422 : 502); }
+    }
+    if (action === "document_form_publish") {
+      // DYNAMIC-DOCUMENTS: the confirmed form as a new version, with the file it came from kept beside it.
+      if (!ports.callerRpc || !UUID.test(String(body.id ?? ""))) throw new SigningError("Not available.");
+      await admin("subject_search", null, { type: "none" });
+      const note = { ...(body.note && typeof body.note === "object" ? body.note as Record<string, unknown> : {}) };
+      delete note.path;
+      if (call.upload) {
+        const pdf = String.fromCharCode(...call.upload.bytes.slice(0, 5)) === "%PDF-", word = call.upload.bytes[0] === 0x50 && call.upload.bytes[1] === 0x4b;
+        if (!pdf && !word) throw new SigningError("Choose a PDF or a Word document.");
+        const path = `templates/${body.id}/form-${ports.uuid()}.${pdf ? "pdf" : "docx"}`;
+        await store(path, call.upload.bytes, pdf ? "application/pdf" : DOCX);
+        Object.assign(note, { path, file: call.upload.name.slice(0, 200), sha256: await sha256Hex(call.upload.bytes) });
+      }
+      let saved: { unchanged: boolean };
+      try { saved = await ports.callerRpc("document_form_save", { p_id: body.id, p_version: Number(body.version), p_form: body.form ?? null, p_note: note }); }
+      catch (error) { const e = error as RpcError; throw new SigningError(e.message, e.code === "42501" ? 403 : e.code === "40001" ? 409 : 400); }
+      if (!saved.unchanged) staged.length = 0; else if (staged.length) await ports.storage.remove(staged.splice(0));
+      return saved;
+    }
+    if (action === "document_form_file") {
+      // The file a form version was made from.
+      const version = await templateVersion(body.id, body.version) as { form_note?: { path?: string; sha256?: string; file?: string } } | undefined;
+      const note = version?.form_note;
+      if (!note?.path || !note.sha256) throw new SigningError("No file is kept with this version.", 404);
+      return { url: await fileUrl(note.path, note.sha256, note.file) };
     }
     if (action === "template_preview") {
       // A saved template, or the one being edited (text only): the populated document, never stored.

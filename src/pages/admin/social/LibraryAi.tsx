@@ -3,7 +3,7 @@ import Drawer from "@/components/ui/Drawer";
 import { useInstitution } from "@/lib/digitalId";
 import { Select } from "@/pages/admin/components/ui";
 import { invoke, messageOf } from "./api";
-import type { Draft } from "./askMe";
+import type { Draft } from "./askMeFlow";
 import { Btn, input, LOOKS, Note } from "./kit";
 import { keepPost, type Topic } from "./libraryModel";
 import type { PlatformId } from "./model";

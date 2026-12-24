@@ -4,6 +4,11 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-24 SOCIAL-CASE-FIX + SOCIAL-MENU (frontend)
+- Owner: "app is spinning only": on Windows the import "./AskMe" found social/askMe.ts (case-insensitive), so the admin app stopped loading on localhost; the helper is now social/askMeFlow.ts (Linux / Vercel were not affected).
+- Owner: "on main menu link plz and activate so i can see all": Social is its own main menu link after Website; an Admin always sees it ("Social (off)" while off) and the Social page shows the on / off switch to an Admin while it is off. Social was switched on on hosted through social_switch(true) as the IT Administrator account (2026-12-24 04:06 UTC, logged).
+- rules-register: none (menu placement and where the existing switch is shown; who may switch is unchanged)
+
 ## 2026-12-24 SOCIAL part 13: the video maker (screens only, no migration, no Edge Function; the module is OFF)
 - Create › Short: three lines, each with an own photo or clip, a phone that plays it, and "Save video"; or an own finished video as before. The MP4 (9:16, 1080 x 1920, 3 seconds for each line, no sound) is made on the person's own phone or computer (package mediabunny 1.66.8, loaded only then) and made again only when a line, file or colour changed.
 - Create › Ask me: a Poster | Video switch over one live preview, the video lines can be edited, "Save video", and "Choose where it goes" carries a video to Short. A browser that cannot make videos says so; the poster still saves.

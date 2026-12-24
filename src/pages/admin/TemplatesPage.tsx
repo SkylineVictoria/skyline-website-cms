@@ -325,6 +325,7 @@ export default function TemplatesPage() {
       {creating ? <NewDocumentDrawer kinds={newKinds} onClose={() => setCreating(false)} onStart={(n) => { setCreating(false); setEditing({ template: null, kind: n.kind, category: n.category, audience: n.audience, start: n.start }); }} /> : null}
       {stdPreview ? <StandardFormPreview key={stdPreview.id} template={stdPreview} uploaded={() => uploadedPdf(stdPreview)} onClose={() => setStdPreview(null)} onMakeEditable={() => { const t = stdPreview; setStdPreview(null); void fromPdf(t); }} onEdit={() => { const t = stdPreview; setStdPreview(null); setEditing({ template: t, keep: inUse(t) ? usedVariables(t) : undefined }); }}
         onTryReal={stdPreview.kind !== "pdf" && (isTemplateType(stdPreview.category) || isStudentLetterCategory(stdPreview.category)) ? () => tryReal(stdPreview) : undefined}
+        // rule-policy: technical standard-pdf-version 2026-12-24 owner (STANDARD-PDF-VERSION): only the version in use (active) can be replaced by its standard-form PDF; no configurable value.
         onSaved={stdPreview.status === "active" ? (m, adjust) => { const id = stdPreview.id; setStdPreview(null); setNotice(m); setError(""); void editAfter(adjust ? id : null); } : undefined} /> : null}
       {pdfPreview ? <Modal open title={`Preview: ${pdfPreview.name}`} width="max-w-4xl" onClose={() => setPdfPreview(null)}><PdfPages source={pdfPreview.bytes} /></Modal> : null}
     </div>

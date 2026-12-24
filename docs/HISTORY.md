@@ -4,6 +4,11 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-24 UPLOAD-50MB: unit resources up to 50 MB per file and per ZIP
+- Owner: "Don't put limit 25 mb plz make it 100 mb"; owner chose 50 MB now (the hosted project's storage takes at most 50 MB per file; 100 MB needs that project setting raised first, owner to decide). Migration 20261224950000_upload_50mb: the rules "Maximum size per uploaded file" (lms.bulk_max_mib) and "LMS learning file upload limit" (lms.unit_upload_max_bytes) may go up to 50 MiB and are published at 50 MiB (new version + audit row each); the review's size check and the installed fallback use 50; buckets unit-content and lms-bulk-resources accept 52428800 bytes (access policies unchanged). Functions unit-content-upload and lms-bulk-worker: ceiling 50. Screens: Resources says "Up to 50 MiB"; Settings lets the size go to 50. Video transcription keeps the AI provider's own 25 MB.
+- A 45 MiB ZIP (9 PDFs) checks and unpacks in 0.4 s of CPU (the server allows 2 s per call).
+- rules-register: none (raises the values of the registered rules lms.bulk_max_mib and lms.unit_upload_max_bytes; no new rule)
+
 ## 2026-12-24 UPLOAD-ONE-STEP: a unit's Resources asks for the files once
 - Owner: "It's duplicate things asking again and again fix ui no clutter" (BSBOPS601 › Resources). "Upload ZIP package" and "+ Add files" opened a second box that asked to choose files again. Now one button, "Add files or ZIP", opens the file picker at once; the list "Check the files (n)" appears with the picked files and the upload box hides meanwhile; the list has "+ Add more", one row per file (title, then folder and Students), and the description opens with "+ Description". Learning content › File (no files picked yet) keeps its own Choose files / Choose ZIP.
 - Checks: type-check, lint, build, offline tests; lab screenshots of both steps; e2e regression "unit uploads" updated to the new step (not run here).

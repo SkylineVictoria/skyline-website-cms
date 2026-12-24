@@ -7,7 +7,7 @@ import { docxXmlToText } from "../../supabase/functions/_shared/signing";
 export type SignFieldType = "signature" | "initials" | "date" | "name" | "text" | "checkbox";
 export interface SigningRole { key: string; label: string; order: number; required: boolean }
 /** A field placed on a template: `role` is a signer role, or "sender" for text the sender prints (a variable on a PDF template). */
-export interface TemplateField { type: SignFieldType; role: string; page: number; x: number; y: number; w: number; h: number; required?: boolean; label?: string; value?: string }
+export interface TemplateField { type: SignFieldType; role: string; page: number; x: number; y: number; w: number; h: number; required?: boolean; label?: string; value?: string; /** BOX-MAP: what the box is linked to (a detail of the record or an answer the flow saves). */ key?: string | null }
 /** One template table (20261113170000): documents to sign (text or PDF) and the HRMS letters and emails (rich `body_html`, `subject`, one default per category). */
 export interface SigningTemplate {
   id: string; name: string; title: string; body: string | null; body_html?: string | null; subject?: string | null;

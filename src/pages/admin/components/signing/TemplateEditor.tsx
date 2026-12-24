@@ -4,6 +4,7 @@ import { useEffect, useId, useMemo, useState } from "react";
 import { ruleNumber, ruleText } from "@/lib/businessRules";
 import { Button, Field, Modal, Select, TextInput, Toggle } from "../ui";
 import FieldEditor, { type EditorField } from "@/components/signing/FieldEditor";
+import { boxesToFields, boxTargets, checkBoxMap, readBoxes } from "@/lib/documentBoxMap";
 import PdfPages from "@/components/signing/PdfPages";
 import DocumentRichText from "@/pages/admin/components/RichTextEditor";
 import { prettyKey } from "./documentFlows";
@@ -155,11 +156,11 @@ export default function TemplateEditor({ template, onClose, onSaved, newKind = "
   /** TEMPLATES-HUB "Replace": the variables the template uses now; the new version must keep every one of them. */
   keepVariables?: string[];
   /** ONE-DOCUMENT-FORM: the document rebuilt in the standard form, shown for checking and changing before it is saved. */
-  start?: { body_html: string; header_html: string; footer_html: string };
+  start?: { body_html: string; header_html: string; footer_html: string; name?: string; title?: string; bracket_variables?: boolean; roles?: SigningTemplate["roles"]; signing_mode?: SigningTemplate["signing_mode"] };
 }) {
   const [draft, setDraft] = useState<Draft>(() => ({ ...(template
     ? { ...template, id: template.id, kind: template.kind, body_html: template.body_html?.trim() ? template.body_html : textToHtml(template.body ?? ""), header_html: template.header_html ?? "", footer_html: template.footer_html ?? "", subject: template.subject ?? (template.kind === "email" ? template.title : ""), ...paymentOf(template) }
-    : { ...blank(newKind, newCategory ?? (newKind === "email" ? "offer_email" : "offer_letter")), ...(audience ? { audience } : {})  }), ...(template && start ? start : {}) }));
+    : { ...blank(newKind, newCategory ?? (newKind === "email" ? "offer_email" : "offer_letter")), ...(audience ? { audience } : {})  }), ...(start ?? {}) }));
   const [file, setFile] = useState<File | null>(null);
   /** LETTERHEAD-ON-DOCUMENTS (owner 2026-11-28): "Put on letterhead", ticked by default for a new template. A written template takes the
    *  letterhead's header and footer (the database keeps them in step when the letterhead changes); a PDF is shrunk onto it when uploaded. */
@@ -167,7 +168,7 @@ export default function TemplateEditor({ template, onClose, onSaved, newKind = "
   const [rawFile, setRawFile] = useState<File | null>(null);
   const [letterheadNote, setLetterheadNote] = useState("");
   const [busy, setBusy] = useState(false); const [error, setError] = useState("");
-  const [placing, setPlacing] = useState<string | Uint8Array | null>(null); const [preview, setPreview] = useState<Uint8Array | null>(null);
+  const [placing, setPlacing] = useState<string | Uint8Array | null>(null); const [found, setFound] = useState(""); const [preview, setPreview] = useState<Uint8Array | null>(null);
   const [previewWith, setPreviewWith] = useState(false);
   /** Sectioned documents: what the template asks for, shown before it is saved (TPL-02). */
   const [confirming, setConfirming] = useState<ReturnType<typeof sectionsReport> | null>(null);
@@ -336,12 +337,19 @@ export default function TemplateEditor({ template, onClose, onSaved, newKind = "
   };
   /** The PDF to save and place fields on: the upload as chosen, or put on the letterhead (shrunk to fit). */
   const pickPdf = (chosen: File | null, lh: boolean) => run(async () => {
-    if (!chosen || !lh) { setFile(chosen); return; }
+    if (!chosen || !lh) { setFile(chosen); if (chosen && !draft.id) await readNewPdf(new Uint8Array(await chosen.arrayBuffer())); return; }
     setLetterheadNote("Putting the PDF on the letterhead…");
     const bytes = await putPdfOnLetterhead(new Uint8Array(await chosen.arrayBuffer()));
     setFile(new File([bytes as Uint8Array<ArrayBuffer>], chosen.name, { type: "application/pdf" }));
     setLetterheadNote("Each page is shrunk to fit between the letterhead header and footer. Place the fields on this copy.");
+    if (!draft.id) await readNewPdf(bytes);
   });
+  /** BOX-MAP: a new upload is read at once: its boxes are placed and linked where their words match; the admin checks them. */
+  const readNewPdf = async (bytes: Uint8Array) => {
+    const fields = boxesToFields(await readBoxes(bytes, template?.system_key), boxTargets(draft.audience, template?.system_key), draft.roles[0]?.key ?? "signer");
+    setDraft((d) => ({ ...d, fields }));
+    setFound(fields.length ? `${fields.length} box${fields.length === 1 ? "" : "es"} read from the PDF, ${fields.filter((f) => f.key).length} linked. Open Place fields to check each one.` : "");
+  };
   /** A written template ticked: show the letterhead's header and footer (what the database will store on save). */
   const showLetterhead = (lh: boolean) => run(async () => {
     if (!lh) { setLetterheadNote(""); return; }
@@ -383,14 +391,44 @@ export default function TemplateEditor({ template, onClose, onSaved, newKind = "
     return pdfBytes((await signingAction<{ pdfBase64: string }>({ action: "template_preview", template: { ...payload(), fields: [] } })).pdfBase64);
   };
   const owners = [...draft.roles.map((r) => ({ id: r.key, label: r.label || r.key })), ...(draft.kind === "pdf" ? [{ id: SENDER, label: "Sender (printed text / variables)", textOnly: true }] : [])];
-  const editorFields: EditorField[] = draft.fields.map((f, i) => ({ key: `t${i}`, type: f.type, owner: f.role, page: f.page, x: f.x, y: f.y, w: f.w, h: f.h, required: f.required !== false, label: f.label ?? "", value: f.value }));
-  const fromEditor = (fields: EditorField[]): TemplateField[] => fields.map((f) => ({ type: f.type, role: f.owner, page: f.page, x: f.x, y: f.y, w: f.w, h: f.h, required: f.required, label: f.label, value: f.value ?? "" }));
+  // rule-policy: technical box-map 2026-12-24 owner (BOX-MAP): each box keeps its link through every edit; no configurable value.
+  const editorFields: EditorField[] = draft.fields.map((f, i) => ({ key: `t${i}`, type: f.type, owner: f.role, page: f.page, x: f.x, y: f.y, w: f.w, h: f.h, required: f.required !== false, label: f.label ?? "", value: f.value, meta: { link: f.key ?? null } }));
+  const fromEditor = (fields: EditorField[]): TemplateField[] => fields.map((f) => ({ type: f.type, role: f.owner, page: f.page, x: f.x, y: f.y, w: f.w, h: f.h, required: f.required, label: f.label, value: f.value ?? "", ...(f.meta?.link ? { key: String(f.meta.link) } : {}) }));
+  // BOX-MAP: what each box is linked to, picked from a list (agent documents: the onboarding details); kept through every edit.
+  const targets = boxTargets(draft.audience, template?.system_key);
+  const boxMap = targets.length && draft.fields.length ? checkBoxMap(draft.fields, targets, template?.system_key) : null;
+  const linkPicker = (f: EditorField, update: (patch: Partial<EditorField>) => void) => {
+    if (!targets.length) return null;
+    const fits = targets.filter((t) => (t.type === f.type || (t.type === "text" && f.type === "name")) && (draft.kind === "pdf" || t.side === "signer"));
+    const groups = [...new Set(fits.map((t) => t.group))];
+    const link = typeof f.meta?.link === "string" ? f.meta.link : "";
+    return <label className="block text-xs">Linked to
+      <select value={link} data-testid="box-link" className="mt-1 w-full rounded border border-background-300 px-2 py-1.5 text-sm" onChange={(e) => {
+        const t = targets.find((x) => x.key === e.target.value);
+        update({ meta: { ...(f.meta ?? {}), link: t?.key ?? null }, ...(t ? { label: t.label, ...(draft.kind === "pdf" ? { owner: t.side === "office" ? SENDER : (f.owner === SENDER ? draft.roles[0]?.key ?? f.owner : f.owner) } : {}) } : {}) });
+      }}>
+        <option value="">Not linked (kept on the signed copy only)</option>
+        {groups.map((g) => <optgroup key={g} label={g}>{fits.filter((t) => t.group === g).map((t) => <option key={t.key} value={t.key}>{t.label}{t.side === "office" ? " (from the record)" : " (the signer answers)"}</option>)}</optgroup>)}
+      </select>
+      <span className="mt-1 block text-foreground-500">{link ? (targets.find((t) => t.key === link)?.side === "office" ? "Printed from the record when the request is made." : "The answer is saved to the record when they sign.") : "Pick what this box is for so the flow can use it."}</span>
+    </label>;
+  };
+  const findBoxes = async () => {
+    const source = placing ?? await documentSource();
+    const bytes = typeof source === "string" ? new Uint8Array(await (await fetch(source)).arrayBuffer()) : source;
+    const found = boxesToFields(await readBoxes(bytes, template?.system_key), targets, draft.roles[0]?.key ?? "signer", draft.fields);
+    if (draft.kind !== "pdf") found.forEach((f) => { if (f.role === SENDER) f.role = draft.roles[0]?.key ?? "signer"; });
+    set({ fields: [...draft.fields, ...found] });
+    setFound(found.length ? `${found.length} box${found.length === 1 ? "" : "es"} found, ${found.filter((f) => f.key).length} linked. Check each one: click a box to change what it is for.` : "No new boxes found on this document.");
+  };
   const setRole = (index: number, patch: Partial<SigningRole>) => set({ roles: draft.roles.map((r, i) => i === index ? { ...r, ...patch } : r) });
   const kindLabel = draft.kind === "email" ? "email" : draft.kind === "pdf" ? "PDF template" : hrms ? "letter" : "document template";
 
-  if (placing) return <Modal open fill title={`Place fields: ${draft.name || "template"}`} width="max-w-6xl" onClose={() => setPlacing(null)} footer={<Button onClick={() => setPlacing(null)}>Done placing fields</Button>}>
+  if (placing) return <Modal open fill title={`Place fields: ${draft.name || "template"}`} width="max-w-6xl" onClose={() => { setPlacing(null); setFound(""); }} footer={<><Button variant="outline" disabled={busy} onClick={() => void run(findBoxes)} data-testid="find-boxes">{busy ? "Reading…" : "Find the boxes"}</Button><Button onClick={() => { setPlacing(null); setFound(""); }}>Done placing fields</Button></>}>
+    {/* // rule-policy: technical box-map 2026-12-24 owner (BOX-MAP): display hint, the existing text-document placement note */}
+    {found && <p role="status" className="mb-3 shrink-0 rounded-md border border-sky-200 bg-sky-50 p-2 text-sm" data-testid="find-boxes-result">{found}</p>}
     {draft.kind === "text" && <p className="mb-3 shrink-0 text-sm text-foreground-600">The sample shows [variable] where a value will go. Long values can move text, so place signature fields near the end of the document, and check the preview of each request.</p>}
-    <FieldEditor source={placing} owners={owners} fields={editorFields} onChange={(fields) => set({ fields: fromEditor(fields) })} panel={payable ? paymentSection(true) : undefined} />
+    <FieldEditor source={placing} owners={owners} fields={editorFields} onChange={(fields) => set({ fields: fromEditor(fields) })} extraDetails={targets.length ? linkPicker : undefined} panel={payable ? paymentSection(true) : undefined} />
   </Modal>;
   if (preview) return <Modal open title="Template preview (PDF)" width="max-w-4xl" onClose={() => setPreview(null)}><PdfPages source={preview} /></Modal>;
   if (confirming) {
@@ -517,8 +555,14 @@ export default function TemplateEditor({ template, onClose, onSaved, newKind = "
           <Field label="Remind every (days)" hint="0 = no reminders"><TextInput type="number" min={0} max={60} value={draft.reminder_days} onChange={(e) => set({ reminder_days: Math.min(60, Math.max(0, Number(e.target.value) || 0)) })} /></Field>
         </div>
         <section className="flex flex-wrap items-center gap-3 rounded-md border border-background-300 p-3">
-          <div className="grow text-sm"><p className="font-semibold">Signature and other fields</p><p className="text-foreground-600">{draft.fields.length ? `${draft.fields.length} placed.` : "None placed: each signer's signature is then added on a signature page at the end."}</p></div>
+          <div className="grow text-sm"><p className="font-semibold">Signature and other fields</p>{found && !placing && <p className="text-sky-800" data-testid="read-on-upload">{found}</p>}<p className="text-foreground-600">{draft.fields.length ? `${draft.fields.length} placed.` : "None placed: each signer's signature is then added on a signature page at the end."}</p></div>
           <Button variant="outline" disabled={busy} onClick={() => void run(async () => { check(); setPlacing(await documentSource()); })} data-testid="place-fields">Place fields on the document</Button>
+          {boxMap && <div className="w-full text-sm" data-testid="box-map-summary">
+            <p className={boxMap.missing.length || boxMap.doubled.length ? "text-amber-800" : "text-foreground-600"}>
+              {draft.fields.filter((f) => f.key).length} box{draft.fields.filter((f) => f.key).length === 1 ? "" : "es"} linked{boxMap.unlinked ? `, ${boxMap.unlinked} not linked (kept on the signed copy only)` : ""}.</p>
+            {boxMap.missing.length > 0 && <p className="text-amber-800">This document's flow also needs: {boxMap.missing.map((t) => t.label).join(", ")}. Place a box for each and link it.</p>}
+            {boxMap.doubled.length > 0 && <p className="text-amber-800">Linked to more than one box: {boxMap.doubled.map((k) => targets.find((t) => t.key === k)?.label ?? k).join(", ")}.</p>}
+          </div>}
         </section>
       </>}
       {payable && paymentSection(false)}

@@ -25,6 +25,7 @@ import { documentFlowLinks, versionLabel, type FlowLink } from "@/pages/admin/co
 import { Link } from "react-router-dom";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { usedVariables } from "@/lib/templateVariablesUsed";
+import { pdfToDocumentHtml } from "@/lib/pdfToStandard";
 import { canRebuild, rebuildDocument, saveRebuilt } from "@/pages/admin/components/signing/standardTemplate";
 import { pdfBytes, signingAction, signingAdmin, type SigningContext, type SigningTemplate } from "@/lib/signingApi";
 import { TEMPLATE_MODULES, isTemplateModule, templateModule, type TemplateModule } from "@/pages/admin/lib/templateModules";
@@ -55,7 +56,7 @@ export default function TemplatesPage() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [showArchived, setShowArchived] = useState(false);
-  const [editing, setEditing] = useState<{ template: SigningTemplate | null; kind?: "text" | "email" | "pdf"; category?: string; audience?: SigningTemplate["audience"]; keep?: string[]; start?: { body_html: string; header_html: string; footer_html: string } } | null>(null);
+  const [editing, setEditing] = useState<{ template: SigningTemplate | null; kind?: "text" | "email" | "pdf"; category?: string; audience?: SigningTemplate["audience"]; keep?: string[]; start?: { body_html: string; header_html: string; footer_html: string; name?: string; title?: string; bracket_variables?: boolean; roles?: SigningTemplate["roles"]; signing_mode?: SigningTemplate["signing_mode"] } } | null>(null);
   // ONE-DOCUMENT-FORM: rebuild one document (opens it for checking) or every document of the module (saved as new versions).
   // DOCUMENT-COMPARE: the document before and after, side by side (rebuilt = the standard form not saved yet).
   const [comparing, setComparing] = useState<{ template: SigningTemplate; rebuilt?: { body_html: string; header_html: string; footer_html: string } } | null>(null);
@@ -63,6 +64,26 @@ export default function TemplatesPage() {
     setBusy(`compare-${t.id}`); setError("");
     try { setComparing({ template: t, rebuilt: await rebuildDocument(t) }); }
     catch (e) { setError(e instanceof Error ? e.message : "The document could not be rebuilt. Please try again."); }
+    finally { setBusy(""); }
+  };
+  // PDF-TO-STANDARD: an uploaded PDF's wording and boxes, put in the standard form and opened in the editor as a NEW document (the PDF
+  // stays the one in use until the new one is chosen in its flow).
+  const fromPdf = async (t: SigningTemplate) => {
+    setBusy(`frompdf-${t.id}`); setError("");
+    try {
+      const { url } = await signingAction<{ url: string }>({ action: "template_url", id: t.id });
+      const response = await fetch(url);
+      if (!response.ok) throw new Error("The PDF could not be opened. Please try again.");
+      const read = await pdfToDocumentHtml(new Uint8Array(await response.arrayBuffer()), t.fields as never);
+      // The PDF's own first heading is the document's title (printed once, by the standard form).
+      const first = read.html.match(/^<h2>(.*?)<\/h2>\n?/);
+      const title = first ? new DOMParser().parseFromString(first[1], "text/html").body.textContent?.trim() || t.title || t.name : t.title || t.name;
+      const html = first ? read.html.slice(first[0].length) : read.html;
+      if (!html.trim()) throw new Error("No words could be read from this PDF (it may be a scan). Write the document in the editor instead.");
+      const rebuilt = await rebuildDocument({ ...t, kind: "text", title, body_html: html, body: null, header_html: "", footer_html: "" });
+      setEditing({ template: null, kind: "text", category: t.category, audience: t.audience,
+        start: { ...rebuilt, name: `${t.name} (standard form)`.slice(0, 120), title, bracket_variables: true, roles: t.roles, signing_mode: t.signing_mode } });
+    } catch (e) { setError(e instanceof Error ? e.message : "The PDF could not be read. Please try again."); }
     finally { setBusy(""); }
   };
   const [rebuildAll, setRebuildAll] = useState<{ list: SigningTemplate[]; done: Record<string, string>; running: boolean } | null>(null);
@@ -141,22 +162,22 @@ export default function TemplatesPage() {
     const vars = t.kind === "pdf" ? [] : usedVariables(t);
     const kind = t.kind === "pdf" ? `PDF, ${t.source_pages ?? "?"} pages` : t.kind === "email" ? "Email" : "Text";
     return (
-      <tr key={t.id} className="align-middle hover:bg-background-50" data-testid="template-row" data-template-id={t.id}>
-        <td className="px-3 py-2.5">
+      <tr key={t.id} className="align-middle hover:bg-background-50 max-md:flex max-md:flex-wrap max-md:items-center max-md:gap-x-3 max-md:py-2" data-testid="template-row" data-template-id={t.id}>
+        <td className="px-3 py-2.5 max-md:w-full max-md:pb-0">
           <button type="button" className="text-left text-sm font-semibold text-foreground-950 hover:underline" onClick={() => openVersions(t.id, "details")} data-testid="template-open">{t.name}</button>
           <p className="truncate text-xs text-foreground-600" title={vars.join(", ")}>
             {SIGN_CATEGORIES[t.category]?.label ?? TEMPLATE_TYPES.find((x) => x.type === t.category)?.label ?? t.category} · {kind}{vars.length ? ` · ${vars.length} variable${vars.length === 1 ? "" : "s"}` : ""}
           </p>
         </td>
-        <td className="whitespace-nowrap px-3 py-2.5 text-sm font-semibold text-foreground-900" data-testid="template-version">{versionLabel(t)}</td>
-        <td className="whitespace-nowrap px-3 py-2.5 text-sm">{(() => { const flows = documentFlowLinks(t, connections[t.id]); return flows.length
+        <td className="whitespace-nowrap px-3 py-2.5 text-sm font-semibold text-foreground-900 max-md:py-1" data-testid="template-version">{versionLabel(t)}</td>
+        <td className="whitespace-nowrap px-3 py-2.5 text-sm max-md:px-0 max-md:py-1">{(() => { const flows = documentFlowLinks(t, connections[t.id]); return flows.length
           ? <button type="button" className="font-semibold text-primary-700 hover:underline" onClick={() => setFlowsOf(t)} data-testid="template-flows">{flows.length} flow{flows.length === 1 ? "" : "s"}</button>
           : <span className="text-foreground-500" data-testid="template-flows">None</span>; })()}</td>
         {/* // rule-policy: technical templates-hub 2026-12-22 owner (TEMPLATES-HUB): display of whether a template is used; no configurable value. */}
-        <td className="whitespace-nowrap px-3 py-2.5">{t.status === "archived" ? <Badge tone="muted">Archived</Badge> : inUse(t) ? <Badge tone="success">In use</Badge> : <Badge tone="muted">Not in use</Badge>}</td>
-        <td className="whitespace-nowrap px-3 py-2.5 text-sm text-foreground-600">{day(t.updated_at)}</td>
-        <td className="px-3 py-2.5">
-          <div className="flex items-center justify-end gap-1.5">
+        <td className="whitespace-nowrap px-3 py-2.5 max-md:px-0 max-md:py-1">{t.status === "archived" ? <Badge tone="muted">Archived</Badge> : inUse(t) ? <Badge tone="success">In use</Badge> : <Badge tone="muted">Not in use</Badge>}</td>
+        <td className="whitespace-nowrap px-3 py-2.5 text-sm text-foreground-600 max-md:px-0 max-md:py-1">{day(t.updated_at)}</td>
+        <td className="px-3 py-2.5 max-md:w-full max-md:pt-1">
+          <div className="flex items-center justify-end gap-1.5 max-md:justify-start">
             <Button size="sm" variant="outline" disabled={busy === `preview-${t.id}`} onClick={() => preview(t)} data-testid="template-preview">Preview</Button>
             {/* // rule-policy: technical templates-hub 2026-12-22 owner (TEMPLATES-HUB): display / design data; no configurable value. */}
             {t.status !== "archived" && hasFields(t) ? <Button size="sm" variant="outline" onClick={() => openFields(t.id)} data-testid="template-fields" title="Add, remove or change what the form asks; upload the new document or edit by hand">Fields</Button> : null}
@@ -168,12 +189,13 @@ export default function TemplatesPage() {
             )}
             <details className="relative">
               <summary className="flex h-8 w-8 cursor-pointer list-none items-center justify-center rounded-md border border-background-300 text-foreground-700 hover:bg-background-100" aria-label={`More for ${t.name}`} data-testid="template-more"><i className="ri-more-2-fill" aria-hidden="true" /></summary>
-              <div className="absolute right-0 z-20 mt-1 w-64 rounded-md border border-background-200 bg-white py-1 text-sm shadow-lg">
+              <div className="absolute z-20 mt-1 w-64 rounded-md border border-background-200 bg-white py-1 text-sm shadow-lg right-0">
 {/* // rule-policy: technical documents-table 2026-12-24 owner (DOCUMENTS-TABLE): documents table layout and words; no configurable value. */}
                 <button type="button" className="block w-full px-3 py-2 text-left hover:bg-background-50" onClick={() => openVersions(t.id)} data-testid="template-versions-open">Versions &amp; where used</button>
                 {t.status !== "archived" ? <>
                   <button type="button" className="block w-full px-3 py-2 text-left hover:bg-background-50" onClick={() => setEditing({ template: t, keep: inUse(t) ? vars : undefined })} data-testid="template-edit">Edit</button>
                   {canRebuild(t) ? <button type="button" className="block w-full px-3 py-2 text-left hover:bg-background-50 disabled:opacity-50" disabled={Boolean(busy)} onClick={() => void compareRebuilt(t)} data-testid="template-compare-standard">Compare with the standard form</button> : null}
+                  {t.kind === "pdf" ? <button type="button" className="block w-full px-3 py-2 text-left hover:bg-background-50 disabled:opacity-50" disabled={Boolean(busy)} onClick={() => void fromPdf(t)} data-testid="template-from-pdf">Make an editable version from this PDF</button> : null}
                   {t.version > 1 ? <button type="button" className="block w-full px-3 py-2 text-left hover:bg-background-50" onClick={() => setComparing({ template: t })} data-testid="template-compare">Compare with the earlier version</button> : null}
                   {canRebuild(t) ? <button type="button" className="block w-full px-3 py-2 text-left hover:bg-background-50 disabled:opacity-50" disabled={Boolean(busy)} onClick={() => void rebuildOne(t)} data-testid="template-rebuild">Rebuild in the standard form</button> : null}
                   <button type="button" className="block w-full px-3 py-2 text-left hover:bg-background-50 disabled:opacity-50" disabled={Boolean(busy)} onClick={() => void act(`copy-${t.id}`, () => signingAction({ action: "template_duplicate", id: t.id }), "A copy was made.")} data-testid="template-duplicate">Duplicate</button>
@@ -190,13 +212,13 @@ export default function TemplatesPage() {
     );
   };
   const table = (list: SigningTemplate[]) => (
-    <div className="overflow-x-auto rounded-md border border-background-200">
-      <table className="w-full min-w-[640px] text-left">
-        <thead className="bg-background-50 text-xs font-semibold uppercase tracking-wide text-foreground-500">
+    <div className="rounded-md border border-background-200">
+      <table className="w-full text-left md:min-w-[640px]">
+        <thead className="max-md:hidden bg-background-50 text-xs font-semibold uppercase tracking-wide text-foreground-500">
 {/* // rule-policy: technical documents-table 2026-12-24 owner (DOCUMENTS-TABLE): documents table layout and words; no configurable value. */}
           <tr><th className="px-3 py-2">Document</th><th className="px-3 py-2">Version</th><th className="px-3 py-2">Flows</th><th className="px-3 py-2">Status</th><th className="px-3 py-2">Updated</th><th className="px-3 py-2"><span className="sr-only">Actions</span></th></tr>
         </thead>
-        <tbody className="divide-y divide-background-200">{list.map(row)}</tbody>
+        <tbody className="divide-y divide-background-200 max-md:block">{list.map(row)}</tbody>
       </table>
     </div>
   );

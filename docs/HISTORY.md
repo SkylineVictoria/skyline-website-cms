@@ -4,6 +4,20 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-24 BOX-MAP: one way for every document: read the boxes on upload, link each from a list
+- Owner: "upload doc once grab all variables and content"; "don't treat [agent forms] specially ... allow form to be read on the fly ... which fields we will put and what we need, use to select"; "We have created same thing in assessment". Built locally while another session pushed main; released once it finished (owner: "go").
+- A new PDF is read the moment it is chosen (src/lib/documentBoxMap.ts): a fillable PDF's own fields (their names are the links for the agent forms), then the assessment workbook reader (pdfTemplate/candidates: drawn boxes, cells, tick squares, lines), then blank space after "Label:". Each box is placed and linked where its words match; with no known form, the agent form whose details match best is used. Place fields has "Find the boxes" for an existing document (new boxes only, nothing moved).
+- Each box's settings has "Linked to": a list of the details (agent documents: the onboarding details, from the record or answered by the signer); picking one sets the box's owner and label. The editor shows how many boxes are linked and which details the document's flow still needs.
+- Fixed: Place fields dropped every box's link on save (the server then refused the in-use agent forms). Links are now kept through every edit and version. No database or function change: the server already stores and reads links.
+- Lab: a sample PDF with no drawn boxes, uploaded new: 6 boxes read, 6 linked correctly; the ZZ sample agent form: a removed box found again and linked, saved as version 2 with every link. Offline: test:staff-registration BOX-MAP.
+- rules-register: BOX-MAP
+
+## 2026-12-24 PDF-TO-STANDARD: an uploaded PDF becomes an editable standard-form draft; documents table on phones
+- Owner (phone): "Preview is showing slit doc only ... we extract variable and language from doc and u create one version ... old version should be uploaded doc"; AskUserQuestion: "Draft beside it". An uploaded PDF's menu has "Make an editable version from this PDF": its words are read line by line (headings, paragraphs, lists) and each box goes where it sits: a box the office fills becomes its variable, a box the signer fills becomes a [Label] the signer types in; signature boxes are left out (each signer signs on the signature page). It opens in the editor as a NEW document "<name> (standard form)" with the same signers, in the standard letterhead; nothing is saved until Save. The PDF stays the one agent onboarding uses (its 92 boxes are read by position) until it is switched over.
+- Phone: the documents table stacks each document (name, then version, flows, status, date, then the buttons) instead of cutting the names off; the row menu no longer scrolls the table on a short list.
+- Checks: type-check, lint, build, offline tests, rules check; lab: a sample 1-page PDF with 5 boxes read into headings, form lines, a paragraph and a list with 2 variables and 2 signer boxes; the editor opened with signer Referee; phone view of the table.
+- rules-register: none display only (a draft opened in the editor; layout)
+
 ## 2026-12-24 DYNAMIC-DOCUMENTS (4B): the screens of release 4
 - Fields on every written letter, "Ask staff before sending" in the editor, the questions in Issue offer letter, Letter requests, Send offer letter (staff) and Compose. Send waits for the letter redrawn with the last answer.
 - Checks: type-check, lint, build, 19 offline test groups, both rule checks, deno check; lab suites only the known failures; browser: letter questions (offer letter, student letter at 390 px), staff offer, the three Fields tests; the 16 letters in use print byte for byte as before; hosted probe, records identical. Function first: document-signing and staff-admin.

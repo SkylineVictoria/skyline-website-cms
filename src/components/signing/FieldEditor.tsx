@@ -65,7 +65,8 @@ interface Drag {
 /** An empty area of a page that can become a field with one click, sized exactly to it (fractions of the page). */
 export interface EditorSlot { id: string; page: number; x: number; y: number; w: number; h: number; label?: string }
 
-export default function FieldEditor<T extends string = SignFieldType>({ source, owners, fields, onChange, panel, kinds, presets = true, details, ownerLabel = "Fields for", lazy = false, slots, onSlot, badge }: {
+// rule-policy: technical box-map 2026-12-24 owner (BOX-MAP): an extra settings slot for the selected box; no configurable value.
+export default function FieldEditor<T extends string = SignFieldType>({ source, owners, fields, onChange, panel, kinds, presets = true, details, extraDetails, ownerLabel = "Fields for", lazy = false, slots, onSlot, badge }: {
   source: string | Uint8Array; owners: EditorOwner[]; fields: EditorField<T>[]; onChange: (fields: EditorField<T>[]) => void;
   /** Shown at the foot of the sidebar (the request's payment): not a field, so it changes neither the count nor the PDF. */
   panel?: ReactNode;
@@ -75,6 +76,8 @@ export default function FieldEditor<T extends string = SignFieldType>({ source, 
   presets?: boolean;
   /** Replaces the selected field's settings (owner, label, required) with the caller's own; `update` patches the field. */
   details?: (field: EditorField<T>, update: (patch: Partial<EditorField<T>>) => void) => ReactNode;
+  /** Shown under the selected field's own settings (BOX-MAP: what the box is linked to). */
+  extraDetails?: (field: EditorField<T>, update: (patch: Partial<EditorField<T>>) => void) => ReactNode;
   ownerLabel?: string;
   /** Draw pages only when they come near the view (long documents). */
   lazy?: boolean;
@@ -342,6 +345,7 @@ export default function FieldEditor<T extends string = SignFieldType>({ source, 
           ? <label className="block text-xs">Text to print (variables allowed)<input value={chosen.value ?? ""} maxLength={500} onChange={(e) => update({ value: e.target.value })} placeholder="{{student.full_name}}" className="mt-1 w-full rounded border border-background-300 px-2 py-1.5 text-sm" /></label>
           : <>{(chosen.type === "text" || chosen.type === "checkbox") && <label className="block text-xs">Label shown to the signer<input value={chosen.label} maxLength={120} onChange={(e) => update({ label: e.target.value })} className="mt-1 w-full rounded border border-background-300 px-2 py-1.5 text-sm" /></label>}
             {(chosen.type === "text" || chosen.type === "checkbox") && <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={chosen.required} onChange={(e) => update({ required: e.target.checked })} /> Required</label>}</>}</>}
+        {extraDetails?.(chosen, update)}
         <button type="button" onClick={() => { onChange(fields.filter((f) => f.key !== chosen.key)); setSelected(null); }} className="text-xs font-medium text-red-700 underline">Remove this field</button>
       </div>}
       <p className="text-xs text-foreground-500">{fields.length} field{fields.length === 1 ? "" : "s"} placed.</p>

@@ -178,12 +178,17 @@ export default function TemplatesPage() {
   const mod = TEMPLATE_MODULES.find((m) => m.id === active)!;
   const mine = templates ? visible(templates.filter((t) => templateModule(t) === active && !isTemplateType(t.category))) : [];
   const fresh = NEW_IN[active];
+  // rule-policy: technical one-document-form 2026-12-24 owner (ONE-DOCUMENT-FORM): which documents Rebuild all lists; display only.
+  const rebuildable = templates ? visible(templates.filter((t) => templateModule(t) === active && t.status !== "archived" && canRebuild(t))) : [];
 
   return (
     <div>
       {/* DOCUMENTS-TABLE (owner 2026-12-24: "student page cant show agents, hr all other"): the menu picks the module; no module chips here. */}
       <PageHeader title={mod.label} description={active === "check" || active === "kept" ? mod.description : `${mod.description} In use = the one used now. New version keeps the same variables; earlier versions stay on file.`}
-        actions={active === "messages" || active === "flyers" || active === "certificates" || active === "check" || active === "kept" ? undefined : <label className="flex cursor-pointer items-center gap-2 text-sm text-foreground-700"><input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} data-testid="templates-show-archived" /> Show archived</label>} />
+        actions={active === "messages" || active === "flyers" || active === "certificates" || active === "check" || active === "kept" ? undefined : <span className="flex flex-wrap items-center gap-3">
+          {/* ONE-DOCUMENT-FORM: Rebuild all at the top of the page, so it is easy to find. */}
+          {rebuildable.length ? <Button size="sm" icon="ri-magic-line" onClick={() => setRebuildAll({ list: rebuildable, done: {}, running: false })} data-testid="template-rebuild-all">Rebuild all in the standard form</Button> : null}
+          <label className="flex cursor-pointer items-center gap-2 text-sm text-foreground-700"><input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} data-testid="templates-show-archived" /> Show archived</label></span>} />
       {error ? <p role="alert" className={`mb-4 ${ALERT}`} data-testid="templates-error">{error}</p> : null}
       {notice ? <p role="status" className={`mb-4 ${NOTICE}`} data-testid="templates-notice">{notice}</p> : null}
 
@@ -212,8 +217,6 @@ export default function TemplatesPage() {
               <h2 className="font-heading text-base font-bold text-foreground-950">{active === "hr" ? "Documents employees sign" : `${mine.length} ${mine.length === 1 ? "document" : "documents"}`}</h2>
               {fresh || active === "hr" ? <span className="flex gap-1.5">
                 {/* // rule-policy: technical one-document-form 2026-12-24 owner (ONE-DOCUMENT-FORM): one document form and variable chips; no configurable value. */}
-                {(() => { const all = visible(templates.filter((t) => templateModule(t) === active && t.status !== "archived" && canRebuild(t))); return all.length
-                  ? <Button size="sm" variant="outline" icon="ri-magic-line" onClick={() => setRebuildAll({ list: all, done: {}, running: false })} data-testid="template-rebuild-all">Rebuild all in the standard form</Button> : null; })()}
                 {fresh ? <>
                 <Button size="sm" variant="outline" icon="ri-add-line" onClick={() => setEditing({ template: null, kind: "text", category: fresh.category, audience: fresh.audience })} data-testid="template-new-document">New document</Button>
                 <Button size="sm" variant="outline" icon="ri-file-pdf-2-line" onClick={() => setEditing({ template: null, kind: "pdf", category: fresh.category, audience: fresh.audience })} data-testid="template-new-pdf">New from a PDF</Button>

@@ -459,6 +459,48 @@ select pg_temp.be(4); select is(pg_temp.err(format($$select public.hr_att_export
 select ok(not has_table_privilege('authenticated', 'hr.att_time_links', 'select') and not has_function_privilege('authenticated', 'hr.att_old_close(uuid,uuid,timestamptz,text)', 'execute'), 'nothing is open directly');
 select ok((select lines::text !~ 'Who sees it", "text": "You,' from hr.att_notices order by version desc limit 1), 'the notice no longer says staff see it on their screens');
 
+-- OFFICE-QR (owner 2026-12-24): one code for each office; a scan with the person's own phone punches in, never out
+insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values ('7d000000-0000-0000-0000-0000000000a1', 'zz.qr1@example.test', now(), '{}', 'authenticated', 'authenticated'), ('7d000000-0000-0000-0000-0000000000a2', 'zz.qr2@example.test', now(), '{}', 'authenticated', 'authenticated');
+set local session_replication_role = replica;
+insert into hr.staff_profiles(id, auth_user_id, first_name, last_name, email, status) values ('7d0000a0-0000-0000-0000-0000000000a1', '7d000000-0000-0000-0000-0000000000a1', 'Zz', 'Qr', 'zz.qr1@example.test', 'active');
+insert into hr.employment(profile_id) values ('7d0000a0-0000-0000-0000-0000000000a1');
+set local session_replication_role = origin;
+create function pg_temp.qr(n int) returns void language plpgsql as $$ declare v text := '7d000000-0000-0000-0000-0000000000a' || n; begin
+ perform set_config('request.jwt.claim.sub', v, true); perform set_config('request.jwt.claims', json_build_object('sub', v, 'role', 'authenticated', 'aal', 'aal2')::text, true); end $$;
+create function pg_temp.scan(c text, lat float8 default -37.8128, acc float8 default 20, again boolean default false, client uuid default null) returns jsonb language sql as $$ select public.hr_att_scan(c, lat, case when lat is null then null else 144.9546 end, acc, client, again) $$;
+create temp table qr(n int, code text);
+select pg_temp.be(1);
+select ok(public.hr_att_config_save('rules', jsonb_build_object('scope', 'division', 'id', pg_temp.melb(), 'startsOn', pg_temp.ago(0), 'rules', hr.att_scope_rules('division', pg_temp.melb(), pg_temp.ago(0)) || '{"outside":"block"}')) is not null, 'outside is blocked again');
+insert into qr select 1, substring(public.hr_att_office_code(pg_temp.melb())->>'link' from '/punch/([0-9a-f]{32})$');
+select ok((select code is not null from qr where n = 1), 'an Admin gets the office''s code');
+select ok((select public.hr_att_office_code(pg_temp.melb())->>'link' like '%' || code from qr where n = 1), 'opening it again gives the same code');
+select pg_temp.qr(1);
+select is(pg_temp.err(format($$select public.hr_att_office_code(%L)$$, pg_temp.melb())), 'Only an administrator can do this.', 'staff cannot open or make a code');
+select is((select pg_temp.scan('nope'))->>'refused', 'code', 'an unknown code');
+select matches((select pg_temp.scan(code, -37.9) from qr where n = 1)->>'message', '^You are [0-9]+ m from Melbourne', 'a photo of the code does not work away from the office');
+select is((select count(*)::int from hr.att_events where profile_id = '7d0000a0-0000-0000-0000-0000000000a1'), 0, 'nothing is saved by a refused scan');
+select is((select row(r->>'scan', r->>'state', r->>'office')::text from (select pg_temp.scan(code, client => '7d0000c0-0000-0000-0000-0000000000a1') r from qr where n = 1) x), '(in,in,Melbourne)', 'one scan at the office: punched in');
+select is((select pg_temp.scan(code, client => '7d0000c0-0000-0000-0000-0000000000a1') from qr where n = 1)->>'scan', 'in', 'the same scan sent again answers the same');
+select is((select pg_temp.scan(code) from qr where n = 1)->>'scan', 'already', 'a second scan changes nothing');
+select is((select string_agg(kind || ':' || source || ':' || place, ',') from hr.att_events where profile_id = '7d0000a0-0000-0000-0000-0000000000a1'), 'in:qr:inside', 'one punch, marked as the office QR');
+select is((select string_agg(kind, ',') from hr.time_events where profile_id = '7d0000a0-0000-0000-0000-0000000000a1'), 'punch_in', 'and it is in the pay hours, once');
+select is(public.hr_att_punch('break_start', 'tea')->>'state', 'break', 'a break as always');
+select is((select row(r->>'scan', r->>'state')::text from (select pg_temp.scan(code) r from qr where n = 1) x), '(already,break)', 'a scan on a break does not end it');
+select is(pg_temp.here('out')->>'state', 'out', 'punch out with the button');
+select is((select row(r->>'scan', r->>'state')::text from (select pg_temp.scan(code) r from qr where n = 1) x), '(just_out,out)', 'a scan right after a punch out asks first');
+select is((select row(r->>'scan', r->>'state')::text from (select pg_temp.scan(code, null, null, true) r from qr where n = 1) x), '(in,in)', 'scanned again on purpose, without a location: punched in');
+select is((select row(kind, status, reason)::text from hr.att_requests where profile_id = '7d0000a0-0000-0000-0000-0000000000a1'), '(location,pending,"Scanned the office QR code of Melbourne. The phone gave no usable location.")', 'and the manager checks it');
+select pg_temp.qr(2);
+select is((select pg_temp.scan(code) from qr where n = 1)->>'refused', 'staff', 'an account without a staff record is not punched in');
+select pg_temp.be(1);
+insert into qr select 2, substring(public.hr_att_office_code(pg_temp.melb(), true)->>'link' from '/punch/([0-9a-f]{32})$');
+select ok((select count(distinct code) = 2 from qr) and (select count(*) = 1 from hr.att_office_codes where stopped_at is null and division_id = pg_temp.melb()), 'a new code, one in use');
+select is((select count(*)::int from hr.att_log where action = 'office_qr'), 2, 'each code made is logged');
+select pg_temp.qr(1);
+select is((select pg_temp.scan(code) from qr where n = 1)->>'refused', 'code', 'the old poster stops working');
+select is((select pg_temp.scan(code) from qr where n = 2)->>'scan', 'already', 'the new one works');
+select ok(not has_table_privilege('authenticated', 'hr.att_office_codes', 'select') and not has_function_privilege('anon', 'public.hr_att_scan(text,double precision,double precision,double precision,uuid,boolean)', 'execute'), 'the codes are not readable and a scan needs a sign-in');
+
 
 select * from finish();
 rollback;

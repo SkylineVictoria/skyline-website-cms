@@ -74,6 +74,8 @@ export function decideLogin(access: AccessSummary, next: string | null = null, l
   if (target) {
     // A job application page (/careers) is open to anyone signed in: students and agents apply for jobs with the same login.
     if (/^\/careers(?:[/?#]|$)/.test(target)) return { kind: "go", to: target };
+    // OFFICE-QR: the code on the office wall; the page itself says when the account has no staff record.
+    if (/^\/punch\/[0-9a-f]+$/.test(target)) return { kind: "go", to: target };
     if (options.includes("cms") && /^\/admin(?:[/?#]|$)/.test(target)) return { kind: "go", to: target };
     if (options.includes("portal") && /^\/agency(?:[/?#]|$)/.test(target)) return { kind: "go", to: target };
     if (options.includes("staff") && /^\/staff(?:[/?#]|$)/.test(target)) return { kind: "go", to: target };

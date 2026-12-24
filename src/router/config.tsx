@@ -129,6 +129,7 @@ import StudentMessagesPage from "@/pages/agency/messages/page";
 import StaffTimetablePage from "@/pages/staff/TimetablePage";
 import CertificatePage from "@/pages/CertificatePage";
 import VerifyCertificatePage from "@/pages/VerifyCertificatePage";
+import PunchScanPage from "@/pages/PunchScanPage";
 import DigitalIdCheckPage from "@/pages/DigitalIdCheckPage";
 import AuditPage from "@/pages/AuditPage";
 import BusinessCardPage from "@/pages/BusinessCardPage";
@@ -268,6 +269,7 @@ const routes: RouteObject[] = [
   { path: "/verify/:code", element: <VerifyCertificatePage /> },
   // DIGITAL-ID (owner 2026-12-23): the page an ID's QR opens (no sign-in).
   { path: "/check-id/:code", element: <DigitalIdCheckPage /> },
+  { path: "/punch/:code?", element: <PunchScanPage /> }, // OFFICE-QR: the code on the office wall
   // COMPLIANCE-MODULE section 7 (owner 2026-12-23): an auditor's read-only page (no sign-in; a code by email on first open).
   { path: "/audit/:token", element: <AuditPage /> },
   // BUSINESS-CARD (owner 2026-12-23): the public business card a QR or shared link opens (no sign-in).

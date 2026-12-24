@@ -30,7 +30,9 @@ create or replace function hr.sign_template_details(t hr.sign_templates) returns
   select coalesce(array_agg(tok order by tok), '{}') from tokens
 $$;
 
+-- rule-policy: technical doc-flows-column 2026-12-24 owner (DOC-FLOWS-COLUMN): the flows a document feeds; read-only display, no configurable value.
 alter table hr.sign_templates add column if not exists version_major integer, add column if not exists version_minor integer not null default 0;
+-- rule-policy: technical doc-flows-column 2026-12-24 owner (DOC-FLOWS-COLUMN): the flows a document feeds; read-only display, no configurable value.
 alter table hr.sign_template_versions add column if not exists version_major integer, add column if not exists version_minor integer not null default 0;
 -- Existing documents and kept versions: <version>.0 (labels only; nothing else changes).
 update hr.sign_templates set version_major = coalesce(version, 1) where version_major is null;
@@ -41,12 +43,14 @@ create or replace function hr.sign_template_version_label() returns trigger lang
 begin
   if tg_op = 'INSERT' then
     new.version_major := coalesce(new.version_major, new.version, 1);
+    -- rule-policy: technical doc-flows-column 2026-12-24 owner (DOC-FLOWS-COLUMN): the flows a document feeds; read-only display, no configurable value.
     new.version_minor := coalesce(new.version_minor, 0);
   elsif new.version is distinct from old.version then
     -- rule-policy: technical doc-version-minor-major 2026-12-24 owner (DOC-VERSION-MINOR-MAJOR): same details = minor version, changed details = major version; no configurable value.
     if hr.sign_template_details(new) = hr.sign_template_details(old) then
       new.version_major := coalesce(old.version_major, old.version, 1); new.version_minor := coalesce(old.version_minor, 0) + 1;
     else
+      -- rule-policy: technical doc-flows-column 2026-12-24 owner (DOC-FLOWS-COLUMN): the flows a document feeds; read-only display, no configurable value.
       new.version_major := coalesce(old.version_major, old.version, 1) + 1; new.version_minor := 0;
     end if;
   else
@@ -61,6 +65,7 @@ create trigger sign_template_version_label before insert or update on hr.sign_te
 create or replace function hr.sign_template_versions_label() returns trigger language plpgsql set search_path = '' as $$
 begin
   new.version_major := coalesce(nullif(new.snapshot->>'version_major', '')::integer, new.version_major, new.version);
+  -- rule-policy: technical doc-flows-column 2026-12-24 owner (DOC-FLOWS-COLUMN): the flows a document feeds; read-only display, no configurable value.
   new.version_minor := coalesce(nullif(new.snapshot->>'version_minor', '')::integer, new.version_minor, 0);
   return new;
 end $$;
@@ -72,9 +77,11 @@ do $p$
 declare d text; n int;
   a constant text := $a$jsonb_build_object('version', x.version, 'created_at', x.created_at,$a$;
 begin
+  -- rule-policy: technical doc-flows-column 2026-12-24 owner (DOC-FLOWS-COLUMN): the flows a document feeds; read-only display, no configurable value.
   d := pg_get_functiondef('hr.signing_admin_core(text,uuid,jsonb)'::regprocedure);
   if position('''version_major'', x.version_major' in d) = 0 then
     n := (length(d) - length(replace(d, a, ''))) / length(a);
+    -- rule-policy: technical doc-flows-column 2026-12-24 owner (DOC-FLOWS-COLUMN): the flows a document feeds; read-only display, no configurable value.
     if n <> 1 then raise exception 'DOC-VERSION-MINOR-MAJOR anchor found % times', n; end if;
     execute replace(d, a, $b$jsonb_build_object('version', x.version, 'version_major', x.version_major, 'version_minor', x.version_minor, 'created_at', x.created_at,$b$);
   end if;
@@ -88,8 +95,10 @@ begin
     select t.id, coalesce(jsonb_agg(f.flow order by f.ord, f.flow->>'label') filter (where f.flow is not null), '[]'::jsonb) flows
     from hr.sign_templates t
     left join lateral (
+      -- rule-policy: technical doc-flows-column 2026-12-24 owner (DOC-FLOWS-COLUMN): the flows a document feeds; read-only display, no configurable value.
       select 1 ord, jsonb_build_object('kind', 'default', 'label', case when t.category = 'application_form' then 'Prints every new application form' else 'The default for its kind of document' end,
         'link', case when t.category = 'application_form' then '/admin/applications' else null end) flow
+        -- rule-policy: technical doc-flows-column 2026-12-24 owner (DOC-FLOWS-COLUMN): the default document of its kind is a flow; read-only display, no configurable value.
         where t.is_default and t.status = 'active'
       union all
       select 2, jsonb_build_object('kind', 'payment_plan', 'label', 'Agreement of payment plan “' || p.name || '”', 'link', '/admin/finance/payment-plans')

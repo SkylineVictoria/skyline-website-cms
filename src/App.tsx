@@ -6,6 +6,7 @@ import i18n from "./i18n";
 import SessionWatch from "@/components/account/SessionWatch";
 import ViewAsBanner from "@/components/base/ViewAsBanner";
 import { inDesktopApp } from "@/lib/desktopApp";
+import { watchForUpdates } from "@/lib/appUpdate";
 
 // SKYLINE-DESKTOP (owner 2026-12-24): only inside the Skyline desktop app.
 const DesktopAgentBridge = lazy(() => import("@/components/attendance/DesktopAgentBridge"));
@@ -20,6 +21,9 @@ function App() {
     const timer = window.setTimeout(() => boot.remove(), 350);
     return () => window.clearTimeout(timer);
   }, []);
+
+  // APP-UPDATE: a newer release loads on the next page change.
+  useEffect(() => watchForUpdates((listener) => appRouter.subscribe(listener)), []);
 
   return (
     <I18nextProvider i18n={i18n}>

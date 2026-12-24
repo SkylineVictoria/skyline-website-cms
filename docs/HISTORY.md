@@ -4,6 +4,12 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-24 APP-UPDATE: an open tab moves to a new release on the next page change; Rebuild all at the top of Documents
+- Owner: "I don't see the rebuild all button" (after ONE-DOCUMENT-FORM went live): an open tab kept running the code it loaded. Now the app checks every 5 minutes and when the tab comes back into view whether index.html names a newer main script; if so, the next move to another page loads it (nothing typed is lost; nobody is asked to do anything). Off in the dev server. Owner: "push to main".
+- "Rebuild all in the standard form" moved from the documents card to the top right of each Documents page (Students & Admissions, Agents, HR, Other documents), as an orange button.
+- Checks: type-check, lint, build, offline tests, rules check; lab browser: the button shows on Students, Agents and HR.
+- Rules: added fixed rule APP-UPDATE. rules-register: APP-UPDATE
+
 ## 2026-12-24 BOARD-STAFF-POSTS: livelier Student board for staff, and SLIT posts ordinary ads (migration 20261225120000)
 - Owner: "admin screens on student board ... looks very dull and empty, allow admin to post the things also".
 - Overview (new first section, Admin and other staff): what waits (approvals, students waiting for SLIT), then the ads, announcements and discussions on the board now; an empty board offers five things to post. public.board_overview.

@@ -18,6 +18,8 @@ export const MIME: Record<string, string> = {
   xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp",
   txt: "text/plain",
+  // rule-policy: technical upload-direct 2026-12-24 owner (UPLOAD-DIRECT): videos are unit files too (owner: "Yes, add videos"); no configurable value.
+  mp4: "video/mp4", webm: "video/webm",
   // rule-policy: technical upload-paths 2026-12-04 owner (UPLOAD-PATHS): the content type a CSV is stored under; no configurable value.
   csv: "text/plain", // UPLOAD-PATHS: Add from documents keeps a CSV as plain text (text/csv is not allowed in the bucket)
 };

@@ -1,5 +1,7 @@
 // BRING-A-FRIEND (owner 2026-12-24): the student's screen, made for the phone: Invite, My friends, My savings.
 import { useMemo, useState, type ReactNode } from "react";
+import { Navigate } from "react-router-dom";
+import { useBoardState } from "@/lib/board";
 import qrcode from "qrcode-generator";
 import { STAGES, creditWords, dollars, friendLink, inviteWords, useFriendState, useFriends, whatsAppLink, wordsOf, type MyFriend, type MyFriends } from "@/lib/friends";
 
@@ -69,4 +71,12 @@ export default function BringAFriendPage() {
     <section className={box} data-testid="friends-list"><h2 className="m-0 font-heading text-xl font-bold">My friends</h2>
       {d.friends.length ? <ul className="m-0 mt-4 list-none p-0">{d.friends.map((f) => <Friend key={f.id} f={f} />)}</ul> : <p className="mt-2" data-testid="friends-empty">No friends yet. Send your link to a friend who wants to study.</p>}</section>
     <Savings s={d.savings} /></div>;
+}
+
+/** /agency/friends: Bring a friend is a tab of the Student board. A student who cannot use the board (it is off, or they are under 18) sees it here. */
+export function FriendsAddress() {
+  const board = useBoardState();
+  if (!board) return <div className="h-80 animate-pulse rounded-2xl bg-background-200" aria-busy="true" />;
+  // rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): where the page opens; no configurable value.
+  return board.on && board.role === "student" ? <Navigate to="/agency/board?tab=friends" replace /> : <BringAFriendPage />;
 }

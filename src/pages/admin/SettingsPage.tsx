@@ -11,6 +11,7 @@ import { HistoryButton } from "@/pages/admin/components/workflow";
 import { SOCIAL_PLATFORMS, isKnownPlatform, socialIconFor } from "@/lib/socialPlatforms";
 import SocialSwitchCard from "@/pages/admin/social/SocialSwitchCard";
 import { BoardSwitchLink } from "@/pages/admin/board/BoardSettingsTab";
+import { FriendSwitchLink } from "@/pages/admin/friends/FriendSettingsTab";
 import SenderSettings from "@/pages/admin/components/SenderSettings";
 import EventRecipients from "@/pages/admin/components/EventRecipients";
 import OtherFeesSettings from "@/pages/admin/components/OtherFeesSettings";
@@ -212,6 +213,7 @@ export default function SettingsPage() {
         <SocialSwitchCard />
         {/* STUDENT-BOARD: the board's switch and settings (Admins) */}
         <BoardSwitchLink />
+        <FriendSwitchLink />
         {/* Social profiles — Issue 8 */}
         <Card className="p-5 xl:col-span-2">
           <div className="mb-4 flex items-center justify-between">

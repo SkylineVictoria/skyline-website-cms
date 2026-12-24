@@ -36,6 +36,7 @@ export const APPROVAL_KINDS: { kind: string; label: string; decide?: (a: Approva
   { kind: "policy", label: "Policies" },
   { kind: "compliance_rule", label: "Compliance rule changes" },
   { kind: "board", label: "Student board" },
+  { kind: "friend", label: "Bring a friend credits" },
   { kind: "social", label: "Social posts" },
 ];
 async function call(name: string, args: Record<string, unknown>): Promise<unknown> {

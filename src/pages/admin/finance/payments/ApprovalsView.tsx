@@ -165,6 +165,9 @@ function Subject({ type, id, link, roles, onChanged }: { type: string; id: strin
   else if (type === "scholarship") body = <ScholarshipById id={id} can={canFrom(roles.roles)} decide={false} onChanged={onChanged} />;
   // ACM (client 2026-12-10): the variation, or the move with the regulatory checks shown to both approvers
   else if (type === "acm_variation" || type === "acm_reassignment") body = <AcmApprovalSubject type={type} id={id} />;
+  // rule-policy: technical bring-a-friend 2026-12-24 owner (BRING-A-FRIEND): words, checks and display of Bring a friend; the database decides; no configurable value.
+  else if (type === "friend_credit") body = <p className="text-sm text-foreground-700" data-testid="friend-credit-subject">After you approve, this comes off the student's next unpaid invoice as a credit note. What is left moves to the invoice after it. It is never paid in cash.
+    {link ? <> <Link to={link} className="font-semibold text-primary-700 underline">Open the friend and the checks</Link>.</> : null}</p>;
   else body = <p className="text-sm text-foreground-600">{link ? <>The details are on the student's record: <Link to={link} className="font-semibold text-primary-700 underline">open it</Link>.</> : "No details screen for this request."}</p>;
   return <Section title={SUBJECT_LABEL[type] ?? "Record"}>{body}</Section>;
 }

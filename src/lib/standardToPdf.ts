@@ -8,6 +8,7 @@ import { pdfToDocumentHtml } from "@/lib/pdfToStandard";
 import { rebuildDocument } from "@/pages/admin/components/signing/standardTemplate";
 
 const marker = (i: number) => `Box ${i + 1}`;
+// rule-policy: technical standard-pdf-version 2026-12-24 owner (STANDARD-PDF-VERSION): page geometry of a signature box (height and least width as page fractions); layout, no configurable value.
 const SIGNATURE_H = 0.045, SIGNATURE_MIN_W = 0.3;
 /** Right edge of the body (15 mm margin) less a cell's padding, as a fraction of the page width. */
 const RIGHT_EDGE = 0.92;
@@ -27,6 +28,7 @@ export function placeBoxes(original: readonly TemplateField[], placed: ReadonlyA
     if (!p) { missing.push(f.label || f.key || `box ${i + 1}`); return f; }
     if (f.type === "signature") {
       // a signature needs room above its line
+      // rule-policy: technical standard-pdf-version 2026-12-24 owner (STANDARD-PDF-VERSION): a signature box at least SIGNATURE_H tall, ending on its printed line; layout, no configurable value.
       const h = Math.max(p.h, SIGNATURE_H), w = Math.min(Math.max(p.w, SIGNATURE_MIN_W), 1 - p.x);
       return { ...f, page: p.page, x: p.x, y: Math.max(0, p.y + p.h - h), w, h };
     }

@@ -96,8 +96,8 @@ create function pg_temp.as_postgres() returns void language plpgsql as $$
 begin perform set_config('role', 'postgres', true); end $$;
 -- ASM-PDF-TEMPLATE phase 4 (2026-11-26): an assessment is its workbook PDF template. The fixture's workbook: task 1 with Q1 and Q2,
 -- task 2 with Q1 (keys 1.1, 1.2, 2.1, as printed), one answer box each (all required), the trainer's Yes / No per question.
-create function pg_temp.tplmain(p_path text) returns jsonb language sql immutable as $$
- select jsonb_build_object('version', 1, 'pdf', jsonb_build_object('path', p_path, 'sha256', repeat('c', 64), 'pages', 3, 'fileName', 'work-safely.pdf'),
+create function pg_temp.tplmain(p_path text) returns jsonb language sql as $$
+ select jsonb_build_object('version', 1, 'pdf', jsonb_build_object('path', p_path, 'unitCode', (select u.code from public.asm_assessments a join public.cms_course_units u on u.id = a.unit_id where a.id::text = split_part(p_path, '/', 1)), 'sha256', repeat('c', 64), 'pages', 3, 'fileName', 'work-safely.pdf'),
   'pages', '[{"page":1,"kind":"cover","audience":"student","task":null},{"page":2,"kind":"question","audience":"student","task":1},{"page":3,"kind":"question","audience":"student","task":2}]'::jsonb,
   'tasks', '[{"number":"1","title":"Knowledge questions","firstPage":2,"lastPage":2},{"number":"2","title":"Practical","firstPage":3,"lastPage":3}]'::jsonb,
   'declarations', '[]'::jsonb,
@@ -1145,13 +1145,21 @@ select pg_temp.as_postgres();
 
 -- ASM-UNIT-CHECK (2026-11-25): the unit decision of Add assessment goes to the audit log; kept without a reason is refused
 select pg_temp.as_user('a5000000-0000-0000-0000-000000000001');
-select is(public.asm_import_unit_check(pg_temp.v('assessment')::uuid, '{"kind":"switched","reason":"","foundCode":"RIICWD525E","foundTitle":"Select pavement surfacing","selectedCode":"BSBHRM613","selectedTitle":"Contribute to the development of learning and development strategies"}'::jsonb)->>'decision', 'switched', 'UNIT switching to the workbook''s unit is recorded');
-select is(public.asm_import_unit_check(pg_temp.v('assessment')::uuid, '{"kind":"kept","reason":"Mapped to BSBHRM613 by the compliance team","foundCode":"RIICWD525E","selectedCode":"BSBHRM613"}'::jsonb)->>'decision', 'kept', 'UNIT keeping the selected unit with a reason is recorded');
-select throws_ok(format($$select public.asm_import_unit_check('%s', '{"kind":"kept","reason":"  ","foundCode":"RIICWD525E","selectedCode":"BSBHRM613"}')$$, pg_temp.v('assessment')), '22023', 'A reason is needed to keep the selected unit', 'UNIT keep without a reason is refused');
-select throws_ok(format($$select public.asm_import_unit_check('%s', '{"kind":"ignore"}')$$, pg_temp.v('assessment')), '22023', null, 'UNIT an unknown decision is refused');
+-- WORKBOOK-UNIT-EXACT (owner 2026-12-24): Keep is gone; the workbook's code must be the unit's exactly, on the server too
+select is(public.asm_import_unit_check(pg_temp.v('assessment')::uuid, jsonb_build_object('kind', 'switched', 'foundCode', (select u.code from public.asm_assessments a join public.cms_course_units u on u.id = a.unit_id where a.id = pg_temp.v('assessment')::uuid), 'selectedCode', 'BSBHRM613'))->>'decision', 'switched', 'UNIT switching to the workbook''s unit is recorded');
+select throws_ok(format($$select public.asm_import_unit_check('%s', '{"kind":"switched","foundCode":"RIICWD525E"}')$$, pg_temp.v('assessment')), '22023', null, 'UNIT a switch that did not happen is refused');
+select throws_ok(format($$select public.asm_import_unit_check('%s', '{"kind":"kept","reason":"Mapped by the compliance team","foundCode":"RIICWD525E","selectedCode":"BSBHRM613"}')$$, pg_temp.v('assessment')), '22023', 'A workbook cannot be kept under another unit. Upload the right file or switch to the unit it names.', 'UNIT keep is refused, with a reason too');
 select pg_temp.as_postgres();
-select is((select count(*)::int from public.asm_audit_log where target_id = pg_temp.s('assessment') and action = 'import_unit_mismatch' and detail->>'foundCode' = 'RIICWD525E' and detail->>'selectedCode' = 'BSBHRM613' and actor is not null), 2, 'UNIT both decisions are in the audit log with both codes and the admin');
-select is((select detail->>'reason' from public.asm_audit_log where target_id = pg_temp.s('assessment') and action = 'import_unit_mismatch' and detail->>'decision' = 'kept'), 'Mapped to BSBHRM613 by the compliance team', 'UNIT the reason is kept');
+create function pg_temp.unit_try(p_found text, p_code text) returns text language plpgsql as $f$ declare v_a uuid; v_c text; v_u text; begin
+ select course_id into v_c from public.asm_assessments where id = pg_temp.v('assessment')::uuid; v_u := 'zz-uc-' || gen_random_uuid();
+ insert into public.cms_course_units(id, course_id, code, name) values (v_u, v_c, p_code, 'Zz unit'); insert into public.asm_assessments(course_id, unit_id, title) values (v_c, v_u, 'Zz') returning id into v_a;
+ insert into public.asm_versions(assessment_id, version_no, definition, template) values (v_a, 1, '{"tasks":[]}', jsonb_build_object('pdf', jsonb_strip_nulls(jsonb_build_object('path', v_a || '/x.pdf', 'sha256', repeat('e', 64), 'unitCode', p_found))));
+ return 'saved'; exception when others then return sqlerrm; end $f$;
+select is(pg_temp.unit_try('AURTTF101', 'AURETR123'), 'This workbook is for AURTTF101. You chose AURETR123. Upload the right file or switch to AURTTF101.', 'UNIT another unit''s workbook is not saved');
+select is(pg_temp.unit_try('AURTTK002', 'AURTTK102'), 'This workbook is for AURTTK002. You chose AURTTK102. Upload the right file or switch to AURTTK002.', 'UNIT another release is another unit');
+select is(pg_temp.unit_try(null, 'AURTTK102'), 'No unit code could be read in this workbook. Show the page where it is printed.', 'UNIT no code read: not saved');
+select is(pg_temp.unit_try('aurttk102', 'AURTTK102'), 'saved', 'UNIT the same code is saved');
+select throws_ok($$insert into public.asm_assessments(course_id, unit_id, title) select c.id, u.id, 'Zz' from public.cms_course_units u join public.cms_courses c on c.id <> u.course_id limit 1$$, '22023', 'The unit does not belong to the course', 'UNIT a unit of another course is refused');
 select pg_temp.as_user('a5000000-0000-0000-0000-000000000011');
 select throws_ok(format($$select public.asm_import_unit_check('%s', '{"kind":"switched"}')$$, pg_temp.v('assessment')), '42501', null, 'UNIT a student cannot record a unit decision');
 select pg_temp.as_postgres();
@@ -1167,7 +1175,7 @@ select ok(to_regprocedure('public.asm_import_unit_check(uuid,jsonb)') is not nul
 -- ASM-PDF-TEMPLATE (2026-11-26): the workbook PDF as an e-sign style template: validated like the browser, saved on the draft,
 -- the PDF in a private bucket under the assessment, a published version's template frozen and carried to the next draft
 create function pg_temp.tpl(p_path text, p_fields jsonb default null) returns jsonb language sql as $$
- select jsonb_build_object('version', 1, 'pdf', jsonb_build_object('path', p_path, 'sha256', repeat('a', 64), 'pages', 3, 'fileName', 'wb.pdf'),
+ select jsonb_build_object('version', 1, 'pdf', jsonb_build_object('path', p_path, 'unitCode', (select u.code from public.asm_assessments a join public.cms_course_units u on u.id = a.unit_id where a.id::text = split_part(p_path, '/', 1)), 'sha256', repeat('a', 64), 'pages', 3, 'fileName', 'wb.pdf'),
   'pages', '[{"page":1,"kind":"cover","audience":"student","task":null},{"page":2,"kind":"question","audience":"student","task":1},{"page":3,"kind":"declaration","audience":"student","task":1}]'::jsonb, 'tasks', '[]'::jsonb,
   'declarations', '[{"task":1,"page":3,"text":"I declare that the answers I have provided are my own work.","rect":{"page":3,"x":0.3,"y":0.2,"w":0.6,"h":0.3}}]'::jsonb,
   'questions', '[{"key":"1.1","seq":"Q1","label":"Name the legislation","task":1,"header":{"page":2,"x":0.07,"y":0.2,"w":0.86,"h":0.06},"areas":[{"page":2,"x":0.07,"y":0.26,"w":0.86,"h":0.5}]}]'::jsonb,
@@ -1286,7 +1294,7 @@ select is((select string_agg(m->>'message', ' | ') from jsonb_array_elements(pub
 -- its own snapshot (attempt 1's never changes after a return); the trainer's side locks once released; the final PDF records the marks.
 -- A workbook shaped like CPCCPD2012: Task 1 Q3 (a table of printed rows), Task 2 Q3 (a text answer), Task 2 Q11 (two blank-row tables).
 create function pg_temp.tpl2(p_path text) returns jsonb language sql as $$
- select jsonb_build_object('version', 1, 'pdf', jsonb_build_object('path', p_path, 'sha256', repeat('b', 64), 'pages', 4, 'fileName', 'cpc.pdf'),
+ select jsonb_build_object('version', 1, 'pdf', jsonb_build_object('path', p_path, 'unitCode', (select u.code from public.asm_assessments a join public.cms_course_units u on u.id = a.unit_id where a.id::text = split_part(p_path, '/', 1)), 'sha256', repeat('b', 64), 'pages', 4, 'fileName', 'cpc.pdf'),
   'pages', '[{"page":1,"kind":"question","audience":"student","task":1},{"page":2,"kind":"question","audience":"student","task":2},{"page":3,"kind":"question","audience":"student","task":2},{"page":4,"kind":"marking_checklist","audience":"trainer","task":2}]'::jsonb,
   'tasks', '[{"number":"1","title":"Questioning","firstPage":1,"lastPage":1},{"number":"2","title":"Workshop","firstPage":2,"lastPage":4}]'::jsonb,
   'questions', '[{"key":"1.3","seq":"Q3","display":"Q3","label":"Tools","task":1,"header":{"page":1,"x":0.07,"y":0.1,"w":0.86,"h":0.05},"areas":[]},

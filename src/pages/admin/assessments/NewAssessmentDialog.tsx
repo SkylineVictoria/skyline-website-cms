@@ -97,9 +97,9 @@ export default function NewAssessmentDialog({ courseId = "", unitId = "", course
     else if (!courseId && matchingCourses.length === 0 && courses) notes.push(`${found.qualification} (read from the workbook) is not a qualification in Skyline: choose the qualification.`);
     else if (!courseId && matchingCourses.length > 1) notes.push(`More than one qualification in Skyline has the code ${found.qualification}: choose the right one.`);
     if (!found.unit) notes.push(unitId ? "No unit code was found in the workbook." : "No unit code was found in the workbook: choose the unit.");
-    else if (unitId && unitRow && unitRow.code.trim().toUpperCase() !== found.unit) notes.push(`This workbook names ${found.unit}, not the selected ${unitRow.code}. After creating, choose Switch or Keep on the PDF template tab.`);
+    else if (unitId && unitRow && unitRow.code.trim().toUpperCase() !== found.unit) notes.push(`This workbook is for ${found.unit}. You chose ${unitRow.code}. Upload the right file or switch to ${found.unit}.`);
     else if (!unitId && unitList && course && !matchingUnit) notes.push(`${found.unit} (read from the workbook) is not a unit of ${courseRow?.code ?? "this qualification"} in Skyline: choose the unit.`);
-    else if (!unitId && unit && unitRow && unitRow.code.trim().toUpperCase() !== found.unit) notes.push(`The workbook names ${found.unit}. You chose ${unitRow.code}: you will be asked to Switch or Keep on the PDF template tab.`);
+    else if (!unitId && unit && unitRow && unitRow.code.trim().toUpperCase() !== found.unit) notes.push(`This workbook is for ${found.unit}. You chose ${unitRow.code}. Upload the right file or switch to ${found.unit}.`);
   }
   const shownNotes = notes.filter(Boolean);
   const prefilledOk = Boolean(found?.unit && unitRow && unitRow.code.trim().toUpperCase() === found.unit && (!found.qualification || courseRow?.code.trim().toUpperCase() === found.qualification || Boolean(courseId)));

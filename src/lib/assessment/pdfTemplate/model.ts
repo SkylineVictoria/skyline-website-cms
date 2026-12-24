@@ -148,7 +148,8 @@ export interface TemplateTask { number: string; title: string; firstPage: number
 
 export interface PdfTemplate {
   version: 1;
-  pdf: { path: string; sha256: string; pages: number; fileName?: string | null };
+  /** unitCode: the unit code printed in the workbook (unitPage: the page a person showed it on); the database refuses another unit's (WORKBOOK-UNIT-EXACT). */
+  pdf: { path: string; sha256: string; pages: number; fileName?: string | null; unitCode?: string; unitPage?: number };
   pages: TemplatePage[];
   tasks: TemplateTask[];
   questions: TemplateQuestion[];

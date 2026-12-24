@@ -18643,5 +18643,30 @@
       "52c6b04788e08c9d95b4589a9c73607cfe62cd61b69361c9c459d2cae373978b",
       "4083f5a37012072152313e233214698637986aaa020eabfba84759e2ed2f5bdd"
     ]
+  },
+  {
+    "type": "security",
+    "id": "workbook-unit-exact",
+    "reason": "WORKBOOK-UNIT-EXACT (owner 2026-12-24): a workbook is saved and published only on the unit whose code is printed in it; refusals need a reason of at least 5 characters (REFUSE-REASON-5). Fixed rules, all in fixedRules.ts; no configurable value.",
+    "fingerprints": [
+      "8ae62c3ca71cf41aa1d017c485d7d46f4e5ae869f39c30b7461aa24a8751285d",
+      "246f5cdd844adb6781cc915d847a7feb20a9f2189743907a302ccbbee1798894",
+      "66b9913f7c2c7f7364b263d48d7d0ee8826185cc8b95fb767cf4aa4874b4a8d8",
+      "b43b6e7e5e22129763cf8762807e78ff26264e738fd5231a10557d4e8767f1e1",
+      "802de684989506a26cf7bcba99e9708e83e8ce715eb25547f89a3648656b75de",
+      "1d47bd8ad9ee28d39b56b3d69513035b7a3981d9b6ef2f67d47bf7544a224854",
+      "fe9a65ce07e6f03cd3cec28448b3ce97088e752fbc5d6d6ba3f1d48c250e659a",
+      "7a221a36c037cb2964111f44cdbe09ac95b491211bbb803cad8d6ff1d6708031",
+      "9293bc05aa03fd9c22e82ae6e3382c7f8330e3570dbff36f1e823ca132f7d792",
+      "55ae7842864acdde9104c1c141b8aaeee3a957d334f2120e8f624a751d28d74e",
+      "846f2207faa86a463b3ce3844e9a60848c57a83fa1dd7fc2ecc31c31de39a212",
+      "7936cbf358c1c5df4d03de301b534acdb2063f476737454c89e573947bfef01c",
+      "367bc3006819f74865286eeffff04c584bf9924a65dc985ff3687649648dd260",
+      "fbdce5eb4c42276319237307d96fc070b3a918f901b0d82e4e3bf4c95c6cb293",
+      "dce1f43bcf42dcff79a9abedb70a1f114097f80beeb3774b16781ef26d5bcb49",
+      "e46ab5f3a0a680b04984c371c77a06bd5896b8b6f0a4afb99f96e6fd6b4f5eb7",
+      "cbdbe7b22180f75bbf76b88afbbc76632d063d2a11134b1a787bc262224d9e0a",
+      "011958826e48bab65da2ec8a75ca8a0a62d381676a316a82283652e9934b4877"
+    ]
   }
 ]

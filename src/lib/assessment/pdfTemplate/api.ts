@@ -225,6 +225,12 @@ export async function unitInWorkbook(bytes: Uint8Array, pages = 6): Promise<{ co
   return { code: (await codesInWorkbook(bytes, pages)).unit, name: null };
 }
 
+/** The unit code printed on one page a person points at (null: none there); with pages, so a wrong page number can be told. */
+export async function unitOnPage(bytes: Uint8Array, page: number): Promise<{ code: string | null; hasText: boolean }> {
+  const text = (await firstPagesText(bytes, page))[page - 1] ?? "";
+  return { code: codesFromPages([text]).unit, hasText: text.trim().length > 0 };
+}
+
 /** Page text of the first pages, joined per page (one pdf.js pass shared by the unit and qualification readers). */
 async function firstPagesText(bytes: Uint8Array, pages: number): Promise<string[]> {
   const pdf = await pdfjs();

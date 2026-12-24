@@ -179,6 +179,11 @@ Deno.serve(async (req) => {
       parsed = {};
     }
     const action = String(parsed.action ?? "");
+    // STAFF-USERS (owner 2026-12-24): giving or removing access is logged by the database; the reason and the Admin behind this call are added to that entry.
+    const note = async (cmsId: string) => {
+      const { error } = await admin.rpc("people_access_note", { p_cms: cmsId, p_actor: caller.id, p_reason: String(parsed.reason ?? "").trim().slice(0, 500) });
+      if (error) console.warn("cms-admin-users: the reason was not logged", error.message);
+    };
 
     switch (action) {
       case "invite": {
@@ -245,6 +250,7 @@ Deno.serve(async (req) => {
           const conflict = emailConflictBody(profileRes.error);
           return await fail(conflict ?? { error: "Could not save the user profile." }, conflict ? 409 : 500);
         }
+        await note(reserved.id);
 
         // CONTACT-VERIFY: a mobile was given: it is kept on the CMS user and the invitation also goes by text (its own link).
         let text: string | null = null;
@@ -299,6 +305,7 @@ Deno.serve(async (req) => {
         // Auth Admin API when nothing else uses it (a shared sign-in, e.g. an HR staff profile or a portal profile, is kept).
         const { data: removed, error } = await admin.rpc("cms_user_remove", { p_id: target.id });
         if (error) return json({ error: error.message }, 400);
+        await note(target.id);
         const r = (removed ?? {}) as { authUserId?: string | null; signInShared?: boolean };
         let signInRemoved = false;
         if (r.authUserId && r.signInShared === false) {

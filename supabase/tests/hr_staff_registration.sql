@@ -4,7 +4,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- Staff enrolment v2 (hr schema): phone normalisation, public apply, token links (hash only, expiry, replace, revoke, read-only
 -- after submit), documents and review, re-upload, offer and signature, activation (new login or existing login), My HR,
 -- rejection, retention, email outbox, privileges and the status log. Fixtures only; rolled back. Run: npx supabase test db
-select plan(736);
+select plan(737);
 
 -- ---------------------------------------------------------------- phone normalisation (same vectors as scripts/test-staff-registration.ts)
 select is(hr.phone_e164('+61 412 345 678'), '+61412345678', 'e164 with spaces');
@@ -382,14 +382,18 @@ select is((select count(*)::int from auth.users where lower(email) = 'student.lo
 select is((select string_agg(kind || ':' || audience || ':' || (payload->>'role'), ',') from hr.staff_emails where profile_id = pg_temp.v('s1') and kind = 'access_ready'), 'access_ready:applicant:admin', 'the existing login is told by HR that staff access is ready');
 set local role authenticated;
 set local request.jwt.claim.sub = 'a0000000-0000-0000-0000-000000000004';
-select lives_ok($$select public.hr_admin_staff_deactivate(pg_temp.v('s1'), 'Left')$$, 'deactivate');
+select lives_ok($$select public.hr_admin_staff_deactivate(pg_temp.v('s1'), 'Left', true)$$, 'deactivate');
 reset role;
 select is((select status from public.cms_users where auth_user_id = 'a0000000-0000-0000-0000-000000000003'), 'Inactive', 'deactivation turns CMS access off');
 set local role authenticated;
 set local request.jwt.claim.sub = 'a0000000-0000-0000-0000-000000000004';
 select is(public.hr_admin_staff_activate(pg_temp.v('s1'))->'profile'->>'status', 'active', 'reactivation');
 reset role;
-select is((select status from public.cms_users where auth_user_id = 'a0000000-0000-0000-0000-000000000003'), 'Active', 'reactivation restores CMS access');
+select is((select status from public.cms_users where auth_user_id = 'a0000000-0000-0000-0000-000000000003'), 'Inactive', 'reactivation does not bring CMS access back by itself');
+set local role authenticated;
+set local request.jwt.claim.sub = 'a0000000-0000-0000-0000-000000000004';
+select isnt(public.people_access_set('s:' || pg_temp.v('s1'), 'Admin', 'Back in the office'), null, 'an Admin gives the access back, with a reason');
+reset role;
 
 -- an unconfirmed login that was NOT created by an Auth invite (for example a sign-up never confirmed) is refused
 do $w$ begin perform pg_temp.to_signed('n1', 'Nina', 'never.confirmed@example.test', '0400 000 801'); end $w$;
@@ -435,7 +439,7 @@ select is((select count(*)::int from hr.job_applications where job_id = (select 
 delete from hr.jobs where title = 'Second open role';
 set local role authenticated;
 set local request.jwt.claim.sub = 'a0000000-0000-0000-0000-000000000004';
-select lives_ok($$select public.hr_admin_staff_deactivate(pg_temp.v('s1'), 'Left again')$$, 'deactivate before re-applying');
+select lives_ok($$select public.hr_admin_staff_deactivate(pg_temp.v('s1'), 'Left again', true)$$, 'deactivate before re-applying');
 reset role;
 select is(public.hr_svc_apply('Sam', 'Student', 'STUDENT.login@example.test', '0400 000 501')->>'profileId', pg_temp.v('s1')::text, 'an inactive former staff member may apply again (same record)');
 select is((select status || '/' || (select count(*) from hr.staff_roles r where r.profile_id = p.id and r.revoked_at is null) from hr.staff_profiles p where p.id = pg_temp.v('s1')), 'applied/0', 'inactive -> applied, and the old role is revoked');

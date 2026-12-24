@@ -66,7 +66,7 @@ export const instagram: Platform = async (w, t) => {
   return { id, url: await address(t, id, 'permalink'), note: await comment(w, t, id, name) };
 };
 
-export type Found = { platform: string; id: string; name: string; token?: string };
+export type Found = { platform: string; id: string; name: string; token?: string; link?: string };
 /** The Pages this sign-in may use, and the Instagram account joined to each. */
 export async function metaAccounts(token: string, request: typeof fetch): Promise<Found[]> {
   // rule-policy: technical social 2026-12-23 owner (SOCIAL): fixed module rule; no configurable value.

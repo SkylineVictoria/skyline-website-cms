@@ -10,6 +10,7 @@ import { claimStaffAccount, getMyStaff, staffDocumentUrl, type MyStaff, type Sta
 import { STAFF_STATUS_LABEL } from "@/lib/staffStatus";
 import { hrNumber } from "@/lib/hrRules";
 import { myTeam, type MyTeam } from "@/lib/hrmsApi";
+import { myAttendance } from "@/lib/attendance";
 import { JOB_TYPE_LABEL, PAY_TYPE_LABEL } from "../../../supabase/functions/_shared/hr-template";
 import { formatPhone } from "../../../supabase/functions/_shared/validation/phone";
 import MySigningDocuments from "@/components/signing/MySigningDocuments";
@@ -24,6 +25,9 @@ import MyHoursSummary from "./components/MyHoursSummary";
 import MyLeave from "./components/MyLeave";
 import HolidaysList from "./components/HolidaysList";
 import StaffHomePage from "./StaffHomePage";
+import DesktopAppMenu from "@/components/attendance/DesktopAppMenu";
+import PunchPanel from "@/components/attendance/PunchPanel";
+import { useMyAttendance } from "@/components/attendance/useMyAttendance";
 
 /**
  * STAFF-PORTAL (owner 2026-12-02: "a proper menu like student and agent for staff / trainer, and screens for them"): an ACTIVE staff
@@ -47,7 +51,7 @@ const TONE = { ok: "bg-secondary-50 text-secondary-900", soon: "bg-amber-50 text
 const CRUMBS: Record<string, string> = {
   // rule-policy: technical reschedule-board 2026-12-06 owner (CLASS-NEVER-CANCELLED / RESCHEDULE-BOARD): classes only rescheduled, never cancelled; trainers and admins reschedule; no configurable value.
   workspace: "Trainer workspace", units: "My units", timetable: "My schedule", cohorts: "Intake / Batches", reschedule: "Reschedule classes", assessments: "Assessments", timesheet: "Punch in / out", leave: "Leave", documents: "Documents",
-  profile: "My profile", "my-id": "My ID", bookings: "Bookings", team: "My team", timesheets: "Team timesheets",
+  profile: "My profile", "my-id": "My ID", bookings: "Bookings", team: "My team", timesheets: "Team timesheets", attendance: "Attendance",
 };
 
 function expiryState(date: string | null): { label: string; tone: keyof typeof TONE } {
@@ -101,6 +105,7 @@ export default function StaffPortalLayout() {
   const [team, setTeam] = useState<MyTeam | null>(null);
   const [signedOut, setSignedOut] = useState(false);
   const [error, setError] = useState("");
+  const [attendance, setAttendance] = useState<{ on: boolean; manager: boolean }>({ on: false, manager: false });
   useEffect(() => {
     void supabase.auth.getUser().then(async ({ data }) => {
       if (!data.user) { setSignedOut(true); return; }
@@ -108,6 +113,8 @@ export default function StaffPortalLayout() {
         let mine = await getMyStaff();
         if (mine?.status === "offer_signed") mine = await claimStaffAccount().catch(() => mine);
         setMe(mine);
+        // STAFF-ATTENDANCE: its menu items show only while attendance is switched on
+        if (mine?.status === "active") myAttendance().then((a) => setAttendance({ on: a.on, manager: !!a.isManager || !!a.isAdmin }), () => undefined);
         if (mine?.status === "active") myTeam().then(setTeam, () => setTeam(null));
       } catch (e) { setError(e instanceof Error ? e.message : "We could not load your staff record."); setMe(null); }
     });
@@ -134,7 +141,9 @@ export default function StaffPortalLayout() {
     { to: "/staff/cohorts", label: "Intake / Batches", icon: "ri-group-2-line" },
     // rule-policy: technical reschedule-board 2026-12-06 owner (CLASS-NEVER-CANCELLED / RESCHEDULE-BOARD): classes only rescheduled, never cancelled; trainers and admins reschedule; no configurable value.
     { to: "/staff/reschedule", label: "Reschedule classes", icon: "ri-calendar-event-line" },
-    { to: "/staff/timesheet", label: "Punch in / out", icon: "ri-time-line" },
+    // rule-policy: technical staff-attendance 2026-12-24 owner (STAFF-ATTENDANCE): menu items while attendance is on (Settings › Attendance); the older punch clock feeds pay and is named so.
+    ...(attendance.on ? [{ to: "/staff/attendance", label: "My attendance", icon: "ri-user-follow-line" }, ...(attendance.manager ? [{ to: "/staff/team/attendance", label: "Team attendance", icon: "ri-group-line" }] : [])] : []),
+    { to: "/staff/timesheet", label: attendance.on ? "Pay timesheet" : "Punch in / out", icon: "ri-time-line" },
     { to: "/staff/leave", label: "Leave & holidays", icon: "ri-sun-line" },
     { to: "/staff/documents", label: "My documents", icon: "ri-folder-3-line" },
     { to: "/staff/bookings", label: "Bookings", icon: "ri-calendar-check-line" },
@@ -153,7 +162,7 @@ export default function StaffPortalLayout() {
     <WorkspaceShell portalLabel={portal} workspaceName={me.employment?.jobTitle || portal} roleLabel={roleLabel}
       roleSuffix={me.employment?.department ? <span className="text-foreground-400">&middot; {me.employment.department}</span> : null}
       nav={nav} displayName={fullName(me) || me.profile.email} email={me.profile.email} profileTo="/staff/profile"
-      notificationsTo="/staff/assessments?tab=notifications" crumbs={crumbs} onSignOut={signOut}>
+      notificationsTo="/staff/assessments?tab=notifications" crumbs={crumbs} onSignOut={signOut} sidebarFooter={<DesktopAppMenu />}>
       {error ? <p role="alert" className="mb-4 rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-primary-900">{error}</p> : null}
       <StaffContext.Provider value={{ me, team }}><Outlet /><RecordDrawer area="staff" /></StaffContext.Provider>
     </WorkspaceShell>
@@ -164,6 +173,7 @@ export default function StaffPortalLayout() {
 /** Home: today's classes, the day's delivery (punch in), the punch card and shortcuts. */
 export function StaffDashboardPage() {
   const { me, team } = useStaff();
+  const attendance = useMyAttendance();
   const pending = team ? team.pendingLeave + (team.pendingOptional ?? 0) : 0;
   const cards = [
     { to: "/staff/workspace", icon: "ri-briefcase-4-line", title: "Trainer workspace", text: "Your classes, attendance, marking to do and students' units." },
@@ -194,7 +204,7 @@ export function StaffDashboardPage() {
           {/* TRAINER-DELIVERY-DAY (owner, 2026-12-02): the trainer's classes day by day with Punch in */}
           <TrainerDeliveryDay className="mt-5" />
         </div>
-        <div className="max-sm:order-first max-sm:[&>section]:mb-0"><Section title="Punch card"><PunchCard /></Section></div>
+        <div className="max-sm:order-first max-sm:[&>section]:mb-0">{attendance.me?.on ? <div className="mb-5"><PunchPanel me={attendance.me} load={attendance.load} setMe={attendance.setMe} /></div> : null}<Section title={attendance.me?.on ? "Pay timesheet" : "Punch card"}><PunchCard /></Section></div>
       </div>
     </div>
   );

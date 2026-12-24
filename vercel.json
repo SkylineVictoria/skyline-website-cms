@@ -8,6 +8,14 @@
   ],
   "headers": [
     {
+      "source": "/(.*)",
+      "has": [{ "type": "header", "key": "user-agent", "value": ".*SkylineDesktop/.*" }],
+      "headers": [
+        { "key": "Content-Security-Policy", "value": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-y9D6GClS7L4/oDNStKNZOjJbXG4uIidaByUZW/WnnAw=' 'sha256-Ms2hL3iW8Y5mirJPgonXoIg/6W44D8wrikTHdOfY7x4=' https://challenges.cloudflare.com https://maps.googleapis.com https://apis.google.com https://www.dropbox.com https://js.live.net https://cdn.jsdelivr.net; worker-src 'self' blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com; font-src 'self' data: https://fonts.gstatic.com https://cdnjs.cloudflare.com; img-src 'self' data: blob: https:; media-src 'self' data: blob: https://xcpydisstlvtvcsqnjob.supabase.co; connect-src 'self' data: blob: ipc: http://ipc.localhost https://xcpydisstlvtvcsqnjob.supabase.co wss://xcpydisstlvtvcsqnjob.supabase.co https://maps.googleapis.com https://www.googleapis.com https://photospicker.googleapis.com https://cdn.jsdelivr.net https://tessdata.projectnaptha.com; frame-src 'self' blob: data: https:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'" },
+        { "key": "Vary", "value": "User-Agent" }
+      ]
+    },
+    {
       "source": "/sign",
       "headers": [
         { "key": "Cache-Control", "value": "no-store, max-age=0" },

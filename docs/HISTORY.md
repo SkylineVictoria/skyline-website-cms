@@ -4,6 +4,67 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-24 SOCIAL part 13: the video maker (screens only, no migration, no Edge Function; the module is OFF)
+- Create › Short: three lines, each with an own photo or clip, a phone that plays it, and "Save video"; or an own finished video as before. The MP4 (9:16, 1080 x 1920, 3 seconds for each line, no sound) is made on the person's own phone or computer (package mediabunny 1.66.8, loaded only then) and made again only when a line, file or colour changed.
+- Create › Ask me: a Poster | Video switch over one live preview, the video lines can be edited, "Save video", and "Choose where it goes" carries a video to Short. A browser that cannot make videos says so; the poster still saves.
+- The last step suggests 10:00 tomorrow when 10:00 today is past.
+- Tests: test:social 46; browser run for Writer (phone) and Admin (computer) with a real photo and clip: the MP4 read back as H.264, 1080 x 1920, 270 pictures, 9 seconds. Database unchanged, so no SQL suite run. NOT RUN: making a video on a real iPhone or Android phone; sending one to a real platform.
+- rules-register: SOCIAL (two rules added: our logo and numbers on every video; three or four lines of 3 seconds, no sound)
+
+## 2026-12-24 SOCIAL parts 11 and 12: Google reviews and posts, and the other platforms (migration 20261224850000; the module is OFF)
+- Inbox › Reviews: Google stars and words (read every 30 minutes by the existing system tick), one public reply that can be changed or deleted, the average, and "Ask for a review": off until an Admin turns it on, one email the day after a student's first Certificate or Statement, the same words for everyone, no gift, a stop link. Testing mode asks nobody.
+- Posting built for Google Business (picture and button), Threads, LinkedIn page, TikTok (a draft in the app), YouTube and X. X works only when EF_SOCIAL_X_ON is yes, because it charges for each post. A card says "Waiting for approval" until that platform's own keys are saved.
+- YouTube cannot take the first comment with our sign-in, and LinkedIn may refuse it: the post still goes and Skyline says so.
+- Tests: social.sql 349/349, test:social 44 against pretend platforms, browser run on phone and computer for Approver and Admin; all suites on a fresh database: nothing new fails. NOT RUN: any real platform (no account connected).
+- Hosted: rolled-back trial passed, migration applied, social-inbox 2 and social-publish 2 live (401 / 403 without the right person), Social off.
+- rules-register: SOCIAL (four rules added; they went out with commit A 44b68999)
+
+## 2026-12-24 SOCIAL part 10: AI and Ask me (migration 20261224840000; function social-maker; the module is OFF)
+- Social › Create › Ask me: write an idea, or pick one of 6 topics and answer 3 questions with ready answers. The poster is drawn while you answer (4 looks, 4 sizes). Shorter, More friendly, New look, Bring more leads, Different idea, your own change, Undo, Redo, edit by hand, Save poster, Choose where it goes. The live video and Save video come with part 13.
+- Post: Rewrite with AI (and Put my words back), Ask a trainer to check it (public page /check-tip/<code>, 14 days, no sign-in). Inbox: Suggest with AI, a person still sends. Library: Let AI write them, one at a time with Keep, Skip, Write it another way.
+- social-maker (new, sign-in check on) writes words only, with the existing OPENAI_API_KEY (optional EF_SOCIAL_MODEL, default gpt-4.1-mini, nothing kept by OpenAI). Code, not the AI, turns every date, price, number, quote or offer it was not told into a [gap]; the database checks the words again.
+- Tests: social.sql 313/313, test:social 35, browser run on phone and computer for Writer and Admin with a pretend AI; all suites on a fresh database: nothing new fails. NOT RUN: a real AI answer (costs money; the module is off).
+- Hosted: rolled-back trial passed, migration applied, social-maker 1 live (401 / 403 without the right person), Social off.
+- rules-register: SOCIAL (four rules added; they went out with commit A a9ea1701)
+
+## 2026-12-24 SOCIAL part 9: Results (migration 20261224830000; function social-insights; the module is OFF)
+- Social › Results (Admins and Approvers): this month or the last 3 months. Posts, leads, called, enrolled, usual reply time, Google stars (from part 11), where leads come from, best posts, and when people are active (Melbourne time). Save as PDF: one page, counts and post titles only.
+- social-insights (new, sign-in check on, service role only) reads likes, comments, shares and views of Facebook and Instagram posts once a day for 90 days, started by the existing 5-minute system tick. Meta's retired numbers (impressions, Page reach) are not used.
+- Tests: social.sql 289/289, test:social 29, browser run on phone and computer for Writer, Approver and Admin, also without internet; all suites on a fresh database: nothing new fails. Hosted: rolled-back trial passed, migration applied (Social off). NOT RUN: real numbers from Meta (no account connected).
+- rules-register: SOCIAL (two rules added; they went out with commit A a1eb7754)
+
+## 2026-12-24 SOCIAL part 8: the Library (migration 20261224820000; no function; the module is OFF)
+- Social › Library: topic cards (Courses, Student stories, Workshop tips, Life in Melbourne, SLIT news; an Admin or Approver adds, renames, pauses), posts kept in each topic, used again or once, stopping never, on a date or after a number of times. Skyline says on the card why a post is not used now.
+- Posting times: a weekly grid from 7 am to 9 pm Melbourne time. "Fill the planner" puts a draft at every coming time for 1, 2 or 4 weeks; pressing twice adds nothing; the same post comes back after 14 days at the earliest; a time without a ready post stays empty and is named.
+- Bring in many: a sheet (.xlsx or .csv, 200 rows), up to 50 pictures (each waits until a person writes what it shows), our own published pages and open courses. "Let AI write them" comes with part 10.
+- Tests: social.sql 273/273, test:social 26, browser run on phone and computer for Writer, Approver and Admin; all suites on a fresh database: nothing new fails. Hosted: rolled-back trial passed, migration applied (0 rows, Social off).
+- rules-register: SOCIAL
+
+## 2026-12-23 SOCIAL part 7: Campaigns (migration 20261224810000; no function; the module is OFF)
+- Social › Campaigns (Admins and Approvers): fill an intake, open day, bring back old enquiries, promote a next course, student stories, announcement. One question on each screen with the plan beside it; the last button draws the pictures and puts every post in the Planner as a draft with its day and time.
+- Words are fixed sentences filled only with the answers and the course's facts; a story leaves a [gap] for the student's own words. Each post still needs its own approval. The list counts posts sent, leads and enrolled; Pause holds the posts, Stop cancels them. Paid ads show "Coming later".
+- "Bring back old enquiries" fills the call list of the follow-up person: ten calls a working day, only people who said yes to contact and heard nothing for 30 days.
+- Tests: social.sql 237/237, test:social 24, browser run 35 checks (phone and computer), all suites on a fresh database: nothing new fails. Hosted: rolled-back trial passed, migration applied (0 campaigns, Social off). NOT RUN: a real post.
+- Inbox: a deleted conversation is no longer asked for again.
+- rules-register: SOCIAL
+
+## 2026-12-24 SKYLINE-DESKTOP: the Windows app is built and tested, not uploaded (private repository SkylineVictoria/Skyline-Desktop; no change on hosted)
+- Test installer 1.0.0 (3.9 MB, signed for updates, no code-signing certificate, so Windows says "unknown publisher"). Upload it with its .sig in Settings › Attendance › Desktop app; until then staff see "Not available yet".
+- Run for real against a local lab: notice before first use, tray punches and breaks, no picture on a break or while idle, offline punch sent late, another person signing in, a cancelled computer, no double entries, the page refused files and commands, and the Skyline window black in a picture. Old pictures (30 days) and activity (90 days) were deleted by the clean-up.
+- NOT RUN: the app against the live site, a real location from Windows, and an update installing itself (its signature check is tested).
+- Picture size measured with the app's own code: 56 KB on average, up to 118 KB for a full page of text; the settings screen estimates with 110 KB until real pictures exist.
+- rules-register: none (docs only; the rules went out with STAFF-ATTENDANCE)
+
+## 2026-12-24 STAFF-ATTENDANCE released (migration 20261224800000; attendance-agent 1 and attendance-files 1 new; all four switches OFF)
+- Settings › Attendance (Admin): switches (attendance, desktop agent, screenshots, download link), divisions with address, map point, radius and time zone, departments, work hours, breaks, location rule, per-person changes, notice, computers, installer versions. Rules start on a chosen date; every day keeps the rules it ran under, so past days never change.
+- Staff: punch in, the Admin's breaks and punch out on the website and phone; My attendance; corrections and "no location" requests go to the manager. HR › Attendance (Admin): today's board, filters, day drawer with timeline and screenshots, month view. A manager sees only their team; every screenshot view is logged.
+- Not payroll: separate from the pay timesheet (hr.time_events), which is unchanged. While attendance is on, the old menu item reads "Pay timesheet".
+- Desktop app: its own repository (Skyline-Desktop); it talks to attendance-agent with a device token (only the SHA-256 is stored). vercel.json sends a strict content security policy only to the app's own user agent.
+- Screenshots: private bucket staff-screenshots, short links through attendance-files, deleted after 30 days; activity after 90 days (hourly task attendance-purge). Installers: private bucket desktop-app.
+- Choices: only the distance from the division is stored, never the coordinates; outside the radius is refused at punch in and out; a punch without a location but with a reason counts at once and waits for the manager; HR = the Admin role; public holidays exist for VIC only.
+- Checks: fresh lab replay 1296 migrations; staff_attendance.sql 168/168; the other 27 suites the same with and without this migration (one more known failure to list: phase2_storage_policy 177, completion letter signatory); browser test 6/6; offline tests, type-check, lint, build, gates pass; tga-course-import could not be type-checked here with the local packages (untouched). Hosted rolled-back probe passed.
+- rules-register: STAFF-ATTENDANCE
+
 ## 2026-12-23 COMPLIANCE RULES released (migrations 20261224700000, 20261224710000; no function; every rule on Warn)
 - Compliance › Rules: five rules, one database check each, run in the same save as the change and shown on the screen where staff work: Move to CoE (inside the Issue CoE drawer's check), Make an agent active (business page, and any import or direct change), Give a trainer a class (batch times), Finish a deferral / suspension / cancellation (the PRISMS task stays open until the PRISMS date, proof and student letter are added; saving, starting and reporting are never stopped), Put a policy on the website (the website storage rule).
 - All five start on Warn. An Admin or RTO Manager asks, the CEO signs (the asker cannot), one rule at a time; every version is kept. Admin override = one record, one action, reason of 10 letters or more. Every block, warning and override is logged and cannot be changed or deleted. Law rules have no Off; PRISMS days at most 14.

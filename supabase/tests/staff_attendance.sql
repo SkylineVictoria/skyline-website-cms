@@ -1,0 +1,294 @@
+-- STAFF-ATTENDANCE (owner 2026-12-24): punches, breaks, location, settings by date, corrections, who sees whom, the desktop app's functions,
+-- screenshots and the clean-up. Every person here is a ZZ test person; the whole file is rolled back.
+begin;
+do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project.'; end if; end $hosted_guard$;
+create extension if not exists pgtap with schema extensions;
+set local search_path = public, extensions;
+select no_plan();
+
+-- 1 Admin (no staff record), 2 manager, 3 and 4 the manager's team, 5 another team, 6 a second manager, 7 Sydney
+set local session_replication_role = replica;
+insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) select ('7d000000-0000-0000-0000-00000000000' || n)::uuid, 'zz.att' || n || '@example.test', now(), '{}', 'authenticated', 'authenticated' from generate_series(1, 7) n;
+insert into public.cms_users(id, name, email, role, status, auth_user_id, must_change_password) values ('zz-att-1', 'Zz Att Admin', 'zz.att1@example.test', 'Admin', 'Active', '7d000000-0000-0000-0000-000000000001', false);
+insert into hr.staff_profiles(id, auth_user_id, first_name, last_name, email, status) select ('7d0000a0-0000-0000-0000-00000000000' || n)::uuid, ('7d000000-0000-0000-0000-00000000000' || n)::uuid, 'Zz', 'Att' || n, 'zz.att' || n || '@example.test', 'active' from generate_series(2, 7) n;
+insert into hr.employment(profile_id, manager_id) values ('7d0000a0-0000-0000-0000-000000000003', '7d0000a0-0000-0000-0000-000000000002'), ('7d0000a0-0000-0000-0000-000000000004', '7d0000a0-0000-0000-0000-000000000002'), ('7d0000a0-0000-0000-0000-000000000005', '7d0000a0-0000-0000-0000-000000000006');
+set local session_replication_role = origin;
+
+create function pg_temp.be(n int) returns void language plpgsql as $$ declare v text := '7d000000-0000-0000-0000-00000000000' || n; begin
+ perform set_config('request.jwt.claim.sub', v, true); perform set_config('request.jwt.claims', json_build_object('sub', v, 'role', 'authenticated', 'aal', 'aal2')::text, true); end $$;
+create function pg_temp.p(n int) returns uuid language sql as $$ select ('7d0000a0-0000-0000-0000-00000000000' || n)::uuid $$;
+create function pg_temp.err(q text) returns text language plpgsql as $$ begin execute q; return 'ran'; exception when others then return sqlerrm; end $$;
+create function pg_temp.melb() returns uuid language sql as $$ select id from hr.att_divisions where name = 'Melbourne' $$;
+create function pg_temp.here(k text, b text default null, r text default null) returns jsonb language sql as $$ select public.hr_att_punch(k, b, -37.8128, 144.9546, 20, r) $$;
+-- a finished or open past day, in the local time of the person's division: 'in 09:00', 'break_start:tea 10:30' ...
+create function pg_temp.day(n int, d date, variadic ev text[]) returns uuid language plpgsql as $$ declare v uuid; e text; z text := hr.att_person_tz(pg_temp.p(n)); x record; begin
+ select * into x from hr.att_person_on(pg_temp.p(n), d);
+ insert into hr.att_days(profile_id, work_date, division_id, department_id, rules) values (pg_temp.p(n), d, x.division_id, x.department_id, hr.att_rules_for(pg_temp.p(n), d)) returning id into v;
+ foreach e in array ev loop insert into hr.att_events(profile_id, day_id, kind, break_key, at, source, place) values (pg_temp.p(n), v, split_part(split_part(e, ' ', 1), ':', 1), nullif(split_part(split_part(e, ' ', 1), ':', 2), ''), (d::text || ' ' || split_part(e, ' ', 2))::timestamp at time zone z, 'web', 'inside'); end loop;
+ return v; end $$;
+create function pg_temp.ago(n int) returns date language sql as $$ select (now() at time zone 'Australia/Melbourne')::date - n $$;
+create function pg_temp.weekday() returns date language sql as $$ select max(d)::date from generate_series(pg_temp.ago(9), pg_temp.ago(3), interval '1 day') d where extract(isodow from d) between 1 and 5 $$;
+
+-- ---------------------------------------------------------------- off at release
+select is((select row(attendance_on, agent_on, shots_on, download_on)::text from hr.att_settings), '(f,f,f,f)', 'the four switches are off');
+select pg_temp.be(3);
+select is(public.hr_att_me()->>'on', 'false', 'attendance is off for staff');
+select is(pg_temp.err($$select pg_temp.here('in')$$), 'Attendance is not switched on.', 'no punch while attendance is off');
+select is(pg_temp.err($$select public.hr_att_config_get()$$), 'Only an administrator can do this.', 'staff cannot open the settings');
+select is(pg_temp.err($$select public.hr_att_config_save('settings', '{"attendance_on":true}')$$), 'Only an administrator can do this.', 'staff cannot change the settings');
+select pg_temp.be(1);
+select is(pg_temp.err($$select public.hr_att_config_save('settings', '{"agent_on":true}')$$), 'Switch on attendance first.', 'the agent needs attendance on');
+select is(pg_temp.err($$select public.hr_att_config_save('settings', '{"attendance_on":true,"shots_on":true}')$$), 'Switch on the desktop agent first.', 'screenshots need the agent on');
+select is(public.hr_att_config_save('settings', '{"attendance_on":true}')->'settings'->>'attendance_on', 'true', 'an Admin switches attendance on');
+select is((select detail->'changed'->'attendance_on'->>'to' from hr.att_log order by id desc limit 1), 'true', 'the change is logged, old and new');
+
+-- ---------------------------------------------------------------- location
+select pg_temp.be(3);
+select is(public.hr_att_punch('in')->>'refused', 'location', 'no location: refused, with a request offered');
+select is(public.hr_att_punch('in', null, -37.8128, 144.9546, 900)->>'refused', 'location', 'a location less accurate than the radius is not good enough');
+select matches(public.hr_att_punch('in', null, -37.8200, 144.9546, 20)->>'message', '^You are 8[0-9]{2} m from Melbourne\.', 'outside the radius: blocked, with the distance');
+select is((select count(*)::int from hr.att_events), 0, 'a refused punch saves nothing');
+select is(pg_temp.here('in')->>'state', 'in', 'inside: punched in');
+select is((select row(place, source, distance_m < 20, recorded_by)::text from hr.att_events), '(inside,web,t,7d000000-0000-0000-0000-000000000003)', 'the place and distance are kept');
+select is((select count(*)::int from information_schema.columns where table_schema = 'hr' and table_name = 'att_events' and column_name ~ '^(lat|lng|latitude|longitude|point)$'), 0, 'where the person was is never stored');
+select ok((select at between now() - interval '1 second' and clock_timestamp() from hr.att_events), 'the server sets the time');
+select is(pg_temp.here('in')->>'message', 'You are already punched in.', 'no double punch in');
+
+-- ---------------------------------------------------------------- breaks: on this surface or another, the same state
+select is(public.hr_att_punch('break_start', 'tea', p_phone => true)->>'state', 'break', 'tea started on the phone, no location asked');
+select is(public.hr_att_me()->>'breakKey', 'tea', 'the website shows the same break');
+select is(public.hr_att_punch('break_start', 'lunch')->>'message', 'You are already on a break.', 'one break at a time');
+select is(public.hr_att_punch('break_end')->>'state', 'in', 'back from tea');
+select is(public.hr_att_punch('break_start', 'tea')->>'message', 'You have taken Tea once today, which is the most allowed.', 'tea once a day');
+select is(public.hr_att_punch('break_start', 'nap')->>'message', 'That break is not available today.', 'only the Admin''s breaks');
+select is(public.hr_att_punch('break_start', 'lunch')->>'state', 'break', 'lunch');
+select is(pg_temp.here('out')->>'state', 'out', 'punch out on a break ends the break too');
+select is((select string_agg(kind, ',' order by at, case kind when 'break_end' then 0 else 1 end, recorded_at) from hr.att_events where profile_id = pg_temp.p(3)), 'in,break_start,break_end,break_start,break_end,out', 'the whole day, in order');
+select is(pg_temp.here('out')->>'message', 'You are not punched in.', 'no second punch out');
+select is(pg_temp.here('in')->>'state', 'in', 'punching in again the same day continues that day');
+select is((select count(*)::int from hr.att_days where profile_id = pg_temp.p(3)), 1, 'one day row');
+select is(pg_temp.err($$update hr.att_events set at = now()$$), 'This record is never changed or deleted. Add a correction instead.', 'a punch is never changed');
+select is(pg_temp.err($$delete from hr.att_log$$), 'This record is never changed or deleted. Add a correction instead.', 'the log is never deleted');
+
+-- a repeat of the same press (bad connection) is one punch
+select is(public.hr_att_punch('break_start', 'lunch', p_client => '7d0000c0-0000-0000-0000-000000000001')->>'message', 'You have taken Lunch once today, which is the most allowed.', 'lunch is used up');
+select pg_temp.be(4);
+select is(public.hr_att_punch('in', null, -37.8128, 144.9546, 20, null, '7d0000c0-0000-0000-0000-000000000002')->>'state', 'in', 'person 4 in');
+select is(public.hr_att_punch('in', null, -37.8128, 144.9546, 20, null, '7d0000c0-0000-0000-0000-000000000002')->>'repeated', 'true', 'the same press sent twice is taken once');
+
+-- ---------------------------------------------------------------- unknown location: request to the manager
+select pg_temp.be(5);
+select is(public.hr_att_punch('in', null, null, null, null, 'My laptop has no location')->>'state', 'in', 'with a reason the punch waits for approval and the person can start');
+select is(public.hr_att_requests()->0->>'kind', 'location', 'the person sees the request');
+select is(pg_temp.err(format($$select public.hr_att_decide(%L, true)$$, (select id from hr.att_requests where profile_id = pg_temp.p(5)))), 'You cannot approve your own request.', 'never your own');
+select pg_temp.be(2);
+select is(public.hr_att_requests(), '[]'::jsonb, 'another team''s manager does not see it');
+select is(pg_temp.err(format($$select public.hr_att_decide(%L, true)$$, (select id from hr.att_requests where profile_id = pg_temp.p(5)))), 'Only the person''s manager or an Admin can decide this.', 'nor decide it');
+select pg_temp.be(6);
+select is(pg_temp.err(format($$select public.hr_att_decide(%L, false, '')$$, (select id from hr.att_requests where profile_id = pg_temp.p(5)))), 'Write why you refuse it.', 'a refusal needs a reason');
+select is(public.hr_att_decide((select id from hr.att_requests where profile_id = pg_temp.p(5)), false, 'You were not at work')->>'status', 'refused', 'their manager refuses it');
+select pg_temp.be(5);
+select is(public.hr_att_me()->>'state', 'out', 'a refused punch in does not count');
+select is((select count(*)::int from hr.att_events where profile_id = pg_temp.p(5)), 2, 'the original is still there, marked void');
+select is(public.hr_att_punch('in', null, null, null, null, 'My laptop has no location')->>'state', 'in', 'a second try');
+select pg_temp.be(6);
+select is(public.hr_att_decide((select id from hr.att_requests where profile_id = pg_temp.p(5) and status = 'pending'), true)->>'status', 'approved', 'approved this time');
+select is(public.hr_att_day(pg_temp.p(5), (now() at time zone 'Australia/Melbourne')::date)->'day'->'places'->0->>'place', 'approved', 'the day shows it as approved');
+
+-- ---------------------------------------------------------------- two divisions, two time zones
+select pg_temp.be(1);
+select is(pg_temp.err($$select public.hr_att_config_save('division', jsonb_build_object('name', 'Zz Perth', 'state', 'WA', 'startsOn', current_date + 1, 'rules', '{"start":"09:00","finish":"17:00"}'::jsonb))$$), 'A division needs its hours, work days, minutes before late and breaks.', 'a new division needs its rules');
+select is(jsonb_array_length(public.hr_att_config_save('division', jsonb_build_object('name', 'Zz Perth', 'address', '1 Test Street', 'state', 'WA', 'startsOn', (now() at time zone 'Australia/Melbourne')::date, 'rules',
+ '{"timeZone":"Australia/Perth","lat":-31.95,"lng":115.86,"radius":300,"outside":"flag","start":"08:00","finish":"16:00","workDays":[1,2,3,4,5],"lateMinutes":5,"breaks":[{"name":"Morning tea","start":"10:00","minutes":10,"times":1},{"name":"Lunch","start":"12:00","minutes":45,"times":1},{"name":"Afternoon tea","start":"14:00","minutes":10,"times":2},{"name":"Prayer","start":"13:00","minutes":15,"times":3}]}'::jsonb))->'divisions'), 2, 'Perth added with four breaks');
+select ok(public.hr_att_config_save('person', jsonb_build_object('id', pg_temp.p(7), 'divisionId', (select id from hr.att_divisions where name = 'Zz Perth'), 'startsOn', (now() at time zone 'Australia/Melbourne')::date)) is not null, 'person 7 works in Perth');
+select pg_temp.be(7);
+select is(public.hr_att_me()->>'timeZone', 'Australia/Perth', 'their times are in Perth time');
+select is(jsonb_array_length(public.hr_att_me()->'breaks'), 4, 'they have Perth''s four breaks');
+select is(public.hr_att_punch('in', null, -31.90, 115.86, 20)->>'state', 'in', 'outside in Perth: allowed');
+select ok(public.hr_att_me()->'day'->'flags' ? 'outside', 'and flagged');
+select is((select work_date from hr.att_days where profile_id = pg_temp.p(7)), (now() at time zone 'Australia/Perth')::date, 'the day is Perth''s date');
+select is((select rules->'breaks'->3->>'times' from hr.att_days where profile_id = pg_temp.p(7)), '3', 'the prayer break three times');
+select is(public.hr_att_punch('break_start', (select b->>'key' from hr.att_days d, jsonb_array_elements(d.rules->'breaks') b where d.profile_id = pg_temp.p(7) and b->>'name' = 'Afternoon tea'))->>'state', 'break', 'a break with several uses');
+select is(public.hr_att_punch('break_end')->>'state', 'in', 'ended');
+select is(public.hr_att_punch('break_start', (select b->>'key' from hr.att_days d, jsonb_array_elements(d.rules->'breaks') b where d.profile_id = pg_temp.p(7) and b->>'name' = 'Afternoon tea'))->>'state', 'break', 'and used a second time');
+select public.hr_att_punch('break_end');
+-- allowed at a second division, and works from anywhere
+select pg_temp.be(1);
+select ok(public.hr_att_config_save('person', jsonb_build_object('id', pg_temp.p(2), 'divisionId', pg_temp.melb(), 'allowed', jsonb_build_array((select id from hr.att_divisions where name = 'Zz Perth')), 'startsOn', (now() at time zone 'Australia/Melbourne')::date)) is not null, 'person 2 may also work in Perth');
+select ok(public.hr_att_config_save('person', jsonb_build_object('id', pg_temp.p(6), 'divisionId', pg_temp.melb(), 'anywhere', true, 'startsOn', (now() at time zone 'Australia/Melbourne')::date)) is not null, 'person 6 works from anywhere');
+select pg_temp.be(2);
+select is(public.hr_att_punch('in', null, -31.95, 115.86, 20)->>'state', 'in', 'punched in at the other allowed division');
+select pg_temp.be(6);
+select is(public.hr_att_punch('in')->>'state', 'in', 'anywhere: no location asked');
+
+-- ---------------------------------------------------------------- a past day: late, breaks too long, net time, and settings never rewrite it
+select pg_temp.be(1);
+select ok(pg_temp.day(3, pg_temp.weekday(), 'in 09:25', 'break_start:tea 10:30', 'break_end:tea 10:52', 'break_start:lunch 12:30', 'break_end:lunch 13:00', 'out 17:00') is not null, 'a finished day');
+create temp table d3 as select public.hr_att_day(pg_temp.p(3), pg_temp.weekday()) j;
+select is((select j->'day'->>'netMinutes' from d3), '403', 'net work = in to out less the breaks');
+select is((select j->'day'->>'breakMinutes' from d3), '52', 'break minutes');
+select is((select j->'day'->>'lateBy' from d3), '25', 'late by 25 min');
+select is((select string_agg(s->>'overBy', ',') from d3, jsonb_array_elements(j->'day'->'segments') s where s->>'kind' = 'break'), '7,0', 'tea over by 7 min, lunch not');
+select is(pg_temp.err(format($$select public.hr_att_config_save('rules', jsonb_build_object('scope', 'division', 'id', %L, 'startsOn', %L::date, 'rules', '{}'::jsonb))$$, pg_temp.melb(), pg_temp.ago(1))), 'Choose today or a later date. Past days are never changed.', 'a change cannot start in the past');
+select is(public.hr_att_config_save('rules', jsonb_build_object('scope', 'division', 'id', pg_temp.melb(), 'startsOn', pg_temp.ago(0), 'rules', hr.att_scope_rules('division', pg_temp.melb(), pg_temp.ago(0)) || '{"start":"07:00","finish":"15:00","breaks":[{"key":"tea","name":"Tea","start":"10:30","minutes":60,"times":1}]}'))->'divisions'->0->'rules'->>'start', '07:00', 'new hours and one longer break from today');
+select is(public.hr_att_day(pg_temp.p(3), pg_temp.weekday())->'day', (select j->'day' from d3), 'the past day is exactly as it was');
+select is(public.hr_att_config_save('rules', jsonb_build_object('scope', 'person', 'id', pg_temp.p(4), 'startsOn', pg_temp.ago(-3), 'rules', '{"start":"11:00","finish":"19:00"}'::jsonb)) is not null, true, 'one person''s hours from a later date');
+select is(hr.att_rules_for(pg_temp.p(4), pg_temp.ago(0))->>'start', '07:00', 'not yet today');
+select is(row(hr.att_rules_for(pg_temp.p(4), pg_temp.ago(-3))->>'start', hr.att_rules_for(pg_temp.p(4), pg_temp.ago(-3))->'breaks'->0->>'minutes')::text, '(11:00,60)', 'from that date their hours, with the division''s breaks');
+
+-- ---------------------------------------------------------------- forgotten punch out, corrections
+select ok(pg_temp.day(4, pg_temp.ago(20), 'in 09:00', 'break_start:tea 10:30', 'break_end:tea 10:45') is not null, 'a day without a punch out');
+select is((select row(j->>'missing', j->>'lastOut', j->>'netMinutes')::text from (select public.hr_att_day(pg_temp.p(4), pg_temp.ago(20))->'day' j) x), '(true,,90)', 'flagged; the unknown time is not counted or guessed');
+select pg_temp.be(4);
+select ok(public.hr_att_me()->'missing' ? pg_temp.ago(20)::text, 'the person is told which day');
+select is(public.hr_att_me()->>'state', 'in', 'and can still work today');
+create function pg_temp.at(d date, t text) returns text language sql as $$ select ((d::text || ' ' || t)::timestamp at time zone 'Australia/Melbourne')::text $$;
+select is(pg_temp.err(format($$select public.hr_att_correction(null, %L, jsonb_build_array(jsonb_build_object('action','add','kind','out','at',%L)), '')$$, pg_temp.ago(20), pg_temp.at(pg_temp.ago(20), '17:00'))), 'Write the reason for the correction.', 'a correction needs a reason');
+select is(public.hr_att_correction(null, pg_temp.ago(20), jsonb_build_array(jsonb_build_object('action', 'add', 'kind', 'out', 'at', pg_temp.at(pg_temp.ago(20), '17:00')),
+  jsonb_build_object('action', 'change', 'eventId', (select id from hr.att_events where profile_id = pg_temp.p(4) and kind = 'in' order by at limit 1), 'at', pg_temp.at(pg_temp.ago(20), '08:30'))), 'I forgot to punch out')->>'status', 'pending', 'asked');
+select is(public.hr_att_day(null, pg_temp.ago(20))->'day'->>'missing', 'true', 'nothing changes until it is approved');
+select pg_temp.be(6);
+select is(pg_temp.err(format($$select public.hr_att_decide(%L, true)$$, (select id from hr.att_requests where kind = 'correction'))), 'Only the person''s manager or an Admin can decide this.', 'another manager is refused');
+select pg_temp.be(2);
+select is(public.hr_att_decide((select id from hr.att_requests where kind = 'correction'), true)->>'status', 'approved', 'the manager approves');
+select is((select row(j->>'missing', j->>'netMinutes')::text from (select public.hr_att_day(pg_temp.p(4), pg_temp.ago(20))->'day' j) x), '(false,495)', 'the day is complete');
+select is((select count(*)::int from hr.att_events where profile_id = pg_temp.p(4) and kind = 'in' and at = pg_temp.at(pg_temp.ago(20), '09:00')::timestamptz), 1, 'the original time is kept');
+select pg_temp.be(4);
+select ok(public.hr_att_correction(null, pg_temp.ago(20), jsonb_build_array(jsonb_build_object('action', 'add', 'kind', 'in', 'at', pg_temp.at(pg_temp.ago(20), '16:00'))), 'A wrong request') is not null, 'a request that does not fit the day');
+select pg_temp.be(2);
+select matches(pg_temp.err(format($$select public.hr_att_decide(%L, true)$$, (select id from hr.att_requests where kind = 'correction' and status = 'pending'))), '^These times are not in order', 'cannot be approved');
+
+-- ---------------------------------------------------------------- who sees whom
+select pg_temp.be(3);
+select is(pg_temp.err(format($$select public.hr_att_day(%L, current_date)$$, pg_temp.p(4))), 'You can only see your own attendance and your team''s.', 'a colleague is refused the day');
+select is(pg_temp.err(format($$select public.hr_att_month(%L, current_date)$$, pg_temp.p(4))), 'You can only see your own attendance and your team''s.', 'and the month');
+select is(pg_temp.err($$select public.hr_att_board()$$), 'Only an Admin or a manager can open this.', 'staff cannot open the Attendance screen');
+select pg_temp.be(2);
+select is((select string_agg(r->>'name', ',') from jsonb_array_elements(public.hr_att_board()->'rows') r), 'Zz Att3,Zz Att4', 'a manager sees only their team');
+select is(pg_temp.err(format($$select public.hr_att_day(%L, current_date)$$, pg_temp.p(5))), 'You can only see your own attendance and your team''s.', 'and is refused another team');
+select pg_temp.be(1);
+select is((select count(*)::int from jsonb_array_elements(public.hr_att_board()->'rows') r where r->>'name' like 'Zz Att%'), 6, 'an Admin sees everyone');
+select is((select r->>'status' from jsonb_array_elements(public.hr_att_board()->'rows') r where r->>'name' = 'Zz Att6'), 'in', 'person 6 is in');
+select ok(public.hr_att_config_save('department', jsonb_build_object('divisionId', pg_temp.melb(), 'name', 'Zz Admissions', 'managerId', pg_temp.p(6))) is not null, 'a department with a manager');
+select ok(public.hr_att_config_save('person', jsonb_build_object('id', pg_temp.p(4), 'divisionId', pg_temp.melb(), 'departmentId', (select id from hr.att_departments where name = 'Zz Admissions'), 'startsOn', pg_temp.ago(0))) is not null, 'person 4 moves into it');
+select pg_temp.be(6);
+select is((select string_agg(r->>'name', ',') from jsonb_array_elements(public.hr_att_board()->'rows') r), 'Zz Att4,Zz Att5', 'the department''s manager sees its staff as well as their own reports');
+
+-- ---------------------------------------------------------------- leave and public holiday show
+set local session_replication_role = replica;
+insert into hr.leave_requests(profile_id, leave_type_id, start_date, end_date, unit, quantity, hours, status, created_by) select pg_temp.p(3), id, pg_temp.ago(30), pg_temp.ago(30), 'days', 1, 7.6, 'approved', '7d000000-0000-0000-0000-000000000001' from hr.leave_types order by sort_order limit 1;
+set local session_replication_role = origin;
+select pg_temp.be(3);
+select isnt((select x->>'leave' from jsonb_array_elements(public.hr_att_month(null, pg_temp.ago(30))->'days') x where x->>'date' = pg_temp.ago(30)::text), null, 'approved leave shows in the month');
+select is(jsonb_array_length(public.hr_att_month(null, date '2027-02-10')->'days'), 28, 'every day of the month is listed');
+
+-- ---------------------------------------------------------------- desktop app
+select pg_temp.be(4);
+select is(pg_temp.err(format($$select public.hr_att_device_link(%L, 'PC', 'Windows 11', '1.0.0')$$, repeat('a', 64))), 'The desktop agent is not switched on.', 'no computer is linked while the agent is off');
+select pg_temp.be(1); select public.hr_att_config_save('settings', '{"agent_on":true,"shots_on":true}');
+select pg_temp.be(4);
+select is(pg_temp.err(format($$select public.hr_att_device_link(%L, 'PC', 'Windows 11', '1.0.0')$$, repeat('a', 64))), 'Read and accept what is recorded first.', 'notice not accepted: no agent');
+select is(pg_temp.err($$select public.hr_att_notice_accept(0)$$), 'The notice has changed. Read the new one first.', 'only the current notice can be accepted');
+select isnt(public.hr_att_notice_accept((public.hr_att_me()->'notice'->>'version')::int)->'notice'->>'acceptedAt', null, 'accepted, with the date');
+select is(public.hr_att_device_link(repeat('a', 64), 'PC', 'Windows 11', '1.0.0')->>'linked', 'true', 'linked');
+-- time does not pass inside one transaction: person 4 started ten minutes ago
+set local session_replication_role = replica; update hr.att_events set at = at - interval '10 minutes' where profile_id = pg_temp.p(4) and at > now() - interval '1 minute'; set local session_replication_role = origin;
+select is(public.hr_att_agent(repeat('9', 64), 'sync')->>'error', 'not_linked', 'an unknown token gets nothing');
+select is((select row(j->>'record', j->>'shots', j->>'shotSeconds', j->>'state')::text from (select public.hr_att_agent(repeat('a', 64), 'sync', '{"recording":true}') j) x), '(true,true,300,in)', 'the app follows the punch made on the website');
+select is((select row(r->>'online', r->>'recording')::text from (select pg_temp.be(1)) z, jsonb_array_elements(public.hr_att_board()->'rows') r where r->>'name' = 'Zz Att4'), '(true,true)', 'the screen shows the app online and recording');
+select is(public.hr_att_agent(repeat('a', 64), 'shot', '{"group":"7d0000d0-0000-0000-0000-000000000001","screen":1,"bytes":90000}')->>'path' ~ ('^' || pg_temp.p(4)), true, 'a screenshot is taken under the token''s own person');
+select ok((public.hr_att_agent(repeat('a', 64), 'shot_stored', jsonb_build_object('id', (select id from hr.att_shots limit 1)))->>'ok')::boolean, 'stored');
+select ok(public.hr_att_agent(repeat('a', 64), 'shot', '{"group":"7d0000d0-0000-0000-0000-000000000001","screen":2,"bytes":90000}')->>'id' is not null, 'the second screen of the same moment');
+select is((select count(distinct taken_at)::int from hr.att_shots), 1, 'both have the same time');
+select is(public.hr_att_agent(repeat('a', 64), 'shot', '{"group":"7d0000d0-0000-0000-0000-000000000002","screen":1}')->>'skip', 'too_soon', 'not more often than the setting');
+select is(public.hr_att_agent(repeat('a', 64), 'punch', '{"id":"7d0000c0-0000-0000-0000-000000000009","kind":"break_start","breakKey":"tea"}')->>'state', 'break', 'tea from the tray');
+select pg_temp.be(4); select is(public.hr_att_me()->>'state', 'break', 'the website shows it');
+select is(public.hr_att_agent(repeat('a', 64), 'sync')->>'record', 'false', 'recording stops on the break');
+set local session_replication_role = replica; update hr.att_events set at = at - interval '1 minute' where profile_id = pg_temp.p(4) and at > now() - interval '1 minute'; set local session_replication_role = origin;
+select is(public.hr_att_agent(repeat('a', 64), 'shot', '{"group":"7d0000d0-0000-0000-0000-000000000003","screen":1}')->>'skip', 'not_working', 'a screenshot on a break is refused');
+select is(public.hr_att_agent(repeat('a', 64), 'activity', '{"items":[{"id":"7d0000e0-0000-0000-0000-000000000001","kind":"active","startAge":0,"endAge":0}]}')->>'saved', '0', 'activity on a break is refused');
+select is(public.hr_att_agent(repeat('a', 64), 'punch', '{"id":"7d0000c0-0000-0000-0000-000000000009","kind":"break_start","breakKey":"tea"}')->>'repeated', 'true', 'the same tray press sent twice is taken once');
+select is(public.hr_att_agent(repeat('a', 64), 'punch', '{"id":"7d0000c0-0000-0000-0000-000000000010","kind":"break_end"}')->>'state', 'in', 'back');
+
+-- offline and late: person 5 with an open past stretch
+select pg_temp.be(5); select public.hr_att_notice_accept((public.hr_att_me()->'notice'->>'version')::int); select public.hr_att_device_link(repeat('b', 64), 'PC5', 'Windows 11', '1.0.0');
+select is(public.hr_att_agent(repeat('b', 64), 'punch', '{"id":"7d0000c0-0000-0000-0000-000000000011","kind":"out","age":7200,"lat":-37.8128,"lng":144.9546,"accuracy":20}')->>'refused', 'request', 'a late punch that no longer fits goes to the manager');
+select is((select row(kind, status, changes->0->>'kind')::text from hr.att_requests where profile_id = pg_temp.p(5) order by created_at desc, kind limit 1), '(correction,pending,out)', 'as a request, never lost');
+select pg_temp.day(6, pg_temp.ago(25), 'in 09:00', 'out 17:00');
+select pg_temp.be(6); select public.hr_att_punch('out');
+set local session_replication_role = replica; delete from hr.att_events where profile_id = pg_temp.p(6) and at > now() - interval '1 day'; delete from hr.att_days where profile_id = pg_temp.p(6) and work_date >= pg_temp.ago(1); set local session_replication_role = origin;
+select public.hr_att_notice_accept((public.hr_att_me()->'notice'->>'version')::int); select public.hr_att_device_link(repeat('c', 64), 'PC6', 'Windows 11', '1.0.0');
+select is(public.hr_att_agent(repeat('c', 64), 'punch', '{"id":"7d0000c0-0000-0000-0000-000000000012","kind":"in","age":3600}')->>'state', 'in', 'an offline punch in an hour ago');
+select is((select row(late, round(extract(epoch from now() - at) / 60)::int, source)::text from hr.att_events where client_id = '7d0000c0-0000-0000-0000-000000000012'), '(t,60,desktop)', 'keeps its real time and is marked late');
+select is(public.hr_att_agent(repeat('c', 64), 'activity', '{"items":[{"id":"7d0000e0-0000-0000-0000-000000000002","kind":"active","startAge":3500,"endAge":1700},{"id":"7d0000e0-0000-0000-0000-000000000003","kind":"idle","startAge":1700,"endAge":0}]}')->>'saved', '2', 'its activity follows');
+select is((select row(j->>'activityPercent', j->>'idleMinutes')::text from (select public.hr_att_me()->'day' j) x), '(50,28)', 'activity % = active / net work');
+select is((select r->>'status' from (select pg_temp.be(1)) z, jsonb_array_elements(public.hr_att_board()->'rows') r where r->>'name' = 'Zz Att6'), 'idle', 'the screen shows idle');
+select is(public.hr_att_agent(repeat('c', 64), 'shot', '{"group":"7d0000d0-0000-0000-0000-000000000009","screen":1,"age":1800}')->>'id' is not null, true, 'a late screenshot');
+select is((select late from hr.att_shots where profile_id = pg_temp.p(6)), true, 'is marked late');
+select is(public.hr_att_agent(repeat('c', 64), 'punch', '{"id":"7d0000c0-0000-0000-0000-000000000013","kind":"break_start","breakKey":"tea","age":600}')->>'state', 'break', 'a break taken offline ten minutes ago');
+select ok((select max(ended_at) <= now() - interval '9 minutes' from hr.att_activity where profile_id = pg_temp.p(6)), 'activity is cut at the break');
+
+-- screenshots: who may open them, and the log
+select pg_temp.be(3);
+select is(pg_temp.err(format($$select public.hr_att_shots_open(array[%L]::uuid[])$$, (select id from hr.att_shots where profile_id = pg_temp.p(4) and stored))), 'You can only see your own attendance and your team''s.', 'a colleague cannot open a screenshot');
+select pg_temp.be(6);
+select ok(public.hr_att_shots_open(array[(select id from hr.att_shots where profile_id = pg_temp.p(4) and stored)]) is not null, 'the manager can');
+select is((select viewer from hr.att_shot_views), '7d000000-0000-0000-0000-000000000006'::uuid, 'and the view is logged');
+select pg_temp.be(4);
+select is(jsonb_array_length(public.hr_att_shots_open(array[(select id from hr.att_shots where profile_id = pg_temp.p(4) and stored)])), 1, 'staff can open their own');
+select is(jsonb_array_length(public.hr_att_shot_views(pg_temp.p(4), pg_temp.ago(0))), 2, 'and see who opened them');
+select is((select count(*)::int from pg_policy where polrelid = 'storage.objects'::regclass and (pg_get_expr(polqual, polrelid) like '%staff-screenshots%' or pg_get_expr(polwithcheck, polrelid) like '%staff-screenshots%')), 0, 'no storage rule opens the bucket');
+set local role authenticated;
+select is((select count(*)::int from storage.objects where bucket_id in ('staff-screenshots', 'desktop-app')), 0, 'a signed-in person lists nothing in the private buckets');
+select throws_ok($$insert into storage.objects(bucket_id, name) values ('staff-screenshots', 'zz.jpg')$$, '42501', null, 'and cannot add a file');
+select throws_ok($$select * from hr.att_events$$, '42501', null, 'the tables are closed');
+select throws_ok($$select public.hr_att_agent(repeat('a', 64), 'sync')$$, '42501', null, 'the app''s function is for the server only');
+select throws_ok($$select public.hr_att_purge()$$, '42501', null, 'so is the clean-up');
+reset role;
+
+-- cancelled computer, another person on the same computer, a new notice
+select pg_temp.be(1); select public.hr_att_config_save('device_cancel', jsonb_build_object('id', (select id from hr.att_devices where token_hash = repeat('a', 64))));
+select is(public.hr_att_agent(repeat('a', 64), 'sync')->>'error', 'cancelled', 'a cancelled computer gets nothing');
+select is(public.hr_att_agent(repeat('a', 64), 'punch', '{"id":"7d0000c0-0000-0000-0000-000000000014","kind":"out"}')->>'error', 'cancelled', 'and cannot punch');
+select pg_temp.be(4); select is(public.hr_att_device_link(repeat('a', 64), 'PC', '', '')->>'reason', 'cancelled', 'nor link again with the old token');
+select is(pg_temp.err($$select public.hr_att_config_save('device_allow', '{}')$$), 'Only an administrator can do this.', 'only an Admin allows it again');
+select pg_temp.be(1); select public.hr_att_config_save('device_allow', jsonb_build_object('id', (select id from hr.att_devices where token_hash = repeat('a', 64))));
+select is(public.hr_att_agent(repeat('a', 64), 'sync')->>'error', null, 'allowed again by an Admin');
+select pg_temp.be(4);
+select is(public.hr_att_device_link(repeat('c', 64), 'PC6', '', '')->>'reason', 'changed', 'another person signing in ends the first person''s link');
+select is(public.hr_att_agent(repeat('c', 64), 'sync')->>'error', 'cancelled', 'so nothing is recorded under the wrong name');
+select pg_temp.be(1); select public.hr_att_config_save('settings', '{"shot_seconds":60}');
+select is((select max(version) from hr.att_notices), 2, 'a new interval makes a new notice');
+select is(public.hr_att_agent(repeat('b', 64), 'sync')->>'agent', 'false', 'and recording waits until it is accepted');
+select matches((select lines->1->>'text' from hr.att_notices where version = 2), 'every minute', 'the notice states the interval');
+
+-- the installer
+select is(public.hr_att_release_info()->'release', 'null'::jsonb, 'no installer yet');
+select ok(public.hr_att_release_start('1.0.0', 'Skyline.exe', '', '') is not null, 'an Admin starts an upload');
+select public.hr_att_release_finish((select id from hr.att_releases), 5000000, repeat('f', 64), (select path from hr.att_releases));
+select pg_temp.be(3); select is(public.hr_att_release_info(), '{"on": false}'::jsonb, 'staff see nothing while the link is off');
+select is(pg_temp.err($$select public.hr_att_release_open()$$), 'The desktop app is not available yet.', 'and cannot download it');
+select is(pg_temp.err($$select public.hr_att_release_start('1.0.1', 'x.exe', '', '')$$), 'Only an administrator can do this.', 'staff cannot upload');
+select pg_temp.be(1); select public.hr_att_config_save('settings', '{"download_on":true}');
+select pg_temp.be(3); select is(public.hr_att_release_info()->'release'->>'version', '1.0.0', 'on: staff see the version');
+select ok(public.hr_att_release_open()->>'path' like 'windows/%', 'and can download it');
+select is(public.hr_att_agent(repeat('b', 64), 'update')->>'update', null, 'an unsigned version never installs itself');
+select set_config('request.jwt.claim.sub', '7d000000-0000-0000-0000-0000000000ff', true), set_config('request.jwt.claims', '{"sub":"7d000000-0000-0000-0000-0000000000ff","role":"authenticated"}', true);
+select is(pg_temp.err($$select public.hr_att_release_info()$$), 'Staff only.', 'a student or agent login is refused');
+select is(public.hr_att_me()->>'staff', 'false', 'and is not staff');
+
+-- the clean-up
+set local session_replication_role = replica;
+update hr.att_shots set taken_at = now() - interval '31 days', path = 'old' where id = (select id from hr.att_shots where profile_id = pg_temp.p(4) order by screen limit 1);
+insert into hr.att_activity(id, profile_id, kind, started_at, ended_at) values (gen_random_uuid(), pg_temp.p(3), 'idle', now() - interval '92 days', now() - interval '91 days'), (gen_random_uuid(), pg_temp.p(3), 'idle', now() - interval '80 days', now() - interval '79 days');
+set local session_replication_role = origin;
+select is((select row(jsonb_array_length(j->'shots'), j->>'activity', j->'shots'->0->>'path')::text from (select public.hr_att_purge() j) x), '(1,1,old)', 'a 31-day-old screenshot is listed and 91-day-old activity is gone');
+select is((select count(*)::int from hr.att_activity where profile_id = pg_temp.p(3)), 1, 'the 79-day-old one stays');
+select public.hr_att_purge((select array_agg(id) from hr.att_shots));
+select is((select count(*)::int from hr.att_shots where taken_at < now() - interval '30 days'), 0, 'its row goes once the file is deleted');
+select ok((select count(*) from hr.att_shots) >= 2, 'newer ones stay, even when asked');
+select is((select last_ok from public.system_tick_tasks where task = 'attendance-purge'), null, 'the clean-up is one of the system tick''s tasks');
+select matches(pg_get_functiondef('public.system_tick()'::regprocedure), 'attendance-purge', 'and the tick runs it');
+select is((select count(*)::int from hr.time_events where profile_id in (select pg_temp.p(n) from generate_series(2, 7) n)), 0, 'nothing reaches the pay timesheet');
+select * from finish();
+rollback;

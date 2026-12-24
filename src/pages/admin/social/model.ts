@@ -12,6 +12,9 @@ export const PLATFORMS: { id: PlatformId; label: string; icon: string; color: st
   { id: "x", label: "X", icon: "ri-twitter-x-fill", color: "#000000", group: "x", short: false, max: 280 },
   { id: "google", label: "Google Business", icon: "ri-google-fill", color: "#1A73E8", group: "google", short: false, max: 1500 },
 ];
+/** Where a lead can come from. */
+const OTHER_PLACES = [["website", "Website", "ri-global-line"], ["phone", "Phone call", "ri-phone-line"], ["visit", "Visit", "ri-map-pin-user-line"], ["event", "Event", "ri-calendar-event-line"], ["other", "Other", "ri-more-line"]] as const;
+export const PLACES = [...PLATFORMS.map((p) => ({ id: p.id as string, label: p.label, icon: p.icon })), ...OTHER_PLACES.map(([id, label, icon]) => ({ id: id as string, label: label as string, icon: icon as string }))];
 export const platform = (id: string) => PLATFORMS.find((p) => p.id === id)!;
 export interface Account { id: string; platform: PlatformId; name: string; inUse: boolean; state: "connected" | "problem"; error: string | null; checkedAt: string | null }
 // rule-policy: technical social 2026-12-23 owner (SOCIAL): fixed module rule; no configurable value.
@@ -24,7 +27,7 @@ export interface Line { text: string; path?: string; kind?: "image" | "video"; s
 export interface Target { platform: PlatformId; state: string; url: string | null; error: string | null; postedAt: string | null; account: string | null; clicks: number }
 export interface Media { id: string; path: string; kind: "image" | "video"; width: number | null; height: number | null; seconds: number | null }
 export interface Post { id: string; kind: "post" | "short"; title: string; body: string; bigWords: string; look: Look; alt: string; firstComment: string; lines: Line[]; courseId: string | null; linkUrl: string | null; people: "none" | "yes" | null; permissionIds: string[];
-  overrides: Record<string, string>; platforms: PlatformId[]; status: Status; goAt: string | null; day: string | null; time: string | null; version: number; note: string | null; by: string | null; media: Media | null; targets: Target[];
+  overrides: Record<string, string>; platforms: PlatformId[]; status: Status; goAt: string | null; day: string | null; time: string | null; version: number; note: string | null; campaign?: string | null; by: string | null; media: Media | null; targets: Target[];
   problems?: string[]; texts?: Record<string, string>; history?: { at: string; by: string | null; action: string; detail: Record<string, unknown> }[] }
 export interface Permission { id: string; name: string; under18: boolean; guardian: string | null; givenOn: string; takenBackAt: string | null; path: string; live: number }
 
@@ -50,14 +53,7 @@ export const videoSize = (file: File) => new Promise<{ width: number; height: nu
   const v = document.createElement("video"), url = URL.createObjectURL(file), end = () => { window.clearTimeout(t); URL.revokeObjectURL(url); }, bad = () => { end(); reject(new Error("This video could not be read. Save it as MP4 and try again.")); }, t = window.setTimeout(bad, 20000);
   v.preload = "metadata"; v.muted = true; v.onerror = bad; v.onloadedmetadata = () => { const r = { width: v.videoWidth, height: v.videoHeight, seconds: Math.round(v.duration * 10) / 10 }; if (!r.width || !Number.isFinite(r.seconds)) bad(); else { end(); resolve(r); } }; v.src = url;
 });
-/** Melbourne's day today, whatever clock the computer has. */
-export const melbourneDay = (d = new Date()) => new Intl.DateTimeFormat("en-CA", { timeZone: "Australia/Melbourne", year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
-// rule-policy: technical social 2026-12-23 owner (SOCIAL): fixed module rule; no configurable value.
-export const addDays = (day: string, n: number) => { const d = new Date(`${day}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
-// rule-policy: technical social 2026-12-23 owner (SOCIAL): fixed module rule; no configurable value.
-export const mondayOf = (day: string) => addDays(day, -((new Date(`${day}T12:00:00Z`).getUTCDay() + 6) % 7));
-export const dayName = (day: string, long = false) => new Intl.DateTimeFormat("en-AU", { timeZone: "UTC", weekday: long ? "long" : "short", day: "numeric", month: "short" }).format(new Date(`${day}T12:00:00Z`));
-export const clock = (time: string | null) => { if (!time) return ""; const [h, m] = time.split(":").map(Number); return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "am" : "pm"}`; };
+export { addDays, clock, dayName, melbourneDay, mondayOf } from "./days";
 /** How long someone has been waiting, in plain words. */
 export function waited(since: string, now = Date.now()): string {
   const m = Math.max(0, Math.floor((now - new Date(since).getTime()) / 60000));

@@ -104,6 +104,7 @@ import AgencyCommissionsPage from "@/pages/agency/commissions/page";
 import SigningPage from "@/pages/SigningPage";
 import GoPage from "@/pages/go/GoPage";
 import EnquirePage, { StopPage } from "@/pages/enquire/EnquirePage";
+import TipPage from "@/pages/enquire/TipPage";
 import PayLinkPage from "@/pages/pay/PayLinkPage";
 import GuardianSignPage from "@/pages/guardian-sign/page";
 import TextInvitePage from "@/pages/TextInvitePage";
@@ -137,6 +138,9 @@ import CompliancePage from "@/pages/admin/compliance/CompliancePage";
 import SocialPage from "@/pages/admin/social/SocialPage";
 import BoardAdminPage from "@/pages/admin/board/BoardAdminPage";
 import DigitalIdsPage from "@/pages/admin/DigitalIdsPage";
+import AttendancePage from "@/pages/admin/AttendancePage";
+import AttendanceSettingsPage from "@/pages/admin/AttendanceSettingsPage";
+import { StaffMyAttendancePage, TeamAttendancePage } from "@/pages/staff/AttendancePages";
 import LetterCheckPage from "@/pages/LetterCheckPage";
 import MyLettersPage from "@/pages/agency/letters/page";
 import CareerBuilderPage from "@/pages/agency/career/page";
@@ -210,6 +214,7 @@ const routes: RouteObject[] = [
   { path: "/go/:code", element: <GoPage /> }, // SOCIAL: a tracked link in a post
   { path: "/enquire", element: <EnquirePage /> }, // SOCIAL: the public enquiry page, one address per campaign
   { path: "/enquire/:code", element: <EnquirePage /> },
+  { path: "/check-tip/:token", element: <TipPage /> }, // SOCIAL: a trainer checks one car tip
   { path: "/stop/:code", element: <StopPage /> }, // SOCIAL: the stop link in every message to a lead
   { path: "/pay/:token", element: <PayLinkPage /> },
   // QI-SURVEYS: a learner / employer Quality Indicator survey opened from its link (no account).
@@ -250,6 +255,9 @@ const routes: RouteObject[] = [
       // HRMS: a manager's view of their reports (outside the admin shell).
       { path: "team/timesheets", element: <TeamTimesheetsPage /> },
       { path: "team/leave", element: <TeamLeavePage /> },
+      // STAFF-ATTENDANCE (owner 2026-12-24)
+      { path: "attendance", element: <StaffMyAttendancePage /> },
+      { path: "team/attendance", element: <TeamAttendancePage /> },
       { path: "team", element: <Navigate to="/staff/team/timesheets" replace /> },
     ],
   },
@@ -461,6 +469,9 @@ const routes: RouteObject[] = [
           // rule-policy: security student-board 2026-12-23 owner (STUDENT-BOARD): every staff member may open the address; the database decides what they see; no configurable value.
           { path: "board", element: <RequireStaff><BoardAdminPage /></RequireStaff> },
           { path: "id-cards", element: <RequireAdmin><DigitalIdsPage /></RequireAdmin> }, // DIGITAL-ID
+          // rule-policy: security staff-attendance 2026-12-24 owner (STAFF-ATTENDANCE): admins only here; managers use the Staff Portal; no configurable value.
+          { path: "staff/attendance", element: <RequireAdmin><AttendancePage /></RequireAdmin> },
+          { path: "settings/attendance", element: <RequireAdmin><AttendanceSettingsPage /></RequireAdmin> },
           // rule-policy: technical compliance-module 2026-12-23 owner (COMPLIANCE-MODULE): screen wording or display; no configurable value.
           { path: "compliance", element: <RequireStaff><CompliancePage /></RequireStaff> }, // COMPLIANCE-MODULE: the database decides (Admin, RTO Manager, CEO)
           // rule-policy: technical student-letters 2026-12-23 owner (STUDENT-LETTERS): letter request steps, words and display; no configurable value.

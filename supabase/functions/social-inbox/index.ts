@@ -1,7 +1,9 @@
-// social-inbox (SOCIAL part 6, owner 2026-12-23): sends one reply a person wrote, hides or shows a comment, and asks Facebook to tell us about new
+// social-inbox (SOCIAL part 6, owner 2026-12-23): sends one reply a person wrote, hides or shows a comment, reads Google reviews (system tick) and takes our answer away, and asks Facebook to tell us about new
 // ones. Every action first asks the database as the signed-in person: it checks the switch, the role, testing mode and the words. verify_jwt stays on.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.57.4';
 import { accountToken } from '../_shared/social/tokens.ts';
+import { runReviews, unanswerReview } from '../_shared/social/google.ts';
+import { isServiceCaller } from '../_shared/service-role.ts';
 import { hideComment, listen, runReply } from '../_shared/social/inbox.ts';
 import { Refused, type Rpc, type Work } from '../_shared/social/work.ts';
 const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, apikey, content-type, x-client-info, x-tenant-domain', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
@@ -19,6 +21,15 @@ Deno.serve(async (req: Request) => {
   const rpc: Rpc = (n, a) => admin.rpc(n, a), tokenOf = (a: Account) => accountToken(a, rpc, env, fetch);
   let b: Record<string, unknown> = {}; try { b = JSON.parse((await req.text()).slice(0, 20000)); } catch { return json({ error: 'Invalid request.' }, 400); }
   try {
+    if (b.action === 'reviews') { // the system tick
+      if (!isServiceCaller(auth, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '', url)) return json({ error: 'Worker access only.' }, 403);
+      return json({ ok: true, ...await runReviews({ rpc, request: fetch, tokenOf }) });
+    }
+    if (b.action === 'unreply' && uuid(b.thread)) {
+      const q = await caller.rpc('social_review_unreply', { p_id: b.thread }); if (q.error) return json({ error: q.error.message }, q.error.code === '42501' ? 403 : 409);
+      const place = (await rpc('social_review_place', { p_id: b.thread })).data as { review: string; account: Account | null } | null; if (!place?.account) return json({ error: 'This account is not connected.' }, 409);
+      await unanswerReview(place.review, await tokenOf(place.account), fetch); await rpc('social_review_unreplied', { p_id: b.thread }); return json({ ok: true });
+    }
     if (b.action === 'reply' && uuid(b.thread) && uuid(b.key)) {
       const q = await caller.rpc('social_inbox_reply', { p_id: b.thread, p_key: b.key, p_words: String(b.words ?? '') });
       if (q.error) return json({ error: q.error.message }, q.error.code === '42501' ? 403 : 409);

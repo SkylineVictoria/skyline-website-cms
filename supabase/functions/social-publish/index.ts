@@ -5,7 +5,7 @@ import { oauthConfig, readOAuthCredential } from '../_shared/integrations/oauth.
 import { accessToken } from '../_shared/integrations/credentials.ts';
 import { socialApps } from '../_shared/integrations/social-oauth.ts';
 import { isServiceCaller } from '../_shared/service-role.ts';
-import { findAccounts, platforms } from '../_shared/social/platforms.ts';
+import { findAccounts, platformsFor, xOn } from '../_shared/social/platforms.ts';
 import { accountToken, keepPageTokens } from '../_shared/social/tokens.ts';
 import { Refused, runWork, type Rpc } from '../_shared/social/work.ts';
 const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, apikey, content-type, x-client-info, x-tenant-domain', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
@@ -22,7 +22,7 @@ Deno.serve(async (req: Request) => {
   try {
     if (b.action === 'run') {
       if (!isServiceCaller(auth, service, url)) return json({ error: 'Worker access only.' }, 403);
-      const results = await runWork({ rpc, request: fetch, platforms, tokenOf: (w) => accountToken(w.account!, rpc, env, fetch),
+      const results = await runWork({ rpc, request: fetch, platforms: platformsFor(env), tokenOf: (w) => accountToken(w.account!, rpc, env, fetch),
         fileUrl: async (p) => { const r = await files.createSignedUrl(p, 600); if (r.error) throw Error('The file could not be read.'); return r.data.signedUrl; },
         file: async (p) => { const r = await files.download(p); if (r.error) throw Error('The file could not be read.'); return r.data; } });
       return json({ ok: true, results });
@@ -32,9 +32,9 @@ Deno.serve(async (req: Request) => {
     const state = (await caller.rpc('social_state')).data as { on?: boolean; role?: string } | null;
     // rule-policy: security social 2026-12-23 owner (SOCIAL): only an Admin connects accounts, and only while the module is on; no configurable value.
     if (!state?.on || state.role !== 'admin') return json({ error: 'Only an Admin can do this.' }, 403);
-    if (b.action === 'setup') return json({ ready: Object.keys(socialApps).filter((p) => { try { return !!oauthConfig(p, env); } catch { return false; } }).map((p) => p.slice(7)) });
+    if (b.action === 'setup') return json({ ready: Object.keys(socialApps).filter((p) => { try { return (p !== 'social_x' || xOn(env)) && !!oauthConfig(p, env); } catch { return false; } }).map((p) => p.slice(7)) });
     if (b.action === 'find' || b.action === 'check') {
-      const group = String(b.group ?? ''), provider = `social_${group}`; if (!socialApps[provider]) return json({ error: 'Unknown platform.' }, 400);
+      const group = String(b.group ?? ''), provider = `social_${group}`; if (!socialApps[provider] || (group === 'x' && !xOn(env))) return json({ error: 'Unknown platform.' }, 400);
       const id = await caller.rpc('social_connection_start', { p_group: group }); if (id.error) return json({ error: id.error.message }, 403);
       const c = (await admin.from('integration_connections').select('id,connector_id,updated_at').eq('id', id.data).single()).data!;
       if (!(await readOAuthCredential(c.id, rpc)).token) return json({ error: 'Not connected yet.' }, 409);
@@ -42,7 +42,7 @@ Deno.serve(async (req: Request) => {
         const found = await findAccounts(provider, (await accessToken(c, rpc, env, fetch)).token, fetch);
         if (!found.length) return json({ error: 'No page or business account was found for this sign-in. Choose the page when you connect.' }, 409);
         if (provider === 'social_meta') await keepPageTokens(c.id, Object.fromEntries(found.map((f) => [f.id, f.token!])), rpc);
-        const saved = await rpc('social_accounts_found', { p_connection: c.id, p_accounts: found.map((f) => ({ platform: f.platform, id: f.id, name: f.name })) }); if (saved.error) throw Error('save_failed');
+        const saved = await rpc('social_accounts_found', { p_connection: c.id, p_accounts: found.map((f) => ({ platform: f.platform, id: f.id, name: f.name, link: f.link })) }); if (saved.error) throw Error('save_failed');
         return json({ ok: true, found: found.length });
       // rule-policy: technical social 2026-12-23 owner (SOCIAL): fixed module rule; no configurable value.
       } catch (e) { return json({ error: e instanceof Refused ? e.message : e instanceof Error && e.message === 'oauth_reconnect_required' ? 'Connect this account again.' : 'The platform did not answer. Try again in a minute.' }, 409); }

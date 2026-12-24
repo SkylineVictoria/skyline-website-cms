@@ -166,6 +166,10 @@ verify_jwt = true
 # CERT-BADGE: public, read-only facts (issuer, public keys, cancelled badges). Badge checkers are other companies' programs and send no key.
 verify_jwt = false
 
+[functions.social-maker]
+# SOCIAL: AI writes words; the switch, the role and what may be sent are checked in the database as the signed-in person.
+verify_jwt = true
+
 [functions.social-publish]
 # SOCIAL: "run" is for the service role only (checked inside); "setup" / "find" / "check" are for an Admin while the module is on. Keys only in the Vault.
 verify_jwt = true
@@ -191,6 +195,19 @@ verify_jwt = true
 # SOCIAL: replies a person wrote and hiding a comment. The switch, the role and the words are checked in the database as the signed-in person.
 verify_jwt = true
 
+[functions.social-insights]
+# SOCIAL: reads the numbers of posts that are out; service role only (the system tick).
+verify_jwt = true
+
 [functions.social-webhook]
 # SOCIAL: Meta calls this and cannot sign in. The function reads nothing without Meta's HMAC-SHA256 signature made with our app secret.
 verify_jwt = false
+
+[functions.attendance-agent]
+# STAFF-ATTENDANCE: the Skyline desktop app calls this. It has no Skyline sign-in, so the gateway check is off: the computer's own secret (kept in
+# Windows, only its SHA-256 is stored) is checked inside on every call, and the employee is always taken from it.
+verify_jwt = false
+
+[functions.attendance-files]
+# STAFF-ATTENDANCE: short links to screenshots and the installer, checked in the database with the caller's own token; "purge" is for the service role only.
+verify_jwt = true

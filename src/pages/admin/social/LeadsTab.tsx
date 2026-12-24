@@ -6,7 +6,7 @@ import { useDataChanged } from "@/lib/liveData";
 import { TextInput } from "@/pages/admin/components/ui";
 import { messageOf, social } from "./api";
 import { Btn, Empty, input, Loading, Note, Problem } from "./kit";
-import { dayName, melbourneDay, addDays, PLATFORMS, waited } from "./model";
+import { dayName, melbourneDay, addDays, PLACES, waited } from "./model";
 
 /** SOCIAL: Leads. The board (New, Called, Interested, Enrolling, Enrolled), a lead's drawer, and adding a lead by hand. */
 export interface Lead {
@@ -18,13 +18,11 @@ export interface Lead {
 export interface Options { courses: { id: string; name: string }[]; staff: { id: string; name: string }[]; page: string; directAgency: string | null; testing: boolean }
 // rule-policy: technical social SOCIAL: fixed; no configurable value.
 const STAGES = [["new", "New"], ["called", "Called"], ["interested", "Interested"], ["enrolling", "Enrolling"], ["enrolled", "Enrolled"]] as const;
-const OTHER_PLACES = [["website", "Website", "ri-global-line"], ["phone", "Phone call", "ri-phone-line"], ["visit", "Visit", "ri-map-pin-user-line"], ["event", "Event", "ri-calendar-event-line"], ["other", "Other", "ri-more-line"]] as const;
-const PLACES = [...PLATFORMS.map((p) => ({ id: p.id as string, label: p.label, icon: p.icon })), ...OTHER_PLACES.map(([id, label, icon]) => ({ id: id as string, label: label as string, icon: icon as string }))];
 const place = (id: string) => PLACES.find((p) => p.id === id) ?? PLACES[PLACES.length - 1];
 const HAPPENED = [["no_answer", "No answer"], ["left_message", "Left a message"], ["talked", "We talked"], ["interested", "Interested"], ["call_back", "Call back on a day"], ["wrong_number", "Wrong number"]] as const;
 const REASONS = ["Too expensive", "Dates do not fit", "Chose another school", "Not the right course", "No answer after many tries", "Other"];
 // rule-policy: technical social SOCIAL: fixed; no configurable value.
-const WHAT: Record<string, string> = { added: "Added by hand", enquired: "Sent the enquiry form", asked_again: "Asked again", thanked: "Thank you email", corrected: "Corrected", no_answer: "Called: no answer", left_message: "Called: left a message", talked: "Called: we talked", interested: "Interested", call_back: "Call back", wrong_number: "Wrong number", note: "Note", move: "Moved", enrol: "Enrolment form started", enrolled: "Enrolled", lost: "Not interested", stopped: "Asked us to stop", consent: "Said yes to contact", text_sent: "Text sent", email_sent: "Email sent", inbox: "Wrote to us on" };
+const WHAT: Record<string, string> = { added: "Added by hand", enquired: "Sent the enquiry form", asked_again: "Asked again", thanked: "Thank you email", corrected: "Corrected", no_answer: "Called: no answer", left_message: "Called: left a message", talked: "Called: we talked", interested: "Interested", call_back: "Call back", wrong_number: "Wrong number", note: "Note", move: "Moved", enrol: "Enrolment form started", enrolled: "Enrolled", lost: "Not interested", stopped: "Asked us to stop", consent: "Said yes to contact", text_sent: "Text sent", email_sent: "Email sent", inbox: "Wrote to us on", brought_back: "Brought back by" };
 const when = (at: string) => new Intl.DateTimeFormat("en-AU", { timeZone: "Australia/Melbourne", dateStyle: "medium", timeStyle: "short" }).format(new Date(at));
 function Card({ lead, open }: { lead: Lead; open: () => void }) {
   const p = place(lead.platform);

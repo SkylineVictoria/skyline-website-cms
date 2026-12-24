@@ -422,8 +422,9 @@ declare k public.friend_links := skyline_private.friend_link(p_code); s public.e
 exception when others then raise warning 'bring a friend: the code was not kept: %', sqlerrm; end $$;
 
 -- The existing sign-up functions take the friend code in the referral code they already have (an agency's code works as before).
+-- Some hosted functions were stored with Windows line ends: those are read without them.
 do $p$ declare d text; a text; n text; begin
-  d := pg_get_functiondef('public.portal_self_register(text,jsonb)'::regprocedure);
+  d := replace(pg_get_functiondef('public.portal_self_register(text,jsonb)'::regprocedure), chr(13), '');
   if d !~ 'friend_signup' then
     a := 'v_details jsonb; v_code text; v_conflict text;'; n := a || ' v_friend text;';
     if (length(d) - length(replace(d, a, ''))) <> length(a) then raise exception 'portal_self_register changed: connect the friend code by hand (1)'; end if; d := replace(d, a, n);
@@ -434,7 +435,7 @@ do $p$ declare d text; a text; n text; begin
     if (length(d) - length(replace(d, a, ''))) <> length(a) then raise exception 'portal_self_register changed: connect the friend code by hand (3)'; end if; d := replace(d, a, n);
     execute d; end if;
   -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
-  d := pg_get_functiondef('public.portal_self_enrol_complete(jsonb)'::regprocedure);
+  d := replace(pg_get_functiondef('public.portal_self_enrol_complete(jsonb)'::regprocedure), chr(13), '');
   if d !~ 'friend_signup' then
     a := 'v_details jsonb; v_linked boolean := false;'; n := a || ' v_friend text;';
     -- rule-policy: technical bring-a-friend BRING-A-FRIEND: fixed; no configurable value.
@@ -678,7 +679,7 @@ do $w$ declare d text := pg_get_functiondef('public.approvals_waiting(boolean)':
    r := r || x;
   end if;
 $n$ || a); end if; end $w$;
-do $k$ declare d text := pg_get_functiondef('public.system_tick()'::regprocedure); a text := 'when ''student-board'' then public.board_cleanup_tick()::text'; begin
+do $k$ declare d text := replace(pg_get_functiondef('public.system_tick()'::regprocedure), chr(13), ''); a text := 'when ''student-board'' then public.board_cleanup_tick()::text'; begin
   if d !~ 'friend_tick' then
     if (length(d) - length(replace(d, a, ''))) <> length(a) then raise exception 'system_tick changed: add bring-a-friend by hand'; end if;
     execute replace(d, a, a || E'\n        when ''bring-a-friend'' then public.friend_tick()::text'); end if; end $k$;

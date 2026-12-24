@@ -7,6 +7,8 @@ import { accountToken } from "../supabase/functions/_shared/social/tokens";
 import { fillNames, hideComment, listen, readMeta, runReply, signedByMeta, type Reply } from "../supabase/functions/_shared/social/inbox";
 import { campaignName, KINDS, lastDay, makePlan, missing, NEXT, NONE, planDays, type Answers, type Facts } from "../src/pages/admin/social/campaignPlan";
 import { firstWords, pagePost, picturePost, sheetPosts } from "../src/pages/admin/social/libraryImport";
+import { busiest, inWords, nothing, numbersOf, type Results } from "../src/pages/admin/social/results";
+import { readNumbers, runInsights } from "../supabase/functions/_shared/social/insights";
 import { handleEnquiry } from "../supabase/functions/social-enquiry/core";
 import { authorizeUrl, exchange, oauthConfig, oauthProviders, refreshToken } from "../supabase/functions/_shared/integrations/oauth";
 let n = 0; const test = async (name: string, f: () => Promise<void> | void) => { try { await f(); n++; } catch (e) { console.error(`FAIL ${name}\n`, e); process.exitCode = 1; } };
@@ -94,4 +96,18 @@ await test("library: a sheet becomes posts; empty, double and nameless rows are 
   assert.equal(r.posts.length, 2); assert.equal(r.posts[0].bigWords, "Learn to fix brakes"); assert.equal(r.posts[0].once, true); assert.equal(r.posts[1].once, false); assert.deepEqual(r.problems, ["Row 5 has no message.", "Row 6 is there twice."]);
   assert.match(sheetPosts([["Name"], ["x"]]).problems[0], /Message/); assert.match(sheetPosts([]).problems[0], /empty/); assert.equal(sheetPosts([["Message"], ...Array.from({ length: 250 }, (_, i) => [`m${i}`])]).posts.length, 200); });
 await test("library: a picture asks for its words, a page uses its own", () => { assert.match(picturePost({ name: "a.jpg" } as File, "1").body, /^\[.*\]$/); const p = pagePost({ id: "c", title: "AUR30620 Certificate III", link: "https://x.au/courses/a", courseId: "c" }); assert.equal(p.bigWords, "Certificate III"); assert.equal(p.courseId, "c"); assert.ok(firstWords("a ".repeat(100)).length <= 90); });
+const page = (f: (u: string) => [number, unknown]) => (async (u: string | URL | Request) => { const [s, b] = f(String(u)); return new Response(JSON.stringify(b), { status: s }); }) as typeof fetch;
+await test("numbers: a Facebook post, a Reel and Instagram are read; a missing part stays empty", async () => {
+  assert.deepEqual(await readNumbers("facebook", "1_2", "t", page((u) => (assert.match(u, /reactions.*shares/), [200, { reactions: { summary: { total_count: 7 } }, comments: { summary: { total_count: 2 } } }]))), { likes: 7, comments: 2, shares: 0, views: null });
+  assert.deepEqual(await readNumbers("facebook", "9", "t", page((u) => (assert.doesNotMatch(u, /shares/), [200, { likes: { summary: { total_count: 3 } } }]))), { likes: 3, comments: null, shares: null, views: null });
+  assert.deepEqual(await readNumbers("instagram", "9", "t", page((u) => u.includes("insights") ? [200, { data: [{ name: "views", values: [{ value: 50 }] }, { name: "shares", values: [{ value: 1 }] }] }] : [200, { like_count: 4, comments_count: 0 }])), { likes: 4, comments: 0, shares: 1, views: 50 });
+  assert.deepEqual(await readNumbers("instagram", "9", "t", page((u) => u.includes("insights") ? [400, { error: { message: "no" } }] : [200, { like_count: 4, comments_count: 0 }])), { likes: 4, comments: 0, shares: null, views: null }); });
+await test("numbers: one post without an answer does not stop the others", async () => { const saved: unknown[] = [], account = { id: "a" };
+  const r = await runInsights({ request: page((u) => u.includes("bad") ? [500, {}] : [200, { like_count: 1, comments_count: 1 }]), tokenOf: async () => "t", rpc: async (n, a) => { if (n === "social_insights_save") saved.push(a.p_target); return { data: n === "social_insights_claim" ? [{ target: "1", platform: "instagram", id: "bad", account }, { target: "2", platform: "instagram", id: "ok", account }] : null, error: null }; } });
+  assert.deepEqual(r, { asked: 2, saved: 1 }); assert.deepEqual(saved, ["2"]); });
+await test("results: plain words, and a number we do not have is never shown as 0", () => {
+  const b = { id: "1", title: "x", at: "", places: ["facebook"], leads: 1, clicks: 2, likes: null, comments: 0, shares: null, views: null };
+  assert.equal(numbersOf(b), "1 lead · 2 link taps · 0 comments"); assert.deepEqual([null, 0, 45, 60, 300, 3000].map(inWords), ["None yet", "1 min", "45 min", "1 hour", "5 hours", "2 days"]);
+  const r: Results = { from: "2026-12-01", to: "2026-12-24", posts: 0, leads: 0, called: 0, enrolled: 0, clicks: 0, platforms: [], best: [], times: [], replies: 0, replyMinutes: null, reviews: 0, stars: null };
+  assert.ok(nothing(r)); assert.equal(busiest(r), ""); assert.equal(busiest({ ...r, times: [{ weekday: 1, hour: 9, n: 1 }, { weekday: 4, hour: 21, n: 5 }] }), "Busiest: Thu, 9 pm to 12 am."); });
 console.log(`Social: ${n} checks passed.`);

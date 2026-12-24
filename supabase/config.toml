@@ -187,6 +187,10 @@ verify_jwt = true
 # SOCIAL: replies a person wrote and hiding a comment. The switch, the role and the words are checked in the database as the signed-in person.
 verify_jwt = true
 
+[functions.social-insights]
+# SOCIAL: reads the numbers of posts that are out; service role only (the system tick).
+verify_jwt = true
+
 [functions.social-webhook]
 # SOCIAL: Meta calls this and cannot sign in. The function reads nothing without Meta's HMAC-SHA256 signature made with our app secret.
 verify_jwt = false

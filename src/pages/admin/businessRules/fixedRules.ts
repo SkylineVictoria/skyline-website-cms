@@ -429,6 +429,10 @@ export const FIXED_RULES: FixedRule[] = [
   // rule-policy: technical social SOCIAL: fixed; no configurable value.
   { topic: "website", name: "Only an Admin or an Approver sees the Inbox", why: "It holds people's names and private messages. A Writer does not see it.", source: "system", ref: "SOCIAL", since: "2026-12-23" },
   { topic: "website", name: "Inbox conversations are removed 12 months after the last contact", why: "The name and the words go, only the counts stay. Deleting a lead's details also removes their conversation.", source: "system", ref: "SOCIAL", since: "2026-12-23" },
+  // rule-policy: technical social SOCIAL: fixed; no configurable value.
+  { topic: "website", name: "Only an Admin or an Approver sees the Social results", why: "They count leads and enrolments. The PDF holds counts and our own post titles, no person's details.", source: "system", ref: "SOCIAL", since: "2026-12-24" },
+  // rule-policy: technical social SOCIAL: fixed; no configurable value.
+  { topic: "website", name: "Likes and views of a post are read once a day for 90 days", why: "After that the last numbers stay. A number the platform does not give is left out, never shown as 0.", source: "system", ref: "SOCIAL", since: "2026-12-24" },
   // rule-policy: technical share-cards 2026-12-23 owner (SHARE-CARDS): display
   { topic: "system", name: "What people share is a picture card with a code to scan, not a link", why: "This covers certificates, business cards, booking pages, the pay page and the WhatsApp group of an intake. Emails show a button. Only links made for one person to sign in, set a password, sign, upload or answer a survey stay links, because that person must tap them.", source: "system", ref: "SHARE-CARDS", since: "2026-12-23" },
   // rule-policy: technical cert-card 2026-12-23 owner (CERT-CARD): display

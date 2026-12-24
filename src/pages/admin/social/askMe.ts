@@ -32,4 +32,6 @@ export interface Past { list: Draft[]; at: number; hand: string }
 export const START: Past = { list: [], at: -1, hand: "" };
 export function push(p: Past, d: Draft, hand = ""): Past { const same = !!hand && hand === p.hand && p.at === p.list.length - 1, list = p.list.slice(0, same ? p.at : p.at + 1); list.push(d); const kept = list.slice(-30); return { list: kept, at: kept.length - 1, hand }; }
 export const step = (p: Past, n: -1 | 1): Past => (p.list[p.at + n] ? { ...p, at: p.at + n, hand: "" } : p);
+/** The lines of the video; a line with a [gap] stops the video. */
+export const filmGap = (d: Draft) => /\[[^\]]*\]/.test(d.scenes.join(" "));
 export const hasGap = (d: Draft) => /\[[^\]]*\]/.test([d.big, d.detail, d.next].join(" "));

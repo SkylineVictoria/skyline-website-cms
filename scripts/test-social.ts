@@ -11,7 +11,8 @@ import { fillNames, hideComment, listen, readMeta, runReply, signedByMeta, type 
 import { campaignName, KINDS, lastDay, makePlan, missing, NEXT, NONE, planDays, type Answers, type Facts } from "../src/pages/admin/social/campaignPlan";
 import { firstWords, pagePost, picturePost, sheetPosts } from "../src/pages/admin/social/libraryImport";
 import { busiest, inWords, nothing, numbersOf, type Results } from "../src/pages/admin/social/results";
-import { firstDraft, hasGap, push, START, step, TOPICS } from "../src/pages/admin/social/askMe";
+import { filmGap, firstDraft, hasGap, push, START, step, TOPICS } from "../src/pages/admin/social/askMe";
+import { FILM, filmSeconds, sceneAt } from "../src/lib/socialVideo";
 import { gaps, runMaker, VISA, type Context } from "../supabase/functions/_shared/social/maker";
 import { readNumbers, runInsights } from "../supabase/functions/_shared/social/insights";
 import { handleEnquiry } from "../supabase/functions/social-enquiry/core";
@@ -170,4 +171,8 @@ await test("X: off until the owner says yes to the cost, also when its keys are 
   const v = await only("x", [["upload/initialize", { body: { data: { id: "56" } } }], ["/append", {}], ["/finalize", { body: { data: { processing_info: { state: "pending" } } } }]], { media: clip }); assert.equal(v.result, "later"); });
 await test("every platform: a sign-in that ended marks the account, and 'stop' sends nothing", async () => { for (const [p, k] of [["google", "localPosts"], ["threads", "/threads"], ["linkedin", "/posts"], ["x", "/tweets"]] as const) { const r = await only(p, [[k, { status: 401 }]]); assert.equal(r.result, "failed", p); assert.ok(r.calls.some(([n]) => n === "social_account_problem"), p); }
   for (const p of ["google", "linkedin", "x"]) assert.equal((await only(p, [], {}, false)).result, "stopped", p); });
+await test("the video: three seconds for each line, and the last picture stays", () => { assert.equal(filmSeconds({ look: "orange", scenes: [{ text: "a" }, { text: "b" }, { text: "c" }] }), 9); assert.deepEqual(sceneAt(3, 0), { index: 0, at: 0 }); assert.equal(sceneAt(3, 2.99).index, 0); assert.deepEqual(sceneAt(3, 3), { index: 1, at: 0 }); assert.equal(sceneAt(3, 9).index, 2); assert.equal(sceneAt(0, 1).index, 0);
+  const parts = Array.from({ length: 9 * FILM.fps }, (_, i) => sceneAt(3, i / FILM.fps).index); assert.deepEqual([0, 1, 2].map((p) => parts.filter((x) => x === p).length), [90, 90, 90]); });
+await test("a [gap] in a video line stops the video, not the poster", () => { const d = firstDraft("tip", ["Check your oil", "Read the book", "Call us"])!; assert.equal(filmGap(d), false); const g = { ...d, scenes: ["Check your oil", "On [date]", "Call us"] }; assert.equal(filmGap(g), true); assert.equal(hasGap(g), false); });
+
 console.log(`Social: ${n} checks passed.`);

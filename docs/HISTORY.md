@@ -4,6 +4,13 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-24 SOCIAL part 13: the video maker (screens only, no migration, no Edge Function; the module is OFF)
+- Create › Short: three lines, each with an own photo or clip, a phone that plays it, and "Save video"; or an own finished video as before. The MP4 (9:16, 1080 x 1920, 3 seconds for each line, no sound) is made on the person's own phone or computer (package mediabunny 1.66.8, loaded only then) and made again only when a line, file or colour changed.
+- Create › Ask me: a Poster | Video switch over one live preview, the video lines can be edited, "Save video", and "Choose where it goes" carries a video to Short. A browser that cannot make videos says so; the poster still saves.
+- The last step suggests 10:00 tomorrow when 10:00 today is past.
+- Tests: test:social 46; browser run for Writer (phone) and Admin (computer) with a real photo and clip: the MP4 read back as H.264, 1080 x 1920, 270 pictures, 9 seconds. Database unchanged, so no SQL suite run. NOT RUN: making a video on a real iPhone or Android phone; sending one to a real platform.
+- rules-register: SOCIAL (two rules added: our logo and numbers on every video; three or four lines of 3 seconds, no sound)
+
 ## 2026-12-24 SOCIAL parts 11 and 12: Google reviews and posts, and the other platforms (migration 20261224850000; the module is OFF)
 - Inbox › Reviews: Google stars and words (read every 30 minutes by the existing system tick), one public reply that can be changed or deleted, the average, and "Ask for a review": off until an Admin turns it on, one email the day after a student's first Certificate or Statement, the same words for everyone, no gift, a stop link. Testing mode asks nobody.
 - Posting built for Google Business (picture and button), Threads, LinkedIn page, TikTok (a draft in the app), YouTube and X. X works only when EF_SOCIAL_X_ON is yes, because it charges for each post. A card says "Waiting for approval" until that platform's own keys are saved.

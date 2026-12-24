@@ -12,16 +12,16 @@ Owner's choices: direct connections; new Meta app (not the WhatsApp one); one sy
 | S1 Switch, team, brand kit | DONE |
 | S2 Accounts, Post, Facebook and Instagram (social-publish) | DONE, released 2026-12-23 (tested with pretend platforms; the real ones wait for the owner's Meta app) |
 | S3 Planner | DONE, released 2026-12-23 |
-| S4 Short upload | DONE, released 2026-12-23 (three lines made into a video comes with S13) |
+| S4 Short upload | DONE, released 2026-12-23 (three lines made into a video: S13) |
 | S5 Leads and enquiry page (social-enquiry) | DONE, released 2026-12-23 (real text and email NOT RUN: testing mode is on) |
 | S6 Inbox (social-inbox, social-webhook) | DONE (live with the switch OFF; a real Meta call NOT RUN) |
 | S7 Campaigns | DONE |
-| S8 Library | DONE ("Let AI write them" comes with S10) |
+| S8 Library | DONE |
 | S9 Results (social-insights) | DONE (real numbers NOT RUN: no account connected) |
-| S10 AI and Ask me (social-maker) | DONE (live video and Save video come with S13; a real AI answer NOT RUN) |
+| S10 AI and Ask me (social-maker) | DONE (a real AI answer NOT RUN) |
 | S11 Google posts and reviews | DONE (a real Google call NOT RUN: access must be asked from Google) |
 | S12 Other platforms (Threads, LinkedIn, TikTok drafts, YouTube, X off) | DONE (pretend platforms only; the real ones NOT RUN) |
-| S13 Video maker | IN_PROGRESS |
+| S13 Video maker | DONE (made on the device; a real phone NOT RUN) |
 
 
 ## COMPLIANCE RULES (owner 2026-12-23; all five start on Warn; Block only when the CEO signs; released in a quiet gap)

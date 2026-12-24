@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import { TEMPLATE_MODULES } from "@/pages/admin/lib/templateModules";
 import { useBatchProblems } from "@/pages/admin/lib/batchProblems";
 import LoadingState from "@/components/ui/LoadingState";
 import { Link, useLocation } from "react-router-dom";
@@ -180,7 +179,8 @@ function groupedModules(configured: Entry[], counts: Counts | null = null, socia
       if (!slot) return [];
       if (slot === "@templates") {
         const hub = take("/admin/staff/templates");
-        return hub ? TEMPLATE_MODULES.map((m) => ({ ...hub, configured: undefined, under: false, id: `templates-${m.id}`, label: m.label, icon: m.icon, route: `/admin/staff/templates?module=${m.id}` })) : [];
+        // DOCUMENT-LIBRARY (owner 2026-12-24: "create just one document library"): one Documents link; its sections are filters on the page.
+        return hub ? [{ ...hub, configured: undefined, under: false, id: "templates-all", label: "All documents", icon: "ri-folders-line", route: "/admin/staff/templates" }] : [];
       }
       // rule-policy: technical student-board 2026-12-23 owner (STUDENT-BOARD): the link shows for an Admin always (to reach its settings) and for other staff while it is on; no configurable value.
       // BOARD-MENU (owner 2026-12-24: "have sub menu"): one sub-link per section the person may open; while off, an Admin gets Settings to turn it on.

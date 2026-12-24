@@ -30,7 +30,10 @@ import { usedVariables } from "@/lib/templateVariablesUsed";
 import { pdfToDocumentHtml } from "@/lib/pdfToStandard";
 import { canRebuild, keepsItsDesign, rebuildDocument, saveRebuilt } from "@/pages/admin/components/signing/standardTemplate";
 import { pdfBytes, signingAction, signingAdmin, type SigningContext, type SigningTemplate } from "@/lib/signingApi";
-import { TEMPLATE_MODULES, isTemplateModule, templateModule, type TemplateModule } from "@/pages/admin/lib/templateModules";
+import { CHIP_LABEL, SIGNING_MODULES, TEMPLATE_MODULES, isTemplateModule, templateModule, type TemplateModule } from "@/pages/admin/lib/templateModules";
+import { loadFolders, type DocumentFolder } from "@/lib/documentFolders";
+import FolderDrawer from "@/pages/admin/components/signing/FolderDrawer";
+import ComposeRequest from "@/pages/admin/components/signing/ComposeRequest";
 import { SIGN_CATEGORIES } from "../../../supabase/functions/_shared/signing";
 import { TEMPLATE_TYPES, isTemplateType, textToHtml, type TemplateType } from "../../../supabase/functions/_shared/hr-template";
 
@@ -53,11 +56,23 @@ const NEW_IN: Partial<Record<TemplateModule, { category: string; audience: Signi
 export default function TemplatesPage() {
   const [params, setParams] = useSearchParams();
   const moduleParam = params.get("module");
-  const active: TemplateModule = isTemplateModule(moduleParam) ? moduleParam : "students";
+  const active: TemplateModule = isTemplateModule(moduleParam) ? moduleParam : "all";
   const [templates, setTemplates] = useState<SigningTemplate[] | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [showArchived, setShowArchived] = useState(false);
+  // DOCUMENT-LIBRARY: search, folders (the open folder in the address, ?folder=<id>), the folder drawer and Use (send for signature)
+  const [query, setQuery] = useState("");
+  const [folders, setFolders] = useState<DocumentFolder[]>([]);
+  const [filing, setFiling] = useState<{ item: { kind: "template"; id: string; name: string } | null } | null>(null);
+  const [using, setUsing] = useState<SigningTemplate | null>(null);
+  const [useOf, setUseOf] = useState<SigningTemplate | null>(null);
+  const folderId = params.get("folder");
+  const openFolder = folderId ? folders.find((f) => f.id === folderId) ?? null : null;
+  const loadFolderList = useCallback(async () => { try { setFolders(await loadFolders()); } catch { setFolders([]); } }, []);
+  useEffect(() => { void loadFolderList(); }, [loadFolderList]);
+  useDataChanged(loadFolderList);
+  const setFilter = (key: "module" | "folder", value: string | null) => setParams((p) => { const n = new URLSearchParams(p); if (value) n.set(key, value); else n.delete(key); if (key === "module") n.delete("folder"); return n; });
   const [editing, setEditing] = useState<{ template: SigningTemplate | null; kind?: "text" | "email" | "pdf"; category?: string; audience?: SigningTemplate["audience"]; keep?: string[]; start?: { body_html: string; header_html: string; footer_html: string; name?: string; title?: string; bracket_variables?: boolean; roles?: SigningTemplate["roles"]; signing_mode?: SigningTemplate["signing_mode"] } } | null>(null);
   // ONE-DOCUMENT-FORM: rebuild one document (opens it for checking) or every document of the module (saved as new versions).
   // DOCUMENT-COMPARE: the document before and after, side by side (rebuilt = the standard form not saved yet).
@@ -186,6 +201,7 @@ export default function TemplatesPage() {
         <td className="px-3 py-2.5 max-md:w-full max-md:pb-0">
           <button type="button" className="text-left text-sm font-semibold text-foreground-950 hover:underline" onClick={() => openVersions(t.id, "details")} data-testid="template-open">{t.name}</button>
           <p className="truncate text-xs text-foreground-600" title={vars.join(", ")}>
+            {active === "all" ? <span className="mr-1 rounded bg-background-100 px-1.5 py-px text-[11px] font-medium text-foreground-700" data-testid="template-who">{CHIP_LABEL[templateModule(t)]}</span> : null}
             {SIGN_CATEGORIES[t.category]?.label ?? TEMPLATE_TYPES.find((x) => x.type === t.category)?.label ?? t.category} · {kind}{vars.length ? ` · ${vars.length} variable${vars.length === 1 ? "" : "s"}` : ""}
           </p>
         </td>
@@ -198,6 +214,8 @@ export default function TemplatesPage() {
         <td className="whitespace-nowrap px-3 py-2.5 text-sm text-foreground-600 max-md:px-0 max-md:py-1">{day(t.updated_at)}</td>
         <td className="px-3 py-2.5 max-md:w-full max-md:pt-1">
           <div className="flex items-center justify-end gap-1.5 max-md:justify-start">
+            {/* // rule-policy: technical document-library 2026-12-24 owner (DOCUMENT-LIBRARY): Use opens a drawer to send the document for signature or open the flows that use it; only a document in use can be used; no configurable value. */}
+            {t.status === "active" && t.kind !== "email" ? <Button size="sm" onClick={() => setUseOf(t)} title="Send it for signature, or open the flow that uses it" data-testid="template-use">Use</Button> : null}
             <Button size="sm" variant="outline" disabled={busy === `preview-${t.id}`} onClick={() => preview(t)} data-testid="template-preview">Preview</Button>
             {/* // rule-policy: technical templates-hub 2026-12-22 owner (TEMPLATES-HUB): display / design data; no configurable value. */}
             {t.status !== "archived" && hasFields(t) ? <Button size="sm" variant="outline" onClick={() => openFields(t.id)} data-testid="template-fields" title="Add, remove or change what the form asks; upload the new document or edit by hand">Fields</Button> : null}
@@ -212,6 +230,7 @@ export default function TemplatesPage() {
               <div className="absolute z-20 mt-1 w-64 rounded-md border border-background-200 bg-white py-1 text-sm shadow-lg right-0">
 {/* // rule-policy: technical documents-table 2026-12-24 owner (DOCUMENTS-TABLE): documents table layout and words; no configurable value. */}
                 <button type="button" className="block w-full px-3 py-2 text-left hover:bg-background-50" onClick={() => openVersions(t.id)} data-testid="template-versions-open">Versions &amp; where used</button>
+                <button type="button" className="block w-full px-3 py-2 text-left hover:bg-background-50" onClick={() => setFiling({ item: { kind: "template", id: t.id, name: t.name } })} data-testid="template-folders">Folders…</button>
                 {t.status !== "archived" ? <>
                   <button type="button" className="block w-full px-3 py-2 text-left hover:bg-background-50" onClick={() => setEditing({ template: t, keep: inUse(t) ? vars : undefined })} data-testid="template-edit">Edit</button>
                   {canRebuild(t) ? <button type="button" className="block w-full px-3 py-2 text-left hover:bg-background-50 disabled:opacity-50" disabled={Boolean(busy)} onClick={() => void compareRebuilt(t)} data-testid="template-compare-standard">Compare with the standard form</button> : null}
@@ -247,39 +266,70 @@ export default function TemplatesPage() {
     .sort((a, b) => Number(inUse(b)) - Number(inUse(a)) || a.name.localeCompare(b.name));
   const mod = TEMPLATE_MODULES.find((m) => m.id === active)!;
   // ONE-DOCUMENT-FORM: every module lists its documents in one table (HR letters and emails included).
-  const mine = templates ? visible(templates.filter((t) => templateModule(t) === active)) : [];
-  const fresh = NEW_IN[active];
+  const q = query.trim().toLowerCase();
+  // DOCUMENT-LIBRARY: All = every document to sign; a folder narrows the list to what is in it; search by name or kind
+  // rule-policy: technical document-library 2026-12-24 owner (DOCUMENT-LIBRARY): which documents the library lists for a filter, folder and search; display only.
+  const mine = templates ? visible(templates.filter((t) => (active === "all" ? SIGNING_MODULES.includes(templateModule(t)) : templateModule(t) === active)
+    && (!openFolder || openFolder.items.some((i) => i.kind === "template" && i.id === t.id))
+    && (!q || `${t.name} ${SIGN_CATEGORIES[t.category]?.label ?? ""} ${TEMPLATE_TYPES.find((x) => x.type === t.category)?.label ?? ""}`.toLowerCase().includes(q)))) : [];
+  const fresh = active === "all" ? undefined : NEW_IN[active];
   // ONE-NEW-DOCUMENT: what a new document in this section can be (HR: its letters and emails, then the document employees sign).
-  const newKinds: NewKind[] = [
+  const newKinds: NewKind[] = active === "all" ? [
+    { key: "students", group: "Students", label: "Document students sign", kind: "text", category: NEW_IN.students!.category, audience: NEW_IN.students!.audience },
+    { key: "agents", group: "Agents", label: "Document agents sign", kind: "text", category: NEW_IN.agents!.category, audience: NEW_IN.agents!.audience },
+    ...TEMPLATE_TYPES.map((spec) => ({ key: spec.type, group: "Staff", label: spec.label, kind: spec.kind === "email" ? "email" as const : "text" as const, category: spec.type })),
+    { key: "hr", group: "Staff", label: "Document employees sign", kind: "text", category: NEW_IN.hr!.category, audience: NEW_IN.hr!.audience },
+    { key: "documents", group: "Anyone", label: "Other document to sign", kind: "text", category: NEW_IN.documents!.category, audience: NEW_IN.documents!.audience },
+  ] : [
     ...(active === "hr" ? TEMPLATE_TYPES.map((spec) => ({ key: spec.type, label: spec.label, kind: spec.kind === "email" ? "email" as const : "text" as const, category: spec.type })) : []),
     ...(fresh ? [{ key: "fresh", label: active === "hr" ? "Document employees sign" : "Document", kind: "text" as const, category: fresh.category, audience: fresh.audience }] : []),
   ];
   // rule-policy: technical one-document-form 2026-12-24 owner (ONE-DOCUMENT-FORM): which documents Rebuild all lists; display only.
-  const rebuildable = templates ? visible(templates.filter((t) => templateModule(t) === active && t.status !== "archived" && canRebuild(t) && !keepsItsDesign(t))) : [];
+  const rebuildable = templates ? visible(templates.filter((t) => (active === "all" ? SIGNING_MODULES.includes(templateModule(t)) : templateModule(t) === active) && t.status !== "archived" && canRebuild(t) && !keepsItsDesign(t))) : [];
 
   return (
     <div>
       {/* DOCUMENTS-TABLE (owner 2026-12-24: "student page cant show agents, hr all other"): the menu picks the module; no module chips here. */}
-      <PageHeader title={mod.label} description={active === "check" || active === "kept" ? mod.description : `${mod.description} In use = the one used now. New version keeps the same variables; earlier versions stay on file.`}
+      <PageHeader title={active === "all" ? "Documents" : `Documents › ${mod.label}`} description={active === "check" || active === "kept" ? mod.description : `${mod.description} In use = the one used now. New version keeps the same variables; earlier versions stay on file.`}
         actions={active === "messages" || active === "flyers" || active === "certificates" || active === "check" || active === "kept" ? undefined : <span className="flex flex-wrap items-center gap-3">
           {/* ONE-DOCUMENT-FORM: Rebuild all at the top of the page, so it is easy to find. */}
           {rebuildable.length ? <Button size="sm" icon="ri-magic-line" onClick={() => setRebuildAll({ list: rebuildable, done: {}, running: false })} data-testid="template-rebuild-all">Rebuild all in the standard form</Button> : null}
           <label className="flex cursor-pointer items-center gap-2 text-sm text-foreground-700"><input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} data-testid="templates-show-archived" /> Show archived</label></span>} />
       {error ? <p role="alert" className={`mb-4 ${ALERT}`} data-testid="templates-error">{error}</p> : null}
       {notice ? <p role="status" className={`mb-4 ${NOTICE}`} data-testid="templates-notice">{notice}</p> : null}
+      {/* // rule-policy: technical document-library 2026-12-24 owner (DOCUMENT-LIBRARY): one library; its sections are filter chips, Document check and Kept files are links on the same page; display only. */}
+      <div className="mb-4 space-y-2" data-testid="library-filters">
+        <div className="flex flex-wrap gap-1.5">{TEMPLATE_MODULES.filter((m) => CHIP_LABEL[m.id]).map((m) => {
+          // rule-policy: technical document-library 2026-12-24 owner (DOCUMENT-LIBRARY): the count on each filter chip leaves out archived documents; display only.
+          const count = templates && (m.id === "all" || SIGNING_MODULES.includes(m.id)) ? templates.filter((t) => t.status !== "archived" && (m.id === "all" ? SIGNING_MODULES.includes(templateModule(t)) : templateModule(t) === m.id)).length : null;
+          return <button key={m.id} type="button" onClick={() => setFilter("module", m.id === "all" ? null : m.id)} data-testid={`library-chip-${m.id}`}
+            className={`rounded-full border px-3 py-1 text-sm ${active === m.id && !openFolder ? "border-primary-600 bg-primary-600 text-white" : "border-background-300 bg-white text-foreground-800 hover:bg-background-50"}`}>{CHIP_LABEL[m.id]}{count !== null ? ` ${count}` : ""}</button>; })}
+        </div>
+        {SIGNING_MODULES.includes(active) || active === "all" ? <div className="flex flex-wrap items-center gap-1.5" data-testid="library-folders">
+          <span className="text-xs font-semibold uppercase tracking-wide text-foreground-500"><i className="ri-folder-line" aria-hidden="true" /> Folders</span>
+          {folders.map((f) => <button key={f.id} type="button" onClick={() => setFilter("folder", openFolder?.id === f.id ? null : f.id)} data-testid="library-folder"
+            className={`rounded-full border px-3 py-1 text-sm ${openFolder?.id === f.id ? "border-amber-500 bg-amber-100 text-amber-900" : "border-background-300 bg-white text-foreground-800 hover:bg-background-50"}`}>{f.name} {f.items.length}</button>)}
+          <button type="button" className="rounded-full border border-dashed border-background-400 px-3 py-1 text-sm text-foreground-700 hover:bg-background-50" onClick={() => setFiling({ item: null })} data-testid="library-folders-manage">{folders.length ? "Manage folders" : "+ New folder"}</button>
+        </div> : null}
+        <div className="flex flex-wrap items-center gap-3 text-sm">
+          {SIGNING_MODULES.includes(active) || active === "all" ? <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search documents…" className="min-w-[12rem] flex-1 rounded-md border border-background-300 px-3 py-1.5 text-sm" data-testid="library-search" /> : null}
+          <button type="button" className={`hover:underline ${active === "check" ? "font-semibold text-primary-700" : "text-primary-700"}`} onClick={() => setFilter("module", "check")} data-testid="library-check"><i className="ri-shield-check-line" aria-hidden="true" /> Document check</button>
+          <button type="button" className={`hover:underline ${active === "kept" ? "font-semibold text-primary-700" : "text-primary-700"}`} onClick={() => setFilter("module", "kept")} data-testid="library-kept"><i className="ri-archive-line" aria-hidden="true" /> Kept files</button>
+        </div>
+      </div>
 
       {active === "check" ? <DocumentCheck templates={templates} inUse={inUse} onOpen={(id) => openVersions(id, "details")} /> : active === "kept" ? <KeptFiles /> : active === "messages" ? <CommunicationTemplates /> : active === "flyers" ? <FlyerTemplatesCard /> : active === "certificates" ? <CertificateTemplatesCard /> : !templates && !error ? <LoadingState variant="table" columns={4} label="Loading templates" /> : templates ? (
         <div className="space-y-5">
           <Card className="p-5"><section data-testid={`templates-module-${active}`}>
             <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
 {/* // rule-policy: technical documents-table 2026-12-24 owner (DOCUMENTS-TABLE): documents table layout and words; no configurable value. */}
-              <h2 className="font-heading text-base font-bold text-foreground-950">{`${mine.length} ${mine.length === 1 ? "document" : "documents"}`}</h2>
+              <h2 className="font-heading text-base font-bold text-foreground-950">{`${mine.length} ${mine.length === 1 ? "document" : "documents"}`}{openFolder ? ` in “${openFolder.name}”` : ""}</h2>
               {/* // rule-policy: technical one-new-document 2026-12-24 owner (ONE-NEW-DOCUMENT): one New document button in every section; display only. */}
-              {fresh || active === "hr" ? <Button size="sm" variant="outline" icon="ri-add-line" onClick={() => setCreating(true)} data-testid="template-new-document">New document</Button> : null}
+              {newKinds.length ? <Button size="sm" icon="ri-add-line" onClick={() => setCreating(true)} data-testid="template-new-document">New document</Button> : null}
             </div>
             {/* // rule-policy: technical templates-hub 2026-12-22 owner (TEMPLATES-HUB): display / design data; no configurable value. */}
             {mine.length ? table(mine)
-              : <p className="text-sm text-foreground-500">No templates here yet.</p>}
+              : <p className="text-sm text-foreground-500">{q ? "No document matches the search." : openFolder ? "Nothing in this folder yet: use ⋮ › Folders on a document to add it." : "No templates here yet."}</p>}
           </section></Card>
         </div>
       ) : null}
@@ -322,6 +372,25 @@ export default function TemplatesPage() {
       {comparing ? <CompareDocuments template={comparing.template} rebuilt={comparing.rebuilt} onClose={() => setComparing(null)}
         onConfirm={comparing.confirm && comparing.rebuilt ? () => { const { template: t, rebuilt: start } = comparing; setComparing(null); setEditing({ template: t, keep: usedVariables(t), start }); } : undefined} /> : null}
       {/* // rule-policy: technical standard-pdf-version 2026-12-24 owner (STANDARD-PDF-VERSION): only the version in use (active) can be replaced by its standard-form PDF; no configurable value. */}
+      {useOf ? <Modal open title={`Use “${useOf.name}”`} onClose={() => setUseOf(null)}>
+        <div className="space-y-4" data-testid="use-drawer">
+          <div className="rounded-md border border-primary-200 bg-primary-50 p-3">
+            <p className="text-sm font-semibold text-foreground-900">Send it for signature now</p>
+            <p className="mb-2 text-sm text-foreground-600">Pick the person it is for; their details fill in, then you check the boxes and send.</p>
+            <Button size="sm" onClick={() => { setUsing(useOf); setUseOf(null); }} data-testid="use-send">Send for signature</Button>
+          </div>
+          {(() => { const flows = documentFlowLinks(useOf, connections[useOf.id]); return flows.length ? <div>
+            <p className="mb-1.5 text-sm font-semibold text-foreground-900">Or use it where it already runs</p>
+            <ul className="space-y-2" data-testid="use-flows">{flows.map((f) => <li key={f.label} className="rounded-md border border-background-300 px-3 py-2 text-sm">
+              {f.link ? <Link to={f.link} className="font-medium text-primary-700 hover:underline" onClick={() => setUseOf(null)}>{f.label} →</Link> : <span className="font-medium">{f.label}</span>}</li>)}</ul>
+            <p className="mt-1 text-xs text-foreground-500">These flows send it by themselves when their step is reached.</p>
+          </div> : null; })()}
+        </div>
+      </Modal> : null}
+      {filing ? <FolderDrawer folders={folders} item={filing.item} onClose={() => setFiling(null)} onChanged={loadFolderList} /> : null}
+      {/* // rule-policy: technical document-library 2026-12-24 owner (DOCUMENT-LIBRARY): Use sends only documents in use; no configurable value. */}
+      {using ? <ComposeRequest templates={(templates ?? []).filter((t) => t.status === "active")} initialTemplateId={using.id} onClose={() => setUsing(null)}
+        onCreated={() => { setUsing(null); setNotice(`“${using.name}” was prepared for signing: place the fields and send it from Signing.`); }} onOfferSent={(m) => { setUsing(null); setNotice(m); }} /> : null}
       {creating ? <NewDocumentDrawer kinds={newKinds} onClose={() => setCreating(false)} onStart={(n) => { setCreating(false); setEditing({ template: null, kind: n.kind, category: n.category, audience: n.audience, start: n.start }); }} /> : null}
       {stdPreview ? <StandardFormPreview key={stdPreview.id} template={stdPreview} uploaded={() => uploadedPdf(stdPreview)} onClose={() => setStdPreview(null)} onMakeEditable={() => { const t = stdPreview; setStdPreview(null); void fromPdf(t); }} onEdit={() => { const t = stdPreview; setStdPreview(null); setEditing({ template: t, keep: inUse(t) ? usedVariables(t) : undefined }); }}
         onTryReal={stdPreview.kind !== "pdf" && (isTemplateType(stdPreview.category) || isStudentLetterCategory(stdPreview.category)) ? () => tryReal(stdPreview) : undefined}

@@ -4,8 +4,10 @@
  */
 import { isTemplateType } from "../../../../supabase/functions/_shared/hr-template";
 
-export type TemplateModule = "students" | "agents" | "hr" | "documents" | "messages" | "flyers" | "certificates" | "check" | "kept";
+export type TemplateModule = "all" | "students" | "agents" | "hr" | "documents" | "messages" | "flyers" | "certificates" | "check" | "kept";
 export const TEMPLATE_MODULES: { id: TemplateModule; label: string; icon: string; description: string }[] = [
+  // DOCUMENT-LIBRARY (owner 2026-12-24): every document to sign in one list; the other entries are filters of the same library
+  { id: "all", label: "All documents", icon: "ri-folders-line", description: "Every document in one place: the same way to add, preview, use and change each one." },
   { id: "students", label: "Students & Admissions", icon: "ri-graduation-cap-line", description: "Letter of Offer, scholarship letter, the printed application form and the agreements students sign." },
   // rule-policy: technical templates-hub 2026-12-22 owner (TEMPLATES-HUB): display / design data; no configurable value.
   { id: "agents", label: "Agents", icon: "ri-briefcase-4-line", description: "Agreements and forms for agents and agencies (onboarding, commission)." },
@@ -35,3 +37,8 @@ export function templateModule(t: { category: string; audience: string }): Templ
   return "documents";
 }
 export const isTemplateModule = (v: string | null): v is TemplateModule => TEMPLATE_MODULES.some((m) => m.id === v);
+
+/** DOCUMENT-LIBRARY: the library's filters that list documents to sign (the others open their own designer in the same page). */
+export const SIGNING_MODULES: readonly TemplateModule[] = ["students", "agents", "hr", "documents"];
+/** DOCUMENT-LIBRARY: the short chip names (the menu shows one Documents link). */
+export const CHIP_LABEL: Partial<Record<TemplateModule, string>> = { all: "All", students: "Students", agents: "Agents", hr: "Staff", documents: "Other", messages: "Messages", flyers: "Flyers", certificates: "Certificates" };

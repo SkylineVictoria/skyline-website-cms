@@ -5832,7 +5832,7 @@ test("TEMPLATES-HUB: a template's variables are read from every part; a replacem
   assert.equal(m.templateModule({ category: "offer_email", audience: "employee" }), "hr");
   assert.equal(m.templateModule({ category: "other", audience: "agent" }), "agents");
   assert.equal(m.templateModule({ category: "other", audience: "any" }), "documents");
-  assert.deepEqual(m.TEMPLATE_MODULES.map((x) => x.id), ["students", "agents", "hr", "documents", "messages", "flyers", "certificates", "check", "kept"]);
+  assert.deepEqual(m.TEMPLATE_MODULES.map((x) => x.id), ["all", "students", "agents", "hr", "documents", "messages", "flyers", "certificates", "check", "kept"]);
 });
 
 test("FLYER-PHOTOS-COMMONS: free photos come from Wikimedia Commons with Openverse as the fallback; the photo credit is printed on the cover", () => {

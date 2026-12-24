@@ -39,13 +39,16 @@ const needsApplication = (t: SigningTemplate) => t.category === LETTER_CATEGORY;
  * Prepare a signing request: a template (its variables filled from the chosen student, employee or agent) or a ready-made PDF, one or more
  * recipients in order, the signing order, expiry, reminders and a message. It is saved as a draft; nothing is emailed until it is sent.
  */
-export default function ComposeRequest({ templates, templatesLoading = false, preset, initialSource = "template", onClose, onCreated, onOfferSent }: {
+// rule-policy: technical document-library 2026-12-24 owner (DOCUMENT-LIBRARY): Use can open this form with its document already chosen; no configurable value.
+export default function ComposeRequest({ templates, templatesLoading = false, preset, initialSource = "template", initialTemplateId = "", onClose, onCreated, onOfferSent }: {
   templates: SigningTemplate[];
   /** The page is still loading its templates: "Loading templates…", never the empty-state message. */
   templatesLoading?: boolean;
   preset?: SubjectPreset;
   /** Where the form starts: a saved template, or a one-time PDF (the business Documents tab when no agency template exists, 2026-11-24). */
   initialSource?: "template" | "upload";
+  /** DOCUMENT-LIBRARY: Use on a document opens this form with that document chosen. */
+  initialTemplateId?: string;
   onClose: () => void;
   /** `warning`: the request exists, but something after it (changing its payment) failed. */
   onCreated: (request: SigningRequest, warning?: string) => void;
@@ -53,7 +56,7 @@ export default function ComposeRequest({ templates, templatesLoading = false, pr
   onOfferSent?: (message: string) => void;
 }) {
   const [source, setSource] = useState<"template" | "upload">(initialSource);
-  const [templateId, setTemplateId] = useState(""); const [file, setFile] = useState<File | undefined>(); const [title, setTitle] = useState("");
+  const [templateId, setTemplateId] = useState(initialTemplateId); const [file, setFile] = useState<File | undefined>(); const [title, setTitle] = useState("");
   /** LETTERHEAD-ON-DOCUMENTS (owner 2026-11-28): a one-time PDF is put on the letterhead (shrunk to fit) unless unticked. */
   const [onLetterhead, setOnLetterhead] = useState(true);
   const [category, setCategory] = useState("other");

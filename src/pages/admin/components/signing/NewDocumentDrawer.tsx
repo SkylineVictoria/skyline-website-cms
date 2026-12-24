@@ -8,10 +8,14 @@ import { Button, Modal } from "@/pages/admin/components/ui";
 import type { SigningTemplate } from "@/lib/signingApi";
 import { uploadToStandard } from "@/lib/standardToPdf";
 
-export interface NewKind { key: string; label: string; kind: "text" | "email"; category: string; audience?: SigningTemplate["audience"] }
+export interface NewKind { key: string; label: string; /** DOCUMENT-LIBRARY: who it is for (the library asks this first). */ group?: string; kind: "text" | "email"; category: string; audience?: SigningTemplate["audience"] }
 export interface NewStart { kind: "text" | "email" | "pdf"; category: string; audience?: SigningTemplate["audience"]; start?: { body_html: string; header_html: string; footer_html: string; name?: string; title?: string; bracket_variables?: boolean } }
 
 export default function NewDocumentDrawer({ kinds, onClose, onStart }: { kinds: NewKind[]; onClose: () => void; onStart: (s: NewStart) => void }) {
+  // DOCUMENT-LIBRARY: in the whole library, first who it is for, then what it is (only the kinds for that person)
+  const groups = [...new Set(kinds.map((k) => k.group).filter((g): g is string => Boolean(g)))];
+  const [group, setGroup] = useState(groups[0] ?? "");
+  const shown = groups.length ? kinds.filter((k) => k.group === group) : kinds;
   const [pick, setPick] = useState(kinds[0]?.key ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -29,9 +33,12 @@ export default function NewDocumentDrawer({ kinds, onClose, onStart }: { kinds: 
   };
   return <Modal open title="New document" onClose={onClose} footer={<Button variant="outline" onClick={onClose}>Cancel</Button>}>
     <div className="space-y-4" data-testid="new-document-drawer">
-      {kinds.length > 1 ? <label className="block text-sm font-medium text-foreground-800">What is it?
+      {groups.length > 1 ? <div><p className="mb-1.5 text-sm font-medium text-foreground-800">Who is it for?</p>
+        <div className="grid grid-cols-2 gap-2">{groups.map((g) => <button key={g} type="button" onClick={() => { setGroup(g); setPick(kinds.find((k) => k.group === g)?.key ?? ""); }} data-testid="new-document-who"
+          className={`rounded-md border px-3 py-2 text-left text-sm ${g === group ? "border-primary-600 bg-primary-50 font-semibold" : "border-background-300 hover:bg-background-50"}`}>{g}</button>)}</div></div> : null}
+      {shown.length > 1 ? <label className="block text-sm font-medium text-foreground-800">What is it?
         <select className="mt-1 block w-full rounded-md border border-background-300 px-3 py-2 text-sm" value={pick} onChange={(e) => setPick(e.target.value)} data-testid="new-document-kind">
-          {kinds.map((k) => <option key={k.key} value={k.key}>{k.label}</option>)}
+          {shown.map((k) => <option key={k.key} value={k.key}>{k.label}</option>)}
         </select></label> : <p className="text-sm text-foreground-700">{chosen.label}</p>}
       {error && <p role="alert" className="rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">{error}</p>}
       {!email ? <label className={`block cursor-pointer rounded-lg border-2 border-dashed border-primary-300 bg-primary-50 p-4 ${busy ? "opacity-60" : ""}`}>

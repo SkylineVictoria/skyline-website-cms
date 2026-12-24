@@ -4,6 +4,15 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-24 DOCUMENT-LIBRARY: one document library with folders and Use (local; not released)
+- Owner: "Is it possible to create just one document library with diff things and all follow same path"; "yes build it with folders and use button" (after the DocuSign comparison).
+- Menu › Documents is one link (the sub-links per section are gone); the page opens All documents: chips All / Students / Agents / Staff / Other / Messages / Flyers / Certificates (filters in the address, ?module=), search, Document check and Kept files as links on the same page, a who-tag on each row in All.
+- Folders: Admins make folders (labels only) from Manage folders or a document's ⋮ › Folders…; a folder chip narrows the list (?folder=<id>). Migration 20261226150000_document_folders (public.document_folders, document_folder_items; Admins only, tenant-scoped). Lab: admin sees / makes, non-admin sees 0 and is refused.
+- Use on every document in use opens a drawer: Send for signature (the signing form with the document chosen) or the flows that already run it; no screen change.
+- New document in All asks Who is it for? (Students / Agents / Staff / Anyone), then What is it? (only that person's kinds), then upload a PDF or start blank as before.
+- rules-register: DOCUMENT-LIBRARY (three fixedRules entries: folders Admins only; one library, same buttons; Use).
+- Not released: the migration needs the hosted probe and the owner's go; phase2_storage_policy on a fresh lab before release.
+
 ## 2026-12-24 ONE-PREVIEW + ONE-NEW-DOCUMENT: every document previews and is created the same way
 - Owner: "make all forms follow same thing plz I can see enrollment form is using something else"; "I still see tons of forms r using diff way to get created differently can u fix plz".
 - ONE-PREVIEW: Preview of every document (application form, letters, offer letters, agreements, uploaded PDFs; emails keep theirs) opens one drawer: Document tab = the wording with coloured labels (blue record, yellow signer, purple automatic / {{#if}}), second tab = filled with sample details (letters and application forms open their letter renderer with Sample / A real application), Edit. Uploaded PDFs keep Standard form / Uploaded PDF / Save as a PDF version.

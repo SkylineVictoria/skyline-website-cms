@@ -4,6 +4,14 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-24 SOCIAL part 10: AI and Ask me (migration 20261224840000; function social-maker; the module is OFF)
+- Social › Create › Ask me: write an idea, or pick one of 6 topics and answer 3 questions with ready answers. The poster is drawn while you answer (4 looks, 4 sizes). Shorter, More friendly, New look, Bring more leads, Different idea, your own change, Undo, Redo, edit by hand, Save poster, Choose where it goes. The live video and Save video come with part 13.
+- Post: Rewrite with AI (and Put my words back), Ask a trainer to check it (public page /check-tip/<code>, 14 days, no sign-in). Inbox: Suggest with AI, a person still sends. Library: Let AI write them, one at a time with Keep, Skip, Write it another way.
+- social-maker (new, sign-in check on) writes words only, with the existing OPENAI_API_KEY (optional EF_SOCIAL_MODEL, default gpt-4.1-mini, nothing kept by OpenAI). Code, not the AI, turns every date, price, number, quote or offer it was not told into a [gap]; the database checks the words again.
+- Tests: social.sql 313/313, test:social 35, browser run on phone and computer for Writer and Admin with a pretend AI; all suites on a fresh database: nothing new fails. NOT RUN: a real AI answer (costs money; the module is off).
+- Hosted: rolled-back trial passed, migration applied, social-maker 1 live (401 / 403 without the right person), Social off.
+- rules-register: SOCIAL (four rules added; they went out with commit A a9ea1701)
+
 ## 2026-12-24 SOCIAL part 9: Results (migration 20261224830000; function social-insights; the module is OFF)
 - Social › Results (Admins and Approvers): this month or the last 3 months. Posts, leads, called, enrolled, usual reply time, Google stars (from part 11), where leads come from, best posts, and when people are active (Melbourne time). Save as PDF: one page, counts and post titles only.
 - social-insights (new, sign-in check on, service role only) reads likes, comments, shares and views of Facebook and Instagram posts once a day for 90 days, started by the existing 5-minute system tick. Meta's retired numbers (impressions, Page reach) are not used.

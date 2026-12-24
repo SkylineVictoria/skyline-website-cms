@@ -104,6 +104,7 @@ import AgencyCommissionsPage from "@/pages/agency/commissions/page";
 import SigningPage from "@/pages/SigningPage";
 import GoPage from "@/pages/go/GoPage";
 import EnquirePage, { StopPage } from "@/pages/enquire/EnquirePage";
+import TipPage from "@/pages/enquire/TipPage";
 import PayLinkPage from "@/pages/pay/PayLinkPage";
 import GuardianSignPage from "@/pages/guardian-sign/page";
 import TextInvitePage from "@/pages/TextInvitePage";
@@ -211,6 +212,7 @@ const routes: RouteObject[] = [
   { path: "/go/:code", element: <GoPage /> }, // SOCIAL: a tracked link in a post
   { path: "/enquire", element: <EnquirePage /> }, // SOCIAL: the public enquiry page, one address per campaign
   { path: "/enquire/:code", element: <EnquirePage /> },
+  { path: "/check-tip/:token", element: <TipPage /> }, // SOCIAL: a trainer checks one car tip
   { path: "/stop/:code", element: <StopPage /> }, // SOCIAL: the stop link in every message to a lead
   { path: "/pay/:token", element: <PayLinkPage /> },
   // QI-SURVEYS: a learner / employer Quality Indicator survey opened from its link (no account).

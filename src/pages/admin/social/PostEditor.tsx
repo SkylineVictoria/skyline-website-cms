@@ -6,21 +6,24 @@ import { useInstitution } from "@/lib/digitalId";
 import { loadPicture, posterFile, SHAPES, type Poster, type Shape } from "@/lib/socialPoster";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { Select, TextInput } from "@/pages/admin/components/ui";
-import { messageOf, social, type Brand, type Look, type SocialRole } from "./api";
+import { invoke, messageOf, social, type Brand, type Look, type SocialRole } from "./api";
 import { Btn, input, Loading, LOOKS, Note, Panel, Problem } from "./kit";
 import { addMedia, clock, dayName, fileUrl, melbourneDay, PLATFORMS, platform, putFile, videoSize, type Account, type Line, type PlatformId, type Post } from "./model";
 import Permissions from "./Permissions";
+import TipCheck from "./TipCheck";
 import Preview, { type Shown } from "./Preview";
 
 // rule-policy: technical social 2026-12-23 owner (SOCIAL): fixed module rule; no configurable value.
-type Words = Pick<Post, "title" | "body" | "bigWords" | "look" | "alt" | "firstComment" | "linkUrl" | "courseId" | "people" | "permissionIds" | "overrides" | "platforms"> & { shape: Shape; photo: string | null; video: { id: string; path: string } | null; id?: string; version?: number; status?: Post["status"]; note?: string | null };
+type Words = Pick<Post, "title" | "body" | "bigWords" | "look" | "alt" | "firstComment" | "linkUrl" | "courseId" | "people" | "permissionIds" | "overrides" | "platforms"> & { shape: Shape; photo: string | null; video: { id: string; path: string } | null; detail?: string; next?: string; id?: string; version?: number; status?: Post["status"]; note?: string | null };
 /** The tapped link brings the person here and the lead keeps which post it came from. */
 const ENQUIRE = "https://skyline-website-cms.vercel.app/enquire";
 const EMPTY: Words = { title: "", body: "", bigWords: "", look: "orange", alt: "", firstComment: "", linkUrl: null, courseId: null, people: null, permissionIds: [], overrides: {}, platforms: [], shape: "4:5", photo: null, video: null };
 const KEY = { post: "social-post-draft", short: "social-short-draft" };
 const kept = (kind: Post["kind"], id: string): Words | null => { try { const w = JSON.parse(window.localStorage.getItem(KEY[kind]) ?? "null") as Words | null; return w && (w.id ?? "") === id ? { ...EMPTY, ...w } : null; } catch { return null; } };
 const keep = (kind: Post["kind"], w: Words | null) => { try { if (w) window.localStorage.setItem(KEY[kind], JSON.stringify(w)); else window.localStorage.removeItem(KEY[kind]); } catch { /* private mode: not kept */ } };
-const fromPost = (p: Post): Words => ({ ...EMPTY, ...p, shape: (p.lines[0]?.shape as Shape) ?? "4:5", photo: p.lines[0]?.path ?? null, video: p.media?.kind === "video" ? { id: p.media.id, path: p.media.path } : null });
+/** The smaller words of the picture (from Ask me) are kept in the first line of the post, so the [gap] check reads them too. */
+const small = (t: string | undefined) => { const [detail, next = ""] = (t ?? "").split("\n"); return t ? { detail, next } : {}; };
+const fromPost = (p: Post): Words => ({ ...EMPTY, ...p, ...(p.kind === "post" ? small(p.lines[0]?.text) : {}), shape: (p.lines[0]?.shape as Shape) ?? "4:5", photo: p.lines[0]?.path ?? null, video: p.media?.kind === "video" ? { id: p.media.id, path: p.media.path } : null });
 
 /** Create › Post: the words, the picture and the places on the left; each place as it will look on the right. */
 // rule-policy: technical social SOCIAL: fixed; no configurable value.
@@ -30,7 +33,7 @@ export default function PostEditor({ role, kind }: { role: SocialRole; kind: Pos
   const inst = useInstitution();
   const [w, setW] = useState<Words | null>(null), [accounts, setAccounts] = useState<Account[] | null>(null), [brand, setBrand] = useState<Brand | null>(null), [courses, setCourses] = useState<{ id: string; name: string; slug: string }[]>([]);
   const [photo, setPhoto] = useState<HTMLImageElement | null>(null), [video, setVideo] = useState(""), [busy, setBusy] = useState(""), [error, setError] = useState(""), [done, setDone] = useState(""), [step, setStep] = useState<"" | "later" | "now" | "ask">("");
-  const saved = useRef("");
+  const saved = useRef(""), [before, setBefore] = useState<string | null>(null), [tip, setTip] = useState("");
   const load = useCallback(async () => {
     try {
       setError(""); const [a, b] = await Promise.all([social<Account[]>("social_accounts_list"), social<Brand>("social_brand_get")]); setAccounts(a.filter((x) => x.inUse)); setBrand(b);
@@ -45,7 +48,7 @@ export default function PostEditor({ role, kind }: { role: SocialRole; kind: Pos
   useEffect(() => { void supabase.from("cms_courses").select("id,name,slug,status").eq("status", "Published").order("name").then(({ data }) => setCourses(data ?? [])); }, []);
   useEffect(() => { let live = true; setPhoto(null); if (w?.photo) void fileUrl(w.photo).then(loadPicture).then((i) => { if (live) setPhoto(i); }).catch(() => undefined); return () => { live = false; }; }, [w?.photo]);
   useEffect(() => { let live = true; setVideo(""); if (w?.video) void fileUrl(w.video.path).then((u) => { if (live) setVideo(u); }).catch(() => undefined); return () => { live = false; }; }, [w?.video]);
-  const poster = useMemo<Poster | null>(() => (w && !w.video && (w.bigWords.trim() || photo) ? { words: w.bigWords, look: w.look, shape: w.shape, photo } : null), [w, photo]);
+  const poster = useMemo<Poster | null>(() => (w && !w.video && (w.bigWords.trim() || photo) ? { words: w.bigWords, detail: w.detail, next: w.next, look: w.look, shape: w.shape, photo } : null), [w, photo]);
   if (!w || !accounts || !brand) return error ? <Problem message={error} retry={() => void load()} /> : <Loading label="Opening the post" />;
   const set = (patch: Partial<Words>) => { setW((o) => { const n = { ...o!, ...patch }; keep(kind, n); return n; }); setDone(""); };
   const run = async (name: string, f: () => Promise<void>) => { setBusy(name); setError(""); try { await f(); } catch (e) { setError(messageOf(e)); } finally { setBusy(""); } };
@@ -60,12 +63,12 @@ export default function PostEditor({ role, kind }: { role: SocialRole; kind: Pos
   const save = async (): Promise<Post> => {
     let mediaId: string | null = w.video?.id ?? null;
     if (poster) { if (!inst) throw new Error("Our details are still loading. Try again."); const s = SHAPES[w.shape]; mediaId = (await addMedia(await posterFile(poster, inst), { width: s.w, height: s.h })).id; }
-    const lines: Line[] = [{ text: "", shape: w.shape, ...(w.photo ? { path: w.photo } : {}) }];
+    const lines: Line[] = [{ text: w.detail || w.next ? `${w.detail ?? ""}\n${w.next ?? ""}` : "", shape: w.shape, ...(w.photo ? { path: w.photo } : {}) }];
     const p = await social<Post>("social_post_save", { p: { ...w, kind, mediaId, lines } }, true);
     const next = { ...w, id: p.id, version: p.version, status: p.status }; saved.current = JSON.stringify(next); setW(next); keep(kind, next);
     if (p.id !== postId) setParams((q) => { const n = new URLSearchParams(q); n.set("post", p.id); return n; }, { replace: true }); return p;
   };
-  const fresh = (words: string) => { keep(kind, null); saved.current = ""; setW({ ...EMPTY, look: brand.look, platforms: w.platforms }); setStep(""); setParams((q) => { const n = new URLSearchParams(q); n.delete("post"); n.delete("day"); return n; }, { replace: true }); setDone(words); };
+  const fresh = (words: string) => { keep(kind, null); saved.current = ""; setW({ ...EMPTY, look: brand.look, platforms: w.platforms }); setStep(""); setBefore(null); setParams((q) => { const n = new URLSearchParams(q); n.delete("post"); n.delete("day"); return n; }, { replace: true }); setDone(words); };
   // rule-policy: technical social 2026-12-23 owner (SOCIAL): fixed module rule; no configurable value.
   const out = w.status === "posting" || w.status === "posted";
   // rule-policy: technical social 2026-12-23 owner (SOCIAL): fixed module rule; no configurable value.
@@ -76,7 +79,8 @@ export default function PostEditor({ role, kind }: { role: SocialRole; kind: Pos
         <label className="block text-sm font-semibold">Message<textarea rows={6} className={input} value={w.body} onChange={(e) => set({ body: e.target.value })} placeholder="What do you want to say?" data-testid="post-body" /></label>
         <div className="mt-3 flex flex-wrap gap-2">
           <Btn kind="quiet" icon="ri-hashtag" data-testid="add-hashtags" disabled={!brand.hashtags.length} title={brand.hashtags.length ? undefined : "Add your usual hashtags in Accounts › Brand kit"} onClick={() => { const add = brand.hashtags.filter((h) => !w.body.toLowerCase().includes(h.toLowerCase())); if (add.length) set({ body: `${w.body.trim()}\n\n${add.join(" ")}`.trim() }); }}>Add hashtags</Btn>
-          <Btn kind="quiet" icon="ri-link" data-testid="add-link" onClick={() => set({ linkUrl: w.linkUrl === null ? course ? `${window.location.origin}/courses/${course.slug}` : "https://" : null })}>{w.linkUrl === null ? "Add tracked link" : "Take the link out"}</Btn></div>
+          <Btn kind="quiet" icon="ri-link" data-testid="add-link" onClick={() => set({ linkUrl: w.linkUrl === null ? course ? `${window.location.origin}/courses/${course.slug}` : "https://" : null })}>{w.linkUrl === null ? "Add tracked link" : "Take the link out"}</Btn>
+          <Btn kind="quiet" icon="ri-magic-line" data-testid="post-rewrite" disabled={!!busy || !w.body.trim()} onClick={() => void run("rewrite", async () => { const old = w.body, r = await invoke<{ body: string }>("social-maker", { action: "rewrite", words: { message: old } }); setBefore(old); set({ body: r.body }); })}>{busy === "rewrite" ? "Writing…" : "Rewrite with AI"}</Btn>{before !== null ? <Btn kind="quiet" icon="ri-arrow-go-back-line" data-testid="post-unwrite" onClick={() => { set({ body: before }); setBefore(null); }}>Put my words back</Btn> : null}</div>
         {w.linkUrl !== null ? <div className="mt-3"><label className="block text-sm font-semibold">Where the link goes<input className={input} value={w.linkUrl} onChange={(e) => set({ linkUrl: e.target.value })} data-testid="link-url" /><span className="font-normal text-[#55595E]">Skyline counts the taps for each place.</span></label><Btn kind="quiet" className="mt-2" data-testid="link-enquire" onClick={() => set({ linkUrl: ENQUIRE })}>Use our enquiry page</Btn></div> : null}
         <label className="mt-3 block text-sm font-semibold">About a course?<Select value={w.courseId ?? ""} onChange={(e) => set({ courseId: e.target.value || null })} aria-label="Course"><option value="">No</option>{courses.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select></label>
       </Panel>
@@ -84,6 +88,7 @@ export default function PostEditor({ role, kind }: { role: SocialRole; kind: Pos
         {short ? <p className="m-0 text-[#55595E]">A finished tall video, 3 to 90 seconds, MP4.</p> : <>
         {/* // rule-policy: technical social 2026-12-23 owner (SOCIAL): fixed module rule; no configurable value. */}
         <label className="block text-sm font-semibold">Big words for the picture<input className={input} maxLength={120} disabled={!!w.video} value={w.bigWords} onChange={(e) => set({ bigWords: e.target.value })} placeholder="Check your oil before a long drive" data-testid="post-words" /></label>
+        {w.detail !== undefined ? <div className="mt-3 grid gap-3 sm:grid-cols-2"><label className="block text-sm font-semibold">Smaller words<input className={input} maxLength={110} disabled={!!w.video} value={w.detail} onChange={(e) => set({ detail: e.target.value })} data-testid="post-detail" /></label><label className="block text-sm font-semibold">What to do next<input className={input} maxLength={32} disabled={!!w.video} value={w.next ?? ""} onChange={(e) => set({ next: e.target.value })} data-testid="post-next" /></label></div> : null}
         <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Colour">{(Object.keys(LOOKS) as Look[]).map((k) => <button key={k} type="button" aria-pressed={w.look === k} aria-label={LOOKS[k].label} data-testid={`post-look-${k}`} disabled={!!w.video} onClick={() => set({ look: k })} style={{ background: LOOKS[k].bg }} className={`h-11 w-11 rounded-full border border-[#8A9097] disabled:opacity-40 ${w.look === k ? "outline outline-4 outline-offset-2 outline-[#23282D]" : ""}`} />)}
           <span className="mx-1 w-px bg-[#C9CDD1]" />{(["4:5", "1:1", "16:9"] as Shape[]).map((s) => <button key={s} type="button" disabled={!!w.video} aria-pressed={w.shape === s} onClick={() => set({ shape: s })} className={`min-h-[44px] rounded-xl px-3 font-semibold disabled:opacity-40 ${w.shape === s ? "bg-[#23282D] text-white" : "bg-[#ECEEF0]"}`}>{SHAPES[s].label}</button>)}</div></>}
         <div className="mt-3 flex flex-wrap items-center gap-2"><label className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-xl border border-[#8A9097] px-4 font-semibold focus-within:outline focus-within:outline-2"><i className="ri-image-add-line" aria-hidden="true" />{busy === "file" ? "Adding…" : short ? w.video ? "Choose another video" : "Upload a video" : "Own photo or video"}<input type="file" className="sr-only" accept={short ? "video/mp4" : "image/jpeg,image/png,video/mp4"} data-testid="post-file" disabled={!!busy} onChange={(e) => { void addFile(e.target.files?.[0]); e.target.value = ""; }} /></label>
@@ -99,10 +104,12 @@ export default function PostEditor({ role, kind }: { role: SocialRole; kind: Pos
         {/* // rule-policy: technical social 2026-12-23 owner (SOCIAL): fixed module rule; no configurable value. */}
         {role === "writer" ? <Btn icon="ri-send-plane-line" data-testid="post-ask" disabled={!!busy || out} onClick={() => setStep("ask")}>Send for approval</Btn> : <><Btn icon="ri-calendar-line" data-testid="post-later" disabled={!!busy || out} onClick={() => setStep("later")}>Schedule</Btn><Btn kind="quiet" icon="ri-send-plane-fill" data-testid="post-now" disabled={!!busy || out} onClick={() => setStep("now")}>Post now</Btn></>}
         <Btn kind="quiet" data-testid="post-save" disabled={!!busy || out} onClick={() => void run("save", async () => { await save(); setDone("Draft saved."); })}>{busy === "save" ? "Saving…" : "Save draft"}</Btn>
+        {short ? null : <Btn kind="quiet" icon="ri-user-follow-line" data-testid="post-tip" disabled={!!busy || out || !w.body.trim()} onClick={() => void run("tip", async () => { setTip((await save()).id); })}>Ask a trainer to check it</Btn>}
         {w.id || w.body ? <Btn kind="quiet" data-testid="post-new" onClick={() => fresh("")}>Start a new one</Btn> : null}</div>
     </div>
     <aside className="space-y-4" aria-label="Preview">{w.platforms.length ? places.filter((p) => w.platforms.includes(p.id)).map((p) => <Preview key={p.id} id={p.id} account={accounts.find((a) => a.platform === p.id)?.name ?? p.label} text={textOf(p.id)} media={media} inst={inst} own={w.overrides[p.id] ?? w.body} changed={!!w.overrides[p.id]}
       onChange={(t) => { const o = { ...w.overrides }; if (t === null || t === "") delete o[p.id]; else o[p.id] = t; set({ overrides: o }); }} />) : <Panel><p className="m-0 text-[#55595E]">Choose a place to see how it looks there.</p></Panel>}</aside>
+    {tip ? <TipCheck postId={tip} onClose={() => setTip("")} /> : null}
     {step ? <LastStep mode={step} words={w} accounts={accounts} day={day} set={set} save={save} onClose={() => setStep("")} onDone={fresh} /> : null}
   </div>;
 }

@@ -1,7 +1,8 @@
+import { useEffect, useState } from "react";
 import type { Institution } from "@/lib/digitalId";
 import { posterFile, SHAPES, type Poster } from "@/lib/socialPoster";
 import { social, type Look } from "./api";
-import { addMedia, type Line, type Media, type PlatformId, type Post } from "./model";
+import { addMedia, type Line, type Media, type Account, type PlatformId, type Post } from "./model";
 
 export interface Topic { id: string; name: string; paused: boolean; posts: number }
 export type Words = Pick<Post, "title" | "body" | "bigWords" | "alt" | "courseId" | "linkUrl" | "people" | "permissionIds" | "platforms" | "lines"> & { look: Look };
@@ -17,3 +18,4 @@ export async function keepPost(k: Saving, inst: Institution | null, photo: HTMLI
   const lines: Line[] = [{ text: "", shape: "4:5", ...(path ? { path } : {}) }];
   await social("social_library_save", { p: { ...k, post: { ...k.post, lines, mediaId } } }, true);
 }
+export const usePlaces = () => { const [p, setP] = useState<PlatformId[]>(["facebook", "instagram"]); useEffect(() => { void social<Account[]>("social_accounts_list").then((a) => setP(usualPlaces(a))).catch(() => undefined); }, []); return p; };

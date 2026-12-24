@@ -4,6 +4,8 @@ import { useSearchParams } from "react-router-dom";
 import { messageOf, social, type SocialRole } from "./api";
 import { Btn, Empty, input, Loading, Note, Panel, Problem } from "./kit";
 import type { Kept, Library, Topic } from "./libraryModel";
+import LibraryAi from "./LibraryAi";
+import { usePlaces } from "./libraryModel";
 import { BringIn, KeptForm } from "./LibraryForms";
 import { clock } from "./model";
 import { Thumb } from "./PlannerTab";
@@ -15,7 +17,7 @@ const PAINT = ["bg-[#F58220] text-[#23282D]", "bg-[#0F766E] text-white", "bg-[#2
 const often = (k: Kept) => k.reuse === "once" ? "Once" : k.stop === "date" ? `Again, until ${k.stopOn?.split("-").reverse().join("/")}` : k.stop === "times" ? `Again, ${k.stopTimes} times` : "Again";
 
 export default function LibraryTab({ role }: { role: SocialRole }) {
-  const [params, setParams] = useSearchParams(), lead = role !== "writer", [lib, setLib] = useState<Library | null>(null), [courses, setCourses] = useState<{ id: string; name: string }[]>([]), [error, setError] = useState(""), [part, setPart] = useState<"posts" | "times">("posts"), [bring, setBring] = useState(false), [add, setAdd] = useState(false);
+  const [ai, setAi] = useState(false), places = usePlaces(), [params, setParams] = useSearchParams(), lead = role !== "writer", [lib, setLib] = useState<Library | null>(null), [courses, setCourses] = useState<{ id: string; name: string }[]>([]), [error, setError] = useState(""), [part, setPart] = useState<"posts" | "times">("posts"), [bring, setBring] = useState(false), [add, setAdd] = useState(false);
   const load = useCallback(() => social<Library>("social_library_get").then((r) => { setLib(r); setError(""); }).catch((e) => setError(messageOf(e))), []);
   useEffect(() => { void load(); void social<{ courseId?: string; title: string }[]>("social_our_pages").then((p) => setCourses(p.flatMap((x) => (x.courseId ? [{ id: x.courseId, name: x.title }] : [])))).catch(() => undefined); }, [load]); useDataChanged(load);
   const go = (patch: Record<string, string | null>) => setParams((q) => { const n = new URLSearchParams(q); Object.entries(patch).forEach(([k, v]) => { if (v === null) n.delete(k); else n.set(k, v); }); return n; }, { replace: true });
@@ -23,11 +25,12 @@ export default function LibraryTab({ role }: { role: SocialRole }) {
   const topic = lib.topics.find((t) => t.id === params.get("topic")) ?? lib.topics[0], posts = lib.posts.filter((p) => p.topicId === topic.id), open = lib.posts.find((p) => p.id === params.get("open")) ?? null;
   return <div className="space-y-4" data-testid="library">{error ? <Problem message={error} retry={() => void load()} /> : null}
     <div className="flex flex-wrap items-center gap-2"><div role="group" aria-label="Part" className="inline-flex gap-1 rounded-2xl bg-white p-1">{([["posts", "Posts"], ["times", "Posting times"]] as const).map(([k, l]) => <button key={k} type="button" aria-pressed={part === k} data-testid={`library-${k}`} onClick={() => setPart(k)} className={`min-h-[44px] rounded-xl px-4 font-semibold ${part === k ? "bg-[#23282D] text-white" : ""}`}>{l}</button>)}</div>
-      {part === "posts" ? <><Btn icon="ri-add-line" data-testid="library-add" onClick={() => setAdd(true)}>Add a post</Btn><Btn kind="quiet" icon="ri-upload-2-line" data-testid="library-bring" onClick={() => setBring(true)}>Bring in many</Btn></> : null}</div>
+      {part === "posts" ? <><Btn icon="ri-add-line" data-testid="library-add" onClick={() => setAdd(true)}>Add a post</Btn><Btn kind="quiet" icon="ri-upload-2-line" data-testid="library-bring" onClick={() => setBring(true)}>Bring in many</Btn><Btn kind="quiet" icon="ri-magic-line" data-testid="library-write" onClick={() => setAi(true)}>Let AI write them</Btn></> : null}</div>
     {part === "times" ? <Times lib={lib} lead={lead} load={load} onSeen={() => go({ tab: "planner", open: null, topic: null })} /> : <>
       <Topics topics={lib.topics} at={topic.id} lead={lead} load={load} onPick={(id) => go({ topic: id })} />
       {posts.length ? <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-5" data-testid="kept-posts">{posts.map((k) => <button key={k.id} type="button" data-testid={`kept-${k.id}`} onClick={() => go({ open: k.id })} className="min-w-0 rounded-[20px] bg-white p-3 text-left hover:outline hover:outline-2 hover:outline-[#F58220]"><Thumb media={k.media} className="aspect-[4/5]" /><b className="mt-2 block break-words">{k.post.title || k.post.body.slice(0, 60)}</b><span className="block text-sm">{often(k)}{k.used ? ` · used ${k.used} ${k.used === 1 ? "time" : "times"}` : ""}</span>{k.why ? <span className="mt-1 inline-block rounded-lg bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-950">{k.why}</span> : null}</button>)}</div>
         : <Empty icon="ri-archive-line" title={`No posts in ${topic.name}`} note="Add one, or bring in many at once." />}</>}
+    {ai ? <LibraryAi topics={lib.topics} topicId={topic.id} seen={posts.map((p) => p.post.bigWords).filter(Boolean)} places={places} onClose={() => { setAi(false); void load(); }} /> : null}
     {add ? <KeptForm start={null} topics={lib.topics} topicId={topic.id} courses={courses} onClose={() => { setAdd(false); void load(); }} /> : null}{open && !add ? <KeptForm key={open.id} start={open} topics={lib.topics} topicId={open.topicId} courses={courses} onClose={() => { go({ open: null }); void load(); }} /> : null}{bring ? <BringIn topics={lib.topics} topicId={topic.id} onClose={() => { setBring(false); void load(); }} /> : null}</div>;
 }
 

@@ -18,8 +18,8 @@ Owner's choices: direct connections; new Meta app (not the WhatsApp one); one sy
 | S7 Campaigns | DONE |
 | S8 Library | DONE ("Let AI write them" comes with S10) |
 | S9 Results (social-insights) | DONE (real numbers NOT RUN: no account connected) |
-| S10 AI and Ask me (social-maker) | IN_PROGRESS |
-| S11 Google posts and reviews | TODO |
+| S10 AI and Ask me (social-maker) | DONE (live video and Save video come with S13; a real AI answer NOT RUN) |
+| S11 Google posts and reviews | IN_PROGRESS |
 | S12 Other platforms | TODO |
 | S13 Video maker | TODO |
 

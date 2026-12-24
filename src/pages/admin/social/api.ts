@@ -20,6 +20,12 @@ export async function social<T>(fn: string, params: Record<string, unknown> = {}
   if (write) announceDataChanged();
   return data as T;
 }
+/** Calls one of Social's functions; answers its own plain words when it says no. */
+export async function invoke<T>(fn: string, body: Record<string, unknown>): Promise<T> {
+  const { data, error } = await supabase.functions.invoke(fn, { body });
+  if (error) { let m = navigator.onLine ? "That did not work. Your words are kept. Please try again." : "No internet connection. Your words are kept. Try again when you are back online."; if (error.context instanceof Response) { try { m = (await error.context.clone().json()).error || m; } catch { /* keep the words above */ } } throw new Error(m); }
+  return data as T;
+}
 export const messageOf = (e: unknown) => (e instanceof Error ? e.message : "That did not work. Please try again.");
 
 /** Whether this person sees Social. `null` while it is not known yet. */

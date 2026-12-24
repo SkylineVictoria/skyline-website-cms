@@ -12,7 +12,7 @@ interface PageInfo { open: boolean; name?: string; title?: string; courseId?: st
 const field = "mt-1 w-full font-normal rounded-xl border border-[#8A9097] bg-white px-3 py-3 text-base text-[#23282D]";
 const label = "block text-base font-semibold text-[#23282D]";
 
-function Shell({ children, name = US }: { children: ReactNode; name?: string }) {
+export function Shell({ children, name = US }: { children: ReactNode; name?: string }) {
   return <div className="min-h-screen bg-[#ECEEF0] text-[#23282D]"><header className="bg-[#23282D] px-4 py-4 text-center"><Link to="/" className="font-heading text-lg font-bold text-white">{name}</Link></header>
     <main className="mx-auto max-w-lg px-4 py-6"><div className="rounded-[20px] bg-white p-5 sm:p-7">{children}</div></main></div>;
 }

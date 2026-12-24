@@ -2,8 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import Drawer from "@/components/ui/Drawer";
 import { announceDataChanged, useDataChanged } from "@/lib/liveData";
-import { supabase } from "@/pages/admin/lib/supabase";
-import { messageOf, social } from "./api";
+import { invoke, messageOf, social } from "./api";
 import { Btn, Empty, input, Loading, Note, Problem } from "./kit";
 import { LeadForm, type Options } from "./LeadsTab";
 import { fileUrl, platform, waited, type PlatformId } from "./model";
@@ -31,11 +30,7 @@ function ready(t: Thread): string[] {
   return out.slice(0, 3);
 }
 const draftKey = (id: string) => `social_reply_${id}`;
-async function inbox<T>(body: Record<string, unknown>): Promise<T> {
-  const { data, error } = await supabase.functions.invoke("social-inbox", { body });
-  if (error) { let m = navigator.onLine ? "That did not work. Please try again." : "No internet connection. Your words are kept. Try again when you are back online."; if (error.context instanceof Response) { try { m = (await error.context.clone().json()).error || m; } catch { /* keep the words above */ } } throw new Error(m); }
-  announceDataChanged(); return data as T;
-}
+const inbox = async <T,>(body: Record<string, unknown>): Promise<T> => { const r = await invoke<T>("social-inbox", body); announceDataChanged(); return r; };
 function useWide() {
   const [wide, setWide] = useState(() => window.matchMedia("(min-width: 1024px)").matches);
   useEffect(() => { const q = window.matchMedia("(min-width: 1024px)"), f = () => setWide(q.matches); q.addEventListener("change", f); return () => q.removeEventListener("change", f); }, []);
@@ -69,7 +64,7 @@ export default function InboxTab() {
 }
 
 function Conversation({ id, onGone }: { id: string; onGone: () => void }) {
-  const [t, setT] = useState<Thread | null>(null), [error, setError] = useState(""), [lost, setLost] = useState(""), [note, setNote] = useState(""), [busy, setBusy] = useState(""), [words, setWords] = useState(() => window.sessionStorage.getItem(draftKey(id)) ?? ""), [ask, setAsk] = useState(false), [options, setOptions] = useState<Options | null>(null), [picture, setPicture] = useState("");
+  const [t, setT] = useState<Thread | null>(null), [error, setError] = useState(""), [lost, setLost] = useState(""), [note, setNote] = useState(""), [busy, setBusy] = useState(""), [words, setWords] = useState(() => window.sessionStorage.getItem(draftKey(id)) ?? ""), [ask, setAsk] = useState(false), [options, setOptions] = useState<Options | null>(null), [picture, setPicture] = useState(""), [ideas, setIdeas] = useState<string[]>([]);
   // one key per written reply: a double tap or a retry sends it once
   const key = useRef(crypto.randomUUID()), working = useRef(false);
   const gone = useRef(false), load = useCallback(() => gone.current ? Promise.resolve() : social<Thread>("social_inbox_get", { p_id: id }).then((x) => { setT(x); setLost(""); }).catch((e) => setLost(messageOf(e))), [id]);
@@ -92,7 +87,8 @@ function Conversation({ id, onGone }: { id: string; onGone: () => void }) {
       {t.kind === "comment" && m.way === "in" && !m.removed ? <button type="button" disabled={!!busy} data-testid={`hide-${m.id}`} className="mt-1 min-h-[36px] text-sm font-semibold underline disabled:opacity-50" onClick={() => void run(m.id, async () => { await inbox({ action: "hide", message: m.id, on: !m.hidden }); await load(); setNote(m.hidden ? "Everyone can see it again." : `Hidden on ${p.label}.`); })}>{busy === m.id ? "One moment…" : m.hidden ? "Show again" : "Hide"}</button> : null}</li>)}</ul>
     {t.no ? <Note bad>{t.no}</Note> : <div className="space-y-2">
       {t.testing ? <Note bad>Testing mode is on. Nothing will be sent.</Note> : null}{t.replyUntil ? <p className="m-0 text-sm">Reply before {when(t.replyUntil)}.</p> : null}{t.kind !== "message" ? <p className="m-0 text-sm">Everyone can read this reply.</p> : null}
-      <div className="flex flex-col gap-2" aria-label="Ready replies">{ready(t).map((r, i) => <button key={r} type="button" data-testid={`ready-${i}`} disabled={!!busy} onClick={() => write(r)} className="min-h-[44px] rounded-xl border border-[#8A9097] bg-white px-3 py-2 text-left text-sm hover:bg-[#ECEEF0]">{r}</button>)}</div>
+      <div className="flex flex-col gap-2" aria-label="Ready replies">{[...ideas, ...ready(t)].filter((r, i, a) => a.indexOf(r) === i).map((r, i) => <button key={r} type="button" data-testid={`ready-${i}`} disabled={!!busy} onClick={() => write(r)} className="min-h-[44px] rounded-xl border border-[#8A9097] bg-white px-3 py-2 text-left text-sm hover:bg-[#ECEEF0]">{r}</button>)}</div>
+      {t.visa ? null : <Btn kind="quiet" icon="ri-magic-line" disabled={!!busy} data-testid="reply-ai" onClick={() => void run("ai", async () => { setIdeas((await invoke<{ replies: string[] }>("social-maker", { action: "replies", thread: id })).replies); })}>{busy === "ai" ? "Writing…" : "Suggest with AI"}</Btn>}
       {/* // rule-policy: technical social SOCIAL: fixed; no configurable value. */}
       <label className="block text-sm font-semibold">Your reply<textarea className={input} rows={4} maxLength={t.kind === "message" ? 1000 : 2000} value={words} onChange={(e) => write(e.target.value)} data-testid="reply-words" /></label>
       <Btn className="w-full" icon="ri-send-plane-line" disabled={!!busy || !words.trim()} data-testid="reply-send" onClick={() => void reply()}>{busy === "reply" ? "Sending…" : "Reply"}</Btn></div>}

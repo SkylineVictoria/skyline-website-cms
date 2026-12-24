@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import Drawer from "@/components/ui/Drawer";
 import { useInstitution } from "@/lib/digitalId";
 import { loadPicture } from "@/lib/socialPoster";
@@ -6,11 +6,10 @@ import { Select, TextInput } from "@/pages/admin/components/ui";
 import { messageOf, social, type Look } from "./api";
 import { Btn, input, LOOKS, Note } from "./kit";
 import { firstWords, pagePost, picturePost, readPosts, type Incoming } from "./libraryImport";
-import { keepPost, usualPlaces, type Kept, type Saving, type Topic, type Words } from "./libraryModel";
-import { fileUrl, melbourneDay, PLATFORMS, putFile, type Account, type PlatformId } from "./model";
+import { keepPost, usePlaces, type Kept, type Saving, type Topic, type Words } from "./libraryModel";
+import { fileUrl, melbourneDay, PLATFORMS, putFile, type PlatformId } from "./model";
 import Permissions from "./Permissions";
 
-const usePlaces = () => { const [p, setP] = useState<PlatformId[]>(["facebook", "instagram"]); useEffect(() => { void social<Account[]>("social_accounts_list").then((a) => setP(usualPlaces(a))).catch(() => undefined); }, []); return p; };
 const label = "block text-sm font-semibold";
 const Choice = ({ on, children, ...rest }: { on: boolean; children: string; onClick: () => void; "data-testid"?: string }) => <button type="button" aria-pressed={on} className={`min-h-[44px] rounded-xl border-2 px-3 font-semibold ${on ? "border-[#F58220] bg-[#FFF4EA]" : "border-[#C9CDD1] bg-white"}`} {...rest}>{children}</button>;
 

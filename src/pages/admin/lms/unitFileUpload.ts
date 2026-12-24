@@ -6,10 +6,12 @@ import { unzipSync } from "fflate";
 import { supabase } from "@/pages/admin/lib/supabase";
 import type { Category } from "@/pages/admin/lib/bulkResources";
 
-export const UNIT_FILE_TYPES = ["pdf", "doc", "docx", "ppt", "pptx", "xls", "xlsx", "png", "jpg", "jpeg", "webp", "txt"];
+// rule-policy: technical upload-direct 2026-12-24 owner (UPLOAD-DIRECT): videos (MP4, WebM) are unit files too; no configurable value.
+export const UNIT_FILE_TYPES = ["pdf", "doc", "docx", "ppt", "pptx", "xls", "xlsx", "png", "jpg", "jpeg", "webp", "txt", "mp4", "webm"];
 export const UNIT_FILE_ACCEPT = [...UNIT_FILE_TYPES, "zip"].map((extension) => "." + extension).join(",");
 // The server's archive ceilings (lms-bulk-worker/archive.ts): expanded total and expansion per entry.
-const ZIP_EXPANDED = 100 * 1048576;
+// UPLOAD-DIRECT: a ZIP is unpacked in the browser and each file sent on its own, so the whole may expand to 4 GB (bombs: the ratio check).
+const ZIP_EXPANDED = 4096 * 1048576;
 const ZIP_RATIO = 200;
 const SYSTEM_FILES = new Set(["thumbs.db", "desktop.ini", ".ds_store", "ehthumbs.db"]);
 
@@ -96,4 +98,31 @@ export async function sendOutcomeEvidence(unitId: string, studentId: string, fil
   const reply = await invokeUpload<{ path?: string }>({ unitId, studentId, mode: "evidence" }, file);
   if (!reply?.path) throw new Error("The file could not be stored. Try again.");
   return reply.path;
+}
+
+/** Why the server refused a call, from its own reply. */
+async function refusal(error: unknown, fallback: string): Promise<string> {
+  const context = (error as { context?: unknown }).context;
+  if (context instanceof Response) { try { const reply = await context.clone().json(); if (typeof reply?.message === "string") return reply.message; } catch { /* keep */ } }
+  return fallback;
+}
+
+/** UPLOAD-DIRECT (owner 2026-12-24, up to 500 MB): one file straight to storage, then checked and added on the server; returns the new row's id. */
+export async function sendUnitFileDirect(unitId: string, category: Category, file: Blob, name: string, item: Omit<UploadItem, "entry" | "category">): Promise<string> {
+  const ready = await supabase.functions.invoke("unit-content-upload", { body: { action: "prepare", unitId, name, size: file.size } });
+  if (ready.error) throw new Error(await refusal(ready.error, "The upload could not be started. Try again."));
+  const slot = ready.data as { path: string; token: string; contentType: string };
+  const sent = await supabase.storage.from("unit-content").uploadToSignedUrl(slot.path, slot.token, new Blob([file], { type: slot.contentType }), { contentType: slot.contentType });
+  if (sent.error) throw new Error("The file did not finish uploading. Check the connection and try again.");
+  const done = await supabase.functions.invoke("unit-content-upload", { body: { action: "finish", unitId, name, path: slot.path, category, ...item } });
+  if (done.error) throw new Error(await refusal(done.error, "The file could not be added to the unit."));
+  return (done.data as { id: string }).id;
+}
+
+/** One file of a ZIP, unpacked in the browser (only that entry is inflated). */
+export function zipEntry(zip: Uint8Array, entry: string): Blob {
+  const out = unzipSync(zip, { filter: (f) => f.name === entry });
+  const bytes = out[entry];
+  if (!bytes) throw new Error("This file could not be read from the ZIP.");
+  return new Blob([bytes.slice()]);
 }

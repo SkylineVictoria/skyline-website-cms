@@ -433,6 +433,11 @@ export const FIXED_RULES: FixedRule[] = [
   { topic: "website", name: "Only an Admin or an Approver sees the Social results", why: "They count leads and enrolments. The PDF holds counts and our own post titles, no person's details.", source: "system", ref: "SOCIAL", since: "2026-12-24" },
   // rule-policy: technical social SOCIAL: fixed; no configurable value.
   { topic: "website", name: "Likes and views of a post are read once a day for 90 days", why: "After that the last numbers stay. A number the platform does not give is left out, never shown as 0.", source: "system", ref: "SOCIAL", since: "2026-12-24" },
+  { topic: "website", name: "AI never makes up a date, price, number, quote or offer in a post", why: "What it was not told becomes a [gap], and a post with a [gap] cannot go out.", source: "system", ref: "SOCIAL", since: "2026-12-24" },
+  { topic: "website", name: "AI only writes words; a person sends every post and reply", why: "Names, emails and phone numbers of students are taken out before anything goes to AI. A visa question gets our safe reply without AI.", source: "system", ref: "SOCIAL", since: "2026-12-24" },
+  { topic: "website", name: "Each person can ask AI 100 times a day", why: "AI costs money each time. Start again the next day, or write the words yourself.", source: "system", ref: "SOCIAL", since: "2026-12-24" },
+  // rule-policy: technical social SOCIAL: fixed; no configurable value.
+  { topic: "website", name: "A trainer can check one car tip from a link that works for 14 days", why: "The trainer needs no sign-in and sees only that tip. If the words change after the check, Skyline says so.", source: "system", ref: "SOCIAL", since: "2026-12-24" },
   // rule-policy: technical share-cards 2026-12-23 owner (SHARE-CARDS): display
   { topic: "system", name: "What people share is a picture card with a code to scan, not a link", why: "This covers certificates, business cards, booking pages, the pay page and the WhatsApp group of an intake. Emails show a button. Only links made for one person to sign in, set a password, sign, upload or answer a survey stay links, because that person must tap them.", source: "system", ref: "SHARE-CARDS", since: "2026-12-23" },
   // rule-policy: technical cert-card 2026-12-23 owner (CERT-CARD): display

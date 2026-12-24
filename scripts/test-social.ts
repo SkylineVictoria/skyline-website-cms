@@ -8,6 +8,8 @@ import { fillNames, hideComment, listen, readMeta, runReply, signedByMeta, type 
 import { campaignName, KINDS, lastDay, makePlan, missing, NEXT, NONE, planDays, type Answers, type Facts } from "../src/pages/admin/social/campaignPlan";
 import { firstWords, pagePost, picturePost, sheetPosts } from "../src/pages/admin/social/libraryImport";
 import { busiest, inWords, nothing, numbersOf, type Results } from "../src/pages/admin/social/results";
+import { firstDraft, hasGap, push, START, step, TOPICS } from "../src/pages/admin/social/askMe";
+import { gaps, runMaker, VISA, type Context } from "../supabase/functions/_shared/social/maker";
 import { readNumbers, runInsights } from "../supabase/functions/_shared/social/insights";
 import { handleEnquiry } from "../supabase/functions/social-enquiry/core";
 import { authorizeUrl, exchange, oauthConfig, oauthProviders, refreshToken } from "../supabase/functions/_shared/integrations/oauth";
@@ -110,4 +112,23 @@ await test("results: plain words, and a number we do not have is never shown as 
   assert.equal(numbersOf(b), "1 lead · 2 link taps · 0 comments"); assert.deepEqual([null, 0, 45, 60, 300, 3000].map(inWords), ["None yet", "1 min", "45 min", "1 hour", "5 hours", "2 days"]);
   const r: Results = { from: "2026-12-01", to: "2026-12-24", posts: 0, leads: 0, called: 0, enrolled: 0, clicks: 0, platforms: [], best: [], times: [], replies: 0, replyMinutes: null, reviews: 0, stars: null };
   assert.ok(nothing(r)); assert.equal(busiest(r), ""); assert.equal(busiest({ ...r, times: [{ weekday: 1, hour: 9, n: 1 }, { weekday: 4, hour: 21, n: 5 }] }), "Busiest: Thu, 9 pm to 12 am."); });
+const ctx = (words: Record<string, unknown> = {}, talk: Context["talk"] = {}): Context => ({ words, brand: { voice: "", tagline: "", avoid: [] }, course: null, talk, left: 9 });
+const DRAFT = { big: "Check your oil", detail: "It takes a minute", next: "Ask us", body: "Check your oil before a long drive. Ask us how.", alt: "A hand with a dipstick", scenes: ["Stop the car", "Check the oil", "Ask us"] };
+await test("AI never invents: a date, price, number, quote or offer it was not told becomes a [gap]", () => {
+  const f = "Next start 1 March 2027. Costs $500. Bring 2 photos. Open on Saturdays from 9 am. He said I love it here";
+  for (const [a, b] of [["Start on 1 March 2027 for $500.", "Start on 1 March 2027 for $500."], ["Start on 5 April 2027.", "Start on [date] 2027."], ["It costs $450 now.", "It costs [price] now."], ["Save 20% today.", "Save [number] today."], ["Join 300 students.", "Join [number] students."], ["It takes twelve weeks.", "It takes [number] weeks."],
+    ["Bring two photos on Saturday at 9:00.", "Bring two photos on Saturday at 9:00."], ["Come on Friday.", "Come on [day]."], ["See you tomorrow.", "See you [day]."], ["Sam says \"This changed my life\".", "Sam says [their own words]."], ["He says \"I love it here\".", "He says \"I love it here\"."], ["The course is free.", "The course is [price]."], ["Feel free to ask.", "Feel free to ask."],
+    ["We are the best college in Melbourne.", "We are the [can we prove this?]."], ["1. Stop the car\n2. Lift the bonnet", "1. Stop the car\n2. Lift the bonnet"], ["Drive a 4x4 or a V8.", "Drive a 4x4 or a V8."], ["Ask us.\nRTO 12345 | CRICOS 0999Z", "Ask us."], ["Keep [price] here.", "Keep [price] here."], ["We start in May.", "We start in [date]."], ["You may ask us.", "You may ask us."]]) assert.equal(gaps(a, f), b); });
+await test("AI: refused words are tried once more, then it says no; people are never spoken to by where they come from", async () => {
+  let n = 0; const bad = await runMaker({ action: "make" }, ctx(), async () => { n++; return DRAFT; }, async () => "It promised a job."); assert.equal(n, 2); assert.match((bad as { error: string }).error, /promised a job/);
+  const ok = await runMaker({ action: "make" }, ctx(), async () => DRAFT, async () => null); assert.equal((ok as { draft: { big: string } }).draft.big, "Check your oil");
+  assert.ok("error" in await runMaker({ action: "make" }, ctx(), async () => ({ ...DRAFT, body: "For Indian students in Melbourne." }), async () => null)); });
+await test("AI: a visa question gets only the safe reply and the AI is not asked", async () => { let asked = false; const r = await runMaker({ action: "replies" }, ctx({}, { kind: "message", visa: true, said: "Them: visa?" }), async () => { asked = true; return null; }, async () => null); assert.deepEqual(r, { replies: [VISA] }); assert.equal(asked, false); });
+await test("AI: of two replies only the good one is shown", async () => { const r = await runMaker({ action: "replies" }, ctx({}, { kind: "comment", said: "Them: hi" }), async () => ({ replies: ["Thank you for studying with us", "Thank you! Ask us anything."] }), async (w) => w.includes("studying") ? "It hinted." : null); assert.deepEqual(r, { replies: ["Thank you! Ask us anything."] }); });
+await test("Ask me: every topic makes a full draft from its ready answers, and what we do not know stays a [gap]", () => {
+  for (const t of TOPICS) { assert.equal(t.asks.length, 3); const a = t.id === "intake" ? ["Automotive Servicing", "1 March 2027", "Call us"] : t.asks.map((q) => q.ready[0]); assert.ok(t.id === "intake" || t.asks.every((q) => q.ready.length)); const d = firstDraft(t.id, a)!; assert.ok(d.big && d.body && d.next && d.scenes.length === 3); assert.equal(hasGap(d), ["open_day", "story", "trainer", "news"].includes(t.id)); }
+  assert.ok(hasGap(firstDraft("tip", [`${"word ".repeat(12)}[a gap that is cut in the middle]`])!));
+  assert.equal(firstDraft("tip", []), null); assert.match(firstDraft("intake", ["Cars", "1 March 2027"])!.body, /next start is 1 March 2027/); });
+await test("Ask me: Undo and Redo; typing in one box is one step", () => { const d = (big: string) => ({ ...firstDraft("tip", ["x"])!, big }); let p = push(START, d("a")); p = push(p, d("b"), "big"); p = push(p, d("bc"), "big"); assert.equal(p.list.length, 2);
+  p = step(p, -1); assert.equal(p.list[p.at].big, "a"); p = step(p, 1); assert.equal(p.list[p.at].big, "bc"); p = step(step(p, -1), -1); assert.equal(p.at, 0); p = push(p, d("z")); assert.equal(p.list.length, 2); assert.equal(step(p, 1), p); });
 console.log(`Social: ${n} checks passed.`);

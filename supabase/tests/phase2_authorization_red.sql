@@ -1199,6 +1199,8 @@ select is(
     ('public.session_hours(time without time zone, time without time zone)'),
     ('public.social_enquiry_page(text)'), -- SOCIAL: what the public enquiry page shows (title and open courses); closed while the module is off
     ('public.social_link_open(text)'), -- SOCIAL: a tapped link in a post; answers only the post's own https address while the module is on
+    ('public.social_tip_open(text)'), -- SOCIAL: a trainer reads the one car tip of their own link; nothing while the module is off
+    ('public.social_tip_answer(text, boolean, text)'), -- SOCIAL: that trainer answers right or needs a change, once
     ('public.social_stop(text)'), -- SOCIAL: the stop link in every message to a lead; a 32 letter private code, and always the same answer
     ('public.staff_mfa_needed()'),
     ('public.staff_mfa_ok()'),

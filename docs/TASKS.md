@@ -39,6 +39,7 @@ Owner's choices: clean-up is one daily system-tick task; board Admins are Admins
 | B8 Discussions | DONE (lab) |
 | B9 Clean-up (system tick, board-photo sweep) | DONE (lab) |
 | B10 Full test (student_board.sql, storage policy, photo tests, phone and computer screens) | DONE (lab) |
+| B11 Release (OFF) | DONE (released 2026-12-24; the board stays off until an Admin turns it on) |
 
 ## COMPLIANCE RULES (owner 2026-12-23; all five start on Warn; Block only when the CEO signs; released in a quiet gap)
 

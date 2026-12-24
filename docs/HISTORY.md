@@ -4,6 +4,14 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-24 STUDENT BOARD released, OFF (migrations 20261224860000-890000, Edge Function board-photo 1 new)
+- Student board in the student portal (ads with photos, messages, my ads, alerts, talk, news, SLIT jobs) and the staff screens (approve, reports, warn / stop, announcements, jobs, settings). One switch, OFF: nobody sees it and every board action is refused until an Admin turns it on in the board's Settings, which needs the safety contacts filled in first.
+- Clean-up is one daily system-tick task (student-board, 16:20 UTC). Photos are in a private bucket (board-photos), written only by board-photo and read only by people who may see the ad.
+- Released after SOCIAL finished (owner: "Let's finish student board"). Commit A f0ddc23c (migrations, function, rules), board-photo deployed from that clean main, commit B 646b26e3 (screens; the admin menu merged with SOCIAL-MENU's new Social links).
+- Checks: fresh lab replay 1305 migrations; student_board.sql 163/163, social 349/349, compliance_rules 84/84; other suites only the CLAUDE.md known list (plus phase2_storage_policy 177, completion letter, failing on main since 20261223250000). Offline tests, type-check, lint, build, deno check pass. Hosted rolled-back probe: board off, one daily row, private bucket, SOCIAL functions kept; signed-in file read (admin 193, agent 6, student 7 of 522, same before and after).
+- Rules: 19 fixedRules.ts entries (ref STUDENT-BOARD).
+- rules-register: STUDENT-BOARD
+
 ## 2026-12-24 SOCIAL-SETUP-WORDS (frontend)
 - Owner: "waiting for approval" on Social › Accounts was misleading: a platform whose developer app is not set up now reads "Not set up yet: needs SLIT's Meta / Threads / LinkedIn / TikTok / Google app" with "How to set up" (Admins; drawer ?setup=<group>: the developer site, steps, the sign-in return address and the EF_SOCIAL_<GROUP>_CLIENT_ID / _CLIENT_SECRET secrets to save). X stays "Off: X charges for each post".
 - rules-register: none (wording and set-up help; nothing about who may connect changes)

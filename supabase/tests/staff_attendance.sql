@@ -258,9 +258,9 @@ select pg_temp.be(4);
 select is(public.hr_att_device_link(repeat('c', 64), 'PC6', '', '')->>'reason', 'changed', 'another person signing in ends the first person''s link');
 select is(public.hr_att_agent(repeat('c', 64), 'sync')->>'error', 'cancelled', 'so nothing is recorded under the wrong name');
 select pg_temp.be(1); select public.hr_att_config_save('settings', '{"shot_seconds":60}');
-select is((select max(version) from hr.att_notices), 3, 'a new interval makes a new notice');
+select is((select max(version) from hr.att_notices), 4, 'a new interval makes a new notice');
 select is(public.hr_att_agent(repeat('b', 64), 'sync')->>'agent', 'false', 'and recording waits until it is accepted');
-select matches((select lines->1->>'text' from hr.att_notices where version = 3), 'every minute', 'the notice states the interval');
+select matches((select lines->1->>'text' from hr.att_notices where version = 4), 'every minute', 'the notice states the interval');
 
 -- ---------------------------------------------------------------- the table: day, week and month (a past Monday to Sunday of person 5)
 create function pg_temp.mon(n int) returns date language sql as $$ select date_trunc('week', now() at time zone 'Australia/Melbourne')::date - 42 + n $$;
@@ -585,6 +585,93 @@ select is((select count(*)::int from jsonb_array_elements(public.approvals_waiti
 select pg_temp.be(5); select is((select count(*)::int from jsonb_array_elements(public.approvals_waiting()) e), 0, 'and a staff member without a login to the admin site sees none');
 
 select ok(not has_function_privilege('anon', 'public.approvals_waiting(boolean)', 'execute') and not has_function_privilege('authenticated', 'hr.need_reason(text)', 'execute') and not has_function_privilege('authenticated', 'hr.decision_notice()', 'execute'), 'only signed-in people can ask for the list');
+
+-- QR-TO-COMPUTER (owner 2026-12-24): a punch in from anywhere starts the person's computer counting; the minutes to start it; two people on one computer
+set local session_replication_role = replica;
+insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) select ('7d000000-0000-0000-0000-0000000000f' || n)::uuid, 'zz.qc' || n || '@example.test', now(), '{}', 'authenticated', 'authenticated' from generate_series(1, 9) n;
+insert into hr.staff_profiles(id, auth_user_id, first_name, last_name, email, status) select ('7d0000a0-0000-0000-0000-0000000000f' || n)::uuid, ('7d000000-0000-0000-0000-0000000000f' || n)::uuid, 'Zz', 'Qc' || n, 'zz.qc' || n || '@example.test', 'active' from generate_series(1, 9) n;
+insert into hr.employment(profile_id) select ('7d0000a0-0000-0000-0000-0000000000f' || n)::uuid from generate_series(1, 9) n;
+set local session_replication_role = origin;
+create function pg_temp.q(n int) returns uuid language sql as $$ select ('7d0000a0-0000-0000-0000-0000000000f' || n)::uuid $$;
+create function pg_temp.asq(n int) returns void language plpgsql as $$ declare v text := '7d000000-0000-0000-0000-0000000000f' || n; begin
+ perform set_config('request.jwt.claim.sub', v, true); perform set_config('request.jwt.claims', json_build_object('sub', v, 'role', 'authenticated', 'aal', 'aal2')::text, true); end $$;
+-- a punch some minutes ago, as the server would have saved it then
+create function pg_temp.qp(n int, k text, mins numeric, src text default 'qr', br text default null) returns uuid language plpgsql as $$ declare v uuid; e uuid; d date := (now() at time zone 'Australia/Melbourne')::date; begin
+ select id into v from hr.att_days where profile_id = pg_temp.q(n) order by work_date desc limit 1;
+ if v is null then insert into hr.att_days(profile_id, work_date, division_id, rules) values (pg_temp.q(n), d, pg_temp.melb(), hr.att_rules_for(pg_temp.q(n), d)) returning id into v; end if;
+ insert into hr.att_events(profile_id, day_id, kind, break_key, at, source, place) values (pg_temp.q(n), v, k, br, now() - make_interval(secs => (mins * 60)::int), src, 'inside') returning id into e; return e; end $$;
+create function pg_temp.qday(n int) returns uuid language sql as $$ select id from hr.att_days where profile_id = pg_temp.q(n) order by work_date desc limit 1 $$;
+create function pg_temp.comp(n int) returns text language sql as $$ select coalesce((select row((j->>'linked')::boolean, j->>'startingUntil' is not null, j->>'minutes', jsonb_array_length(j->'gaps'), (j->'gaps'->0->>'open'))::text from (select hr.att_computer_json(pg_temp.qday(n)) j) x where j is not null), 'none') $$;
+create function pg_temp.sync(n int, ready numeric default null, extra jsonb default '{}') returns jsonb language sql as $$ select public.hr_att_agent(repeat(n || 'e', 32), 'sync', extra || case when ready is null then '{}'::jsonb else jsonb_build_object('readyAge', ready * 60) end) $$;
+select pg_temp.be(1);
+select ok(public.hr_att_config_save('settings', '{"attendance_on":true,"agent_on":true,"idle_minutes":5}') is not null, 'the desktop agent is on');
+select is(public.hr_att_config_get()->'settings'->>'start_minutes', '5', 'five minutes to start the computer');
+select is(pg_temp.err($$select public.hr_att_config_save('settings', '{"start_minutes":31}')$$), 'One of the values is not allowed. Check the name and the numbers.', 'at most 30');
+select is(pg_temp.err($$select public.hr_att_config_save('settings', '{"start_minutes":-1}')$$), 'One of the values is not allowed. Check the name and the numbers.', 'not less than 0');
+select matches((select lines->0->>'text' from hr.att_notices order by version desc limit 1), 'starts with Windows and begins recording by itself when you punch in on any device', 'the notice says it starts by itself');
+insert into hr.att_notice_acceptances(profile_id, version) select pg_temp.q(n), (select max(version) from hr.att_notices) from generate_series(1, 9) n where n <> 9;
+insert into hr.att_devices(profile_id, token_hash, name) select pg_temp.q(n), repeat(n || 'e', 32), 'ZZ-PC' || n from generate_series(1, 7) n;
+
+update hr.att_settings set one_punch_since = now() - interval '3 hours';
+create temp table paid as select (select count(*) from hr.time_events) n;
+select isnt(pg_temp.qp(1, 'in', 3), null, 'punched in 3 minutes ago');
+select is(pg_temp.comp(1), '(t,t,0,0,)', 'within the time: starting, no gap');
+select is(public.hr_att_agent(repeat('1e', 32), 'activity', '{"items":[]}')->>'saved', '0', 'nothing counted yet');
+select is((select row(j->>'state', j->>'record', j->>'punchedText' ~ '^Punched in [0-9]{1,2}:[0-9]{2} (am|pm), by QR$', round((j->>'sinceAge')::numeric))::text from (select pg_temp.sync(1, 0) j) x), '(in,true,t,180)', 'the app starts after 3 minutes: it records at once, and says when and how');
+select is(pg_temp.comp(1), '(t,f,0,0,)', 'started within the time: no gap');
+select is((select round(extract(epoch from now() - started_at))::int from hr.att_computer_starts where profile_id = pg_temp.q(1)), 0, 'since the app started');
+
+select isnt(pg_temp.qp(2, 'in', 8, 'phone'), null, 'punched in 8 minutes ago on the phone');
+select is(pg_temp.comp(2), '(t,f,8,1,true)', 'not started in time: 8 minutes so far');
+select matches(pg_temp.sync(2, 0)->>'punchedText', ', on the phone$', 'the tray says on the phone');
+select is(pg_temp.comp(2), '(t,f,8,1,false)', 'started at 8 minutes: the gap is from the punch in, and closed');
+select is((select row(day->>'netMinutes', day->>'late', day->>'activeMinutes')::text from (select hr.att_day_json(pg_temp.qday(2)) as day) x), (select row('8', day->>'late', null)::text from (select hr.att_day_json(pg_temp.qday(2)) as day) x), 'the hours follow the punch, and nothing counts as active');
+select pg_temp.be(1); select is(public.hr_att_config_save('settings', '{"start_minutes":0}')->'settings'->>'start_minutes', '0', 'an Admin changes it to 0');
+select is((select detail->'changed'->'start_minutes'->>'to' from hr.att_log where action = 'settings' order by id desc limit 1), '0', 'and it is logged');
+select is(pg_temp.comp(1), '(t,f,0,0,)', 'an earlier punch keeps the minutes it had');
+select isnt(pg_temp.qp(3, 'in', 2), null, 'a punch with 0 minutes'); select is(pg_temp.comp(3), '(t,f,2,1,true)', 'with 0 it counts straight away');
+select ok(pg_temp.sync(3, 600) is not null, 'a computer that was on all along'); select is(pg_temp.comp(3), '(t,f,0,0,)', 'on before the punch in: no gap');
+select is((select started_at = punched_at from hr.att_computer_starts where profile_id = pg_temp.q(3)), true, 'and it is counted from the punch in, not before');
+select ok(public.hr_att_config_save('settings', '{"start_minutes":5}') is not null, 'back to 5');
+
+-- never started, with a break and a punch out
+select isnt(pg_temp.qp(4, 'in', 100), null, 'in'); select isnt(pg_temp.qp(4, 'break_start', 70, 'phone', 'tea'), null, 'break'); select isnt(pg_temp.qp(4, 'break_end', 60, 'phone', 'tea'), null, 'back'); select isnt(pg_temp.qp(4, 'out', 10, 'phone'), null, 'out');
+select is(pg_temp.comp(4), '(t,f,80,1,false)', 'never started: the work minutes until the punch out, without the break');
+select ok(pg_temp.sync(4, 5) is not null, 'the computer is on now'); select is(pg_temp.comp(4), '(t,f,80,1,false)', 'started after the punch out: it changes nothing');
+select isnt(pg_temp.qp(8, 'in', 30), null, 'a person without a linked computer'); select is(pg_temp.comp(8), '(f,f,0,0,)', 'no computer linked: never a gap');
+select pg_temp.be(1);
+select is((select row(r->'computer'->>'linked', r->>'hasApp', r->>'status')::text from jsonb_array_elements(public.hr_att_board()->'rows') r where r->>'profileId' = pg_temp.q(8)::text), '(false,false,in)', 'the table says so');
+select is((select r->'computer'->>'minutes' from jsonb_array_elements(public.hr_att_board()->'rows') r where r->>'profileId' = pg_temp.q(2)::text), '8', 'and shows the minutes of a late start');
+select is(public.hr_att_day(pg_temp.q(2), pg_temp.ago(0))->'computer'->>'minutes', '8', 'an Admin sees it on the day');
+select pg_temp.asq(2); select is(public.hr_att_day(null, pg_temp.ago(0))->'computer', 'null'::jsonb, 'the person''s own screen does not have it');
+
+-- a corrected time keeps the judgement of the real punch; a punch put in by hand has none
+insert into hr.att_events(profile_id, day_id, kind, at, source, place, supersedes, reason) select profile_id, day_id, 'in', at - interval '20 minutes', 'correction', 'inside', id, 'Forgot to scan' from hr.att_events where profile_id = pg_temp.q(1) and kind = 'in';
+select is(pg_temp.comp(1), '(t,f,0,0,)', 'an earlier time by a correction makes no gap');
+select isnt(pg_temp.qp(5, 'in', 60, 'correction'), null, 'put in by hand'); select is(pg_temp.comp(5), 'none', 'nothing is said about the computer');
+
+-- activity is cut to the punches by the server's times
+select isnt(pg_temp.qp(6, 'in', 60), null, 'in'); select isnt(pg_temp.qp(6, 'break_start', 40, 'phone', 'tea'), null, 'break'); select isnt(pg_temp.qp(6, 'break_end', 30, 'phone', 'tea'), null, 'back'); select isnt(pg_temp.qp(6, 'out', 10, 'phone'), null, 'out');
+select is(public.hr_att_agent(repeat('6e', 32), 'activity', '{"items":[{"id":"7d0000e0-0000-0000-0000-0000000000f1","kind":"active","startAge":4500,"endAge":0}]}')->>'saved', '1', 'a stretch sent after an hour without a connection');
+select is((select string_agg(round(extract(epoch from now() - started_at) / 60) || '-' || round(extract(epoch from now() - ended_at) / 60), ',' order by started_at) from hr.att_activity where profile_id = pg_temp.q(6)), '60-40,30-10', 'only what was inside the punches: not before, not the break, not after');
+select is(public.hr_att_agent(repeat('6e', 32), 'activity', '{"items":[{"id":"7d0000e0-0000-0000-0000-0000000000f1","kind":"active","startAge":4500,"endAge":0}]}')->>'saved', '1', 'sent twice');
+select is((select sum(round(extract(epoch from ended_at - started_at) / 60))::int from hr.att_activity where profile_id = pg_temp.q(6)), 40, 'and counted once');
+select is(hr.att_day_json(pg_temp.qday(6))->>'activeMinutes', '40', 'active time is work time only');
+
+-- auto-start; an app from before this version
+select ok(pg_temp.sync(7, 1, '{"autostart":"blocked","version":"1.0.2"}') is not null, 'the app says Windows blocks its start'); select pg_temp.be(1);
+select is((select r->>'autoStart' from jsonb_array_elements(public.hr_att_board()->'rows') r where r->>'profileId' = pg_temp.q(7)::text), 'blocked', 'the Admin sees it');
+select is((select d->>'autoStart' from jsonb_array_elements(public.hr_att_config_get()->'devices') d where d->>'name' = 'ZZ-PC7'), 'blocked', 'in the list of computers too');
+select ok(pg_temp.sync(7, null, '{"autostart":"rubbish","recording":false}') is not null, 'an unknown word'); select is((select autostart from hr.att_devices where name = 'ZZ-PC7'), 'blocked', 'is ignored');
+select isnt(pg_temp.qp(7, 'in', 1), null, 'version 1.0.1'); select ok(pg_temp.sync(7) is not null, 'which does not say since when it is on'); select is(pg_temp.comp(7), '(t,f,0,0,)', 'still counts as started');
+
+-- another person signs in on this computer: the first link ends at once, also before they accept the notice
+select pg_temp.asq(9);
+select is(public.hr_att_device_link(repeat('1e', 32), 'ZZ-PC1', 'Windows', '1.0.2')->>'reason', 'changed', 'another person, notice not accepted yet: the first person''s link ends');
+select is(public.hr_att_agent(repeat('1e', 32), 'activity', '{"items":[{"id":"7d0000e0-0000-0000-0000-0000000000f2","kind":"active","startAge":60,"endAge":0}]}')->>'error', 'cancelled', 'so nothing they do is the first person''s');
+select is(pg_temp.err($$select public.hr_att_device_link(repeat('9e', 32), 'ZZ-PC1', 'Windows', '1.0.2')$$), 'Read and accept what is recorded first.', 'and it is linked to them only after they accept');
+select is((select count(*) from hr.time_events) - (select n from paid), (select count(*) from hr.att_events where profile_id::text like '7d0000a0-0000-0000-0000-0000000000f%'), 'every punch is in the pay hours once, nothing else is');
+select ok(not has_table_privilege('authenticated', 'hr.att_computer_starts', 'select') and not has_function_privilege('authenticated', 'hr.att_computer_json(uuid)', 'execute'), 'nobody reads the table directly');
 
 select * from finish();
 rollback;

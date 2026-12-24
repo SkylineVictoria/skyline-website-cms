@@ -4,6 +4,16 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-24 QR-TO-COMPUTER: punch in on the phone, and the computer starts counting by itself
+- Scan: signed in it punches in at once; after sign-in, an authenticator code or a first password it goes on by itself. The screen says "You are punched in, 9:02 am. Now start your computer."
+- hr_att_agent answers when and how the person punched in; the app (1.0.2) counts from the punch in, at most a minute back, and not before it was started. The server also cuts every stretch to the punches, so nothing outside them is saved from any version. Apps 1.0.0 and 1.0.1 keep working.
+- "Time to start the computer" (Settings › Attendance, 5, 0 to 30). hr.att_computer_starts keeps the minutes that counted at each punch in and when the computer was on. Board: Starting computer, Computer not started with the minutes, No computer linked, Auto-start is off. Only Admins and managers get it. No change to punches, pay hours or late marks. A punch put in by hand says nothing about the computer; punches from before this release neither.
+- Another person signing in on a computer ends the first link before they accept the notice.
+- New notice version: one sentence that the app starts with Windows and records after a punch in from any device. Everyone accepts it once more before the app records again.
+- Migration 20261226150000. No Edge Function change.
+- Checks: staff_attendance 367 (63 new), attendance e2e; the real app against the lab.
+- Rules: added five QR-TO-COMPUTER entries, changed two (fixedRules.ts). rules-register: QR-TO-COMPUTER
+
 ## 2026-12-24 PRINTED-VERSION: the version in a footer is a detail filled with the real version
 - New detail "Document version" ({{document.version}}, Page group). The document keeps the detail; the database writes the number of the version used when it hands a letter or the enrolment form out for printing (hr.document_printed in student_letter_data, completion_letter_data, payment_scholarship_letter_data, letter_templates, application_date_sources, application_form_parts); document-signing and the previews fill it with _shared/document-version.ts. An earlier version prints its own number.
 - Never counted: not in hr.sign_template_details / hr.sign_template_needs / usedVariables, so it is no new or removed detail, no major version and no reason to refuse a restore. Restore turns a typed version in the old footer into the detail (hr.document_version_detail), so it prints its new number.

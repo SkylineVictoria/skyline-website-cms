@@ -7236,3 +7236,34 @@ test("ONE-DOCUMENT-FORM: a rebuilt document keeps every variable its old version
   assert.deepEqual(missingTokens("<p>[Page Number] [Student Name]</p>", "<p>[Student Name]</p>"), ["[Page Number]"]);
   assert.deepEqual(missingTokens("<p>{{first_name}}</p>", "<p>Hi {{first_name}}</p>"), []);
 });
+
+test("BOX-MAP: boxes are linked from a list, guessed from their words, and the flow's missing details are listed", async () => {
+  const m = await load.import<typeof import("../src/lib/documentBoxMap.ts")>("../src/lib/documentBoxMap.ts");
+  const targets = m.boxTargets("agent", "agent_referee_check_form");
+  assert.equal(targets[0].doc, "referee"); assert.equal(m.boxTargets("student").length, 0);
+  assert.equal(m.onboardingDocOf("agent_agreement"), "agreement"); assert.equal(m.onboardingDocOf("something_else"), null);
+  assert.equal(m.guessTarget("Referee phone:", targets)?.key, "referee_phone");
+  assert.equal(m.guessTarget("Agency office address", targets)?.key, "agent_office_address");
+  assert.equal(m.guessTarget("Favourite colour", targets), null);
+  const found = m.boxesToFields([
+    { page: 1, x: 0.3, y: 0.2, w: 0.4, h: 0.03, shape: "box", label: "Agency name" },
+    { page: 1, x: 0.3, y: 0.3, w: 0.4, h: 0.03, shape: "box", label: "Referee phone" },
+    { page: 1, x: 0.3, y: 0.8, w: 0.3, h: 0.04, shape: "line", label: "Referee signature" },
+    { page: 1, x: 0.3, y: 0.205, w: 0.1, h: 0.02, shape: "box", label: "overlaps a placed box" },
+  ], targets, "referee", [{ type: "text", role: "sender", page: 1, x: 0.31, y: 0.21, w: 0.05, h: 0.01, key: "x" }]);
+  assert.deepEqual(found.map((f) => [f.type, f.role, f.key ?? null]), [["text", "referee", "referee_phone"], ["signature", "referee", "referee_signature"]]);
+  assert.equal(m.boxesToFields([{ page: 1, x: 0.5, y: 0.9, w: 0.2, h: 0.05, shape: "line", label: "Referee signature" }], targets, "referee", [{ type: "signature", role: "referee", page: 1, x: 0, y: 0, w: 0.1, h: 0.1 }]).length, 0);
+  const check = m.checkBoxMap([{ type: "text", role: "referee", page: 1, x: 0, y: 0, w: 0.1, h: 0.1, key: "referee_phone" }, { type: "text", role: "referee", page: 1, x: 0, y: 0, w: 0.1, h: 0.1 }], targets, "agent_referee_check_form");
+  assert.equal(check.unlinked, 1);
+  assert.deepEqual(check.missing.map((t) => t.key).sort(), ["referee_contact_person_1", "referee_organisation", "referee_signature"]);
+  // no known form: the agent form whose details match the most boxes is used
+  const any = m.boxTargets("agent");
+  const guessed = m.boxesToFields(["Agency name", "Organisation", "Contact person", "Phone"].map((label, i) => ({ page: 1, x: 0.3, y: 0.1 * (i + 1), w: 0.4, h: 0.03, shape: "line", label })), any, "referee");
+  assert.deepEqual(guessed.map((f) => f.key), ["agent_agency_name_referee", "referee_organisation", "referee_contact_person_1", "referee_phone"]);
+  // a fillable PDF's own field name is the link; blank space after "Label:" becomes a box, a long sentence does not
+  assert.equal(m.boxesToFields([{ page: 1, x: 0.1, y: 0.1, w: 0.2, h: 0.02, shape: "box", label: "zzz", key: "referee_fax" }], targets, "referee")[0].key, "referee_fax");
+  const rows = [{ x: 72, y: 100, w: 80, h: 12, s: "Organisation:" }, { x: 72, y: 130, w: 400, h: 12, s: "The referee confirms the following points about the agency and its staff:" }, { x: 72, y: 160, w: 90, h: 12, s: "Referee signature:" }];
+  const blanks = m.blankAfterLabels(rows, 612, 1, 792);
+  assert.deepEqual(blanks.map((b) => [b.label, b.shape]), [["Organisation", "line"], ["Referee signature", "signature"]]);
+  assert.ok(blanks[0].x > (72 + 80) / 612 && blanks[0].x + blanks[0].w < 1);
+});

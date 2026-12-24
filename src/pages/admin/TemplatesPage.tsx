@@ -13,6 +13,9 @@ import TemplateVersionsDrawer from "@/pages/admin/components/signing/TemplateVer
 import DocumentCheck from "@/pages/admin/components/signing/DocumentCheck";
 import KeptFiles from "@/pages/admin/components/signing/KeptFiles";
 import ReplaceWizard from "@/pages/admin/components/signing/ReplaceWizard";
+import { documentFlowLinks, versionLabel, type FlowLink } from "@/pages/admin/components/signing/documentFlows";
+import { Link } from "react-router-dom";
+import { supabase } from "@/pages/admin/lib/supabase";
 import { usedVariables } from "@/lib/templateVariablesUsed";
 import { pdfBytes, signingAction, signingAdmin, type SigningContext, type SigningTemplate } from "@/lib/signingApi";
 import { TEMPLATE_MODULES, isTemplateModule, templateModule, type TemplateModule } from "@/pages/admin/lib/templateModules";
@@ -54,6 +57,12 @@ export default function TemplatesPage() {
   }, []);
   useEffect(() => { void load(); }, [load]);
   useDataChanged(load); // LIVE-DATA: reload when data changes
+  // DOC-FLOWS-COLUMN: the flows each document feeds (database connections), loaded with the list.
+  const [connections, setConnections] = useState<Record<string, FlowLink[]>>({});
+  const [flowsOf, setFlowsOf] = useState<SigningTemplate | null>(null);
+  const loadFlows = useCallback(async () => { const { data } = await supabase.rpc("signing_template_flows"); if (data && typeof data === "object") setConnections(data as Record<string, FlowLink[]>); }, []);
+  useEffect(() => { void loadFlows(); }, [loadFlows]);
+  useDataChanged(loadFlows);
 
   const act = async (key: string, work: () => Promise<unknown>, done: string) => {
     if (busy) return;
@@ -93,7 +102,10 @@ export default function TemplatesPage() {
             {SIGN_CATEGORIES[t.category]?.label ?? TEMPLATE_TYPES.find((x) => x.type === t.category)?.label ?? t.category} · {kind}{vars.length ? ` · ${vars.length} variable${vars.length === 1 ? "" : "s"}` : ""}
           </p>
         </td>
-        <td className="whitespace-nowrap px-3 py-2.5 text-sm font-semibold text-foreground-900" data-testid="template-version">v{t.version}</td>
+        <td className="whitespace-nowrap px-3 py-2.5 text-sm font-semibold text-foreground-900" data-testid="template-version">{versionLabel(t)}</td>
+        <td className="whitespace-nowrap px-3 py-2.5 text-sm">{(() => { const flows = documentFlowLinks(t, connections[t.id]); return flows.length
+          ? <button type="button" className="font-semibold text-primary-700 hover:underline" onClick={() => setFlowsOf(t)} data-testid="template-flows">{flows.length} flow{flows.length === 1 ? "" : "s"}</button>
+          : <span className="text-foreground-500" data-testid="template-flows">None</span>; })()}</td>
         {/* // rule-policy: technical templates-hub 2026-12-22 owner (TEMPLATES-HUB): display of whether a template is used; no configurable value. */}
         <td className="whitespace-nowrap px-3 py-2.5">{t.status === "archived" ? <Badge tone="muted">Archived</Badge> : inUse(t) ? <Badge tone="success">In use</Badge> : <Badge tone="muted">Not in use</Badge>}</td>
         <td className="whitespace-nowrap px-3 py-2.5 text-sm text-foreground-600">{day(t.updated_at)}</td>
@@ -132,7 +144,7 @@ export default function TemplatesPage() {
       <table className="w-full min-w-[640px] text-left">
         <thead className="bg-background-50 text-xs font-semibold uppercase tracking-wide text-foreground-500">
 {/* // rule-policy: technical documents-table 2026-12-24 owner (DOCUMENTS-TABLE): documents table layout and words; no configurable value. */}
-          <tr><th className="px-3 py-2">Document</th><th className="px-3 py-2">Version</th><th className="px-3 py-2">Status</th><th className="px-3 py-2">Updated</th><th className="px-3 py-2"><span className="sr-only">Actions</span></th></tr>
+          <tr><th className="px-3 py-2">Document</th><th className="px-3 py-2">Version</th><th className="px-3 py-2">Flows</th><th className="px-3 py-2">Status</th><th className="px-3 py-2">Updated</th><th className="px-3 py-2"><span className="sr-only">Actions</span></th></tr>
         </thead>
         <tbody className="divide-y divide-background-200">{list.map(row)}</tbody>
       </table>
@@ -193,7 +205,13 @@ export default function TemplatesPage() {
         onClose={() => setEditing(null)} onSaved={(message) => { setEditing(null); setNotice(message); setError(""); void load(); }} /> : null}
       {previewing ? <TemplatePreviewDialog template={{ id: previewing.id, type: previewing.category as TemplateType, name: previewing.name, subject: previewing.subject ?? previewing.title, bodyHtml: previewing.body_html?.trim() ? previewing.body_html : textToHtml(previewing.body ?? "") }} onClose={() => setPreviewing(null)} /> : null}
       {versionsOf ? <TemplateVersionsDrawer key={versionsOf.id} initialTab={params.get("doctab") === "details" ? "details" : "versions"} template={versionsOf} onClose={() => openVersions(null)} onRestored={(message) => { setNotice(message); setError(""); void load(); }} /> : null}
-      {replacing ? <ReplaceWizard key={replacing.id} template={replacing} inUse={inUse(replacing)} onClose={() => openReplace(null)}
+      {flowsOf ? <Modal open title={`Flows that use “${flowsOf.name}”`} onClose={() => setFlowsOf(null)}>
+        <p className="mb-3 text-sm text-foreground-600">These flows make documents from it. Check them before you change it; documents already made keep their own version.</p>
+        <ul className="space-y-2" data-testid="template-flow-list">{documentFlowLinks(flowsOf, connections[flowsOf.id]).map((f) => <li key={f.label} className="rounded-md border border-background-300 px-3 py-2 text-sm">
+          {f.link ? <Link to={f.link} className="font-medium text-primary-700 hover:underline" data-testid="template-flow-link" onClick={() => setFlowsOf(null)}>{f.label} →</Link> : <span className="font-medium">{f.label}</span>}
+        </li>)}</ul>
+      </Modal> : null}
+      {replacing ? <ReplaceWizard key={replacing.id} template={replacing} flowLinks={documentFlowLinks(replacing, connections[replacing.id])} inUse={inUse(replacing)} onClose={() => openReplace(null)}
         onPublished={(message, adjust) => { const id = replacing.id; openReplace(null); setNotice(message); setError(""); void editAfter(adjust ? id : null); }} /> : null}
       {pdfPreview ? <Modal open title="Template preview (PDF)" width="max-w-4xl" onClose={() => setPdfPreview(null)}><PdfPages source={pdfPreview} /></Modal> : null}
     </div>

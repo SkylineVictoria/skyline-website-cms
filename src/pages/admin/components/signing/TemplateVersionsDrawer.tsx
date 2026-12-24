@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { versionLabel } from "./documentFlows";
 import { Badge, Button, Modal } from "@/pages/admin/components/ui";
 import PdfPages from "@/components/signing/PdfPages";
 import { supabase } from "@/pages/admin/lib/supabase";
@@ -24,7 +25,7 @@ const usageLine = (u: WhereUsed) => {
   const before = u.made.byVersion.find((b) => b.version === 0)?.n ?? 0;
   return parts.length ? `Made from it: ${parts.join(", ")}${u.made.lastUsedAt ? `; last ${new Date(u.made.lastUsedAt).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" })}` : ""}${before ? ` (${before} from before versions were recorded)` : ""}.` : "Nothing has been made from it yet.";
 };
-interface VersionRow { version: number; created_at: string; name: string; title?: string }
+interface VersionRow { version: number; version_major?: number | null; version_minor?: number | null; created_at: string; name: string; title?: string }
 type Snapshot = TemplateParts & { kind?: string; name?: string; source_path?: string | null };
 
 // rule-policy: technical document-versions 2026-12-24 owner (DOCUMENT-VERSIONS): date display format; no configurable value.
@@ -114,7 +115,7 @@ export default function TemplateVersionsDrawer({ template, onClose, onRestored, 
           <dt className="text-foreground-600">Kind</dt><dd>{template.kind === "pdf" ? `PDF, ${template.source_pages ?? "?"} pages` : template.kind === "email" ? "Email" : "Text letter"}</dd>
           {/* // rule-policy: technical document-centre 2026-12-24 owner (DOCUMENT-CENTRE): read-only document drawer and checks; no configurable value. */}
           <dt className="text-foreground-600">Status</dt><dd>{template.status === "archived" ? "Archived" : template.is_default ? "In use (the default)" : "Active"}</dd>
-          <dt className="text-foreground-600">Version</dt><dd>v{template.version} · saved {when(template.updated_at ?? template.created_at ?? new Date().toISOString())}</dd>
+          <dt className="text-foreground-600">Version</dt><dd>{versionLabel(template)} · saved {when(template.updated_at ?? template.created_at ?? new Date().toISOString())}</dd>
           {/* // rule-policy: technical document-centre 2026-12-24 owner (DOCUMENT-CENTRE): read-only document drawer and checks; no configurable value. */}
           <dt className="text-foreground-600">Signed by</dt><dd>{roles.length ? roles.map((r) => `${r.label || r.key}${r.required ? "" : " (optional)"}`).join(", ") : "Nobody signs it"}</dd>
           {template.kind === "pdf" ? <><dt className="text-foreground-600">Boxes on the PDF</dt><dd>{(template.fields ?? []).length} ({fieldsOf("sender")} filled by SLIT{roles.map((r) => `, ${fieldsOf(r.key)} for ${r.label || r.key}`).join("")})</dd></> : null}
@@ -145,7 +146,7 @@ export default function TemplateVersionsDrawer({ template, onClose, onRestored, 
                 <li key={v.version} className="px-3 py-2.5" data-testid="template-version-row" data-version={v.version}>
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="min-w-0">
-                      <p className="text-sm font-semibold text-foreground-950">v{v.version} {isCurrent ? <Badge tone="success">Current</Badge> : null}</p>
+                      <p className="text-sm font-semibold text-foreground-950">{versionLabel(v)} {isCurrent ? <Badge tone="success">Current</Badge> : null}</p>
                       <p className="truncate text-xs text-foreground-600">{when(v.created_at)}{authors[v.version] ? ` · ${authors[v.version]}` : ""}{madeBy(v.version) ? ` · used for ${madeBy(v.version)} document${madeBy(v.version) === 1 ? "" : "s"}` : ""}{v.name && v.name !== template.name ? ` · named “${v.name}”` : ""}</p>
                     </div>
                     <div className="flex flex-wrap gap-1.5">

@@ -204,10 +204,11 @@ export default function UnitFileUploader({ unitId, initialFiles, onSaved, onClos
           </SearchableSelect>
           <label className="flex items-center gap-1 text-sm"><input type="checkbox" checked={row.visible && studentFolder(row.category)} disabled={!studentFolder(row.category) || running || row.state === "done"}
             onChange={e => update(row.key, { visible: e.target.checked })} aria-label={`Show ${row.name} to students`} />Students</label>
-          {/* rule-policy: technical upload-one-step 2026-12-24 owner (UPLOAD-ONE-STEP): the optional description opens on request; no configurable value. */}
+          {/* // rule-policy: technical upload-one-step 2026-12-24 owner (UPLOAD-ONE-STEP): the optional description opens on request; no configurable value. */}
           {!describing.has(row.key) && !row.description && row.state !== "done" && <button type="button" className="text-sm font-semibold text-primary-700 hover:underline dark:text-primary-300"
             onClick={() => setDescribing(old => new Set(old).add(row.key))}>+ Description</button>}
         </div>
+        {/* // rule-policy: technical unit-uploads 2026-12-04 owner (UNIT-UPLOADS): uploader display and checks; sizes from Business Rules, no new value. */}
         {(describing.has(row.key) || row.description) && <input className={input} value={row.description} maxLength={2000} placeholder="Description (optional)" aria-label={`Description for ${row.name}`}
           disabled={running || row.state === "done"} onChange={e => update(row.key, { description: e.target.value })} />}
         {row.error && <p className="text-xs text-red-800 dark:text-red-300">{row.error}</p>}

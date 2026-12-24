@@ -292,7 +292,7 @@ export default function UnitResourcesPanel({ courseId, unitId, canManage, canEdi
       <div className="flex flex-wrap gap-2">
         {/* UPLOAD-ONE-STEP (owner 2026-12-24: "duplicate things asking again and again"): one button opens the file picker at once (files and
             ZIPs together); the list to check appears only after files are picked, and it does not ask for the files again. */}
-        {/* rule-policy: technical upload-one-step 2026-12-24 owner (UPLOAD-ONE-STEP): uploader layout only; no configurable value. */}
+        {/* // rule-policy: technical upload-one-step 2026-12-24 owner (UPLOAD-ONE-STEP): uploader layout only; no configurable value. */}
         <button type="button" className="rounded-lg bg-primary-600 px-3 py-2 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50"
           data-testid="unit-add-files" disabled={!canEdit} title={canEdit ? undefined : "Only an Admin or RTO Manager can add files."} onClick={() => plainInput.current?.click()}>
           <i className="ri-upload-2-line mr-1" aria-hidden="true" />Add files or ZIP</button>

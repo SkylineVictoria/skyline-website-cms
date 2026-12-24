@@ -23,6 +23,22 @@ Owner's choices: direct connections; new Meta app (not the WhatsApp one); one sy
 | S12 Other platforms (Threads, LinkedIn, TikTok drafts, YouTube, X off) | DONE (pretend platforms only; the real ones NOT RUN) |
 | S13 Video maker | DONE (made on the device; a real phone NOT RUN) |
 
+## STUDENT BOARD (owner 2026-12-23; one switch, OFF by default; the owner turns it on; released only after SOCIAL is finished)
+
+Owner's choices: clean-up is one daily system-tick task; board Admins are Admins, other staff write and wait; unsafe words alert all board Admins inside Skyline with the safety contacts (the switch needs them first); removed and reported items kept 6 months (Settings); under 18 no access; no phone alerts in Skyline, so alerts show inside Skyline only and the screens say so. Not approved: emails, texts, spending, changing existing data, turning the board on.
+
+| Part | Status |
+|---|---|
+| B1 Switch, roles, settings, tables | DONE (lab) |
+| B2 Post an ad, approve, board, one ad | DONE (lab) |
+| B3 My ads, alerts | DONE (lab) |
+| B4 Messages | DONE (lab) |
+| B5 Reports, warn, stop | DONE (lab) |
+| B6 Announcements | DONE (lab) |
+| B7 SLIT jobs | DONE (lab) |
+| B8 Discussions | DONE (lab) |
+| B9 Clean-up (system tick, board-photo sweep) | DONE (lab) |
+| B10 Full test (student_board.sql, storage policy, photo tests, phone and computer screens) | DONE (lab) |
 
 ## COMPLIANCE RULES (owner 2026-12-23; all five start on Warn; Block only when the CEO signs; released in a quiet gap)
 

@@ -9,6 +9,7 @@ import { supabase } from "@/pages/admin/lib/supabase";
 import { useAuth } from "@/pages/admin/lib/authContext";
 import { useSocialState } from "@/pages/admin/social/api";
 import { SOCIAL_TABS } from "@/pages/admin/social/tabs";
+import { useBoardState } from "@/lib/board";
 import { menuActive, menuIcon, menuTree, type AdminMenuItem, type MenuNode } from "@/pages/admin/lib/adminMenu";
 import MenuEditorDialog, { type MenuLayout } from "@/pages/admin/components/MenuEditorDialog";
 import "./AdminMenu.css";
@@ -62,7 +63,7 @@ const OFFICE_LAYOUT: MenuGroup[] = [
     // rule-policy: technical digital-id 2026-12-23 owner (DIGITAL-ID): sidebar link to the ID cards page; no configurable value.
     { id: "id-cards", label: "ID cards", icon: "ri-id-card-line", route: "/admin/id-cards" },
     // rule-policy: technical student-letters 2026-12-23 owner (STUDENT-LETTERS): sidebar link to letter requests; no configurable value.
-    { id: "letter-requests", label: "Letter requests", icon: "ri-mail-open-line", route: "/admin/letter-requests" }] },
+    { id: "letter-requests", label: "Letter requests", icon: "ri-mail-open-line", route: "/admin/letter-requests" }, "@board"] },
   // COMPLIANCE-MODULE (owner 2026-12-23): Compliance is its own menu item (Overview, policies, calendar, pack, registers, auditor access).
   // rule-policy: technical compliance-module 2026-12-23 owner (COMPLIANCE-MODULE): sidebar link to the Compliance module; no configurable value.
   // COMPLIANCE-MENU (owner 2026-12-23: "compliance and sub menus fix proper ui"): every Compliance section is its own sub-menu link (the
@@ -106,7 +107,7 @@ const LATER = new Set(["/admin/settings/application-statuses"]);
 const HIDDEN = new Set(["/admin/signing/templates", "/admin/signing/sent", "/admin/signing/signed", "/admin/signing/partial", "/admin/signing/declined", "/admin/signing/expired",
   "/admin/signing/void", "/admin/courses/intakes", "/admin/intakes", "/admin/qualifications", "/admin/lms/enrolments"]);
 
-function groupedModules(configured: Entry[], counts: Counts | null = null, socialOn = false, socialAdmin = false, socialRole: string | null = null): Entry[] {
+function groupedModules(configured: Entry[], counts: Counts | null = null, socialOn = false, socialAdmin = false, socialRole: string | null = null, board: { show: boolean; badge?: number } = { show: false }): Entry[] {
   const byRoute = leaves(configured);
   const used = new Set<string>();
   const take = (route: string, label?: string): Entry | null => {
@@ -174,6 +175,8 @@ function groupedModules(configured: Entry[], counts: Counts | null = null, socia
         const hub = take("/admin/staff/templates");
         return hub ? TEMPLATE_MODULES.map((m) => ({ ...hub, configured: undefined, id: `templates-${m.id}`, label: m.label, icon: m.icon, route: `/admin/staff/templates?module=${m.id}` })) : [];
       }
+      // rule-policy: technical student-board 2026-12-23 owner (STUDENT-BOARD): the link shows for an Admin always (to reach its settings) and for other staff while it is on; no configurable value.
+      if (slot === "@board") return board.show ? [{ id: "student-board", label: "Student board", icon: "ri-layout-grid-line", route: "/admin/board", badge: board.badge || undefined }] : [];
       if (slot === "@website") return (websiteNode?.children ?? []).flatMap((child) => { const e = child.route && !LATER.has(child.route) ? take(child.route) : null; return e ? [e] : []; });
       if (typeof slot === "string") {
         // The Communication Hub is shown wherever the configured menu shows Communications.
@@ -404,6 +407,7 @@ export default function AdminMenu({ close, collapsed = false }: { close: () => v
     return () => { live = false; window.clearInterval(timer); };
   }, [identity, user]);
   const socialState = useSocialState(Boolean(user && !user.mustChangePassword));
+  const boardState = useBoardState(Boolean(user && !user.mustChangePassword));
   const trainerOnly = Boolean(me?.trainer && !me.admin && !me.rtoManager);
   // BATCH-PROBLEM-FLAGS (owner 2026-12-10): batches needing a fix (classes without / with an off-course trainer or room) on Cohorts.
   // rule-policy: technical batch-problem-flags 2026-12-10 owner (BATCH-PROBLEM-FLAGS): menu badge from the shared batch-problems store; no configurable value.
@@ -421,7 +425,8 @@ export default function AdminMenu({ close, collapsed = false }: { close: () => v
     { id: "trainer-timetable", label: "Timetable & attendance", icon: "ri-calendar-2-line", route: "/staff/timetable", badge: counts?.classesToday },
     { id: "trainer-assessments", label: "Assessments & results", icon: "ri-file-list-3-line", route: "/staff/assessments", badge: counts?.toMark },
   ];
-  const standardMenu = [...dashboardEntries, ...(nodes ? groupedModules(main.filter((entry) => entry.route !== "/admin"), counts ? { ...counts, batchesToFix: fix.batches } : null, Boolean(socialState?.on), Boolean(socialState?.canSwitch), socialState?.role ?? null) : [])];
+  const standardMenu = [...dashboardEntries, ...(nodes ? groupedModules(main.filter((entry) => entry.route !== "/admin"), counts ? { ...counts, batchesToFix: fix.batches } : null, Boolean(socialState?.on), Boolean(socialState?.canSwitch), socialState?.role ?? null,
+    { show: Boolean(boardState?.role && (boardState.on || boardState.role === "admin")), badge: boardState?.unread?.toApprove }) : [])];
   const menu = trainerOnly ? trainerMenu : arranged(standardMenu, layout);
   const footer = nodes?.filter((entry) => entry.route === "/") ?? [publicWebsite];
   const terms = collapsed ? [] : query.toLowerCase().trim().split(/\s+/).filter(Boolean);

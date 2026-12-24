@@ -4,6 +4,12 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-24 SESSION-LOCK-WAIT: the CMS no longer stops at "We couldn't verify your admin session" when many Skyline tabs are open
+- Every tab shares one sign-in lock. Waiting behind it took longer than the 15-second session check, so the CMS showed the error, threw away the session that then arrived, and queued again (the owner's screen on /admin/board, 24 Dec, about 30 Skyline tabs open; hosted answered every check in time).
+- Now the loader waits up to 45 seconds, a session that arrives late is used, and the automatic retry reuses it. Lab check: with another tab holding the lock for 25 seconds, the old code showed the error, the new one opened the board without it.
+- Checks: type-check, lint, build, offline tests pass. Frontend only.
+- rules-register: none (how long the sign-in check waits; no business rule)
+
 ## 2026-12-24 STUDENT BOARD released, OFF (migrations 20261224860000-890000, Edge Function board-photo 1 new)
 - Student board in the student portal (ads with photos, messages, my ads, alerts, talk, news, SLIT jobs) and the staff screens (approve, reports, warn / stop, announcements, jobs, settings). One switch, OFF: nobody sees it and every board action is refused until an Admin turns it on in the board's Settings, which needs the safety contacts filled in first.
 - Clean-up is one daily system-tick task (student-board, 16:20 UTC). Photos are in a private bucket (board-photos), written only by board-photo and read only by people who may see the ad.

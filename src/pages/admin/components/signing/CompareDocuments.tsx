@@ -2,10 +2,12 @@
 // DOCUMENT-COMPARE (owner 2026-12-24: "show me doc which uploaded and version u created with review"): the document as it was
 // (uploaded / earlier version) on the left, the one made in the standard form on the right, each as the real preview.
 import { useEffect, useState } from "react";
-import { Modal } from "@/pages/admin/components/ui";
+import { Button, Modal } from "@/pages/admin/components/ui";
 import PdfPages from "@/components/signing/PdfPages";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { pdfBytes, signingAction, signingAdmin, type SigningTemplate } from "@/lib/signingApi";
+import { keepsItsDesign } from "@/pages/admin/components/signing/standardTemplate";
+import { previewApplicationForm } from "@/pages/agency/lib/applicationPdf";
 import { versionLabel } from "@/pages/admin/components/signing/documentFlows";
 import LetterPreview from "@/components/shared/offer-letter/LetterPreview";
 import { isStudentLetterCategory, loadLetterRegistry, sampleValues } from "@/lib/offerLetters";
@@ -21,7 +23,8 @@ const label = (v: VersionRow) => versionLabel(v as never);
 const htmlOf = (p: { header_html?: string | null; body_html?: string | null; footer_html?: string | null }) =>
   sanitizeTemplateHtml([p.header_html, p.body_html, p.footer_html].filter((x) => x?.trim()).join("<hr/>"));
 
-export default function CompareDocuments({ template, rebuilt, onClose }: { template: SigningTemplate; rebuilt?: Parts; onClose: () => void }) {
+export default function CompareDocuments({ template, rebuilt, onClose, onConfirm }: { template: SigningTemplate; rebuilt?: Parts; onClose: () => void; onConfirm?: () => void }) {
+  const [sure, setSure] = useState(false);
   const [sides, setSides] = useState<[Side, Side] | null>(null);
   const [error, setError] = useState("");
   // Student letters are made by the letter renderer (picture variables such as the logo), so they are shown with it, filled with sample values.
@@ -36,15 +39,18 @@ export default function CompareDocuments({ template, rebuilt, onClose }: { templ
     const side = async (base: Side, make: () => Promise<Partial<Side>>): Promise<Side> => {
       try { return { ...base, ...(await make()) }; } catch (e) { return { ...base, error: e instanceof Error ? e.message : "This preview could not be made." }; }
     };
+    // ENROLMENT-FORM-LOOK: the enrolment form is shown as it really prints, filled with a made-up application.
+    const form = keepsItsDesign(template);
+    const formPdf = (p: Parts) => previewApplicationForm({ title: p.title ?? template.title, header_html: p.header_html, body_html: p.body_html, footer_html: p.footer_html }, null);
     void (async () => {
       try {
         let pair: [Side, Side];
         if (rebuilt) {
           pair = await Promise.all([
             side({ label: `Your document now (${versionLabel(template)})`, note: "As it is saved and used today." },
-              async () => (hr ? { html: htmlOf(template) } : letterKind ? { letter: asLetter(template) } : { pdf: await pdfOf({ id: template.id }) })),
+              async () => (hr ? { html: htmlOf(template) } : letterKind ? { letter: asLetter(template) } : { pdf: form ? await formPdf(template as Parts) : await pdfOf({ id: template.id }) })),
             side({ label: "Standard form (made from it, not saved yet)", note: "Its own wording and variables, with the standard letterhead, title and footer." },
-              async () => (hr ? { html: htmlOf(rebuilt) } : letterKind ? { letter: asLetter({ ...template, ...rebuilt }) } : { pdf: await pdfOf({ template: { ...template, ...rebuilt } }) })),
+              async () => (hr ? { html: htmlOf(rebuilt) } : letterKind ? { letter: asLetter({ ...template, ...rebuilt }) } : { pdf: form ? await formPdf(rebuilt) : await pdfOf({ template: { ...template, ...rebuilt } }) })),
           ]) as [Side, Side];
         } else {
           const versions = (await signingAdmin<VersionRow[]>("template_versions", template.id)).slice().sort((a, b) => b.version - a.version);
@@ -58,9 +64,9 @@ export default function CompareDocuments({ template, rebuilt, onClose }: { templ
           };
           pair = await Promise.all([
             side({ label: `Before: ${label(before)}`, note: "The earlier version (as uploaded or last saved)." },
-              async () => (hr ? { html: htmlOf(await snapshot(before.version)) } : letterKind ? { letter: asLetter(await snapshot(before.version)) } : { pdf: await pdfOf({ id: template.id, version: before.version }) })),
+              async () => (hr ? { html: htmlOf(await snapshot(before.version)) } : letterKind ? { letter: asLetter(await snapshot(before.version)) } : { pdf: form ? await formPdf(await snapshot(before.version)) : await pdfOf({ id: template.id, version: before.version }) })),
             side({ label: `Now: ${label(now ?? (template as VersionRow))}`, note: "The version in use now." },
-              async () => (hr ? { html: htmlOf(template) } : letterKind ? { letter: asLetter(template) } : { pdf: await pdfOf({ id: template.id }) })),
+              async () => (hr ? { html: htmlOf(template) } : letterKind ? { letter: asLetter(template) } : { pdf: form ? await formPdf(template as Parts) : await pdfOf({ id: template.id }) })),
           ]) as [Side, Side];
         }
         if (live) setSides(pair);
@@ -70,8 +76,15 @@ export default function CompareDocuments({ template, rebuilt, onClose }: { templ
   }, [template, rebuilt, letterKind]);
 
   return (
-    <Modal open title={`Compare: ${template.name}`} width="max-w-7xl" onClose={onClose}>
+    <Modal open title={onConfirm ? `Rebuild: ${template.name}` : `Compare: ${template.name}`} width="max-w-7xl" onClose={onClose}
+      footer={onConfirm ? <div className="flex w-full flex-wrap items-center justify-end gap-3">
+        <label className="mr-auto flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5" checked={sure} disabled={!sides || sides.some((s) => s.error)} onChange={(e) => setSure(e.target.checked)} data-testid="rebuild-sure" />
+          I have compared both. The document on the right loses the design on the left, and I want to use it.</label>
+        <Button variant="outline" onClick={onClose}>Keep it as it is</Button>
+        <Button disabled={!sure} onClick={onConfirm} data-testid="rebuild-confirm">Rebuild and open the editor</Button>
+      </div> : undefined}>
       <div data-testid="document-compare">
+        {onConfirm ? <p className="mb-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">This document has its own design: colours, title band and boxes. Rebuilding keeps its wording only. Nothing changes until you save in the editor.</p> : null}
         {error ? <p className="rounded-md border border-background-300 bg-background-50 px-3 py-2 text-sm text-foreground-700">{error}</p>
           : !sides ? <p className="text-sm text-foreground-600">Making both previews…</p>
           : <div className="grid gap-4 lg:grid-cols-2">

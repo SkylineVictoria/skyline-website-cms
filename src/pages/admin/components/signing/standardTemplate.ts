@@ -60,6 +60,9 @@ export function standardBody(html: string, title: string): string {
 export type Rebuildable = SigningTemplate;
 /** Which documents can be rebuilt: written ones (a PDF has no wording to take). */
 export const canRebuild = (t: SigningTemplate) => t.kind !== "pdf";
+// rule-policy: technical enrolment-form-look 2026-12-24 owner (ENROLMENT-FORM-LOOK): the enrolment form keeps its own design; no configurable value.
+/** The enrolment form keeps its own design: Rebuild all leaves it out, and rebuilding it alone is confirmed beside the document now. */
+export const keepsItsDesign = (t: Pick<SigningTemplate, "category">) => t.category === APPLICATION_FORM_CATEGORY;
 
 let houseParts: Promise<{ header: string; footer: string }> | null = null;
 const house = () => (houseParts ??= listTemplateParts().then((parts) => ({
@@ -101,6 +104,8 @@ export async function rebuildDocument(t: SigningTemplate): Promise<{ body_html: 
 
 /** Saves the rebuilt document as a new version through the same save as the editor (every check of the database applies). */
 export async function saveRebuilt(t: SigningTemplate, rebuilt: { body_html: string; header_html: string; footer_html: string }): Promise<void> {
+  // rule-policy: technical enrolment-form-look 2026-12-24 owner (ENROLMENT-FORM-LOOK): the enrolment form keeps its own design; no configurable value.
+  if (keepsItsDesign(t)) throw new Error("The enrolment form keeps its own design. Rebuild it on its own, from its menu.");
   const hr = isTemplateType(t.category) || t.kind === "email";
   const student = isStudentLetterCategory(t.category) || t.category === APPLICATION_FORM_CATEGORY;
   const body_html = hr ? sanitizeTemplateHtml(rebuilt.body_html) : sanitizeRichHtml(rebuilt.body_html);

@@ -3,7 +3,7 @@ begin;
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project (xcpydisstlvtvcsqnjob); set skyline.allow_hosted = on to override.'; end if; end $hosted_guard$;
 -- APPLICATION-STUDENT-SIGNS (20261125190517): agent fills, only the student (and, under 18, a parent / guardian) signs and submits.
 -- Synthetic fixtures, rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(410);
+select plan(420);
 
 -- Invitation settings as published on hosted (the lab has none); everything else reads the real rules.
 alter function public.business_rule_evaluate(text, text, jsonb) rename to business_rule_evaluate_t0;
@@ -1140,6 +1140,39 @@ select throws_ok($$select public.signing_admin('template_restore', (select id fr
 select throws_like($$select public.signing_admin('template_restore', (select id from dd), jsonb_build_object('version', (select v - 2 from rb), 'expected_version', pg_temp.fv()))$$, 'This document is in use: the new version leaves out %', 'DYNAMIC-DOCUMENTS a restore whose wording lacks a needed detail is refused and names it');
 select is(pg_temp.fv(), (select v from rb), 'DYNAMIC-DOCUMENTS a refused restore makes no version');
 reset role;
+-- ENROLMENT-FORM-LOOK (20261226120000): version 1.0 comes back whole after a rebuild, although the rebuild gave the form a signer role it never had.
+set local session_replication_role = replica;
+update hr.sign_template_versions set snapshot = snapshot || '{"use_letterhead":false}' where template_id = (select id from dd) and version = (select version from dd); -- as on hosted: not on the shared letterhead
+set local session_replication_role = origin;
+create temp table lk as select (select v.version from hr.sign_template_versions v where v.template_id = (select id from dd) and v.version = (select version from dd)) v, (select v.snapshot from hr.sign_template_versions v where v.template_id = (select id from dd) and v.version = (select version from dd)) s;
+grant all on lk to authenticated;
+update hr.sign_templates set use_letterhead = false where id = (select id from dd);
+update hr.sign_templates set roles = '[{"key":"signer1","label":"Signer","order":1,"required":true}]', header_html = '<p>Rebuilt header {{institute.name}}</p>', header_later_html = '<p>Rebuilt later header</p>',
+  footer_html = '<p>Version 1.1 | Student Initial</p>', body_html = regexp_replace(body_html, ' style="[^"]*"', '', 'g'), version = version + 1 where id = (select id from dd);
+insert into hr.sign_template_versions(template_id, version, snapshot, created_by) select id, version, to_jsonb(t), created_by from hr.sign_templates t where id = (select id from dd) on conflict do nothing;
+create temp table lkv as select pg_temp.fv() v; grant all on lkv to authenticated;
+-- an application started on the rebuilt version
+set local session_replication_role = replica;
+insert into public.enrollment_applications(id, agency_id, student_id, status, student_name, student_email, data) select 'e5200000-0000-0000-0000-0000000000f1', agency_id, student_id, 'draft', 'ZZ Look', 'zz.look@example.test',
+  jsonb_build_object('values', jsonb_build_object('hear_about', 'Agent'), 'form', jsonb_build_object('template', (select id from dd), 'version', (select v from lkv), 'label', '1.1')) from public.enrollment_applications where id = 'e5100000-0000-0000-0000-000000000002';
+set local session_replication_role = origin;
+select alike(skyline_private.application_form_parts('e5200000-0000-0000-0000-0000000000f1')->>'footer_html', '%Student Initial%', 'ENROLMENT-FORM-LOOK an application prints the version it was started on');
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000004');
+select lives_ok($$select public.signing_admin('template_restore', (select id from dd), jsonb_build_object('version', (select v from lk), 'expected_version', pg_temp.fv()))$$, 'ENROLMENT-FORM-LOOK version 1.0 without a signer role can be brought back');
+reset role;
+select ok((select t.body_html is not distinct from l.s->>'body_html' and t.header_html is not distinct from l.s->>'header_html' and t.footer_html is not distinct from l.s->>'footer_html' and t.header_later_html is not distinct from l.s->>'header_later_html'
+  and t.use_letterhead = coalesce((l.s->>'use_letterhead')::boolean, false) from hr.sign_templates t, lk l where t.id = (select id from dd)), 'ENROLMENT-FORM-LOOK the wording, the headers, the footer and the letterhead switch all come back');
+select ok((select t.version = (select v from lkv) + 1 and exists (select 1 from hr.sign_template_versions v where v.template_id = t.id and v.version = (select v from lkv))
+  and (select v.snapshot->>'footer_html' is not distinct from t.footer_html from hr.sign_template_versions v where v.template_id = t.id and v.version = t.version) from hr.sign_templates t where t.id = (select id from dd)), 'ENROLMENT-FORM-LOOK it is a new version; the rebuilt one is kept');
+select alike(skyline_private.application_form_parts('e5200000-0000-0000-0000-0000000000f1')->>'footer_html', '%Student Initial%', 'ENROLMENT-FORM-LOOK a restore does not change the print of a started application');
+create temp table lkd as select data - 'form' d from public.enrollment_applications where id = 'e5200000-0000-0000-0000-0000000000f1';
+select pg_temp.as_user('b5100000-0000-0000-0000-000000000004');
+select lives_ok($$select public.application_form_move('e5200000-0000-0000-0000-0000000000f1')$$, 'ENROLMENT-FORM-LOOK an unsigned application moves to the version brought back');
+reset role;
+select ok((select data @> (select d from lkd) and status = 'draft' from public.enrollment_applications where id = 'e5200000-0000-0000-0000-0000000000f1'), 'ENROLMENT-FORM-LOOK its answers and its step are kept');
+select is(skyline_private.application_form_parts('e5200000-0000-0000-0000-0000000000f1')->>'footer_html', (select s->>'footer_html' from lk), 'ENROLMENT-FORM-LOOK it now prints version 1.0');
+select is(pg_temp.signed_app(), (select h from signed0), 'ENROLMENT-FORM-LOOK a signed application is not touched');
+select ok('{{application.signatures}}' = any (hr.sign_template_needs(t)) and '{{application.declarations}}' = any (hr.sign_template_needs(t)) and not exists (select 1 from unnest(hr.sign_template_needs(t)) n where n like 'signer role %'), 'ENROLMENT-FORM-LOOK its signatures and declarations are still needed') from hr.sign_templates t where t.id = (select id from dd);
 -- DYNAMIC-DOCUMENTS release 3 (20261226100000): the agent application form, the agreement and the referee form on the same engine.
 reset role;
 delete from hr.sign_templates where system_key in ('agent_application_form', 'agent_agreement', 'agent_referee_check_form');

@@ -27,7 +27,7 @@ import { Link } from "react-router-dom";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { usedVariables } from "@/lib/templateVariablesUsed";
 import { pdfToDocumentHtml } from "@/lib/pdfToStandard";
-import { canRebuild, rebuildDocument, saveRebuilt } from "@/pages/admin/components/signing/standardTemplate";
+import { canRebuild, keepsItsDesign, rebuildDocument, saveRebuilt } from "@/pages/admin/components/signing/standardTemplate";
 import { pdfBytes, signingAction, signingAdmin, type SigningContext, type SigningTemplate } from "@/lib/signingApi";
 import { TEMPLATE_MODULES, isTemplateModule, templateModule, type TemplateModule } from "@/pages/admin/lib/templateModules";
 import { SIGN_CATEGORIES } from "../../../supabase/functions/_shared/signing";
@@ -60,7 +60,7 @@ export default function TemplatesPage() {
   const [editing, setEditing] = useState<{ template: SigningTemplate | null; kind?: "text" | "email" | "pdf"; category?: string; audience?: SigningTemplate["audience"]; keep?: string[]; start?: { body_html: string; header_html: string; footer_html: string; name?: string; title?: string; bracket_variables?: boolean; roles?: SigningTemplate["roles"]; signing_mode?: SigningTemplate["signing_mode"] } } | null>(null);
   // ONE-DOCUMENT-FORM: rebuild one document (opens it for checking) or every document of the module (saved as new versions).
   // DOCUMENT-COMPARE: the document before and after, side by side (rebuilt = the standard form not saved yet).
-  const [comparing, setComparing] = useState<{ template: SigningTemplate; rebuilt?: { body_html: string; header_html: string; footer_html: string } } | null>(null);
+  const [comparing, setComparing] = useState<{ template: SigningTemplate; rebuilt?: { body_html: string; header_html: string; footer_html: string }; confirm?: boolean } | null>(null);
   const compareRebuilt = async (t: SigningTemplate) => {
     setBusy(`compare-${t.id}`); setError("");
     try { setComparing({ template: t, rebuilt: await rebuildDocument(t) }); }
@@ -90,7 +90,11 @@ export default function TemplatesPage() {
   const [rebuildAll, setRebuildAll] = useState<{ list: SigningTemplate[]; done: Record<string, string>; running: boolean } | null>(null);
   const rebuildOne = async (t: SigningTemplate) => {
     setBusy(`rebuild-${t.id}`); setError("");
-    try { setEditing({ template: t, keep: usedVariables(t), start: await rebuildDocument(t) }); }
+    try {
+      const start = await rebuildDocument(t);
+      if (keepsItsDesign(t)) setComparing({ template: t, rebuilt: start, confirm: true }); // both shown first, then a clear yes
+      else setEditing({ template: t, keep: usedVariables(t), start });
+    }
     catch (e) { setError(e instanceof Error ? e.message : "The document could not be rebuilt. Please try again."); }
     finally { setBusy(""); }
   };
@@ -239,7 +243,7 @@ export default function TemplatesPage() {
   const mine = templates ? visible(templates.filter((t) => templateModule(t) === active)) : [];
   const fresh = NEW_IN[active];
   // rule-policy: technical one-document-form 2026-12-24 owner (ONE-DOCUMENT-FORM): which documents Rebuild all lists; display only.
-  const rebuildable = templates ? visible(templates.filter((t) => templateModule(t) === active && t.status !== "archived" && canRebuild(t))) : [];
+  const rebuildable = templates ? visible(templates.filter((t) => templateModule(t) === active && t.status !== "archived" && canRebuild(t) && !keepsItsDesign(t))) : [];
 
   return (
     <div>
@@ -312,12 +316,14 @@ export default function TemplatesPage() {
             <span className={rebuildAll.done[t.id] === "Rebuilt" ? "text-success-800" : rebuildAll.done[t.id] ? "text-red-800" : "text-foreground-500"}>{rebuildAll.done[t.id] ?? (rebuildAll.running ? "Waiting…" : versionLabel(t))}</span>
             </span>
           </li>)}</ul>
-          <p className="text-xs text-foreground-600">Ready-made PDFs are not listed: they have no wording to take.</p>
+          {/* // rule-policy: technical enrolment-form-look 2026-12-24 owner (ENROLMENT-FORM-LOOK): the enrolment form keeps its own design; no configurable value. */}
+          <p className="text-xs text-foreground-600">Ready-made PDFs are not listed: they have no wording to take.{active === "students" ? " The enrolment form is not listed either: it keeps its own design." : ""}</p>
         </div>
       </Modal> : null}
       {letterPreview ? <LetterTestDialog template={{ title: letterPreview.template.title, header_html: letterPreview.template.header_html ?? "", body_html: letterPreview.template.body_html ?? "", footer_html: letterPreview.template.footer_html ?? "" }}
         registry={letterPreview.registry} mode="sample" sampleOnly={letterPreview.template.category === SCHOLARSHIP_LETTER_CATEGORY} onClose={() => setLetterPreview(null)} /> : null}
-      {comparing ? <CompareDocuments template={comparing.template} rebuilt={comparing.rebuilt} onClose={() => setComparing(null)} /> : null}
+      {comparing ? <CompareDocuments template={comparing.template} rebuilt={comparing.rebuilt} onClose={() => setComparing(null)}
+        onConfirm={comparing.confirm && comparing.rebuilt ? () => { const { template: t, rebuilt: start } = comparing; setComparing(null); setEditing({ template: t, keep: usedVariables(t), start }); } : undefined} /> : null}
       {/* // rule-policy: technical standard-pdf-version 2026-12-24 owner (STANDARD-PDF-VERSION): only the version in use (active) can be replaced by its standard-form PDF; no configurable value. */}
       {stdPreview ? <StandardFormPreview key={stdPreview.id} template={stdPreview} uploaded={() => uploadedPdf(stdPreview)} onClose={() => setStdPreview(null)} onMakeEditable={() => { const t = stdPreview; setStdPreview(null); void fromPdf(t); }} onSaved={stdPreview.status === "active" ? (m, adjust) => { const id = stdPreview.id; setStdPreview(null); setNotice(m); setError(""); void editAfter(adjust ? id : null); } : undefined} /> : null}
       {pdfPreview ? <Modal open title={`Preview: ${pdfPreview.name}`} width="max-w-4xl" onClose={() => setPdfPreview(null)}><PdfPages source={pdfPreview.bytes} /></Modal> : null}

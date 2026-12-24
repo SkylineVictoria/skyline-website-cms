@@ -446,6 +446,33 @@ test.describe("Fields of a document", () => {
     await expect(page.getByTestId("form-question-passport_number")).toContainText("the CoE, the USI and government reporting need it"); await expect(page.getByTestId("form-question-passport_number").getByTestId("question-remove")).toHaveCount(0);
   });
 
+  test("the enrolment form keeps its design: not in Rebuild all, rebuilt alone only after a comparison, a new question leaves the wording as it is", async ({ page }) => {
+    test.setTimeout(180_000);
+    clear();
+    const admin = await createAdmin("form-look"); await signInAsAdmin(page, admin.email); await page.setViewportSize({ width: 1280, height: 900 });
+    const wording = () => sql(`select md5(concat_ws('|', header_html, body_html, footer_html)) from hr.sign_templates where id = '${FORM}'`);
+    const name = sql(`select name from hr.sign_templates where id = '${FORM}'`), before = version(), words = wording();
+    await page.goto("/admin/staff/templates?module=students");
+    const row = page.locator(`[data-template-id="${FORM}"]`); await expect(row).toBeVisible({ timeout: 30_000 });
+    await page.getByTestId("template-rebuild-all").click();
+    const dialog = page.getByRole("dialog"); await expect(dialog).toContainText("The enrolment form is not listed either"); await expect(dialog).not.toContainText(name);
+    await snap(page, "look-rebuild-all"); await page.keyboard.press("Escape"); await expect(dialog).toHaveCount(0);
+    const rebuild = async () => { if (!(await row.getByTestId("template-rebuild").isVisible())) await row.getByTestId("template-more").click(); await row.getByTestId("template-rebuild").click(); await expect(page.getByTestId("document-compare").locator("canvas").nth(1)).toBeVisible({ timeout: 60_000 }); };
+    await rebuild();
+    await expect(page.getByTestId("rebuild-confirm")).toBeDisabled(); await snap(page, "look-rebuild-one");
+    await page.getByRole("button", { name: "Keep it as it is" }).click(); await expect(page.getByTestId("document-compare")).toHaveCount(0);
+    await rebuild(); await page.getByTestId("rebuild-sure").check(); await expect(page.getByTestId("rebuild-confirm")).toBeEnabled();
+    expect(version()).toBe(before); expect(wording()).toBe(words);
+    // one more question, added under Fields: the design is not touched
+    await page.goto(`/admin/staff/templates?module=students&fields=${FORM}`); await page.getByTestId("form-by-hand").click(); await page.getByTestId("form-add").click();
+    const editor = page.locator('[data-testid^="field-editor-x_new_question"]'); await editor.getByTestId("field-label").fill("Do you have your own laptop?"); await choose(editor.getByTestId("field-by"), { value: "student" });
+    await page.getByTestId("question-edit").filter({ hasText: "Close" }).click();
+    await page.getByTestId("form-next").click(); await expect(page.getByTestId("form-step-preview").locator("canvas").first()).toBeVisible({ timeout: 60_000 }); await snap(page, "look-new-question");
+    await page.getByTestId("form-next").click(); await page.getByTestId("form-publish").click(); await expect(page.getByText(/is now v/)).toBeVisible({ timeout: 30_000 });
+    expect(wording()).toBe(words); expect(version()).not.toBe(before);
+    expect(sql(`select form->'added'->0->>'label' from hr.sign_templates where id = '${FORM}'`)).toBe("Do you have your own laptop?");
+  });
+
   test("the agent, the student and SLIT get the new questions; a started application keeps its own; moved by an Admin", async ({ page, browser }) => {
     test.setTimeout(240_000);
     const tag2 = `${Date.now()}`.slice(-6), first = `Dyna${tag2}`;

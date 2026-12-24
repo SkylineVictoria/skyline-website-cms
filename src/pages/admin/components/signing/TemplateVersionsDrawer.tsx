@@ -30,7 +30,7 @@ const usageLine = (u: WhereUsed) => {
 };
 interface VersionRow { version: number; version_major?: number | null; version_minor?: number | null; created_at: string; name: string; title?: string }
 type FormNote = { file?: string; path?: string; changes?: string[]; restoredFrom?: number } | null;
-type Snapshot = TemplateParts & { kind?: string; name?: string; source_path?: string | null; form?: unknown; form_note?: FormNote };
+type Snapshot = TemplateParts & { kind?: string; name?: string; source_path?: string | null; form?: unknown; version_major?: number; version_minor?: number; form_note?: FormNote };
 
 // rule-policy: technical document-versions 2026-12-24 owner (DOCUMENT-VERSIONS): date display format; no configurable value.
 const when = (iso: string) => new Date(iso).toLocaleString("en-AU", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
@@ -89,7 +89,8 @@ export default function TemplateVersionsDrawer({ template, onClose, onRestored, 
   const openFile = (version: number) => run(`file-${version}`, async () => { const { url } = await signingAction<{ url: string }>({ action: "document_form_file", id: template.id, version }); window.open(url, "_blank", "noopener"); });
   const previewOf = async (version: number) => {
     // the enrolment form prints with that version's own fields
-    if (template.category === "application_form") { const old = await versionOf(version); const form = readForm(old.form); return formPreview({ ...template, title: old.title ?? template.title, body_html: old.body_html }, form, Object.fromEntries((form?.added ?? []).map((f) => [f.key, sampleAnswer(f)]))); }
+    // rule-policy: technical printed-version 2026-12-24 owner (PRINTED-VERSION): the version a document prints; no configurable value.
+    if (template.category === "application_form") { const old = await versionOf(version); const form = readForm(old.form); return formPreview({ ...template, title: old.title ?? template.title, body_html: old.body_html, header_html: old.header_html, footer_html: old.footer_html, version, version_major: old.version_major, version_minor: old.version_minor }, form, Object.fromEntries((form?.added ?? []).map((f) => [f.key, sampleAnswer(f)]))); }
     if (agentDocOf(template)) { const old = readForm((await versionOf(version)).form); if (old) return formPreview(template, old, Object.fromEntries(old.added.map((f) => [f.key, sampleAnswer(f)])), version); }
     return pdfBytes((await signingAction<{ pdfBase64: string }>({ action: "template_preview", id: template.id, version })).pdfBase64);
   };

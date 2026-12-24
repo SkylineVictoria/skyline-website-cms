@@ -23,6 +23,7 @@ import { LetterTestDialog } from "@/pages/admin/components/signing/LetterTemplat
 import { SCHOLARSHIP_LETTER_CATEGORY, isStudentLetterCategory, loadLetterRegistry } from "@/lib/offerLetters";
 import type { LetterVariable } from "../../../supabase/functions/_shared/letter-variables";
 import { documentFlowLinks, versionLabel, type FlowLink } from "@/pages/admin/components/signing/documentFlows";
+import { printedDocument, versionNumber } from "../../../supabase/functions/_shared/document-version";
 import { Link } from "react-router-dom";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { usedVariables } from "@/lib/templateVariablesUsed";
@@ -320,7 +321,7 @@ export default function TemplatesPage() {
           <p className="text-xs text-foreground-600">Ready-made PDFs are not listed: they have no wording to take.{active === "students" ? " The enrolment form is not listed either: it keeps its own design." : ""}</p>
         </div>
       </Modal> : null}
-      {letterPreview ? <LetterTestDialog template={{ title: letterPreview.template.title, header_html: letterPreview.template.header_html ?? "", body_html: letterPreview.template.body_html ?? "", footer_html: letterPreview.template.footer_html ?? "" }}
+      {letterPreview ? <LetterTestDialog template={printedDocument({ title: letterPreview.template.title, header_html: letterPreview.template.header_html ?? "", body_html: letterPreview.template.body_html ?? "", footer_html: letterPreview.template.footer_html ?? "" }, versionNumber(letterPreview.template))}
         registry={letterPreview.registry} mode="sample" sampleOnly={letterPreview.template.category === SCHOLARSHIP_LETTER_CATEGORY} onClose={() => setLetterPreview(null)} /> : null}
       {comparing ? <CompareDocuments template={comparing.template} rebuilt={comparing.rebuilt} onClose={() => setComparing(null)}
         onConfirm={comparing.confirm && comparing.rebuilt ? () => { const { template: t, rebuilt: start } = comparing; setComparing(null); setEditing({ template: t, keep: usedVariables(t), start }); } : undefined} /> : null}

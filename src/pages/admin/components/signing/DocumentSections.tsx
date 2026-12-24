@@ -6,17 +6,18 @@ import { docxToTemplateHtml } from "@/lib/docxImport";
 import { richPlainText, sanitizeRichHtml } from "../../../../../supabase/functions/_shared/rich-html";
 import { TEMPLATE_VARIABLES } from "../../../../../supabase/functions/_shared/template-variables";
 import { SECTION_TITLES as TITLES, type Section, type Sections } from "@/lib/templateSections";
+import { typedVersion, versionAsDetail } from "../../../../../supabase/functions/_shared/document-version";
 import type { LetterGroup, LetterVariable } from "../../../../../supabase/functions/_shared/letter-variables";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 const LETTER_HINT: Record<Section, string> = {
   header: "Printed at the top of every page. A two-column table with its borders off puts the logo (Insert image, or paste) on the left and the office details on the right.",
   body: "The text of the letter. It flows across as many pages as it needs. Insert variables from the list; they print the application's details.",
-  footer: "Printed at the bottom of every page. Page number and Total pages (Page group) are filled per page; Initials line puts the student's initials line on every page.",
+  footer: "Printed at the bottom of every page. Page number and Total pages (Page group) are filled per page; Document version prints the version the letter is made from; Initials line puts the student's initials line on every page.",
 };
 const HINT: Record<Section, string> = {
   header: "Printed at the top of every page. A table with its borders turned off puts the logo on the left and the office details on the right. [Variables] such as [Student Name] or [Date] work here too.",
   body: "The text of the document. It flows across as many pages as it needs.",
-  footer: "Printed at the bottom of every page. [Page Number] and [Total Pages] are filled per page; [Student Initial] becomes the signer's initials on every page.",
+  footer: "Printed at the bottom of every page. [Page Number] and [Total Pages] are filled per page; Document version prints the version the document is made from; [Student Initial] becomes the signer's initials on every page.",
 };
 const EMPTY_NOTE: Record<Exclude<Section, "body">, string> = {
   header: "Leave empty to use the logo and name from Website Settings.",
@@ -118,6 +119,8 @@ export default function DocumentSections({ value, onChange, onError, letterVaria
       <div className="overflow-hidden rounded border border-background-200 bg-white p-3 text-xs" data-testid={`section-letterhead-${s}`} dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(value[key]) }} />
     </section>;
     const filled = s !== "body" && sectionFilled(value[key]);
+    // rule-policy: technical printed-version 2026-12-24 owner (PRINTED-VERSION): the version a document prints is a detail, never typed; no configurable value.
+    const typed = s === "footer" ? typedVersion(value.footer_html) : null;
     return <section key={s} className="space-y-2 rounded-md border border-background-300 p-3" data-testid={`section-${s}`} aria-labelledby={`section-title-${s}`}>
       <div className="flex flex-wrap items-center gap-2">
         <h3 id={`section-title-${s}`} className="font-semibold" data-testid={`section-tab-${s}`}>{TITLES[s]}{filled ? " ✓" : ""}</h3>
@@ -129,6 +132,10 @@ export default function DocumentSections({ value, onChange, onError, letterVaria
           <input type="file" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" disabled={busy} data-testid="docx-input"
             onChange={(e) => { void importDocx(e.target.files?.[0]); e.target.value = ""; }} /></label>
         : presetBar(s)}
+      {/* // rule-policy: technical printed-version 2026-12-24 owner (PRINTED-VERSION): the version a document prints; no configurable value. */}
+      {typed ? <p role="status" className="flex flex-wrap items-center gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900" data-testid="typed-version">
+        "{typed}" is typed, so it stays the same when a new version is saved.
+        <Button variant="outline" size="sm" onClick={() => { onChange({ footer_html: versionAsDetail(value.footer_html) }); say("footer", "The footer now prints the document's real version."); }} data-testid="typed-version-replace">Print the real version instead</Button></p> : null}
       {note[s] ? <p role="status" className="text-xs text-foreground-700">{note[s]}</p> : null}
       {/* // rule-policy: technical one-document-form 2026-12-24 owner (ONE-DOCUMENT-FORM): one document form and variable chips; no configurable value. */}
       <RichTextEditor mode="document" value={value[key]} onChange={(html) => onChange({ [key]: html })} variables={!letterVariables || brackets ? TEMPLATE_VARIABLES : undefined} strictVariables={strictVariables} minHeight={s === "body" ? 360 : 140}

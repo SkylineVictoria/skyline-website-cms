@@ -5,6 +5,8 @@
 // unchanged. A box that cannot be found in the new layout stops the save: nothing is published with a box missing.
 import type { TemplateField, SigningTemplate } from "@/lib/signingApi";
 import { pdfToDocumentHtml } from "@/lib/pdfToStandard";
+import { printedDocument } from "../../supabase/functions/_shared/document-version";
+import { nextNumber } from "@/pages/admin/components/signing/documentFlows";
 import { rebuildDocument } from "@/pages/admin/components/signing/standardTemplate";
 
 const marker = (i: number) => `Box ${i + 1}`;
@@ -49,7 +51,8 @@ export async function standardFormPdf(template: SigningTemplate, source: Uint8Ar
   const title = first ? new DOMParser().parseFromString(first[1], "text/html").body.textContent?.trim() || template.title || template.name : template.title || template.name;
   const body = first ? read.html.slice(first[0].length) : read.html;
   if (!body.trim()) throw new Error("No words could be read from this PDF (it may be a scan), so a standard form cannot be made from it.");
-  const rebuilt = await rebuildDocument({ ...template, kind: "text", title, body_html: body, body: null, header_html: "", footer_html: "" });
+  // PRINTED-VERSION: a ready-made PDF cannot be filled later, so it prints the number it is saved with
+  const rebuilt = printedDocument(await rebuildDocument({ ...template, kind: "text", title, body_html: body, body: null, header_html: "", footer_html: "" }), nextNumber(template, true));
   const { buildDocumentPdf, linkedImages } = await import("../../supabase/functions/_shared/document-pdf");
   const images: Record<string, Uint8Array> = {};
   for (const src of linkedImages(rebuilt.header_html, rebuilt.body_html, rebuilt.footer_html)) {

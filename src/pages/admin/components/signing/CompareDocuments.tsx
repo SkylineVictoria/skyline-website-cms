@@ -8,7 +8,8 @@ import { supabase } from "@/pages/admin/lib/supabase";
 import { pdfBytes, signingAction, signingAdmin, type SigningTemplate } from "@/lib/signingApi";
 import { keepsItsDesign } from "@/pages/admin/components/signing/standardTemplate";
 import { previewApplicationForm } from "@/pages/agency/lib/applicationPdf";
-import { versionLabel } from "@/pages/admin/components/signing/documentFlows";
+import { nextNumber, versionLabel } from "@/pages/admin/components/signing/documentFlows";
+import { printedDocument, versionNumber } from "../../../../../supabase/functions/_shared/document-version";
 import LetterPreview from "@/components/shared/offer-letter/LetterPreview";
 import { isStudentLetterCategory, loadLetterRegistry, sampleValues } from "@/lib/offerLetters";
 import type { LetterVariable } from "../../../../../supabase/functions/_shared/letter-variables";
@@ -34,6 +35,8 @@ export default function CompareDocuments({ template, rebuilt, onClose, onConfirm
   useEffect(() => {
     let live = true;
     const hr = isTemplateType(template.category);
+    // PRINTED-VERSION: each side prints its own version number; a rebuilt one the number it is saved with
+    const next = nextNumber(template, true);
     const asLetter = (p: Letter): Letter => ({ title: p.title ?? template.title, header_html: p.header_html, body_html: p.body_html, footer_html: p.footer_html });
     const pdfOf = async (request: Record<string, unknown>) => pdfBytes((await signingAction<{ pdfBase64: string }>({ action: "template_preview", ...request })).pdfBase64);
     const side = async (base: Side, make: () => Promise<Partial<Side>>): Promise<Side> => {
@@ -48,9 +51,9 @@ export default function CompareDocuments({ template, rebuilt, onClose, onConfirm
         if (rebuilt) {
           pair = await Promise.all([
             side({ label: `Your document now (${versionLabel(template)})`, note: "As it is saved and used today." },
-              async () => (hr ? { html: htmlOf(template) } : letterKind ? { letter: asLetter(template) } : { pdf: form ? await formPdf(template as Parts) : await pdfOf({ id: template.id }) })),
+              async () => (hr ? { html: htmlOf(template) } : letterKind ? { letter: asLetter(printedDocument(template)) } : { pdf: form ? await formPdf(printedDocument(template) as Parts) : await pdfOf({ id: template.id }) })),
             side({ label: "Standard form (made from it, not saved yet)", note: "Its own wording and variables, with the standard letterhead, title and footer." },
-              async () => (hr ? { html: htmlOf(rebuilt) } : letterKind ? { letter: asLetter({ ...template, ...rebuilt }) } : { pdf: form ? await formPdf(rebuilt) : await pdfOf({ template: { ...template, ...rebuilt } }) })),
+              async () => (hr ? { html: htmlOf(rebuilt) } : letterKind ? { letter: asLetter(printedDocument({ ...template, ...rebuilt }, next)) } : { pdf: form ? await formPdf(printedDocument(rebuilt, next)) : await pdfOf({ template: printedDocument({ ...template, ...rebuilt }, next) }) })),
           ]) as [Side, Side];
         } else {
           const versions = (await signingAdmin<VersionRow[]>("template_versions", template.id)).slice().sort((a, b) => b.version - a.version);
@@ -60,13 +63,13 @@ export default function CompareDocuments({ template, rebuilt, onClose, onConfirm
           const snapshot = async (v: number) => {
             const { data, error: e } = await supabase.rpc("signing_template_version", { p_id: template.id, p_version: v });
             if (e) throw new Error(e.message);
-            return data as Parts;
+            return printedDocument(data as Parts, versionNumber(versions.find((x) => x.version === v) ?? template));
           };
           pair = await Promise.all([
             side({ label: `Before: ${label(before)}`, note: "The earlier version (as uploaded or last saved)." },
               async () => (hr ? { html: htmlOf(await snapshot(before.version)) } : letterKind ? { letter: asLetter(await snapshot(before.version)) } : { pdf: form ? await formPdf(await snapshot(before.version)) : await pdfOf({ id: template.id, version: before.version }) })),
             side({ label: `Now: ${label(now ?? (template as VersionRow))}`, note: "The version in use now." },
-              async () => (hr ? { html: htmlOf(template) } : letterKind ? { letter: asLetter(template) } : { pdf: form ? await formPdf(template as Parts) : await pdfOf({ id: template.id }) })),
+              async () => (hr ? { html: htmlOf(template) } : letterKind ? { letter: asLetter(printedDocument(template)) } : { pdf: form ? await formPdf(printedDocument(template) as Parts) : await pdfOf({ id: template.id }) })),
           ]) as [Side, Side];
         }
         if (live) setSides(pair);

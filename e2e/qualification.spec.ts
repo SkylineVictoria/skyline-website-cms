@@ -493,6 +493,36 @@ test.describe("Fields of a document", () => {
     for (const m of made) { expect(/Student Initial/.test(m.footer), m.name).toBe(m.category === "student_offer_letter"); expect(m.blocks, m.name).toBeLessThanOrEqual(1); expect(m.same, m.name).toBe(true); }
     const extra = made[made.length - 1].footer; expect(extra).toMatch(/Version [^|]*\|\s*\{\{letter\.check_code\}\}\s*\|\s*Page/); expect(extra).not.toContain("institute.phone");
     expect(made.map((m) => m.category)).toContain("student_offer_letter");
+    // PRINTED-VERSION: a rebuilt letter prints the detail, never a typed number; the enrolment form gets no version it did not print
+    for (const m of made) { expect(/Version\s+\d/.test(m.footer), m.name).toBe(false); if (/_letter$/.test(m.category) && m.category !== "offer_letter") expect(m.footer, m.name).toContain("Version {{document.version}}"); }
+    expect(made.find((m) => m.category === "application_form")!.footer).not.toContain("document.version");
+  });
+
+  test("a version number typed in a footer is offered as the document's real version, and the preview prints it", async ({ page }) => {
+    test.setTimeout(120_000);
+    const admin = await createAdmin("printed-version"); await signInAsAdmin(page, admin.email);
+    const id = sql("select id from hr.sign_templates where category = 'attendance_letter' and status = 'active' and deleted_at is null limit 1");
+    const saved = sql(`select row_to_json(t)::text from hr.sign_templates t where id = '${id}'`);
+    try {
+      sql(`update hr.sign_templates set use_letterhead = false, footer_html = '<p>ATTENDANCE LETTER | Version 7.7 | Page {{page.number}} of {{page.total}}</p>', version = version + 1 where id = '${id}'`);
+      const now = sql(`select version_major || '.' || version_minor from hr.sign_templates where id = '${id}'`), next = now.replace(/\d+$/, (n) => String(Number(n) + 1));
+      await page.goto("/admin/staff/templates?module=students");
+      const row = page.locator(`[data-template-id="${id}"]`); await expect(row).toBeVisible({ timeout: 30_000 });
+      await row.locator("details > summary").last().click(); await row.getByTestId("template-edit").click();
+      await expect(page.getByTestId("typed-version")).toContainText("Version 7.7");
+      await page.getByTestId("typed-version-replace").click();
+      await expect(page.getByTestId("typed-version")).toHaveCount(0);
+      const printed = await page.evaluate(async ([row, number]) => {
+        const v = "/supabase/functions/_shared/document-version.ts"; const m = await import(/* @vite-ignore */ v);
+        return m.printedDocument({ footer_html: m.versionAsDetail(row) }, number).footer_html as string;
+      }, ["<p>ATTENDANCE LETTER | Version 7.7 | Page {{page.number}} of {{page.total}}</p>", next]);
+      expect(printed).toBe(`<p>ATTENDANCE LETTER | Version ${next} | Page {{page.number}} of {{page.total}}</p>`);
+      await page.getByRole("button", { name: /^Save/ }).last().click();
+      const confirm = page.getByTestId("letter-variable-check"); if (await confirm.isVisible({ timeout: 10_000 }).catch(() => false) || await confirm.waitFor({ timeout: 10_000 }).then(() => true, () => false)) await page.getByRole("button", { name: /^Save/ }).last().click();
+      await expect.poll(() => sql(`select version_major || '.' || version_minor || ' ' || (footer_html like '%Version {{document.version}}%') from hr.sign_templates where id = '${id}'`), { timeout: 20_000 }).toBe(`${next} true`);
+    } finally {
+      sql(`update hr.sign_templates t set footer_html = j->>'footer_html', body_html = j->>'body_html', header_html = j->>'header_html', use_letterhead = (j->>'use_letterhead')::boolean, version = t.version + 1 from (select $j$${saved}$j$::jsonb j) x where t.id = '${id}'`);
+    }
   });
 
   test("the agent, the student and SLIT get the new questions; a started application keeps its own; moved by an Admin", async ({ page, browser }) => {

@@ -102,7 +102,7 @@ export default function TemplatesPage() {
               <summary className="flex h-8 w-8 cursor-pointer list-none items-center justify-center rounded-md border border-background-300 text-foreground-700 hover:bg-background-100" aria-label={`More for ${t.name}`} data-testid="template-more"><i className="ri-more-2-fill" aria-hidden="true" /></summary>
               <div className="absolute right-0 z-20 mt-1 w-40 rounded-md border border-background-200 bg-white py-1 text-sm shadow-lg">
 {/* // rule-policy: technical documents-table 2026-12-24 owner (DOCUMENTS-TABLE): documents table layout and words; no configurable value. */}
-                <button type="button" className="block w-full px-3 py-2 text-left hover:bg-background-50" onClick={() => openVersions(t.id)} data-testid="template-versions-open">Versions</button>
+                <button type="button" className="block w-full px-3 py-2 text-left hover:bg-background-50" onClick={() => openVersions(t.id)} data-testid="template-versions-open">Versions &amp; where used</button>
                 {t.status !== "archived" ? <>
                   <button type="button" className="block w-full px-3 py-2 text-left hover:bg-background-50" onClick={() => setEditing({ template: t, keep: inUse(t) ? vars : undefined })} data-testid="template-edit">Edit</button>
                   <button type="button" className="block w-full px-3 py-2 text-left hover:bg-background-50 disabled:opacity-50" disabled={Boolean(busy)} onClick={() => void act(`copy-${t.id}`, () => signingAction({ action: "template_duplicate", id: t.id }), "A copy was made.")} data-testid="template-duplicate">Duplicate</button>

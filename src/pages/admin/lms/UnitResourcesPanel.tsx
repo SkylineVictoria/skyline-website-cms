@@ -286,7 +286,7 @@ export default function UnitResourcesPanel({ courseId, unitId, canManage, canEdi
           {/* // rule-policy: technical unit-uploads 2026-12-04 owner (UNIT-UPLOADS): uploader display and checks; sizes from Business Rules, no new value. */}
           <p className="text-sm text-foreground-600">Drop files or a ZIP package here to add them to {categoryLabel(selected, policy)}{canManage ? ", or let AI Bulk Upload read each file and put it in its folder" : "; pick each file's folder before saving"}.</p>
           {/* // rule-policy: technical unit-uploads 2026-12-04 owner (UNIT-UPLOADS): uploader display and checks; sizes from Business Rules, no new value. */}
-          {policy && <p className="mt-1 text-xs text-foreground-600">PDF, Word, PowerPoint, Excel, images or ZIP · Up to {Math.min(25, policy.max_mib)} MiB per file and per ZIP</p>}
+          {policy && <p className="mt-1 text-xs text-foreground-600">PDF, Word, PowerPoint, Excel, images or ZIP · Up to {Math.min(50, policy.max_mib)} MiB per file and per ZIP</p>}
         </div>
       </div>
       <div className="flex flex-wrap gap-2">

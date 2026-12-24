@@ -74,7 +74,7 @@ const SECTIONS: Section[] = [
       kind: { type: "yesno", on: "On", off: "Off" } },
   ] },
   { title: "LMS bulk upload", icon: "ri-file-upload-line", settings: [
-    { id: "lms.bulk_max_mib", question: "Maximum size per uploaded file", kind: { type: "number", unit: "MiB", min: 1, max: 25 } },
+    { id: "lms.bulk_max_mib", question: "Maximum size per uploaded file", kind: { type: "number", unit: "MiB", min: 1, max: 50 } },
     { id: "lms.bulk_max_files", question: "Maximum documents per import", kind: { type: "number", unit: "files", min: 1, max: 1000 } },
     { id: "lms.bulk_formats", question: "Allowed file extensions", kind: { type: "checklist", options: ["zip","pdf","docx","pptx","xlsx","png","jpg","jpeg","webp","mp4","webm"] } },
     { id: "lms.bulk_confidence", question: "Flag AI classifications below", kind: { type: "number", unit: "%", min: 0, max: 100 } },

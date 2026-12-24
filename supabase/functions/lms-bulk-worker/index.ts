@@ -42,7 +42,7 @@ Deno.serve(async (request) => {
     const { data, error } = await supabase.rpc("lms_bulk_policy", { p_tenant: file.tenant });
     if (error) throw new ProcessingError(error.code === "22023" ? error.message : "Upload policy could not be loaded.");
     const settings = data as Settings;
-    const maxBytes = Math.min(25, Math.floor(settings.max_mib)) * 1048576;
+    const maxBytes = Math.min(50, Math.floor(settings.max_mib)) * 1048576; // UPLOAD-50MB (owner 2026-12-24): 50 MiB ceiling, as the buckets
     if (!settings.formats.includes(file.extension) || !Object.hasOwn(MIME, file.extension)) throw new ProcessingError("File type is disabled or unsupported.");
     if (file.bytes > maxBytes) throw new ProcessingError("File exceeds the configured size limit.");
     const download = await storage.download(file.object_path);

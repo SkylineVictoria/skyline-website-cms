@@ -18,7 +18,7 @@ const headers = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Head
 const json = (data: unknown, status = 200) => Response.json(data, { status, headers });
 const MIB = 1048576;
 // rule-policy: technical unit-uploads 2026-12-04 owner (UNIT-UPLOADS): upload checks shared with AI Bulk Upload; sizes from Business Rules, no new value.
-const CEILING_MIB = 25; // the same ceiling as lms-bulk-worker and the unit-content bucket's file_size_limit
+const CEILING_MIB = 50; // UPLOAD-50MB (owner 2026-12-24): the same ceiling as lms-bulk-worker and the unit-content bucket's file_size_limit
 
 type Item = { entry?: string; title?: string; description?: string; visible?: boolean; sort?: number; category?: string };
 type Meta = { unitId?: string; category?: string; mode?: string; items?: Item[]; studentId?: string };
@@ -83,7 +83,7 @@ Deno.serve(async (request) => {
   const maxMib = Math.floor(Number(policy.max_mib));
   // rule-policy: technical unit-uploads 2026-12-04 owner (UNIT-UPLOADS): upload checks shared with AI Bulk Upload; sizes from Business Rules, no new value.
   if (!Number.isFinite(maxMib) || maxMib < 1) return json({ message: "The LMS bulk upload size setting is not valid." }, 409);
-  // The AI Bulk Upload worker's limits exactly: min(25, lms.bulk_max_mib) MiB per file and per ZIP, lms.bulk_max_files entries.
+  // The AI Bulk Upload worker's limits exactly: min(50, lms.bulk_max_mib) MiB per file and per ZIP, lms.bulk_max_files entries.
   const maxBytes = Math.min(CEILING_MIB, maxMib) * MIB;
   // rule-policy: technical unit-uploads 2026-12-04 owner (UNIT-UPLOADS): upload checks shared with AI Bulk Upload; sizes from Business Rules, no new value.
   const maxFiles = Math.max(1, Math.floor(Number(policy.max_files) || 1));

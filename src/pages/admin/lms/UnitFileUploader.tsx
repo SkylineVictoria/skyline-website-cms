@@ -41,7 +41,7 @@ export default function UnitFileUploader({ unitId, initialFiles, onSaved, onClos
   const filesInput = useRef<HTMLInputElement>(null);
   const zipInput = useRef<HTMLInputElement>(null);
   // rule-policy: technical unit-uploads 2026-12-04 owner (UNIT-UPLOADS): uploader display and checks; sizes from Business Rules, no new value.
-  const maxBytes = policy ? Math.min(25, Math.floor(policy.max_mib)) * MIB : 0;
+  const maxBytes = policy ? Math.min(50, Math.floor(policy.max_mib)) * MIB : 0;
 
   // rule-policy: technical unit-uploads 2026-12-04 owner (UNIT-UPLOADS): uploader display and checks; sizes from Business Rules, no new value.
   useEffect(() => { void bulkAdmin<BulkPolicy>("policy").then(setPolicy).catch((e: unknown) => setPolicyError(e instanceof Error ? e.message : "The upload settings could not be read.")); }, []);

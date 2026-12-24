@@ -7267,3 +7267,20 @@ test("BOX-MAP: boxes are linked from a list, guessed from their words, and the f
   assert.deepEqual(blanks.map((b) => [b.label, b.shape]), [["Organisation", "line"], ["Referee signature", "signature"]]);
   assert.ok(blanks[0].x > (72 + 80) / 612 && blanks[0].x + blanks[0].w < 1);
 });
+
+test("PDF-TO-STANDARD: drawn tables stay tables and the PDF's own letterhead and footer lines are left out", async () => {
+  const p = await load.import<typeof import("../src/lib/pdfToStandard.ts")>("../src/lib/pdfToStandard.ts");
+  const piece = (x: number, y: number, text: string, box = false) => ({ x, y, h: 0.012, text, box });
+  assert.equal(p.isChrome(piece(0.7, 0.05, "RTO 45989"), "RTO 45989 CRICOS 04114B"), true);
+  assert.equal(p.isChrome(piece(0.1, 0.97, "F05"), "F05_Agent Referee Check Form Version May 2023 Page 1 of 1"), true);
+  assert.equal(p.isChrome(piece(0.3, 0.15, "AGENT REFEREE CHECK FORM"), "AGENT REFEREE CHECK FORM"), false);
+  assert.equal(p.isChrome(piece(0.1, 0.5, "Email"), "Email"), false);
+  // a frame around two rows of label | box cells: the frame is dropped, the four cells make one table
+  const cells = [{ x: 0.1, y: 0.3, w: 0.8, h: 0.1 }, { x: 0.1, y: 0.3, w: 0.2, h: 0.05 }, { x: 0.3, y: 0.3, w: 0.6, h: 0.05 }, { x: 0.1, y: 0.35, w: 0.2, h: 0.05 }, { x: 0.3, y: 0.35, w: 0.6, h: 0.05 }];
+  const tables = p.tablesOf(cells);
+  assert.equal(tables.length, 1); assert.equal(tables[0].length, 4);
+  const { html } = p.tableHtml(tables[0], [piece(0.11, 0.32, "Phone"), piece(0.31, 0.325, "[Referee phone]", true), piece(0.11, 0.37, "Fax")]);
+  assert.equal(html, "<table><tr><td>Phone</td><td>[Referee phone]</td></tr><tr><td>Fax</td><td>&nbsp;</td></tr></table>");
+  assert.equal(p.boxToken({ type: "signature", role: "referee", page: 1, x: 0, y: 0, w: 0.1, h: 0.1 }), null);
+  assert.equal(p.boxToken({ type: "text", role: "sender", page: 1, x: 0, y: 0, w: 0.1, h: 0.1, value: "{{agent_agency_name}}" }), "{{agent_agency_name}}");
+});

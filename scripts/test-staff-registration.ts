@@ -5611,11 +5611,16 @@ test("Add student (ADD-STUDENT-ENROLMENT-FORM, owner 2026-12-21, replaces Studen
   assert.match(wiz, /const showScan = ready && !question && !submittedRef && !bulkView/, "no reading panel opens beside the documents page");
   assert.ok(!bulk.includes('data-testid="bulk-uploading"') && !bulk.includes('data-testid="bulk-checklist"'), "uploading one document keeps the page: no hold screen, no checklist");
   assert.match(wiz, /: ready && !submittedRef \? <WizardBackButton onClick=\{\(\) => void leaveDraft\(\)\}/, "Back on the first screen too");
+  // SCAN-LOOK-BACK (owner 2026-12-25): the reading card (page, stages, progress) on the document's own card and for files picked together.
+  assert.ok(bulk.includes('data-testid={`bulk-reading-${item.id}`}') && bulk.includes('phase="processing" stages={SCAN_STAGES}'), "the reading cards are back");
+  assert.ok(wiz.includes('!(bulkView && !scanDocs.some((doc) => doc.extraction === "failed"))'), "the plain list stays off the documents page unless a file failed");
   // VISA-MULTIPLE: several visa files; the visa card always on the page; a recognised file waits for its document instead of being refused.
   assert.match(read("src/pages/agency/lib/wizardConfig.ts"), /id: "visa",[\s\S]{0,900}multiple: true/, "the visa takes several files");
   assert.ok(wiz.includes('WIZARD_STEPS.filter((item) => !skipStep(item) || item.id === "visa")'), "the visa card stays on the documents page");
   assert.ok(bulk.includes('status: "other", detected: found.type, type: found.step || ""') && bulk.includes('item.status === "other" && item.type && known.has(item.type) ? { ...item, status: "ready" }'), "a file waits for its document");
-  assert.match(bulk, /data-testid=\{`bulk-card-\$\{item\.id\}`\}[\s\S]{0,2500}onUpload\(item\.id, files\)/, "a card uploads its own document");
+  assert.ok(bulk.includes("data-testid={`bulk-card-${item.id}`}") && bulk.includes("if (files.length) onUpload(item.id, files);"), "a card uploads its own document");
+  assert.ok(bulk.includes('const off = locked || !row || state === "reading" || !!sorting;'), "cards wait while files picked together are sorted");
+  assert.ok(bulk.includes('if (origin === "pick") setUsedAll(true);') && bulk.includes("sorting={usedAll}") && bulk.includes("disabled={locked || scanningCount > 0}"), "once Upload all is used the cards only show state; Upload all waits for the sorting");
   // WIZARD-FIRST-AGAIN (owner 2026-12-25): in the agency portal New application opens the wizard at once (blank student of the consultant);
   // the CMS (agency and consultant picked) and a social lead keep the personal details step.
   const newPage = read("src/pages/agency/applications/new/page.tsx");

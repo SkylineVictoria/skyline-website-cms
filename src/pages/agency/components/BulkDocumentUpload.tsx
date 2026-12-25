@@ -85,9 +85,13 @@ export default function BulkDocumentUpload({ steps, onUpload, onRemove, residenc
   const update = (key: string, patch: Partial<Staged>) => setStaged((prev) => prev.map((x) => (x.key === key ? { ...x, ...patch } : x)));
   const named = person && person.firstName.trim() && person.lastName.trim() ? person : undefined;
   const [zipProblems, setZipProblems] = useState<string[]>([]);
+  // UPLOAD-ALL-HOLDS-CARDS (owner 2026-12-25: "once upload all it should not allow"): after Upload all documents, the cards only show each
+  // document's state; more files go through Upload all documents again.
+  const [usedAll, setUsedAll] = useState(false);
   // rule-policy: technical bulk-zip 2026-12-18 owner (BULK-ZIP): chosen files, ZIPs unpacked first, are scanned as before; no configurable value.
   const stage = async (chosen: FileList | File[] | null, origin: Staged["origin"] = "pick") => {
     if (!chosen?.length) return;
+    if (origin === "pick") setUsedAll(true);
     // BULK-ZIP: the documents inside a ZIP are read one by one, like files chosen together.
     const { files, problems } = await expandZips(Array.from(chosen));
     setZipProblems(problems);
@@ -222,7 +226,7 @@ export default function BulkDocumentUpload({ steps, onUpload, onRemove, residenc
                 // DOCS-ONE-PAGE (owner 2026-12-25: "dont open new screen if user is uploading one doc at time"): each card uploads that one
                 // document and shows its own progress (uploading and reading, uploaded with Remove, or what is wrong); the page stays as it is.
                 // rule-policy: technical docs-one-page 2026-12-25 owner (DOCS-ONE-PAGE): layout only; which documents are required stays with the wizard steps; no configurable value.
-                <DocumentCard key={item.id} item={item} row={rows.find((r) => r.s.step.id === item.id)} locked={locked} onUpload={onUpload} onRemove={onRemove} onOneByOne={onOneByOne} />
+                <DocumentCard key={item.id} item={item} row={rows.find((r) => r.s.step.id === item.id)} fileOf={(name) => picked.current.get(name)} slow={slow} locked={locked} sorting={usedAll} onUpload={onUpload} onRemove={onRemove} onOneByOne={onOneByOne} />
               ))}
             </ul>
             {tip ? <div className="flex gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950" data-testid="bulk-tip"><i className="ri-lightbulb-flash-line mt-0.5 text-amber-600" aria-hidden="true" /><div>{tip}</div></div> : null}
@@ -231,7 +235,7 @@ export default function BulkDocumentUpload({ steps, onUpload, onRemove, residenc
               <i className="ri-upload-cloud-2-line text-4xl text-primary-500" aria-hidden="true" />
               <p className="mt-1 text-sm font-semibold text-foreground-900">Drop all your files here</p>
               <p className="mb-3 text-xs text-foreground-500">or</p>
-              <button type="button" disabled={locked} onClick={() => input.current?.click()} data-testid="bulk-choose"
+              <button type="button" disabled={locked || scanningCount > 0} onClick={() => input.current?.click()} data-testid="bulk-choose"
                 className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-primary-600 px-5 py-3 text-sm font-semibold text-white shadow-sm hover:bg-primary-700 disabled:opacity-50 sm:w-auto">
                 <i className="ri-upload-cloud-2-line text-lg" aria-hidden="true" /> Upload all documents</button>
               {fileInput}
@@ -242,10 +246,11 @@ export default function BulkDocumentUpload({ steps, onUpload, onRemove, residenc
               {/* // rule-policy: technical docs-one-page 2026-12-25 owner (DOCS-ONE-PAGE): layout and wording only; no configurable value. */}
               {picks.length ? <div className="mt-4 space-y-2 text-left" data-testid="bulk-staged">
                 {scanningCount ? <div data-testid="bulk-scanning">
-                  <p className="flex items-center gap-2 text-sm font-semibold text-foreground-900"><i className="ri-loader-4-line animate-spin text-primary-600" aria-hidden="true" />
-                    Reading {picks.length - scanningCount} of {picks.length} files: each goes to its document above</p>
-                  {/* // rule-policy: technical docs-one-page 2026-12-25 owner (DOCS-ONE-PAGE): layout and wording only; no configurable value. */}
-                  <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-background-200"><div className="h-full rounded-full bg-primary-500 transition-all" style={{ width: `${Math.max(6, ((picks.length - scanningCount) / picks.length) * 100)}%` }} /></div>
+                  <p className="mb-2 text-sm font-semibold text-foreground-900">Scanning {scanningCount} of {picks.length} files to see which document each one is…</p>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    {/* // rule-policy: technical scan-look-back 2026-12-25 owner (SCAN-LOOK-BACK): the reading card of each file being sorted; layout only, no configurable value. */}
+                    {picks.filter((x) => x.status === "scanning").map((x) => <DocumentReadingState key={x.key} filename={x.file.name} file={x.file} phase="processing" stages={SCAN_STAGES} />)}
+                  </div>
                 </div> : null}
                 {notAttached.length ? <div className="rounded-lg border border-amber-200 bg-amber-50 p-2">
                   <p className="mb-1 text-xs font-semibold text-amber-900">Not attached ({notAttached.length})</p>
@@ -286,14 +291,18 @@ export default function BulkDocumentUpload({ steps, onUpload, onRemove, residenc
 
 type CardRow = { s: BulkStep; state: "reading" | "done" | "missing" | "optional" };
 /** DOCS-ONE-PAGE: one document's card: click to upload it; its progress, files and problems show on the card itself. */
-function DocumentCard({ item, row, locked, onUpload, onRemove, onOneByOne }: {
+function DocumentCard({ item, row, fileOf, slow, locked, sorting, onUpload, onRemove, onOneByOne }: {
   item: { id: string; title: string; what: string; icon: string; optional?: boolean }; row?: CardRow; locked?: boolean;
+  fileOf: (name: string) => File | undefined; slow?: ReadonlySet<string>;
+  /** UPLOAD-ALL-HOLDS-CARDS (owner 2026-12-25: "if uploading all is selected dont allow one doc at time"; "once upload all it should not allow"): Upload all documents was used. */
+  sorting?: boolean;
   onUpload: (stepId: string, files: File[]) => void; onRemove: (doc: WizardDoc) => Promise<void>; onOneByOne: (stepId?: string) => void;
 }) {
   const inputId = `bulk-card-input-${item.id}`;
   const state = row?.state ?? (item.optional ? "optional" : "missing");
   const errors = [...(row?.s.problem ? [row.s.problem] : []), ...(row?.s.pending.filter((p) => p.error).map((p) => `${p.file.name}: ${p.error}`) ?? [])];
-  const off = locked || !row || state === "reading";
+  // rule-policy: technical upload-all-holds-cards 2026-12-25 owner (UPLOAD-ALL-HOLDS-CARDS): a card cannot upload while files picked together are sorted; no configurable value.
+  const off = locked || !row || state === "reading" || !!sorting;
   const tone = errors.length ? "border-red-300 bg-red-50/40" : state === "done" ? "border-emerald-300 bg-emerald-50/40" : state === "reading" ? "border-primary-300 bg-primary-50" : item.optional ? "border-background-200 bg-white" : "border-primary-200 bg-primary-50/40";
   // rule-policy: technical docs-one-page 2026-12-25 owner (DOCS-ONE-PAGE): layout and wording only; no configurable value.
   return (
@@ -308,11 +317,18 @@ function DocumentCard({ item, row, locked, onUpload, onRemove, onOneByOne }: {
               {/* // rule-policy: technical docs-one-page 2026-12-25 owner (DOCS-ONE-PAGE): layout and wording only; no configurable value. */}
               {state === "done" ? "Uploaded" : item.optional ? "Optional" : "Required"}</span></span>
           {state === "done" && row?.s.metOtherwise ? <span className="mt-0.5 block text-xs text-foreground-600">{row.s.metOtherwise}</span>
-            : state === "done" ? null : <span className="mt-0.5 block text-xs leading-relaxed text-foreground-600">{item.what}</span>}
+            : state === "done" || state === "reading" ? null : <span className="mt-0.5 block text-xs leading-relaxed text-foreground-600">{item.what}</span>}
           <span className="mt-1.5 inline-flex items-center gap-1 text-xs font-semibold text-primary-700">
-            {state === "reading" ? "Uploading and reading…" : <><i className="ri-upload-2-line" aria-hidden="true" />{state === "done" ? (row?.s.step.multiple ? "Add another" : "Replace") : "Upload"}</>}</span>
+            {state === "reading" ? "Uploading and reading…" : sorting ? null : <><i className="ri-upload-2-line" aria-hidden="true" />{state === "done" ? (row?.s.step.multiple ? "Add another" : "Replace") : "Upload"}</>}</span>
         </span>
       </label>
+      {/* SCAN-LOOK-BACK (owner 2026-12-25: "show proper scanning signs which we were having before"): a document being uploaded and read shows
+          the reading card (its page, the scan line, the stages, the progress bar) on its own card. */}
+      {state === "reading" && row ? <div className="space-y-2 px-3 pb-3" data-testid={`bulk-reading-${item.id}`}>
+        {row.s.pending.filter((p) => !p.error).map((p) => <DocumentReadingState key={p.key} filename={p.file.name} file={p.file} phase="uploading" />)}
+        {row.s.docs.filter((d) => (d.extraction === "queued" || d.extraction === "processing") && !slow?.has(d.id)).map((d) =>
+          <DocumentReadingState key={d.id} filename={d.filename} file={fileOf(d.filename)} phase={d.extraction as "queued" | "processing"} />)}
+      </div> : null}
       <input id={inputId} type="file" className="hidden" multiple={row?.s.step.multiple} accept={DOCUMENT_ACCEPT} disabled={off} data-testid={`bulk-missing-${item.id}`}
         onChange={(e) => { const files = Array.from(e.target.files ?? []); e.target.value = ""; if (files.length) onUpload(item.id, files); }} />
       {row?.s.docs.length ? <ul className="space-y-1 border-t border-background-200 px-3 py-2 text-xs">

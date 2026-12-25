@@ -2145,7 +2145,8 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
       }
     >
       {/* SCAN-PROGRESS (owner 2026-12-21): several documents read at once show their progress at the top of every screen of the form. */}
-      {ready && !submittedRef ? (
+      {/* SCAN-LOOK-BACK: on the documents page each card shows its own reading; the list comes back there only for a file that could not be read. */}
+      {ready && !submittedRef && !(bulkView && !scanDocs.some((doc) => doc.extraction === "failed")) ? (
         <WizardScanProgress docs={scanDocs} pending={pending} slow={slowDocs}
           typeOf={(doc) => WIZARD_STEPS.find((item) => item.category === doc.category)?.title ?? doc.category}
           onRetry={(doc) => void handleRetryDoc(doc)}

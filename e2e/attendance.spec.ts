@@ -36,7 +36,7 @@ const agent = async (body: Record<string, unknown>, t = token) => { const r = aw
 const picture = async (page: Page, name: string) => { const dir = process.env.SHOTS_DIR; if (!dir) return; mkdirSync(dir, { recursive: true }); await page.waitForTimeout(700); await page.screenshot({ path: path.join(dir, `${name}.png`) }); };
 
 test.beforeAll(async () => {
-  sql("set session_replication_role = replica; truncate hr.att_shot_views, hr.att_shots, hr.att_activity, hr.att_requests, hr.att_events, hr.att_devices, hr.att_days, hr.att_notice_acceptances, hr.att_people cascade; delete from hr.att_divisions where name <> 'Melbourne'; delete from hr.att_departments; delete from hr.att_releases; update hr.att_settings set attendance_on = false, agent_on = false, shots_on = false, download_on = false, shot_seconds = 300, ask_notice = true; select hr.att_notice_sync(); update hr.staff_profiles set first_name = 'Zz', last_name = 'Earlier run' where last_name = 'Example' and email like '%@example.test';");
+  sql("set session_replication_role = replica; truncate hr.att_shot_views, hr.att_shots, hr.att_activity, hr.att_requests, hr.att_events, hr.att_devices, hr.att_days, hr.att_notice_acceptances, hr.att_people cascade; delete from hr.att_divisions where name <> 'Melbourne'; delete from hr.att_departments; delete from hr.att_releases; update hr.att_settings set attendance_on = false, agent_on = false, shots_on = false, download_on = false, shot_seconds = 300, ask_notice = false; select hr.att_notice_sync(); update hr.staff_profiles set first_name = 'Zz', last_name = 'Earlier run' where last_name = 'Example' and email like '%@example.test';");
   admin = await createAdmin("att-admin");
   worker = await staff("Alex", "Example"); manager = await staff("Morgan", "Example"); other = await staff("Riley", "Example");
   sql(`update hr.employment set manager_id = '${manager.id}' where profile_id = '${worker.id}'`);
@@ -131,9 +131,9 @@ test("DESKTOP-LINK-FIX: an app that refuses or does not answer is shown with the
   await page.getByTestId("desktop-retry").click(); await expect(bar).toBeVisible();
   await page.evaluate(() => { (window as unknown as Record<string, unknown>).works = true; });
   // the app also asks again by itself, so the bar can be gone before the press
-  await page.getByTestId("desktop-retry").click({ timeout: 5000 }).catch(() => undefined); await expect(page.getByTestId("notice-accept")).toBeVisible({ timeout: 15_000 }); await expect(bar).toHaveCount(0);
+  await page.getByTestId("desktop-retry").click({ timeout: 5000 }).catch(() => undefined); await expect(bar).toHaveCount(0, { timeout: 15_000 }); await expect(page.getByTestId("notice-accept")).toHaveCount(0);
   // the tray is told the reason, then that it is gone
-  expect(await page.evaluate(() => (window as unknown as { told: string[] }).told)).toEqual([expect.stringContaining("cannot reach each other"), ""]);
+  const told = await page.evaluate(() => (window as unknown as { told: string[] }).told); expect(told[0]).toContain("cannot reach each other"); expect(told.length).toBeGreaterThan(1); expect(told.slice(1).every((x) => x === ""), told.join(" | ")).toBe(true);
   await app.close();
   const web = await browser.newContext({ baseURL }), plain = await web.newPage(); await enter(plain, worker.email, "/staff/attendance");
   await expect(plain.getByTestId("punch-panel")).toBeVisible(); await plain.waitForTimeout(2000);
@@ -147,21 +147,10 @@ test("the desktop app's function: notice, link, recording, tray punches, screens
   const app = await browser.newContext({ baseURL }), page = await app.newPage();
   await page.addInitScript((h) => { (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = { invoke: (c: string) => Promise.resolve(c === "agent_status" ? { hash: h, device: "ZZ-PC", os: "Windows 11", version: "1.0.0", recording: false, linked: false } : null) }; }, hash);
   await enter(page, worker.email, "/staff/attendance");
-  await expect(page.getByTestId("notice-accept")).toBeVisible(); await expect(page.getByTestId("notice-short")).toContainText("takes screenshots"); await expect(page.getByTestId("notice-text")).toHaveCount(0); await picture(page, "notice-short");
-  expect((await agent({ action: "sync" })).status).toBe(401); // not accepted: no agent
-  // DESKTOP-LINK-FIX: a click beside the notice does not close it; "Not now" leaves a bar; the bar and the tray open it again
-  await page.mouse.click(300, 400); await expect(page.getByTestId("notice-accept")).toBeVisible();
-  await page.getByRole("button", { name: "Not now" }).click(); await expect(page.getByTestId("notice-accept")).toHaveCount(0);
-  expect(sql(`select app_version from hr.att_app_opened where profile_id = '${worker.id}'`)).toBe("1.0.0"); // the Attendance screen can say "App installed, notice not accepted"
-  await expect(page.getByTestId("desktop-setup-bar")).toContainText("Finish setting up the desktop app"); await picture(page, "desktop-setup-bar");
-  await page.waitForTimeout(21_000); await expect(page.getByTestId("notice-accept")).toHaveCount(0); await expect(page.getByTestId("desktop-setup-bar")).toBeVisible();
-  await page.getByTestId("desktop-setup-open").click(); await expect(page.getByTestId("notice-accept")).toBeVisible();
-  await page.getByRole("button", { name: "Not now" }).click();
-  await page.evaluate(() => window.dispatchEvent(new Event("skyline:desktop-setup"))); await expect(page.getByTestId("notice-accept")).toBeVisible();
-  await page.getByTestId("notice-accept").click();
+  // ONE-CONSENT: nothing is asked; the computer is linked and monitoring starts
   await expect.poll(async () => (await agent({ action: "sync", recording: true })).body.record, { timeout: 30_000 }).toBe(true);
-  await expect(page.getByTestId("desktop-setup-bar")).toHaveCount(0); await expect(page.getByTestId("recording-sign")).toHaveCount(0); // the sign is in the tray
-  const second = await app.newPage(); await second.goto("/staff/profile"); await expect(second.getByTestId("recorded-link")).toHaveCount(0); await expect(second.getByTestId("notice-text")).toHaveCount(0); await second.close();
+  await expect(page.getByTestId("notice-accept")).toHaveCount(0); await expect(page.getByRole("dialog")).toHaveCount(0); await expect(page.getByTestId("recording-sign")).toHaveCount(0); // the sign is in the tray
+  const second = await app.newPage(); await second.goto("/staff/profile"); await expect(second.getByTestId("monitoring-disclosure")).toContainText("consent was recorded at onboarding"); await second.close();
   // two screens of one moment (small drawn pictures)
   const jpeg = async (text: string) => Buffer.from(((await page.evaluate((t) => { const c = document.createElement("canvas"); c.width = 1280; c.height = 720; const x = c.getContext("2d")!; x.fillStyle = "#1f4e79"; x.fillRect(0, 0, 1280, 720); x.fillStyle = "#fff"; x.font = "64px sans-serif"; x.fillText(t, 80, 360); return c.toDataURL("image/jpeg", 0.45); }, text))).split(",")[1], "base64");
   const group = randomUUID();
@@ -180,18 +169,16 @@ test("the desktop app's function: notice, link, recording, tray punches, screens
   await app.close();
 });
 
-test("NO-QUESTION-IN-APP: an Admin switches the question off; the app links and may record at once, and nobody is marked as accepted", async ({ browser, baseURL, page }) => {
-  await signInAsAdmin(page, admin.email); await page.goto("/admin/settings/attendance");
-  const ask = page.getByTestId("switch-ask_notice").getByRole("switch"); await expect(ask).toHaveAttribute("aria-checked", "true"); await ask.click(); await expect(ask).toHaveAttribute("aria-checked", "false"); await picture(page, "no-question-settings");
+test("ONE-CONSENT: the app links and may record at once without asking, nobody is marked as accepted, and My profile says what is monitored", async ({ browser, baseURL }) => {
   const quiet = await staff("Quinn", "Example"), t = randomBytes(32).toString("base64url"), h = createHash("sha256").update(t).digest("hex");
   const app = await browser.newContext({ baseURL }), p = await app.newPage();
   await p.addInitScript((x) => { (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = { invoke: (c: string) => Promise.resolve(c === "agent_status" ? { hash: x, device: "ZZ-PC", os: "Windows 11", version: "1.0.2", recording: false, linked: true } : null) }; }, h);
   await enter(p, quiet.email, "/staff/profile");
   await expect.poll(async () => (await agent({ action: "sync" }, t)).body.agent, { timeout: 30_000 }).toBe(true);
   await expect(p.getByTestId("notice-accept")).toHaveCount(0); await expect(p.getByTestId("desktop-setup-bar")).toHaveCount(0); await expect(p.getByTestId("desktop-problem")).toHaveCount(0);
-  await expect(p.getByTestId("recorded-link")).toHaveCount(0); await picture(p, "no-question-profile");
+  await expect(p.getByTestId("monitoring-disclosure")).toContainText("occasional screenshots"); await expect(p.getByTestId("monitoring-disclosure").getByRole("button")).toHaveCount(0); await p.getByTestId("monitoring-disclosure").scrollIntoViewIfNeeded(); await picture(p, "one-consent-profile");
   expect(sql(`select count(*) from hr.att_notice_acceptances where profile_id = '${quiet.id}'`)).toBe("0");
-  await app.close(); sql("update hr.att_settings set ask_notice = true; select hr.att_notice_sync();");
+  await app.close(); sql(`set session_replication_role = replica; update hr.staff_profiles set first_name = 'Zz', last_name = 'Earlier run' where id = '${quiet.id}'; delete from hr.att_devices where profile_id = '${quiet.id}'`); // the later tests count the people called Example and the computers
 });
 
 test("ONE-PUNCH: an old punch still open is shown to the person and to HR, asked for and approved; outside waits for the manager; anywhere", async ({ browser, baseURL }) => {

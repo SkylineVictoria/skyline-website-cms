@@ -30,6 +30,7 @@ import MyAttendance from "@/components/attendance/MyAttendance";
 import PunchPanel from "@/components/attendance/PunchPanel";
 import ApprovalsCard from "@/components/approvals/ApprovalsCard";
 import { useMyAttendance } from "@/components/attendance/useMyAttendance";
+import MonitoringDisclosure from "@/components/attendance/MonitoringDisclosure";
 
 /**
  * STAFF-PORTAL (owner 2026-12-02: "a proper menu like student and agent for staff / trainer, and screens for them"): an ACTIVE staff
@@ -331,6 +332,7 @@ export function StaffProfilePage() {
           <Row label="Emergency contact" value={[p.emergency_name, p.emergency_relationship, p.emergency_phone_e164].filter(Boolean).join(" · ")} />
         </dl>
       </Section>
+      <MonitoringDisclosure />
       <PasswordSection className="mb-5" />
     </div>
   );

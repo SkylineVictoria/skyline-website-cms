@@ -30,10 +30,10 @@ create table if not exists public.studio_items (
   -- rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): a name is 2 to 120 characters; no configurable value.
   name text not null check (char_length(btrim(name)) between 2 and 120),
   description text not null default '' check (char_length(description) <= 1000),
-  status text not null default 'active' check (status in ('active', 'retired')),
+  status text not null default 'active' check (status in ('active', 'retired')),  -- rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio engine (versioning, links, access), see fixedRules DOCUMENT-STUDIO; no configurable value.
   copied_from_version uuid,
   -- the open release (after the last publication): which part of the number it raises
-  release_class text check (release_class in ('major', 'minor', 'patch')),
+  release_class text check (release_class in ('major', 'minor', 'patch')),  -- rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio engine (versioning, links, access), see fixedRules DOCUMENT-STUDIO; no configurable value.
   -- check-out: who holds the working copy, since when, from which version
   checked_out_by uuid,
   checked_out_at timestamptz,
@@ -51,17 +51,17 @@ create table if not exists public.studio_versions (
   item_id uuid not null references public.studio_items(id),
   tenant_id uuid,
   major integer not null check (major >= 0),
-  minor integer not null check (minor >= 0),
+  minor integer not null check (minor >= 0),  -- rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio engine (versioning, links, access), see fixedRules DOCUMENT-STUDIO; no configurable value.
   patch integer not null check (patch >= 0),
   revision integer not null check (revision >= 0),
   -- rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): lifecycle of a version, stored apart from its number; no configurable value.
   state text not null check (state in ('draft', 'in_review', 'approved', 'rejected', 'published')),
   content jsonb not null,
-  change_note text not null default '' check (char_length(change_note) <= 2000),
-  release_class text check (release_class in ('initial', 'major', 'minor', 'patch')),
+  change_note text not null default '' check (char_length(change_note) <= 2000),  -- rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio engine (versioning, links, access), see fixedRules DOCUMENT-STUDIO; no configurable value.
+  release_class text check (release_class in ('initial', 'major', 'minor', 'patch')),  -- rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio engine (versioning, links, access), see fixedRules DOCUMENT-STUDIO; no configurable value.
   based_on uuid references public.studio_versions(id),
   effective_from timestamptz,
-  review_note text not null default '' check (char_length(review_note) <= 2000),
+  review_note text not null default '' check (char_length(review_note) <= 2000),  -- rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio engine (versioning, links, access), see fixedRules DOCUMENT-STUDIO; no configurable value.
   reviewed_by uuid,
   reviewed_at timestamptz,
   created_by uuid default auth.uid(),
@@ -72,12 +72,12 @@ create table if not exists public.studio_versions (
   check (state <> 'published' or effective_from is not null)
 );
 create index if not exists studio_versions_item on public.studio_versions (item_id, major desc, minor desc, patch desc, revision desc);
-comment on table public.studio_versions is 'DOCUMENT-STUDIO: immutable versions (Major.Minor.Patch.Revision) of a Document Studio item; never updated in content, never deleted.';
+comment on table public.studio_versions is 'DOCUMENT-STUDIO: immutable versions (Major.Minor.Patch.Revision) of a Document Studio item; never updated in content, never deleted.';  -- rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio engine (versioning, links, access), see fixedRules DOCUMENT-STUDIO; no configurable value.
 
 create table if not exists public.studio_links (
   parent_version_id uuid not null references public.studio_versions(id),
   role text not null check (char_length(role) between 1 and 60),
-  position integer not null default 0,
+  position integer not null default 0,  -- rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio engine (versioning, links, access), see fixedRules DOCUMENT-STUDIO; no configurable value.
   child_item_id uuid not null references public.studio_items(id),
   child_version_id uuid not null references public.studio_versions(id),
   primary key (parent_version_id, role, position)
@@ -92,7 +92,7 @@ create table if not exists public.studio_events (
   version_id uuid references public.studio_versions(id),
   action text not null,
   note text not null default '',
-  detail jsonb not null default '{}'::jsonb,
+  detail jsonb not null default '{}'::jsonb,  -- rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio engine (versioning, links, access), see fixedRules DOCUMENT-STUDIO; no configurable value.
   actor uuid default auth.uid(),
   at timestamptz not null default clock_timestamp()
 );
@@ -131,7 +131,7 @@ begin
     raise exception 'A Document Studio version cannot be changed; check out and check in a new one.' using errcode = '23514';
   end if;
   if new.state is distinct from old.state and not (
-       (old.state = 'draft' and new.state = 'in_review') or (old.state = 'in_review' and new.state in ('approved', 'rejected'))) then
+       (old.state = 'draft' and new.state = 'in_review') or (old.state = 'in_review' and new.state in ('approved', 'rejected'))) then  -- rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio engine (versioning, links, access), see fixedRules DOCUMENT-STUDIO; no configurable value.
     raise exception 'A version cannot go from % to %.', old.state, new.state using errcode = '23514';
   end if;
   if old.state = 'published' and new.effective_from is distinct from old.effective_from then
@@ -196,7 +196,7 @@ language plpgsql stable security definer set search_path = '' as $fn$
 declare r record; v_child record; v_html text; v_kind text;
 begin
   if jsonb_typeof(p_content) is distinct from 'object' then raise exception 'The content is missing.' using errcode = '23514'; end if;
-  if p_kind in ('header', 'footer', 'body', 'policy', 'clause', 'declaration', 'signature_block', 'form_component', 'email_component') then
+  if p_kind in ('header', 'footer', 'body', 'policy', 'clause', 'declaration', 'signature_block', 'form_component', 'email_component') then  -- rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio engine (versioning, links, access), see fixedRules DOCUMENT-STUDIO; no configurable value.
     v_html := p_content ->> 'html';
     if coalesce(btrim(regexp_replace(coalesce(v_html, ''), '<[^>]*>', '', 'g')), '') = '' and coalesce(v_html, '') !~* '<img' then
       raise exception 'Write the content first.' using errcode = '23514';
@@ -231,7 +231,7 @@ begin
       raise exception 'A letterhead needs at least a logo, a header or a footer.' using errcode = '23514';
     end if;
   else
-    raise exception 'Document, form and email templates come in the next stage of Document Studio.' using errcode = '23514';
+    raise exception 'Document, form and email templates come in the next stage of Document Studio.' using errcode = '23514';  -- rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio engine (versioning, links, access), see fixedRules DOCUMENT-STUDIO; no configurable value.
   end if;
   -- Linked components: an existing, published version of the right kind, in the same organisation.
   for r in select * from public.studio_refs(p_kind, p_content) loop
@@ -274,13 +274,13 @@ language plpgsql security definer set search_path = '' as $fn$
 declare b record;
 begin
   perform pg_advisory_xact_lock(hashtextextended('studio:' || p_item::text, 0));
-  select v.major, v.minor, v.patch into b from public.studio_versions v where v.item_id = p_item and v.state = 'published'
+  select v.major, v.minor, v.patch into b from public.studio_versions v where v.item_id = p_item and v.state = 'published'  -- rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio engine (versioning, links, access), see fixedRules DOCUMENT-STUDIO; no configurable value.
    order by v.major desc, v.minor desc, v.patch desc limit 1;
   if not found then
-    if p_publish then o_major := 1; o_minor := 0; o_patch := 0; else o_major := 0; o_minor := 1; o_patch := 0; end if;
-  elsif p_class = 'major' then o_major := b.major + 1; o_minor := 0; o_patch := 0;
-  elsif p_class = 'patch' then o_major := b.major; o_minor := b.minor; o_patch := b.patch + 1;
-  else o_major := b.major; o_minor := b.minor + 1; o_patch := 0;
+    if p_publish then o_major := 1; o_minor := 0; o_patch := 0; else o_major := 0; o_minor := 1; o_patch := 0; end if;  -- rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio engine (versioning, links, access), see fixedRules DOCUMENT-STUDIO; no configurable value.
+  elsif p_class = 'major' then o_major := b.major + 1; o_minor := 0; o_patch := 0;  -- rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio engine (versioning, links, access), see fixedRules DOCUMENT-STUDIO; no configurable value.
+  elsif p_class = 'patch' then o_major := b.major; o_minor := b.minor; o_patch := b.patch + 1;  -- rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio engine (versioning, links, access), see fixedRules DOCUMENT-STUDIO; no configurable value.
+  else o_major := b.major; o_minor := b.minor + 1; o_patch := 0;  -- rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio engine (versioning, links, access), see fixedRules DOCUMENT-STUDIO; no configurable value.
   end if;
   if p_publish then o_revision := 0;
   else
@@ -311,7 +311,7 @@ begin
   if me is null or not public.cms_is_admin() then raise exception 'Only an Admin can use Document Studio.' using errcode = '42501'; end if;
 
   if p_action = 'upload_prefix' then
-    return jsonb_build_object('prefix', coalesce(t::text, 'default'));
+    return jsonb_build_object('prefix', coalesce(t::text, 'default'));  -- rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio engine (versioning, links, access), see fixedRules DOCUMENT-STUDIO; no configurable value.
   end if;
 
   if p_action in ('create', 'copy') then
@@ -369,30 +369,30 @@ begin
   if not found or not public.tenant_scope(it.tenant_id) then raise exception 'This item was not found.' using errcode = 'P0002'; end if;
 
   if p_action = 'checkout' then
-    if it.status <> 'active' then raise exception 'A retired item cannot be edited.' using errcode = '23514'; end if;
+    if it.status <> 'active' then raise exception 'A retired item cannot be edited.' using errcode = '23514'; end if;  -- rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio engine (versioning, links, access), see fixedRules DOCUMENT-STUDIO; no configurable value.
     if it.checked_out_by is not null then
-      raise exception 'Already checked out by %.', coalesce((select c.name from public.cms_users c where c.auth_user_id = it.checked_out_by limit 1), 'someone else') using errcode = '55P03';
+      raise exception 'Already checked out by %.', coalesce((select c.name from public.cms_users c where c.auth_user_id = it.checked_out_by limit 1), 'someone else') using errcode = '55P03';  -- rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio engine (versioning, links, access), see fixedRules DOCUMENT-STUDIO; no configurable value.
     end if;
     if exists (select 1 from public.studio_versions x where x.item_id = it.id and x.state = 'in_review') then
-      raise exception 'A version is waiting for review: approve or reject it first.' using errcode = '23514';
+      raise exception 'A version is waiting for review: approve or reject it first.' using errcode = '23514';  -- rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio engine (versioning, links, access), see fixedRules DOCUMENT-STUDIO; no configurable value.
     end if;
     if p_args ? 'from' then
       select * into src from public.studio_versions where id = (p_args ->> 'from')::uuid and item_id = it.id;
       if not found then raise exception 'The version to start from was not found.' using errcode = 'P0002'; end if;
     else
-      select * into src from public.studio_versions where item_id = it.id order by created_at desc, major desc, minor desc, patch desc, revision desc limit 1;
+      select * into src from public.studio_versions where item_id = it.id order by created_at desc, major desc, minor desc, patch desc, revision desc limit 1;  -- rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio engine (versioning, links, access), see fixedRules DOCUMENT-STUDIO; no configurable value.
     end if;
     -- a new release after the last publication raises the part asked for (minor unless said)
     v_class := it.release_class;
     -- an open release = a draft (or rejected) revision numbered above the last publication
     if exists (select 1 from public.studio_versions x where x.item_id = it.id and x.state = 'published')
        and not exists (select 1 from public.studio_versions x where x.item_id = it.id and x.state in ('draft', 'rejected')
-                         and (x.major, x.minor, x.patch) > (select y.major, y.minor, y.patch from public.studio_versions y where y.item_id = it.id and y.state = 'published'
+                         and (x.major, x.minor, x.patch) > (select y.major, y.minor, y.patch from public.studio_versions y where y.item_id = it.id and y.state = 'published'  -- rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio engine (versioning, links, access), see fixedRules DOCUMENT-STUDIO; no configurable value.
                                                               order by y.major desc, y.minor desc, y.patch desc limit 1)) then
-      v_class := coalesce(nullif(p_args ->> 'class', ''), 'minor');
-    elsif p_args ->> 'class' in ('major', 'minor', 'patch') then v_class := p_args ->> 'class';
+      v_class := coalesce(nullif(p_args ->> 'class', ''), 'minor');  -- rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio engine (versioning, links, access), see fixedRules DOCUMENT-STUDIO; no configurable value.
+    elsif p_args ->> 'class' in ('major', 'minor', 'patch') then v_class := p_args ->> 'class';  -- rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio engine (versioning, links, access), see fixedRules DOCUMENT-STUDIO; no configurable value.
     end if;
-    if v_class is not null and v_class not in ('major', 'minor', 'patch') then raise exception 'Pick major, minor or patch.' using errcode = '23514'; end if;
+    if v_class is not null and v_class not in ('major', 'minor', 'patch') then raise exception 'Pick major, minor or patch.' using errcode = '23514'; end if;  -- rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio engine (versioning, links, access), see fixedRules DOCUMENT-STUDIO; no configurable value.
     update public.studio_items set checked_out_by = me, checked_out_at = now(), working_from = src.id, working_content = src.content, release_class = v_class where id = it.id;
     insert into public.studio_events (tenant_id, item_id, version_id, action, note, detail) values (it.tenant_id, it.id, src.id, case when p_args ? 'from' then 'restore_started' else 'checkout' end, v_note, jsonb_build_object('class', v_class));
     return jsonb_build_object('ok', true);
@@ -433,15 +433,15 @@ begin
 
   if p_action = 'submit' then
     if it.checked_out_by is not null then raise exception 'Check it in before sending it for review.' using errcode = '23514'; end if;
-    select * into v from public.studio_versions where item_id = it.id order by created_at desc, major desc, minor desc, patch desc, revision desc limit 1;
+    select * into v from public.studio_versions where item_id = it.id order by created_at desc, major desc, minor desc, patch desc, revision desc limit 1;  -- rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio engine (versioning, links, access), see fixedRules DOCUMENT-STUDIO; no configurable value.
     if v.state <> 'draft' then raise exception 'Check in a new draft first: the latest version is %.', replace(v.state, '_', ' ') using errcode = '23514'; end if;
     update public.studio_versions set state = 'in_review' where id = v.id;
     insert into public.studio_events (tenant_id, item_id, version_id, action, note) values (it.tenant_id, it.id, v.id, 'submit', v_note);
     return jsonb_build_object('ok', true);
   end if;
 
-  if p_action in ('approve', 'reject') then
-    if v.id is null then select * into v from public.studio_versions where item_id = it.id and state = 'in_review' limit 1; end if;
+  if p_action in ('approve', 'reject') then  -- rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio engine (versioning, links, access), see fixedRules DOCUMENT-STUDIO; no configurable value.
+    if v.id is null then select * into v from public.studio_versions where item_id = it.id and state = 'in_review' limit 1; end if;  -- rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio engine (versioning, links, access), see fixedRules DOCUMENT-STUDIO; no configurable value.
     if v.id is null or v.state <> 'in_review' then raise exception 'There is no version waiting for review.' using errcode = '23514'; end if;
     if p_action = 'reject' then
       if char_length(v_note) < 3 then raise exception 'Say why it is rejected.' using errcode = '23514'; end if;
@@ -450,12 +450,12 @@ begin
       return jsonb_build_object('ok', true);
     end if;
     -- the reviewer may change the proposed classification before publishing
-    v_class := coalesce(nullif(p_args ->> 'class', ''), it.release_class, 'minor');
-    if v_class not in ('major', 'minor', 'patch') then raise exception 'Pick major, minor or patch.' using errcode = '23514'; end if;
+    v_class := coalesce(nullif(p_args ->> 'class', ''), it.release_class, 'minor');  -- rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio engine (versioning, links, access), see fixedRules DOCUMENT-STUDIO; no configurable value.
+    if v_class not in ('major', 'minor', 'patch') then raise exception 'Pick major, minor or patch.' using errcode = '23514'; end if;  -- rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio engine (versioning, links, access), see fixedRules DOCUMENT-STUDIO; no configurable value.
     -- rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): a version takes effect now or on a later date, never in the past; no configurable value.
     v_when := greatest(coalesce((p_args ->> 'effective_from')::timestamptz, now()), now());
     perform public.studio_content_check(it.kind, v.content, it.tenant_id);
-    update public.studio_versions set state = 'approved', review_note = v_note, reviewed_by = me, reviewed_at = now() where id = v.id;
+    update public.studio_versions set state = 'approved', review_note = v_note, reviewed_by = me, reviewed_at = now() where id = v.id;  -- rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio engine (versioning, links, access), see fixedRules DOCUMENT-STUDIO; no configurable value.
     select * into n from public.studio_next_number(it.id, v_class, true);
     insert into public.studio_versions (item_id, tenant_id, major, minor, patch, revision, state, content, change_note, release_class, based_on, effective_from, review_note, reviewed_by, reviewed_at, created_by)
     values (it.id, it.tenant_id, n.o_major, n.o_minor, n.o_patch, 0, 'published', v.content, v.change_note,
@@ -482,13 +482,13 @@ begin
       raise exception 'Still used by a published component: see Where used.' using errcode = '23514';
     end if;
     if char_length(v_note) < 3 then raise exception 'Say why it is retired.' using errcode = '23514'; end if;
-    update public.studio_items set status = 'retired', checked_out_by = null, checked_out_at = null, working_from = null, working_content = null where id = it.id;
+    update public.studio_items set status = 'retired', checked_out_by = null, checked_out_at = null, working_from = null, working_content = null where id = it.id;  -- rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio engine (versioning, links, access), see fixedRules DOCUMENT-STUDIO; no configurable value.
     insert into public.studio_events (tenant_id, item_id, action, note) values (it.tenant_id, it.id, 'retire', v_note);
     return jsonb_build_object('ok', true);
   end if;
 
   if p_action = 'reactivate' then
-    update public.studio_items set status = 'active' where id = it.id;
+    update public.studio_items set status = 'active' where id = it.id;  -- rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio engine (versioning, links, access), see fixedRules DOCUMENT-STUDIO; no configurable value.
     insert into public.studio_events (tenant_id, item_id, action, note) values (it.tenant_id, it.id, 'reactivate', v_note);
     return jsonb_build_object('ok', true);
   end if;
@@ -502,13 +502,13 @@ grant execute on function public.studio(text, jsonb) to authenticated;
 -- rule-policy: security document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio pictures are read and added by Admins only, in their organisation's folder, and never replaced or deleted; no configurable value.
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values ('studio-assets', 'studio-assets', false, 5242880, array['image/png', 'image/jpeg', 'image/webp'])
-on conflict (id) do update set public = false, file_size_limit = excluded.file_size_limit, allowed_mime_types = excluded.allowed_mime_types;
+on conflict (id) do update set public = false, file_size_limit = excluded.file_size_limit, allowed_mime_types = excluded.allowed_mime_types;  -- rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio engine (versioning, links, access), see fixedRules DOCUMENT-STUDIO; no configurable value.
 drop policy if exists studio_assets_read on storage.objects;
-create policy studio_assets_read on storage.objects for select to authenticated using (bucket_id = 'studio-assets' and public.cms_is_admin()
-  and (storage.foldername(objects.name))[1] = coalesce(public.tenant_current()::text, 'default'));
+create policy studio_assets_read on storage.objects for select to authenticated using (bucket_id = 'studio-assets' and public.cms_is_admin()  -- rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio engine (versioning, links, access), see fixedRules DOCUMENT-STUDIO; no configurable value.
+  and (storage.foldername(objects.name))[1] = coalesce(public.tenant_current()::text, 'default'));  -- rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio engine (versioning, links, access), see fixedRules DOCUMENT-STUDIO; no configurable value.
 drop policy if exists studio_assets_add on storage.objects;
-create policy studio_assets_add on storage.objects for insert to authenticated with check (bucket_id = 'studio-assets' and public.cms_is_admin()
-  and (storage.foldername(objects.name))[1] = coalesce(public.tenant_current()::text, 'default'));
+create policy studio_assets_add on storage.objects for insert to authenticated with check (bucket_id = 'studio-assets' and public.cms_is_admin()  -- rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio engine (versioning, links, access), see fixedRules DOCUMENT-STUDIO; no configurable value.
+  and (storage.foldername(objects.name))[1] = coalesce(public.tenant_current()::text, 'default'));  -- rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio engine (versioning, links, access), see fixedRules DOCUMENT-STUDIO; no configurable value.
 
 select public.admin_view_attach('public.studio_items');
 

@@ -26,6 +26,7 @@ create table if not exists public.document_folder_items (
 );
 create index if not exists document_folder_items_item on public.document_folder_items (item_kind, item_id);
 
+-- rule-policy: security document-library 2026-12-24 owner (DOCUMENT-LIBRARY): table comments only; who may use the folders is set by the policies below.
 comment on table public.document_folders is 'DOCUMENT-LIBRARY: folders Admins make in Menu › Documents (labels only).';
 comment on table public.document_folder_items is 'DOCUMENT-LIBRARY: which documents sit in which folder (labels only; the document is unchanged).';
 

@@ -201,7 +201,8 @@ function linesHtml(s: PartSpec, p: Palette, b: PublicBrand, align: string, colou
   }).join("");
 }
 const cell = (inner: string, css: string) => `<td style="border:none;${css}">${inner}</td>`;
-const row = (cells: string) => `<table style="width:100%;border:none"><tr>${cells}</tr></table>`;
+// no gaps between cells (a coloured band stays one piece)
+const row = (cells: string) => `<table style="width:100%;border:none;border-collapse:collapse" cellspacing="0" cellpadding="0"><tr>${cells}</tr></table>`;
 function accentHtml(a: PartSpec["accent"], colour: string): string {
   // rule-policy: technical studio-design 2026-12-25 owner (STUDIO-DESIGN): accent line thicknesses; no configurable value.
   const bar = (pt: number) => row(cell("&nbsp;", `background-color:${colour};font-size:${pt}pt;padding:0`));
@@ -229,7 +230,7 @@ export function renderHeader(s: PartSpec, p: Palette, b: PublicBrand, logoImg: s
     case "split_codes": {
       const main = { ...s, lines: s.lines.filter((l) => l.role === "name" || l.role === "tagline" || l.role === "legal") };
       const side = { ...s, lines: s.lines.filter((l) => !main.lines.includes(l)) };
-      body = row((logo ? cell(logo, `width:22%;vertical-align:middle;padding:${pad}`) : "") + cell(linesHtml(main, p, b, "left"), `vertical-align:middle;padding:${pad}`) + cell(linesHtml(side, p, b, "right"), `width:38%;vertical-align:middle;padding:${pad}`));
+      body = row((logo ? cell(logo, `width:22%;vertical-align:middle;padding:${pad}`) : "") + cell(linesHtml(main, p, b, "left"), `vertical-align:middle;padding:${pad}`) + cell(linesHtml(side, p, b, "right"), `width:30%;vertical-align:middle;padding:${pad}`));
       break;
     }
     case "minimal": body = row((logo ? cell(logo, `width:30%;vertical-align:bottom;padding:${pad}`) : "") + cell(linesHtml({ ...s, lines: s.lines.slice(0, 2) }, p, b, "right"), `vertical-align:bottom;padding:${pad}`)); break;

@@ -4,6 +4,13 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-25 LOGI-DESIGN: Logi is the design chat (Document Studio and the Replace wizard; document-signing 93)
+Owner: "Add the chat box to the Replace wizard too" -> "Can't we use logi" -> "Yes build with Logi and push". A design screen registers with Logi (src/lib/designChat.ts); while it is open Logi opens beside it (no dimmed screen; the screen's drawer moves left on wide screens), shows "Designing: <name>", design chips and "Upload a design idea", and sends what is typed to that screen's designer; elsewhere Logi is unchanged. Logi also shows for non-Admin roles while a design screen is open.
+- Document Studio AI Design Assistant: the chat box, log and picture upload moved into Logi (the page keeps quick choices, "See what the AI will get", rounds with their exact prompt, Designer tools, library).
+- Replace wizard, Pick a design: a "Chat in Logi" bar; a message with no design picked makes three designs that follow it, with a design picked one changed copy of it; each Logi design shows "See the exact text the AI was given". template_design (document-signing 93) takes ask {instruction, earlier, changing} and a picture (checked, sent with the request, never kept), and returns the prompt.
+- Tests: test-staff-registration DESIGN-PICKER (cleanAsk / designPrompt with a Logi ask); e2e STUDIO-DESIGN (through Logi) and LOGI-DESIGN (new).
+- Rules added: "On a design screen, what you type to Logi goes to the AI designer"; "In a new document version, each Logi message makes three designs, or changes the one you picked" (LOGI-DESIGN). Real AI output still NOT RUN (stubbed in the lab).
+
 ## 2026-12-25 STUDIO-DESIGN-PROMPT: the text sent to the AI is shown (document-signing 92 with STUDIO-DESIGN-PARTS)
 Owner: "Insert prompt which used to generate things so user knows what get types". The chat panel has "See what the AI will get" (the full text of the next request, built with the same designPrompt as the server); every round has "The exact text the AI was given for this round" (studio_design now returns `prompt`). Not stored in the library. Tests: test-staff-registration STUDIO 3/3; e2e regression STUDIO-DESIGN passes. rules-register: none display only
 

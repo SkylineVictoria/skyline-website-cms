@@ -996,13 +996,21 @@ export async function handleSigning(call: SigningCall, ports: SigningPorts): Pro
       await admin("subject_search", null, { type: "none" });
       const html = typeof body.html === "string" ? body.html : "";
       if (!html.trim() || html.length > 400_000) throw new SigningError("There is no document text to design.");
-      const { DESIGN_STYLES, redesign } = await import("../_shared/document-redesign.ts");
+      const { DESIGN_STYLES, redesign, cleanAsk, designPrompt, protectImages } = await import("../_shared/document-redesign.ts");
       const style = (DESIGN_STYLES as readonly unknown[]).includes(body.style) ? body.style as typeof DESIGN_STYLES[number] : "formal";
       if (!ports.designer) throw new SigningError("The AI designer is not set up.", 503);
       // DESIGN-PICKER: a variation number makes a later round of the same style look different (0 = the style as described).
       const asked = typeof body.variant === "number" ? body.variant : -1;
       const variant = Number.isInteger(asked) && asked >= 0 && asked <= 50 ? asked : 0;
-      try { return await redesign(html, style, ports.designer, variant); }
+      // LOGI-DESIGN: the admin's Logi message (and a design idea picture, sent with the request and never kept) steer the design.
+      const wish = cleanAsk(body.ask);
+      const { ideaPicture } = await import("../_shared/studio-design-run.ts");
+      const picture = ideaPicture(body.picture);
+      if (body.picture != null && !picture) throw new SigningError("The design idea picture must be a PNG, JPEG or WebP under 5 MB.");
+      wish.picture = Boolean(picture);
+      const reader = ports.reader;
+      const ask = picture && reader ? (p: string) => reader(p, [picture]) : ports.designer;
+      try { return { ...await redesign(html, style, ask, variant, wish), prompt: designPrompt(protectImages(html).html, style, [], variant, wish) }; }
       catch (e) { throw new SigningError(e instanceof Error && /AI designer/.test(e.message) ? e.message : "The AI designer could not make a design. Please try again.", 502); }
     }
     if (action === "studio_write") {

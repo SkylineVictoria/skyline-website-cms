@@ -4691,7 +4691,7 @@ test("STUDIO-DESIGN: the AI Design Assistant designs a header, refines it, keeps
       body: JSON.stringify({ p_action: "keep", p_args: { conversation: body.conversation ?? null, design_kind: "header", component_kind: "header", answers: body.answers, instruction: body.instruction ?? "", source: "ai", provider: "openai", model: "lab-stub", based_on: body.based_on ?? null, options } }) });
     const k = await kept.json() as { conversation: string; round: number; ids: string[] };
     if (!kept.ok) throw new Error(`keep failed: ${JSON.stringify(k)}`);
-    await route.fulfill({ headers: cors, json: { conversation: k.conversation, round: k.round, reply: `Round ${k.round}: I made ${options.length} headers.`, provider: "openai", model: "lab-stub", options: options.map((o, i) => ({ id: k.ids[i], ...o })) } });
+    await route.fulfill({ headers: cors, json: { conversation: k.conversation, round: k.round, reply: `Round ${k.round}: I made ${options.length} headers.`, prompt: `Lab prompt for round ${k.round}`, provider: "openai", model: "lab-stub", options: options.map((o, i) => ({ id: k.ids[i], ...o })) } });
   });
   await signInThroughTheForm(page, admin.email);
   await expect(page).toHaveURL(/\/admin/);
@@ -4707,8 +4707,14 @@ test("STUDIO-DESIGN: the AI Design Assistant designs a header, refines it, keeps
   // a design idea picture (a tiny PNG) goes with the request
   await drawer.getByTestId("design-picture-input").setInputFiles({ name: "idea.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64") });
   await expect(drawer.getByTestId("design-picture")).toBeVisible();
+  // the text the AI will get is shown before sending
+  await drawer.getByTestId("design-prompt-preview").locator("summary").click();
+  await expect(drawer.getByTestId("design-prompt-preview")).toContainText("Formal header with the logo left and our codes underneath");
+  await expect(drawer.getByTestId("design-prompt-preview")).toContainText("attached a picture of a design idea");
+  await expect(drawer.getByTestId("design-prompt-preview")).not.toContainText("info@");
   await drawer.getByTestId("design-generate").click();
   await expect(drawer.getByTestId("design-option")).toHaveCount(4);
+  await expect(drawer.getByTestId("design-round-prompt").first()).toContainText("The exact text the AI was given");
   await expect(drawer.getByTestId("design-a4").first()).toBeVisible();
   expect(asked[0].answers).toMatchObject({ Brief: "Formal header with the logo left and our codes underneath", Style: "Modern", Show: "RTO and CRICOS codes" });
   expect(String(asked[0].picture)).toMatch(/^data:image\/jpeg;base64,/);

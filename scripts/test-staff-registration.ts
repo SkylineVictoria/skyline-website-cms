@@ -5985,6 +5985,7 @@ test("STUDIO-DESIGN: structured AI designs are checked, drawn safely, readable, 
     async (q, pp) => { asked.push(q); pics.push(pp); return JSON.stringify({ reply: "I drew a skyline of three bars.", options: [1, 2, 3].map((n) => ({ name: `L${n}`, palette: {}, spec: { layout: "symbol_left", symbol: "custom", svg: `<rect x="10" y="40" width="20" height="50" fill="primary"/><script>x</script><path d="M0 0L100 100" onload="x" stroke="javascript:x"/><text>hi</text><image href="http://x"/>` } })) }); },
     { provider: "openai", model: "m" }, async (_n, args) => { calls.push(args); return { conversation: "c", round: 2, ids: ["a", "b", "c"] }; });
   assert.equal(chatOut.reply, "I drew a skyline of three bars.", "the designer's reply is returned");
+  assert.equal(chatOut.prompt, asked[0], "the exact text sent to the AI is returned so the admin can see it");
   assert.deepEqual(pics[0], [png], "the design idea picture goes with the question");
   assert.match(asked[0], /attached a picture of a design idea/); assert.match(asked[0], /Administrator: make it bbold\/b/); assert.ok(!asked[0].includes("dropped"), "only admin / designer turns");
   assert.match(asked[0], /now asks: three bars like a skyline/);

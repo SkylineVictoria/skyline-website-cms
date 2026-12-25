@@ -63,7 +63,7 @@ export async function askDesigns(args: {
   component: StudioKind; answers: Record<string, string>; instruction?: string; count: number; brand: PublicBrand; palette: Palette | null;
   previous?: DesignOption | null; based_on?: string | null; conversation?: string | null; existing?: string;
   chat?: ChatTurn[]; picture?: string | null;
-}): Promise<{ conversation: string; round: number; reply: string; options: Array<DesignOption & { id: string }>; provider: string; model: string }> {
+}): Promise<{ conversation: string; round: number; reply: string; prompt?: string; options: Array<DesignOption & { id: string }>; provider: string; model: string }> {
   return signingAction({ action: "studio_design", ...args, design_kind: designKindOf(args.component) });
 }
 

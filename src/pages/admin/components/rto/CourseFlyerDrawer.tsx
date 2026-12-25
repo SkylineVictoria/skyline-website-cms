@@ -8,6 +8,9 @@ import { FLYER_LAYOUTS, type CourseFlyerData, type FlyerImage, type FlyerLayout 
 import { uploadCmsImage } from "@/pages/admin/lib/storage";
 import { createFlyerTemplate, draftOf, freePhotoCredit, listFlyerTemplates, saveFlyerTemplate, photoWords, searchFreePhotos, setDefaultFlyerTemplate, type FlyerTemplate, type FlyerTemplateDraft, type FreePhoto } from "@/lib/flyerTemplates";
 import { useDataVersion } from "@/lib/liveData";
+import { orgForAi, useLogiPlace, useLogiSettingsDesign } from "@/lib/designChat";
+import LogiDesignSign from "@/components/assistant/LogiDesignSign";
+import { signingAction } from "@/lib/signingApi";
 
 /**
  * COURSE-FLYER-MAKE (owner 2026-12-22): makes a new branded flyer for a course from its record (Training.gov.au, CRICOS, website
@@ -116,6 +119,22 @@ export default function CourseFlyerDrawer({ courseId, courseCode, courseName, on
   const version = useDataVersion();
   const current = templates?.find((t) => t.id === selected) ?? null;
   const dirty = !!(current && draft && JSON.stringify(draftOf(current)) !== JSON.stringify(draft));
+  // LOGI-DESIGN-MORE: Logi changes the open template's design (layout, colours, tagline, which sections show); the flyer beside it follows,
+  // and nothing is kept until Save. Photos are never chosen by the AI.
+  const logiOn = useLogiPlace("flyer") && !offline;
+  const logi = useLogiSettingsDesign<FlyerTemplateDraft | null>({
+    on: logiOn && !!draft, label: "Course flyer",
+    greeting: "I'm your flyer designer. Tell me what you want (bolder, cleaner, other colours, a new tagline, which sections to show), or upload a picture of a flyer you like. The flyer beside you changes at once; Save the template to keep it.",
+    suggestions: ["Bolder and more eye-catching", "Clean and premium", "Use navy and orange", "Write a short tagline"],
+    current: draft,
+    apply: (next) => { if (next) { setDraft(next); setEditing(true); } },
+    design: async ({ current: cur, ask, picture }) => {
+      if (!cur) throw new Error("Pick a template first.");
+      const org = await orgForAi();
+      const r = await signingAction<{ settings: Partial<FlyerTemplateDraft>; reply: string; prompt?: string }>({ action: "design_settings", place: "flyer", current: cur, ask, picture, brand: org });
+      return { settings: { ...cur, ...r.settings }, reply: r.reply, prompt: r.prompt };
+    },
+  });
 
   const loadTemplates = useCallback(async (pick?: string) => {
     try {
@@ -212,6 +231,8 @@ export default function CourseFlyerDrawer({ courseId, courseCode, courseName, on
         {error ? <p className="rounded-lg bg-red-50 p-3 text-sm text-red-800" role="alert">{error}</p> : null}
         {/* // rule-policy: technical course-flyer-templates 2026-12-22 owner (COURSE-FLYER-TEMPLATES): display / design data; no configurable value. */}
         {notice ? <p className="rounded-lg bg-secondary-50 p-3 text-sm text-secondary-900" role="status">{notice}</p> : null}
+        <LogiDesignSign on={logiOn && !!draft} undo={logi.undo} lastPrompt={logi.lastPrompt} testId="flyer-logi-sign"
+          text="Tell Logi how this flyer should look, or upload a picture of one you like. Save the template to keep it." />
         <section>
           <h3 className="mb-2 text-sm font-semibold text-foreground-950">Template</h3>
           {templates === null ? <p className="text-sm text-foreground-500">Loading templates…</p> : null}

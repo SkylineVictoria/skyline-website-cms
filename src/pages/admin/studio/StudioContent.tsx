@@ -2,6 +2,9 @@
 // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): what each component kind holds and how it is shown; display only.
 import { useEffect, useState } from "react";
 import RichTextEditor from "@/pages/admin/components/RichTextEditor";
+import { useLogiPlace, useLogiTextDesign } from "@/lib/designChat";
+import LogiDesignSign from "@/components/assistant/LogiDesignSign";
+import { signingAction } from "@/lib/signingApi";
 import StudioAiHelp from "./StudioAiHelp";
 import TemplateEditor from "./TemplateEditor";
 import type { TemplateContent } from "@/lib/studioTemplates";
@@ -105,10 +108,19 @@ function KindEditor({ kind, value, onChange, readOnly, items, versions, onError 
   kind: StudioKind; value: StudioContent; onChange: (c: StudioContent) => void; readOnly?: boolean; items: StudioItem[]; versions: StudioVersion[]; onError: (m: string) => void;
 }) {
   const [uploading, setUploading] = useState(false);
+  // LOGI-DESIGN-MORE: Logi changes the layout of this part's text (headers, footers, wording, clauses…), keeping every detail and variable.
+  const logiOn = useLogiPlace("studio_content") && !readOnly && HTML_KINDS.includes(kind);
+  const logi = useLogiTextDesign({
+    on: logiOn, label: KIND_LABEL[kind].one, html: value.html ?? "", apply: (html) => onChange({ ...value, html }),
+    redesign: (r) => signingAction<{ html: string; prompt?: string }>({ action: "template_design", html: r.html, style: "formal", variant: 0, ask: r.ask, picture: r.picture }),
+  });
   if (HTML_KINDS.includes(kind)) {
     return readOnly ? <div className="studio-html prose prose-sm max-w-none rounded-md border border-background-200 bg-white p-4" dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(value.html ?? "") }} data-testid="studio-html-view" />
       // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
-      : <RichTextEditor mode="document" value={value.html ?? ""} onChange={(html) => onChange({ ...value, html })} minHeight={kind === "header" || kind === "footer" ? 120 : 260} label={`${KIND_LABEL[kind].one} content`} testId="studio-html-editor" />;
+      : <div className="space-y-2"><LogiDesignSign on={logiOn} undo={logi.undo} lastPrompt={logi.lastPrompt} testId="studio-content-logi-sign"
+          text={`Tell Logi how this ${KIND_LABEL[kind].one.toLowerCase()} should look, or upload a picture of one you like. It changes the text below; save as usual.`} />
+        {/* // rule-policy: technical logi-design-more 2026-12-25 owner (LOGI-DESIGN-MORE): Logi design on this screen (display; design settings only, saved only by the admin); no configurable value. */}
+        <RichTextEditor mode="document" value={value.html ?? ""} onChange={(html) => onChange({ ...value, html })} minHeight={kind === "header" || kind === "footer" ? 120 : 260} label={`${KIND_LABEL[kind].one} content`} testId="studio-html-editor" /></div>;
   }
   if (PICTURE_KINDS.includes(kind)) {
     const pick = async (file?: File) => {

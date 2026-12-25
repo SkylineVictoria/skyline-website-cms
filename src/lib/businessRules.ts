@@ -163,6 +163,10 @@ export const SCREEN_RULES = [
   "design.logi_new_version",
   "design.logi_document_editor",
   "design.logi_studio_template",
+  "design.logi_letterhead",
+  "design.logi_flyer",
+  "design.logi_certificate",
+  "design.logi_studio_content",
 ] as const;
 
 let values: Record<string, unknown> = {};

@@ -6034,6 +6034,32 @@ test("DESIGN-PICKER: five AI designs at a time, each keeping the document's deta
     assert.match(places, new RegExp(`business_rule_add_setting\\('${id.replace(".", "\\.")}'[\\s\\S]{0,200}'boolean',\\s*'true'::jsonb`), `${id}: a boolean rule, on`);
     assert.ok(rules.includes(`"${id}"`), `${id} is loaded for the screens`);
   }
+  // LOGI-DESIGN-MORE: four more places, all on
+  const more = read("supabase/migrations/20261226330000_logi_design_more.sql");
+  for (const id of ["design.logi_letterhead", "design.logi_flyer", "design.logi_certificate", "design.logi_studio_content"]) {
+    assert.match(more, new RegExp(`business_rule_add_setting\\('${id.replace(".", "\\.")}'[\\s\\S]{0,200}'boolean',\\s*'true'::jsonb`), `${id}: a boolean rule, on`);
+    assert.ok(rules.includes(`"${id}"`), `${id} is loaded for the screens`);
+  }
+  for (const f of ["src/pages/admin/components/signing/LetterheadDesigner.tsx", "src/pages/admin/components/rto/CourseFlyerDrawer.tsx", "src/pages/admin/components/CertificateTemplatesCard.tsx", "src/pages/admin/studio/StudioContent.tsx"])
+    assert.match(read(f), /useLogiPlace\("[a-z_]+"\)[\s\S]*<LogiDesignSign on=\{logiOn/, `${f}: the sign follows its switch`);
+  // the server keeps design settings only
+  const ds = await load.import<typeof import("../supabase/functions/_shared/design-settings.ts")>("../supabase/functions/_shared/design-settings.ts");
+  const cert = ds.cleanSettings("certificate", { layout: "formal", accent: "#B8892D", signer_name: "Someone Else", signature_image: "data:image/png;base64,AAA", show_qr: false, script: "<script>" }, { layout: "classic", show_logo: true });
+  assert.deepEqual(cert, { layout: "formal", accent: "#b8892d", dark: null, show_logo: true, show_qr: false, show_contact: true }, "a certificate keeps only its look");
+  const fly = ds.cleanSettings("flyer", { layout: "neon", tagline: "<b>Study {{now}}</b> " + "x".repeat(200), photo_url: "https://evil.example/x.jpg", show_units: false }, { layout: "bold", accent: "#112233" });
+  assert.equal(fly.layout, "bold", "an unknown layout keeps the current one");
+  assert.equal(fly.accent, "#112233");
+  assert.ok(!("photo_url" in fly), "the AI never picks a photo");
+  assert.ok(String(fly.tagline).length <= 80 && !/[<>{}]/.test(String(fly.tagline)), "the tagline is short plain text");
+  const lh = ds.cleanSettings("letterhead", { style: "formal", palette: { primary: "#003366" }, logoHeight: 500 }, { style: "classic", name: "Old" });
+  assert.equal(lh.style, "formal"); assert.equal((lh.palette as Record<string, string>).primary, "#003366"); assert.equal(lh.logoHeight, 90, "sizes are clamped");
+  const sp = ds.settingsPrompt("certificate", { layout: "classic" }, { instruction: "make it gold", earlier: ["more formal"], picture: true }, { name: "Skyline", rto: "45989", colours: ["#ea6619"] });
+  assert.match(sp, /The administrator now asks: make it gold/); assert.match(sp, /- more formal/); assert.match(sp, /Never change the wording/);
+  assert.ok(!/@|phone|address/i.test(sp.replace(/administrator/g, "")), "no contact details in the prompt");
+  let tries = 0;
+  const made = await ds.designSettings("flyer", { layout: "classic" }, { instruction: "bolder", earlier: [], picture: false }, {}, async () => (++tries === 1 ? "not json" : JSON.stringify({ reply: "Made it bold.", settings: { layout: "bold" } })), null);
+  assert.equal(made.settings.layout, "bold"); assert.equal(made.reply, "Made it bold."); assert.equal(tries, 2, "a bad answer is asked again");
+  assert.match(read("supabase/functions/document-signing/core.ts"), /action === "design_settings"[\s\S]{0,900}await admin\("subject_search"/, "design_settings: Admins only");
   const chat = read("src/lib/designChat.ts");
   assert.match(chat, /ruleBool\(LOGI_PLACES\[place\], true\)/, "a place is on until an Admin turns it off");
   for (const f of ["src/pages/admin/studio/StudioDesignAssistant.tsx", "src/pages/admin/components/signing/ReplaceWizard.tsx", "src/pages/admin/components/signing/TemplateEditor.tsx", "src/pages/admin/studio/TemplateEditor.tsx"])

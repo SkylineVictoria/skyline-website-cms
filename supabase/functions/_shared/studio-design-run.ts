@@ -73,5 +73,6 @@ export async function runStudioDesign(body: Record<string, unknown>, ask: (promp
       options: options.map((o) => ({ name: o.name, why: o.why, palette: o.palette, spec: o.spec })),
     },
   }) as { conversation: string; round: number; ids: string[] };
-  return { conversation: kept.conversation, round: kept.round, reply, options: options.map((o, i) => ({ id: kept.ids[i], ...o })), provider: who.provider, model: who.model };
+  // the exact text the AI was given (public details and the admin's own words only), shown to the admin
+  return { conversation: kept.conversation, round: kept.round, reply, prompt, options: options.map((o, i) => ({ id: kept.ids[i], ...o })), provider: who.provider, model: who.model };
 }

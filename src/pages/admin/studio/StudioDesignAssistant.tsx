@@ -15,7 +15,7 @@ import {
   type ChatTurn, type DesignKind, type DesignOption, type Kept, type Palette, type PublicBrand,
 } from "@/lib/studioDesign";
 import {
-  ACCENTS, FONT_CHOICES, FOOTER_LAYOUTS, HEADER_LAYOUTS, LOGO_FONTS, LOGO_LAYOUTS, LOGO_SHAPES, LOGO_SYMBOLS, SPACINGS, checkSpec,
+  ACCENTS, FONT_CHOICES, designPrompt, FOOTER_LAYOUTS, HEADER_LAYOUTS, LOGO_FONTS, LOGO_LAYOUTS, LOGO_SHAPES, LOGO_SYMBOLS, SPACINGS, checkSpec,
   renderFooter, renderHeader, type LetterheadSpec, type LogoSpec, type FontSpec, type PageSpec } from "../../../../supabase/functions/_shared/studio-design";
 
 const FIELD = "block w-full rounded-md border border-background-300 px-3 py-2 text-sm";
@@ -151,7 +151,7 @@ export default function StudioDesignAssistant({ itemId, kind, value, onChange, i
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
   const [failed, setFailed] = useState("");
-  const [rounds, setRounds] = useState<Array<{ round: number; instruction: string; options: Array<DesignOption & { id: string }> }>>([]);
+  const [rounds, setRounds] = useState<Array<{ round: number; instruction: string; prompt?: string; options: Array<DesignOption & { id: string }> }>>([]);
   const [conversation, setConversation] = useState<string | null>(null);
   const [picked, setPicked] = useState<(DesignOption & { id: string }) | null>(null);
   const [refine, setRefine] = useState("");
@@ -195,6 +195,22 @@ export default function StudioDesignAssistant({ itemId, kind, value, onChange, i
     if (!chat.length && text) setAnswers((x) => ({ ...x, Brief: text }));
     void ask(text, picked, !chat.length && text ? { Brief: text } : {});
   };
+  // what goes to the AI: the same request is shown as a preview and sent
+  const request = (instruction: string, previous: (DesignOption & { id: string }) | null, extra: Record<string, string> = {}) => {
+    const colourAnswer = answers.Colours === "Custom (describe below)" ? `Custom: ${custom}` : answers.Colours === "A saved colour set" ? "Use the saved colour set given" : answers.Colours ?? "";
+    return {
+      component: kind, answers: { ...answers, ...extra, ...(colourAnswer ? { Colours: colourAnswer } : {}), ...(dk === "template" && letterhead ? { Letterhead: "a published letterhead is linked" } : {}) },
+      instruction, count, brand: brand ?? NO_BRAND, palette: answers.Colours === "Let the AI suggest" ? null : palette, previous,
+      existing: dk === "wording" ? (value.html ?? "").replace(/<[^>]+>/g, " ").slice(0, 6000) : "",
+      chat, picture,
+    };
+  };
+  const promptPreview = () => {
+    const text = refine.trim();
+    const r = request(text, picked, !chat.length && text ? { Brief: text } : {});
+    return designPrompt({ kind: dk, component: r.component, answers: Object.fromEntries(Object.entries(r.answers).filter(([, v]) => typeof v === "string" && v.trim())) as Record<string, string>,
+      instruction: r.instruction, count: r.count, brand: r.brand, palette: r.palette, previous: r.previous, existing: r.existing, chat: r.chat, picture: Boolean(r.picture) });
+  };
   const ask = async (instruction: string, previous: (DesignOption & { id: string }) | null, extra: Record<string, string> = {}) => {
     if (!brand) return;
     lastAsk.current = instruction;
@@ -202,16 +218,10 @@ export default function StudioDesignAssistant({ itemId, kind, value, onChange, i
     const said = instruction.trim() ? [...chat, { role: "admin" as const, text: `${previous ? `(about "${previous.name}") ` : ""}${instruction.trim()}${picture ? " [design idea picture attached]" : ""}` }] : chat;
     if (instruction.trim()) setChat(said);
     try {
-      const colourAnswer = answers.Colours === "Custom (describe below)" ? `Custom: ${custom}` : answers.Colours === "A saved colour set" ? "Use the saved colour set given" : answers.Colours ?? "";
-      const r = await askDesigns({
-        component: kind, answers: { ...answers, ...extra, ...(colourAnswer ? { Colours: colourAnswer } : {}), ...(dk === "template" && letterhead ? { Letterhead: "a published letterhead is linked" } : {}) },
-        instruction, count, brand, palette: answers.Colours === "Let the AI suggest" ? null : palette, previous, based_on: previous?.id ?? null, conversation,
-        existing: dk === "wording" ? (value.html ?? "").replace(/<[^>]+>/g, " ").slice(0, 6000) : "",
-        chat: chat, picture,
-      });
+      const r = await askDesigns({ ...request(instruction, previous, extra), brand, based_on: previous?.id ?? null, conversation });
       setChat([...said, { role: "designer", text: r.reply || `Here are ${r.options.length} new options (round ${r.round}).` }]);
       setConversation(r.conversation);
-      setRounds((all) => [{ round: r.round, instruction: instruction || (previous ? "Refined" : "First ideas"), options: r.options }, ...all]);
+      setRounds((all) => [{ round: r.round, instruction: instruction || (previous ? "Refined" : "First ideas"), prompt: r.prompt, options: r.options }, ...all]);
       setPicked(null); setRefine(""); loadLib();
     } catch (e) {
       // No silent fallback to ready-made designs: say what happened and offer to try again or use the library.
@@ -286,7 +296,7 @@ export default function StudioDesignAssistant({ itemId, kind, value, onChange, i
 
       {tab === "design" ? <>
         <section className="grid gap-4 rounded-lg border-2 border-purple-300 bg-purple-50/40 p-4 lg:grid-cols-[1fr_18rem]" data-testid="design-questions">
-          <div className="space-y-3" data-testid="design-refine">
+          <div className="min-w-0 space-y-3" data-testid="design-refine">
             <p className="flex items-center gap-2 text-base font-semibold text-purple-900"><i className="ri-chat-smile-3-line" aria-hidden="true" />Chat with the designer</p>
             <p className="text-xs text-purple-900/80">Type what you want, the way you would brief a designer (who it is for, the feeling, what must be on it, colours, anything to avoid). Then keep chatting to change it: "make the symbol bigger", "try navy and gold", "like my picture but simpler". {picked ? `Your next message changes "${picked.name}" (click it again to ask for all-new options).` : "Click an option to change just that one."}</p>
             {chat.length ? <div className="max-h-72 space-y-1.5 overflow-y-auto rounded-md border border-purple-100 bg-white p-2" data-testid="design-chat">
@@ -303,6 +313,11 @@ export default function StudioDesignAssistant({ itemId, kind, value, onChange, i
               <label className="text-xs text-foreground-700">Options <select className="rounded border border-background-300 px-2 py-1 text-sm" value={count} onChange={(e) => setCount(Number(e.target.value))}>{[3, 4, 5].map((n) => <option key={n}>{n}</option>)}</select></label>
               <button type="button" className={`${MAIN} ml-auto`} disabled={busy || !brand} onClick={send} data-testid="design-generate">{busy ? "Designing…" : chat.length ? "Send" : "Design it"}</button>
             </div>
+            <details className="rounded-md border border-purple-100 bg-white p-2" data-testid="design-prompt-preview">
+              <summary className="cursor-pointer text-xs font-medium text-purple-900"><i className="ri-eye-line mr-1" aria-hidden="true" />See what the AI will get</summary>
+              <p className="mt-1 text-[11px] text-foreground-500">This is the full text sent with your next message: your words, your choices and the organisation's public details (never contact details or anyone's personal information). A picture you upload goes with it.</p>
+              <pre className="mt-2 max-h-80 overflow-auto whitespace-pre-wrap text-[11px] leading-snug text-foreground-800">{promptPreview()}</pre>
+            </details>
             {rounds.length ? <div className="flex flex-wrap gap-1">{[...REFINE[dk], `${count} completely different options`].map((r) => <button key={r} type="button" className={CHIP} disabled={busy} onClick={() => void ask(r, /completely different/.test(r) ? null : picked)}>{r}</button>)}</div> : null}
             {dk === "logo" ? <label className="block text-xs font-medium text-foreground-700">Name on the logo
               <input className={FIELD} maxLength={120} value={answers["Name on the logo"] ?? ""} onChange={(e) => setAnswers({ ...answers, "Name on the logo": e.target.value })} /></label> : null}
@@ -340,6 +355,10 @@ export default function StudioDesignAssistant({ itemId, kind, value, onChange, i
 
         {rounds.map((r) => <section key={r.round} className="space-y-2" data-testid="design-round">
           <p className="text-xs font-semibold uppercase tracking-wide text-foreground-500">Round {r.round} · {r.instruction}</p>
+          {r.prompt ? <details className="rounded-md border border-background-200 bg-background-50 p-2" data-testid="design-round-prompt">
+            <summary className="cursor-pointer text-xs font-medium text-foreground-700"><i className="ri-file-text-line mr-1" aria-hidden="true" />The exact text the AI was given for this round</summary>
+            <pre className="mt-2 max-h-80 overflow-auto whitespace-pre-wrap text-[11px] leading-snug text-foreground-800">{r.prompt}</pre>
+          </details> : null}
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">{r.options.map((o) => card(o))}</div>
         </section>)}
       </> : <section className="space-y-3" data-testid="design-library">

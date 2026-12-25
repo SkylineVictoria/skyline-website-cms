@@ -4,6 +4,9 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-25 STUDIO-DESIGN-PROMPT: the text sent to the AI is shown (document-signing 92 with STUDIO-DESIGN-PARTS)
+Owner: "Insert prompt which used to generate things so user knows what get types". The chat panel has "See what the AI will get" (the full text of the next request, built with the same designPrompt as the server); every round has "The exact text the AI was given for this round" (studio_design now returns `prompt`). Not stored in the library. Tests: test-staff-registration STUDIO 3/3; e2e regression STUDIO-DESIGN passes. rules-register: none display only
+
 ## 2026-12-25 STUDIO-DESIGN-PARTS: headers and footers drawn without gaps (document-signing 92)
 Owner: "Plz fix all other screens too". Every Studio kind (logo, colours, font, page layout, header, footer, letterhead, wording, templates) uses the same chat-first assistant. Header / footer tables have no gaps between cells (a coloured band stays one piece); the codes column of a split header is narrower so the name stays on one line. rules-register: none layout only
 

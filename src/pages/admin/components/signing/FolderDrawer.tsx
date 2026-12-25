@@ -32,6 +32,7 @@ export default function FolderDrawer({ folders, item, onClose, onChanged }: {
           </> : null}
         </li>)}
       </ul> : <p className="text-sm text-foreground-500">No folders yet.</p>}
+      {/* // rule-policy: technical document-library 2026-12-24 owner (DOCUMENT-LIBRARY): a new folder needs a name; made from a document, it holds that document; no configurable value. */}
       <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); if (name.trim()) void run(async () => { const id = await createFolder(name); if (item) await setInFolder(id, item.kind, item.id, true); setName(""); }); }}>
         {/* // rule-policy: technical document-library 2026-12-24 owner (DOCUMENT-LIBRARY): a folder name is 2 to 60 characters (also checked by the database); no configurable value. */}
         <input className="flex-1 rounded-md border border-background-300 px-3 py-2 text-sm" value={name} maxLength={60} placeholder="New folder, e.g. Enrolment pack" onChange={(e) => setName(e.target.value)} data-testid="folder-new-name" />

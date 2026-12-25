@@ -5604,7 +5604,11 @@ test("Add student (ADD-STUDENT-ENROLMENT-FORM, owner 2026-12-21, replaces Studen
   assert.ok(step.includes("await saveStudent({ agentId: agent ? agent.id : null") && step.includes("await createApplicationForStudent(clientKey.current, studentId)"),
     "the personal details step creates the student, then the application");
   assert.ok(step.includes("findStudentByEmail(address)") && step.includes("A student with this email already exists."), "the email-in-use check with the same words");
-  assert.ok(!read("src/pages/agency/applications/new/page.tsx").includes("startBlankApplication("), "no blank student is created before the details are saved");
+  // WIZARD-FIRST-AGAIN (owner 2026-12-25): in the agency portal New application opens the wizard at once (blank student of the consultant);
+  // the CMS (agency and consultant picked) and a social lead keep the personal details step.
+  const newPage = read("src/pages/agency/applications/new/page.tsx");
+  assert.match(newPage, /addFirst && role !== "student" && paths\.area === "portal" && !params\.get\("lead"\)\) \{[\s\S]{0,120}startBlankApplication\(clientKeyRef\.current\)[\s\S]{0,120}openWizard\(id\)/, "portal: straight into the wizard");
+  assert.match(newPage, /if \(addFirst && role !== "student"\) \{\s*setPhase\("details"\)/, "CMS and leads: the personal details step");
   const table = read("src/pages/admin/components/StudentsTable.tsx");
   assert.ok(!table.includes("startApplication") && table.includes('to="/admin/applications/new"'), "the student list sends new applications to Applications");
   const page = read("src/pages/admin/StudentDetailPage.tsx");

@@ -4,6 +4,11 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-25 WIZARD-FIRST-AGAIN: agency portal New application opens the enrolment wizard at once (frontend only)
+- Owner: "put proper phone validation plz", then "we cancelled it in past plz cancel" (the separate Personal details first step, ADD-STUDENT-ENROLMENT-FORM 2026-12-21, which had replaced WIZARD-FIRST 2026-12-18). In the agency portal New application starts a blank student of the consultant (portal_start_blank_application, still on hosted) and opens the wizard; its Personal details step asks name, email and mobile with the shared phone field (country picker, libphonenumber). The first step stays only in the CMS (Admin picked the agency and consultant) and for a social lead (prefilled).
+- Rules: added "In the agency portal, New application opens the enrolment form straight away"; changed "Add student opens the enrolment form ..." to "Add student in the CMS opens the enrolment form ...". test:staff-registration 244/244.
+- rules-register: WIZARD-FIRST-AGAIN
+
 ## 2026-12-25 DESKTOP-DRAWER-SHORTER (frontend only)
 - Owner: "Remove this info from the web app" (the "What is recorded" text). The Get the desktop app drawer now shows only the version, the download and the install steps.
 - Unchanged: the notice each person reads and accepts in the desktop app before anything is recorded, its link on My profile, and Settings › Attendance › What staff are told.

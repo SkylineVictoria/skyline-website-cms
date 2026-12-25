@@ -4,7 +4,6 @@ import type { PendingUpload, WizardDoc, WizardStep } from "@/pages/agency/lib/wi
 import { DOCUMENT_ACCEPT } from "../../../../supabase/functions/_shared/validation/person";
 import { expandZips, guessDocumentType } from "@/pages/agency/lib/bulkDocuments";
 import DocumentReadingState from "@/components/shared/application-form/DocumentReadingState";
-import SearchableSelect from "@/components/ui/SearchableSelect";
 
 // BULK-SCAN-LOOK: the stages a file goes through while the bulk upload works out which document it is.
 // rule-policy: technical bulk-scan-look 2026-12-08 owner (BULK-SCAN-LOOK): the wording of the scan stages; no configurable value.
@@ -45,8 +44,8 @@ interface Staged {
   /** pick: chosen by the person; find: found by "Find my documents" (only the best one per document is kept, the rest dropped quietly). */
   origin: "pick" | "find";
   /** scanning: being read; ready: its document is known; other: not a document the application asks for; unclear: not readable;
-   *  notMine: someone else's document (DOCUMENT-FINDER name check); failed: the scanner is not available (the person then says what
-   *  it is, the only case with a choice). */
+   *  notMine: someone else's document (DOCUMENT-FINDER name check); failed: the scanner did not answer and the file name does not say
+   *  what it is (it can be scanned again; never a choice of type, SCAN-NAME-GUESS). */
   status: "scanning" | "ready" | "other" | "unclear" | "notMine" | "failed";
   type: string; detected?: string; nameMatch?: boolean | null;
 }
@@ -88,6 +87,8 @@ export default function BulkDocumentUpload({ steps, onUpload, onRemove, residenc
   // UPLOAD-ALL-HOLDS-CARDS (owner 2026-12-25: "once upload all it should not allow"): after Upload all documents, the cards only show each
   // document's state; more files go through Upload all documents again.
   const [usedAll, setUsedAll] = useState(false);
+  // SCAN-LIMIT-CLEAR: the hourly scan limit was reached (said once above the files, not on each file).
+  const [limited, setLimited] = useState(false);
   // rule-policy: technical bulk-zip 2026-12-18 owner (BULK-ZIP): chosen files, ZIPs unpacked first, are scanned as before; no configurable value.
   const stage = async (chosen: FileList | File[] | null, origin: Staged["origin"] = "pick") => {
     if (!chosen?.length) return;
@@ -107,17 +108,26 @@ export default function BulkDocumentUpload({ steps, onUpload, onRemove, residenc
       for (let item = queue.shift(); item; item = queue.shift()) {
         const file = item.file;
         try {
-          const found = await scan(file.size, () => classify(file, named));
+          // SCAN-NAME-GUESS: a scan that fails for any reason but the hourly limit is tried once more before falling back.
+          const once = () => scan(file.size, () => classify(file, named));
+          const found = await once().catch(async (e: { limited?: boolean }) => {
+            if (e?.limited) throw e;
+            await new Promise((r) => setTimeout(r, 1500));
+            return once();
+          });
           if (found.type === "Unclear") update(item.key, { status: "unclear", detected: found.type });
           else if (found.nameMatch === false) update(item.key, { status: "notMine", detected: found.type, nameMatch: false });
           else if (found.step && known.has(found.step)) update(item.key, { status: "ready", type: found.step, detected: found.type, nameMatch: found.nameMatch });
           // the document it is (found.step) is kept: if that document joins the list later (the visa, once the residency answers need it), the file goes to it
           // rule-policy: technical docs-one-page 2026-12-25 owner (DOCS-ONE-PAGE): layout and wording only; no configurable value.
           else update(item.key, { status: "other", detected: found.type, type: found.step || "" });
-        } catch {
+        } catch (e) {
+          if ((e as { limited?: boolean })?.limited) setLimited(true);
           const guess = guessDocumentType(item.file.name);
-          // A found file the scanner could not read is dropped (it was never chosen); a chosen one asks what it is.
-          update(item.key, origin === "find" ? { status: "unclear" } : { status: "failed", type: known.has(guess) ? guess : "" });
+          // SCAN-NAME-GUESS (owner 2026-12-25: "dont want user to see this"): when the scanner cannot answer, the file goes where its
+          // name says (the upload still checks the file); a found file is dropped; only a name that says nothing waits to be scanned again.
+          // rule-policy: technical scan-name-guess 2026-12-25 owner (SCAN-NAME-GUESS): a file the scanner cannot read goes where its name says; no configurable value.
+          update(item.key, origin === "find" ? { status: "unclear" } : known.has(guess) ? { status: "ready", type: guess } : { status: "failed", type: "" });
         }
       }
     };
@@ -138,8 +148,8 @@ export default function BulkDocumentUpload({ steps, onUpload, onRemove, residenc
   const scanning = staged.some((item) => item.status === "scanning");
   useEffect(() => {
     if (scanning || locked) return;
-    if (staged.some((item) => item.status === "failed" && !item.type)) return;
-    const go = staged.filter((item) => (item.status === "ready" || item.status === "failed") && item.type);
+    // rule-policy: technical scan-name-guess 2026-12-25 owner (SCAN-NAME-GUESS): files known by scan or name are attached; no configurable value.
+    const go = staged.filter((item) => item.status === "ready" && item.type);
     const fromFind = staged.some((item) => item.origin === "find");
     if (!go.length && !fromFind) return;
     const byType = new Map<string, Staged[]>();
@@ -189,7 +199,7 @@ export default function BulkDocumentUpload({ steps, onUpload, onRemove, residenc
   const picks = staged.filter((x) => x.origin === "pick");
   const scanningCount = picks.filter((x) => x.status === "scanning").length;
   // rule-policy: technical docs-one-page 2026-12-25 owner (DOCS-ONE-PAGE): layout and wording only; no configurable value.
-  const notAttached = picks.map((item, index) => ({ item, index })).filter(({ item }) => item.status !== "scanning" && item.status !== "ready" && !(item.status === "failed" && item.type));
+  const notAttached = picks.map((item, index) => ({ item, index })).filter(({ item }) => item.status !== "scanning" && item.status !== "ready");
   const fileInput = <input ref={input} type="file" multiple accept={`${DOCUMENT_ACCEPT},.zip,application/zip,application/x-zip-compressed`} className="hidden" data-testid="bulk-files"
     onChange={(e) => { const files = Array.from(e.target.files ?? []); e.target.value = ""; void stage(files); }} />;
 
@@ -226,7 +236,7 @@ export default function BulkDocumentUpload({ steps, onUpload, onRemove, residenc
                 // DOCS-ONE-PAGE (owner 2026-12-25: "dont open new screen if user is uploading one doc at time"): each card uploads that one
                 // document and shows its own progress (uploading and reading, uploaded with Remove, or what is wrong); the page stays as it is.
                 // rule-policy: technical docs-one-page 2026-12-25 owner (DOCS-ONE-PAGE): layout only; which documents are required stays with the wizard steps; no configurable value.
-                <DocumentCard key={item.id} item={item} row={rows.find((r) => r.s.step.id === item.id)} fileOf={(name) => picked.current.get(name)} slow={slow} locked={locked} sorting={usedAll} onUpload={onUpload} onRemove={onRemove} onOneByOne={onOneByOne} />
+                <DocumentCard key={item.id} item={item} row={rows.find((r) => r.s.step.id === item.id)} fileOf={(name) => picked.current.get(name)} slow={slow} locked={locked} sorting={usedAll} scanning={scanningCount > 0} found={picks.filter((x) => x.status === "ready" && x.type === item.id).map((x) => x.file.name)} onUpload={onUpload} onRemove={onRemove} onOneByOne={onOneByOne} />
               ))}
             </ul>
             {tip ? <div className="flex gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950" data-testid="bulk-tip"><i className="ri-lightbulb-flash-line mt-0.5 text-amber-600" aria-hidden="true" /><div>{tip}</div></div> : null}
@@ -252,6 +262,9 @@ export default function BulkDocumentUpload({ steps, onUpload, onRemove, residenc
                     {picks.filter((x) => x.status === "scanning").map((x) => <DocumentReadingState key={x.key} filename={x.file.name} file={x.file} phase="processing" stages={SCAN_STAGES} />)}
                   </div>
                 </div> : null}
+                {/* // rule-policy: technical scan-name-guess 2026-12-25 owner (SCAN-NAME-GUESS): wording only; no configurable value. */}
+                {limited ? <p role="status" className="mb-2 rounded-lg border border-amber-200 bg-amber-50 p-2 text-left text-xs text-amber-900" data-testid="bulk-scan-limit">
+                  Many files were scanned in the last hour, so scanning is paused for a while. Files were placed by their names; each is still checked when it is attached.</p> : null}
                 {notAttached.length ? <div className="rounded-lg border border-amber-200 bg-amber-50 p-2">
                   <p className="mb-1 text-xs font-semibold text-amber-900">Not attached ({notAttached.length})</p>
                   {/* // rule-policy: technical docs-one-page 2026-12-25 owner (DOCS-ONE-PAGE): layout and wording only; no configurable value. */}
@@ -261,13 +274,11 @@ export default function BulkDocumentUpload({ steps, onUpload, onRemove, residenc
                     <span className="min-w-0 flex-1 text-foreground-600">{item.status === "other" ? "not one of the documents this application needs"
                       : item.status === "unclear" ? "could not be read clearly: upload a clearer copy on its card"
                       : item.status === "notMine" ? `seems to be someone else's${named ? ` (not ${named.firstName} ${named.lastName})` : ""}` /* // rule-policy: technical docs-one-page 2026-12-25 owner (DOCS-ONE-PAGE): layout and wording only; no configurable value. */
-                      : "could not be scanned: what is it?"}</span>
+                      : limited ? "not scanned yet: scan it again later" : "could not be scanned: scan it again"}</span>
                     {/* // rule-policy: technical docs-one-page 2026-12-25 owner (DOCS-ONE-PAGE): layout and wording only; no configurable value. */}
-                    {item.status === "failed" ? <SearchableSelect value={item.type} data-testid={`bulk-type-${index}`} aria-label={`Document type of ${item.file.name}`}
-                      onChange={(e) => update(item.key, { type: e.target.value })} className={`rounded-md border px-2 py-1 text-xs ${item.type ? "border-background-300" : "border-red-400 bg-red-50"}`}>
-                      <option value="">Choose the type…</option>
-                      {steps.map((x) => <option key={x.step.id} value={x.step.id}>{x.step.title}</option>)}
-                    </SearchableSelect> : null}
+                    {item.status === "failed" ? <button type="button" data-testid={`bulk-rescan-${index}`} disabled={locked}
+                      onClick={() => { setStaged((prev) => prev.filter((x) => x.key !== item.key)); void stage([item.file]); }}
+                      className="rounded-md border border-amber-300 bg-white px-2 py-0.5 text-xs font-medium text-amber-900 hover:bg-amber-100 disabled:opacity-50">Scan again</button> : null}
                     <button type="button" onClick={() => setStaged((prev) => prev.filter((x) => x.key !== item.key))} aria-label={`Remove ${item.file.name}`}
                       className="rounded p-0.5 text-foreground-500 hover:bg-amber-100"><i className="ri-close-line" aria-hidden="true" /></button>
                   </div>)}
@@ -291,11 +302,14 @@ export default function BulkDocumentUpload({ steps, onUpload, onRemove, residenc
 
 type CardRow = { s: BulkStep; state: "reading" | "done" | "missing" | "optional" };
 /** DOCS-ONE-PAGE: one document's card: click to upload it; its progress, files and problems show on the card itself. */
-function DocumentCard({ item, row, fileOf, slow, locked, sorting, onUpload, onRemove, onOneByOne }: {
+function DocumentCard({ item, row, fileOf, slow, locked, sorting, scanning, found = [], onUpload, onRemove, onOneByOne }: {
   item: { id: string; title: string; what: string; icon: string; optional?: boolean }; row?: CardRow; locked?: boolean;
   fileOf: (name: string) => File | undefined; slow?: ReadonlySet<string>;
   /** UPLOAD-ALL-HOLDS-CARDS (owner 2026-12-25: "if uploading all is selected dont allow one doc at time"; "once upload all it should not allow"): Upload all documents was used. */
   sorting?: boolean;
+  /** UPLOAD-ALL-SCANNING (owner 2026-12-25: "grayed out and uploading should be shown as scanning there too"): files picked together are
+   *  being read; `found` = the ones already recognised as this document. */
+  scanning?: boolean; found?: string[];
   onUpload: (stepId: string, files: File[]) => void; onRemove: (doc: WizardDoc) => Promise<void>; onOneByOne: (stepId?: string) => void;
 }) {
   const inputId = `bulk-card-input-${item.id}`;
@@ -303,14 +317,16 @@ function DocumentCard({ item, row, fileOf, slow, locked, sorting, onUpload, onRe
   const errors = [...(row?.s.problem ? [row.s.problem] : []), ...(row?.s.pending.filter((p) => p.error).map((p) => `${p.file.name}: ${p.error}`) ?? [])];
   // rule-policy: technical upload-all-holds-cards 2026-12-25 owner (UPLOAD-ALL-HOLDS-CARDS): a card cannot upload while files picked together are sorted; no configurable value.
   const off = locked || !row || state === "reading" || !!sorting;
-  const tone = errors.length ? "border-red-300 bg-red-50/40" : state === "done" ? "border-emerald-300 bg-emerald-50/40" : state === "reading" ? "border-primary-300 bg-primary-50" : item.optional ? "border-background-200 bg-white" : "border-primary-200 bg-primary-50/40";
+  // rule-policy: technical upload-all-scanning 2026-12-25 owner (UPLOAD-ALL-SCANNING): the cards show the sorting of files picked together; layout only, no configurable value.
+  const waiting = !!scanning && state !== "done" && state !== "reading";
+  const tone = waiting ? "border-background-200 bg-background-50 opacity-70" : errors.length ? "border-red-300 bg-red-50/40" : state === "done" ? "border-emerald-300 bg-emerald-50/40" : state === "reading" ? "border-primary-300 bg-primary-50" : item.optional ? "border-background-200 bg-white" : "border-primary-200 bg-primary-50/40";
   // rule-policy: technical docs-one-page 2026-12-25 owner (DOCS-ONE-PAGE): layout and wording only; no configurable value.
   return (
     <li className={`flex flex-col rounded-xl border transition-colors ${tone}`} data-testid={`bulk-item-${item.id}`} data-state={state}>
       {/* // rule-policy: technical docs-one-page 2026-12-25 owner (DOCS-ONE-PAGE): layout and wording only; no configurable value. */}
       <label htmlFor={inputId} className={`flex grow gap-3 p-3 ${off ? "cursor-default" : "cursor-pointer rounded-xl hover:bg-primary-50"}`} title={off ? undefined : `Upload the ${item.title.toLowerCase()}`} data-testid={`bulk-card-${item.id}`}>
         <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${state === "done" ? "bg-emerald-100 text-emerald-700" : item.optional ? "bg-background-100 text-foreground-600" : "bg-primary-100 text-primary-700"}`}>
-          <i className={`${state === "done" ? "ri-checkbox-circle-fill" : state === "reading" ? "ri-loader-4-line animate-spin" : item.icon} text-lg`} aria-hidden="true" /></span>
+          <i className={`${state === "done" ? "ri-checkbox-circle-fill" : state === "reading" || waiting ? "ri-loader-4-line animate-spin" : item.icon} text-lg`} aria-hidden="true" /></span>
         <span className="min-w-0 text-sm text-foreground-700">
           <span className="flex flex-wrap items-center gap-1.5"><strong className="font-semibold text-foreground-950">{item.title}</strong>
             <span className={`rounded-full px-1.5 text-2xs font-semibold ${state === "done" ? "bg-emerald-600 text-white" : item.optional ? "bg-background-100 text-foreground-600" : "bg-primary-600 text-white"}`}>
@@ -319,7 +335,7 @@ function DocumentCard({ item, row, fileOf, slow, locked, sorting, onUpload, onRe
           {state === "done" && row?.s.metOtherwise ? <span className="mt-0.5 block text-xs text-foreground-600">{row.s.metOtherwise}</span>
             : state === "done" || state === "reading" ? null : <span className="mt-0.5 block text-xs leading-relaxed text-foreground-600">{item.what}</span>}
           <span className="mt-1.5 inline-flex items-center gap-1 text-xs font-semibold text-primary-700">
-            {state === "reading" ? "Uploading and reading…" : sorting ? null : <><i className="ri-upload-2-line" aria-hidden="true" />{state === "done" ? (row?.s.step.multiple ? "Add another" : "Replace") : "Upload"}</>}</span>
+            {state === "reading" ? "Uploading and reading…" : waiting ? <span data-testid={`bulk-card-scanning-${item.id}`}>{found.length ? `Found ${found.join(", ")}: scanning…` : "Scanning your files…"}</span> : sorting ? null : <><i className="ri-upload-2-line" aria-hidden="true" />{state === "done" ? (row?.s.step.multiple ? "Add another" : "Replace") : "Upload"}</>}</span>
         </span>
       </label>
       {/* SCAN-LOOK-BACK (owner 2026-12-25: "show proper scanning signs which we were having before"): a document being uploaded and read shows

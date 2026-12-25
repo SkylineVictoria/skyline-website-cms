@@ -1,12 +1,16 @@
 // BULK-DOCUMENTS (owner 2026-11-28): the bulk upload's first guess of each file's type (the user confirms it; the upload checks the file).
 /** The document type a file name suggests ("" when it does not say). Never trusted: the upload checks the file itself. */
 export function guessDocumentType(filename: string): string {
-  const name = filename.toLowerCase().replace(/[_\-.]+/g, " ");
+  // SCAN-NAME-GUESS (owner 2026-12-25: "its clearly visa, oshc and 12th grade marksheet"): joined words are split first
+  // ("VisaAus" -> "visa aus", "12thGrade" -> "12th grade"), so a name says what it is however it is written.
+  const name = filename.replace(/\.[a-z0-9]+$/i, "").replace(/([a-z])([A-Z])/g, "$1 $2").replace(/([A-Za-z])(\d)|(\d)([A-Za-z]{3,})/g, (m, a, b, c, d) => (a ? `${a} ${b}` : `${c} ${d}`))
+    .toLowerCase().replace(/[_\-.()[\]]+/g, " ");
   if (/\b(passport|pp|bio ?page|biodata)\b/.test(name)) return "passport";
-  if (/\b(visa|vevo|grant|subclass|immi|pr evidence)\b/.test(name)) return "visa";
+  if (/\b(visa|visas|vevo|grant|subclass|immi|pr evidence|bridging)\b/.test(name)) return "visa";
+  if (/\b(oshc|ovhc|health|insurance|medibank|bupa|allianz|nib|ahm|cbhs)\b/.test(name)) return "health";
   if (/\b(ielts|pte|toefl|oet|cambridge|english|duolingo|trf)\b/.test(name)) return "english";
   if (/\b(licen[cs]e|driver|driving|dl)\b/.test(name)) return "licence";
-  if (/\b(transcript|degree|diploma|certificate|cert|marksheet|marks|academic|bachelor|master|hsc|ssc|year ?1[02]|grade|school|university|award)\b/.test(name)) return "academic";
+  if (/\b(transcripts?|degree|diploma|certificates?|cert|marksheets?|mark ?sheets?|marks|academic|bachelor|master|hsc|ssc|year ?1[02]|1[02]th|grade|school|university|award|result)\b/.test(name)) return "academic";
   return "";
 }
 
@@ -24,7 +28,12 @@ export async function classifyDocument(applicationId: string, file: File, person
   // DOCUMENT-FINDER: with the student's name, the scanner also says whether the document is theirs.
   if (person?.firstName.trim() && person.lastName.trim()) { body.set("firstName", person.firstName.trim()); body.set("lastName", person.lastName.trim()); }
   const { data, error } = await supabase.functions.invoke<{ step?: string; type?: string; nameMatch?: boolean | null }>("document-classify", { body });
-  if (error || !data || typeof data.type !== "string") throw new Error("Scanning is unavailable.");
+  if (error || !data || typeof data.type !== "string") {
+    // SCAN-LIMIT-CLEAR: the hourly scan limit is told apart from other failures, so the screen can say so once.
+    const status = (error as { context?: { status?: number } } | null)?.context?.status;
+    // rule-policy: technical scan-name-guess 2026-12-25 owner (SCAN-NAME-GUESS): files known by scan or name are attached; no configurable value.
+    throw Object.assign(new Error(status === 429 ? "Upload limit reached." : "Scanning is unavailable."), { limited: status === 429 });
+  }
   return { step: typeof data.step === "string" ? data.step : "", type: data.type, nameMatch: typeof data.nameMatch === "boolean" ? data.nameMatch : null };
 }
 

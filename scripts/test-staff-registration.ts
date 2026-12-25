@@ -14,6 +14,7 @@ const load = createJiti(import.meta.url, { alias: { "@": path.resolve("src") } }
 // PHONE-AU: the browser and the Edge Functions share one phone module (libphonenumber-js).
 const phone = await load.import<typeof import("../supabase/functions/_shared/validation/phone.ts")>("../supabase/functions/_shared/validation/phone.ts");
 const status = await load.import<typeof import("../src/lib/staffStatus.ts")>("../src/lib/staffStatus.ts");
+const guess = await load.import<typeof import("../src/pages/agency/lib/bulkDocuments.ts")>("../src/pages/agency/lib/bulkDocuments.ts");
 const staffStatusLib = status;
 const checklistLib = await load.import<typeof import("../src/lib/documentChecklist.ts")>("../src/lib/documentChecklist.ts");
 const routing = await load.import<typeof import("../src/lib/loginRouting.ts")>("../src/lib/loginRouting.ts");
@@ -5621,6 +5622,13 @@ test("Add student (ADD-STUDENT-ENROLMENT-FORM, owner 2026-12-21, replaces Studen
   assert.ok(bulk.includes("data-testid={`bulk-card-${item.id}`}") && bulk.includes("if (files.length) onUpload(item.id, files);"), "a card uploads its own document");
   assert.ok(bulk.includes('const off = locked || !row || state === "reading" || !!sorting;'), "cards wait while files picked together are sorted");
   assert.ok(bulk.includes('if (origin === "pick") setUsedAll(true);') && bulk.includes("sorting={usedAll}") && bulk.includes("disabled={locked || scanningCount > 0}"), "once Upload all is used the cards only show state; Upload all waits for the sorting");
+  // SCAN-NAME-GUESS (owner 2026-12-25): a file the scanner cannot read goes where its name says; never a "choose the type" box.
+  assert.ok(bulk.includes('known.has(guess) ? { status: "ready", type: guess } : { status: "failed", type: "" }') && !bulk.includes("Choose the type"), "no type to choose");
+  assert.ok(bulk.includes('data-testid="bulk-scan-limit"') && read("src/pages/agency/lib/bulkDocuments.ts").includes("limited: status === 429"), "the hourly limit is said once");
+  for (const [file, type] of [["VisaAus.pdf", "visa"], ["12thGrade.pdf", "academic"], ["health insurance.jpg", "health"], ["OSHC Certificate.pdf", "health"], ["Passport_front.jpg", "passport"], ["IELTS-TRF.pdf", "english"], ["photo.jpg", ""]])
+    assert.equal(guess.guessDocumentType(file), type, file);
+  // SCAN-LOOK-BACK: while files picked together are scanned, every card shows it.
+  assert.ok(bulk.includes("data-testid={`bulk-card-scanning-${item.id}`}") && bulk.includes("scanning={scanningCount > 0}"), "cards show the scanning");
   // WIZARD-FIRST-AGAIN (owner 2026-12-25): in the agency portal New application opens the wizard at once (blank student of the consultant);
   // the CMS (agency and consultant picked) and a social lead keep the personal details step.
   const newPage = read("src/pages/agency/applications/new/page.tsx");

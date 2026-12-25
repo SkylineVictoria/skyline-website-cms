@@ -131,7 +131,7 @@ test("bulk documents: all files at once, each scanned and attached to its docume
   await expect.poll(() => sql(`select string_agg(d.category, ',' order by d.category) from public.enrollment_application_documents d where d.filename like 'scan-%-${student.local}.pdf' and d.is_current`), { timeout: 60_000 }).toBe("Academic,Passport,Visa");
   // The health insurance file is not one the application asks for: it is shown, not attached.
   await expect(wizard.getByTestId("bulk-staged")).toContainText("Not one of the documents this application needs");
-  await expect(wizard.getByTestId("bulk-type-0")).toHaveCount(0);
+  await expect(wizard.getByTestId("bulk-rescan-0")).toHaveCount(0);
   const passportFile = files[2];
   const applicationId = sql(`select application_id from public.enrollment_application_documents where filename = '${passportFile.name}' order by created_at desc limit 1`);
   markStudentDocumentRead(applicationId, "Passport", { first_name: "BULK", last_name: "STUDENT", dob: "1999-04-05", passport_number: "PB1234567", passport_expiry: "2034-01-01", nationality: "India" });

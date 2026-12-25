@@ -136,5 +136,7 @@ export function blankContent(kind: StudioKind): StudioContent {
   // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
   if (kind === "page_layout" || kind === "letterhead") return { page: { ...DEFAULT_PAGE } };
   if (kind === "font") return { family: "Arimo", fallback: "Arial, sans-serif" };
+  if (kind === "email_template") return { variables: [], blocks: [], email: { subject: "", html: "" } } as StudioContent;
+  if (kind === "document_template" || kind === "form_template") return { variables: [], blocks: [] } as StudioContent;
   return {};
 }

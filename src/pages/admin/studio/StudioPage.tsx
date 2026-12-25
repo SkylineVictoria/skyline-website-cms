@@ -1,6 +1,7 @@
 // DOCUMENT-STUDIO stage 1 (owner 2026-12-25: "Universal Document Studio"): Menu › Document Studio. Component library (brand assets,
 // headers, footers, letterheads, bodies, clauses, policies), pending approvals, version history and audit history, on the versioning
-// engine of migration 20261226220000. Templates, workflow connections and issued documents come in the next stages (shown greyed).
+// engine of migration 20261226220000. Stages 2 and 3 (migration 20261226250000): document, form and email templates with their own
+// variables, workflow connections (the Application for Enrolment first) and issued documents.
 // rules-register: DOCUMENT-STUDIO (fixedRules.ts)
 // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): the sections of Document Studio; display only.
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -11,6 +12,7 @@ import { Button, Card, Modal, PageHeader } from "@/pages/admin/components/ui";
 import { supabase } from "@/pages/admin/lib/supabase";
 import StudioItemDrawer from "./StudioItemDrawer";
 import StudioContentEditor from "./StudioContent";
+import { IssuedDocuments, WorkflowConnections } from "./StudioWorkflows";
 import {
   KIND_LABEL, STATE_LABEL, blankContent, byNumber, currentOf, loadEvents, loadStudio, numberOf, studio,
   type StudioContent, type StudioEvent, type StudioItem, type StudioKind, type StudioVersion,
@@ -31,20 +33,20 @@ const GROUPS: Array<{ label: string; sections: Section[] }> = [
   ] },
   { label: "Templates", sections: [
     // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
-    { id: "documents", label: "Document templates", icon: "ri-file-text-line", later: "Stage 2: templates assembled from these components, with their own local variables." },
+    { id: "documents", label: "Document templates", icon: "ri-file-text-line", kinds: ["document_template"] },
     // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
-    { id: "forms", label: "Form templates", icon: "ri-survey-line", later: "Stage 2: forms on the same versioning, keeping every submission's form version." },
+    { id: "forms", label: "Form templates", icon: "ri-survey-line", kinds: ["form_template"] },
     // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
-    { id: "emails", label: "Email templates", icon: "ri-mail-settings-line", later: "Stage 2: email templates with local variables." },
+    { id: "emails", label: "Email templates", icon: "ri-mail-settings-line", kinds: ["email_template"] },
   ] },
   { label: "Management", sections: [
     // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
-    { id: "workflows", label: "Workflow connections", icon: "ri-flow-chart", later: "Stage 3: which screen uses which template and version (offer letters, agreements, HR letters …)." },
+    { id: "workflows", label: "Workflow connections", icon: "ri-flow-chart" },
     // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
     { id: "approvals", label: "Pending approvals", icon: "ri-time-line" },
     { id: "history", label: "Version history", icon: "ri-history-line" },
     // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
-    { id: "issued", label: "Issued documents", icon: "ri-file-shield-2-line", later: "Stage 3: every generated document with the exact versions and values it was made from." },
+    { id: "issued", label: "Issued documents", icon: "ri-file-shield-2-line" },
     { id: "audit", label: "Audit history", icon: "ri-file-list-3-line" },
   ] },
 ];
@@ -127,6 +129,8 @@ export default function StudioPage() {
         return <li key={v.id} className="flex flex-wrap items-center gap-3 px-3 py-2 text-sm"><span className="flex-1"><strong>{it?.name}</strong> <span className="text-foreground-500">{it ? KIND_LABEL[it.kind].one : ""}</span> <span className="font-mono">{numberOf(v)}</span><span className="block text-foreground-600">“{v.change_note}” by {who(v.created_by)} · {when(v.created_at)}</span></span>
           {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
           <Button size="sm" variant="outline" onClick={() => set("open", v.item_id)}>Review</Button></li>; })}</ul> : <p className="text-sm text-foreground-500">Nothing is waiting for approval.</p>}</Card>;
+    if (section.id === "workflows") return <WorkflowConnections items={items} versions={versions} onOpen={(id) => set("open", id)} onChanged={load} />;
+    if (section.id === "issued") return <IssuedDocuments items={items} versions={versions} />;
     if (section.id === "history") return <Card className="p-5"><h2 className="mb-3 font-heading text-base font-bold">Version history</h2>
       {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
       <div className="overflow-x-auto rounded-md border border-background-200"><table className="w-full text-left text-sm" data-testid="studio-all-versions"><thead className="bg-background-50 text-xs font-semibold uppercase tracking-wide text-foreground-500"><tr><th className="px-3 py-2">Component</th><th className="px-3 py-2">Version</th><th className="px-3 py-2">Status</th><th className="px-3 py-2">What changed</th><th className="px-3 py-2">By</th><th className="px-3 py-2">When</th></tr></thead>
@@ -160,7 +164,7 @@ export default function StudioPage() {
 
   return <div>
     {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
-    <PageHeader title={`Document Studio › ${section.label}`} description="One place to make, version, approve and reuse every piece of a document: logos, headers, footers, letterheads, bodies, clauses and policies." />
+    <PageHeader title={`Document Studio › ${section.label}`} description="One place to make, version, approve and reuse every piece of a document, assemble templates with their own variables, connect them to workflows and keep every document issued." />
     {error ? <p role="alert" className="mb-4 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">{error}</p> : null}
     <div className="grid gap-5 lg:grid-cols-[15rem_1fr]">
       <Card className="h-fit p-3">{nav}</Card>
@@ -191,7 +195,7 @@ function CreateDrawer({ kinds, items, versions, onClose, onMade }: { kinds: Stud
       await onMade(r.item);
     } catch (e) { setError(e instanceof Error ? e.message : "It could not be made."); } finally { setBusy(false); }
   };
-  return <Modal open title={`New ${kinds.length === 1 ? KIND_LABEL[kinds[0]].one.toLowerCase() : "component"}`} onClose={onClose} width="max-w-4xl"
+  return <Modal open title={`New ${kinds.length === 1 ? KIND_LABEL[kinds[0]].one.toLowerCase() : "component"}`} onClose={onClose} width={kinds.some((k) => k.endsWith("_template")) ? "max-w-7xl" : "max-w-4xl"}
     footer={<><Button variant="outline" onClick={onClose}>Cancel</Button><Button disabled={busy || name.trim().length < 2 || (how === "copy" && !from)} title={name.trim().length < 2 ? "Give it a name first" : how === "copy" && !from ? "Pick the version to copy" : undefined} onClick={() => void make()} data-testid="studio-create">{busy ? "Making…" : "Make draft 0.1.0.1"}</Button></>}>
     <div className="space-y-4" data-testid="studio-create-drawer">
       {error ? <p role="alert" className="rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">{error}</p> : null}

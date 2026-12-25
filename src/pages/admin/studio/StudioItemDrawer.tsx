@@ -4,8 +4,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Button, Modal } from "@/pages/admin/components/ui";
 import StudioContentEditor from "./StudioContent";
+import { followConnections } from "@/lib/studioTemplates";
 import {
-  KIND_LABEL, STATE_LABEL, byNumber, currentOf, loadEvents, numberOf, studio,
+  KIND_LABEL, STATE_LABEL, TEMPLATE_KINDS, byNumber, currentOf, loadEvents, numberOf, studio,
   type ReleaseClass, type StudioContent, type StudioEvent, type StudioItem, type StudioVersion, type WhereUsed,
 } from "@/lib/studioApi";
 
@@ -32,6 +33,7 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [followNote, setFollowNote] = useState("");
   const [draft, setDraft] = useState<StudioContent | null>(item.working_content);
   const [note, setNote] = useState("");
   // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
@@ -74,7 +76,7 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
   const tabs: Array<[typeof tab, string]> = [["content", "Content"], ["versions", `Versions (${mine.length})`], ["used", `Where used${used ? ` (${new Set(used.map((u) => u.item)).size})` : ""}`], ["history", "History"]];
   const compared = compare.map((id) => mine.find((v) => v.id === id)).filter((v): v is StudioVersion => Boolean(v)).sort(byNumber).reverse();
 
-  return <Modal open title={item.name} onClose={onClose} width="max-w-5xl" footer={<Button variant="outline" onClick={onClose}>Close</Button>}>
+  return <Modal open title={item.name} onClose={onClose} width={TEMPLATE_KINDS.includes(item.kind) ? "max-w-7xl" : "max-w-5xl"} footer={<Button variant="outline" onClick={onClose}>Close</Button>}>
     <div className="space-y-4" data-testid="studio-item">
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <span className="rounded-full bg-background-100 px-2 py-0.5 text-xs font-semibold text-foreground-700"><i className={`${KIND_LABEL[item.kind].icon} mr-1`} aria-hidden="true" />{KIND_LABEL[item.kind].one}</span>
@@ -87,6 +89,7 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
       {error ? <p role="alert" className="rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900" data-testid="studio-error">{error}</p> : null}
       {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
       {notice ? <p role="status" className="rounded-md border border-green-300 bg-green-50 p-2 text-sm text-green-900">{notice}</p> : null}
+      {followNote ? <p role="status" className="rounded-md border border-sky-300 bg-sky-50 p-2 text-sm text-sky-900" data-testid="studio-follow-note">{followNote}</p> : null}
       <div className="flex gap-1 border-b border-background-200">{tabs.map(([id, label]) => <button key={id} type="button" onClick={() => setTab(id)} data-testid={`studio-tab-${id}`}
         className={`-mb-px border-b-2 px-3 py-2 text-sm ${tab === id ? "border-primary-600 font-semibold text-primary-700" : "border-transparent text-foreground-600 hover:text-foreground-900"}`}>{label}</button>)}</div>
 
@@ -133,7 +136,7 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
           </div>
           <div className="flex gap-2">
             {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
-            <Button size="sm" icon="ri-check-line" disabled={busy} onClick={() => void run(() => studio("approve", { version: waiting.id, class: published ? klass : undefined, note, ...(effective ? { effective_from: new Date(effective).toISOString() } : {}) }), "Published.").then((ok) => { if (ok) { setNote(""); setEffective(""); } })} data-testid="studio-approve">Approve and publish</Button>
+            <Button size="sm" icon="ri-check-line" disabled={busy} onClick={() => void run(async () => { await studio("approve", { version: waiting.id, class: published ? klass : undefined, note, ...(effective ? { effective_from: new Date(effective).toISOString() } : {}) }); const said = TEMPLATE_KINDS.includes(item.kind) && !effective ? await followConnections(item.id) : ""; if (said) setFollowNote(said); }, "Published.").then((ok) => { if (ok) { setNote(""); setEffective(""); } })} data-testid="studio-approve">Approve and publish</Button>
             <Button size="sm" variant="outline" disabled={busy || note.trim().length < 3} title={note.trim().length < 3 ? "Write why in the note first" : undefined} onClick={() => void run(() => studio("reject", { version: waiting.id, note }), "Rejected: check it out to work on it again.").then((ok) => { if (ok) setNote(""); })} data-testid="studio-reject">Reject</Button>
           </div>
         </div> : null}

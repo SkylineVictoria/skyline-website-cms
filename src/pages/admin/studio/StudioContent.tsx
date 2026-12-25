@@ -3,6 +3,8 @@
 import { useEffect, useState } from "react";
 import RichTextEditor from "@/pages/admin/components/RichTextEditor";
 import StudioAiHelp from "./StudioAiHelp";
+import TemplateEditor from "./TemplateEditor";
+import type { TemplateContent } from "@/lib/studioTemplates";
 import { sanitizeRichHtml } from "../../../../supabase/functions/_shared/rich-html";
 import {
   DEFAULT_PAGE, HTML_KINDS, KIND_LABEL, PICTURE_KINDS, PICTURE_TYPES, byNumber, numberOf, pictureUrl, uploadPicture,
@@ -20,7 +22,7 @@ export function Picture({ path, alt, className }: { path: string; alt: string; c
 }
 
 /** Picks a published version of a component of the given kind (link existing, exact version). */
-function RefPicker({ label, kind, value, onChange, items, versions, disabled, optional }: {
+export function RefPicker({ label, kind, value, onChange, items, versions, disabled, optional }: {
   label: string; kind: StudioKind; value?: Ref; onChange: (r: Ref | undefined) => void; items: StudioItem[]; versions: StudioVersion[]; disabled?: boolean; optional?: boolean;
 }) {
   // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
@@ -162,6 +164,6 @@ function KindEditor({ kind, value, onChange, readOnly, items, versions, onError 
     </div>;
   }
   // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
-  return <p className="text-sm text-foreground-500">Templates come in the next stage of Document Studio.</p>;
+  return <TemplateEditor kind={kind} value={value as TemplateContent} onChange={onChange} readOnly={readOnly} items={items} versions={versions} onError={onError} />;
 }
 

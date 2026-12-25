@@ -114,7 +114,7 @@ export default function StudioAiHelp({ kind, value, onChange, items, versions, o
     onChange(next); onName?.("Standard letterhead");
   };
 
-  if (kind === "image") return null;
+  if (kind === "image" || kind === "document_template" || kind === "form_template" || kind === "email_template") return null;
   return <section className="rounded-lg border border-purple-200 bg-purple-50/60 p-3" data-testid="studio-ai-help">
     <button type="button" className="flex w-full items-center gap-2 text-left text-sm font-semibold text-purple-900" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
       <i className="ri-magic-line" aria-hidden="true" />AI help: click an option to use it<span className="ml-auto text-xs font-normal text-purple-700">{open ? "Hide" : "Show"}</span>

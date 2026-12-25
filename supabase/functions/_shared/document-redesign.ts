@@ -47,11 +47,35 @@ export function designProblems(before: string, after: string): { missing: string
   return { missing: a.filter((v) => !b.includes(v)), added: b.filter((v) => !a.includes(v)) };
 }
 
-export function designPrompt(html: string, style: DesignStyle, problems: string[], variant = 0): string {
+/** LOGI-DESIGN: what the administrator asked in Logi (the latest message, the earlier ones, and whether a design idea picture is attached). */
+export interface DesignAsk { instruction?: string; earlier?: string[]; picture?: boolean; changing?: boolean }
+// rule-policy: technical logi-design 2026-12-25 owner (LOGI-DESIGN): a Logi message is up to 1500 characters, the last 8 earlier ones are sent; no configurable value.
+export function cleanAsk(v: unknown): DesignAsk {
+  const o = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
+  const text = (x: unknown) => (typeof x === "string" ? x.replace(/\s+/g, " ").trim().slice(0, 1500) : "");
+  return {
+    instruction: text(o.instruction),
+    earlier: Array.isArray(o.earlier) ? o.earlier.map(text).filter(Boolean).slice(-8) : [],
+    picture: o.picture === true, changing: o.changing === true,
+  };
+}
+
+export function designPrompt(html: string, style: DesignStyle, problems: string[], variant = 0, ask: DesignAsk = {}): string {
   const vars = usedVariables({ body_html: html });
+  const said = (ask.instruction ?? "").trim();
   return [
     "You are a senior document designer for an Australian registered training organisation. Redesign the body of the document below.",
-    `Style: ${BRIEF[style]}.`,
+    ...(said ? [
+      // rule-policy: technical logi-design 2026-12-25 owner (LOGI-DESIGN): the admin's Logi messages steer the design (a change keeps the rest); no configurable value.
+      ask.changing ? "The administrator picked the design below and asks you to change it. Keep what they did not ask to change."
+        : "The administrator described the design they want. Follow it closely; it matters more than the style below.",
+      ...((ask.earlier ?? []).length ? ["What they asked earlier in this conversation (oldest first):", ...(ask.earlier ?? []).map((t) => `- ${t}`)] : []),
+      // rule-policy: technical logi-design 2026-12-25 owner (LOGI-DESIGN): the admin's latest Logi message is sent as written; no configurable value.
+      `The administrator now asks: ${said}`,
+    ] : []),
+    // rule-policy: technical logi-design 2026-12-25 owner (LOGI-DESIGN): a design idea picture guides the look only; no configurable value.
+    ...(ask.picture ? ["A picture of a design the administrator likes is attached: take its layout, colours and feel, not its words."] : []),
+    ...(said && ask.changing ? [] : [`Style: ${BRIEF[style]}.`]),
     ...(variant > 0 ? [`This is variation ${variant} of this style: choose a clearly different layout, colour and heading treatment from the usual one.`] : []),
     "Keep the meaning and every fact; you may improve the order, headings, layout and wording for clarity, in Australian English.",
     `Keep every variable exactly as written, including its braces or square brackets and any |modifier: ${vars.join(", ") || "(none)"}.`,
@@ -74,12 +98,12 @@ export const cleanDesign = (text: string) => text.trim().replace(/^```(?:html)?\
  * One design in the given style, checked; `ask` sends a prompt to the model and returns its text. Returns the design with any variables
  * still missing or added after three tries (the wizard shows them), or throws when the model gave no usable answer.
  */
-export async function redesign(html: string, style: DesignStyle, ask: (prompt: string) => Promise<string>, variant = 0): Promise<{ html: string; missing: string[]; added: string[]; tries: number }> {
+export async function redesign(html: string, style: DesignStyle, ask: (prompt: string) => Promise<string>, variant = 0, wish: DesignAsk = {}): Promise<{ html: string; missing: string[]; added: string[]; tries: number }> {
   const { html: safe, images } = protectImages(html);
   let problems: string[] = [];
   let best: { html: string; missing: string[]; added: string[]; tries: number } | null = null;
   for (let tries = 1; tries <= 3; tries++) {
-    const answer = cleanDesign(await ask(designPrompt(safe, style, problems, variant)));
+    const answer = cleanDesign(await ask(designPrompt(safe, style, problems, variant, wish)));
     if (!answer || !/<\w/.test(answer)) { problems = ["The answer was not HTML."]; continue; }
     const check = designProblems(safe, answer);
     const lostImages = images.map((_, i) => `IMAGE${i + 1}`).filter((m) => !answer.includes(`"${m}"`));

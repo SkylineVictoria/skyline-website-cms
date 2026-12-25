@@ -89,7 +89,7 @@ export default function ActionDrawer({ title, subtitle, busy, onClose, footer, c
           <span>Your changes are not saved.</span>
           <span className="flex gap-2"><button type="button" autoFocus onClick={() => setAsking(false)} className="h-9 cursor-pointer rounded-lg border border-background-300 bg-background-50 px-3 font-medium text-foreground-700 hover:bg-background-100">Keep editing</button>
             <button type="button" onClick={onClose} className="h-9 cursor-pointer rounded-lg px-3 font-medium text-red-700 hover:bg-red-50" data-testid="discard-changes">Discard</button></span></div> : null}
-        {footer ? <div className="flex flex-wrap items-center justify-end gap-2 border-t border-background-200 px-5 py-3">{footer}</div> : null}
+        {footer ? <div className={`flex ${guard ? "flex-wrap " : ""}items-center justify-end gap-2 border-t border-background-200 px-5 py-3`}>{footer}</div> : null}
       </div>
     </div>,
     overlayRoot,

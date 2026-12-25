@@ -14,6 +14,7 @@ repeats of the same entry were kept once. New entries go at the top, under today
 - Rules added (All rules, staff): nobody is late on a public holiday; hours with a warning are never ticked for you; a pay period is checked before it is locked.
 - e2e/hrms.spec.ts brought up to date (it had been stale since the 2 and 6 December menu and punch changes).
 - rules-register: HR-PORTAL-TIDY
+- Release: the database change first, then the screens (rules-register: HR-PORTAL-TIDY). Checks: type-check, lint, build, offline tests, both gates, deno check PASS; staff_attendance 383/383; browser tests attendance 17/17 and hrms 7/7. The other 30 suites show the known failures plus two from the Document Studio release (six tables without the Switch view log; four studio functions open without signing in), not from this change.
 
 ## 2026-12-25 DOCUMENT-STUDIO stages 2-3 (migration 20261226250000; frontend)
 - Owner: "Complete Stage 2 and Stage 3 of the existing Document Studio implementation ... Integrate the existing Application for Enrolment as the first complete working use case"; "finish everything to main ... push to main once finished".

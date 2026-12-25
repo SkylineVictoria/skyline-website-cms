@@ -1,8 +1,9 @@
 // HR-PORTAL-TIDY (owner 2026-12-25): the one table of the HR pages, on the Applications table (ResponsiveTable): same header, row height and hover, a header
 // that stays on screen, columns that sort, numbers on the right, a row that opens its drawer, and a card per row on a phone.
 // rule-policy: technical hr-portal-tidy 2026-12-25 owner (HR-PORTAL-TIDY): screen layout; no configurable value.
-import { useMemo, useState, type MouseEvent, type ReactNode, type TableHTMLAttributes } from "react";
+import { useMemo, useState, type CSSProperties, type MouseEvent, type ReactNode, type TableHTMLAttributes } from "react";
 import ResponsiveTable from "@/components/ui/ResponsiveTable";
+import { useHeaderHeight } from "@/lib/headerHeight";
 import { EmptyState } from "@/pages/admin/components/ui";
 
 export interface HrColumn<T> {
@@ -25,13 +26,15 @@ const CONTROL = "a, button, input, select, textarea, label, [role=menu], [role=c
 
 /** The same table around rows written out by hand. */
 export function HrRows({ children, className = "", ...props }: TableHTMLAttributes<HTMLTableElement>) {
-  return <div className={`hr-table fade-in rounded-card border border-background-200 bg-background-50 ${className}`} data-content><ResponsiveTable {...props}>{children}</ResponsiveTable></div>;
+  const top = useHeaderHeight();
+  return <div style={{ "--hr-top": `${top}px` } as CSSProperties} className={`hr-table fade-in rounded-card border border-background-200 bg-background-50 ${className}`} data-content><ResponsiveTable {...props}>{children}</ResponsiveTable></div>;
 }
 
 export default function HrTable<T>({ columns, rows, rowKey, onOpen, sort: first, empty = "Nothing here yet", emptyText, emptyIcon, rowTestId, selected, muted, testId }: {
   columns: HrColumn<T>[]; rows: T[]; rowKey: (row: T) => string; onOpen?: (row: T) => void; sort?: { key: string; down?: boolean };
   empty?: string; emptyText?: string; emptyIcon?: string; rowTestId?: (row: T) => string; selected?: (row: T) => boolean; muted?: (row: T) => boolean; testId?: string;
 }) {
+  const top = useHeaderHeight();
   const [sort, setSort] = useState(first ?? null);
   const shown = useMemo(() => {
     const value = sort && columns.find((c) => c.key === sort.key)?.sort;
@@ -45,7 +48,7 @@ export default function HrTable<T>({ columns, rows, rowKey, onOpen, sort: first,
   if (!rows.length) return <div className="fade-in rounded-card border border-background-200 bg-background-50" data-testid={testId}><EmptyState icon={emptyIcon} title={empty} description={emptyText} /></div>;
   const main = columns.findIndex((c) => !c.quiet);
   const open = (row: T) => (e: MouseEvent) => { if (!(e.target as HTMLElement).closest(CONTROL) && !window.getSelection()?.toString()) onOpen?.(row); };
-  return <div className="hr-table fade-in rounded-card border border-background-200 bg-background-50" data-testid={testId} data-content>
+  return <div style={{ "--hr-top": `${top}px` } as CSSProperties} className="hr-table fade-in rounded-card border border-background-200 bg-background-50" data-testid={testId} data-content>
     <ResponsiveTable>
       <thead className="bg-background-100/70 text-xs font-medium text-foreground-600"><tr>{columns.map((c) => <th key={c.key} className={`${c.width ?? ""} ${c.num ? "num" : ""} ${c.extra ? "extra" : ""}`} aria-sort={sort?.key === c.key ? (sort.down ? "descending" : "ascending") : undefined}>
         {c.head ?? (c.quiet ? <span className="sr-only">{c.label}</span> : c.sort ? <button type="button" onClick={() => setSort((s) => (s?.key === c.key ? { key: c.key, down: !s.down } : { key: c.key }))} className="inline-flex max-w-full cursor-pointer items-center gap-1 text-foreground-700 transition-colors hover:text-primary-600">{c.label}

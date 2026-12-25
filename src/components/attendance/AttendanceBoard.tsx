@@ -3,6 +3,7 @@
 // It keeps itself up to date. Admin sees everyone, a manager their team; the database decides. No pay figures.
 // rule-policy: technical attendance-table 2026-12-24 owner (ATTENDANCE-TABLE): screen layout; who sees whom is decided in the database.
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useHeaderHeight } from "@/lib/headerHeight";
 import { Link, useSearchParams } from "react-router-dom";
 import DatePicker from "@/components/ui/DatePicker";
 import Drawer from "@/components/hr/HrDrawer";
@@ -23,19 +24,6 @@ function useWide(): boolean {
   const [wide, setWide] = useState(() => window.matchMedia("(min-width: 1024px)").matches);
   useEffect(() => { const m = window.matchMedia("(min-width: 1024px)"), change = () => setWide(m.matches); m.addEventListener("change", change); return () => m.removeEventListener("change", change); }, []);
   return wide;
-}
-/** The height of the page's own fixed header, so the table's header stops right under it. */
-function useHeaderHeight(): number {
-  const [height, setHeight] = useState(0);
-  useEffect(() => {
-    const header = document.querySelector<HTMLElement>("[data-app-header]") ?? document.querySelector<HTMLElement>("header.sticky");
-    if (!header) return;
-    const measure = () => setHeight(Math.round(header.offsetHeight + (parseFloat(getComputedStyle(header).top) || 0)));
-    measure();
-    const watch = new ResizeObserver(measure); watch.observe(header);
-    return () => watch.disconnect();
-  }, []);
-  return height;
 }
 const place = (r: DayRow) => [r.department, r.division].filter(Boolean).join(" · ");
 // HR-PORTAL-TIDY (owner 2026-12-25): seven columns; the others are in the person's drawer and come back with Columns (kept in this browser).

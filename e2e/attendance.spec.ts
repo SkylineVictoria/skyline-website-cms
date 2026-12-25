@@ -115,7 +115,7 @@ test("website: no location, outside, inside, breaks, and the same state on a pho
   await page.goto("/staff"); await expect(page.getByTestId("punch-panel")).toBeVisible(); await expect(page.getByTestId("punch-state")).toHaveCount(0); await picture(page, "one-punch-staff-home");
   await page.getByTestId("get-desktop-app").click();
   await expect(page.getByTestId("app-not-available")).toBeVisible();
-  await expect(page.getByTestId("notice-text")).toHaveCount(0); // the notice is read in the app, before accepting
+  await expect(page.getByTestId("notice-text")).toHaveCount(0); // NOTICE-ON-PAPER: the full notice is on paper
   await web.close(); await phone.close();
 });
 
@@ -147,7 +147,7 @@ test("the desktop app's function: notice, link, recording, tray punches, screens
   const app = await browser.newContext({ baseURL }), page = await app.newPage();
   await page.addInitScript((h) => { (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = { invoke: (c: string) => Promise.resolve(c === "agent_status" ? { hash: h, device: "ZZ-PC", os: "Windows 11", version: "1.0.0", recording: false, linked: false } : null) }; }, hash);
   await enter(page, worker.email, "/staff/attendance");
-  await expect(page.getByTestId("notice-accept")).toBeVisible();
+  await expect(page.getByTestId("notice-accept")).toBeVisible(); await expect(page.getByTestId("notice-short")).toContainText("takes screenshots"); await expect(page.getByTestId("notice-text")).toHaveCount(0); await picture(page, "notice-short");
   expect((await agent({ action: "sync" })).status).toBe(401); // not accepted: no agent
   // DESKTOP-LINK-FIX: a click beside the notice does not close it; "Not now" leaves a bar; the bar and the tray open it again
   await page.mouse.click(300, 400); await expect(page.getByTestId("notice-accept")).toBeVisible();
@@ -161,7 +161,7 @@ test("the desktop app's function: notice, link, recording, tray punches, screens
   await page.getByTestId("notice-accept").click();
   await expect.poll(async () => (await agent({ action: "sync", recording: true })).body.record, { timeout: 30_000 }).toBe(true);
   await expect(page.getByTestId("desktop-setup-bar")).toHaveCount(0); await expect(page.getByTestId("recording-sign")).toHaveCount(0); // the sign is in the tray
-  const second = await app.newPage(); await second.goto("/staff/profile"); await expect(second.getByTestId("recorded-link")).toContainText(/You accepted it on/); await second.getByRole("button", { name: "What Skyline Desktop records" }).click(); await expect(second.getByTestId("notice-text")).toBeVisible(); await picture(second, "one-punch-profile-link"); await second.close();
+  const second = await app.newPage(); await second.goto("/staff/profile"); await expect(second.getByTestId("recorded-link")).toContainText(/You accepted it on/); await expect(second.getByTestId("notice-text")).toHaveCount(0); await picture(second, "one-punch-profile-link"); await second.close();
   // two screens of one moment (small drawn pictures)
   const jpeg = async (text: string) => Buffer.from(((await page.evaluate((t) => { const c = document.createElement("canvas"); c.width = 1280; c.height = 720; const x = c.getContext("2d")!; x.fillStyle = "#1f4e79"; x.fillRect(0, 0, 1280, 720); x.fillStyle = "#fff"; x.font = "64px sans-serif"; x.fillText(t, 80, 360); return c.toDataURL("image/jpeg", 0.45); }, text))).split(",")[1], "base64");
   const group = randomUUID();

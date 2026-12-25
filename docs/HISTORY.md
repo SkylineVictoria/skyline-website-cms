@@ -9,6 +9,11 @@ repeats of the same entry were kept once. New entries go at the top, under today
 - Rules: added "In the agency portal, New application opens the enrolment form straight away"; changed "Add student opens the enrolment form ..." to "Add student in the CMS opens the enrolment form ...". test:staff-registration 244/244.
 - rules-register: WIZARD-FIRST-AGAIN
 
+## 2026-12-25 NOTICE-ON-PAPER (frontend only)
+- Owner: staff already accepted the recording notice on a separate hard copy; "Don't show the long text at all". The desktop app now shows two short lines (screenshots, active and idle time; ask HR if not signed) and the button "I have signed it, start", once per person and notice version. My profile says it in one line. Nobody was marked as accepted by us.
+- Unchanged: nothing is recorded before the person confirms; the full text stays for Admins in Settings › Attendance, as the master of the paper copy.
+- Rules: 1 added, 2 changed. rules-register: NOTICE-ON-PAPER
+
 ## 2026-12-25 DESKTOP-DRAWER-SHORTER (frontend only)
 - Owner: "Remove this info from the web app" (the "What is recorded" text). The Get the desktop app drawer now shows only the version, the download and the install steps.
 - Unchanged: the notice each person reads and accepts in the desktop app before anything is recorded, its link on My profile, and Settings › Attendance › What staff are told.

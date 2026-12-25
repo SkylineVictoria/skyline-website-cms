@@ -2,6 +2,7 @@
 // before first use, and links this computer once it is accepted. In a browser it does nothing and is not even loaded.
 // DESKTOP-LINK-FIX (owner 2026-12-24): a click beside the notice closed it and nothing offered it again until the app was restarted. Now only its buttons
 // close it, "Not now" leaves a bar that opens it again (so does the tray), and whatever stops the recording is shown with its reason and Try again.
+// NOTICE-ON-PAPER (owner 2026-12-25): staff read and sign the full notice on paper, so the app shows two short lines and asks once if it is signed.
 // rule-policy: technical skyline-desktop 2026-12-24 owner (SKYLINE-DESKTOP): the notice and link step; what is recorded is in Settings › Attendance.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button, Modal } from "@/pages/admin/components/ui";
@@ -9,7 +10,6 @@ import { supabase } from "@/pages/admin/lib/supabase";
 import { acceptNotice, appOpened, linkDevice, myAttendance, type MyAttendance } from "@/lib/attendance";
 import { agentPunchChanged, agentStatus, OPEN_SETUP } from "@/lib/desktopApp";
 import { announceDataChanged, useDataChanged } from "@/lib/liveData";
-import NoticeText from "./NoticeText";
 
 const words = (e: unknown, fallback: string) => (e instanceof Error && e.message ? e.message : fallback);
 const OFFLINE = "Skyline cannot be reached. Check the internet connection.";
@@ -110,7 +110,7 @@ export default function DesktopAgentBridge() {
       <i className={`${problem ? "ri-error-warning-line" : "ri-computer-line"} text-lg text-primary-700`} aria-hidden="true" />
       {problem ? <><span className="min-w-0 flex-1 basis-56"><b className="block">The desktop app could not start recording</b>{problem}</span>
         <Button size="sm" disabled={checking} onClick={() => void retry()} data-testid="desktop-retry">{checking ? "Trying…" : "Try again"}</Button></>
-      : <><span>Finish setting up the desktop app</span><Button size="sm" onClick={() => setOpen(true)} data-testid="desktop-setup-open">Read the notice</Button></>}
+      : <><span>Finish setting up the desktop app</span><Button size="sm" onClick={() => setOpen(true)} data-testid="desktop-setup-open">Finish</Button></>}
     </div> : null}
     {/*
     -- rule-policy: technical qr-to-computer 2026-12-24 owner (QR-TO-COMPUTER): the computer follows the punch; the minutes to start it are in Settings › Attendance.
@@ -118,10 +118,10 @@ export default function DesktopAgentBridge() {
     {blocked && !aside && !ask && !problem && !waiting ? <div role="status" data-testid="desktop-startup" className="fixed inset-x-3 bottom-3 z-[60] mx-auto flex w-fit max-w-[calc(100vw-1.5rem)] flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-primary-300 bg-background-50 px-4 py-2.5 text-sm text-foreground-900 shadow-lg">
       <i className="ri-computer-line text-lg text-primary-700" aria-hidden="true" /><span className="min-w-0 flex-1 basis-56"><b className="block">Skyline does not start with Windows</b>Open Windows Settings, Apps, Startup and switch Skyline on.</span>
       <Button size="sm" variant="outline" onClick={() => setAside(true)}>Close</Button></div> : null}
-    <Modal open={ask} keepOpen title="What the desktop app records" onClose={() => setOpen(false)}
-      footer={<><Button variant="outline" onClick={() => setOpen(false)}>Not now</Button><Button disabled={busy} onClick={() => void accept()} data-testid="notice-accept">I have read this and accept</Button></>}>
-      <NoticeText lines={waiting?.lines ?? []} />
-      <p className="mt-4 text-sm text-foreground-600">If you do not accept, the app records nothing and you can still punch in and out on this website.</p>
+    <Modal open={ask} keepOpen title="Start the desktop app" onClose={() => setOpen(false)}
+      footer={<><Button variant="outline" onClick={() => setOpen(false)}>Not now</Button><Button disabled={busy} onClick={() => void accept()} data-testid="notice-accept">I have signed it, start</Button></>}>
+      <p className="text-sm text-foreground-700" data-testid="notice-short">While you are punched in, Skyline takes screenshots and notes active and idle time, as in the paper notice you signed.</p>
+      <p className="mt-3 text-sm text-foreground-600">Not signed it yet? Choose Not now and ask HR for it. Until then nothing is recorded, and you can still punch in and out.</p>
       {error ? <p role="alert" className="mt-3 text-sm text-primary-800">{error}</p> : null}
     </Modal>
   </>;

@@ -1,7 +1,8 @@
 import { printedDocument } from "../../../../../supabase/functions/_shared/document-version";
 import { detailReason } from "../../../../../supabase/functions/_shared/document-form";
 import { useEffect, useRef, useState } from "react";
-import { openLogi, registerDesignTarget } from "@/lib/designChat";
+import { registerDesignTarget, useLogiPlace } from "@/lib/designChat";
+import LogiDesignSign from "@/components/assistant/LogiDesignSign";
 import { Badge, Button, Modal } from "@/pages/admin/components/ui";
 import PdfPages from "@/components/signing/PdfPages";
 import { isStudentLetterCategory, rehostImagesIn } from "@/lib/offerLetters";
@@ -145,7 +146,8 @@ export default function ReplaceWizard({ template, flowLinks, inUse, onClose, onP
   };
   const logiRef = useRef(fromLogi);
   logiRef.current = fromLogi;
-  const designing = step === 2 && how === "ai";
+  const logiOn = useLogiPlace("new_version");
+  const designing = step === 2 && how === "ai" && logiOn;
   useEffect(() => designing ? registerDesignTarget({
     label: template.name,
     greeting: `I'm your designer for "${template.name}". Tell me what you want (the feeling, layout, colours, what must stand out), or upload a picture of a document you like. With no design picked I make 3 new designs; pick one first and I change just that one. Every detail and variable is kept and checked.`,
@@ -238,11 +240,7 @@ export default function ReplaceWizard({ template, flowLinks, inUse, onClose, onP
     : step === 2 ? <div className="space-y-3 text-sm" data-testid="replace-step-make">
       {how === "ai" ? <>
         <p className="text-foreground-600">Pick the design you like. Each one keeps every detail of the version in use; signers, boxes and settings stay the same.</p>
-        <div className="flex flex-wrap items-center gap-2 rounded-lg border-2 border-purple-300 bg-purple-50/40 px-3 py-2" data-testid="replace-logi">
-          <i className="ri-robot-2-line text-lg text-purple-800" aria-hidden="true" />
-          <span className="min-w-0 flex-1 text-purple-900">Not quite right? Tell Logi what you want, or upload a picture of a document you like. {draft?.kind === "text" ? `Logi will change the "${styleName(draft.style)}" design you picked.` : "Pick a design first to change just that one."}</span>
-          <Button size="sm" onClick={() => openLogi()} data-testid="replace-open-logi">Chat in Logi</Button>
-        </div>
+        <LogiDesignSign on={logiOn} testId="replace-logi" text={`Not quite right? Tell Logi what you want, or upload a picture of a document you like. ${draft?.kind === "text" ? `Logi will change the "${styleName(draft.style)}" design you picked.` : "Pick a design first to change just that one."}`} />
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{options.map((o, i) => {
           const picked = draft?.kind === "text" && "html" in o && draft.html === o.html;
           return <div key={i} className="min-w-0 space-y-1"><button type="button" disabled={!("html" in o)} onClick={() => choose(o)} data-testid="replace-design"

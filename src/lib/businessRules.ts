@@ -159,6 +159,10 @@ export const SCREEN_RULES = [
   "agents.slit_signatory_name",
   "agents.slit_signatory_position",
   "agents.slit_witness_name",
+  "design.logi_studio_assistant",
+  "design.logi_new_version",
+  "design.logi_document_editor",
+  "design.logi_studio_template",
 ] as const;
 
 let values: Record<string, unknown> = {};
@@ -168,9 +172,10 @@ const listeners: (() => void)[] = [];
 
 /** Runs now (with the fixed values or the loaded ones) and again whenever the values load: modules keep their
  * exported settings in step with Business Rules this way. */
-export function onRules(fn: () => void) {
+export function onRules(fn: () => void): () => void {
   listeners.push(fn);
   fn();
+  return () => { const i = listeners.indexOf(fn); if (i >= 0) listeners.splice(i, 1); };
 }
 
 export function loadBusinessRules(force = false): Promise<void> {

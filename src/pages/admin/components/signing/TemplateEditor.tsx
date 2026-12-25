@@ -23,6 +23,8 @@ import { unmappedTokens, type LetterVariable } from "../../../../../supabase/fun
 import { isTemplateAsset } from "../../../../../supabase/functions/_shared/rich-html";
 import { sectionsReport } from "@/lib/templateSections";
 import { richPlainText, sanitizeRichHtml } from "../../../../../supabase/functions/_shared/rich-html";
+import { useLogiPlace, useLogiTextDesign } from "@/lib/designChat";
+import LogiDesignSign from "@/components/assistant/LogiDesignSign";
 import { docxText, listTemplateParts, paymentDraft, pdfBytes, signingAction, signingAdmin, templatePayment, validatePayment, type PaymentDraft, type SigningRole, type SigningTemplate, type TemplateField } from "@/lib/signingApi";
 import { PaymentFields } from "./PaymentForm";
 import { letterheadParts, putPdfOnLetterhead } from "@/lib/letterheadDesigner";
@@ -272,6 +274,13 @@ export default function TemplateEditor({ template, onClose, onSaved, newKind = "
   </section>;
   // A document template (not an HRMS letter or email, not a PDF) has a header, a body and a footer, and [Variable] tokens.
   const sections = draft.kind === "text" && !hrms;
+  // LOGI-DESIGN-PLACES: Logi changes the layout of the text being edited (every detail and variable kept, checked by the server).
+  const logiOn = useLogiPlace("document_editor") && draft.kind !== "pdf";
+  const logi = useLogiTextDesign({
+    on: logiOn, label: template?.name ?? "the new document", html: draft.body_html,
+    apply: (body_html) => setDraft((d) => ({ ...d, body_html })),
+    redesign: (r) => signingAction<{ html: string; prompt?: string }>({ action: "template_design", html: r.html, style: "formal", variant: 0, ask: r.ask, picture: r.picture }),
+  });
   const html = sections ? sanitizeRichHtml(draft.body_html) : sanitizeTemplateHtml(draft.body_html);
   const placeholders: PlaceholderSpec[] = draft.kind === "pdf" ? [] : [
     ...(hrms ? placeholdersFor(draft.category as TemplateType) : PLACEHOLDERS.filter((p) => !p.only)),
@@ -535,6 +544,8 @@ export default function TemplateEditor({ template, onClose, onSaved, newKind = "
       </div>
       {spec && <p className="text-sm text-foreground-600">{spec.description}</p>}
       {loo && registry && unmapped.length ? <UnmappedTokens template={letterParts()} registry={registry} askStaff={!scholarshipLetter} onChange={(patch) => setDraft((d) => ({ ...d, ...patch }))} /> : null}
+      <LogiDesignSign on={logiOn} undo={logi.undo} lastPrompt={logi.lastPrompt} testId="template-logi-sign"
+        text="Tell Logi how the text should look (headings, tables, spacing, what stands out), or upload a picture of a document you like. It changes the text below; check it and save as usual." />
       {sections ? letterheadBox : null}
       {sections ? <DocumentSections value={{ header_html: draft.header_html, body_html: draft.body_html, footer_html: draft.footer_html }} onChange={(patch) => setDraft((d) => ({ ...d, ...patch }))} onError={setError}
         storageImages letterhead={onLetterhead} {...(loo ? { letterVariables: [...(registry ?? []), ...questionVariables(template?.form, Object.values(letterParts()).join("\n"))], letterGroups: letterGroupsFor(draft.category) } : afm ? { letterVariables: afmVariables } : { letterVariables: chipVariables, brackets: true, strictVariables: false })} />

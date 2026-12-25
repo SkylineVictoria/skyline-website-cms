@@ -33,6 +33,8 @@ async function enter(page: Page, email: string, to: string): Promise<void> {
   await page.goto(to);
 }
 const agent = async (body: Record<string, unknown>, t = token) => { const r = await fetch(FN + "/attendance-agent", { method: "POST", headers: { "content-type": "application/json", "x-device-token": t }, body: JSON.stringify(body) }); return { status: r.status, body: (await r.json()) as Record<string, unknown> }; };
+/** The columns kept out of the default table (HR-PORTAL-TIDY). */
+const addColumns = async (page: Page, ...names: string[]) => { await page.getByTestId("att-columns").click(); for (const n of names) await page.getByRole("checkbox", { name: n, exact: true }).check(); await page.keyboard.press("Escape"); };
 const picture = async (page: Page, name: string) => { const dir = process.env.SHOTS_DIR; if (!dir) return; mkdirSync(dir, { recursive: true }); await page.waitForTimeout(700); await page.screenshot({ path: path.join(dir, `${name}.png`) }); };
 
 test.beforeAll(async () => {
@@ -194,7 +196,7 @@ test("ONE-PUNCH: an old punch still open is shown to the person and to HR, asked
   await expect(page.getByTestId("old-punch")).toContainText("waiting for your manager"); await c.close();
   const b = await browser.newContext({ baseURL }), boss = await b.newPage(); await enter(boss, manager.email, "/staff/attendance");
   await expect(boss.getByTestId("punch-where")).toHaveText("Works from anywhere");
-  await boss.goto("/staff/team/attendance"); const row = boss.getByTestId("att-row").filter({ hasText: "Riley Example" });
+  await boss.goto("/staff/team/attendance"); await addColumns(boss, "Location"); const row = boss.getByTestId("att-row").filter({ hasText: "Riley Example" });
   await expect(row).toContainText("Old punch still open"); await expect(row.getByTestId("att-place")).toContainText("Outside"); await expect(row.getByTestId("att-place")).toContainText("Waiting");
   await boss.getByTestId("open-requests").click(); const asked = boss.getByTestId("att-request").filter({ hasText: "Old punch" }); await asked.getByTestId("request-approve").click(); await expect(asked).toHaveCount(0);
   await boss.getByTestId("request-approve").click(); await expect(boss.getByText("Nothing is waiting.")).toBeVisible(); await b.close();
@@ -211,6 +213,7 @@ test("the Admin screen: rows, filters, the day drawer, screenshots, and each vie
   await expect(row).toHaveAttribute("data-status", /in|idle/);
   await page.getByTestId("att-search").fill("Example");
   await expect(page.getByTestId("att-row")).toHaveCount(3);
+  await expect(page.getByTestId("att-table").getByRole("columnheader", { name: "Location" })).toHaveCount(0); await addColumns(page, "Location");
   await expect(row.getByTestId("att-place")).toContainText("Melbourne"); await expect(page.getByTestId("att-table").getByRole("columnheader", { name: "Location" })).toBeVisible();
   await picture(page, "attendance-today");
   await page.getByTestId("tile-present").click(); await expect(page.getByTestId("att-row")).toHaveCount(1); await page.getByTestId("tile-present").click();
@@ -364,15 +367,13 @@ test("ATTENDANCE-APPROVALS: the other HR forms use the same reason box, on a com
       for (const text of ["     ", "abcd"]) { await box.fill(text); await expect(scope.getByTestId("still-missing")).toContainText("a reason of at least 5 characters"); await expect(send).toBeDisabled(); }
       await box.fill("abcde"); await expect(scope.getByTestId("reason-count")).toContainText("Long enough");
       if (await scope.getByTestId("still-missing").count()) await expect(scope.getByTestId("still-missing")).not.toContainText("a reason"); else await expect(send).toBeEnabled();
-      if (scope === drawer) { const b = await send.boundingBox(); expect(b!.x >= 0 && b!.x + b!.width <= page.viewportSize()!.width).toBe(true); await page.keyboard.press("Escape"); }
+      if (scope === drawer) { const b = await send.boundingBox(); expect(b!.x >= 0 && b!.x + b!.width <= page.viewportSize()!.width).toBe(true); await page.keyboard.press("Escape"); const lose = page.getByTestId("discard-changes"); await page.waitForTimeout(300); if (await lose.isVisible()) await lose.click(); await expect(send).toHaveCount(0); }
     };
-    await page.goto("/admin/staff/leave?tab=approvals"); await page.getByTestId(`leave-reject-${lid}`).click(); await check("leave-decision-note", page.getByTestId("leave-decision-confirm"));
-    if (await page.getByTestId("leave-decision-confirm").count()) await page.getByRole("button", { name: "Back", exact: true }).click();
+    await page.goto("/admin/staff/leave?tab=approvals"); await page.getByTestId(`leave-row-${lid}`).getByRole("button", { name: /^Actions for/ }).click(); await page.getByTestId(`leave-reject-${lid}`).click(); await check("leave-decision-note", page.getByTestId("leave-decision-confirm"));
     await page.goto("/admin/staff/leave?tab=opening"); await check("leave-opening-reason", page.getByTestId("leave-opening-save"));
-    await page.goto(`/admin/staff/timesheets?period=${pid}`); if (!(await page.getByTestId(`timesheet-reject-${P}`).isVisible({ timeout: 10_000 }).catch(() => false))) await page.waitForTimeout(3000);
-    await page.getByTestId(`timesheet-reject-${P}`).click(); await check("decision-note", page.getByTestId("decision-confirm"));
-    if (await page.getByTestId("decision-confirm").count()) await page.getByRole("button", { name: "Back", exact: true }).click();
-    await page.getByTestId(`timesheet-expand-${P}`).click(); await page.locator("[data-testid^='punch-correct-']").first().click(); await check("correction-reason", page.getByTestId("correction-save"));
+    await page.goto(`/admin/staff/timesheets?period=${pid}`); await expect(page).toHaveURL(/staff\/attendance\?.*tab=hours/);
+    await page.getByTestId(`timesheet-expand-${P}`).click(); await page.getByTestId(`timesheet-reject-${P}`).click(); await check("decision-note", page.getByTestId("decision-confirm"));
+    await page.locator("[data-testid^='punch-correct-']").first().click(); await check("correction-reason", page.getByTestId("correction-save"));
     await page.goto(`/admin/staff/employees/${apid}`); await page.getByTestId("staff-action-reject").first().click(); await check("staff-decision-note", page.getByTestId("staff-decision-confirm"));
     await page.goto("/admin/users"); await page.getByRole("button", { name: "Invite user" }).click(); await check("invite-reason", page.getByRole("dialog").last().getByRole("button", { name: "Send invite" }));
     await c.close();
@@ -399,7 +400,7 @@ test("an installer: uploaded by an Admin, downloaded by staff, never seen by a s
   await page.getByTestId("download-switch").getByRole("switch").click();
   await expect(page.getByTestId("get-desktop-app")).toBeVisible(); await expect(page.getByTestId("desktop-app-off")).toHaveCount(0);
   await picture(page, "settings-desktop-app");
-  await page.getByTestId("cancel-device").click();
+  await page.getByRole("row").filter({ hasText: "Alex Example" }).getByTestId("cancel-device").first().click();
   await expect(page.getByText(/Cancelled: Cancelled by an Admin/)).toBeVisible();
   expect((await agent({ action: "sync" })).body.error).toBe("cancelled");
   await c.close();
@@ -451,17 +452,17 @@ test("ATTENDANCE-TABLE: late, long break, no punch out, on leave, holiday; day, 
   await signInAsAdmin(page, admin.email); await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`/admin/staff/attendance?date=${mon}`);
   const row = (n: string) => page.getByTestId("att-row").filter({ hasText: `${n} Example` });
-  await expect(row("Alex")).toHaveAttribute("data-status", "out");
-  await expect(row("Bailey").getByTestId("done")).toContainText("Late by 40 min"); await expect(row("Bailey").getByTestId("done")).toContainText("Lunch over by 12 min"); await expect(row("Bailey").getByTestId("done")).toContainText(/short/);
+  await expect(row("Alex")).toHaveAttribute("data-status", "out"); await addColumns(page, "Done / Not done");
+  await expect(row("Bailey")).toContainText("Late by 40 min"); await expect(row("Bailey").getByTestId("done")).toContainText("Lunch over by 12 min"); await expect(row("Bailey").getByTestId("done")).toContainText(/short/);
   await expect(row("Casey")).toHaveAttribute("data-status", "missing"); await expect(row("Casey").getByTestId("done")).toContainText("No punch out");
   await expect(row("Drew")).toHaveAttribute("data-status", "leave"); await expect(row("Emery").getByTestId("done")).toContainText("No punch in");
-  await expect(row("Emery").getByTestId("choose-division")).toBeVisible(); await expect(page.getByTestId("no-staff-record")).toContainText("Add staff record");
+  await expect(page.getByTestId("need-division")).toBeVisible(); await expect(page.getByTestId("no-staff-record")).toContainText("Review");
   const flat = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), "no sideways scrolling").toBeLessThanOrEqual(0);
   await flat(); await picture(page, "4-attendance-day");
   await page.getByRole("button", { name: "Net work" }).click(); await expect(page.locator("th[aria-sort]")).toHaveCount(1);
   await page.getByTestId("tile-late").click(); await expect(page.getByTestId("att-row")).toHaveCount(1); await page.getByTestId("tile-late").click();
   await page.getByTestId("tile-no_out").click(); await expect(row("Casey")).toHaveCount(1); await expect(row("Alex")).toHaveCount(0); await page.getByTestId("tile-no_out").click();
-  await page.goto(`/admin/staff/attendance?date=${day(4)}`); await expect(row("Emery")).toHaveAttribute("data-status", "holiday"); await expect(row("Emery").getByTestId("done")).toHaveAttribute("data-result", "none");
+  await page.goto(`/admin/staff/attendance?date=${day(4)}`); await page.getByTestId("att-off").first().click(); await expect(row("Emery")).toHaveAttribute("data-status", "holiday"); await expect(row("Emery").getByTestId("done")).toHaveAttribute("data-result", "none");
   await page.goto(`/admin/staff/attendance?view=week&date=${mon}`);
   const cell = (n: string, d: string) => page.getByTestId("grid-row").filter({ hasText: `${n} Example` }).locator(`[data-date="${d}"]`);
   await expect(cell("Alex", mon)).toBeVisible(); await expect(cell("Bailey", mon)).toHaveAttribute("data-look", "Something missing"); await expect(cell("Casey", mon)).toHaveAttribute("data-look", "No punch in or out");
@@ -534,11 +535,11 @@ test("QR-TO-COMPUTER: the board says starting, not started and no computer linke
   sql("set session_replication_role = replica; update hr.staff_profiles set last_name = 'Earlier' where last_name = 'Computer'"); // people of an earlier run
   await make("Starting", 2, true); await make("Missing", 20, true); await make("Late", 30, true, 8); await make("Intime", 30, true, 3); await make("Without", 20, false);
   await signInAsAdmin(page, admin.email); await page.goto("/admin/staff/attendance"); await page.getByTestId("att-search").fill("Computer");
-  const row = (n: string) => page.getByTestId("att-row").filter({ hasText: `${n} Computer` });
+  const row = (n: string) => page.getByTestId("att-row").filter({ hasText: `${n} Computer` }); await addColumns(page, "Computer");
   await expect(row("Starting")).toHaveAttribute("data-status", "starting", { timeout: 45_000 }); await expect(row("Starting")).toContainText("Starting computer");
   await expect(row("Missing")).toHaveAttribute("data-status", "not_started"); await expect(row("Missing")).toContainText("Computer not started"); await expect(row("Missing")).toContainText(/to now \((20|21) min\)/);
-  await expect(row("Late")).toContainText(/Computer not started .+ to .+ \(8 min\)/); await expect(row("Late").getByTestId("autostart-off")).toHaveText("Auto-start is off");
-  await expect(row("Intime")).not.toContainText("Computer not started"); await expect(row("Intime").getByTestId("autostart-off")).toHaveCount(0);
+  await expect(row("Late")).toContainText(/Not started .+ to .+ \(8 min\)/); await expect(row("Late").getByTestId("autostart-off")).toHaveText("Auto-start is off");
+  await expect(row("Intime")).not.toContainText(/not started/i); await expect(row("Intime").getByTestId("autostart-off")).toHaveCount(0);
   await expect(row("Without")).toContainText("No computer linked"); await expect(row("Without")).not.toContainText("Computer not started");
   await page.setViewportSize({ width: 1680, height: 1050 }); await page.getByTestId("att-table").scrollIntoViewIfNeeded(); await picture(page, "qr-board"); await page.setViewportSize({ width: 1280, height: 720 });
   await row("Late").click(); await expect(page.getByTestId("computer-gap")).toContainText("(8 min)"); await picture(page, "qr-day");

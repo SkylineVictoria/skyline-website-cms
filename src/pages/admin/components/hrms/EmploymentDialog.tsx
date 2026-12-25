@@ -1,12 +1,14 @@
 import { useEffect, useState } from "react";
+import { fmtDate } from "@/lib/hrTime";
+import { Modal } from "@/components/hr/HrDrawer";
+import { ALERT } from "@/components/hr/HrUi";
 import { Link } from "react-router-dom";
-import { Button, Field, Modal, Select, TextInput } from "@/pages/admin/components/ui";
+import { Button, Field, Select, TextInput } from "@/pages/admin/components/ui";
 import { EMPLOYMENT_TYPE_LABEL, STAFF_EMPLOYMENT_TYPES, typeOptions } from "@/lib/jobs";
 import { adminListStaff, adminSaveEmployment, type StaffDetail, type StaffEmployment, type StaffEmploymentForm, type StaffListRow } from "@/lib/staffApi";
 import { listLocations, type HrLocation } from "@/lib/hrmsApi";
 import { STAFF_LOCATIONS_PATH } from "@/pages/admin/lib/staffRoutes";
 
-const ALERT = "rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-primary-900";
 
 /**
  * The employment fields of hr.employment (HR-02j; 2026-11-11: the work location is picked from HRMS > Locations and the job type is
@@ -58,7 +60,7 @@ export default function EmploymentDialog({ profileId, employment, onClose, onSav
           <Field label="Job type"><Select value={form.employmentType} onChange={(e) => patch({ employmentType: e.target.value as StaffEmploymentForm["employmentType"] })} data-testid="staff-employment-type">
             <option value="">Not set</option>{typeOptions(STAFF_EMPLOYMENT_TYPES, form.employmentType).map((t) => <option key={t} value={t}>{EMPLOYMENT_TYPE_LABEL[t as keyof typeof EMPLOYMENT_TYPE_LABEL] ?? t}</option>)}
           </Select></Field>
-          <Field label="Work location" hint={locations && locations.length === 0 ? "No locations yet: add one under HRMS › Locations." : undefined}>
+          <Field label="Work location" hint={locations && locations.length === 0 ? "No locations yet: add one under HR › Locations." : undefined}>
             <Select value={form.locationId} onChange={(e) => patch({ locationId: e.target.value })} data-testid="staff-employment-location">
               <option value="">Not set</option>
               {choices.map((l) => <option key={l.id} value={l.id}>{l.name}{l.isActive ? "" : " (inactive)"}</option>)}
@@ -72,8 +74,8 @@ export default function EmploymentDialog({ profileId, employment, onClose, onSav
           </Select></Field>
         </div>
         <p className="text-xs text-foreground-600">
-          Locations are managed under <Link to={STAFF_LOCATIONS_PATH} className="font-semibold text-primary-700 hover:underline">HRMS › Locations</Link>. The pay type (fortnightly or monthly) is the pay schedule chosen in the pay details.
-          The start date comes from the pay details and is confirmed at activation{employment?.joiningDate ? ` (${new Date(`${employment.joiningDate}T00:00:00`).toLocaleDateString()})` : ""}.
+          Locations are managed under <Link to={STAFF_LOCATIONS_PATH} className="font-semibold text-primary-700 hover:underline">HR › Locations</Link>. The pay type (fortnightly or monthly) is the pay schedule chosen in the pay details.
+          The start date comes from the pay details and is confirmed at activation{employment?.joiningDate ? ` (${fmtDate(employment.joiningDate)})` : ""}.
         </p>
         {error ? <p role="alert" className={ALERT} data-testid="staff-employment-error">{error}</p> : null}
       </div>

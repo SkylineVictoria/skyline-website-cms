@@ -1,4 +1,7 @@
 import { useDataChanged } from "@/lib/liveData";
+import { showName } from "@/lib/personName";
+import { ConfirmDialog, Modal } from "@/components/hr/HrDrawer";
+import { Badge, Saved } from "@/components/hr/HrUi";
 import AxcelerateBadge from "@/components/axcelerate/AxcelerateBadge";
 import LoadingState from "@/components/ui/LoadingState";
 import { useCallback, useEffect, useState } from "react";
@@ -7,7 +10,7 @@ import MessagePersonButton from "@/pages/admin/components/MessagePersonButton";
 import PersonMessageIcon from "@/pages/admin/components/PersonMessageIcon";
 import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
 import SubjectSigningPanel from "./components/signing/SubjectSigningPanel";
-import { Badge, Button, Card, Modal, PageHeader, SidePopups } from "@/pages/admin/components/ui";
+import { Button, Card, PageHeader, SidePopups } from "@/pages/admin/components/ui";
 import EmployeeFormDialog from "@/pages/admin/components/EmployeeFormDialog";
 import PaySetupCard from "@/pages/admin/components/hrms/PaySetupCard";
 import BankDetailsCard from "@/pages/admin/components/hrms/BankDetailsCard";
@@ -27,7 +30,7 @@ import { STAFF_EMPLOYEES_PATH } from "@/pages/admin/lib/staffRoutes";
 import DeactivateStaff from "@/components/staff/DeactivateStaff";
 import { formatPhone } from "../../../supabase/functions/_shared/validation/phone";
 
-const fullName = (e: EmployeeDetail) => [e.firstName, e.lastName].filter(Boolean).join(" ") || e.email;
+const fullName = (e: EmployeeDetail) => showName([e.firstName, e.lastName].filter(Boolean).join(" ")) || e.email;
 const size = (bytes: number) => (bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`);
 const date = (value: string) => new Date(value).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" });
 
@@ -61,6 +64,7 @@ function SimpleEmployeePage({ onStatus }: { onStatus: (status: string) => void }
   const [bankVersion, setBankVersion] = useState(0);
   const [editingEmployment, setEditingEmployment] = useState(false);
   const [confirmLink, setConfirmLink] = useState(false);
+  const [removing, setRemoving] = useState<{ id: string; category: string; filename: string } | null>(null);
   const [shownLink, setShownLink] = useState<{ link: string; expiresAt?: string } | null>(null);
 
   const load = useCallback(async () => {
@@ -85,7 +89,7 @@ function SimpleEmployeePage({ onStatus }: { onStatus: (status: string) => void }
 
   if (!employee) {
     return <div>
-      <PageHeader breadcrumb="HRMS" title="Employee" />
+      <PageHeader breadcrumb="HR" title="Employee" />
       {error ? <p role="alert" className="rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-primary-900">{error}</p> : <LoadingState variant="panel" rows={6} label="Loading employee" />}
       <p className="mt-4"><Link to={STAFF_EMPLOYEES_PATH} className="text-sm font-medium text-primary-700 hover:underline">Back to Employees</Link></p>
     </div>;
@@ -124,13 +128,15 @@ function SimpleEmployeePage({ onStatus }: { onStatus: (status: string) => void }
           <Button variant="outline" onClick={() => setConfirmStatus(true)} data-testid="employee-status">{active ? "Make inactive" : "Make active"}</Button>
           {active && !(employee.hasLogin && employee.passwordSet) ? <Button onClick={() => setConfirmLink(true)} icon="ri-login-circle-line" data-testid="employee-login-link">{employee.hasLogin ? "Resend sign-in link" : "Send sign-in link"}</Button> : null}
         </>} />
-      {notice ? <p role="status" className="mb-4 rounded-md border border-secondary-300 bg-secondary-50 px-3 py-2 text-sm text-foreground-900">{notice}</p> : null}
+      <Saved text={notice} onDone={() => setNotice("")} />
+      <ConfirmDialog open={!!removing} title="Remove this document?" message={removing ? `${removing.category} (${removing.filename}) is taken off this employee.` : ""} confirmLabel="Remove" onCancel={() => setRemoving(null)}
+        onConfirm={() => { const d = removing; setRemoving(null); if (d) void act(() => removeEmployeeDocument(d.id), `${d.category} removed.`); }} />
       {error ? <p role="alert" className="mb-4 rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-primary-900">{error}</p> : null}
 
       <dl className="mb-6 grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-background-200 bg-background-200 lg:grid-cols-4" data-testid="employee-summary">
         <div className="bg-background-50 px-4 py-3"><dt className="text-xs text-foreground-500">Status</dt><dd className="mt-1 font-heading text-xl font-bold text-foreground-950">{EMPLOYEE_STATUS_LABEL[employee.status]}</dd></div>
         <div className="bg-background-50 px-4 py-3"><dt className="text-xs text-foreground-500">My HR sign-in</dt><dd className="mt-1 font-heading text-xl font-bold text-foreground-950" data-testid="employee-login-state">{signIn}</dd>
-          {active && !(employee.hasLogin && employee.passwordSet) ? <p className="mt-0.5 text-xs font-medium text-amber-700">Cannot punch in or see their timesheet yet.</p> : null}</div>
+          {active && !(employee.hasLogin && employee.passwordSet) ? <p className="mt-0.5 text-xs font-medium text-primary-700">Cannot punch in or see their timesheet yet.</p> : null}</div>
         <div className="bg-background-50 px-4 py-3"><dt className="text-xs text-foreground-500">Documents</dt><dd className="mt-1">
           <button type="button" onClick={() => goTab("documents")} className="font-heading text-xl font-bold tabular-nums text-foreground-950 hover:text-primary-700">{employee.documentList.length}</button></dd></div>
         <div className="bg-background-50 px-4 py-3"><dt className="text-xs text-foreground-500">Start date</dt><dd className="mt-1 font-heading text-xl font-bold text-foreground-950">{employee.employment?.joiningDate ? date(`${employee.employment.joiningDate}T00:00:00`) : "—"}</dd></div>
@@ -193,7 +199,7 @@ function SimpleEmployeePage({ onStatus }: { onStatus: (status: string) => void }
                     <span className="ml-2 text-xs text-foreground-500">{size(d.size)} · {date(d.uploadedAt)}</span></span>
                   <Button size="sm" variant="ghost" onClick={() => void view(d.storagePath)}>View</Button>
                   {d.removable ? <Button size="sm" variant="ghost" disabled={busy}
-                    onClick={() => { if (window.confirm(`Remove ${d.category} (${d.filename})?`)) void act(() => removeEmployeeDocument(d.id), `${d.category} removed.`); }}>Remove</Button> : null}
+                    onClick={() => setRemoving({ id: d.id, category: d.category, filename: d.filename })}>Remove</Button> : null}
                 </li>
               ))}
             </ul>

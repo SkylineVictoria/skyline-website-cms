@@ -62,14 +62,14 @@ export default function StaffRolePicker({ value, onChange, disabled, problem }: 
         <label className="block text-sm font-medium text-foreground-800">New role name
           {/* // rule-policy: technical input-limit Matches the 60-character limit the database checks. */}
           <input value={adding.label} maxLength={60} autoFocus disabled={saving} onChange={(e) => setAdding({ ...adding, label: e.target.value })}
-            className="mt-1 w-full rounded-md border border-background-300 bg-white px-3 py-2 text-sm" data-testid="staff-role-new-name" />
+            className="mt-1 w-full rounded-md border border-background-300 bg-background-50 px-3 py-2 text-sm" data-testid="staff-role-new-name" />
         </label>
         <fieldset>
           <legend className="mb-1.5 text-sm font-medium text-foreground-800">What can they open in the system?</legend>
           <div className="flex flex-wrap gap-2">
             {(["trainer", "admin"] as StaffRole[]).map((a) => (
               <button key={a} type="button" disabled={saving} aria-pressed={adding.access === a} onClick={() => setAdding({ ...adding, access: a })} data-testid={`staff-role-new-${a}`}
-                className={`rounded-md border px-3 py-1.5 text-sm font-semibold ${adding.access === a ? "border-primary-500 bg-primary-50 text-primary-800" : "border-background-300 bg-white text-foreground-700"}`}>
+                className={`rounded-md border px-3 py-1.5 text-sm font-semibold ${adding.access === a ? "border-primary-500 bg-primary-50 text-primary-800" : "border-background-300 bg-background-50 text-foreground-700"}`}>
                 {a === "trainer" ? "Same as Trainer" : "Same as Admin"}
               </button>
             ))}
@@ -79,7 +79,7 @@ export default function StaffRolePicker({ value, onChange, disabled, problem }: 
         </fieldset>
         {addError ? <p role="alert" className="text-xs text-primary-700">{addError}</p> : null}
         <div className="flex justify-end gap-2">
-          <button type="button" disabled={saving} onClick={() => { setAdding(null); setAddError(""); }} className="rounded-md border border-background-300 bg-white px-3 py-1.5 text-sm font-semibold text-foreground-800">Cancel</button>
+          <button type="button" disabled={saving} onClick={() => { setAdding(null); setAddError(""); }} className="rounded-md border border-background-300 bg-background-50 px-3 py-1.5 text-sm font-semibold text-foreground-800">Cancel</button>
           <button type="button" disabled={saving} onClick={() => void saveNew()} className="rounded-md bg-primary-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-primary-700" data-testid="staff-role-new-save">{saving ? "Adding…" : "Add role"}</button>
         </div>
       </div>

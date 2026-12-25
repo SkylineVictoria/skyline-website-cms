@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Badge, Button, Card, Modal, TextInput } from "@/pages/admin/components/ui";
+import { Modal } from "@/components/hr/HrDrawer";
+import { Badge } from "@/components/hr/HrUi";
+import { Button, Card, TextInput } from "@/pages/admin/components/ui";
 import { useDataChanged } from "@/lib/liveData";
 import { readInvoice, type InvoiceRead } from "@/lib/invoiceHours";
 import { attachTrainerInvoice, setTrainerInvoiceHours, setTrainerPaySchedule, staffSignedUrl, trainerPayPeriods, type TrainerPayPeriod, type TrainerPayPeriods } from "@/lib/staffApi";
@@ -14,8 +16,8 @@ const d = (iso: string) => new Date(`${iso}T00:00:00`).toLocaleDateString("en-AU
 const dy = (iso: string) => new Date(`${iso}T00:00:00`).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" });
 
 const MATCH = {
-  match: { tone: "success", label: "Matches billable", row: "border-l-4 border-l-emerald-500 bg-emerald-50/60" },
-  mismatch: { tone: "primary", label: "Does not match", row: "border-l-4 border-l-red-400 bg-red-50/50" },
+  match: { tone: "success", label: "Matches billable", row: "border-l-4 border-l-emerald-500 bg-background-100/60" },
+  mismatch: { tone: "primary", label: "Does not match", row: "border-l-4 border-l-red-400 bg-primary-50/50" },
   // rule-policy: technical trainer-pay-invoices 2026-12-22 owner (TRAINER-PAY-INVOICES): display; the database enforces the rule; no configurable value.
   no_hours: { tone: "warn", label: "Hours not read", row: "border-l-4 border-l-amber-400" },
   no_invoice: { tone: "muted", label: "No invoice", row: "border-l-4 border-l-transparent" },
@@ -45,12 +47,12 @@ export default function TrainerPayInvoices({ profileId }: { profileId: string })
         <h2 className="font-heading text-base font-bold text-foreground-950">Hours and invoices</h2>
         {data ? <PayScheduleSelect profileId={profileId} data={data} onSaved={load} onError={setError} /> : null}
       </div>
-      {error ? <p role="alert" className="mb-3 text-sm text-red-700">{error}</p> : null}
+      {error ? <p role="alert" className="mb-3 text-sm text-primary-700">{error}</p> : null}
       {data ? (<>
         <dl className="mb-4 grid grid-cols-3 gap-px overflow-hidden rounded-lg border border-background-200 bg-background-200 text-center">
           {/* // rule-policy: technical trainer-pay-invoices 2026-12-22 owner (TRAINER-PAY-INVOICES): display; the database enforces the rule; no configurable value. */}
           <div className="bg-background-50 px-2 py-2"><dt className="text-2xs text-foreground-500">Delivered</dt><dd className="font-heading text-lg font-bold tabular-nums">{h(totals.hours)}</dd></div>
-          <div className="bg-background-50 px-2 py-2"><dt className="text-2xs text-foreground-500">Billable</dt><dd className="font-heading text-lg font-bold tabular-nums text-emerald-700">{h(totals.billable)}</dd></div>
+          <div className="bg-background-50 px-2 py-2"><dt className="text-2xs text-foreground-500">Billable</dt><dd className="font-heading text-lg font-bold tabular-nums text-foreground-800">{h(totals.billable)}</dd></div>
           <div className="bg-background-50 px-2 py-2"><dt className="text-2xs text-foreground-500">Non-billable</dt><dd className="font-heading text-lg font-bold tabular-nums text-foreground-700">{h(totals.non)}</dd></div>
         </dl>
         <ul className="divide-y divide-background-200 overflow-hidden rounded-md border border-background-200">
@@ -62,7 +64,7 @@ export default function TrainerPayInvoices({ profileId }: { profileId: string })
                   <div className="min-w-0">
                     <p className="text-sm font-semibold text-foreground-950">{d(p.start)} – {dy(p.end)}{p.current ? <span className="ml-2 text-2xs font-bold uppercase tracking-wide text-primary-700">Current</span> : null}</p>
                     {/* // rule-policy: technical trainer-pay-invoices 2026-12-22 owner (TRAINER-PAY-INVOICES): display; the database enforces the rule; no configurable value. */}
-                    <p className="text-xs tabular-nums text-foreground-600">{h(p.hours)} delivered · <span className="text-emerald-700">{h(p.billable)} billable</span> · {h(p.nonBillable)} non-billable</p>
+                    <p className="text-xs tabular-nums text-foreground-600">{h(p.hours)} delivered · <span className="text-foreground-800">{h(p.billable)} billable</span> · {h(p.nonBillable)} non-billable</p>
                   </div>
                   <div className="flex shrink-0 items-center gap-1.5">
                     {/* // rule-policy: technical trainer-pay-invoices 2026-12-22 owner (TRAINER-PAY-INVOICES): green when the invoice's hours equal the billable hours; display only. */}
@@ -151,7 +153,7 @@ function AttachDrawer({ profileId, period, onClose, onSaved }: { profileId: stri
       footer={<><Button variant="outline" onClick={onClose}>Cancel</Button><Button onClick={() => void save()} disabled={!file || busy || reading} data-testid="trainer-pay-save">{busy ? "Saving…" : "Save invoice"}</Button></>}>
       <div className="space-y-4">
         {/* // rule-policy: technical trainer-pay-invoices 2026-12-22 owner (TRAINER-PAY-INVOICES): display; the database enforces the rule; no configurable value. */}
-        <p className="text-sm text-foreground-700">This period: <strong>{h(period.hours)}</strong> delivered, <strong className="text-emerald-700">{h(period.billable)} billable</strong>, {h(period.nonBillable)} non-billable.</p>
+        <p className="text-sm text-foreground-700">This period: <strong>{h(period.hours)}</strong> delivered, <strong className="text-foreground-800">{h(period.billable)} billable</strong>, {h(period.nonBillable)} non-billable.</p>
         {period.invoice ? <p className="text-xs text-foreground-600">The invoice already attached is replaced; the old one is kept in the record.</p> : null}
         <div>
           <Button variant="outline" icon="ri-upload-2-line" onClick={() => input.current?.click()}>{file ? "Choose another file" : "Choose the invoice (PDF)"}</Button>
@@ -170,12 +172,12 @@ function AttachDrawer({ profileId, period, onClose, onSaved }: { profileId: stri
             </label>
             {diff !== null ? (diff === 0
               // rule-policy: technical trainer-pay-invoices 2026-12-22 owner (TRAINER-PAY-INVOICES): display; the database enforces the rule; no configurable value.
-              ? <p className="text-sm font-semibold text-emerald-700"><i className="ri-checkbox-circle-line mr-1" aria-hidden="true" />Matches the billable hours.</p>
+              ? <p className="text-sm font-semibold text-foreground-800"><i className="ri-checkbox-circle-line mr-1" aria-hidden="true" />Matches the billable hours.</p>
               // rule-policy: technical trainer-pay-invoices 2026-12-22 owner (TRAINER-PAY-INVOICES): display; the database enforces the rule; no configurable value.
-              : <p className="text-sm font-semibold text-red-700"><i className="ri-error-warning-line mr-1" aria-hidden="true" />{diff > 0 ? `${h(diff)} more` : `${h(-diff)} less`} than the billable hours.</p>) : null}
+              : <p className="text-sm font-semibold text-primary-700"><i className="ri-error-warning-line mr-1" aria-hidden="true" />{diff > 0 ? `${h(diff)} more` : `${h(-diff)} less`} than the billable hours.</p>) : null}
           </div>
         ) : null}
-        {error ? <p role="alert" className="text-sm text-red-700">{error}</p> : null}
+        {error ? <p role="alert" className="text-sm text-primary-700">{error}</p> : null}
       </div>
     </Modal>
   );

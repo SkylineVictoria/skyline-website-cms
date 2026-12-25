@@ -5279,7 +5279,7 @@ test("Students (2026-11-24): the finish-application link asks for a password; ag
 
 test("Employees list (2026-11-24): a Sign-in column; Can sign in only once a password is chosen; active staff without one get Send / Resend sign-in link", () => {
   const page = read("src/pages/admin/StaffPage.tsx");
-  assert.ok(page.includes('"Status", "Sign-in", "Actions"]') && page.includes("<EmployeeSignIn row={r}"));
+  assert.ok(page.includes('label: "Sign-in"') && page.includes("<EmployeeSignIn row={r}"));
   assert.ok(page.includes('if (r.hasLogin && r.passwordSet) return { label: "Can sign in"') && page.includes('return { label: "Not invited", tone: "muted" }'));
   assert.ok(page.includes('row.status === "active" && !(row.hasLogin && row.passwordSet)') && page.includes("staffAdminActions.inviteLogin(row.id)"));
 });
@@ -5352,8 +5352,8 @@ test("Offer signed last (2026-11-24): Accept and continue opens the wizard; its 
 
 test("Employees Active / Inactive (2026-11-24): Delete with the same confirmation as the other tabs", () => {
   const page = read("src/pages/admin/StaffPage.tsx");
-  assert.ok(page.includes('"Status", "Sign-in", "Actions"]') && page.includes("data-testid={`employee-delete-${r.id}`}"));
-  assert.ok(page.includes("setDeleting({ id: r.id, name: [r.firstName, r.lastName].filter(Boolean).join(\" \"), email: r.email })"));
+  assert.ok(page.includes('label: "Sign-in"') && page.includes("testId: `employee-delete-${r.id}`"));
+  assert.ok(page.includes("setDeleting({ id: r.id, name: fullName(r), email: r.email })"));
 });
 
 test("Birth country from the passport (2026-11-25): Were you born in {issuing country}? Yes = that AVETMISS label, No = a searched country, not the passport's", async () => {

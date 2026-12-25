@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
+import { Modal } from "@/components/hr/HrDrawer";
+import { ALERT } from "@/components/hr/HrUi";
 import { Link } from "react-router-dom";
-import { Button, Field, Modal, Select, TextInput } from "@/pages/admin/components/ui";
+import { Button, Field, Select, TextInput } from "@/pages/admin/components/ui";
 import { EMPLOYMENT_TYPE_LABEL, STAFF_EMPLOYMENT_TYPES, typeOptions } from "@/lib/jobs";
 import { STAFF_LOCATIONS_PATH } from "@/pages/admin/lib/staffRoutes";
 import { adminSavePayDetails, staffAdminActions, StaffAdminError, type OnboardingPayDetails, type PayDetailsForm, type StaffAdminResult, type StaffOnboarding } from "@/lib/staffApi";
@@ -14,7 +16,6 @@ import { payDetailsProblems, weeklyHoursRequired, type PayDetailsInput } from "@
 // rule hrms.staff_weekly_hours_required needs it for the job type.
 // rule-policy: technical offer-details-trim 2026-12-09 owner (OFFER-DETAILS-TRIM): fewer fields on the offer details; the database checks are unchanged. No configurable value.
 const fixedLocation = (c: OnboardingPayDetails) => c.locations.find((l) => l.isActive) ?? null;
-const ALERT = "rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-primary-900";
 
 /**
  * "Add pay details" (after every required document is approved, before the offer): position, employment type, start date, pay
@@ -146,15 +147,15 @@ export default function PayDetailsDialog({ profileId, current, onClose, onSaved,
             <TextInput inputMode="decimal" placeholder="38" value={form.hoursPerWeek} onChange={(ev) => patch({ hoursPerWeek: ev.target.value })} aria-invalid={Boolean(problems.hoursPerWeek)} data-testid="pay-hours" />
           </Field>{problem("hoursPerWeek")}</div> : null}
         </div>
-        {current.schedules.length === 0 ? <p className={ALERT}>There is no active pay schedule yet. Add one under HRMS › Pay Schedules first.</p> : null}
-        {current.locations.length === 0 ? <p className={ALERT}>There is no work location yet. <Link to={STAFF_LOCATIONS_PATH} className="font-semibold underline">Add one under HRMS › Locations</Link> first.</p> : null}
+        {current.schedules.length === 0 ? <p className={ALERT}>There is no active pay schedule yet. Add one under HR settings › Pay schedule first.</p> : null}
+        {current.locations.length === 0 ? <p className={ALERT}>There is no work location yet. <Link to={STAFF_LOCATIONS_PATH} className="font-semibold underline">Add one under HR › Locations</Link> first.</p> : null}
         {error ? <p role="alert" className={ALERT} data-testid="pay-details-error">{error}</p> : null}
       </div>
 </>;
   // OFFER-BUTTONS-TOP (owner 2026-12-09: "move Save and send offer to the top"): inline, the buttons sit in the form's title row, which
   // stays at the top of the panel while the form scrolls.
-  if (inline) return <section className="mb-4 rounded-xl border-2 border-primary-200 bg-white px-4 pb-4 shadow-sm" data-testid="pay-details-inline" aria-label="Offer details">
-    <div className="sticky top-0 z-10 -mx-4 mb-3 flex flex-wrap items-center justify-between gap-2 rounded-t-xl border-b border-background-200 bg-white/95 px-4 py-3 backdrop-blur">
+  if (inline) return <section className="mb-4 rounded-xl border-2 border-primary-200 bg-background-50 px-4 pb-4 shadow-sm" data-testid="pay-details-inline" aria-label="Offer details">
+    <div className="sticky top-0 z-10 -mx-4 mb-3 flex flex-wrap items-center justify-between gap-2 rounded-t-xl border-b border-background-200 bg-background-50/95 px-4 py-3 backdrop-blur">
       <h2 className="text-base font-semibold text-foreground-950">Offer details</h2>
       <div className="flex flex-wrap gap-2">{footer}</div>
     </div>

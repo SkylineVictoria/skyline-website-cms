@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
-import { Badge, Button, Card } from "@/pages/admin/components/ui";
+import { Badge } from "@/components/hr/HrUi";
+import { Button, Card } from "@/pages/admin/components/ui";
 import { useDataChanged } from "@/lib/liveData";
 import { decideTimesheet, employeePayPeriods, type EmployeePayPeriods } from "@/lib/hrmsApi";
-import { ShiftLine } from "@/pages/admin/components/hrms/TimesheetTable";
+import ShiftLine from "@/components/hr/ShiftLine";
 import { PayScheduleSelect } from "@/pages/admin/components/hrms/TrainerPayInvoices";
 
 /**
@@ -39,7 +40,7 @@ export default function EmployeePayHours({ profileId }: { profileId: string }) {
         <h2 className="font-heading text-base font-bold text-foreground-950">Hours</h2>
         {data ? <PayScheduleSelect profileId={profileId} data={data} onSaved={load} onError={setError} /> : null}
       </div>
-      {error ? <p role="alert" className="mb-3 text-sm text-red-700">{error}</p> : null}
+      {error ? <p role="alert" className="mb-3 text-sm text-primary-700">{error}</p> : null}
       {!data ? (!error ? <p className="text-sm text-foreground-500">Loading…</p> : null)
         // rule-policy: technical employee-pay-hours 2026-12-22 owner (EMPLOYEE-PAY-HOURS): part of the rule recorded in fixedRules.ts; no configurable value.
         : !data.schedule ? <p className="text-sm text-foreground-600">Choose a pay schedule (fortnightly or monthly) to see hours by pay period. Pay details are added under Offer and pay.</p>
@@ -55,7 +56,7 @@ export default function EmployeePayHours({ profileId }: { profileId: string }) {
             const expanded = open === p.id;
               // rule-policy: technical employee-pay-hours 2026-12-22 owner (EMPLOYEE-PAY-HOURS): part of the rule recorded in fixedRules.ts; no configurable value.
             return (
-              <li key={p.id} className={`px-3 py-2.5 ${approved ? "border-l-4 border-l-emerald-500 bg-emerald-50/60" : "border-l-4 border-l-transparent"}`} data-testid={`employee-pay-period-${p.startDate}`}>
+              <li key={p.id} className={`px-3 py-2.5 ${approved ? "border-l-4 border-l-emerald-500 bg-background-100/60" : "border-l-4 border-l-transparent"}`} data-testid={`employee-pay-period-${p.startDate}`}>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="min-w-0">
                     <p className="text-sm font-semibold text-foreground-950">{d(p.startDate)} – {dy(p.endDate)}{p.current ? <span className="ml-2 text-2xs font-bold uppercase tracking-wide text-primary-700">Current</span> : null}</p>
@@ -63,7 +64,7 @@ export default function EmployeePayHours({ profileId }: { profileId: string }) {
                       {/* // rule-policy: technical employee-pay-hours 2026-12-22 owner (EMPLOYEE-PAY-HOURS): part of the rule recorded in fixedRules.ts; no configurable value. */}
                       {h(s.workedHours)} worked{leave ? ` · ${h(leave)} leave` : ""}{s.holidayHours ? ` · ${h(s.holidayHours)} holiday` : ""} · <strong className="text-foreground-900">{h(s.countedHours)} for pay</strong>
                       {/* // rule-policy: technical employee-pay-hours 2026-12-22 owner (EMPLOYEE-PAY-HOURS): part of the rule recorded in fixedRules.ts; no configurable value. */}
-                      {s.overtimeHours ? <span className="text-amber-700"> · {h(s.overtimeHours)} over</span> : null}
+                      {s.overtimeHours ? <span className="text-primary-700"> · {h(s.overtimeHours)} over</span> : null}
                     </p>
                   </div>
                   <div className="flex shrink-0 items-center gap-1.5">

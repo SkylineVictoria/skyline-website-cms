@@ -1,7 +1,12 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { Modal } from "@/components/hr/HrDrawer";
+import { Badge, LINK, Saved, Toolbar } from "@/components/hr/HrUi";
+import HrTable from "@/components/hr/HrTable";
+import { SearchBox } from "@/pages/admin/components/ListControls";
+import { MoreMenu } from "@/pages/admin/components/rto/overlay";
 import LoadingState from "@/components/ui/LoadingState";
 import { Link, Navigate, useSearchParams } from "react-router-dom";
-import { Badge, Button, Card, EmptyState, Field, Modal, PageHeader, SectionTabs, Select, TextArea, TextInput } from "@/pages/admin/components/ui";
+import { Button, Card, EmptyState, Field, PageHeader, SectionTabs, Select, TextArea, TextInput } from "@/pages/admin/components/ui";
 import RecruitmentTree from "@/pages/admin/components/RecruitmentTree";
 import { HrLink, HrNotice, HrPager, HrValue } from "@/pages/admin/components/Recruitment";
 import { HR_PAGE_SIZE, hrDate, listCandidatesByJob, type CandidateRow } from "@/lib/recruitmentApi";
@@ -79,49 +84,38 @@ export default function JobsPage() {
   const pageOffset = Math.min(offset, Math.max(0, Math.ceil(rows.length / HR_PAGE_SIZE) - 1) * HR_PAGE_SIZE);
   const label = (j: AdminJob) => j.status === "open" ? "Close" : j.status === "draft" ? "Publish" : "Reopen";
   return <div>
-    <PageHeader breadcrumb="Website" title="Jobs" description="Manage vacancies, publish openings to Careers and review their candidates (Website > Candidates)."
-      actions={<Button onClick={() => open()} icon="ri-add-line" data-testid="job-new">Add Job</Button>} />
+    <PageHeader breadcrumb="HR" title="Jobs" description="Vacancies, and which of them show on Careers."
+      actions={<Button onClick={() => open()} icon="ri-add-line" data-testid="job-new">Add job</Button>} />
     <SectionTabs tabs={[{ id: "list", label: "List", icon: "ri-list-check" }, { id: "tree", label: "Tree", icon: "ri-node-tree" }]}
       active={treeView ? "tree" : "list"} onChange={(id) => setParams(id === "tree" ? { view: "tree" } : {})} />
-    <HrNotice error>{error}</HrNotice><HrNotice>{notice}</HrNotice>
-    <div className="mb-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-      <TextInput aria-label="Search jobs" placeholder="Search title, department or location" value={search} onChange={(e) => { setSearch(e.target.value); setOffset(0); }} />
-      <Select aria-label="Filter by job status" value={filter} onChange={(e) => { setFilter(e.target.value); setOffset(0); }}><option value="">All job statuses</option>
-        {Object.entries(statusLabel).map(([key, value]) => <option key={key} value={key}>{value}</option>)}</Select>
-      <Select aria-label="Filter by employment type" value={employmentType} onChange={(e) => { setEmploymentType(e.target.value); setOffset(0); }}>
+    <HrNotice error>{error}</HrNotice><Saved text={notice} onDone={() => setNotice("")} />
+    <Toolbar>
+      <div className="w-full sm:w-72"><SearchBox label="Search jobs" placeholder="Search title, department or location" value={search} onSearch={(v) => { setSearch(v); setOffset(0); }} /></div>
+      <div className="w-full sm:w-44"><Select aria-label="Filter by job status" value={filter} onChange={(e) => { setFilter(e.target.value); setOffset(0); }}><option value="">All job statuses</option>
+        {Object.entries(statusLabel).map(([key, value]) => <option key={key} value={key}>{value}</option>)}</Select></div>
+      <div className="w-full sm:w-52"><Select aria-label="Filter by employment type" value={employmentType} onChange={(e) => { setEmploymentType(e.target.value); setOffset(0); }}>
         <option value="">All employment types</option>{EMPLOYMENT_TYPES.map((t) => <option key={t} value={t}>{EMPLOYMENT_TYPE_LABEL[t]}</option>)}
-      </Select>
-      <Select aria-label="Sort jobs" value={sort} onChange={(e) => { setSort(e.target.value); setOffset(0); }}>
+      </Select></div>
+      <div className="w-full sm:ml-auto sm:w-48"><Select aria-label="Sort jobs" value={sort} onChange={(e) => { setSort(e.target.value); setOffset(0); }}>
         <option value="recent">Newest first</option><option value="title">Title A–Z</option><option value="candidates">Most candidates</option>
-      </Select>
-    </div>
+      </Select></div>
+    </Toolbar>
     {!jobs && !error ? <LoadingState variant="table" columns={5} label="Loading jobs" /> : null}
     {treeView && jobs && rows.length && !byJob && !error ? <LoadingState variant="list" label="Loading candidates" /> : null}
     {treeView && jobs && rows.length && byJob ? <RecruitmentTree byDepartment jobs={rows} byJob={byJob}
       emptyText={{ title: "No matching jobs", description: "Add a job or adjust the current filters." }} /> : null}
     {jobs && !rows.length ? <EmptyState icon="ri-briefcase-line" title="No matching jobs" description="Add a job or adjust the current filters." /> : null}
-    {!treeView && rows.length ? <Card className="data-table-frame">
-      <table className="data-table w-full text-left text-sm" data-testid="jobs-table">
-        <thead className="border-b border-background-200 text-xs uppercase text-foreground-500"><tr>
-          {["Job title", "Department", "Location", "Vacancies", "Candidates", "Status", "Actions"].map((heading) => <th className="px-4 py-3" key={heading}>{heading}</th>)}
-        </tr></thead>
-        <tbody>{rows.slice(pageOffset, pageOffset + HR_PAGE_SIZE).map((j) => <tr key={j.id} className="border-b border-background-100 last:border-0">
-          <td data-label="Job title" className="px-4 py-3"><button className="text-left font-medium text-primary-700 hover:underline" onClick={() => setView(j)}>{j.title}</button>
-            <div className="text-xs text-foreground-500">{EMPLOYMENT_TYPE_LABEL[j.employmentType]}</div></td>
-          <td data-label="Department" className="px-4 py-3">{j.department || "—"}</td><td data-label="Location" className="px-4 py-3">{j.location}</td><td data-label="Vacancies" className="px-4 py-3">{j.vacancies ?? 1}</td>
-          <td data-label="Candidates" className="px-4 py-3"><HrLink to={`${STAFF_CANDIDATES_PATH}?job=${j.id}`}>{j.candidateCount ?? j.applied + j.hired + j.declined} candidates</HrLink></td>
-          <td data-label="Status" className="px-4 py-3"><Badge tone={j.status === "open" ? "success" : "muted"}>{statusLabel[j.status]}</Badge></td>
-          <td data-label="Actions" className="px-4 py-3"><div className="flex flex-wrap gap-2">
-            <Button size="sm" variant="outline" onClick={() => open(j)}>Edit</Button>
-            <Button size="sm" variant="outline" onClick={() => setConfirm(j)}>{label(j)}</Button>
-          </div></td>
-        </tr>)}</tbody>
-      </table>
-    </Card> : null}
+    {!treeView && rows.length ? <HrTable<AdminJob> testId="jobs-table" rows={rows.slice(pageOffset, pageOffset + HR_PAGE_SIZE)} rowKey={(j) => j.id} onOpen={setView} columns={[
+      { key: "title", label: "Job title", width: "w-[26%]", cell: (j) => <><button type="button" className={LINK} onClick={() => setView(j)}>{j.title}</button><span className="block text-xs text-foreground-600">{EMPLOYMENT_TYPE_LABEL[j.employmentType]}</span></> },
+      { key: "department", label: "Department", cell: (j) => j.department || "–" }, { key: "location", label: "Location", cell: (j) => j.location }, { key: "vacancies", label: "Vacancies", num: true, width: "w-24", cell: (j) => j.vacancies ?? 1 },
+      { key: "candidates", label: "Candidates", num: true, width: "w-28", cell: (j) => { const n = j.candidateCount ?? j.applied + j.hired + j.declined; return <HrLink to={`${STAFF_CANDIDATES_PATH}?job=${j.id}`}>{n}<span className="sr-only"> candidates</span></HrLink>; } },
+      { key: "status", label: "Status", width: "w-28", cell: (j) => <Badge tone={j.status === "open" ? "success" : "muted"}>{statusLabel[j.status]}</Badge> },
+      { key: "actions", label: "Actions", quiet: true, width: "w-14", cell: (j) => <MoreMenu label={`Actions for ${j.title}`} items={[{ label: "Open", icon: "ri-eye-line", onClick: () => setView(j) }, { label: "Edit", icon: "ri-edit-line", onClick: () => open(j) }, { label: label(j), icon: j.status === "open" ? "ri-close-circle-line" : "ri-global-line", onClick: () => setConfirm(j) }]} /> },
+    ]} /> : null}
     {!treeView ? <HrPager offset={pageOffset} total={rows.length} onChange={setOffset} /> : null}
-    {view ? <Modal open title={view.title} onClose={() => setView(null)} footer={<><Button variant="outline" onClick={() => setView(null)}>Close</Button><Button onClick={() => open(view)}>Edit Job</Button></>}>
+    {view ? <Modal open title={view.title} status={<Badge tone={view.status === "open" ? "success" : "muted"}>{statusLabel[view.status]}</Badge>} onClose={() => setView(null)} footer={<><Button variant="outline" onClick={() => setView(null)}>Close</Button><Button onClick={() => open(view)}>Edit job</Button></>}>
       <dl className="grid gap-3 sm:grid-cols-2">
-        <HrValue label="Status">{statusLabel[view.status]}</HrValue><HrValue label="Employment type">{EMPLOYMENT_TYPE_LABEL[view.employmentType]}</HrValue>
+        <HrValue label="Employment type">{EMPLOYMENT_TYPE_LABEL[view.employmentType]}</HrValue>
         <HrValue label="Department">{view.department}</HrValue><HrValue label="Location">{view.location}</HrValue>
         <HrValue label="Salary range">{view.salary}</HrValue><HrValue label="Vacancies">{view.vacancies ?? 1}</HrValue>
         <HrValue label="Published">{hrDate(view.publishedAt ?? null)}</HrValue>
@@ -205,13 +199,13 @@ function JobWizard({ id, initial, onClose, onSaved }: { id: string | null; initi
       {step === 2 ? (
         <div className="space-y-4">
           <dl className="grid gap-3 rounded-md border border-background-200 bg-background-100 p-4 text-sm sm:grid-cols-2">
-            <div><dt className="text-xs font-semibold uppercase tracking-wide text-foreground-500">Title</dt><dd className="font-semibold text-foreground-950">{form.title}</dd></div>
-            <div><dt className="text-xs font-semibold uppercase tracking-wide text-foreground-500">Type</dt><dd>{EMPLOYMENT_TYPE_LABEL[form.employmentType]}</dd></div>
-            <div><dt className="text-xs font-semibold uppercase tracking-wide text-foreground-500">Location</dt><dd>{form.location}</dd></div>
-            <div><dt className="text-xs font-semibold uppercase tracking-wide text-foreground-500">Salary</dt><dd>{form.salary || "Not stated"}</dd></div>
-            <div><dt className="text-xs font-semibold uppercase tracking-wide text-foreground-500">Status</dt><dd>{statusLabel[form.status]}</dd></div>
+            <div><dt className="text-xs font-medium text-foreground-600">Title</dt><dd className="font-semibold text-foreground-950">{form.title}</dd></div>
+            <div><dt className="text-xs font-medium text-foreground-600">Type</dt><dd>{EMPLOYMENT_TYPE_LABEL[form.employmentType]}</dd></div>
+            <div><dt className="text-xs font-medium text-foreground-600">Location</dt><dd>{form.location}</dd></div>
+            <div><dt className="text-xs font-medium text-foreground-600">Salary</dt><dd>{form.salary || "Not stated"}</dd></div>
+            <div><dt className="text-xs font-medium text-foreground-600">Status</dt><dd>{statusLabel[form.status]}</dd></div>
           </dl>
-          <div><p className="text-xs font-semibold uppercase tracking-wide text-foreground-500">Description</p><p className="mt-1 max-h-48 overflow-y-auto whitespace-pre-line rounded-md border border-background-200 p-3 text-sm text-foreground-800">{form.description}</p></div>
+          <div><p className="text-xs font-medium text-foreground-600">Description</p><p className="mt-1 max-h-48 overflow-y-auto whitespace-pre-line rounded-md border border-background-200 p-3 text-sm text-foreground-800">{form.description}</p></div>
           <Alert text={error} />
         </div>
       ) : null}

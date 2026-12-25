@@ -1,11 +1,17 @@
 import { useRecordDrawerClosed } from "@/router/recordDrawerCore";
+import { ConfirmDialog, Modal } from "@/components/hr/HrDrawer";
+import { ALERT, Badge, Saved, Toolbar } from "@/components/hr/HrUi";
+import HrTable from "@/components/hr/HrTable";
+import { SearchBox, StatusTabs } from "@/pages/admin/components/ListControls";
+import { MoreMenu } from "@/pages/admin/components/rto/overlay";
+import { showName } from "@/lib/personName";
 import { useEffect, useState } from "react";
 import { useDataChanged } from "@/lib/liveData";
 import LoadingState from "@/components/ui/LoadingState";
 import AxcelerateImportButton from "@/components/axcelerate/AxcelerateImportButton";
 import PersonMessageIcon from "@/pages/admin/components/PersonMessageIcon";
 import { useNavigate } from "react-router-dom";
-import { Badge, Button, Card, DangerDialog, EmptyState, Field, Modal, PageHeader, TextInput, SidePopups } from "@/pages/admin/components/ui";
+import { Button, DangerDialog, EmptyState, Field, PageHeader, TextInput, SidePopups } from "@/pages/admin/components/ui";
 import { HrLink } from "@/pages/admin/components/Recruitment";
 import EmployeeFormDialog from "@/pages/admin/components/EmployeeFormDialog";
 import ResendLinkButton from "@/pages/admin/components/ResendLinkButton";
@@ -52,7 +58,8 @@ function Teaches({ courses }: { courses?: StaffCourse[] }) {
     {courses.length > shown.length ? <span className="text-xs text-foreground-500">+{courses.length - shown.length}</span> : null}
   </span>;
 }
-/** Staff > Employees: everyone Active or Inactive. Add an employee, then open them to upload documents or change their status. */
+const fullName = (r: Pick<Employee, "firstName" | "lastName">) => [r.firstName, r.lastName].filter(Boolean).join(" ");
+/** HR › Employees: everyone Active or Inactive. Add an employee, then open them to upload documents or change their status. */
 // DRAWERS-ONLY (owner 2026-12-09: "in place of a popup can we only use a drawer"): every popup on this screen slides in from the right.
 export default function StaffPage() {
   return <SidePopups><StaffPageScreen /></SidePopups>;
@@ -99,81 +106,51 @@ function StaffPageScreen() {
 
   return (
     <div>
-      <PageHeader breadcrumb="HRMS" title="Employees" description="Add an employee as Active straight away, or start their onboarding: a document link by email, then the offer letter to sign, then activation. The Onboarding tab lists everyone in between; Rejected / Withdrawn keeps the applications that did not go ahead."
+      <PageHeader breadcrumb="HR" title="Employees" description="Everyone on staff: from their first document to active, and those who left."
         actions={<><AxcelerateImportButton entities={["trainers"]} label="Import trainers from aXcelerate" /><Button onClick={() => setAdding(true)} icon="ri-user-add-line" data-testid="employee-add">Add employee</Button></>} />
-      <div className="mb-4 flex flex-wrap items-center gap-3">
+      <Toolbar>
         {/* // rule-policy: technical phone-app 2026-12-19 owner (PHONE-APP): fits a phone screen; layout only, no configurable value. */}
-        <div role="tablist" aria-label="Filter by status" className="inline-flex max-w-full overflow-x-auto rounded-md border border-background-300 p-0.5">
-          {FILTERS.map((f) => (
-            <button key={f.id || "all"} type="button" role="tab" aria-selected={status === f.id} onClick={() => setStatus(f.id)}
-              className={`cursor-pointer rounded px-3 py-1.5 text-sm ${status === f.id ? "bg-primary-500 font-semibold text-background-50" : "text-foreground-700 hover:bg-background-100"}`}>{f.label}</button>
-          ))}
-        </div>
-        <div className="w-full sm:w-72"><TextInput type="search" aria-label="Search employees" placeholder="Search name, email or mobile" value={search} onChange={(e) => setSearch(e.target.value)} /></div>
-      </div>
-      {counts ? <p className="mb-4 text-sm text-foreground-600" data-testid="people-count">{counts.staff} active staff. With the {counts.admins - counts.both} Admins and Editors who are not staff, {counts.people} people: <HrLink to="/admin/users">Users & Permissions</HrLink></p> : null}
-      {notice ? <p role="status" className="mb-4 rounded-md border border-secondary-300 bg-secondary-50 px-3 py-2 text-sm text-foreground-900" data-testid="employees-notice">{notice}</p> : null}
-      {error ? <p role="alert" className="mb-4 rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-primary-900">{error}</p> : null}
+        <StatusTabs<Filter> label="Filter by status" value={status} onChange={setStatus} tabs={FILTERS} />
+        <div className="w-full sm:ml-auto sm:w-72"><SearchBox value={search} onSearch={setSearch} label="Search employees" placeholder="Search name, email or mobile" /></div>
+      </Toolbar>
+      {counts ? <p className="mb-3 text-sm text-foreground-600" data-testid="people-count">{counts.staff} active staff. With the {counts.admins - counts.both} Admins and Editors who are not staff, {counts.people} people: <HrLink to="/admin/users">Users & Permissions</HrLink></p> : null}
+      <Saved text={notice} onDone={() => setNotice("")} testId="employees-notice" />
+      {error ? <p role="alert" className={`mb-4 ${ALERT}`}>{error}</p> : null}
       {/* // rule-policy: technical loading-state Loading text until the list arrives. */}
       {(onboarding === null && !rows) && !error ? <LoadingState variant="table" columns={6} label="Loading employees" /> : null}
       {onboarding ? (onboarding.length ? (
-        <Card className="data-table-frame">
-          {/* // rule-policy: technical test-id Test id per filter (All, Onboarding, Rejected / Withdrawn). */}
-          <table className="data-table w-full text-left text-sm" data-testid={status === "closed" ? "closed-table" : status === "" ? "all-staff-table" : "onboarding-table"}>
-            <thead className="border-b border-background-200 text-xs uppercase text-foreground-500"><tr>
-              {/* // rule-policy: technical table-headings Column headings per filter. */}
-              {["Name", "Email", "Teaches", "Documents", status === "onboarding" ? "Stage" : "Status", ...(status === "onboarding" ? ["Document link"] : []), "Actions"].map((h) => <th key={h} className="px-4 py-3">{h}</th>)}
-            </tr></thead>
-            <tbody>{onboarding.map((r) => (
-              <tr key={r.id} className="border-b border-background-100 last:border-0" data-testid={`onboarding-row-${r.id}`}>
-                <td data-label="Name" className="px-4 py-3"><HrLink to={staffEmployeePath(r.id)}>{r.name || r.email}</HrLink><PersonMessageIcon phone={r.phone} name={r.name} email={r.email} /></td>
-                <td data-label="Email" className="px-4 py-3">{r.email}</td>
-                <td data-label="Teaches" className="px-4 py-3"><Teaches courses={teaches[r.id]} /></td>
-                {/* // rule-policy: technical staff-docs-no-approval 2026-12-21 owner (STAFF-DOCS-NO-APPROVAL): display of the documents received; no configurable value. */}
-                {/* STAFF-LIST-DOC-COUNT (owner 2026-12-22, "wrong doc count"): the files uploaded, then how many required types are in. */}
-                <td data-label="Documents" className="px-4 py-3"><span className="font-semibold text-foreground-900" data-testid="staff-doc-files">{r.docs.files ?? r.docs.uploaded} file{(r.docs.files ?? r.docs.uploaded) === 1 ? "" : "s"}</span><span className="block text-xs text-foreground-500">{r.docs.uploaded} of {r.docs.required} required{r.docs.rejected ? ` · ${r.docs.rejected} rejected` : ""}</span></td>
-                {/* // rule-policy: technical status-label Shows each record's stored status; the document link column only on Onboarding. */}
-                <td data-label={status === "onboarding" ? "Stage" : "Status"} className="px-4 py-3">{r.status === "active" || r.status === "inactive" ? <StaffStatusPick id={r.id} name={r.name} status={r.status} isTrainer={r.role === "trainer"} onDone={statusDone} onError={setError} /> : <Badge tone={STAFF_STATUS_TONE[r.status]}>{r.status === "rejected" ? "Rejected / Withdrawn" : STAFF_STATUS_LABEL[r.status]}</Badge>}{r.emailFailed ? <span className="ml-1.5" data-testid="staff-email-failed-badge"><Badge tone="primary">Email failed</Badge></span> : null}</td>
-                {status !== "onboarding" ? null : <td data-label="Document link" className="px-4 py-3"><ResendLinkButton row={r} onDone={(m) => { setNotice(m); setReload((n) => n + 1); }} /></td>}
-                <td data-label="Actions" className="px-4 py-3"><div className="flex gap-1.5">
-                  <Button size="sm" variant="outline" icon="ri-edit-line" onClick={() => setEditing(r)} data-testid={`staff-edit-${r.id}`}>Edit</Button>
-                  {/* Owner 2026-11-24: any staff record can be deleted with everything tied to it, after one confirmation (not your own). */}
-                  <Button size="sm" variant="danger" icon="ri-delete-bin-line" onClick={() => { setDeleteError(""); setDeleting(r); }} data-testid={`staff-delete-${r.id}`}>Delete</Button>
-                </div></td>
-              </tr>
-            ))}</tbody>
-          </table>
-        </Card>
+        <HrTable testId={status === "closed" ? "closed-table" : status === "" ? "all-staff-table" : "onboarding-table"} rows={onboarding} rowKey={(r) => r.id} rowTestId={(r) => `onboarding-row-${r.id}`} onOpen={(r) => navigate(staffEmployeePath(r.id))}
+          columns={[
+            { key: "name", label: "Name", width: "w-[24%]", sort: (r) => showName(r.name) || r.email, cell: (r) => <><HrLink to={staffEmployeePath(r.id)}>{showName(r.name) || r.email}</HrLink><PersonMessageIcon phone={r.phone} name={r.name} email={r.email} /><span className="block break-all text-xs text-foreground-600">{r.email}</span></> },
+            { key: "teaches", label: "Teaches", cell: (r) => <Teaches courses={teaches[r.id]} /> },
+            {/* // rule-policy: technical staff-docs-no-approval 2026-12-21 owner (STAFF-DOCS-NO-APPROVAL): display of the documents received; no configurable value. */
+              key: "documents", label: "Documents", sort: (r) => r.docs.uploaded, cell: (r) => <><span data-testid="staff-doc-files">{r.docs.files ?? r.docs.uploaded} file{(r.docs.files ?? r.docs.uploaded) === 1 ? "" : "s"}</span><span className="block text-xs text-foreground-600">{r.docs.uploaded} of {r.docs.required} required{r.docs.rejected ? ` · ${r.docs.rejected} rejected` : ""}</span></> },
+            // rule-policy: technical status-label Shows each record's stored status; the document link column only on Onboarding.
+            { key: "status", label: status === "onboarding" ? "Stage" : "Status", sort: (r) => STAFF_STATUS_LABEL[r.status], cell: (r) => <>{r.status === "active" || r.status === "inactive" ? <StaffStatusPick id={r.id} name={r.name} status={r.status} isTrainer={r.role === "trainer"} onDone={statusDone} onError={setError} /> : <Badge tone={STAFF_STATUS_TONE[r.status]}>{r.status === "rejected" ? "Rejected / Withdrawn" : STAFF_STATUS_LABEL[r.status]}</Badge>}{r.emailFailed ? <span className="ml-1.5" data-testid="staff-email-failed-badge"><Badge tone="primary">Email failed</Badge></span> : null}</> },
+            ...(status === "onboarding" ? [{ key: "link", label: "Document link", cell: (r: StaffListRow) => <ResendLinkButton row={r} onDone={(m) => { setNotice(m); setReload((n) => n + 1); }} /> }] : []),
+            // Owner 2026-11-24: any staff record can be deleted with everything tied to it, after one confirmation (not your own).
+            { key: "actions", label: "Actions", quiet: true, width: "w-14", cell: (r) => <MoreMenu label={`Actions for ${showName(r.name) || r.email}`} items={[{ label: "Open", icon: "ri-eye-line", onClick: () => navigate(staffEmployeePath(r.id)) }, { label: "Edit", icon: "ri-edit-line", onClick: () => setEditing(r), testId: `staff-edit-${r.id}` },
+              { label: "Delete", icon: "ri-delete-bin-line", danger: true, onClick: () => { setDeleteError(""); setDeleting(r); }, testId: `staff-delete-${r.id}` }]} /> },
+          ]} />
       ) : !error ? (status === "closed"
         ? <EmptyState icon="ri-user-unfollow-line" title={search ? "No matching rejected or withdrawn applications" : "No rejected or withdrawn applications"} description="Applications you withdraw or reject are kept here. Open one to see its history or reopen it." />
         // rule-policy: technical empty-state Empty message for the All filter.
         : status === "" ? <EmptyState icon="ri-team-line" title={search ? "No matching staff" : "No staff yet"} description={search ? "Try another search." : "Add your first employee with the button above."} />
-        : <EmptyState icon="ri-user-follow-line" title="Nobody in onboarding" description="Use Add employee > Start onboarding, or hire a candidate from Website > Candidates." />) : null) : null}
+        : <EmptyState icon="ri-user-follow-line" title="Nobody in onboarding" description="Use Add employee > Start onboarding, or hire someone from Candidates." />) : null) : null}
       {/* // rule-policy: technical empty-state Empty message for the Active / Inactive filters only. */}
       {rows && !rows.length && !error && status !== "" && status !== "onboarding" && status !== "closed" ?<EmptyState icon="ri-team-line" title={search || status ? "No matching employees" : "No employees yet"} description={search || status ? "Try another search or filter." : "Add your first employee with the button above."} /> : null}
       {rows?.length ? (
-        <Card className="data-table-frame">
-          <table className="data-table w-full text-left text-sm" data-testid="employees-table">
-            <thead className="border-b border-background-200 text-xs uppercase text-foreground-500"><tr>
-              {["Name", "Email", "Teaches", "Documents", "Status", "Sign-in", "Actions"].map((h) => <th key={h} className="px-4 py-3">{h}</th>)}
-            </tr></thead>
-            <tbody>{rows.map((r) => (
-              <tr key={r.id} className="border-b border-background-100 last:border-0" data-testid={`employee-row-${r.id}`}>
-                <td data-label="Name" className="px-4 py-3"><HrLink to={staffEmployeePath(r.id)}>{[r.firstName, r.lastName].filter(Boolean).join(" ") || r.email}</HrLink><PersonMessageIcon phone={r.phone} name={[r.firstName, r.lastName].filter(Boolean).join(" ")} email={r.email} /></td>
-                <td data-label="Email" className="px-4 py-3">{r.email}</td>
-                <td data-label="Teaches" className="px-4 py-3"><Teaches courses={teaches[r.id]} /></td>
-                <td data-label="Documents" className="px-4 py-3">{r.documents}</td>
-                <td data-label="Status" className="px-4 py-3"><StaffStatusPick id={r.id} name={[r.firstName, r.lastName].filter(Boolean).join(" ") || undefined} status={r.status} onDone={statusDone} onError={setError} /></td>
-                <td data-label="Sign-in" className="px-4 py-3"><EmployeeSignIn row={r} onDone={(m) => { setNotice(m); setReload((n) => n + 1); }} onError={setError} /></td>
-                {/* Owner 2026-11-24: Active / Inactive employees can be deleted too (same confirmation and rules; never your own record). */}
-                <td data-label="Actions" className="px-4 py-3">
-                  <Button size="sm" variant="danger" icon="ri-delete-bin-line" data-testid={`employee-delete-${r.id}`}
-                    onClick={() => { setDeleteError(""); setDeleting({ id: r.id, name: [r.firstName, r.lastName].filter(Boolean).join(" "), email: r.email }); }}>Delete</Button>
-                </td>
-              </tr>
-            ))}</tbody>
-          </table>
-        </Card>
+        <HrTable testId="employees-table" rows={rows} rowKey={(r) => r.id} rowTestId={(r) => `employee-row-${r.id}`} onOpen={(r) => navigate(staffEmployeePath(r.id))}
+          columns={[
+            { key: "name", label: "Name", width: "w-[24%]", sort: (r) => fullName(r) || r.email, cell: (r) => <><HrLink to={staffEmployeePath(r.id)}>{showName(fullName(r)) || r.email}</HrLink><PersonMessageIcon phone={r.phone} name={fullName(r)} email={r.email} /><span className="block break-all text-xs text-foreground-600">{r.email}</span></> },
+            { key: "teaches", label: "Teaches", cell: (r) => <Teaches courses={teaches[r.id]} /> },
+            { key: "documents", label: "Documents", num: true, width: "w-28", sort: (r) => r.documents, cell: (r) => r.documents },
+            { key: "status", label: "Status", cell: (r) => <StaffStatusPick id={r.id} name={fullName(r) || undefined} status={r.status} onDone={statusDone} onError={setError} /> },
+            { key: "signin", label: "Sign-in", cell: (r) => <EmployeeSignIn row={r} onDone={(m) => { setNotice(m); setReload((n) => n + 1); }} onError={setError} /> },
+            // Owner 2026-11-24: Active / Inactive employees can be deleted too (same confirmation and rules; never your own record).
+            { key: "actions", label: "Actions", quiet: true, width: "w-14", cell: (r) => <MoreMenu label={`Actions for ${showName(fullName(r)) || r.email}`} items={[{ label: "Open", icon: "ri-eye-line", onClick: () => navigate(staffEmployeePath(r.id)) },
+              { label: "Delete", icon: "ri-delete-bin-line", danger: true, testId: `employee-delete-${r.id}`, onClick: () => { setDeleteError(""); setDeleting({ id: r.id, name: fullName(r), email: r.email }); } }]} /> },
+          ]} />
       ) : null}
       {editing ? <StaffEditDialog row={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); setNotice("Details saved."); setReload((n) => n + 1); }} /> : null}
       <DangerDialog open={!!deleting} title={`Delete ${deleting?.name || deleting?.email || "this person"}?`} intro="Deletes the person and everything tied to them."
@@ -222,7 +199,7 @@ function StaffEditDialog({ row, onClose, onSaved }: { row: StaffListRow; onClose
         {/* // rule-policy: technical form-field Email field; the server refuses a change once the person has a login. */}
         <Field label="Email" required hint="Cannot be changed once the person has signed in."><TextInput type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="off" /></Field>
         <Field label="Mobile" hint="Optional."><PhoneInput id="staff-edit-phone" name="staff_edit_phone" kind="mobile" value={phone} onChange={setPhone} /></Field>
-        {error ? <p role="alert" className="rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-primary-900">{error}</p> : null}
+        {error ? <p role="alert" className={`mb-4 ${ALERT}`}>{error}</p> : null}
       </div>
     </Modal>
   );
@@ -241,11 +218,11 @@ function employeeSignInState(r: Pick<Employee, "hasLogin" | "passwordSet">): { l
 
 function EmployeeSignIn({ row, onDone, onError }: { row: Employee; onDone: (message: string) => void; onError: (message: string) => void }) {
   const [busy, setBusy] = useState(false);
+  const [asking, setAsking] = useState(false);
   const state = employeeSignInState(row);
   const canSend = row.status === "active" && !(row.hasLogin && row.passwordSet);
   const send = async () => {
-    const verb = row.hasLogin ? "Resend" : "Send";
-    if (!window.confirm(`${verb} a sign-in link to ${row.email}? They choose their own password from it, then sign in to their workspace.`)) return;
+    setAsking(false);
     setBusy(true);
     try {
       const result = await staffAdminActions.inviteLogin(row.id);
@@ -258,8 +235,9 @@ function EmployeeSignIn({ row, onDone, onError }: { row: Employee; onDone: (mess
   return (
     <div className="flex flex-wrap items-center gap-1.5" data-testid={`employee-signin-${row.id}`}>
       <Badge tone={state.tone}>{state.label}</Badge>
-      {canSend ? <Button size="sm" variant="outline" icon="ri-login-circle-line" disabled={busy || !row.email} onClick={() => void send()} data-testid={`employee-signin-send-${row.id}`}>
+      {canSend ? <Button size="sm" variant="outline" icon="ri-login-circle-line" disabled={busy || !row.email} onClick={() => setAsking(true)} data-testid={`employee-signin-send-${row.id}`}>
         {busy ? "Sending…" : row.hasLogin ? "Resend sign-in link" : "Send sign-in link"}</Button> : null}
+      <ConfirmDialog open={asking} tone="primary" title={`${row.hasLogin ? "Resend" : "Send"} the sign-in link?`} message={`It goes to ${row.email}. They choose their own password from it, then sign in to their workspace.`} confirmLabel={row.hasLogin ? "Resend" : "Send"} onCancel={() => setAsking(false)} onConfirm={() => void send()} />
     </div>
   );
 }

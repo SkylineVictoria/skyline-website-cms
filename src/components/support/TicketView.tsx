@@ -8,6 +8,9 @@ import {
   type TicketDetail, type TicketPriority, type TicketStatus,
 } from "@/lib/supportTickets";
 import SearchableSelect from "@/components/ui/SearchableSelect";
+import { AddToSupport } from "@/components/studentSupport/AddToSupport";
+import { MySupport } from "@/components/support/SupportRequestForm";
+import { areasText } from "@/lib/studentSupport";
 
 /** One ticket: header, actions (administrators: status / priority / assign; requester: mark resolved), thread and reply box. */
 export default function TicketView({ id, backTo }: { id: string; backTo: string }) {
@@ -61,7 +64,7 @@ export default function TicketView({ id, backTo }: { id: string; backTo: string 
         <h1 className="mt-1 font-heading text-xl font-bold text-foreground-950">{t.subject}</h1>
         <p className="mt-2 flex flex-wrap items-center gap-2 text-sm text-foreground-700">
           <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${STATUS_CLASS[t.status]}`}>{STATUS_LABEL[t.status]}</span>
-          <span>{CATEGORY_LABEL[t.category]}</span><span aria-hidden="true">&middot;</span><span>Priority {PRIORITY_LABEL[t.priority]}</span>
+          <span>{CATEGORY_LABEL[t.category]}{t.supportAreas?.length ? `: ${areasText(t.supportAreas)}` : ""}</span><span aria-hidden="true">&middot;</span><span>Priority {PRIORITY_LABEL[t.priority]}</span>
           <span aria-hidden="true">&middot;</span><span>Raised by {t.requesterName}{t.requesterRole === "student" ? " (student)" : t.agencyName ? ` (${t.agencyName})` : ""}{data.isHandler ? <PersonMessageIcon phone={phone} name={t.requesterName} email={t.requesterEmail} /> : null}</span>
           {t.studentName && t.requesterRole !== "student" ? <><span aria-hidden="true">&middot;</span><span>About {t.studentName}</span></> : null}
           {data.isHandler && t.requesterEmail ? <><span aria-hidden="true">&middot;</span><span>{t.requesterEmail}</span></> : null}
@@ -82,6 +85,7 @@ export default function TicketView({ id, backTo }: { id: string; backTo: string 
             {t.assignedToMe
               ? <button type="button" disabled={busy} className="rounded-md border border-background-300 px-3 py-1.5 text-sm" onClick={() => void run(() => updateTicket(id, { assign: "none" }))}>Unassign</button>
               : <button type="button" disabled={busy} className="rounded-md border border-background-300 px-3 py-1.5 text-sm" onClick={() => void run(() => updateTicket(id, { assign: "me" }))}>Assign to me</button>}
+            {t.studentId ? <AddToSupport studentId={t.studentId} from={{ source: "ticket", id: t.id, subject: t.subject, body: data.messages.find((m) => m.kind === "message")?.body, at: t.createdAt, how: "portal" }} /> : null}
           </div>
         ) : data.isRequester && requesterCanClose() && !["resolved", "closed"].includes(t.status) ? (
           <button type="button" disabled={busy} className="mt-4 rounded-md border border-background-300 px-3 py-1.5 text-sm font-semibold"
@@ -90,6 +94,7 @@ export default function TicketView({ id, backTo }: { id: string; backTo: string 
         {actionError ? <p role="alert" className="mt-3 text-sm text-red-700">{actionError}</p> : null}
       </header>
 
+      {data.isRequester && t.category === "student_support" ? <MySupport ticket={t.id} /> : null}
       <ol className="space-y-3">
         {data.messages.map((m) => m.kind === "event" ? (
           <li key={m.id} className="px-2 text-center text-xs text-foreground-500">{m.body} &middot; {m.authorName} &middot; {new Date(m.createdAt).toLocaleString()}</li>

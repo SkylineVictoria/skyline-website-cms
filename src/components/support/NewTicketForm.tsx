@@ -3,6 +3,7 @@ import { ruleNumber } from "@/lib/businessRules";
 import { CATEGORY_LABEL, PRIORITY_LABEL, createTicket, defaultTicketPriority, ticketCategories, ticketStudents, supportAttachmentCount, uploadTicketFiles, type TicketCategory, type TicketPriority } from "@/lib/supportTickets";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 import FeeRequestForm from "@/components/support/FeeRequestForm";
+import SupportRequestForm from "@/components/support/SupportRequestForm";
 
 /** New ticket form for students and agents. Agents can say which student the ticket is about. */
 export default function NewTicketForm({ isStudent, onCreated, onCancel }: { isStudent: boolean; onCreated: (id: string, ref: string) => void; onCancel: () => void }) {
@@ -37,11 +38,13 @@ export default function NewTicketForm({ isStudent, onCreated, onCancel }: { isSt
   };
 
   const field = "mt-1 block w-full rounded-md border border-background-300 px-3 py-2 text-sm";
-  const categoryPicker = <label className="block text-sm font-medium text-foreground-800">Category
+  const categoryPicker = <label className="block text-sm font-medium text-foreground-800">{isStudent ? "Type of communication" : "Category"}
     <SearchableSelect className={field} value={category} onChange={(e) => setCategory(e.target.value as TicketCategory)}>
-      {ticketCategories().map((c) => <option key={c} value={c}>{CATEGORY_LABEL[c]}</option>)}
+      {[...ticketCategories(), ...(isStudent ? ["student_support" as const] : [])].map((c) => <option key={c} value={c}>{CATEGORY_LABEL[c]}</option>)}
     </SearchableSelect>
   </label>;
+  // STUDENT-SUPPORT-REGISTER (owner 2026-12-25): a Student Support request has its areas and goes to the Student Support Register.
+  if (isStudent && category === "student_support") return <SupportRequestForm lead={categoryPicker} onCreated={onCreated} onCancel={onCancel} />;
   // PAYMENT-CHARTS (2026-12-09): a student's Fees & payments ticket says what it is about and which course (public.portal_fee_request).
   if (isStudent && category === "fees_payments") {
     return <FeeRequestForm title="New ticket" lead={<div className="grid gap-4 sm:grid-cols-2">{categoryPicker}</div>} onCreated={onCreated} onCancel={onCancel} />;

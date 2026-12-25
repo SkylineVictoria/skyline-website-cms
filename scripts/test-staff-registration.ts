@@ -6409,7 +6409,7 @@ test("COMPLIANCE-MODULE section 4: pack form checks, states, list filter, the PD
 
 test("COMPLIANCE-MODULE section 5: registers, drawer addresses, row states, greyed reasons, prefill, wiring", async () => {
   const rg = await load.import<typeof import("../src/lib/complianceRegisters.ts")>("../src/lib/complianceRegisters.ts");
-  assert.deepEqual(rg.REGISTERS.map((r) => r.id), ["risks", "improvements", "complaints", "conflicts", "wellbeing", "third-parties"]);
+  assert.deepEqual(rg.REGISTERS.map((r) => r.id), ["risks", "improvements", "complaints", "conflicts", "wellbeing", "support", "third-parties"]);
   const id = "11111111-1111-4111-8111-111111111111";
   assert.deepEqual(rg.parseOpen(`risk:${id}`), { reg: "risks", mode: "record", id });
   assert.deepEqual(rg.parseOpen("party:new"), { reg: "third-parties", mode: "new" });
@@ -6461,6 +6461,40 @@ test("COMPLIANCE-MODULE section 5: registers, drawer addresses, row states, grey
   assert.match(read("src/pages/admin/compliance/CompliancePage.tsx"), /\{ id: "registers", label: "Registers" \}/, "the registers tab is open");
   assert.match(read("src/lib/complianceCheck.ts"), /id: "third-parties"/, "an overdue third-party review joins the compliance check");
   assert.ok(!read("src/pages/admin/lms/ComplianceRegistersPage.tsx").includes("GovernanceRegistersCard"), "the governance registers moved, not copied");
+});
+
+test("STUDENT-SUPPORT-REGISTER: words, filters in words, the Excel rows, both PDFs with every page's foot, addresses and wiring", async () => {
+  const ss = await load.import<typeof import("../src/lib/studentSupportCore.ts")>("../src/lib/studentSupportCore.ts");
+  const pdf = await load.import<typeof import("../src/lib/studentSupportPdf.ts")>("../src/lib/studentSupportPdf.ts");
+  const rg = await load.import<typeof import("../src/lib/complianceRegisters.ts")>("../src/lib/complianceRegisters.ts");
+  assert.equal(rg.regOf("support:request:11111111-1111-4111-8111-111111111111"), "support"); assert.equal(rg.regOf("support:new"), "support");
+  assert.equal(ss.areasText(["academic", "financial"]), "Academic and Financial Plan");
+  assert.equal(ss.filterWords({}), "All cases");
+  assert.equal(ss.filterWords({ from: "2027-01-01", to: "2027-01-31", area: "financial", status: "follow_up_due", staff: "none" }), "Raised 1 Jan 2027 to 31 Jan 2027; Area: Financial Plan; Status: Follow-up due; Staff member: Nobody");
+  assert.deepEqual(ss.changeLines({ id: 1, action: "Changed", changes: { priority: { old: "low", new: "high" }, follow_up_on: { old: null, new: "2027-02-03" }, payment_plan_id: { old: null, new: "x" } }, reason: null, by: null, at: "" }), ["Priority: from Low to High", "Follow-up date: 3 Feb 2027", "Payment plan: linked"]);
+  assert.equal(ss.timeText("2027-01-01T03:05:00Z").replace(/\s/g, " "), "1 Jan 2027, 2:05 pm", "Melbourne time, 12 hours");
+  const at = "2027-01-05T01:00:00Z", long = Array.from({ length: 260 }, (_, i) => `word${i}`).join(" ");
+  const one = { id: "c", caseNo: "SUP-000001", studentId: "s", student: "Zoë Nguyễn", studentNumber: "SK1", studentEmail: null, enrolmentId: null, courseId: "x", courseCode: "ZZ1", course: "Made-up course", qualificationStatus: "Active", qualificationStart: "2027-01-01", areas: ["academic", "financial"], raisedHow: "portal", raisedOn: "2027-01-02", need: long, assignedTo: null, assignedName: "Staff One", priority: "high", status: "closed",
+    followUpOn: null, outcome: "Caught up", outcomeShared: true, closedOn: "2027-01-05", closedBy: "Staff One", paymentPlanId: null, paymentPlan: "Plan A", paymentPlanStatus: "active", wellbeingId: null, complianceCaseId: null, createdBy: "Staff One", createdAt: at, lastSupport: null, supportCount: 1, linkCount: 1, newMessage: false,
+    entries: [{ id: "a", kind: "support", on: "2027-01-03", body: "First words", shared: false, attachments: [], by: "Staff One", at, replaces: null, reason: null, replaced: true }, { id: "b", kind: "support", on: "2027-01-03", body: "Right words", shared: true, attachments: [{ path: "p", name: "plan.pdf", size: 1, type: "" }], by: "Staff One", at, replaces: "a", reason: "Wrong words", replaced: false }, { id: "n", kind: "note", on: "2027-01-03", body: "Quiet note", shared: false, attachments: [], by: "Staff One", at, replaces: null, reason: null, replaced: false }],
+    links: [{ id: "l", source: "ticket", sourceId: "t", subject: "Help", body: "Hello", direction: "in", sender: "Zoë", at, linkedBy: "Staff One", linkedAt: at, removedAt: null, removedBy: null, removedReason: null, ref: "TKT-1", ticketStatus: "open", messages: [{ id: "m", by: "Zoë", fromStaff: false, internal: false, body: "Please help me", attachments: [], at }] }],
+    history: Array.from({ length: 40 }, (_, i) => ({ id: i, action: "Changed", changes: { priority: { old: "low", new: "high" } }, reason: "Because of it", by: "Staff One", at })) } as unknown as import("../src/lib/studentSupportCore.ts").CaseFull;
+  const cell = (label: string) => ss.EXPORT_COLUMNS.find((c) => c.label === label)!.value(one);
+  assert.equal(cell("Support provided"), "3 Jan 2027 (Staff One): Right words", "corrected words and notes are not in the register's column"); assert.equal(cell("Files"), "plan.pdf"); assert.equal(cell("Communications"), "5 Jan 2027 TKT-1: Help");
+  const fonts = async (n: string) => new Uint8Array(readFileSync(`public/career-fonts/${n}.ttf`));
+  const data = { exportId: "11111111-1111-4111-8111-111111111111", at, by: "Staff One", cases: [one] };
+  const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  const pages = async (bytes: Uint8Array) => { const d = await pdfjs.getDocument({ data: new Uint8Array(bytes), verbosity: 0 }).promise, out: string[] = []; for (let i = 1; i <= d.numPages; i += 1) out.push((await (await d.getPage(i)).getTextContent()).items.map((t) => ("str" in t ? t.str : "")).join(" ")); return out; };
+  const single = await pages(await pdf.casePdf(data, fonts)), all = single.join(" ").replace(/\s+/g, " ");
+  assert.ok(single.length > 1); assert.ok(single.every((p, i) => p.includes(`Page ${i + 1} of ${single.length}`) && p.includes("by Staff One")), "every page says who and when");
+  for (const w of ["SUP-000001", "Zoë Nguyễn", "word259", "First words", "Right words", "Wrong words", "Quiet note", "Please help me", "Full history", "Because of it", "Caught up"]) assert.ok(all.includes(w), w);
+  const list = (await pages(await pdf.registerPdf({ ...data, cases: [one, one] }, { area: "academic" }, fonts))).join(" ").replace(/\s+/g, " ");
+  assert.ok(list.includes("Area: Academic") && list.includes("2 cases") && list.includes("Right words") && !list.includes("Quiet note") && !list.includes("First words"), "the register PDF has the filters, not the notes or the earlier words");
+  assert.ok((await pages(await pdf.registerPdf({ ...data, cases: [] }, {}, fonts)))[0].includes("No case matches these filters."));
+  const form = read("src/components/support/NewTicketForm.tsx"), tickets = read("src/lib/supportTickets.ts");
+  assert.match(form, /Type of communication/); assert.match(form, /isStudent \? \["student_support" as const\] : \[\]/, "only a student can choose it"); assert.match(tickets, /filter\(\(k\) => k !== "student_support"\)/);
+  assert.match(read("src/pages/admin/students/StudentCommunications.tsx"), /<StudentCases studentId=\{studentId\}/, "the cases are in the Communications folder");
+  for (const f of ["SupportRegister", "CaseDrawer", "NewCase", "CaseParts", "AddToSupport"]) assert.doesNotMatch(read(`src/components/studentSupport/${f}.tsx`), /window\.confirm|alert\(|[Rr]efresh the|[Rr]eload the page/);
 });
 
 test("COMPLIANCE-MODULE section 3: calendar filters, count, month grid, .ics file, addresses, due-soon days, screen wiring", async () => {

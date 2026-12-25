@@ -2,9 +2,9 @@
 // and scripts/test-staff-registration.ts: the six registers, what each list row says, the states a list filters on, which drawer an
 // address opens, and why an action is greyed.
 
-export type RegId = "risks" | "improvements" | "complaints" | "conflicts" | "wellbeing" | "third-parties";
+export type RegId = "risks" | "improvements" | "complaints" | "conflicts" | "wellbeing" | "support" | "third-parties";
 export type Counts = { open: number; dueSoon: number; overdue: number };
-export type Summary = Partial<Record<"risks" | "improvements" | "complaints" | "conflicts" | "wellbeing" | "thirdParties", Counts | null>> & { wellbeingAllowed?: boolean };
+export type Summary = Partial<Record<"risks" | "improvements" | "complaints" | "conflicts" | "wellbeing" | "support" | "thirdParties", Counts | null>> & { wellbeingAllowed?: boolean };
 export type AccessLike = { edit: boolean; switchView: boolean; ceo?: boolean; studentSupport?: boolean };
 
 // rule-policy: technical compliance-registers 2026-12-23 owner (COMPLIANCE-MODULE): the six registers of Compliance › Registers and the drawer each record opens; no configurable value.
@@ -14,6 +14,8 @@ export const REGISTERS: { id: RegId; label: string; one: string; key: keyof Omit
   { id: "complaints", label: "Complaints and appeals", one: "complaint or appeal", key: "complaints", open: "case", icon: "ri-feedback-line" },
   { id: "conflicts", label: "Conflicts of interest", one: "declaration", key: "conflicts", open: "conflict", icon: "ri-scales-3-line" },
   { id: "wellbeing", label: "Student wellbeing", one: "wellbeing record", key: "wellbeing", open: "wellbeing", icon: "ri-heart-pulse-line" },
+  // rule-policy: technical student-support 2026-12-25 owner (STUDENT-SUPPORT-REGISTER): the Student Support Register beside the others; no configurable value.
+  { id: "support", label: "Student support", one: "support case", key: "support", open: "support", icon: "ri-hand-heart-line" },
   { id: "third-parties", label: "Third parties", one: "third party", key: "thirdParties", open: "party", icon: "ri-shake-hands-line" },
 ];
 export const regOf = (open: string | null): RegId | null => {

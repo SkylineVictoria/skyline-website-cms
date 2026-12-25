@@ -2,7 +2,7 @@ import { supabase } from "@/pages/admin/lib/supabase";
 import { ruleBool, ruleList, ruleNumber, ruleText } from "@/lib/businessRules";
 
 /** TKT-01 support tickets. All reads and writes go through the support_* database functions. */
-export type TicketCategory = "enrolment_documents" | "fees_payments" | "course_training" | "other";
+export type TicketCategory = "enrolment_documents" | "fees_payments" | "course_training" | "other" | "student_support";
 export type TicketStatus = "open" | "in_progress" | "waiting" | "resolved" | "closed";
 export type TicketPriority = "low" | "normal" | "high" | "urgent";
 export type TicketAttachment = { path: string; name: string; size: number; type: string };
@@ -12,12 +12,14 @@ export const CATEGORY_LABEL: Record<TicketCategory, string> = {
   fees_payments: "Fees & payments",
   course_training: "Course & training",
   other: "Other",
+  student_support: "Student Support",
 };
-/** Categories a new ticket may use (Business Rule support.ticket_categories; support_ticket_create checks the same). */
+/** Categories a new ticket may use (Business Rule support.ticket_categories; support_ticket_create checks the same). STUDENT-SUPPORT-REGISTER: Student Support is only for students, with its own form. */
 export function ticketCategories(): TicketCategory[] {
-  const labels = ruleList("support.ticket_categories", Object.values(CATEGORY_LABEL)).map((l) => l.trim().toLowerCase());
-  const keys = (Object.keys(CATEGORY_LABEL) as TicketCategory[]).filter((k) => labels.includes(CATEGORY_LABEL[k].toLowerCase()));
-  return keys.length ? keys : (Object.keys(CATEGORY_LABEL) as TicketCategory[]);
+  const all = (Object.keys(CATEGORY_LABEL) as TicketCategory[]).filter((k) => k !== "student_support");
+  const labels = ruleList("support.ticket_categories", all.map((k) => CATEGORY_LABEL[k])).map((l) => l.trim().toLowerCase());
+  const keys = all.filter((k) => labels.includes(CATEGORY_LABEL[k].toLowerCase()));
+  return keys.length ? keys : all;
 }
 /** The priority a new ticket starts at (Business Rule support.ticket_priority_default). */
 export function defaultTicketPriority(): TicketPriority {
@@ -36,7 +38,7 @@ export const STATUS_CLASS: Record<TicketStatus, string> = {
 export const PRIORITY_LABEL: Record<TicketPriority, string> = { low: "Low", normal: "Normal", high: "High", urgent: "Urgent" };
 
 export type TicketRow = {
-  id: string; ref: string; subject: string; category: TicketCategory; priority: TicketPriority; status: TicketStatus;
+  id: string; ref: string; subject: string; category: TicketCategory; supportAreas?: ("academic" | "financial")[] | null; priority: TicketPriority; status: TicketStatus;
   requesterName: string; requesterRole: "student" | "agent" | "agency_admin"; requesterEmail: string | null;
   agencyName: string | null; studentId: string | null; studentName: string | null;
   assignedName: string | null; assignedToMe: boolean; createdAt: string; updatedAt: string; lastMessageAt: string; unread: boolean;

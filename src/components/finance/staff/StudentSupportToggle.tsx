@@ -28,7 +28,7 @@ export default function StudentSupportToggle({ userId }: { userId: string }) {
   return (
     <div className="space-y-2 rounded-md border border-background-200 p-3" data-testid="student-support-toggle">
       <Toggle checked={state.studentSupport} disabled={busy || (!state.hasLogin && !state.studentSupport)} onChange={(v) => void change(v)} label="Student Support" />
-      <p className="text-xs text-foreground-500">Sees and keeps the student wellbeing register (Compliance › Registers). Admins see it already. Saved straight away.</p>
+      <p className="text-xs text-foreground-500">Sees and keeps the Student Support Register and the student wellbeing register (Compliance › Registers). Admins see it already. Saved straight away.</p>
       {!state.hasLogin ? <p className="text-xs text-amber-900">This user has no login yet: send the sign-in link first.</p> : null}
     </div>
   );

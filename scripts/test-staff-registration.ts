@@ -5620,13 +5620,16 @@ test("Add student (ADD-STUDENT-ENROLMENT-FORM, owner 2026-12-21, replaces Studen
   assert.ok(wiz.includes('WIZARD_STEPS.filter((item) => !skipStep(item) || item.id === "visa")'), "the visa card stays on the documents page");
   assert.ok(bulk.includes('status: "other", detected: found.type, type: found.step || ""') && bulk.includes('item.status === "other" && item.type && known.has(item.type) ? { ...item, status: "ready" }'), "a file waits for its document");
   assert.ok(bulk.includes("data-testid={`bulk-card-${item.id}`}") && bulk.includes("if (files.length) onUpload(item.id, files);"), "a card uploads its own document");
-  assert.ok(bulk.includes('const off = locked || !row || state === "reading" || !!sorting;'), "cards wait while files picked together are sorted");
+  assert.ok(bulk.includes('const off = locked || !row || state === "reading" || (!!sorting && !errors.length);'), "cards wait while files picked together are sorted");
   assert.ok(bulk.includes('if (origin === "pick") setUsedAll(true);') && bulk.includes("sorting={usedAll}") && bulk.includes("disabled={locked || scanningCount > 0}"), "once Upload all is used the cards only show state; Upload all waits for the sorting");
   // SCAN-NAME-GUESS (owner 2026-12-25): a file the scanner cannot read goes where its name says; never a "choose the type" box.
   assert.ok(bulk.includes('known.has(guess) ? { status: "ready", type: guess } : { status: "failed", type: "" }') && !bulk.includes("Choose the type"), "no type to choose");
   assert.ok(bulk.includes('data-testid="bulk-scan-limit"') && read("src/pages/agency/lib/bulkDocuments.ts").includes("limited: status === 429"), "the hourly limit is said once");
   for (const [file, type] of [["VisaAus.pdf", "visa"], ["12thGrade.pdf", "academic"], ["health insurance.jpg", "health"], ["OSHC Certificate.pdf", "health"], ["Passport_front.jpg", "passport"], ["IELTS-TRF.pdf", "english"], ["photo.jpg", ""]])
     assert.equal(guess.guessDocumentType(file), type, file);
+  // SCAN-FIELDS-SHOWN / SCAN-WAIT-SHOWN (owner 2026-12-25): each file lists what it filled; files held for the passport show, and go when the passport fails.
+  assert.ok(bulk.includes("scanReadValues(d, fieldLabel)") && bulk.includes("data-testid={`bulk-waiting-${item.id}`}"), "read values and waiting files on the cards");
+  assert.ok(wiz.includes("if (!(passportStored || passportFailed) || !bulkQueue.current.length) return;"), "a failed passport does not hold the others");
   // SCAN-LOOK-BACK: while files picked together are scanned, every card shows it.
   assert.ok(bulk.includes("data-testid={`bulk-card-scanning-${item.id}`}") && bulk.includes("scanning={scanningCount > 0}"), "cards show the scanning");
   // WIZARD-FIRST-AGAIN (owner 2026-12-25): in the agency portal New application opens the wizard at once (blank student of the consultant);

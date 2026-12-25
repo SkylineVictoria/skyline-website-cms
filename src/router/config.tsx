@@ -96,6 +96,8 @@ import PortalTicketsPage, { PortalTicketDetailPage } from "@/pages/agency/ticket
 import StaffPage from "@/pages/admin/StaffPage";
 import StaffDetailPage from "@/pages/admin/StaffDetailPage";
 import TemplatesPage from "@/pages/admin/TemplatesPage";
+import StudioPage from "@/pages/admin/studio/StudioPage";
+import DocumentFoldersPage from "@/pages/admin/DocumentFoldersPage";
 import AdminSigningPage from "@/pages/admin/SigningPage";
 import FinancePaymentsPage from "@/pages/admin/finance/PaymentsPage";
 import FinanceInvoicesPage from "@/pages/admin/finance/InvoicesPage";
@@ -454,6 +456,10 @@ const routes: RouteObject[] = [
           { path: "staff/holidays", element: <RequireAdmin><PublicHolidaysPage /></RequireAdmin> },
           { path: "staff/xero-export", element: <RequireAdmin><XeroExportPage /></RequireAdmin> },
           { path: "staff/templates", element: <RequireAdmin><TemplatesPage /></RequireAdmin> },
+          // rule-policy: technical document-folders 2026-12-25 owner (DOCUMENT-FOLDERS): Documents › Folders, Admins only as the document library; no configurable value.
+          { path: "staff/templates/folders", element: <RequireAdmin><DocumentFoldersPage /></RequireAdmin> },
+          // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Menu › Document Studio, Admins only; no configurable value.
+          { path: "studio", element: <RequireAdmin><StudioPage /></RequireAdmin> },
           { path: "finance/payments", element: <FinancePaymentsPage /> },
           { path: "finance/invoices", element: <FinanceInvoicesPage /> },
           // ACM (client 2026-12-10): Finance › Commissions (like Payments: any CMS user opens it, the finance roles act; the database checks every action).

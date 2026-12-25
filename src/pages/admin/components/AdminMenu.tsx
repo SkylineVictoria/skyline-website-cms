@@ -98,6 +98,14 @@ const OFFICE_LAYOUT: MenuGroup[] = [
   // section with a link per module, all on the Templates page (?module=).
   // rule-policy: technical templates-hub 2026-12-22 owner (TEMPLATES-HUB): sidebar layout of an existing link; no configurable value.
   { id: "templates", label: "Documents", icon: "ri-file-copy-2-line", items: ["@templates"] },
+  // DOCUMENT-STUDIO (owner 2026-12-25: "Universal Document Studio"): its own section; each link opens a part of the Studio page (?s=).
+  // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): sidebar links to Document Studio; no configurable value.
+  { id: "studio", label: "Document Studio", icon: "ri-pen-nib-line", items: [
+    { id: "studio-overview", label: "Dashboard", icon: "ri-dashboard-line", route: "/admin/studio" },
+    { id: "studio-library", label: "Component library", icon: "ri-stack-line", route: "/admin/studio?s=brand" },
+    // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): sidebar link to Pending approvals; no configurable value.
+    { id: "studio-approvals", label: "Pending approvals", icon: "ri-time-line", route: "/admin/studio?s=approvals" },
+    { id: "studio-history", label: "Version history", icon: "ri-history-line", route: "/admin/studio?s=history" }] },
   { id: "website", label: "Website", icon: "ri-global-line", items: ["@website"] },
   { id: "system-integrations", label: "Settings", icon: "ri-settings-3-line", items: [
     "/admin/users", "/admin/institution", "/admin/business-rules", "/admin/settings/application-statuses",
@@ -180,7 +188,10 @@ function groupedModules(configured: Entry[], counts: Counts | null = null, socia
       if (slot === "@templates") {
         const hub = take("/admin/staff/templates");
         // DOCUMENT-LIBRARY (owner 2026-12-24: "create just one document library"): one Documents link; its sections are filters on the page.
-        return hub ? [{ ...hub, configured: undefined, under: false, id: "templates-all", label: "All documents", icon: "ri-folders-line", route: "/admin/staff/templates" }] : [];
+        return hub ? [{ ...hub, configured: undefined, under: false, id: "templates-all", label: "All documents", icon: "ri-folders-line", route: "/admin/staff/templates" },
+          // DOCUMENT-FOLDERS (owner 2026-12-25: "create under All documents"): folders get their own page under Documents.
+          // rule-policy: technical document-folders 2026-12-25 owner (DOCUMENT-FOLDERS): menu placement only; no configurable value.
+          { id: "templates-folders", label: "Folders", icon: "ri-folder-line", route: "/admin/staff/templates/folders" }] : [];
       }
       // rule-policy: technical student-board 2026-12-23 owner (STUDENT-BOARD): the link shows for an Admin always (to reach its settings) and for other staff while it is on; no configurable value.
       // BOARD-MENU (owner 2026-12-24: "have sub menu"): one sub-link per section the person may open; while off, an Admin gets Settings to turn it on.
@@ -200,7 +211,8 @@ function groupedModules(configured: Entry[], counts: Counts | null = null, socia
         const e = take(slot);
         return e ? [e] : [];
       }
-      if ("id" in slot) return configured.length ? [slot] : [];
+      // DOCUMENT-STUDIO: its links show to the people who may open Documents (Admins)
+      if ("id" in slot) return configured.length && (!slot.id.startsWith("studio-") || byRoute.has("/admin/staff/templates")) ? [slot] : [];
       const e = take(slot.route, slot.label); return e ? [e] : [];
     });
     if (!children.length) return [];

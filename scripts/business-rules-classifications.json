@@ -18867,5 +18867,16 @@
       "7b2bf48dc36082f34f73431c1c4d189adb901b82c8a500bf19e00854796d8ac1",
       "5231d2beb260470266cb35b386d3da947c3cdef7b917b2840c87903892f975b5"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "hr-portal-tidy-holiday",
+    "reason": "HR-PORTAL-TIDY (owner 2026-12-25): nobody is late on a confirmed public holiday; the rule is on All rules (fixedRules.ts). Reworded names of settings pages.",
+    "fingerprints": [
+      "73a2a95ac40366f7a4ba4cd155e9c2f39dea70df688a315b700e4d806426d0ac",
+      "af0c73d2a2b2b6a3d846d577b0087b78862e6e22fc4c8f8831ced895596900e9",
+      "e1913fdc2eea81ba6786359ba8811b7061bb14de1563f32118f73d6c36277e91",
+      "e7f7344d33f380fe84154b996d31fb741df23c4546087929b37067a48e5fd84f"
+    ]
   }
 ]

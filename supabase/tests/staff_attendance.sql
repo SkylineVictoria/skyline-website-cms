@@ -294,6 +294,12 @@ select is((select r - array['profileId', 'name', 'photo', 'divisionSet', 'waitin
 select is((select string_agg(p->>'name', ',') from jsonb_array_elements(public.hr_att_grid(pg_temp.mon(0), pg_temp.mon(6))->'people') p), 'Zz Att4,Zz Att5', 'a manager''s week holds their team only');
 select is((select row(p->>'divisionSet')::text from jsonb_array_elements(public.hr_att_grid(pg_temp.mon(0), pg_temp.mon(6))->'people') p where p->>'name' = 'Zz Att5'), '(false)', 'nobody chose a division for person 5, and the screen says so');
 select is(pg_temp.err($$select public.hr_att_grid(current_date - 40, current_date)$$), 'Choose a week or a month.', 'at most one month');
+-- HR-PORTAL-TIDY: nobody is late on a confirmed public holiday; the hours are the same as on a working day
+select pg_temp.day(5, pg_temp.mon(4), 'in 09:35', 'out 15:00');
+select is((select row(c->>'status', c->>'lateBy', c->>'netMinutes', c->'flags' ? 'late')::text from pg_temp.cell(4) c), '(out,,325,f)', 'worked on a public holiday: never late, the hours as punched');
+select pg_temp.be(1); update hr.public_holidays set status = 'review' where name = 'Zz Holiday'; select pg_temp.be(6);
+select is((select c->>'lateBy' from pg_temp.cell(4) c), '35', 'a holiday nobody confirmed yet changes nothing');
+select pg_temp.be(1); update hr.public_holidays set status = 'confirmed' where name = 'Zz Holiday'; select pg_temp.be(6);
 select is((select string_agg(distinct d->>'status', ',') from jsonb_array_elements(public.hr_att_grid(pg_temp.ago(-7), pg_temp.ago(-7))->'people') p, jsonb_array_elements(p->'days') d where d->>'status' not in ('off', 'holiday', 'leave')), case when extract(isodow from pg_temp.ago(-7)) < 6 and not exists (select 1 from hr.public_holidays h where h.holiday_date = pg_temp.ago(-7) and h.state = 'VIC' and h.status = 'confirmed' and not h.is_optional) then 'future' end, 'a day to come is not a missed day');
 select is(public.hr_att_board()->'noStaff', '[]'::jsonb, 'a manager is not told who has no staff record');
 select pg_temp.be(1);

@@ -4,6 +4,17 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-25 HR-PORTAL-TIDY (migration 20261226260000; frontend, one commit per area)
+- Owner: "Redesign the UI/UX of the entire HR portal so it looks and behaves like the Applications section: same drawer system, buttons, icons, spacing, status chips, loaders and motion."
+- Shared: every HR dialog and detail uses the Applications drawer (ActionDrawer, optional props only; the application drawers are unchanged), the Applications chip, table, tabs, toast, loaders and row menu (src/components/hr). One main orange action per page; the others are outline or in the row menu. Removing or deciding asks in a drawer, never in the browser's box. Names in consistent capitals on the screen only (src/lib/personName.ts); stored names unchanged.
+- Moved: Timesheets is the "Approve hours" tab of Attendance; Pay Schedules is a tab of HR settings (the former Settings › Attendance). /admin/staff/timesheets and /admin/staff/pay-schedules lead there, with their period.
+- Daily attendance: one toolbar, a summary row that filters, seven default columns and a Columns option, staff off on a holiday in one line, the day as a timeline in the person's drawer, one "Choose" action for missing divisions.
+- Approve hours: one header with the steps Open > Approved > Locked > Ready for Xero, "Approve selected" (nobody with a warning is ticked by "all"), the decision in the drawer, and a check before locking.
+- Database: hr.att_day_json never gives "late" on a confirmed, non-optional public holiday; everything else in it is as before. Lab: 15 sets of timesheets and grids (fortnightly, monthly, daylight saving, leave, holidays) identical before and after.
+- Rules added (All rules, staff): nobody is late on a public holiday; hours with a warning are never ticked for you; a pay period is checked before it is locked.
+- e2e/hrms.spec.ts brought up to date (it had been stale since the 2 and 6 December menu and punch changes).
+- rules-register: HR-PORTAL-TIDY
+
 ## 2026-12-25 DOCUMENT-STUDIO stages 2-3 (migration 20261226250000; frontend)
 - Owner: "Complete Stage 2 and Stage 3 of the existing Document Studio implementation ... Integrate the existing Application for Enrolment as the first complete working use case"; "finish everything to main ... push to main once finished".
 - Templates (document / form / email): assembly editor (structure, block editor, variables, live PDF / email preview). Blocks link exact published component versions (bodies, clauses, policies, declarations, signature blocks, headers, footers), copy them in as text, or are written in place; page breaks, repeating sections, conditions. Local variables per template (record field from the data catalogue, typed in, fixed, calculated, system), created, renamed and inserted on the fly; problems listed before check-in; the server checks the same (public.studio_template_check inside studio_content_check). Versioning, approval and publishing are the stage 1 engine.

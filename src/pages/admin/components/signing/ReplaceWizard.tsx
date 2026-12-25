@@ -1,6 +1,7 @@
 import { printedDocument } from "../../../../../supabase/functions/_shared/document-version";
 import { detailReason } from "../../../../../supabase/functions/_shared/document-form";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { openLogi, registerDesignTarget } from "@/lib/designChat";
 import { Badge, Button, Modal } from "@/pages/admin/components/ui";
 import PdfPages from "@/components/signing/PdfPages";
 import { isStudentLetterCategory, rehostImagesIn } from "@/lib/offerLetters";
@@ -28,7 +29,8 @@ const STEPS = ["Document", "How", "Pick a design", "Preview", "Check", "Publish"
 // rule-policy: technical design-picker 2026-12-24 owner (DESIGN-PICKER): design looks and the variation number; no configurable value.
 const STYLES = ["formal", "modern", "compact", "classic", "minimal", "bold", "elegant", "corporate", "friendly", "boxed", "two-column", "timeline", "letterhead", "banded", "airy"] as const;
 const styleName = (id: string) => id.replace(/-/g, " ").replace(/^./, (c) => c.toUpperCase());
-type Option = { style: string; html: string } | { style: string; error: string } | { style: string; loading: true };
+/** asked: the Logi message that made it; prompt: the exact text the AI was given (first try). */
+type Option = ({ style: string; html: string } | { style: string; error: string } | { style: string; loading: true }) & { asked?: string; prompt?: string };
 type Draft = { kind: "text"; html: string; style: string } | { kind: "pdf"; file: File; pages: number };
 interface WhereUsed { connections: { kind: string; label: string }[]; made: { requests: number; staffOffers: number; studentOffers: number; applicationForms: number } }
 
@@ -44,6 +46,8 @@ export default function ReplaceWizard({ template, flowLinks, inUse, onClose, onP
   const [manual, setManual] = useState<"" | "yes" | "no">("");
   const [how, setHow] = useState<"ai" | "pdf" | null>(null);
   const [options, setOptions] = useState<Option[]>([]);
+  // where the next designs go in the list (Show 5 more and Logi both add to the end)
+  const count = useRef(0);
   const [round, setRound] = useState(0);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [pick, setPick] = useState<Record<string, string>>({});
@@ -108,14 +112,46 @@ export default function ReplaceWizard({ template, flowLinks, inUse, onClose, onP
   const designFive = (n: number) => {
     const batch = Array.from({ length: 5 }, (_, i) => STYLES[(n * 5 + i) % STYLES.length]);
     const variant = Math.floor((n * 5) / STYLES.length);
+    const start = count.current; count.current += batch.length;
     setRound(n); setOptions((o) => [...o, ...batch.map((style) => ({ style, loading: true as const }))]);
-    const start = n * 5;
     batch.forEach((style, i) => {
       void signingAction<{ html: string }>({ action: "template_design", id: template.id, html: currentHtml, style, variant })
         .then((made) => ({ style, html: keepDetails(made.html) }), (e: unknown) => ({ style, error: e instanceof Error ? e.message : "This design could not be made." }))
         .then((made) => setOptions((o) => o.map((x, j) => (j === start + i ? made : x))));
     });
   };
+  // LOGI-DESIGN (owner 2026-12-25: "Yes build with Logi"): on the pick step Logi is the design chat. A message with no design picked makes
+  // three new designs that follow it; with a design picked it makes one changed copy of that design. A design idea picture goes with it.
+  // rule-policy: technical logi-design 2026-12-25 owner (LOGI-DESIGN): Logi makes three designs, or one change of the picked design, per message; no configurable value.
+  const earlier = useRef<string[]>([]);
+  const chatRound = useRef(0);
+  const fromLogi = async (text: string, picture: string | null): Promise<string> => {
+    const t = text.trim();
+    const base = draft?.kind === "text" ? draft : null;
+    const n = chatRound.current++;
+    const batch = base ? [base.style] : Array.from({ length: 3 }, (_, i) => STYLES[(n * 3 + i + 5) % STYLES.length]);
+    const ask = { instruction: t, earlier: earlier.current.slice(-8), changing: Boolean(base) };
+    if (t) earlier.current = [...earlier.current, t];
+    const start = count.current; count.current += batch.length;
+    setOptions((o) => [...o, ...batch.map((style) => ({ style, loading: true as const, asked: t }))]);
+    const made = await Promise.all(batch.map((style, i) =>
+      signingAction<{ html: string; prompt?: string }>({ action: "template_design", id: template.id, html: base ? base.html : currentHtml, style, variant: 0, ask, picture })
+        .then((d) => ({ style, html: keepDetails(d.html), asked: t, prompt: d.prompt }), (e: unknown) => ({ style, error: e instanceof Error ? e.message : "This design could not be made.", asked: t }))
+        .then((d) => { setOptions((o) => o.map((x, j) => (j === start + i ? d : x))); return d; })));
+    const good = made.filter((d) => "html" in d).length;
+    if (!good) throw new Error("error" in made[0] ? made[0].error : "The AI designer could not make a design. Please try again.");
+    return base ? `Done: the changed copy of the "${styleName(base.style)}" design is at the end of the list. Click it to pick it.`
+      : `Here ${good === 1 ? "is 1 new design" : `are ${good} new designs`} that follow your message, at the end of the list. Pick one, or pick one and tell me what to change.`;
+  };
+  const logiRef = useRef(fromLogi);
+  logiRef.current = fromLogi;
+  const designing = step === 2 && how === "ai";
+  useEffect(() => designing ? registerDesignTarget({
+    label: template.name,
+    greeting: `I'm your designer for "${template.name}". Tell me what you want (the feeling, layout, colours, what must stand out), or upload a picture of a document you like. With no design picked I make 3 new designs; pick one first and I change just that one. Every detail and variable is kept and checked.`,
+    suggestions: ["More formal and official", "Fees and dates in clear tables", "Simpler, more white space", "Navy headings, less colour"],
+    send: (text, picture) => logiRef.current(text, picture),
+  }) : undefined, [designing, template.name]);
   useEffect(() => { if (step === 2 && how === "ai" && !options.length) designFive(0); // eslint-disable-next-line react-hooks/exhaustive-deps -- when the pick step opens
   }, [step, how]);
   const choose = (o: Option) => { if ("html" in o) { setDraft({ kind: "text", html: o.html, style: o.style }); setPick({}); setPreview(null); } };
@@ -202,19 +238,26 @@ export default function ReplaceWizard({ template, flowLinks, inUse, onClose, onP
     : step === 2 ? <div className="space-y-3 text-sm" data-testid="replace-step-make">
       {how === "ai" ? <>
         <p className="text-foreground-600">Pick the design you like. Each one keeps every detail of the version in use; signers, boxes and settings stay the same.</p>
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border-2 border-purple-300 bg-purple-50/40 px-3 py-2" data-testid="replace-logi">
+          <i className="ri-robot-2-line text-lg text-purple-800" aria-hidden="true" />
+          <span className="min-w-0 flex-1 text-purple-900">Not quite right? Tell Logi what you want, or upload a picture of a document you like. {draft?.kind === "text" ? `Logi will change the "${styleName(draft.style)}" design you picked.` : "Pick a design first to change just that one."}</span>
+          <Button size="sm" onClick={() => openLogi()} data-testid="replace-open-logi">Chat in Logi</Button>
+        </div>
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{options.map((o, i) => {
           const picked = draft?.kind === "text" && "html" in o && draft.html === o.html;
-          return <button key={i} type="button" disabled={!("html" in o)} onClick={() => choose(o)} data-testid="replace-design"
+          return <div key={i} className="min-w-0 space-y-1"><button type="button" disabled={!("html" in o)} onClick={() => choose(o)} data-testid="replace-design"
             // rule-policy: technical design-picker 2026-12-24 owner (DESIGN-PICKER): design looks and the variation number; no configurable value.
-            className={`overflow-hidden rounded-lg border text-left ${picked ? "border-primary-500 ring-2 ring-primary-500" : "border-background-300 hover:border-primary-500"} disabled:cursor-default`}>
+            className={`block w-full overflow-hidden rounded-lg border text-left ${picked ? "border-primary-500 ring-2 ring-primary-500" : "border-background-300 hover:border-primary-500"} disabled:cursor-default`}>
             <div className="flex items-center justify-between border-b border-background-200 bg-background-50 px-3 py-1.5">
-              <span className="font-semibold">{styleName(o.style)}</span>{picked ? <Badge tone="success">Picked</Badge> : null}</div>
+              <span className="min-w-0 truncate font-semibold" title={o.asked}>{o.asked ? `Your message: ${o.asked}` : styleName(o.style)}</span>{picked ? <Badge tone="success">Picked</Badge> : null}</div>
             <div className="relative h-64 overflow-hidden bg-white">
               {"html" in o ? <div className="pointer-events-none absolute left-0 top-0 w-[182%] origin-top-left scale-[0.55] p-5 text-[13px] leading-snug text-black" dangerouslySetInnerHTML={{ __html: sections ? sanitizeRichHtml(o.html) : sanitizeTemplateHtml(o.html) }} />
                 : "error" in o ? <p className="p-4 text-red-800">{o.error}</p>
                 // rule-policy: technical design-picker 2026-12-24 owner (DESIGN-PICKER): design looks and the variation number; no configurable value.
                 : <p className="animate-pulse p-4 text-foreground-500">Designing… (up to a minute)</p>}
-            </div></button>;
+            </div></button>
+            {o.prompt ? <details className="text-xs" data-testid="replace-design-prompt"><summary className="cursor-pointer text-purple-900">See the exact text the AI was given</summary>
+              <pre className="mt-1 max-h-60 overflow-auto whitespace-pre-wrap rounded border border-background-200 bg-white p-2 text-[11px] leading-snug">{o.prompt}</pre></details> : null}</div>;
         })}</div>
         <Button variant="outline" disabled={options.some((o) => "loading" in o)} onClick={() => designFive(round + 1)} data-testid="replace-more">Show 5 more</Button>
       </> : <label className="block rounded-lg border border-dashed border-background-400 p-4">

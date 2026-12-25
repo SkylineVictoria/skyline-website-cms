@@ -4662,6 +4662,58 @@ test("MC-7: a one-course letter is signed from the link as today (desktop and ph
   expect(sql(`select count(*) from public.qualification_later_fees l join public.intake_enrolments e on e.id = l.enrolment_id where e.application_id = '${id}'`), "no later fee").toBe("0");
 });
 
+test("LOGI-DESIGN: on the Replace wizard's design step Logi is the design chat (three designs per message, one change of a picked design)", async ({ page }) => {
+  const admin = await createAdmin("logi-design");
+  const id = sql("select id from hr.sign_templates where name = 'Scholarship letter' and kind <> 'pdf' limit 1").trim();
+  expect(id).not.toBe("");
+  // the AI answer is stubbed (no provider in the lab): the document back with a marker, so every detail is kept
+  const asked: Array<Record<string, unknown>> = [];
+  const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "POST, OPTIONS" };
+  await page.route(/\/functions\/v1\/document-signing(\?|$)/, async (route) => {
+    if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
+    const body = (route.request().postDataJSON() ?? {}) as Record<string, unknown>;
+    if (body.action !== "template_design") return route.continue();
+    asked.push(body);
+    const said = (body.ask as { instruction?: string } | undefined)?.instruction ?? "";
+    await route.fulfill({ headers: cors, json: { html: `<h2>Lab ${String(body.style)}</h2>${String(body.html)}`, missing: [], added: [], tries: 1, ...(said ? { prompt: `Lab prompt: ${said}` } : {}) } });
+  });
+  await signInThroughTheForm(page, admin.email);
+  await expect(page).toHaveURL(/\/admin/);
+  await page.goto(`/admin/staff/templates?replace=${id}`);
+  await expect(page.getByTestId("replace-step-document")).toBeVisible();
+  await expect(page.getByTestId("replace-next")).toBeEnabled();
+  await page.getByTestId("replace-next").click();
+  await page.getByTestId("replace-how-ai").click();
+  await page.getByTestId("replace-next").click();
+  await expect(page.getByTestId("replace-design")).toHaveCount(5);
+  await expect(page.getByTestId("replace-design").filter({ hasText: "Lab" })).toHaveCount(5);
+  // Logi opens beside the wizard as the design chat
+  const logi = page.getByTestId("assistant-drawer");
+  await expect(logi.getByTestId("logi-design-greeting")).toContainText("Scholarship letter");
+  await logi.getByTestId("logi-design-picture-input").setInputFiles({ name: "idea.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64") });
+  await logi.getByTestId("assistant-input").fill("Navy headings and the amounts in a table");
+  await logi.getByTestId("assistant-send").click();
+  await expect(logi.getByTestId("logi-design-reply")).toContainText("3 new designs");
+  await expect(page.getByTestId("replace-design")).toHaveCount(8);
+  const chat = asked.filter((b) => b.ask);
+  expect(chat).toHaveLength(3);
+  expect(chat[0].ask).toMatchObject({ instruction: "Navy headings and the amounts in a table", changing: false });
+  expect(String(chat[0].picture)).toMatch(/^data:image\/jpeg;base64,/);
+  await page.getByTestId("replace-design-prompt").first().locator("summary").click();
+  await expect(page.getByTestId("replace-design-prompt").first()).toContainText("Lab prompt: Navy headings");
+  await shot(page, "logi-design-replace");
+  // pick one: the next message changes just that design
+  await page.getByTestId("replace-design").nth(5).click();
+  await logi.getByTestId("assistant-input").fill("Smaller headings");
+  await logi.getByTestId("assistant-send").click();
+  await expect(logi.getByTestId("logi-design-reply").last()).toContainText("changed copy");
+  await expect(page.getByTestId("replace-design")).toHaveCount(9);
+  const change = asked.filter((b) => b.ask).at(-1)!;
+  expect(change.ask).toMatchObject({ instruction: "Smaller headings", changing: true, earlier: ["Navy headings and the amounts in a table"] });
+  expect(change.picture ?? null).toBeNull();
+  expect(String(change.html)).toContain("<h2>Lab");
+});
+
 test("STUDIO-DESIGN: the AI Design Assistant designs a header, refines it, keeps every option in the library and fills only the working copy", async ({ page }) => {
   const admin = await createAdmin("studio-design");
   const client = await signedInClient(admin.email);
@@ -4700,36 +4752,40 @@ test("STUDIO-DESIGN: the AI Design Assistant designs a header, refines it, keeps
   await page.getByTestId("studio-design-open").click();
   const drawer = page.getByTestId("design-assistant");
   await expect(drawer.getByTestId("design-questions")).toBeVisible();
-  await drawer.getByTestId("design-brief").fill("Formal header with the logo left and our codes underneath");
+  // LOGI-DESIGN: Logi opens beside the assistant and is its chat
+  const logi = page.getByTestId("assistant-drawer");
+  await expect(logi.getByTestId("logi-design-greeting")).toBeVisible();
   await drawer.getByTestId("design-quick").locator("summary").click();
   await drawer.getByRole("button", { name: "Modern", exact: true }).click();
   await drawer.getByRole("button", { name: "RTO and CRICOS codes" }).click();
-  // a design idea picture (a tiny PNG) goes with the request
-  await drawer.getByTestId("design-picture-input").setInputFiles({ name: "idea.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64") });
-  await expect(drawer.getByTestId("design-picture")).toBeVisible();
   // the text the AI will get is shown before sending
   await drawer.getByTestId("design-prompt-preview").locator("summary").click();
-  await expect(drawer.getByTestId("design-prompt-preview")).toContainText("Formal header with the logo left and our codes underneath");
-  await expect(drawer.getByTestId("design-prompt-preview")).toContainText("attached a picture of a design idea");
+  await expect(drawer.getByTestId("design-prompt-preview")).toContainText("Modern");
   await expect(drawer.getByTestId("design-prompt-preview")).not.toContainText("info@");
-  await drawer.getByTestId("design-generate").click();
+  // a design idea picture (a tiny PNG) goes with the message
+  await logi.getByTestId("logi-design-picture-input").setInputFiles({ name: "idea.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64") });
+  await expect(logi.getByTestId("logi-design-picture")).toBeVisible();
+  await logi.getByTestId("assistant-input").fill("Formal header with the logo left and our codes underneath");
+  await logi.getByTestId("assistant-send").click();
   await expect(drawer.getByTestId("design-option")).toHaveCount(4);
   await expect(drawer.getByTestId("design-round-prompt").first()).toContainText("The exact text the AI was given");
   await expect(drawer.getByTestId("design-a4").first()).toBeVisible();
   expect(asked[0].answers).toMatchObject({ Brief: "Formal header with the logo left and our codes underneath", Style: "Modern", Show: "RTO and CRICOS codes" });
   expect(String(asked[0].picture)).toMatch(/^data:image\/jpeg;base64,/);
-  await expect(drawer.getByTestId("design-chat")).toContainText("Round 1: I made 4 headers.");
+  await expect(logi.getByTestId("logi-design-reply")).toContainText("Round 1: I made 4 headers.");
+  await expect(logi.getByTestId("logi-design-picture")).toHaveCount(0);
   expect(JSON.stringify(asked[0].brand ?? {})).not.toMatch(/date_of_birth|usi|passport/i);
   await shot(page, "studio-design-options");
   // refine one option: a second round, the first kept above for comparison
   await drawer.getByRole("button", { name: "Select Clean split 1" }).click();
-  await drawer.getByTestId("design-brief").fill("less orange");
-  await drawer.getByTestId("design-generate").click();
+  await logi.getByTestId("assistant-input").fill("less orange");
+  await logi.getByTestId("assistant-send").click();
   await expect(drawer.getByTestId("design-round")).toHaveCount(2);
   expect(asked[1].instruction).toBe("less orange");
   expect(asked[1].based_on).toBeTruthy();
+  expect(asked[1].picture ?? null).toBeNull();
   expect(JSON.stringify(asked[1].chat)).toContain("Round 1: I made 4 headers.");
-  await expect(drawer.getByTestId("design-chat")).toContainText("less orange");
+  await expect(logi.getByTestId("logi-design-reply").last()).toContainText("Round 2");
   // designer tools: change the layout by hand, live preview, kept as a new design
   await drawer.getByTestId("design-tab-library").click();
   await drawer.getByTestId("design-library").getByTestId("design-edit").first().click();

@@ -7,11 +7,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Drawer from "@/components/ui/Drawer";
 import { useDataChanged } from "@/lib/liveData";
+import { openLogi, registerDesignTarget } from "@/lib/designChat";
 import { loadCatalogue } from "@/lib/studioTemplates";
 import { KIND_LABEL, studio, type StudioContent, type StudioItem, type StudioKind, type StudioVersion } from "@/lib/studioApi";
 import {
   ROLES, ROLE_LABEL, askDesigns, brandNow, contentFor, designAction, designKindOf, designProblems, fixPalette, forPreview, keepEdited, loadLibrary,
-  ideaPicture, logoSvgUrl, paletteNow, previewParts, published,
+  logoSvgUrl, paletteNow, previewParts, published,
   type ChatTurn, type DesignKind, type DesignOption, type Kept, type Palette, type PublicBrand,
 } from "@/lib/studioDesign";
 import {
@@ -154,9 +155,7 @@ export default function StudioDesignAssistant({ itemId, kind, value, onChange, i
   const [rounds, setRounds] = useState<Array<{ round: number; instruction: string; prompt?: string; options: Array<DesignOption & { id: string }> }>>([]);
   const [conversation, setConversation] = useState<string | null>(null);
   const [picked, setPicked] = useState<(DesignOption & { id: string }) | null>(null);
-  const [refine, setRefine] = useState("");
   const [chat, setChat] = useState<ChatTurn[]>([]);
-  const [picture, setPicture] = useState<string | null>(null);
   const [compare, setCompare] = useState<string[]>([]);
   const [library, setLibrary] = useState<Kept[]>([]);
   const [showArchived, setShowArchived] = useState(false);
@@ -184,19 +183,24 @@ export default function StudioDesignAssistant({ itemId, kind, value, onChange, i
   });
   const isOn = (q: Q, c: string) => (q.multi ? (answers[q.key] ?? "").split(", ").includes(c) : answers[q.key] === c);
 
-  const attach = async (file: File | undefined) => {
-    if (!file) return;
-    try { setPicture(await ideaPicture(file)); } catch (e) { onError(e instanceof Error ? e.message : "That picture could not be used."); }
-  };
   const lastAsk = useRef("");
-  // the first message is the brief; later ones change the selected option (or ask for new ones)
-  const send = () => {
-    const text = refine.trim();
-    if (!chat.length && text) setAnswers((x) => ({ ...x, Brief: text }));
-    void ask(text, picked, !chat.length && text ? { Brief: text } : {});
+  // LOGI-DESIGN: Logi is the chat. The first message is the brief; later ones change the selected option (or ask for new ones).
+  const fromLogi = async (text: string, pic: string | null): Promise<string> => {
+    const t = text.trim();
+    const first = !chat.length && Boolean(t);
+    if (first) setAnswers((x) => ({ ...x, Brief: t }));
+    return ask(t, picked, first ? { Brief: t } : {}, pic);
   };
+  const logiRef = useRef(fromLogi);
+  logiRef.current = fromLogi;
+  useEffect(() => registerDesignTarget({
+    label: KIND_LABEL[kind].one,
+    greeting: `I'm your designer for this ${KIND_LABEL[kind].one.toLowerCase()}. Tell me what you want (who it is for, the feeling, what must be on it, colours, anything to avoid), or upload a picture of a design you like. The options appear on the screen; click one there to change just that one.`,
+    suggestions: [...REFINE[dk], "Completely different options"],
+    send: (text, pic) => logiRef.current(/completely different/i.test(text) ? `${text}` : text, pic),
+  }), [kind, dk]);
   // what goes to the AI: the same request is shown as a preview and sent
-  const request = (instruction: string, previous: (DesignOption & { id: string }) | null, extra: Record<string, string> = {}) => {
+  const request = (instruction: string, previous: (DesignOption & { id: string }) | null, extra: Record<string, string> = {}, picture: string | null = null) => {
     const colourAnswer = answers.Colours === "Custom (describe below)" ? `Custom: ${custom}` : answers.Colours === "A saved colour set" ? "Use the saved colour set given" : answers.Colours ?? "";
     return {
       component: kind, answers: { ...answers, ...extra, ...(colourAnswer ? { Colours: colourAnswer } : {}), ...(dk === "template" && letterhead ? { Letterhead: "a published letterhead is linked" } : {}) },
@@ -206,26 +210,29 @@ export default function StudioDesignAssistant({ itemId, kind, value, onChange, i
     };
   };
   const promptPreview = () => {
-    const text = refine.trim();
-    const r = request(text, picked, !chat.length && text ? { Brief: text } : {});
+    const r = request("", picked);
     return designPrompt({ kind: dk, component: r.component, answers: Object.fromEntries(Object.entries(r.answers).filter(([, v]) => typeof v === "string" && v.trim())) as Record<string, string>,
       instruction: r.instruction, count: r.count, brand: r.brand, palette: r.palette, previous: r.previous, existing: r.existing, chat: r.chat, picture: Boolean(r.picture) });
   };
-  const ask = async (instruction: string, previous: (DesignOption & { id: string }) | null, extra: Record<string, string> = {}) => {
-    if (!brand) return;
+  const ask = async (instruction: string, previous: (DesignOption & { id: string }) | null, extra: Record<string, string> = {}, picture: string | null = null): Promise<string> => {
+    if (!brand) throw new Error("Website Settings are still loading.");
     lastAsk.current = instruction;
     setBusy(true); setFailed(""); setNote("");
     const said = instruction.trim() ? [...chat, { role: "admin" as const, text: `${previous ? `(about "${previous.name}") ` : ""}${instruction.trim()}${picture ? " [design idea picture attached]" : ""}` }] : chat;
     if (instruction.trim()) setChat(said);
     try {
-      const r = await askDesigns({ ...request(instruction, previous, extra), brand, based_on: previous?.id ?? null, conversation });
-      setChat([...said, { role: "designer", text: r.reply || `Here are ${r.options.length} new options (round ${r.round}).` }]);
+      const r = await askDesigns({ ...request(instruction, previous, extra, picture), brand, based_on: previous?.id ?? null, conversation });
+      const reply = r.reply || `Here are ${r.options.length} new options (round ${r.round}).`;
+      setChat([...said, { role: "designer", text: reply }]);
       setConversation(r.conversation);
       setRounds((all) => [{ round: r.round, instruction: instruction || (previous ? "Refined" : "First ideas"), prompt: r.prompt, options: r.options }, ...all]);
-      setPicked(null); setRefine(""); loadLib();
+      setPicked(null); loadLib();
+      return `${reply} (Round ${r.round}: ${r.options.length} options are on the screen.)`;
     } catch (e) {
       // No silent fallback to ready-made designs: say what happened and offer to try again or use the library.
-      setFailed(e instanceof Error ? e.message : "The AI Design Assistant could not make options just now.");
+      const said2 = e instanceof Error ? e.message : "The AI Design Assistant could not make options just now.";
+      setFailed(said2);
+      throw new Error(said2);
     } finally { setBusy(false); }
   };
 
@@ -297,28 +304,20 @@ export default function StudioDesignAssistant({ itemId, kind, value, onChange, i
       {tab === "design" ? <>
         <section className="grid gap-4 rounded-lg border-2 border-purple-300 bg-purple-50/40 p-4 lg:grid-cols-[1fr_18rem]" data-testid="design-questions">
           <div className="min-w-0 space-y-3" data-testid="design-refine">
-            <p className="flex items-center gap-2 text-base font-semibold text-purple-900"><i className="ri-chat-smile-3-line" aria-hidden="true" />Chat with the designer</p>
-            <p className="text-xs text-purple-900/80">Type what you want, the way you would brief a designer (who it is for, the feeling, what must be on it, colours, anything to avoid). Then keep chatting to change it: "make the symbol bigger", "try navy and gold", "like my picture but simpler". {picked ? `Your next message changes "${picked.name}" (click it again to ask for all-new options).` : "Click an option to change just that one."}</p>
-            {chat.length ? <div className="max-h-72 space-y-1.5 overflow-y-auto rounded-md border border-purple-100 bg-white p-2" data-testid="design-chat">
-              {chat.map((m, i) => <p key={i} className={`max-w-[85%] whitespace-pre-wrap rounded-lg px-2.5 py-1.5 text-sm ${m.role === "admin" ? "ml-auto bg-purple-700 text-white" : "bg-background-100 text-foreground-800"}`}>{m.text}</p>)}
-              {busy ? <p className="flex items-center gap-1 text-xs text-purple-900"><i className="ri-loader-4-line animate-spin" aria-hidden="true" />The designer is working on {count} options…</p> : null}
-            </div> : null}
-            {/* // rule-policy: technical studio-design 2026-12-25 owner (STUDIO-DESIGN-CHAT): a chat message is up to 1500 characters; display only. */}
-            <textarea className={`${FIELD} bg-white text-base`} rows={chat.length ? 3 : 6} maxLength={1500} value={refine} placeholder={chat.length ? 'e.g. "make the name bolder", "use the skyline idea from option 2 with gold", "more premium"' : BRIEF[dk]} onChange={(e) => setRefine(e.target.value)}
-              onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !busy) send(); }} data-testid="design-brief" aria-label="Message to the designer" />
-            {picture ? <div className="flex items-center gap-2 text-xs text-foreground-700" data-testid="design-picture"><img src={picture} alt="Your design idea" className="h-14 rounded border border-background-200" /><span>Your design idea goes to the AI with each message (it is not kept).</span><button type="button" className={CHIP} onClick={() => setPicture(null)}>Remove</button></div> : null}
+            <p className="flex items-center gap-2 text-base font-semibold text-purple-900"><i className="ri-robot-2-line" aria-hidden="true" />Chat with the designer in Logi</p>
+            <p className="text-sm text-purple-900/90">Logi is open on the right. Type what you want there, the way you would brief a designer, and upload a picture of a design you like. Keep chatting to change it: "make the symbol bigger", "try navy and gold", "like my picture but simpler". {picked ? `Your next message changes "${picked.name}" (click it again to ask for all-new options).` : "Click an option below to change just that one."}</p>
             <div className="flex flex-wrap items-center gap-2">
-              <label className={`${CHIP} flex cursor-pointer items-center gap-1`} title="Upload a picture of a design you like (PNG, JPEG or WebP)"><i className="ri-image-add-line" aria-hidden="true" />Upload a design idea
-                <input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" onChange={(e) => { void attach(e.target.files?.[0]); e.target.value = ""; }} data-testid="design-picture-input" /></label>
+              <button type="button" className={MAIN} onClick={() => openLogi()} data-testid="design-open-logi"><i className="ri-chat-3-line mr-1" aria-hidden="true" />Chat in Logi</button>
               <label className="text-xs text-foreground-700">Options <select className="rounded border border-background-300 px-2 py-1 text-sm" value={count} onChange={(e) => setCount(Number(e.target.value))}>{[3, 4, 5].map((n) => <option key={n}>{n}</option>)}</select></label>
-              <button type="button" className={`${MAIN} ml-auto`} disabled={busy || !brand} onClick={send} data-testid="design-generate">{busy ? "Designing…" : chat.length ? "Send" : "Design it"}</button>
+              <button type="button" className={CHIP} disabled={busy || !brand} onClick={() => { void ask("", null).catch(() => undefined); }} data-testid="design-generate">{busy ? "Designing…" : "Design from my quick choices"}</button>
+              {busy ? <span className="flex items-center gap-1 text-xs text-purple-900"><i className="ri-loader-4-line animate-spin" aria-hidden="true" />The designer is working on {count} options…</span> : null}
             </div>
             <details className="rounded-md border border-purple-100 bg-white p-2" data-testid="design-prompt-preview">
               <summary className="cursor-pointer text-xs font-medium text-purple-900"><i className="ri-eye-line mr-1" aria-hidden="true" />See what the AI will get</summary>
-              <p className="mt-1 text-[11px] text-foreground-500">This is the full text sent with your next message: your words, your choices and the organisation's public details (never contact details or anyone's personal information). A picture you upload goes with it.</p>
+              <p className="mt-1 text-[11px] text-foreground-500">This is the text sent with your next message, before your words are added: your choices, the conversation so far and the organisation's public details (never contact details or anyone's personal information). A picture you upload in Logi goes with it.</p>
               <pre className="mt-2 max-h-80 overflow-auto whitespace-pre-wrap text-[11px] leading-snug text-foreground-800">{promptPreview()}</pre>
             </details>
-            {rounds.length ? <div className="flex flex-wrap gap-1">{[...REFINE[dk], `${count} completely different options`].map((r) => <button key={r} type="button" className={CHIP} disabled={busy} onClick={() => void ask(r, /completely different/.test(r) ? null : picked)}>{r}</button>)}</div> : null}
+            {rounds.length ? <div className="flex flex-wrap gap-1">{[...REFINE[dk], `${count} completely different options`].map((r) => <button key={r} type="button" className={CHIP} disabled={busy} onClick={() => { void ask(r, /completely different/.test(r) ? null : picked).catch(() => undefined); }}>{r}</button>)}</div> : null}
             {dk === "logo" ? <label className="block text-xs font-medium text-foreground-700">Name on the logo
               <input className={FIELD} maxLength={120} value={answers["Name on the logo"] ?? ""} onChange={(e) => setAnswers({ ...answers, "Name on the logo": e.target.value })} /></label> : null}
             <details className="rounded-md border border-background-200 p-2" data-testid="design-quick">
@@ -350,7 +349,7 @@ export default function StudioDesignAssistant({ itemId, kind, value, onChange, i
 
         {failed ? <div className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-900" data-testid="design-failed">
           <p>{failed}</p>
-          <div className="mt-2 flex gap-2"><button type="button" className={CHIP} onClick={() => void ask(lastAsk.current, picked)}>Try again</button><button type="button" className={CHIP} onClick={() => setTab("library")}>Open the design library</button></div>
+          <div className="mt-2 flex gap-2"><button type="button" className={CHIP} onClick={() => { void ask(lastAsk.current, picked).catch(() => undefined); }}>Try again</button><button type="button" className={CHIP} onClick={() => setTab("library")}>Open the design library</button></div>
         </div> : null}
 
         {rounds.map((r) => <section key={r.round} className="space-y-2" data-testid="design-round">

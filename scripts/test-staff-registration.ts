@@ -6017,6 +6017,16 @@ test("DESIGN-PICKER: five AI designs at a time, each keeping the document's deta
   assert.equal(new Set(d.DESIGN_STYLES).size, 15);
   assert.ok(!d.designPrompt("<p>x</p>", "bold", []).includes("variation"), "first round: the look as described");
   assert.match(d.designPrompt("<p>x</p>", "bold", [], 2), /variation 2 of this style/, "later rounds: a different layout");
+  // LOGI-DESIGN: a Logi message steers the design; with a design picked it changes that one; a picture is mentioned, never kept
+  const wish = d.cleanAsk({ instruction: "  navy headings,\n fees in a table ", earlier: ["more formal", 5, ""], picture: "yes", changing: true });
+  assert.deepEqual(wish, { instruction: "navy headings, fees in a table", earlier: ["more formal"], picture: false, changing: true }, "the Logi ask is cleaned");
+  const steered = d.designPrompt("<p>{{name}}</p>", "bold", [], 0, { instruction: "navy headings", earlier: ["more formal"], picture: true });
+  assert.match(steered, /The administrator now asks: navy headings/);
+  assert.match(steered, /- more formal/);
+  assert.match(steered, /A picture of a design/);
+  assert.match(steered, /Style: /, "new designs still get a style");
+  assert.ok(!d.designPrompt("<p>x</p>", "bold", [], 0, { instruction: "smaller", changing: true }).includes("Style: "), "a change keeps the picked look");
+  assert.match(read("supabase/functions/document-signing/core.ts"), /const wish = cleanAsk\(body\.ask\)[\s\S]{0,600}ideaPicture\(body\.picture\)/, "template_design takes the Logi message and checks the picture");
   const wiz = read("src/pages/admin/components/signing/ReplaceWizard.tsx");
   assert.match(wiz, /const STEPS = \["Document", "How", "Pick a design", "Preview", "Check", "Publish"\]/, "no Generate, Details found or Fix mismatches step");
   assert.match(wiz, /Array\.from\(\{ length: 5 \}/, "five designs at once");

@@ -68,23 +68,7 @@ export async function askDesigns(args: {
 }
 
 export interface ChatTurn { role: "admin" | "designer"; text: string }
-/** A design-idea picture made small enough to send (longest side 1400 px, JPEG): a data address. Refuses anything that is not a picture. */
-// rule-policy: technical studio-design 2026-12-25 owner (STUDIO-DESIGN): a design-idea picture is PNG, JPEG or WebP up to 15 MB, sent at most 1400 px; display only.
-export async function ideaPicture(file: File): Promise<string> {
-  if (!/^image\/(png|jpeg|webp)$/.test(file.type)) throw new Error("Upload a PNG, JPEG or WebP picture of your design idea.");
-  if (file.size > 15 * 1024 * 1024) throw new Error("That picture is larger than 15 MB. Upload a smaller one.");
-  const url = URL.createObjectURL(file);
-  try {
-    const img = await new Promise<HTMLImageElement>((ok, bad) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => bad(new Error("That picture could not be opened.")); i.src = url; });
-    const k = Math.min(1, 1400 / Math.max(img.naturalWidth, img.naturalHeight));
-    const c = document.createElement("canvas");
-    c.width = Math.max(1, Math.round(img.naturalWidth * k)); c.height = Math.max(1, Math.round(img.naturalHeight * k));
-    const g = c.getContext("2d");
-    if (!g) throw new Error("That picture could not be opened.");
-    g.fillStyle = "#ffffff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
-    return c.toDataURL("image/jpeg", 0.85);
-  } finally { URL.revokeObjectURL(url); }
-}
+export { ideaPicture } from "@/lib/designChat";
 
 /** The design library (newest first). */
 export async function loadLibrary(): Promise<Kept[]> {

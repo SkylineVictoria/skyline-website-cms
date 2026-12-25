@@ -20,6 +20,7 @@ import MasterTimetableDue from "@/pages/admin/components/MasterTimetableDue";
 import TrainerOffPopup from "@/pages/admin/components/TrainerOffPopup";
 import { useTestingModeOn } from "@/lib/testingMode";
 import AdminAssistant from "@/components/assistant/AdminAssistant";
+import { useDesignTarget } from "@/lib/designChat";
 import { InstallAppHint } from "@/components/portal/InstallAppPrompt";
 
 /** Form and text pages read better at a set width; tables, timelines and boards use the full width. */
@@ -36,6 +37,7 @@ function initials(name: string) {
 
 export default function AdminLayout() {
   const { user, authLoading, authError, retryAuth, logout } = useAuth();
+  const designTarget = useDesignTarget();
   const { data, status, error, reload } = useAdminData();
   const location = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -69,7 +71,8 @@ export default function AdminLayout() {
   if (!user) return <Navigate to={loginUrl(location.pathname + location.search, hadSession())} replace />;
   // ASSISTANT-EVERYWHERE (owner 2026-12-11): the CMS assistant for Admins.
   // rule-policy: technical assistant-everywhere 2026-12-11 owner (ASSISTANT-EVERYWHERE): the CMS assistant shows for Admins; no configurable value.
-  const adminAssistant = user.role === "Admin";
+  // LOGI-DESIGN: Logi also shows for whoever has a design screen open (it is that screen's chat).
+  const adminAssistant = user.role === "Admin" || Boolean(designTarget);
 
   // Force a password rotation before any CMS content is reachable.
   if (user.mustChangePassword && location.pathname !== "/admin/set-password") {

@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import Drawer from "@/components/ui/Drawer";
 import DatePicker from "@/components/ui/DatePicker";
 import LogiLauncher from "@/components/assistant/LogiLauncher";
+import { ideaPicture, setLogiBeside, useDesignTarget } from "@/lib/designChat";
 
 // ASSISTANT-EVERYWHERE (owner 2026-12-11: "chatbot should be enough / I don't want no body to fill forms bot should handle with few
 // clicks"): the chat drawer shared by the Agency, Student and CMS assistants. A task runs as a chat: the assistant asks one thing at a
@@ -80,6 +81,10 @@ export default function AssistantShell({ greeting, suggestions, onText, isRecord
   const nextId = useRef(1);
   const endRef = useRef<HTMLDivElement | null>(null);
   const navigate = useNavigate();
+  // LOGI-DESIGN: while a design screen is open, Logi is its chat (messages and a design idea picture go to its designer).
+  const design = useDesignTarget();
+  const [picture, setPicture] = useState<string | null>(null);
+  const [pictureError, setPictureError] = useState("");
 
   const push = useCallback((from: Msg["from"], body: ReactNode) => setMessages((m) => [...m, { id: nextId.current++, from, body }]), []);
   useEffect(() => { endRef.current?.scrollIntoView({ block: "end" }); }, [messages, step, working]);
@@ -92,7 +97,28 @@ export default function AssistantShell({ greeting, suggestions, onText, isRecord
     ro.observe(el);
     return () => ro.disconnect();
   }, [open]);
-  useEffect(() => { if (open && !messages.length) push("bot", greeting); }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (open && !messages.length && !design) push("bot", greeting); }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { const o = () => setOpen(true); window.addEventListener("logi:open", o); return () => window.removeEventListener("logi:open", o); }, []);
+  // a design screen opened: Logi opens beside it and says what it can do; it closed: back to the usual tasks
+  useEffect(() => {
+    // on a phone Logi would cover the whole screen: it waits for "Chat in Logi" there
+    if (design) { if (document.documentElement.clientWidth >= 1024) setOpen(true); setStep(null); push("bot", <p data-testid="logi-design-greeting">{design.greeting}</p>); }
+    else setPicture(null);
+  }, [design]); // eslint-disable-line react-hooks/exhaustive-deps
+  // the screen's own drawers move left so Logi beside them covers nothing (wide screens; on a phone Logi takes the screen)
+  // rule-policy: technical logi-design 2026-12-25 owner (LOGI-DESIGN): Logi sits beside the design screen on screens 1024 px or wider; no configurable value.
+  useEffect(() => {
+    if (!(open && design) || document.documentElement.clientWidth < 1024) return undefined;
+    setLogiBeside(420);
+    return () => setLogiBeside(0);
+  }, [open, design]);
+  const toDesigner = async (q: string) => {
+    if (!design) return;
+    const pic = picture;
+    const reply = await design.send(q, pic);
+    setPicture(null);
+    push("bot", <p className="whitespace-pre-wrap" data-testid="logi-design-reply">{reply}</p>);
+  };
 
   const run = async (fn: () => void | Promise<void>) => {
     busyRef.current = true; setBusy(true);
@@ -118,7 +144,7 @@ export default function AssistantShell({ greeting, suggestions, onText, isRecord
     setText("");
     const s = step;
     setStep(null);
-    void run(() => (s ? s.onAnswer(value, shown) : onText(value, bot)));
+    void run(() => (s ? s.onAnswer(value, shown) : design ? toDesigner(value) : onText(value, bot)));
   };
   const submitText = () => { const q = text.trim(); if (q) answer(q, q); };
   const dateInput = step?.input === "date";
@@ -135,9 +161,9 @@ export default function AssistantShell({ greeting, suggestions, onText, isRecord
     <LogiLauncher label={label} raised={raised} onOpen={() => setOpen(true)}>
       <span className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-white/20" aria-hidden="true"><i className="ri-robot-2-line text-lg" /></span>{label}
     </LogiLauncher>
-    {open ? <Drawer width="narrow" testId="assistant-drawer" onClose={() => setOpen(false)}
+    {open ? <Drawer width="narrow" testId="assistant-drawer" onClose={() => setOpen(false)} beside={Boolean(design)} layer={design ? "z-[100]" : undefined}
       title={<span className="flex items-center gap-2.5"><Avatar size="md" /><span className="leading-tight"><span className="block">{label}</span>
-        <span className="flex items-center gap-1 text-xs font-normal text-foreground-500"><span className="h-1.5 w-1.5 rounded-full bg-green-500" />Your Skyline assistant</span></span></span>}>
+        <span className="flex items-center gap-1 text-xs font-normal text-foreground-500"><span className={`h-1.5 w-1.5 rounded-full ${design ? "bg-purple-500" : "bg-green-500"}`} />{design ? `Designing: ${design.label}` : "Your Skyline assistant"}</span></span></span>}>
       <div ref={listRef} className="-mx-4 min-h-full space-y-3 bg-background-50 px-4 pb-2 pt-4 text-sm sm:-mx-6 sm:px-6" aria-live="polite">
         {messages.map((m, i) => m.from === "you" ? (
           <div key={m.id} className="flex justify-end">
@@ -158,7 +184,9 @@ export default function AssistantShell({ greeting, suggestions, onText, isRecord
           <button type="button" className={quietClass} data-testid="assistant-cancel"
             onClick={() => { push("you", <p>Cancel</p>); setStep(null); push("bot", <p>Stopped. Nothing was sent.</p>); }}>Cancel</button>
         </div> : null}
-        {!busy && !step ? <div className="flex flex-wrap gap-1.5 pl-9 pt-1" data-testid="assistant-suggestions">
+        {!busy && !step && design ? <div className="flex flex-wrap gap-1.5 pl-9 pt-1" data-testid="logi-design-suggestions">
+          {design.suggestions.map((q) => <button key={q} type="button" className={chipClass} onClick={() => answer(q, q)}>{q}</button>)}</div> : null}
+        {!busy && !step && !design ? <div className="flex flex-wrap gap-1.5 pl-9 pt-1" data-testid="assistant-suggestions">
           {suggestions.map((s) => <button key={s.label} type="button" className={chipClass} data-testid={s.testid}
             onClick={() => { push("you", <p>{s.label}</p>); void run(() => s.run(bot)); }}>{s.label}</button>)}</div> : null}
         <div ref={endRef} style={{ scrollMarginBottom: 96 }} />
@@ -173,10 +201,18 @@ export default function AssistantShell({ greeting, suggestions, onText, isRecord
         </label>
       </div> : null}
       {step?.input !== "none" && step?.input !== "files" ? <div className="sticky bottom-0 -mx-4 mt-3 border-t border-background-200 bg-background-50 px-4 pt-3 sm:-mx-6 sm:px-6">
+        {design && !step ? <div className="mb-2 flex flex-wrap items-center gap-2 text-xs text-foreground-700">
+          {picture ? <span className="inline-flex items-center gap-2" data-testid="logi-design-picture"><img src={picture} alt="Your design idea" className="h-10 rounded border border-background-200" />Goes to the AI with your next message (not kept)
+            <button type="button" className={quietClass} onClick={() => setPicture(null)}>Remove</button></span>
+          : <label className={`${chipClass} cursor-pointer gap-1`} title="Upload a picture of a design you like (PNG, JPEG or WebP)"><i className="ri-image-add-line" aria-hidden="true" />Upload a design idea
+            <input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" data-testid="logi-design-picture-input"
+              onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void ideaPicture(f).then((u) => { setPicture(u); setPictureError(""); }, (er: unknown) => setPictureError(er instanceof Error ? er.message : "That picture could not be used.")); }} /></label>}
+          {pictureError ? <span className="text-red-800">{pictureError}</span> : null}
+        </div> : null}
         <form className="flex w-full gap-2" onSubmit={(e) => { e.preventDefault(); submitText(); }}>
           {dateInput ? <DatePicker key="date" type="date" value={text} onChange={(e) => setText(e.target.value)} aria-label="Your answer" className={`${inputClass} text-left`} data-testid="assistant-input" />
           : <input key="text" type="text" value={text} onChange={(e) => setText(e.target.value)} maxLength={1000}
-            placeholder={step?.placeholder ?? placeholder} aria-label={step ? "Your answer" : "Ask the assistant"}
+            placeholder={step?.placeholder ?? (design ? "Tell the designer what you want…" : placeholder)} aria-label={step ? "Your answer" : "Ask the assistant"}
             className={inputClass} data-testid="assistant-input" />}
           <button type="submit" disabled={busy || !text.trim()} aria-label="Send" title="Send"
             className={sendClass} data-testid="assistant-send">

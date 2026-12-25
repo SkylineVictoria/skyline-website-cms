@@ -115,7 +115,7 @@ test("website: no location, outside, inside, breaks, and the same state on a pho
   await page.goto("/staff"); await expect(page.getByTestId("punch-panel")).toBeVisible(); await expect(page.getByTestId("punch-state")).toHaveCount(0); await picture(page, "one-punch-staff-home");
   await page.getByTestId("get-desktop-app").click();
   await expect(page.getByTestId("app-not-available")).toBeVisible();
-  await expect(page.getByTestId("notice-text")).toContainText("5 minutes");
+  await expect(page.getByTestId("notice-text")).toHaveCount(0); // the notice is read in the app, before accepting
   await web.close(); await phone.close();
 });
 

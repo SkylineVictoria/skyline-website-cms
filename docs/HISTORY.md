@@ -4,6 +4,11 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-25 DESKTOP-DRAWER-SHORTER (frontend only)
+- Owner: "Remove this info from the web app" (the "What is recorded" text). The Get the desktop app drawer now shows only the version, the download and the install steps.
+- Unchanged: the notice each person reads and accepts in the desktop app before anything is recorded, its link on My profile, and Settings › Attendance › What staff are told.
+- rules-register: none layout only
+
 ## 2026-12-25 ACCOUNT-MENU-FIT (frontend only)
 - Owner (photo): "Design clutter at this consultant". In the account menu the "Consultant" button under "Sign in as" was narrower than its word, and "My cards (ID and business card)" wrapped onto two centred lines. The menu is a little wider, each button is as wide as its word, and "My cards" is on one line, aligned left.
 - Checks: type-check, lint, build, offline tests, both rule checks; before and after drawn with the built styles. Browser e2e NOT RUN (no lab here).

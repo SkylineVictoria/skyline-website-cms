@@ -1013,6 +1013,39 @@ export async function handleSigning(call: SigningCall, ports: SigningPorts): Pro
       try { return { ...await redesign(html, style, ask, variant, wish), prompt: designPrompt(protectImages(html).html, style, [], variant, wish) }; }
       catch (e) { throw new SigningError(e instanceof Error && /AI designer/.test(e.message) ? e.message : "The AI designer could not make a design. Please try again.", 502); }
     }
+    if (action === "design_settings") {
+      // LOGI-DESIGN-MORE: Logi designs a letterhead, a course flyer template or a certificate template (design settings only; checked in
+      // _shared/design-settings.ts). Nothing is saved here: the screen shows the result and the admin saves as usual.
+      // rule-policy: technical logi-design-more 2026-12-25 owner (LOGI-DESIGN-MORE): Logi returns design settings only, rebuilt from an allow-list; no configurable value.
+      await admin("subject_search", null, { type: "none" });
+      const { SETTINGS_PLACES, designSettings } = await import("../_shared/design-settings.ts");
+      const { cleanAsk } = await import("../_shared/document-redesign.ts");
+      const { ideaPicture } = await import("../_shared/studio-design-run.ts");
+      const place = (SETTINGS_PLACES as readonly unknown[]).includes(body.place) ? body.place as typeof SETTINGS_PLACES[number] : null;
+      if (!place) throw new SigningError("Say what is being designed: a letterhead, a flyer or a certificate.");
+      const wish = cleanAsk(body.ask);
+      if (!wish.instruction) throw new SigningError("Tell Logi what you want.");
+      const picture = ideaPicture(body.picture);
+      if (body.picture != null && !picture) throw new SigningError("The design idea picture must be a PNG, JPEG or WebP under 5 MB.");
+      const studio = ports.studioDesigner;
+      if (!studio) throw new SigningError("The AI designer is not set up.", 503);
+      const current = body.current && typeof body.current === "object" && !Array.isArray(body.current) ? body.current as Record<string, unknown> : {};
+      const b = body.brand && typeof body.brand === "object" ? body.brand as Record<string, unknown> : {};
+      const str = (v: unknown, n = 200) => (typeof v === "string" ? v.slice(0, n) : "");
+      const colours = (v: unknown) => (Array.isArray(v) ? v.filter((c) => typeof c === "string" && /^#[0-9a-f]{6}$/i.test(c)).slice(0, 12) as string[] : []);
+      // the brand the letterhead rules are checked with (never the logo picture: its size comes with it)
+      const px = b.logoPx && typeof b.logoPx === "object" ? b.logoPx as Record<string, unknown> : null;
+      const brand = place === "letterhead" ? {
+        name: str(b.name), legalName: str(b.legalName), address: str(b.address, 300), phone: str(b.phone, 40), email: str(b.email, 120), website: str(b.website), rto: str(b.rto, 20), cricos: str(b.cricos, 20), abn: str(b.abn, 20),
+        logoSrc: null, logoPx: px && Number.isFinite(Number(px.w)) && Number.isFinite(Number(px.h)) ? { w: Number(px.w), h: Number(px.h) } : null,
+        logoColors: colours(b.logoColors), siteColors: colours(b.siteColors), siteFonts: Array.isArray(b.siteFonts) ? b.siteFonts.filter((f) => typeof f === "string").slice(0, 6) as string[] : [],
+      } : null;
+      const org = { name: str(b.name) || undefined, rto: str(b.rto, 20) || undefined, cricos: str(b.cricos, 20) || undefined, colours: [...colours(b.logoColors), ...colours(b.siteColors)] };
+      try {
+        return await designSettings(place, current, { instruction: wish.instruction ?? "", earlier: wish.earlier ?? [], picture: Boolean(picture) }, org,
+          (p) => studio(p, picture ? [picture] : []), brand);
+      } catch (e) { throw new SigningError(e instanceof Error && /AI designer/.test(e.message) ? e.message : "The AI designer could not make a design. Please try again.", 502); }
+    }
     if (action === "studio_write") {
       // STUDIO-AI-HELP: three AI-written options for a Document Studio component. Admins only; nothing is saved.
       await admin("subject_search", null, { type: "none" });

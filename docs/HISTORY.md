@@ -4,6 +4,9 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-25 STUDIO-DESIGN-PARTS: headers and footers drawn without gaps (document-signing 92)
+Owner: "Plz fix all other screens too". Every Studio kind (logo, colours, font, page layout, header, footer, letterhead, wording, templates) uses the same chat-first assistant. Header / footer tables have no gaps between cells (a coloured band stays one piece); the codes column of a split header is narrower so the name stays on one line. rules-register: none layout only
+
 ## 2026-12-25 STUDIO-DESIGN-LOGOS: chat-first assistant and a better logo layout (document-signing 91; frontend; no migration)
 Owner: "Garbage logos no text boxes to chat and create logos". The live rounds since STUDIO-DESIGN-CHAT used only the quick choices (no brief, no chat).
 - The Design tab now opens on "Chat with the designer": one large message box (the first message is the brief), Upload a design idea, Options and Design it / Send; quick choices stay folded below.

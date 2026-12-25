@@ -42,3 +42,7 @@ create policy document_folders_admin on public.document_folders for all to authe
 drop policy if exists document_folder_items_admin on public.document_folder_items;
 create policy document_folder_items_admin on public.document_folder_items for all to authenticated
   using (public.cms_is_admin() and public.tenant_scope(tenant_id)) with check (public.cms_is_admin() and public.tenant_scope(tenant_id));
+
+-- Switch view: writes made while viewing as someone else are logged, like every other table.
+select public.admin_view_attach('public.document_folders');
+select public.admin_view_attach('public.document_folder_items');

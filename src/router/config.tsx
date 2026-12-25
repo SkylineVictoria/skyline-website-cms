@@ -159,10 +159,9 @@ import StaffWelcomePage from "@/pages/staff/StaffWelcomePage";
 import JobsPage from "@/pages/admin/JobsPage";
 import CourseFeesPage from "@/pages/admin/CourseFeesPage";
 import OldCoursePage from "@/pages/admin/OldCoursePage";
-import TimesheetsPage from "@/pages/admin/TimesheetsPage";
+import { TimesheetsRedirect } from "@/pages/admin/AttendancePage";
 import TrainerHoursPage from "@/pages/admin/TrainerHoursPage";
 import LeaveAdminPage from "@/pages/admin/LeaveAdminPage";
-import PaySchedulesPage from "@/pages/admin/PaySchedulesPage";
 import LocationsPage from "@/pages/admin/LocationsPage";
 import PublicHolidaysPage from "@/pages/admin/PublicHolidaysPage";
 import XeroExportPage from "@/pages/admin/XeroExportPage";
@@ -445,13 +444,13 @@ const routes: RouteObject[] = [
           // ASSESSMENT-PANEL (owner 2026-12-04): a direct link opens the list with the assessment drawer on top
           { path: "assessments/:id", element: <RequireAdmin><AssessmentsPage /></RequireAdmin> },
           // HRMS (time & attendance, leave, pay schedules, public holidays, Xero export).
-          { path: "staff/timesheets", element: <RequireAdmin><TimesheetsPage /></RequireAdmin> },
+          { path: "staff/timesheets", element: <RequireAdmin><TimesheetsRedirect /></RequireAdmin> },
           // rule-policy: technical trainer-hours 2026-12-06 owner (TRAINER-HOURS): days worked from punches, hours from delivered classes; no configurable value.
           { path: "staff/trainer-hours", element: <RequireAdmin><TrainerHoursPage /></RequireAdmin> },
           // LEAVE-AU (owner 2026-12-06: "allow all to insert and approve leaves"): every CMS user; the database decides what each may do.
           // rule-policy: technical leave-au 2026-12-06 owner (LEAVE-AU): Australian leave module (NES types, leave managers, calendar, reports); no configurable value.
           { path: "staff/leave", element: <LeaveAdminPage /> },
-          { path: "staff/pay-schedules", element: <RequireAdmin><PaySchedulesPage /></RequireAdmin> },
+          { path: "staff/pay-schedules", element: <Navigate to="/admin/settings/attendance?tab=pay" replace /> },
           { path: "staff/locations", element: <RequireAdmin><LocationsPage /></RequireAdmin> },
           { path: "staff/holidays", element: <RequireAdmin><PublicHolidaysPage /></RequireAdmin> },
           { path: "staff/xero-export", element: <RequireAdmin><XeroExportPage /></RequireAdmin> },

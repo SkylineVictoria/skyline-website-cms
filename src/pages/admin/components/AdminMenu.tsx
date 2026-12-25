@@ -92,7 +92,7 @@ const OFFICE_LAYOUT: MenuGroup[] = [
   { id: "staff", label: "HR", icon: "ri-user-star-line", items: [
     // rule-policy: technical staff-attendance 2026-12-24 owner (STAFF-ATTENDANCE): sidebar link to the Attendance screen; no configurable value.
     { id: "staff-attendance", label: "Attendance", icon: "ri-user-follow-line", route: "/admin/staff/attendance" },
-    "/admin/staff/employees", "/admin/staff/candidates", "/admin/jobs", "/admin/staff/timesheets", "/admin/staff/trainer-hours", "/admin/staff/leave", "/admin/staff/pay-schedules",
+    "/admin/staff/employees", "/admin/staff/candidates", "/admin/jobs", "/admin/staff/trainer-hours", "/admin/staff/leave",
     "/admin/staff/holidays", "/admin/staff/locations", "/admin/staff/xero-export"] },
   // TEMPLATES-HUB (owner 2026-12-22: "move templates as seprate part in menu where we can see module wise templates"): one Templates
   // section with a link per module, all on the Templates page (?module=).
@@ -111,14 +111,15 @@ const OFFICE_LAYOUT: MenuGroup[] = [
     "/admin/users", "/admin/institution", "/admin/business-rules", "/admin/settings/application-statuses",
     { route: "/admin/integrations", label: "Integrations" }, { id: "settings-backups", label: "Backups", icon: "ri-cloud-line", route: "/admin/backups" }, // SHAREPOINT-BACKUP
     // rule-policy: technical staff-attendance 2026-12-24 owner (STAFF-ATTENDANCE): sidebar link to the attendance settings; no configurable value.
-    { id: "settings-attendance", label: "Attendance", icon: "ri-user-follow-line", route: "/admin/settings/attendance" },
+    { id: "settings-attendance", label: "HR settings", icon: "ri-user-settings-line", route: "/admin/settings/attendance" },
     "/admin/activity", "/agency/audit-log", "/admin/knowledge"] },
 ];
 /** Website links shown under Settings instead. */
 // rule-policy: technical simple-menu 2026-11-29 owner (SIMPLE-MENU): sidebar layout of existing links; fixed, no configurable value.
 const LATER = new Set(["/admin/settings/application-statuses"]);
 /** Not in the sidebar on purpose (see SIMPLE-MENU above); never listed under "Other". */
-const HIDDEN = new Set(["/admin/signing/templates", "/admin/signing/sent", "/admin/signing/signed", "/admin/signing/partial", "/admin/signing/declined", "/admin/signing/expired",
+// HR-PORTAL-TIDY (owner 2026-12-25): Timesheets is Attendance › Approve hours and Pay schedules is in HR settings; their old addresses still open.
+const HIDDEN = new Set(["/admin/staff/timesheets", "/admin/staff/pay-schedules", "/admin/signing/templates", "/admin/signing/sent", "/admin/signing/signed", "/admin/signing/partial", "/admin/signing/declined", "/admin/signing/expired",
   "/admin/signing/void", "/admin/courses/intakes", "/admin/intakes", "/admin/qualifications", "/admin/lms/enrolments"]);
 
 function groupedModules(configured: Entry[], counts: Counts | null = null, socialOn = false, socialAdmin = false, socialRole: string | null = null, board: { show: boolean; badge?: number; admin?: boolean; on?: boolean } = { show: false }, friend: { show: boolean; badge?: number } = { show: false }): Entry[] {

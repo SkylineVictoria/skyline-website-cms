@@ -2,7 +2,8 @@
 // and a manager or Admin decides (or puts the time in for another person). The pay hours change only then.
 // rule-policy: technical one-punch 2026-12-24 owner (ONE-PUNCH): note and form layout; the checks are in the database.
 import { useState } from "react";
-import { Button, Field, Modal, TextInput } from "@/pages/admin/components/ui";
+import { Modal } from "@/components/hr/HrDrawer";
+import { Button, Field, TextInput } from "@/pages/admin/components/ui";
 import ReasonBox, { NeedsButton } from "@/components/ui/ReasonBox";
 import { reasonMissing } from "@/lib/reason";
 import { correctOldPunch } from "@/lib/attendance";
@@ -20,7 +21,7 @@ export default function OldPunch({ profileId, old, onDone }: { profileId: string
     try { await correctOldPunch(profileId, old.id, zonedToInstant(time, old.timeZone), reason.trim()); setOpen(false); announceDataChanged(); onDone(); } catch (e) { setError(e instanceof Error ? e.message : "The request could not be sent."); } finally { setBusy(false); }
   };
   const start = () => { setTime(`${instantToZoned(old.at, old.timeZone).slice(0, 10)}T17:00`); setReason(""); setError(""); setOpen(true); };
-  return <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900" data-testid="old-punch">
+  return <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-primary-900" data-testid="old-punch">
     <span><b>Old punch still open</b>: in since {fmtDateTime(old.at, old.timeZone)}, with no punch out.{old.waiting ? " Your correction is waiting for your manager." : ""}</span>
     {old.waiting ? null : <Button size="sm" variant="outline" onClick={start} data-testid="old-punch-correct">{profileId ? "Put in the punch out" : "Ask for a correction"}</Button>}
     <Modal open={open} title="Old punch still open" onClose={() => setOpen(false)}

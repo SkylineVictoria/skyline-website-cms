@@ -22,7 +22,7 @@ function MyRequests() {
   useEffect(() => { void load(); const timer = window.setInterval(() => { if (document.visibilityState === "visible") void load(); }, 60_000); return () => window.clearInterval(timer); }, [load]);
   useDataChanged(load);
   return list.length ? <section className="rounded-card border border-background-200 bg-background-50 p-5" data-testid="my-requests">
-    <h2 className="font-heading text-lg font-bold text-foreground-950">My requests</h2>
+    <h2 className="font-heading text-base font-semibold text-foreground-950">My requests</h2>
     <div className="mt-3 space-y-2">{list.map((q) => <RequestCard key={q.id} q={q} mine onDone={() => void load()} />)}</div>
   </section> : null;
 }
@@ -40,8 +40,8 @@ export default function MyAttendance({ trainer = false }: { trainer?: boolean })
     <MyRequests />
     <section className="rounded-card border border-background-200 bg-background-50 p-5">
       <SectionTabs active={tab} onChange={setTab} tabs={[{ id: "day", label: "Day" }, { id: "week", label: "Week" }, { id: "month", label: "Month" }, { id: "hours", label: "My hours" }]} />
-      {tab === "day" ? <><div className="mb-4 w-48"><TextInput type="date" aria-label="Day" value={date} max={today} required onChange={(e) => setPicked(e.target.value)} /></div><DayView profileId={null} date={date} live={date === today} /></>
-        : tab === "hours" ? <div data-testid="my-hours">{trainer ? <MyHoursSummary /> : <MyTimesheet />}</div> : <MonthView key={tab} profileId={null} today={today} span={tab as "week" | "month"} onDay={(d) => { setPicked(d); setTab("day"); }} />}
+      <div key={tab} className="fade-in">{tab === "day" ? <><div className="mb-4 w-full sm:w-48"><TextInput type="date" aria-label="Day" value={date} max={today} required onChange={(e) => setPicked(e.target.value)} /></div><DayView profileId={null} date={date} live={date === today} /></>
+        : tab === "hours" ? <div data-testid="my-hours">{trainer ? <MyHoursSummary /> : <MyTimesheet />}</div> : <MonthView key={tab} profileId={null} today={today} span={tab as "week" | "month"} onDay={(d) => { setPicked(d); setTab("day"); }} />}</div>
     </section>
   </div>;
 }

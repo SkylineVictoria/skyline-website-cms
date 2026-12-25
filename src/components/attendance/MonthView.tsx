@@ -1,12 +1,15 @@
 // STAFF-ATTENDANCE (owner 2026-12-24): a person's month (or one week of it), day by day, with leave and public holidays. No pay figures.
 // rule-policy: technical staff-attendance 2026-12-24 owner (STAFF-ATTENDANCE): screen layout; no configurable value.
 import { useCallback, useEffect, useState } from "react";
-import { Badge, Button } from "@/pages/admin/components/ui";
+import { HrRows } from "@/components/hr/HrTable";
+import { Badge, LINK } from "@/components/hr/HrUi";
+import { Button } from "@/pages/admin/components/ui";
 import LoadingState from "@/components/ui/LoadingState";
 import { attMonth, FLAG_TEXT, hm, placeWords, type MonthDetail, type PlaceNote } from "@/lib/attendance";
 import { useDataChanged } from "@/lib/liveData";
 import { addDays, fmtDate, fmtTime } from "@/lib/hrTime";
 
+const NUM = new Set(["Breaks", "Worked", "Net work", "Active / idle", "Activity"]);
 const monday = (iso: string) => { const d = new Date(`${iso}T00:00:00Z`).getUTCDay(); return addDays(iso, -((d + 6) % 7)); };
 /** Where the first punch in and the last punch out were. */
 const whereOf = (places: PlaceNote[]) => { const first = places.find((p) => p.kind === "in"), last = [...places].reverse().find((p) => p.kind === "out"), text = (p?: PlaceNote) => (p && p.place !== "not_checked" ? `${placeWords(p).text}${placeWords(p).waiting ? " (waiting)" : ""}` : ""); return [...new Set([text(first), text(last)].filter(Boolean))].join(" / "); };
@@ -37,14 +40,14 @@ export default function MonthView({ profileId, today, span, onDay }: { profileId
       {days ? <span className="text-sm text-foreground-600">{worked} day{worked === 1 ? "" : "s"} · {hm(sum((d) => d.netMinutes))} {plain ? "worked" : "net work"} · {hm(sum((d) => d.breakMinutes))} breaks</span> : null}
     </div>
     {error ? <p role="alert" className="text-sm text-primary-800">{error}</p> : null}
-    {!days ? <LoadingState variant="table" /> : <div className="overflow-x-auto rounded-md border border-background-200 bg-white"><table className="w-full min-w-[640px] text-left text-sm">
-      <thead className="bg-background-100 text-xs text-foreground-600"><tr>{["Day", "In", "Out", "Breaks", plain ? "Worked" : "Net work", "Location", ...(plain ? [] : ["Active / idle", "Activity"]), ""].map((h, i) => <th key={h || i} scope="col" className="px-3 py-2 font-medium">{h}</th>)}</tr></thead>
-      <tbody>{days.map((d) => <tr key={d.date} className="border-t border-background-200">
-        <td className="px-3 py-2">{d.day || d.date <= today ? <button type="button" className="cursor-pointer font-medium text-primary-800 underline" onClick={() => onDay(d.date)}>{fmtDate(d.date, { weekday: "short", day: "numeric", month: "short" })}</button> : fmtDate(d.date, { weekday: "short", day: "numeric", month: "short" })}</td>
-        <td className="px-3 py-2">{fmtTime(d.day?.firstIn, zone)}</td><td className="px-3 py-2">{fmtTime(d.day?.lastOut, zone)}</td><td className="px-3 py-2">{d.day ? hm(d.day.breakMinutes) : ""}</td><td className="px-3 py-2 font-medium">{d.day ? hm(d.day.netMinutes) : ""}</td>
-        <td className="px-3 py-2">{d.day ? whereOf(d.day.places) : ""}</td>
-        {plain ? null : <><td className="px-3 py-2">{d.day?.activeMinutes != null ? `${hm(d.day.activeMinutes)} / ${hm(d.day.idleMinutes)}` : ""}</td><td className="px-3 py-2">{d.day?.activityPercent != null ? `${d.day.activityPercent}%` : ""}</td></>}
-        <td className="px-3 py-2"><span className="flex flex-wrap gap-1">{d.holiday ? <Badge>{d.holiday}</Badge> : null}{d.leave ? <Badge>{d.leave}</Badge> : null}{d.day?.flags.map((f) => <Badge key={f} tone="warn">{FLAG_TEXT[f] ?? f}</Badge>)}</span></td>
-      </tr>)}</tbody></table></div>}
+    {!days ? <LoadingState variant="table" /> : <HrRows>
+      <thead><tr>{["Day", "In", "Out", "Breaks", plain ? "Worked" : "Net work", "Location", ...(plain ? [] : ["Active / idle", "Activity"]), "Notes"].map((h) => <th key={h} className={NUM.has(h) ? "num" : ""}>{h}</th>)}</tr></thead>
+      <tbody>{days.map((d) => <tr key={d.date} className={d.day ? "" : "text-foreground-500"}>
+        <td data-label="">{d.day || d.date <= today ? <button type="button" className={LINK} onClick={() => onDay(d.date)}>{fmtDate(d.date, { weekday: "short", day: "numeric", month: "short" })}</button> : fmtDate(d.date, { weekday: "short", day: "numeric", month: "short" })}</td>
+        <td>{fmtTime(d.day?.firstIn, zone)}</td><td>{fmtTime(d.day?.lastOut, zone)}</td><td className="num">{d.day ? hm(d.day.breakMinutes) : ""}</td><td className="num font-medium">{d.day ? hm(d.day.netMinutes) : ""}</td>
+        <td>{d.day ? whereOf(d.day.places) : ""}</td>
+        {plain ? null : <><td className="num">{d.day?.activeMinutes != null ? `${hm(d.day.activeMinutes)} / ${hm(d.day.idleMinutes)}` : ""}</td><td className="num">{d.day?.activityPercent != null ? `${d.day.activityPercent}%` : ""}</td></>}
+        <td><span className="flex flex-wrap gap-1">{d.holiday ? <Badge>{d.holiday}</Badge> : null}{d.leave ? <Badge>{d.leave}</Badge> : null}{d.day?.flags.map((f) => <Badge key={f} tone="warn">{FLAG_TEXT[f] ?? f}</Badge>)}</span></td>
+      </tr>)}</tbody></HrRows>}
   </div>;
 }

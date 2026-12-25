@@ -2,7 +2,8 @@
 // has the download link on. Students and agencies never see it: the server answers staff only.
 // rule-policy: technical skyline-desktop 2026-12-24 owner (SKYLINE-DESKTOP): menu item and drawer layout; the switch is in Settings › Attendance.
 import { useCallback, useEffect, useState } from "react";
-import { Button, Modal } from "@/pages/admin/components/ui";
+import { Modal } from "@/components/hr/HrDrawer";
+import { Button } from "@/pages/admin/components/ui";
 import { downloadApp, mb, releaseInfo, type ReleaseInfo } from "@/lib/attendance";
 import { useDataChanged } from "@/lib/liveData";
 

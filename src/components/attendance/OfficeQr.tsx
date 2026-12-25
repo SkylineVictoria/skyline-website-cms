@@ -1,7 +1,8 @@
-// OFFICE-QR (owner 2026-12-24): Settings › Attendance › Divisions › Office QR: see the code, print the poster, or make a new code.
+// OFFICE-QR (owner 2026-12-24): HR settings › Divisions › Office QR: see the code, print the poster, or make a new code.
 // rule-policy: technical office-qr 2026-12-24 owner (OFFICE-QR): screen only; Admins only, checked in the database.
 import { useCallback, useEffect, useState } from "react";
-import { Button, Modal } from "@/pages/admin/components/ui";
+import { Modal } from "@/components/hr/HrDrawer";
+import { Button } from "@/pages/admin/components/ui";
 import LoadingState from "@/components/ui/LoadingState";
 import PdfDrawer from "@/components/certificates/PdfDrawer";
 import { officeCode, officeName, type OfficeCode } from "@/lib/attendance";
@@ -25,12 +26,12 @@ export default function OfficeQr({ division, on, onClose }: { division: { id: st
     {error ? <p role="alert" className="mb-3 text-sm text-primary-800">{error}</p> : null}
     {!code ? (error ? null : <LoadingState variant="panel" />) : <div className="space-y-4 text-sm text-foreground-800">
       {/* -- rule-policy: technical office-qr 2026-12-24 owner (OFFICE-QR): screen only; no configurable value. */}
-      {on ? null : <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-amber-900">Attendance is off, so a scan punches nobody in yet.</p>}
+      {on ? null : <p className="rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text-primary-900">Attendance is off, so a scan punches nobody in yet.</p>}
       <div className="mx-auto w-64" role="img" aria-label={`QR code of ${officeName(code.division)}`} data-testid="office-qr" data-link={code.link} dangerouslySetInnerHTML={{ __html: qrSvg(code.link) }} />
       <p>Print it and put it on the wall. Staff scan it with their phone camera and are punched in. The first time, they sign in.</p>
       <p>The phone must be at the office, so a photo of the code does not work from home. If a phone gives no location, the person is punched in and their manager checks it.</p>
       <p className="text-foreground-600">Made {fmtDate(code.madeAt.slice(0, 10))}</p>
-      {asking ? <div className="rounded-md border border-amber-200 bg-amber-50 p-3"><p>The printed code stops working at once. You need to print and hang the new one.</p>
+      {asking ? <div className="rounded-md border border-primary-200 bg-primary-50 p-3"><p>The printed code stops working at once. You need to print and hang the new one.</p>
         <div className="mt-3 flex gap-2"><Button size="sm" disabled={busy} onClick={() => void get(true)} data-testid="office-qr-new-yes">Make a new code</Button><Button size="sm" variant="outline" onClick={() => setAsking(false)}>Keep this one</Button></div></div>
         : <Button size="sm" variant="outline" onClick={() => setAsking(true)} data-testid="office-qr-new">Make a new code</Button>}
     </div>}

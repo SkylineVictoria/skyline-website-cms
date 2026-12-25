@@ -42,10 +42,10 @@ export default function TrainerDevelopmentCard({ profileId }: { profileId: strin
     </div>
     <p className="mb-3 text-sm text-foreground-500">Trainers keep their training-and-assessment skills and their industry knowledge current (Outcome Standards 2025, Standards 3.2 and 3.3). SLIT asks for both within {months} months.</p>
     <div className="mb-3 flex flex-wrap gap-2 text-xs">
-      {(Object.keys(KIND) as Row["kind"][]).map((k) => <span key={k} className={`rounded-full px-2.5 py-1 font-semibold ${recent(k) ? "bg-background-100 text-foreground-800" : "bg-primary-50 text-primary-800"}`}>
+      {(Object.keys(KIND) as Row["kind"][]).map((k) => <span key={k} className={`rounded-full px-2.5 py-1 font-semibold ${recent(k) ? "bg-background-100 text-foreground-800" : "bg-background-100 text-foreground-950"}`}>
         {KIND[k]}: {recent(k) ? "current" : `none in ${months} months`}</span>)}
     </div>
-    {error ? <p role="alert" className="text-sm text-primary-700">{error}</p> : null}
+    {error ? <p role="alert" className="text-sm text-foreground-950">{error}</p> : null}
     {rows.length ? <ul className="divide-y divide-background-100 rounded-md border border-background-200 text-sm">{rows.map((r) => <li key={r.id} className="px-3 py-2">
       <p className="font-medium text-foreground-950">{r.title} <span className="font-normal text-foreground-500">· {KIND[r.kind]} · {fmt(r.activity_on)} · {r.hours} h</span></p>
       {r.details ? <p className="text-xs text-foreground-600">{r.details}</p> : null}
@@ -75,7 +75,7 @@ function AddActivity({ profileId, today, onClose, onSaved }: { profileId: string
       <label className="block font-semibold">Hours<input type="number" min={0.5} max={200} step={0.5} className={`${box} mt-1 font-normal`} value={f.hours} onChange={(e) => setF({ ...f, hours: e.target.value })} /></label>
       <label className="block font-semibold">What it was<input className={`${box} mt-1 font-normal`} maxLength={200} value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} /></label>
       <label className="block font-semibold">Details (provider, evidence held)<textarea className={`${box} mt-1 font-normal`} rows={3} maxLength={2000} value={f.details} onChange={(e) => setF({ ...f, details: e.target.value })} /></label>
-      {error ? <p role="alert" className="text-primary-700">{error}</p> : null}
+      {error ? <p role="alert" className="text-foreground-950">{error}</p> : null}
       <button type="button" disabled={!ready || busy} onClick={() => void save()} className="w-full rounded-lg bg-primary-600 px-4 py-2 font-semibold text-white disabled:opacity-50">{busy ? "Saving…" : "Save activity"}</button>
     </div>
   </Drawer>;

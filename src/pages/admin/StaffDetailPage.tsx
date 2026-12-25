@@ -1,7 +1,7 @@
 import { useDataChanged } from "@/lib/liveData";
 import { showName } from "@/lib/personName";
 import { ConfirmDialog, Modal } from "@/components/hr/HrDrawer";
-import { Badge, Saved } from "@/components/hr/HrUi";
+import { Badge, PageHeader, Saved } from "@/components/hr/HrUi";
 import AxcelerateBadge from "@/components/axcelerate/AxcelerateBadge";
 import LoadingState from "@/components/ui/LoadingState";
 import { useCallback, useEffect, useState } from "react";
@@ -10,7 +10,7 @@ import MessagePersonButton from "@/pages/admin/components/MessagePersonButton";
 import PersonMessageIcon from "@/pages/admin/components/PersonMessageIcon";
 import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
 import SubjectSigningPanel from "./components/signing/SubjectSigningPanel";
-import { Button, Card, PageHeader, SidePopups } from "@/pages/admin/components/ui";
+import { Button, Card, SidePopups } from "@/pages/admin/components/ui";
 import EmployeeFormDialog from "@/pages/admin/components/EmployeeFormDialog";
 import PaySetupCard from "@/pages/admin/components/hrms/PaySetupCard";
 import BankDetailsCard from "@/pages/admin/components/hrms/BankDetailsCard";
@@ -89,9 +89,9 @@ function SimpleEmployeePage({ onStatus }: { onStatus: (status: string) => void }
 
   if (!employee) {
     return <div>
-      <PageHeader breadcrumb="HR" title="Employee" />
-      {error ? <p role="alert" className="rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-primary-900">{error}</p> : <LoadingState variant="panel" rows={6} label="Loading employee" />}
-      <p className="mt-4"><Link to={STAFF_EMPLOYEES_PATH} className="text-sm font-medium text-primary-700 hover:underline">Back to Employees</Link></p>
+      <PageHeader title="Employee" />
+      {error ? <p role="alert" className="rounded-md border border-background-300 bg-background-100 px-3 py-2 text-sm text-foreground-950">{error}</p> : <LoadingState variant="panel" rows={6} label="Loading employee" />}
+      <p className="mt-4"><Link to={STAFF_EMPLOYEES_PATH} className="text-sm font-medium text-foreground-950 hover:underline">Back to Employees</Link></p>
     </div>;
   }
 
@@ -117,7 +117,7 @@ function SimpleEmployeePage({ onStatus }: { onStatus: (status: string) => void }
         <i className="ri-arrow-left-line" aria-hidden="true" /> Employees
       </Link>
       <PageHeader title={fullName(employee)}
-        description={[employee.employment?.jobTitle, employee.email, `since ${date(employee.createdAt)}`].filter(Boolean).join(", ")}
+        subtitle={[employee.employment?.jobTitle, employee.email, `since ${date(employee.createdAt)}`].filter(Boolean).join(" · ")}
         actions={<>
           <Badge tone={active ? "success" : "muted"}>{EMPLOYEE_STATUS_LABEL[employee.status]}</Badge>
           <AxcelerateBadge table="hr.staff_profiles" id={employee.id} />
@@ -131,12 +131,12 @@ function SimpleEmployeePage({ onStatus }: { onStatus: (status: string) => void }
       <Saved text={notice} onDone={() => setNotice("")} />
       <ConfirmDialog open={!!removing} title="Remove this document?" message={removing ? `${removing.category} (${removing.filename}) is taken off this employee.` : ""} confirmLabel="Remove" onCancel={() => setRemoving(null)}
         onConfirm={() => { const d = removing; setRemoving(null); if (d) void act(() => removeEmployeeDocument(d.id), `${d.category} removed.`); }} />
-      {error ? <p role="alert" className="mb-4 rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-primary-900">{error}</p> : null}
+      {error ? <p role="alert" className="mb-4 rounded-md border border-background-300 bg-background-100 px-3 py-2 text-sm text-foreground-950">{error}</p> : null}
 
       <dl className="mb-6 grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-background-200 bg-background-200 lg:grid-cols-4" data-testid="employee-summary">
         <div className="bg-background-50 px-4 py-3"><dt className="text-xs text-foreground-500">Status</dt><dd className="mt-1 font-heading text-xl font-bold text-foreground-950">{EMPLOYEE_STATUS_LABEL[employee.status]}</dd></div>
         <div className="bg-background-50 px-4 py-3"><dt className="text-xs text-foreground-500">My HR sign-in</dt><dd className="mt-1 font-heading text-xl font-bold text-foreground-950" data-testid="employee-login-state">{signIn}</dd>
-          {active && !(employee.hasLogin && employee.passwordSet) ? <p className="mt-0.5 text-xs font-medium text-primary-700">Cannot punch in or see their timesheet yet.</p> : null}</div>
+          {active && !(employee.hasLogin && employee.passwordSet) ? <p className="mt-0.5 text-xs font-medium text-foreground-950">Cannot punch in or see their timesheet yet.</p> : null}</div>
         <div className="bg-background-50 px-4 py-3"><dt className="text-xs text-foreground-500">Documents</dt><dd className="mt-1">
           <button type="button" onClick={() => goTab("documents")} className="font-heading text-xl font-bold tabular-nums text-foreground-950 hover:text-primary-700">{employee.documentList.length}</button></dd></div>
         <div className="bg-background-50 px-4 py-3"><dt className="text-xs text-foreground-500">Start date</dt><dd className="mt-1 font-heading text-xl font-bold text-foreground-950">{employee.employment?.joiningDate ? date(`${employee.employment.joiningDate}T00:00:00`) : "—"}</dd></div>

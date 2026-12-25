@@ -52,7 +52,7 @@ export default function ExportRecords({ profileId, name, today }: { profileId: s
       <p className="text-sm text-foreground-700">Use this when a staff member asks for their own data. The file holds their days, activity and screenshots for the period. The export is logged.</p>
       <div className="mt-4 grid max-w-md grid-cols-2 gap-3"><Field label="From"><TextInput type="date" value={from} max={to} onChange={(e) => setFrom(e.target.value)} data-testid="export-from" /></Field><Field label="To (up to 31 days)"><TextInput type="date" value={to} min={from} max={today} onChange={(e) => setTo(e.target.value)} /></Field></div>
       {done ? <p role="status" className="mt-4 text-sm text-foreground-900" data-testid="export-done">{done}</p> : null}
-      {error ? <p role="alert" className="mt-4 text-sm text-primary-800">{error}</p> : null}
+      {error ? <p role="alert" className="mt-4 text-sm text-foreground-950">{error}</p> : null}
     </Modal>
   </>;
 }

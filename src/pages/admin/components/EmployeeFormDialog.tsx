@@ -135,7 +135,7 @@ export default function EmployeeFormDialog({ id, initial, onClose, onSaved, defa
       <Field label={label} required>
         <TextInput value={form[key]} onChange={(e) => patch({ [key]: e.target.value })} aria-invalid={Boolean(problems[key])} data-testid={`employee-${key}`} disabled={Boolean(savedId && !id)} {...props} />
       </Field>
-      {problems[key] ? <p role="alert" className="mt-1 text-xs text-primary-700">{problems[key]}</p> : null}
+      {problems[key] ? <p role="alert" className="mt-1 text-xs text-foreground-950">{problems[key]}</p> : null}
     </div>
   );
 
@@ -182,7 +182,7 @@ export default function EmployeeFormDialog({ id, initial, onClose, onSaved, defa
               inputMode="email"
             />
           </Field>
-          {problems.email ? <p role="alert" className="mt-1 text-xs text-primary-700">{problems.email}</p> : null}
+          {problems.email ? <p role="alert" className="mt-1 text-xs text-foreground-950">{problems.email}</p> : null}
         </div>
         {/* ADD-ACTIVE-ROLE (owner 2026-12-09: "Add as Active now and Send an offer should be the same"): the role in both ways of adding,
             labelled once (the search box carries its own "Role" label; the chosen role shows under this one). */}
@@ -196,7 +196,7 @@ export default function EmployeeFormDialog({ id, initial, onClose, onSaved, defa
           <p className="mb-1.5 text-label font-medium text-foreground-800">Courses they teach (optional)</p>
           <p className="mb-1.5 text-xs text-foreground-600">A trainer can only be put on the batches and classes of these courses.</p>
           <CoursesMultiSelect courses={courseList} value={courseIds} onChange={(v) => { setCourseIds(v); if (v.length) setCoursesProblem(""); }} disabled={busy || Boolean(savedId)} />
-          {coursesProblem ? <p role="alert" className="mt-1 text-xs text-primary-700">{coursesProblem}</p> : null}
+          {coursesProblem ? <p role="alert" className="mt-1 text-xs text-foreground-950">{coursesProblem}</p> : null}
         </div> : null}
         {/* OFFER-NO-MOBILE (owner 2026-12-09: "remove mobile since it is optional"): Send an offer asks name, email and role only; the person
             adds their mobile through the link. */}
@@ -207,7 +207,7 @@ export default function EmployeeFormDialog({ id, initial, onClose, onSaved, defa
           {/* // rule-policy: technical phone-field PHONE-AU shared phone field: libphonenumber format and check only; whether the number is required is unchanged. */}
           <PhoneInput kind="mobile" id="employee-phone-input" name="employee_phone" value={initial?.phone ?? ""} required locked={busy} placeholder="0412 345 678" />
           {/* A wrong number is already shown under the field by PhoneInput (after leaving it); only the empty case is ours. */}
-          {problems.phone === "Enter the mobile number." ? <p role="alert" className="mt-1 text-xs text-primary-700">{problems.phone}</p> : null}
+          {problems.phone === "Enter the mobile number." ? <p role="alert" className="mt-1 text-xs text-foreground-950">{problems.phone}</p> : null}
         </div>}
         {/* ADD-TRAINER (owner 2026-12-09: "no need for the trainer"): no bank details when a trainer is added from Resources › Trainers. */}
         {lean ? null :         <fieldset className="rounded-md border border-background-200 p-3" data-testid="employee-bank">
@@ -219,7 +219,7 @@ export default function EmployeeFormDialog({ id, initial, onClose, onSaved, defa
           <p className="mt-2 text-xs text-foreground-500">Only Admins can see these. Their other documents come from the onboarding link or your uploads.</p>
         </fieldset>}
         </>}
-        {error ? <p role="alert" className="rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-primary-900">{error}</p> : null}
+        {error ? <p role="alert" className="rounded-md border border-background-300 bg-background-100 px-3 py-2 text-sm text-foreground-950">{error}</p> : null}
       </form>
     </Modal>
   );

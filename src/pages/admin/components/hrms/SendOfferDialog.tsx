@@ -243,7 +243,7 @@ export default function SendOfferDialog({ profileId, name, email, resend, onClos
             ) : null}
             {!resend && source === "template" && letters.length === 0 ? <p className={ALERT}>There is no offer letter template yet. <Link to={`${STAFF_TEMPLATES_PATH}?module=hr`} className="font-semibold underline">Add one under Templates › HR</Link>, or upload a PDF.</p> : null}
             {!resend && source === "template" && questions.length ? (
-              <section className="rounded-md border border-primary-300 bg-primary-50/60 p-3" data-testid="offer-questions"><p className="text-sm font-semibold text-foreground-950">This letter asks</p>
+              <section className="rounded-md border border-background-300 bg-background-100 p-3" data-testid="offer-questions"><p className="text-sm font-semibold text-foreground-950">This letter asks</p>
                 <AddedFields idPrefix="offer-" fields={questions} answers={answers} errors={Object.fromEntries(Object.entries(asked.problems).filter(([k]) => answers[k] !== undefined))} onChange={(k, v) => { setEdited(null); setPreview(null); setAnswers((a) => ({ ...a, [k]: v })); }} /></section>
             ) : null}
             {!resend && source === "template" && letterGaps.length ? (

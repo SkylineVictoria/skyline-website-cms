@@ -57,8 +57,8 @@ export default function StaffSignedDocuments({ profileId, name, signing, onChang
           </div>
           {signing ? <Badge tone={ready ? "success" : "warn"}>{ready ? "Ready to activate" : "Not ready"}</Badge> : null}
         </div>
-        {signing?.problem ? <p className="mt-2 text-sm text-primary-800" data-testid="staff-signing-problem">{signing.problem}</p> : null}
-        {error ? <p role="alert" className="mt-2 text-sm text-primary-700">{error}</p> : null}
+        {signing?.problem ? <p className="mt-2 text-sm text-foreground-950" data-testid="staff-signing-problem">{signing.problem}</p> : null}
+        {error ? <p role="alert" className="mt-2 text-sm text-foreground-950">{error}</p> : null}
         <div className="mt-3 flex flex-wrap items-end gap-2">
           <Field label="Document"><TextInput value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} placeholder="Employment contract" /></Field>
           <Button variant="outline" icon="ri-upload-2-line" disabled={busy || !title.trim()} onClick={() => file.current?.click()}>{busy ? "Uploading…" : "Upload signed copy"}</Button>
@@ -66,16 +66,16 @@ export default function StaffSignedDocuments({ profileId, name, signing, onChang
         </div>
         {esigned.length ? (
           <p className="mt-3 text-sm text-foreground-700" data-testid="staff-esigned-offers">
-            <i className="ri-quill-pen-line mr-1 text-primary-700" aria-hidden="true" />
+            <i className="ri-quill-pen-line mr-1 text-foreground-950" aria-hidden="true" />
             {esigned.map((o) => `${o.filename.replace(/\.pdf$/i, "")}: signed online on ${new Date(o.signedAt!).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" })}`).join("; ")}
-            {onView && esigned[0] ? <button type="button" className="ml-2 font-semibold text-primary-700 hover:underline" onClick={() => onView(esigned[0])}>View</button> : null}
+            {onView && esigned[0] ? <button type="button" className="ml-2 font-semibold text-foreground-950 hover:underline" onClick={() => onView(esigned[0])}>View</button> : null}
           </p>
         ) : null}
         {signing && signing.uploads.length ? (
           <ul className="mt-3 divide-y divide-background-200 text-sm">
             {signing.uploads.map((u) => (
               <li key={u.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-                <button type="button" className="text-left font-medium text-primary-700 hover:underline" onClick={() => void open(u.path)}>
+                <button type="button" className="text-left font-medium text-foreground-950 hover:underline" onClick={() => void open(u.path)}>
                   <i className="ri-file-text-line mr-1" aria-hidden="true" />{u.title} <span className="font-normal text-foreground-500">({u.fileName})</span>
                 </button>
                 <span className="flex items-center gap-3 text-xs text-foreground-500">

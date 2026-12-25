@@ -372,8 +372,8 @@ test("ATTENDANCE-APPROVALS: the other HR forms use the same reason box, on a com
     await page.goto("/admin/staff/leave?tab=approvals"); await page.getByTestId(`leave-row-${lid}`).getByRole("button", { name: /^Actions for/ }).click(); await page.getByTestId(`leave-reject-${lid}`).click(); await check("leave-decision-note", page.getByTestId("leave-decision-confirm"));
     await page.goto("/admin/staff/leave?tab=opening"); await check("leave-opening-reason", page.getByTestId("leave-opening-save"));
     await page.goto(`/admin/staff/timesheets?period=${pid}`); await expect(page).toHaveURL(/staff\/attendance\?.*tab=hours/);
-    await page.getByTestId(`timesheet-expand-${P}`).click(); await page.getByTestId(`timesheet-reject-${P}`).click(); await check("decision-note", page.getByTestId("decision-confirm"));
-    await page.locator("[data-testid^='punch-correct-']").first().click(); await check("correction-reason", page.getByTestId("correction-save"));
+    await page.getByTestId(`timesheet-row-${P}`).click(); await page.getByTestId(`timesheet-reject-${P}`).click(); await check("decision-note", page.getByTestId("decision-confirm"));
+    await page.getByTestId(`timesheet-row-${P}`).click(); await page.locator("[data-testid^='punch-correct-']").first().click(); await check("correction-reason", page.getByTestId("correction-save"));
     await page.goto(`/admin/staff/employees/${apid}`); await page.getByTestId("staff-action-reject").first().click(); await check("staff-decision-note", page.getByTestId("staff-decision-confirm"));
     await page.goto("/admin/users"); await page.getByRole("button", { name: "Invite user" }).click(); await check("invite-reason", page.getByRole("dialog").last().getByRole("button", { name: "Send invite" }));
     await c.close();
@@ -456,7 +456,9 @@ test("ATTENDANCE-TABLE: late, long break, no punch out, on leave, holiday; day, 
   await expect(row("Bailey")).toContainText("Late by 40 min"); await expect(row("Bailey").getByTestId("done")).toContainText("Lunch over by 12 min"); await expect(row("Bailey").getByTestId("done")).toContainText(/short/);
   await expect(row("Casey")).toHaveAttribute("data-status", "missing"); await expect(row("Casey").getByTestId("done")).toContainText("No punch out");
   await expect(row("Drew")).toHaveAttribute("data-status", "leave"); await expect(row("Emery").getByTestId("done")).toContainText("No punch in");
-  await expect(page.getByTestId("need-division")).toBeVisible(); await expect(page.getByTestId("no-staff-record")).toContainText("Review");
+  // everything that needs somebody is behind one button, in one drawer
+  await expect(page.getByTestId("att-to-fix")).toContainText(/^\d+ to fix$/); await page.getByTestId("att-to-fix").click();
+  await expect(page.getByTestId("need-division")).toContainText("a division"); await expect(page.getByTestId("no-staff-record")).toContainText("no staff record"); await page.keyboard.press("Escape"); await expect(page.getByTestId("to-fix-drawer")).toHaveCount(0);
   const flat = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), "no sideways scrolling").toBeLessThanOrEqual(0);
   await flat(); await picture(page, "4-attendance-day");
   await page.getByRole("button", { name: "Net work" }).click(); await expect(page.locator("th[aria-sort]")).toHaveCount(1);

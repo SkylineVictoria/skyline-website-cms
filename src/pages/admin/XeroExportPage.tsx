@@ -1,10 +1,11 @@
 import { useDataChanged } from "@/lib/liveData";
 import { ConfirmDialog } from "@/components/hr/HrDrawer";
-import { LINK, Toolbar, Badge, ALERT, Saved } from "@/components/hr/HrUi";
+import PersonLine from "@/components/hr/PersonLine";
+import { ALERT, Badge, LINK, PageHeader, Saved, Toolbar } from "@/components/hr/HrUi";
 import HrTable from "@/components/hr/HrTable";
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { AdminError, AdminLoading, Button, Card, PageHeader } from "@/pages/admin/components/ui";
+import { AdminError, AdminLoading, Button, Card } from "@/pages/admin/components/ui";
 import PeriodPicker from "@/pages/admin/components/hrms/PeriodPicker";
 import XeroLinkPanel from "@/pages/admin/components/hrms/XeroLinkPanel";
 import { approveHoursPath, staffEmployeePath } from "@/pages/admin/lib/staffRoutes";
@@ -64,7 +65,7 @@ export default function XeroExportPage() {
   const ready = Boolean(period && period.status === "locked" && readiness && readiness.employees.length && readiness.employees.every((e) => e.approved && e.xeroEmployeeId));
   return (
     <div>
-      <PageHeader breadcrumb="HR" title="Xero export" description="Approved hours, leave and public holidays of a locked pay period, for Xero Payroll. Pay is worked out in Xero." />
+      <PageHeader title="Xero export" />
       <XeroLinkPanel />
       {/* // rule-policy: technical xero-link 2026-12-06 owner (XERO-LINK): Xero Payroll AU link plumbing; which hours go to Xero is not decided yet; no configurable value. */}
       <h2 className="mb-2 font-heading text-base font-semibold text-foreground-950">CSV export (approved timesheets)</h2>
@@ -81,14 +82,14 @@ export default function XeroExportPage() {
             {period.status === "locked" ? <Button disabled={!ready || busy} onClick={() => setConfirm(true)} data-testid="xero-export">Export to Xero</Button> : null}
           </div>
           <ul className="space-y-1 text-sm" data-testid="xero-checklist">
-            <li className={period.status === "locked" || period.status === "exported" ? "text-foreground-800" : "text-primary-900"}><i className={`${period.status === "open" ? "ri-close-circle-line" : "ri-checkbox-circle-line"} mr-1`} aria-hidden="true" />Period {period.status === "open" ? "is still open: lock it in " : "locked"}{period.status === "open" ? <Link to={approveHoursPath(period.id)} className={LINK}>Approve hours</Link> : null}</li>
+            <li className={period.status === "locked" || period.status === "exported" ? "text-foreground-800" : "text-foreground-950"}><i className={`${period.status === "open" ? "ri-close-circle-line" : "ri-checkbox-circle-line"} mr-1`} aria-hidden="true" />Period {period.status === "open" ? "is still open: lock it in " : "locked"}{period.status === "open" ? <Link to={approveHoursPath(period.id)} className={LINK}>Approve hours</Link> : null}</li>
             {readiness.employees.map((e) => (
-              <li key={e.profileId} className={e.approved && e.xeroEmployeeId ? "text-foreground-800" : "text-primary-900"} data-testid={`xero-employee-${e.profileId}`}>
+              <li key={e.profileId} className={e.approved && e.xeroEmployeeId ? "text-foreground-800" : "text-foreground-950"} data-testid={`xero-employee-${e.profileId}`}>
                 <i className={`${e.approved && e.xeroEmployeeId ? "ri-checkbox-circle-line" : "ri-close-circle-line"} mr-1`} aria-hidden="true" />
-                <Link to={staffEmployeePath(e.profileId)} className="font-semibold hover:underline">{showName(e.name)}</Link>: {e.approved ? "approved" : "not approved"}, {e.xeroEmployeeId ? `Xero id ${e.xeroEmployeeId}` : "no Xero employee id"}
+                <Link to={staffEmployeePath(e.profileId)} className="font-semibold hover:underline">{showName(e.name)}</Link>: {e.approved ? "approved" : "not approved"}, {e.xeroEmployeeId ? `Xero id ${e.xeroEmployeeId}` : "no Xero employee id"}<PersonLine profileId={e.profileId} />
               </li>
             ))}
-            {!readiness.employees.length ? <li className="text-primary-900">No employee is on this pay schedule.</li> : null}
+            {!readiness.employees.length ? <li className="text-foreground-950">No employee is on this pay schedule.</li> : null}
           </ul>
           {readiness.exports.length ? <p className="mt-3 text-xs text-foreground-600">Exported {readiness.exports.map((x) => fmtDateTime(x.exportedAt)).join(", ")}.</p> : null}
         </div></Card>
@@ -100,7 +101,7 @@ export default function XeroExportPage() {
             <Button variant="outline" onClick={() => void download(result)} data-testid="xero-download">Download CSV</Button>
           </div>
           <HrTable rows={result.lines.map((l, i) => ({ ...l, i }))} rowKey={(l) => String(l.i)} columns={[
-            { key: "employee", label: "Employee", sort: (l) => showName(l.employeeName), cell: (l) => showName(l.employeeName) }, { key: "xero", label: "Xero id", cell: (l) => l.xeroEmployeeId },
+            { key: "employee", label: "Employee", sort: (l) => showName(l.employeeName), cell: (l) => <>{showName(l.employeeName)}<PersonLine profileId={l.profileId} /></> }, { key: "xero", label: "Xero id", cell: (l) => l.xeroEmployeeId },
             { key: "date", label: "Date", sort: (l) => l.date, cell: (l) => fmtDate(l.date) }, { key: "item", label: "Pay item", sort: (l) => l.payItem, cell: (l) => l.payItem }, { key: "hours", label: "Hours", num: true, sort: (l) => Number(l.hours), cell: (l) => hoursLabel(l.hours) }]} />
         </div>
       ) : null}

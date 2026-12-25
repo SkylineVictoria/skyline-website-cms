@@ -99,7 +99,7 @@ export default function PaySchedulesPanel() {
                     ))}
                   </tbody>
               </HrRows>
-              {periods.length > visible.length || showAll[s.id] ? <button type="button" className="mt-2 cursor-pointer text-xs font-semibold text-primary-700 hover:underline" onClick={() => setShowAll((m) => ({ ...m, [s.id]: !m[s.id] }))}>{showAll[s.id] ? "Show fewer periods" : `Show all ${periods.length} periods`}</button> : null}
+              {periods.length > visible.length || showAll[s.id] ? <button type="button" className="mt-2 cursor-pointer text-xs font-semibold text-foreground-950 hover:underline" onClick={() => setShowAll((m) => ({ ...m, [s.id]: !m[s.id] }))}>{showAll[s.id] ? "Show fewer periods" : `Show all ${periods.length} periods`}</button> : null}
             </div></Card>
           );
         })}

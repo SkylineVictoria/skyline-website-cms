@@ -1,8 +1,8 @@
 import { useRecordDrawerClosed } from "@/router/recordDrawerCore";
 import { ConfirmDialog, Modal } from "@/components/hr/HrDrawer";
-import { ALERT, Badge, Saved, Toolbar } from "@/components/hr/HrUi";
+import { ALERT, Badge, Choice, PageHeader, Saved, Toolbar } from "@/components/hr/HrUi";
 import HrTable from "@/components/hr/HrTable";
-import { SearchBox, StatusTabs } from "@/pages/admin/components/ListControls";
+import { SearchBox } from "@/pages/admin/components/ListControls";
 import { MoreMenu } from "@/pages/admin/components/rto/overlay";
 import { showName } from "@/lib/personName";
 import { useEffect, useState } from "react";
@@ -11,7 +11,7 @@ import LoadingState from "@/components/ui/LoadingState";
 import AxcelerateImportButton from "@/components/axcelerate/AxcelerateImportButton";
 import PersonMessageIcon from "@/pages/admin/components/PersonMessageIcon";
 import { useNavigate } from "react-router-dom";
-import { Button, DangerDialog, EmptyState, Field, PageHeader, TextInput, SidePopups } from "@/pages/admin/components/ui";
+import { Button, DangerDialog, EmptyState, Field, TextInput, SidePopups } from "@/pages/admin/components/ui";
 import { HrLink } from "@/pages/admin/components/Recruitment";
 import EmployeeFormDialog from "@/pages/admin/components/EmployeeFormDialog";
 import ResendLinkButton from "@/pages/admin/components/ResendLinkButton";
@@ -106,11 +106,11 @@ function StaffPageScreen() {
 
   return (
     <div>
-      <PageHeader breadcrumb="HR" title="Employees" description="Everyone on staff: from their first document to active, and those who left."
+      <PageHeader title="Employees"
         actions={<><AxcelerateImportButton entities={["trainers"]} label="Import trainers from aXcelerate" /><Button onClick={() => setAdding(true)} icon="ri-user-add-line" data-testid="employee-add">Add employee</Button></>} />
       <Toolbar>
         {/* // rule-policy: technical phone-app 2026-12-19 owner (PHONE-APP): fits a phone screen; layout only, no configurable value. */}
-        <StatusTabs<Filter> label="Filter by status" value={status} onChange={setStatus} tabs={FILTERS} />
+        <Choice tabs label="Filter by status" active={status} onPick={(id) => setStatus(id as Filter)} items={FILTERS} />
         <div className="w-full sm:ml-auto sm:w-72"><SearchBox value={search} onSearch={setSearch} label="Search employees" placeholder="Search name, email or mobile" /></div>
       </Toolbar>
       {counts ? <p className="mb-3 text-sm text-foreground-600" data-testid="people-count">{counts.staff} active staff. With the {counts.admins - counts.both} Admins and Editors who are not staff, {counts.people} people: <HrLink to="/admin/users">Users & Permissions</HrLink></p> : null}

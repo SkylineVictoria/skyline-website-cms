@@ -25,9 +25,9 @@ export default function RequestCard({ q, canDecide = false, mine = false, showNa
     <ul className="mt-1 list-inside list-disc text-foreground-800">{requestLines(q).map((l) => <li key={l}>{l}</li>)}</ul>
     <p className="mt-1 text-foreground-600">Reason: {q.reason}</p>
     <p className="text-xs text-foreground-500">Asked {fmtDateTime(q.createdAt, q.timeZone)}{q.decidedAt && q.status !== "cancelled" ? ` · ${STATUS[q.status].toLowerCase()} by ${q.decidedBy || "an Admin"} ${fmtDateTime(q.decidedAt, q.timeZone)}${q.note ? `: ${q.note}` : ""}` : ""}</p>
-    {error ? <p role="alert" className="mt-2 text-primary-800">{error}</p> : null}
+    {error ? <p role="alert" className="mt-2 text-foreground-950">{error}</p> : null}
     {q.status === "pending" && canDecide ? <DecideButtons busy={busy} onDecide={(approve, note) => void run(() => decideRequest(q.id, approve, note))} /> : null}
-    {q.status === "pending" && mine && withName ? <p className="mt-2 font-semibold text-primary-900">This is your own request. Another Admin must decide.</p> : null}
+    {q.status === "pending" && mine && withName ? <p className="mt-2 font-semibold text-foreground-950">This is your own request. Another Admin must decide.</p> : null}
     {q.status === "pending" && mine && q.kind !== "location" ? <div className="mt-2"><Button size="sm" variant="outline" disabled={busy} onClick={() => void run(() => cancelRequest(q.id))}>Cancel this request</Button></div> : null}
   </div>;
 }

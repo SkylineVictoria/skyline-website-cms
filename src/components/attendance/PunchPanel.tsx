@@ -62,7 +62,7 @@ export default function PunchPanel({ me, load }: { me: MyAttendance | null; load
           {me.since && state !== "out" ? `Since ${fmtTime(me.since, zone)} ${tzAbbrev(me.since, zone)} · ` : ""}{hm(day?.netMinutes ?? 0)} worked today
         </p>
         <p className="mt-1 flex items-center gap-1.5 text-sm text-foreground-700" data-testid="punch-where"><i className="ri-map-pin-line" aria-hidden="true" />{where}</p>
-        {last ? <p className={`mt-1 text-sm ${last.request === "pending" ? "font-semibold text-primary-900" : "text-foreground-700"}`} data-testid="last-punch">Punched {last.kind} {fmtTime(last.at, zone)}{placeSentence(last) ? ` ${placeSentence(last)}` : ""}</p> : null}
+        {last ? <p className={`mt-1 text-sm ${last.request === "pending" ? "font-semibold text-foreground-950" : "text-foreground-700"}`} data-testid="last-punch">Punched {last.kind} {fmtTime(last.at, zone)}{placeSentence(last) ? ` ${placeSentence(last)}` : ""}</p> : null}
       </div>
     </div>
     {error ? <p role="alert" className={`mt-3 ${ALERT}`}>{error}</p> : null}
@@ -89,7 +89,7 @@ export default function PunchPanel({ me, load }: { me: MyAttendance | null; load
       <p className="mt-3 text-sm text-foreground-600">Turn on location for this device and try again, or tell your manager why you need this punch. It counts now, and your manager approves or refuses it.</p>
       <div className="mt-3"><ReasonBox value={reason} onChange={setReason} testId="location-reason" /></div>
       <div className="mt-3"><Button size="sm" variant="outline" disabled={!!busy} onClick={() => ask && void punch(ask.kind)}>Try my location again</Button></div>
-      {error ? <p role="alert" className="mt-3 text-sm text-primary-800">{error}</p> : null}
+      {error ? <p role="alert" className="mt-3 text-sm text-foreground-950">{error}</p> : null}
     </Modal>
   </section>;
 }

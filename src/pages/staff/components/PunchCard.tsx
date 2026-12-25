@@ -52,7 +52,7 @@ export default function PunchCard({ onChange }: { onChange?: () => void } = {}) 
                 <p className="text-sm text-foreground-700" data-testid="punch-timer">
                   Since {fmtTime(status.openShift.startedAt, tz)} · <span className="font-mono tabular-nums">{elapsedLabel(status.openShift.startedAt, now)}</span>
                   {onBreak && status.since ? <span className="ml-2">(on a break since {fmtTime(status.since, tz)})</span> : null}
-                  {status.openShift.flags.length ? <span className="ml-2 text-primary-800">{status.openShift.flags.map((f) => FLAG_LABEL[f] ?? f).join(", ")}</span> : null}
+                  {status.openShift.flags.length ? <span className="ml-2 text-foreground-950">{status.openShift.flags.map((f) => FLAG_LABEL[f] ?? f).join(", ")}</span> : null}
                 </p>
               ) : null}
             </div>

@@ -1,10 +1,10 @@
 import { useDataChanged } from "@/lib/liveData";
 import { ConfirmDialog, Modal } from "@/components/hr/HrDrawer";
-import { FILE, Badge, ALERT, Saved, Toolbar } from "@/components/hr/HrUi";
+import { ALERT, Badge, FILE, PageHeader, Saved, Toolbar } from "@/components/hr/HrUi";
 import { HrRows } from "@/components/hr/HrTable";
 import { useCallback, useEffect, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
-import { AdminError, AdminLoading, Button, Card, Field, PageHeader, Select, TextInput, Toggle } from "@/pages/admin/components/ui";
+import { AdminError, AdminLoading, Button, Card, Field, Select, TextInput, Toggle } from "@/pages/admin/components/ui";
 import {
   addHolidays, deleteHoliday, holidaySyncStatus, holidaySyncWarning, importHolidays, listHolidays, listOptionalRules, saveHoliday, saveOptionalRule, syncHolidaysNow,
   type Holiday, type HolidaySyncStatus, type NewHolidayInput, type OptionalRule,
@@ -94,7 +94,7 @@ export default function PublicHolidaysPage() {
   return (
     <div>
       {/* // rule-policy: technical holidays-compact 2026-12-22 owner (HOLIDAYS-COMPACT): display / design data; no configurable value. */}
-      <PageHeader breadcrumb="HR" title="Public holidays" description="Victorian public holidays, read from the official list every week."
+      <PageHeader title="Public holidays"
         actions={<Button icon="ri-add-line" onClick={() => setAdding(true)} data-testid="holiday-new">Add holidays</Button>} />
       <Toolbar>
           <div className="w-28"><Select aria-label="Year" value={year} onChange={(e) => setYear(Number(e.target.value))} data-testid="holiday-year">{[thisYear - 1, thisYear, thisYear + 1, thisYear + 2].map((y) => <option key={y} value={y}>{y}</option>)}</Select></div>

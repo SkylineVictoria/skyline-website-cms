@@ -1,7 +1,7 @@
 import { useRecordDrawerClosed } from "@/router/recordDrawerCore";
 import { fmtDay } from "@/lib/hrTime";
 import { Modal } from "@/components/hr/HrDrawer";
-import { FILE, Badge, Toolbar } from "@/components/hr/HrUi";
+import { Badge, FILE, PageHeader, SectionTabs, Toolbar } from "@/components/hr/HrUi";
 import HrTable from "@/components/hr/HrTable";
 import { SearchBox } from "@/pages/admin/components/ListControls";
 import { showName } from "@/lib/personName";
@@ -11,7 +11,7 @@ import LoadingState from "@/components/ui/LoadingState";
 import MessagePersonButton from "@/pages/admin/components/MessagePersonButton";
 import PersonMessageIcon from "@/pages/admin/components/PersonMessageIcon";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { Button, Card, EmptyState, Field, PageHeader, SectionTabs, Select, TextArea, TextInput } from "@/pages/admin/components/ui";
+import { Button, Card, EmptyState, Field, Select, TextArea, TextInput } from "@/pages/admin/components/ui";
 import RecruitmentTree from "@/pages/admin/components/RecruitmentTree";
 import { HrFields, HrHistory, HrLink, HrNotice, HrPager, HrValue } from "@/pages/admin/components/Recruitment";
 import { adminListJobs, type AdminJob } from "@/lib/jobsApi";
@@ -100,7 +100,7 @@ export default function CandidatesPage() {
   }, [treeView, job, state, search, offset, drawerClosed]);
 
   return <div>
-    <PageHeader breadcrumb="HR" title="Candidates" description="Everyone who applied, from screening to hired."
+    <PageHeader title="Candidates"
       actions={<Button disabled={!jobs.length} onClick={() => setAdding(true)} icon="ri-add-line" data-testid="candidate-add">Add candidate</Button>} />
     <SectionTabs tabs={[{ id: "list", label: "List", icon: "ri-list-check" }, { id: "tree", label: "Tree", icon: "ri-node-tree" }]} active={treeView ? "tree" : "list"} onChange={setView} />
     <Toolbar>
@@ -220,7 +220,7 @@ export function CandidateDetailPage() {
   if (row.stage === "selected") actions.push("hired");
   actions.push("declined", "withdrawn");
   return <div>
-    <PageHeader breadcrumb="Website / Candidates" title={hrName(row)} description={row.jobTitle}
+    <PageHeader title={hrName(row)} subtitle={[row.jobTitle, row.email].filter(Boolean).join(" · ")}
       actions={<><CandidateBadge row={row} /><MessagePersonButton kind="applicant" refId={row.profileId} name={hrName(row)} /><Button variant="outline" onClick={() => {
         setEditing(true);
         void adminListJobs().then(setJobs, (e: Error) => setError(e.message));
@@ -272,7 +272,7 @@ export function CandidateDetailPage() {
       if (action === "hired") navigate(staffEmployeePath(result?.profileId ?? row.profileId), { state: { message: result?.link ? "Hired. Email is switched off: the document link was shown once to pass on." : "Hired. The document link was emailed; their onboarding continues here." } });
       else await reload(action === "declined" || action === "withdrawn" ? "The application was closed." : "Recruitment status updated.").catch((e: Error) => setError(e.message));
     }} /> : null}
-    <Link to={STAFF_CANDIDATES_PATH} className="mt-5 inline-block text-sm font-medium text-primary-700 hover:underline">Back to Candidates</Link>
+    <Link to={STAFF_CANDIDATES_PATH} className="mt-5 inline-block text-sm font-medium text-foreground-950 hover:underline">Back to Candidates</Link>
   </div>;
 }
 

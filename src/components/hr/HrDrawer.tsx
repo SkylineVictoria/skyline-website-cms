@@ -9,10 +9,10 @@ const WIDTH = { narrow: "sm:w-[440px]", form: "sm:w-[560px]", wide: "sm:w-[min(7
 export type HrDrawerWidth = keyof typeof WIDTH;
 
 /** A record or a detail. */
-export default function HrDrawer({ title, subtitle, status, width = "wide", footer, busy, onClose, children, testId }: {
-  title: string; subtitle?: ReactNode; status?: ReactNode; width?: HrDrawerWidth; footer?: ReactNode; busy?: boolean; onClose: () => void; children: ReactNode; testId?: string;
+export default function HrDrawer({ title, subtitle, status, width = "wide", footer, busy, fresh, onClose, children, testId }: {
+  title: string; subtitle?: ReactNode; status?: ReactNode; width?: HrDrawerWidth; footer?: ReactNode; busy?: boolean; /** Changes when what was typed is saved. */ fresh?: string; onClose: () => void; children: ReactNode; testId?: string;
 }) {
-  return <ActionDrawer guard title={title} subtitle={subtitle} status={status} width={WIDTH[width]} footer={footer} busy={busy} onClose={onClose} testId={testId}>{children}</ActionDrawer>;
+  return <ActionDrawer guard fresh={fresh} title={title} subtitle={subtitle} status={status} width={WIDTH[width]} footer={footer} busy={busy} onClose={onClose} testId={testId}>{children}</ActionDrawer>;
 }
 
 /** A form or a question; takes what the CMS dialog takes. */

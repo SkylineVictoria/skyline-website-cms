@@ -1,9 +1,10 @@
 import { useDataChanged } from "@/lib/liveData";
 import { Modal } from "@/components/hr/HrDrawer";
-import { FILE, Badge, ALERT, LINK, NOTICE, Saved, Toolbar } from "@/components/hr/HrUi";
+import PersonLine from "@/components/hr/PersonLine";
+import { ALERT, Badge, FILE, LINK, NOTICE, PageHeader, Saved, SectionTabs, Toolbar } from "@/components/hr/HrUi";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { Button, Card, Field, PageHeader, SectionTabs, Select, TextArea, TextInput, Toggle } from "@/pages/admin/components/ui";
+import { Button, Card, Field, Select, TextArea, TextInput, Toggle } from "@/pages/admin/components/ui";
 import ReasonBox, { NeedsButton } from "@/components/ui/ReasonBox";
 import { reasonMissing } from "@/lib/reason";
 import Drawer from "@/components/hr/HrDrawer";
@@ -65,7 +66,7 @@ export default function LeaveAdminPage() {
   return (
     <div>
       {/* // rule-policy: technical leave-au 2026-12-06 owner (LEAVE-AU): Australian leave module (NES types, leave managers, calendar, reports); no configurable value. */}
-      <PageHeader breadcrumb="HR" title="Leave" description="Who is away, requests to decide, and balances. Nobody approves their own leave."
+      <PageHeader title="Leave"
         actions={<Button icon="ri-add-line" disabled={!staff || !types} onClick={() => setPreset({ profileIds: [], date: "" })} data-testid="leave-add-open">Add leave</Button>} />
       <SectionTabs tabs={TABS} active={tab} onChange={(id) => setParams(id === "calendar" ? {} : { tab: id })} />
       {error ? <p role="alert" className={`mb-4 ${ALERT}`}>{error}</p> : null}
@@ -141,7 +142,7 @@ function LeaveCalendarView({ refreshKey, onAdd }: { refreshKey: number; onAdd: (
               {days.map((d) => {
                 // rule-policy: technical leave-au 2026-12-06 owner (LEAVE-AU): Australian leave module (NES types, leave managers, calendar, reports); no configurable value.
                 const hol = holidays.get(d.iso); const weekend = d.dow === 0 || d.dow === 6;
-                return <th key={d.iso} title={hol ?? undefined} className={`min-w-[2rem] px-0.5 py-1 text-center font-medium ${hol ? "bg-background-300 text-foreground-900" : weekend ? "bg-background-200 text-foreground-600" : "bg-background-100 text-foreground-700"} ${d.iso === today ? "font-bold text-primary-800 shadow-[inset_0_-2px_0_oklch(var(--primary-500))]" : ""}`}>
+                return <th key={d.iso} title={hol ?? undefined} className={`min-w-[2rem] px-0.5 py-1 text-center font-medium ${hol ? "bg-background-300 text-foreground-900" : weekend ? "bg-background-200 text-foreground-600" : "bg-background-100 text-foreground-700"} ${d.iso === today ? "font-bold text-foreground-950 shadow-[inset_0_-2px_0_oklch(var(--primary-500))]" : ""}`}>
                   <span className="block text-[10px] uppercase">{"SMTWTFS"[d.dow]}</span>{d.day}{hol ? <i className="ri-flag-line block text-[10px]" /> : null}
                 </th>;
               })}
@@ -149,7 +150,7 @@ function LeaveCalendarView({ refreshKey, onAdd }: { refreshKey: number; onAdd: (
             <tbody>
               {staff.map((s) => (
                 <tr key={s.profileId} className="border-t border-background-200">
-                  <td className="sticky left-0 z-10 bg-background-50 px-2 py-1.5 font-medium text-foreground-900">{showName(s.name)}{s.jobTitle ? <span className="block text-[11px] font-normal text-foreground-600">{s.jobTitle}</span> : null}</td>
+                  <td className="sticky left-0 z-10 bg-background-50 px-2 py-1.5 font-medium text-foreground-900">{showName(s.name)}<PersonLine profileId={s.profileId} /></td>
                   {days.map((d) => {
                     // rule-policy: technical leave-au 2026-12-06 owner (LEAVE-AU): Australian leave module (NES types, leave managers, calendar, reports); no configurable value.
                     const c = cell.get(`${s.profileId}|${d.iso}`); const hol = holidays.get(d.iso); const weekend = d.dow === 0 || d.dow === 6;
@@ -251,7 +252,7 @@ function AddLeave({ staff, types, preset, onAdded, onClose }: { staff: Staff; ty
                 const bal = balanceOf(s.profileId);
                 return <li key={s.profileId}><label className="flex cursor-pointer items-center gap-2 rounded px-2 py-1 text-sm hover:bg-background-100">
                   <input type="checkbox" checked={picked.includes(s.profileId)} onChange={() => toggle(s.profileId)} data-testid={`leave-add-pick-${s.profileId}`} />
-                  <span className="flex-1 text-foreground-900">{showName(s.name)}</span>
+                  <span className="min-w-0 flex-1 text-foreground-900">{showName(s.name)}<PersonLine profileId={s.profileId} /></span>
                   {/* // rule-policy: technical leave-au 2026-12-06 owner (LEAVE-AU): Australian leave module (NES types, leave managers, calendar, reports); no configurable value. */}
                   {type?.requiresBalance && bal !== undefined ? <span className="text-xs text-foreground-500">{hoursLabel(bal)}</span> : null}
                 </label></li>;
@@ -329,7 +330,7 @@ function OpeningBalances({ refreshKey, onSaved }: { refreshKey: number; onSaved:
             <tbody className="divide-y divide-background-200">
               {data.rows.map((r) => (
                 <tr key={r.profileId}>
-                  <td data-label="" className="font-semibold text-foreground-950">{showName(r.name)}</td>
+                  <td data-label="" className="font-semibold text-foreground-950">{showName(r.name)}<PersonLine profileId={r.profileId} /></td>
                   {cols.map((t) => { const k = `${r.profileId}|${t.id}`; return <td key={t.id} className="px-3 py-1.5">
                     <TextInput type="number" step="0.01" className="w-28" placeholder={String(Number(r.balances[t.id] ?? 0))} value={drafts[k] ?? ""} onChange={(e) => setDrafts({ ...drafts, [k]: e.target.value })} data-testid={`leave-opening-${r.profileId}-${t.code}`} />
                   </td>; })}
@@ -390,9 +391,9 @@ function LeaveReports({ refreshKey }: { refreshKey: number }) {
             <tbody className="divide-y divide-background-200">
               {data.rows.map((r) => { const l = liability(r); const pending = Object.values(r.pending).reduce((a, b) => a + Number(b), 0); return (
                 <tr key={r.profileId}>
-                  <td className="px-3 py-2 font-semibold text-foreground-950">{showName(r.name)}{r.jobTitle ? <span className="block text-xs font-normal text-foreground-600">{r.jobTitle}</span> : null}</td>
+                  <td className="px-3 py-2 font-semibold text-foreground-950">{showName(r.name)}<PersonLine profileId={r.profileId} /></td>
                   {data.types.map((t) => <td key={t.id} className="px-2 py-2 text-right">{r.taken[t.id] ? Number(r.taken[t.id]).toFixed(2) : <span className="text-foreground-300">–</span>}</td>)}
-                  {balanceTypes.map((t) => <td key={t.id} className={`px-2 py-2 text-right ${Number(r.balances[t.id] ?? 0) < 0 ? "text-primary-700" : ""}`}>{Number(r.balances[t.id] ?? 0).toFixed(2)}</td>)}
+                  {balanceTypes.map((t) => <td key={t.id} className={`px-2 py-2 text-right ${Number(r.balances[t.id] ?? 0) < 0 ? "text-foreground-950" : ""}`}>{Number(r.balances[t.id] ?? 0).toFixed(2)}</td>)}
                   <td className="px-3 py-2 text-right">{pending ? pending.toFixed(2) : ""}</td>
                   <td className="px-3 py-2 text-right">{l === null ? <span className="text-xs text-foreground-400">no pay setup</span> : money(l)}</td>
                 </tr>); })}
@@ -456,7 +457,7 @@ function Balances({ staff, types }: { staff: Staff; types: LeaveType[] }) {
     <div className="space-y-4" data-testid="leave-balances-admin">
       <Toolbar><div className="w-full sm:w-72"><Select aria-label="Employee" value={profileId} onChange={(e) => setProfileId(e.target.value)} data-testid="leave-balances-person">
         {staff.map((r) => <option key={r.profileId} value={r.profileId}>{showName(r.name)}</option>)}
-      </Select></div></Toolbar>
+      </Select></div>{profileId ? <div className="min-w-0 text-sm"><PersonLine profileId={profileId} /></div> : null}</Toolbar>
       {error ? <p role="alert" className={ALERT}>{error}</p> : null}
       {data ? <BalanceTable data={data} onAdjust={(leaveTypeId) => { setAdjust({ leaveTypeId, hours: "", reason: "", kind: "adjustment" }); setDialogError(""); }} /> : null}
       <Modal open={adjust !== null} title="Adjust a balance" onClose={() => setAdjust(null)}
@@ -498,9 +499,9 @@ export function BalanceTable({ data, onAdjust }: { data: LeaveBalances; onAdjust
         </tbody>
       </HrRows>
       {data.ledger.length ? (
-        <div className="rounded-card border border-background-200 bg-background-50 p-4">
+        <div>
           <h3 className="mb-1 text-sm font-semibold text-foreground-950">History</h3>
-          <ul className="space-y-0.5 text-xs text-foreground-700">
+          <ul className="divide-y divide-background-200 text-sm text-foreground-700 [&>li]:py-1.5">
             {data.ledger.slice(0, 30).map((l) => <li key={l.id}>{fmtDate(l.effectiveDate)} · {l.leaveTypeName} · {l.entryKind} {Number(l.hours) > 0 ? "+" : ""}{Number(l.hours).toFixed(2)} h{l.reason ? ` · ${l.reason}` : ""}</li>)}
           </ul>
         </div>

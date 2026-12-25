@@ -39,7 +39,7 @@ export default function MonthView({ profileId, today, span, onDay }: { profileId
       <Button size="sm" variant="outline" aria-label="Later" icon="ri-arrow-right-s-line" disabled={(span === "week" ? addDays(anchor, 7) : anchor) > today} onClick={() => move(1)} />
       {days ? <span className="text-sm text-foreground-600">{worked} day{worked === 1 ? "" : "s"} · {hm(sum((d) => d.netMinutes))} {plain ? "worked" : "net work"} · {hm(sum((d) => d.breakMinutes))} breaks</span> : null}
     </div>
-    {error ? <p role="alert" className="text-sm text-primary-800">{error}</p> : null}
+    {error ? <p role="alert" className="text-sm text-foreground-950">{error}</p> : null}
     {!days ? <LoadingState variant="table" /> : <HrRows>
       <thead><tr>{["Day", "In", "Out", "Breaks", plain ? "Worked" : "Net work", "Location", ...(plain ? [] : ["Active / idle", "Activity"]), "Notes"].map((h) => <th key={h} className={NUM.has(h) ? "num" : ""}>{h}</th>)}</tr></thead>
       <tbody>{days.map((d) => <tr key={d.date} className={d.day ? "" : "text-foreground-500"}>

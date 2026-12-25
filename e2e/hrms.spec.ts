@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createAdmin, resetRateLimits, setHrMailMode, signInAsAdmin, signInThroughTheForm, signOutEverywhere, signedInClient, sql, staffAt, choose, selectOf } from "./support";
@@ -36,6 +37,16 @@ async function openMyHr(page: Page, email: string, path = "/staff/timesheet"): P
   await expect(page.getByTestId(PAGE_MARK[path])).toBeVisible();
 }
 
+/** HOURS-BULK-APPROVAL (2026-12-25): a period is locked only after its last day, so what the earlier tests put into the running fortnight is moved into the one before it. */
+function moveToEndedPeriod(): void {
+  const ended = sql(`select b.id from hr.pay_periods a join hr.pay_periods b on b.schedule_id = a.schedule_id and b.end_date = a.start_date - 1 where a.id = '${currentPeriodId}'`);
+  sql(`begin; set local session_replication_role = replica;
+    update hr.time_events set at = at - interval '14 days' where profile_id = '${employee.id}';
+    update hr.leave_requests set start_date = start_date - 14, end_date = end_date - 14 where profile_id = '${employee.id}';
+    update hr.public_holidays set holiday_date = holiday_date - 14 where name = 'E2E Review Day ${RUN}'; commit;`);
+  currentPeriodId = ended;
+}
+
 test.beforeAll(async () => {
   sql("update hr.att_settings set attendance_on = false"); // these tests use the old clock (ONE-PUNCH: while attendance is off)
   admin = await createAdmin("hrms-admin");
@@ -52,7 +63,7 @@ test.beforeAll(async () => {
   await rpc(adminClient, "hr_admin_employee_pay_save", { p_profile: employee.id, p_pay: { payScheduleId: fortnightlyId, payBasis: "hourly", rate: 40, xeroEmployeeId: `XERO-EMP-${RUN}` } });
   await rpc(adminClient, "hr_admin_employee_pay_save", { p_profile: monthlyEmployee.id, p_pay: { payScheduleId: monthlyId, payBasis: "salary", rate: 78000, xeroEmployeeId: `XERO-MON-${RUN}` } });
   currentPeriodId = sql(`select id from hr.pay_periods where schedule_id = '${fortnightlyId}' and current_date between start_date and end_date`);
-  monthlyPeriodId = sql(`select id from hr.pay_periods where schedule_id = '${monthlyId}' and current_date between start_date and end_date`);
+  monthlyPeriodId = sql(`select id from hr.pay_periods where schedule_id = '${monthlyId}' and end_date < hr.local_date(now()) order by end_date desc limit 1`); // the month that has ended
   expect(currentPeriodId).toMatch(/^[0-9a-f-]{36}$/);
   expect(monthlyPeriodId).toMatch(/^[0-9a-f-]{36}$/);
   // An opening annual leave balance so a request can be approved.
@@ -169,36 +180,43 @@ test("the manager approves the fortnightly timesheet from Team timesheets; self-
   // A full shift earlier in the period (the live punches above were seconds apart), so the export has an Ordinary line.
   const uid = sql(`select auth_user_id from hr.staff_profiles where id = '${employee.id}'`);
   sql(`insert into hr.time_events(profile_id, kind, at, source, recorded_by) values ('${employee.id}', 'punch_in', now() - interval '30 hours', 'web', '${uid}'), ('${employee.id}', 'punch_out', now() - interval '22 hours', 'web', '${uid}')`);
+  moveToEndedPeriod();
   await openMyHr(page, manager.email);
   await page.goto("/staff/team/timesheets");
-  await choose(page.getByTestId("timesheet-schedule"), { label: FORTNIGHTLY });
+  await choose(page.getByTestId("timesheet-period"), currentPeriodId);
   await expect(page.getByTestId(`timesheet-row-${employee.id}`)).toBeVisible();
+  await expect(page.getByTestId(`timesheet-row-${employee.id}`)).toContainText(employee.email); // told apart by the email
   await expect(page.getByTestId(`timesheet-row-${manager.id}`)).toHaveCount(0);
-  await expect(page.getByTestId(`timesheet-leave-${employee.id}`)).toContainText("7.60 h");
-  const free = Number(sql(`select count(distinct h.holiday_date) from hr.public_holidays h, hr.pay_periods p where p.id = '${currentPeriodId}' and h.holiday_date between p.start_date and p.end_date and h.status = 'confirmed' and not h.is_optional and h.state = 'VIC' and extract(isodow from h.holiday_date) < 6`));
-  await expect(page.getByTestId(`timesheet-holiday-${employee.id}`)).toContainText(`${(free * 7.6).toFixed(2)} h`);
   await expect(page.getByTestId("timesheet-lock")).toHaveCount(0);
-  await page.getByTestId(`timesheet-expand-${employee.id}`).click(); const detail = page.getByTestId(`timesheet-detail-${employee.id}`);
+  await expect(page.getByTestId("review-left")).toContainText("Review 1 left"); // most of the fortnight is missing
+  await page.getByTestId("review-left").click(); const detail = page.getByTestId(`timesheet-detail-${employee.id}`);
+  await expect(detail.getByTestId("figure-leave")).toContainText("7.60 h");
+  const free = Number(sql(`select count(distinct h.holiday_date) from hr.public_holidays h, hr.pay_periods p where p.id = '${currentPeriodId}' and h.holiday_date between p.start_date and p.end_date and h.status = 'confirmed' and not h.is_optional and h.state = 'VIC' and extract(isodow from h.holiday_date) < 6`));
+  await expect(detail.getByTestId("figure-holidays")).toContainText(`${(free * 7.6).toFixed(2)} h`);
   await expect(detail).toContainText("Annual leave"); await expect(detail).toContainText(`E2E Review Day ${RUN}`);
   await expect(page.getByTestId("punch-list").locator("li[data-testid^='punch-']")).toHaveCount(4);
-  await expect(page.getByTestId(`timesheet-worked-${employee.id}`)).toContainText("8.0");
-  await page.getByTestId(`timesheet-approve-${employee.id}`).click();
-  await page.getByTestId("decision-confirm").click();
-  await expect(page.getByTestId(`timesheet-approval-${employee.id}`)).toContainText("Approved");
+  await expect(detail.getByTestId("figure-worked")).toContainText("8.0");
+  // every short day needs an answer; the same answer can be used for the other days
+  await expect(page.getByTestId(`timesheet-fix-${employee.id}`)).toBeDisabled();
+  const first = detail.locator("[data-testid^='problem-']").first(), day = String(await first.getAttribute("data-testid")).replace("problem-", "");
+  await page.getByTestId(`fix-${day}-kind-unpaid`).click(); await page.getByTestId(`fix-${day}-reason`).fill("Agreed days off without pay");
+  await page.getByTestId(`fix-${day}-copy`).click();
+  await page.getByTestId(`timesheet-fix-${employee.id}`).click();
+  await expect(detail).toHaveCount(0); await expect(page.getByTestId(`timesheet-row-${employee.id}`)).toContainText("Approved");
   expect(sql(`select status from hr.timesheet_approvals where period_id = '${currentPeriodId}' and profile_id = '${employee.id}'`)).toBe("approved");
 });
 
 test("HR locks the fortnightly period (leave accrues) and exports it to Xero; the CSV has Ordinary, Public Holiday and Annual leave lines", async ({ page }) => {
   await signOutEverywhere(page);
   await signInAsAdmin(page, admin.email);
-  await page.goto(`/admin/staff/timesheets?period=${currentPeriodId}`);
+  await page.goto(`/admin/staff/attendance?tab=hours&period=${currentPeriodId}`);
   await expect(page.getByTestId(`timesheet-row-${employee.id}`)).toBeVisible();
   await page.getByTestId("timesheet-lock").click(); await expect(page.getByTestId("lock-check")).toBeVisible(); await page.getByTestId("lock-confirm").click();
   await expect(page.getByTestId("timesheet-period-status")).toHaveAttribute("data-status", "locked");
   expect(sql(`select status from hr.pay_periods where id = '${currentPeriodId}'`)).toBe("locked");
   expect(sql(`select count(*) from hr.leave_ledger where period_id = '${currentPeriodId}' and profile_id = '${employee.id}' and entry_kind = 'accrual'`)).toBe("3");
   // Correction refused once locked.
-  const { error } = await adminClient.rpc("hr_admin_time_correct", { p_profile: employee.id, p_supersedes: null, p_kind: "punch_in", p_at: new Date().toISOString(), p_reason: "Forgot to punch" });
+  const { error } = await adminClient.rpc("hr_admin_time_correct", { p_profile: employee.id, p_supersedes: null, p_kind: "punch_in", p_at: sql(`select start_date + interval '1 day' from hr.pay_periods where id = '${currentPeriodId}'`), p_reason: "Forgot to punch" });
   expect(error?.message).toContain("locked");
   await page.goto("/admin/staff/xero-export");
   await choose(page.getByTestId("xero-schedule"), { label: FORTNIGHTLY });
@@ -217,9 +235,9 @@ test("HR locks the fortnightly period (leave accrues) and exports it to Xero; th
 });
 
 test("a monthly period with an 8-hour shift is approved, locked and exported too", async ({ page }) => {
-  const [inAt, outAt] = sql(`select (now() - interval '9 hours')::text || '|' || (now() - interval '1 hour')::text`).split("|");
+  const [inAt, outAt] = sql(`select (end_date - 1 + time '09:00')::text || '|' || (end_date - 1 + time '17:00')::text from hr.pay_periods where id = '${monthlyPeriodId}'`).split("|");
   sql(`insert into hr.time_events(profile_id, kind, at, source, recorded_by) values ('${monthlyEmployee.id}', 'punch_in', '${inAt}', 'web', (select auth_user_id from hr.staff_profiles where id = '${monthlyEmployee.id}')), ('${monthlyEmployee.id}', 'punch_out', '${outAt}', 'web', (select auth_user_id from hr.staff_profiles where id = '${monthlyEmployee.id}'))`);
-  await rpc(adminClient, "hr_timesheet_decide", { p_period: monthlyPeriodId, p_profile: monthlyEmployee.id, p_decision: "approved", p_note: null });
+  await rpc(adminClient, "hr_timesheet_decide", { p_period: monthlyPeriodId, p_profile: monthlyEmployee.id, p_decision: "approved", p_note: "Started part way through the month" });
   await rpc(adminClient, "hr_admin_period_set_status", { p_period: monthlyPeriodId, p_status: "locked" });
   await signOutEverywhere(page);
   await signInAsAdmin(page, admin.email);
@@ -233,4 +251,61 @@ test("a monthly period with an 8-hour shift is approved, locked and exported too
   expect(sql(`select status from hr.pay_periods where id = '${monthlyPeriodId}'`)).toBe("exported");
   expect(sql(`select count(*) from hr.xero_exports x join hr.pay_periods p on p.id = x.period_id where p.schedule_id in ('${fortnightlyId}', '${monthlyId}')`)).toBe("2");
   expect(today()).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+});
+
+// HOURS-BULK-APPROVAL (owner 2026-12-25): made-up people in a fortnight that has ended: two are ready, two missed the same day, one forgot the punch-out and one has no pay rate.
+test("approve everybody who is ready in one click, put the others right, then lock and unlock", async ({ page, browser, baseURL }) => {
+  test.setTimeout(240_000);
+  const sid = randomUUID(), pid = randomUUID(), start = sql("select (date_trunc('week', hr.local_date(now())) - interval '21 days')::date"), on = (n: number) => sql(`select date '${start}' + ${n}`);
+  const who = Object.fromEntries(["Ada", "Bea", "Cal", "Dee", "Eve", "Fay"].map((f) => [f, randomUUID()])) as Record<string, string>;
+  const free = sql(`select coalesce(string_agg(d::date::text, ','), '') from generate_series(date '${start}', date '${start}' + 11, interval '1 day') d where hr.is_public_holiday(d::date)`).split(",").filter(Boolean);
+  const work = [0, 1, 2, 3, 4, 7, 8, 9, 10, 11].filter((n) => !free.includes(on(n)));
+  const last = on(work[3]), same = on(work[1]);
+  sql(`set session_replication_role = replica;
+    insert into hr.pay_schedules(id, name, frequency, anchor_date) values ('${sid}', 'E2E Bulk ${RUN}', 'fortnightly', '${start}');
+    insert into hr.pay_periods(id, schedule_id, start_date, end_date, pay_date, status) values ('${pid}', '${sid}', '${start}', date '${start}' + 13, date '${start}' + 16, 'open');
+    ${Object.entries(who).map(([f, id]) => `insert into hr.staff_profiles(id, first_name, last_name, email, status) values ('${id}', '${f}', 'Bulk${RUN}', 'e2e.${f.toLowerCase()}.${RUN}@example.test', 'active'); insert into hr.employment(profile_id, joining_date, employment_type) values ('${id}', '2026-01-05', 'full_time') on conflict (profile_id) do update set joining_date = excluded.joining_date;
+      insert into hr.employee_pay(profile_id, pay_schedule_id, pay_basis, rate) values ('${id}', '${sid}', 'hourly', ${f === "Fay" ? "null" : "40"});`).join("\n")}
+    insert into hr.time_events(profile_id, kind, at, source, recorded_by) select p.id, k.kind, (d + k.t::time) at time zone 'Australia/Melbourne', 'web', p.id
+      from (values ${Object.entries(who).map(([f, id]) => `('${f}', '${id}'::uuid)`).join(", ")}) p(name, id), unnest(array[${work.map((n) => `date '${on(n)}'`).join(", ")}]) d, (values ('punch_in', '09:00'), ('punch_out', '16:36')) k(kind, t)
+      where not (p.name in ('Cal', 'Dee') and d = '${same}') and not (p.name = 'Eve' and d = '${last}' and k.kind = 'punch_out') order by d, k.t`);
+  const address = `/admin/staff/attendance?tab=hours&period=${pid}`, state = (f: string) => page.getByTestId(`timesheet-row-${who[f]}`);
+  const saved = (f: string) => sql(`select status || ' ' || hours from hr.timesheet_approvals where period_id = '${pid}' and profile_id = '${who[f]}'`);
+  await signOutEverywhere(page); await signInAsAdmin(page, admin.email); await page.goto(address);
+  await expect(page.getByTestId("timesheet-period-status")).toContainText("Approving does not pay anyone");
+  await expect(page.getByTestId("approve-ready")).toHaveText(/Approve 2 ready/);
+  await expect(page.getByTestId(`timesheet-hours-${who.Ada}`)).toContainText("76.0 of 76.0 h"); await expect(state("Eve")).toContainText("Missing punch-out"); await expect(state("Fay")).toContainText("No pay rate");
+  // another figure is shown only when it is asked for
+  await expect(page.getByTestId(`timesheet-overtime-${who.Ada}`)).toHaveCount(0);
+  await page.getByTestId("hours-columns").click(); await page.getByTestId("hours-column-overtime").click(); await expect(page.getByTestId(`timesheet-overtime-${who.Ada}`)).toBeVisible(); await page.getByTestId("hours-column-overtime").click(); await page.keyboard.press("Escape");
+  // two admins and a double click: everybody is approved once
+  const other = await browser.newContext({ baseURL }), second = await other.newPage(); await signInAsAdmin(second, admin.email); await second.goto(address); await expect(second.getByTestId("approve-ready")).toBeVisible();
+  await Promise.all([page.getByTestId("approve-ready").dblclick(), second.getByTestId("approve-ready").click()]);
+  await expect(state("Ada")).toContainText("Approved"); await expect(state("Bea")).toContainText("Approved"); await other.close();
+  expect(sql(`select count(*) || ' ' || count(distinct profile_id) from hr.timesheet_log where period_id = '${pid}' and action = 'approved'`)).toBe("2 2");
+  expect(saved("Ada")).toBe("approved 76.00"); for (const f of ["Cal", "Dee", "Eve", "Fay"]) expect(saved(f)).toBe("");
+  await expect(page.getByTestId("review-left")).toHaveText(/Review 4 left/);
+  // two people, the same day: every change is shown before anything is saved
+  for (const f of ["Cal", "Dee"]) await state(f).getByRole("checkbox").check();
+  await page.getByTestId("fix-chosen").click(); const together = page.getByTestId("fix-together");
+  await together.getByRole("button", { name: "Worked, forgot to punch" }).click(); const times = together.locator("input[type=time]"); await times.first().fill("09:00"); await times.last().fill("16:36");
+  await expect(together.getByTestId("fix-preview-button")).toBeDisabled(); await together.locator("textarea").fill("The office terminal was down"); await together.getByTestId("fix-preview-button").click();
+  await expect(together.getByTestId("fix-preview")).toContainText("76.00 h"); await expect(together.getByTestId("fix-preview").locator("[data-ok=true]")).toHaveCount(2); expect(saved("Cal")).toBe("");
+  await together.getByTestId("fix-save").click(); await expect(together).toHaveCount(0); await expect(state("Dee")).toContainText("Approved"); expect(saved("Cal")).toBe("approved 76.00");
+  expect(sql(`select count(*) from hr.time_events where profile_id = '${who.Cal}' and source = 'correction' and reason = 'The office terminal was down'`)).toBe("2");
+  // the rest one after the other
+  await page.getByTestId("review-left").click();
+  await page.getByTestId(`fix-${last}`).getByRole("button", { name: "Worked, forgot to punch" }).click().catch(() => undefined); // the only answer may be chosen already
+  await page.getByTestId(`fix-${last}`).locator("input[type=time]").last().fill("16:36"); await page.getByTestId(`fix-${last}-reason`).fill("Left through the back door"); await page.getByTestId(`timesheet-fix-${who.Eve}`).click();
+  await expect(page.getByTestId(`timesheet-detail-${who.Fay}`)).toBeVisible(); expect(saved("Eve")).toBe("approved 76.00");
+  await page.getByTestId("fix-rate-reason").fill("The rate is being agreed"); await page.getByTestId(`timesheet-fix-${who.Fay}`).click(); await expect(page.getByTestId("timesheet-lock")).toBeVisible();
+  // changed afterwards: the approval goes
+  sql(`insert into hr.time_events(profile_id, kind, at, source, reason, recorded_by) select '${who.Bea}', k, (date '${start}' + 5 + t::time) at time zone 'Australia/Melbourne', 'correction', 'Helped on Saturday', '${who.Bea}' from (values ('punch_in', '10:00'), ('punch_out', '12:00')) x(k, t)`);
+  await page.reload(); await expect(state("Bea")).toContainText("Needs a look"); await expect(page.getByTestId("timesheet-lock")).toHaveCount(0);
+  await page.getByTestId("review-left").click(); await page.getByTestId(`timesheet-approve-${who.Bea}`).click(); await expect(state("Bea")).toContainText("Approved");
+  await page.getByTestId("timesheet-lock").click(); await page.getByTestId("lock-confirm").click(); await expect(page.getByTestId("timesheet-period-status")).toHaveAttribute("data-status", "locked");
+  expect(Number(sql(`select count(*) from hr.leave_ledger where period_id = '${pid}' and entry_kind = 'accrual'`))).toBeGreaterThan(0);
+  await page.getByRole("button", { name: "More for this period" }).click(); await page.getByTestId("timesheet-unlock").click(); await page.getByRole("dialog").last().getByRole("button", { name: /^Unlock/ }).click();
+  await expect(page.getByTestId("timesheet-period-status")).toHaveAttribute("data-status", "open"); expect(sql(`select count(*) from hr.leave_ledger where period_id = '${pid}' and entry_kind = 'accrual'`)).toBe("0");
+  sql(`update hr.pay_schedules set is_active = false where id = '${sid}'`);
 });

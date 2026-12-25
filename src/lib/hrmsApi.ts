@@ -1,4 +1,5 @@
 import { supabase } from "@/pages/admin/lib/supabase";
+import { announceDataChanged } from "@/lib/liveData";
 
 /**
  * Browser-side calls for the HRMS (time & attendance, pay schedules, leave, public holidays, Xero export). Every call is a
@@ -222,8 +223,19 @@ export interface PeriodSummary {
   hasPaySetup: boolean; shifts: Shift[]; leave: LeaveDay[]; holidays: HolidayDay[];
   approval: { status: "approved" | "rejected"; decidedAt: string; note: string; decidedByName: string | null } | null; approvable: boolean;
 }
-export interface TimesheetRow extends PeriodSummary { name: string; jobTitle: string; employmentType: "full_time" | "part_time" | null; managerName: string | null; canDecide: boolean }
-export interface PeriodTimesheets { period: PayPeriod; scope: "company" | "team"; timezone: string; employees: TimesheetRow[] }
+// HOURS-BULK-APPROVAL (owner 2026-12-25): ready or not is worked out by the database (hr.timesheet_state) and checked again when somebody approves.
+export interface DayProblem { date: string; problem: "punch_out" | "still_in" | "break" | "short" | "absent"; expected: number; worked: number; away: number; missing: number }
+export interface TimesheetRow extends PeriodSummary {
+  name: string; email: string; staffNumber: string | null; jobTitle: string; employmentType: "full_time" | "part_time" | null; managerName: string | null; canDecide: boolean;
+  state: "ready" | "look" | "approved"; running: boolean; expectedHours: number; reachedHours: number; missingHours: number; problems: ("punch_out" | "still_in" | "break" | "hours" | "rate" | "changed")[]; problemDays: DayProblem[];
+}
+export interface BulkResult { approved: { profileId: string; name: string; hours: number }[]; already: { profileId: string; name: string }[]; failed: { profileId: string; name: string; reason: string }[] }
+/** One day put right: missing times, paid leave for the hours missing that day, or why the hours stay short. A total cannot be given. */
+export interface HoursFix { date: string; kind: "punch" | "leave" | "unpaid" | "other"; reason: string; times?: { kind: PunchKind; at: string }[]; leaveTypeId?: string }
+interface FixFigures { worked: number; leave: number; counted: number }
+export interface FixResult { preview: boolean; people: { profileId: string; name: string; ok: boolean; error: string | null; changes: string[]; before: FixFigures | null; after: (FixFigures & { state: TimesheetRow["state"]; missing: number }) | null }[] }
+export interface HoursLogEntry { id: number; action: "approved" | "rejected" | "removed" | "locked" | "unlocked"; hours: number | null; reasonKind: string | null; note: string; by: string; at: string }
+export interface PeriodTimesheets { period: PayPeriod & { ended: boolean }; scope: "company" | "team"; timezone: string; employees: TimesheetRow[] }
 export interface MyTimesheet { profileId: string; hasPaySetup: boolean; timezone: string; periods: PayPeriod[]; period: PayPeriod | null; summary: PeriodSummary | null }
 export interface TeamReport { profileId: string; name: string; jobTitle: string; status: string; payScheduleId: string | null }
 export interface MyTeam { isAdmin: boolean; profileId: string | null; isManager: boolean; reports: TeamReport[]; schedules: (PaySchedule & { periods: PayPeriod[] })[]; pendingLeave: number; pendingOptional: number }
@@ -231,6 +243,16 @@ export interface MyTeam { isAdmin: boolean; profileId: string | null; isManager:
 export const periodTimesheets = (periodId: string) => rpc<PeriodTimesheets>("hr_period_timesheets", { p_period: periodId }, "The timesheets could not be loaded.");
 export const decideTimesheet = (periodId: string, profileId: string, decision: "approved" | "rejected", note?: string) =>
   rpc<PeriodSummary>("hr_timesheet_decide", { p_period: periodId, p_profile: profileId, p_decision: decision, p_note: note ?? null }, "The decision could not be saved.");
+export const approveTimesheets = (periodId: string, profileIds: string[]) => rpc<BulkResult>("hr_timesheets_approve", { p_period: periodId, p_profiles: profileIds }, "The hours could not be approved.");
+/** With preview nothing is saved: it says exactly what would change for each person. */
+export const fixTimesheets = async (periodId: string, profileIds: string[], fixes: HoursFix[], approve: boolean, preview: boolean): Promise<FixResult> => {
+  const r = await rpc<FixResult>("hr_timesheet_fix", { p_period: periodId, p_profiles: profileIds, p_fixes: fixes, p_approve: approve, p_preview: preview }, "The hours could not be changed.");
+  if (!preview) announceDataChanged();
+  return r;
+};
+export const timesheetHistory = (periodId: string, profileId: string) => rpc<HoursLogEntry[]>("hr_timesheet_history", { p_period: periodId, p_profile: profileId }, "The history could not be loaded.");
+/** The email and staff number of everybody the signed-in person looks after, to tell two people with the same name apart. */
+export const personIds = () => rpc<Record<string, [string, string | null]>>("hr_person_ids", undefined, "The staff list could not be loaded.");
 export const myTimesheet = (periodId?: string | null) => rpc<MyTimesheet>("hr_my_timesheet", { p_period: periodId ?? null }, "Your timesheet could not be loaded.");
 export const myTeam = () => rpc<MyTeam>("hr_my_team", undefined, "Your team could not be loaded.");
 

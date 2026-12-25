@@ -5826,6 +5826,21 @@ test("REPLACE-WIZARD: a new version is compared with the one in use (kept, missi
   assert.match(core, /action === "template_design"[\s\S]{0,400}await admin\("subject_search"/, "Admins only");
 });
 
+test("STUDIO-AI-HELP: three AI-written options for a Studio component, read safely; Admins only; no person's data sent", async () => {
+  const w = await load.import<typeof import("../supabase/functions/_shared/studio-write.ts")>("../supabase/functions/_shared/studio-write.ts");
+  const answers = ["sorry, not JSON", '```json\n[{"name":"Formal","html":"<p>Dear {{student_name}}</p><script>x()</script>"},{"name":"Short","html":"<p>Hi</p>"},{"name":"","html":""},{"name":"Fourth","html":"<p>4</p>"},{"name":"Fifth","html":"<p>5</p>"}]\n```'];
+  const prompts: string[] = [];
+  const out = await w.studioWrite({ kind: "policy", ask: "Refund policy", html: "", organisation: "Example College" }, async (p) => { prompts.push(p); return answers[prompts.length - 1]; });
+  assert.equal(prompts.length, 2, "an unreadable answer is asked once more");
+  assert.equal(out.options.length, 3, "at most three options; empty ones left out");
+  assert.ok(!out.options[0].html.includes("script"), "scripts are taken out");
+  assert.match(prompts[0], /Refund policy/); assert.match(prompts[0], /Example College/);
+  await assert.rejects(w.studioWrite({ kind: "letterhead", ask: "x" }, async () => "[]"), /cannot write this kind/);
+  await assert.rejects(w.studioWrite({ kind: "body", ask: "x" }, async () => "[]"), /could not write options/);
+  const core = read("supabase/functions/document-signing/core.ts");
+  assert.match(core, /action === "studio_write"[\s\S]{0,200}await admin\("subject_search"/, "Admins only");
+});
+
 test("DESIGN-PICKER: five AI designs at a time, each keeping the document's details; Show 5 more asks for new looks", async () => {
   const d = await load.import<typeof import("../supabase/functions/_shared/document-redesign.ts")>("../supabase/functions/_shared/document-redesign.ts");
   assert.equal(d.DESIGN_STYLES.length, 15, "fifteen looks");

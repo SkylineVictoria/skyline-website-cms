@@ -1001,6 +1001,14 @@ export async function handleSigning(call: SigningCall, ports: SigningPorts): Pro
       try { return await redesign(html, style, ports.designer, variant); }
       catch (e) { throw new SigningError(e instanceof Error && /AI designer/.test(e.message) ? e.message : "The AI designer could not make a design. Please try again.", 502); }
     }
+    if (action === "studio_write") {
+      // STUDIO-AI-HELP: three AI-written options for a Document Studio component. Admins only; nothing is saved.
+      await admin("subject_search", null, { type: "none" });
+      if (!ports.designer) throw new SigningError("The AI writer is off. Pick one of the ready-made starts instead.", 503);
+      const { studioWrite } = await import("../_shared/studio-write.ts");
+      try { return await studioWrite(body, ports.designer); }
+      catch (e) { const said = e instanceof Error ? e.message : ""; throw new SigningError(/AI writer/.test(said) ? said : "The AI writer could not write options just now. Please try again.", 502); }
+    }
     if (action === "document_read") {
       // DYNAMIC-DOCUMENTS: the questions of a blank document, matched with the version in use. Admins only; nothing is saved.
       await admin("subject_search", null, { type: "none" });

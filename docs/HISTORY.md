@@ -4,6 +4,13 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-25 NO-QUESTION-IN-APP: the desktop app no longer asks anyone to confirm the notice
+- Owner: "we don't need acceptance because it is installed in office systems". The app links and records from the punch in, for every signed-in staff member; the notice is signed on paper. Nobody was marked as having accepted.
+- Settings › Attendance has a switch "Ask staff to confirm in the desktop app" (off). The notice (version 4) no longer says that nothing is recorded without accepting. The red dot and "Recording" in the tray, and the line on My profile, stay.
+- Migration 20261226170000_notice_no_question. No Edge Function change, no new app version.
+- My profile no longer shows the "Skyline Desktop records" line (removed with its component). The notice no longer says a red dot and the word Recording show in the tray, because the desktop app (1.0.3) drops them.
+- Rules: 6 changed, 1 re-tagged. rules-register: NO-QUESTION-IN-APP
+
 ## 2026-12-25 WIZARD-FIRST-AGAIN: agency portal New application opens the enrolment wizard at once (frontend only)
 - Owner: "put proper phone validation plz", then "we cancelled it in past plz cancel" (the separate Personal details first step, ADD-STUDENT-ENROLMENT-FORM 2026-12-21, which had replaced WIZARD-FIRST 2026-12-18). In the agency portal New application starts a blank student of the consultant (portal_start_blank_application, still on hosted) and opens the wizard; its Personal details step asks name, email and mobile with the shared phone field (country picker, libphonenumber). The first step stays only in the CMS (Admin picked the agency and consultant) and for a social lead (prefilled).
 - Rules: added "In the agency portal, New application opens the enrolment form straight away"; changed "Add student opens the enrolment form ..." to "Add student in the CMS opens the enrolment form ...". test:staff-registration 244/244.

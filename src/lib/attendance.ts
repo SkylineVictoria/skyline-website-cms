@@ -17,7 +17,7 @@ export interface NoticeLine { title: string; text: string }
 export interface MyAttendance {
   on: boolean; staff: boolean; downloadOn: boolean; agentOn?: boolean; isManager?: boolean; isAdmin?: boolean; name?: string; profileId?: string;
   state?: "out" | "in" | "break"; since?: string | null; breakKey?: string | null; breaks?: BreakOption[]; timeZone?: string; today?: string; division?: string; day?: AttDay | null; missing?: string[]; serverNow?: string;
-  notice?: { version: number; lines: NoticeLine[]; date: string; acceptedAt: string | null; /** The last version accepted before this one. */ earlier?: { version: number; at: string } | null };
+  notice?: { version: number; lines: NoticeLine[]; date: string; /** Off: the app asks nobody and links at once. */ ask?: boolean; acceptedAt: string | null; /** The last version accepted before this one. */ earlier?: { version: number; at: string } | null };
   /** Where this person may punch today. */ anywhere?: boolean; offices?: string[];
   /** A punch in of the old clock without a punch out. */ oldPunch?: { id: string; at: string; timeZone: string; waiting: boolean } | null;
   /** This person's linked computers, for the desktop app only. */ devices?: { hash: string }[]; waiting?: number;
@@ -54,7 +54,7 @@ export interface Grid extends Screen { people: (BoardPerson & { days: DayRow[] }
 export interface BreakRule { key?: string; name: string; start: string; minutes: number; times: number; on: boolean }
 export interface AttRules { start?: string; finish?: string; workDays?: number[]; lateMinutes?: number; breaks?: BreakRule[]; timeZone?: string; lat?: number; lng?: number; radius?: number; outside?: "block" | "flag" }
 type Next = { startsOn: string; rules: AttRules } | null;
-export interface AttSettings { attendance_on: boolean; agent_on: boolean; shots_on: boolean; download_on: boolean; shot_seconds: number; idle_minutes: number; start_minutes: number; shot_days: number; idle_days: number }
+export interface AttSettings { attendance_on: boolean; agent_on: boolean; shots_on: boolean; download_on: boolean; shot_seconds: number; idle_minutes: number; start_minutes: number; ask_notice?: boolean; shot_days: number; idle_days: number }
 export interface AttConfig {
   settings: AttSettings; notice: { version: number; lines: NoticeLine[]; date: string; accepted: number } | null;
   divisions: { id: string; name: string; address: string; state: string; active: boolean; today: string; rules: AttRules; next: Next; holidays: number }[];

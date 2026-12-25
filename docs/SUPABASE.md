@@ -2202,6 +2202,10 @@ Migration 20261225120000_board_staff_posts (BOARD-STAFF-POSTS). No new env names
 - `hr.att_office_codes`: one code in use per division, no direct access. `hr_att_office_code(division, new)` (Admin) returns the link of the poster; a new code stops the old one and is logged.
 - `hr_att_scan(code, lat, lng, accuracy, client, again)` punches in through `hr.att_punch_do` with source `qr`, so `att_to_pay` and the location rules apply. No usable location: punched in with a pending request to the manager. It never punches out.
 
+## No question in the desktop app (NO-QUESTION-IN-APP, owner 2026-12-25)
+Migration 20261226170000_notice_no_question. No new env names, no Edge Function change.
+- hr.att_settings.ask_notice (false): `hr.att_accepted` is then true for everyone; `hr_att_me().notice.ask` tells the app. No acceptance rows are written.
+
 ## The computer follows the punch (QR-TO-COMPUTER, owner 2026-12-24)
 Migration 20261226150000_qr_to_computer. No new env names, no Edge Function change (attendance-agent passes the new sync fields through).
 - sync takes `readyAge` (seconds this computer has been on with the app) and `autostart` (on / off / blocked) and answers `sinceAge` and `punchedText`. Without readyAge (1.0.0, 1.0.1) the last sync tells whether the computer was already on.

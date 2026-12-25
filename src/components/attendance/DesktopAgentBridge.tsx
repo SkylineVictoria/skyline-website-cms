@@ -2,7 +2,8 @@
 // before first use, and links this computer once it is accepted. In a browser it does nothing and is not even loaded.
 // DESKTOP-LINK-FIX (owner 2026-12-24): a click beside the notice closed it and nothing offered it again until the app was restarted. Now only its buttons
 // close it, "Not now" leaves a bar that opens it again (so does the tray), and whatever stops the recording is shown with its reason and Try again.
-// NOTICE-ON-PAPER (owner 2026-12-25): staff read and sign the full notice on paper, so the app shows two short lines and asks once if it is signed.
+// NO-QUESTION-IN-APP (owner 2026-12-25): the notice is signed on paper, so the app links and records without asking. The two short lines and the button
+// come only while an Admin has "Ask staff to confirm in the desktop app" on.
 // rule-policy: technical skyline-desktop 2026-12-24 owner (SKYLINE-DESKTOP): the notice and link step; what is recorded is in Settings › Attendance.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button, Modal } from "@/pages/admin/components/ui";
@@ -57,7 +58,8 @@ export default function DesktopAgentBridge() {
     if (!agentOn.current || !me?.notice) { setWaiting(null); setOpen(false); apart.current = 0; try { await say(""); } catch { /* nothing is to be recorded here */ } return ""; }
     const agent = await say(reason.current);
     setBlocked(agent.autostart === "blocked");
-    if (!me.notice.acceptedAt) {
+    // rule-policy: technical no-question-in-app 2026-12-25 owner (NO-QUESTION-IN-APP): whether the app asks is a switch in Settings › Attendance.
+    if (me.notice.ask !== false && !me.notice.acceptedAt) {
       setWaiting(me.notice);
       // still linked to another person: that link ends now, not only when the notice is accepted
       if (!own.current) { try { await linkDevice(agent.hash, agent.device, agent.os, agent.version); await agentPunchChanged(); } catch { /* it is told again at the next check */ } }
@@ -121,7 +123,6 @@ export default function DesktopAgentBridge() {
     <Modal open={ask} keepOpen title="Start the desktop app" onClose={() => setOpen(false)}
       footer={<><Button variant="outline" onClick={() => setOpen(false)}>Not now</Button><Button disabled={busy} onClick={() => void accept()} data-testid="notice-accept">I have signed it, start</Button></>}>
       <p className="text-sm text-foreground-700" data-testid="notice-short">While you are punched in, Skyline takes screenshots and notes active and idle time, as in the paper notice you signed.</p>
-      <p className="mt-3 text-sm text-foreground-600">Not signed it yet? Choose Not now and ask HR for it. Until then nothing is recorded, and you can still punch in and out.</p>
       {error ? <p role="alert" className="mt-3 text-sm text-primary-800">{error}</p> : null}
     </Modal>
   </>;

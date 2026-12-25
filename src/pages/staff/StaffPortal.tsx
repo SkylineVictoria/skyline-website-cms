@@ -29,7 +29,6 @@ import StaffHomePage from "./StaffHomePage";
 import MyAttendance from "@/components/attendance/MyAttendance";
 import PunchPanel from "@/components/attendance/PunchPanel";
 import ApprovalsCard from "@/components/approvals/ApprovalsCard";
-import RecordedLink from "@/components/attendance/RecordedLink";
 import { useMyAttendance } from "@/components/attendance/useMyAttendance";
 
 /**
@@ -332,7 +331,6 @@ export function StaffProfilePage() {
           <Row label="Emergency contact" value={[p.emergency_name, p.emergency_relationship, p.emergency_phone_e164].filter(Boolean).join(" · ")} />
         </dl>
       </Section>
-      <RecordedLink />
       <PasswordSection className="mb-5" />
     </div>
   );

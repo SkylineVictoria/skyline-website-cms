@@ -30,6 +30,10 @@ create function pg_temp.ago(n int) returns date language sql as $$ select (now()
 create function pg_temp.weekday() returns date language sql as $$ select max(d)::date from generate_series(pg_temp.ago(9), pg_temp.ago(3), interval '1 day') d where extract(isodow from d) between 1 and 5 $$;
 
 -- ---------------------------------------------------------------- off at release
+select is((select ask_notice from hr.att_settings), false, 'NO-QUESTION-IN-APP: the app does not ask');
+select matches((select lines->-1->>'text' from hr.att_notices order by version desc limit 1), 'does not ask you again', 'and the notice says so');
+update hr.att_settings set ask_notice = true where id; select hr.att_notice_sync(); -- the cases below are with asking on
+select matches((select lines->-1->>'text' from hr.att_notices order by version desc limit 1), 'If you do not accept, the app records nothing', 'with asking on the notice offers the choice');
 select is((select row(attendance_on, agent_on, shots_on, download_on)::text from hr.att_settings), '(f,f,f,f)', 'the four switches are off');
 select pg_temp.be(3);
 select is(public.hr_att_me()->>'on', 'false', 'attendance is off for staff');
@@ -258,9 +262,9 @@ select pg_temp.be(4);
 select is(public.hr_att_device_link(repeat('c', 64), 'PC6', '', '')->>'reason', 'changed', 'another person signing in ends the first person''s link');
 select is(public.hr_att_agent(repeat('c', 64), 'sync')->>'error', 'cancelled', 'so nothing is recorded under the wrong name');
 select pg_temp.be(1); select public.hr_att_config_save('settings', '{"shot_seconds":60}');
-select is((select max(version) from hr.att_notices), 4, 'a new interval makes a new notice');
+select is((select max(version) from hr.att_notices), 6, 'a new interval makes a new notice');
 select is(public.hr_att_agent(repeat('b', 64), 'sync')->>'agent', 'false', 'and recording waits until it is accepted');
-select matches((select lines->1->>'text' from hr.att_notices where version = 4), 'every minute', 'the notice states the interval');
+select matches((select lines->1->>'text' from hr.att_notices where version = 6), 'every minute', 'the notice states the interval');
 
 -- ---------------------------------------------------------------- the table: day, week and month (a past Monday to Sunday of person 5)
 create function pg_temp.mon(n int) returns date language sql as $$ select date_trunc('week', now() at time zone 'Australia/Melbourne')::date - 42 + n $$;
@@ -672,6 +676,23 @@ select is(public.hr_att_agent(repeat('1e', 32), 'activity', '{"items":[{"id":"7d
 select is(pg_temp.err($$select public.hr_att_device_link(repeat('9e', 32), 'ZZ-PC1', 'Windows', '1.0.2')$$), 'Read and accept what is recorded first.', 'and it is linked to them only after they accept');
 select is((select count(*) from hr.time_events) - (select n from paid), (select count(*) from hr.att_events where profile_id::text like '7d0000a0-0000-0000-0000-0000000000f%'), 'every punch is in the pay hours once, nothing else is');
 select ok(not has_table_privilege('authenticated', 'hr.att_computer_starts', 'select') and not has_function_privilege('authenticated', 'hr.att_computer_json(uuid)', 'execute'), 'nobody reads the table directly');
+
+-- ---------------------------------------------------------------- NO-QUESTION-IN-APP: linked and recording without a question, nobody marked as accepted
+create temp table asked as select count(*) n from hr.att_notice_acceptances;
+select is(public.hr_att_me()->'notice'->>'ask', 'true', 'asking is on: the app is told');
+select is(pg_temp.err($$select public.hr_att_config_save('settings', '{"ask_notice":false}')$$), 'Only an administrator can do this.', 'staff cannot switch the question off');
+create temp table who as select current_setting('request.jwt.claims') c, current_setting('request.jwt.claim.sub') s;
+select pg_temp.be(1);
+select is(public.hr_att_config_save('settings', '{"ask_notice":false}')->'settings'->>'ask_notice', 'false', 'an Admin switches it off');
+select is((select detail->'changed'->'ask_notice'->>'to' from hr.att_log where action = 'settings' order by id desc limit 1), 'false', 'and it is logged');
+select set_config('request.jwt.claims', c, true), set_config('request.jwt.claim.sub', s, true) from who;
+select is(public.hr_att_me()->'notice'->>'ask', 'false', 'the app is told not to ask');
+select is(public.hr_att_me()->'notice'->>'acceptedAt', null, 'this person has not accepted');
+select is(public.hr_att_device_link(repeat('9e', 32), 'ZZ-PC1', 'Windows', '1.0.2')->>'linked', 'true', 'and is linked at once');
+select is(public.hr_att_agent(repeat('9e', 32), 'sync')->>'agent', 'true', 'the app may record');
+select is((select count(*) from hr.att_notice_acceptances), (select n from asked), 'nobody is marked as having accepted');
+select pg_temp.be(1); select ok(public.hr_att_config_save('settings', '{"ask_notice":true}') is not null, 'asking on again');
+select is(public.hr_att_agent(repeat('9e', 32), 'sync')->>'agent', 'false', 'then it waits for that person');
 
 select * from finish();
 rollback;

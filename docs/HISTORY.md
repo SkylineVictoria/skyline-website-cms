@@ -12,6 +12,10 @@ repeats of the same entry were kept once. New entries go at the top, under today
 - Follow-up commit: a comment-only rule-policy note on the storage delete rule (the rules check flagged it after the first push); hosted history row statements updated to the same file. rules-register: DOCUMENT-FOLDERS
 - rules-register: DOCUMENT-FOLDERS
 
+## 2026-12-25 AGENT-WORD: the tray says "Agent active" / "Agent paused" (desktop app 1.0.6)
+- Owner: the word Monitoring in the tray tooltip and its menu line becomes Agent. The red dot, "What's being monitored" and My profile stay as they are.
+- Rules: 1 changed (wording). rules-register: ONE-CONSENT
+
 ## 2026-12-25 STUDENT-DELETE-FILES-NOW: a deleted student's files are removed at once (migration 20261226180000, portal-application-delete)
 - Owner: "cant u delete those files when file is deleted"; "no jobs"; "deleted student delete all things attach with it". Found 132 files (184 MB) of deleted students / applications left in enrollment-documents (118 queued in storage_cleanup_queue, never removed: only the Students list's browser call removed files); removed with the owner's go, queue rows closed; 132,068 old cron run rows deleted; admissions.document_uploads_per_hour raised to 1000 (owner, for testing; published through business_rules_admin as IT Administrator, reason recorded).
 - admin_purge_rows queues, while a student is purged, the files of every row it deletes (application folders in enrollment-documents incl. kept / replaced copies, signing request folders, assessment evidence / outputs, certificates, ID and aXcelerate photos, unit outcome and prior-result evidence); a new queue row starts portal-application-delete action cleanup_queue at once (storage_cleanup_queue_kick, one start per transaction, no polling job), which removes them (never a path a live application document uses) and marks the rows done. A document removed from a student who stays is still kept (KEEP-REPLACED-FILES).

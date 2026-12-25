@@ -58,7 +58,7 @@ export const KIND_OF: Record<string, DesignKind> = {
 };
 // rule-policy: technical studio-design 2026-12-25 owner (STUDIO-DESIGN): the fixed choices a design is made of; no configurable value.
 export const LOGO_LAYOUTS = ["symbol_left", "symbol_above", "badge", "wordmark", "wordmark_rule", "monogram", "emblem", "split"] as const;
-export const LOGO_SYMBOLS = ["none", "initials", "book", "cap", "leaf", "star", "arrow", "globe", "shield", "spark", "tower", "wave"] as const;
+export const LOGO_SYMBOLS = ["none", "custom", "initials", "book", "cap", "leaf", "star", "arrow", "globe", "shield", "spark", "tower", "wave"] as const;
 export const LOGO_SHAPES = ["none", "circle", "square", "rounded", "shield", "hexagon", "diamond"] as const;
 export const LOGO_FONTS = ["Arial", "Helvetica", "Georgia", "Trebuchet MS", "Verdana", "Times New Roman", "Tahoma", "Palatino Linotype", "Garamond", "Century Gothic"] as const;
 export const HEADER_LAYOUTS = ["logo_left", "logo_right", "logo_centre", "band", "split_codes", "minimal"] as const;
@@ -73,6 +73,8 @@ type OneOf<T extends readonly string[]> = T[number];
 export interface LogoSpec {
   layout: OneOf<typeof LOGO_LAYOUTS>; symbol: OneOf<typeof LOGO_SYMBOLS>; shape: OneOf<typeof LOGO_SHAPES>; font: OneOf<typeof LOGO_FONTS>;
   weight: 400 | 600 | 700; upper: boolean; spacing: number; text: string; tagline: string; mark: Role; word: Role; detail: Role;
+  /** symbol "custom": the AI's own symbol, plain shapes only in a 100 x 100 box, rebuilt by cleanSymbolSvg (never used as given). */
+  svg?: string;
 }
 export interface Line { role: OneOf<typeof LINE_ROLES>; size: OneOf<typeof SIZES>; bold: boolean; colour: Role; upper: boolean }
 export interface PartSpec {
@@ -125,14 +127,20 @@ export function checkPart(v: unknown, part: "header" | "footer"): PartSpec {
 export function checkSpec(kind: DesignKind, v: unknown, brand: PublicBrand): DesignSpec {
   const s = (v ?? {}) as Record<string, unknown>;
   switch (kind) {
-    case "logo": return {
-      layout: one(LOGO_LAYOUTS, s.layout, "symbol_left"), symbol: one(LOGO_SYMBOLS, s.symbol, "initials"), shape: one(LOGO_SHAPES, s.shape, "circle"),
+    case "logo": {
+      // a "custom" symbol without a usable drawing falls back to initials
+      const svg = cleanSymbolSvg(s.svg);
+      const symbol = one(LOGO_SYMBOLS, s.symbol, "initials");
+      return {
+      layout: one(LOGO_LAYOUTS, s.layout, "symbol_left"), symbol: symbol === "custom" && !svg ? "initials" : symbol, shape: one(LOGO_SHAPES, s.shape, "circle"),
       font: one(LOGO_FONTS, s.font, "Arial"), weight: s.weight === 400 || s.weight === 600 ? s.weight : 700, upper: s.upper === true,
       spacing: num(s.spacing, 0, 0.3, 0.02),
       // the name on a logo is the organisation's own (or a shorter form of it); never another organisation's
       text: (() => { const t = str(s.text, 60); return t && brand.name && sameOrg(t, brand) ? t : brand.name || t || "Organisation"; })(),
       tagline: str(s.tagline, 60), mark: role(s.mark, "primary"), word: role(s.word, "heading"), detail: role(s.detail, "accent"),
+      ...(svg && symbol === "custom" ? { svg } : {}),
     };
+    }
     case "header": case "footer": return checkPart(s, kind);
     case "letterhead": return { header: checkPart(s.header, "header"), footer: checkPart(s.footer, "footer"), laterHeader: s.laterHeader === "compact" || s.laterHeader === "none" ? s.laterHeader : "same", margins: one(SPACINGS, s.margins, "normal") };
     case "font": return { family: one(FONT_CHOICES, s.family, "Arimo"), fallback: /serif|georgia|merriweather/i.test(String(s.family)) && !/sans/i.test(String(s.family)) ? "Georgia, serif" : "Arial, sans-serif", headingSize: num(s.headingSize, 12, 24, 16), bodySize: num(s.bodySize, 9, 12, 10) };
@@ -283,7 +291,7 @@ export function renderWording(s: WordingSpec, p: Palette, withTitle = true): str
 }
 
 /* ------------------------------------------------------------------ drawing: logos (SVG, drawn by the browser into a PNG) */
-const SYMBOL: Record<Exclude<OneOf<typeof LOGO_SYMBOLS>, "none" | "initials">, string> = {
+const SYMBOL: Record<Exclude<OneOf<typeof LOGO_SYMBOLS>, "none" | "initials" | "custom">, string> = {
   book: "M-34 -22 C-20 -28 -8 -26 0 -18 C8 -26 20 -28 34 -22 L34 24 C20 18 8 20 0 28 C-8 20 -20 18 -34 24 Z M0 -18 L0 28",
   cap: "M0 -26 L40 -8 L0 10 L-40 -8 Z M-24 0 L-24 18 C-12 28 12 28 24 18 L24 0 M34 -6 L34 16",
   leaf: "M0 30 C-30 10 -26 -22 0 -32 C26 -22 30 10 0 30 Z M0 30 L0 -24",
@@ -301,12 +309,53 @@ const SHAPE: Record<Exclude<OneOf<typeof LOGO_SHAPES>, "none">, string> = {
 };
 export const initialsOf = (name: string) => name.split(/\s+/).filter((w) => /^[A-Za-z]/.test(w) && !/^(of|and|the|pty|ltd|for)$/i.test(w)).slice(0, 4).map((w) => w[0].toUpperCase()).join("") || "LOGO";
 
+/* ------------------------------------------------------------------ the AI's own logo symbol, rebuilt from plain shapes */
+// rule-policy: technical studio-design 2026-12-25 owner (STUDIO-DESIGN): what an AI-drawn logo symbol may contain (plain shapes, no text, links or scripts); no configurable value.
+const SVG_TAGS = new Set(["g", "path", "rect", "circle", "ellipse", "polygon", "polyline", "line"]);
+const NUM = /^-?\d{1,4}(\.\d{1,3})?$/;
+const SVG_ATTRS: Record<string, (v: string) => boolean> = {
+  d: (v) => v.length <= 6000 && /^[MmLlHhVvCcSsQqTtAaZz0-9.,\s-]+$/.test(v),
+  points: (v) => v.length <= 3000 && /^[0-9.,\s-]+$/.test(v),
+  transform: (v) => v.length <= 200 && /^((translate|scale|rotate)\(\s*-?[\d.]+(\s*[,\s]\s*-?[\d.]+){0,2}\s*\)\s*)+$/.test(v),
+  fill: (v) => v === "none" || isRole(v) || isHex(v), stroke: (v) => v === "none" || isRole(v) || isHex(v),
+  "stroke-linecap": (v) => /^(butt|round|square)$/.test(v), "stroke-linejoin": (v) => /^(miter|round|bevel)$/.test(v), "fill-rule": (v) => /^(nonzero|evenodd)$/.test(v),
+  ...Object.fromEntries(["x", "y", "width", "height", "cx", "cy", "r", "rx", "ry", "x1", "y1", "x2", "y2", "stroke-width", "opacity", "fill-opacity", "stroke-opacity"].map((a) => [a, (v: string) => NUM.test(v)])),
+};
+/** The AI's symbol rebuilt tag by tag from an allow-list (plain shapes in a 100 x 100 box); anything else is dropped. Null when nothing is left. */
+export function cleanSymbolSvg(v: unknown): string | null {
+  if (typeof v !== "string" || !v.trim() || v.length > 40_000) return null;
+  const out: string[] = [];
+  let depth = 0, shapes = 0;
+  for (const m of v.matchAll(/<\s*(\/?)\s*([a-zA-Z]+)([^<>]*?)(\/?)\s*>/g)) {
+    const [, close, rawTag, attrs, self] = m;
+    const tag = rawTag.toLowerCase();
+    if (!SVG_TAGS.has(tag)) continue;
+    if (close) { if (tag === "g" && depth > 0) { out.push("</g>"); depth--; } continue; }
+    // rule-policy: technical studio-design 2026-12-25 owner (STUDIO-DESIGN): an AI symbol has at most 80 shapes; no configurable value.
+    if (++shapes > 80) break;
+    const kept = [...attrs.matchAll(/([a-zA-Z-]+)\s*=\s*"([^"]*)"/g)].map(([, a, val]) => [a.toLowerCase(), val.trim()] as const)
+      .filter(([a, val]) => SVG_ATTRS[a]?.(val)).map(([a, val]) => `${a}="${val}"`);
+    if (tag === "g") { if (self) continue; out.push(`<g ${kept.join(" ")}>`); depth++; }
+    else out.push(`<${tag} ${kept.join(" ")}/>`);
+  }
+  while (depth-- > 0) out.push("</g>");
+  const svg = out.join("");
+  return /<(path|rect|circle|ellipse|polygon|polyline|line) /.test(svg) ? svg : null;
+}
+
 /** The mark (symbol in its shape) centred on 0,0 within ±50, as SVG markup made only by this file. */
 function markSvg(s: LogoSpec, p: Palette, ini: string): string {
   const fill = p[s.mark], on = onFill(fill, p);
   const shape = s.shape === "none" ? "" : `<path d="${SHAPE[s.shape]}" fill="${fill}"/>`;
   const ink = s.shape === "none" ? fill : on;
-  const sym = s.symbol === "none" ? "" : s.symbol === "initials"
+  if (s.symbol === "custom" && s.svg) {
+    // the AI's own symbol: colour roles become colours (on a filled shape, the shape's colour becomes the readable one on it)
+    // (in a split logo the mark sits on a coloured block: then it is drawn in one readable colour)
+    const colour = (r: string) => (r === "none" ? "none" : s.mark === "background" ? fill : isRole(r) ? (s.shape !== "none" && p[r] === fill ? on : p[r]) : r);
+    const drawn = s.svg.replace(/(fill|stroke)="([^"]+)"/g, (_m, a: string, v: string) => `${a}="${colour(v)}"`);
+    return shape + `<g transform="translate(-${s.shape === "none" ? 50 : 34} -${s.shape === "none" ? 50 : 34}) scale(${s.shape === "none" ? 1 : 0.68})">${drawn}</g>`;
+  }
+  const sym = s.symbol === "none" || s.symbol === "custom" ? "" : s.symbol === "initials"
     ? `<text x="0" y="0" text-anchor="middle" dominant-baseline="central" font-family="${esc(s.font)}" font-weight="700" font-size="${ini.length > 2 ? 28 : 40}" fill="${ink}">${esc(ini)}</text>`
     : `<path d="${SYMBOL[s.symbol]}" fill="${s.symbol === "globe" || s.symbol === "wave" || s.symbol === "cap" ? "none" : ink}" stroke="${ink}" stroke-width="${s.symbol === "globe" || s.symbol === "wave" || s.symbol === "cap" ? 5 : 1}" stroke-linejoin="round"/>`;
   return shape + sym;
@@ -356,9 +405,14 @@ export const MIN_OPTIONS = 3, MAX_OPTIONS = 5;
 export interface DesignRequest {
   kind: DesignKind; component: string; answers: Record<string, string>; instruction: string; count: number;
   brand: PublicBrand; palette: Palette | null; previous: DesignOption | null; existing: string;
+  /** The conversation so far (the admin's messages and the designer's replies), oldest first. */
+  chat?: Array<{ role: "admin" | "designer"; text: string }>;
+  /** A picture of a design idea the admin uploaded (sent to the AI alongside this text). */
+  picture?: boolean;
 }
 const SHAPES_TEXT: Record<DesignKind, string> = {
-  logo: `spec: {"layout": one of ${JSON.stringify(LOGO_LAYOUTS)}, "symbol": one of ${JSON.stringify(LOGO_SYMBOLS)}, "shape": one of ${JSON.stringify(LOGO_SHAPES)}, "font": one of ${JSON.stringify(LOGO_FONTS)}, "weight": 400|600|700, "upper": true|false, "spacing": 0 to 0.3 (letter spacing), "text": the organisation's name or a shorter form of it, "tagline": short or "", "mark"/"word"/"detail": colour roles}`,
+  // rule-policy: technical studio-design 2026-12-25 owner (STUDIO-DESIGN-CHAT): prompt or display wording; no configurable value.
+  logo: `spec: {"layout": one of ${JSON.stringify(LOGO_LAYOUTS)}, "symbol": one of ${JSON.stringify(LOGO_SYMBOLS)}, "shape": one of ${JSON.stringify(LOGO_SHAPES)}, "font": one of ${JSON.stringify(LOGO_FONTS)}, "weight": 400|600|700, "upper": true|false, "spacing": 0 to 0.3 (letter spacing), "text": the organisation's name or a shorter form of it, "tagline": short or "", "mark"/"word"/"detail": colour roles, "svg": with symbol "custom", your own symbol drawn as plain SVG shapes (path, rect, circle, ellipse, polygon, polyline, line, g; attributes d, points, x, y, width, height, cx, cy, r, rx, ry, x1, y1, x2, y2, transform, fill, stroke, stroke-width, opacity, stroke-linecap, stroke-linejoin, fill-rule) inside a 0-100 by 0-100 box, centred, with fill / stroke as colour role names (e.g. "primary", "accent") or "none"; no text, no images, no links}. Prefer "custom" symbols: a distinctive, simple, geometric mark that still reads at 16 px (an abstract skyline, a rising path, an open book becoming a building, etc.), like a professional brand mark, not clip art.`,
   palette: `spec: {} (the palette itself is the design; give it a "name" that describes the mood)`,
   font: `spec: {"family": one of ${JSON.stringify(FONT_CHOICES)}, "headingSize": 12-24, "bodySize": 9-12}`,
   page_layout: `spec: {"margins": {"top","right","bottom","left"} in mm 10-35, "orientation": "portrait"|"landscape", "firstOnly": true when the letterhead prints on the first page only, "numbering": true|false}`,
@@ -372,33 +426,53 @@ const SHAPES_TEXT: Record<DesignKind, string> = {
 export function designPrompt(r: DesignRequest): string {
   const b = r.brand;
   const brandFacts = [`name: ${b.name}`, b.legalName && `legal name: ${b.legalName}`, b.rto && `RTO ${b.rto}`, b.cricos && `CRICOS ${b.cricos}`, b.website && `website: ${b.website}`].filter(Boolean).join("; ");
-  const answers = Object.entries(r.answers).filter(([, v]) => v.trim()).map(([k, v]) => `- ${k}: ${v.trim().slice(0, 400)}`).join("\n");
+  const answers = Object.entries(r.answers).filter(([, v]) => v.trim()).filter(([k]) => k !== "Brief").map(([k, v]) => `- ${k}: ${v.trim().slice(0, 400)}`).join("\n");
+  const brief = (r.answers.Brief ?? "").trim().slice(0, 1500);
   const visual = !["wording", "template"].includes(r.kind);
   return [
     "You are a senior brand and document designer for an Australian registered training organisation (vocational college). Your work must meet a high corporate and academic standard: clear hierarchy, balanced whitespace, readable type, consistent brand, print-friendly colours on A4.",
     `Organisation (public details): ${brandFacts}.`,
     `Design: a ${r.component.replace(/_/g, " ")}.`,
-    answers ? `The administrator's answers:\n${answers}` : "",
+    // rule-policy: technical studio-design 2026-12-25 owner (STUDIO-DESIGN-CHAT): prompt or display wording; no configurable value.
+    brief ? `The administrator's brief (the most important instruction; follow it closely):\n${brief}` : "",
+  // rule-policy: technical studio-design 2026-12-25 owner (STUDIO-DESIGN-CHAT): what the prompt asks of the AI; no configurable value.
+    answers ? `The administrator's quick choices:\n${answers}` : "",
     r.palette ? `Current brand colours (roles): ${JSON.stringify(r.palette)}.` : "",
     r.existing ? `Existing approved wording to start from (keep its meaning; change only what is asked):\n${r.existing.slice(0, 6000)}` : "",
     r.previous ? `Refine this earlier option: ${JSON.stringify({ name: r.previous.name, palette: r.previous.palette, spec: r.previous.spec })}` : "",
-    r.instruction ? `Instruction: ${r.instruction.slice(0, 600)}` : "",
+  // rule-policy: technical studio-design 2026-12-25 owner (STUDIO-DESIGN-CHAT): what the prompt asks of the AI; no configurable value.
+    r.chat?.length ? `The conversation so far:\n${r.chat.slice(-12).map((m) => `${m.role === "admin" ? "Administrator" : "You"}: ${m.text.slice(0, 600)}`).join("\n")}` : "",
+  // rule-policy: technical studio-design 2026-12-25 owner (STUDIO-DESIGN-CHAT): what the prompt asks of the AI; no configurable value.
+    r.picture ? "The administrator attached a picture of a design idea. Study its layout, shapes, proportions, colour use and mood, and design in that spirit for this organisation (do not copy another organisation's name, logo or trademark; use this organisation's own name)." : "",
+  // rule-policy: technical studio-design 2026-12-25 owner (STUDIO-DESIGN-CHAT): what the prompt asks of the AI; no configurable value.
+    r.instruction ? `The administrator now asks: ${r.instruction.slice(0, 600)}. Follow it exactly; it overrides earlier answers where they conflict.` : "",
     `Give ${r.count} genuinely different options (layout, mood and colour use differ; not small variations)${r.previous ? ", each applying the instruction to the earlier option in its own way" : ""}.`,
     `Each option: {"name": "2-4 words", "why": "one sentence on the idea", "palette": {${ROLES.map((x) => `"${x}": "#RRGGBB"`).join(", ")}}, ${SHAPES_TEXT[r.kind]}}.`,
     "Colour roles: primary, secondary, accent are brand colours; heading and body are text colours that must read on the background (dark, at least 4.5:1); background is white or near white; border is a light line colour; muted is small print (at least 4.5:1).",
     visual ? "Use the organisation's real details only through the line roles; never write contact details, codes or addresses yourself." : "",
-    !visual ? "Wording: plain Australian English, plain text only (no HTML, no markdown). Details that change per person or document are placeholders in double braces with short snake_case names, e.g. {{student_name}}, {{course_name}}, {{start_date}}. Never invent a real person's details, prices, dates, legal or regulatory obligations; where a policy or clause needs SLIT's approved wording, write [to be confirmed by SLIT] instead of making it up." : "",
-    "Return ONLY a JSON array of the options, nothing else.",
+  // rule-policy: technical studio-design 2026-12-25 owner (STUDIO-DESIGN-CHAT): what the prompt asks of the AI; no configurable value.
+    !visual ? "Wording: write it in full and in detail, as an experienced Australian education compliance writer would for this organisation: complete sections with clear headings, numbered points where useful, definitions, the steps and timeframes as the organisation would apply them, responsibilities, and what happens if conditions are not met. Write it in the organisation's favour: protect its interests and discretion (for example, reserve the organisation's right to decide, require things in writing, state the student's obligations clearly, limit liability where reasonable), while staying fair, lawful and in plain English so a student can follow it. Plain Australian English, plain text only (no HTML, no markdown). Details that change per person or document are placeholders in double braces with short snake_case names, e.g. {{student_name}}, {{course_name}}, {{start_date}}. Never invent a real person's details, prices, dates, legal or regulatory obligations; where a policy or clause needs SLIT's approved wording, write [to be confirmed by SLIT] instead of making it up." : "",
+  // rule-policy: technical studio-design 2026-12-25 owner (STUDIO-DESIGN-CHAT): what the prompt asks of the AI; no configurable value.
+    "Return ONLY a JSON object, nothing else: {\"reply\": \"one to three friendly sentences to the administrator saying what you made and what you changed, or one short question if something important is unclear\", \"options\": [the options]}.",
   ].filter(Boolean).join("\n");
 }
 /** The AI's answer read as checked options (anything unusable is left out). */
 export function readDesigns(text: string, kind: DesignKind, brand: PublicBrand, base: Palette): DesignOption[] {
+  return readDesignAnswer(text, kind, brand, base).options;
+}
+/** The AI's answer: its reply to the administrator (plain text) and the checked options. */
+export function readDesignAnswer(text: string, kind: DesignKind, brand: PublicBrand, base: Palette): { reply: string; options: DesignOption[] } {
   const raw = text.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "").trim();
-  const start = raw.indexOf("["), end = raw.lastIndexOf("]");
-  if (start < 0 || end <= start) return [];
-  let parsed: unknown;
-  try { parsed = JSON.parse(raw.slice(start, end + 1)); } catch { return []; }
-  if (!Array.isArray(parsed)) return [];
+  const o = raw.indexOf("{"), a = raw.indexOf("[");
+  let parsed: unknown = null;
+  const attempt = (from: number, to: number) => { try { return JSON.parse(raw.slice(from, to + 1)); } catch { return null; } };
+  if (o >= 0 && (a < 0 || o < a)) parsed = attempt(o, raw.lastIndexOf("}"));
+  if (parsed === null && a >= 0) parsed = attempt(a, raw.lastIndexOf("]"));
+  const reply = parsed && !Array.isArray(parsed) && typeof (parsed as Record<string, unknown>).reply === "string" ? str((parsed as Record<string, unknown>).reply, 600) : "";
+  const list = Array.isArray(parsed) ? parsed : parsed && Array.isArray((parsed as Record<string, unknown>).options) ? (parsed as Record<string, unknown>).options as unknown[] : [];
+  return { reply, options: pick(list, kind, brand, base) };
+}
+function pick(parsed: unknown[], kind: DesignKind, brand: PublicBrand, base: Palette): DesignOption[] {
   return parsed.slice(0, MAX_OPTIONS).flatMap((o) => {
     if (!o || typeof o !== "object") return [];
     const x = o as Record<string, unknown>;

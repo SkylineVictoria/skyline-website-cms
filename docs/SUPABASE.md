@@ -108,6 +108,7 @@ Notification email needs only EF_NOTIFICATION_EMAIL_ENABLED and EF_POSTMARK_SERV
 - Money: finance_approvals subject friend_credit (CEO) -> finance_credit_notes source friend_credit, one per invoice; acm_allocation_components adds the credited part back for the agent's commission. Daily: system_tick_tasks row bring-a-friend -> friend_tick(). No new env names.
 
 ## AI Design Assistant (STUDIO-DESIGN, owner 2026-12-25; migration `20261226270000_studio_design_library`; document-signing action `studio_design`)
+- STUDIO-DESIGN-CHAT: request fields `chat` (last 12 admin / designer turns) and `picture` (one PNG / JPEG / WebP data address, never kept); the answer adds `reply`. Model secret `EF_STUDIO_DESIGN_MODEL` (default gpt-4.1; JSON answer format); the older actions keep `EF_DOCUMENT_DESIGN_MODEL`.
 - Table `public.studio_designs` (private AI design candidates; Admin read in their tenant; append-only design: only name / favourite / archived / status / used_* change) and `public.studio_design(p_action, p_args)` (keep, favourite, archive, rename, used; Admins). Never creates or publishes Studio versions.
 - Edge: document-signing `studio_design` (Admins; uses the existing AI designer port: OPENAI_API_KEY, model EF_DOCUMENT_DESIGN_MODEL, recorded with each design). Engine `_shared/studio-design.ts` (checks and draws structured designs; runtime-neutral), `_shared/studio-design-run.ts` (request, retry, keep). No new env names.
 

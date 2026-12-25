@@ -65,6 +65,8 @@ export interface SigningPorts {
   callerRpc?(name: string, args: Record<string, unknown>): Promise<any>;
   /** REPLACE-WIZARD: the AI model for a new document design (OpenAI, OPENAI_API_KEY): a prompt in, the model's text out. Absent = not set up. */
   designer?(prompt: string): Promise<string>;
+  /** STUDIO-DESIGN: the design assistant's own model (a stronger one; JSON answers), with an optional design-idea picture. */
+  studioDesigner?(prompt: string, pictures: string[]): Promise<string>;
   /** STUDIO-DESIGN: which AI provider and model the designer uses (kept with every design). */
   designerModel?: { provider: string; model: string };
   /** DYNAMIC-DOCUMENTS: reads a blank document (its text, or pictures of its pages when it is a scan). Absent = the AI is off. */
@@ -1018,7 +1020,8 @@ export async function handleSigning(call: SigningCall, ports: SigningPorts): Pro
       if (!ports.designer) throw new SigningError("The AI Design Assistant is not set up (no AI provider is connected). Use a design from your library, or ask an Admin to connect the AI provider.", 503);
       if (!ports.callerRpc) throw new SigningError("Not available.");
       const { runStudioDesign } = await import("../_shared/studio-design-run.ts");
-      try { return await runStudioDesign(body, ports.designer, ports.designerModel ?? { provider: "openai", model: "" }, ports.callerRpc); }
+      try { const designer = ports.designer;
+      return await runStudioDesign(body, ports.studioDesigner ?? ((p: string, _pics: string[]) => designer(p)), ports.designerModel ?? { provider: "openai", model: "" }, ports.callerRpc); }
       catch (e) { const said = e instanceof Error ? e.message : ""; throw new SigningError(/^(The AI|Choose|A design)/.test(said) ? said : "The AI Design Assistant could not make options just now. Try again, or pick a design from your library.", 502); }
     }
     if (action === "document_read") {

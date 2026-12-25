@@ -11,6 +11,8 @@ Owner: "Add Logi to letterhead designer and flyers certificates and also all scr
 - Logi targets now stack: a design screen opened over another takes Logi and gives it back on close.
 - Rules added: "Logi changes only the look of a letterhead, flyer or certificate", "A letterhead Logi makes is checked against every letterhead rule"; LOGI-DESIGN "On a design screen…" why lists the new places.
 - Tests: test-staff-registration DESIGN-PICKER (switches, signs, allow-list, retry, prompt); e2e LOGI-DESIGN-MORE.
+- Released: migration applied to hosted with its history row; commit A 215b53c0 = migration + document-signing 94 (deployed, live); commit B = frontend.
+- rules-register: LOGI-DESIGN-MORE
 
 ## 2026-12-25 LOGI-DESIGN-PLACES: "Design with Logi" sign on every design screen, each switched by an Admin (migration 20261226320000)
 Owner: "Add logo design sign on all screen and allow it to be control by login if admin want make it for all places where designing is happening" -> A. A purple "Design with Logi" sign (src/components/assistant/LogiDesignSign.tsx: Chat in Logi, Undo Logi's change, the exact text the AI was given) shows where a design is made, only while its switch is on:

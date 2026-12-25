@@ -9,6 +9,7 @@ repeats of the same entry were kept once. New entries go at the top, under today
 - Table document_folder_files (a file and its versions: file_group, version numbered by the server, kept in its file's folder; rename changes the name only), private bucket document-folder-files (PDF, PNG, JPG, WebP, .docx, .xlsx, 20 MB), Admins only and only under a folder they can see. Deleting a file or its folder queues its stored files in storage_cleanup_queue, removed at once by the existing kick.
 - Rolled-back hosted probe: versions 1,2; a version in another folder refused; path change refused; admin upload and read ok, upload outside a folder refused; a student and an agent read 0 and cannot upload; folder delete left 0 rows and queued 2 files. (The first probe caught `name` resolving to the folder's name inside the storage rule; fixed to objects.name before applying.) Lab NOT RUN (no Docker); phase2_storage_policy.sql NOT RUN.
 - The Folders page (Menu › Documents › Folders) follows in the frontend commit.
+- Follow-up commit: a comment-only rule-policy note on the storage delete rule (the rules check flagged it after the first push); hosted history row statements updated to the same file. rules-register: DOCUMENT-FOLDERS
 - rules-register: DOCUMENT-FOLDERS
 
 ## 2026-12-25 STUDENT-DELETE-FILES-NOW: a deleted student's files are removed at once (migration 20261226180000, portal-application-delete)

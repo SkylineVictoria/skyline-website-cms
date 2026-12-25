@@ -100,6 +100,7 @@ create policy document_folder_files_read on storage.objects for select to authen
 drop policy if exists document_folder_files_add on storage.objects;
 create policy document_folder_files_add on storage.objects for insert to authenticated with check (bucket_id = 'document-folder-files' and public.cms_is_admin()
   and exists (select 1 from public.document_folders f where f.id::text = (storage.foldername(objects.name))[1]));
+-- rule-policy: security document-folders 2026-12-25 owner (DOCUMENT-FOLDERS): only Admins delete folder files from storage, under a folder they can see; no configurable value.
 drop policy if exists document_folder_files_remove on storage.objects;
 create policy document_folder_files_remove on storage.objects for delete to authenticated using (bucket_id = 'document-folder-files' and public.cms_is_admin()
   and exists (select 1 from public.document_folders f where f.id::text = (storage.foldername(objects.name))[1]));

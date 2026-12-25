@@ -7,7 +7,7 @@ repeats of the same entry were kept once. New entries go at the top, under today
 ## 2026-12-24 DOCUMENT-LIBRARY: one document library with folders and Use (local; not released)
 - Owner: "Is it possible to create just one document library with diff things and all follow same path"; "yes build it with folders and use button" (after the DocuSign comparison).
 - Menu › Documents is one link (the sub-links per section are gone); the page opens All documents: chips All / Students / Agents / Staff / Other / Messages / Flyers / Certificates (filters in the address, ?module=), search, Document check and Kept files as links on the same page, a who-tag on each row in All.
-- Folders: Admins make folders (labels only) from Manage folders or a document's ⋮ › Folders…; a folder chip narrows the list (?folder=<id>). Migration 20261226150000_document_folders (public.document_folders, document_folder_items; Admins only, tenant-scoped). Lab: admin sees / makes, non-admin sees 0 and is refused.
+- Folders: Admins make folders (labels only) from Manage folders or a document's ⋮ › Folders…; a folder chip narrows the list (?folder=<id>). Migration 20261226160000_document_folders (public.document_folders, document_folder_items; Admins only, tenant-scoped). Lab: admin sees / makes, non-admin sees 0 and is refused.
 - Use on every document in use opens a drawer: Send for signature (the signing form with the document chosen) or the flows that already run it; no screen change.
 - New document in All asks Who is it for? (Students / Agents / Staff / Anyone), then What is it? (only that person's kinds), then upload a PDF or start blank as before.
 - rules-register: DOCUMENT-LIBRARY (three fixedRules entries: folders Admins only; one library, same buttons; Use).

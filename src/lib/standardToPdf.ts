@@ -65,3 +65,20 @@ export async function standardFormPdf(template: SigningTemplate, source: Uint8Ar
   if (missing.length) throw new Error(`These boxes are not in the standard form, so it was not saved: ${missing.join(", ")}. Make it editable and add them, or keep the uploaded PDF.`);
   return { bytes: made.bytes, fields, pages: made.pages };
 }
+
+/**
+ * ONE-NEW-DOCUMENT: a new upload's words, tables and boxes as a standard-form draft. Its boxes are found and linked as on the PDF editor
+ * (a record detail prints as a blue variable, anything else becomes a box the signer fills in); the first heading is the title.
+ */
+export async function uploadToStandard(bytes: Uint8Array, audience: string, fallbackTitle: string): Promise<{ title: string; header_html: string; body_html: string; footer_html: string }> {
+  if (String.fromCharCode(...bytes.slice(0, 5)) !== "%PDF-") throw new Error("Choose a PDF. A Word document can be saved as a PDF first.");
+  const { boxesToFields, boxTargets, readBoxes } = await import("@/lib/documentBoxMap");
+  const fields = boxesToFields(await readBoxes(bytes, null), boxTargets(audience, null), "signer");
+  const read = await pdfToDocumentHtml(bytes, fields as never);
+  const first = read.html.match(/^<h2>(.*?)<\/h2>\n?/);
+  const title = first ? new DOMParser().parseFromString(first[1], "text/html").body.textContent?.trim() || fallbackTitle : fallbackTitle;
+  const body = first ? read.html.slice(first[0].length) : read.html;
+  if (!body.trim()) throw new Error("No words could be read from this PDF (it may be a scan). Start blank and type it, or upload a PDF made from a document.");
+  const rebuilt = await rebuildDocument({ id: "", name: title, title, kind: "text", category: "other", audience, body_html: body, body: null, header_html: "", footer_html: "", fields: [], roles: [] } as never);
+  return { title, ...rebuilt };
+}

@@ -6,6 +6,7 @@
 // left out, because the standard letterhead replaces them. Nothing is saved here; the result opens in the editor as a new document.
 import type { TemplateField } from "@/lib/signingApi";
 import type { Box, PageText } from "@/lib/assessment/pdfTemplate/pageModel";
+import { lookupVariable } from "../../supabase/functions/_shared/template-variables";
 
 interface Piece { x: number; y: number; h: number; text: string; box?: boolean }
 
@@ -139,12 +140,23 @@ const escAttr = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").re
 const AUTOMATIC = /^(page number|total pages|date|today's date|student initial)$/i;
 const keyWords = (key: string) => key.replace(/[._]+/g, " ").replace(/\b(referee|form)$/i, "").trim().replace(/^\w/, (c) => c.toUpperCase());
 
-/** The document's HTML with {{variables}} and [signer boxes] as coloured labels (the editor's chip colours). */
-export function withChips(html: string, labels: Record<string, string>): string {
-  return html
+/**
+ * The document's HTML with its variables as coloured labels (the editor's chip colours): {{variables}} and [record details] blue,
+ * [Page Number] / [Student Initial] / {{#if}} blocks purple (filled or decided automatically), any other [token] yellow (the signer fills it in).
+ * `brackets` off: square brackets are plain text (a document that does not use [Variables]).
+ */
+export function withChips(html: string, labels: Record<string, string>, opts: { brackets?: boolean } = {}): string {
+  const out = html
+    .replace(/\{\{\s*#if\s+([a-z][a-z0-9_.]*)\s*\}\}/gi, (_, key: string) => `<span class="var-chip" data-block title="Shown only when this applies">If ${escAttr(labels[key] ?? keyWords(key))}</span>`)
+    .replace(/\{\{\s*else\s*\}\}/gi, `<span class="var-chip" data-block>Otherwise</span>`)
+    .replace(/\{\{\s*\/if\s*\}\}/gi, `<span class="var-chip" data-block>End</span>`)
     .replace(/\{\{\s*([a-z][a-z0-9_.]*)(?:\|[^}]*)?\s*\}\}/gi, (_, key: string) =>
-      `<span class="var-chip" title="Filled from the record">${escAttr(labels[key] ?? keyWords(key))}</span>`)
-    .replace(/\[([^[\]<>]{1,80})\]/g, (_, name: string) => AUTOMATIC.test(name.trim())
-      ? `<span class="var-chip" data-block title="Filled in automatically">${escAttr(name)}</span>`
-      : `<span class="var-chip" data-signer title="The signer fills this in">Signer fills in · ${escAttr(name)}</span>`);
+      `<span class="var-chip" title="Filled from the record">${escAttr(labels[key] ?? keyWords(key))}</span>`);
+  if (opts.brackets === false) return out;
+  return out.replace(/\[([^[\]<>]{1,80})\]/g, (_, name: string) => {
+    const spec = lookupVariable(name);
+    if (AUTOMATIC.test(name.trim()) || spec?.render || spec?.field) return `<span class="var-chip" data-block title="Filled in automatically">${escAttr(spec?.name ?? name)}</span>`;
+    if (spec) return `<span class="var-chip" title="Filled from the record">${escAttr(spec.name)}</span>`;
+    return `<span class="var-chip" data-signer title="The signer fills this in">Signer fills in · ${escAttr(name)}</span>`;
+  });
 }

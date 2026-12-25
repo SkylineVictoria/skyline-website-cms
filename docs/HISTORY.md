@@ -4,6 +4,22 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-25 DOCUMENT-LIBRARY: one document library with folders and Use (released)
+- Owner: "Is it possible to create just one document library with diff things and all follow same path"; "yes build it with folders and use button" (after the DocuSign comparison).
+- Menu › Documents is one link (the sub-links per section are gone); the page opens All documents: chips All / Students / Agents / Staff / Other / Messages / Flyers / Certificates (filters in the address, ?module=), search, Document check and Kept files as links on the same page, a who-tag on each row in All.
+- Folders: Admins make folders (labels only) from Manage folders or a document's ⋮ › Folders…; a folder chip narrows the list (?folder=<id>). Migration 20261226160000_document_folders (public.document_folders, document_folder_items; Admins only, tenant-scoped). Lab: admin sees / makes, non-admin sees 0 and is refused.
+- Use on every document in use opens a drawer: Send for signature (the signing form with the document chosen) or the flows that already run it; no screen change.
+- New document in All asks Who is it for? (Students / Agents / Staff / Anyone), then What is it? (only that person's kinds), then upload a PDF or start blank as before.
+- rules-register: DOCUMENT-LIBRARY (three fixedRules entries: folders Admins only; one library, same buttons; Use).
+- Released 2026-12-25: fresh lab replay (1335 versions) + every SQL suite: only failures already on main (same with the folder tables dropped: hr_staff_registration 320 / 435-441 / 697, phase4_authorization_positive 214; and the known list); avetmiss_no_junk 34 fixed (Switch view write log on both tables). Hosted rolled-back probe: admin sees / makes, signed-in non-admin sees 0 and is refused; file visibility per role identical before and after (student / agent lookups found no file owners: ran without a user). Applied with its history row; migration sync PASS (1334 = 1334). Push A eecec7de, push B the screens.
+
+## 2026-12-24 ONE-PREVIEW + ONE-NEW-DOCUMENT: every document previews and is created the same way
+- Owner: "make all forms follow same thing plz I can see enrollment form is using something else"; "I still see tons of forms r using diff way to get created differently can u fix plz".
+- ONE-PREVIEW: Preview of every document (application form, letters, offer letters, agreements, uploaded PDFs; emails keep theirs) opens one drawer: Document tab = the wording with coloured labels (blue record, yellow signer, purple automatic / {{#if}}), second tab = filled with sample details (letters and application forms open their letter renderer with Sample / A real application), Edit. Uploaded PDFs keep Standard form / Uploaded PDF / Save as a PDF version.
+- ONE-NEW-DOCUMENT: one New document button in every section (HR's menu of letters and emails and the two buttons elsewhere are gone) opens one drawer: What is it? (HR: letters, emails, document employees sign), Upload the document (PDF) = its words, tables, details and boxes in the standard form, opened in the editor to check; Start blank; small link to keep a PDF as it is.
+- Lab (phone): Application for Enrolment and SLIT Enrolment Letter open the new Preview; HR and Students New document upload of the referee blank opened the editor with the standard form (tables, chips). Lab letterhead settings are missing (lab-only notice).
+- Rules: added ONE-PREVIEW and ONE-NEW-DOCUMENT (fixedRules.ts).
+
 ## 2026-12-24 QR-TO-COMPUTER: punch in on the phone, and the computer starts counting by itself
 - Scan: signed in it punches in at once; after sign-in, an authenticator code or a first password it goes on by itself. The screen says "You are punched in, 9:02 am. Now start your computer."
 - hr_att_agent answers when and how the person punched in; the app (1.0.2) counts from the punch in, at most a minute back, and not before it was started. The server also cuts every stretch to the punches, so nothing outside them is saved from any version. Apps 1.0.0 and 1.0.1 keep working.

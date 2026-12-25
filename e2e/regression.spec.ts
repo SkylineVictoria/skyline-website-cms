@@ -4707,7 +4707,7 @@ test("STUDIO-DESIGN: the AI Design Assistant designs a header, refines it, keeps
   // a design idea picture (a tiny PNG) goes with the request
   await drawer.getByTestId("design-picture-input").setInputFiles({ name: "idea.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64") });
   await expect(drawer.getByTestId("design-picture")).toBeVisible();
-  await drawer.getByRole("button", { name: "Design options with AI" }).click();
+  await drawer.getByTestId("design-generate").click();
   await expect(drawer.getByTestId("design-option")).toHaveCount(4);
   await expect(drawer.getByTestId("design-a4").first()).toBeVisible();
   expect(asked[0].answers).toMatchObject({ Brief: "Formal header with the logo left and our codes underneath", Style: "Modern", Show: "RTO and CRICOS codes" });
@@ -4717,8 +4717,8 @@ test("STUDIO-DESIGN: the AI Design Assistant designs a header, refines it, keeps
   await shot(page, "studio-design-options");
   // refine one option: a second round, the first kept above for comparison
   await drawer.getByRole("button", { name: "Select Clean split 1" }).click();
-  await drawer.getByTestId("design-refine-input").fill("less orange");
-  await drawer.getByTestId("design-refine-send").click();
+  await drawer.getByTestId("design-brief").fill("less orange");
+  await drawer.getByTestId("design-generate").click();
   await expect(drawer.getByTestId("design-round")).toHaveCount(2);
   expect(asked[1].instruction).toBe("less orange");
   expect(asked[1].based_on).toBeTruthy();

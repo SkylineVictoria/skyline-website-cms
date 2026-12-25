@@ -4,6 +4,12 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-25 STUDIO-DESIGN-LOGOS: chat-first assistant and a better logo layout (document-signing 91; frontend; no migration)
+Owner: "Garbage logos no text boxes to chat and create logos". The live rounds since STUDIO-DESIGN-CHAT used only the quick choices (no brief, no chat).
+- The Design tab now opens on "Chat with the designer": one large message box (the first message is the brief), Upload a design idea, Options and Design it / Send; quick choices stay folded below.
+- Logos: names always fit (letter spacing and capitals counted) and long names go on two lines; an AI-drawn symbol is drawn full size without a second frame; the badge layout shows the name; side layouts size to the name. The prompt asks for bold symbols that fill the box.
+- Tests: test-staff-registration STUDIO 3/3; e2e regression STUDIO-DESIGN passes. rules-register: none layout and screen changes only
+
 ## 2026-12-25 STUDIO-DESIGN-CHAT: describe it, chat, design idea pictures, designer tools, detailed wording (document-signing 90; frontend; no migration)
 Owner: "Ai is giving trash things allow me to chat with bot and tell to regenerate with instructions allow me to upload design idea too"; "Add designer tools ... detail language which is in favor of slit ... in place give textbox".
 - The question chips became one "Describe what you want" box (up to 1500 characters; quick choices folded away). A chat with the designer keeps the conversation, sends it with each request and shows the AI's reply; "Design idea" uploads a PNG / JPEG / WebP (shrunk to 1400 px) that goes to the AI with each request and is never kept.

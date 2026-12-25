@@ -188,15 +188,23 @@ export default function StudioDesignAssistant({ itemId, kind, value, onChange, i
     if (!file) return;
     try { setPicture(await ideaPicture(file)); } catch (e) { onError(e instanceof Error ? e.message : "That picture could not be used."); }
   };
-  const ask = async (instruction: string, previous: (DesignOption & { id: string }) | null) => {
+  const lastAsk = useRef("");
+  // the first message is the brief; later ones change the selected option (or ask for new ones)
+  const send = () => {
+    const text = refine.trim();
+    if (!chat.length && text) setAnswers((x) => ({ ...x, Brief: text }));
+    void ask(text, picked, !chat.length && text ? { Brief: text } : {});
+  };
+  const ask = async (instruction: string, previous: (DesignOption & { id: string }) | null, extra: Record<string, string> = {}) => {
     if (!brand) return;
+    lastAsk.current = instruction;
     setBusy(true); setFailed(""); setNote("");
     const said = instruction.trim() ? [...chat, { role: "admin" as const, text: `${previous ? `(about "${previous.name}") ` : ""}${instruction.trim()}${picture ? " [design idea picture attached]" : ""}` }] : chat;
     if (instruction.trim()) setChat(said);
     try {
       const colourAnswer = answers.Colours === "Custom (describe below)" ? `Custom: ${custom}` : answers.Colours === "A saved colour set" ? "Use the saved colour set given" : answers.Colours ?? "";
       const r = await askDesigns({
-        component: kind, answers: { ...answers, ...(colourAnswer ? { Colours: colourAnswer } : {}), ...(dk === "template" && letterhead ? { Letterhead: "a published letterhead is linked" } : {}) },
+        component: kind, answers: { ...answers, ...extra, ...(colourAnswer ? { Colours: colourAnswer } : {}), ...(dk === "template" && letterhead ? { Letterhead: "a published letterhead is linked" } : {}) },
         instruction, count, brand, palette: answers.Colours === "Let the AI suggest" ? null : palette, previous, based_on: previous?.id ?? null, conversation,
         existing: dk === "wording" ? (value.html ?? "").replace(/<[^>]+>/g, " ").slice(0, 6000) : "",
         chat: chat, picture,
@@ -277,14 +285,26 @@ export default function StudioDesignAssistant({ itemId, kind, value, onChange, i
       {editing ? <EditDesign d={editing} kind={dk} brand={brand ?? NO_BRAND} logo={logo} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); loadLib(); }} onError={onError} /> : null}
 
       {tab === "design" ? <>
-        <section className="grid gap-4 rounded-lg border border-background-200 p-4 lg:grid-cols-[1fr_18rem]" data-testid="design-questions">
-          <div className="space-y-3">
-            <p className="text-sm font-semibold text-foreground-900">Describe what you want</p>
-            {/* // rule-policy: technical studio-design 2026-12-25 owner (STUDIO-DESIGN): the description is up to 1500 characters; display only. */}
-            <textarea className={FIELD} rows={5} maxLength={1500} value={answers.Brief ?? ""} placeholder={BRIEF[dk]} onChange={(e) => setAnswers({ ...answers, Brief: e.target.value })} data-testid="design-brief" />
-            <p className="text-xs text-foreground-500">Write it the way you would brief a designer: who it is for, the feeling, what must be on it, colours, anything to avoid. You can also upload a picture of a design you like below.</p>
+        <section className="grid gap-4 rounded-lg border-2 border-purple-300 bg-purple-50/40 p-4 lg:grid-cols-[1fr_18rem]" data-testid="design-questions">
+          <div className="space-y-3" data-testid="design-refine">
+            <p className="flex items-center gap-2 text-base font-semibold text-purple-900"><i className="ri-chat-smile-3-line" aria-hidden="true" />Chat with the designer</p>
+            <p className="text-xs text-purple-900/80">Type what you want, the way you would brief a designer (who it is for, the feeling, what must be on it, colours, anything to avoid). Then keep chatting to change it: "make the symbol bigger", "try navy and gold", "like my picture but simpler". {picked ? `Your next message changes "${picked.name}" (click it again to ask for all-new options).` : "Click an option to change just that one."}</p>
+            {chat.length ? <div className="max-h-72 space-y-1.5 overflow-y-auto rounded-md border border-purple-100 bg-white p-2" data-testid="design-chat">
+              {chat.map((m, i) => <p key={i} className={`max-w-[85%] whitespace-pre-wrap rounded-lg px-2.5 py-1.5 text-sm ${m.role === "admin" ? "ml-auto bg-purple-700 text-white" : "bg-background-100 text-foreground-800"}`}>{m.text}</p>)}
+              {busy ? <p className="flex items-center gap-1 text-xs text-purple-900"><i className="ri-loader-4-line animate-spin" aria-hidden="true" />The designer is working on {count} options…</p> : null}
+            </div> : null}
+            {/* // rule-policy: technical studio-design 2026-12-25 owner (STUDIO-DESIGN-CHAT): a chat message is up to 1500 characters; display only. */}
+            <textarea className={`${FIELD} bg-white text-base`} rows={chat.length ? 3 : 6} maxLength={1500} value={refine} placeholder={chat.length ? 'e.g. "make the name bolder", "use the skyline idea from option 2 with gold", "more premium"' : BRIEF[dk]} onChange={(e) => setRefine(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !busy) send(); }} data-testid="design-brief" aria-label="Message to the designer" />
+            {picture ? <div className="flex items-center gap-2 text-xs text-foreground-700" data-testid="design-picture"><img src={picture} alt="Your design idea" className="h-14 rounded border border-background-200" /><span>Your design idea goes to the AI with each message (it is not kept).</span><button type="button" className={CHIP} onClick={() => setPicture(null)}>Remove</button></div> : null}
+            <div className="flex flex-wrap items-center gap-2">
+              <label className={`${CHIP} flex cursor-pointer items-center gap-1`} title="Upload a picture of a design you like (PNG, JPEG or WebP)"><i className="ri-image-add-line" aria-hidden="true" />Upload a design idea
+                <input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" onChange={(e) => { void attach(e.target.files?.[0]); e.target.value = ""; }} data-testid="design-picture-input" /></label>
+              <label className="text-xs text-foreground-700">Options <select className="rounded border border-background-300 px-2 py-1 text-sm" value={count} onChange={(e) => setCount(Number(e.target.value))}>{[3, 4, 5].map((n) => <option key={n}>{n}</option>)}</select></label>
+              <button type="button" className={`${MAIN} ml-auto`} disabled={busy || !brand} onClick={send} data-testid="design-generate">{busy ? "Designing…" : chat.length ? "Send" : "Design it"}</button>
+            </div>
+            {rounds.length ? <div className="flex flex-wrap gap-1">{[...REFINE[dk], `${count} completely different options`].map((r) => <button key={r} type="button" className={CHIP} disabled={busy} onClick={() => void ask(r, /completely different/.test(r) ? null : picked)}>{r}</button>)}</div> : null}
             {dk === "logo" ? <label className="block text-xs font-medium text-foreground-700">Name on the logo
-              {/* // rule-policy: technical studio-design 2026-12-25 owner (STUDIO-DESIGN-CHAT): prompt or display wording; no configurable value. */}
               <input className={FIELD} maxLength={120} value={answers["Name on the logo"] ?? ""} onChange={(e) => setAnswers({ ...answers, "Name on the logo": e.target.value })} /></label> : null}
             <details className="rounded-md border border-background-200 p-2" data-testid="design-quick">
               <summary className="cursor-pointer text-xs font-medium text-foreground-700">Quick choices (optional)</summary>
@@ -311,35 +331,12 @@ export default function StudioDesignAssistant({ itemId, kind, value, onChange, i
             {dk === "template" || dk === "wording" ? <p>{["clause", "policy", "declaration", "signature_block"].map((k) => published(k as StudioKind, items, versions).length).reduce((a, b) => a + b, 0)} published clauses, policies and declarations can be linked.</p> : null}
             {sameKind.length ? <button type="button" className={CHIP} onClick={() => setTab("library")}>{sameKind.length} saved {KIND_LABEL[kind].many.toLowerCase()} in your library</button> : null}
           </aside>
-          <div className="flex flex-wrap items-center gap-2 lg:col-span-2">
-            <label className="text-xs text-foreground-700">Options <select className="rounded border border-background-300 px-2 py-1 text-sm" value={count} onChange={(e) => setCount(Number(e.target.value))}>{[3, 4, 5].map((n) => <option key={n}>{n}</option>)}</select></label>
-            <button type="button" className={MAIN} disabled={busy || !brand} onClick={() => void ask("", null)} data-testid="design-generate">{busy ? "Designing…" : rounds.length ? "Make new options" : "Design options with AI"}</button>
-            {busy ? <span className="flex items-center gap-1 text-xs text-purple-900"><i className="ri-loader-4-line animate-spin" aria-hidden="true" />The AI is designing {count} options…</span> : null}
-          </div>
         </section>
 
         {failed ? <div className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-900" data-testid="design-failed">
           <p>{failed}</p>
-          <div className="mt-2 flex gap-2"><button type="button" className={CHIP} onClick={() => void ask(refine, picked)}>Try again</button><button type="button" className={CHIP} onClick={() => setTab("library")}>Open the design library</button></div>
+          <div className="mt-2 flex gap-2"><button type="button" className={CHIP} onClick={() => void ask(lastAsk.current, picked)}>Try again</button><button type="button" className={CHIP} onClick={() => setTab("library")}>Open the design library</button></div>
         </div> : null}
-
-        <section className="space-y-2 rounded-lg border border-purple-200 bg-purple-50/50 p-3" data-testid="design-refine">
-          <p className="text-sm font-semibold text-purple-900">Chat with the designer{picked ? ` · about "${picked.name}"` : ""}</p>
-          <p className="text-xs text-purple-900/80">Tell it what you want in your own words, ask it to try again, or upload a picture of a design you like. {picked ? "Your message is about the selected option; click it again to ask for all-new options." : "Select an option first to change just that one."}</p>
-          {chat.length ? <div className="max-h-64 space-y-1.5 overflow-y-auto rounded-md bg-white p-2" data-testid="design-chat">
-            {chat.map((m, i) => <p key={i} className={`max-w-[85%] rounded-lg px-2.5 py-1.5 text-sm ${m.role === "admin" ? "ml-auto bg-purple-700 text-white" : "bg-background-100 text-foreground-800"}`}>{m.text}</p>)}
-            {busy ? <p className="flex items-center gap-1 text-xs text-purple-900"><i className="ri-loader-4-line animate-spin" aria-hidden="true" />The designer is working…</p> : null}
-          </div> : null}
-          {rounds.length ? <div className="flex flex-wrap gap-1">{[...REFINE[dk], `${count} completely different options`].map((r) => <button key={r} type="button" className={CHIP} disabled={busy} onClick={() => void ask(r, /completely different/.test(r) ? null : picked)}>{r}</button>)}</div> : null}
-          {picture ? <div className="flex items-center gap-2 text-xs text-foreground-700" data-testid="design-picture"><img src={picture} alt="Your design idea" className="h-14 rounded border border-background-200" /><span>Your design idea is sent to the AI with each request (it is not kept).</span><button type="button" className={CHIP} onClick={() => setPicture(null)}>Remove</button></div> : null}
-          <div className="flex gap-2">
-            <label className={`${CHIP} flex cursor-pointer items-center gap-1`} title="Upload a design idea (PNG, JPEG or WebP)"><i className="ri-image-add-line" aria-hidden="true" />Design idea
-              <input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" onChange={(e) => { void attach(e.target.files?.[0]); e.target.value = ""; }} data-testid="design-picture-input" /></label>
-            {/* // rule-policy: technical studio-design 2026-12-25 owner (STUDIO-DESIGN): a chat message is up to 600 characters; display only. */}
-            <input className={FIELD} maxLength={600} value={refine} onChange={(e) => setRefine(e.target.value)} placeholder='e.g. "use a skyline symbol made of three bars", "navy and gold, more formal", "like the picture but simpler"' onKeyDown={(e) => { if (e.key === "Enter" && refine.trim() && !busy) void ask(refine, picked); }} data-testid="design-refine-input" />
-            <button type="button" className={MAIN} disabled={busy || !refine.trim() || !brand} onClick={() => void ask(refine, picked)} data-testid="design-refine-send">Send</button>
-          </div>
-        </section>
 
         {rounds.map((r) => <section key={r.round} className="space-y-2" data-testid="design-round">
           <p className="text-xs font-semibold uppercase tracking-wide text-foreground-500">Round {r.round} · {r.instruction}</p>

@@ -353,7 +353,8 @@ function markSvg(s: LogoSpec, p: Palette, ini: string): string {
     // (in a split logo the mark sits on a coloured block: then it is drawn in one readable colour)
     const colour = (r: string) => (r === "none" ? "none" : s.mark === "background" ? fill : isRole(r) ? (s.shape !== "none" && p[r] === fill ? on : p[r]) : r);
     const drawn = s.svg.replace(/(fill|stroke)="([^"]+)"/g, (_m, a: string, v: string) => `${a}="${colour(v)}"`);
-    return shape + `<g transform="translate(-${s.shape === "none" ? 50 : 34} -${s.shape === "none" ? 50 : 34}) scale(${s.shape === "none" ? 1 : 0.68})">${drawn}</g>`;
+    // the AI's own symbol is the whole mark: drawn full size, without a second frame around it
+    return `<g transform="translate(-50 -50)">${drawn}</g>`;
   }
   const sym = s.symbol === "none" || s.symbol === "custom" ? "" : s.symbol === "initials"
     ? `<text x="0" y="0" text-anchor="middle" dominant-baseline="central" font-family="${esc(s.font)}" font-weight="700" font-size="${ini.length > 2 ? 28 : 40}" fill="${ink}">${esc(ini)}</text>`
@@ -368,17 +369,29 @@ export function renderLogoSvg(s: LogoSpec, p: Palette): { svg: string; width: nu
   const font = `font-family="${esc(s.font)}, Arial, sans-serif"`;
   const tag = s.tagline ? (s.upper ? s.tagline.toUpperCase() : s.tagline) : "";
   const wrap = (w: number, h: number, inner: string) => ({ svg: `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${inner}</svg>`, width: w, height: h });
-  const fit = (t: string, max: number, size: number) => Math.max(14, Math.min(size, Math.floor(max / Math.max(1, t.length * 0.58))));
+  // the name always fits: average letter width about 0.6 of the size (0.7 in capitals), plus the letter spacing
+  const ls0 = s.spacing * 40, wide = s.upper ? 0.7 : 0.6;
+  const fit = (t: string, max: number, size: number) => Math.max(12, Math.min(size, Math.floor((max / Math.max(1, t.length) - ls0) / wide)));
+  // a long name is set on two lines in stacked layouts
+  const twoLines = (t: string): string[] => {
+    const w = t.split(" ");
+    if (t.length <= 22 || w.length < 2) return [t];
+    let best = 1, diff = Infinity;
+    for (let i = 1; i < w.length; i++) { const d = Math.abs(w.slice(0, i).join(" ").length - w.slice(i).join(" ").length); if (d < diff) { diff = d; best = i; } }
+    return [w.slice(0, best).join(" "), w.slice(best).join(" ")];
+  };
   const text = (x: number, y: number, t: string, size: number, colour: string, weight: number, anchor = "start") => `<text x="${x}" y="${y}" text-anchor="${anchor}" dominant-baseline="central" ${font} ${ls} font-weight="${weight}" font-size="${size}" fill="${colour}">${esc(t)}</text>`;
   switch (s.layout) {
-    case "symbol_above": case "emblem": {
-      const size = fit(word, 520, 46);
-      const inner = `<g transform="translate(300 ${s.layout === "emblem" ? 120 : 110}) scale(${s.layout === "emblem" ? 1.5 : 1.25})">${markSvg(s, p, ini)}</g>` + text(300, 245, word, size, p[s.word], s.weight, "middle") + (tag ? text(300, 290, tag, 20, p[s.detail], 400, "middle") : "");
-      return wrap(600, tag ? 320 : 280, inner);
-    }
-    case "badge": {
-      const inner = `<g transform="translate(150 150) scale(2.9)">${markSvg({ ...s, symbol: s.symbol === "none" ? "initials" : s.symbol }, p, ini)}</g>`;
-      return wrap(300, 300, inner);
+    case "symbol_above": case "emblem": case "badge": {
+      const lines = twoLines(word);
+      const size = fit(lines.reduce((a, b) => (b.length > a.length ? b : a), ""), 560, 52);
+      const markH = s.layout === "badge" ? 190 : s.layout === "emblem" ? 160 : 140;
+      const top = 20 + markH / 2;
+      let y = 20 + markH + 30 + size / 2;
+      const name = lines.map((l) => { const t = text(300, y, l, size, p[s.word], s.weight, "middle"); y += size * 1.15; return t; }).join("");
+      const tagLine = tag ? text(300, y + 6, tag, Math.min(22, fit(tag, 540, 22)), p[s.detail], 400, "middle") : "";
+      const sym = { ...s, symbol: s.layout === "badge" && s.symbol === "none" ? "initials" as const : s.symbol };
+      return wrap(600, Math.round(y + (tag ? 40 : 10)), `<g transform="translate(300 ${top}) scale(${markH / 100})">${markSvg(sym, p, ini)}</g>` + name + tagLine);
     }
     case "monogram": return wrap(300, 300, `<g transform="translate(150 150) scale(2.9)">${markSvg({ ...s, symbol: "initials", shape: s.shape === "none" ? "circle" : s.shape }, p, ini)}</g>`);
     case "wordmark": case "wordmark_rule": {
@@ -386,15 +399,23 @@ export function renderLogoSvg(s: LogoSpec, p: Palette): { svg: string; width: nu
       const inner = text(20, 80, word, size, p[s.word], s.weight) + (s.layout === "wordmark_rule" ? `<rect x="20" y="${80 + size * 0.62}" width="${Math.min(1100, word.length * size * 0.58)}" height="8" fill="${p[s.detail]}"/>` : "") + (tag ? text(22, 80 + size * 0.62 + 40, tag, 26, p.muted, 400) : "");
       return wrap(1200, tag ? 230 : 180, inner);
     }
-    case "split": {
-      const size = fit(word, 820, 64);
-      const inner = `<rect x="0" y="0" width="260" height="220" fill="${p[s.mark]}"/><g transform="translate(130 110) scale(1.6)">${markSvg({ ...s, shape: "none", mark: "background" }, { ...p, background: onFill(p[s.mark], p) }, ini)}</g>` + text(300, tag ? 90 : 110, word, size, p[s.word], s.weight) + (tag ? text(302, 150, tag, 24, p[s.detail], 400) : "");
-      return wrap(1150, 220, inner);
-    }
-    default: {
-      const size = fit(word, 900, 70);
-      const inner = `<g transform="translate(110 110) scale(1.9)">${markSvg(s, p, ini)}</g>` + text(230, tag ? 90 : 110, word, size, p[s.word], s.weight) + (tag ? text(232, 150, tag, 24, p[s.detail], 400) : "");
-      return wrap(1150, 220, inner);
+    // rule-policy: technical studio-design 2026-12-25 owner (STUDIO-DESIGN-LOGOS): how a logo is laid out; no configurable value.
+    case "split": default: {
+      // mark on the left, the name beside it (two lines when long), the picture as wide as the name needs
+      const lines = twoLines(word);
+      const longest = lines.reduce((a, b) => (b.length > a.length ? b : a), "");
+      const size = fit(longest, 760, 76);
+      const x = s.layout === "split" ? 300 : 240;
+      const total = lines.length * size * 1.15 + (tag ? 40 : 0);
+      const h = Math.max(220, Math.round(total + 60));
+      let y = h / 2 - total / 2 + size * 0.55;
+      const name = lines.map((l) => { const t = text(x, y, l, size, p[s.word], s.weight); y += size * 1.15; return t; }).join("");
+      const tagLine = tag ? text(x + 2, y + 4, tag, Math.min(26, fit(tag, 760, 26)), p[s.detail], 400) : "";
+      const width = Math.round(x + Math.max(longest.length * (wide * size + ls0), tag.length * (0.6 * 26 + ls0)) + 40);
+      const mark = s.layout === "split"
+        ? `<rect x="0" y="0" width="260" height="${h}" fill="${p[s.mark]}"/><g transform="translate(130 ${h / 2}) scale(1.6)">${markSvg({ ...s, shape: "none", mark: "background" }, { ...p, background: onFill(p[s.mark], p) }, ini)}</g>`
+        : `<g transform="translate(110 ${h / 2}) scale(1.9)">${markSvg(s, p, ini)}</g>`;
+      return wrap(Math.max(600, width), h, mark + name + tagLine);
     }
   }
 }
@@ -412,7 +433,7 @@ export interface DesignRequest {
 }
 const SHAPES_TEXT: Record<DesignKind, string> = {
   // rule-policy: technical studio-design 2026-12-25 owner (STUDIO-DESIGN-CHAT): prompt or display wording; no configurable value.
-  logo: `spec: {"layout": one of ${JSON.stringify(LOGO_LAYOUTS)}, "symbol": one of ${JSON.stringify(LOGO_SYMBOLS)}, "shape": one of ${JSON.stringify(LOGO_SHAPES)}, "font": one of ${JSON.stringify(LOGO_FONTS)}, "weight": 400|600|700, "upper": true|false, "spacing": 0 to 0.3 (letter spacing), "text": the organisation's name or a shorter form of it, "tagline": short or "", "mark"/"word"/"detail": colour roles, "svg": with symbol "custom", your own symbol drawn as plain SVG shapes (path, rect, circle, ellipse, polygon, polyline, line, g; attributes d, points, x, y, width, height, cx, cy, r, rx, ry, x1, y1, x2, y2, transform, fill, stroke, stroke-width, opacity, stroke-linecap, stroke-linejoin, fill-rule) inside a 0-100 by 0-100 box, centred, with fill / stroke as colour role names (e.g. "primary", "accent") or "none"; no text, no images, no links}. Prefer "custom" symbols: a distinctive, simple, geometric mark that still reads at 16 px (an abstract skyline, a rising path, an open book becoming a building, etc.), like a professional brand mark, not clip art.`,
+  logo: `spec: {"layout": one of ${JSON.stringify(LOGO_LAYOUTS)}, "symbol": one of ${JSON.stringify(LOGO_SYMBOLS)}, "shape": one of ${JSON.stringify(LOGO_SHAPES)}, "font": one of ${JSON.stringify(LOGO_FONTS)}, "weight": 400|600|700, "upper": true|false, "spacing": 0 to 0.3 (letter spacing), "text": the organisation's name or a shorter form of it, "tagline": short or "", "mark"/"word"/"detail": colour roles, "svg": with symbol "custom", your own symbol drawn as plain SVG shapes (path, rect, circle, ellipse, polygon, polyline, line, g; attributes d, points, x, y, width, height, cx, cy, r, rx, ry, x1, y1, x2, y2, transform, fill, stroke, stroke-width, opacity, stroke-linecap, stroke-linejoin, fill-rule) inside a 0-100 by 0-100 box, centred, with fill / stroke as colour role names (e.g. "primary", "accent") or "none"; no text, no images, no links}. Prefer "custom" symbols (then set "shape": "none"; draw any frame yourself only if it is part of the idea): a distinctive, bold, simple geometric mark that fills most of the 100 x 100 box, at most 12 shapes, strokes at least 6 wide, no tiny details, and still reads at 16 px (an abstract skyline, a rising path, an open book becoming a building, etc.), like a professional brand mark, not clip art.`,
   palette: `spec: {} (the palette itself is the design; give it a "name" that describes the mood)`,
   font: `spec: {"family": one of ${JSON.stringify(FONT_CHOICES)}, "headingSize": 12-24, "bodySize": 9-12}`,
   page_layout: `spec: {"margins": {"top","right","bottom","left"} in mm 10-35, "orientation": "portrait"|"landscape", "firstOnly": true when the letterhead prints on the first page only, "numbering": true|false}`,

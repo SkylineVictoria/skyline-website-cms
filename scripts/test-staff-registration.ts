@@ -5839,6 +5839,9 @@ test("STUDIO-AI-HELP: three AI-written options for a Studio component, read safe
   await assert.rejects(w.studioWrite({ kind: "body", ask: "x" }, async () => "[]"), /could not write options/);
   const core = read("supabase/functions/document-signing/core.ts");
   assert.match(core, /action === "studio_write"[\s\S]{0,200}await admin\("subject_search"/, "Admins only");
+  const panel = read("src/pages/admin/studio/StudioAiHelp.tsx");
+  assert.match(panel, /STARTERS\[kind\]/, "ready-made starts when the AI writer is off");
+  assert.ok(!/window\.confirm/.test(panel), "no centred popups");
 });
 
 test("DESIGN-PICKER: five AI designs at a time, each keeping the document's details; Show 5 more asks for new looks", async () => {

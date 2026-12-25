@@ -2,6 +2,7 @@
 // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): what each component kind holds and how it is shown; display only.
 import { useEffect, useState } from "react";
 import RichTextEditor from "@/pages/admin/components/RichTextEditor";
+import StudioAiHelp from "./StudioAiHelp";
 import { sanitizeRichHtml } from "../../../../supabase/functions/_shared/rich-html";
 import {
   DEFAULT_PAGE, HTML_KINDS, KIND_LABEL, PICTURE_KINDS, PICTURE_TYPES, byNumber, numberOf, pictureUrl, uploadPicture,
@@ -88,7 +89,15 @@ export function LetterheadPreview({ content, versions }: { content: StudioConten
   </div>;
 }
 
-export default function StudioContentEditor({ kind, value, onChange, readOnly, items, versions, onError }: {
+/** The editor with the AI help panel above it (STUDIO-AI-HELP) while it can be changed. */
+export default function StudioContentEditor(props: {
+  kind: StudioKind; value: StudioContent; onChange: (c: StudioContent) => void; readOnly?: boolean; items: StudioItem[]; versions: StudioVersion[]; onError: (m: string) => void; onName?: (name: string) => void;
+}) {
+  if (props.readOnly) return <KindEditor {...props} />;
+  return <div className="space-y-3"><StudioAiHelp {...props} /><KindEditor {...props} /></div>;
+}
+
+function KindEditor({ kind, value, onChange, readOnly, items, versions, onError }: {
   kind: StudioKind; value: StudioContent; onChange: (c: StudioContent) => void; readOnly?: boolean; items: StudioItem[]; versions: StudioVersion[]; onError: (m: string) => void;
 }) {
   const [uploading, setUploading] = useState(false);

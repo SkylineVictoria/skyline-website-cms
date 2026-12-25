@@ -214,7 +214,7 @@ function CreateDrawer({ kinds, items, versions, onClose, onMade }: { kinds: Stud
         <label className="text-sm">Version<select className="mt-1 block w-full rounded-md border border-background-300 px-3 py-2 text-sm" value={from} disabled={!fromItem} onChange={(e) => setFrom(e.target.value)}>
           {fromVersions(fromItem).map((v) => <option key={v.id} value={v.id}>{numberOf(v)} · {STATE_LABEL[v.state]}</option>)}</select></label>
         <p className="col-span-full text-xs text-foreground-600">The copy is a separate {KIND_LABEL[kind].one.toLowerCase()} with its own versions: later changes to the original do not reach it.</p>
-      </div> : <StudioContentEditor kind={kind} value={content} onChange={setContent} items={items} versions={versions} onError={setError} />}
+      </div> : <StudioContentEditor kind={kind} value={content} onChange={setContent} items={items} versions={versions} onError={setError} onName={(n) => { if (!name.trim()) setName(n); }} />}
     </div>
   </Modal>;
 }

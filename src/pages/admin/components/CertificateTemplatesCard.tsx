@@ -10,6 +10,9 @@ import {
 import { rto, type CourseDetail, type RtoCourse } from "@/pages/admin/lib/rto";
 import { useDataChanged } from "@/lib/liveData";
 import { useTemplateHistory } from "@/pages/admin/components/useTemplateHistory";
+import { orgForAi, useLogiPlace, useLogiSettingsDesign } from "@/lib/designChat";
+import LogiDesignSign from "@/components/assistant/LogiDesignSign";
+import { signingAction } from "@/lib/signingApi";
 
 /**
  * CERT-TEMPLATES (owner 2026-12-22: "Create templates for cert like flyer in course"): the certificate designs on the Templates page.
@@ -103,6 +106,24 @@ export function CertificateTemplateEditor({ template, onClose, onSaved, layer }:
   const [newName, setNewName] = useState("");
   const urlRef = useRef("");
   const set = <K extends keyof CertificateTemplateDraft>(k: K, v: CertificateTemplateDraft[K]) => setDraft((d) => ({ ...d, [k]: v }));
+  // LOGI-DESIGN-MORE: Logi changes the look only (layout, colours, which parts show); the signer, the signature, the NRT logo and the
+  // wording are never sent to it or changed by it. The specimen beside it follows; nothing is kept until Save.
+  type CertLook = Pick<CertificateTemplateDraft, "layout" | "accent" | "dark" | "show_logo" | "show_qr" | "show_contact">;
+  const look = (d: CertificateTemplateDraft): CertLook => ({ layout: d.layout, accent: d.accent, dark: d.dark, show_logo: d.show_logo, show_qr: d.show_qr, show_contact: d.show_contact });
+  const logiOn = useLogiPlace("certificate");
+  const logi = useLogiSettingsDesign<CertLook>({
+    on: logiOn, label: "Certificate",
+    // rule-policy: technical logi-design-more 2026-12-25 owner (LOGI-DESIGN-MORE): Logi design on this screen (display; design settings only, saved only by the admin); no configurable value.
+    greeting: "I'm your certificate designer. Tell me the look you want (traditional, modern, formal gold, minimal, colours, logo or QR code), or upload a picture of a certificate you like. I change the look only, never the wording, the signer or the signature; the specimen beside you changes at once and Save keeps it.",
+    suggestions: ["Formal with gold", "Modern and clean", "Use our brand colours", "Traditional double frame"],
+    current: look(draft),
+    apply: (next) => setDraft((d) => ({ ...d, ...next })),
+    design: async ({ current: cur, ask, picture }) => {
+      const org = await orgForAi();
+      const r = await signingAction<{ settings: CertLook; reply: string; prompt?: string }>({ action: "design_settings", place: "certificate", current: cur, ask, picture, brand: org });
+      return { settings: { ...cur, ...r.settings }, reply: r.reply, prompt: r.prompt };
+    },
+  });
 
   useEffect(() => {
     rto<RtoCourse[]>("course_list").then((list) => {
@@ -149,6 +170,8 @@ export function CertificateTemplateEditor({ template, onClose, onSaved, layer }:
     <div className="grid gap-5 lg:grid-cols-[22rem_1fr]">
       <div className="space-y-4 text-sm">
         {error ? <p role="alert" className={ALERT}>{error}</p> : null}
+        <LogiDesignSign on={logiOn} undo={logi.undo} lastPrompt={logi.lastPrompt} testId="certificate-logi-sign"
+          text="Tell Logi the look you want, or upload a picture of a certificate you like. Only the look changes; Save keeps it." />
         <label className="block"><span className="mb-1 block font-semibold text-foreground-800">Name</span>
           {/* // rule-policy: technical cert-templates 2026-12-22 owner (CERT-TEMPLATES): part of the rule recorded in fixedRules.ts; no configurable value. */}
           <input className={INPUT} maxLength={80} value={draft.name} onChange={(e) => set("name", e.target.value)} /></label>

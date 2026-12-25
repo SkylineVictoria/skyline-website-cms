@@ -1,7 +1,10 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useLogiPlace, useLogiSettingsDesign } from "@/lib/designChat";
+import LogiDesignSign from "@/components/assistant/LogiDesignSign";
+import { signingAction } from "@/lib/signingApi";
 import { Button, Modal } from "../ui";
 import PdfPages from "@/components/signing/PdfPages";
-import { LETTERHEAD_STYLES, FONT_FACES, MAX_HEADER_FIRST, type Brand } from "../../../../../supabase/functions/_shared/letterhead-design";
+import { LETTERHEAD_STYLES, FONT_FACES, MAX_HEADER_FIRST, checkLetterhead, type Brand, type LetterheadSpec } from "../../../../../supabase/functions/_shared/letterhead-design";
 import type { GeneratedDesign } from "../../../../../supabase/functions/_shared/letterhead-engine";
 import { LETTERHEAD_TARGETS, activeLetterhead, applyLetterhead, designLetterheads, loadBrand, renderSamples, type DesignBatch, type LetterheadTarget } from "@/lib/letterheadDesigner";
 
@@ -22,8 +25,9 @@ export default function LetterheadDesigner({ onClose, onApplied }: { onClose: ()
   const [targets, setTargets] = useState<LetterheadTarget[]>(["application_form", "letter_of_offer", "document_templates"]);
   const [active, setActive] = useState<Awaited<ReturnType<typeof activeLetterhead>>>(null);
 
+  const logiAdded = useRef<GeneratedDesign | null>(null);
   const design = useCallback(async (b: Brand, s: number) => {
-    setBusy("design"); setError(""); setSamples({});
+    setBusy("design"); setError(""); setSamples({}); logiAdded.current = null;
     try {
       const next = await designLetterheads(b, s);
       setBatch(next);
@@ -39,6 +43,37 @@ export default function LetterheadDesigner({ onClose, onApplied }: { onClose: ()
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the designer opens
   }, []);
+
+  // LOGI-DESIGN-MORE: Logi makes a new letterhead from the admin's message (based on its last one, else the first design); it is checked
+  // against every rule like the others and added at the end of the list; Undo takes Logi's last one away. Nothing is applied until "Use this one".
+  const logiOn = useLogiPlace("letterhead");
+  const logi = useLogiSettingsDesign<GeneratedDesign | null>({
+    on: logiOn && !!brand && !!batch, label: "Letterhead",
+    greeting: "I'm your letterhead designer. Tell me what you want (formal or modern, colours, a bigger or smaller logo, a band or a thin rule), or upload a picture of a letterhead you like. I add a new design at the end of the list, checked against every rule; nothing changes until you press Use this one.",
+    suggestions: ["More formal, serif headings", "Navy and gold, thin rule", "Smaller logo, more white space", "Bold colour band"],
+    current: logiAdded.current ?? batch?.designs[0] ?? null,
+    apply: (d) => {
+      if (!d || !brand) return;
+      if (batch?.designs.includes(d)) {  // Undo: take Logi's last design away
+        const gone = logiAdded.current;
+        logiAdded.current = null;
+        if (gone) setBatch((x) => (x ? { ...x, designs: x.designs.filter((y) => y !== gone) } : x));
+        return;
+      }
+      logiAdded.current = d;
+      const at = batch?.designs.length ?? 0;
+      setBatch((x) => (x ? { ...x, designs: [...x.designs, d] } : x));
+      void renderSamples(d.spec, brand).then((bytes) => setSamples((prev) => ({ ...prev, [at]: bytes })));
+    },
+    design: async ({ current, ask, picture }) => {
+      if (!brand) throw new Error("The brand is still loading.");
+      const { logoSrc: _logo, warnings: _w, ...forAi } = brand;
+      const r = await signingAction<{ settings: LetterheadSpec; reply: string; prompt?: string }>({ action: "design_settings", place: "letterhead", current: current?.spec ?? {}, ask, picture, brand: forAi });
+      const check = await checkLetterhead(r.settings, brand);
+      if (!check.ok) throw new Error(`Logi's letterhead did not pass every rule: ${check.problems.slice(0, 2).join(" ")} Ask again, perhaps for a smaller logo or stronger colours.`);
+      return { settings: { spec: r.settings, check, designer: "ai" }, reply: r.reply, prompt: r.prompt };
+    },
+  });
 
   const more = () => { if (!brand) return; const s = seed + 1; setSeed(s); void design(brand, s); };
   const apply = async () => {
@@ -79,6 +114,8 @@ export default function LetterheadDesigner({ onClose, onApplied }: { onClose: ()
       <Button variant="outline" disabled={busy !== "" || !brand} onClick={more} data-testid="letterhead-more">{busy === "design" ? "Designing…" : "Generate 5 more"}</Button>
       <Button variant="outline" onClick={onClose}>Close</Button></div>}>
     <div className="space-y-4" data-testid="letterhead-designer">
+      <LogiDesignSign on={logiOn && !!batch} undo={logi.undo} lastPrompt={logi.lastPrompt} testId="letterhead-logi-sign"
+        text="Tell Logi what you want, or upload a picture of a letterhead you like: it adds a new design at the end of the list, checked against every rule." />
       {brand && <section className="flex flex-wrap items-center gap-4 rounded-md border border-background-300 bg-background-100 p-3 text-sm" data-testid="letterhead-brand">
         {brand.logoSrc ? <img src={brand.logoSrc} alt="Logo" className="h-10 w-auto" /> : null}
         <div className="min-w-0"><p className="font-semibold">{brand.name || "Your organisation"}</p><p className="text-xs text-foreground-600">RTO {brand.rto || "—"} · CRICOS {brand.cricos || "—"}</p></div>

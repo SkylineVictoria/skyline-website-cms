@@ -38,7 +38,7 @@ export type Bot = {
   /** A chip inside a message: tapping it shows its label as the person's answer and runs the action. */
   chip: (label: string, action: () => void | Promise<void>, testid?: string) => ReactNode;
 };
-type Msg = { id: number; from: "you" | "bot"; body: ReactNode };
+type Msg = { id: number; from: "you" | "bot"; body: ReactNode; greet?: boolean };
 
 // LOGI-LOOK (owner 2026-12-11: "Fix colors and ui of logi"): Logi's avatar, bubbles sized to their text (Logi on the left in white,
 // the person's answers on the right in the brand colour), chips as clear tap targets, the main action as a filled button, typing dots.
@@ -102,9 +102,11 @@ export default function AssistantShell({ greeting, suggestions, onText, isRecord
   // a design screen opened: Logi opens beside it and says what it can do; it closed: back to the usual tasks
   useEffect(() => {
     // on a phone Logi would cover the whole screen: it waits for "Chat in Logi" there
-    if (design) { if (design.autoOpen !== false && document.documentElement.clientWidth >= 1024) setOpen(true); setStep(null); push("bot", <p data-testid="logi-design-greeting">{design.greeting}</p>); }
+    if (design) { if (design.autoOpen !== false && document.documentElement.clientWidth >= 1024) setOpen(true); setStep(null);
+      // a design greeting nobody answered yet is replaced, not stacked (a design screen opened over another)
+      setMessages((m) => [...(m.at(-1)?.greet ? m.slice(0, -1) : m), { id: nextId.current++, from: "bot", body: <p data-testid="logi-design-greeting">{design.greeting}</p>, greet: true }]); }
     else setPicture(null);
-  }, [design]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [design]);
   // the screen's own drawers move left so Logi beside them covers nothing (wide screens; on a phone Logi takes the screen)
   // rule-policy: technical logi-design 2026-12-25 owner (LOGI-DESIGN): Logi sits beside the design screen on screens 1024 px or wider; no configurable value.
   useEffect(() => {

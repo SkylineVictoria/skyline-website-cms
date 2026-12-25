@@ -24,6 +24,11 @@ export const LOGI_PLACES = {
   new_version: "design.logi_new_version",
   document_editor: "design.logi_document_editor",
   studio_template: "design.logi_studio_template",
+  // LOGI-DESIGN-MORE (owner 2026-12-25)
+  letterhead: "design.logi_letterhead",
+  flyer: "design.logi_flyer",
+  certificate: "design.logi_certificate",
+  studio_content: "design.logi_studio_content",
 } as const;
 export type LogiPlace = keyof typeof LOGI_PLACES;
 /** Whether Logi design is on for a place (on until an Admin turns it off); follows Business rules as they load or change. */
@@ -34,13 +39,20 @@ export function useLogiPlace(place: LogiPlace): boolean {
 }
 
 let current: DesignTarget | null = null;
+const stack: DesignTarget[] = [];
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((l) => l());
 
 /** Registers the open design screen (a stable object: its functions read the screen's latest state); returns the function that removes it (only if it is still the one registered). */
 export function registerDesignTarget(t: DesignTarget): () => void {
-  current = t; emit();
-  return () => { if (current === t) { current = null; emit(); } };
+  // a stack: a design screen opened over another (the AI Design Assistant over a Studio editor) takes Logi; closing it gives Logi back
+  stack.push(t); current = t; emit();
+  return () => {
+    const i = stack.lastIndexOf(t);
+    if (i >= 0) stack.splice(i, 1);
+    const top = stack[stack.length - 1] ?? null;
+    if (top !== current) { current = top; emit(); }
+  };
 }
 export function getDesignTarget(): DesignTarget | null { return current; }
 export function useDesignTarget(): DesignTarget | null {
@@ -113,4 +125,50 @@ export function useLogiTextDesign(t: TextDesign): { undo: (() => void) | null; l
   }) : undefined, [t.on, t.label]);
   const undo = state.undo ? () => { if (before.current !== null) latest.current.apply(before.current); before.current = null; setState({ undo: false, prompt: state.prompt }); } : null;
   return { undo, lastPrompt: state.prompt };
+}
+
+/** Design settings Logi changes (a letterhead, a course flyer template, a certificate template). */
+export interface SettingsDesign<T> {
+  on: boolean;
+  label: string;
+  greeting: string;
+  suggestions: string[];
+  current: T;
+  apply: (settings: T, reply: string) => void;
+  /** Sends the request; resolves with the new settings, Logi's reply and the exact prompt. */
+  design: (req: { current: T; ask: { instruction: string; earlier: string[]; changing: boolean }; picture: string | null }) => Promise<{ settings: T; reply: string; prompt?: string }>;
+}
+/**
+ * LOGI-DESIGN-MORE: Logi as the designer of a screen's design settings. Each message changes them as asked (the server keeps only design
+ * settings); the screen shows the result at once, nothing is saved until the admin saves, and Undo takes it back.
+ */
+export function useLogiSettingsDesign<T>(t: SettingsDesign<T>): { undo: (() => void) | null; lastPrompt: string } {
+  const latest = useRef(t); latest.current = t;
+  const earlier = useRef<string[]>([]);
+  const before = useRef<T | null>(null);
+  const [state, setState] = useReducer((_: { undo: boolean; prompt: string }, n: { undo: boolean; prompt: string }) => n, { undo: false, prompt: "" });
+  useEffect(() => t.on ? registerDesignTarget({
+    label: t.label, autoOpen: false, greeting: t.greeting, suggestions: t.suggestions,
+    send: async (text, picture) => {
+      const cur = latest.current;
+      const out = await cur.design({ current: cur.current, ask: { instruction: text.trim(), earlier: earlier.current.slice(-8), changing: true }, picture });
+      earlier.current = [...earlier.current, text.trim()].filter(Boolean);
+      before.current = cur.current;
+      cur.apply(out.settings, out.reply);
+      setState({ undo: true, prompt: out.prompt ?? "" });
+      return `${out.reply} It is on the screen now: check it, then save as usual (or Undo Logi's change).`;
+    },
+  }) : undefined, [t.on, t.label]); // eslint-disable-line react-hooks/exhaustive-deps -- greeting and suggestions follow the label
+  const undo = state.undo ? () => { if (before.current !== null) latest.current.apply(before.current, ""); before.current = null; setState({ undo: false, prompt: state.prompt }); } : null;
+  return { undo, lastPrompt: state.prompt };
+}
+
+/** The organisation's public details for the AI (name, RTO, CRICOS, brand colours): never contact details. */
+export async function orgForAi(): Promise<{ name: string; rto: string; cricos: string; siteColors: string[] }> {
+  const { supabase } = await import("@/pages/admin/lib/supabase");
+  // rule-policy: technical logi-design-more 2026-12-25 owner (LOGI-DESIGN-MORE): only the organisation's public name, codes and colours go to the AI; no configurable value.
+  const { data } = await supabase.from("cms_settings").select("name, rto, cricos, primary_color, accent_color").order("id", { ascending: true }).limit(1);
+  const r = (data?.[0] ?? {}) as Record<string, unknown>;
+  const s = (v: unknown) => (typeof v === "string" ? v : "");
+  return { name: s(r.name), rto: s(r.rto), cricos: s(r.cricos), siteColors: [r.primary_color, r.accent_color].filter((c): c is string => typeof c === "string" && /^#[0-9a-f]{6}$/i.test(c)) };
 }

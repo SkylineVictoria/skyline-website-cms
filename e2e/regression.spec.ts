@@ -4750,6 +4750,7 @@ test("LOGI-DESIGN-PLACES: an Admin can switch Logi design off for a place; the s
     await route.fulfill({ headers: { "access-control-allow-origin": "*" }, json: { html: `<h2>Lab ${String(body.style)}</h2>${String(body.html)}`, missing: [], added: [], tries: 1 } });
   });
   await signInThroughTheForm(page, admin.email);
+  await expect(page).toHaveURL(/\/admin/);
   await page.goto(`/admin/staff/templates?replace=${id}`);
   await expect(page.getByTestId("replace-next")).toBeEnabled();
   await page.getByTestId("replace-next").click();
@@ -4758,7 +4759,66 @@ test("LOGI-DESIGN-PLACES: an Admin can switch Logi design off for a place; the s
   await expect(page.getByTestId("replace-design")).toHaveCount(5);
   await expect(page.getByTestId("replace-logi")).toHaveCount(0);
   await expect(page.getByTestId("assistant-drawer")).toHaveCount(0);
-  expect(sql("select count(*) from public.business_rules where identifier like 'design.logi_%' and scope_key = ''").trim()).toBe("4");
+  expect(sql("select count(*) from public.business_rules where identifier like 'design.logi_%' and scope_key = ''").trim()).toBe("8");
+});
+
+test("LOGI-DESIGN-MORE: Logi designs a certificate's look and adds a checked letterhead; nothing is kept until the admin saves or applies", async ({ page }) => {
+  const admin = await createAdmin("logi-more");
+  const asked: Array<Record<string, unknown>> = [];
+  const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "POST, OPTIONS" };
+  // the AI answer is stubbed (no provider in the lab); the stub tries to change the signer too, which the screen must not take
+  await page.route(/\/functions\/v1\/document-signing(\?|$)/, async (route) => {
+    if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
+    const body = (route.request().postDataJSON() ?? {}) as Record<string, unknown>;
+    if (body.action !== "design_settings") return route.continue();
+    asked.push(body);
+    const said = (body.ask as { instruction?: string }).instruction ?? "";
+    const settings = body.place === "certificate" ? { layout: "formal", accent: "#b8892d", show_qr: false }
+      : { ...(body.current as Record<string, unknown>), name: "Logi navy", palette: { ...((body.current as { palette?: object }).palette ?? {}), primary: "#1f3a5f" } };
+    await route.fulfill({ headers: cors, json: { settings, reply: `Lab design for: ${said}`, prompt: `Lab prompt: ${said}` } });
+  });
+  await signInThroughTheForm(page, admin.email);
+  await expect(page).toHaveURL(/\/admin/);
+  // certificate design: the look changes in the editor; the signer stays
+  await page.goto("/admin/staff/templates?module=certificates");
+  await page.getByTestId("certificate-template-row").first().getByRole("button", { name: "Edit" }).click();
+  const editor = page.getByTestId("certificate-template-editor");
+  const signer = await editor.getByPlaceholder("e.g. Hardik Amin").inputValue();
+  await expect(editor.getByTestId("certificate-logi-sign")).toBeVisible();
+  await editor.getByTestId("certificate-logi-sign-open").click();
+  const logi = page.getByTestId("assistant-drawer");
+  await expect(logi.getByTestId("logi-design-greeting")).toContainText("certificate designer");
+  await logi.getByTestId("assistant-input").fill("Formal with gold");
+  await logi.getByTestId("assistant-send").click();
+  await expect(logi.getByTestId("logi-design-reply").last()).toContainText("Lab design for: Formal with gold");
+  const cert = asked.at(-1)!;
+  expect(cert).toMatchObject({ place: "certificate", ask: { instruction: "Formal with gold", changing: true } });
+  expect(Object.keys(cert.current as object).sort()).toEqual(["accent", "dark", "layout", "show_contact", "show_logo", "show_qr"]);
+  expect(JSON.stringify(cert.brand)).not.toMatch(/@|phone|address/i);
+  await expect(editor.getByRole("radio").nth(2)).toBeChecked();  // Formal gold
+  await expect(editor.getByPlaceholder("e.g. Hardik Amin")).toHaveValue(signer);
+  await editor.getByTestId("certificate-logi-sign-prompt").locator("summary").click();
+  await expect(editor.getByTestId("certificate-logi-sign-prompt")).toContainText("Lab prompt: Formal with gold");
+  await shot(page, "logi-more-certificate");
+  await editor.getByTestId("certificate-logi-sign-undo").click();
+  await expect(editor.getByRole("radio").nth(2)).not.toBeChecked();
+  await page.keyboard.press("Escape");
+  // Letterhead designer: Logi adds one more design at the end, checked like the others
+  await page.goto("/admin/signing/templates");
+  await page.getByTestId("letterhead-designer-open").click();
+  await expect(page.getByTestId("letterhead-design").first()).toBeVisible({ timeout: 60_000 });
+  const before = await page.getByTestId("letterhead-design").count();
+  await page.getByTestId("letterhead-logi-sign-open").click();
+  await logi.getByTestId("assistant-input").fill("Navy and more formal");
+  await logi.getByTestId("assistant-send").click();
+  await expect(logi.getByTestId("logi-design-reply").last()).toContainText("Lab design for: Navy and more formal");
+  await expect(page.getByTestId("letterhead-design")).toHaveCount(before + 1);
+  await expect(page.getByTestId("letterhead-design").last()).toContainText("Logi navy");
+  expect(asked.at(-1)).toMatchObject({ place: "letterhead" });
+  expect((asked.at(-1)!.brand as Record<string, unknown>).logoSrc).toBeUndefined();
+  await shot(page, "logi-more-letterhead");
+  await page.getByTestId("letterhead-logi-sign-undo").click();
+  await expect(page.getByTestId("letterhead-design")).toHaveCount(before);
 });
 
 test("STUDIO-DESIGN: the AI Design Assistant designs a header, refines it, keeps every option in the library and fills only the working copy", async ({ page }) => {

@@ -4712,6 +4712,53 @@ test("LOGI-DESIGN: on the Replace wizard's design step Logi is the design chat (
   expect(change.ask).toMatchObject({ instruction: "Smaller headings", changing: true, earlier: ["Navy headings and the amounts in a table"] });
   expect(change.picture ?? null).toBeNull();
   expect(String(change.html)).toContain("<h2>Lab");
+  // LOGI-DESIGN-PLACES: the document template editor has the sign; Logi changes the text in the editor, and Undo takes it back
+  await page.goto("/admin/staff/templates");
+  const row = page.getByRole("row").filter({ hasText: "Agreement extension letter" });
+  // the More menu sits past the right edge of the table at this window size: opened directly
+  await row.locator("details summary").dispatchEvent("click");
+  await row.getByTestId("template-edit").dispatchEvent("click");
+  await expect(page.getByTestId("template-logi-sign")).toBeVisible();
+  await expect(page.getByTestId("assistant-drawer")).toHaveCount(0);  // Logi waits for the sign in an editor
+  await page.getByTestId("template-logi-sign-open").click();
+  await expect(logi.getByTestId("logi-design-greeting")).toContainText("Agreement extension letter");
+  await logi.getByTestId("assistant-input").fill("Put the key details in a table");
+  await logi.getByTestId("assistant-send").click();
+  await expect(logi.getByTestId("logi-design-reply").last()).toContainText("Done");
+  const edit = asked.filter((b) => b.ask).at(-1)!;
+  expect(edit.ask).toMatchObject({ instruction: "Put the key details in a table", changing: true });
+  await expect(page.getByText("Lab formal").first()).toBeVisible();
+  await page.getByTestId("template-logi-sign-prompt").locator("summary").click();
+  await expect(page.getByTestId("template-logi-sign-prompt")).toContainText("Lab prompt: Put the key details in a table");
+  await shot(page, "logi-design-editor");
+  await page.getByTestId("template-logi-sign-undo").click();
+  await expect(page.getByText("Lab formal")).toHaveCount(0);
+});
+
+test("LOGI-DESIGN-PLACES: an Admin can switch Logi design off for a place; the sign and Logi's designer then stay away", async ({ page }) => {
+  const admin = await createAdmin("logi-places");
+  const id = sql("select id from hr.sign_templates where name = 'Scholarship letter' and kind <> 'pdf' limit 1").trim();
+  // the Business rules answer with Logi design off on the New version step (the screens read it as they load)
+  await page.route(/\/rest\/v1\/rpc\/business_rule_values/, async (route) => {
+    const res = await route.fetch();
+    const data = { ...(await res.json() as Record<string, unknown>), "design.logi_new_version": false };
+    await route.fulfill({ response: res, json: data });
+  });
+  await page.route(/\/functions\/v1\/document-signing(\?|$)/, async (route) => {
+    const body = (route.request().postDataJSON() ?? {}) as Record<string, unknown>;
+    if (route.request().method() !== "POST" || body.action !== "template_design") return route.continue();
+    await route.fulfill({ headers: { "access-control-allow-origin": "*" }, json: { html: `<h2>Lab ${String(body.style)}</h2>${String(body.html)}`, missing: [], added: [], tries: 1 } });
+  });
+  await signInThroughTheForm(page, admin.email);
+  await page.goto(`/admin/staff/templates?replace=${id}`);
+  await expect(page.getByTestId("replace-next")).toBeEnabled();
+  await page.getByTestId("replace-next").click();
+  await page.getByTestId("replace-how-ai").click();
+  await page.getByTestId("replace-next").click();
+  await expect(page.getByTestId("replace-design")).toHaveCount(5);
+  await expect(page.getByTestId("replace-logi")).toHaveCount(0);
+  await expect(page.getByTestId("assistant-drawer")).toHaveCount(0);
+  expect(sql("select count(*) from public.business_rules where identifier like 'design.logi_%' and scope_key = ''").trim()).toBe("4");
 });
 
 test("STUDIO-DESIGN: the AI Design Assistant designs a header, refines it, keeps every option in the library and fills only the working copy", async ({ page }) => {

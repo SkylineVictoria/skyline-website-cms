@@ -4,6 +4,14 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-25 LOGI-DESIGN-PLACES: "Design with Logi" sign on every design screen, each switched by an Admin (migration 20261226320000)
+Owner: "Add logo design sign on all screen and allow it to be control by login if admin want make it for all places where designing is happening" -> A. A purple "Design with Logi" sign (src/components/assistant/LogiDesignSign.tsx: Chat in Logi, Undo Logi's change, the exact text the AI was given) shows where a design is made, only while its switch is on:
+- Document Studio AI Design Assistant (design.logi_studio_assistant); New version wizard, Pick a design (design.logi_new_version); document template editor in Documents (design.logi_document_editor, new: Logi changes the layout of the text in the editor via template_design, kept and checked, saved as usual, Undo); Document Studio template editor, email text and block text (design.logi_studio_template, new, the same way).
+- Switches: four boolean Business rules (Documents & Signatures), all on, loaded with the screen rules; off = no sign and Logi does not act as that screen's designer (the screen keeps its other ways to design). In an editor Logi opens only from the sign.
+- Not covered (no AI designer there yet): Letterhead designer (its letterhead-designer function was never deployed), course flyer designs.
+- Tests: test-staff-registration DESIGN-PICKER (switches, signs); e2e LOGI-DESIGN (+ the template editor, Undo), LOGI-DESIGN-PLACES (a switch off hides the sign), STUDIO-DESIGN.
+- Rules: registered design.logi_studio_assistant / _new_version / _document_editor / _studio_template; fixed rule "When Logi changes the text you are editing, nothing is saved until you save" added; "On a design screen, what you type to Logi goes to the AI designer" changed (LOGI-DESIGN-PLACES). No Edge Function change.
+
 ## 2026-12-25 LOGI-DESIGN: Logi is the design chat (Document Studio and the Replace wizard; document-signing 93)
 Owner: "Add the chat box to the Replace wizard too" -> "Can't we use logi" -> "Yes build with Logi and push". A design screen registers with Logi (src/lib/designChat.ts); while it is open Logi opens beside it (no dimmed screen; the screen's drawer moves left on wide screens), shows "Designing: <name>", design chips and "Upload a design idea", and sends what is typed to that screen's designer; elsewhere Logi is unchanged. Logi also shows for non-Admin roles while a design screen is open.
 - Document Studio AI Design Assistant: the chat box, log and picture upload moved into Logi (the page keeps quick choices, "See what the AI will get", rounds with their exact prompt, Designer tools, library).

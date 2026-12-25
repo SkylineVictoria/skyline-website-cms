@@ -7,7 +7,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Drawer from "@/components/ui/Drawer";
 import { useDataChanged } from "@/lib/liveData";
-import { openLogi, registerDesignTarget } from "@/lib/designChat";
+import { registerDesignTarget, useLogiPlace } from "@/lib/designChat";
+import LogiDesignSign from "@/components/assistant/LogiDesignSign";
 import { loadCatalogue } from "@/lib/studioTemplates";
 import { KIND_LABEL, studio, type StudioContent, type StudioItem, type StudioKind, type StudioVersion } from "@/lib/studioApi";
 import {
@@ -193,12 +194,13 @@ export default function StudioDesignAssistant({ itemId, kind, value, onChange, i
   };
   const logiRef = useRef(fromLogi);
   logiRef.current = fromLogi;
-  useEffect(() => registerDesignTarget({
+  const logiOn = useLogiPlace("studio_assistant");
+  useEffect(() => logiOn ? registerDesignTarget({
     label: KIND_LABEL[kind].one,
     greeting: `I'm your designer for this ${KIND_LABEL[kind].one.toLowerCase()}. Tell me what you want (who it is for, the feeling, what must be on it, colours, anything to avoid), or upload a picture of a design you like. The options appear on the screen; click one there to change just that one.`,
     suggestions: [...REFINE[dk], "Completely different options"],
     send: (text, pic) => logiRef.current(/completely different/i.test(text) ? `${text}` : text, pic),
-  }), [kind, dk]);
+  }) : undefined, [kind, dk, logiOn]);
   // what goes to the AI: the same request is shown as a preview and sent
   const request = (instruction: string, previous: (DesignOption & { id: string }) | null, extra: Record<string, string> = {}, picture: string | null = null) => {
     const colourAnswer = answers.Colours === "Custom (describe below)" ? `Custom: ${custom}` : answers.Colours === "A saved colour set" ? "Use the saved colour set given" : answers.Colours ?? "";
@@ -304,10 +306,9 @@ export default function StudioDesignAssistant({ itemId, kind, value, onChange, i
       {tab === "design" ? <>
         <section className="grid gap-4 rounded-lg border-2 border-purple-300 bg-purple-50/40 p-4 lg:grid-cols-[1fr_18rem]" data-testid="design-questions">
           <div className="min-w-0 space-y-3" data-testid="design-refine">
-            <p className="flex items-center gap-2 text-base font-semibold text-purple-900"><i className="ri-robot-2-line" aria-hidden="true" />Chat with the designer in Logi</p>
-            <p className="text-sm text-purple-900/90">Logi is open on the right. Type what you want there, the way you would brief a designer, and upload a picture of a design you like. Keep chatting to change it: "make the symbol bigger", "try navy and gold", "like my picture but simpler". {picked ? `Your next message changes "${picked.name}" (click it again to ask for all-new options).` : "Click an option below to change just that one."}</p>
+            <LogiDesignSign on={logiOn} testId="design-logi-sign" text={`Logi is your designer: type what you want there, the way you would brief a designer, and upload a picture of a design you like. Keep chatting to change it ("make the symbol bigger", "try navy and gold"). ${picked ? `Your next message changes "${picked.name}" (click it again to ask for all-new options).` : "Click an option below to change just that one."}`} />
+            {logiOn ? null : <p className="text-sm text-foreground-700">Make your quick choices below, then press "Design from my quick choices".</p>}
             <div className="flex flex-wrap items-center gap-2">
-              <button type="button" className={MAIN} onClick={() => openLogi()} data-testid="design-open-logi"><i className="ri-chat-3-line mr-1" aria-hidden="true" />Chat in Logi</button>
               <label className="text-xs text-foreground-700">Options <select className="rounded border border-background-300 px-2 py-1 text-sm" value={count} onChange={(e) => setCount(Number(e.target.value))}>{[3, 4, 5].map((n) => <option key={n}>{n}</option>)}</select></label>
               <button type="button" className={CHIP} disabled={busy || !brand} onClick={() => { void ask("", null).catch(() => undefined); }} data-testid="design-generate">{busy ? "Designing…" : "Design from my quick choices"}</button>
               {busy ? <span className="flex items-center gap-1 text-xs text-purple-900"><i className="ri-loader-4-line animate-spin" aria-hidden="true" />The designer is working on {count} options…</span> : null}

@@ -4,6 +4,9 @@
 // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): the template editor (display and steps the server enforces); no configurable value.
 import { useEffect, useMemo, useRef, useState } from "react";
 import RichTextEditor from "@/pages/admin/components/RichTextEditor";
+import { useLogiPlace, useLogiTextDesign } from "@/lib/designChat";
+import LogiDesignSign from "@/components/assistant/LogiDesignSign";
+import { signingAction } from "@/lib/signingApi";
 import { sanitizeRichHtml } from "../../../../supabase/functions/_shared/rich-html";
 import { KIND_LABEL, byNumber, numberOf, studio, type Ref, type StudioItem, type StudioKind, type StudioVersion } from "@/lib/studioApi";
 import {
@@ -184,6 +187,16 @@ export default function TemplateEditor({ kind, value, onChange, readOnly, items,
   }, [sel, value, versions, cat]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const selected = typeof sel === "number" ? blocks[sel] : undefined;
+  // LOGI-DESIGN-PLACES: Logi changes the layout of the email text, or of the selected text block (details and variables kept).
+  const logiText = kind === "email_template" ? { label: "Email text", html: value.email?.html ?? "", apply: (html: string) => set({ email: { subject: value.email?.subject ?? "", html } }) }
+    : typeof sel === "number" && selected && (selected.type === "text" || selected.type === "repeat") ? { label: `Block ${sel + 1} text`, html: selected.html, apply: (html: string) => setBlock(sel, { ...selected, html }) } : null;
+  const logiOn = useLogiPlace("studio_template") && !readOnly && logiText !== null;
+  const logi = useLogiTextDesign({
+    on: logiOn, label: logiText?.label ?? "Template text", html: logiText?.html ?? "", apply: (html) => logiText?.apply(html),
+    redesign: (r) => signingAction<{ html: string; prompt?: string }>({ action: "template_design", html: r.html, style: "formal", variant: 0, ask: r.ask, picture: r.picture }),
+  });
+  const logiSign = <LogiDesignSign on={logiOn} undo={logi.undo} lastPrompt={logi.lastPrompt} testId="studio-logi-sign"
+    text={`Tell Logi how the ${logiText?.label.toLowerCase() ?? "text"} should look, or upload a picture of a design you like. It changes the text below; check it and save as usual.`} />;
   const picker = useMemo(() => pickerVariables(vars, cat), [vars, cat]);
   const errors = problems.filter((p) => p.level === "error"), warnings = problems.filter((p) => p.level === "warning");
 
@@ -247,6 +260,7 @@ export default function TemplateEditor({ kind, value, onChange, readOnly, items,
       <div ref={editorBox} className="min-w-0 space-y-2">
         {kind === "email_template" && sel !== "preview" ? null : null}
         {kind === "email_template" ? <div className="space-y-2">
+          {logiSign}
           {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): an email subject is up to 300 characters; no configurable value. */}
           <label className="block text-sm font-medium">Subject<input className={FIELD} value={value.email?.subject ?? ""} maxLength={300} disabled={readOnly} onChange={(e) => set({ email: { subject: e.target.value, html: value.email?.html ?? "" } })} data-testid="studio-email-subject" /></label>
           {readOnly ? <div className="studio-html rounded-md border border-background-200 bg-white p-3" dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(value.email?.html ?? "") }} />
@@ -296,6 +310,7 @@ export default function TemplateEditor({ kind, value, onChange, readOnly, items,
             </div>;
           })() : null}
           {selected.type === "text" || selected.type === "repeat" ? <>
+            {logiSign}
             {selected.type === "repeat" ? <label className="block text-xs text-foreground-700">Repeat for each row of<select className={FIELD} value={selected.over} disabled={readOnly} onChange={(e) => setBlock(sel, { ...selected, over: e.target.value })}>{vars.filter((v) => v.type === "list" || v.type === "table").map((v) => <option key={v.id} value={v.id}>{v.label}</option>)}</select>
               <span className="text-[11px] text-foreground-500">{"Use {{item.value}} for a list, or {{item.<column>}} for a table column."}</span></label> : null}
             {readOnly ? <div className="studio-html rounded-md border border-background-200 bg-white p-3" dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(selected.html) }} />

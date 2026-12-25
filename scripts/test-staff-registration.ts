@@ -6027,6 +6027,17 @@ test("DESIGN-PICKER: five AI designs at a time, each keeping the document's deta
   assert.match(steered, /Style: /, "new designs still get a style");
   assert.ok(!d.designPrompt("<p>x</p>", "bold", [], 0, { instruction: "smaller", changing: true }).includes("Style: "), "a change keeps the picked look");
   assert.match(read("supabase/functions/document-signing/core.ts"), /const wish = cleanAsk\(body\.ask\)[\s\S]{0,600}ideaPicture\(body\.picture\)/, "template_design takes the Logi message and checks the picture");
+  // LOGI-DESIGN-PLACES: one Admin switch per place where a design is made, all on, read on every screen
+  const places = read("supabase/migrations/20261226320000_logi_design_places.sql");
+  const rules = read("src/lib/businessRules.ts");
+  for (const id of ["design.logi_studio_assistant", "design.logi_new_version", "design.logi_document_editor", "design.logi_studio_template"]) {
+    assert.match(places, new RegExp(`business_rule_add_setting\\('${id.replace(".", "\\.")}'[\\s\\S]{0,200}'boolean',\\s*'true'::jsonb`), `${id}: a boolean rule, on`);
+    assert.ok(rules.includes(`"${id}"`), `${id} is loaded for the screens`);
+  }
+  const chat = read("src/lib/designChat.ts");
+  assert.match(chat, /ruleBool\(LOGI_PLACES\[place\], true\)/, "a place is on until an Admin turns it off");
+  for (const f of ["src/pages/admin/studio/StudioDesignAssistant.tsx", "src/pages/admin/components/signing/ReplaceWizard.tsx", "src/pages/admin/components/signing/TemplateEditor.tsx", "src/pages/admin/studio/TemplateEditor.tsx"])
+    assert.match(read(f), /useLogiPlace\("[a-z_]+"\)[\s\S]*<LogiDesignSign on=\{logiOn\}/, `${f}: the sign follows its switch`);
   const wiz = read("src/pages/admin/components/signing/ReplaceWizard.tsx");
   assert.match(wiz, /const STEPS = \["Document", "How", "Pick a design", "Preview", "Check", "Publish"\]/, "no Generate, Details found or Fix mismatches step");
   assert.match(wiz, /Array\.from\(\{ length: 5 \}/, "five designs at once");

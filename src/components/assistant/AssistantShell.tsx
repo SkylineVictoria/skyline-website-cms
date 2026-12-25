@@ -102,7 +102,7 @@ export default function AssistantShell({ greeting, suggestions, onText, isRecord
   // a design screen opened: Logi opens beside it and says what it can do; it closed: back to the usual tasks
   useEffect(() => {
     // on a phone Logi would cover the whole screen: it waits for "Chat in Logi" there
-    if (design) { if (document.documentElement.clientWidth >= 1024) setOpen(true); setStep(null); push("bot", <p data-testid="logi-design-greeting">{design.greeting}</p>); }
+    if (design) { if (design.autoOpen !== false && document.documentElement.clientWidth >= 1024) setOpen(true); setStep(null); push("bot", <p data-testid="logi-design-greeting">{design.greeting}</p>); }
     else setPicture(null);
   }, [design]); // eslint-disable-line react-hooks/exhaustive-deps
   // the screen's own drawers move left so Logi beside them covers nothing (wide screens; on a phone Logi takes the screen)

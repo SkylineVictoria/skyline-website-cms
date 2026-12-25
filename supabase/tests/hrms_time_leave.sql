@@ -135,7 +135,11 @@ select throws_ok($$select public.hr_admin_time_correct('c0000000-0000-0000-0000-
 select throws_ok($$select public.hr_admin_time_correct('c0000000-0000-0000-0000-000000000002', pg_temp.v('mary_out'), 'void', null, 'mine')$$, 'You cannot approve your own record.', 'a manager cannot correct their own punches');
 select pg_temp.as('b0000000-0000-0000-0000-000000000001');
 select lives_ok($$select public.hr_admin_time_correct('c0000000-0000-0000-0000-000000000002', pg_temp.v('mary_out'), 'punch_out', now() - interval '30 minutes', 'Left later')$$, 'HR corrects the manager''s punch');
-select is((public.hr_admin_period_set_status(pg_temp.v('fn_now'), 'locked'))->>'status', 'locked', 'the current fortnightly period locks');
+-- HOURS-BULK-APPROVAL (owner 2026-12-25): a period is locked only after its last day; here it is set locked by hand
+select throws_ok($$select public.hr_admin_period_set_status(pg_temp.v('fn_now'), 'locked')$$, '22023', null, 'the current fortnightly period cannot be locked yet');
+select pg_temp.su();
+update hr.pay_periods set status = 'locked', locked_at = now() where id = pg_temp.v('fn_now');
+select pg_temp.as('b0000000-0000-0000-0000-000000000001');
 select throws_ok($$select public.hr_admin_time_correct('c0000000-0000-0000-0000-000000000003', null, 'punch_in', now() - interval '10 hours', 'late entry')$$, 'That day is in a locked or exported pay period.', 'no correction inside a locked period');
 select is((public.hr_admin_period_set_status(pg_temp.v('fn_now'), 'open'))->>'status', 'open', 'the period unlocks again');
 select lives_ok($$select public.hr_admin_time_correct('c0000000-0000-0000-0000-000000000006', pg_temp.v('dee_last'), 'void', null, 'Entered by mistake')$$, 'HR voids a punch');
@@ -272,13 +276,18 @@ select lives_ok($$select public.hr_admin_time_correct('c0000000-0000-0000-0000-0
 select is((public.hr_timesheet_decide(pg_temp.v('p_oct'), 'c0000000-0000-0000-0000-000000000003', 'approved', 'Looks right'))->'approval'->>'status', 'approved', 'the manager approves Eve''s October timesheet');
 select pg_temp.as('b0000000-0000-0000-0000-000000000001');
 select throws_ok($$select public.hr_admin_xero_export(pg_temp.v('p_oct'))$$, 'Lock the period before exporting it.', 'export needs a locked period');
+select throws_ok($$select public.hr_admin_period_set_status(pg_temp.v('p_oct'), 'locked')$$, 'Approve everyone before locking. Not approved: Mary Manager.', 'not while somebody is not approved');
+select is((public.hr_timesheet_decide(pg_temp.v('p_oct'), 'c0000000-0000-0000-0000-000000000002', 'approved', 'Did not work this fortnight'))->'approval'->>'status', 'approved', 'HR approves the manager''s (empty) timesheet, with the reason');
 select is((public.hr_admin_period_set_status(pg_temp.v('p_oct'), 'locked'))->>'status', 'locked', 'HR locks the October period');
 select pg_temp.su();
 -- Accrual on lock for the approved timesheet: counted hours capped at ordinary (76), never overtime.
 select is((select hours from hr.leave_ledger where period_id = pg_temp.v('p_oct') and profile_id = 'c0000000-0000-0000-0000-000000000003' and leave_type_id = pg_temp.v('annual')), 5.85::numeric, 'annual accrual = 152 / 1976 x 76 (capped at ordinary hours, never on overtime)');
 select is((select hours from hr.leave_ledger where period_id = pg_temp.v('p_oct') and profile_id = 'c0000000-0000-0000-0000-000000000003' and leave_type_id = pg_temp.v('personal')), 2.92::numeric, 'personal accrual = 76 / 1976 x 76');
 select is((select hours from hr.leave_ledger where period_id = pg_temp.v('p_oct') and profile_id = 'c0000000-0000-0000-0000-000000000003' and leave_type_id = pg_temp.v('lsl')), 1.27::numeric, 'long service accrual = 1/60 x 76');
-select is((select count(*) from hr.leave_ledger where period_id = pg_temp.v('p_oct') and profile_id = 'c0000000-0000-0000-0000-000000000002'), 0::bigint, 'no accrual for the unapproved manager');
+-- a period locked before this rule can still have somebody not approved
+select pg_temp.su();
+delete from hr.leave_ledger where period_id = pg_temp.v('p_oct') and profile_id = 'c0000000-0000-0000-0000-000000000002';
+delete from hr.timesheet_approvals where period_id = pg_temp.v('p_oct') and profile_id = 'c0000000-0000-0000-0000-000000000002';
 select pg_temp.as('b0000000-0000-0000-0000-000000000001');
 select throws_ok($$select public.hr_admin_time_correct('c0000000-0000-0000-0000-000000000003', null, 'punch_in', pg_temp.mel(pg_temp.d('p_oct_start') || ' 08:00'), 'late')$$, 'That day is in a locked or exported pay period.', 'corrections refused once locked');
 select throws_ok($$select public.hr_admin_xero_export(pg_temp.v('p_oct'))$$, 'Not yet approved: Mary Manager.', 'export refused until everyone on the schedule is approved');
@@ -286,12 +295,13 @@ select is((public.hr_admin_period_set_status(pg_temp.v('p_oct'), 'open'))->>'sta
 select pg_temp.su();
 select is((select count(*) from hr.leave_ledger where period_id = pg_temp.v('p_oct')), 0::bigint, 'unlocking removes the accruals');
 select pg_temp.as('b0000000-0000-0000-0000-000000000001');
-select is((public.hr_admin_period_set_status(pg_temp.v('p_oct'), 'locked'))->>'status', 'locked', 'HR locks it again');
 select pg_temp.su();
+update hr.pay_periods set status = 'locked', locked_at = now() where id = pg_temp.v('p_oct');
+select hr.accrue_period(pg_temp.v('p_oct'), 'c0000000-0000-0000-0000-000000000003');
 select is((select count(*) from hr.leave_ledger where period_id = pg_temp.v('p_oct') and entry_kind = 'accrual'), 3::bigint, 're-locking accrues once (three types)');
 -- Approving after the lock accrues too; export then needs every Xero id.
 select pg_temp.as('b0000000-0000-0000-0000-000000000001');
-select is((public.hr_timesheet_decide(pg_temp.v('p_oct'), 'c0000000-0000-0000-0000-000000000002', 'approved'))->'approval'->>'status', 'approved', 'HR approves the manager''s (empty) timesheet');
+select is((public.hr_timesheet_decide(pg_temp.v('p_oct'), 'c0000000-0000-0000-0000-000000000002', 'approved', 'Did not work this fortnight'))->'approval'->>'status', 'approved', 'HR approves the manager''s (empty) timesheet');
 select lives_ok($$select public.hr_admin_employee_pay_save('c0000000-0000-0000-0000-000000000002', jsonb_build_object('payScheduleId', pg_temp.v('fn'), 'payBasis', 'salary', 'rate', 130000, 'xeroEmployeeId', ''))$$, 'the manager loses the Xero id for a moment');
 select throws_ok($$select public.hr_admin_xero_export(pg_temp.v('p_oct'))$$, 'Missing Xero employee id: Mary Manager.', 'export refused without every Xero employee id');
 select lives_ok($$select public.hr_admin_employee_pay_save('c0000000-0000-0000-0000-000000000002', jsonb_build_object('payScheduleId', pg_temp.v('fn'), 'payBasis', 'salary', 'rate', 130000, 'xeroEmployeeId', 'X-MARY'))$$, 'the Xero id is back');
@@ -311,7 +321,7 @@ select is((select split_part(x.csv, chr(10), 1) from hr.xero_exports x where x.i
 select is((select count(*) from hr.xero_exports x, jsonb_array_elements(x.lines) l where x.id = pg_temp.v('xero') and (l->>'date')::date not between pg_temp.d('p_oct_start') and pg_temp.d('p_oct_end')), 0::bigint, 'every line is dated inside the period');
 -- Monthly export for Pat (approved by HR).
 select pg_temp.as('b0000000-0000-0000-0000-000000000001');
-select is((public.hr_timesheet_decide(pg_temp.v('p_sep'), 'c0000000-0000-0000-0000-000000000004', 'approved'))->'approval'->>'status', 'approved', 'HR approves the monthly timesheet');
+select is((public.hr_timesheet_decide(pg_temp.v('p_sep'), 'c0000000-0000-0000-0000-000000000004', 'approved', 'Started late in the month'))->'approval'->>'status', 'approved', 'HR approves the monthly timesheet');
 select is((public.hr_admin_period_set_status(pg_temp.v('p_sep'), 'locked'))->>'status', 'locked', 'HR locks September');
 select is((public.hr_admin_xero_export(pg_temp.v('p_sep')))->>'employeeCount', '1', 'the monthly export covers the one employee on the schedule');
 select pg_temp.su();
@@ -502,7 +512,7 @@ select is((select count(*) from hr.period_day_lines(pg_temp.v('p_dst27'), 'c0000
 select pg_temp.as('b0000000-0000-0000-0000-000000000001');
 select lives_ok($$select public.hr_admin_optional_rule_save(2027, '{"allowance":2,"isPaid":true}')$$, 'back to paid');
 -- A change of an approved optional day reopens the timesheet approval; a locked period refuses changes; the export carries the days.
-select is((public.hr_timesheet_decide(pg_temp.v('p_dst27'), 'c0000000-0000-0000-0000-000000000003', 'approved'))->'approval'->>'status', 'approved', 'HR approves Eve''s DST-end timesheet');
+select is((public.hr_timesheet_decide(pg_temp.v('p_dst27'), 'c0000000-0000-0000-0000-000000000003', 'approved', 'Part of the fortnight only'))->'approval'->>'status', 'approved', 'HR approves Eve''s DST-end timesheet');
 select is((public.hr_optional_holiday_cancel(pg_temp.v('oh3'), 'Needed at work'))->>'status', 'cancelled', 'HR cancels the Thursday');
 select pg_temp.su();
 select is((select count(*) from hr.timesheet_approvals where period_id = pg_temp.v('p_dst27') and profile_id = 'c0000000-0000-0000-0000-000000000003'), 0::bigint, 'the cancelled day reopened the approval');
@@ -510,9 +520,12 @@ select pg_temp.as('b0000000-0000-0000-0000-000000000003');
 insert into t select 'oh4', (public.hr_optional_holiday_pick(pg_temp.v('labday')))->>'id';
 select pg_temp.as('b0000000-0000-0000-0000-000000000001');
 select lives_ok($$select public.hr_optional_holiday_decide(pg_temp.v('oh4'), 'approved')$$, 'HR approves it again');
-select lives_ok($$select public.hr_timesheet_decide(pg_temp.v('p_dst27'), 'c0000000-0000-0000-0000-000000000003', 'approved')$$, 'and the timesheet again');
-select lives_ok($$select public.hr_timesheet_decide(pg_temp.v('p_dst27'), 'c0000000-0000-0000-0000-000000000002', 'approved')$$, 'and the manager''s');
-select is((public.hr_admin_period_set_status(pg_temp.v('p_dst27'), 'locked'))->>'status', 'locked', 'the period locks');
+select lives_ok($$select public.hr_timesheet_decide(pg_temp.v('p_dst27'), 'c0000000-0000-0000-0000-000000000003', 'approved', 'Part of the fortnight only')$$, 'and the timesheet again');
+select lives_ok($$select public.hr_timesheet_decide(pg_temp.v('p_dst27'), 'c0000000-0000-0000-0000-000000000002', 'approved', 'Did not work this fortnight')$$, 'and the manager''s');
+select throws_ok($$select public.hr_admin_period_set_status(pg_temp.v('p_dst27'), 'locked')$$, '22023', null, 'a period in the future cannot be locked');
+select pg_temp.su();
+update hr.pay_periods set status = 'locked', locked_at = now() where id = pg_temp.v('p_dst27');
+select pg_temp.as('b0000000-0000-0000-0000-000000000001');
 select throws_ok($$select public.hr_optional_holiday_cancel(pg_temp.v('oh4'))$$, 'That day is in a locked or exported pay period.', 'no change inside a locked period');
 select pg_temp.as('b0000000-0000-0000-0000-000000000003');
 select throws_ok($$select public.hr_optional_holiday_pick(pg_temp.v('fol2'))$$, 'That day is in a locked or exported pay period.', 'no new pick inside a locked period either');

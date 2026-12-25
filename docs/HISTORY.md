@@ -4,6 +4,26 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-25 STUDENT-SUPPORT-REGISTER (migration 20261226310000; frontend)
+- Owner: "Student Communication Portal > staff categorise as Student Support > Student Support Register (create or update a case) > support provided, follow-up and outcome > audit evidence."
+- Student: "Student Support" is a Type of communication in Support tickets, with two areas (Academic, Financial Plan, or both) and files. They see a simple status, their messages and what staff share. Not offered to agents.
+- Staff: Compliance > Registers > Student support: "To confirm" (requests that wait; open cases first), the cases with their filters, a case drawer (need, support provided, internal notes, follow-up, outcome, communications, files, history), close / reopen, Excel and PDF of the register and a PDF of one case, each export logged. The cases also show in the Communications folder of the student's profile; "Add to Student Support" is beside any message there, in the Communication Hub and on a ticket.
+- Database (additions only): support_cases, support_case_entries, support_case_links, support_case_history, support_case_exports (append-only, no delete, read by RLS only for the register's people of the same organisation; every write through support_case_* functions); support_tickets gets the type and support_areas; support_can_view, support_attachment_readable, support_ticket_create, support_ticket_row, support_ticket_email_after_message and compliance_register_summary changed in place.
+- Access: the people of the wellbeing register (an Admin who is not the CEO, or the Student Support permission given on Users). A Student Support request, and any ticket in a case, is hidden from the agency and consultant. Switch view reads only.
+- Emails: at most one for one action, through the Communication Hub or the ticket's own reply email; a Student Support reply goes to the student only. "Follow-up due" is worked out when the register is read (no scheduled job).
+- No DCMS module exists in Skyline: the evidence stays in the register (case number, export number and file paths are ready to link later).
+- Rules added (All rules): nine under STUDENT-SUPPORT-REGISTER.
+- rules-register: STUDENT-SUPPORT-REGISTER
+
+## 2026-12-25 HOURS-BULK-APPROVAL (migration 20261226300000; frontend)
+- Owner: "It still looks cluttered and its motion is not smooth enough"; "The main button says 'Approve N ready' and approves all Ready people in one click. It must never include Needs a look."
+- Every HR page: title, tabs, one toolbar, then the data. Notices are one "N to fix" button with a drawer; the same soft orange for what is chosen; grey status chips; an email or staff ID under every name; the drawer slides in 340 ms, hours bars fill in 600 ms, nothing waits for a motion, and reduced motion is respected. Logi keeps clear of controls.
+- Approve hours: a period selector with the pay date, "x of y h" bars, Ready / Needs a look / Approved, "Approve N ready", then "Review N left" one after the other; the drawer shows each short day and asks what happened (forgot to punch, paid leave, unpaid, other) before "Fix and approve"; one fix for several people on the same day with a preview.
+- Database (additions only): hr.timesheet_log, hours and reason_kind on hr.timesheet_approvals, hr.timesheet_state, hr_period_timesheets, hr_timesheets_approve, hr_timesheet_fix and others; an approval is removed when the attendance changes; locking only after the last day with everyone approved; unlocking removes exactly the leave rows of that lock. approvals_waiting no longer rounds hours (7.6 showed as 8).
+- Worked hours, breaks, overtime and pay are worked out as before: the lab's timesheets and grids are identical before and after.
+- Rules (All rules): "Hours with a warning are never ticked for you" and "A pay period is checked before it is locked" replaced by five under HOURS-BULK-APPROVAL.
+- rules-register: HOURS-BULK-APPROVAL
+
 ## 2026-12-25 STUDIO-DESIGN: AI Design Assistant for Document Studio (migration 20261226270000; document-signing action studio_design)
 - Owner: "Enhance the existing SLIT Document Studio with a premium, context-aware AI Design Assistant." Owner answers: Document Studio is finished, this session takes it over; release when tests pass.
 - AI Design Assistant button beside every Studio editor (logos, brand colours, fonts, page layouts, headers, footers, letterheads, bodies, clauses, policies, declarations, signature blocks, form / email parts, document / form / email templates); it opens a drawer over the item.
@@ -16,6 +36,7 @@ repeats of the same entry were kept once. New entries go at the top, under today
 - Also: the Switch view write log (admin_view_attach) added to the Studio tables that lacked it (studio_versions, _links, _events, _data_sources, _connections, _issued).
 - Rules: STUDIO-AI-HELP "ready-made options" rule replaced by six STUDIO-DESIGN fixed rules (fixedRules.ts). rules-register: STUDIO-DESIGN
 - Tests: test-staff-registration "STUDIO-DESIGN" (checking, drawing, readability, page number once, no person's data, retry, library keep, Admins only, drawer).
+
 
 ## 2026-12-25 HR-PORTAL-TIDY (migration 20261226260000; frontend, one commit per area)
 - Owner: "Redesign the UI/UX of the entire HR portal so it looks and behaves like the Applications section: same drawer system, buttons, icons, spacing, status chips, loaders and motion."

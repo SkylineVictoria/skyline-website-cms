@@ -2241,3 +2241,9 @@ public.course_official_end / course_official_weeks give the one course end date;
 
 ## Waiting approvals (ATTENDANCE-APPROVALS, 2026-12-24: migration 20261225130000)
 public.approvals_waiting(p_team) is the one list of waiting requests (signed-in only; each kind has the check of its own decision function). A new kind of approval is added there and in src/lib/approvals.ts (APPROVAL_KINDS). hr.need_reason is the 5-character rule for HR reasons; trigger function hr.decision_notice writes asm_notifications (event staff_decision, no email). No Edge Function or env change.
+
+## Approving hours in bulk (HOURS-BULK-APPROVAL, 2026-12-25: migration 20261226300000)
+hr.timesheet_state is the one place that says Ready / Needs a look / Approved and why; hr_period_timesheets returns it, and hr_timesheet_decide, hr_timesheets_approve (many people, one answer each) and hr_timesheet_fix (preview or save) check it again. hr.timesheet_log keeps every decision; hr.time_events_reset_approval removes an approval when the attendance changes. hr_admin_period_set_status locks only after the last day with everyone approved, and unlocking deletes only the leave rows of that lock. No Edge Function or env change.
+
+## Student Support Register (STUDENT-SUPPORT-REGISTER, 2026-12-25: migration 20261226310000)
+Tables support_cases (SUP-000001), support_case_entries, support_case_links, support_case_history, support_case_exports: read by RLS through support_case_can() and tenant_scope, written only by the support_case_* functions, never deleted. A student uses student_support_request and my_support_cases. support_can_view and support_attachment_readable hide a Student Support ticket and its files from agencies, consultants, the CEO and staff without compliance.student_support. The evidence can be linked elsewhere later by case id and export id. No Edge Function or env change.

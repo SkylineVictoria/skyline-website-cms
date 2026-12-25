@@ -92,14 +92,14 @@ export default function PaySchedulesPanel() {
                         <td data-label="Pay date">{fmtDate(p.payDate)}</td>
                         <td data-label="Status"><Badge tone={p.status === "exported" ? "success" : p.status === "locked" ? "warn" : "muted"}>{PERIOD_STATUS_LABEL[p.status]}</Badge></td>
                         <td data-label="" data-actions="" className="sm:text-right">
-                          {p.status === "open" ? <Button size="sm" variant="outline" disabled={busy === p.id} onClick={() => setAsking({ id: p.id, kind: "lock" })} data-testid={`period-lock-${p.id}`}>Lock</Button> : null}
+                          {p.status === "open" ? <Button size="sm" variant="outline" disabled={busy === p.id || p.endDate >= today} title={p.endDate >= today ? `Can be locked after ${fmtDate(p.endDate)}` : undefined} onClick={() => setAsking({ id: p.id, kind: "lock" })} data-testid={`period-lock-${p.id}`}>Lock</Button> : null}
                           {p.status === "locked" ? <Button size="sm" variant="outline" disabled={busy === p.id} onClick={() => setAsking({ id: p.id, kind: "unlock" })} data-testid={`period-unlock-${p.id}`}>Unlock</Button> : null}
                         </td>
                       </tr>
                     ))}
                   </tbody>
               </HrRows>
-              {periods.length > visible.length || showAll[s.id] ? <button type="button" className="mt-2 cursor-pointer text-xs font-semibold text-primary-700 hover:underline" onClick={() => setShowAll((m) => ({ ...m, [s.id]: !m[s.id] }))}>{showAll[s.id] ? "Show fewer periods" : `Show all ${periods.length} periods`}</button> : null}
+              {periods.length > visible.length || showAll[s.id] ? <button type="button" className="mt-2 cursor-pointer text-xs font-semibold text-foreground-950 hover:underline" onClick={() => setShowAll((m) => ({ ...m, [s.id]: !m[s.id] }))}>{showAll[s.id] ? "Show fewer periods" : `Show all ${periods.length} periods`}</button> : null}
             </div></Card>
           );
         })}

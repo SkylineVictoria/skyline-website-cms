@@ -81,7 +81,7 @@ export default function BankDetailsCard({ profileId, footer, onChanged }: { prof
         </>
       ) : <p className="text-sm text-foreground-500">No bank details yet. The person adds them in the onboarding wizard, or add them here so pay can be set up in Xero.</p>}
       {footer ? <div className="mt-3 border-t border-background-200 pt-3">{footer}</div> : null}
-      {error && !editing && !removing ? <p role="alert" className="mt-3 rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-primary-900">{error}</p> : null}
+      {error && !editing && !removing ? <p role="alert" className="mt-3 rounded-md border border-background-300 bg-background-100 px-3 py-2 text-sm text-foreground-950">{error}</p> : null}
       {editing ? (
         <Modal closable={!busy} open title="Bank details" onClose={() => { if (!busy) setEditing(null); }}
           footer={<><Button variant="outline" disabled={busy} onClick={() => setEditing(null)}>Cancel</Button>
@@ -89,7 +89,7 @@ export default function BankDetailsCard({ profileId, footer, onChanged }: { prof
           <div className="space-y-3">
             <p className="text-sm text-foreground-700">{bank ? "Type the new details. They replace the saved ones, which are not shown here." : "The account the employee is paid into."}</p>
             <BankDetailsFields value={editing} problems={problems} disabled={busy} onChange={(next) => { setEditing(next); if (Object.keys(problems).length) setProblems(bankProblems(next)); }} />
-            {error ? <p role="alert" className="rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-primary-900">{error}</p> : null}
+            {error ? <p role="alert" className="rounded-md border border-background-300 bg-background-100 px-3 py-2 text-sm text-foreground-950">{error}</p> : null}
           </div>
         </Modal>
       ) : null}
@@ -98,7 +98,7 @@ export default function BankDetailsCard({ profileId, footer, onChanged }: { prof
           footer={<><Button variant="outline" disabled={busy} onClick={() => setRemoving(false)}>Cancel</Button>
             <Button variant="danger" disabled={busy} onClick={() => void remove()} data-testid="bank-remove-confirm">{busy ? "Removing…" : "Remove"}</Button></>}>
           <p className="text-sm text-foreground-700">The saved account is deleted and cannot be brought back. Add the details again when you have them.</p>
-          {error ? <p role="alert" className="mt-3 rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-primary-900">{error}</p> : null}
+          {error ? <p role="alert" className="mt-3 rounded-md border border-background-300 bg-background-100 px-3 py-2 text-sm text-foreground-950">{error}</p> : null}
         </Modal>
       ) : null}
     </Card>

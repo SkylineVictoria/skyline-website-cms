@@ -1,5 +1,6 @@
 import { useDataChanged } from "@/lib/liveData";
 import { Modal } from "@/components/hr/HrDrawer";
+import PersonLine from "@/components/hr/PersonLine";
 import { Toolbar, Badge, ALERT, Saved } from "@/components/hr/HrUi";
 import HrTable from "@/components/hr/HrTable";
 import LoadingState from "@/components/ui/LoadingState";
@@ -58,7 +59,7 @@ export default function OptionalHolidayApprovals({ refreshKey = 0, onChanged }: 
       {rows && !rows.length ? <div data-testid="optional-empty"><HrTable<OptionalRequest> rows={[]} columns={[]} rowKey={(r) => r.id} emptyIcon="ri-calendar-check-line" empty={`No ${status ? `${LEAVE_STATUS_LABEL[status].toLowerCase()} ` : ""}optional holiday requests`} /></div> : null}
       {rows?.length ? <HrTable rows={rows} rowKey={(r) => r.id} rowTestId={(r) => `optional-row-${r.id}`}
         columns={[
-          { key: "person", label: "Employee", width: "w-[18%]", sort: (r) => showName(r.personName), cell: (r) => <span className="font-semibold text-foreground-950">{showName(r.personName)}</span> },
+          { key: "person", label: "Employee", width: "w-[18%]", sort: (r) => showName(r.personName), cell: (r) => <><span className="font-semibold text-foreground-950">{showName(r.personName)}</span><PersonLine profileId={r.profileId} /></> },
           { key: "holiday", label: "Optional holiday", sort: (r) => r.name, cell: (r) => <>{r.name}<span className="block text-xs text-foreground-600">{r.isPaid ? "Paid" : "Unpaid"} · picked {fmtDateTime(r.createdAt)}</span></> },
           { key: "day", label: "Day", width: "w-32", sort: (r) => r.date, cell: (r) => fmtDate(r.date) },
           { key: "hours", label: "Hours", num: true, width: "w-20", sort: (r) => Number(r.hours), cell: (r) => hoursLabel(r.hours) },

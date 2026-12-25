@@ -1,9 +1,9 @@
 import { useDataChanged } from "@/lib/liveData";
 import { Modal } from "@/components/hr/HrDrawer";
 import HrTable from "@/components/hr/HrTable";
-import { LINK, Badge, ALERT, Saved } from "@/components/hr/HrUi";
+import { ALERT, Badge, LINK, PageHeader, Saved } from "@/components/hr/HrUi";
 import { useCallback, useEffect, useState } from "react";
-import { AdminError, AdminLoading, Button, Field, PageHeader, TextInput, Toggle } from "@/pages/admin/components/ui";
+import { AdminError, AdminLoading, Button, Field, TextInput, Toggle } from "@/pages/admin/components/ui";
 import { listLocations, saveLocation, type HrLocation } from "@/lib/hrmsApi";
 
 type LocationForm = { id: string | null; name: string; address: string; isActive: boolean };
@@ -42,7 +42,7 @@ export default function LocationsPage() {
   if (!locations) return <AdminLoading label="Loading locations" variant="table" />;
   return (
     <div>
-      <PageHeader breadcrumb="HR" title="Locations" description="Where employees work. The name is used in offer letters."
+      <PageHeader title="Locations"
         actions={<Button onClick={() => { setEditing({ id: null, name: "", address: "", isActive: true }); setDialogError(""); }} icon="ri-add-line" data-testid="location-new">New location</Button>} />
       {error ? <p role="alert" className={`mb-4 ${ALERT}`}>{error}</p> : null}
       <Saved text={notice} onDone={() => setNotice("")} testId="location-notice" />

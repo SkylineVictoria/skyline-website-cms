@@ -6,11 +6,21 @@ import { useKeyboardInset } from "@/lib/keyboardInset";
 /** Open drawers that stack (HR-PORTAL-TIDY), newest last: Escape closes only the top one. */
 const stack: object[] = [];
 
+/** HR-HOURS-DESK (owner 2026-12-25): a closed HR drawer slides away. The drawer is already gone for the screen (nothing waits for this); only its picture leaves. */
+function slideOut(wrap: HTMLElement, host: HTMLElement, body: HTMLElement | null, scrolled: number) {
+  if (wrap.isConnected || !host.isConnected || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  for (const el of [wrap, ...wrap.querySelectorAll<HTMLElement>("[data-testid], [role], [id]")]) { el.removeAttribute("data-testid"); el.removeAttribute("role"); el.removeAttribute("id"); }
+  wrap.inert = true; wrap.setAttribute("aria-hidden", "true"); wrap.classList.add("hr-drawer-out");
+  host.appendChild(wrap);
+  if (body) body.scrollTop = scrolled;
+  window.setTimeout(() => wrap.remove(), 260);
+}
+
 /**
  * A right-side drawer for an action that needs input (an offer letter, a reason): the same slide-over as the form's All steps
  * (StepDrawer), wider (440px), a full-height sheet on phones; Escape or the backdrop closes it unless it is busy.
  */
-export default function ActionDrawer({ title, subtitle, busy, onClose, footer, children, testId, wide = false, status, width, guard = false, closable = true, backdropCloses = true }: {
+export default function ActionDrawer({ title, subtitle, busy, onClose, footer, children, testId, wide = false, status, width, guard = false, closable = true, backdropCloses = true, fresh }: {
   title: string;
   subtitle?: ReactNode;
   busy?: boolean;
@@ -26,6 +36,8 @@ export default function ActionDrawer({ title, subtitle, busy, onClose, footer, c
   guard?: boolean;
   closable?: boolean;
   backdropCloses?: boolean;
+  /** When this changes, what was typed is saved or belongs to somebody else: closing asks nothing. */
+  fresh?: string;
   /** Room for a document beside the controls (the offer letter preview). */
   wide?: boolean;
 }) {
@@ -36,7 +48,9 @@ export default function ActionDrawer({ title, subtitle, busy, onClose, footer, c
   closeRef.current = onClose;
   const busyRef = useRef(busy);
   busyRef.current = busy;
+  const wrapRef = useRef<HTMLDivElement>(null), bodyRef = useRef<HTMLDivElement>(null);
   const dirty = useRef(false), [asking, setAsking] = useState(false);
+  useEffect(() => { dirty.current = false; setAsking(false); }, [fresh]);
   const canClose = useRef(closable);
   canClose.current = closable;
   const tryClose = useRef(() => {});
@@ -48,8 +62,10 @@ export default function ActionDrawer({ title, subtitle, busy, onClose, footer, c
   };
   useEffect(() => {
     const opener = document.activeElement as HTMLElement | null;
-    const me = {};
-    if (guard) stack.push(me);
+    const me = {}, wrap = wrapRef.current, body = bodyRef.current, host = wrap?.parentElement ?? null;
+    let scrolled = 0;
+    const onScroll = () => { scrolled = body?.scrollTop ?? 0; };
+    if (guard) { stack.push(me); body?.addEventListener("scroll", onScroll, { passive: true }); }
     const onKey = (event: KeyboardEvent) => {
       if (!guard) { if (event.key === "Escape" && !busyRef.current) closeRef.current(); return; }
       if (stack[stack.length - 1] !== me || event.defaultPrevented) return;
@@ -63,12 +79,12 @@ export default function ActionDrawer({ title, subtitle, busy, onClose, footer, c
     document.addEventListener("keydown", onKey);
     if (guard && !panelRef.current?.querySelector("textarea, input:not([type=hidden]), select, button[data-autofocus]")) panelRef.current?.focus();
     panelRef.current?.querySelector<HTMLElement>("textarea, input:not([type=hidden]), select, button[data-autofocus]")?.focus();
-    return () => { if (guard) stack.splice(stack.indexOf(me), 1); document.removeEventListener("keydown", onKey); opener?.focus?.(); };
+    return () => { if (guard) stack.splice(stack.indexOf(me), 1); document.removeEventListener("keydown", onKey); opener?.focus?.(); if (guard && wrap && host) slideOut(wrap, host, body, scrolled); };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the drawer opens
   }, []);
 
   return createPortal(
-    <div className="fixed inset-0 z-[88]" role="presentation">
+    <div ref={wrapRef} className={`fixed inset-0 z-[88] ${guard ? "hr-drawer" : ""}`} role="presentation">
       <div className="drawer-backdrop absolute inset-0 bg-foreground-950/30" aria-hidden="true" onClick={() => { if (backdropCloses) tryClose.current(); }} />
       <div ref={panelRef} role="dialog" aria-modal="true" aria-label={title} data-testid={testId} tabIndex={guard ? -1 : undefined}
         {...(guard ? { onInput: changed, onClickCapture: changed, style: keyboard ? { bottom: keyboard } : undefined } : {})}
@@ -84,7 +100,7 @@ export default function ActionDrawer({ title, subtitle, busy, onClose, footer, c
             <i className="ri-close-line text-lg" aria-hidden="true" />Close
           </button> : null}
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">{children}</div>
+        <div ref={bodyRef} className="min-h-0 flex-1 overflow-y-auto px-5 py-4">{children}</div>
         {asking ? <div role="alertdialog" aria-label="Changes not saved" className="open-in flex flex-wrap items-center justify-between gap-2 border-t border-primary-200 bg-primary-50 px-5 py-3 text-sm text-primary-900" data-testid="unsaved-changes">
           <span>Your changes are not saved.</span>
           <span className="flex gap-2"><button type="button" autoFocus onClick={() => setAsking(false)} className="h-9 cursor-pointer rounded-lg border border-background-300 bg-background-50 px-3 font-medium text-foreground-700 hover:bg-background-100">Keep editing</button>

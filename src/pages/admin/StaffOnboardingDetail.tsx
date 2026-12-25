@@ -1,11 +1,11 @@
 import { useDataChanged } from "@/lib/liveData";
 import { Modal } from "@/components/hr/HrDrawer";
-import { Badge, ALERT, NOTICE, Saved } from "@/components/hr/HrUi";
+import { ALERT, Badge, NOTICE, PageHeader, Saved } from "@/components/hr/HrUi";
 import { Fragment, useCallback, useEffect, useState, type ReactNode } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
 import { STAFF_EMPLOYEES_PATH, staffCandidatePath } from "@/pages/admin/lib/staffRoutes";
-import { Button, Card, Field, PageHeader, Select, TextArea, TextInput, SidePopups } from "@/pages/admin/components/ui";
+import { Button, Card, Field, Select, TextArea, TextInput, SidePopups } from "@/pages/admin/components/ui";
 import ReasonBox, { NeedsButton } from "@/components/ui/ReasonBox";
 import { reasonMissing } from "@/lib/reason";
 import {
@@ -81,7 +81,7 @@ function Expiry({ date, bare = false }: { date: string | null; bare?: boolean })
   if (!date) return null;
   const state = expiryState(date);
   return (
-    <span className={state === "soon" || state === "expired" ? "font-semibold text-primary-800" : "text-foreground-600"} data-expiry={state}>
+    <span className={state === "soon" || state === "expired" ? "font-semibold text-foreground-950" : "text-foreground-600"} data-expiry={state}>
       {bare ? "" : "Expires "}{fmtDate(date)}{state === "soon" ? " (expiring soon)" : state === "expired" ? " (expired)" : ""}
     </span>
   );
@@ -409,7 +409,7 @@ function StaffOnboardingDetailScreen() {
       </Link>
       <PageHeader title={name}
         /* // rule-policy: technical staff-docs-no-approval 2026-12-21 owner (STAFF-DOCS-NO-APPROVAL): display of the documents received; no configurable value. */
-        description={[activeRole ? ROLE_LABEL[activeRole] : "", employment?.jobTitle ?? ""].filter(Boolean).join(" · ") || undefined}
+        subtitle={[activeRole ? ROLE_LABEL[activeRole] : "", employment?.jobTitle ?? ""].filter(Boolean).join(" · ") || undefined}
         actions={<>
           {/* TRAINER-STATUS-COURSES (owner 2026-12-09): Active / Inactive is a drop-down; Active for a Trainer asks for their courses first. */}
           <span data-testid="staff-detail-status">{statusPick
@@ -470,7 +470,7 @@ function StaffOnboardingDetailScreen() {
       {profile.status === "applied" && openJob ? (
         <p className={`mb-4 ${NOTICE}`} data-testid="staff-hire-hint">
           This person applied for <strong>{openJob.jobTitle}</strong> ({STAGE_LABEL[openJob.stage]}). Sending the document link also marks that application as hired, the same as hiring them from{" "}
-          <Link to={staffCandidatePath(openJob.id)} className="font-semibold text-primary-700 hover:underline">Candidates</Link>.
+          <Link to={staffCandidatePath(openJob.id)} className="font-semibold text-foreground-950 hover:underline">Candidates</Link>.
         </p>
       ) : null}
       {application.files_purged_at ? <p className={`mb-4 ${NOTICE}`} data-testid="staff-files-purged">The resume, documents and offer files were deleted on {fmtDay(application.files_purged_at)} under the retention rule. The record stays.</p> : null}
@@ -490,7 +490,7 @@ function StaffOnboardingDetailScreen() {
             <Row label="Documents submitted">{when(application.submitted_at)}</Row>
             <Row label="Resume">
               {application.resume_path && !application.files_purged_at ? (
-                <button type="button" className="cursor-pointer font-semibold text-primary-700 hover:underline" data-testid="staff-resume-view"
+                <button type="button" className="cursor-pointer font-semibold text-foreground-950 hover:underline" data-testid="staff-resume-view"
                   onClick={() => void view(`Resume: ${application.resume_filename ?? "resume"}`, application.resume_path!, application.resume_mime)}>
                   {application.resume_filename ?? "Open resume"}
                 </button>
@@ -516,7 +516,7 @@ function StaffOnboardingDetailScreen() {
             <Row label="Job type">{employment.employmentType ? EMPLOYMENT_TYPE_LABEL[employment.employmentType] : ""}</Row>
             <Row label="Work location">{employment.workLocation || (employment.locationId ? "" : <span className="text-foreground-500">Choose one from HR › Locations</span>)}</Row>
             <Row label="Pay type">{employment.payType ? PAY_TYPE_LABEL[employment.payType] : <span className="text-foreground-500">Set with the pay details</span>}</Row>
-            <Row label="Manager">{employment.managerId ? <Link to={`${STAFF_EMPLOYEES_PATH}/${employment.managerId}`} className="font-semibold text-primary-700 hover:underline">{employment.managerName ?? "Manager"}</Link> : ""}</Row>
+            <Row label="Manager">{employment.managerId ? <Link to={`${STAFF_EMPLOYEES_PATH}/${employment.managerId}`} className="font-semibold text-foreground-950 hover:underline">{employment.managerName ?? "Manager"}</Link> : ""}</Row>
             <Row label="Joining date">{joining ? fmtDate(joining) : <span className="text-foreground-500">Set with the pay details</span>}</Row>
           </dl>
         ) : <p className="text-sm text-foreground-600">No employment details yet. Hiring from Candidates fills them in from the job; the pay details add the rest.</p>}
@@ -532,11 +532,11 @@ function StaffOnboardingDetailScreen() {
                     <span className="block text-xs text-foreground-600">{j.source === "manual" ? "Entered by an administrator" : "Applied"} {when(j.appliedAt)}{j.decidedAt ? ` · ${j.status === "hired" ? "hired, document link sent" : j.status} ${when(j.decidedAt)}` : ""}</span></span>
                   <span className="flex items-center gap-2">
                     <Badge tone={j.status === "hired" ? "success" : j.status === "applied" ? "warn" : "muted"}>{j.status === "applied" ? STAGE_LABEL[j.stage] : JOB_APPLICATION_STATUS_LABEL[j.status]}</Badge>
-                    <Link to={staffCandidatePath(j.id)} className="text-xs font-semibold text-primary-700 hover:underline">Open in Candidates</Link>
+                    <Link to={staffCandidatePath(j.id)} className="text-xs font-semibold text-foreground-950 hover:underline">Open in Candidates</Link>
                     {j.coverLetterFile && !application.files_purged_at ? <Button size="sm" variant="outline" onClick={() => void view(`Cover letter: ${j.coverLetterFile!.filename}`, j.coverLetterFile!.storagePath, j.coverLetterFile!.mimeType)}>Cover letter</Button> : null}
                   </span>
                 </div>
-                {j.coverLetter ? <details className="mt-2"><summary className="cursor-pointer text-xs font-semibold text-primary-700">Cover letter</summary><p className="mt-1 whitespace-pre-wrap text-foreground-800" data-testid="staff-job-cover-letter">{j.coverLetter}</p></details> : null}
+                {j.coverLetter ? <details className="mt-2"><summary className="cursor-pointer text-xs font-semibold text-foreground-950">Cover letter</summary><p className="mt-1 whitespace-pre-wrap text-foreground-800" data-testid="staff-job-cover-letter">{j.coverLetter}</p></details> : null}
               </li>
             ))}
           </ul>
@@ -565,7 +565,7 @@ function StaffOnboardingDetailScreen() {
               return (
                 <Fragment key={l.key}>
                 <tr className={l.muted ? "bg-background-50 text-foreground-500" : ""} data-testid={d ? `staff-doc-row-${d.id}` : `staff-doc-line-${l.key}`}>
-                  <td className="px-3 py-1.5 font-medium text-foreground-950">{l.label}{l.type ? <span className="ml-1.5 text-xs font-normal text-foreground-500">{l.type}</span> : null}{l.note ? <span className="block text-xs font-normal text-primary-900">{l.note}</span> : null}</td>
+                  <td className="px-3 py-1.5 font-medium text-foreground-950">{l.label}{l.type ? <span className="ml-1.5 text-xs font-normal text-foreground-500">{l.type}</span> : null}{l.note ? <span className="block text-xs font-normal text-foreground-950">{l.note}</span> : null}</td>
                   <td className="max-w-[16rem] truncate px-3 py-1.5 text-xs text-foreground-600" title={l.file ?? ""}>{l.file ?? "—"}</td>
                   <td className="whitespace-nowrap px-3 py-1.5 text-xs text-foreground-600">{l.date ? fmtDate(l.date) : "—"}</td>
                   <td className="whitespace-nowrap px-3 py-1.5 text-xs text-foreground-600">{l.expiry ? <Expiry date={l.expiry} bare /> : "—"}</td>
@@ -673,7 +673,7 @@ function StaffOnboardingDetailScreen() {
                   <span className="min-w-0">
                     <span className="block text-foreground-900">{EMAIL_KIND_LABEL[e.kind] ?? e.kind}</span>
                     <span className="text-xs text-foreground-600">{e.state === "sent" ? `Sent ${when(e.sentAt)}` : e.state === "skipped" ? "Not sent (email switched off)" : `${when(e.createdAt)}${e.attempts ? ` · ${e.attempts} attempt${e.attempts === 1 ? "" : "s"}` : ""}`}</span>
-                    {e.state === "failed" && e.error ? <span className="block text-xs text-primary-900">Reason: {e.error}</span> : null}
+                    {e.state === "failed" && e.error ? <span className="block text-xs text-foreground-950">Reason: {e.error}</span> : null}
                   </span>
                   <span className="flex items-center gap-2">
                     {e.state === "failed" && resolved(e) ? <Badge tone="muted">Failed, sent again later</Badge> : <Badge tone={EMAIL_TONE[e.state]}>{e.state === "failed" ? "Failed" : e.state === "sent" ? "Sent" : e.state === "skipped" ? "Skipped" : "Waiting"}</Badge>}
@@ -706,7 +706,7 @@ function StaffOnboardingDetailScreen() {
               </li>
             ))}
           </ol>
-          {historyLines.length > HISTORY_SHOWN ? <button type="button" onClick={() => setHistoryAll((v) => !v)} className="mt-3 text-xs font-semibold text-primary-700 hover:underline">
+          {historyLines.length > HISTORY_SHOWN ? <button type="button" onClick={() => setHistoryAll((v) => !v)} className="mt-3 text-xs font-semibold text-foreground-950 hover:underline">
             {historyAll ? "Show fewer" : `Show all ${historyLines.length}`}</button> : null}
           </>
         ) : (
@@ -722,7 +722,7 @@ function StaffOnboardingDetailScreen() {
       </>}
 
       <Modal open={preview !== null} title={preview?.title ?? ""} onClose={() => setPreview(null)}
-        footer={<>{preview ? <a href={preview.url} target="_blank" rel="noopener noreferrer" className="mr-auto text-sm font-semibold text-primary-700">Open in a new tab</a> : null}<Button variant="outline" onClick={() => setPreview(null)}>Close</Button></>}>
+        footer={<>{preview ? <a href={preview.url} target="_blank" rel="noopener noreferrer" className="mr-auto text-sm font-semibold text-foreground-950">Open in a new tab</a> : null}<Button variant="outline" onClick={() => setPreview(null)}>Close</Button></>}>
         {preview ? (
           <div className="h-[65vh] w-full overflow-auto rounded-md bg-background-100" data-testid="staff-doc-preview">
             {preview.kind === "pdf"
@@ -764,7 +764,7 @@ function StaffOnboardingDetailScreen() {
                   <div role="radiogroup" aria-label="Role" className="flex gap-2">
                     {(["trainer", "admin"] as StaffRole[]).map((r) => (
                       <button key={r} type="button" role="radio" aria-checked={role === r} data-testid={`staff-grant-${r}`} onClick={() => { setRole(r); setConfirmAdmin(false); }}
-                        className={`cursor-pointer rounded-md border px-4 py-2 text-sm font-semibold ${role === r ? "border-primary-500 bg-primary-50 text-primary-800" : "border-background-300 text-foreground-700"}`}>{ROLE_LABEL[r]}</button>
+                        className={`cursor-pointer rounded-md border px-4 py-2 text-sm font-semibold ${role === r ? "border-primary-500 bg-background-100 text-foreground-950" : "border-background-300 text-foreground-700"}`}>{ROLE_LABEL[r]}</button>
                     ))}
                   </div>
                 </Field>
@@ -772,7 +772,7 @@ function StaffOnboardingDetailScreen() {
                   <TextInput type="date" value={joiningDate} min={todayIso()} onChange={(e) => setJoiningDate(e.target.value)} data-testid="staff-joining-date" />
                 </Field>
                 {role === "admin" ? (
-                  <label className="flex cursor-pointer items-start gap-2.5 rounded-md border border-primary-200 bg-primary-50 px-3 py-2.5 text-sm text-primary-900">
+                  <label className="flex cursor-pointer items-start gap-2.5 rounded-md border border-background-300 bg-background-100 px-3 py-2.5 text-sm text-foreground-950">
                     <input type="checkbox" data-testid="staff-confirm-admin" checked={confirmAdmin} onChange={(e) => setConfirmAdmin(e.target.checked)} className="mt-0.5 h-4 w-4" />
                     <span>I confirm that <strong>{profile.email}</strong> should become an <strong>Admin</strong>, with full access to the admin console.</span>
                   </label>

@@ -11,6 +11,8 @@ import { KIND_LABEL, STATUS_LABEL, filterComms, type CommItem, type CommKind } f
 import { studentCommunications } from "./studentCommsApi";
 import { openCommPopup } from "@/lib/commPopup";
 import { useToast } from "@/pages/admin/components/toastContext";
+import { AddToSupport, StudentCases } from "@/components/studentSupport/AddToSupport";
+import type { LinkSource } from "@/lib/studentSupport";
 
 const KIND_ICON: Record<CommKind, string> = { email: "ri-mail-line", sms: "ri-message-2-line", whatsapp: "ri-whatsapp-line", note: "ri-sticky-note-line", notice: "ri-notification-3-line", letter: "ri-file-text-line" };
 // rule-policy: technical student-four-folders 2026-12-23 owner (STUDENT-FOUR-FOLDERS): student record layout and display only; no configurable value.
@@ -42,6 +44,7 @@ export default function StudentCommunications({ studentId, name }: { studentId: 
     openCommPopup({ conversationId: String(data) });
   };
   return <div className="space-y-3" data-testid="student-communications">
+    <StudentCases studentId={studentId} />
     <div className="flex flex-wrap items-center gap-2">
       <label className="min-w-0 flex-1 basis-48"><span className="sr-only">Search communications</span>
         <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search subject, sender or text"
@@ -82,6 +85,8 @@ export default function StudentCommunications({ studentId, name }: { studentId: 
       {reading.hidden ? <p className="rounded-md border border-background-200 bg-background-100 p-3 text-sm text-foreground-700">This message contains a sign-in link or code, so its text is not shown.</p>
         : reading.body ? <div className="whitespace-pre-wrap break-words rounded-md border border-background-200 bg-background-50 p-3 text-sm text-foreground-800">{reading.body}</div>
         : <p className="text-sm text-foreground-600">No text was kept for this {KIND_LABEL[reading.kind].toLowerCase()}.</p>}
+      {/* STUDENT-SUPPORT-REGISTER: the id says where the message is kept (hub-, email-, sms- or notice-<id>) */}
+      <div className="mt-4"><AddToSupport studentId={studentId} from={{ source: reading.id.slice(0, reading.id.indexOf("-")) as LinkSource, id: reading.id.slice(reading.id.indexOf("-") + 1), subject: reading.subject, body: reading.body, at: reading.at, how: reading.direction !== "in" ? "staff" : reading.kind === "email" ? "email" : "message" }} /></div>
     </Drawer> : null}
   </div>;
 }

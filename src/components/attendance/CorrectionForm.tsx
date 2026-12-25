@@ -50,6 +50,6 @@ export default function CorrectionForm({ detail, profileId, onClose, onDone }: {
     </div>)}</div>
     <div className="mt-3"><Button size="sm" variant="outline" icon="ri-add-line" onClick={() => setAdded((o) => [...o, { id: Date.now(), kind: "out", breakKey: "", time: "", next: false }])}>Add a missing time</Button></div>
     <div className="mt-4"><ReasonBox value={reason} onChange={setReason} testId="correction-reason" /></div>
-    {error ? <p role="alert" className="mt-3 text-sm text-primary-800">{error}</p> : null}
+    {error ? <p role="alert" className="mt-3 text-sm text-foreground-950">{error}</p> : null}
   </Modal>;
 }

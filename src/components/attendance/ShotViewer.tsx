@@ -59,7 +59,7 @@ export default function ShotViewer({ shots, timeZone, profileId, date }: { shots
     : <span key={s.id} className={`skel-shimmer rounded bg-background-200 ${big ? "h-72 w-full" : "h-20 w-32"}`} />;
   if (!moments.length) return <p className="text-sm text-foreground-600">No screenshots on this day.</p>;
   return <div data-testid="shots">
-    {error ? <p role="alert" className="mb-2 text-sm text-primary-800">{error}</p> : null}
+    {error ? <p role="alert" className="mb-2 text-sm text-foreground-950">{error}</p> : null}
     <ul className="grid gap-3 sm:grid-cols-2">{shown.map((m, i) => <li key={m.group}>
       <button type="button" onClick={() => setLarge(page * PER_PAGE + i)} className="w-full cursor-pointer rounded-md border border-background-200 p-2 text-left hover:border-primary-300" data-testid="shot-moment">
         <span className="flex flex-wrap gap-2">{m.shots.map((s) => picture(s))}</span>

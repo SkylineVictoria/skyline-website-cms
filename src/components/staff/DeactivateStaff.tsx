@@ -31,14 +31,14 @@ export default function DeactivateStaff({ id, name, isTrainer, onClose, onDone }
     footer={<><Button variant="outline" disabled={busy} onClick={onClose}>Cancel</Button><Button disabled={busy || person === undefined || (!!access && remove === null)} onClick={() => void save()} data-testid="deactivate-confirm">{busy ? "Saving…" : "Make inactive"}</Button></>}>
     {person === undefined ? <LoadingState variant="list" /> : <div className="space-y-4 text-sm text-foreground-800">
       <p>They can no longer use the Staff Portal or punch in. Their record, documents and history stay, and you can make them active again.{isTrainer ? " They are taken off all their courses and out of every upcoming class (those classes show \"No trainer\" until one is picked). Past classes keep them." : ""}</p>
-      {access ? <fieldset className="rounded-md border border-primary-300 bg-primary-50 p-3 text-primary-950" data-testid="also-admin">
+      {access ? <fieldset className="rounded-md border border-background-300 bg-background-100 p-3 text-foreground-950" data-testid="also-admin">
         <legend className="px-1 font-semibold">{who} also has {access} access</legend>
         <p className="mb-2">Remove it as well?</p>
         <label className="flex cursor-pointer items-start gap-2 py-1"><input type="radio" name="also-admin" className="mt-1" checked={remove === true} onChange={() => setRemove(true)} data-testid="also-admin-remove" /><span><b>Yes, remove {access} access too.</b> They can no longer open the admin site.</span></label>
         <label className="flex cursor-pointer items-start gap-2 py-1"><input type="radio" name="also-admin" className="mt-1" checked={remove === false} onChange={() => setRemove(false)} data-testid="also-admin-keep" /><span><b>No, keep it.</b> They stay an {access} but are no longer staff.</span></label>
       </fieldset> : null}
       <Field label="Note" hint="Optional. Kept in their history."><TextInput value={note} onChange={(e) => setNote(e.target.value)} data-testid="staff-decision-note" /></Field>
-      {error ? <p role="alert" className="rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text-primary-800">{error}</p> : null}
+      {error ? <p role="alert" className="rounded-md border border-background-300 bg-background-100 px-3 py-2 text-foreground-950">{error}</p> : null}
     </div>}
   </Modal>;
 }

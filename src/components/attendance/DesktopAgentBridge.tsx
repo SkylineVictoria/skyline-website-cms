@@ -84,7 +84,7 @@ export default function DesktopAgentBridge() {
   return <>
     {problem ? <div role="alert" data-testid="desktop-problem"
       className="fixed inset-x-3 bottom-3 z-[60] mx-auto flex w-fit max-w-[calc(100vw-1.5rem)] flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-primary-300 bg-background-50 px-4 py-2.5 text-sm text-foreground-900 shadow-lg">
-      <i className="ri-error-warning-line text-lg text-primary-700" aria-hidden="true" />
+      <i className="ri-error-warning-line text-lg text-foreground-950" aria-hidden="true" />
       <span className="min-w-0 flex-1 basis-56"><b className="block">The desktop app could not start recording</b>{problem}</span>
         <Button size="sm" disabled={checking} onClick={() => void retry()} data-testid="desktop-retry">{checking ? "Trying…" : "Try again"}</Button>
     </div> : null}
@@ -92,7 +92,7 @@ export default function DesktopAgentBridge() {
     -- rule-policy: technical qr-to-computer 2026-12-24 owner (QR-TO-COMPUTER): the computer follows the punch; the minutes to start it are in Settings › Attendance.
     */}
     {blocked && !aside && !problem ? <div role="status" data-testid="desktop-startup" className="fixed inset-x-3 bottom-3 z-[60] mx-auto flex w-fit max-w-[calc(100vw-1.5rem)] flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-primary-300 bg-background-50 px-4 py-2.5 text-sm text-foreground-900 shadow-lg">
-      <i className="ri-computer-line text-lg text-primary-700" aria-hidden="true" /><span className="min-w-0 flex-1 basis-56"><b className="block">Skyline does not start with Windows</b>Open Windows Settings, Apps, Startup and switch Skyline on.</span>
+      <i className="ri-computer-line text-lg text-foreground-950" aria-hidden="true" /><span className="min-w-0 flex-1 basis-56"><b className="block">Skyline does not start with Windows</b>Open Windows Settings, Apps, Startup and switch Skyline on.</span>
       <Button size="sm" variant="outline" onClick={() => setAside(true)}>Close</Button></div> : null}
   </>;
 }

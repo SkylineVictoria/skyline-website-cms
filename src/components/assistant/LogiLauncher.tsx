@@ -27,6 +27,7 @@ function readPlace(user: string): Place | null {
 }
 function savePlace(user: string, p: Place) { try { localStorage.setItem(keyFor(user), JSON.stringify(p)); } catch { /* private mode: not kept */ } }
 
+const AIR = 6;
 /** The fixed-position style of the button for a place, its size w x h. */
 function styleFor(p: Place, w: number, h: number): CSSProperties {
   const vw = viewW(), vh = window.innerHeight;
@@ -73,7 +74,8 @@ function freeSpot(p: Place, w: number, h: number, self: HTMLElement | null): Pla
     for (const o of d === 0 ? [start] : [start - d, start + d]) {
       if (o < GAP || o > GAP + span) continue;
       const c = { ...p, offset: o };
-      if (!coversSomething(rectFor(c, w, h), self)) return c;
+      const r = rectFor(c, w, h); // a little air around it, so it does not touch a button either
+      if (!coversSomething({ left: r.left - AIR, top: r.top - AIR, right: r.right + AIR, bottom: r.bottom + AIR }, self)) return c;
     }
   }
   return null;

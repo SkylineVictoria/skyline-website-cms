@@ -18,6 +18,7 @@ import {
   labelOf, matchesSearch, matchesState, parseOpen, regOf, riskLevel, rowState, type Counts, type FromKind, type RegId, type RowState, type Summary,
 } from "@/lib/complianceRegisters";
 import type { Access } from "./PoliciesTab";
+import SupportRegister from "@/components/studentSupport/SupportRegister";
 
 type RegAccess = Access & { studentSupport?: boolean };
 type Gov = {
@@ -92,6 +93,7 @@ function rowsOf(reg: RegId, d: Data, today: string, soon: number): Row[] {
   });
   if (reg === "conflicts") return d.gov.filter((g) => g.kind === "conflict_of_interest").map((g) => ({ id: g.id, title: g.person_name ?? g.title, sub: g.nothing_to_declare ? "Nothing to declare" : g.title, state: g.status === "open" ? "open" : "closed", when: `Declared ${fmt(g.raised_on)}`, search: [g.person_name, g.title] }));
   if (reg === "complaints") return d.cases.map((c) => ({ id: c.id, title: c.kind === "appeal" ? "Appeal" : "Complaint", sub: `${c.student_id ? d.students[c.student_id] ?? "Student" : "No student"} · ${c.summary.slice(0, 90)}`, state: rowState(c.status === "open", c.due_on, today, soon), when: c.status === "open" ? `Decide by ${fmt(c.due_on)}` : `Decided ${fmt(c.decided_on)}`, search: [c.summary, c.student_id ? d.students[c.student_id] : null, c.kind] }));
+  if (reg === "support") return []; // STUDENT-SUPPORT-REGISTER: its own screen
   if (reg === "wellbeing") return d.wb.map((w) => ({ id: w.id, title: w.student + (w.studentNumber ? ` (${w.studentNumber})` : ""), sub: `${labelOf(WELLBEING_KINDS, w.kind)}${w.under18 ? " · under 18" : ""}`, state: rowState(w.status === "open", w.followUpOn, today, soon), when: w.status === "open" ? (w.followUpOn ? `Follow up ${fmt(w.followUpOn)}` : `On ${fmt(w.occurredOn)}`) : `Closed ${fmt(w.closedOn)}`, search: [w.student, w.studentNumber, w.action, w.referredTo] }));
   return d.parties.map((p) => ({ id: p.id, title: p.name ?? "—", sub: `${labelOf(PARTY_KINDS, p.kind)} · monitored by ${p.monitorName}`, state: rowState(p.status === "active", p.nextReviewOn, today, soon), when: p.status === "active" ? `Next review ${fmt(p.nextReviewOn)}` : `Ended ${fmt(p.endedOn)}`, search: [p.name, p.services, p.monitorName, p.abn] }));
 }
@@ -122,13 +124,13 @@ export default function RegistersTab({ access, open, onOpen, onClose }: { access
   const spec = REGISTERS.find((r) => r.id === reg);
   const rows = useMemo(() => (data && reg ? rowsOf(reg, data, today, soon) : []), [data, reg, today, soon]);
   const shown = rows.filter((r) => matchesState(r.state, state) && matchesSearch(search, r.title, r.sub, ...r.search));
-  const cards = REGISTERS.filter((r) => (r.id === "wellbeing" ? wellbeingAllowed : access.read));
+  const cards = REGISTERS.filter((r) => (r.id === "wellbeing" || r.id === "support" ? wellbeingAllowed : access.read));
   const why = reg ? editReason(access, reg) : "";
 
   return <div className="space-y-5" data-testid="registers-tab">
     {error ? <div role="alert" className="flex flex-wrap items-center gap-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700" data-testid="registers-error">{error}
       <button type="button" onClick={() => void load()} className="rounded-md border border-red-300 bg-white px-3 py-1 font-semibold">Try again</button></div> : null}
-    <section className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6" data-testid="register-cards">
+    <section className="grid grid-cols-2 gap-3 lg:grid-cols-4 2xl:grid-cols-7" data-testid="register-cards">
       {cards.map((r) => { const c = data?.summary[r.key] as Counts | null | undefined; return <button key={r.id} type="button" onClick={() => pickReg(r.id)} data-testid={`register-card-${r.id}`}
         className={`rounded-xl border bg-white p-3 text-left hover:border-primary-300 ${reg === r.id ? "border-primary-500 ring-2 ring-primary-200" : "border-background-200"}`}>
         <span className="flex items-center gap-2 text-sm font-semibold text-foreground-900"><i className={`${r.icon} text-primary-600`} aria-hidden />{r.label}</span>
@@ -140,7 +142,8 @@ export default function RegistersTab({ access, open, onOpen, onClose }: { access
       </button>; })}
     </section>
 
-    {!reg ? <p className="rounded-xl border border-dashed border-background-300 bg-white p-6 text-center text-sm text-foreground-600" data-testid="registers-pick">Choose a register above to see its list.</p> : <section className="space-y-3" data-testid={`register-list-${reg}`}>
+    {reg === "support" ? (wellbeingAllowed ? <SupportRegister open={(open ?? "").startsWith("support:") ? open : null} readOnly={access.switchView} onOpen={onOpen} onSaved={openSaved} onClose={onClose} /> : <p className="rounded-xl border border-dashed border-background-300 bg-white p-6 text-center text-sm text-foreground-600">Only Student Support and Admins see the Student Support Register.</p>)
+      : !reg ? <p className="rounded-xl border border-dashed border-background-300 bg-white p-6 text-center text-sm text-foreground-600" data-testid="registers-pick">Choose a register above to see its list.</p> : <section className="space-y-3" data-testid={`register-list-${reg}`}>
       <div className="flex flex-wrap items-end justify-between gap-2">
         <h2 className="font-heading text-lg font-bold text-foreground-950">{spec?.label}</h2>
         <div className="flex flex-wrap gap-2">
@@ -169,8 +172,8 @@ export default function RegistersTab({ access, open, onOpen, onClose }: { access
         </ul>}
     </section>}
 
-    {parsed && data ? <RegisterDrawer key={open ?? ""} p={parsed} data={data} access={access} today={today} onOpen={onOpen} onSaved={openSaved} onClose={onClose} /> : null}
-    {parsed && !data && !error ? <Drawer title="Loading" onClose={onClose} width="narrow" testId="register-loading"><LoadingState variant="panel" label="Loading" /></Drawer> : null}
+    {parsed && data && parsed.reg !== "support" ? <RegisterDrawer key={open ?? ""} p={parsed} data={data} access={access} today={today} onOpen={onOpen} onSaved={openSaved} onClose={onClose} /> : null}
+    {parsed && !data && !error && parsed.reg !== "support" ? <Drawer title="Loading" onClose={onClose} width="narrow" testId="register-loading"><LoadingState variant="panel" label="Loading" /></Drawer> : null}
   </div>;
 }
 

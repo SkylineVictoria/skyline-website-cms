@@ -674,6 +674,28 @@
   --page-head-gap: 1rem;
   --page-title: var(--text-xl);
 }
+/* HR-HOURS-DESK (owner 2026-12-25): the HR drawers and motion. Only inside .hr-drawer / .hr-*, so the application drawers keep their own timing. */
+@keyframes drawer-out-right { to { transform: translateX(100%); } }
+@keyframes drawer-out-down { to { transform: translateY(100%); } }
+@keyframes fade-out { to { opacity: 0; } }
+@keyframes hr-grow { from { transform: scaleX(0); } }
+@keyframes hr-row-in { from { opacity: 0; transform: translateY(-6px); } }
+.hr-drawer > .drawer-backdrop { animation-duration: 340ms; }
+.hr-drawer > .drawer-panel { animation-duration: 340ms; animation-timing-function: cubic-bezier(.2, .8, .2, 1); will-change: transform; }
+.hr-drawer-out { pointer-events: none; }
+.hr-drawer-out > .drawer-backdrop { animation: fade-out 240ms ease-in both; }
+.hr-drawer-out > .drawer-panel { animation: drawer-out-down 240ms cubic-bezier(.4, 0, 1, 1) both; }
+@media (min-width: 640px) { .hr-drawer-out > .drawer-panel { animation-name: drawer-out-right; } }
+.hr-bar { transform-origin: left; animation: hr-grow 600ms cubic-bezier(.2, .8, .2, 1) both; transition: width 600ms cubic-bezier(.2, .8, .2, 1); }
+.hr-row-in { animation: hr-row-in 220ms cubic-bezier(.2, .8, .2, 1) both; }
+.hr-thumb { transition: transform 260ms cubic-bezier(.2, .8, .2, 1), width 260ms cubic-bezier(.2, .8, .2, 1); }
+.hr-open { display: grid; grid-template-rows: 1fr; animation: hr-open 260ms cubic-bezier(.2, .8, .2, 1) both; }
+.hr-open > * { min-height: 0; overflow: hidden; }
+@keyframes hr-open { from { grid-template-rows: 0fr; opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .hr-drawer > .drawer-backdrop, .hr-drawer > .drawer-panel, .hr-bar, .hr-row-in, .hr-open { animation: none; }
+  .hr-bar, .hr-thumb { transition: none; }
+}
 @keyframes drawer-in-left { from { transform: translateX(-100%); } to { transform: none; } }
 .drawer-in-left { animation: drawer-in-left var(--dur-slow) var(--ease-out) both; }
 

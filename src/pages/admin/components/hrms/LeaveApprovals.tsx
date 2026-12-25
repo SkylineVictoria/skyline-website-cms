@@ -1,5 +1,6 @@
 import { useDataChanged } from "@/lib/liveData";
 import { Modal } from "@/components/hr/HrDrawer";
+import PersonLine from "@/components/hr/PersonLine";
 import { LINK, Toolbar, Badge, ALERT, Saved } from "@/components/hr/HrUi";
 import HrTable from "@/components/hr/HrTable";
 import LoadingState from "@/components/ui/LoadingState";
@@ -80,7 +81,7 @@ export default function LeaveApprovals({ refreshKey = 0 }: { refreshKey?: number
       {rows && !rows.length ? <div data-testid="leave-empty"><HrTable<LeaveRequest> rows={[]} columns={[]} rowKey={(r) => r.id} emptyIcon="ri-calendar-check-line" empty={`No ${status ? `${LEAVE_STATUS_LABEL[status].toLowerCase()} ` : ""}leave requests`} /></div> : null}
       {rows?.length ? <HrTable rows={rows} rowKey={(r) => r.id} rowTestId={(r) => `leave-row-${r.id}`}
         columns={[
-          { key: "person", label: "Employee", width: "w-[18%]", sort: (r) => showName(r.personName), cell: (r) => <span className="font-semibold text-foreground-950">{showName(r.personName)}</span> },
+          { key: "person", label: "Employee", width: "w-[18%]", sort: (r) => showName(r.personName), cell: (r) => <><span className="font-semibold text-foreground-950">{showName(r.personName)}</span><PersonLine profileId={r.profileId} /></> },
           { key: "type", label: "Type", sort: (r) => r.leaveTypeName, cell: (r) => <>{r.leaveTypeName}{r.isPaid ? "" : <span className="block text-xs text-foreground-600">Unpaid</span>}</> },
           { key: "dates", label: "Dates", sort: (r) => r.startDate, cell: (r) => <>{fmtDate(r.startDate)}{r.endDate !== r.startDate ? ` – ${fmtDate(r.endDate)}` : ""}<span className="block text-xs text-foreground-600">{r.days.length} day{r.days.length === 1 ? "" : "s"} · asked {fmtDateTime(r.createdAt)}</span></> },
           { key: "hours", label: "Hours", num: true, width: "w-20", sort: (r) => Number(r.hours), cell: (r) => hoursLabel(r.hours) },

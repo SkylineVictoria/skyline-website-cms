@@ -65,7 +65,7 @@ test("Candidates: a manual candidate (no login) gets a resume through staff-admi
     await page.getByTestId("candidate-reason").fill("Role filled");
     await page.getByTestId("candidate-notify").uncheck();
   });
-  await expect(page.getByTestId("candidate-status")).toHaveText("Declined");
+  await expect(page.getByTestId("record-drawer").getByTestId("candidate-status")).toHaveText("Declined");
   await expect(page.getByTestId("candidate-actions")).toHaveCount(0);
   expect(sql(`select p.status || '/' || (select count(*) from hr.staff_emails e where e.profile_id = p.id and e.kind = 'rejected') from hr.staff_profiles p where p.id = '${profileId}'`)).toBe("rejected/0");
 });
@@ -84,7 +84,7 @@ test("withdraw an offer: the dialog needs a note, the status goes back and the o
   await page.getByTestId("staff-decision-confirm").click();
   await expectStatus(page, "Documents submitted");
   expect((await onboard({ action: "offer_open", t: p.offerToken! })).status).toBe(403);
-  await expect(page.getByTestId("staff-history")).toContainText("Role filled internally");
+  await page.getByTestId("staff-tab-emails").click(); await expect(page.getByTestId("staff-history")).toContainText("Role filled internally"); await page.goBack();
   // The offer letter can be sent again (the pay details are still in).
   await expect(page.getByTestId("staff-action-send_offer")).toBeVisible();
 });

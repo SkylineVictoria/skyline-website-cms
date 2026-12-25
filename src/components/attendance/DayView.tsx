@@ -29,13 +29,13 @@ function Timeline({ detail }: { detail: DayDetail }) {
   if (!day?.segments.length) return null;
   const now = new Date().toISOString(), from = Date.parse(day.segments[0].from), to = Math.max(from + 60_000, ...day.segments.map((s) => Date.parse(s.to ?? now)));
   const at = (a: string, b: string | null) => { const x = Math.max(from, Date.parse(a)), y = Math.min(to, Date.parse(b ?? now)); return { left: `${((x - from) / (to - from)) * 100}%`, width: `${Math.max(0.3, ((y - x) / (to - from)) * 100)}%` }; };
-  const color = { work: "bg-foreground-600", break: "bg-primary-300", unknown: "bg-background-300" };
+  const color = { work: "bg-foreground-600", break: "bg-background-400", unknown: "bg-background-300" };
   const zone = detail.timeZone;
   return <div data-testid="timeline">
     <div className="relative h-7 overflow-hidden rounded bg-background-200">{day.segments.map((s) => <span key={s.from + s.kind} style={at(s.from, s.to)} title={`${s.kind === "break" ? s.name : s.kind === "work" ? "Work" : "No punch out"} ${fmtTime(s.from, zone)}${s.to ? ` – ${fmtTime(s.to, zone)}` : ""}`} className={`absolute inset-y-0 ${color[s.kind]}`} />)}</div>
     {detail.activity.length ? <div className="relative mt-1 h-3 overflow-hidden rounded bg-background-200">{detail.activity.map((a, i) => <span key={a.from + i} style={at(a.from, a.to)} title={`${a.kind === "active" ? "Active" : "Idle"} ${fmtTime(a.from, zone)} – ${fmtTime(a.to, zone)}`} className={`absolute inset-y-0 ${a.kind === "active" ? "bg-foreground-500" : "bg-background-400"}`} />)}</div> : null}
     <div className="mt-1 flex justify-between text-xs text-foreground-500"><span>{fmtTime(day.segments[0].from, zone)}</span><span>{fmtTime(new Date(to).toISOString(), zone)}</span></div>
-    <div className="mt-1 flex flex-wrap gap-3 text-xs text-foreground-600">{[["bg-foreground-600", "Work"], ["bg-primary-300", "Break"], ...(detail.activity.length ? [["bg-foreground-500", "Active"], ["bg-background-400", "Idle"]] : [])].map(([c, l]) => <span key={l} className="inline-flex items-center gap-1"><span className={`h-2.5 w-2.5 rounded-sm ${c}`} aria-hidden="true" />{l}</span>)}</div>
+    <div className="mt-1 flex flex-wrap gap-3 text-xs text-foreground-600">{[["bg-foreground-600", "Work"], ["bg-background-400", "Break"], ...(detail.activity.length ? [["bg-foreground-500", "Active"], ["bg-background-400", "Idle"]] : [])].map(([c, l]) => <span key={l} className="inline-flex items-center gap-1"><span className={`h-2.5 w-2.5 rounded-sm ${c}`} aria-hidden="true" />{l}</span>)}</div>
   </div>;
 }
 
@@ -51,7 +51,7 @@ export default function DayView({ profileId, date, live = false, brief = false }
     return () => window.clearInterval(timer);
   }, [load, live]);
   useDataChanged(load);
-  if (error && !detail) return <p role="alert" className="text-sm text-primary-800">{error}</p>;
+  if (error && !detail) return <p role="alert" className="text-sm text-foreground-950">{error}</p>;
   if (!detail) return <LoadingState variant="panel" />;
   const day = detail.day, zone = detail.timeZone, name = (key: string | null) => detail.breaks.find((b) => b.key === key)?.name ?? "Break";
   const waiting = detail.requests.some((q) => q.status === "pending" && q.kind === "correction");
@@ -89,13 +89,13 @@ export default function DayView({ profileId, date, live = false, brief = false }
       {/*
       -- rule-policy: technical qr-to-computer 2026-12-24 owner (QR-TO-COMPUTER): the computer follows the punch; the minutes to start it are in HR settings.
       */}
-      {detail.computer?.gaps.length ? <div className="text-sm text-primary-900" data-testid="computer-gap"><p className="font-semibold">Computer not started</p><ul>{detail.computer.gaps.map((g) => <li key={g.from}>{gapWords(g, zone)}</li>)}</ul><p className="text-xs text-foreground-600">Not counted as active. The hours worked follow the punches.</p></div> : null}
+      {detail.computer?.gaps.length ? <div className="text-sm text-foreground-950" data-testid="computer-gap"><p className="font-semibold">Computer not started</p><ul>{detail.computer.gaps.map((g) => <li key={g.from}>{gapWords(g, zone)}</li>)}</ul><p className="text-xs text-foreground-600">Not counted as active. The hours worked follow the punches.</p></div> : null}
       {!brief && detail.computer && !detail.computer.linked ? <p className="text-sm text-foreground-700" data-testid="computer-none">No computer linked.</p> : null}
     </> : <p className="text-sm text-foreground-600">No punches on this day.</p>}
     {detail.events.length ? <div><h3 className={HEAD}>What happened</h3>
       <ol className="ml-2 mt-3 space-y-3 border-l-2 border-background-200 text-sm" data-testid="day-steps">{steps.map((s) => <li key={s.key} className="relative pl-6">
         <span className={`absolute -left-[13px] top-0 grid h-6 w-6 place-items-center rounded-full border border-background-300 bg-background-50 text-xs ${s.quiet ? "text-foreground-500" : "text-foreground-900"}`} aria-hidden="true"><i className={s.icon} /></span>
-        <p className={s.quiet ? "text-foreground-500 line-through" : "text-foreground-950"}><span className="inline-block min-w-[5rem] font-semibold tabular-nums">{fmtTime(s.at, zone)}</span>{s.text}{s.alert ? <span className="font-semibold text-primary-800"> · {s.alert}</span> : null}</p>
+        <p className={s.quiet ? "text-foreground-500 line-through" : "text-foreground-950"}><span className="inline-block min-w-[5rem] font-semibold tabular-nums">{fmtTime(s.at, zone)}</span>{s.text}{s.alert ? <span className="font-semibold text-foreground-950"> · {s.alert}</span> : null}</p>
         {s.hint ? <p className="text-xs text-foreground-600">{s.hint}</p> : null}</li>)}</ol></div> : null}
     {detail.requests.length ? <div><h3 className={HEAD}>Requests</h3><div className="mt-2 space-y-2">{detail.requests.map((q) => <RequestCard key={q.id} q={q} canDecide={detail.canDecide} mine={detail.mine} onDone={() => void load()} />)}</div></div> : null}
     {!waiting ? <Button size="sm" variant="outline" icon="ri-edit-line" onClick={() => setCorrect(true)} data-testid="ask-correction">{detail.mine ? "Ask for a correction" : "Correct a time"}</Button> : null}

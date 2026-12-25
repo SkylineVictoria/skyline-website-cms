@@ -232,5 +232,218 @@ select throws_ok($$insert into public.agencies(id, name, code, status) values ('
 select ok(not exists(select 1 from public.agencies where id = '7c0000a1-0000-0000-0000-000000000009'), 'AGENT: and nothing was saved');
 select lives_ok($$insert into public.agencies(id, name, code, status) values ('7c0000a1-0000-0000-0000-000000000009', 'Zz New Active Agency', 'ZZ-CRULE9', 'Onboarding')$$, 'AGENT: a new agency that is not active is never stopped');
 
+-- 10. STUDENT-SUPPORT-REGISTER (owner 2026-12-25): the student's request, the register, who sees what, the files, one email, the exports.
+-- people: 1 / 5 Admin, 3 CEO, 4 staff without the permission; 11 / 12 two students, 13 an agency admin, 14 a consultant of the same agency
+select pg_temp.nobody();
+set local session_replication_role = replica;
+insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) select ('7c000000-0000-0000-0000-0000000000' || n)::uuid, 'zz.ss' || n || '@example.test', now(), '{}', 'authenticated', 'authenticated' from unnest(array[11, 12, 13, 14]) n;
+insert into public.agencies(id, name, code, status, agreement_status) values ('7c0000a1-0000-0000-0000-000000000011', 'Zz Support Agency', 'ZZ-SS', 'Active', 'signed');
+insert into public.agents(id, business_id, full_name, email, profile_id, status) values ('7c0000ae-0000-0000-0000-000000000014', '7c0000a1-0000-0000-0000-000000000011', 'Zz Consultant', 'zz.ss14@example.test', '7c0000ab-0000-0000-0000-000000000014', 'Active');
+insert into public.enrollment_students(id, agency_id, agent_id, full_name, email, residency_status, student_number) values
+ ('7c0000a2-0000-0000-0000-000000000011', '7c0000a1-0000-0000-0000-000000000011', '7c0000ae-0000-0000-0000-000000000014', 'Zz Asha One', 'zz.ss11@example.test', 'international', 'ZZSS11'),
+ ('7c0000a2-0000-0000-0000-000000000012', '7c0000a1-0000-0000-0000-000000000011', '7c0000ae-0000-0000-0000-000000000014', 'Zz Asha One', 'zz.ss12@example.test', 'international', 'ZZSS12');
+insert into public.portal_profiles(id, auth_user_id, full_name, email) select ('7c0000ab-0000-0000-0000-0000000000' || n)::uuid, ('7c000000-0000-0000-0000-0000000000' || n)::uuid, 'Zz Person ' || n, 'zz.ss' || n || '@example.test' from unnest(array[11, 12, 13, 14]) n;
+insert into public.agency_memberships(user_id, agency_id, role, student_id, status) values
+ ('7c0000ab-0000-0000-0000-000000000011', '7c0000a1-0000-0000-0000-000000000011', 'student', '7c0000a2-0000-0000-0000-000000000011', 'Active'),
+ ('7c0000ab-0000-0000-0000-000000000012', '7c0000a1-0000-0000-0000-000000000011', 'student', '7c0000a2-0000-0000-0000-000000000012', 'Active'),
+ ('7c0000ab-0000-0000-0000-000000000013', '7c0000a1-0000-0000-0000-000000000011', 'agency_admin', null, 'Active'),
+ ('7c0000ab-0000-0000-0000-000000000014', '7c0000a1-0000-0000-0000-000000000011', 'agent', null, 'Active');
+insert into public.intake_enrolments(id, intake_id, student_id, status, course_id, enrolled_on) values ('7c0000a9-0000-0000-0000-000000000011', '7c0000a5-0000-0000-0000-000000000001', '7c0000a2-0000-0000-0000-000000000011', 'active', 'zz-crule-course', current_date);
+insert into public.student_payment_plans(id, student_id, intake_enrolment_id, plan_name, status, total_cents, commencement_date) values ('7c0000ac-0000-0000-0000-000000000011', '7c0000a2-0000-0000-0000-000000000011', '7c0000a9-0000-0000-0000-000000000011', 'Zz plan', 'active', 100000, current_date), ('7c0000ac-0000-0000-0000-000000000012', '7c0000a2-0000-0000-0000-000000000012', '7c0000a9-0000-0000-0000-000000000012', 'Zz other plan', 'active', 100000, current_date);
+insert into storage.objects(bucket_id, name, owner) values ('support-attachments', '7c000000-0000-0000-0000-000000000011/a/letter.pdf', '7c000000-0000-0000-0000-000000000011'), ('support-attachments', '7c000000-0000-0000-0000-000000000001/a/plan.pdf', '7c000000-0000-0000-0000-000000000001'), ('support-attachments', '7c000000-0000-0000-0000-000000000001/a/private.pdf', '7c000000-0000-0000-0000-000000000001');
+set local session_replication_role = origin;
+create temp table ss(k text primary key, v text); grant all on ss to public;
+create function pg_temp.g(text) returns text language sql stable as $$ select v from ss where k = $1 $$;
+create function pg_temp.p(text, text) returns void language sql as $$ insert into ss values ($1, $2) on conflict (k) do update set v = excluded.v $$;
+create function pg_temp.reads(p_name text) returns int language plpgsql as $$ declare n int; begin set local role authenticated; select count(*) into n from storage.objects where bucket_id = 'support-attachments' and name = p_name; reset role; return n; end $$;
+create function pg_temp.rows_of(p_table text) returns int language plpgsql as $$ declare n int; begin set local role authenticated; execute 'select count(*) from public.' || p_table into n; reset role; return n; end $$;
+create function pg_temp.mails(p_who text) returns int language sql as $$ select count(*)::int from public.notification_deliveries where recipient_email = p_who $$;
+create function pg_temp.d(p text) returns jsonb language sql volatile as $$ select public.support_case_detail(pg_temp.g(p)::uuid) $$;
+select pg_temp.p('plan', (select md5(string_agg(x::text, '|' order by x.id)) from public.student_payment_plans x));
+
+-- the student asks
+select pg_temp.be(4); -- a member of staff is not a student
+select throws_ok($$select public.student_support_request(array['academic'], 'Zz help', 'Zz I need help')$$, '42501', null, 'SUPPORT: only a student sends a Student Support request');
+create or replace function pg_temp.be2(n int) returns void language plpgsql as $$
+declare v text := '7c000000-0000-0000-0000-0000000000' || n;
+begin perform set_config('request.jwt.claim.sub', v, true); perform set_config('request.jwt.claims', json_build_object('sub', v, 'role', 'authenticated', 'aal', 'aal2')::text, true); end $$;
+select pg_temp.be2(13);
+select throws_ok($$select public.student_support_request(array['academic'], 'Zz help', 'Zz I need help')$$, '42501', null, 'SUPPORT: an agency cannot send one');
+select throws_ok($$select public.support_ticket_create('student_support', 'Zz help', 'Zz I need help')$$, '22023', 'Choose a category', 'SUPPORT: nor through the ordinary ticket');
+select pg_temp.be2(11);
+select throws_ok($$select public.student_support_request('{}', 'Zz help', 'Zz I need help')$$, '22023', 'Choose Academic, Financial Plan or both.', 'SUPPORT: an area is needed');
+select throws_ok($$select public.support_ticket_create('student_support', 'Zz help', 'Zz I need help')$$, '22023', 'Choose a category', 'SUPPORT: the type comes only with its areas');
+select pg_temp.p('t1', public.student_support_request(array['financial', 'academic', 'academic'], 'Zz fees and study', 'Zz I fell behind and the fees are hard', '[{"path": "7c000000-0000-0000-0000-000000000011/a/letter.pdf", "name": "letter.pdf"}]')->>'id');
+select is((select support_areas from public.support_tickets where id = pg_temp.g('t1')::uuid), array['academic', 'financial'], 'SUPPORT: a request can have both areas');
+select is(public.student_support_request(array['financial', 'academic'], 'Zz fees and study', 'Zz I fell behind and the fees are hard')->>'id', pg_temp.g('t1'), 'SUPPORT: a second click makes no second request');
+select is(public.my_support_cases(), '[]'::jsonb, 'SUPPORT: no case until staff confirm it');
+select is(pg_temp.mails('zz.ss11@example.test'), 0, 'SUPPORT: sending a request sends no email');
+select throws_ok($$select public.support_case_queue()$$, '42501', null, 'SUPPORT: a student cannot open the register');
+
+-- who sees the request before it is a case
+select pg_temp.be2(13); select is((public.support_ticket_list()->>'total')::int, 0, 'PRIVACY: the agency does not see a Student Support request');
+select throws_ok(format('select public.support_ticket_detail(%L)', pg_temp.g('t1')), 'P0002', null, 'PRIVACY: nor by its address');
+select is(pg_temp.reads('7c000000-0000-0000-0000-000000000011/a/letter.pdf'), 0, 'PRIVACY: nor its file');
+select pg_temp.be2(14); select is((public.support_ticket_list()->>'total')::int, 0, 'PRIVACY: nor does the consultant');
+select pg_temp.be2(12); select is((public.support_ticket_list()->>'total')::int, 0, 'PRIVACY: nor another student');
+select is(pg_temp.reads('7c000000-0000-0000-0000-000000000011/a/letter.pdf'), 0, 'PRIVACY: nor the file by another student');
+select pg_temp.be(3); select throws_ok(format('select public.support_ticket_detail(%L)', pg_temp.g('t1')), 'P0002', null, 'PRIVACY: nor the CEO');
+select pg_temp.be(4);
+select throws_ok($$select public.support_cases_list()$$, '42501', 'Only Student Support and Admins can use the Student Support Register.', 'ACCESS: staff without the permission cannot open the register');
+select throws_ok($$select public.support_case_create('{}')$$, '42501', null, 'ACCESS: nor add to it');
+select throws_ok($$select public.support_case_export('excel')$$, '42501', null, 'ACCESS: nor export it');
+select is(pg_temp.reads('7c000000-0000-0000-0000-000000000011/a/letter.pdf'), 0, 'ACCESS: nor read its files');
+select pg_temp.nobody();
+insert into public.cms_permissions(user_id, permission) values ('7c000000-0000-0000-0000-000000000004', 'compliance.student_support');
+select pg_temp.be(4);
+select is(jsonb_array_length(public.support_case_queue()), 1, 'ACCESS: with the permission the waiting request is there');
+select is(pg_temp.reads('7c000000-0000-0000-0000-000000000011/a/letter.pdf'), 1, 'ACCESS: and its file opens');
+select is((public.compliance_register_summary()->'support'->>'waiting')::int, 1, 'REGISTER: the card counts what waits');
+
+-- confirming
+select throws_ok(format($$select public.support_case_create(%L)$$, jsonb_build_object('studentId', '7c0000a2-0000-0000-0000-000000000012', 'areas', '["academic"]'::jsonb, 'need', 'Zz need', 'source', 'ticket', 'sourceId', pg_temp.g('t1'))), '22023', 'That communication belongs to another student.', 'CASE: a request goes only to its own student');
+select throws_ok($$select public.support_case_create('{"studentId": "7c0000a2-0000-0000-0000-000000000011", "areas": ["financial"], "need": "Zz need", "paymentPlanId": "7c0000ac-0000-0000-0000-000000000012"}')$$, '22023', 'Choose one of this student''s payment plans.', 'CASE: only the student''s own payment plan');
+select throws_ok($$select public.support_case_create('{"studentId": "7c0000a2-0000-0000-0000-000000000011", "areas": ["wellbeing"], "need": "Zz need"}')$$, '22023', null, 'CASE: only the two areas');
+select throws_ok($$select public.support_case_create('{"studentId": "7c0000a2-0000-0000-0000-000000000011", "areas": ["academic"], "need": "Zz need", "assignedTo": "7c000000-0000-0000-0000-000000000003"}')$$, '22023', 'That person cannot open the Student Support Register.', 'CASE: given only to a person of the register');
+select pg_temp.p('c1', public.support_case_create(jsonb_build_object('key', '7c0000ad-0000-0000-0000-000000000001', 'studentId', '7c0000a2-0000-0000-0000-000000000011', 'enrolmentId', '7c0000a9-0000-0000-0000-000000000011', 'areas', '["academic", "financial"]'::jsonb, 'need', 'Zz fell behind and fees', 'raisedHow', 'portal',
+  'paymentPlanId', '7c0000ac-0000-0000-0000-000000000011', 'assignedTo', '7c000000-0000-0000-0000-000000000004', 'priority', 'high', 'source', 'ticket', 'sourceId', pg_temp.g('t1')))->>'id');
+select is(public.support_case_create('{"key": "7c0000ad-0000-0000-0000-000000000001", "studentId": "7c0000a2-0000-0000-0000-000000000011", "areas": ["academic"], "need": "Zz again"}')->>'id', pg_temp.g('c1'), 'CASE: a second click makes no second case');
+select matches(pg_temp.d('c1')->>'caseNo', '^SUP-[0-9]{6}$', 'CASE: it has a number');
+select is(pg_temp.d('c1')->>'status', 'new', 'CASE: it starts as New');
+select is(pg_temp.d('c1')->>'paymentPlan', 'Zz plan', 'CASE: it shows the payment plan');
+select is(pg_temp.d('c1')->>'courseCode', 'ZZCR', 'CASE: and the course');
+select is(jsonb_array_length(public.support_case_queue()), 0, 'CASE: the request no longer waits');
+select throws_like($$select public.support_case_create('{"studentId": "7c0000a2-0000-0000-0000-000000000011", "areas": ["academic"], "need": "Zz another"}')$$, 'This student already has an open case (SUP-%', 'CASE: an open case is offered first');
+select is(jsonb_array_length(public.support_case_options('7c0000a2-0000-0000-0000-000000000011')->'openCases'), 1, 'CASE: and listed');
+select throws_like(format($$select public.support_case_link(%L, 'ticket', %L)$$, pg_temp.g('c1'), gen_random_uuid()), '%not found%', 'LINK: a communication that is not there is refused');
+
+-- linking to the open case
+select pg_temp.be2(11);
+select pg_temp.p('t2', public.support_ticket_create('other', 'Zz question', 'Zz a second message')->>'id');
+select pg_temp.be2(13); select is((public.support_ticket_list()->>'total')::int, 1, 'PRIVACY: an ordinary request is still seen by the agency');
+select pg_temp.be2(14); select is((public.support_ticket_list()->>'total')::int, 1, 'PRIVACY: and by the consultant');
+select pg_temp.be(4);
+select public.support_case_link(pg_temp.g('c1')::uuid, 'ticket', pg_temp.g('t2')::uuid);
+select public.support_case_link(pg_temp.g('c1')::uuid, 'ticket', pg_temp.g('t2')::uuid);
+select is((pg_temp.d('c1')->>'linkCount')::int, 2, 'LINK: one case holds many communications, each once');
+select is((select category from public.support_tickets where id = pg_temp.g('t2')::uuid), 'student_support', 'LINK: an ordinary request becomes Student Support');
+select pg_temp.be2(13); select is((public.support_ticket_list()->>'total')::int, 0, 'PRIVACY: and the agency no longer sees it');
+select is(public.support_case_of('ticket', pg_temp.g('t2')::uuid)->>'can', 'false', 'LINK: an agency is not told about a case');
+select pg_temp.be(4); select is(public.support_case_of('ticket', pg_temp.g('t2')::uuid)->'case'->>'id', pg_temp.g('c1'), 'LINK: staff see which case a message is in');
+select pg_temp.nobody();
+insert into public.portal_notifications(id, recipient, event, title, message) values ('7c0000af-0000-0000-0000-000000000001', '7c000000-0000-0000-0000-000000000011', 'zz', 'Zz notice', 'Zz notice words');
+select pg_temp.be(1);
+select public.support_case_link(pg_temp.g('c1')::uuid, 'notice', '7c0000af-0000-0000-0000-000000000001');
+select is((select l->>'body' from jsonb_array_elements(pg_temp.d('c1')->'links') l where l->>'source' = 'notice'), 'Zz notice words', 'LINK: any communication of the student can be linked, with its words');
+select throws_ok(format('select public.support_case_unlink(%L, %L)', (select id from public.support_case_links where source = 'notice' and case_id = pg_temp.g('c1')::uuid), ''), '22023', null, 'LINK: taking one off needs a reason');
+select public.support_case_unlink((select id from public.support_case_links where source = 'notice' and case_id = pg_temp.g('c1')::uuid), 'Zz wrong one');
+select ok((select (l->>'removedReason') = 'Zz wrong one' from jsonb_array_elements(pg_temp.d('c1')->'links') l where l->>'source' = 'notice'), 'LINK: and it stays in the case as taken off');
+
+-- support provided, notes, corrections
+select throws_ok(format('select public.support_case_close(%L, %L)', pg_temp.g('c1'), 'Zz done'), '22023', 'Add the support provided before closing the case.', 'CLOSE: needs the support provided');
+select pg_temp.p('note', public.support_case_entry(jsonb_build_object('caseId', pg_temp.g('c1'), 'kind', 'note', 'body', 'Zz secret note', 'shared', true, 'attachments', '[{"path": "7c000000-0000-0000-0000-000000000001/a/private.pdf", "name": "private.pdf"}]'::jsonb))::text);
+select is(pg_temp.d('c1')->>'status', 'new', 'ENTRY: a note alone does not start the case');
+select pg_temp.p('n0', (select count(*)::text from public.notification_deliveries));
+select pg_temp.p('e1', public.support_case_entry(jsonb_build_object('key', '7c0000ad-0000-0000-0000-000000000002', 'caseId', pg_temp.g('c1'), 'kind', 'support', 'body', 'Zz study plan made', 'shared', true, 'email', true, 'attachments', '[{"path": "7c000000-0000-0000-0000-000000000001/a/plan.pdf", "name": "plan.pdf"}]'::jsonb))::text);
+select is((select count(*)::int from public.notification_deliveries) - pg_temp.g('n0')::int, 1, 'EMAIL: one action sends one email');
+select is((select count(*)::int from public.notification_deliveries where hub_message_id is not null and recipient_email = 'zz.ss11@example.test' and body like '%study plan%'), 0, 'EMAIL: without the words of the case');
+select public.support_case_entry(jsonb_build_object('key', '7c0000ad-0000-0000-0000-000000000002', 'caseId', pg_temp.g('c1'), 'kind', 'support', 'body', 'Zz study plan made', 'shared', true, 'email', true));
+select is((select count(*)::int from public.notification_deliveries) - pg_temp.g('n0')::int, 1, 'EMAIL: a second click sends no second one');
+select is(pg_temp.d('c1')->>'status', 'in_progress', 'ENTRY: support provided puts the case In progress');
+select pg_temp.p('n0', (select count(*)::text from public.notification_deliveries));
+select public.support_case_reply(pg_temp.g('c1')::uuid, pg_temp.g('t1')::uuid, 'Zz we made a plan');
+select is((select count(*)::int from public.notification_deliveries) - pg_temp.g('n0')::int, 1, 'EMAIL: a reply sends one email, to the student only');
+select throws_ok(format('select public.support_case_entry(%L)', jsonb_build_object('caseId', pg_temp.g('c1'), 'replaces', pg_temp.g('e1'), 'body', 'Zz corrected')), '22023', null, 'CORRECTION: needs a reason');
+select pg_temp.p('e2', public.support_case_entry(jsonb_build_object('caseId', pg_temp.g('c1'), 'replaces', pg_temp.g('e1'), 'body', 'Zz study plan corrected', 'shared', true, 'reason', 'Zz wrong words', 'attachments', '[{"path": "7c000000-0000-0000-0000-000000000001/a/plan.pdf", "name": "plan.pdf"}]'::jsonb))::text);
+select is((select count(*)::int from jsonb_array_elements(pg_temp.d('c1')->'entries') e where (e->>'replaced')::boolean and e->>'body' = 'Zz study plan made'), 1, 'CORRECTION: the earlier version stays');
+select ok(exists (select 1 from jsonb_array_elements(pg_temp.d('c1')->'history') h where h->>'action' = 'Support provided corrected' and h->>'reason' = 'Zz wrong words' and h->'changes'->'body'->>'old' = 'Zz study plan made'), 'CORRECTION: with its reason in the history');
+select throws_ok(format('update public.support_case_entries set body = %L where id = %L', 'Zz x', pg_temp.g('e1')), '42501', null, 'KEEP: an entry cannot be changed');
+select throws_ok(format('delete from public.support_cases where id = %L', pg_temp.g('c1')), '42501', null, 'KEEP: a case cannot be deleted');
+select throws_ok('delete from public.support_case_history', '42501', null, 'KEEP: nor its history');
+
+-- follow-up
+select public.support_case_change(pg_temp.g('c1')::uuid, pg_temp.d('c1') || jsonb_build_object('followUpOn', (now() at time zone 'Australia/Melbourne')::date + 3));
+select is(pg_temp.d('c1')->>'status', 'in_progress', 'FOLLOW-UP: not due yet');
+select public.support_case_change(pg_temp.g('c1')::uuid, pg_temp.d('c1') || jsonb_build_object('followUpOn', (now() at time zone 'Australia/Melbourne')::date));
+select is(pg_temp.d('c1')->>'status', 'follow_up_due', 'FOLLOW-UP: due on its day, worked out when it is read');
+select is(jsonb_array_length(public.support_cases_list('{"status": "follow_up_due", "area": "financial", "course": "zz-crule-course", "student": "7c0000a2-0000-0000-0000-000000000011", "staff": "7c000000-0000-0000-0000-000000000004"}')->'cases'), 1, 'REGISTER: the filters work together');
+select is(jsonb_array_length(public.support_cases_list('{"status": "in_progress", "student": "7c0000a2-0000-0000-0000-000000000011"}')->'cases'), 0, 'REGISTER: a case that is due is not also In progress');
+select throws_ok(format('select public.support_case_change(%L, %L)', pg_temp.g('c1'), pg_temp.d('c1') || '{"need": "Zz other need"}'), '22023', 'Give a reason of at least 5 characters for the correction.', 'CHANGE: correcting the need asks for a reason');
+select public.support_case_change(pg_temp.g('c1')::uuid, pg_temp.d('c1') || '{"need": "Zz other need"}', 'Zz said it better');
+select ok(exists (select 1 from jsonb_array_elements(pg_temp.d('c1')->'history') h where h->'changes'->'need'->>'old' = 'Zz fell behind and fees' and h->>'reason' = 'Zz said it better' and h->>'by' = 'Zz Rule Admin'), 'CHANGE: old, new, who and why are in the history');
+
+-- what the student sees
+select pg_temp.be2(11);
+select is(jsonb_array_length(public.my_support_cases()), 1, 'STUDENT: sees their own case');
+select ok(public.my_support_cases()::text !~ '(secret|priority|assigned|other need|private.pdf|Zz study plan made)', 'STUDENT: no note, priority, person or earlier version');
+select ok(public.my_support_cases()::text ~ 'Zz study plan corrected', 'STUDENT: sees the shared entry');
+select is(pg_temp.reads('7c000000-0000-0000-0000-000000000001/a/plan.pdf'), 1, 'STUDENT: opens the shared file');
+select is(pg_temp.reads('7c000000-0000-0000-0000-000000000001/a/private.pdf'), 0, 'STUDENT: not the file of a note');
+select is(pg_temp.rows_of('support_cases') + pg_temp.rows_of('support_case_entries') + pg_temp.rows_of('support_case_history') + pg_temp.rows_of('support_case_links') + pg_temp.rows_of('support_case_exports'), 0, 'STUDENT: reads nothing of the tables themselves');
+select ok(public.support_ticket_detail(pg_temp.g('t1')::uuid)::text !~ 'SUP-', 'STUDENT: the request does not show staff events');
+select pg_temp.be2(12); select is(public.my_support_cases(), '[]'::jsonb, 'STUDENT: another student (same name) sees nothing');
+select is(pg_temp.reads('7c000000-0000-0000-0000-000000000001/a/plan.pdf'), 0, 'STUDENT: and not the file');
+select pg_temp.be2(13); select is(public.my_support_cases(), '[]'::jsonb, 'AGENCY: sees no case');
+select is(pg_temp.reads('7c000000-0000-0000-0000-000000000001/a/plan.pdf') + pg_temp.rows_of('support_cases'), 0, 'AGENCY: nor a file or a row');
+select pg_temp.be(3); select is(pg_temp.rows_of('support_cases'), 0, 'CEO: no rows');
+select pg_temp.be(4); select ok(pg_temp.rows_of('support_cases') >= 1, 'STUDENT SUPPORT: reads the register');
+select pg_temp.nobody(); select throws_ok('set local role anon; select count(*) from public.support_cases', '42501', null, 'NOBODY: not signed in, nothing'); reset role;
+
+-- close and reopen
+select pg_temp.be(4);
+select throws_ok(format('select public.support_case_close(%L, %L)', pg_temp.g('c1'), ''), '22023', null, 'CLOSE: needs an outcome');
+select pg_temp.p('n0', (select count(*)::text from public.notification_deliveries));
+select public.support_case_close(pg_temp.g('c1')::uuid, 'Zz back on track', true, true);
+select is((select count(*)::int from public.notification_deliveries) - pg_temp.g('n0')::int, 1, 'EMAIL: closing sends one email');
+select is((select status from public.support_tickets where id = pg_temp.g('t1')::uuid), 'resolved', 'CLOSE: the student''s request is finished too');
+select throws_ok(format('select public.support_case_entry(%L)', jsonb_build_object('caseId', pg_temp.g('c1'), 'kind', 'support', 'body', 'Zz more')), '22023', 'This case is closed. Reopen it first.', 'CLOSE: nothing is added to a closed case');
+select pg_temp.be2(11); select is(public.my_support_cases()->0->>'outcome', 'Zz back on track', 'STUDENT: sees the outcome that is shared');
+select pg_temp.be(4);
+select throws_ok(format('select public.support_case_reopen(%L, %L)', pg_temp.g('c1'), 'x'), '22023', null, 'REOPEN: needs a reason');
+select public.support_case_reopen(pg_temp.g('c1')::uuid, 'Zz needs more help');
+select is(pg_temp.d('c1')->>'status', 'in_progress', 'REOPEN: In progress again');
+select ok(exists (select 1 from jsonb_array_elements(pg_temp.d('c1')->'history') h where h->>'action' = 'Reopened' and h->>'reason' = 'Zz needs more help' and h->'changes'->'closed_on'->>'old' is not null), 'REOPEN: the reason and the earlier closing are in the history');
+select pg_temp.be2(11); select is(public.my_support_cases()->0->>'outcome', null, 'STUDENT: the earlier outcome is no longer shown');
+
+-- raised by staff: the student sees it only once something is shared
+select pg_temp.be(4);
+select pg_temp.p('c2', public.support_case_create('{"studentId": "7c0000a2-0000-0000-0000-000000000012", "areas": ["academic"], "need": "Zz missed classes", "raisedHow": "staff"}')->>'id');
+select pg_temp.be2(12); select is(public.my_support_cases(), '[]'::jsonb, 'STAFF-RAISED: not shown to the student yet');
+select pg_temp.be(4); select public.support_case_entry(jsonb_build_object('caseId', pg_temp.g('c2'), 'kind', 'support', 'body', 'Zz tutor booked', 'shared', true));
+select is(pg_temp.mails('zz.ss12@example.test'), 0, 'EMAIL: no tick, no email');
+select pg_temp.be2(12); select is(jsonb_array_length(public.my_support_cases()), 1, 'STAFF-RAISED: shown once something is shared');
+
+-- not Student Support after all
+select pg_temp.p('t3', public.student_support_request(array['academic'], 'Zz wrong type', 'Zz where is my timetable')->>'id');
+select pg_temp.be(4);
+select public.support_case_not_support(pg_temp.g('t3')::uuid, 'course_training');
+select is((select category || coalesce(support_areas::text, '') from public.support_tickets where id = pg_temp.g('t3')::uuid), 'course_training', 'QUEUE: staff give a request its right type');
+
+-- exports
+select is(jsonb_array_length(public.support_case_export('excel', '{"student": "7c0000a2-0000-0000-0000-000000000011"}')->'cases'), 1, 'EXPORT: the register, with its filters');
+select is(jsonb_array_length(public.support_case_export('pdf')->'cases') >= 2, true, 'EXPORT: all of it');
+select ok(jsonb_array_length(public.support_case_export('case_pdf', '{}', pg_temp.g('c1')::uuid)->'cases'->0->'history') > 5, 'EXPORT: one case with its history');
+select is((select count(*)::int from public.support_case_exports where by_name = 'Zz Rule Editor' and at >= now()), 3, 'EXPORT: every one is written down');
+select is((select filters->>'student' from public.support_case_exports where kind = 'excel' and by_name = 'Zz Rule Editor'), '7c0000a2-0000-0000-0000-000000000011', 'EXPORT: with its filters');
+select ok(exists (select 1 from jsonb_array_elements(pg_temp.d('c1')->'history') h where h->>'action' = 'Exported as a PDF'), 'EXPORT: the case says so too');
+select is((select md5(string_agg(x::text, '|' order by x.id)) from public.student_payment_plans x), pg_temp.g('plan'), 'PLAN: no payment plan was changed');
+-- Switch view (an Admin on somebody else's screens) reads only
+select set_config('request.jwt.claims', '{"sub": "7c000000-0000-0000-0000-000000000001", "role": "authenticated", "aal": "aal2", "session_id": "7c0000c0-0000-0000-0000-000000000001"}', true), set_config('skyline.view_switch', '7c0000c0-0000-0000-0000-000000000001|{"adminName": "Zz"}', true), set_config('request.jwt.claim.sub', '7c000000-0000-0000-0000-000000000001', true);
+select ok(public.support_case_detail(pg_temp.g('c1')::uuid) ->> 'caseNo' is not null, 'SWITCH VIEW: a case can be read');
+select throws_ok(format('select public.support_case_entry(%L)', jsonb_build_object('caseId', pg_temp.g('c1'), 'kind', 'support', 'body', 'Zz more')), '42501', 'Switch view is read-only here.', 'SWITCH VIEW: nothing is added');
+select throws_ok(format('select public.support_case_reopen(%L, %L)', pg_temp.g('c1'), 'Zz reason'), '42501', 'Switch view is read-only here.', 'SWITCH VIEW: nor reopened');
+select throws_ok($$select public.support_case_create('{}')$$, '42501', 'Switch view is read-only here.', 'SWITCH VIEW: nor created');
+select set_config('skyline.view_switch', '', true);
+-- organisations stay apart
+select pg_temp.nobody();
+set local session_replication_role = replica;
+insert into public.tenants(id, name, slug, status) values ('7c0000b0-0000-0000-0000-000000000001', 'Zz Other', 'zz-other-ss', 'active');
+insert into public.support_cases(id, tenant_id, student_id, areas, raised_how, raised_on, need) values ('7c0000b1-0000-0000-0000-000000000001', '7c0000b0-0000-0000-0000-000000000001', '7c0000a2-0000-0000-0000-000000000002', array['academic'], 'staff', current_date, 'Zz other organisation');
+set local session_replication_role = origin;
+select pg_temp.be(1);
+select throws_ok($$select public.support_case_detail('7c0000b1-0000-0000-0000-000000000001')$$, 'P0002', null, 'ORGANISATIONS: a case of another organisation is not found');
+select ok(public.support_cases_list()::text !~ 'Zz other organisation', 'ORGANISATIONS: nor listed');
+select throws_ok($$select public.support_case_close('7c0000b1-0000-0000-0000-000000000001', 'Zz done')$$, 'P0002', null, 'ORGANISATIONS: nor closed');
+
 select * from finish();
 rollback;

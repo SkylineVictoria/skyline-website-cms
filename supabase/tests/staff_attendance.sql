@@ -533,7 +533,7 @@ select is(pg_temp.waiting(), 'timesheet Zz Att3, leave Zz Att3, att_correction Z
 select is(pg_temp.waiting(true), '', 'an Admin who manages nobody has an empty team card');
 select is((select string_agg(e->>'mine', ',') from jsonb_array_elements(public.approvals_waiting()) e where e->>'who' = 'Zz Boss'), 'true', 'their own request is marked as their own');
 select is(pg_temp.err($$select public.hr_leave_decide('7d0000d0-0000-0000-0000-000000000001', 'approved', null)$$), 'You cannot approve your own leave.', 'and they cannot approve it');
-select is((select row(e->>'what', e->>'cannot', e->>'periodId')::text from jsonb_array_elements(public.approvals_waiting()) e where e->>'kind' = 'timesheet'), '("8 hours worked",,7d0000e0-0000-0000-0000-000000000002)', 'the timesheet says what is in it');
+select is((select row(e->>'what', e->>'cannot', e->>'periodId')::text from jsonb_array_elements(public.approvals_waiting()) e where e->>'kind' = 'timesheet'), '("8 hours worked","It needs a look first. Open it to see the days.",7d0000e0-0000-0000-0000-000000000002)', 'the timesheet says what is in it');
 select pg_temp.be(2);
 select is(pg_temp.waiting(true), 'timesheet Zz Att3, leave Zz Att3, att_correction Zz Att4', 'a manager sees their own team only');
 select pg_temp.be(6); select is(pg_temp.waiting(true), 'att_correction Zz Att4, leave Zz Att5', 'another manager sees theirs: who reports to them, and the attendance of the department they manage');
@@ -555,11 +555,11 @@ select is(pg_temp.reasons($$select public.hr_admin_staff_offer_withdraw(pg_temp.
 select pg_temp.be(2);
 select is(public.hr_att_decide('7d0000d0-0000-0000-0000-0000000000c4', false, 'abcde')->>'status', 'refused', 'exactly 5 characters is enough');
 select is(public.hr_leave_decide('7d0000d0-0000-0000-0000-000000000003', 'approved', null)->>'status', 'approved', 'approving needs no reason');
-select is(public.hr_timesheet_decide('7d0000e0-0000-0000-0000-000000000002', pg_temp.p(3), 'approved')->'approval'->>'status', 'approved', 'the timesheet too');
+select is(public.hr_timesheet_decide('7d0000e0-0000-0000-0000-000000000002', pg_temp.p(3), 'approved', 'Works one day a fortnight')->'approval'->>'status', 'approved', 'the timesheet too');
 select is(pg_temp.waiting(true), '', 'nothing waits for this manager any more');
 select is((select string_agg(right(recipient_auth_user::text, 1) || ' ' || title || ' | ' || body, E'\n' order by title) from public.asm_notifications where event = 'staff_decision'),
  '4 Your attendance correction was refused | ' || to_char(pg_temp.ago(1), 'DD/MM/YYYY') || ', by Zz Att2. Reason: abcde' || E'\n3 Your ' || (select lower(name) from hr.leave_types where not requires_balance order by code limit 1) || ' was approved | ' || to_char(pg_temp.ago(-20), 'DD/MM/YYYY') || ', by Zz Att2.'
- || E'\n3 Your timesheet was approved | ' || to_char(pg_temp.ago(20), 'DD/MM/YYYY') || ' to ' || to_char(pg_temp.ago(7), 'DD/MM/YYYY') || ', by Zz Att2.', 'each person is told once: what, by whom and why');
+ || E'\n3 Your timesheet was approved | ' || to_char(pg_temp.ago(20), 'DD/MM/YYYY') || ' to ' || to_char(pg_temp.ago(7), 'DD/MM/YYYY') || ', by Zz Att2. Reason: Works one day a fortnight', 'each person is told once: what, by whom and why');
 select is((select count(*)::int from public.notification_deliveries where recipient_email like 'zz.att%'), 0, 'and no email is sent');
 -- every other approval in Skyline: one waiting row of each kind is listed once; what this login cannot decide is not
 set local session_replication_role = replica;
@@ -699,6 +699,139 @@ select is(public.hr_att_agent(repeat('9e', 32), 'sync')->>'agent', 'true', 'the 
 select is((select count(*) from hr.att_notice_acceptances), (select n from asked), 'nobody is marked as having accepted');
 select pg_temp.be(1); select ok(public.hr_att_config_save('settings', '{"ask_notice":true}') is not null, 'asking on again');
 select is(public.hr_att_agent(repeat('9e', 32), 'sync')->>'agent', 'false', 'then it waits for that person');
+
+-- ---------------------------------------------------------------- HOURS-BULK-APPROVAL: ready or not, approve many, fix, lock and unlock
+-- eight people on one fortnight that has ended (ten work days, 7.6 h each, a public holiday on the last), one person on the month before
+create function pg_temp.h(n int) returns uuid language sql immutable as $$ select ('7d0000a0-0000-0000-0000-000000000b' || lpad(n::text, 2, '0'))::uuid $$;
+create function pg_temp.mon() returns date language sql as $$ select date_trunc('week', (now() at time zone 'Australia/Melbourne'))::date - 14 $$;
+create function pg_temp.wd(k int) returns date language sql as $$ select pg_temp.mon() + case when k <= 5 then k - 1 else k + 1 end $$; -- the k-th work day, 1 to 10
+create function pg_temp.fper() returns uuid language sql immutable as $$ select '7d0000e0-0000-0000-0000-000000000b02'::uuid $$;
+create function pg_temp.mper() returns uuid language sql immutable as $$ select '7d0000e0-0000-0000-0000-000000000b04'::uuid $$;
+create function pg_temp.hat(d date, t text) returns timestamptz language sql as $$ select (d + t::time) at time zone 'Australia/Melbourne' $$;
+create function pg_temp.st(n int) returns jsonb language sql as $$ select hr.timesheet_state(pg_temp.fper(), pg_temp.h(n)) $$;
+create function pg_temp.sum(n int) returns jsonb language sql as $$ select hr.period_summary(pg_temp.fper(), pg_temp.h(n)) $$;
+create function pg_temp.work(n int, d date, i text, o text, bi text default '12:00', bo text default '12:30') returns void language sql as $$
+ insert into hr.time_events(profile_id, kind, at, source, reason, recorded_by) select pg_temp.h(n), k, pg_temp.hat(d, a), 'web', '', '7d000000-0000-0000-0000-000000000001' from (values ('punch_in', i, 1), ('break_start', bi, 2), ('break_end', bo, 3), ('punch_out', o, 4)) v(k, a, r) where a is not null order by r $$;
+update hr.att_settings set attendance_on = false where id;
+set local session_replication_role = replica;
+delete from hr.public_holidays where holiday_date between pg_temp.mon() - 70 and pg_temp.mon() + 20;
+insert into hr.public_holidays(holiday_date, name, state, status) values (pg_temp.wd(10), 'Zz Day', 'VIC', 'confirmed');
+insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values ('7d000000-0000-0000-0000-000000000b09', 'zz.h9@example.test', now(), '{}', 'authenticated', 'authenticated');
+insert into hr.staff_profiles(id, auth_user_id, first_name, last_name, email, status) select pg_temp.h(n), case n when 9 then '7d000000-0000-0000-0000-000000000b09'::uuid end, 'Zz', 'Hours' || n, 'zz.h' || n || '@example.test', 'active' from generate_series(1, 10) n;
+insert into hr.employment(profile_id, manager_id, joining_date) select pg_temp.h(n), case when n in (1, 2) then pg_temp.h(9) end, case n when 8 then pg_temp.wd(6) else pg_temp.mon() - 400 end from generate_series(1, 10) n;
+insert into hr.pay_schedules(id, name, frequency, anchor_date) values ('7d0000e0-0000-0000-0000-000000000b01', 'Zz fortnight', 'fortnightly', pg_temp.mon()), ('7d0000e0-0000-0000-0000-000000000b03', 'Zz month', 'monthly', '2026-01-01');
+insert into hr.pay_periods(id, schedule_id, start_date, end_date, pay_date, status) values (pg_temp.fper(), '7d0000e0-0000-0000-0000-000000000b01', pg_temp.mon(), pg_temp.mon() + 13, pg_temp.mon() + 16, 'open'),
+ ('7d0000e0-0000-0000-0000-000000000b05', '7d0000e0-0000-0000-0000-000000000b01', pg_temp.mon() + 14, pg_temp.mon() + 27, pg_temp.mon() + 30, 'open'),
+ (pg_temp.mper(), '7d0000e0-0000-0000-0000-000000000b03', '2026-02-01', '2026-02-28', '2026-03-03', 'open');
+insert into hr.employee_pay(profile_id, pay_schedule_id, pay_basis, rate, ordinary_hours_week, usual_work_days) select pg_temp.h(n), ('7d0000e0-0000-0000-0000-000000000b0' || case n when 10 then 3 else 1 end)::uuid, 'hourly', case n when 5 then null else 40 end, 38, '{1,2,3,4,5}' from generate_series(1, 10) n where n <> 9;
+set local session_replication_role = origin;
+-- 1, 2 all good; 3 did not punch on day 3; 4 forgot to punch out on day 4; 5 has no rate; 6 and 7 did not punch on day 5; 8 joined on day 6
+select pg_temp.work(n, pg_temp.wd(k), '09:00', '17:06') from generate_series(1, 8) n, generate_series(1, 9) k where not (n = 3 and k = 3) and not (n = 4 and k = 4) and not (n in (6, 7) and k = 5) and not (n = 8 and k < 6);
+insert into hr.time_events(profile_id, kind, at, source, reason, recorded_by) values (pg_temp.h(4), 'punch_in', pg_temp.hat(pg_temp.wd(4), '09:00'), 'web', '', '7d000000-0000-0000-0000-000000000001');
+select pg_temp.work(10, d::date, '09:00', '17:06') from generate_series(date '2026-02-02', date '2026-02-27', interval '1 day') d where extract(isodow from d) < 6;
+create temp table before_hours as select n, pg_temp.sum(n) - 'approval' s from generate_series(1, 8) n;
+select pg_temp.be(1);
+select is((select string_agg(n || ' ' || (pg_temp.st(n)->>'state') || ' ' || (select string_agg(x, '+') from jsonb_array_elements_text(pg_temp.st(n)->'problems') x), ', ' order by n) from generate_series(1, 8) n where pg_temp.st(n)->>'state' <> 'ready'),
+ '3 look hours, 4 look punch_out+hours, 5 look rate, 6 look hours, 7 look hours', 'who needs a look, and why');
+select is((select string_agg(n::text, ',' order by n) from generate_series(1, 8) n where pg_temp.st(n)->>'state' = 'ready'), '1,2,8', 'the others are ready; whoever joined half way is compared from that day');
+select is((select row(s->>'expectedHours', s->>'reachedHours', s->>'missingHours')::text from pg_temp.st(1) s), '(76.00,76.00,0)', '76 hours expected, the public holiday counted');
+select is((select row(x->>'date', x->>'problem', (x->>'missing')::numeric)::text from jsonb_array_elements(pg_temp.st(3)->'problemDays') x), '(' || pg_temp.wd(3) || ',absent,7.60)', 'the day without a punch, with what is missing');
+select is((select row(x->>'date', x->>'problem', (x->>'missing')::numeric)::text from jsonb_array_elements(pg_temp.st(4)->'problemDays') x), '(' || pg_temp.wd(4) || ',punch_out,7.60)', 'the day without a punch-out');
+select is(hr.timesheet_state(pg_temp.mper(), pg_temp.h(10))->>'state', 'ready', 'a full month of 20 work days is ready: it is not measured against the average month');
+select is((hr.period_summary(pg_temp.mper(), pg_temp.h(10))->>'ordinaryHours')::numeric, 164.67, 'and the ordinary hours stay the monthly average');
+-- bulk: only the ready ones, checked again on the server
+create temp table bulk as select public.hr_timesheets_approve(pg_temp.fper(), array(select pg_temp.h(n) from generate_series(1, 5) n)) r;
+select is((select row(jsonb_array_length(r->'approved'), jsonb_array_length(r->'already'), jsonb_array_length(r->'failed'))::text from bulk), '(2,0,3)', 'two ready people are approved, three that need a look are not');
+select is((select string_agg(x->>'name' || ': ' || (x->>'reason'), ', ' order by x->>'name') from bulk, jsonb_array_elements(r->'failed') x), 'Zz Hours3: Needs a look first., Zz Hours4: Needs a look first., Zz Hours5: Needs a look first.', 'who failed and why');
+select is((select row(status, hours, decided_by, note)::text from hr.timesheet_approvals where profile_id = pg_temp.h(1)), '(approved,76.00,7d000000-0000-0000-0000-000000000001,"")', 'who approved and the hours are kept');
+select is((select row(jsonb_array_length(r->'approved'), jsonb_array_length(r->'already'))::text from public.hr_timesheets_approve(pg_temp.fper(), array[pg_temp.h(1), pg_temp.h(1), pg_temp.h(2)]) r), '(0,2)', 'a second click approves nobody twice');
+select is((select count(*)::int from hr.timesheet_log where profile_id = pg_temp.h(1)), 1, 'and one approval is in the log');
+select is(pg_temp.err($$select public.hr_timesheets_approve(pg_temp.fper(), '{}')$$), 'Choose who to approve.', 'nobody chosen');
+-- who may
+select set_config('request.jwt.claim.sub', '7d000000-0000-0000-0000-000000000b09', true), set_config('request.jwt.claims', '{"sub":"7d000000-0000-0000-0000-000000000b09","role":"authenticated","aal":"aal2"}', true);
+select is((select r->'failed'->0->>'reason' from public.hr_timesheets_approve(pg_temp.fper(), array[pg_temp.h(8)]) r), 'Only HR or the person''s manager can do this.', 'a manager cannot approve another team');
+select is((select r->'failed'->0->>'name' from public.hr_timesheets_approve(pg_temp.fper(), array[pg_temp.h(8)]) r), 'Somebody outside your team', 'and is not told who it is');
+select is((select string_agg(e->>'name', ',') from jsonb_array_elements(public.hr_period_timesheets(pg_temp.fper())->'employees') e), 'Zz Hours1,Zz Hours2', 'a manager sees their own team');
+select is(pg_temp.err($$select public.hr_timesheet_history(pg_temp.fper(), pg_temp.h(8))$$), 'Only HR or the person''s manager can do this.', 'and no history of others');
+select is((select r->'people'->0->>'error' from public.hr_timesheet_fix(pg_temp.fper(), array[pg_temp.h(8)], jsonb_build_array(jsonb_build_object('date', pg_temp.wd(3), 'kind', 'other', 'reason', 'not my team'))) r), 'Only HR or the person''s manager can do this.', 'nor a fix');
+select pg_temp.be(3); select is((select r->'failed'->0->>'reason' from public.hr_timesheets_approve(pg_temp.fper(), array[pg_temp.h(8)]) r), 'Only HR or the person''s manager can do this.', 'staff approve nobody');
+select pg_temp.be(1);
+-- forgot to punch: a preview first, then the correction
+create function pg_temp.fix(n int[], f jsonb, preview boolean, approve boolean default true) returns jsonb language sql as $$ select public.hr_timesheet_fix(pg_temp.fper(), array(select pg_temp.h(x) from unnest(n) x), f, approve, preview)->'people' $$;
+create function pg_temp.day9(d date) returns jsonb language sql as $$ select jsonb_build_array(jsonb_build_object('date', d, 'kind', 'punch', 'reason', 'Forgot to punch', 'times', '[{"kind":"punch_in","at":"09:00"},{"kind":"break_start","at":"12:00"},{"kind":"break_end","at":"12:30"},{"kind":"punch_out","at":"17:06"}]'::jsonb)) $$;
+create temp table n0 as select (select count(*) from hr.time_events) e, (select count(*) from hr.timesheet_approvals) a, (select count(*) from hr.timesheet_log) l;
+select is((select x->'before'->>'worked' || ' > ' || (x->'after'->>'worked') || ' ' || (x->'after'->>'state') || ' | ' || (x->'changes'->>0) from jsonb_array_elements(pg_temp.fix('{3}', pg_temp.day9(pg_temp.wd(3)), true)) x),
+ '60.80 > 68.40 approved | ' || to_char(pg_temp.wd(3), 'FMDy DD Mon') || ': punches added, in 9:00 am, break from 12:00 pm, break to 12:30 pm, out 5:06 pm', 'the preview says every change');
+select is((select row((select count(*) from hr.time_events) - e, (select count(*) from hr.timesheet_approvals) - a, (select count(*) from hr.timesheet_log) - l)::text from n0), '(0,0,0)', 'and saves nothing');
+select is((select x->'after'->>'state' from jsonb_array_elements(pg_temp.fix('{3}', pg_temp.day9(pg_temp.wd(3)), false)) x), 'approved', 'fix and approve');
+select is((select row(count(*), min(source), min(reason), min(recorded_by::text))::text from hr.time_events where profile_id = pg_temp.h(3) and hr.local_date(at) = pg_temp.wd(3)), '(4,correction,"Forgot to punch",7d000000-0000-0000-0000-000000000001)', 'as logged corrections');
+select is((select row(status, hours, reason_kind, note)::text from hr.timesheet_approvals where profile_id = pg_temp.h(3)), '(approved,76.00,punch,"Forgot to punch ' || to_char(pg_temp.wd(3), 'FMDD Mon') || ': Forgot to punch")', 'the approval keeps the reason');
+-- a missing punch-out
+select is(pg_temp.err($$select public.hr_timesheet_decide(pg_temp.fper(), pg_temp.h(4), 'approved', 'looks fine')$$), 'The timesheet has an open shift; punch out or correct it first.', 'no reason approves a missing punch-out');
+select is((select x->>'error' from jsonb_array_elements(pg_temp.fix('{4}', jsonb_build_array(jsonb_build_object('date', pg_temp.wd(4), 'kind', 'other', 'reason', 'looks fine')), false)) x), 'The timesheet has an open shift; punch out or correct it first.', 'not by a fix either');
+select is((select x->'after'->>'state' from jsonb_array_elements(pg_temp.fix('{4}', jsonb_build_array(jsonb_build_object('date', pg_temp.wd(4), 'kind', 'punch', 'reason', 'Forgot to punch out', 'times', '[{"kind":"punch_out","at":"16:36"}]'::jsonb)), false)) x), 'approved', 'the finishing time puts it right');
+-- no pay rate
+select is(pg_temp.err($$select public.hr_timesheet_decide(pg_temp.fper(), pg_temp.h(5), 'approved')$$), 'No pay rate is set: say why the hours are approved without one (at least 5 characters).', 'no pay rate needs a reason');
+select is(public.hr_timesheet_decide(pg_temp.fper(), pg_temp.h(5), 'approved', 'The rate comes with the contract')->'approval'->>'note', 'The rate comes with the contract', 'with one it is approved');
+-- several people, the same day
+select is(pg_temp.err($$select pg_temp.fix('{6,7}', pg_temp.day9(pg_temp.wd(5)) || pg_temp.day9(pg_temp.wd(4)), true)$$), 'Several people can be fixed for one day at a time.', 'one day at a time for several people');
+select is((select string_agg((x->>'ok') || ' ' || (x->'after'->>'counted'), ', ') from jsonb_array_elements(pg_temp.fix('{6,7}', pg_temp.day9(pg_temp.wd(5)), true)) x), 'true 76.00, true 76.00', 'one fix for two people, previewed');
+-- paid leave: the normal leave process and its balance
+create function pg_temp.lv(n int, code text) returns jsonb language sql as $$ select jsonb_build_array(jsonb_build_object('date', pg_temp.wd(5), 'kind', 'leave', 'reason', 'Away with notice', 'leaveTypeId', (select id from hr.leave_types where hr.leave_types.code = lv.code))) $$;
+select matches((select x->>'error' from jsonb_array_elements(pg_temp.fix('{6}', pg_temp.lv(6, 'annual'), false)) x), '^Not enough annual leave available', 'without a balance there is no paid leave');
+insert into hr.leave_ledger(profile_id, leave_type_id, entry_kind, hours, effective_date, reason) select pg_temp.h(6), id, 'opening', 20, pg_temp.mon() - 1, 'opening' from hr.leave_types where code = 'annual';
+select is((select x->>'error' from jsonb_array_elements(pg_temp.fix('{6}', pg_temp.lv(6, 'unpaid'), true)) x), 'Choose paid leave, or say it is unpaid time off.', 'unpaid leave is not paid leave');
+select is((select (x->'after'->>'state') || ' ' || (x->'after'->>'leave') || ' ' || (x->'changes'->>0) from jsonb_array_elements(pg_temp.fix('{6}', pg_temp.lv(6, 'annual'), false)) x), 'approved 7.60 ' || to_char(pg_temp.wd(5), 'FMDy DD Mon') || ': annual leave, 7.6 h', 'the missing hours of that day become leave');
+select is((select row(status, hours, is_admin_entry)::text from hr.leave_requests where profile_id = pg_temp.h(6)), '(approved,7.60,t)', 'as a leave request');
+select is((select sum(hours) from hr.leave_ledger where profile_id = pg_temp.h(6)), 12.40, 'taken from the balance');
+-- unpaid time off: the hours stay short
+select is(pg_temp.err($$select public.hr_timesheet_decide(pg_temp.fper(), pg_temp.h(7), 'approved', '  ')$$), '68.40 of 76.00 hours: say why the hours are short (at least 5 characters).', 'short hours need a reason');
+select is((select x->>'error' from jsonb_array_elements(pg_temp.fix('{7}', jsonb_build_array(jsonb_build_object('date', pg_temp.wd(4), 'kind', 'unpaid', 'reason', 'Wrong day')), false)) x), 'Still short on ' || to_char(pg_temp.wd(5), 'FMDy DD Mon') || '.', 'every short day needs its own answer');
+select is((select x->>'error' from jsonb_array_elements(pg_temp.fix('{7}', jsonb_build_array(jsonb_build_object('date', pg_temp.wd(5), 'kind', 'unpaid', 'reason', 'abc')), false)) x), 'Write a reason of at least 5 characters.', 'and a real reason');
+select is((select (x->'after'->>'state') || ' ' || (x->'after'->>'counted') from jsonb_array_elements(pg_temp.fix('{7}', jsonb_build_array(jsonb_build_object('date', pg_temp.wd(5), 'kind', 'unpaid', 'reason', 'Unpaid by agreement')), false)) x), 'approved 68.40', 'unpaid time off: approved, the hours stay as they are');
+select is((select row(reason_kind, details->0->>'kind')::text from hr.timesheet_log where profile_id = pg_temp.h(7) order by id desc limit 1), '(unpaid,unpaid)', 'and why is recorded');
+-- the hours the fixes did not touch are the same figures as before
+select is((select count(*)::int from before_hours b where b.n in (1, 2, 5, 7, 8) and b.s <> pg_temp.sum(b.n) - 'approval'), 0, 'hours, breaks, overtime and estimates are identical where nothing was corrected');
+-- locking
+select is(pg_temp.err($$select public.hr_admin_period_set_status(pg_temp.fper(), 'locked')$$), 'Approve everyone before locking. Not approved: Zz Hours8.', 'not everyone is approved');
+select is(pg_temp.err($$select public.hr_admin_period_set_status('7d0000e0-0000-0000-0000-000000000b05', 'locked')$$), 'This period ends on ' || to_char(pg_temp.mon() + 27, 'FMDD Mon YYYY') || '. It can be locked from the next day.', 'a running period cannot be locked');
+select is((public.hr_timesheets_approve(pg_temp.fper(), array[pg_temp.h(8)]))->'approved'->0->>'hours', '38.00', 'the last one is approved');
+insert into hr.leave_ledger(profile_id, leave_type_id, entry_kind, hours, effective_date, period_id, reason, created_at) select pg_temp.h(2), id, 'accrual', 1.11, pg_temp.mon(), pg_temp.fper(), 'on record before the lock', now() - interval '1 day' from hr.leave_types where code = 'annual';
+create temp table led as select id, profile_id, leave_type_id, entry_kind, hours from hr.leave_ledger;
+select is(public.hr_admin_period_set_status(pg_temp.fper(), 'locked')->>'status', 'locked', 'locked');
+select is((select count(*)::int from hr.leave_ledger where period_id = pg_temp.fper() and profile_id = pg_temp.h(1)), 3, 'leave is added once per type');
+create temp table led2 as select id, hours from hr.leave_ledger;
+select is(public.hr_admin_period_set_status(pg_temp.fper(), 'locked')->>'status', 'locked', 'locking again');
+select is((select count(*) from hr.leave_ledger), (select count(*) from led2), 'adds nothing');
+select is(pg_temp.err($$select public.hr_timesheet_decide(pg_temp.fper(), pg_temp.h(1), 'rejected', 'changed my mind')$$), 'This period is locked. Unlock it before rejecting hours.', 'no rejecting while its leave is on the balance');
+select is(pg_temp.err($$select public.hr_timesheets_approve(pg_temp.fper(), array[pg_temp.h(1)])$$), 'This period is not open.', 'no bulk approval of a locked period');
+select is(pg_temp.err($$select pg_temp.fix('{1}', pg_temp.day9(pg_temp.wd(3)), true)$$), 'This period is not open.', 'and no fix');
+select is(public.hr_admin_period_set_status(pg_temp.fper(), 'open')->>'status', 'open', 'unlocked');
+select ok(not exists ((select id, hours from hr.leave_ledger except select id, hours from led) union all (select id, hours from led except select id, hours from hr.leave_ledger)), 'exactly what the lock added is gone; leave that was there before stays');
+select is((select string_agg(action || ' ' || by_name, ', ' order by id) from hr.timesheet_log where profile_id is null and period_id = pg_temp.fper()), 'locked Zz Att Admin, unlocked Zz Att Admin', 'who locked and unlocked is kept');
+select is(public.hr_admin_period_set_status(pg_temp.fper(), 'locked')->>'status', 'locked', 'and locked again');
+select is((select sum(l.hours) from hr.leave_ledger l), (select sum(hours) from led2), 'with the same leave');
+select is(public.hr_admin_period_set_status(pg_temp.fper(), 'open')->>'status', 'open', 'open for the next cases');
+-- a later change takes the approval away
+select ok((select public.hr_admin_time_correct(pg_temp.h(1), e.id, 'punch_out', pg_temp.hat(pg_temp.wd(1), '17:36'), 'Left later') is not null from hr.time_events e where e.profile_id = pg_temp.h(1) and e.kind = 'punch_out' order by e.at limit 1), 'a correction after the approval');
+select is((select row(s->>'state', s->'problems')::text from pg_temp.st(1) s), '(look,"[""changed""]")', 'it needs a look again');
+select is((select r->'failed'->0->>'reason' from public.hr_timesheets_approve(pg_temp.fper(), array[pg_temp.h(1)]) r), 'Needs a look first.', 'and is not approved in bulk');
+select is((select string_agg(x->>'action', ',') from jsonb_array_elements(public.hr_timesheet_history(pg_temp.fper(), pg_temp.h(1))) x where x->>'action' in ('approved', 'removed')), 'removed,approved', 'the history has both');
+select is(public.hr_timesheet_decide(pg_temp.fper(), pg_temp.h(1), 'approved')->'approval'->>'status', 'approved', 'looked at and approved again, no reason needed');
+select pg_temp.work(2, pg_temp.mon() + 5, '10:00', '11:00', null, null);
+select is(pg_temp.st(2)->>'state', 'look', 'a plain punch takes it away too');
+update hr.public_holidays set status = 'review' where name = 'Zz Day';
+select is(pg_temp.st(1)->>'state', 'look', 'and so do other hours than the approved ones (a public holiday taken back)');
+-- daylight saving starts on 4 October 2026: 2:00 am becomes 3:00 am
+set local session_replication_role = replica;
+insert into hr.pay_periods(id, schedule_id, start_date, end_date, pay_date, status) values ('7d0000e0-0000-0000-0000-000000000b06', '7d0000e0-0000-0000-0000-000000000b01', '2026-09-28', '2026-10-11', '2026-10-14', 'open');
+set local session_replication_role = origin;
+select is((select x->'after'->>'worked' from jsonb_array_elements(public.hr_timesheet_fix('7d0000e0-0000-0000-0000-000000000b06', array[pg_temp.h(1)], '[{"date":"2026-10-03","kind":"punch","reason":"Forgot the night shift","times":[{"kind":"punch_in","at":"22:00"},{"kind":"punch_out","at":"06:00"}]}]', false, true)->'people') x), '7.00', 'a night shift over the change is 7 hours, not 8');
+-- the log and the helpers
+select is(pg_temp.err($$update hr.timesheet_log set note = 'x'$$), 'The history of approved hours cannot be changed.', 'the log is not changed');
+select is(pg_temp.err($$delete from hr.timesheet_log where true$$), 'The history of approved hours cannot be changed.', 'nor deleted');
+select ok(not has_table_privilege('authenticated', 'hr.timesheet_log', 'select') and not has_function_privilege('authenticated', 'hr.timesheet_state(uuid,uuid,jsonb)', 'execute') and not has_function_privilege('authenticated', 'hr.timesheet_fix_one(hr.pay_periods,uuid,jsonb)', 'execute')
+ and not has_function_privilege('anon', 'public.hr_timesheets_approve(uuid,uuid[])', 'execute') and not has_function_privilege('anon', 'public.hr_timesheet_fix(uuid,uuid[],jsonb,boolean,boolean)', 'execute') and not has_function_privilege('anon', 'public.hr_timesheet_history(uuid,uuid)', 'execute'), 'only through the checked functions');
 
 select * from finish();
 rollback;

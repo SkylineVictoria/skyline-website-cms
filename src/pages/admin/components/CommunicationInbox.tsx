@@ -7,6 +7,7 @@ import { useToast } from "@/pages/admin/components/toastContext";
 import { renderTemplate, smsInfo, templateVariables, type Channel } from "@/lib/communicationTemplates";
 import { PhoneInput } from "@/components/feature/applicationInputs";
 import { phoneProblem } from "../../../../supabase/functions/_shared/validation/phone";
+import { AddToSupport } from "@/components/studentSupport/AddToSupport";
 
 type Kind = "student" | "agent" | "staff" | "applicant" | "agency" | "other";
 type SendChannel = Channel | "note" | "teams" | "portal";
@@ -234,6 +235,7 @@ export function ConversationView({ id, onBack, onSent, compact = false }: { id: 
               {m.status === "failed" && m.reason ? <p className="mb-1 text-xs text-primary-800">Not delivered: {m.reason}</p> : null}
               {m.body ? <p className="whitespace-pre-wrap text-foreground-800">{long && expanded !== m.id ? `${m.body.slice(0, 400)}…` : m.body}</p> : null}
               {long ? <button type="button" className="mt-1 text-xs font-medium text-primary-700 underline" onClick={() => setExpanded(expanded === m.id ? null : m.id)}>{expanded === m.id ? "Show less" : "Show all"}</button> : null}
+              {c.kind === "student" && c.ref && (m.direction === "in" || m.channel === "note") ? <p className="mt-1"><AddToSupport plain studentId={c.ref} from={{ source: m.source === "automatic" ? "email" : "hub", id: m.id, subject: m.subject || CHANNEL_META[m.channel].label, body: m.body, at: m.at, how: m.channel === "email" ? "email" : "message" }} /></p> : null}
             </article>
           );
         })}

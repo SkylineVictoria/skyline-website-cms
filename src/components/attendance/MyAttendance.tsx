@@ -2,7 +2,8 @@
 // of the old clock (ONE-PUNCH). A person's own screens carry no activity and no screenshots.
 // rule-policy: technical staff-attendance 2026-12-24 owner (STAFF-ATTENDANCE): screen layout; no configurable value.
 import { useCallback, useEffect, useState } from "react";
-import { SectionTabs, TextInput } from "@/pages/admin/components/ui";
+import { SectionTabs } from "@/components/hr/HrUi";
+import { TextInput } from "@/pages/admin/components/ui";
 import LoadingState from "@/components/ui/LoadingState";
 import { isoToday } from "@/lib/hrTime";
 import MyHoursSummary from "@/pages/staff/components/MyHoursSummary";
@@ -32,7 +33,7 @@ export default function MyAttendance({ trainer = false }: { trainer?: boolean })
   const { me, error, load } = useMyAttendance();
   const [tab, setTab] = useState("day");
   const [picked, setPicked] = useState("");
-  if (!me) return error ? <p role="alert" className="text-sm text-primary-800">{error}</p> : <LoadingState variant="page" />;
+  if (!me) return error ? <p role="alert" className="text-sm text-foreground-950">{error}</p> : <LoadingState variant="page" />;
   if (!me.on) return <p className="rounded-card border border-background-200 bg-background-50 p-5 text-sm text-foreground-700" data-testid="attendance-off">Attendance is not switched on yet.</p>;
   const today = me.today ?? isoToday(me.timeZone), date = picked || today;
   return <div className="space-y-5" data-testid="my-attendance">

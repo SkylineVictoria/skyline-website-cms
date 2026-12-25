@@ -117,7 +117,7 @@ export default function PayDetailsDialog({ profileId, current, onClose, onSaved,
 
   // Owner 2026-12-09: the save buttons stay greyed out until every required field is filled.
   const incomplete = Object.keys(payDetailsProblems(form)).length > 0;
-  const problem = (key: keyof PayDetailsInput) => (problems[key] ? <p className="mt-1 text-xs text-primary-700" role="alert" data-testid={`pay-problem-${key}`}>{problems[key]}</p> : null);
+  const problem = (key: keyof PayDetailsInput) => (problems[key] ? <p className="mt-1 text-xs text-foreground-950" role="alert" data-testid={`pay-problem-${key}`}>{problems[key]}</p> : null);
   const hourly = form.payBasis === "hourly";
 
   const footer = <><Button variant="outline" disabled={busy} onClick={onClose}>Cancel</Button><Button variant={onSaveAndSend || onSent ? "outline" : undefined} disabled={busy || incomplete} title={incomplete ? "Fill in every field marked * first." : undefined} onClick={() => void save()} data-testid="pay-details-save">{busy && !onSent ? "Saving…" : onSaveAndSend || onSent ? "Save only" : "Save pay details"}</Button>
@@ -164,7 +164,7 @@ export default function PayDetailsDialog({ profileId, current, onClose, onSaved,
       footer={<div className="flex flex-wrap justify-end gap-2"><Button variant="outline" disabled={busy} onClick={() => setShowing(false)}>Back to the details</Button>
         <Button icon="ri-send-plane-line" disabled={busy || incomplete || previewOf !== JSON.stringify(form)} onClick={() => void saveAndSend()} data-testid="pay-offer-preview-send">{stage && stage !== "Making the preview…" ? stage : "Send offer"}</Button></div>}>
       <div className="space-y-2" data-testid="pay-offer-preview">
-        <p className="text-sm text-foreground-700">This is the letter they will receive, with their sign-in link in the email. <a href={pdfUrl} target="_blank" rel="noreferrer" className="font-semibold text-primary-700 underline">Open in a new tab</a></p>
+        <p className="text-sm text-foreground-700">This is the letter they will receive, with their sign-in link in the email. <a href={pdfUrl} target="_blank" rel="noreferrer" className="font-semibold text-foreground-950 underline">Open in a new tab</a></p>
         {error ? <p role="alert" className={ALERT}>{error}</p> : null}
         <iframe title="Offer letter preview" src={pdfUrl} className="h-[75vh] w-full rounded-md border border-background-200" />
       </div>

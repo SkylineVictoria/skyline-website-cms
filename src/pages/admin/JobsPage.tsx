@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Modal } from "@/components/hr/HrDrawer";
-import { Badge, LINK, Saved, Toolbar } from "@/components/hr/HrUi";
+import { Badge, LINK, PageHeader, Saved, SectionTabs, Toolbar } from "@/components/hr/HrUi";
 import HrTable from "@/components/hr/HrTable";
 import { SearchBox } from "@/pages/admin/components/ListControls";
 import { MoreMenu } from "@/pages/admin/components/rto/overlay";
 import LoadingState from "@/components/ui/LoadingState";
 import { Link, Navigate, useSearchParams } from "react-router-dom";
-import { Button, Card, EmptyState, Field, PageHeader, SectionTabs, Select, TextArea, TextInput } from "@/pages/admin/components/ui";
+import { Button, Card, EmptyState, Field, Select, TextArea, TextInput } from "@/pages/admin/components/ui";
 import RecruitmentTree from "@/pages/admin/components/RecruitmentTree";
 import { HrLink, HrNotice, HrPager, HrValue } from "@/pages/admin/components/Recruitment";
 import { HR_PAGE_SIZE, hrDate, listCandidatesByJob, type CandidateRow } from "@/lib/recruitmentApi";
@@ -19,9 +19,9 @@ type Problems = Partial<Record<keyof JobForm, string>>;
 const STEPS = ["Role", "Description", "Review and post"];
 
 function F({ problem, children, ...rest }: { label: string; required?: boolean; hint?: string; problem?: string; children: ReactNode }) {
-  return <div><Field {...rest}>{children}</Field>{problem ? <p role="alert" className="mt-1 text-xs text-primary-700">{problem}</p> : null}</div>;
+  return <div><Field {...rest}>{children}</Field>{problem ? <p role="alert" className="mt-1 text-xs text-foreground-950">{problem}</p> : null}</div>;
 }
-const Alert = ({ text }: { text: string }) => (text ? <p role="alert" className="mb-4 rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-primary-900">{text}</p> : null);
+const Alert = ({ text }: { text: string }) => (text ? <p role="alert" className="mb-4 rounded-md border border-background-300 bg-background-100 px-3 py-2 text-sm text-foreground-950">{text}</p> : null);
 
 const statusLabel = { draft: "Draft", open: "Open", closed: "Closed" } as const;
 
@@ -84,7 +84,7 @@ export default function JobsPage() {
   const pageOffset = Math.min(offset, Math.max(0, Math.ceil(rows.length / HR_PAGE_SIZE) - 1) * HR_PAGE_SIZE);
   const label = (j: AdminJob) => j.status === "open" ? "Close" : j.status === "draft" ? "Publish" : "Reopen";
   return <div>
-    <PageHeader breadcrumb="HR" title="Jobs" description="Vacancies, and which of them show on Careers."
+    <PageHeader title="Jobs"
       actions={<Button onClick={() => open()} icon="ri-add-line" data-testid="job-new">Add job</Button>} />
     <SectionTabs tabs={[{ id: "list", label: "List", icon: "ri-list-check" }, { id: "tree", label: "Tree", icon: "ri-node-tree" }]}
       active={treeView ? "tree" : "list"} onChange={(id) => setParams(id === "tree" ? { view: "tree" } : {})} />
@@ -122,7 +122,7 @@ export default function JobsPage() {
         <HrValue label="Candidates"><HrLink to={`${STAFF_CANDIDATES_PATH}?job=${view.id}`}>View candidates</HrLink></HrValue>
       </dl>
       <dl className="my-4"><HrValue label="Description">{view.description}</HrValue></dl>
-      {view.status === "open" ? <Link className="text-sm font-medium text-primary-700 hover:underline" to={jobPath(view.id)} target="_blank" rel="noopener noreferrer">View on Careers</Link> : null}
+      {view.status === "open" ? <Link className="text-sm font-medium text-foreground-950 hover:underline" to={jobPath(view.id)} target="_blank" rel="noopener noreferrer">View on Careers</Link> : null}
     </Modal> : null}
     {confirm ? <Modal closable={!busy} open title={`${label(confirm)} job`} onClose={() => { if (!busy) setConfirm(null); }} footer={<>
       <Button variant="outline" disabled={busy} onClick={() => setConfirm(null)}>Cancel</Button>

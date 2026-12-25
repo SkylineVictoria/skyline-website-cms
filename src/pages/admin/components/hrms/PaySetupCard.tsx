@@ -62,12 +62,12 @@ export default function PaySetupCard({ profileId, hasEmployment }: { profileId: 
         {error ? <p role="alert" className={`mb-3 ${ALERT}`}>{error}</p> : null}
         {pay ? (
           <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <Row label="Pay schedule">{pay.payScheduleName ?? <span className="text-primary-800">Not on a schedule</span>}</Row>
+            <Row label="Pay schedule">{pay.payScheduleName ?? <span className="text-foreground-950">Not on a schedule</span>}</Row>
             <Row label="Pay basis">{pay.payBasis === "salary" ? `Salary ${money(pay.rate)} a year` : pay.payBasis === "hourly" ? `Hourly ${money(pay.rate)}` : ""}</Row>
             <Row label="Ordinary hours / week">{hoursLabel(pay.effectiveOrdinaryHoursWeek)}{pay.ordinaryHoursWeek === null ? <span className="ml-1 text-xs text-foreground-500">(default)</span> : null}</Row>
             <Row label="Usual work days">{weekdayNames(pay.effectiveUsualWorkDays)} · {hoursLabel(pay.dailyHours)} a day</Row>
             <Row label="Award">{pay.award}</Row>
-            <Row label="Xero employee id">{pay.xeroEmployeeId || <span className="text-primary-800">Missing (needed for the export)</span>}</Row>
+            <Row label="Xero employee id">{pay.xeroEmployeeId || <span className="text-foreground-950">Missing (needed for the export)</span>}</Row>
           </dl>
         ) : error ? null : <LoadingState variant="panel" rows={2} label="Loading the pay setup" />}
       </div></Card>

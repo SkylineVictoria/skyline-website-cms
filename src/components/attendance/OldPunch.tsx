@@ -21,7 +21,7 @@ export default function OldPunch({ profileId, old, onDone }: { profileId: string
     try { await correctOldPunch(profileId, old.id, zonedToInstant(time, old.timeZone), reason.trim()); setOpen(false); announceDataChanged(); onDone(); } catch (e) { setError(e instanceof Error ? e.message : "The request could not be sent."); } finally { setBusy(false); }
   };
   const start = () => { setTime(`${instantToZoned(old.at, old.timeZone).slice(0, 10)}T17:00`); setReason(""); setError(""); setOpen(true); };
-  return <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-primary-900" data-testid="old-punch">
+  return <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-background-300 bg-background-100 px-3 py-2 text-sm text-foreground-950" data-testid="old-punch">
     <span><b>Old punch still open</b>: in since {fmtDateTime(old.at, old.timeZone)}, with no punch out.{old.waiting ? " Your correction is waiting for your manager." : ""}</span>
     {old.waiting ? null : <Button size="sm" variant="outline" onClick={start} data-testid="old-punch-correct">{profileId ? "Put in the punch out" : "Ask for a correction"}</Button>}
     <Modal open={open} title="Old punch still open" onClose={() => setOpen(false)}
@@ -29,7 +29,7 @@ export default function OldPunch({ profileId, old, onDone }: { profileId: string
       <p className="text-sm text-foreground-700">Punched in {fmtDateTime(old.at, old.timeZone)}. When did {profileId ? "this person" : "you"} finish?</p>
       <div className="mt-4 max-w-xs"><Field label={`Punch out (${tzAbbrev(old.at, old.timeZone)})`} required><TextInput type="datetime-local" value={time} onChange={(e) => setTime(e.target.value)} data-testid="old-punch-time" /></Field></div>
       <div className="mt-4"><ReasonBox value={reason} onChange={setReason} testId="old-punch-reason" /></div>
-      {error ? <p role="alert" className="mt-3 text-sm text-primary-800">{error}</p> : null}
+      {error ? <p role="alert" className="mt-3 text-sm text-foreground-950">{error}</p> : null}
     </Modal>
   </div>;
 }

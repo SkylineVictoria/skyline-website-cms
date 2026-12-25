@@ -108,8 +108,8 @@ export function stepDate(span: Span, date: string, by: number): string {
 export const statusText = (r: DayRow): string => r.status === "break" && r.breakName ? `On ${r.breakName.toLowerCase()}` : r.status === "leave" && r.leave ? r.leave : r.status === "holiday" && r.holiday ? r.holiday : STATUS_LABEL[r.status];
 /** What the colours of a week or month mean. */
 export const LEGEND: { name: string; tone: string; icon: string }[] = [
-  { name: "Done", tone: "bg-background-300 text-foreground-900", icon: "ri-check-line" }, { name: "Something missing", tone: "bg-primary-200 text-primary-900", icon: "ri-error-warning-line" },
-  { name: "No punch in or out", tone: "bg-primary-600 text-background-50", icon: "ri-close-line" }, { name: "Working now", tone: "border border-primary-500 text-primary-800", icon: "ri-time-line" },
+  { name: "Done", tone: "bg-background-300 text-foreground-900", icon: "ri-check-line" }, { name: "Something missing", tone: "border border-foreground-600 bg-background-50 text-foreground-950", icon: "ri-error-warning-line" },
+  { name: "No punch in or out", tone: "border border-foreground-400 bg-background-200 text-foreground-950", icon: "ri-close-line" }, { name: "Working now", tone: "border border-foreground-500 text-foreground-800", icon: "ri-time-line" },
   { name: "Leave", tone: "bg-background-200 text-foreground-800", icon: "ri-suitcase-line" }, { name: "Public holiday", tone: "bg-background-200 text-foreground-800", icon: "ri-sun-line" }, { name: "Nothing expected", tone: "border border-dashed border-background-300 text-foreground-500", icon: "" },
   { name: "Worked on public holiday", tone: "bg-background-300 text-foreground-900", icon: "ri-sun-line" },
 ];

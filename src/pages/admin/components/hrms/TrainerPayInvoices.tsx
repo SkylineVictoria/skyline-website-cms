@@ -17,7 +17,7 @@ const dy = (iso: string) => new Date(`${iso}T00:00:00`).toLocaleDateString("en-A
 
 const MATCH = {
   match: { tone: "success", label: "Matches billable", row: "border-l-4 border-l-emerald-500 bg-background-100/60" },
-  mismatch: { tone: "primary", label: "Does not match", row: "border-l-4 border-l-red-400 bg-primary-50/50" },
+  mismatch: { tone: "primary", label: "Does not match", row: "border-l-4 border-l-red-400 bg-background-100" },
   // rule-policy: technical trainer-pay-invoices 2026-12-22 owner (TRAINER-PAY-INVOICES): display; the database enforces the rule; no configurable value.
   no_hours: { tone: "warn", label: "Hours not read", row: "border-l-4 border-l-amber-400" },
   no_invoice: { tone: "muted", label: "No invoice", row: "border-l-4 border-l-transparent" },
@@ -47,7 +47,7 @@ export default function TrainerPayInvoices({ profileId }: { profileId: string })
         <h2 className="font-heading text-base font-bold text-foreground-950">Hours and invoices</h2>
         {data ? <PayScheduleSelect profileId={profileId} data={data} onSaved={load} onError={setError} /> : null}
       </div>
-      {error ? <p role="alert" className="mb-3 text-sm text-primary-700">{error}</p> : null}
+      {error ? <p role="alert" className="mb-3 text-sm text-foreground-950">{error}</p> : null}
       {data ? (<>
         <dl className="mb-4 grid grid-cols-3 gap-px overflow-hidden rounded-lg border border-background-200 bg-background-200 text-center">
           {/* // rule-policy: technical trainer-pay-invoices 2026-12-22 owner (TRAINER-PAY-INVOICES): display; the database enforces the rule; no configurable value. */}
@@ -62,7 +62,7 @@ export default function TrainerPayInvoices({ profileId }: { profileId: string })
               <li key={p.start} className={`px-3 py-2.5 ${m.row}`} data-testid={`trainer-pay-period-${p.start}`} data-match={p.match}>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="min-w-0">
-                    <p className="text-sm font-semibold text-foreground-950">{d(p.start)} – {dy(p.end)}{p.current ? <span className="ml-2 text-2xs font-bold uppercase tracking-wide text-primary-700">Current</span> : null}</p>
+                    <p className="text-sm font-semibold text-foreground-950">{d(p.start)} – {dy(p.end)}{p.current ? <span className="ml-2 text-2xs font-bold uppercase tracking-wide text-foreground-950">Current</span> : null}</p>
                     {/* // rule-policy: technical trainer-pay-invoices 2026-12-22 owner (TRAINER-PAY-INVOICES): display; the database enforces the rule; no configurable value. */}
                     <p className="text-xs tabular-nums text-foreground-600">{h(p.hours)} delivered · <span className="text-foreground-800">{h(p.billable)} billable</span> · {h(p.nonBillable)} non-billable</p>
                   </div>
@@ -74,7 +74,7 @@ export default function TrainerPayInvoices({ profileId }: { profileId: string })
                 </div>
                 {p.invoice ? (
                   <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-foreground-600">
-                    <button type="button" className="inline-flex max-w-full items-center gap-1 font-medium text-primary-700 hover:underline" onClick={() => void open(p.invoice!.path)}>
+                    <button type="button" className="inline-flex max-w-full items-center gap-1 font-medium text-foreground-950 hover:underline" onClick={() => void open(p.invoice!.path)}>
                       <i className="ri-file-text-line" aria-hidden="true" /><span className="truncate">{p.invoice.number ? `Invoice ${p.invoice.number}` : p.invoice.filename}</span>
                     </button>
                     <InvoiceHours period={p} canEdit={data.canAttach} onSaved={load} onError={setError} />
@@ -115,7 +115,7 @@ function InvoiceHours({ period, canEdit, onSaved, onError }: { period: TrainerPa
       {/* // rule-policy: technical trainer-pay-invoices 2026-12-22 owner (TRAINER-PAY-INVOICES): display; the database enforces the rule; no configurable value. */}
       {inv.hours === null ? "Hours not read" : `${h(inv.hours)} on invoice${inv.hoursSource === "typed" ? " (typed)" : ""}`}
       {/* // rule-policy: technical trainer-pay-invoices 2026-12-22 owner (TRAINER-PAY-INVOICES): display; the database enforces the rule; no configurable value. */}
-      {canEdit ? <button type="button" className="text-primary-700 hover:underline" onClick={() => setEditing(true)} aria-label="Correct the hours"><i className="ri-pencil-line" aria-hidden="true" /></button> : null}
+      {canEdit ? <button type="button" className="text-foreground-950 hover:underline" onClick={() => setEditing(true)} aria-label="Correct the hours"><i className="ri-pencil-line" aria-hidden="true" /></button> : null}
     </span>
   );
 }
@@ -174,10 +174,10 @@ function AttachDrawer({ profileId, period, onClose, onSaved }: { profileId: stri
               // rule-policy: technical trainer-pay-invoices 2026-12-22 owner (TRAINER-PAY-INVOICES): display; the database enforces the rule; no configurable value.
               ? <p className="text-sm font-semibold text-foreground-800"><i className="ri-checkbox-circle-line mr-1" aria-hidden="true" />Matches the billable hours.</p>
               // rule-policy: technical trainer-pay-invoices 2026-12-22 owner (TRAINER-PAY-INVOICES): display; the database enforces the rule; no configurable value.
-              : <p className="text-sm font-semibold text-primary-700"><i className="ri-error-warning-line mr-1" aria-hidden="true" />{diff > 0 ? `${h(diff)} more` : `${h(-diff)} less`} than the billable hours.</p>) : null}
+              : <p className="text-sm font-semibold text-foreground-950"><i className="ri-error-warning-line mr-1" aria-hidden="true" />{diff > 0 ? `${h(diff)} more` : `${h(-diff)} less`} than the billable hours.</p>) : null}
           </div>
         ) : null}
-        {error ? <p role="alert" className="text-sm text-primary-700">{error}</p> : null}
+        {error ? <p role="alert" className="text-sm text-foreground-950">{error}</p> : null}
       </div>
     </Modal>
   );

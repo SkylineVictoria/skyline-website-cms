@@ -123,15 +123,15 @@ test("Careers: the same no-login form with the job, then Candidates (shortlist, 
   await expect(office.getByTestId("candidate-view-cover_letter")).toContainText("letter.pdf");
   await expect(office.getByTestId("candidate-action-hired")).toHaveCount(0);
   await candidateAction(office, "shortlisted");
-  await expect(office.getByTestId("candidate-status")).toHaveText("Shortlisted");
+  await expect(office.getByTestId("record-drawer").getByTestId("candidate-status")).toHaveText("Shortlisted");
   expect(sql(`select hr.onboarding_stage('${profileId}')->>'stage'`)).toBe("shortlisted");
   await candidateAction(office, "interview", async () => {
     await office.getByTestId("candidate-interview-at").fill("2026-12-01T10:00");
     await office.getByTestId("candidate-interview-notes").fill("Bring the portfolio.");
   });
-  await expect(office.getByTestId("candidate-status")).toHaveText("Interview");
+  await expect(office.getByTestId("record-drawer").getByTestId("candidate-status")).toHaveText("Interview");
   await candidateAction(office, "selected");
-  await expect(office.getByTestId("candidate-status")).toHaveText("Selected");
+  await expect(office.getByTestId("record-drawer").getByTestId("candidate-status")).toHaveText("Selected");
   await candidateAction(office, "hired");
   await expect(office).toHaveURL(new RegExp(`/admin/staff/employees/${profileId}$`));
   await expectStatus(office, "Invited");

@@ -74,7 +74,7 @@ export default function EmploymentDialog({ profileId, employment, onClose, onSav
           </Select></Field>
         </div>
         <p className="text-xs text-foreground-600">
-          Locations are managed under <Link to={STAFF_LOCATIONS_PATH} className="font-semibold text-primary-700 hover:underline">HR › Locations</Link>. The pay type (fortnightly or monthly) is the pay schedule chosen in the pay details.
+          Locations are managed under <Link to={STAFF_LOCATIONS_PATH} className="font-semibold text-foreground-950 hover:underline">HR › Locations</Link>. The pay type (fortnightly or monthly) is the pay schedule chosen in the pay details.
           The start date comes from the pay details and is confirmed at activation{employment?.joiningDate ? ` (${fmtDate(employment.joiningDate)})` : ""}.
         </p>
         {error ? <p role="alert" className={ALERT} data-testid="staff-employment-error">{error}</p> : null}

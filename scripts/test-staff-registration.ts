@@ -5978,6 +5978,26 @@ test("STUDIO-DESIGN: structured AI designs are checked, drawn safely, readable, 
   assert.equal(calls[0].name, "studio_design"); assert.equal(kept.provider, "openai"); assert.equal(kept.model, "test-model"); assert.equal((kept.options as unknown[]).length, 3);
   await assert.rejects(run.runStudioDesign({ component: "header", brand }, async () => "[]", { provider: "openai", model: "" }, async () => ({})), /did not return usable designs/);
   await assert.rejects(run.runStudioDesign({ component: "image", brand }, async () => "[]", { provider: "openai", model: "" }, async () => ({})), /Choose what to design/);
+  // STUDIO-DESIGN chat + design idea: the reply comes back, the picture is sent with the question (never kept), the conversation is in the prompt
+  const pics: string[][] = []; const asked: string[] = [];
+  const png = "data:image/png;base64,iVBORw0KGgo=";
+  const chatOut = await run.runStudioDesign({ component: "logo", brand, count: 3, instruction: "three bars like a skyline", picture: png, chat: [{ role: "admin", text: "make it <b>bold</b>" }, { role: "designer", text: "Done." }, { role: "x", text: "dropped" }] },
+    async (q, pp) => { asked.push(q); pics.push(pp); return JSON.stringify({ reply: "I drew a skyline of three bars.", options: [1, 2, 3].map((n) => ({ name: `L${n}`, palette: {}, spec: { layout: "symbol_left", symbol: "custom", svg: `<rect x="10" y="40" width="20" height="50" fill="primary"/><script>x</script><path d="M0 0L100 100" onload="x" stroke="javascript:x"/><text>hi</text><image href="http://x"/>` } })) }); },
+    { provider: "openai", model: "m" }, async (_n, args) => { calls.push(args); return { conversation: "c", round: 2, ids: ["a", "b", "c"] }; });
+  assert.equal(chatOut.reply, "I drew a skyline of three bars.", "the designer's reply is returned");
+  assert.deepEqual(pics[0], [png], "the design idea picture goes with the question");
+  assert.match(asked[0], /attached a picture of a design idea/); assert.match(asked[0], /Administrator: make it bbold\/b/); assert.ok(!asked[0].includes("dropped"), "only admin / designer turns");
+  assert.match(asked[0], /now asks: three bars like a skyline/);
+  const keptChat = ((calls.at(-1) as Record<string, unknown>).p_args as Record<string, Record<string, string>>).answers;
+  assert.ok(!JSON.stringify(calls.at(-1)).includes("base64"), "the picture is never kept"); assert.match(keptChat["Design idea"], /not kept/);
+  assert.equal(run.ideaPicture("data:image/svg+xml;base64,PHN2Zz4="), null, "SVG pictures refused"); assert.equal(run.ideaPicture("http://x/y.png"), null);
+  const aiSvg = (chatOut.options[0].spec as { svg?: string }).svg ?? "";
+  assert.ok(aiSvg.includes("<rect ") && aiSvg.includes("<path "), "plain shapes kept");
+  assert.ok(!/script|onload|javascript|<text|<image|href/i.test(aiSvg), "scripts, events, links, text and images are dropped from an AI symbol");
+  const drawnLogo = d.renderLogoSvg(chatOut.options[0].spec as never, pal).svg;
+  assert.ok(drawnLogo.includes("<rect ") && !/fill="primary"/.test(drawnLogo), "colour roles become colours");
+  assert.equal((d.checkSpec("logo", { symbol: "custom", svg: "<script/>" }, brand) as { symbol: string }).symbol, "initials", "an unusable drawing falls back to initials");
+  assert.equal(d.readDesigns(JSON.stringify([{ name: "Old", palette: {}, spec: {} }]), "header", brand, pal).length, 1, "a plain list is still read");
   // problems shown before use
   assert.deepEqual(d.designProblems("footer", { name: "x", why: "", palette: pal, spec: footer }), []);
   // wiring: Admins only on the server, no silent fallback, drawer (not a page), library migration

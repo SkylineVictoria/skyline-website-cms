@@ -3,7 +3,7 @@ import { Button } from "@/pages/admin/components/ui";
 
 /** Segmented status filter with counts. `null` counts show a dash until the first load. */
 export function StatusTabs<T extends string>({ value, onChange, tabs, label }: {
-  value: T; onChange: (value: T) => void; label: string; tabs: Array<{ id: T; label: string; count: number | null }>;
+  value: T; onChange: (value: T) => void; label: string; tabs: Array<{ id: T; label: string; /** Left out: no number. */ count?: number | null }>;
 }) {
   return (
     <div role="tablist" aria-label={label} className="inline-flex max-w-full flex-wrap rounded-lg border border-background-300 bg-background-50 p-1">
@@ -14,7 +14,7 @@ export function StatusTabs<T extends string>({ value, onChange, tabs, label }: {
             className={`inline-flex items-center gap-2 rounded-md px-3.5 py-1.5 text-sm font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-400 ${
               selected ? "bg-foreground-900 text-background-50" : "text-foreground-700 hover:bg-background-100"}`}>
             {tab.label}
-            <span className={`tabular-nums text-xs ${selected ? "text-background-200" : "text-foreground-500"}`}>{tab.count === null ? "–" : tab.count.toLocaleString()}</span>
+            {tab.count === undefined ? null : <span className={`tabular-nums text-xs ${selected ? "text-background-200" : "text-foreground-500"}`}>{tab.count === null ? "–" : tab.count.toLocaleString()}</span>}
           </button>
         );
       })}

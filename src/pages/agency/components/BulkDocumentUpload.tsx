@@ -107,7 +107,9 @@ export default function BulkDocumentUpload({ steps, onUpload, onRemove, residenc
           if (found.type === "Unclear") update(item.key, { status: "unclear", detected: found.type });
           else if (found.nameMatch === false) update(item.key, { status: "notMine", detected: found.type, nameMatch: false });
           else if (found.step && known.has(found.step)) update(item.key, { status: "ready", type: found.step, detected: found.type, nameMatch: found.nameMatch });
-          else update(item.key, { status: "other", detected: found.type });
+          // the document it is (found.step) is kept: if that document joins the list later (the visa, once the residency answers need it), the file goes to it
+          // rule-policy: technical docs-one-page 2026-12-25 owner (DOCS-ONE-PAGE): layout and wording only; no configurable value.
+          else update(item.key, { status: "other", detected: found.type, type: found.step || "" });
         } catch {
           const guess = guessDocumentType(item.file.name);
           // A found file the scanner could not read is dropped (it was never chosen); a chosen one asks what it is.
@@ -118,6 +120,15 @@ export default function BulkDocumentUpload({ steps, onUpload, onRemove, residenc
     void Promise.all([worker(), worker(), worker()]);
   };
 
+  // VISA-MULTIPLE: a file read as a document that was not on the list yet goes to it as soon as it is.
+  // rule-policy: technical visa-multiple 2026-12-25 owner (VISA-MULTIPLE): a recognised file is attached once its document is asked for; no configurable value.
+  const knownKey = [...known].sort().join();
+  useEffect(() => {
+    // rule-policy: technical docs-one-page 2026-12-25 owner (DOCS-ONE-PAGE): layout and wording only; no configurable value.
+    if (staged.some((item) => item.status === "other" && item.type && known.has(item.type)))
+      setStaged((prev) => prev.map((item) => (item.status === "other" && item.type && known.has(item.type) ? { ...item, status: "ready" } : item)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- when the list of documents changes
+  }, [knownKey]);
   // Once every file is scanned, the ones that were recognised are attached at once (the passport first: the others are checked against
   // it). Per document the best file goes: the student's name confirmed first, then the newest.
   const scanning = staged.some((item) => item.status === "scanning");
@@ -170,52 +181,48 @@ export default function BulkDocumentUpload({ steps, onUpload, onRemove, residenc
     return { s, state };
   });
   const todo = rows.filter((r) => r.state === "missing" || r.state === "reading" || (r.state !== "done" && (r.s.problem || r.s.pending.some((p) => p.error))));
-  const optional = rows.filter((r) => r.state === "optional" && !todo.includes(r));
-  const done = rows.filter((r) => r.state === "done" && !todo.includes(r));
-  const uploadButton = (s: (typeof steps)[number], label: string, strong = false) => (
-    <label className={`cursor-pointer whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-semibold ${strong ? "bg-primary-600 text-white hover:bg-primary-700" : "border border-background-300 bg-white text-primary-700 hover:bg-background-100"} ${locked ? "pointer-events-none opacity-50" : ""}`}>
-      <i className="ri-upload-2-line mr-1" aria-hidden="true" />{label}
-      <input type="file" className="hidden" multiple={s.step.multiple} accept={DOCUMENT_ACCEPT} disabled={locked} data-testid={`bulk-missing-${s.step.id}`}
-        onChange={(e) => { const files = Array.from(e.target.files ?? []); e.target.value = ""; if (files.length) onUpload(s.step.id, files); }} />
-    </label>
-  );
+  // rule-policy: technical docs-one-page 2026-12-25 owner (DOCS-ONE-PAGE): layout and wording only; no configurable value.
+  const picks = staged.filter((x) => x.origin === "pick");
+  const scanningCount = picks.filter((x) => x.status === "scanning").length;
+  // rule-policy: technical docs-one-page 2026-12-25 owner (DOCS-ONE-PAGE): layout and wording only; no configurable value.
+  const notAttached = picks.map((item, index) => ({ item, index })).filter(({ item }) => item.status !== "scanning" && item.status !== "ready" && !(item.status === "failed" && item.type));
   const fileInput = <input ref={input} type="file" multiple accept={`${DOCUMENT_ACCEPT},.zip,application/zip,application/x-zip-compressed`} className="hidden" data-testid="bulk-files"
     onChange={(e) => { const files = Array.from(e.target.files ?? []); e.target.value = ""; void stage(files); }} />;
 
   return (
     <div className={`space-y-4 ${dragging ? "rounded-xl ring-2 ring-primary-400" : ""}`} data-testid="bulk-documents"
       onDragOver={(e) => { e.preventDefault(); setDragging(true); }} onDragLeave={() => setDragging(false)} onDrop={drop}>
-      {!started ? (
+      {(
         // rule-policy: technical bulk-upload-simple 2026-12-06 owner (BULK-UPLOAD-SIMPLE): the documents asked for, one upload button; no configurable value.
         // BULK-LOOK (owner 2026-12-21: "fix wizard also so it doesnt look boring and ask upload all"): a header, one card per document
         // with its icon and Required / Optional chip, three steps, and a large drop zone for everything at once.
         <div className="overflow-hidden rounded-2xl border border-primary-100 bg-white shadow-sm" data-testid="bulk-intro">
-          <div className="flex items-start gap-3 bg-gradient-to-r from-primary-50 via-white to-amber-50 px-4 py-4 sm:px-5">
+          {!started ? <div className="flex items-start gap-3 bg-gradient-to-r from-primary-50 via-white to-amber-50 px-4 py-4 sm:px-5">
             <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary-600 text-white shadow-sm"><i className="ri-folder-upload-line text-xl" aria-hidden="true" /></span>
             <div>
               <h2 className="text-lg font-semibold text-foreground-950">Upload all your documents at once</h2>
-              <p className="mt-0.5 text-sm text-foreground-600">Pick every file together (or one ZIP). We read each one and put it in the right place for you.</p>
+              <p className="mt-0.5 text-sm text-foreground-600">Click a document to upload just that one, or pick every file together (or one ZIP): we read each one and put it in the right place for you.</p>
             </div>
-          </div>
+          </div> : null}
           <div className="space-y-4 p-4 sm:p-5">
-            <ol className="grid gap-2 sm:grid-cols-3" aria-label="How it works">
+            {started ? null : <ol className="grid gap-2 sm:grid-cols-3" aria-label="How it works">
               {[["ri-stack-line", "Pick all your files"], ["ri-magic-line", "We read and sort them"], ["ri-checkbox-circle-line", "You check the details"]].map(([icon, text], n) => (
                 <li key={text} className="flex items-center gap-2 rounded-lg bg-background-50 px-3 py-2 text-xs font-semibold text-foreground-800">
                   <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary-100 text-primary-700">{n + 1}</span>
                   <i className={`${icon} text-primary-600`} aria-hidden="true" />{text}</li>
               ))}
-            </ol>
+            </ol>}
+            {started && !holding ? (todo.some((r) => r.state === "missing") ? null : <p className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-800" data-testid="bulk-all-in">
+              {/* // rule-policy: technical docs-one-page 2026-12-25 owner (DOCS-ONE-PAGE): layout and wording only; no configurable value. */}
+              <i className="ri-checkbox-circle-fill" aria-hidden="true" />Every required document is uploaded.</p>) : null}
             <ul className="grid gap-2 sm:grid-cols-2" data-testid="bulk-needed">
-              {(needed ?? UPLOAD_LIST.filter((item) => known.has(item.id))).map((item) => (
-                <li key={item.id} className={`flex gap-3 rounded-xl border p-3 ${item.optional ? "border-background-200 bg-white" : "border-primary-200 bg-primary-50/40"}`}>
-                  <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${item.optional ? "bg-background-100 text-foreground-600" : "bg-primary-100 text-primary-700"}`}><i className={`${item.icon} text-lg`} aria-hidden="true" /></span>
-                  <span className="min-w-0 text-sm text-foreground-700">
-                    <span className="flex flex-wrap items-center gap-1.5"><strong className="font-semibold text-foreground-950">{item.title}</strong>
-                      {/* // rule-policy: technical bulk-look 2026-12-21 owner (BULK-LOOK): styling only; no configurable value. */}
-                      <span className={`rounded-full px-1.5 text-2xs font-semibold ${item.optional ? "bg-background-100 text-foreground-600" : "bg-primary-600 text-white"}`}>{item.optional ? "Optional" : "Required"}</span></span>
-                    <span className="mt-0.5 block text-xs leading-relaxed text-foreground-600">{item.what}</span>
-                  </span>
-                </li>
+              {(needed ?? [...UPLOAD_LIST.filter((item) => known.has(item.id)),
+                // every other document of the application gets its card too (it is no longer listed anywhere else on the page)
+                ...steps.filter((x) => !UPLOAD_LIST.some((u) => u.id === x.step.id)).map((x) => ({ id: x.step.id as string, title: x.step.title, what: x.step.subtitle, icon: x.step.icon, optional: !x.required }))]).map((item) => (
+                // DOCS-ONE-PAGE (owner 2026-12-25: "dont open new screen if user is uploading one doc at time"): each card uploads that one
+                // document and shows its own progress (uploading and reading, uploaded with Remove, or what is wrong); the page stays as it is.
+                // rule-policy: technical docs-one-page 2026-12-25 owner (DOCS-ONE-PAGE): layout only; which documents are required stays with the wizard steps; no configurable value.
+                <DocumentCard key={item.id} item={item} row={rows.find((r) => r.s.step.id === item.id)} locked={locked} onUpload={onUpload} onRemove={onRemove} onOneByOne={onOneByOne} />
               ))}
             </ul>
             {tip ? <div className="flex gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950" data-testid="bulk-tip"><i className="ri-lightbulb-flash-line mt-0.5 text-amber-600" aria-hidden="true" /><div>{tip}</div></div> : null}
@@ -229,115 +236,47 @@ export default function BulkDocumentUpload({ steps, onUpload, onRemove, residenc
                 <i className="ri-upload-cloud-2-line text-lg" aria-hidden="true" /> Upload all documents</button>
               {fileInput}
               <p className="mt-3 text-2xs text-foreground-500">Clear photos or scans: PDF, JPG or PNG, up to 10 MB each, or a ZIP of them.</p>
+              {/* DOCS-ONE-PAGE (owner 2026-12-25: "if user uploading all documents its showing on bottom and looks cluter"): the files picked together
+                  show here, in the drop zone: one progress line while they are read, then only the files that were not attached (each found
+                  document shows on its own card above). */}
+              {/* // rule-policy: technical docs-one-page 2026-12-25 owner (DOCS-ONE-PAGE): layout and wording only; no configurable value. */}
+              {picks.length ? <div className="mt-4 space-y-2 text-left" data-testid="bulk-staged">
+                {scanningCount ? <div data-testid="bulk-scanning">
+                  <p className="flex items-center gap-2 text-sm font-semibold text-foreground-900"><i className="ri-loader-4-line animate-spin text-primary-600" aria-hidden="true" />
+                    Reading {picks.length - scanningCount} of {picks.length} files: each goes to its document above</p>
+                  {/* // rule-policy: technical docs-one-page 2026-12-25 owner (DOCS-ONE-PAGE): layout and wording only; no configurable value. */}
+                  <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-background-200"><div className="h-full rounded-full bg-primary-500 transition-all" style={{ width: `${Math.max(6, ((picks.length - scanningCount) / picks.length) * 100)}%` }} /></div>
+                </div> : null}
+                {notAttached.length ? <div className="rounded-lg border border-amber-200 bg-amber-50 p-2">
+                  <p className="mb-1 text-xs font-semibold text-amber-900">Not attached ({notAttached.length})</p>
+                  {/* // rule-policy: technical docs-one-page 2026-12-25 owner (DOCS-ONE-PAGE): layout and wording only; no configurable value. */}
+                  {notAttached.map(({ item, index }) => <div key={item.key} className="flex flex-wrap items-center gap-2 py-0.5 text-xs" data-testid={`bulk-file-${index}`} data-status={item.status}>
+                    <span className="min-w-0 max-w-[45%] truncate font-medium text-foreground-900" title={item.file.name}>{item.file.name}</span>
+                    {/* // rule-policy: technical docs-one-page 2026-12-25 owner (DOCS-ONE-PAGE): layout and wording only; no configurable value. */}
+                    <span className="min-w-0 flex-1 text-foreground-600">{item.status === "other" ? "not one of the documents this application needs"
+                      : item.status === "unclear" ? "could not be read clearly: upload a clearer copy on its card"
+                      : item.status === "notMine" ? `seems to be someone else's${named ? ` (not ${named.firstName} ${named.lastName})` : ""}` /* // rule-policy: technical docs-one-page 2026-12-25 owner (DOCS-ONE-PAGE): layout and wording only; no configurable value. */
+                      : "could not be scanned: what is it?"}</span>
+                    {/* // rule-policy: technical docs-one-page 2026-12-25 owner (DOCS-ONE-PAGE): layout and wording only; no configurable value. */}
+                    {item.status === "failed" ? <SearchableSelect value={item.type} data-testid={`bulk-type-${index}`} aria-label={`Document type of ${item.file.name}`}
+                      onChange={(e) => update(item.key, { type: e.target.value })} className={`rounded-md border px-2 py-1 text-xs ${item.type ? "border-background-300" : "border-red-400 bg-red-50"}`}>
+                      <option value="">Choose the type…</option>
+                      {steps.map((x) => <option key={x.step.id} value={x.step.id}>{x.step.title}</option>)}
+                    </SearchableSelect> : null}
+                    <button type="button" onClick={() => setStaged((prev) => prev.filter((x) => x.key !== item.key))} aria-label={`Remove ${item.file.name}`}
+                      className="rounded p-0.5 text-foreground-500 hover:bg-amber-100"><i className="ri-close-line" aria-hidden="true" /></button>
+                  </div>)}
+                </div> : null}
+              </div> : null}
+              {zipProblems.length ? <div role="alert" className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-2 text-left text-xs text-amber-900" data-testid="bulk-zip-problems">
+                {zipProblems.map((line) => <p key={line}>{line}</p>)}
+              </div> : null}
             </div>
           </div>
         </div>
-      ) : null}
+      )}
 
-      {zipProblems.length ? (
-        <div role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900" data-testid="bulk-zip-problems">
-          {zipProblems.map((line) => <p key={line}>{line}</p>)}
-        </div>
-      ) : null}
-      {staged.some((x) => x.origin === "pick") ? (
-        <section className="space-y-2 rounded-lg border border-background-300 p-3" data-testid="bulk-staged">
-          <p className="text-sm font-semibold">{staged.some((x) => x.origin === "pick" && x.status === "scanning") ? `Scanning ${staged.filter((x) => x.origin === "pick" && x.status === "scanning").length} of ${staged.filter((x) => x.origin === "pick").length} file${staged.filter((x) => x.origin === "pick").length === 1 ? "" : "s"} to see which document each one is…` : "These files were not attached:"}</p>
-          {/* BULK-SCAN-LOOK (owner, 2026-12-08: "show proper passport scanning, like the single document scanner"): each file being scanned
-              shows the single upload's reading card (its page, the scan line, the stages, the progress bar). */}
-          {/* // rule-policy: technical bulk-scan-look 2026-12-08 owner (BULK-SCAN-LOOK): files being scanned in the bulk upload show the same reading card as the single upload; layout only, no configurable value. */}
-          {staged.some((x) => x.origin === "pick" && x.status === "scanning") ? <div className="grid gap-2 sm:grid-cols-2" data-testid="bulk-scanning">
-            {/* // rule-policy: technical bulk-scan-look 2026-12-08 owner (BULK-SCAN-LOOK): files being scanned show the reading card; layout only, no configurable value. */ staged.filter((x) => x.origin === "pick" && x.status === "scanning").map((item) => (
-              <DocumentReadingState key={item.key} filename={item.file.name} file={item.file} phase="processing" stages={SCAN_STAGES} />))}
-          </div> : null}
-          {/* // rule-policy: technical bulk-scan-look 2026-12-08 owner (BULK-SCAN-LOOK): files being scanned show the reading card; layout only, no configurable value. */ staged.filter((x) => x.origin === "pick").map((item, index) => item.status === "scanning" ? <span key={item.key} hidden data-testid={`bulk-file-${index}`} data-status={item.status} /> : (
-            <div key={item.key} className="flex flex-wrap items-center gap-2 text-sm" data-testid={`bulk-file-${index}`} data-status={item.status}>
-              <i className={/* // rule-policy: technical bulk-scan-look 2026-12-08 owner (BULK-SCAN-LOOK): the row of a file no longer being scanned; layout only, no configurable value. */ item.status === "ready" ? "ri-checkbox-circle-fill text-emerald-600" : "ri-error-warning-line text-amber-700"} aria-hidden="true" />
-              <span className="min-w-0 flex-1 truncate" title={item.file.name}>{item.file.name}</span>
-              <span className="text-xs text-foreground-600">
-                {/* // rule-policy: technical bulk-scan-look 2026-12-08 owner (BULK-SCAN-LOOK): the row of a file no longer being scanned; layout only, no configurable value. */ item.status === "ready" ? titleOf(item.type)
-                  : item.status === "other" ? "Not one of the documents this application needs"
-                  : item.status === "unclear" ? "Could not be read clearly. Upload a clearer, complete copy"
-                  : item.status === "notMine" ? `This seems to be someone else's document${named ? ` (not ${named.firstName} ${named.lastName})` : ""}: not attached`
-                  : "Scanning is unavailable: what is it?"}
-              </span>
-              {item.status === "failed" ? (
-                <SearchableSelect value={item.type} data-testid={`bulk-type-${index}`} aria-label={`Document type of ${item.file.name}`}
-                  onChange={(e) => update(item.key, { type: e.target.value })}
-                  className={`rounded-md border px-2 py-1.5 text-sm ${item.type ? "border-background-300" : "border-red-400 bg-red-50"}`}>
-                  <option value="">Choose the type…</option>
-                  {steps.map((s) => <option key={s.step.id} value={s.step.id}>{s.step.title}</option>)}
-                </SearchableSelect>
-              ) : null}
-              <button type="button" onClick={() => setStaged((prev) => prev.filter((x) => x.key !== item.key))} aria-label={`Remove ${item.file.name}`}
-                className="rounded p-1 text-foreground-500 hover:bg-background-200"><i className="ri-close-line" aria-hidden="true" /></button>
-            </div>
-          ))}
-        </section>
-      ) : null}
 
-      {/* // rule-policy: technical bulk-scan-hold 2026-12-08 owner (BULK-SCAN-HOLD): while files are scanned and uploaded only their reading cards show; layout only, no configurable value. */}
-      {!scanning && (uploading.length || readingDocs.length) ? <section className="space-y-2 rounded-lg border border-background-300 p-3" data-testid="bulk-uploading">
-        <p className="text-sm font-semibold">Reading {uploading.length + readingDocs.length} document{uploading.length + readingDocs.length === 1 ? "" : "s"}…</p>
-        <div className="grid gap-2 sm:grid-cols-2">
-          {uploading.map((p) => <DocumentReadingState key={p.key} filename={p.file.name} file={p.file} phase="uploading" />)}
-          {/* // rule-policy: technical bulk-scan-hold 2026-12-08 owner (BULK-SCAN-HOLD): while files are scanned, uploaded and read only their reading cards show; layout only, no configurable value. */}
-          {readingDocs.map((d) => <DocumentReadingState key={d.id} filename={d.filename} file={picked.current.get(d.filename)} phase={d.extraction as "queued" | "processing"} />)}
-        </div>
-      </section> : null}
-      {started && !holding ? <section className="space-y-3" data-testid="bulk-checklist">
-        {todo.length ? <div className="space-y-2">
-          <h3 className="text-sm font-semibold text-foreground-900">Still to upload <span className="font-normal text-foreground-500">({todo.length})</span></h3>
-          {todo.map(({ s, state }) => (
-            <div key={s.step.id} className={`rounded-lg border p-3 text-sm ${state === "reading" ? "border-primary-200 bg-primary-50" : "border-amber-300 bg-amber-50"}`} data-testid={`bulk-item-${s.step.id}`} data-state={state}>
-              <div className="flex flex-wrap items-center gap-2">
-                <i className={state === "reading" ? "ri-loader-4-line animate-spin text-primary-600" : "ri-error-warning-line text-amber-700"} aria-hidden="true" />
-                <span className="font-semibold text-foreground-900">{s.step.title}</span>
-                <span className="text-xs text-foreground-600">{state === "reading" ? "Uploading and reading…" : state === "optional" ? "Optional" : "Required"}</span>
-                <span className="flex-1" />
-                {state !== "reading" ? uploadButton(s, `Upload ${s.step.noun}`, true) : null}
-              </div>
-              {s.problem ? <p role="alert" className="mt-1 text-xs text-red-700">{s.problem}</p> : null}
-              {s.pending.filter((p) => p.error).map((p) => <p key={p.key} role="alert" className="mt-1 text-xs text-red-700">{p.file.name}: {p.error}</p>)}
-              {s.step.id === "english" && state === "missing" ? (
-                <button type="button" onClick={() => onOneByOne("english")} className="mt-1 text-xs font-semibold text-primary-700 underline" data-testid="bulk-english-other">
-                  No English test result? See the other ways to meet it
-                </button>
-              ) : null}
-            </div>
-          ))}
-        </div> : <p className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-800" data-testid="bulk-all-in">
-          <i className="ri-checkbox-circle-fill" aria-hidden="true" />Every required document is uploaded.</p>}
-
-        {optional.length ? <div className="flex flex-wrap items-center gap-2 text-sm text-foreground-700">
-          <span className="text-xs font-semibold uppercase text-foreground-500">Optional</span>
-          {optional.map(({ s, state }) => <span key={s.step.id} className="flex items-center gap-2" data-testid={`bulk-item-${s.step.id}`} data-state={state}>
-            {s.step.title}{uploadButton(s, "Upload")}</span>)}
-        </div> : null}
-
-        {done.length ? <div className="rounded-lg border border-background-200 bg-background-50 px-3 py-2">
-          <div className="flex flex-wrap items-center gap-1.5 text-xs">
-            <span className="mr-1 font-semibold uppercase text-foreground-500">Uploaded</span>
-            {done.map(({ s, state }) => (
-              <span key={s.step.id} className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-white py-0.5 pl-2 pr-1 text-foreground-800" data-testid={`bulk-item-${s.step.id}`} data-state={state}
-                title={s.metOtherwise ?? s.docs.map((d) => d.filename).join(", ")}>
-                <i className="ri-checkbox-circle-fill text-emerald-600" aria-hidden="true" />{s.step.title}{s.docs.length > 1 ? ` (${s.docs.length})` : ""}
-                {s.docs.map((d) => <button key={d.id} type="button" disabled={locked} onClick={() => void onRemove(d)} aria-label={`Remove ${d.filename}`} title={`Remove ${d.filename}`}
-                  className="rounded-full p-0.5 text-foreground-400 hover:bg-red-50 hover:text-red-700 disabled:opacity-40"><i className="ri-close-line" aria-hidden="true" /></button>)}
-              </span>
-            ))}
-            <span className="flex-1" />
-            {done.filter(({ s }) => s.step.multiple).map(({ s }) => <span key={`more-${s.step.id}`}>{uploadButton(s, `Add another ${s.step.noun}`)}</span>)}
-          </div>
-        </div> : null}
-
-        <div className="flex items-center gap-2">
-          <button type="button" disabled={locked} onClick={() => input.current?.click()} data-testid="bulk-choose"
-            className="inline-flex items-center gap-1.5 rounded-md border border-background-300 bg-white px-3 py-1.5 text-xs font-semibold text-foreground-800 hover:bg-background-100 disabled:opacity-50">
-            <i className="ri-upload-cloud-2-line" aria-hidden="true" /> Upload more files</button>
-          {fileInput}
-          <span className="text-2xs text-foreground-500">or drop them here; each file is read and put in the right place.</span>
-        </div>
-      </section> : null}
 
       {residency && !holding ? <section className="rounded-lg border border-background-300 p-3">{residency}</section> : null}
 
@@ -345,27 +284,47 @@ export default function BulkDocumentUpload({ steps, onUpload, onRemove, residenc
   );
 }
 
-/** The first choice on the documents: all at once, or one at a time (the guided steps). */
-export function DocumentModeChoice({ onBulk, onSteps, health }: { onBulk: () => void; onSteps: () => void; health?: boolean }) {
-  const card = (title: string, sub: string, icon: string, onClick: () => void, testId: string, recommended = false) => (
-    <button type="button" onClick={onClick} data-testid={testId}
-      className="flex flex-1 flex-col items-start gap-2 rounded-xl border border-background-300 bg-white p-5 text-left transition-colors hover:border-primary-500 hover:bg-primary-50">
-      <span className="flex items-center gap-2"><i className={`${icon} text-2xl text-primary-600`} aria-hidden="true" />
-        <span className="text-base font-semibold text-foreground-950">{title}</span>
-        {recommended ? <span className="rounded-full bg-primary-100 px-2 py-0.5 text-2xs font-semibold uppercase text-primary-800">Fastest</span> : null}</span>
-      <span className="text-sm text-foreground-600">{sub}</span>
-    </button>
-  );
+type CardRow = { s: BulkStep; state: "reading" | "done" | "missing" | "optional" };
+/** DOCS-ONE-PAGE: one document's card: click to upload it; its progress, files and problems show on the card itself. */
+function DocumentCard({ item, row, locked, onUpload, onRemove, onOneByOne }: {
+  item: { id: string; title: string; what: string; icon: string; optional?: boolean }; row?: CardRow; locked?: boolean;
+  onUpload: (stepId: string, files: File[]) => void; onRemove: (doc: WizardDoc) => Promise<void>; onOneByOne: (stepId?: string) => void;
+}) {
+  const inputId = `bulk-card-input-${item.id}`;
+  const state = row?.state ?? (item.optional ? "optional" : "missing");
+  const errors = [...(row?.s.problem ? [row.s.problem] : []), ...(row?.s.pending.filter((p) => p.error).map((p) => `${p.file.name}: ${p.error}`) ?? [])];
+  const off = locked || !row || state === "reading";
+  const tone = errors.length ? "border-red-300 bg-red-50/40" : state === "done" ? "border-emerald-300 bg-emerald-50/40" : state === "reading" ? "border-primary-300 bg-primary-50" : item.optional ? "border-background-200 bg-white" : "border-primary-200 bg-primary-50/40";
+  // rule-policy: technical docs-one-page 2026-12-25 owner (DOCS-ONE-PAGE): layout and wording only; no configurable value.
   return (
-    <div className="space-y-4" data-testid="document-mode">
-      <div>
-        <h2 className="text-lg font-semibold text-foreground-950">How would you like to add the documents?</h2>
-        <p className="mt-1 text-sm text-foreground-600">We need the passport, the visa (if any), the English test result and the academic documents. Optional: a driving licence (Australian or overseas){health ? " and the health insurance (OSHC) certificate" : ""}.</p>
-      </div>
-      <div className="flex flex-col gap-3 sm:flex-row">
-        {card("Upload all at once", "Select every file together. We ask only for what is missing, then you check the details on one page and submit.", "ri-stack-line", onBulk, "doc-mode-bulk", true)}
-        {card("One document at a time", "A guided screen for each document and question.", "ri-list-ordered", onSteps, "doc-mode-steps")}
-      </div>
-    </div>
+    <li className={`flex flex-col rounded-xl border transition-colors ${tone}`} data-testid={`bulk-item-${item.id}`} data-state={state}>
+      {/* // rule-policy: technical docs-one-page 2026-12-25 owner (DOCS-ONE-PAGE): layout and wording only; no configurable value. */}
+      <label htmlFor={inputId} className={`flex grow gap-3 p-3 ${off ? "cursor-default" : "cursor-pointer rounded-xl hover:bg-primary-50"}`} title={off ? undefined : `Upload the ${item.title.toLowerCase()}`} data-testid={`bulk-card-${item.id}`}>
+        <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${state === "done" ? "bg-emerald-100 text-emerald-700" : item.optional ? "bg-background-100 text-foreground-600" : "bg-primary-100 text-primary-700"}`}>
+          <i className={`${state === "done" ? "ri-checkbox-circle-fill" : state === "reading" ? "ri-loader-4-line animate-spin" : item.icon} text-lg`} aria-hidden="true" /></span>
+        <span className="min-w-0 text-sm text-foreground-700">
+          <span className="flex flex-wrap items-center gap-1.5"><strong className="font-semibold text-foreground-950">{item.title}</strong>
+            <span className={`rounded-full px-1.5 text-2xs font-semibold ${state === "done" ? "bg-emerald-600 text-white" : item.optional ? "bg-background-100 text-foreground-600" : "bg-primary-600 text-white"}`}>
+              {/* // rule-policy: technical docs-one-page 2026-12-25 owner (DOCS-ONE-PAGE): layout and wording only; no configurable value. */}
+              {state === "done" ? "Uploaded" : item.optional ? "Optional" : "Required"}</span></span>
+          {state === "done" && row?.s.metOtherwise ? <span className="mt-0.5 block text-xs text-foreground-600">{row.s.metOtherwise}</span>
+            : state === "done" ? null : <span className="mt-0.5 block text-xs leading-relaxed text-foreground-600">{item.what}</span>}
+          <span className="mt-1.5 inline-flex items-center gap-1 text-xs font-semibold text-primary-700">
+            {state === "reading" ? "Uploading and reading…" : <><i className="ri-upload-2-line" aria-hidden="true" />{state === "done" ? (row?.s.step.multiple ? "Add another" : "Replace") : "Upload"}</>}</span>
+        </span>
+      </label>
+      <input id={inputId} type="file" className="hidden" multiple={row?.s.step.multiple} accept={DOCUMENT_ACCEPT} disabled={off} data-testid={`bulk-missing-${item.id}`}
+        onChange={(e) => { const files = Array.from(e.target.files ?? []); e.target.value = ""; if (files.length) onUpload(item.id, files); }} />
+      {row?.s.docs.length ? <ul className="space-y-1 border-t border-background-200 px-3 py-2 text-xs">
+        {row.s.docs.map((d) => <li key={d.id} className="flex items-center gap-1.5">
+          <i className="ri-file-line text-foreground-500" aria-hidden="true" /><span className="min-w-0 flex-1 truncate" title={d.filename}>{d.filename}</span>
+          <button type="button" disabled={locked} onClick={() => void onRemove(d)} aria-label={`Remove ${d.filename}`} title={`Remove ${d.filename}`}
+            className="rounded p-0.5 text-foreground-400 hover:bg-red-50 hover:text-red-700 disabled:opacity-40"><i className="ri-close-line" aria-hidden="true" /></button>
+        </li>)}
+      </ul> : null}
+      {errors.map((e) => <p key={e} role="alert" className="px-3 pb-2 text-xs text-red-700">{e}</p>)}
+      {item.id === "english" && state === "missing" ? <button type="button" onClick={() => onOneByOne("english")} className="px-3 pb-2 text-left text-xs font-semibold text-primary-700 underline" data-testid="bulk-english-other">
+        No English test result? See the other ways to meet it</button> : null}
+    </li>
   );
 }

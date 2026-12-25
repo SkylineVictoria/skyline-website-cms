@@ -8,7 +8,9 @@ import FieldEditor, { type EditorField } from "@/components/signing/FieldEditor"
 import { boxesToFields, boxTargets, checkBoxMap, readBoxes } from "@/lib/documentBoxMap";
 import PdfPages from "@/components/signing/PdfPages";
 import DocumentRichText from "@/pages/admin/components/RichTextEditor";
-import { prettyKey } from "./documentFlows";
+import { nextNumber, prettyKey } from "./documentFlows";
+import { compareVariables } from "@/lib/replaceGaps";
+import { DOCUMENT_VERSION, printedDocument, versionNumber } from "../../../../../supabase/functions/_shared/document-version";
 import TemplatePreviewDialog from "./TemplatePreviewDialog";
 import DocumentSections from "./DocumentSections";
 import { LetterTestDialog, UnmappedTokens } from "./LetterTemplateTools";
@@ -216,7 +218,7 @@ export default function TemplateEditor({ template, onClose, onSaved, newKind = "
   useEffect(() => {
     if (template || !loo || draft.header_html.trim() || draft.footer_html.trim()) return;
     let active = true;
-    void Promise.all([supabase.rpc("letter_standard_header"), supabase.rpc("letter_standard_footer", { p_title: (draft.title || (scholarshipLetter ? "SCHOLARSHIP LETTER" : "LETTER OF OFFER AND WRITTEN AGREEMENT")).toUpperCase(), p_version: "Version 1.0" })])
+    void Promise.all([supabase.rpc("letter_standard_header"), supabase.rpc("letter_standard_footer", { p_title: (draft.title || (scholarshipLetter ? "SCHOLARSHIP LETTER" : "LETTER OF OFFER AND WRITTEN AGREEMENT")).toUpperCase(), p_version: `Version ${DOCUMENT_VERSION}` })])
       .then(([h, f]) => { if (active && !h.error && !f.error) setDraft((d) => (d.header_html.trim() || d.footer_html.trim() ? d : { ...d, header_html: String(h.data ?? ""), footer_html: footerFor(d.category, String(f.data ?? "")) })); });
     return () => { active = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when a new student letter opens
@@ -278,11 +280,13 @@ export default function TemplateEditor({ template, onClose, onSaved, newKind = "
   // ONE-DOCUMENT-FORM: the variables of every kind in one list, drawn as chips in the same editor.
   // A document to sign offers its own details first (what its flow fills), then its record's; person / job details only for employees.
   const ownKeys = useMemo(() => [...new Set([...(keepVariables ?? []), ...[...(template ? `${template.title} ${template.header_html ?? ""} ${template.body_html ?? ""} ${template.footer_html ?? ""}` : "").matchAll(/\{\{\s*([a-z][a-z0-9_.]*)\s*(?:\|[^{}]*)?\}\}/g)].map((m) => m[1])].map((v) => v.replace(/[{}\s]/g, "").split("|")[0]))]
-    .filter((k) => /^[a-z][a-z0-9_.]*$/.test(k)), [keepVariables, template]);
+    .filter((k) => /^[a-z][a-z0-9_.]*$/.test(k) && k !== "document.version"), [keepVariables, template]);
   const chipVariables = useMemo<LetterVariable[]>(() => {
     const listed: PlaceholderSpec[] = hrms ? placeholders : [...recordPlaceholders(draft.audience), ...(draft.audience === "employee" ? PLACEHOLDERS.filter((p) => !p.only) : [])];
     const own = hrms ? [] : ownKeys.filter((k) => !listed.some((p) => p.key === k)).map((k) => ({ key: k, label: prettyKey(k), sample: `[${k}]`, group: "This document" }));
-    return [...own, ...listed].map((p) => ({ key: p.key, group: p.group as unknown as LetterVariable["group"], label: p.label, description: p.label,
+    // PRINTED-VERSION: documents with a footer can print their own version
+    const version = hrms || draft.kind !== "text" ? [] : [{ key: "document.version", label: "Document version", sample: "1.0", group: "This document" }];
+    return [...own, ...version, ...listed].map((p) => ({ key: p.key, group: p.group as unknown as LetterVariable["group"], label: p.label, description: p.label,
       // rule-policy: technical one-document-form 2026-12-24 owner (ONE-DOCUMENT-FORM): one document form and variable chips; no configurable value.
       sourceKind: "record" as const, source: "", format: "text" as const, inputType: "text" as const, required: false, editableSource: false, aliases: [], sample: p.sample }));
   // eslint-disable-next-line react-hooks/exhaustive-deps -- the list changes with the kind of document only
@@ -322,6 +326,15 @@ export default function TemplateEditor({ template, onClose, onSaved, newKind = "
     } else if (!loo) signingVariables([draft.title, text, ...draft.fields.filter((f) => f.role === SENDER).map((f) => f.value ?? "")].join("\n"));
   };
   const letterParts = () => ({ title: draft.title, header_html: draft.header_html, body_html: draft.body_html, footer_html: draft.footer_html });
+  // PRINTED-VERSION: a preview prints the number this document gets when it is saved (the current one while nothing is changed)
+  const printedParts = () => {
+    const parts = letterParts();
+    if (!template || !draft.id) return printedDocument(parts, "1.0");
+    const same = (Object.keys(parts) as (keyof typeof parts)[]).every((k) => (template[k] ?? "") === parts[k]);
+    const gaps = compareVariables(template, { ...parts, fields: draft.fields });
+    const other = (v: string) => !/^[{[\s]*(institute\.|page\.|page number|total pages)/i.test(v);
+    return printedDocument(parts, same ? versionNumber(template) : nextNumber(template, !gaps.missing.some(other) && !gaps.added.some(other)));
+  };
   const unmapped = loo && registry ? unmappedTokens(Object.values(letterParts()).join("\n"), registry) : [];
   /** Offer letters keep no embedded pictures: any left from an older version or a Word import go to template-assets before saving. */
   const rehostSections = async () => {
@@ -389,7 +402,7 @@ export default function TemplateEditor({ template, onClose, onSaved, newKind = "
   });
   const documentSource = async (): Promise<string | Uint8Array> => {
     if (draft.kind === "pdf") return file ? new Uint8Array(await file.arrayBuffer()) : (await signingAction<{ url: string }>({ action: "template_url", id: draft.id })).url;
-    return pdfBytes((await signingAction<{ pdfBase64: string }>({ action: "template_preview", template: { ...payload(), fields: [] } })).pdfBase64);
+    return pdfBytes((await signingAction<{ pdfBase64: string }>({ action: "template_preview", template: { ...payload(), ...(sections ? printedParts() : {}), fields: [] } })).pdfBase64);
   };
   const owners = [...draft.roles.map((r) => ({ id: r.key, label: r.label || r.key })), ...(draft.kind === "pdf" ? [{ id: SENDER, label: "Sender (printed text / variables)", textOnly: true }] : [])];
   // rule-policy: technical box-map 2026-12-24 owner (BOX-MAP): each box keeps its link through every edit; no configurable value.
@@ -447,7 +460,7 @@ export default function TemplateEditor({ template, onClose, onSaved, newKind = "
       </div>
     </Modal>;
   }
-  if (letterTest && registry) return <LetterTestDialog template={letterParts()} registry={registry} mode={letterTest} sampleOnly={scholarshipLetter} onClose={() => setLetterTest(null)} />;
+  if (letterTest && registry) return <LetterTestDialog template={printedParts()} registry={registry} mode={letterTest} sampleOnly={scholarshipLetter} onClose={() => setLetterTest(null)} />;
   if (letterCheck && registry) {
     return <Modal open title="Check the variables before saving" width="max-w-2xl" onClose={() => setLetterCheck(false)}
       footer={<><Button variant="outline" disabled={busy} onClick={() => setLetterCheck(false)}>Back to editing</Button>
@@ -464,7 +477,7 @@ export default function TemplateEditor({ template, onClose, onSaved, newKind = "
       <Button disabled={busy || !afmPreview.reference.trim()} data-testid="application-form-test-run" onClick={() => void run(async () => {
         const { data, error: e } = await supabase.from("enrollment_applications").select("id").eq("reference", afmPreview.reference.trim()).maybeSingle();
         if (e || !data) throw new Error("No application has that reference.");
-        setPreview(await previewApplicationForm({ title: draft.title, header_html: draft.header_html, body_html: draft.body_html, footer_html: draft.footer_html }, String(data.id)));
+        setPreview(await previewApplicationForm(printedParts(), String(data.id)));
         setAfmPreview(null);
       })}>{busy ? "Preparing…" : "Show the PDF"}</Button></>}>
     <Field label="Application reference" hint="A submitted application, for example SLIT-2026-0148. Nothing is saved or sent.">
@@ -478,7 +491,7 @@ export default function TemplateEditor({ template, onClose, onSaved, newKind = "
       {hrms && draft.kind !== "pdf" && <Button variant="outline" disabled={busy} onClick={() => setPreviewWith(true)} data-testid="template-draft-preview">Preview with an employee's details</Button>}
       {afm ? <>
         <Button variant="outline" disabled={busy} data-testid="application-form-preview-sample" onClick={() => void run(async () => {
-          setPreview(await previewApplicationForm({ title: draft.title, header_html: draft.header_html, body_html: draft.body_html, footer_html: draft.footer_html }, null)); })}>Preview with sample application</Button>
+          setPreview(await previewApplicationForm(printedParts(), null)); })}>Preview with sample application</Button>
         <Button variant="outline" disabled={busy} data-testid="application-form-test-open" onClick={() => setAfmPreview({ ask: true, reference: "" })}>Test with application</Button>
       </> : loo ? <>
         <Button variant="outline" disabled={busy || !registry} onClick={() => setLetterTest("sample")} data-testid="letter-preview-sample">{scholarshipLetter ? "Preview with sample values" : "Preview with sample application"}</Button>

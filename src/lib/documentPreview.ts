@@ -3,10 +3,12 @@ import { agentDocOf, isLetter, letterHtml } from "@/lib/documentForms";
 import { buildLetterPdf, isStudentLetterCategory, loadLetterRegistry, sampleValues } from "@/lib/offerLetters";
 import { letterAnswers, placeQuestions, questionVariables } from "../../supabase/functions/_shared/letter-questions";
 import { readForm } from "../../supabase/functions/_shared/document-form";
+import { printedDocument } from "../../supabase/functions/_shared/document-version";
 import type { FormDelta } from "../../supabase/functions/_shared/document-form";
 
 /** DYNAMIC-DOCUMENTS: the document's PDF with made-up answers, in the form as it is being edited (nothing is saved). */
 export async function formPreview(t: SigningTemplate, form: FormDelta | null, answers: Record<string, string>, version?: number): Promise<Uint8Array> {
+  t = printedDocument(t); // PRINTED-VERSION
   if (agentDocOf(t)) return pdfBytes((await signingAction<{ pdfBase64: string }>({ action: "agent_onboarding_form_preview", systemKey: t.system_key, form, answers, ...(version ? { version } : {}) })).pdfBase64);
   if (isLetter(t)) {
     if (!isStudentLetterCategory(t.category)) return pdfBytes((await signingAction<{ pdfBase64: string }>({ action: "template_preview", id: t.id, form: form ?? { added: [] }, values: answers })).pdfBase64);

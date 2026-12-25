@@ -3,6 +3,7 @@ import { listTemplateParts, signingAdmin, type SigningTemplate } from "@/lib/sig
 import { supabase } from "@/pages/admin/lib/supabase";
 import { richPlainText, sanitizeRichHtml } from "../../../../../supabase/functions/_shared/rich-html";
 import { isTemplateType, sanitizeTemplateHtml, templateText, textToHtml } from "../../../../../supabase/functions/_shared/hr-template";
+import { DOCUMENT_VERSION, typedVersion } from "../../../../../supabase/functions/_shared/document-version";
 import { missingTokens } from "@/lib/templateVariablesUsed";
 import { APPLICATION_FORM_CATEGORY } from "../../../../../supabase/functions/_shared/notification/application-form";
 
@@ -75,7 +76,7 @@ const house = () => (houseParts ??= listTemplateParts().then((parts) => ({
 export const footerFor = (category: string, footer: string) => (category === LETTER_CATEGORY ? footer : footer.replace(/\s*[|·]\s*(?:Student Initial\s*_*|\[Student Initial\])/gi, ""));
 
 // rule-policy: technical letter-cleanup 2026-12-24 owner (LETTER-CLEANUP): the standard letterhead already prints the institute's details and the page number; no configurable value.
-const LETTERHEAD_DETAIL = /^[{[\s]*(institute\.|page\.|page number|total pages)/i;
+const LETTERHEAD_DETAIL = /^[{[\s]*(institute\.|page\.|document\.version|page number|total pages)/i;
 
 /** Details only the old header or footer printed go into the footer's first line, before the page number: never a second line. */
 export function footerWith(footer: string, details: string[]): string {
@@ -93,9 +94,13 @@ async function standardFrame(t: SigningTemplate): Promise<{ header: string; foot
   if (isStudentLetterCategory(t.category) || t.category === APPLICATION_FORM_CATEGORY) {
     const title = (t.title || (t.category === SCHOLARSHIP_LETTER_CATEGORY ? "SCHOLARSHIP LETTER" : t.name)).toUpperCase();
     // rule-policy: technical one-document-form 2026-12-24 owner (ONE-DOCUMENT-FORM): one document form; no configurable value.
-    const [h, f] = await Promise.all([supabase.rpc("letter_standard_header"), supabase.rpc("letter_standard_footer", { p_title: title, p_version: `Version ${(t.version_major ?? t.version) + 0}.${(t.version_minor ?? 0) + 1}` })]);
+    const [h, f] = await Promise.all([supabase.rpc("letter_standard_header"), supabase.rpc("letter_standard_footer", { p_title: title, p_version: `Version ${DOCUMENT_VERSION}` })]);
     if (h.error || f.error) throw new Error("The standard letterhead could not be loaded. Please try again.");
-    return { header: String(h.data ?? ""), footer: footerFor(t.category, String(f.data ?? "")) };
+    const footer = footerFor(t.category, String(f.data ?? ""));
+    // PRINTED-VERSION: the enrolment form prints a version only when it already did
+    // rule-policy: technical printed-version 2026-12-24 owner (PRINTED-VERSION): the version a document prints is a detail, never typed; no configurable value.
+    const prints = t.category !== APPLICATION_FORM_CATEGORY || typedVersion(t.footer_html) !== null || (t.footer_html ?? "").includes("document.version");
+    return { header: String(h.data ?? ""), footer: prints ? footer : footer.replace(`Version ${DOCUMENT_VERSION}  |  `, "") };
   }
   const frame = await house();
   return { header: frame.header, footer: footerFor(t.category, frame.footer) };

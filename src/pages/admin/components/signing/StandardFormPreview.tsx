@@ -12,6 +12,8 @@ import { standardFormPdf, type StandardPdf } from "@/lib/standardToPdf";
 import { rebuildDocument } from "@/pages/admin/components/signing/standardTemplate";
 import { sanitizeRichHtml } from "../../../../../supabase/functions/_shared/rich-html";
 import { textToHtml } from "../../../../../supabase/functions/_shared/hr-template";
+import { printedDocument } from "../../../../../supabase/functions/_shared/document-version";
+import { nextNumber } from "./documentFlows";
 
 // ONE-PREVIEW (owner 2026-12-24: "make all forms follow same thing ... enrollment form is using something else"): every document opens
 // in this drawer. A written document shows its own wording with the same coloured labels; its second tab is the document filled with
@@ -59,7 +61,7 @@ export default function StandardFormPreview({ template, uploaded, onClose, onMak
         const title = first ? new DOMParser().parseFromString(first[1], "text/html").body.textContent?.trim() || template.title || template.name : template.title || template.name;
         const body = first ? read.html.slice(first[0].length) : read.html;
         if (!body.trim()) throw new Error("No words could be read from this PDF (it may be a scan). The uploaded PDF is shown instead.");
-        const rebuilt = await rebuildDocument({ ...template, kind: "text", title, body_html: body, body: null, header_html: "", footer_html: "" });
+        const rebuilt = printedDocument(await rebuildDocument({ ...template, kind: "text", title, body_html: body, body: null, header_html: "", footer_html: "" }), nextNumber(template, true));
         const labels: Record<string, string> = {};
         for (const f of template.fields) {
           const m = /^\{\{\s*([a-z][a-z0-9_.]*)\s*\}\}$/i.exec(String(f.value ?? "").trim());

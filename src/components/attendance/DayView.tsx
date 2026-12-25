@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Badge, Button } from "@/pages/admin/components/ui";
 import LoadingState from "@/components/ui/LoadingState";
 import { attDay, FLAG_TEXT, hm, KIND_TEXT, placeSentence, type DayDetail, type PlaceNote } from "@/lib/attendance";
+import { gapWords } from "@/lib/attendanceTable";
 import { useDataChanged } from "@/lib/liveData";
 import { fmtDate, fmtTime, tzAbbrev } from "@/lib/hrTime";
 import CorrectionForm from "./CorrectionForm";
@@ -64,6 +65,12 @@ export default function DayView({ profileId, date, live = false }: { profileId: 
       </div>
       <Timeline detail={detail} />
       <ul className="space-y-1 text-sm">{day.segments.filter((s) => s.kind === "break").map((s) => <li key={s.from} className="text-foreground-800">{s.name}: {fmtTime(s.from, zone)}{s.to ? ` – ${fmtTime(s.to, zone)}` : ", now"} · {hm(s.minutes)}{s.overBy ? <span className="font-semibold text-red-800"> · over by {s.overBy} min</span> : null}</li>)}</ul>
+      {detail.computer?.startingUntil ? <p className="text-sm text-foreground-700" data-testid="computer-starting">Starting computer, until {fmtTime(detail.computer.startingUntil, zone)}.</p> : null}
+      {/*
+      -- rule-policy: technical qr-to-computer 2026-12-24 owner (QR-TO-COMPUTER): the computer follows the punch; the minutes to start it are in Settings › Attendance.
+      */}
+      {detail.computer?.gaps.length ? <div className="text-sm text-primary-900" data-testid="computer-gap"><p className="font-semibold">Computer not started</p><ul>{detail.computer.gaps.map((g) => <li key={g.from}>{gapWords(g, zone)}</li>)}</ul><p className="text-xs text-foreground-600">Not counted as active. The hours worked follow the punches.</p></div> : null}
+      {detail.computer && !detail.computer.linked ? <p className="text-sm text-foreground-700" data-testid="computer-none">No computer linked.</p> : null}
     </> : <p className="text-sm text-foreground-600">No punches on this day.</p>}
     {detail.events.length ? <div><h3 className="text-sm font-semibold text-foreground-950">Punches</h3>
       <ul className="mt-2 space-y-1 text-sm">{detail.events.filter((e) => e.kind !== "void").map((e) => { const place = day?.places.find((p) => p.at === e.at && p.kind === e.kind); return <li key={e.id} className={e.counts ? "text-foreground-800" : "text-foreground-500 line-through"}>

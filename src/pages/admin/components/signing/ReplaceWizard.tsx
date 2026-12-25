@@ -1,3 +1,4 @@
+import { printedDocument } from "../../../../../supabase/functions/_shared/document-version";
 import { detailReason } from "../../../../../supabase/functions/_shared/document-form";
 import { useEffect, useState } from "react";
 import { Badge, Button, Modal } from "@/pages/admin/components/ui";
@@ -7,7 +8,7 @@ import { addAtEnd, compareVariables, fieldsPastLastPage, writeInstead } from "@/
 import { pdfBytes, signingAction, signingAdmin, type SigningTemplate } from "@/lib/signingApi";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { Link } from "react-router-dom";
-import { nextVersionLabel, versionLabel, type FlowLink } from "./documentFlows";
+import { nextNumber, nextVersionLabel, versionLabel, type FlowLink } from "./documentFlows";
 import { richPlainText, sanitizeRichHtml } from "../../../../../supabase/functions/_shared/rich-html";
 import { isTemplateType, sanitizeTemplateHtml, templateText, textToHtml } from "../../../../../supabase/functions/_shared/hr-template";
 
@@ -127,7 +128,7 @@ export default function ReplaceWizard({ template, flowLinks, inUse, onClose, onP
   });
   const loadPreview = () => run(async () => {
     if (draft?.kind !== "text" || template.kind === "email") return;
-    setPreview(pdfBytes((await signingAction<{ pdfBase64: string }>({ action: "template_preview", template: { ...payload(html()), fields: [] } })).pdfBase64));
+    setPreview(pdfBytes((await signingAction<{ pdfBase64: string }>({ action: "template_preview", template: printedDocument({ ...payload(html()), fields: [] }, nextNumber(template, sameDetails)) })).pdfBase64));
   });
   useEffect(() => { if (step === 3 && draft?.kind === "text" && !preview) void loadPreview(); // eslint-disable-next-line react-hooks/exhaustive-deps -- when the preview step opens
   }, [step]);

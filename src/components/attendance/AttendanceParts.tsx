@@ -35,8 +35,9 @@ export function Breaks({ row }: { row: DayRow }) {
 }
 export function AgentState({ row }: { row: DayRow & { noticeWaiting?: boolean } }) {
   if (!row.today) return <span className="text-foreground-600">{row.activeMinutes != null ? "Ran" : "–"}</span>;
-  const text = row.recording ? "Recording" : row.online ? "Online" : row.noticeWaiting ? "App installed, notice not accepted" : row.hasApp ? "Offline" : "No app";
-  return <span className={`inline-flex items-center gap-1 ${row.noticeWaiting ? "max-w-32 whitespace-normal" : "whitespace-nowrap"}`}><span aria-hidden="true" className={`h-2 w-2 rounded-full ${row.recording || row.online ? "bg-primary-500" : "border border-background-400"}`} />{text}</span>;
+  const text = row.recording ? "Recording" : row.noticeWaiting ? "App installed, notice not accepted" : row.online ? "Online" : row.hasApp ? "Offline" : "No computer linked";
+  const off = row.hasApp && (row.autoStart === "off" || row.autoStart === "blocked");
+  return <><span className={`inline-flex items-center gap-1 ${row.noticeWaiting || !row.hasApp ? "max-w-32 whitespace-normal" : "whitespace-nowrap"}`}><span aria-hidden="true" className={`h-2 w-2 rounded-full ${row.recording || row.online ? "bg-primary-500" : "border border-background-400"}`} />{text}</span>{off ? <span className="block text-2xs text-primary-800" data-testid="autostart-off" title={row.autoStart === "blocked" ? "Windows blocks it: Settings › Apps › Startup on that computer" : "The app switches it on again the next time it opens"}>Auto-start is off</span> : null}</>;
 }
 const SIGN: Record<Check["state"], [string, string, string]> = { done: ["ri-check-line", "bg-background-200 text-foreground-800", "done"], not: ["ri-close-line", "bg-primary-600 text-background-50", "not done"], wait: ["ri-time-line", "border border-background-300 text-foreground-600", "not yet"] };
 /** Ticks, then only what is missing in words. */

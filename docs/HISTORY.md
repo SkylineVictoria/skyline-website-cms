@@ -20,6 +20,27 @@ repeats of the same entry were kept once. New entries go at the top, under today
 - Lab (phone): Application for Enrolment and SLIT Enrolment Letter open the new Preview; HR and Students New document upload of the referee blank opened the editor with the standard form (tables, chips). Lab letterhead settings are missing (lab-only notice).
 - Rules: added ONE-PREVIEW and ONE-NEW-DOCUMENT (fixedRules.ts).
 
+## 2026-12-24 QR-TO-COMPUTER: punch in on the phone, and the computer starts counting by itself
+- Scan: signed in it punches in at once; after sign-in, an authenticator code or a first password it goes on by itself. The screen says "You are punched in, 9:02 am. Now start your computer."
+- hr_att_agent answers when and how the person punched in; the app (1.0.2) counts from the punch in, at most a minute back, and not before it was started. The server also cuts every stretch to the punches, so nothing outside them is saved from any version. Apps 1.0.0 and 1.0.1 keep working.
+- "Time to start the computer" (Settings › Attendance, 5, 0 to 30). hr.att_computer_starts keeps the minutes that counted at each punch in and when the computer was on. Board: Starting computer, Computer not started with the minutes, No computer linked, Auto-start is off. Only Admins and managers get it. No change to punches, pay hours or late marks. A punch put in by hand says nothing about the computer; punches from before this release neither.
+- Another person signing in on a computer ends the first link before they accept the notice.
+- New notice version: one sentence that the app starts with Windows and records after a punch in from any device. Everyone accepts it once more before the app records again.
+- Migration 20261226150000. No Edge Function change.
+- Checks: staff_attendance 367 (63 new), attendance e2e; the real app against the lab.
+- Rules: added five QR-TO-COMPUTER entries, changed two (fixedRules.ts). rules-register: QR-TO-COMPUTER
+- Released: f6a11fe0 (database, rules), 5bea8243 (screens; the rules of f6a11fe0, rules-register: QR-TO-COMPUTER). Punches, pay hours, approvals and timesheets on hosted were identical before and after.
+- Skyline Desktop 1.0.2 is uploaded by the owner in Settings › Attendance › Desktop app.
+
+## 2026-12-24 PRINTED-VERSION: the version in a footer is a detail filled with the real version
+- New detail "Document version" ({{document.version}}, Page group). The document keeps the detail; the database writes the number of the version used when it hands a letter or the enrolment form out for printing (hr.document_printed in student_letter_data, completion_letter_data, payment_scholarship_letter_data, letter_templates, application_date_sources, application_form_parts); document-signing and the previews fill it with _shared/document-version.ts. An earlier version prints its own number.
+- Never counted: not in hr.sign_template_details / hr.sign_template_needs / usedVariables, so it is no new or removed detail, no major version and no reason to refuse a restore. Restore turns a typed version in the old footer into the detail (hr.document_version_detail), so it prints its new number.
+- Rebuild, new letters, the standard footer and the shared letterhead use the detail. The enrolment form gets one only when it already printed a version. A version typed in a footer is offered as the detail ("Print the real version instead").
+- Live: Student Offer Letter 6.0 -> 6.1 and the ten letters 1.2 -> 1.3 through the normal save; only the typed number in the footer changed. Letters already sent or signed are stored files. No version was added to the enrolment form, staff offers, extension letter or uploaded PDFs.
+- Migration 20261226140000; document-signing deployed from commit A before the screens (commit B).
+- Checks: application_student_signs (196, 219, 268 known), phase2_storage_policy (177 known), phase4_authorization_positive (214 known), student_payments, acm; e2e "rebuilding a letter", "a version number typed in a footer", "the enrolment form keeps its design".
+- Rules: added one PRINTED-VERSION entry (fixedRules.ts). rules-register: PRINTED-VERSION
+
 ## 2026-12-24 LETTER-CLEANUP: old applications print the 1.0 form, letters without "Student Initial", any earlier version can be brought back
 - Applications: an application without a recorded form version prints the version in use when it was started (1.0 for every one before 24 Dec 17:29 India time). The 11 signed ones without a record (SLIT-2026-0222, 0230, 0231, 0234, 0235, 0236, 0237, 0243, 0272, 0273, ZZ-SCHOL-0001) got it recorded in application_form_used (version 0 = signed before submissions were recorded). Applications, answers, signatures, consents, documents, submissions and stored signed files have the same fingerprint before and after.
 - Letters (live, each 1.1 -> 1.2 through the normal save, only the named part changed): "Student Initial" taken out of the footer of the attendance, bank / address, completion, enrolment, holiday, leave, student and transcript letters and both scholarship letters (none is signed); the stray second footer line of the Agreement extension letter removed; the blue phone number back on the Scholarship Award Letter. The footers still print "Version 1.1": it is wording, and nothing else was to change. Letters already sent are stored files.

@@ -1,9 +1,9 @@
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { E2E_API_URL } from "./env";
-import { choose, createAdmin, createAuthUser, createStudentLogin, person, signInAsAdmin, signInThroughTheForm, signOutEverywhere, sql } from "./support";
+import { PASSWORD, choose, createAdmin, createAuthUser, createStudentLogin, person, signInAsAdmin, signInThroughTheForm, signOutEverywhere, sql } from "./support";
 
 /**
  * STAFF-ATTENDANCE / SKYLINE-DESKTOP (owner 2026-12-24) in the browser, against the LOCAL lab only: the switches, a punch from the website, the phone and the
@@ -473,6 +473,76 @@ test("ATTENDANCE-TABLE: late, long break, no punch out, on leave, holiday; day, 
   await expect(row("Bailey")).toBeVisible(); await flat(); await picture(page, "7-attendance-phone-day"); await row("Bailey").scrollIntoViewIfNeeded(); await picture(page, "7b-attendance-phone-day-cards");
   await page.goto(`/admin/staff/attendance?view=month&date=${mon}`); await expect(cell("Alex", mon)).toBeVisible(); await flat(); await page.getByTestId("grid-row").first().scrollIntoViewIfNeeded(); await picture(page, "8-attendance-phone-month");
   await page.goto(`/admin/settings/attendance?tab=people&person=${people.Emery}`); await expect(page.getByTestId("save-person")).toBeVisible();
+});
+
+/** The 6-digit code of an authenticator app for its key (RFC 6238). */
+const totp = (secret: string): string => {
+  const bits = [...secret.replace(/=+$/, "")].map((c) => "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".indexOf(c).toString(2).padStart(5, "0")).join("");
+  const step = Buffer.alloc(8); step.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30_000)));
+  const h = createHmac("sha1", Buffer.from((bits.match(/.{8}/g) ?? []).map((b) => parseInt(b, 2)))).update(step).digest(), o = h[19] & 15;
+  return String((h.readUInt32BE(o) & 0x7fffffff) % 1_000_000).padStart(6, "0");
+};
+const IPHONE = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, permissions: ["geolocation"], geolocation: OFFICE, userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1" };
+const punches = (id: string) => sql(`select count(*) || ':' || coalesce(string_agg(source, ','), '') from hr.att_events where profile_id = '${id}'`);
+
+test("QR-TO-COMPUTER: a scan punches in signed in, signed out and after a two-step code, at 390 px; never twice, not from elsewhere", async ({ browser, baseURL }) => {
+  test.setTimeout(240_000);
+  sql("update hr.att_settings set attendance_on = true, agent_on = true");
+  sql("insert into hr.att_office_codes(division_id) select id from hr.att_divisions d where name = 'Melbourne' and not exists (select 1 from hr.att_office_codes c where c.division_id = d.id and c.stopped_at is null)");
+  const code = sql("select code from hr.att_office_codes c join hr.att_divisions d on d.id = c.division_id where d.name = 'Melbourne' and c.stopped_at is null");
+  const scanned = async (page: Page) => {
+    await expect(page.getByRole("heading", { name: /^You are punched in, \d{1,2}:\d\d [ap]m\.$/ })).toBeVisible({ timeout: 45_000 });
+    await expect(page.getByTestId("start-computer")).toHaveText("Now start your computer.");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  };
+  /** On the sign-in page the scan led to, as a person does. */
+  const signInHere = async (page: Page, email: string) => { await page.locator('input[name="email"]').fill(email); await page.locator('input[name="password"]').fill(PASSWORD); await page.getByRole("button", { name: /^sign in$/i }).last().click(); };
+  // signed in: no tap; again: already punched in
+  const a = await staff("Sam", "Example"), c1 = await browser.newContext({ baseURL, ...IPHONE }), p1 = await c1.newPage();
+  await enter(p1, a.email, `/punch/${code}`); await scanned(p1); await picture(p1, "qr-scan-390");
+  await p1.goto(`/punch/${code}`); await expect(p1.getByRole("heading", { name: "You are already punched in" })).toBeVisible({ timeout: 45_000 }); expect(punches(a.id)).toBe("1:qr"); await c1.close();
+  // signed out: after sign-in, without scanning again
+  const b = await staff("Robin", "Example"), c2 = await browser.newContext({ baseURL, ...IPHONE }), p2 = await c2.newPage();
+  await p2.goto(`/punch/${code}`); await p2.waitForURL(/\/login/); await signInHere(p2, b.email); await scanned(p2); expect(punches(b.id)).toBe("1:qr"); await c2.close();
+  // away from the office: refused; no location: punched in, the manager checks it
+  const d = await staff("Jamie", "Example"), c3 = await browser.newContext({ baseURL, ...IPHONE, geolocation: { ...OFFICE, latitude: -37.9 } }), p3 = await c3.newPage();
+  await enter(p3, d.email, `/punch/${code}`); await expect(p3.getByRole("heading", { name: "You are not punched in" })).toBeVisible({ timeout: 45_000 }); expect(punches(d.id)).toBe("0:"); await expect(p3.getByTestId("start-computer")).toHaveCount(0);
+  await c3.clearPermissions(); await p3.goto(`/punch/${code}`); await scanned(p3); await expect(p3.getByText(/so your manager will check this punch/)).toBeVisible(); expect(punches(d.id)).toBe("1:qr"); await c3.close();
+  // two-step sign-in: the code, then the punch by itself
+  const e = await staff("Casey", "Example"), c4 = await browser.newContext({ baseURL, ...IPHONE }), p4 = await c4.newPage(), was = sql("select mode from public.staff_mfa_settings");
+  sql("set session_replication_role = replica; update public.staff_mfa_settings set mode = 'required'");
+  try {
+    await p4.goto(`/punch/${code}`); await p4.waitForURL(/\/login/); await signInHere(p4, e.email);
+    await p4.getByTestId("mfa-enrol").click({ timeout: 45_000 }); expect(punches(e.id)).toBe("0:");
+    const secret = (await p4.getByTestId("mfa-step-up").locator("code").textContent()) ?? "";
+    await p4.getByTestId("mfa-code").fill(totp(secret)); await p4.getByTestId("mfa-verify").click(); await scanned(p4); expect(punches(e.id)).toBe("1:qr");
+  } finally { sql(`set session_replication_role = replica; update public.staff_mfa_settings set mode = '${was}'`); }
+  await c4.close();
+});
+
+test("QR-TO-COMPUTER: the board says starting, not started and no computer linked; the minutes to start are a setting", async ({ page }) => {
+  test.setTimeout(150_000);
+  const make = async (first: string, mins: number, linked: boolean, started?: number) => {
+    const s = await staff(first, "Computer");
+    if (linked) sql(`insert into hr.att_devices(profile_id, token_hash, name, autostart) values ('${s.id}', '${randomBytes(32).toString("hex")}', 'ZZ-${first}', '${first === "Late" ? "blocked" : "on"}'); insert into hr.att_notice_acceptances(profile_id, version) select '${s.id}', max(version) from hr.att_notices`);
+    sql(`with d as (insert into hr.att_days(profile_id, work_date, division_id, rules) select '${s.id}', (now() at time zone 'Australia/Melbourne')::date, id, hr.att_rules_for('${s.id}', (now() at time zone 'Australia/Melbourne')::date) from hr.att_divisions where name = 'Melbourne' returning id)
+      insert into hr.att_events(profile_id, day_id, kind, at, source, place) select '${s.id}', id, 'in', now() - interval '${mins} minutes', 'qr', 'inside' from d`);
+    if (started) sql(`update hr.att_computer_starts set started_at = punched_at + interval '${started} minutes' where profile_id = '${s.id}'`);
+    return s;
+  };
+  sql("set session_replication_role = replica; update hr.staff_profiles set last_name = 'Earlier' where last_name = 'Computer'"); // people of an earlier run
+  await make("Starting", 2, true); await make("Missing", 20, true); await make("Late", 30, true, 8); await make("Intime", 30, true, 3); await make("Without", 20, false);
+  await signInAsAdmin(page, admin.email); await page.goto("/admin/staff/attendance"); await page.getByTestId("att-search").fill("Computer");
+  const row = (n: string) => page.getByTestId("att-row").filter({ hasText: `${n} Computer` });
+  await expect(row("Starting")).toHaveAttribute("data-status", "starting", { timeout: 45_000 }); await expect(row("Starting")).toContainText("Starting computer");
+  await expect(row("Missing")).toHaveAttribute("data-status", "not_started"); await expect(row("Missing")).toContainText("Computer not started"); await expect(row("Missing")).toContainText(/to now \((20|21) min\)/);
+  await expect(row("Late")).toContainText(/Computer not started .+ to .+ \(8 min\)/); await expect(row("Late").getByTestId("autostart-off")).toHaveText("Auto-start is off");
+  await expect(row("Intime")).not.toContainText("Computer not started"); await expect(row("Intime").getByTestId("autostart-off")).toHaveCount(0);
+  await expect(row("Without")).toContainText("No computer linked"); await expect(row("Without")).not.toContainText("Computer not started");
+  await page.setViewportSize({ width: 1680, height: 1050 }); await page.getByTestId("att-table").scrollIntoViewIfNeeded(); await picture(page, "qr-board"); await page.setViewportSize({ width: 1280, height: 720 });
+  await row("Late").click(); await expect(page.getByTestId("computer-gap")).toContainText("(8 min)"); await picture(page, "qr-day");
+  await page.goto("/admin/settings/attendance"); const field = page.getByTestId("start-minutes"); await expect(field).toHaveValue("5", { timeout: 45_000 });
+  await field.fill("7"); await page.getByRole("button", { name: "Save", exact: true }).first().click(); await expect.poll(() => sql("select start_minutes from hr.att_settings")).toBe("7"); sql("update hr.att_settings set start_minutes = 5");
 });
 
 test("MENU-ONE-ACTIVE: every admin menu link has one active link and one open group", async ({ page }) => {

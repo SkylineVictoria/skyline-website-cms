@@ -1,14 +1,18 @@
 // ATTENDANCE-TABLE (owner 2026-12-24): what a day of attendance still misses, in plain words, and the counts, order and dates of the attendance table.
 // Nothing here decides anything: every figure comes from the database (hr_att_board / hr_att_grid).
 // rule-policy: technical attendance-table 2026-12-24 owner (ATTENDANCE-TABLE): wording and order of the table; no configurable value.
-import type { BoardRow, BoardStatus, DayRow } from "./attendance";
+import type { BoardRow, BoardStatus, ComputerStart, DayRow } from "./attendance";
 import { STATUS_LABEL } from "./attendanceWords";
-import { addDays } from "./hrTime";
+import { addDays, fmtTime } from "./hrTime";
 
 export type CheckState = "done" | "not" | "wait";
 export interface Check { key: "in" | "breaks" | "hours" | "out" | "agent"; label: string; state: CheckState; /** What is missing; empty when done. */ text: string }
 /** 135 -> "2 h 15 min" */
 const span = (m: number) => (m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}`);
+
+/** "9:00 am to 9:08 am (8 min)": from the punch in until the computer was on, or the person punched out. */
+// rule-policy: technical qr-to-computer 2026-12-24 owner (QR-TO-COMPUTER): the computer follows the punch; the minutes to start it are in Settings › Attendance.
+export const gapWords = (g: ComputerStart["gaps"][number], zone: string): string => `${fmtTime(g.from, zone)} to ${g.to ? fmtTime(g.to, zone) : "now"} (${span(g.minutes)})`;
 
 /** Punched in on time, breaks within the limit, full hours, punched out, desktop app running (only while Settings has it on). Nothing is expected on a day
  *  off, on leave, on a public holiday or on a day to come. */
@@ -26,9 +30,14 @@ export function dayChecks(r: DayRow, agentOn: boolean): Check[] {
     ...(missing ? [] : [{ key: "hours" as const, label: "Full hours", state: short <= 0 ? "done" as const : r.open ? "wait" as const : "not" as const, text: short <= 0 ? "" : r.open ? `${span(short)} to go` : `${span(short)} short` }]),
     { key: "out", label: "Punched out", state: missing ? "not" : r.open ? "wait" : "done", text: missing ? "No punch out" : r.open ? "Not punched out yet" : "" },
   ];
-  if (agentOn) {
-    const ran = r.open ? r.online : r.activeMinutes != null;
-    checks.push({ key: "agent", label: "Desktop app running", state: ran ? "done" : "not", text: ran ? "" : r.open ? "Desktop app is not running" : "Desktop app did not run" });
+  // nobody is measured by a computer they do not have
+  const noComputer = r.today ? r.hasApp === false : r.computer?.linked === false;
+  if (agentOn && !noComputer) {
+    const gaps = r.computer?.gaps ?? [], ran = r.open ? r.online : r.activeMinutes != null;
+    // rule-policy: technical qr-to-computer 2026-12-24 owner (QR-TO-COMPUTER): the computer follows the punch; the minutes to start it are in Settings › Attendance.
+    if (r.status === "starting") checks.push({ key: "agent", label: "Computer started", state: "wait", text: "Starting computer" });
+    else if (gaps.length) checks.push({ key: "agent", label: "Computer started", state: "not", text: `Computer not started ${gaps.map((g) => gapWords(g, r.timeZone)).join(", ")}` });
+    else checks.push({ key: "agent", label: "Desktop app running", state: ran ? "done" : "not", text: ran ? "" : r.open ? "Desktop app is not running" : "Desktop app did not run" });
   }
   return checks;
 }
@@ -49,7 +58,8 @@ export const matchesStatus = (r: DayRow, waiting: number, wanted: string): boole
 /** Without a punch out the hours are not known. */
 export const netOf = (r: DayRow): number | null => (r.firstIn && r.status !== "missing" ? r.netMinutes : null);
 export type SortKey = "name" | "status" | "in" | "out" | "net" | "active" | "idle" | "activity" | "shots" | "done";
-const ORDER: BoardStatus[] = ["missing", "late", "absent", "break", "idle", "in", "not_in", "out", "leave", "holiday", "off", "unused", "future"];
+// rule-policy: technical qr-to-computer 2026-12-24 owner (QR-TO-COMPUTER): the computer follows the punch; the minutes to start it are in Settings › Attendance.
+const ORDER: BoardStatus[] = ["missing", "late", "absent", "not_started", "starting", "break", "idle", "in", "not_in", "out", "leave", "holiday", "off", "unused", "future"];
 export function sortRows(rows: BoardRow[], key: SortKey, down: boolean, agentOn: boolean): BoardRow[] {
   const value = (r: BoardRow): string | number | null => key === "name" ? r.name.toLowerCase() : key === "status" ? ORDER.indexOf(r.status) : key === "in" ? r.firstIn && Date.parse(r.firstIn) : key === "out" ? r.lastOut && Date.parse(r.lastOut)
     : key === "net" ? netOf(r) : key === "active" ? r.activeMinutes : key === "idle" ? r.idleMinutes : key === "activity" ? r.activityPercent : key === "shots" ? r.shots : dayChecks(r, agentOn).filter((c) => c.state === "not").length;

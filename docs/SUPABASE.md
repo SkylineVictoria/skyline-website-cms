@@ -2202,6 +2202,12 @@ Migration 20261225120000_board_staff_posts (BOARD-STAFF-POSTS). No new env names
 - `hr.att_office_codes`: one code in use per division, no direct access. `hr_att_office_code(division, new)` (Admin) returns the link of the poster; a new code stops the old one and is logged.
 - `hr_att_scan(code, lat, lng, accuracy, client, again)` punches in through `hr.att_punch_do` with source `qr`, so `att_to_pay` and the location rules apply. No usable location: punched in with a pending request to the manager. It never punches out.
 
+## The computer follows the punch (QR-TO-COMPUTER, owner 2026-12-24)
+Migration 20261226150000_qr_to_computer. No new env names, no Edge Function change (attendance-agent passes the new sync fields through).
+- sync takes `readyAge` (seconds this computer has been on with the app) and `autostart` (on / off / blocked) and answers `sinceAge` and `punchedText`. Without readyAge (1.0.0, 1.0.1) the last sync tells whether the computer was already on.
+- Trigger `att_computer_wait` on hr.att_events writes hr.att_computer_starts for a real punch in while the agent is on; `hr.att_computer_json(day)` gives linked, startingUntil, minutes, gaps. `hr.att_work_spans` = the time between punches without breaks; activity is cut to it.
+- hr.att_settings.start_minutes, hr.att_devices.autostart. The DB status of a day is unchanged (in / idle); the screens show starting / not_started from `computer`.
+
 ## One punch for attendance and pay (ONE-PUNCH, 2026-12-24)
 Migrations 20261225061000_attendance_app_opened, 20261225062000_one_punch. No new env names, no Edge Function change.
 - Trigger `att_to_pay` on hr.att_events writes the pay punch in hr.time_events in the same transaction and at the same `at`; `pay_to_att` on hr.time_events does the reverse for HR's corrections (source 'correction'). The pair is a row of hr.att_time_links; the setting `skyline.one_punch` stops the two from answering each other. Kinds: in / out / void one to one, any break -> break_start / break_end; source web and desktop -> web, phone -> mobile, correction -> correction.

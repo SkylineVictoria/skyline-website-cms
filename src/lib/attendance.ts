@@ -31,15 +31,20 @@ export interface AttRequest {
 export interface Shot { id: string; group: string; at: string; screen: number; late: boolean }
 export interface DayDetail {
   profileId: string; name: string; date: string; timeZone: string; day: AttDay | null; mine: boolean; /** The person's own view: no activity and no screenshots. */ plain: boolean; oldPunch: { id: string; at: string; timeZone: string } | null; canDecide: boolean; leave: string | null; breaks: { key: string; name: string; minutes: number }[];
+  /** Admins and managers only (QR-TO-COMPUTER). */ computer?: ComputerStart | null;
   events: AttEvent[]; activity: { kind: "active" | "idle"; from: string; to: string }[]; shots: Shot[]; requests: AttRequest[];
 }
 export interface MonthDetail { profileId: string; name: string; month: string; timeZone: string; days: { date: string; day: AttDay | null; leave: string | null; holiday: string | null }[] }
-export type BoardStatus = "in" | "break" | "idle" | "out" | "leave" | "holiday" | "late" | "missing" | "off" | "not_in" | "absent" | "future" | "unused";
+/** QR-TO-COMPUTER: was the person's own computer started in time after each punch in; null when nothing is known about that day. */
+export interface ComputerStart { linked: boolean; /** Still within the minutes to start it, until then. */ startingUntil: string | null; minutes: number; gaps: { from: string; to: string | null; minutes: number; open: boolean }[] }
+// rule-policy: technical qr-to-computer 2026-12-24 owner (QR-TO-COMPUTER): the computer follows the punch; the minutes to start it are in Settings › Attendance.
+export type BoardStatus = "starting" | "not_started" | "in" | "break" | "idle" | "out" | "leave" | "holiday" | "late" | "missing" | "off" | "not_in" | "absent" | "future" | "unused";
 /** One person on one day, the same for the day table and a cell of the week or month (hr.att_row_json). */
 export interface DayRow {
   date: string; today: boolean; timeZone: string; divisionId: string | null; division: string | null; departmentId: string | null; department: string | null; status: BoardStatus; breakName: string | null; missingDate: string | null; leave: string | null; holiday: string | null;
   start: string | null; finish: string | null; firstIn: string | null; lastOut: string | null; open: boolean; lateBy: number | null; office: string | null; grossMinutes: number | null; netMinutes: number | null; expectedMinutes: number | null; breakMinutes: number | null;
-  breaks: { key: string; name: string; allowed: number; times: number; used: number; minutes: number; overBy: number }[]; activeMinutes: number | null; idleMinutes: number | null; activityPercent: number | null; shots: number; flags: string[]; placeIn: PlaceNote | null; placeOut: PlaceNote | null; /** Since when a punch in of the old clock is open. */ oldPunch: string | null; hasApp?: boolean; online: boolean; recording: boolean; lastSeenAt?: string | null;
+  // rule-policy: technical qr-to-computer 2026-12-24 owner (QR-TO-COMPUTER): the computer follows the punch; the minutes to start it are in Settings › Attendance.
+  breaks: { key: string; name: string; allowed: number; times: number; used: number; minutes: number; overBy: number }[]; activeMinutes: number | null; idleMinutes: number | null; activityPercent: number | null; shots: number; flags: string[]; placeIn: PlaceNote | null; placeOut: PlaceNote | null; /** Since when a punch in of the old clock is open. */ oldPunch: string | null; /** A computer is linked to the person now. */ hasApp?: boolean; computer?: ComputerStart | null; autoStart?: "on" | "off" | "blocked" | null; online: boolean; recording: boolean; lastSeenAt?: string | null;
 }
 export interface BoardPerson { profileId: string; name: string; photo: string | null; divisionSet: boolean; waiting: number; /** The desktop app is installed and its notice is not accepted. */ noticeWaiting?: boolean }
 export type BoardRow = BoardPerson & DayRow;
@@ -49,13 +54,13 @@ export interface Grid extends Screen { people: (BoardPerson & { days: DayRow[] }
 export interface BreakRule { key?: string; name: string; start: string; minutes: number; times: number; on: boolean }
 export interface AttRules { start?: string; finish?: string; workDays?: number[]; lateMinutes?: number; breaks?: BreakRule[]; timeZone?: string; lat?: number; lng?: number; radius?: number; outside?: "block" | "flag" }
 type Next = { startsOn: string; rules: AttRules } | null;
-export interface AttSettings { attendance_on: boolean; agent_on: boolean; shots_on: boolean; download_on: boolean; shot_seconds: number; idle_minutes: number; shot_days: number; idle_days: number }
+export interface AttSettings { attendance_on: boolean; agent_on: boolean; shots_on: boolean; download_on: boolean; shot_seconds: number; idle_minutes: number; start_minutes: number; shot_days: number; idle_days: number }
 export interface AttConfig {
   settings: AttSettings; notice: { version: number; lines: NoticeLine[]; date: string; accepted: number } | null;
   divisions: { id: string; name: string; address: string; state: string; active: boolean; today: string; rules: AttRules; next: Next; holidays: number }[];
   departments: { id: string; divisionId: string; name: string; managerId: string | null; manager: string | null; active: boolean; rules: AttRules; next: Next }[];
   people: { id: string; name: string; manager: string | null; divisionId: string; departmentId: string | null; allowed: string[]; anywhere: boolean; accepted: boolean; rules: AttRules; next: Next; nextPlace: { startsOn: string; divisionId: string } | null }[];
-  devices: { id: string; person: string; name: string; os: string; version: string; linkedAt: string; lastSeenAt: string | null; online: boolean; cancelledAt: string | null; why: string; byAdmin: boolean }[];
+  devices: { id: string; person: string; name: string; os: string; version: string; autoStart?: "on" | "off" | "blocked" | null; linkedAt: string; lastSeenAt: string | null; online: boolean; cancelledAt: string | null; why: string; byAdmin: boolean }[];
   releases: { id: string; version: string; filename: string; bytes: number; sha256: string; signed: boolean; notes: string; current: boolean; at: string }[];
   storage: { files: number; bytes: number; average: number | null };
   log: { at: string; action: string; detail: Record<string, unknown>; person: string | null; by: string }[];
@@ -85,8 +90,13 @@ export const linkDevice = (hash: string, name: string, os: string, version: stri
 export const appOpened = (version: string) => rpc<boolean>("hr_att_app_opened", { p_version: version }, "The app could not be noted.");
 export const attDay = (profile: string | null, date: string) => rpc<DayDetail>("hr_att_day", { p_profile: profile, p_date: date }, "The day could not be loaded.");
 export const attMonth = (profile: string | null, month: string) => rpc<MonthDetail>("hr_att_month", { p_profile: profile, p_month: month }, "The month could not be loaded.");
-export const attBoard = (date: string | null) => rpc<Board>("hr_att_board", { p_date: date }, "The attendance could not be loaded.");
-export const attGrid = (from: string, to: string) => rpc<Grid>("hr_att_grid", { p_from: from, p_to: to }, "The attendance could not be loaded.");
+/** Punched in, and the computer is still to come: shown instead of in or idle. */
+// rule-policy: technical qr-to-computer 2026-12-24 owner (QR-TO-COMPUTER): the computer follows the punch; the minutes to start it are in Settings › Attendance.
+const withComputer = <T extends DayRow>(r: T): T => (r.status !== "in" && r.status !== "idle" ? r : r.computer?.startingUntil ? { ...r, status: "starting" } : r.computer?.gaps.some((g) => g.open) ? { ...r, status: "not_started" } : r);
+// rule-policy: technical qr-to-computer 2026-12-24 owner (QR-TO-COMPUTER): the computer follows the punch; the minutes to start it are in Settings › Attendance.
+export const attBoard = async (date: string | null): Promise<Board> => { const b = await rpc<Board>("hr_att_board", { p_date: date }, "The attendance could not be loaded."); return { ...b, rows: b.rows.map(withComputer) }; };
+// rule-policy: technical qr-to-computer 2026-12-24 owner (QR-TO-COMPUTER): the computer follows the punch; the minutes to start it are in Settings › Attendance.
+export const attGrid = async (from: string, to: string): Promise<Grid> => { const g = await rpc<Grid>("hr_att_grid", { p_from: from, p_to: to }, "The attendance could not be loaded."); return { ...g, people: g.people.map((p) => ({ ...p, days: p.days.map(withComputer) })) }; };
 export const attRequests = (status: string) => rpc<AttRequest[]>("hr_att_requests", { p_status: status }, "The requests could not be loaded.");
 export const askCorrection = (profile: string | null, date: string, changes: unknown[], reason: string) => rpc<AttRequest>("hr_att_correction", { p_profile: profile, p_date: date, p_changes: changes, p_reason: reason }, "The request could not be sent.");
 export const correctOldPunch = (profile: string | null, punch: string, out: string, reason: string) => rpc<{ done: boolean }>("hr_att_old_punch", { p_profile: profile, p_in: punch, p_out: out, p_reason: reason }, "The request could not be sent.");

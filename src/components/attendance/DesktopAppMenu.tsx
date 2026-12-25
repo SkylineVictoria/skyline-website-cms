@@ -26,7 +26,7 @@ export default function DesktopAppMenu({ info }: { info: ReleaseInfo }) {
         <div className="mt-4"><Button icon="ri-download-2-line" disabled={busy} onClick={() => void download()} data-testid="download-app">{busy ? "Starting…" : "Download for Windows"}</Button></div>
         {error ? <p role="alert" className="mt-2 text-sm text-primary-800">{error}</p> : null}
         <h3 className="mt-6 text-sm font-semibold text-foreground-950">Install it</h3>
-        <ol className="mt-2 list-decimal space-y-1 pl-5 text-sm text-foreground-700"><li>Open the downloaded file. If Windows shows a blue message, choose More info, then Run anyway.</li><li>Follow the steps. Skyline opens when it is done.</li><li>Sign in as you do here. Read what is recorded and accept it.</li><li>Skyline stays next to the clock. Punch in and out from there or from this website.</li></ol>
+        <ol className="mt-2 list-decimal space-y-1 pl-5 text-sm text-foreground-700"><li>Open the downloaded file. If Windows shows a blue message, choose More info, then Run anyway.</li><li>Follow the steps. Skyline opens when it is done.</li><li>Sign in as you do here. Read what is recorded and accept it.</li><li>Skyline starts with Windows and stays next to the clock. Punch in with the office QR code, there or on this website, and it starts by itself.</li></ol>
       </> : <p className="text-sm text-foreground-700" data-testid="app-not-available">Not available yet.</p>}
       <h3 className="mb-2 mt-6 text-sm font-semibold text-foreground-950">What is recorded</h3>
       <NoticeText lines={info.notice ?? []} />

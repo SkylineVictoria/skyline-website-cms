@@ -65,6 +65,8 @@ export interface SigningPorts {
   callerRpc?(name: string, args: Record<string, unknown>): Promise<any>;
   /** REPLACE-WIZARD: the AI model for a new document design (OpenAI, OPENAI_API_KEY): a prompt in, the model's text out. Absent = not set up. */
   designer?(prompt: string): Promise<string>;
+  /** STUDIO-DESIGN: which AI provider and model the designer uses (kept with every design). */
+  designerModel?: { provider: string; model: string };
   /** DYNAMIC-DOCUMENTS: reads a blank document (its text, or pictures of its pages when it is a scan). Absent = the AI is off. */
   reader?(prompt: string, pictures: string[]): Promise<string>;
   /** The template-assets bucket (pictures linked from a template's header, body or footer): read only, by the path after /template-assets/. */
@@ -1008,6 +1010,16 @@ export async function handleSigning(call: SigningCall, ports: SigningPorts): Pro
       const { studioWrite } = await import("../_shared/studio-write.ts");
       try { return await studioWrite(body, ports.designer); }
       catch (e) { const said = e instanceof Error ? e.message : ""; throw new SigningError(/AI writer/.test(said) ? said : "The AI writer could not write options just now. Please try again.", 502); }
+    }
+    if (action === "studio_design") {
+      // STUDIO-DESIGN: three to five structured design options from the AI (checked and drawn by _shared/studio-design.ts, never AI code),
+      // kept in the design library (public.studio_design 'keep') as private candidates. Admins only; only public organisation details go out.
+      await admin("subject_search", null, { type: "none" });
+      if (!ports.designer) throw new SigningError("The AI Design Assistant is not set up (no AI provider is connected). Use a design from your library, or ask an Admin to connect the AI provider.", 503);
+      if (!ports.callerRpc) throw new SigningError("Not available.");
+      const { runStudioDesign } = await import("../_shared/studio-design-run.ts");
+      try { return await runStudioDesign(body, ports.designer, ports.designerModel ?? { provider: "openai", model: "" }, ports.callerRpc); }
+      catch (e) { const said = e instanceof Error ? e.message : ""; throw new SigningError(/^(The AI|Choose|A design)/.test(said) ? said : "The AI Design Assistant could not make options just now. Try again, or pick a design from your library.", 502); }
     }
     if (action === "document_read") {
       // DYNAMIC-DOCUMENTS: the questions of a blank document, matched with the version in use. Admins only; nothing is saved.

@@ -4,6 +4,16 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-25 STUDIO-DESIGN-CHAT: describe it, chat, design idea pictures, designer tools, detailed wording (document-signing 90; frontend; no migration)
+Owner: "Ai is giving trash things allow me to chat with bot and tell to regenerate with instructions allow me to upload design idea too"; "Add designer tools ... detail language which is in favor of slit ... in place give textbox".
+- The question chips became one "Describe what you want" box (up to 1500 characters; quick choices folded away). A chat with the designer keeps the conversation, sends it with each request and shows the AI's reply; "Design idea" uploads a PNG / JPEG / WebP (shrunk to 1400 px) that goes to the AI with each request and is never kept.
+- The AI may draw its own logo symbol ("custom"), rebuilt by the engine from plain SVG shapes only (cleanSymbolSvg drops text, images, links, scripts and events).
+- Designer tools (per card): layout, symbol, shape, font, weight, colours, spacing, logo size, accent line, with a live A4 preview; saved as a new library design.
+- Wording / templates: the prompt asks for complete, detailed text in SLIT's favour (fair, lawful, plain English); legal obligations SLIT must confirm stay "[to be confirmed by SLIT]".
+- Model: the assistant uses EF_STUDIO_DESIGN_MODEL (default gpt-4.1, JSON answers) instead of the mini model.
+- Tests: test-staff-registration STUDIO (3/3, new chat / picture / custom-symbol cases); e2e regression STUDIO-DESIGN passes (failed once on the library "Use this" step, then passed 3 runs).
+- Rules added: STUDIO-DESIGN-CHAT (picture never kept; AI logo symbols rebuilt from plain shapes). rules-register: STUDIO-DESIGN-CHAT
+
 ## 2026-12-25 STUDENT-SUPPORT-REGISTER (migration 20261226310000; frontend)
 - Owner: "Student Communication Portal > staff categorise as Student Support > Student Support Register (create or update a case) > support provided, follow-up and outcome > audit evidence."
 - Student: "Student Support" is a Type of communication in Support tickets, with two areas (Academic, Financial Plan, or both) and files. They see a simple status, their messages and what staff share. Not offered to agents.

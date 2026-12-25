@@ -4691,7 +4691,7 @@ test("STUDIO-DESIGN: the AI Design Assistant designs a header, refines it, keeps
       body: JSON.stringify({ p_action: "keep", p_args: { conversation: body.conversation ?? null, design_kind: "header", component_kind: "header", answers: body.answers, instruction: body.instruction ?? "", source: "ai", provider: "openai", model: "lab-stub", based_on: body.based_on ?? null, options } }) });
     const k = await kept.json() as { conversation: string; round: number; ids: string[] };
     if (!kept.ok) throw new Error(`keep failed: ${JSON.stringify(k)}`);
-    await route.fulfill({ headers: cors, json: { conversation: k.conversation, round: k.round, provider: "openai", model: "lab-stub", options: options.map((o, i) => ({ id: k.ids[i], ...o })) } });
+    await route.fulfill({ headers: cors, json: { conversation: k.conversation, round: k.round, reply: `Round ${k.round}: I made ${options.length} headers.`, provider: "openai", model: "lab-stub", options: options.map((o, i) => ({ id: k.ids[i], ...o })) } });
   });
   await signInThroughTheForm(page, admin.email);
   await expect(page).toHaveURL(/\/admin/);
@@ -4700,12 +4700,19 @@ test("STUDIO-DESIGN: the AI Design Assistant designs a header, refines it, keeps
   await page.getByTestId("studio-design-open").click();
   const drawer = page.getByTestId("design-assistant");
   await expect(drawer.getByTestId("design-questions")).toBeVisible();
+  await drawer.getByTestId("design-brief").fill("Formal header with the logo left and our codes underneath");
+  await drawer.getByTestId("design-quick").locator("summary").click();
   await drawer.getByRole("button", { name: "Modern", exact: true }).click();
   await drawer.getByRole("button", { name: "RTO and CRICOS codes" }).click();
+  // a design idea picture (a tiny PNG) goes with the request
+  await drawer.getByTestId("design-picture-input").setInputFiles({ name: "idea.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64") });
+  await expect(drawer.getByTestId("design-picture")).toBeVisible();
   await drawer.getByRole("button", { name: "Design options with AI" }).click();
   await expect(drawer.getByTestId("design-option")).toHaveCount(4);
   await expect(drawer.getByTestId("design-a4").first()).toBeVisible();
-  expect(asked[0].answers).toMatchObject({ Style: "Modern", Show: "RTO and CRICOS codes" });
+  expect(asked[0].answers).toMatchObject({ Brief: "Formal header with the logo left and our codes underneath", Style: "Modern", Show: "RTO and CRICOS codes" });
+  expect(String(asked[0].picture)).toMatch(/^data:image\/jpeg;base64,/);
+  await expect(drawer.getByTestId("design-chat")).toContainText("Round 1: I made 4 headers.");
   expect(JSON.stringify(asked[0].brand ?? {})).not.toMatch(/date_of_birth|usi|passport/i);
   await shot(page, "studio-design-options");
   // refine one option: a second round, the first kept above for comparison
@@ -4715,15 +4722,28 @@ test("STUDIO-DESIGN: the AI Design Assistant designs a header, refines it, keeps
   await expect(drawer.getByTestId("design-round")).toHaveCount(2);
   expect(asked[1].instruction).toBe("less orange");
   expect(asked[1].based_on).toBeTruthy();
+  expect(JSON.stringify(asked[1].chat)).toContain("Round 1: I made 4 headers.");
+  await expect(drawer.getByTestId("design-chat")).toContainText("less orange");
+  // designer tools: change the layout by hand, live preview, kept as a new design
+  await drawer.getByTestId("design-tab-library").click();
+  await drawer.getByTestId("design-library").getByTestId("design-edit").first().click();
+  const tools = drawer.getByTestId("design-editor");
+  await tools.getByLabel("Header layout").selectOption("minimal");
+  await tools.getByLabel("Accent line").selectOption("thick_rule");
+  await expect(tools.getByTestId("design-a4")).toBeVisible();
+  await tools.getByTestId("design-editor-save").click();
+  await expect(drawer.getByTestId("design-editor")).toHaveCount(0);
+  await expect.poll(() => sql("select count(*) from public.studio_designs where source = 'edit' and spec->>'layout' = 'minimal' and spec->>'accent' = 'thick_rule'").trim()).not.toBe("0");
+  await drawer.getByTestId("design-tab-new").click();
   // library: all eight kept, favourite, reload keeps them, reuse without the AI
   await drawer.getByTestId("design-tab-library").click();
-  await expect(drawer.getByTestId("design-library").getByTestId("design-option")).toHaveCount(already + 8);
+  await expect(drawer.getByTestId("design-library").getByTestId("design-option")).toHaveCount(already + 9);
   await drawer.getByTestId("design-library").getByTestId("design-favourite").first().click();
   await expect(drawer.getByTestId("design-library").getByRole("button", { name: "Unfavourite" })).toHaveCount(1);
   await page.reload();
   await page.getByTestId("studio-design-open").click();
   await page.getByTestId("design-tab-library").click();
-  await expect(page.getByTestId("design-library").getByTestId("design-option")).toHaveCount(already + 8);
+  await expect(page.getByTestId("design-library").getByTestId("design-option")).toHaveCount(already + 9);
   await expect(page.getByTestId("design-library").getByLabel("Favourite").first()).toBeVisible();
   const before = asked.length;
   await page.getByTestId("design-library").getByTestId("design-use").first().click();

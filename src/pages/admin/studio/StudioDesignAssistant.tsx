@@ -11,10 +11,12 @@ import { loadCatalogue } from "@/lib/studioTemplates";
 import { KIND_LABEL, studio, type StudioContent, type StudioItem, type StudioKind, type StudioVersion } from "@/lib/studioApi";
 import {
   ROLES, ROLE_LABEL, askDesigns, brandNow, contentFor, designAction, designKindOf, designProblems, fixPalette, forPreview, keepEdited, loadLibrary,
-  logoSvgUrl, paletteNow, previewParts, published,
-  type DesignKind, type DesignOption, type Kept, type Palette, type PublicBrand,
+  ideaPicture, logoSvgUrl, paletteNow, previewParts, published,
+  type ChatTurn, type DesignKind, type DesignOption, type Kept, type Palette, type PublicBrand,
 } from "@/lib/studioDesign";
-import { renderFooter, renderHeader, type LetterheadSpec, type LogoSpec, type FontSpec, type PageSpec } from "../../../../supabase/functions/_shared/studio-design";
+import {
+  ACCENTS, FONT_CHOICES, FOOTER_LAYOUTS, HEADER_LAYOUTS, LOGO_FONTS, LOGO_LAYOUTS, LOGO_SHAPES, LOGO_SYMBOLS, SPACINGS, checkSpec,
+  renderFooter, renderHeader, type LetterheadSpec, type LogoSpec, type FontSpec, type PageSpec } from "../../../../supabase/functions/_shared/studio-design";
 
 const FIELD = "block w-full rounded-md border border-background-300 px-3 py-2 text-sm";
 const CHIP = "rounded-full border border-background-300 bg-white px-3 py-1 text-xs text-foreground-700 hover:border-primary-500 hover:bg-primary-50 disabled:opacity-50";
@@ -67,6 +69,20 @@ const QUESTIONS: Record<DesignKind, Q[]> = {
     { key: "Sections", label: "Sections it needs", placeholder: "e.g. course details, fees, conditions, acceptance and signatures", long: true },
     { key: "Tone", label: "Tone", choices: ["Formal", "Plain and friendly", "Firm"] },
   ],
+};
+// rule-policy: technical studio-design 2026-12-25 owner (STUDIO-DESIGN): the description box examples per kind; display only.
+const BRIEF: Record<DesignKind, string> = {
+  logo: "e.g. A modern, premium mark for a Melbourne vocational college: an abstract skyline of three rising bars inside a circle, navy and orange, clean sans-serif name beside it. It must work small on documents and big on signs.",
+  palette: "e.g. Trustworthy and premium for students and auditors; keep our navy, add a warm accent, all text easy to read on paper.",
+  font: "e.g. Professional and easy to read on printed policies and on screen.",
+  page_layout: "e.g. Formal letters with generous margins; letterhead on the first page only; page numbers at the bottom.",
+  header: "e.g. Logo on the left, name large with RTO and CRICOS codes underneath, a thin orange line below. Formal and uncluttered.",
+  footer: "e.g. Legal name, ABN, RTO and CRICOS codes on the left, website and phone on the right, page numbers centred, small grey text.",
+  letterhead: "e.g. Corporate letterhead for offers and contracts: logo left, codes right, coloured band at the foot; later pages a compact header.",
+  // rule-policy: technical studio-design 2026-12-25 owner (STUDIO-DESIGN-CHAT): prompt or display wording; no configurable value.
+  wording: "e.g. A detailed refund policy statement for international students: when refunds apply, how to apply, timeframes, what SLIT keeps, and the student's right to appeal.",
+  // rule-policy: technical studio-design 2026-12-25 owner (STUDIO-DESIGN-CHAT): prompt or display wording; no configurable value.
+  template: "e.g. A detailed letter of offer for international students with course details, fees, payment plan, conditions of offer, refund terms, acceptance and signatures.",
 };
 const POLICY_KINDS: StudioKind[] = ["policy", "clause", "declaration"];
 // rule-policy: technical studio-design 2026-12-25 owner (STUDIO-DESIGN): refinement suggestions; display only.
@@ -139,6 +155,8 @@ export default function StudioDesignAssistant({ itemId, kind, value, onChange, i
   const [conversation, setConversation] = useState<string | null>(null);
   const [picked, setPicked] = useState<(DesignOption & { id: string }) | null>(null);
   const [refine, setRefine] = useState("");
+  const [chat, setChat] = useState<ChatTurn[]>([]);
+  const [picture, setPicture] = useState<string | null>(null);
   const [compare, setCompare] = useState<string[]>([]);
   const [library, setLibrary] = useState<Kept[]>([]);
   const [showArchived, setShowArchived] = useState(false);
@@ -166,16 +184,24 @@ export default function StudioDesignAssistant({ itemId, kind, value, onChange, i
   });
   const isOn = (q: Q, c: string) => (q.multi ? (answers[q.key] ?? "").split(", ").includes(c) : answers[q.key] === c);
 
+  const attach = async (file: File | undefined) => {
+    if (!file) return;
+    try { setPicture(await ideaPicture(file)); } catch (e) { onError(e instanceof Error ? e.message : "That picture could not be used."); }
+  };
   const ask = async (instruction: string, previous: (DesignOption & { id: string }) | null) => {
     if (!brand) return;
     setBusy(true); setFailed(""); setNote("");
+    const said = instruction.trim() ? [...chat, { role: "admin" as const, text: `${previous ? `(about "${previous.name}") ` : ""}${instruction.trim()}${picture ? " [design idea picture attached]" : ""}` }] : chat;
+    if (instruction.trim()) setChat(said);
     try {
       const colourAnswer = answers.Colours === "Custom (describe below)" ? `Custom: ${custom}` : answers.Colours === "A saved colour set" ? "Use the saved colour set given" : answers.Colours ?? "";
       const r = await askDesigns({
         component: kind, answers: { ...answers, ...(colourAnswer ? { Colours: colourAnswer } : {}), ...(dk === "template" && letterhead ? { Letterhead: "a published letterhead is linked" } : {}) },
         instruction, count, brand, palette: answers.Colours === "Let the AI suggest" ? null : palette, previous, based_on: previous?.id ?? null, conversation,
         existing: dk === "wording" ? (value.html ?? "").replace(/<[^>]+>/g, " ").slice(0, 6000) : "",
+        chat: chat, picture,
       });
+      setChat([...said, { role: "designer", text: r.reply || `Here are ${r.options.length} new options (round ${r.round}).` }]);
       setConversation(r.conversation);
       setRounds((all) => [{ round: r.round, instruction: instruction || (previous ? "Refined" : "First ideas"), options: r.options }, ...all]);
       setPicked(null); setRefine(""); loadLib();
@@ -212,7 +238,7 @@ export default function StudioDesignAssistant({ itemId, kind, value, onChange, i
     const problems = designProblems(dk, d);
     const k = kept ?? library.find((x) => x.id === d.id);
     return <div key={d.id ?? d.name} className={`flex flex-col overflow-hidden rounded-lg border bg-background-50 ${picked?.id === d.id ? "border-purple-600 ring-2 ring-purple-200" : "border-background-200"}`} data-testid="design-option">
-      <button type="button" className="block p-2 text-left" onClick={() => setPicked(d.id ? d as DesignOption & { id: string } : null)} aria-label={`Select ${d.name}`}>
+      <button type="button" className="block p-2 text-left" onClick={() => setPicked(d.id && picked?.id !== d.id ? d as DesignOption & { id: string } : null)} aria-label={`Select ${d.name}`}>
         <A4 kind={dk} d={d} brand={brand ?? NO_BRAND} logo={logo} small />
       </button>
       <div className="space-y-1 border-t border-background-200 bg-white p-2">
@@ -226,7 +252,7 @@ export default function StudioDesignAssistant({ itemId, kind, value, onChange, i
           {k ? <>
             <button type="button" className={CHIP} onClick={() => void designAction("favourite", { id: k.id }).then(loadLib)} data-testid="design-favourite">{k.favourite ? "Unfavourite" : "Favourite"}</button>
             <button type="button" className={CHIP} onClick={() => setCompare((c) => (c.includes(k.id) ? c.filter((x) => x !== k.id) : [...c, k.id].slice(-3)))}>{compare.includes(k.id) ? "Remove from compare" : "Compare"}</button>
-            <button type="button" className={CHIP} onClick={() => setEditing(k)} data-testid="design-edit">Edit colours / name</button>
+            <button type="button" className={CHIP} onClick={() => setEditing(k)} data-testid="design-edit"><i className="ri-palette-line mr-0.5" aria-hidden="true" />Designer tools</button>
             <button type="button" className={CHIP} onClick={() => void keepEdited(k, k, "copy").then(loadLib)}>Duplicate</button>
             <button type="button" className={CHIP} onClick={() => void designAction("archive", { id: k.id }).then(loadLib)}>{k.archived ? "Bring back" : "Archive"}</button>
           </> : null}
@@ -248,18 +274,29 @@ export default function StudioDesignAssistant({ itemId, kind, value, onChange, i
       {compared.length > 1 ? <section className="rounded-lg border border-background-200 p-3"><div className="mb-2 flex items-center"><p className="text-sm font-semibold">Compare</p><button type="button" className={`${CHIP} ml-auto`} onClick={() => setCompare([])}>Close</button></div>
         <div className="grid gap-3" style={{ gridTemplateColumns: `repeat(${compared.length}, minmax(0, 1fr))` }}>{compared.map((d) => <div key={d.id}><p className="mb-1 text-xs font-medium">{d.name}</p><A4 kind={dk} d={d} brand={brand ?? NO_BRAND} logo={logo} /></div>)}</div></section> : null}
 
-      {editing ? <EditDesign d={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); loadLib(); }} onError={onError} /> : null}
+      {editing ? <EditDesign d={editing} kind={dk} brand={brand ?? NO_BRAND} logo={logo} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); loadLib(); }} onError={onError} /> : null}
 
       {tab === "design" ? <>
         <section className="grid gap-4 rounded-lg border border-background-200 p-4 lg:grid-cols-[1fr_18rem]" data-testid="design-questions">
           <div className="space-y-3">
-            <p className="text-sm font-semibold text-foreground-900">A few questions first</p>
-            {questions.map((q) => <div key={q.key}>
+            <p className="text-sm font-semibold text-foreground-900">Describe what you want</p>
+            {/* // rule-policy: technical studio-design 2026-12-25 owner (STUDIO-DESIGN): the description is up to 1500 characters; display only. */}
+            <textarea className={FIELD} rows={5} maxLength={1500} value={answers.Brief ?? ""} placeholder={BRIEF[dk]} onChange={(e) => setAnswers({ ...answers, Brief: e.target.value })} data-testid="design-brief" />
+            <p className="text-xs text-foreground-500">Write it the way you would brief a designer: who it is for, the feeling, what must be on it, colours, anything to avoid. You can also upload a picture of a design you like below.</p>
+            {dk === "logo" ? <label className="block text-xs font-medium text-foreground-700">Name on the logo
+              {/* // rule-policy: technical studio-design 2026-12-25 owner (STUDIO-DESIGN-CHAT): prompt or display wording; no configurable value. */}
+              <input className={FIELD} maxLength={120} value={answers["Name on the logo"] ?? ""} onChange={(e) => setAnswers({ ...answers, "Name on the logo": e.target.value })} /></label> : null}
+            <details className="rounded-md border border-background-200 p-2" data-testid="design-quick">
+              <summary className="cursor-pointer text-xs font-medium text-foreground-700">Quick choices (optional)</summary>
+              <div className="mt-2 space-y-3">
+            {questions.filter((q) => q.key !== "Name on the logo").map((q) => <div key={q.key}>
               <p className="mb-1 text-xs font-medium text-foreground-700">{q.label}{q.multi ? " (pick any)" : ""}</p>
               {q.choices ? <div className="flex flex-wrap gap-1">{q.choices.map((c) => <button key={c} type="button" className={isOn(q, c) ? CHIP_ON : CHIP} onClick={() => set(q, c)}>{c}</button>)}</div>
                 : q.long ? <textarea className={FIELD} rows={2} maxLength={400} value={answers[q.key] ?? ""} placeholder={q.placeholder} onChange={(e) => setAnswers({ ...answers, [q.key]: e.target.value })} />
                 : <input className={FIELD} maxLength={120} value={answers[q.key] ?? ""} placeholder={q.placeholder} onChange={(e) => setAnswers({ ...answers, [q.key]: e.target.value })} />}
             </div>)}
+              </div>
+            </details>
             {answers.Colours === "Custom (describe below)" ? <input className={FIELD} maxLength={200} value={custom} onChange={(e) => setCustom(e.target.value)} placeholder="e.g. deep green and gold, no orange" /> : null}
             {dk === "template" ? <label className="block text-xs font-medium text-foreground-700">Letterhead (published)
               <select className={FIELD} value={letterhead} onChange={(e) => setLetterhead(e.target.value)} data-testid="design-letterhead"><option value="">None</option>{letterheads.map((l) => <option key={l.item.id} value={l.item.id}>{l.item.name}</option>)}</select></label> : null}
@@ -286,15 +323,23 @@ export default function StudioDesignAssistant({ itemId, kind, value, onChange, i
           <div className="mt-2 flex gap-2"><button type="button" className={CHIP} onClick={() => void ask(refine, picked)}>Try again</button><button type="button" className={CHIP} onClick={() => setTab("library")}>Open the design library</button></div>
         </div> : null}
 
-        {rounds.length ? <section className="space-y-2 rounded-lg border border-purple-200 bg-purple-50/50 p-3" data-testid="design-refine">
-          <p className="text-sm font-semibold text-purple-900">{picked ? `Refine "${picked.name}"` : "Refine: pick an option, or ask for something different"}</p>
-          <div className="flex flex-wrap gap-1">{[...REFINE[dk], `${count} completely different options`].map((r) => <button key={r} type="button" className={CHIP} disabled={busy} onClick={() => void ask(r, /completely different/.test(r) ? null : picked)}>{r}</button>)}</div>
+        <section className="space-y-2 rounded-lg border border-purple-200 bg-purple-50/50 p-3" data-testid="design-refine">
+          <p className="text-sm font-semibold text-purple-900">Chat with the designer{picked ? ` · about "${picked.name}"` : ""}</p>
+          <p className="text-xs text-purple-900/80">Tell it what you want in your own words, ask it to try again, or upload a picture of a design you like. {picked ? "Your message is about the selected option; click it again to ask for all-new options." : "Select an option first to change just that one."}</p>
+          {chat.length ? <div className="max-h-64 space-y-1.5 overflow-y-auto rounded-md bg-white p-2" data-testid="design-chat">
+            {chat.map((m, i) => <p key={i} className={`max-w-[85%] rounded-lg px-2.5 py-1.5 text-sm ${m.role === "admin" ? "ml-auto bg-purple-700 text-white" : "bg-background-100 text-foreground-800"}`}>{m.text}</p>)}
+            {busy ? <p className="flex items-center gap-1 text-xs text-purple-900"><i className="ri-loader-4-line animate-spin" aria-hidden="true" />The designer is working…</p> : null}
+          </div> : null}
+          {rounds.length ? <div className="flex flex-wrap gap-1">{[...REFINE[dk], `${count} completely different options`].map((r) => <button key={r} type="button" className={CHIP} disabled={busy} onClick={() => void ask(r, /completely different/.test(r) ? null : picked)}>{r}</button>)}</div> : null}
+          {picture ? <div className="flex items-center gap-2 text-xs text-foreground-700" data-testid="design-picture"><img src={picture} alt="Your design idea" className="h-14 rounded border border-background-200" /><span>Your design idea is sent to the AI with each request (it is not kept).</span><button type="button" className={CHIP} onClick={() => setPicture(null)}>Remove</button></div> : null}
           <div className="flex gap-2">
-            {/* // rule-policy: technical studio-design 2026-12-25 owner (STUDIO-DESIGN): a refinement is up to 600 characters; display only. */}
-            <input className={FIELD} maxLength={600} value={refine} onChange={(e) => setRefine(e.target.value)} placeholder='e.g. "make the logo bigger", "less orange", "more formal"' onKeyDown={(e) => { if (e.key === "Enter" && refine.trim()) void ask(refine, picked); }} data-testid="design-refine-input" />
-            <button type="button" className={MAIN} disabled={busy || !refine.trim()} onClick={() => void ask(refine, picked)} data-testid="design-refine-send">Send</button>
+            <label className={`${CHIP} flex cursor-pointer items-center gap-1`} title="Upload a design idea (PNG, JPEG or WebP)"><i className="ri-image-add-line" aria-hidden="true" />Design idea
+              <input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" onChange={(e) => { void attach(e.target.files?.[0]); e.target.value = ""; }} data-testid="design-picture-input" /></label>
+            {/* // rule-policy: technical studio-design 2026-12-25 owner (STUDIO-DESIGN): a chat message is up to 600 characters; display only. */}
+            <input className={FIELD} maxLength={600} value={refine} onChange={(e) => setRefine(e.target.value)} placeholder='e.g. "use a skyline symbol made of three bars", "navy and gold, more formal", "like the picture but simpler"' onKeyDown={(e) => { if (e.key === "Enter" && refine.trim() && !busy) void ask(refine, picked); }} data-testid="design-refine-input" />
+            <button type="button" className={MAIN} disabled={busy || !refine.trim() || !brand} onClick={() => void ask(refine, picked)} data-testid="design-refine-send">Send</button>
           </div>
-        </section> : null}
+        </section>
 
         {rounds.map((r) => <section key={r.round} className="space-y-2" data-testid="design-round">
           <p className="text-xs font-semibold uppercase tracking-wide text-foreground-500">Round {r.round} · {r.instruction}</p>
@@ -317,18 +362,69 @@ export default function StudioDesignAssistant({ itemId, kind, value, onChange, i
 }
 
 /** Edit a kept design's colour roles and name: kept as a new design (the original stays as it was). */
-function EditDesign({ d, onClose, onSaved, onError }: { d: Kept; onClose: () => void; onSaved: () => void; onError: (m: string) => void }) {
+// rule-policy: technical studio-design 2026-12-25 owner (STUDIO-DESIGN): the designer tools offer only the engine's fixed choices; display only.
+const NICE = (v: string) => v.replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase());
+function Pick({ label, value, list, onChange }: { label: string; value: string | number; list: readonly (string | number)[]; onChange: (v: string) => void }) {
+  return <label className="block text-xs text-foreground-700">{label}<select className={FIELD} value={String(value)} onChange={(e) => onChange(e.target.value)}>{list.map((v) => <option key={String(v)} value={String(v)}>{NICE(String(v))}</option>)}</select></label>;
+}
+/** Designer tools: change the layout, symbol, shape, font, sizes and colours by hand, with a live A4 preview. Saved as a new design. */
+function DesignerTools({ kind, spec, onSpec }: { kind: DesignKind; spec: Record<string, unknown>; onSpec: (s: Record<string, unknown>) => void }) {
+  const set = (k: string, v: unknown) => onSpec({ ...spec, [k]: v });
+  const part = (key: "header" | "footer", sp: Record<string, unknown>, put: (x: Record<string, unknown>) => void) => {
+    const logoBox = (sp.logo ?? { show: key === "header", height: 16 }) as { show: boolean; height: number };
+    return <div className="grid gap-2 sm:grid-cols-3">
+      <Pick label={`${NICE(key)} layout`} value={String(sp.layout ?? "")} list={key === "header" ? HEADER_LAYOUTS : FOOTER_LAYOUTS} onChange={(v) => put({ ...sp, layout: v })} />
+      <Pick label="Align" value={String(sp.align ?? "left")} list={["left", "centre", "right"]} onChange={(v) => put({ ...sp, align: v })} />
+      <Pick label="Accent line" value={String(sp.accent ?? "rule")} list={ACCENTS} onChange={(v) => put({ ...sp, accent: v })} />
+      <Pick label="Accent colour" value={String(sp.accentColour ?? "accent")} list={ROLES} onChange={(v) => put({ ...sp, accentColour: v })} />
+      <Pick label="Spacing" value={String(sp.spacing ?? "normal")} list={SPACINGS} onChange={(v) => put({ ...sp, spacing: v })} />
+      {key === "header" ? <label className="block text-xs text-foreground-700">Logo height ({logoBox.height} mm)<input type="range" min={8} max={30} value={logoBox.height} className="w-full" onChange={(e) => put({ ...sp, logo: { ...logoBox, show: true, height: Number(e.target.value) } })} /></label> : null}
+    </div>;
+  };
+  if (kind === "logo") return <div className="grid gap-2 sm:grid-cols-3">
+    <Pick label="Layout" value={String(spec.layout)} list={LOGO_LAYOUTS} onChange={(v) => set("layout", v)} />
+    <Pick label="Symbol" value={String(spec.symbol)} list={spec.svg ? LOGO_SYMBOLS : LOGO_SYMBOLS.filter((x) => x !== "custom")} onChange={(v) => set("symbol", v)} />
+    <Pick label="Shape" value={String(spec.shape)} list={LOGO_SHAPES} onChange={(v) => set("shape", v)} />
+    <Pick label="Font" value={String(spec.font)} list={LOGO_FONTS} onChange={(v) => set("font", v)} />
+    <Pick label="Weight" value={Number(spec.weight)} list={[400, 600, 700]} onChange={(v) => set("weight", Number(v))} />
+    <Pick label="Capitals" value={spec.upper ? "yes" : "no"} list={["no", "yes"]} onChange={(v) => set("upper", v === "yes")} />
+    <Pick label="Symbol colour" value={String(spec.mark)} list={ROLES} onChange={(v) => set("mark", v)} />
+    <Pick label="Name colour" value={String(spec.word)} list={ROLES} onChange={(v) => set("word", v)} />
+    <label className="block text-xs text-foreground-700">Letter spacing<input type="range" min={0} max={0.3} step={0.01} value={Number(spec.spacing ?? 0)} className="w-full" onChange={(e) => set("spacing", Number(e.target.value))} /></label>
+    {/* // rule-policy: technical studio-design 2026-12-25 owner (STUDIO-DESIGN-CHAT): prompt or display wording; no configurable value. */}
+    <label className="block text-xs text-foreground-700 sm:col-span-2">Name<input className={FIELD} maxLength={60} value={String(spec.text ?? "")} onChange={(e) => set("text", e.target.value)} /></label>
+    {/* // rule-policy: technical studio-design 2026-12-25 owner (STUDIO-DESIGN-CHAT): prompt or display wording; no configurable value. */}
+    <label className="block text-xs text-foreground-700">Tagline<input className={FIELD} maxLength={60} value={String(spec.tagline ?? "")} onChange={(e) => set("tagline", e.target.value)} /></label>
+  </div>;
+  if (kind === "header" || kind === "footer") return part(kind, spec, onSpec);
+  if (kind === "letterhead") return <div className="space-y-2">
+    {part("header", (spec.header ?? {}) as Record<string, unknown>, (x) => set("header", x))}
+    {part("footer", (spec.footer ?? {}) as Record<string, unknown>, (x) => set("footer", x))}
+    <Pick label="Pages after the first" value={String(spec.laterHeader ?? "compact")} list={["same", "compact", "none"]} onChange={(v) => set("laterHeader", v)} />
+  </div>;
+  if (kind === "font") return <div className="grid gap-2 sm:grid-cols-3">
+    <Pick label="Font" value={String(spec.family)} list={FONT_CHOICES} onChange={(v) => set("family", v)} />
+    <label className="block text-xs text-foreground-700">Heading size ({Number(spec.headingSize ?? 16)} pt)<input type="range" min={12} max={24} value={Number(spec.headingSize ?? 16)} className="w-full" onChange={(e) => set("headingSize", Number(e.target.value))} /></label>
+    <label className="block text-xs text-foreground-700">Body size ({Number(spec.bodySize ?? 10)} pt)<input type="range" min={9} max={12} value={Number(spec.bodySize ?? 10)} className="w-full" onChange={(e) => set("bodySize", Number(e.target.value))} /></label>
+  </div>;
+  return null;
+}
+function EditDesign({ d, kind, brand, logo, onClose, onSaved, onError }: { d: Kept; kind: DesignKind; brand: PublicBrand; logo: string | null; onClose: () => void; onSaved: () => void; onError: (m: string) => void }) {
   const [name, setName] = useState(d.name);
   const [p, setP] = useState<Palette>(d.palette);
+  const [spec, setSpec] = useState<Record<string, unknown>>(d.spec as unknown as Record<string, unknown>);
   const fixed = fixPalette(p);
   const changed = ROLES.filter((r) => fixed[r] !== p[r].toUpperCase());
   return <section className="rounded-lg border border-background-200 p-3" data-testid="design-editor">
-    <p className="mb-2 text-sm font-semibold">Edit "{d.name}" (saved as a new design)</p>
+    <p className="mb-2 text-sm font-semibold">Designer tools · "{d.name}" (saved as a new design)</p>
+    <div className="grid gap-3 lg:grid-cols-[1fr_20rem]"><div className="space-y-3">
     <input className={`${FIELD} mb-2`} maxLength={80} value={name} onChange={(e) => setName(e.target.value)} aria-label="Design name" />
     <div className="grid gap-2 sm:grid-cols-4">{ROLES.map((r) => <label key={r} className="flex items-center gap-2 text-xs"><input type="color" value={p[r]} onChange={(e) => setP({ ...p, [r]: e.target.value.toUpperCase() })} aria-label={ROLE_LABEL[r]} />{ROLE_LABEL[r]}</label>)}</div>
     {changed.length ? <p className="mt-2 text-xs text-amber-800">To stay readable on paper these will be darkened: {changed.map((r) => ROLE_LABEL[r]).join(", ")}.</p> : null}
+    <DesignerTools kind={kind} spec={spec} onSpec={setSpec} />
+    </div><div><p className="mb-1 text-xs text-foreground-500">Live preview</p><A4 kind={kind} d={{ name, why: d.why, palette: fixed, spec: checkSpec(kind, spec, brand) }} brand={brand} logo={logo} /></div></div>
     <div className="mt-2 flex gap-2">
-      <button type="button" className={MAIN} disabled={!name.trim()} onClick={() => void keepEdited(d, { name: name.trim(), why: d.why, palette: fixed, spec: d.spec }, "edit").then(onSaved).catch((e) => onError(e instanceof Error ? e.message : "The design could not be kept."))} data-testid="design-editor-save">Keep as a new design</button>
+      <button type="button" className={MAIN} disabled={!name.trim()} onClick={() => void keepEdited(d, { name: name.trim(), why: d.why, palette: fixed, spec: checkSpec(kind, spec, brand) }, "edit").then(onSaved).catch((e) => onError(e instanceof Error ? e.message : "The design could not be kept."))} data-testid="design-editor-save">Keep as a new design</button>
       <button type="button" className={CHIP} onClick={onClose}>Cancel</button>
     </div>
   </section>;

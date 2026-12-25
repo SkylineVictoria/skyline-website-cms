@@ -19511,5 +19511,13 @@
       "fddd166a836bb958d9d912173160454e4ce29e34040e2c53a439f553f921cd28",
       "ffdb6b420bcceb6ed317c61217cc3bad379cea4354e1080a582d24ba1b8e2203"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "hr-pages-look-2026-12-25",
+    "reason": "owner 2026-12-25 (HOURS-BULK-APPROVAL): the Lock button waits for the last day, as the database does; layout of the Xero list",
+    "fingerprints": [
+      "5ba8d1e5319493f1fbf3ae3b50a5ec9a0aee9806c8ec4764eb9eb7eb2ff03875"
+    ]
   }
 ]

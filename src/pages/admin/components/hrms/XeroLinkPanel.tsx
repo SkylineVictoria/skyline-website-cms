@@ -75,9 +75,9 @@ export default function XeroLinkPanel() {
         {/* // rule-policy: technical xero-link 2026-12-06 owner (XERO-LINK): Xero Payroll AU link plumbing; which hours go to Xero is not decided yet; no configurable value. */}
         <p className="text-xs text-foreground-600">Staff with the same e-mail in Xero are matched automatically when you refresh. Hours of unmatched staff are not sent.</p>
         <div className="mt-2 max-h-80 overflow-y-auto border-y border-background-200">
-          <table className="w-full text-sm"><tbody className="divide-y divide-background-200">
+          <table className="w-full table-fixed text-sm"><tbody className="divide-y divide-background-200">
             {s.staff.map((p) => <tr key={p.profileId} className="transition-colors duration-150 hover:bg-background-100">
-              <td className="px-3 py-2"><p className="font-semibold">{showName(p.name)}</p><p className="text-xs text-foreground-500">{p.email}</p></td>
+              <td className="px-3 py-2"><p className="truncate font-semibold">{showName(p.name)}</p><p className="truncate text-xs text-foreground-600" title={p.email ?? undefined}>{p.email}</p></td>
               <td className="px-3 py-2"><SearchableSelect aria-label={`Xero employee for ${p.name}`} className="w-full rounded-md border border-background-300 bg-background-50 px-2 py-1.5 text-sm" disabled={!s.employees.length || !!busy}
                 value={p.xeroEmployeeId ?? ""} onChange={(e) => void act("map", async () => setS(await xeroMap(p.profileId, e.target.value || null)))}>
                 <option value="">{s.employees.length ? "Not matched" : "Refresh from Xero first"}</option>

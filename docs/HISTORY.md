@@ -14,6 +14,7 @@ repeats of the same entry were kept once. New entries go at the top, under today
 - No DCMS module exists in Skyline: the evidence stays in the register (case number, export number and file paths are ready to link later).
 - Rules added (All rules): nine under STUDENT-SUPPORT-REGISTER.
 - rules-register: STUDENT-SUPPORT-REGISTER
+- Release: the database first, then the screens (rules-register: STUDENT-SUPPORT-REGISTER). Checks: compliance_rules 191/191; browser student-support 5/5 and the two ticket / chat tests; hosted rolled-back probe with an admin, a student, another student, an agency admin, a consultant and staff without the permission: each opens the own file, none another person's, and only the register's people and the student the request.
 
 ## 2026-12-25 HOURS-BULK-APPROVAL (migration 20261226300000; frontend)
 - Owner: "It still looks cluttered and its motion is not smooth enough"; "The main button says 'Approve N ready' and approves all Ready people in one click. It must never include Needs a look."
@@ -23,6 +24,7 @@ repeats of the same entry were kept once. New entries go at the top, under today
 - Worked hours, breaks, overtime and pay are worked out as before: the lab's timesheets and grids are identical before and after.
 - Rules (All rules): "Hours with a warning are never ticked for you" and "A pay period is checked before it is locked" replaced by five under HOURS-BULK-APPROVAL.
 - rules-register: HOURS-BULK-APPROVAL
+- Release: the database first, then the screens (rules-register: HOURS-BULK-APPROVAL). Checks: staff_attendance 452/452 (19 cases that punch "an hour ago" fail between midnight and 3 am Melbourne, with and without this change); browser hrms 8/8, attendance 17/17; the 12 hosted timesheets the same before and after in the rolled-back probe; type-check, lint, build, offline tests, both gates PASS. All 30 SQL suites show no new failure. Stale browser tests, not from this change (screens changed 24 Nov to 22 Dec): staff-admin menu name HRMS, offer upload, Add employee phone, Onboarding buttons, Templates; staff-registration first journey.
 
 ## 2026-12-25 STUDIO-DESIGN: AI Design Assistant for Document Studio (migration 20261226270000; document-signing action studio_design)
 - Owner: "Enhance the existing SLIT Document Studio with a premium, context-aware AI Design Assistant." Owner answers: Document Studio is finished, this session takes it over; release when tests pass.

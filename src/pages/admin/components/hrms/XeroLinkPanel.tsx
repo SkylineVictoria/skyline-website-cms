@@ -1,13 +1,15 @@
 import { useDataChanged } from "@/lib/liveData";
+import { Saved } from "@/components/hr/HrUi";
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Button, Card } from "@/pages/admin/components/ui";
 import { xeroCall, xeroHours, xeroLinkState, xeroMap, xeroSettingsSave, type XeroHours, type XeroLinkState } from "@/lib/hrmsApi";
+import { showName } from "@/lib/personName";
 import DatePicker from "@/components/ui/DatePicker";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 
 const PILL = "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold";
-const SELECT = "mt-1 block w-full rounded-md border border-background-300 bg-white px-3 py-2 text-sm font-normal";
+const SELECT = "mt-1 block w-full rounded-md border border-background-300 bg-background-50 px-3 py-2 text-sm font-normal";
 const day = (s: string | null) => (s ? new Date(`${s.slice(0, 10)}T00:00:00`).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" }) : "—");
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
@@ -30,7 +32,7 @@ export default function XeroLinkPanel() {
   // rule-policy: technical xero-link 2026-12-06 owner (XERO-LINK): Xero Payroll AU link plumbing; which hours go to Xero is not decided yet; no configurable value.
   const push = () => act("push", async () => { const r = await xeroCall<{ sent: number; status: string }>({ action: "push", from, to }); setNotice(`Sent ${r.sent} draft timesheet${r.sent === 1 ? "" : "s"} to Xero.`); await load(); });
 
-  if (error && !s) return <Card className="mb-6 p-5"><p role="alert" className="text-sm text-red-700">{error}</p></Card>;
+  if (error && !s) return <Card className="mb-6 p-5"><p role="alert" className="text-sm text-primary-700">{error}</p></Card>;
   // rule-policy: technical xero-link 2026-12-06 owner (XERO-LINK): Xero Payroll AU link plumbing; which hours go to Xero is not decided yet; no configurable value.
   if (!s) return <Card className="mb-6 p-5"><p className="text-sm text-foreground-600" role="status">Loading the Xero link…</p></Card>;
   // rule-policy: technical xero-link 2026-12-06 owner (XERO-LINK): the Xero connection is usable once signed in; no configurable value.
@@ -46,14 +48,14 @@ export default function XeroLinkPanel() {
           <p className="text-sm text-foreground-600">{s.tenantName ? <>Organisation <b>{s.tenantName}</b> · last read from Xero {day(s.syncedAt)}</> : "Connect Xero, then read your employees and pay items."}</p></div>
         <div className="flex flex-wrap items-center gap-2">
           {/* // rule-policy: technical xero-link 2026-12-06 owner (XERO-LINK): Xero Payroll AU link plumbing; which hours go to Xero is not decided yet; no configurable value. */}
-          <span className={`${PILL} ${connected ? "bg-green-100 text-green-800" : "bg-amber-100 text-amber-900"}`}>{connected ? "Connected" : s.connection?.status === "error" ? "Reconnect needed" : "Not connected"}</span>
+          <span className={`${PILL} ${connected ? "bg-background-200 text-foreground-800" : "bg-primary-100 text-primary-900"}`}>{connected ? "Connected" : s.connection?.status === "error" ? "Reconnect needed" : "Not connected"}</span>
           <Link to="/admin/integrations/settings" className="rounded-md border border-background-300 px-3 py-1.5 text-sm font-semibold">{connected ? "Manage connection" : "Connect Xero"}</Link>
           <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void sync()}>{busy === "sync" ? "Reading…" : "Refresh from Xero"}</Button>
         </div>
       </div>
-      {error ? <p role="alert" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p> : null}
+      {error ? <p role="alert" className="rounded-md bg-primary-50 px-3 py-2 text-sm text-primary-800">{error}</p> : null}
       {/* // rule-policy: technical xero-link 2026-12-06 owner (XERO-LINK): Xero Payroll AU link plumbing; which hours go to Xero is not decided yet; no configurable value. */}
-      {notice ? <p role="status" className="rounded-md bg-green-50 px-3 py-2 text-sm text-green-900">{notice}</p> : null}
+      <Saved text={notice} onDone={() => setNotice("")} />
 
       <div className="grid gap-4 md:grid-cols-2">
         {/* // rule-policy: technical xero-link 2026-12-06 owner (XERO-LINK): Xero Payroll AU link plumbing; which hours go to Xero is not decided yet; no configurable value. */}
@@ -68,19 +70,19 @@ export default function XeroLinkPanel() {
       </div>
 
       <section>
-        <h3 className="text-sm font-semibold text-foreground-950">Staff ↔ Xero employee {unmatched ? <span className={`${PILL} ml-1 bg-amber-100 text-amber-900`}>{unmatched} not matched</span> : null}</h3>
+        <h3 className="text-sm font-semibold text-foreground-950">Staff ↔ Xero employee {unmatched ? <span className={`${PILL} ml-1 bg-primary-100 text-primary-900`}>{unmatched} not matched</span> : null}</h3>
         {/* // rule-policy: technical xero-link 2026-12-06 owner (XERO-LINK): Xero Payroll AU link plumbing; which hours go to Xero is not decided yet; no configurable value. */}
         <p className="text-xs text-foreground-600">Staff with the same e-mail in Xero are matched automatically when you refresh. Hours of unmatched staff are not sent.</p>
         <div className="mt-2 max-h-80 overflow-y-auto rounded-lg border border-background-200">
           <table className="w-full text-sm"><tbody className="divide-y divide-background-200">
-            {s.staff.map((p) => <tr key={p.profileId} className={p.xeroEmployeeId ? "" : "bg-amber-50/60"}>
-              <td className="px-3 py-2"><p className="font-semibold">{p.name}</p><p className="text-xs text-foreground-500">{p.email}</p></td>
-              <td className="px-3 py-2"><SearchableSelect aria-label={`Xero employee for ${p.name}`} className="w-full rounded-md border border-background-300 bg-white px-2 py-1.5 text-sm" disabled={!s.employees.length || !!busy}
+            {s.staff.map((p) => <tr key={p.profileId} className={p.xeroEmployeeId ? "" : "bg-primary-50/60"}>
+              <td className="px-3 py-2"><p className="font-semibold">{showName(p.name)}</p><p className="text-xs text-foreground-500">{p.email}</p></td>
+              <td className="px-3 py-2"><SearchableSelect aria-label={`Xero employee for ${p.name}`} className="w-full rounded-md border border-background-300 bg-background-50 px-2 py-1.5 text-sm" disabled={!s.employees.length || !!busy}
                 value={p.xeroEmployeeId ?? ""} onChange={(e) => void act("map", async () => setS(await xeroMap(p.profileId, e.target.value || null)))}>
                 <option value="">{s.employees.length ? "Not matched" : "Refresh from Xero first"}</option>
                 {s.employees.filter((x) => x.id === p.xeroEmployeeId || !usedIds.has(x.id)).map((x) => <option key={x.id} value={x.id}>{x.name}{x.email ? ` · ${x.email}` : ""}</option>)}
               </SearchableSelect></td>
-              <td className="w-8 px-2 text-center">{p.xeroEmployeeId ? <i className="ri-check-line text-green-700" aria-label="Matched" /> : <i className="ri-error-warning-line text-amber-700" aria-label="Not matched" />}</td>
+              <td className="w-8 px-2 text-center">{p.xeroEmployeeId ? <i className="ri-check-line text-foreground-800" aria-label="Matched" /> : <i className="ri-error-warning-line text-primary-700" aria-label="Not matched" />}</td>
             </tr>)}
             {!s.staff.length ? <tr><td className="px-3 py-3 text-foreground-600">No active staff.</td></tr> : null}
           </tbody></table>
@@ -105,7 +107,7 @@ export default function XeroLinkPanel() {
         <ul className="mt-1 divide-y divide-background-200 text-sm">{s.pushes.map((x) => <li key={x.id} className="flex flex-wrap justify-between gap-2 py-1.5">
           <span>{day(x.from)} – {day(x.to)} · {x.timesheets} timesheet{x.timesheets === 1 ? "" : "s"}</span>
           {/* // rule-policy: technical xero-link 2026-12-06 owner (XERO-LINK): Xero Payroll AU link plumbing; which hours go to Xero is not decided yet; no configurable value. */}
-          <span className={`${PILL} ${x.status === "sent" ? "bg-green-100 text-green-800" : x.status === "partial" ? "bg-amber-100 text-amber-900" : "bg-red-100 text-red-800"}`}>{x.status}</span></li>)}</ul></section> : null}
+          <span className={`${PILL} ${x.status === "sent" ? "bg-background-200 text-foreground-800" : x.status === "partial" ? "bg-primary-100 text-primary-900" : "bg-primary-100 text-primary-800"}`}>{x.status}</span></li>)}</ul></section> : null}
     </div></Card>
   );
 }

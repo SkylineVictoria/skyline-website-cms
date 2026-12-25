@@ -1,19 +1,20 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { Button, Field, TextInput } from "@/pages/admin/components/ui";
+import { ALERT, LINK, NOTICE } from "@/components/hr/HrUi";
 import { HR_PAGE_SIZE, hrDate, type HistoryEvent, type PersonForm } from "@/lib/recruitmentApi";
 import EmailField from "@/components/identity/EmailField";
 import { PhoneInput } from "@/components/feature/applicationInputs";
 
 export function HrNotice({ error, children }: { error?: boolean; children: ReactNode }) {
   if (!children) return null;
-  return <p role={error ? "alert" : "status"} className={`mb-3 rounded-md border px-3 py-2 text-sm ${error ? "border-primary-200 bg-primary-50 text-primary-900" : "border-secondary-200 bg-secondary-50"}`}>{children}</p>;
+  return <p role={error ? "alert" : "status"} className={`mb-3 ${error ? ALERT : NOTICE}`}>{children}</p>;
 }
 
 export function HrPager({ offset, total, onChange }: { offset: number; total: number; onChange: (offset: number) => void }) {
   if (total <= HR_PAGE_SIZE && offset === 0) return null;
-  return <nav aria-label="Pagination" className="mt-4 flex flex-wrap items-center justify-between gap-2 text-sm">
-    <span>{Math.min(offset + 1, total)}–{Math.min(offset + HR_PAGE_SIZE, total)} of {total}</span>
+  return <nav aria-label="Pagination" className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-foreground-600">
+    <span>Showing {Math.min(offset + 1, total)}–{Math.min(offset + HR_PAGE_SIZE, total)} of {total}</span>
     <div className="flex gap-2">
       <Button size="sm" variant="outline" disabled={offset === 0} onClick={() => onChange(offset - HR_PAGE_SIZE)}>Previous</Button>
       <Button size="sm" variant="outline" disabled={offset + HR_PAGE_SIZE >= total} onClick={() => onChange(offset + HR_PAGE_SIZE)}>Next</Button>
@@ -53,5 +54,5 @@ export function HrHistory({ events }: { events: HistoryEvent[] }) {
 }
 
 export function HrLink({ to, children }: { to: string; children: ReactNode }) {
-  return <Link to={to} className="font-medium text-primary-700 hover:underline">{children}</Link>;
+  return <Link to={to} className={LINK}>{children}</Link>;
 }

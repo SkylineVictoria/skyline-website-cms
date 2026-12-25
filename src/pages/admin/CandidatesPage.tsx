@@ -1,11 +1,17 @@
 import { useRecordDrawerClosed } from "@/router/recordDrawerCore";
+import { fmtDay } from "@/lib/hrTime";
+import { Modal } from "@/components/hr/HrDrawer";
+import { FILE, Badge, Toolbar } from "@/components/hr/HrUi";
+import HrTable from "@/components/hr/HrTable";
+import { SearchBox } from "@/pages/admin/components/ListControls";
+import { showName } from "@/lib/personName";
 import { useEffect, useState, type FormEvent } from "react";
 import { useDataChanged } from "@/lib/liveData";
 import LoadingState from "@/components/ui/LoadingState";
 import MessagePersonButton from "@/pages/admin/components/MessagePersonButton";
 import PersonMessageIcon from "@/pages/admin/components/PersonMessageIcon";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { Badge, Button, Card, EmptyState, Field, Modal, PageHeader, SectionTabs, Select, TextArea, TextInput } from "@/pages/admin/components/ui";
+import { Button, Card, EmptyState, Field, PageHeader, SectionTabs, Select, TextArea, TextInput } from "@/pages/admin/components/ui";
 import RecruitmentTree from "@/pages/admin/components/RecruitmentTree";
 import { HrFields, HrHistory, HrLink, HrNotice, HrPager, HrValue } from "@/pages/admin/components/Recruitment";
 import { adminListJobs, type AdminJob } from "@/lib/jobsApi";
@@ -94,18 +100,18 @@ export default function CandidatesPage() {
   }, [treeView, job, state, search, offset, drawerClosed]);
 
   return <div>
-    <PageHeader breadcrumb="Website" title="Candidates" description="Careers applications and candidates entered by hand, in one pipeline: screening, shortlist, interview, selected, then hire (the document link) or decline."
+    <PageHeader breadcrumb="HR" title="Candidates" description="Everyone who applied, from screening to hired."
       actions={<Button disabled={!jobs.length} onClick={() => setAdding(true)} icon="ri-add-line" data-testid="candidate-add">Add candidate</Button>} />
     <SectionTabs tabs={[{ id: "list", label: "List", icon: "ri-list-check" }, { id: "tree", label: "Tree", icon: "ri-node-tree" }]} active={treeView ? "tree" : "list"} onChange={setView} />
-    <div className="mb-4 grid gap-2 sm:grid-cols-3">
-      <TextInput aria-label="Search candidates" placeholder="Search name, email, phone or ID" value={search} onChange={(e) => { setSearch(e.target.value); setOffset(0); }} />
-      <Select aria-label="Filter by job" value={job} onChange={(e) => { setParams({ ...(e.target.value ? { job: e.target.value } : {}), ...(treeView ? { view: "tree" } : {}) }); setOffset(0); }}>
+    <Toolbar>
+      <div className="w-full sm:w-72"><SearchBox label="Search candidates" placeholder="Search name, email, phone or ID" value={search} onSearch={(v) => { setSearch(v); setOffset(0); }} /></div>
+      <div className="w-full sm:w-60"><Select aria-label="Filter by job" value={job} onChange={(e) => { setParams({ ...(e.target.value ? { job: e.target.value } : {}), ...(treeView ? { view: "tree" } : {}) }); setOffset(0); }}>
         <option value="">All jobs</option>{jobs.map((j) => <option key={j.id} value={j.id}>{j.title}</option>)}
-      </Select>
-      <Select aria-label="Filter by recruitment status" value={state} onChange={(e) => { setState(e.target.value); setOffset(0); }}>
+      </Select></div>
+      <div className="w-full sm:w-60"><Select aria-label="Filter by recruitment status" value={state} onChange={(e) => { setState(e.target.value); setOffset(0); }}>
         <option value="">All recruitment statuses</option>{Object.entries(states).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-      </Select>
-    </div>
+      </Select></div>
+    </Toolbar>
     <HrNotice error>{error || jobsError}</HrNotice>
     {treeView && !byJob && !error && !jobsError ? <LoadingState variant="list" label="Loading candidates" /> : null}
     {treeView && byJob ? <RecruitmentTree byJob={byJob}
@@ -114,18 +120,11 @@ export default function CandidatesPage() {
       emptyText={{ title: "No matching candidates", description: "Careers applications appear here as people apply; or add a candidate by hand." }} /> : null}
     {!treeView && !result && !error ? <LoadingState variant="table" columns={5} label="Loading candidates" /> : null}
     {!treeView && result && !result.rows.length ? <EmptyState icon="ri-user-search-line" title="No matching candidates" description="Careers applications appear here as people apply; or add a candidate by hand." /> : null}
-    {!treeView && result?.rows.length ? <Card className="data-table-frame">
-      <table className="data-table w-full text-left text-sm" data-testid="candidates-table">
-        <thead className="border-b border-background-200 text-xs uppercase text-foreground-500"><tr>
-          {["Candidate", "Applied job", "Application date", "Source", "Status"].map((label) => <th key={label} className="px-4 py-3">{label}</th>)}
-        </tr></thead>
-        <tbody>{result.rows.map((row) => <tr key={row.id} className="border-b border-background-100 last:border-0" data-testid={`candidate-row-${row.id}`}>
-          <td data-label="Candidate" className="px-4 py-3"><HrLink to={staffCandidatePath(row.id)}>{hrName(row)}</HrLink><PersonMessageIcon phone={row.phone} name={hrName(row)} email={row.email} /><div className="text-xs text-foreground-500">{row.email}</div></td>
-          <td data-label="Applied job" className="px-4 py-3">{row.jobTitle}</td><td data-label="Application date" className="px-4 py-3">{hrDate(row.appliedAt)}</td>
-          <td data-label="Source" className="px-4 py-3">{row.source === "manual" ? "Manual" : "Careers"}</td><td data-label="Status" className="px-4 py-3"><CandidateBadge row={row} /></td>
-        </tr>)}</tbody>
-      </table>
-    </Card> : null}
+    {!treeView && result?.rows.length ? <HrTable testId="candidates-table" rows={result.rows} rowKey={(row) => row.id} rowTestId={(row) => `candidate-row-${row.id}`} onOpen={(row) => navigate(staffCandidatePath(row.id))} columns={[
+      { key: "candidate", label: "Candidate", width: "w-[32%]", cell: (row) => <><HrLink to={staffCandidatePath(row.id)}>{showName(hrName(row))}</HrLink><PersonMessageIcon phone={row.phone} name={hrName(row)} email={row.email} /><span className="block break-all text-xs text-foreground-600">{row.email}</span></> },
+      { key: "job", label: "Job", cell: (row) => row.jobTitle }, { key: "applied", label: "Applied", cell: (row) => hrDate(row.appliedAt) }, { key: "source", label: "Source", width: "w-24", cell: (row) => (row.source === "manual" ? "Manual" : "Careers") },
+      { key: "status", label: "Status", cell: (row) => <CandidateBadge row={row} /> },
+    ]} /> : null}
     {!treeView && result ? <HrPager total={result.total} offset={offset} onChange={setOffset} /> : null}
     {adding ? <CandidateForm jobs={jobs} job={job} onClose={() => setAdding(false)} onSaved={(id) => navigate(staffCandidatePath(id), { state: { message: "Candidate added. Upload their resume below, then move them through the stages." } })} /> : null}
   </div>;
@@ -254,7 +253,7 @@ export function CandidateDetailPage() {
           {file && !row.filesPurged ? <Button size="sm" variant="outline" onClick={() => void openFile(file.storagePath)} data-testid={`candidate-view-${which}`}>View {label.toLowerCase()} · {file.filename}</Button>
             : <p className="text-sm text-foreground-600">{row.filesPurged ? `${label} removed (retention)` : `No ${label.toLowerCase()} yet`}</p>}
           {pending && row.source === "manual" ? <Field label={`Upload ${label.toLowerCase()} (PDF or Word .docx, ${megabytes(JOB_FILE_MAX_BYTES)})`}>
-            <input className="block w-full text-sm" type="file" accept={JOB_FILE_ACCEPT} disabled={uploading} data-testid={`candidate-upload-${which}`} onChange={(e) => {
+            <input className={FILE} type="file" accept={JOB_FILE_ACCEPT} disabled={uploading} data-testid={`candidate-upload-${which}`} onChange={(e) => {
               const picked = e.currentTarget.files?.[0]; e.currentTarget.value = ""; if (picked) void upload(which, picked);
             }} />
           </Field> : null}
@@ -314,7 +313,7 @@ function CandidateDecision({ row, action, onClose, onDone }: { row: Candidate; a
   if (shownLink) {
     return <Modal open title="Email is switched off: pass this link on" onClose={() => void onDone(shownLink)} footer={<Button onClick={() => void onDone(shownLink)} data-testid="candidate-link-done">I have copied it</Button>}>
       <div className="space-y-3" data-testid="candidate-shown-link">
-        <p className="text-sm text-foreground-700">{hrName(row)} is hired. This private document link is shown only now and is not stored. Send it to {row.email} yourself{shownLink.expiresAt ? `; it works until ${new Date(shownLink.expiresAt).toLocaleDateString()}` : ""}.</p>
+        <p className="text-sm text-foreground-700">{hrName(row)} is hired. This private document link is shown only now and is not stored. Send it to {row.email} yourself{shownLink.expiresAt ? `; it works until ${fmtDay(shownLink.expiresAt)}` : ""}.</p>
         <TextInput readOnly value={shownLink.link ?? ""} onFocus={(e) => e.currentTarget.select()} />
       </div>
     </Modal>;

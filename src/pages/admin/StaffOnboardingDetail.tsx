@@ -1,9 +1,11 @@
 import { useDataChanged } from "@/lib/liveData";
+import { Modal } from "@/components/hr/HrDrawer";
+import { Badge, ALERT, NOTICE, Saved } from "@/components/hr/HrUi";
 import { Fragment, useCallback, useEffect, useState, type ReactNode } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
 import { STAFF_EMPLOYEES_PATH, staffCandidatePath } from "@/pages/admin/lib/staffRoutes";
-import { Badge, Button, Card, Field, Modal, PageHeader, Select, TextArea, TextInput, SidePopups } from "@/pages/admin/components/ui";
+import { Button, Card, Field, PageHeader, Select, TextArea, TextInput, SidePopups } from "@/pages/admin/components/ui";
 import ReasonBox, { NeedsButton } from "@/components/ui/ReasonBox";
 import { reasonMissing } from "@/lib/reason";
 import {
@@ -22,7 +24,7 @@ import TrainerPayInvoices from "@/pages/admin/components/hrms/TrainerPayInvoices
 import EmployeePayHours from "@/pages/admin/components/hrms/EmployeePayHours";
 import { EXTRACTED_LABEL, SECTION, accountText, timelineText } from "@/pages/admin/lib/onboardingText";
 import { READABLE_CATEGORIES, taxSuperRows } from "@/lib/staffOnboardingWizard";
-import { money } from "@/lib/hrTime";
+import { money, fmtDate, fmtDay, fmtDateTime } from "@/lib/hrTime";
 import { EMPLOYMENT_TYPE_LABEL, JOB_APPLICATION_STATUS_LABEL } from "@/lib/jobs";
 import { PAY_TYPE_LABEL } from "../../../supabase/functions/_shared/hr-template";
 import PaySetupCard from "@/pages/admin/components/hrms/PaySetupCard";
@@ -65,8 +67,6 @@ const ROLE_LABEL: Record<StaffRole, string> = { admin: "Admin", trainer: "Traine
 const REVIEW_TONE = { pending: "success", approved: "success", rejected: "muted" } as const;
 const REVIEW_LABEL = { pending: "Received", approved: "Received", rejected: "Rejected" } as const;
 const EMAIL_TONE = { queued: "muted", sending: "muted", sent: "success", failed: "primary", skipped: "warn" } as const;
-const ALERT = "rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-primary-900";
-const NOTICE = "rounded-md border border-secondary-200 bg-secondary-50 px-3 py-2 text-sm text-secondary-900";
 const LINK_EMAIL_PURPOSE: Record<string, "documents" | "reupload" | "offer" | "login"> = { document_invite: "documents", reupload_invite: "reupload", offer: "offer", login_link: "login" };
 const DEFAULT_REJECT_NOTE = "Please upload this document again.";
 const HISTORY_SHOWN = 8;
@@ -82,11 +82,11 @@ function Expiry({ date, bare = false }: { date: string | null; bare?: boolean })
   const state = expiryState(date);
   return (
     <span className={state === "soon" || state === "expired" ? "font-semibold text-primary-800" : "text-foreground-600"} data-expiry={state}>
-      {bare ? "" : "Expires "}{new Date(`${date}T00:00:00`).toLocaleDateString()}{state === "soon" ? " (expiring soon)" : state === "expired" ? " (expired)" : ""}
+      {bare ? "" : "Expires "}{fmtDate(date)}{state === "soon" ? " (expiring soon)" : state === "expired" ? " (expired)" : ""}
     </span>
   );
 }
-const when = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleString() : "");
+const when = (iso: string | null | undefined) => (iso ? fmtDateTime(iso) : "");
 
 /** STAFF-DOC-RENAME (owner 2026-12-22): give a document a name of its own (e.g. "Trainer matrix"); empty = its type. */
 function RenameDoc({ doc, onSaved, onError }: { doc: StaffDocument; onSaved: () => Promise<void>; onError: (m: string) => void }) {
@@ -116,7 +116,7 @@ function ExtractedDetails({ doc, held }: { doc: StaffDocument; held?: HeldCode[]
   if (doc.extractionStatus === "done" && entries.length) {
     return (
       <div className="mt-2 rounded-md bg-background-100 px-3 py-2" data-testid={`staff-doc-extracted-${doc.id}`}>
-        <p className="mb-1 text-2xs font-semibold uppercase tracking-wide text-foreground-500">Read from the document</p>
+        <p className="mb-1 text-xs font-medium text-foreground-600">Read from the document</p>
         <dl className="grid gap-x-6 gap-y-1 text-xs sm:grid-cols-2">
           {entries.map(([key, value]) => (
             <div key={key} className="flex justify-between gap-3"><dt className="text-foreground-500">{EXTRACTED_LABEL[key] ?? key.replace(/_/g, " ")}</dt><dd className="min-w-0 break-words text-right font-medium text-foreground-900">{String(value)}</dd></div>
@@ -124,7 +124,7 @@ function ExtractedDetails({ doc, held }: { doc: StaffDocument; held?: HeldCode[]
         </dl>
         {/* // rule-policy: technical trainer-quals-tga 2026-12-21 owner (TRAINER-QUALS-TGA): what training.gov.au says about each qualification on it; display only, no configurable value. */}
         {tga.length ? <div className="mt-2 border-t border-background-200 pt-1.5" data-testid={`staff-doc-tga-${doc.id}`}>
-          <p className="mb-0.5 text-2xs font-semibold uppercase tracking-wide text-foreground-500">On training.gov.au</p>
+          <p className="mb-0.5 text-xs font-medium text-foreground-600">On training.gov.au</p>
           {/* // rule-policy: technical trainer-quals-tga 2026-12-21 owner (TRAINER-QUALS-TGA): display only, no configurable value. */}
           <ul className="space-y-0.5 text-xs">{tga.map((h) => <li key={h.code}><b className="text-foreground-900">{h.code}</b> {h.title ?? ""} <span className="text-foreground-500">· {heldStatusText(h)}</span></li>)}</ul>
         </div> : null}
@@ -428,7 +428,7 @@ function StaffOnboardingDetailScreen() {
         onSaved={(next) => { setPayOpen(false); setFlow(next); setNotice("The pay details were saved. You can send the offer letter now."); void load(); }}
         onSent={(next, result, message) => { setPayOpen(false); setFlow(next); if (result.link) setShownLink({ link: result.link, expiresAt: result.expiresAt }); setNotice(message); void load(); }} /> : null}
       {payOpen ? null : <>
-      {notice ? <p role="status" className={`mb-4 ${NOTICE}`} data-testid="staff-notice">{notice}</p> : null}
+      <Saved text={notice} onDone={() => setNotice("")} testId="staff-notice" />
       {failedEmails.length ? (
         <p className={`mb-4 ${ALERT}`} data-testid="staff-email-failed">
           {failedEmails.length === 1 ? "An email" : `${failedEmails.length} emails`} to or about this person could not be sent. See Emails and history to retry or resend the link.
@@ -454,7 +454,7 @@ function StaffOnboardingDetailScreen() {
           <button type="button" onClick={() => goTab("documents")} className="font-heading text-xl font-bold tabular-nums text-foreground-950 hover:text-primary-700">{summary.required ? `${summary.uploaded} / ${summary.required}` : detail.documents.length}</button></dd></div>
         <div className={cell}><dt className="text-xs text-foreground-500">Offer</dt><dd className="mt-1">
           <button type="button" onClick={() => goTab("offer")} className="font-heading text-xl font-bold text-foreground-950 hover:text-primary-700">{signedOffer ? "Signed" : openOffer?.sentAt ? "Sent" : openOffer ? "Not sent" : "None yet"}</button></dd></div>
-        <div className={cell}><dt className="text-xs text-foreground-500">Start date</dt><dd className={big}>{joining ? new Date(`${joining}T00:00:00`).toLocaleDateString() : "—"}</dd></div>
+        <div className={cell}><dt className="text-xs text-foreground-500">Start date</dt><dd className={big}>{joining ? fmtDate(joining) : "—"}</dd></div>
       </dl>
 
       <nav className="mb-5 flex flex-wrap gap-1 border-b border-background-200" aria-label="Employee sections">
@@ -473,7 +473,7 @@ function StaffOnboardingDetailScreen() {
           <Link to={staffCandidatePath(openJob.id)} className="font-semibold text-primary-700 hover:underline">Candidates</Link>.
         </p>
       ) : null}
-      {application.files_purged_at ? <p className={`mb-4 ${NOTICE}`} data-testid="staff-files-purged">The resume, documents and offer files were deleted on {new Date(application.files_purged_at).toLocaleDateString()} under the retention rule. The record stays.</p> : null}
+      {application.files_purged_at ? <p className={`mb-4 ${NOTICE}`} data-testid="staff-files-purged">The resume, documents and offer files were deleted on {fmtDay(application.files_purged_at)} under the retention rule. The record stays.</p> : null}
       {summary.expiringSoon ? <p className={`mb-4 ${ALERT}`} data-testid="staff-detail-expiring">A document expires within {EXPIRING_SOON_DAYS} days or has expired. Check the dates below.</p> : null}
 
       {tab === "details" ? (<>
@@ -501,7 +501,7 @@ function StaffOnboardingDetailScreen() {
           </dl>
           {liveLinks.length ? (
             <div className="mt-4 border-t border-background-200 pt-3 text-xs text-foreground-600" data-testid="staff-live-link">
-              {liveLinks.filter((l) => l.purpose !== "offer").map((l) => <p key={l.id}>Live {l.purpose === "account" ? "sign-in" : l.purpose === "reupload" ? "re-upload" : "document"} link until {new Date(l.expiresAt).toLocaleDateString()}{l.lastSeenAt ? ` · last opened ${when(l.lastSeenAt)}` : " · not opened yet"}</p>)}
+              {liveLinks.filter((l) => l.purpose !== "offer").map((l) => <p key={l.id}>Live {l.purpose === "account" ? "sign-in" : l.purpose === "reupload" ? "re-upload" : "document"} link until {fmtDay(l.expiresAt)}{l.lastSeenAt ? ` · last opened ${when(l.lastSeenAt)}` : " · not opened yet"}</p>)}
             </div>
           ) : null}
         </Card>
@@ -514,10 +514,10 @@ function StaffOnboardingDetailScreen() {
           <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             <Row label="Job title">{employment.jobTitle}</Row><Row label="Department">{employment.department}</Row>
             <Row label="Job type">{employment.employmentType ? EMPLOYMENT_TYPE_LABEL[employment.employmentType] : ""}</Row>
-            <Row label="Work location">{employment.workLocation || (employment.locationId ? "" : <span className="text-foreground-500">Choose one from HRMS › Locations</span>)}</Row>
+            <Row label="Work location">{employment.workLocation || (employment.locationId ? "" : <span className="text-foreground-500">Choose one from HR › Locations</span>)}</Row>
             <Row label="Pay type">{employment.payType ? PAY_TYPE_LABEL[employment.payType] : <span className="text-foreground-500">Set with the pay details</span>}</Row>
             <Row label="Manager">{employment.managerId ? <Link to={`${STAFF_EMPLOYEES_PATH}/${employment.managerId}`} className="font-semibold text-primary-700 hover:underline">{employment.managerName ?? "Manager"}</Link> : ""}</Row>
-            <Row label="Joining date">{joining ? new Date(`${joining}T00:00:00`).toLocaleDateString() : <span className="text-foreground-500">Set with the pay details</span>}</Row>
+            <Row label="Joining date">{joining ? fmtDate(joining) : <span className="text-foreground-500">Set with the pay details</span>}</Row>
           </dl>
         ) : <p className="text-sm text-foreground-600">No employment details yet. Hiring from Candidates fills them in from the job; the pay details add the rest.</p>}
       </div></Card>
@@ -612,7 +612,7 @@ function StaffOnboardingDetailScreen() {
               <Row label="Position">{pay.employment?.jobTitle}</Row>
               <Row label="Job type">{pay.employment?.employmentType ? EMPLOYMENT_TYPE_LABEL[pay.employment.employmentType] : ""}</Row>
               <Row label="Work location">{pay.employment?.workLocation}</Row>
-              <Row label="Start date">{pay.employment?.joiningDate ? new Date(`${pay.employment.joiningDate}T00:00:00`).toLocaleDateString() : ""}</Row>
+              <Row label="Start date">{pay.employment?.joiningDate ? fmtDate(pay.employment.joiningDate) : ""}</Row>
               <Row label="Pay">{pay.pay.payBasis === "salary" ? `${money(pay.pay.rate)} a year` : pay.pay.payBasis === "hourly" ? `${money(pay.pay.rate)} an hour` : ""}</Row>
               <Row label="Pay type">{pay.pay.payScheduleName}{pay.employment?.payType ? ` (${PAY_TYPE_LABEL[pay.employment.payType]})` : ""}</Row>
               <Row label="Hours per week">{pay.pay.ordinaryHoursWeek ?? (pay.employment?.employmentType === "contract" || pay.employment?.employmentType === "casual" ? "As agreed" : "")}</Row>
@@ -807,7 +807,7 @@ function StaffOnboardingDetailScreen() {
         footer={<Button onClick={() => setShownLink(null)}>I have copied it</Button>}>
         {shownLink ? (
           <div className="space-y-3" data-testid="staff-shown-link">
-            <p className="text-sm text-foreground-700">This private link is shown only now and is not stored. Send it to {profile.email} yourself{shownLink.expiresAt ? `; it works until ${new Date(shownLink.expiresAt).toLocaleDateString()}` : ""}.</p>
+            <p className="text-sm text-foreground-700">This private link is shown only now and is not stored. Send it to {profile.email} yourself{shownLink.expiresAt ? `; it works until ${fmtDay(shownLink.expiresAt)}` : ""}.</p>
             <TextInput readOnly value={shownLink.link} onFocus={(e) => e.currentTarget.select()} />
             <Button variant="outline" size="sm" onClick={() => void navigator.clipboard?.writeText(shownLink.link)}>Copy</Button>
           </div>

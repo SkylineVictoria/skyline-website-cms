@@ -5,7 +5,9 @@ import type { AdminMenuItem } from "@/pages/admin/lib/adminMenu";
 import { locationLabel, ruleLocations, rulesRoute } from "./model";
 
 export default function ManageRulesLink() {
-  const { pathname, search } = useLocation();
+  const { pathname: address, search } = useLocation(), tab = new URLSearchParams(search).get("tab");
+  // HR-PORTAL-TIDY: the rules of the two screens that became tabs stay reachable from them
+  const pathname = address === "/admin/staff/attendance" && tab === "hours" ? "/admin/staff/timesheets" : address === "/admin/settings/attendance" && tab === "pay" ? "/admin/staff/pay-schedules" : address;
   const [menu, setMenu] = useState<AdminMenuItem[] | null>(null);
   useEffect(() => {
     const controller = new AbortController();

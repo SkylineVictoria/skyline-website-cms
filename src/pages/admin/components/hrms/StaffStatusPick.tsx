@@ -4,7 +4,8 @@
 // ticked courses (staff_courses_set) and only then activates. Cancel leaves them Inactive. The database refuses a Trainer without a course too.
 // rule-policy: technical trainer-status-courses 2026-12-09 owner (TRAINER-STATUS-COURSES): status drop-down and course picker; the database decides. No configurable value.
 import { useState } from "react";
-import { Button, Modal } from "@/pages/admin/components/ui";
+import { Modal } from "@/components/hr/HrDrawer";
+import { Button } from "@/pages/admin/components/ui";
 import { adminReactivateStaff } from "@/lib/staffApi";
 import DeactivateStaff from "@/components/staff/DeactivateStaff";
 import { rto, type RtoCourse } from "@/pages/admin/lib/rto";
@@ -66,7 +67,7 @@ export default function StaffStatusPick({ id, name, status, isTrainer, onDone, o
       footer={<><Button variant="outline" disabled={busy} onClick={() => setPick(null)}>Cancel (stay inactive)</Button>
         <Button disabled={busy || !pick.ids.length} onClick={() => void saveAndActivate()} data-testid="staff-status-courses-save">{busy ? "Saving…" : "Save courses and activate"}</Button></>}>
       <p className="mb-2 text-sm text-foreground-700">A trainer is activated only with the courses they teach. Tick at least one: they can then be put on those courses' classes and batches (CoE, VoE, catch-up), and on no other course.</p>
-      {pickError ? <p role="alert" className="mb-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{pickError}</p> : null}
+      {pickError ? <p role="alert" className="mb-2 rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-primary-700">{pickError}</p> : null}
       <CoursesMultiSelect courses={courses} value={pick.ids} onChange={(ids) => setPick({ ...pick, ids })} suggested={pick.suggested} disabled={busy} emptyNote="None ticked: pick at least one" />
     </Modal> : null}
   </>;

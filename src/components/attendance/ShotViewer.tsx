@@ -2,7 +2,9 @@
 // previous. Pictures open through one-minute links and every opening is logged on the server.
 // rule-policy: technical staff-attendance 2026-12-24 owner (STAFF-ATTENDANCE): picture layout; who may open them is decided in the database.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Button, Modal } from "@/pages/admin/components/ui";
+import { Modal } from "@/components/hr/HrDrawer";
+import { LINK } from "@/components/hr/HrUi";
+import { Button } from "@/pages/admin/components/ui";
 import { openShots, shotViews, type Shot } from "@/lib/attendance";
 import { fmtDateTime, fmtTime } from "@/lib/hrTime";
 
@@ -47,8 +49,7 @@ export default function ShotViewer({ shots, timeZone, profileId, date }: { shots
   const isOpen = large !== null;
   useEffect(() => {
     if (!isOpen) return;
-    // Esc closes the picture only: marked as handled first, so the person's drawer behind it stays open
-    const key = (e: KeyboardEvent) => { if (e.key === "Escape") e.preventDefault(); if (e.key === "ArrowLeft") step(-1); if (e.key === "ArrowRight") step(1); };
+    const key = (e: KeyboardEvent) => { if (e.key === "ArrowLeft") step(-1); if (e.key === "ArrowRight") step(1); };
     window.addEventListener("keydown", key, true);
     return () => window.removeEventListener("keydown", key, true);
   }, [isOpen, step]);
@@ -66,7 +67,7 @@ export default function ShotViewer({ shots, timeZone, profileId, date }: { shots
       </button></li>)}</ul>
     <div className="mt-3 flex flex-wrap items-center gap-2 text-sm text-foreground-600">
       {pages > 1 ? <><Button size="sm" variant="outline" disabled={page === 0} onClick={() => setPage(page - 1)}>Earlier</Button><span>{page + 1} of {pages}</span><Button size="sm" variant="outline" disabled={page + 1 >= pages} onClick={() => setPage(page + 1)}>Later</Button></> : null}
-      <button type="button" className="cursor-pointer underline" onClick={() => { if (views) setViews(null); else void shotViews(profileId, date).then(setViews, (e: Error) => setError(e.message)); }}>{views ? "Hide who opened them" : "Who opened them"}</button>
+      <button type="button" className={LINK} onClick={() => { if (views) setViews(null); else void shotViews(profileId, date).then(setViews, (e: Error) => setError(e.message)); }}>{views ? "Hide who opened them" : "Who opened them"}</button>
     </div>
     {views ? <ul className="mt-2 space-y-1 text-sm text-foreground-700" data-testid="shot-views">{views.length ? views.map((v) => <li key={`${v.by}${v.at}`}>{v.by || "Unknown"} · {fmtDateTime(v.at, timeZone)} · {v.pictures} picture{v.pictures === 1 ? "" : "s"}</li>) : <li>Nobody yet.</li>}</ul> : null}
     <Modal open={!!open} width="max-w-5xl" title={open ? `Screenshot at ${fmtTime(open.at, timeZone)}` : ""} onClose={() => setLarge(null)}

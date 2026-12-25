@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { Modal } from "@/components/hr/HrDrawer";
 import LoadingState from "@/components/ui/LoadingState";
-import { Button, Card, Modal } from "@/pages/admin/components/ui";
+import { Button, Card } from "@/pages/admin/components/ui";
 import BankDetailsFields from "@/pages/admin/components/hrms/BankDetailsFields";
 import { EMPTY_BANK, bankIsEmpty, bankProblems, bsbBank, formatBsb, getEmployeeBank, revealEmployeeBank, saveEmployeeBank, type EmployeeBank } from "@/lib/employeesApi";
 

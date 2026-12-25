@@ -814,3 +814,28 @@
 @keyframes scan-breathe { 50% { transform: scale(1.12); background: rgb(255 255 255 / 0.35); } }
 @keyframes scan-pop { from { transform: scale(0.4); opacity: 0; } to { transform: none; opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .scan-beam, .scan-head-live, .scan-head-live .scan-head-icon, .scan-count, .scan-page-tick { animation: none; } }
+
+/* HR-PORTAL-TIDY (owner 2026-12-25): the HR tables: the Applications table with a header that stays on screen, numbers on the right and a chosen row. */
+.hr-table .data-table > :is(thead, tbody, tfoot) > tr > :is(th, td) { padding: .625rem .75rem; }
+.hr-table .data-table > thead > tr > th { background: oklch(var(--background-100)); font-weight: 500; }
+@container (min-width: 640px) { .hr-table .data-table > thead { position: sticky; top: var(--hr-top, 0px); z-index: 1; } }
+[role="dialog"] .hr-table .data-table > thead { top: 0; }
+.hr-table .data-table :is(th, td).num { text-align: right; font-variant-numeric: tabular-nums; }
+.hr-table .data-table > tbody > tr { transition: background-color 150ms ease-out; }
+.hr-table .data-table > tbody > tr.is-selected { background: oklch(var(--primary-50)); }
+.hr-table .data-table > tbody > tr:has(:focus-visible) { background: oklch(var(--background-100) / .6); }
+@container (min-width: 640px) and (max-width: 979px) { .hr-table .data-table .extra { display: none; } }
+.hr-table .data-table :is(th, .num) { overflow-wrap: normal; word-break: normal; }
+.hr-table .data-table td.num { white-space: nowrap; }
+.hr-table .data-table td button.text-label { white-space: nowrap; }
+@container (max-width: 639px) {
+  .hr-table .data-table :is(th, td).num { text-align: left; }
+  /* a card per row: the name on top, its tick box before it and its menu in the corner, the rest two by two */
+  .hr-table .data-table > tbody > tr { position: relative; grid-template-columns: repeat(2, minmax(0, 1fr)); padding: .5rem .25rem; }
+  .hr-table .data-table > tbody > tr > td { padding: .25rem .5rem; }
+  .hr-table .data-table > tbody > tr > td[data-label=""]:not(.cell-menu, .cell-pick) { grid-column: 1 / -1; }
+  .hr-table .data-table > tbody > tr:has(> .cell-menu) > .cell-main { padding-right: 3rem; }
+  .hr-table .data-table > tbody > tr > .cell-menu { position: absolute; top: .5rem; right: .25rem; }
+  .hr-table .data-table > tbody > tr:has(> .cell-pick input) > .cell-main { padding-left: 2.25rem; }
+  .hr-table .data-table > tbody > tr > .cell-pick { position: absolute; top: .5rem; left: .25rem; }
+}

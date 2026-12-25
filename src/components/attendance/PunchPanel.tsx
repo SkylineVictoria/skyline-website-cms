@@ -2,18 +2,22 @@
 // the phone and the desktop app always show the same. A refused location offers a request to the manager.
 // rule-policy: technical staff-attendance 2026-12-24 owner (STAFF-ATTENDANCE): screen layout; the rules are in the database and Settings › Attendance.
 import { useRef, useState } from "react";
-import { Button, Modal } from "@/pages/admin/components/ui";
+import { Modal } from "@/components/hr/HrDrawer";
+import { Button } from "@/pages/admin/components/ui";
 import ReasonBox, { NeedsButton } from "@/components/ui/ReasonBox";
 import { reasonMissing } from "@/lib/reason";
 import LoadingState from "@/components/ui/LoadingState";
 import { hm, officeName, placeSentence, sendPunch, type MyAttendance, type PunchKind } from "@/lib/attendance";
 import { agentPunchChanged } from "@/lib/desktopApp";
 import { announceDataChanged } from "@/lib/liveData";
-import { fmtTime, tzAbbrev } from "@/lib/hrTime";
+import { ALERT } from "@/components/hr/HrUi";
+import { fmtDate, fmtTime, tzAbbrev } from "@/lib/hrTime";
 import OldPunch from "./OldPunch";
 
 const message = (e: unknown, fallback: string) => (e instanceof Error && e.message ? e.message : fallback);
 
+/** The one large action of the panel. */
+const BIG = "min-h-16 w-full rounded-2xl text-xl font-semibold sm:w-auto sm:min-w-[16rem]";
 const TITLE = { out: "You are not punched in", in: "You are working", break: "You are on a break" };
 type Ask = { kind: PunchKind; text: string };
 
@@ -51,28 +55,29 @@ export default function PunchPanel({ me, load }: { me: MyAttendance | null; load
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div>
         <h2 className="flex items-center gap-2 font-heading text-lg font-bold text-foreground-950">
-          <span className={`h-2.5 w-2.5 rounded-full ${state === "in" ? "bg-green-600" : state === "break" ? "bg-amber-500" : "bg-background-300"}`} aria-hidden="true" />
+          <span className={`h-2.5 w-2.5 rounded-full transition-colors duration-200 ${state === "in" ? "bg-foreground-700" : state === "break" ? "bg-primary-500" : "bg-background-300"}`} aria-hidden="true" />
           {state === "break" && current ? `On ${current.name}` : TITLE[state]}
         </h2>
         <p className="mt-1 text-sm text-foreground-600">
           {me.since && state !== "out" ? `Since ${fmtTime(me.since, zone)} ${tzAbbrev(me.since, zone)} · ` : ""}{hm(day?.netMinutes ?? 0)} worked today
         </p>
         <p className="mt-1 flex items-center gap-1.5 text-sm text-foreground-700" data-testid="punch-where"><i className="ri-map-pin-line" aria-hidden="true" />{where}</p>
-        {last ? <p className={`mt-1 text-sm ${last.request === "pending" ? "font-semibold text-amber-900" : "text-foreground-700"}`} data-testid="last-punch">Punched {last.kind} {fmtTime(last.at, zone)}{placeSentence(last) ? ` ${placeSentence(last)}` : ""}</p> : null}
+        {last ? <p className={`mt-1 text-sm ${last.request === "pending" ? "font-semibold text-primary-900" : "text-foreground-700"}`} data-testid="last-punch">Punched {last.kind} {fmtTime(last.at, zone)}{placeSentence(last) ? ` ${placeSentence(last)}` : ""}</p> : null}
       </div>
     </div>
-    {error ? <p role="alert" className="mt-3 rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-primary-900">{error}</p> : null}
+    {error ? <p role="alert" className={`mt-3 ${ALERT}`}>{error}</p> : null}
     {me.oldPunch ? <OldPunch profileId={null} old={me.oldPunch} onDone={() => void load()} /> : null}
-    {me.missing?.length ? <p className="mt-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900" data-testid="missing-out">You did not punch out on {me.missing.map((d) => d.split("-").reverse().join("/")).join(", ")}. Open the day below and ask for a correction.</p> : null}
-    <div className="mt-4 flex flex-wrap gap-2">
-      {state === "out" ? <Button icon="ri-login-box-line" disabled={!!busy} onClick={() => void punch("in")} data-testid="punch-in">{busy === "in" ? "Checking where you are…" : "Punch in"}</Button> : null}
+    {me.missing?.length ? <p className={`mt-3 ${ALERT}`} data-testid="missing-out">You did not punch out on {me.missing.map((d) => fmtDate(d)).join(", ")}. Open the day below and ask for a correction.</p> : null}
+    <div className="mt-4 flex flex-wrap items-center gap-2">
+      {state === "in" ? <Button className={BIG} icon="ri-logout-box-line" disabled={!!busy} onClick={() => void punch("out")} data-testid="punch-out">{busy === "out" ? "Checking where you are…" : "Punch out"}</Button> : null}
+      {state === "out" ? <Button className={BIG} icon="ri-login-box-line" disabled={!!busy} onClick={() => void punch("in")} data-testid="punch-in">{busy === "in" ? "Checking where you are…" : "Punch in"}</Button> : null}
       {state === "in" ? me.breaks?.map((b) => {
         const used = b.used >= b.times;
         return <Button key={b.key} variant="outline" icon="ri-cup-line" disabled={!!busy || used} title={used ? "Already taken today" : `${b.minutes} min`} onClick={() => void punch("break_start", b.key)} data-testid={`break-${b.key}`}>
           {b.name} ({b.minutes} min{b.times > 1 ? `, ${b.used} of ${b.times}` : used ? ", taken" : ""})</Button>;
       }) : null}
-      {state === "break" ? <Button icon="ri-play-line" disabled={!!busy} onClick={() => void punch("break_end")} data-testid="break-end">End {current?.name ?? "break"}</Button> : null}
-      {state !== "out" ? <Button variant="outline" icon="ri-logout-box-line" disabled={!!busy} onClick={() => void punch("out")} data-testid="punch-out">{busy === "out" ? "Checking where you are…" : "Punch out"}</Button> : null}
+      {state === "break" ? <Button className={BIG} icon="ri-play-line" disabled={!!busy} onClick={() => void punch("break_end")} data-testid="break-end">End {current?.name ?? "break"}</Button> : null}
+      {state === "break" ? <Button variant="outline" icon="ri-logout-box-line" disabled={!!busy} onClick={() => void punch("out")} data-testid="punch-out">{busy === "out" ? "Checking where you are…" : "Punch out"}</Button> : null}
     </div>
 
     {day?.segments.some((s) => s.kind === "break") ? <ul className="mt-3 space-y-0.5 text-sm text-foreground-700" data-testid="my-breaks">{day.segments.filter((s) => s.kind === "break").map((s) => <li key={s.from}>{s.name}: {fmtTime(s.from, zone)}{s.to && !s.open ? ` – ${fmtTime(s.to, zone)} · ${hm(s.minutes)}` : ", now"}</li>)}</ul> : null}

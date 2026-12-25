@@ -1,5 +1,8 @@
 import { useRef, useState } from "react";
-import { Badge, Button, Card, Field, TextInput } from "@/pages/admin/components/ui";
+import { ConfirmDialog } from "@/components/hr/HrDrawer";
+import { fmtDay } from "@/lib/hrTime";
+import { Badge } from "@/components/hr/HrUi";
+import { Button, Card, Field, TextInput } from "@/pages/admin/components/ui";
 import SubjectSigningPanel from "@/pages/admin/components/signing/SubjectSigningPanel";
 import { adminRemoveStaffSigned, adminUploadStaffSigned, staffSignedUrl, type StaffOffer, type StaffSigning } from "@/lib/staffApi";
 
@@ -31,8 +34,9 @@ export default function StaffSignedDocuments({ profileId, name, signing, onChang
     catch (e) { setError(e instanceof Error ? e.message : "The file could not be uploaded."); }
     finally { setBusy(false); if (file.current) file.current.value = ""; }
   };
-  const remove = async (id: string, label: string) => {
-    if (!window.confirm(`Remove ${label}?`)) return;
+  const [removing, setRemoving] = useState<{ id: string; label: string } | null>(null);
+  const remove = async (id: string) => {
+    setRemoving(null);
     setBusy(true); setError("");
     try { await adminRemoveStaffSigned(id); await onChanged(); }
     catch (e) { setError(e instanceof Error ? e.message : "The document could not be removed."); }
@@ -44,6 +48,7 @@ export default function StaffSignedDocuments({ profileId, name, signing, onChang
 
   return (
     <div className="mt-6 space-y-4" data-testid="staff-signed-documents">
+      <ConfirmDialog open={!!removing} title="Remove this document?" message={removing?.label ?? ""} confirmLabel="Remove" onCancel={() => setRemoving(null)} onConfirm={() => { if (removing) void remove(removing.id); }} />
       <Card className="p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
@@ -52,8 +57,8 @@ export default function StaffSignedDocuments({ profileId, name, signing, onChang
           </div>
           {signing ? <Badge tone={ready ? "success" : "warn"}>{ready ? "Ready to activate" : "Not ready"}</Badge> : null}
         </div>
-        {signing?.problem ? <p className="mt-2 text-sm text-amber-800" data-testid="staff-signing-problem">{signing.problem}</p> : null}
-        {error ? <p role="alert" className="mt-2 text-sm text-red-700">{error}</p> : null}
+        {signing?.problem ? <p className="mt-2 text-sm text-primary-800" data-testid="staff-signing-problem">{signing.problem}</p> : null}
+        {error ? <p role="alert" className="mt-2 text-sm text-primary-700">{error}</p> : null}
         <div className="mt-3 flex flex-wrap items-end gap-2">
           <Field label="Document"><TextInput value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} placeholder="Employment contract" /></Field>
           <Button variant="outline" icon="ri-upload-2-line" disabled={busy || !title.trim()} onClick={() => file.current?.click()}>{busy ? "Uploading…" : "Upload signed copy"}</Button>
@@ -74,8 +79,8 @@ export default function StaffSignedDocuments({ profileId, name, signing, onChang
                   <i className="ri-file-text-line mr-1" aria-hidden="true" />{u.title} <span className="font-normal text-foreground-500">({u.fileName})</span>
                 </button>
                 <span className="flex items-center gap-3 text-xs text-foreground-500">
-                  Uploaded {new Date(u.createdAt).toLocaleDateString()}
-                  <Button size="sm" variant="ghost" disabled={busy} onClick={() => void remove(u.id, u.title)}>Remove</Button>
+                  Uploaded {fmtDay(u.createdAt)}
+                  <Button size="sm" variant="ghost" disabled={busy} onClick={() => setRemoving({ id: u.id, label: u.title })}>Remove</Button>
                 </span>
               </li>
             ))}

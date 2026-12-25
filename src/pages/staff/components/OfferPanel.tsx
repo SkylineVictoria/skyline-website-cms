@@ -1,4 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { ConfirmDialog } from "@/components/hr/HrDrawer";
+import { fmtDay } from "@/lib/hrTime";
+import { ALERT } from "@/components/hr/HrUi";
 import ContractSigner, { type ContractSignState } from "@/components/signing/ContractSigner";
 import LoadingState from "@/components/ui/LoadingState";
 import { Button, Field, TextInput } from "@/pages/admin/components/ui";
@@ -6,7 +9,6 @@ import { formatSignedAt } from "@/lib/signedTime";
 import { LinkInvalidError, NoOfferError, myDocumentsLink, type OfferApi, type OfferView } from "@/lib/staffOnboardingApi";
 import SignatureInput from "@/components/signing/SignatureInput";
 
-const ALERT = "rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-primary-900";
 
 /**
  * The offer letter: read the PDF, type your full name, tick the agreement (wording from the server, stored with the signature) and
@@ -71,9 +73,10 @@ export default function OfferPanel({ api, onInvalid, onSigned, heading = true, a
     } catch (e) { handle(e); } finally { setBusy(false); }
   };
 
+  const [sure, setSure] = useState(false);
   const decline = async () => {
     if (busy) return;
-    if (!window.confirm("Decline this offer? This cannot be undone from here: we will be told that you declined.")) return;
+    setSure(false);
     setBusy(true); setError("");
     try { await api.decline(reason.trim()); setDeclined(true); }
     catch (e) { handle(e); } finally { setBusy(false); }
@@ -115,7 +118,8 @@ export default function OfferPanel({ api, onInvalid, onSigned, heading = true, a
           className="w-full rounded-md border border-background-300 px-3 py-2 text-sm" data-testid="offer-decline-reason" />
       </Field>
       <div className="mt-3 flex flex-wrap gap-2">
-        <Button type="button" variant="danger" disabled={busy} onClick={() => void decline()} data-testid="offer-decline-confirm">{busy ? "Sending…" : "Decline the offer"}</Button>
+        <Button type="button" variant="danger" disabled={busy} onClick={() => setSure(true)} data-testid="offer-decline-confirm">{busy ? "Sending…" : "Decline the offer"}</Button>
+        <ConfirmDialog open={sure} title="Decline this offer?" message="You cannot undo this here. We are told that you declined." confirmLabel="Decline the offer" onCancel={() => setSure(false)} onConfirm={() => void decline()} />
         <Button type="button" variant="outline" disabled={busy} onClick={() => setDeclining(false)}>Cancel</Button>
       </div>
     </div>
@@ -127,7 +131,7 @@ export default function OfferPanel({ api, onInvalid, onSigned, heading = true, a
         <p className="mt-1 text-sm text-foreground-600">
           {signed
             ? `Thank you, ${view.offer.signerName ?? view.name}. You signed on ${formatSignedAt(view.offer.signedAt)}. We will email you a copy of the signed letter.`
-            : `Hello ${view.name}. Please read the offer letter below. This private link works until ${new Date(view.expiresAt).toLocaleDateString()}.`}
+            : `Hello ${view.name}. Please read the offer letter below. This private link works until ${fmtDay(view.expiresAt)}.`}
         </p>
       </> : (
         <p className="text-sm text-foreground-700" data-testid="offer-status-line">

@@ -6,7 +6,10 @@
 export const STAFF_EMPLOYEES_PATH = "/admin/staff/employees";
 export const STAFF_CANDIDATES_PATH = "/admin/staff/candidates";
 // HRMS (time & attendance, leave, pay schedules, public holidays, Xero export).
+/** HR-PORTAL-TIDY (owner 2026-12-25): the old Timesheets and Pay schedules addresses; they open Attendance › Approve hours and HR settings › Pay schedule. */
 export const STAFF_TIMESHEETS_PATH = "/admin/staff/timesheets";
+export const approveHoursPath = (periodId?: string | null) => `/admin/staff/attendance?tab=hours${periodId ? `&period=${encodeURIComponent(periodId)}` : ""}`;
+export const PAY_SCHEDULE_PATH = "/admin/settings/attendance?tab=pay";
 export const STAFF_LEAVE_PATH = "/admin/staff/leave";
 export const STAFF_PAY_SCHEDULES_PATH = "/admin/staff/pay-schedules";
 export const STAFF_HOLIDAYS_PATH = "/admin/staff/holidays";

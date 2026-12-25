@@ -1,7 +1,9 @@
 // STAFF-ATTENDANCE (owner 2026-12-24): ask for a time to be corrected, with a reason. A manager decides; the original time stays in the record.
 // rule-policy: technical staff-attendance 2026-12-24 owner (STAFF-ATTENDANCE): form layout; the checks are in the database.
 import { useMemo, useState } from "react";
-import { Button, Modal, Select, TextInput } from "@/pages/admin/components/ui";
+import { Modal } from "@/components/hr/HrDrawer";
+import { LINK } from "@/components/hr/HrUi";
+import { Button, Select, TextInput } from "@/pages/admin/components/ui";
 import ReasonBox, { NeedsButton } from "@/components/ui/ReasonBox";
 import { reasonMissing } from "@/lib/reason";
 import { askCorrection, KIND_TEXT, type DayDetail, type PunchKind } from "@/lib/attendance";
@@ -44,7 +46,7 @@ export default function CorrectionForm({ detail, profileId, onClose, onDone }: {
       {a.kind === "break_start" ? <div className="w-36"><Select aria-label="Which break" value={a.breakKey} onChange={(e) => patchAdded(a.id, { breakKey: e.target.value })}><option value="">Which break</option>{detail.breaks.map((b) => <option key={b.key} value={b.key}>{b.name}</option>)}</Select></div> : null}
       <div className="w-36"><TextInput type="time" aria-label="Time to add" value={a.time} required onChange={(e) => patchAdded(a.id, { time: e.target.value })} data-testid="correction-add-time" /></div>
       <label className="flex items-center gap-1.5"><input type="checkbox" checked={a.next} onChange={(x) => patchAdded(a.id, { next: x.target.checked })} />Next day</label>
-      <button type="button" className="cursor-pointer underline" onClick={() => setAdded((o) => o.filter((x) => x.id !== a.id))}>Remove</button>
+      <button type="button" className={LINK} onClick={() => setAdded((o) => o.filter((x) => x.id !== a.id))}>Remove</button>
     </div>)}</div>
     <div className="mt-3"><Button size="sm" variant="outline" icon="ri-add-line" onClick={() => setAdded((o) => [...o, { id: Date.now(), kind: "out", breakKey: "", time: "", next: false }])}>Add a missing time</Button></div>
     <div className="mt-4"><ReasonBox value={reason} onChange={setReason} testId="correction-reason" /></div>

@@ -1,4 +1,5 @@
 import { useDataChanged } from "@/lib/liveData";
+import { ALERT, Badge } from "@/components/hr/HrUi";
 import { useCallback, useEffect, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import { Button } from "@/pages/admin/components/ui";
@@ -6,7 +7,6 @@ import { getTimeStatus, punch, type PunchKind, type TimeStatus } from "@/lib/hrm
 import { FLAG_LABEL, PUNCH_LABEL, STATE_LABEL, elapsedLabel, fmtDate, fmtTime, minutesToHm, tzAbbrev } from "@/lib/hrTime";
 import { institutionTimeZone } from "@/lib/timeZone";
 
-const ALERT = "rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-primary-900";
 const isMobile = () => typeof window !== "undefined" && window.matchMedia("(max-width: 640px)").matches;
 
 /** My HR > Punch card: only the punches the state machine allows right now, a live timer, and today's shifts in the HR timezone. */
@@ -60,20 +60,20 @@ export default function PunchCard({ onChange }: { onChange?: () => void } = {}) 
               {/* // rule-policy: technical daily-punch 2026-12-06 owner (DAILY-PUNCH): staff punch in once a day and out at the end; no break or class punches (an open break can still be ended); no configurable value. */}
               {status.nextKinds.filter((k) => k === "punch_in" || k === "punch_out" || (onBreak && k === "break_end")).map((k) => (
                 <button key={k} type="button" disabled={busy} onClick={() => void doPunch(k)} data-testid={`punch-${k}`}
-                  className={`flex min-h-16 w-full items-center justify-center gap-2 rounded-2xl px-8 text-xl font-semibold text-white shadow-sm disabled:opacity-60 sm:w-auto sm:min-w-[14rem] ${k === "punch_out" ? "bg-red-600 hover:bg-red-700" : "bg-green-600 hover:bg-green-700"}`}>
+                  className={`flex min-h-16 cursor-pointer w-full items-center justify-center gap-2 rounded-2xl px-8 text-xl font-semibold text-white shadow-sm disabled:opacity-60 sm:w-auto sm:min-w-[14rem]  bg-primary-500 transition-colors duration-200 hover:bg-primary-600`}>
                   <i className={k === "punch_out" ? "ri-logout-box-r-line" : "ri-login-box-line"} aria-hidden="true" />{k === "punch_in" ? "Punch in" : k === "punch_out" ? "Punch out" : PUNCH_LABEL[k]}
                 </button>
               ))}
             </div>
           </div>
           <div className="mt-4">
-            <h3 className="text-xs font-semibold uppercase tracking-wide text-foreground-600">Today</h3>
+            <h3 className="text-sm font-semibold text-foreground-950">Today</h3>
             {status.todayShifts.length ? (
               <ul className="mt-1 divide-y divide-background-200" data-testid="punch-today">
                 {status.todayShifts.map((s) => (
                   <li key={s.startedAt} className="py-1.5 text-sm text-foreground-800">
                     {fmtTime(s.startedAt, tz)} – {s.endedAt ? fmtTime(s.endedAt, tz) : <em>{working || onBreak ? "now" : "open"}</em>} {tzAbbrev(s.startedAt, tz)} · {minutesToHm(s.workedMinutes)} worked{s.breakMinutes ? `, ${minutesToHm(s.breakMinutes)} break` : ""}
-                    {s.flags.filter((f) => f !== "missing_punch_out" || !s.isOpen).map((f) => <span key={f} className="ml-2 rounded-full bg-primary-50 px-2 py-0.5 text-2xs text-primary-900">{FLAG_LABEL[f] ?? f}</span>)}
+                    {s.flags.filter((f) => f !== "missing_punch_out" || !s.isOpen).map((f) => <span key={f} className="ml-2"><Badge tone="warn">{FLAG_LABEL[f] ?? f}</Badge></span>)}
                   </li>
                 ))}
               </ul>

@@ -2,7 +2,8 @@
 // file. The database checks the Admin and logs the export; every screenshot in it is logged as opened too.
 // rule-policy: technical one-punch 2026-12-24 owner (ONE-PUNCH): file layout; who may export is decided in the database.
 import { useState } from "react";
-import { Button, Field, Modal, TextInput } from "@/pages/admin/components/ui";
+import { Modal } from "@/components/hr/HrDrawer";
+import { Button, Field, TextInput } from "@/pages/admin/components/ui";
 import { exportRecords, openShots, type RecordsExport } from "@/lib/attendance";
 import { addDays, fmtTime, instantToZoned } from "@/lib/hrTime";
 

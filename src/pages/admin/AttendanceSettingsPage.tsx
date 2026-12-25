@@ -1,15 +1,21 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
-import { Badge, Button, Card, Field, Modal, PageHeader, SectionTabs, Select, TextArea, TextInput, Toggle } from "./components/ui";
+import { Button, Card, EmptyState, Field, PageHeader, SectionTabs, Select, TextArea, TextInput, Toggle } from "./components/ui";
+import { Modal } from "@/components/hr/HrDrawer";
+import { FILE, ALERT, Badge } from "@/components/hr/HrUi";
+import { HrRows } from "@/components/hr/HrTable";
 import LoadingState from "@/components/ui/LoadingState";
 import OfficeQr from "@/components/attendance/OfficeQr";
 import NoticeText from "@/components/attendance/NoticeText";
 import { attConfig, mb, saveConfig, storagePerMonth, uploadRelease, whereAmI, type AttConfig, type AttRules, type AttSettings, type BreakRule } from "@/lib/attendance";
 import { announceDataChanged, useDataChanged } from "@/lib/liveData";
 import { fmtDate, fmtDateTime, weekdayNames, WEEKDAY_SHORT } from "@/lib/hrTime";
+import { showTime12 } from "@/lib/attendanceTable";
+import { showName } from "@/lib/personName";
+import PaySchedulesPanel from "./PaySchedulesPage";
 
 /**
- * STAFF-ATTENDANCE (owner 2026-12-24): Settings › Attendance. The four switches, divisions with their location, hours and breaks, departments, each
+ * STAFF-ATTENDANCE (owner 2026-12-24): Settings › HR settings (HR-PORTAL-TIDY 2026-12-25: with the pay schedules). The four switches, divisions with their location, hours and breaks, departments, each
  * person's place and own hours, the desktop app and the change log. A change of rules starts on a chosen date; past days are never changed.
  */
 // rule-policy: technical staff-attendance 2026-12-24 owner (STAFF-ATTENDANCE): this screen edits the settings; the values live in the database.
@@ -20,7 +26,7 @@ const STATES = ["VIC", "NSW", "ACT", "QLD", "SA", "TAS", "WA", "NT"];
 const INTERVALS: [number, string][] = [[300, "5 minutes"], [180, "3 minutes"], [60, "1 minute"], [30, "30 seconds"]];
 const AVERAGE = 110_000; // rule-policy: technical staff-attendance 2026-12-24 owner (STAFF-ATTENDANCE): the picture size used for the estimate until real ones exist
 const LOG: Record<string, string> = { settings: "Settings changed", division: "Division saved", department: "Department saved", rules: "Hours, breaks or location changed", person: "Person's place changed", device_cancelled: "Computer cancelled", device_allowed: "Computer allowed again", device_linked: "Computer linked", release_added: "App version added", release_current: "Current app version changed", app_downloaded: "App downloaded", office_qr: "Office QR code made", notice: "Notice changed", notice_accepted: "Notice accepted" };
-const summary = (r: AttRules) => [r.start && r.finish ? `${r.start} to ${r.finish}` : "", r.workDays ? weekdayNames(r.workDays) : "", r.lateMinutes != null ? `late after ${r.lateMinutes} min` : "", r.breaks ? r.breaks.filter((b) => b.on !== false).map((b) => `${b.name} ${b.minutes} min${b.times > 1 ? ` × ${b.times}` : ""}`).join(", ") || "no breaks" : ""].filter(Boolean).join(" · ");
+const summary = (r: AttRules) => [r.start && r.finish ? `${showTime12(r.start)} to ${showTime12(r.finish)}` : "", r.workDays ? weekdayNames(r.workDays) : "", r.lateMinutes != null ? `late after ${r.lateMinutes} min` : "", r.breaks ? r.breaks.filter((b) => b.on !== false).map((b) => `${b.name} ${b.minutes} min${b.times > 1 ? ` × ${b.times}` : ""}`).join(", ") || "no breaks" : ""].filter(Boolean).join(" · ");
 const num = (v: string) => (v === "" ? undefined : Number(v));
 
 function BreaksEditor({ value, onChange }: { value: BreakRule[]; onChange: (b: BreakRule[]) => void }) {
@@ -51,7 +57,7 @@ function OwnRules({ at, base, busy, save, onClose }: { at: Scope; base: AttRules
   const hours = r.start !== undefined, breaks = r.breaks !== undefined;
   const set = (c: Partial<AttRules>) => setR((o) => ({ ...o, ...c }));
   const send = () => void save("rules", { scope: at.scope, id: at.id, startsOn: from, rules: r }, onClose);
-  return <Modal open width="max-w-2xl" title={`Hours and breaks: ${at.name}`} onClose={onClose} footer={<><Button variant="outline" onClick={onClose}>Cancel</Button><Button disabled={busy} onClick={send} data-testid="save-rules">Save</Button></>}>
+  return <Modal open width="max-w-2xl" title={`Hours and breaks: ${showName(at.name)}`} onClose={onClose} footer={<><Button variant="outline" onClick={onClose}>Cancel</Button><Button disabled={busy} onClick={send} data-testid="save-rules">Save</Button></>}>
     <div className="space-y-5">
       <Field label="Applies from" hint="Past days are never changed."><TextInput type="date" min={at.today} value={from} required onChange={(e) => setFrom(e.target.value)} /></Field>
       <div><Toggle checked={hours} label="Own hours" onChange={(on) => setR((o) => { const { start: _s, finish: _f, workDays: _w, lateMinutes: _l, ...rest } = o; return on ? { ...rest, start: base.start, finish: base.finish, workDays: base.workDays, lateMinutes: base.lateMinutes } : rest; })} />
@@ -117,7 +123,7 @@ function PersonDrawer({ person, config, busy, save, onClose }: { person: AttConf
   const [allowed, setAllowed] = useState(person.allowed);
   const [anywhere, setAnywhere] = useState(person.anywhere);
   const [from, setFrom] = useState(today);
-  return <Modal open title={person.name} onClose={onClose} footer={<><Button variant="outline" onClick={onClose}>Cancel</Button><Button disabled={busy} onClick={() => void save("person", { id: person.id, divisionId: division, departmentId: department || null, allowed, anywhere, startsOn: from }, onClose)} data-testid="save-person">Save</Button></>}>
+  return <Modal open title={showName(person.name)} onClose={onClose} footer={<><Button variant="outline" onClick={onClose}>Cancel</Button><Button disabled={busy} onClick={() => void save("person", { id: person.id, divisionId: division, departmentId: department || null, allowed, anywhere, startsOn: from }, onClose)} data-testid="save-person">Save</Button></>}>
     <div className="space-y-4"><Field label="Applies from" hint="Past days are never changed."><TextInput type="date" min={today} value={from} required onChange={(e) => setFrom(e.target.value)} /></Field>
       <Field label="Main division"><Select value={division} onChange={(e) => { setDivision(e.target.value); setDepartment(""); }}>{config.divisions.filter((d) => d.active).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</Select></Field>
       <Field label="Department"><Select value={department} onChange={(e) => setDepartment(e.target.value)}><option value="">No department</option>{config.departments.filter((d) => d.divisionId === division && d.active).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</Select></Field>
@@ -127,10 +133,10 @@ function PersonDrawer({ person, config, busy, save, onClose }: { person: AttConf
 }
 
 function Rows({ head, children, empty }: { head: string[]; children: ReactNode; empty?: string }) {
-  return <Card className="overflow-x-auto"><table className="w-full min-w-[640px] text-left text-sm"><thead className="bg-background-100 text-xs text-foreground-600"><tr>{head.map((h, i) => <th key={h || i} className="px-4 py-2.5 font-medium">{h}</th>)}</tr></thead><tbody>{children}</tbody></table>{empty ? <p className="px-4 py-6 text-center text-sm text-foreground-600">{empty}</p> : null}</Card>;
+  if (empty) return <div className="fade-in rounded-card border border-background-200 bg-background-50"><EmptyState title={empty} /></div>;
+  return <HrRows><thead><tr>{head.map((h, i) => <th key={h || i}>{h || <span className="sr-only">Actions</span>}</th>)}</tr></thead><tbody>{children}</tbody></HrRows>;
 }
-const cell = "px-4 py-2.5 align-top";
-const TABS = [{ id: "general", label: "Switches" }, { id: "divisions", label: "Divisions" }, { id: "departments", label: "Departments" }, { id: "people", label: "People" }, { id: "app", label: "Desktop app" }, { id: "log", label: "Changes" }];
+const TABS = [{ id: "general", label: "Attendance" }, { id: "divisions", label: "Divisions" }, { id: "departments", label: "Departments" }, { id: "people", label: "People" }, { id: "app", label: "Desktop app" }, { id: "pay", label: "Pay schedule" }, { id: "log", label: "Changes" }];
 
 export default function AttendanceSettingsPage() {
   const [config, setConfig] = useState<AttConfig | null>(null);
@@ -160,20 +166,21 @@ export default function AttendanceSettingsPage() {
     setBusy(true); setError("");
     try { await uploadRelease(upload.file, upload.version.trim(), upload.notes, upload.signature.trim()); setUpload(null); await load(); announceDataChanged(); } catch (e) { setError(e instanceof Error ? e.message : "The file could not be uploaded."); } finally { setBusy(false); }
   };
-  if (!config || !form) return <div><PageHeader title="Attendance settings" />{error ? <p role="alert" className="text-sm text-primary-800">{error}</p> : <LoadingState variant="page" />}</div>;
+  const head = <><PageHeader breadcrumb="HR" title="HR settings" description="Where, when and how staff punch in, the desktop app and the pay periods." /><SectionTabs active={tab} onChange={setTab} tabs={TABS} /></>;
+  if (tab === "pay") return <div data-testid="attendance-settings">{head}<PaySchedulesPanel /></div>;
+  if (!config || !form) return <div>{head}{error ? <p role="alert" className="text-sm text-primary-800">{error}</p> : <LoadingState variant="page" />}</div>;
   const s = config.settings, divisionName = (id: string) => config.divisions.find((d) => d.id === id)?.name ?? "", divisionRules = (id: string) => config.divisions.find((d) => d.id === id)?.rules ?? {};
-  const alert = error ? <p role="alert" className="mb-4 rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-primary-900" data-testid="settings-error">{error}</p> : null;
+  const alert = error ? <p role="alert" className={`mb-4 ${ALERT}`} data-testid="settings-error">{error}</p> : null;
   const current = config.releases.find((r) => r.current);
   const average = config.storage.average ?? AVERAGE, dirty = JSON.stringify(form) !== JSON.stringify(s);
-  const flip = (key: "attendance_on" | "agent_on" | "shots_on" | "download_on", label: string, hint: string, needs = "") => <div className="flex items-start justify-between gap-4 border-b border-background-200 py-3 last:border-0"><div><p className="text-sm font-semibold text-foreground-950">{label}</p><p className="text-sm text-foreground-600">{hint}</p>{needs && !s[key] ? <p className="text-sm font-semibold text-amber-800" data-testid={`needs-${key}`}>Switch on {needs} first.</p> : null}</div>
+  const flip = (key: "attendance_on" | "agent_on" | "shots_on" | "download_on", label: string, hint: string, needs = "") => <div className="flex items-start justify-between gap-4 border-b border-background-200 py-3 last:border-0"><div><p className="text-sm font-semibold text-foreground-950">{label}</p><p className="text-sm text-foreground-600">{hint}</p>{needs && !s[key] ? <p className="text-sm font-semibold text-primary-800" data-testid={`needs-${key}`}>Switch on {needs} first.</p> : null}</div>
     <span data-testid={`switch-${key}`}><Toggle checked={s[key]} disabled={busy || (!!needs && !s[key])} onChange={(v) => void save("settings", { [key]: v })} /></span></div>;
-  const next = (n: { startsOn: string } | null) => (n ? <span className="mt-1 block text-xs text-amber-800">New rules from {fmtDate(n.startsOn)}</span> : null);
+  const next = (n: { startsOn: string } | null) => (n ? <span className="mt-1 block text-xs text-primary-800">New rules from {fmtDate(n.startsOn)}</span> : null);
   const people = config.people.filter((p) => p.name.toLowerCase().includes(search.trim().toLowerCase()));
 
   return <div data-testid="attendance-settings">
-    <PageHeader breadcrumb="Settings" title="Attendance" description="Where, when and how staff punch in, and the desktop app. Attendance is separate from pay." />
+    {head}
     {!drawer && !own && !upload ? alert : null}
-    <SectionTabs active={tab} onChange={setTab} tabs={TABS} />
     {tab === "general" ? <div className="grid gap-5 lg:grid-cols-2">
       <Card className="p-5">{flip("attendance_on", "Attendance", "Staff can punch in and out, and see My attendance.")}{flip("agent_on", "Desktop agent", "The desktop app records active and idle time while punched in.", s.attendance_on ? "" : "Attendance")}
         {flip("shots_on", "Screenshots", "The desktop app takes screenshots while punched in, never on a break.", s.agent_on ? "" : s.attendance_on ? "Desktop agent" : "Attendance, then Desktop agent")}{flip("download_on", "Download link", "Staff on a computer see “Get the desktop app” in their menu.")}</Card>
@@ -181,17 +188,17 @@ export default function AttendanceSettingsPage() {
         <Field label="Screenshot every"><Select value={form.shot_seconds} onChange={(e) => setForm({ ...form, shot_seconds: Number(e.target.value) })}>{INTERVALS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</Select></Field>
         <Field label="Idle after (minutes)"><TextInput type="number" min={1} max={60} value={form.idle_minutes} onChange={(e) => setForm({ ...form, idle_minutes: Number(e.target.value) })} /></Field>
         {/*
-        -- rule-policy: technical qr-to-computer 2026-12-24 owner (QR-TO-COMPUTER): the computer follows the punch; the minutes to start it are in Settings › Attendance.
+        -- rule-policy: technical qr-to-computer 2026-12-24 owner (QR-TO-COMPUTER): the computer follows the punch; the minutes to start it are in HR settings.
         */}
         <Field label="Time to start the computer (minutes)" hint="After a punch in, 0 to 30. Later than that shows as Computer not started. It never changes hours or pay."><TextInput type="number" min={0} max={30} value={form.start_minutes} onChange={(e) => setForm({ ...form, start_minutes: Number(e.target.value) })} data-testid="start-minutes" /></Field>
         <Field label="Keep screenshots (days)"><TextInput type="number" min={1} max={365} value={form.shot_days} onChange={(e) => setForm({ ...form, shot_days: Number(e.target.value) })} /></Field>
         <Field label="Keep idle data (days)"><TextInput type="number" min={1} max={730} value={form.idle_days} onChange={(e) => setForm({ ...form, idle_days: Number(e.target.value) })} /></Field></div>
         {/*
-        -- rule-policy: technical qr-to-computer 2026-12-24 owner (QR-TO-COMPUTER): the computer follows the punch; the minutes to start it are in Settings › Attendance.
+        -- rule-policy: technical qr-to-computer 2026-12-24 owner (QR-TO-COMPUTER): the computer follows the punch; the minutes to start it are in HR settings.
         */}
-        <p className="mt-3 text-sm text-foreground-600">Changing the screenshots, the idle time or the days makes a new notice. The app records nothing for a person until they accept it.</p>
+        <p className="mt-3 text-sm text-foreground-600">Changing the screenshots, the idle time or the days makes a new notice. Give staff the new paper to sign first.</p>
         {/*
-        -- rule-policy: technical qr-to-computer 2026-12-24 owner (QR-TO-COMPUTER): the computer follows the punch; the minutes to start it are in Settings › Attendance.
+        -- rule-policy: technical qr-to-computer 2026-12-24 owner (QR-TO-COMPUTER): the computer follows the punch; the minutes to start it are in HR settings.
         */}
         <div className="mt-3 flex gap-2"><Button disabled={busy || !dirty} onClick={() => void save("settings", { shot_seconds: form.shot_seconds, idle_minutes: form.idle_minutes, start_minutes: form.start_minutes, shot_days: form.shot_days, idle_days: form.idle_days })} data-testid="save-settings">Save</Button>{dirty ? <Button variant="outline" onClick={() => setForm(s)}>Undo</Button> : null}</div>
         <h3 className="mt-6 text-sm font-semibold text-foreground-950">Storage for one person, one screen, a month</h3>
@@ -199,40 +206,43 @@ export default function AttendanceSettingsPage() {
         <p className="mt-1 text-xs text-foreground-500">{config.storage.average ? `From your own pictures (${mb(config.storage.average)} each on average).` : "An estimate until there are real pictures."} Now stored: {config.storage.files.toLocaleString("en-AU")} pictures, {mb(config.storage.bytes)}.</p></Card>
     </div> : null}
     {tab === "divisions" ? <><div className="mb-3 flex justify-end"><Button icon="ri-add-line" onClick={() => setDrawer({ kind: "division", id: null })} data-testid="add-division">Add a division</Button></div>
-      <Rows head={["Division", "Location", "Hours and breaks", ""]}>{config.divisions.map((d) => <tr key={d.id} className="border-t border-background-200"><td className={cell}><p className="font-semibold text-foreground-950">{d.name} {d.active ? null : <Badge>Not active</Badge>}</p><p className="text-foreground-600">{d.address}</p></td>
-        <td className={cell}>{d.rules.radius} m · {d.rules.outside === "flag" ? "allow and flag" : "block outside"}<span className="block text-xs text-foreground-600">{d.rules.timeZone?.replace("Australia/", "")} time</span></td><td className={cell}>{summary(d.rules)}{next(d.next)}{d.holidays ? null : <span className="mt-1 block text-xs text-amber-800">No public holidays loaded for {d.state}</span>}</td>
-        <td className={cell}><span className="flex gap-2"><Button size="sm" variant="outline" onClick={() => setDrawer({ kind: "division", id: d.id })}>Edit</Button><Button size="sm" icon="ri-qr-code-line" disabled={!d.active} onClick={() => setQr({ id: d.id, name: d.name })} data-testid="open-office-qr">Office QR</Button></span></td></tr>)}</Rows></> : null}
+      <Rows head={["Division", "Location", "Hours and breaks", ""]}>{config.divisions.map((d) => <tr key={d.id}><td><p className="font-semibold text-foreground-950">{d.name} {d.active ? null : <Badge>Not active</Badge>}</p><p className="text-foreground-600">{d.address}</p></td>
+        <td>{d.rules.radius} m · {d.rules.outside === "flag" ? "allow and flag" : "block outside"}<span className="block text-xs text-foreground-600">{d.rules.timeZone?.replace("Australia/", "")} time</span></td><td>{summary(d.rules)}{next(d.next)}{d.holidays ? null : <span className="mt-1 block text-xs text-primary-800">No public holidays loaded for {d.state}</span>}</td>
+        <td><span className="flex gap-2"><Button size="sm" variant="outline" onClick={() => setDrawer({ kind: "division", id: d.id })}>Edit</Button><Button size="sm" variant="outline" icon="ri-qr-code-line" disabled={!d.active} onClick={() => setQr({ id: d.id, name: d.name })} data-testid="open-office-qr">Office QR</Button></span></td></tr>)}</Rows></> : null}
     {qr ? <OfficeQr division={qr} on={s.attendance_on} onClose={() => { setQr(null); void load(); }} /> : null}
     {tab === "departments" ? <><div className="mb-3 flex justify-end"><Button icon="ri-add-line" onClick={() => setDrawer({ kind: "department", id: null })} data-testid="add-department">Add a department</Button></div>
-      <Rows head={["Department", "Division", "Manager", "Own hours and breaks", ""]} empty={config.departments.length ? undefined : "No departments yet."}>{config.departments.map((d) => <tr key={d.id} className="border-t border-background-200"><td className={`${cell} font-semibold`}>{d.name} {d.active ? null : <Badge>Not active</Badge>}</td><td className={cell}>{divisionName(d.divisionId)}</td><td className={cell}>{d.manager ?? "–"}</td><td className={cell}>{summary(d.rules) || "Same as the division"}{next(d.next)}</td>
-        <td className={cell}><span className="flex gap-2"><Button size="sm" variant="outline" onClick={() => setDrawer({ kind: "department", id: d.id })}>Edit</Button><Button size="sm" variant="outline" onClick={() => setOwn({ at: { scope: "department", id: d.id, name: d.name, rules: d.rules, today: config.divisions.find((x) => x.id === d.divisionId)?.today ?? "" }, base: divisionRules(d.divisionId) })}>Hours</Button></span></td></tr>)}</Rows></> : null}
+      <Rows head={["Department", "Division", "Manager", "Own hours and breaks", ""]} empty={config.departments.length ? undefined : "No departments yet."}>{config.departments.map((d) => <tr key={d.id}><td data-label="" className="font-semibold text-foreground-950">{d.name} {d.active ? null : <Badge>Not active</Badge>}</td><td>{divisionName(d.divisionId)}</td><td>{d.manager ?? "–"}</td><td>{summary(d.rules) || "Same as the division"}{next(d.next)}</td>
+        <td><span className="flex gap-2"><Button size="sm" variant="outline" onClick={() => setDrawer({ kind: "department", id: d.id })}>Edit</Button><Button size="sm" variant="outline" onClick={() => setOwn({ at: { scope: "department", id: d.id, name: d.name, rules: d.rules, today: config.divisions.find((x) => x.id === d.divisionId)?.today ?? "" }, base: divisionRules(d.divisionId) })}>Hours</Button></span></td></tr>)}</Rows></> : null}
     {tab === "people" ? <><div className="mb-3 w-full sm:w-64"><TextInput type="search" aria-label="Search" placeholder="Search a person" value={search} onChange={(e) => setSearch(e.target.value)} /></div>
-      <Rows head={["Person", "Division", "Manager", "Own hours and breaks", "Notice", ""]} empty={people.length ? undefined : "Nobody found."}>{people.map((p) => <tr key={p.id} className="border-t border-background-200"><td className={`${cell} font-semibold`}>{p.name}</td>
-        <td className={cell}>{divisionName(p.divisionId)}{p.departmentId ? ` · ${config.departments.find((d) => d.id === p.departmentId)?.name ?? ""}` : ""}{p.allowed.length ? <span className="block text-xs text-foreground-600">Also {p.allowed.map(divisionName).join(", ")}</span> : null}{p.anywhere ? <span className="block text-xs text-foreground-600">Works from anywhere</span> : null}{p.nextPlace ? <span className="block text-xs text-amber-800">{divisionName(p.nextPlace.divisionId)} from {fmtDate(p.nextPlace.startsOn)}</span> : null}</td>
-        <td className={cell}>{p.manager ?? "–"}</td><td className={cell}>{summary(p.rules) || "Same as the division"}{next(p.next)}</td><td className={cell}>{p.accepted ? "Accepted" : "Not accepted"}</td>
-        <td className={cell}><span className="flex gap-2"><Button size="sm" variant="outline" onClick={() => setDrawer({ kind: "person", id: p.id })}>Edit</Button><Button size="sm" variant="outline" onClick={() => setOwn({ at: { scope: "person", id: p.id, name: p.name, rules: p.rules, today: config.divisions.find((x) => x.id === p.divisionId)?.today ?? "" }, base: { ...divisionRules(p.divisionId), ...config.departments.find((d) => d.id === p.departmentId)?.rules } })}>Hours</Button></span></td></tr>)}</Rows></> : null}
+      {/*
+      -- rule-policy: technical one-consent 2026-12-25 owner (ONE-CONSENT): consent is recorded at onboarding, so there is no column for it.
+      */}
+      <Rows head={["Person", "Division", "Manager", "Own hours and breaks", ""]} empty={people.length ? undefined : "Nobody found."}>{people.map((p) => <tr key={p.id}><td data-label="" className="font-semibold text-foreground-950">{showName(p.name)}</td>
+        <td>{divisionName(p.divisionId)}{p.departmentId ? ` · ${config.departments.find((d) => d.id === p.departmentId)?.name ?? ""}` : ""}{p.allowed.length ? <span className="block text-xs text-foreground-600">Also {p.allowed.map(divisionName).join(", ")}</span> : null}{p.anywhere ? <span className="block text-xs text-foreground-600">Works from anywhere</span> : null}{p.nextPlace ? <span className="block text-xs text-primary-800">{divisionName(p.nextPlace.divisionId)} from {fmtDate(p.nextPlace.startsOn)}</span> : null}</td>
+        <td>{p.manager ?? "–"}</td><td>{summary(p.rules) || "Same as the division"}{next(p.next)}</td>
+        <td><span className="flex gap-2"><Button size="sm" variant="outline" onClick={() => setDrawer({ kind: "person", id: p.id })}>Edit</Button><Button size="sm" variant="outline" onClick={() => setOwn({ at: { scope: "person", id: p.id, name: p.name, rules: p.rules, today: config.divisions.find((x) => x.id === p.divisionId)?.today ?? "" }, base: { ...divisionRules(p.divisionId), ...config.departments.find((d) => d.id === p.departmentId)?.rules } })}>Hours</Button></span></td></tr>)}</Rows></> : null}
     {tab === "app" ? <div className="space-y-5">
-      {current ? <Card className={`p-4 ${s.download_on ? "" : "border-amber-300 bg-amber-50"}`}><div className="flex items-center justify-between gap-4" data-testid="download-note"><div className="text-sm"><p className="font-semibold text-foreground-950">{s.download_on ? `Staff on a computer can download ${current.version} from their menu.` : `Uploaded ${current.version}. Staff cannot see it until you switch on Download link.`}</p>
+      {current ? <Card className={`p-4 ${s.download_on ? "" : "border-primary-300 bg-primary-50"}`}><div className="flex items-center justify-between gap-4" data-testid="download-note"><div className="text-sm"><p className="font-semibold text-foreground-950">{s.download_on ? `Staff on a computer can download ${current.version} from their menu.` : `Uploaded ${current.version}. Staff cannot see it until you switch on Download link.`}</p>
         <p className="text-foreground-700">Download link needs no other switch.{s.attendance_on && s.agent_on ? "" : ` The app records nothing until ${s.attendance_on ? "Desktop agent is" : "Attendance and Desktop agent are"} on.`}</p></div>
         <span className="flex shrink-0 items-center gap-2 text-sm font-semibold text-foreground-900" data-testid="download-switch">Download link<Toggle checked={s.download_on} disabled={busy} onChange={(v) => void save("settings", { download_on: v })} /></span></div></Card> : null}
-      <Card className="p-5"><div className="flex flex-wrap items-center justify-between gap-3"><h2 className="font-heading text-base font-semibold text-foreground-950">Versions</h2><Button icon="ri-upload-2-line" onClick={() => setUpload({ file: null, version: "", notes: "", signature: "" })} data-testid="upload-version">Upload a version</Button></div>
+      <Card className="p-5"><div className="flex flex-wrap items-center justify-between gap-3"><h2 className="font-heading text-base font-semibold text-foreground-950">Versions</h2><Button variant="outline" icon="ri-upload-2-line" onClick={() => setUpload({ file: null, version: "", notes: "", signature: "" })} data-testid="upload-version">Upload a version</Button></div>
         {config.releases.length ? <ul className="mt-3 divide-y divide-background-200 text-sm">{config.releases.map((r) => <li key={r.id} className="flex flex-wrap items-center justify-between gap-3 py-2"><span><b>{r.version}</b> · {mb(r.bytes)} · {fmtDateTime(r.at)} {r.current ? <Badge tone="success">Current</Badge> : null} {r.signed ? <Badge>Installs by itself</Badge> : <Badge>Download only</Badge>}<span className="block break-all text-xs text-foreground-500">SHA-256 {r.sha256}</span></span>
           {r.current ? null : <Button size="sm" variant="outline" disabled={busy} onClick={() => void save("release_current", { id: r.id })}>Make current</Button>}</li>)}</ul> : <p className="mt-2 text-sm text-foreground-600">No version yet. Upload the Windows installer first.</p>}</Card>
-      <div><h2 className="mb-2 font-heading text-base font-semibold text-foreground-950">Computers</h2><Rows head={["Person", "Computer", "Version", "Last seen", ""]} empty={config.devices.length ? undefined : "No computers linked yet."}>{config.devices.map((d) => <tr key={d.id} className="border-t border-background-200"><td className={cell}>{d.person}</td><td className={cell}>{d.name}<span className="block text-xs text-foreground-600">{d.os}</span></td><td className={cell}>{d.version}{!d.cancelledAt && (d.autoStart === "off" || d.autoStart === "blocked") ? <span className="block text-xs text-primary-800">Auto-start is off{d.autoStart === "blocked" ? ": blocked by Windows" : ""}</span> : null}</td>
-        <td className={cell}>{d.online ? "Online" : d.lastSeenAt ? fmtDateTime(d.lastSeenAt) : "Never"}</td><td className={cell}>{d.cancelledAt ? <span className="text-foreground-600">Cancelled{d.why ? `: ${d.why}` : ""}{d.byAdmin ? <button type="button" className="ml-2 cursor-pointer underline" disabled={busy} onClick={() => void save("device_allow", { id: d.id })}>Allow again</button> : null}</span> : <Button size="sm" variant="outline" disabled={busy} onClick={() => void save("device_cancel", { id: d.id })} data-testid="cancel-device">Cancel this computer</Button>}</td></tr>)}</Rows></div>
-      {config.notice ? <Card className="p-5"><h2 className="mb-1 font-heading text-base font-semibold text-foreground-950">What staff are told</h2><p className="mb-3 text-sm text-foreground-600">Version {config.notice.version} · {fmtDateTime(config.notice.date)} · accepted by {config.notice.accepted}</p><NoticeText lines={config.notice.lines} /></Card> : null}
+      <div><h2 className="mb-2 font-heading text-base font-semibold text-foreground-950">Computers</h2><Rows head={["Person", "Computer", "Version", "Last seen", ""]} empty={config.devices.length ? undefined : "No computers linked yet."}>{config.devices.map((d) => <tr key={d.id}><td data-label="">{showName(d.person)}</td><td>{d.name}<span className="block text-xs text-foreground-600">{d.os}</span></td><td>{d.version}{!d.cancelledAt && (d.autoStart === "off" || d.autoStart === "blocked") ? <span className="block text-xs text-primary-800">Auto-start is off{d.autoStart === "blocked" ? ": blocked by Windows" : ""}</span> : null}</td>
+        <td>{d.online ? "Online" : d.lastSeenAt ? fmtDateTime(d.lastSeenAt) : "Never"}</td><td>{d.cancelledAt ? <span className="text-foreground-600">Cancelled{d.why ? `: ${d.why}` : ""}{d.byAdmin ? <button type="button" className="ml-2 cursor-pointer underline" disabled={busy} onClick={() => void save("device_allow", { id: d.id })}>Allow again</button> : null}</span> : <Button size="sm" variant="outline" disabled={busy} onClick={() => void save("device_cancel", { id: d.id })} data-testid="cancel-device">Cancel this computer</Button>}</td></tr>)}</Rows></div>
+      {config.notice ? <Card className="p-5"><h2 className="mb-1 font-heading text-base font-semibold text-foreground-950">The full notice (keep the paper copy the same)</h2><p className="mb-3 text-sm text-foreground-600">Version {config.notice.version} · {fmtDateTime(config.notice.date)}</p><NoticeText lines={config.notice.lines} /></Card> : null}
     </div> : null}
-    {tab === "log" ? <Rows head={["When", "What", "Who", "By"]} empty={config.log.length ? undefined : "No changes yet."}>{config.log.map((l, i) => <tr key={l.at + i} className="border-t border-background-200"><td className={`${cell} whitespace-nowrap`}>{fmtDateTime(l.at)}</td><td className={cell}>{LOG[l.action] ?? l.action}<LogDetail detail={l.detail} /></td><td className={cell}>{l.person ?? ""}</td><td className={cell}>{l.by}</td></tr>)}</Rows> : null}
+    {tab === "log" ? <Rows head={["When", "What", "Who", "By"]} empty={config.log.length ? undefined : "No changes yet."}>{config.log.map((l, i) => <tr key={l.at + i}><td data-label="">{fmtDateTime(l.at)}</td><td>{LOG[l.action] ?? l.action}<LogDetail detail={l.detail} /></td><td>{l.person ?? ""}</td><td>{l.by}</td></tr>)}</Rows> : null}
 
     {drawer?.kind === "division" ? <DivisionDrawer division={config.divisions.find((d) => d.id === drawer.id) ?? null} config={config} busy={busy} save={save} onClose={() => { setDrawer(null); setError(""); }} /> : null}
     {drawer?.kind === "department" ? <DepartmentDrawer item={config.departments.find((d) => d.id === drawer.id) ?? null} config={config} busy={busy} save={save} onClose={() => { setDrawer(null); setError(""); }} /> : null}
     {drawer?.kind === "person" ? <PersonDrawer person={config.people.find((d) => d.id === drawer.id)!} config={config} busy={busy} save={save} onClose={() => { setDrawer(null); setError(""); }} /> : null}
     {own ? <OwnRules at={own.at} base={own.base} busy={busy} save={save} onClose={() => { setOwn(null); setError(""); }} /> : null}
     {upload ? <Modal open title="Upload a version" busy={busy ? "Uploading" : undefined} onClose={() => { setUpload(null); setError(""); }} footer={<><Button variant="outline" onClick={() => setUpload(null)}>Cancel</Button><Button disabled={busy || !upload.file || !/^\d+\.\d+\.\d+$/.test(upload.version.trim())} onClick={() => void send()} data-testid="upload-send">Upload</Button></>}>
-      <div className="space-y-4">{alert}<Field label="Windows installer (.exe)" required><input type="file" accept=".exe" onChange={(e) => { const f = e.target.files?.[0] ?? null; setUpload({ ...upload, file: f, version: upload.version || (f?.name.match(/\d+\.\d+\.\d+/)?.[0] ?? "") }); }} data-testid="upload-file" /></Field>
+      <div className="space-y-4">{alert}<Field label="Windows installer (.exe)" required><input className={FILE} type="file" accept=".exe" onChange={(e) => { const f = e.target.files?.[0] ?? null; setUpload({ ...upload, file: f, version: upload.version || (f?.name.match(/\d+\.\d+\.\d+/)?.[0] ?? "") }); }} data-testid="upload-file" /></Field>
         <Field label="Version" required hint="Like 1.0.0"><TextInput value={upload.version} onChange={(e) => setUpload({ ...upload, version: e.target.value })} /></Field><Field label="What is new"><TextInput value={upload.notes} maxLength={1000} onChange={(e) => setUpload({ ...upload, notes: e.target.value })} /></Field>
         <Field label="Update signature" hint="The text of the .sig file made with the installer. Without it staff can download this version, but it never installs by itself."><TextArea rows={3} value={upload.signature} onChange={(e) => setUpload({ ...upload, signature: e.target.value })} /></Field></div></Modal> : null}
-    {error && (drawer || own) ? <div role="alert" className="fixed bottom-20 right-4 z-[90] max-w-md rounded-md border border-primary-300 bg-white px-4 py-3 text-sm text-primary-900 shadow-lg" data-testid="settings-error">{error}</div> : null}
+    {error && (drawer || own) ? <div role="alert" className="fixed bottom-20 right-4 z-[90] max-w-md rounded-md border border-primary-300 bg-background-50 px-4 py-3 text-sm text-primary-900 shadow-lg" data-testid="settings-error">{error}</div> : null}
   </div>;
 }
 

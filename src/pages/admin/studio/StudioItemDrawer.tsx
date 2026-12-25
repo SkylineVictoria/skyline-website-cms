@@ -1,0 +1,211 @@
+// DOCUMENT-STUDIO stage 1: one component in a drawer over the Studio screen (?open=<id>): its content (check out, edit, check in),
+// approval, versions (compare, restore, copy), Where used and history.
+// rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): the steps of changing a component (check out, check in, send for approval, approve or reject); the server enforces each step; no configurable value.
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Button, Modal } from "@/pages/admin/components/ui";
+import StudioContentEditor from "./StudioContent";
+import { followConnections } from "@/lib/studioTemplates";
+import {
+  KIND_LABEL, STATE_LABEL, TEMPLATE_KINDS, byNumber, currentOf, loadEvents, numberOf, studio,
+  type ReleaseClass, type StudioContent, type StudioEvent, type StudioItem, type StudioVersion, type WhereUsed,
+} from "@/lib/studioApi";
+
+const FIELD = "block w-full rounded-md border border-background-300 px-3 py-2 text-sm";
+// rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
+const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString("en-AU", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: "Australia/Melbourne" }) : "");
+// rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
+const STATE_STYLE: Record<string, string> = { draft: "bg-background-100 text-foreground-700", in_review: "bg-amber-100 text-amber-900", approved: "bg-sky-100 text-sky-900", rejected: "bg-red-100 text-red-800", published: "bg-green-100 text-green-800" };
+// rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
+const CLASS_HELP: Record<ReleaseClass, string> = { major: "Major: a big or incompatible change", minor: "Minor: content, component or policy update", patch: "Patch: a small correction (spelling, formatting)" };
+// rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
+const ACTION_LABEL: Record<string, string> = { create: "Made", copy: "Made as a copy", checkout: "Checked out", restore_started: "Restore started", checkin: "Checked in", release: "Check-out released", submit: "Sent for approval", reject: "Rejected", publish: "Published", rename: "Renamed", retire: "Retired", reactivate: "Brought back" };
+
+/** Paragraph-level comparison: lines only in one version are marked. */
+function textLines(c: StudioContent): string[] {
+  if (c.html !== undefined) { const d = new DOMParser().parseFromString(c.html, "text/html"); return [...d.body.querySelectorAll("p, h1, h2, h3, h4, li, td, th")].map((e) => e.textContent?.trim() ?? "").filter(Boolean); }
+  return JSON.stringify(c, null, 1).split("\n").map((l) => l.trim()).filter((l) => l && l !== "{" && l !== "}");
+}
+
+export default function StudioItemDrawer({ item, items, versions, people, me, onClose, onChanged }: {
+  item: StudioItem; items: StudioItem[]; versions: StudioVersion[]; people: Record<string, string>; me: string | null; onClose: () => void; onChanged: () => Promise<void> | void;
+}) {
+  const [tab, setTab] = useState<"content" | "versions" | "used" | "history">("content");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [followNote, setFollowNote] = useState("");
+  const [draft, setDraft] = useState<StudioContent | null>(item.working_content);
+  const [note, setNote] = useState("");
+  // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
+  const [klass, setKlass] = useState<ReleaseClass>(item.release_class ?? "minor");
+  const [effective, setEffective] = useState("");
+  const [used, setUsed] = useState<WhereUsed[] | null>(null);
+  const [events, setEvents] = useState<StudioEvent[] | null>(null);
+  const [compare, setCompare] = useState<string[]>([]);
+  const [copyName, setCopyName] = useState<{ version: string; name: string } | null>(null);
+  const [retireNote, setRetireNote] = useState<string | null>(null);
+  const mine = useMemo(() => versions.filter((v) => v.item_id === item.id).sort(byNumber), [versions, item.id]);
+  // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
+  const latest = useMemo(() => [...mine].sort((a, b) => b.created_at.localeCompare(a.created_at))[0] ?? null, [mine]);
+  const current = currentOf(mine);
+  // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
+  const waiting = mine.find((v) => v.state === "in_review") ?? null;
+  const holder = item.checked_out_by;
+  const mineOut = Boolean(holder && holder === me);
+  // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
+  const published = mine.some((v) => v.state === "published");
+  // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
+  const openRelease = published && mine.some((v) => (v.state === "draft" || v.state === "rejected") && current && (v.major > current.major || (v.major === current.major && (v.minor > current.minor || (v.minor === current.minor && v.patch > current.patch)))));
+  const who = (id: string | null) => (id ? people[id] ?? "Someone" : "");
+
+  useEffect(() => { setDraft(item.working_content); }, [item.working_content]);
+  const loadSide = useCallback(async () => {
+    try { const [u, e] = await Promise.all([studio<WhereUsed[]>("where_used", { item: item.id }), loadEvents(item.id)]); setUsed(u ?? []); setEvents(e); } catch { /* shown as empty */ }
+  }, [item.id]);
+  useEffect(() => { void loadSide(); }, [loadSide, versions]);
+
+  const run = async (work: () => Promise<unknown>, done?: string) => {
+    setBusy(true); setError(""); setNotice("");
+    try { await work(); await onChanged(); await loadSide(); if (done) setNotice(done); return true; }
+    catch (e) { setError(e instanceof Error ? e.message : "That did not work. Please try again."); return false; } finally { setBusy(false); }
+  };
+  const checkout = (from?: string) => run(() => studio("checkout", { item: item.id, ...(from ? { from } : {}), ...(published && !openRelease ? { class: klass } : {}) }), from ? "The old version is in your working copy: check it in to make it a new version." : "Checked out: you can edit now.");
+
+  const content = mineOut ? draft ?? {} : (latest?.content ?? {});
+  // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
+  const tabs: Array<[typeof tab, string]> = [["content", "Content"], ["versions", `Versions (${mine.length})`], ["used", `Where used${used ? ` (${new Set(used.map((u) => u.item)).size})` : ""}`], ["history", "History"]];
+  const compared = compare.map((id) => mine.find((v) => v.id === id)).filter((v): v is StudioVersion => Boolean(v)).sort(byNumber).reverse();
+
+  return <Modal open title={item.name} onClose={onClose} width={TEMPLATE_KINDS.includes(item.kind) ? "max-w-7xl" : "max-w-5xl"} footer={<Button variant="outline" onClick={onClose}>Close</Button>}>
+    <div className="space-y-4" data-testid="studio-item">
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        <span className="rounded-full bg-background-100 px-2 py-0.5 text-xs font-semibold text-foreground-700"><i className={`${KIND_LABEL[item.kind].icon} mr-1`} aria-hidden="true" />{KIND_LABEL[item.kind].one}</span>
+        <span className="text-foreground-700">In use: <strong data-testid="studio-current">{current ? numberOf(current) : "not published yet"}</strong></span>
+        {latest && latest !== current ? <span className="text-foreground-600">· Latest: <strong>{numberOf(latest)}</strong> ({STATE_LABEL[latest.state].toLowerCase()})</span> : null}
+        {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
+        {item.status === "retired" ? <span className="rounded-full bg-red-100 px-2 py-0.5 text-xs font-semibold text-red-800">Retired</span> : null}
+        {item.copied_from_version ? <span className="text-xs text-foreground-500">Independent copy (does not follow the original)</span> : null}
+      </div>
+      {error ? <p role="alert" className="rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900" data-testid="studio-error">{error}</p> : null}
+      {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
+      {notice ? <p role="status" className="rounded-md border border-green-300 bg-green-50 p-2 text-sm text-green-900">{notice}</p> : null}
+      {followNote ? <p role="status" className="rounded-md border border-sky-300 bg-sky-50 p-2 text-sm text-sky-900" data-testid="studio-follow-note">{followNote}</p> : null}
+      <div className="flex gap-1 border-b border-background-200">{tabs.map(([id, label]) => <button key={id} type="button" onClick={() => setTab(id)} data-testid={`studio-tab-${id}`}
+        className={`-mb-px border-b-2 px-3 py-2 text-sm ${tab === id ? "border-primary-600 font-semibold text-primary-700" : "border-transparent text-foreground-600 hover:text-foreground-900"}`}>{label}</button>)}</div>
+
+      {tab === "content" ? <div className="space-y-3">
+        {/* the step that is possible now; the others are greyed with the step that unlocks them */}
+        <div className="flex flex-wrap items-center gap-2 rounded-md border border-background-200 bg-background-50 p-3 text-sm" data-testid="studio-steps">
+          {mineOut ? <>
+            <span className="font-medium text-foreground-800">You have it checked out{item.release_class ? ` (${item.release_class} change)` : ""}.</span>
+            <Button size="sm" variant="outline" disabled={busy || !draft} onClick={() => void run(() => studio("save", { item: item.id, content: draft }), "Working copy saved.")} data-testid="studio-save">Save working copy</Button>
+            <Button size="sm" variant="ghost" disabled={busy} onClick={() => void run(() => studio("release", { item: item.id }), "Check-out released; nothing was versioned.")} data-testid="studio-discard">Discard changes</Button>
+          </> : holder ? <>
+            <span className="text-foreground-800"><i className="ri-lock-line mr-1" aria-hidden="true" />Checked out by {who(holder)} since {when(item.checked_out_at)}. Only they can edit and check in.</span>
+            <input className="min-w-[14rem] flex-1 rounded-md border border-background-300 px-2 py-1 text-sm" placeholder="Why take it back (to release their check-out)" value={note} onChange={(e) => setNote(e.target.value)} />
+            <Button size="sm" variant="outline" disabled={busy || note.trim().length < 3} onClick={() => void run(() => studio("release", { item: item.id, note }), "Their check-out was released.").then((ok) => { if (ok) setNote(""); })} data-testid="studio-take-back">Take back</Button>
+          // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
+          </> : item.status === "retired" ? <span className="text-foreground-700">Retired: bring it back under Versions to edit it again.</span>
+          // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
+          : waiting ? <span className="text-foreground-800"><i className="ri-time-line mr-1" aria-hidden="true" />Version {numberOf(waiting)} is waiting for approval (below). It can be checked out again once it is approved or rejected.</span>
+          : <>
+            {published && !openRelease ? <label className="flex items-center gap-2"><span className="text-foreground-700">Next change is</span>
+              <select className="rounded-md border border-background-300 px-2 py-1 text-sm" value={klass} onChange={(e) => setKlass(e.target.value as ReleaseClass)} data-testid="studio-class">
+                {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
+                {(["patch", "minor", "major"] as ReleaseClass[]).map((c) => <option key={c} value={c}>{CLASS_HELP[c]}</option>)}</select></label> : null}
+            <Button size="sm" icon="ri-edit-line" disabled={busy} onClick={() => void checkout()} data-testid="studio-checkout">Check out to edit</Button>
+            {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
+            {latest?.state === "draft" ? <Button size="sm" variant="outline" icon="ri-send-plane-line" disabled={busy} onClick={() => void run(() => studio("submit", { item: item.id }), `Version ${numberOf(latest)} was sent for approval.`)} data-testid="studio-submit">Send {numberOf(latest)} for approval</Button>
+              // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
+              : <Button size="sm" variant="outline" disabled title="Check out, edit and check in a new draft first">Send for approval</Button>}
+          </>}
+        </div>
+
+        {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
+        {waiting && !mineOut ? <div className="space-y-2 rounded-md border border-amber-300 bg-amber-50 p-3" data-testid="studio-review">
+          {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
+          <p className="text-sm font-semibold text-amber-900">Approve {numberOf(waiting)}: “{waiting.change_note}” by {who(waiting.created_by)}</p>
+          <div className="grid gap-2 sm:grid-cols-3">
+            <label className="text-xs text-foreground-700">Classification
+              <select className={FIELD} value={klass} onChange={(e) => setKlass(e.target.value as ReleaseClass)} disabled={!published} data-testid="studio-review-class">
+                {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
+                {published ? (["patch", "minor", "major"] as ReleaseClass[]).map((c) => <option key={c} value={c}>{CLASS_HELP[c]}</option>) : <option>First publication (1.0.0.0)</option>}</select></label>
+            <label className="text-xs text-foreground-700">Takes effect (empty = now)<input type="datetime-local" className={FIELD} value={effective} onChange={(e) => setEffective(e.target.value)} data-testid="studio-review-when" /></label>
+            {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
+            <label className="text-xs text-foreground-700">Note (needed to reject)<input className={FIELD} value={note} maxLength={2000} onChange={(e) => setNote(e.target.value)} data-testid="studio-review-note" /></label>
+          </div>
+          <div className="flex gap-2">
+            {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
+            <Button size="sm" icon="ri-check-line" disabled={busy} onClick={() => void run(async () => { await studio("approve", { version: waiting.id, class: published ? klass : undefined, note, ...(effective ? { effective_from: new Date(effective).toISOString() } : {}) }); const said = TEMPLATE_KINDS.includes(item.kind) && !effective ? await followConnections(item.id) : ""; if (said) setFollowNote(said); }, "Published.").then((ok) => { if (ok) { setNote(""); setEffective(""); } })} data-testid="studio-approve">Approve and publish</Button>
+            <Button size="sm" variant="outline" disabled={busy || note.trim().length < 3} title={note.trim().length < 3 ? "Write why in the note first" : undefined} onClick={() => void run(() => studio("reject", { version: waiting.id, note }), "Rejected: check it out to work on it again.").then((ok) => { if (ok) setNote(""); })} data-testid="studio-reject">Reject</Button>
+          </div>
+        </div> : null}
+
+        <StudioContentEditor kind={item.kind} value={content} onChange={(c) => setDraft(c)} readOnly={!mineOut} items={items} versions={versions} onError={setError} />
+
+        {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
+        {mineOut ? <div className="flex flex-wrap items-end gap-2 rounded-md border border-primary-200 bg-primary-50 p-3">
+          <label className="min-w-[16rem] flex-1 text-sm font-medium text-foreground-800">What changed
+            {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): a check-in says what changed (at least 3 characters, also checked by the server); no configurable value. */}
+            <input className={FIELD} value={note} maxLength={2000} placeholder="e.g. Updated the refund period" onChange={(e) => setNote(e.target.value)} data-testid="studio-checkin-note" /></label>
+          <Button icon="ri-upload-line" disabled={busy || note.trim().length < 3} title={note.trim().length < 3 ? "Say what changed first" : undefined}
+            onClick={() => void run(() => studio("checkin", { item: item.id, note, content: draft }), "Checked in as a new draft version.").then((ok) => { if (ok) setNote(""); })} data-testid="studio-checkin">Check in</Button>
+        </div> : null}
+      </div> : null}
+
+      {tab === "versions" ? <div className="space-y-3">
+        <p className="text-xs text-foreground-600">Versions never change. Tick two to compare. Restore puts an old version in your working copy; checking it in makes a new version.</p>
+        <div className="overflow-x-auto rounded-md border border-background-200"><table className="w-full text-left text-sm" data-testid="studio-versions">
+          {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
+          <thead className="bg-background-50 text-xs font-semibold uppercase tracking-wide text-foreground-500"><tr><th className="px-2 py-2" /><th className="px-2 py-2">Version</th><th className="px-2 py-2">Status</th><th className="px-2 py-2">What changed</th><th className="px-2 py-2">By</th><th className="px-2 py-2">When</th><th className="px-2 py-2" /></tr></thead>
+          {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
+          <tbody className="divide-y divide-background-200">{mine.map((v) => <tr key={v.id} data-testid="studio-version-row">
+            <td className="px-2 py-2"><input type="checkbox" checked={compare.includes(v.id)} disabled={!compare.includes(v.id) && compare.length >= 2} onChange={(e) => setCompare((c) => (e.target.checked ? [...c, v.id] : c.filter((x) => x !== v.id)))} aria-label={`Compare ${numberOf(v)}`} /></td>
+            <td className="px-2 py-2 font-mono font-semibold">{numberOf(v)}{v.id === current?.id ? <span className="ml-1 rounded bg-green-600 px-1 text-[10px] font-sans text-white">IN USE</span> : null}</td>
+            <td className="px-2 py-2"><span className={`rounded-full px-2 py-0.5 text-xs ${STATE_STYLE[v.state]}`}>{STATE_LABEL[v.state]}</span>{v.state === "published" && v.effective_from && Date.parse(v.effective_from) > Date.now() ? <span className="ml-1 text-xs text-foreground-500">from {when(v.effective_from)}</span> : null}</td>
+            <td className="px-2 py-2 text-foreground-700">{v.change_note}{v.review_note ? <span className="block text-xs text-foreground-500">Review: {v.review_note}</span> : null}</td>
+            <td className="px-2 py-2 text-foreground-600">{who(v.state === "published" ? v.reviewed_by : v.created_by)}</td>
+            <td className="px-2 py-2 text-foreground-600">{when(v.created_at)}</td>
+            <td className="px-2 py-2"><span className="flex justify-end gap-2 text-xs">
+              {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
+              <button type="button" className="text-primary-700 underline disabled:text-foreground-400 disabled:no-underline" disabled={busy || Boolean(holder) || Boolean(waiting) || item.status === "retired"} title={holder ? "Checked out: check in or release first" : waiting ? "A version is waiting for approval" : undefined} onClick={() => void checkout(v.id).then((ok) => { if (ok) setTab("content"); })} data-testid="studio-restore">Restore</button>
+              <button type="button" className="text-primary-700 underline" disabled={busy} onClick={() => setCopyName({ version: v.id, name: `${item.name} (copy)` })} data-testid="studio-copy">Copy</button>
+            </span></td>
+          </tr>)}</tbody></table></div>
+        {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
+        {copyName ? <form className="flex flex-wrap gap-2 rounded-md border border-background-200 p-3" onSubmit={(e) => { e.preventDefault(); void run(() => studio("copy", { version: copyName.version, name: copyName.name }), "Copied: the copy is a separate component that does not follow this one.").then((ok) => { if (ok) setCopyName(null); }); }}>
+          {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
+          <span className="w-full text-sm text-foreground-700">Copy {numberOf(mine.find((v) => v.id === copyName.version)!)} as a new, independent {KIND_LABEL[item.kind].one.toLowerCase()}:</span>
+          {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
+          <input className="flex-1 rounded-md border border-background-300 px-3 py-2 text-sm" value={copyName.name} maxLength={120} onChange={(e) => setCopyName({ ...copyName, name: e.target.value })} aria-label="Name of the copy" data-testid="studio-copy-name" />
+          <Button size="sm" type="submit" disabled={busy || copyName.name.trim().length < 2} data-testid="studio-copy-save">Make the copy</Button><Button size="sm" variant="outline" onClick={() => setCopyName(null)}>Cancel</Button>
+        </form> : null}
+        {compared.length === 2 ? (() => { const [a, b] = compared; const la = textLines(a.content), lb = textLines(b.content); const inA = new Set(la), inB = new Set(lb);
+          return <div className="grid gap-3 md:grid-cols-2" data-testid="studio-compare">{[[a, la, inB, "bg-red-50 line-through decoration-red-400"], [b, lb, inA, "bg-green-50"]].map(([v, lines, other, mark]) => <div key={(v as StudioVersion).id} className="rounded-md border border-background-200 p-3">
+            <p className="mb-2 text-xs font-semibold text-foreground-700">{numberOf(v as StudioVersion)} · {STATE_LABEL[(v as StudioVersion).state]}</p>
+            <ul className="space-y-1 text-sm">{(lines as string[]).map((l, i) => <li key={i} className={(other as Set<string>).has(l) ? "text-foreground-700" : `rounded px-1 ${mark as string}`}>{l}</li>)}</ul></div>)}</div>; })() : null}
+        <div className="flex flex-wrap gap-2 border-t border-background-200 pt-3">
+          {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
+          {item.status === "active" ? (retireNote === null ? <Button size="sm" variant="outline" icon="ri-archive-line" disabled={busy || Boolean(holder)} onClick={() => setRetireNote("")} data-testid="studio-retire">Retire</Button>
+            // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
+            : <form className="flex flex-1 flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); void run(() => studio("retire", { item: item.id, note: retireNote }), "Retired.").then((ok) => { if (ok) setRetireNote(null); }); }}>
+              <input autoFocus className="min-w-[14rem] flex-1 rounded-md border border-background-300 px-3 py-2 text-sm" placeholder="Why it is retired" value={retireNote} onChange={(e) => setRetireNote(e.target.value)} />
+              <Button size="sm" variant="danger" type="submit" disabled={busy || retireNote.trim().length < 3}>Retire</Button><Button size="sm" variant="outline" onClick={() => setRetireNote(null)}>Cancel</Button></form>)
+            : <Button size="sm" variant="outline" disabled={busy} onClick={() => void run(() => studio("reactivate", { item: item.id }), "Brought back.")}>Bring back</Button>}
+        </div>
+      </div> : null}
+
+      {tab === "used" ? (!used ? <p className="text-sm text-foreground-500">Loading…</p> : used.length ? <div className="overflow-x-auto rounded-md border border-background-200"><table className="w-full text-left text-sm" data-testid="studio-where-used">
+        {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
+        <thead className="bg-background-50 text-xs font-semibold uppercase tracking-wide text-foreground-500"><tr><th className="px-2 py-2">Used by</th><th className="px-2 py-2">Its version</th><th className="px-2 py-2">Status</th><th className="px-2 py-2">Uses this version</th><th className="px-2 py-2">How</th></tr></thead>
+        <tbody className="divide-y divide-background-200">{used.map((u) => <tr key={`${u.version}-${u.uses}`}><td className="px-2 py-2 font-medium">{u.name} <span className="text-xs text-foreground-500">{KIND_LABEL[u.kind].one}</span></td><td className="px-2 py-2 font-mono">{u.number}</td>
+          <td className="px-2 py-2"><span className={`rounded-full px-2 py-0.5 text-xs ${STATE_STYLE[u.state]}`}>{STATE_LABEL[u.state]}</span></td><td className="px-2 py-2 font-mono">{u.uses}</td><td className="px-2 py-2 text-foreground-600">{u.depth === 1 ? "Directly" : `Through ${u.depth - 1} other component${u.depth > 2 ? "s" : ""}`}</td></tr>)}</tbody></table></div>
+        : <p className="text-sm text-foreground-500" data-testid="studio-not-used">Nothing uses this {KIND_LABEL[item.kind].one.toLowerCase()} yet.</p>) : null}
+
+      {tab === "history" ? (!events ? <p className="text-sm text-foreground-500">Loading…</p> : <ul className="divide-y divide-background-200 rounded-md border border-background-200 text-sm" data-testid="studio-history">
+        {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
+        {events.map((e) => { const v = mine.find((x) => x.id === e.version_id); return <li key={e.id} className="flex flex-wrap gap-x-3 px-3 py-2"><span className="w-40 text-foreground-500">{when(e.at)}</span><span className="font-medium">{ACTION_LABEL[e.action] ?? e.action}{v ? ` ${numberOf(v)}` : ""}</span><span className="text-foreground-600">{who(e.actor)}</span>{e.note ? <span className="w-full text-foreground-700">{e.note}</span> : null}</li>; })}
+      </ul>) : null}
+    </div>
+  </Modal>;
+}

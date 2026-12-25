@@ -5,6 +5,9 @@ import type { BoardRow, BoardStatus, ComputerStart, DayRow } from "./attendance"
 import { STATUS_LABEL } from "./attendanceWords";
 import { addDays, fmtTime } from "./hrTime";
 
+/** "17:00" -> "5:00 pm" */
+export const showTime12 = (t: string | null | undefined): string => { const m = /^(\d{2}):(\d{2})/.exec(t ?? ""); return m ? `${+m[1] % 12 || 12}:${m[2]} ${+m[1] < 12 ? "am" : "pm"}` : t ?? ""; };
+
 export type CheckState = "done" | "not" | "wait";
 export interface Check { key: "in" | "breaks" | "hours" | "out" | "agent"; label: string; state: CheckState; /** What is missing; empty when done. */ text: string }
 /** 135 -> "2 h 15 min" */
@@ -15,8 +18,11 @@ const span = (m: number) => (m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m %
 export const gapWords = (g: ComputerStart["gaps"][number], zone: string): string => `${fmtTime(g.from, zone)} to ${g.to ? fmtTime(g.to, zone) : "now"} (${span(g.minutes)})`;
 
 /** Punched in on time, breaks within the limit, full hours, punched out, desktop app running (only while Settings has it on). Nothing is expected on a day
- *  off, on leave, on a public holiday or on a day to come. */
+ *  off, on leave, on a public holiday (worked or not) or on a day to come. */
+/** HR-PORTAL-TIDY: somebody who worked on a public holiday is never late and misses nothing. */
+export const workedHoliday = (r: DayRow): boolean => !!r.holiday && !!r.firstIn;
 export function dayChecks(r: DayRow, agentOn: boolean): Check[] {
+  if (workedHoliday(r)) return [];
   if (!r.firstIn) {
     if (r.status === "not_in") return [{ key: "in", label: "Punched in on time", state: "wait", text: "Not in yet" }];
     if (r.status === "late" || r.status === "absent") return [{ key: "in", label: "Punched in on time", state: "not", text: "No punch in" }];
@@ -44,12 +50,16 @@ export function dayChecks(r: DayRow, agentOn: boolean): Check[] {
 export type DayResult = "done" | "not" | "wait" | "none";
 export const dayResult = (checks: Check[]): DayResult => (!checks.length ? "none" : checks.some((c) => c.state === "not") ? "not" : checks.some((c) => c.state === "wait") ? "wait" : "done");
 
+/** Minutes late; nobody is late on a public holiday. */
+export const lateOf = (r: DayRow): number | null => (workedHoliday(r) ? null : r.lateBy || null);
+export const minutes = span;
+
 /** The cards above the table. A person can be in more than one (present and late). */
 export type CardKey = "present" | "break" | "late" | "leave" | "missing" | "no_out";
 export const CARDS: { key: CardKey; label: string; has: (r: DayRow) => boolean }[] = [
-  { key: "present", label: "Present", has: (r) => !!r.firstIn }, { key: "break", label: "On break", has: (r) => r.status === "break" }, { key: "late", label: "Late", has: (r) => !!r.lateBy },
-  { key: "leave", label: "On leave", has: (r) => r.status === "leave" }, { key: "missing", label: "Missing", has: (r) => r.status === "late" || r.status === "absent" },
-  { key: "no_out", label: "Not punched out", has: (r) => r.status === "missing" || !!r.missingDate },
+  { key: "present", label: "Present", has: (r) => !!r.firstIn }, { key: "break", label: "On break", has: (r) => r.status === "break" }, { key: "late", label: "Late", has: (r) => lateOf(r) != null },
+  { key: "leave", label: "On leave", has: (r) => r.status === "leave" }, { key: "missing", label: "No punch in", has: (r) => r.status === "late" || r.status === "absent" },
+  { key: "no_out", label: "No punch out", has: (r) => r.status === "missing" || !!r.missingDate },
 ];
 /** A card, a status or "waiting" (a request to decide). */
 export const matchesStatus = (r: DayRow, waiting: number, wanted: string): boolean =>
@@ -70,6 +80,13 @@ export function sortRows(rows: BoardRow[], key: SortKey, down: boolean, agentOn:
     if (y == null) return -1;
     return (x < y ? -1 : 1) * (down ? -1 : 1);
   });
+}
+
+/** People with a public holiday or a day off go under one line ("Christmas Day - 7 staff off"); who worked is listed first. */
+export function groupRows(rows: BoardRow[]): { main: BoardRow[]; off: { name: string; rows: BoardRow[] }[] } {
+  const off = new Map<string, BoardRow[]>(), main: BoardRow[] = [];
+  for (const r of rows) { const name = r.status === "holiday" ? r.holiday ?? "Public holiday" : r.status === "off" ? "Day off" : ""; if (name) off.set(name, [...(off.get(name) ?? []), r]); else main.push(r); }
+  return { main: off.size ? [...main.filter((r) => r.firstIn), ...main.filter((r) => !r.firstIn)] : main, off: [...off].map(([name, list]) => ({ name, rows: list })) };
 }
 
 export type Span = "day" | "week" | "month";
@@ -94,4 +111,5 @@ export const LEGEND: { name: string; tone: string; icon: string }[] = [
   { name: "Done", tone: "bg-background-300 text-foreground-900", icon: "ri-check-line" }, { name: "Something missing", tone: "bg-primary-200 text-primary-900", icon: "ri-error-warning-line" },
   { name: "No punch in or out", tone: "bg-primary-600 text-background-50", icon: "ri-close-line" }, { name: "Working now", tone: "border border-primary-500 text-primary-800", icon: "ri-time-line" },
   { name: "Leave", tone: "bg-background-200 text-foreground-800", icon: "ri-suitcase-line" }, { name: "Public holiday", tone: "bg-background-200 text-foreground-800", icon: "ri-sun-line" }, { name: "Nothing expected", tone: "border border-dashed border-background-300 text-foreground-500", icon: "" },
+  { name: "Worked on public holiday", tone: "bg-background-300 text-foreground-900", icon: "ri-sun-line" },
 ];

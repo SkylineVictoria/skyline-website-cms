@@ -11,7 +11,7 @@ export default function ReasonBox({ value, onChange, label = "Reason", hint, max
   return <div>
     <label htmlFor={id} className="mb-1.5 block text-label font-medium text-foreground-800">{label} (at least {REASON_MIN} characters)</label>
     <TextArea id={id} rows={rows} value={value} maxLength={max} autoFocus={autoFocus} aria-describedby={`${id}-count`} onChange={(e) => onChange(e.target.value)} data-testid={testId} />
-    <p id={`${id}-count`} className={`mt-1 flex items-center gap-1 text-xs ${ready ? "font-semibold text-green-800" : "text-foreground-600"}`} data-testid="reason-count">
+    <p id={`${id}-count`} className={`mt-1 flex items-center gap-1 text-xs ${ready ? "font-semibold text-foreground-800" : "text-foreground-600"}`} data-testid="reason-count">
       {ready ? <><i className="ri-check-line" aria-hidden="true" />Long enough</> : `${reasonLength(value)} of ${REASON_MIN}`}{hint ? <span className="font-normal text-foreground-600"> · {hint}</span> : null}</p>
   </div>;
 }

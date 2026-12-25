@@ -13,6 +13,10 @@ const viewW = () => document.documentElement.clientWidth || window.innerWidth;
 const GAP = 16; // distance from the screen edge (px)
 const STEP = 12; // how far the button steps along its edge to find a free spot
 const INTERACTIVE = "button, a[href], input, select, textarea, label, summary, [role=button], [role=tab], [role=link], [role=checkbox], [role=switch], [role=combobox], [contenteditable=true]";
+// HR-PORTAL-TIDY (owner 2026-12-25: "the Logi button must never cover content"): a table or list marked as content counts as well. Where nothing along the
+// edge is free, a small tab at the edge is shown instead; that is not kept as the person's choice, and it opens Logi at once.
+const CONTENT = "table, .data-table-frame, [data-content]";
+const COVERED = `${INTERACTIVE}, ${CONTENT}`;
 
 const keyFor = (user: string) => `logi-launcher:${user}`;
 function readPlace(user: string): Place | null {
@@ -40,20 +44,29 @@ function rectFor(p: Place, w: number, h: number) {
   const top = s.top != null ? Number(s.top) : vh - Number(s.bottom) - h;
   return { left, top, right: left + w, bottom: top + h };
 }
-/** True when something the person can click or type into lies under the rectangle (the launcher itself and Logi's drawer aside). */
+/** True when words are written inside the rectangle. */
+function hasText(el: Element, r: { left: number; top: number; right: number; bottom: number }) {
+  for (const node of el.childNodes) {
+    if (node.nodeType !== Node.TEXT_NODE || !node.textContent?.trim()) continue;
+    const range = document.createRange(); range.selectNodeContents(node);
+    for (const b of range.getClientRects()) if (b.left < r.right && b.right > r.left && b.top < r.bottom && b.bottom > r.top) return true;
+  }
+  return false;
+}
+/** True when words, or something the person can click or type into, lie under the rectangle (the launcher itself and Logi's drawer aside). */
 function coversSomething(r: { left: number; top: number; right: number; bottom: number }, self: HTMLElement | null) {
-  const xs = [r.left + 3, (r.left + r.right) / 2, r.right - 3], ys = [r.top + 3, (r.top + r.bottom) / 2, r.bottom - 3];
+  const xs = [r.left + 3, (r.left + r.right) / 2, r.right - 3], ys = [0, 0.25, 0.5, 0.75, 1].map((n) => r.top + 3 + n * (r.bottom - r.top - 6));
   for (const x of xs) for (const y of ys) {
     if (x < 0 || y < 0 || x >= viewW() || y >= window.innerHeight) continue;
     for (const el of document.elementsFromPoint(x, y)) {
       if (self && self.contains(el)) continue;
-      if (el instanceof HTMLElement && el.closest(INTERACTIVE)) return true;
+      if (el instanceof HTMLElement && (el.closest(COVERED) || hasText(el, r))) return true;
     }
   }
   return false;
 }
-/** The nearest spot along the same edge (from the preferred one outwards) where the button covers nothing; the preferred one if none is free. */
-function freeSpot(p: Place, w: number, h: number, self: HTMLElement | null): Place {
+/** The nearest spot along the same edge (from the preferred one outwards) where the button covers nothing; none when nothing is free. */
+function freeSpot(p: Place, w: number, h: number, self: HTMLElement | null): Place | null {
   const span = p.edge === "left" || p.edge === "right" ? window.innerHeight - h - 2 * GAP : viewW() - w - 2 * GAP;
   const start = Math.min(Math.max(GAP, p.offset), GAP + Math.max(0, span));
   for (let d = 0; d <= span; d += STEP) {
@@ -63,7 +76,7 @@ function freeSpot(p: Place, w: number, h: number, self: HTMLElement | null): Pla
       if (!coversSomething(rectFor(c, w, h), self)) return c;
     }
   }
-  return { ...p, offset: start };
+  return null;
 }
 
 export default function LogiLauncher({ label, raised, onOpen, children }: { label: string; raised: boolean; onOpen: () => void; children: ReactNode }) {
@@ -72,6 +85,7 @@ export default function LogiLauncher({ label, raised, onOpen, children }: { labe
   const [shown, setShown] = useState<Place | null>(null); // where it is shown (stepped aside when needed)
   const [drag, setDrag] = useState<{ x: number; y: number } | null>(null);
   const wrap = useRef<HTMLDivElement>(null);
+  const full = useRef({ w: 120, h: 48 });
   const start = useRef<{ x: number; y: number; dx: number; dy: number; moved: boolean } | null>(null);
 
   useEffect(() => {
@@ -87,8 +101,13 @@ export default function LogiLauncher({ label, raised, onOpen, children }: { labe
   const size = () => { const r = wrap.current?.getBoundingClientRect(); return { w: r?.width || 120, h: r?.height || 48 }; };
   const place = useCallback(() => {
     if (!pref) return;
-    const { w, h } = size();
-    setShown(freeSpot(pref, w, h, wrap.current));
+    // the full button is measured by its usual size, so the small tab grows back as soon as there is room
+    const self = wrap.current;
+    if (!pref.min) { const r = self?.dataset.min === "false" ? self.getBoundingClientRect() : null; if (r?.width) full.current = { w: r.width, h: r.height }; }
+    const spot = pref.min ? null : freeSpot(pref, full.current.w, full.current.h, self);
+    if (spot) { setShown(spot); return; }
+    const tab: Place = { ...pref, min: true }, side = tab.edge === "left" || tab.edge === "right";
+    setShown(freeSpot(tab, side ? 28 : 48, side ? 48 : 28, self) ?? tab);
   }, [pref]);
   useLayoutEffect(() => { place(); }, [place]);
   useEffect(() => {
@@ -134,7 +153,7 @@ export default function LogiLauncher({ label, raised, onOpen, children }: { labe
   if (p.min && !drag) {
     const round = p.edge === "right" ? "rounded-l-full" : p.edge === "left" ? "rounded-r-full" : p.edge === "top" ? "rounded-b-full" : "rounded-t-full";
     return <div ref={wrap} className="fixed z-30" style={style} data-testid="assistant-launcher" data-edge={p.edge} data-min="true">
-      <button type="button" onClick={toggleMin} aria-label={`Show ${label}, the assistant`} title={`Show ${label}`} data-testid="assistant-restore"
+      <button type="button" onClick={pref?.min ? toggleMin : onOpen} aria-label={pref?.min ? `Show ${label}, the assistant` : `Open ${label}, the assistant`} title={pref?.min ? `Show ${label}` : `Open ${label}`} data-testid="assistant-restore"
         className={`inline-flex items-center justify-center bg-gradient-to-br from-primary-500 to-primary-700 text-white shadow-lg ${round} ${vertical ? "h-12 w-7" : "h-7 w-12"}`}>
         <i className="ri-robot-2-line text-base" aria-hidden="true" /></button>
     </div>;

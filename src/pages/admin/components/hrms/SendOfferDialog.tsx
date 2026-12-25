@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
+import { Modal } from "@/components/hr/HrDrawer";
+import { FILE, ALERT, NOTICE } from "@/components/hr/HrUi";
 import { hrNumber } from "@/lib/hrRules";
 import { Link } from "react-router-dom";
-import { Button, Field, Modal, Select, TextInput } from "@/pages/admin/components/ui";
+import { Button, Field, Select, TextInput } from "@/pages/admin/components/ui";
 import { StaffAdminError, staffAdminActions, type StaffAdminResult } from "@/lib/staffApi";
 import { offerLetterContext, type OfferLetterContext } from "@/lib/hrTemplatesApi";
 import { signingAdmin } from "@/lib/signingApi";
@@ -14,8 +16,6 @@ import { STAFF_TEMPLATES_PATH } from "@/pages/admin/lib/staffRoutes";
 import { placeholderLabels, renderMessage, sanitizeTemplateHtml, templatePlaceholders, templateText, templateValues } from "../../../../../supabase/functions/_shared/hr-template";
 
 import { offerTemplateFor, usePdfUrl } from "@/pages/admin/components/hrms/offerLetterPick";
-const ALERT = "rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-primary-900";
-const NOTICE = "rounded-md border border-secondary-200 bg-secondary-50 px-3 py-2 text-sm text-secondary-900";
 type Step = "choose" | "preview" | "edit" | "confirm";
 
 /** The offer letter template for a job type: "... - Full time" / "... - Part time" by name, else none (the admin chooses). */
@@ -193,7 +193,7 @@ export default function SendOfferDialog({ profileId, name, email, resend, onClos
                 {letters.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
               </Select> : null}
             </div>
-            {pdfUrl ? <iframe title="Offer letter preview" src={pdfUrl} className="h-[65vh] w-full rounded-md border border-background-300 bg-white" /> : null}
+            {pdfUrl ? <iframe title="Offer letter preview" src={pdfUrl} className="h-[65vh] w-full rounded-md border border-background-300 bg-background-50" /> : null}
           </div>
         ) : step === "edit" ? (
           <div className="space-y-3" data-testid="offer-edit-step">
@@ -238,12 +238,12 @@ export default function SendOfferDialog({ profileId, name, email, resend, onClos
             ) : null}
             {!resend && source === "upload" ? (
               <Field label="Offer letter (PDF)" required hint="7 MB or smaller, not password-protected. It is checked before it is stored.">
-                <input type="file" accept="application/pdf,.pdf" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className="block w-full text-sm" data-testid="offer-upload-file" />
+                <input type="file" accept="application/pdf,.pdf" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className={FILE} data-testid="offer-upload-file" />
               </Field>
             ) : null}
             {!resend && source === "template" && letters.length === 0 ? <p className={ALERT}>There is no offer letter template yet. <Link to={`${STAFF_TEMPLATES_PATH}?module=hr`} className="font-semibold underline">Add one under Templates › HR</Link>, or upload a PDF.</p> : null}
             {!resend && source === "template" && questions.length ? (
-              <section className="rounded-md border border-amber-300 bg-amber-50/60 p-3" data-testid="offer-questions"><p className="text-sm font-semibold text-foreground-950">This letter asks</p>
+              <section className="rounded-md border border-primary-300 bg-primary-50/60 p-3" data-testid="offer-questions"><p className="text-sm font-semibold text-foreground-950">This letter asks</p>
                 <AddedFields idPrefix="offer-" fields={questions} answers={answers} errors={Object.fromEntries(Object.entries(asked.problems).filter(([k]) => answers[k] !== undefined))} onChange={(k, v) => { setEdited(null); setPreview(null); setAnswers((a) => ({ ...a, [k]: v })); }} /></section>
             ) : null}
             {!resend && source === "template" && letterGaps.length ? (
@@ -253,7 +253,7 @@ export default function SendOfferDialog({ profileId, name, email, resend, onClos
             {!resend && source === "template" && letter ? (
               <div>
                 <p className="mb-1.5 text-label font-medium text-foreground-800">Letter: {letter.subject}{edited ? " (with your edits)" : ""}</p>
-                <div className="max-h-[36vh] overflow-y-auto rounded-md border border-background-300 bg-white px-6 py-5 shadow-sm" data-testid="offer-letter-preview">
+                <div className="max-h-[36vh] overflow-y-auto rounded-md border border-background-300 bg-background-50 px-6 py-5 shadow-sm" data-testid="offer-letter-preview">
                   {/* Sanitised by renderMessage (allow-list rebuild) and every value is escaped. */}
                   <div className={TEMPLATE_PROSE} dangerouslySetInnerHTML={{ __html: edited ?? letter.html }} />
                 </div>

@@ -1,0 +1,183 @@
+// DOCUMENT-STUDIO stages 2 and 3 (owner 2026-12-25: "Complete Stage 2 and Stage 3"): templates assembled from exact component versions,
+// with their own (local) variables; preview, generation of issued documents (exact versions, values, stored file) and the workflow
+// connection that publishes a template into the Application for Enrolment. The server checks the same rules again
+// (public.studio_template_check, public.studio_docs; migration 20261226250000).
+// rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): template assembly, variables, preview and issued documents; no configurable value.
+import { supabase } from "@/pages/admin/lib/supabase";
+import { loadStudio, numberOf, pictureUrl, studio, type Ref, type StudioItem, type StudioKind, type StudioVersion } from "@/lib/studioApi";
+import {
+  SOURCE_LABEL, TOKEN, WORKFLOWS, applicationFormParts, assemble, esc, logoRef, partsUsed, resolveValues, splitApplicationForm, versionOf,
+  type DataSource, type TemplateContent,
+} from "./studioAssembly";
+export * from "./studioAssembly";
+
+let catalogue: Promise<DataSource[]> | null = null;
+/** The data catalogue (fields a variable can be mapped to). */
+export const loadCatalogue = () => (catalogue ??= (async () => {
+  const { data, error } = await supabase.from("studio_data_sources").select("key, grp, label, type, description, sample, workflow").eq("active", true).order("grp").order("label");
+  if (error) { catalogue = null; throw new Error(error.message); }
+  return (data ?? []) as DataSource[];
+})());
+
+
+const dataUrl = async (url: string): Promise<string | null> => {
+  const blob = await (await fetch(url)).blob();
+  const bitmap = await createImageBitmap(blob);
+  const canvas = document.createElement("canvas"); canvas.width = bitmap.width; canvas.height = bitmap.height;
+  canvas.getContext("2d")!.drawImage(bitmap, 0, 0);
+  return canvas.toDataURL("image/png");
+};
+/** The logo of a template as a PNG picture at the top of its header (a picture the PDF and the application form can print). */
+async function withLogo(c: TemplateContent, versions: StudioVersion[], header: string): Promise<string> {
+  const r = logoRef(c, versions);
+  const file = r ? versionOf(versions, r)?.content.file : undefined;
+  if (!file) return header;
+  try { const src = await dataUrl(await pictureUrl(file.path)); return src ? `<p><img src="${src}" height="48"></p>${header}` : header; } catch { return header; }
+}
+
+/** A PDF of the template with these values (preview or issue). */
+export async function renderPdf(c: TemplateContent, versions: StudioVersion[], vals: Record<string, string>, title: string): Promise<Uint8Array> {
+  const parts = assemble(c, versions, vals);
+  const { buildDocumentPdf } = await import("../../supabase/functions/_shared/document-pdf");
+  const r = await buildDocumentPdf({
+    title, header: (await withLogo(c, versions, parts.header)) || null, headerLater: parts.headerLater || null, footer: parts.footer || null, body: parts.body || "<p></p>",
+    values: {}, brackets: false, images: {},
+    curly: (k) => (k === "page.number" ? { kind: "page" } : k === "page.total" ? { kind: "total" } : { kind: "value", text: "" }),
+  });
+  return r.bytes;
+}
+
+
+// ------------------------------------------------------------------------------------------------ the Application form workflow
+/** The template in the application form's own names, with its logo as a picture at the top of the header. */
+export async function assembleForApplicationForm(c: TemplateContent, versions: StudioVersion[], title: string) {
+  const parts = applicationFormParts(c, versions, title);
+  return { ...parts, header_html: await withLogo(c, versions, parts.header_html) };
+}
+
+// rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
+export interface Connection { id: string; workflow: string; item_id: string; policy: "latest" | "pinned"; pinned_version: string | null; applied_version: string | null; applied_at: string | null; applied_target: { template?: string; version?: number; name?: string } | null; active: boolean; created_at: string; ended_at: string | null; ended_note: string | null }
+export async function loadConnections(): Promise<Connection[]> {
+  const { data, error } = await supabase.from("studio_connections").select("*").order("created_at", { ascending: false });
+  if (error) throw new Error(error.message);
+  return (data ?? []) as Connection[];
+}
+export const studioDocs = async <T = Record<string, unknown>>(action: string, args: Record<string, unknown>): Promise<T> => {
+  const { data, error } = await supabase.rpc("studio_docs", { p_action: action, p_args: args });
+  if (error) throw new Error(error.message);
+  return data as T;
+};
+/** The version a connection uses now (pinned, or the latest published in effect). */
+export function connectionTarget(con: Connection, versions: StudioVersion[]): StudioVersion | null {
+  if (con.pinned_version) return versions.find((v) => v.id === con.pinned_version) ?? null;
+  const now = Date.now();
+  return versions.filter((v) => v.item_id === con.item_id && v.state === "published" && Date.parse(v.effective_from ?? "") <= now)
+    // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
+    .sort((a, z) => z.major - a.major || z.minor - a.minor || z.patch - a.patch)[0] ?? null;
+}
+/** Publishes the connected version into the workflow (the application form gets a new version; earlier applications keep theirs). */
+export async function applyConnection(con: Connection, items: StudioItem[], versions: StudioVersion[]) {
+  const v = connectionTarget(con, versions);
+  if (!v) throw new Error("The connected template has no published version in effect yet.");
+  // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
+  const name = items.find((i) => i.id === con.item_id)?.name ?? "Application for Enrolment";
+  const parts = await assembleForApplicationForm(v.content as TemplateContent, versions, (v.content as TemplateContent).title || name);
+  return studioDocs<{ template: string; template_version: number }>("apply", { connection: con.id, version: v.id, ...parts });
+}
+
+// ------------------------------------------------------------------------------------------------ issued documents
+export interface Issued { id: string; item_id: string; version_id: string; workflow: string | null; subject_kind: string; subject_id: string | null; subject_label: string; title: string; values: Record<string, string>; parts: ReturnType<typeof partsUsed>; file_path: string; file_sha256: string; file_size: number; mime: string; reissue_of: string | null; note: string; issued_by: string | null; issued_at: string }
+export async function loadIssued(): Promise<Issued[]> {
+  // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
+  const { data, error } = await supabase.from("studio_issued").select("*").order("issued_at", { ascending: false }).limit(500);
+  if (error) throw new Error(error.message);
+  return (data ?? []) as Issued[];
+}
+export async function issuedUrl(path: string): Promise<string> {
+  const { data, error } = await supabase.storage.from("studio-issued").createSignedUrl(path, 300);
+  if (error || !data) throw new Error(error?.message ?? "The file could not be opened.");
+  return data.signedUrl;
+}
+const sha256 = async (bytes: Uint8Array) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))].map((b) => b.toString(16).padStart(2, "0")).join("");
+
+/** Makes the document from a published version, stores the file and records it (with the exact versions and values). */
+export async function issueDocument(input: {
+  item: StudioItem; version: StudioVersion; items: StudioItem[]; versions: StudioVersion[]; given: Record<string, string>;
+  subject: { kind: "application" | "manual"; id?: string; label: string }; reissueOf?: string; note?: string; workflow?: string;
+}): Promise<Issued> {
+  const c = input.version.content as TemplateContent;
+  const { values, missing } = resolveValues(c, input.given, { versionNumber: numberOf(input.version), documentNumber: `DOC-${Date.now().toString(36).toUpperCase()}` });
+  if (missing.length) throw new Error(`Fill in first: ${missing.join(", ")}.`);
+  const title = c.title || input.item.name;
+  let bytes: Uint8Array; let mime = "application/pdf"; let ext = "pdf";
+  if (input.item.kind === "email_template") {
+    const fillText = (s: string) => assemble({ ...c, blocks: [{ type: "text", html: s }] }, input.versions, values).body;
+    const html = `<!doctype html><html><head><meta charset="utf-8"><title>${esc(fillText(c.email?.subject ?? ""))}</title></head><body><p><strong>Subject: ${fillText(c.email?.subject ?? "")}</strong></p>${fillText(c.email?.html ?? "")}</body></html>`;
+    bytes = new TextEncoder().encode(html); mime = "text/html"; ext = "html";
+  } else if (input.workflow === "application_form" && input.subject.kind === "application" && input.subject.id) {
+    const { previewApplicationForm } = await import("@/pages/agency/lib/applicationPdf");
+    const parts = await assembleForApplicationForm(c, input.versions, title);
+    bytes = await previewApplicationForm({ title: parts.title, header_html: parts.header_html, header_later_html: parts.header_later_html || null, body_html: parts.body_html, footer_html: parts.footer_html }, input.subject.id);
+  } else bytes = await renderPdf(c, input.versions, values, title);
+  const { prefix } = await studio<{ prefix: string }>("upload_prefix");
+  const path = `${prefix}/${input.item.id}/${crypto.randomUUID()}.${ext}`;
+  const up = await supabase.storage.from("studio-issued").upload(path, new Blob([bytes.slice().buffer as ArrayBuffer], { type: mime }), { contentType: mime, upsert: false });
+  if (up.error) throw new Error(up.error.message);
+  return studioDocs<Issued>("issue", {
+    version: input.version.id, values, parts: partsUsed(c, input.versions, input.items), file_path: path, sha256: await sha256(bytes), size: bytes.length, mime,
+    title, subject_kind: input.subject.kind, subject_id: input.subject.id ?? null, subject_label: input.subject.label, reissue_of: input.reissueOf ?? null, note: input.note ?? "", workflow: input.workflow ?? null,
+  });
+}
+
+// ------------------------------------------------------------------------------------------------ the existing Application for Enrolment, brought in
+/** The default Application form (Documents & Signatures) as Studio components (published as they are live today) and a template draft
+ *  whose variables are the application form's own fields. Nothing in the existing workflow changes until the template is connected. */
+export async function importApplicationForm(): Promise<{ template: string }> {
+  const { data, error } = await supabase.rpc("signing_admin", { p_action: "list", p_id: null, p_data: {} });
+  if (error) throw new Error(error.message);
+  // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
+  const tpl = ((data as { templates?: Array<Record<string, unknown>> })?.templates ?? []).find((t) => t.category === "application_form" && t.is_default && t.status === "active");
+  // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
+  if (!tpl) throw new Error("There is no default Application form in Documents & Signatures to bring in.");
+  const split = splitApplicationForm(tpl, await loadCatalogue());
+  // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
+  const base = `${String(tpl.name ?? "Application for Enrolment")}`;
+  const made: Record<string, Ref> = {};
+  const publish = async (kind: StudioKind, name: string, html: string) => {
+    const r = await studio<{ item: string; version: string }>("create", { kind, name, description: `Brought in from ${base} version ${String(tpl.version)} (Documents & Signatures).`, content: { html }, note: "Brought in from Documents & Signatures" });
+    await studio("submit", { item: r.item, note: "Brought in as it is live today" });
+    // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
+    const p = await studio<{ version: string }>("approve", { item: r.item, class: "minor", note: `The live ${base} version ${String(tpl.version)}` });
+    return { item: r.item, version: p.version };
+  };
+  const { header, later, footer, body } = split;
+  if (header.trim()) made.header = await publish("header", `${base}: header`, header);
+  if (later.trim()) made.header_later = await publish("header", `${base}: header of later pages`, later);
+  if (footer.trim()) made.footer = await publish("footer", `${base}: footer`, footer);
+  made.body = await publish("body", `${base}: body`, body);
+  const content: TemplateContent = {
+    title: String(tpl.title ?? base),
+    overrides: { ...(made.header ? { header: made.header } : { header: { removed: true } }), ...(made.footer ? { footer: made.footer } : { footer: { removed: true } }), ...(made.header_later ? { header_later: made.header_later } : {}), logo: { removed: true } },
+    blocks: [{ type: "part", part: made.body, label: "Application form body" }],
+    variables: split.variables,
+  };
+  // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
+  const t = await studio<{ item: string }>("create", { kind: "document_template", name: base, description: "The Application for Enrolment, assembled in Document Studio. Connect it under Workflow connections.", content });
+  return { template: t.item };
+}
+
+/** After a publication: every connection that follows the latest version of this template is brought up to date. */
+export async function followConnections(itemId: string): Promise<string> {
+  const [cons, data] = await Promise.all([loadConnections(), loadStudio()]);
+  const out: string[] = [];
+  // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
+  for (const con of cons.filter((c) => c.active && c.item_id === itemId && c.policy === "latest")) {
+    const target = connectionTarget(con, data.versions);
+    if (!target || target.id === con.applied_version) continue;
+    try { const r = await applyConnection(con, data.items, data.versions); out.push(`The ${WORKFLOWS.find((w) => w.id === con.workflow)?.label ?? con.workflow} now uses ${numberOf(target)} (its version ${r.template_version}).`); }
+    catch (e) { out.push(`The ${WORKFLOWS.find((w) => w.id === con.workflow)?.label ?? con.workflow} was not updated: ${e instanceof Error ? e.message : "it did not work"}. Open Workflow connections to try again.`); }
+  }
+  return out.join(" ");
+}
+
+

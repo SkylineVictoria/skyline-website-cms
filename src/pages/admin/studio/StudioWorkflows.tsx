@@ -1,0 +1,253 @@
+// DOCUMENT-STUDIO stage 3: workflow connections (the Application for Enrolment first), generating documents from published templates, and
+// the issued documents register (exact versions, values and the stored file of every document made; reissues linked, nothing deleted).
+// rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): workflow connections and issued documents (display and steps the server enforces); no configurable value.
+import { useEffect, useMemo, useState } from "react";
+import { useDataChanged } from "@/lib/liveData";
+import { Button, Card, Modal } from "@/pages/admin/components/ui";
+import { supabase } from "@/pages/admin/lib/supabase";
+import { KIND_LABEL, byNumber, loadStudio, numberOf, type StudioItem, type StudioVersion } from "@/lib/studioApi";
+import {
+  WORKFLOWS, applyConnection, connectionTarget, importApplicationForm, issueDocument, issuedUrl, loadConnections, loadIssued, resolveValues, studioDocs,
+  type Connection, type Issued, type TemplateContent,
+} from "@/lib/studioTemplates";
+
+const FIELD = "mt-1 block w-full rounded-md border border-background-300 px-3 py-2 text-sm disabled:bg-background-50";
+// rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
+const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString("en-AU", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: "Australia/Melbourne" }) : "");
+const TEMPLATE_KINDS = ["document_template", "form_template", "email_template"];
+
+export function WorkflowConnections({ items, versions, onOpen, onChanged }: { items: StudioItem[]; versions: StudioVersion[]; onOpen: (id: string) => void; onChanged: () => Promise<void> | void }) {
+  const [cons, setCons] = useState<Connection[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [connecting, setConnecting] = useState<string | null>(null);
+  const [ending, setEnding] = useState<Connection | null>(null);
+  const [note, setNote] = useState("");
+  const load = async () => { try { setCons(await loadConnections()); } catch (e) { setError(e instanceof Error ? e.message : "The connections could not be loaded."); } };
+  useEffect(() => { void load(); }, [versions]);
+  useDataChanged(() => void load());
+  const run = async (work: () => Promise<string | void>) => {
+    setBusy(true); setError(""); setNotice("");
+    try { const said = await work(); await onChanged(); await load(); if (said) setNotice(said); } catch (e) { setError(e instanceof Error ? e.message : "That did not work."); } finally { setBusy(false); }
+  };
+  // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
+  const templates = items.filter((i) => i.kind === "document_template" && i.status === "active");
+  return <Card className="space-y-4 p-5" data-testid="studio-workflows">
+    <div><h2 className="font-heading text-base font-bold">Workflow connections</h2>
+      <p className="text-sm text-foreground-600">Which template each workflow uses: the latest published version (each publication goes live in the workflow) or one pinned version. Documents already made keep the version they were made from.</p></div>
+    {error ? <p role="alert" className="rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">{error}</p> : null}
+    {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
+    {notice ? <p role="status" className="rounded-md border border-green-200 bg-green-50 p-2 text-sm text-green-800">{notice}</p> : null}
+    {WORKFLOWS.map((w) => {
+      const con = cons?.find((c) => c.active && c.workflow === w.id);
+      const target = con ? connectionTarget(con, versions) : null;
+      const applied = con?.applied_version ? versions.find((v) => v.id === con.applied_version) : null;
+      const it = con ? items.find((i) => i.id === con.item_id) : null;
+      const history = (cons ?? []).filter((c) => c.workflow === w.id && !c.active);
+      return <div key={w.id} className="rounded-md border border-background-200 p-4" data-testid={`studio-workflow-${w.id}`}>
+        <div className="flex flex-wrap items-start gap-3">
+          <div className="flex-1"><p className="font-semibold text-foreground-900">{w.label}</p><p className="text-xs text-foreground-600">{w.detail}</p></div>
+          {!con ? <Button size="sm" disabled={busy || !templates.length} title={!templates.length ? "Make a document template first (or bring in the current one)" : undefined} onClick={() => setConnecting(w.id)} data-testid="studio-connect">Connect a template</Button>
+            : <Button size="sm" variant="outline" disabled={busy} onClick={() => setConnecting(w.id)}>Change</Button>}
+        </div>
+        {con ? <div className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
+          <p>Template: <button type="button" className="font-medium text-primary-700 hover:underline" onClick={() => onOpen(con.item_id)}>{it?.name}</button></p>
+          {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
+          <p>Uses: {con.policy === "pinned" ? `version ${target ? numberOf(target) : "?"} (pinned)` : `the latest published version${target ? ` (now ${numberOf(target)})` : ""}`}</p>
+          <p>In the workflow: {applied ? <span className="font-mono">{numberOf(applied)}</span> : "not yet"}{con.applied_target?.version ? <span className="text-foreground-500"> · Application form version {con.applied_target.version}, {when(con.applied_at)}</span> : null}</p>
+          <div className="flex flex-wrap gap-2">
+            {target && target.id !== con.applied_version ? <Button size="sm" disabled={busy} onClick={() => void run(async () => { const r = await applyConnection(con, items, versions); return `The ${w.label} now prints ${numberOf(target)} (its version ${r.template_version}). Applications already signed keep the version they signed.`; })} data-testid="studio-apply">Put {numberOf(target)} into the workflow</Button>
+              : <span className="text-xs text-green-800"><i className="ri-check-line" aria-hidden="true" /> Up to date</span>}
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => { setEnding(con); setNote(""); }}>End the connection</Button>
+          </div>
+        </div> : <div className="mt-3 space-y-2 text-sm">
+          <p className="text-foreground-600">Not connected: the {w.label} is printed from Documents & Signatures as before.</p>
+          {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
+          {w.id === "application_form" ? <Button size="sm" variant="outline" disabled={busy} onClick={() => void run(async () => { const r = await importApplicationForm(); onOpen(r.template); return "The current Application for Enrolment is in Document Studio: its header, footer and body are published components, and the template (draft) has a variable for each field it prints. Review it, send it for approval, then connect it here."; })} data-testid="studio-import-application">Bring in the current Application for Enrolment</Button> : null}
+        </div>}
+        {history.length ? <details className="mt-3 text-xs text-foreground-600"><summary className="cursor-pointer">Earlier connections ({history.length})</summary>
+          <ul className="mt-1 space-y-1">{history.map((h) => <li key={h.id}>{items.find((i) => i.id === h.item_id)?.name} · {when(h.created_at)} to {when(h.ended_at)}{h.ended_note ? ` · ${h.ended_note}` : ""}</li>)}</ul></details> : null}
+      </div>;
+    })}
+    <div className="rounded-md border border-dashed border-background-300 p-3 text-xs text-foreground-600">
+      <p className="font-semibold text-foreground-700">Other documents</p>
+      <p>Offer letters, agreements, HR letters and the other templates of Documents & Signatures keep working as they are. Documents made from Studio templates are listed under Issued documents.</p>
+    </div>
+    {connecting ? <ConnectDrawer workflow={connecting} templates={templates} versions={versions} current={cons?.find((c) => c.active && c.workflow === connecting) ?? null} onClose={() => setConnecting(null)}
+      onDone={(msg) => { setConnecting(null); void run(async () => msg); }} /> : null}
+    {ending ? <Modal open title="End the connection" onClose={() => setEnding(null)} width="max-w-lg"
+      footer={<><Button variant="outline" onClick={() => setEnding(null)}>Cancel</Button><Button disabled={busy || note.trim().length < 3} title={note.trim().length < 3 ? "Say why first" : undefined} onClick={() => { const c = ending; setEnding(null); void run(async () => { await studioDocs("disconnect", { connection: c.id, note }); return "The connection has ended. The workflow keeps the version it was given last."; }); }}>End it</Button></>}>
+      {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): ending a connection needs a reason of at least 3 characters; no configurable value. */}
+      <label className="block text-sm">Why<textarea className={FIELD} rows={3} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} /></label>
+      <p className="mt-2 text-xs text-foreground-600">The workflow keeps printing the version it was given last; later publications of the template no longer reach it.</p>
+    </Modal> : null}
+  </Card>;
+}
+
+function ConnectDrawer({ workflow, templates, versions, current, onClose, onDone }: { workflow: string; templates: StudioItem[]; versions: StudioVersion[]; current: Connection | null; onClose: () => void; onDone: (msg: string) => void }) {
+  const [item, setItem] = useState(current?.item_id ?? "");
+  // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
+  const [policy, setPolicy] = useState<"latest" | "pinned">(current?.policy ?? "latest");
+  const [version, setVersion] = useState(current?.pinned_version ?? "");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const pub = versions.filter((v) => v.item_id === item && v.state === "published").sort(byNumber);
+  const label = WORKFLOWS.find((w) => w.id === workflow)?.label ?? workflow;
+  const go = async () => {
+    setBusy(true); setError("");
+    try {
+      // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
+      const con = await studioDocs<Connection>("connect", { workflow, item, policy, version: policy === "pinned" ? version : undefined });
+      const data = await loadStudio();
+      const r = await applyConnection(con, data.items, data.versions);
+      onDone(`Connected. The ${label} now prints this template (its version ${r.template_version}). Applications already signed keep the version they signed.`);
+    } catch (e) { setError(e instanceof Error ? e.message : "It could not be connected."); } finally { setBusy(false); }
+  };
+  return <Modal open title={`Connect the ${label}`} onClose={onClose} width="max-w-xl"
+    /* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */
+    footer={<><Button variant="outline" onClick={onClose}>Cancel</Button><Button disabled={busy || !item || !pub.length || (policy === "pinned" && !version)} title={!pub.length ? "Publish the template first" : undefined} onClick={() => void go()} data-testid="studio-connect-confirm">{busy ? "Connecting…" : "Connect and put it into the workflow"}</Button></>}>
+    <div className="space-y-3">
+      {error ? <p role="alert" className="rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">{error}</p> : null}
+      <label className="block text-sm">Template<select className={FIELD} value={item} onChange={(e) => { setItem(e.target.value); setVersion(""); }} data-testid="studio-connect-template">
+        <option value="">Pick one…</option>{templates.map((t) => <option key={t.id} value={t.id} disabled={!versions.some((v) => v.item_id === t.id && v.state === "published")}>{t.name}{versions.some((v) => v.item_id === t.id && v.state === "published") ? "" : " (not published yet)"}</option>)}</select></label>
+      <fieldset className="space-y-1 text-sm"><legend className="font-medium">Which version</legend>
+        {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
+        <label className="flex items-center gap-2"><input type="radio" checked={policy === "latest"} onChange={() => setPolicy("latest")} />The latest published version (each new publication goes into the workflow)</label>
+        {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
+        <label className="flex items-center gap-2"><input type="radio" checked={policy === "pinned"} onChange={() => setPolicy("pinned")} />One version only</label>
+        {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
+        {policy === "pinned" ? <select className={FIELD} value={version} onChange={(e) => setVersion(e.target.value)}><option value="">Pick the version…</option>{pub.map((v) => <option key={v.id} value={v.id}>{numberOf(v)}</option>)}</select> : null}
+      </fieldset>
+      <p className="text-xs text-foreground-600">The workflow's own checks still apply: the form must keep the fields the workflow needs (course, intake, date of birth, email, answers, declarations, signatures), and only the application form's own fields, fixed values and page numbers can be printed.</p>
+    </div>
+  </Modal>;
+}
+
+/** Make a document from a published template: for an application (its values filled in) or with details typed in. */
+export function GenerateDrawer({ items, versions, templateId, reissue, onClose, onDone }: {
+  items: StudioItem[]; versions: StudioVersion[]; templateId?: string; reissue?: Issued; onClose: () => void; onDone: (msg: string) => void;
+}) {
+  // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
+  const templates = items.filter((i) => TEMPLATE_KINDS.includes(i.kind) && i.status === "active" && versions.some((v) => v.item_id === i.id && v.state === "published"));
+  const [item, setItem] = useState(reissue?.item_id ?? templateId ?? templates[0]?.id ?? "");
+  const pub = versions.filter((v) => v.item_id === item && v.state === "published" && Date.parse(v.effective_from ?? "") <= Date.now()).sort(byNumber);
+  const version = pub[0];
+  const content = useMemo(() => (version?.content ?? {}) as TemplateContent, [version]);
+  const [subject, setSubject] = useState<"application" | "manual">(reissue?.subject_kind === "application" ? "application" : "manual");
+  const [search, setSearch] = useState("");
+  const [found, setFound] = useState<Array<{ id: string; reference: string | null }>>([]);
+  const [application, setApplication] = useState<{ id: string; reference: string } | null>(reissue?.subject_id ? { id: reissue.subject_id, reference: reissue.subject_label } : null);
+  const [given, setGiven] = useState<Record<string, string>>(reissue?.values ?? {});
+  const [label, setLabel] = useState(reissue?.subject_label ?? "");
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [cons, setCons] = useState<Connection[]>([]);
+  useEffect(() => { void loadConnections().then(setCons).catch(() => undefined); }, []);
+  const workflow = cons.find((c) => c.active && c.item_id === item)?.workflow;
+  useEffect(() => {
+    if (subject !== "application" || search.trim().length < 3) { setFound([]); return; }
+    // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
+    const t = setTimeout(() => { void supabase.from("enrollment_applications").select("id, reference").ilike("reference", `%${search.trim()}%`).limit(10).then(({ data }) => setFound((data ?? []) as Array<{ id: string; reference: string | null }>)); }, 300);
+    return () => clearTimeout(t);
+  }, [search, subject]);
+  useEffect(() => {
+    if (!application || reissue) return;
+    void studioDocs<Record<string, string>>("record_values", { application: application.id }).then((vals) => {
+      const next: Record<string, string> = {};
+      for (const v of content.variables ?? []) if (v.source.kind === "record" && v.source.field && vals[v.source.field]) next[v.key] = vals[v.source.field];
+      setGiven((g) => ({ ...next, ...Object.fromEntries(Object.entries(g).filter(([k]) => !(k in next))) }));
+      setLabel(application.reference);
+    }).catch((e) => setError(e instanceof Error ? e.message : "The application's details could not be read."));
+  }, [application]); // eslint-disable-line react-hooks/exhaustive-deps
+  const typed = (content.variables ?? []).filter((v) => v.source.kind === "manual" || v.source.kind === "form" || (v.source.kind === "record" && !(workflow === "application_form" && subject === "application")));
+  const missing = useMemo(() => (version ? resolveValues(content, given, { versionNumber: numberOf(version) }).missing : []), [content, given, version]);
+  const appFormDirect = workflow === "application_form" && subject === "application";
+  const go = async () => {
+    const it = items.find((i) => i.id === item);
+    if (!it || !version) return;
+    setBusy(true); setError("");
+    try {
+      const r = await issueDocument({ item: it, version, items, versions, given, subject: subject === "application" && application ? { kind: "application", id: application.id, label: application.reference } : { kind: "manual", label: label || "Typed in" }, reissueOf: reissue?.id, note, workflow });
+      onDone(`${r.title} was made from ${it.name} ${numberOf(version)} and kept under Issued documents.`);
+    } catch (e) { setError(e instanceof Error ? e.message : "The document could not be made."); } finally { setBusy(false); }
+  };
+  return <Modal open title={reissue ? "Reissue a document" : "Generate a document"} onClose={onClose} width="max-w-2xl"
+    footer={<><Button variant="outline" onClick={onClose}>Cancel</Button><Button disabled={busy || !version || (subject === "application" && !application) || (!appFormDirect && missing.length > 0) || (!!reissue && note.trim().length < 3)}
+      title={!version ? "The template has no published version in effect" : subject === "application" && !application ? "Pick the application" : !appFormDirect && missing.length ? `Fill in: ${missing.join(", ")}` : reissue && note.trim().length < 3 ? "Say why it is reissued" : undefined}
+      onClick={() => void go()} data-testid="studio-generate-confirm">{busy ? "Making…" : reissue ? "Reissue" : "Make the document"}</Button></>}>
+    <div className="space-y-3" data-testid="studio-generate">
+      {error ? <p role="alert" className="rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">{error}</p> : null}
+      <label className="block text-sm">Template<select className={FIELD} value={item} disabled={!!reissue} onChange={(e) => { setItem(e.target.value); setGiven({}); }} data-testid="studio-generate-template">
+        {templates.map((t) => <option key={t.id} value={t.id}>{t.name} ({KIND_LABEL[t.kind].one.toLowerCase()})</option>)}</select></label>
+      {version ? <p className="text-xs text-foreground-600">Version {numberOf(version)} (the latest published version in effect) is used, and recorded with the document.{workflow ? ` Connected to the ${WORKFLOWS.find((w) => w.id === workflow)?.label}.` : ""}</p> : <p className="text-xs text-amber-900">This template has no published version in effect yet.</p>}
+      <fieldset className="flex gap-4 text-sm"><legend className="sr-only">For</legend>
+        <label className="flex items-center gap-2"><input type="radio" checked={subject === "application"} disabled={!!reissue} onChange={() => setSubject("application")} />For an application</label>
+        <label className="flex items-center gap-2"><input type="radio" checked={subject === "manual"} disabled={!!reissue} onChange={() => { setSubject("manual"); setApplication(null); }} />Type the details in</label>
+      </fieldset>
+      {subject === "application" ? <div className="space-y-1">
+        {application ? <p className="text-sm">Application <strong>{application.reference}</strong>{!reissue ? <button type="button" className="ml-2 text-xs text-primary-700 underline" onClick={() => setApplication(null)}>Change</button> : null}</p> : <>
+          <input className={FIELD} value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Application reference (3 characters or more)" data-testid="studio-generate-search" />
+          <ul className="divide-y divide-background-100 rounded border border-background-200">{found.map((a) => <li key={a.id}><button type="button" className="w-full px-3 py-1.5 text-left text-sm hover:bg-background-50" onClick={() => setApplication({ id: a.id, reference: a.reference ?? a.id })}>{a.reference ?? a.id}</button></li>)}</ul>
+        </>}
+        {appFormDirect ? <p className="text-xs text-foreground-600">Printed with the application form's own renderer: the answers, declarations and signatures exactly as the student gave them.</p> : null}
+      // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
+      </div> : <label className="block text-sm">Who or what it is for<input className={FIELD} value={label} maxLength={200} onChange={(e) => setLabel(e.target.value)} placeholder="e.g. Asha Patel" /></label>}
+      {typed.length ? <div className="space-y-2"><p className="text-sm font-medium">Details</p>
+        {typed.map((v) => <label key={v.id} className="block text-xs text-foreground-700">{v.label}{v.missing === "block" || !v.missing ? " *" : ""}
+          {v.type === "rich_text" || v.type === "table" || v.type === "list" ? <textarea className={FIELD} rows={3} value={given[v.key] ?? ""} onChange={(e) => setGiven({ ...given, [v.key]: e.target.value })} placeholder={v.type === "list" ? "One per line" : v.type === "table" ? 'e.g. [{"code":"BSB50120","name":"Diploma"}]' : ""} />
+            : v.type === "boolean" ? <select className={FIELD} value={given[v.key] ?? ""} onChange={(e) => setGiven({ ...given, [v.key]: e.target.value })}><option value="">Not set</option><option value="true">Yes</option><option value="false">No</option></select>
+              : <input className={FIELD} type={v.type === "date" ? "date" : v.type === "number" || v.type === "currency" ? "number" : "text"} value={given[v.key] ?? ""} onChange={(e) => setGiven({ ...given, [v.key]: e.target.value })} />}
+        </label>)}</div> : null}
+      {!appFormDirect && missing.length ? <p className="text-xs text-amber-900">Still needed: {missing.join(", ")}.</p> : null}
+      {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): a reissue needs a reason of at least 3 characters; no configurable value. */}
+      {reissue ? <label className="block text-sm">Why it is reissued<textarea className={FIELD} rows={2} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} /></label> : null}
+    </div>
+  </Modal>;
+}
+
+export function IssuedDocuments({ items, versions }: { items: StudioItem[]; versions: StudioVersion[] }) {
+  const [rows, setRows] = useState<Issued[] | null>(null);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [open, setOpen] = useState<Issued | null>(null);
+  const [making, setMaking] = useState<{ reissue?: Issued } | null>(null);
+  const [q, setQ] = useState("");
+  const load = async () => { try { setRows(await loadIssued()); } catch (e) { setError(e instanceof Error ? e.message : "The issued documents could not be loaded."); } };
+  useEffect(() => { void load(); }, []);
+  useDataChanged(() => void load());
+  const view = async (r: Issued) => { try { window.open(await issuedUrl(r.file_path), "_blank", "noopener"); } catch (e) { setError(e instanceof Error ? e.message : "The file could not be opened."); } };
+  const name = (id: string) => items.find((i) => i.id === id)?.name ?? "";
+  const num = (id: string) => { const v = versions.find((x) => x.id === id); return v ? numberOf(v) : ""; };
+  const shown = (rows ?? []).filter((r) => !q.trim() || `${r.title} ${r.subject_label} ${name(r.item_id)}`.toLowerCase().includes(q.trim().toLowerCase()));
+  return <Card className="space-y-3 p-5" data-testid="studio-issued">
+    <div className="flex flex-wrap items-center gap-3"><h2 className="flex-1 font-heading text-base font-bold">Issued documents</h2>
+      <input type="search" className="w-56 rounded-md border border-background-300 px-3 py-1.5 text-sm" placeholder="Search…" value={q} onChange={(e) => setQ(e.target.value)} />
+      <Button size="sm" icon="ri-add-line" disabled={!items.some((i) => TEMPLATE_KINDS.includes(i.kind) && versions.some((v) => v.item_id === i.id && v.state === "published"))} title="Publish a template first" onClick={() => setMaking({})} data-testid="studio-generate">Generate a document</Button></div>
+    <p className="text-sm text-foreground-600">Every document made from a Document Studio template, with the exact template and component versions and the values it was made from. A document is never changed: a correction is a reissue, linked to the one it replaces.</p>
+    {error ? <p role="alert" className="rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">{error}</p> : null}
+    {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
+    {notice ? <p role="status" className="rounded-md border border-green-200 bg-green-50 p-2 text-sm text-green-800">{notice}</p> : null}
+    {!rows ? <p className="text-sm text-foreground-500">Loading…</p> : shown.length ? <div className="overflow-x-auto rounded-md border border-background-200"><table className="w-full text-left text-sm" data-testid="studio-issued-list">
+      <thead className="bg-background-50 text-xs font-semibold uppercase tracking-wide text-foreground-500"><tr><th className="px-3 py-2">Document</th><th className="px-3 py-2">For</th><th className="px-3 py-2">Template version</th><th className="px-3 py-2">Made</th><th className="px-3 py-2" /></tr></thead>
+      <tbody className="divide-y divide-background-200">{shown.map((r) => { const replaced = (rows ?? []).some((x) => x.reissue_of === r.id);
+        return <tr key={r.id} className={replaced ? "text-foreground-400" : ""}>
+          <td className="px-3 py-2"><span className="font-medium">{r.title}</span>{r.reissue_of ? <span className="ml-1 rounded bg-sky-100 px-1 text-xs text-sky-900">Reissue</span> : null}{replaced ? <span className="ml-1 rounded bg-background-100 px-1 text-xs">Replaced</span> : null}</td>
+          <td className="px-3 py-2">{r.subject_label}</td>
+          <td className="px-3 py-2">{name(r.item_id)} <span className="font-mono">{num(r.version_id)}</span></td>
+          <td className="px-3 py-2 text-foreground-600">{when(r.issued_at)}</td>
+          <td className="whitespace-nowrap px-3 py-2 text-right"><button type="button" className="text-primary-700 hover:underline" onClick={() => void view(r)}>Open</button> · <button type="button" className="text-primary-700 hover:underline" onClick={() => setOpen(r)}>Details</button> · <button type="button" className="text-primary-700 hover:underline" onClick={() => setMaking({ reissue: r })}>Reissue</button></td>
+        </tr>; })}</tbody></table></div> : <p className="text-sm text-foreground-500">{q ? "Nothing matches the search." : "No documents issued yet: use Generate a document."}</p>}
+    {open ? <Modal open title={open.title} onClose={() => setOpen(null)} width="max-w-2xl" footer={<><Button variant="outline" onClick={() => setOpen(null)}>Close</Button><Button onClick={() => void view(open)}>Open the file</Button></>}>
+      <div className="space-y-3 text-sm" data-testid="studio-issued-detail">
+        <p>Made {when(open.issued_at)} for {open.subject_label || "—"} from <strong>{name(open.item_id)}</strong> <span className="font-mono">{num(open.version_id)}</span>{open.workflow ? ` (${WORKFLOWS.find((w) => w.id === open.workflow)?.label})` : ""}.</p>
+        {open.note ? <p>Reason: {open.note}</p> : null}
+        <p className="break-all text-xs text-foreground-500">File fingerprint (SHA-256): {open.file_sha256} · {Math.max(1, Math.round(open.file_size / 1024))} KB</p>
+        <div><p className="font-semibold">Exact versions used</p><ul className="list-disc pl-5">{open.parts.map((p, i) => <li key={i}>{p.role}: {p.name} <span className="font-mono">{p.number}</span></li>)}{!open.parts.length ? <li>Only the template itself</li> : null}</ul></div>
+        <div><p className="font-semibold">Values</p><table className="w-full text-xs"><tbody>{Object.entries(open.values).map(([k, v]) => <tr key={k} className="border-b border-background-100"><td className="py-1 pr-2 font-mono">{k}</td><td className="py-1">{String(v)}</td></tr>)}</tbody></table></div>
+      </div>
+    </Modal> : null}
+    {making ? <GenerateDrawer items={items} versions={versions} reissue={making.reissue} onClose={() => setMaking(null)} onDone={(msg) => { setMaking(null); setNotice(msg); void load(); }} /> : null}
+  </Card>;
+}

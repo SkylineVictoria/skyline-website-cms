@@ -1,17 +1,18 @@
 import { useDataChanged } from "@/lib/liveData";
+import { ConfirmDialog, Modal } from "@/components/hr/HrDrawer";
+import { FILE, Badge, ALERT, Saved, Toolbar } from "@/components/hr/HrUi";
+import { HrRows } from "@/components/hr/HrTable";
 import { useCallback, useEffect, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
-import { AdminError, AdminLoading, Badge, Button, Card, ConfirmDialog, Field, Modal, PageHeader, Select, TextInput, Toggle } from "@/pages/admin/components/ui";
+import { AdminError, AdminLoading, Button, Card, Field, PageHeader, Select, TextInput, Toggle } from "@/pages/admin/components/ui";
 import {
   addHolidays, deleteHoliday, holidaySyncStatus, holidaySyncWarning, importHolidays, listHolidays, listOptionalRules, saveHoliday, saveOptionalRule, syncHolidaysNow,
   type Holiday, type HolidaySyncStatus, type NewHolidayInput, type OptionalRule,
 } from "@/lib/hrmsApi";
 import { downloadHolidayTemplate, readHolidayFile, type HolidayImportResult } from "@/lib/holidayImport";
-import { fmtDate, fmtDateTime } from "@/lib/hrTime";
+import { fmtDate, fmtDateTime, isoToday } from "@/lib/hrTime";
 import { hrNumber } from "@/lib/hrRules";
 
-const ALERT = "rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-primary-900";
-const NOTICE = "rounded-md border border-secondary-200 bg-secondary-50 px-3 py-2 text-sm text-secondary-900";
 type HolidayForm = { id: string | null; date: string; name: string; isOptional: boolean; status: "review" | "confirmed"; note: string };
 type NewEntry = { key: number; name: string; startDate: string; endDate: string; isOptional: boolean; note: string };
 const SOURCE_LABEL: Record<string, string> = { api: "API", manual: "Manual", import: "Import", seed: "Seeded" };
@@ -93,31 +94,31 @@ export default function PublicHolidaysPage() {
   return (
     <div>
       {/* // rule-policy: technical holidays-compact 2026-12-22 owner (HOLIDAYS-COMPACT): display / design data; no configurable value. */}
-      <PageHeader breadcrumb="HRMS" title="Public holidays" description="Victorian public holidays, synced every week. Hand entries are never changed by the sync."
-        actions={<>
-          <Select value={year} onChange={(e) => setYear(Number(e.target.value))} data-testid="holiday-year">{[thisYear - 1, thisYear, thisYear + 1, thisYear + 2].map((y) => <option key={y} value={y}>{y}</option>)}</Select>
-          <Select value={type} onChange={(e) => setType(e.target.value as "" | "public" | "optional")} data-testid="holiday-type-filter"><option value="">All types</option><option value="public">Public</option><option value="optional">Optional</option></Select>
-          {reviewCount ? <Button variant="outline" disabled={busy === "all"} onClick={() => void confirmAll()} data-testid="holiday-confirm-all">Confirm all {reviewCount}</Button> : null}
-          <Button variant="outline" icon="ri-refresh-line" disabled={busy === "sync"} onClick={() => void syncNow()} data-testid="holiday-sync-now">{busy === "sync" ? "Syncing…" : "Sync now"}</Button>
-          <Button variant="outline" icon="ri-file-excel-2-line" onClick={() => setImporting(true)} data-testid="holiday-import">Import from Excel</Button>
-          <Button onClick={() => setAdding(true)} data-testid="holiday-new">Add holidays</Button>
-        </>} />
+      <PageHeader breadcrumb="HR" title="Public holidays" description="Victorian public holidays, read from the official list every week."
+        actions={<Button icon="ri-add-line" onClick={() => setAdding(true)} data-testid="holiday-new">Add holidays</Button>} />
+      <Toolbar>
+          <div className="w-28"><Select aria-label="Year" value={year} onChange={(e) => setYear(Number(e.target.value))} data-testid="holiday-year">{[thisYear - 1, thisYear, thisYear + 1, thisYear + 2].map((y) => <option key={y} value={y}>{y}</option>)}</Select></div>
+          <div className="w-40"><Select aria-label="Type" value={type} onChange={(e) => setType(e.target.value as "" | "public" | "optional")} data-testid="holiday-type-filter"><option value="">All types</option><option value="public">Public</option><option value="optional">Optional</option></Select></div>
+          <span className="flex-1" />
+          {reviewCount ? <Button size="sm" variant="outline" icon="ri-check-line" disabled={busy === "all"} onClick={() => void confirmAll()} data-testid="holiday-confirm-all">Confirm all {reviewCount}</Button> : null}
+          <Button size="sm" variant="outline" icon="ri-refresh-line" disabled={busy === "sync"} onClick={() => void syncNow()} data-testid="holiday-sync-now">{busy === "sync" ? "Syncing…" : "Sync now"}</Button>
+          <Button size="sm" variant="outline" icon="ri-file-excel-2-line" onClick={() => setImporting(true)} data-testid="holiday-import">Import from Excel</Button>
+      </Toolbar>
       {/* // rule-policy: technical holidays-compact 2026-12-22 owner (HOLIDAYS-COMPACT): display / design data; no configurable value. */}
       <p className="mb-3 text-xs text-foreground-500" data-testid="holiday-sync-status">
         {lastOk ? <>Last synced {fmtDateTime(lastOk.startedAt)}.</> : "Not synced yet."}
       </p>
       {warning ? <p role="alert" className={`mb-4 ${ALERT}`} data-testid="holiday-sync-warning">{warning}</p> : null}
       {error ? <p role="alert" className={`mb-4 ${ALERT}`}>{error}</p> : null}
-      {notice ? <p role="status" className={`mb-4 ${NOTICE}`} data-testid="holiday-notice">{notice}</p> : null}
-      {error && !rows ? <AdminError message={error} onRetry={() => void load()} /> : !rows ? <AdminLoading label="Loading holidays…" /> : (
-        <Card className="overflow-x-auto">
-          {/* // rule-policy: technical holidays-compact 2026-12-22 owner (HOLIDAYS-COMPACT, "looks clutter dont show unwanted info"): one short line per holiday; the source and "Confirmed" are not shown (only a hand entry and a holiday to review are marked); display only. */}
-          <table className="w-full text-left text-sm" data-testid="holiday-table">
-            <thead className="bg-background-100 text-xs uppercase tracking-wide text-foreground-600"><tr><th className="px-3 py-2">Date</th><th className="px-3 py-2">Holiday</th><th className="w-24 px-2 py-2" /></tr></thead>
+      <Saved text={notice} onDone={() => setNotice("")} testId="holiday-notice" />
+      {error && !rows ? <AdminError message={error} onRetry={() => void load()} /> : !rows ? <AdminLoading label="Loading holidays" variant="table" /> : (
+        <>{/* // rule-policy: technical holidays-compact 2026-12-22 owner (HOLIDAYS-COMPACT, "looks clutter dont show unwanted info"): one short line per holiday; the source and "Confirmed" are not shown (only a hand entry and a holiday to review are marked); display only. */}
+          <HrRows data-testid="holiday-table">
+            <thead><tr><th className="w-44">Date</th><th>Holiday</th><th className="w-52"><span className="sr-only">Actions</span></th></tr></thead>
             <tbody className="divide-y divide-background-200">
               {shown.map((h) => (
-                <tr key={h.id} data-testid={`holiday-${h.date}`} className="group">
-                  <td className="whitespace-nowrap px-3 py-1.5 text-foreground-700">{fmtDate(h.date)}</td>
+                <tr key={h.id} data-testid={`holiday-${h.date}`} className={h.date < isoToday() ? "text-foreground-500" : ""}>
+                  <td data-label="">{fmtDate(h.date)}</td>
                   <td className="px-3 py-1.5">
                     <span className="font-medium text-foreground-900">{h.name}</span>
                     {h.isOptional ? <span className="ml-2 align-middle"><Badge tone="secondary">Optional</Badge></span> : null}
@@ -126,10 +127,10 @@ export default function PublicHolidaysPage() {
                     {h.source !== "api" ? <span className="ml-2 text-xs text-foreground-500" data-testid={`holiday-source-${h.date}`}>{SOURCE_LABEL[h.source] ?? h.source}</span> : null}
                     {h.note ? <span className="ml-2 text-xs text-foreground-500">· {h.note}</span> : null}
                   </td>
-                  <td className="whitespace-nowrap px-2 py-1 text-right">
-                    {h.status === "review" ? <Button size="sm" disabled={busy === h.id} onClick={() => void confirm(h)} data-testid={`holiday-confirm-${h.date}`}>Confirm</Button> : null}
+                  <td data-label="" data-actions="" className="text-right">
+                    {h.status === "review" ? <Button size="sm" variant="outline" disabled={busy === h.id} onClick={() => void confirm(h)} data-testid={`holiday-confirm-${h.date}`}>Confirm</Button> : null}
                     {/* // rule-policy: technical holidays-compact 2026-12-22 owner (HOLIDAYS-COMPACT): display / design data; no configurable value. */}
-                    <Button size="sm" variant="ghost" icon="ri-pencil-line" aria-label={`Edit ${h.name}`} title="Edit" onClick={() => { setEditing({ id: h.id, date: h.date, name: h.name, isOptional: h.isOptional, status: h.status, note: h.note }); setDialogError(""); }} />
+                    <Button size="sm" variant="ghost" icon="ri-edit-line" aria-label={`Edit ${h.name}`} title="Edit" onClick={() => { setEditing({ id: h.id, date: h.date, name: h.name, isOptional: h.isOptional, status: h.status, note: h.note }); setDialogError(""); }} />
                     <Button size="sm" variant="ghost" icon="ri-delete-bin-line" aria-label={`Delete ${h.name}`} title="Delete" onClick={() => setDeleting(h)} data-testid={`holiday-delete-${h.date}`} />
                   </td>
                 </tr>
@@ -137,8 +138,7 @@ export default function PublicHolidaysPage() {
               {/* // rule-policy: technical holidays-compact 2026-12-22 owner (HOLIDAYS-COMPACT): display / design data; no configurable value. */}
               {!shown.length ? <tr><td colSpan={3} className="px-3 py-4 text-sm text-foreground-600">No {type ? `${type} ` : ""}holidays listed for {year}.</td></tr> : null}
             </tbody>
-          </table>
-        </Card>
+          </HrRows></>
       )}
       {/* // rule-policy: technical loading-states 2026-12-03 owner (LOADING-STATES): loading skeleton or error while data loads; no configurable value. */}
       {/* LEAVE-AU (owner 2026-12-06): optional holidays (Diwali, Eid ...) are not an Australian practice; shown only while some exist. */}
@@ -181,13 +181,13 @@ function OptionalRules({ rules, loadError, onSaved }: { rules: OptionalRule[] | 
   };
   return (
     <Card className="mt-6 p-4">
-      <h2 className="text-sm font-semibold uppercase tracking-wide text-foreground-600">Optional holidays per year</h2>
+      <h2 className="text-sm font-semibold text-foreground-950">Optional holidays per year</h2>
       <p className="mt-1 text-sm text-foreground-600">Each employee may take this many of the year's optional holidays (Diwali, Eid, Lunar New Year, Christmas Eve, ...), paid or unpaid. Approved days show on the timesheet and in the Xero export; an unpicked optional day is an ordinary work day.</p>
       {error ? <p role="alert" className={`mt-3 ${ALERT}`}>{error}</p> : null}
       {/* // rule-policy: technical loading-states 2026-12-03 owner (LOADING-STATES): loading skeleton or error while data loads; no configurable value. */}
       {!rules ? (loadError ? <p role="alert" className={`mt-3 ${ALERT}`}>{loadError}</p> : <LoadingState variant="table" rows={3} columns={4} label="Loading optional holidays" className="mt-3" />) : (
-        <div className="mt-3 max-w-3xl overflow-x-auto"><table className="w-full min-w-[34rem] text-left text-sm" data-testid="optional-rules">
-          <thead className="text-xs uppercase tracking-wide text-foreground-600"><tr><th className="py-1 pr-3">Year</th><th className="py-1 pr-3">Optional holidays listed</th><th className="py-1 pr-3">Each employee may take</th><th className="py-1 pr-3">Paid</th><th className="py-1 pr-3">Picked so far</th><th className="py-1" /></tr></thead>
+        <div className="mt-3 max-w-3xl"><HrRows data-testid="optional-rules">
+          <thead><tr><th className="py-1 pr-3">Year</th><th className="py-1 pr-3">Optional holidays listed</th><th className="py-1 pr-3">Each employee may take</th><th className="py-1 pr-3">Paid</th><th className="py-1 pr-3">Picked so far</th><th className="py-1" /></tr></thead>
           <tbody className="divide-y divide-background-200">
             {rules.map((r) => {
               const d = drafts[r.year] ?? { allowance: String(r.allowance), isPaid: r.isPaid };
@@ -204,7 +204,7 @@ function OptionalRules({ rules, loadError, onSaved }: { rules: OptionalRule[] | 
               );
             })}
           </tbody>
-        </table></div>
+        </HrRows></div>
       )}
     </Card>
   );
@@ -320,7 +320,7 @@ function HolidayImportDialog({ year, onClose, onDone }: { year: number; onClose:
         <Field label="Excel or CSV file" required>
           <input type="file" accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" disabled={busy}
             onChange={(e) => void choose(e.target.files?.[0] ?? null)} data-testid="holiday-import-file"
-            className="block w-full text-sm text-foreground-700 file:mr-3 file:cursor-pointer file:rounded-md file:border-0 file:bg-primary-50 file:px-3 file:py-2 file:text-sm file:font-semibold file:text-primary-800" />
+            className={FILE} />
         </Field>
         {file && !parsed ? <p role="status" className="text-sm">Reading {file.name}…</p> : null}
         {parsed?.problems.length ? (
@@ -333,14 +333,12 @@ function HolidayImportDialog({ year, onClose, onDone }: { year: number; onClose:
         {parsed?.rows.length ? (
           <div>
             <p className="mb-2 text-sm text-foreground-700">{parsed.rows.length} holiday{parsed.rows.length === 1 ? "" : "s"} found{parsed.rows.length > 8 ? " (first 8 shown)" : ""}:</p>
-            <Card className="overflow-x-auto">
-              <table className="w-full text-left text-sm" data-testid="holiday-import-preview">
-                <thead className="bg-background-100 text-xs uppercase tracking-wide text-foreground-600"><tr><th className="px-3 py-2">Date</th><th className="px-3 py-2">Holiday</th><th className="px-3 py-2">Type</th><th className="px-3 py-2">State</th></tr></thead>
+            <HrRows data-testid="holiday-import-preview">
+                <thead><tr><th>Date</th><th>Holiday</th><th>Type</th><th>State</th></tr></thead>
                 <tbody className="divide-y divide-background-200">{parsed.rows.slice(0, 8).map((h) => (
                   <tr key={`${h.state ?? ""}${h.date}${h.name}`}><td className="px-3 py-1.5 whitespace-nowrap">{fmtDate(h.date)}</td><td className="px-3 py-1.5">{h.name}</td><td className="px-3 py-1.5">{h.isOptional ? "Optional" : "Public"}</td><td className="px-3 py-1.5">{h.state ?? "VIC"}</td></tr>
                 ))}</tbody>
-              </table>
-            </Card>
+              </HrRows>
           </div>
         ) : null}
         <Field label="Import them as">

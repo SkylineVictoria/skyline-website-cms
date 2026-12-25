@@ -176,7 +176,7 @@ export default function AdminLayout() {
                 <i className="ri-arrow-down-s-line text-foreground-500" aria-hidden="true" />
               </button>
               {userMenu ? (
-                <div className="absolute right-0 top-full z-50 mt-2 w-56 rounded-md border border-background-200 bg-background-50 py-1.5">
+                <div className="absolute right-0 top-full z-50 mt-2 w-64 rounded-md border border-background-200 bg-background-50 py-1.5">
                   <div className="border-b border-background-200 px-3 py-2">
                     <p className="text-label font-medium text-foreground-900">{user.name}</p>
                     <p className="truncate text-xs text-foreground-500">{user.email}</p>
@@ -197,16 +197,16 @@ export default function AdminLayout() {
                     <i className="ri-user-settings-line text-base" aria-hidden="true" />My account
                   </Link>
                   <button type="button" data-testid="my-id-open" onClick={() => { setUserMenu(false); setMyId(true); }}
-                    className="flex w-full items-center gap-2 border-b border-background-200 px-3 py-2 text-label text-foreground-700 hover:bg-background-100">
+                    className="flex w-full items-center gap-2 border-b border-background-200 px-3 py-2 text-left text-label text-foreground-700 hover:bg-background-100">
                     <i className="ri-id-card-line text-base" aria-hidden="true" />My cards (ID and business card)
                   </button>
                   {user.role === "Admin" ? (
                     <div className="border-b border-background-200 px-3 py-2.5" data-testid="switch-view">
                       <p className="mb-1.5 text-xs font-medium text-foreground-600">Sign in as</p>
-                      <div className="grid grid-cols-3 gap-1">
+                      <div className="flex gap-1">
                         {(Object.keys(VIEW_LABELS) as ViewKind[]).map((k) => (
                           <button key={k} type="button" disabled={switching !== ""} onClick={() => { setSwitchError(""); setPicking(k); setUserMenu(false); }}
-                            className="rounded border border-background-300 px-1.5 py-1 text-xs font-medium text-foreground-800 hover:border-primary-300 hover:bg-primary-50 disabled:opacity-60">
+                            className="flex-auto whitespace-nowrap rounded border border-background-300 px-1.5 py-1 text-xs font-medium text-foreground-800 hover:border-primary-300 hover:bg-primary-50 disabled:opacity-60">
                             {switching === k ? "Opening…" : VIEW_LABELS[k]}
                           </button>
                         ))}

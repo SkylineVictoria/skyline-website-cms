@@ -46,7 +46,7 @@ export interface DayRow {
   // rule-policy: technical qr-to-computer 2026-12-24 owner (QR-TO-COMPUTER): the computer follows the punch; the minutes to start it are in Settings › Attendance.
   breaks: { key: string; name: string; allowed: number; times: number; used: number; minutes: number; overBy: number }[]; activeMinutes: number | null; idleMinutes: number | null; activityPercent: number | null; shots: number; flags: string[]; placeIn: PlaceNote | null; placeOut: PlaceNote | null; /** Since when a punch in of the old clock is open. */ oldPunch: string | null; /** A computer is linked to the person now. */ hasApp?: boolean; computer?: ComputerStart | null; autoStart?: "on" | "off" | "blocked" | null; online: boolean; recording: boolean; lastSeenAt?: string | null;
 }
-export interface BoardPerson { profileId: string; name: string; photo: string | null; divisionSet: boolean; waiting: number; /** The desktop app is installed and its notice is not accepted. */ noticeWaiting?: boolean }
+export interface BoardPerson { profileId: string; name: string; photo: string | null; divisionSet: boolean; waiting: number; }
 export type BoardRow = BoardPerson & DayRow;
 interface Screen { on: boolean; agentOn: boolean; shotsOn: boolean; isAdmin: boolean; serverNow: string; waiting: number; /** Admins and Editors without a staff record (an Admin sees them). */ noStaff: { key: string; name: string }[] }
 export interface Board extends Screen { rows: BoardRow[] }
@@ -84,10 +84,7 @@ async function files<T>(body: Record<string, unknown>): Promise<T> {
 }
 
 export const myAttendance = () => rpc<MyAttendance>("hr_att_me", undefined, "Your attendance could not be loaded.");
-export const acceptNotice = (version: number) => rpc<MyAttendance>("hr_att_notice_accept", { p_version: version }, "Your answer could not be saved.");
 export const linkDevice = (hash: string, name: string, os: string, version: string) => rpc<{ linked: boolean; reason?: string }>("hr_att_device_link", { p_hash: hash, p_name: name, p_os: os, p_version: version }, "This computer could not be linked.");
-/** The desktop app is open here and the notice is not accepted yet: the Attendance screen can say so. */
-export const appOpened = (version: string) => rpc<boolean>("hr_att_app_opened", { p_version: version }, "The app could not be noted.");
 export const attDay = (profile: string | null, date: string) => rpc<DayDetail>("hr_att_day", { p_profile: profile, p_date: date }, "The day could not be loaded.");
 export const attMonth = (profile: string | null, month: string) => rpc<MonthDetail>("hr_att_month", { p_profile: profile, p_month: month }, "The month could not be loaded.");
 /** Punched in, and the computer is still to come: shown instead of in or idle. */

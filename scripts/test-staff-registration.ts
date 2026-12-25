@@ -14,6 +14,7 @@ const load = createJiti(import.meta.url, { alias: { "@": path.resolve("src") } }
 // PHONE-AU: the browser and the Edge Functions share one phone module (libphonenumber-js).
 const phone = await load.import<typeof import("../supabase/functions/_shared/validation/phone.ts")>("../supabase/functions/_shared/validation/phone.ts");
 const status = await load.import<typeof import("../src/lib/staffStatus.ts")>("../src/lib/staffStatus.ts");
+const guess = await load.import<typeof import("../src/pages/agency/lib/bulkDocuments.ts")>("../src/pages/agency/lib/bulkDocuments.ts");
 const staffStatusLib = status;
 const checklistLib = await load.import<typeof import("../src/lib/documentChecklist.ts")>("../src/lib/documentChecklist.ts");
 const routing = await load.import<typeof import("../src/lib/loginRouting.ts")>("../src/lib/loginRouting.ts");
@@ -5278,7 +5279,7 @@ test("Students (2026-11-24): the finish-application link asks for a password; ag
 
 test("Employees list (2026-11-24): a Sign-in column; Can sign in only once a password is chosen; active staff without one get Send / Resend sign-in link", () => {
   const page = read("src/pages/admin/StaffPage.tsx");
-  assert.ok(page.includes('"Status", "Sign-in", "Actions"]') && page.includes("<EmployeeSignIn row={r}"));
+  assert.ok(page.includes('label: "Sign-in"') && page.includes("<EmployeeSignIn row={r}"));
   assert.ok(page.includes('if (r.hasLogin && r.passwordSet) return { label: "Can sign in"') && page.includes('return { label: "Not invited", tone: "muted" }'));
   assert.ok(page.includes('row.status === "active" && !(row.hasLogin && row.passwordSet)') && page.includes("staffAdminActions.inviteLogin(row.id)"));
 });
@@ -5351,8 +5352,8 @@ test("Offer signed last (2026-11-24): Accept and continue opens the wizard; its 
 
 test("Employees Active / Inactive (2026-11-24): Delete with the same confirmation as the other tabs", () => {
   const page = read("src/pages/admin/StaffPage.tsx");
-  assert.ok(page.includes('"Status", "Sign-in", "Actions"]') && page.includes("data-testid={`employee-delete-${r.id}`}"));
-  assert.ok(page.includes("setDeleting({ id: r.id, name: [r.firstName, r.lastName].filter(Boolean).join(\" \"), email: r.email })"));
+  assert.ok(page.includes('label: "Sign-in"') && page.includes("testId: `employee-delete-${r.id}`"));
+  assert.ok(page.includes("setDeleting({ id: r.id, name: fullName(r), email: r.email })"));
 });
 
 test("Birth country from the passport (2026-11-25): Were you born in {issuing country}? Yes = that AVETMISS label, No = a searched country, not the passport's", async () => {
@@ -5604,7 +5605,38 @@ test("Add student (ADD-STUDENT-ENROLMENT-FORM, owner 2026-12-21, replaces Studen
   assert.ok(step.includes("await saveStudent({ agentId: agent ? agent.id : null") && step.includes("await createApplicationForStudent(clientKey.current, studentId)"),
     "the personal details step creates the student, then the application");
   assert.ok(step.includes("findStudentByEmail(address)") && step.includes("A student with this email already exists."), "the email-in-use check with the same words");
-  assert.ok(!read("src/pages/agency/applications/new/page.tsx").includes("startBlankApplication("), "no blank student is created before the details are saved");
+  // DOCS-ONE-PAGE (owner 2026-12-25): no choice screen; the documents open on the all-at-once page and each card uploads its own document.
+  const wiz = read("src/pages/agency/components/ApplicationWizard.tsx"), bulk = read("src/pages/agency/components/BulkDocumentUpload.tsx");
+  assert.ok(!wiz.includes("chooseView") && !bulk.includes("DocumentModeChoice"), "the choice screen is gone");
+  assert.match(wiz, /const bulkView = ready && docMode !== "steps"/, "documents open on the all-at-once page");
+  assert.match(wiz, /const showScan = ready && !question && !submittedRef && !bulkView/, "no reading panel opens beside the documents page");
+  assert.ok(!bulk.includes('data-testid="bulk-uploading"') && !bulk.includes('data-testid="bulk-checklist"'), "uploading one document keeps the page: no hold screen, no checklist");
+  assert.match(wiz, /: ready && !submittedRef \? <WizardBackButton onClick=\{\(\) => void leaveDraft\(\)\}/, "Back on the first screen too");
+  // SCAN-LOOK-BACK (owner 2026-12-25): the reading card (page, stages, progress) on the document's own card and for files picked together.
+  assert.ok(bulk.includes('data-testid={`bulk-reading-${item.id}`}') && bulk.includes('phase="processing" stages={SCAN_STAGES}'), "the reading cards are back");
+  assert.ok(wiz.includes('!(bulkView && !scanDocs.some((doc) => doc.extraction === "failed"))'), "the plain list stays off the documents page unless a file failed");
+  // VISA-MULTIPLE: several visa files; the visa card always on the page; a recognised file waits for its document instead of being refused.
+  assert.match(read("src/pages/agency/lib/wizardConfig.ts"), /id: "visa",[\s\S]{0,900}multiple: true/, "the visa takes several files");
+  assert.ok(wiz.includes('WIZARD_STEPS.filter((item) => !skipStep(item) || item.id === "visa")'), "the visa card stays on the documents page");
+  assert.ok(bulk.includes('status: "other", detected: found.type, type: found.step || ""') && bulk.includes('item.status === "other" && item.type && known.has(item.type) ? { ...item, status: "ready" }'), "a file waits for its document");
+  assert.ok(bulk.includes("data-testid={`bulk-card-${item.id}`}") && bulk.includes("if (files.length) onUpload(item.id, files);"), "a card uploads its own document");
+  assert.ok(bulk.includes('const off = locked || !row || state === "reading" || (!!sorting && !errors.length);'), "cards wait while files picked together are sorted");
+  assert.ok(bulk.includes('if (origin === "pick") setUsedAll(true);') && bulk.includes("sorting={usedAll}") && bulk.includes("disabled={locked || scanningCount > 0}"), "once Upload all is used the cards only show state; Upload all waits for the sorting");
+  // SCAN-NAME-GUESS (owner 2026-12-25): a file the scanner cannot read goes where its name says; never a "choose the type" box.
+  assert.ok(bulk.includes('known.has(guess) ? { status: "ready", type: guess } : { status: "failed", type: "" }') && !bulk.includes("Choose the type"), "no type to choose");
+  assert.ok(bulk.includes('data-testid="bulk-scan-limit"') && read("src/pages/agency/lib/bulkDocuments.ts").includes("limited: status === 429"), "the hourly limit is said once");
+  for (const [file, type] of [["VisaAus.pdf", "visa"], ["12thGrade.pdf", "academic"], ["health insurance.jpg", "health"], ["OSHC Certificate.pdf", "health"], ["Passport_front.jpg", "passport"], ["IELTS-TRF.pdf", "english"], ["photo.jpg", ""]])
+    assert.equal(guess.guessDocumentType(file), type, file);
+  // SCAN-FIELDS-SHOWN / SCAN-WAIT-SHOWN (owner 2026-12-25): each file lists what it filled; files held for the passport show, and go when the passport fails.
+  assert.ok(bulk.includes("scanReadValues(d, fieldLabel)") && bulk.includes("data-testid={`bulk-waiting-${item.id}`}"), "read values and waiting files on the cards");
+  assert.ok(wiz.includes("if (!(passportStored || passportFailed) || !bulkQueue.current.length) return;"), "a failed passport does not hold the others");
+  // SCAN-LOOK-BACK: while files picked together are scanned, every card shows it.
+  assert.ok(bulk.includes("data-testid={`bulk-card-scanning-${item.id}`}") && bulk.includes("scanning={scanningCount > 0}"), "cards show the scanning");
+  // WIZARD-FIRST-AGAIN (owner 2026-12-25): in the agency portal New application opens the wizard at once (blank student of the consultant);
+  // the CMS (agency and consultant picked) and a social lead keep the personal details step.
+  const newPage = read("src/pages/agency/applications/new/page.tsx");
+  assert.match(newPage, /addFirst && role !== "student" && paths\.area === "portal" && !params\.get\("lead"\)\) \{[\s\S]{0,120}startBlankApplication\(clientKeyRef\.current\)[\s\S]{0,120}openWizard\(id\)/, "portal: straight into the wizard");
+  assert.match(newPage, /if \(addFirst && role !== "student"\) \{\s*setPhase\("details"\)/, "CMS and leads: the personal details step");
   const table = read("src/pages/admin/components/StudentsTable.tsx");
   assert.ok(!table.includes("startApplication") && table.includes('to="/admin/applications/new"'), "the student list sends new applications to Applications");
   const page = read("src/pages/admin/StudentDetailPage.tsx");
@@ -5792,6 +5824,90 @@ test("REPLACE-WIZARD: a new version is compared with the one in use (kept, missi
   assert.match(prompts[1], /\[Course Name\] is missing/); assert.match(prompts[2], /\{\{made_up\}\} is not a variable/);
   const core = read("supabase/functions/document-signing/core.ts");
   assert.match(core, /action === "template_design"[\s\S]{0,400}await admin\("subject_search"/, "Admins only");
+});
+
+test("DOCUMENT-STUDIO stages 2-3: templates with local variables; the Application for Enrolment round-trips through Studio unchanged", async () => {
+  const s = await load.import<typeof import("../src/lib/studioAssembly.ts")>("../src/lib/studioAssembly.ts");
+  const af = await load.import<typeof import("../supabase/functions/_shared/notification/application-form.ts")>("../supabase/functions/_shared/notification/application-form.ts");
+  const mig = read("supabase/migrations/20261226250000_document_studio_templates.sql");
+  const cat = [...mig.matchAll(/\('([a-z_]+\.[a-z_.]+)', '([^']+)', '((?:[^']|'')+)', '([a-z_]+)'/g)].map((m) => ({ key: m[1], grp: m[2], label: m[3], type: m[4] as never, description: "", sample: "", workflow: null }));
+  assert.ok(cat.some((c) => c.key === "application.answers") && cat.some((c) => c.key === "student.full_name"), "the catalogue has the application form's fields");
+  let n = 0; const ids = () => `v_t${++n}`;
+  const ver = (id: string, item: string, html: string) => ({ id, item_id: item, major: 1, minor: 0, patch: 0, revision: 0, state: "published", content: { html }, created_at: "2026-12-25T00:00:00Z", effective_from: "2026-12-25T00:00:00Z" }) as never;
+  // 1. the live default Application form, taken apart into components and variables and put back together
+  const tpl = af.DEFAULT_APPLICATION_FORM_TEMPLATE;
+  const split = s.splitApplicationForm(tpl, cat, ids);
+  assert.ok(split.variables.length >= 10, "a variable for each field it prints");
+  assert.ok(split.variables.every((v) => /^[a-z][a-z0-9_]{0,59}$/.test(v.key)), "every key is a valid local key");
+  assert.ok(!/\{\{\s*[a-z]+\.[a-z_.]+/.test(split.body), "the body prints only local variables");
+  const versions = [ver("vh", "ih", split.header), ver("vb", "ib", split.body), ver("vf", "if", split.footer), ...(split.later ? [ver("vl", "il", split.later)] : [])];
+  const content = { title: tpl.title, overrides: { header: { item: "ih", version: "vh" }, footer: { item: "if", version: "vf" }, ...(split.later ? { header_later: { item: "il", version: "vl" } } : {}), logo: { removed: true as const } },
+    blocks: [{ type: "part" as const, part: { item: "ib", version: "vb" } }], variables: split.variables };
+  assert.deepEqual(s.templateProblems("document_template", content, [], versions, cat).filter((p) => p.level === "error"), [], "the imported template passes every check");
+  const back = s.applicationFormParts(content, versions, tpl.title);
+  const data = af.sampleApplicationFormData();
+  for (const [orig, made] of [[tpl.header_html, back.header_html], [tpl.body_html, back.body_html], [tpl.footer_html, back.footer_html], [tpl.header_later_html ?? "", back.header_later_html]] as const) {
+    assert.equal(af.fillApplicationFormHtml(made, data), af.fillApplicationFormHtml(orig, data), "printed exactly as before (fields, answers, declarations, signatures)");
+  }
+  assert.deepEqual(af.unknownApplicationFormTokens(back.header_html, back.body_html, back.footer_html, back.header_later_html), [], "only the application form's own names");
+  const pdfBefore = await af.buildApplicationFormPdf(tpl, data), pdfAfter = await af.buildApplicationFormPdf({ ...tpl, ...back }, data);
+  assert.ok(pdfAfter.length > 1000 && Math.abs(pdfAfter.length - pdfBefore.length) < pdfBefore.length * 0.02, "the PDF comes out the same size");
+  // 2. the application form cannot take typed-in values or conditions
+  assert.throws(() => s.applicationFormParts({ ...content, variables: [...content.variables, { id: "v_m", key: "note", label: "Note", type: "text", source: { kind: "manual" } }] }, versions, "x"), /typed in/);
+  assert.throws(() => s.applicationFormParts({ ...content, blocks: [{ ...content.blocks[0], when: { var: content.variables[0].id, op: "set" } }] }, versions, "x"), /conditions/);
+  // 3. checks: undefined token, unmapped component token, unused variable, newer component version
+  const v1 = ver("p1", "pi", "<p>Dear {{student_name}}</p>");
+  const bad = s.templateProblems("document_template", { variables: [], blocks: [{ type: "text", html: "<p>{{nope}}</p>" }, { type: "part", part: { item: "pi", version: "p1" } }] }, [], [v1], cat);
+  assert.ok(bad.some((p) => /no variable "nope"/.test(p.text)) && bad.some((p) => /prints \{\{student_name\}\}/.test(p.text)));
+  const name = { id: "v_n", key: "full_name", label: "Name", type: "text" as const, source: { kind: "record" as const, field: "student.full_name" } };
+  const good = { variables: [name], blocks: [{ type: "part" as const, part: { item: "pi", version: "p1" }, imports: { student_name: "v_n" } }] };
+  assert.deepEqual(s.templateProblems("document_template", good, [], [v1], cat).filter((p) => p.level === "error"), []);
+  const v2 = { ...(v1 as object), id: "p2", minor: 1 } as never;
+  assert.ok(s.templateProblems("document_template", good, [], [v1, v2], cat).some((p) => p.level === "warning" && /newer version 1.1.0.0/.test(p.text)), "a newer component version is pointed out");
+  assert.deepEqual(s.whereVariableUsed(good, name, [v1]), ["block 1"], "a variable still printed is not removed");
+  // 4. values: conditions, repeats, calculations, formats; rename rewrites the text
+  const t = { variables: [name,
+    { id: "v_i", key: "intl", label: "International", type: "boolean" as const, source: { kind: "manual" as const }, missing: "blank" as const },
+    { id: "v_f", key: "fee", label: "Fee", type: "currency" as const, source: { kind: "manual" as const } },
+    { id: "v_t", key: "total", label: "Total", type: "currency" as const, source: { kind: "calc" as const, expr: { op: "add", args: [{ var: "v_f" }, { value: 250 }] } } },
+    { id: "v_c", key: "courses", label: "Courses", type: "table" as const, source: { kind: "manual" as const } }],
+    blocks: [{ type: "part" as const, part: { item: "pi", version: "p1" }, imports: { student_name: "v_n" } },
+      { type: "text" as const, html: "<p>OSHC applies</p>", when: { var: "v_i", op: "true" } },
+      { type: "text" as const, html: "<p>Total {{total}}</p>" }, { type: "repeat" as const, over: "v_c", html: "<p>{{item.code}} {{item.name}}</p>" }] };
+  const r1 = s.resolveValues(t, { full_name: "Asha <Patel>", fee: "1000", courses: '[{"code":"BSB50120","name":"Diploma"},{"code":"BSB60120","name":"Advanced"}]' }, { versionNumber: "1.0.0.0" });
+  assert.deepEqual(r1.missing, []); assert.equal(r1.values.total, "1250");
+  const doc = s.assemble(t, [v1], r1.values);
+  assert.match(doc.body, /Dear Asha &lt;Patel&gt;/, "values are escaped"); assert.ok(!doc.body.includes("OSHC"), "a false condition leaves its block out");
+  assert.match(doc.body, /Total \$1,250\.00/); assert.match(doc.body, /BSB50120 Diploma.*BSB60120 Advanced/);
+  assert.match(s.assemble(t, [v1], { ...r1.values, intl: "true" }).body, /OSHC applies/);
+  assert.deepEqual(s.resolveValues(t, {}, { versionNumber: "1" }).missing.sort(), ["Courses", "Fee", "Name"], "required values are asked for");
+  const renamed = s.renameVariable(t, "total", "grand_total");
+  assert.match(JSON.stringify(renamed.blocks), /\{\{grand_total\}\}/); assert.ok(renamed.variables.some((v) => v.key === "grand_total"));
+  // 5. the server checks the same, the workflow keeps its own guards, issued documents are append-only and private
+  assert.match(mig, /The text prints \{\{%\}\} but the template has no variable/);
+  assert.match(mig, /public\.signing_admin\('template_save'/, "the application form is updated through the same save as Documents & Signatures (its own guards apply)");
+  assert.match(mig, /create trigger studio_issued_fixed before update or delete on public\.studio_issued/);
+  assert.match(mig, /'studio-issued', 'studio-issued', false/);
+  const page = read("src/pages/admin/studio/StudioPage.tsx");
+  assert.ok(!/later: "Stage/.test(page), "no greyed-out stage placeholders");
+});
+
+test("STUDIO-AI-HELP: three AI-written options for a Studio component, read safely; Admins only; no person's data sent", async () => {
+  const w = await load.import<typeof import("../supabase/functions/_shared/studio-write.ts")>("../supabase/functions/_shared/studio-write.ts");
+  const answers = ["sorry, not JSON", '```json\n[{"name":"Formal","html":"<p>Dear {{student_name}}</p><script>x()</script>"},{"name":"Short","html":"<p>Hi</p>"},{"name":"","html":""},{"name":"Fourth","html":"<p>4</p>"},{"name":"Fifth","html":"<p>5</p>"}]\n```'];
+  const prompts: string[] = [];
+  const out = await w.studioWrite({ kind: "policy", ask: "Refund policy", html: "", organisation: "Example College" }, async (p) => { prompts.push(p); return answers[prompts.length - 1]; });
+  assert.equal(prompts.length, 2, "an unreadable answer is asked once more");
+  assert.equal(out.options.length, 3, "at most three options; empty ones left out");
+  assert.ok(!out.options[0].html.includes("script"), "scripts are taken out");
+  assert.match(prompts[0], /Refund policy/); assert.match(prompts[0], /Example College/);
+  await assert.rejects(w.studioWrite({ kind: "letterhead", ask: "x" }, async () => "[]"), /cannot write this kind/);
+  await assert.rejects(w.studioWrite({ kind: "body", ask: "x" }, async () => "[]"), /could not write options/);
+  const core = read("supabase/functions/document-signing/core.ts");
+  assert.match(core, /action === "studio_write"[\s\S]{0,200}await admin\("subject_search"/, "Admins only");
+  const panel = read("src/pages/admin/studio/StudioAiHelp.tsx");
+  assert.match(panel, /STARTERS\[kind\]/, "ready-made starts when the AI writer is off");
+  assert.ok(!/window\.confirm/.test(panel), "no centred popups");
 });
 
 test("DESIGN-PICKER: five AI designs at a time, each keeping the document's details; Show 5 more asks for new looks", async () => {

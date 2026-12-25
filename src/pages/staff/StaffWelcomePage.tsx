@@ -31,7 +31,7 @@ function inviteLink() {
 const clearSensitiveUrl = () => window.history.replaceState({}, document.title, window.location.pathname);
 
 function Notice({ error, children }: { error?: boolean; children: ReactNode }) {
-  return <p className={`rounded-md border px-3 py-2.5 text-sm ${error ? "border-primary-200 bg-primary-50 text-primary-900" : "border-secondary-200 bg-secondary-50 text-secondary-900"}`} role={error ? "alert" : "status"}>{children}</p>;
+  return <p className={`rounded-md border px-3 py-2.5 text-sm ${error ? "border-primary-200 bg-primary-50 text-primary-900" : "border-background-300 bg-background-100 text-foreground-900"}`} role={error ? "alert" : "status"}>{children}</p>;
 }
 
 export default function StaffWelcomePage() {

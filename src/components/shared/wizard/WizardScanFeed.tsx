@@ -1,4 +1,5 @@
 import type { PendingUpload, WizardDoc } from "@/pages/agency/lib/wizardConfig";
+import { scanReadValues, scanShownValue } from "./scanValues";
 
 /**
  * WIZARD-SCAN-FEED (owner 2026-12-20: "when we are scanning can you show on side what's getting scanned also on same drawer so not
@@ -31,9 +32,8 @@ export interface ScanFeedProps {
 }
 
 const reading = (doc: WizardDoc) => doc.extraction === "queued" || doc.extraction === "processing";
-const readValues = (doc: WizardDoc, label: ScanFeedProps["label"]) =>
-  Object.entries(doc.extracted ?? {}).filter(([key, value]) => String(value ?? "").trim() && label(key)).map(([key, value]) => ({ key, label: label(key) as string, value: String(value) }));
-const shown = (value: string) => (/^\d{4}-\d{2}-\d{2}$/.test(value) ? value.split("-").reverse().join("/") : value);
+const readValues = scanReadValues;
+const shown = scanShownValue;
 
 function Looking({ category }: { category: string }) {
   return (

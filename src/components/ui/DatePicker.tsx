@@ -24,6 +24,8 @@ export interface DatePickerProps extends Omit<InputHTMLAttributes<HTMLInputEleme
   type?: "date" | "datetime-local" | "time";
   /** Shows the clear button; by default an optional (not required) field is clearable. */
   clearable?: boolean;
+  /** Shown on the button instead of the date (a week or a month that starts from it). */
+  display?: string;
   "data-testid"?: string;
 }
 
@@ -55,7 +57,7 @@ const TRIGGER_EVENTS = ["onBlur", "onFocus", "onKeyDown", "onKeyUp", "onClick", 
 const DatePicker = forwardRef<HTMLInputElement, DatePickerProps>(function DatePicker(props, forwarded) {
   const overlayRoot = useOverlayRoot();
   const { type = "date", className, style, id, title, value, defaultValue, onChange, onInput, name, required, disabled, readOnly, min, max, step, form, autoFocus,
-    placeholder, "data-testid": testId, clearable: clearableProp, ...rest } = props;
+    placeholder, "data-testid": testId, clearable: clearableProp, display, ...rest } = props;
   const inputRef = useRef<HTMLInputElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const popRef = useRef<HTMLDivElement>(null);
@@ -181,7 +183,7 @@ const DatePicker = forwardRef<HTMLInputElement, DatePickerProps>(function DatePi
     else if ((e.key === "Delete" || e.key === "Backspace") && clearable) { e.preventDefault(); clear(); }
   };
 
-  const label = type === "date" ? (datePart ? formatPickedDate(datePart) : "")
+  const label = display && datePart ? display : type === "date" ? (datePart ? formatPickedDate(datePart) : "")
     : type === "time" ? (timePart ? formatPickedTime(timePart) : "")
     : datePart ? `${formatPickedDate(datePart)}${timePart ? `, ${formatPickedTime(timePart)}` : ""}` : "";
   const empty = placeholder || (type === "date" ? "Pick a date" : type === "time" ? "Pick a time" : "Pick a date and time");

@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Button, Field, Modal, TextInput } from "@/pages/admin/components/ui";
+import { Modal } from "@/components/hr/HrDrawer";
+import { Button, Field, TextInput } from "@/pages/admin/components/ui";
 import { PhoneInput } from "@/components/feature/applicationInputs";
 import BankDetailsFields from "@/pages/admin/components/hrms/BankDetailsFields";
 import {

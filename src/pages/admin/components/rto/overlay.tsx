@@ -36,7 +36,7 @@ export function Sheet({ open, label, onClose, children }: { open: boolean; label
   );
 }
 
-export interface MenuItem { label: string; icon?: string; onClick: () => void; danger?: boolean; disabled?: boolean }
+export interface MenuItem { label: string; icon?: string; onClick: () => void; danger?: boolean; disabled?: boolean; testId?: string; title?: string }
 /** The "⋯" button with secondary actions. */
 export function MoreMenu({ label, items, size = "sm" }: { label: string; items: MenuItem[]; size?: "sm" | "md" }) {
   const [open, setOpen] = useState(false);
@@ -59,7 +59,7 @@ export function MoreMenu({ label, items, size = "sm" }: { label: string; items: 
       {open ? (
         <div role="menu" className="fade-in absolute right-0 top-full z-30 mt-1 w-56 rounded-md border border-background-200 bg-background-50 py-1 text-sm shadow-lg">
           {shown.map((it) => (
-            <button key={it.label} type="button" role="menuitem" disabled={it.disabled} onClick={() => { setOpen(false); it.onClick(); }}
+            <button key={it.label} type="button" role="menuitem" disabled={it.disabled} title={it.title} data-testid={it.testId} onClick={() => { setOpen(false); it.onClick(); }}
               className={`flex w-full items-center gap-2 px-3 py-2 text-left disabled:opacity-50 ${it.danger ? "text-red-700 hover:bg-red-50" : "text-foreground-800 hover:bg-background-100"}`}>
               {it.icon ? <i className={it.icon} aria-hidden="true" /> : null}{it.label}
             </button>

@@ -2,6 +2,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { backendConfiguration } from "../_shared/config.ts";
 import { deleteDrafts, DeleteStepError, MAX_BULK_DELETE, type DeletePort } from "../_shared/draft-delete.ts";
 import { loadRules, ruleNumber } from "../_shared/business-rules.ts";
+import { isServiceCaller } from "../_shared/service-role.ts";
 
 const url = Deno.env.get("SUPABASE_URL") ?? "";
 const anonKey = Deno.env.get("SUPABASE_ANON_KEY") ?? Deno.env.get("SUPABASE_PUBLISHABLE_KEY") ?? "";
@@ -19,6 +20,14 @@ Deno.serve(async (request) => {
   const token = (request.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
   if (!token) return reply({ ok: false, error: "Authentication required." }, 401);
   const body = await request.json().catch(() => ({}));
+  // STUDENT-DELETE-FILES-NOW (owner 2026-12-25: "cant u delete those files when file is deleted"; "no jobs"): started by the database the
+  // moment files are queued (storage_cleanup_queue_kick), never by a browser. Removes every queued file, a whole folder for a path
+  // ending in "/", except a file a live application document still uses; marks the rows done. What fails stays queued for the next start.
+  if (body.action === "cleanup_queue") {
+    // rule-policy: technical student-delete-files-now 2026-12-25 owner (STUDENT-DELETE-FILES-NOW): only the database start may clear the queue; no configurable value.
+    if (!isServiceCaller(request.headers.get("Authorization"), serviceKey, url)) return reply({ ok: false, error: "Not allowed." }, 403);
+    return reply(await cleanupQueue(createClient(url, serviceKey, { auth: { persistSession: false } })));
+  }
   const caller = createClient(url, anonKey, { global: { headers: { Authorization: `Bearer ${token}`, ...(request.headers.has("x-tenant-domain") ? { "x-tenant-domain": request.headers.get("x-tenant-domain")! } : {}) } }, auth: { persistSession: false } });
   const { data: user } = await caller.auth.getUser(token);
   if (!user?.user) return reply({ ok: false, error: "Authentication required." }, 401);
@@ -91,3 +100,53 @@ Deno.serve(async (request) => {
   for (const outcome of outcomes) if (!outcome.ok) console.error(JSON.stringify({ event: "draft_delete_failed" }));
   return reply({ ok: true, results: outcomes });
 });
+
+// deno-lint-ignore no-explicit-any -- the untyped service client, as passed around elsewhere
+type Admin = any;
+/** STUDENT-DELETE-FILES-NOW: the files under a folder (and its sub-folders), as full paths. */
+async function folderFiles(admin: Admin, bucket: string, folder: string, depth = 0): Promise<string[]> {
+  const out: string[] = [];
+  for (let offset = 0; depth < 4; offset += 1000) {
+    // rule-policy: technical student-delete-files-now 2026-12-25 owner (STUDENT-DELETE-FILES-NOW): every file of a queued folder, 1000 at a time; no configurable value.
+    const { data, error } = await admin.storage.from(bucket).list(folder.replace(/\/$/, ""), { limit: 1000, offset });
+    if (error) throw error;
+    for (const item of data ?? []) {
+      const path = `${folder}${item.name}`;
+      if (item.id) out.push(path); else out.push(...await folderFiles(admin, bucket, `${path}/`, depth + 1));
+    }
+    if ((data ?? []).length < 1000) break;
+  }
+  return out;
+}
+
+// rule-policy: technical student-delete-files-now 2026-12-25 owner (STUDENT-DELETE-FILES-NOW): a file a live application document still uses is never removed; no configurable value.
+async function cleanupQueue(admin: Admin): Promise<{ ok: boolean; removed: number; rows: number; failed: number }> {
+  const { data: rows, error } = await admin.from("storage_cleanup_queue").select("id,bucket_name,storage_path").is("done_at", null).order("id").limit(500);
+  if (error) return { ok: false, removed: 0, rows: 0, failed: 1 };
+  let removed = 0, failed = 0;
+  const done: number[] = [];
+  for (const row of rows ?? []) {
+    try {
+      const bucket = String(row.bucket_name), path = String(row.storage_path);
+      let paths = path.endsWith("/") ? await folderFiles(admin, bucket, path) : [path];
+      // rule-policy: technical student-delete-files-now 2026-12-25 owner (STUDENT-DELETE-FILES-NOW): a file a live application document still uses is never removed; no configurable value.
+      if (bucket === "enrollment-documents" && paths.length) {
+        const { data: live, error: liveError } = await admin.from("enrollment_application_documents").select("storage_path").in("storage_path", paths.slice(0, 1000));
+        if (liveError) throw liveError;
+        const used = new Set((live ?? []).map((d: { storage_path: string }) => String(d.storage_path)));
+        paths = paths.filter((p) => !used.has(p));
+      }
+      for (let i = 0; i < paths.length; i += 100) {
+        const { data, error: removeError } = await admin.storage.from(bucket).remove(paths.slice(i, i + 100));
+        if (removeError) throw removeError;
+        removed += data?.length ?? 0;
+      }
+      done.push(Number(row.id));
+    } catch {
+      failed += 1;
+    }
+  }
+  if (done.length) await admin.from("storage_cleanup_queue").update({ done_at: new Date().toISOString() }).in("id", done);
+  if (failed) console.error(JSON.stringify({ event: "storage_cleanup_failed", count: failed }));
+  return { ok: failed === 0, removed, rows: done.length, failed };
+}

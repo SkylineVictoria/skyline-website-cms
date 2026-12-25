@@ -1,6 +1,6 @@
 import LoadingState from "@/components/ui/LoadingState";
 import { useShownStart } from "@/pages/agency/lib/shownStart";
-import BulkDocumentUpload, { DocumentModeChoice } from "./BulkDocumentUpload";
+import BulkDocumentUpload from "./BulkDocumentUpload";
 import BulkContactFields from "./BulkContactFields";
 import { institutionToday } from "@/lib/timeZone";
 import { classifyDocument } from "@/pages/agency/lib/bulkDocuments";
@@ -847,6 +847,16 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
       && validDate(dob) && dob < todayIso() && optionsOf("nationality").includes(get("nationality")) && optionsOf("citizenship").includes(get("citizenship"))
       && !!get("place_of_birth") && !!get("passport_number") && validDate(get("passport_expiry")) && Object.keys(contactProblems()).length === 0;
   };
+  // ADDRESS-FROM-LICENCES (owner 2026-12-25: "if aus and overseas both license are uploaded we must not ask for address at all; if u need
+  // something show screen if u have dont"): the address screen is passed over when the documents already gave the Australian address
+  // (and, for an international student, the home country address); it shows only when something is missing.
+  // rule-policy: technical address-from-licences 2026-12-25 owner (ADDRESS-FROM-LICENCES): the address screen is asked only when an address is missing; no configurable value.
+  const addressFromDocuments = () => {
+    const get = (name: string) => String(answers[name] ?? "").trim();
+    const au = addressProblems({ street: get("au_street"), line2: get("au_line2"), suburb: get("au_suburb"), state: get("au_state"), postcode: get("au_zip"), country: "Australia" });
+    if (Object.values(au).some(Boolean) || !get("au_suburb") || !get("au_state") || !get("au_zip")) return false;
+    return kind !== "international" || (!!get("home_street") && !!get("home_country"));
+  };
   const passPersonal = (next: number, from: number) => (next > from && ALL_STEPS[next]?.id === "personal" && personalComplete() ? Math.min(next + 1, LAST_STEP) : next);
   const stepRequired = (item: WizardStep) => (item.id !== "visa" ? Boolean(item.required) : need === "pr" || (need === "visa" && Boolean(item.required)));
   /** The step as shown: the visa step reads as PR evidence for a permanent resident. */
@@ -864,6 +874,11 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
     // A step not needed (the visa step for a domestic or offshore student) is passed over in the direction of travel.
     if (skipStep(ALL_STEPS[next]) && next !== step) next = Math.max(0, Math.min(next + (next > step ? 1 : -1), LAST_STEP));
     if (missing < 0) next = passPersonal(next, step);
+    // ADDRESS-FROM-LICENCES: the address read from the licences is saved as the screen would, and the screen is passed over.
+    if (missing < 0 && next > step && ALL_STEPS[next]?.id === "address" && addressFromDocuments()) {
+      const addressScreen = WIZARD_QUESTIONS.find((item) => item.id === "address");
+      if (addressScreen && await saveAnswers(addressScreen)) { completedSteps.current.add("address"); next = Math.min(next + 1, LAST_STEP); }
+    }
     furthest.current = Math.max(furthest.current, next);
     pendingWizard.current = { ...pendingWizard.current, activeStep: ALL_STEPS[next]?.id, furthestStep: ALL_STEPS[furthest.current]?.id, completedSteps: [...completedSteps.current] };
     if (!(await persist())) { setAnswerSaveError(lastSaveError.current || "This step could not be saved. Try again."); return; }
@@ -912,15 +927,22 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
   };
   // The other documents are checked against the stored passport: while the passport is still uploading they wait here.
   const bulkQueue = useRef<Array<{ stepId: string; files: File[] }>>([]);
+  // SCAN-WAIT-SHOWN: the same queue, for the cards to show what waits.
+  const [bulkWaiting, setBulkWaiting] = useState<Array<{ stepId: string; files: File[] }>>([]);
   const passportStored = documents.some((doc) => doc.category === WIZARD_STEPS[PASSPORT_STEP]?.category && !isExpiredPassport(doc));
   const passportUploading = pending.some((item) => item.category === WIZARD_STEPS[PASSPORT_STEP]?.category && !item.error);
+  // SCAN-WAIT-SHOWN (owner 2026-12-25: "whole thing is getting stuck because of passport"): the waiting files also go when the passport
+  // could not be uploaded (refused, limit, error), so one passport problem never holds the others.
+  // rule-policy: technical scan-wait-shown 2026-12-25 owner (SCAN-WAIT-SHOWN): the other documents wait for the passport only while it uploads; no configurable value.
+  const passportFailed = !passportStored && !passportUploading && pending.some((item) => item.category === WIZARD_STEPS[PASSPORT_STEP]?.category && !!item.error);
   useEffect(() => {
-    if (!passportStored || !bulkQueue.current.length) return;
+    if (!(passportStored || passportFailed) || !bulkQueue.current.length) return;
     const queued = bulkQueue.current;
     bulkQueue.current = [];
+    setBulkWaiting([]);
     queued.forEach((entry) => bulkPick(entry.stepId, entry.files));
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- flushed once the passport is stored
-  }, [passportStored]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- flushed once the passport is stored (or could not be)
+  }, [passportStored, passportFailed]);
   // BULK-UPLOAD-SIMPLE (owner 2026-12-06): once something was uploaded on the bulk screen and nothing required is missing any more,
   // the application goes on to the card view by itself (once), where the rest is checked and fixed on one page.
   const bulkUploadedHere = useRef(false);
@@ -928,14 +950,18 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
     const target = WIZARD_STEPS.find((item) => item.id === stepId);
     if (!target || !files.length) return;
     bulkUploadedHere.current = true;
-    if (stepId !== "passport" && !passportStored && (passportUploading || passportComing)) { bulkQueue.current.push({ stepId, files }); return; }
+    // rule-policy: technical scan-wait-shown 2026-12-25 owner (SCAN-WAIT-SHOWN): other documents wait for the passport only while it uploads; no configurable value.
+    if (stepId !== "passport" && !passportStored && !passportFailed && (passportUploading || passportComing)) { bulkQueue.current.push({ stepId, files }); setBulkWaiting([...bulkQueue.current]); return; }
     const existing = target.multiple ? undefined
       : documentsRef.current.find((doc) => doc.category === target.category && !dismissed.has(doc.id) && !isExpiredPassport(doc) && !isWrongDocument(doc));
     if (existing) { setReplaceAsk({ target, files, current: existing.filename }); return; }
     uploadPicked(target, files);
   };
   // The visa stays on the list (optional) until the passport is read: then the residency answers decide whether it is needed.
-  const bulkSteps = WIZARD_STEPS.filter((item) => !skipStep(item) || (item.id === "visa" && (!hasPassport || visaDocuments.length > 0))).map((item) => {
+  // VISA-MULTIPLE (owner 2026-12-25): the visa card stays on the documents page (Optional until the residency answers need it), so a visa file
+  // picked with the others is always kept, never refused as "not needed".
+  // rule-policy: technical visa-multiple 2026-12-25 owner (VISA-MULTIPLE): whether a visa is required still comes from the residency answers; no configurable value.
+  const bulkSteps = WIZARD_STEPS.filter((item) => !skipStep(item) || item.id === "visa").map((item) => {
     const docs = documents.filter((doc) => doc.category === item.category && !dismissed.has(doc.id) && !isExpiredPassport(doc) && !isWrongDocument(doc));
     const rejected = rejectedDocs[item.category];
     const problem = uploadRejections[item.category]
@@ -943,7 +969,8 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
       || (item.id === "licence" && rejectedLicence ? `${rejectedLicence.filename} is not an Australian driving licence, so it was not kept.` : "")
       || (rejected ? `${rejected.filename} is not ${STEP_CHECKS[item.category]?.what ?? `the ${item.noun}`}, so it was not kept.` : "");
     return { step: shownStep(item), required: stepRequired(item) && !skipStep(item), docs, pending: pending.filter((entry) => entry.category === item.category), problem: problem || undefined,
-      metOtherwise: item.id === "english" && englishAltMet ? "Met without a test result" : undefined };
+      metOtherwise: item.id === "english" && englishAltMet ? "Met without a test result" : undefined,
+      waiting: bulkWaiting.filter((entry) => entry.stepId === item.id).flatMap((entry) => entry.files) };
   });
   const bulkBlockedNow = () => pending.some((item) => !item.error) || documents.some((doc) => isReading(doc) && !dismissed.has(doc.id) && !slowDocs.has(doc.id))
     || bulkSteps.some((entry) => entry.required && !stepHasDoc(WIZARD_STEPS.find((item) => item.id === entry.step.id)!)) || !hasPassport || !residencyDone;
@@ -1656,10 +1683,13 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
   // A student confirming what the agent sent gets the same choice when documents are still missing (STUDENT-INVITE-DOCUMENTS).
   // BULK-SCAN-NO-CONTINUE (owner 2026-12-21): Next waits while the upload screen scans, uploads or reads files.
   const [bulkHolding, setBulkHolding] = useState(false);
-  const bulkView = ready && docMode === "bulk" && !submittedRef && !sentToStudent && step < DOC_STEPS;
+  // DOCS-ONE-PAGE (owner 2026-12-25: "user can upload by clicking those individual or all together by clicking upload all documents ...
+  // delete this screen"): the documents open on the all-at-once page (each document's card uploads that one); no choice screen. A draft
+  // switched to one at a time (e.g. the English options without a test result) keeps it.
+  // rule-policy: technical docs-one-page 2026-12-25 owner (DOCS-ONE-PAGE): layout only; which documents are required stays with the wizard steps; no configurable value.
+  const bulkView = ready && docMode !== "steps" && !submittedRef && !sentToStudent && step < DOC_STEPS;
   // BULK-NEXT-BY-HAND (owner 2026-12-18: "let user click on next"): the documents page no longer moves on by itself once the list is
   // complete; Next does.
-  const chooseView = ready && docMode === "" && !submittedRef && step === 0 && pending.length === 0 && (documents.length === 0 || confirmMode);
   // WIZARD-PROGRESS (owner 2026-12-20): how much is done (required documents and the main answers; documents' answers count) and the
   // minutes left, instead of "Step N of 15"; each stage says Done or how many are left.
   const progress = wizardProgress(stageRanges.map((range) => ({
@@ -1692,13 +1722,14 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
   // WIZARD-SCAN-FEED: on the document screens, what is uploading and being read (and what was read) beside the upload.
   const scanDocs = documents.filter((doc) => !dismissed.has(doc.id));
   // rule-policy: technical wizard-scan-feed 2026-12-20 owner (WIZARD-SCAN-FEED): the scan panel shows on the document screens once a file is added; display only, no configurable value.
-  const showScan = ready && !question && !chooseView && !submittedRef && (scanDocs.length > 0 || pending.length > 0);
+  // DOCS-ONE-PAGE: on the documents page each card shows its own reading, so no reading panel opens beside it.
+  const showScan = ready && !question && !submittedRef && !bulkView && (scanDocs.length > 0 || pending.length > 0);
   const progressNote = progressMessage({ percent: progress.percent, minutesLeft: progress.minutesLeft, screen: question?.id ?? "documents",
     firstQuestion: question?.id === WIZARD_QUESTIONS[0]?.id, filledForYou: tally.filled, lastStep: step === LAST_STEP });
   // While this step's file uploads or is read, the wizard is locked so nothing else can be clicked.
   const removingExpired = !expiredPassport?.error && stepDocs.some(isExpiredPassport);
   const removingWrong = !rejectedDocs[current.category]?.error && stepDocs.some(isWrongDocument);
-  const locked = ready && !question && !bulkView && !chooseView && (stepBusy(current) || removingExpired || removingWrong);
+  const locked = ready && !question && !bulkView && (stepBusy(current) || removingExpired || removingWrong);
   // A file read too slowly unlocks the wizard but still holds Next until its result is in (or it is deleted).
   const slowHere = stepDocs.filter((doc) => isReading(doc) && slowDocs.has(doc.id));
   const rejectedHere = rejectedDocs[current.category];
@@ -1709,7 +1740,7 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
   // The passport step also waits for the residency answers once the passport is in.
   const blockedByResidency = !question && current.id === "passport" && hasPassport && !residencyDone;
   // The document notices below belong to document screens only.
-  const onDocStep = !question && !bulkView && !chooseView;
+  const onDocStep = !question && !bulkView;
 
   // A document added somewhere else while the wizard is open (the full form, another tab or device, another person) must show here,
   // or the step keeps saying it is required and invites a second upload. Re-read the list when the window comes back into focus,
@@ -1786,13 +1817,12 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
         </div>
       );
     }
-    if (chooseView) return <DocumentModeChoice onBulk={() => chooseMode("bulk")} onSteps={() => chooseMode("steps")} health={WIZARD_STEPS.some((item) => item.id === "health" && !skipStep(item))} />;
     if (bulkView) {
       return (
         <>
           {readSaveError ? <WizardNotice tone="error">{readSaveError}</WizardNotice> : null}
           {answerSaveError ? <WizardNotice tone="error">{answerSaveError}</WizardNotice> : null}
-          <BulkDocumentUpload steps={bulkSteps} onHolding={setBulkHolding} onUpload={bulkPick} onRemove={handleRemoveDoc} locked={savingResidency} slow={slowDocs}
+          <BulkDocumentUpload steps={bulkSteps} onHolding={setBulkHolding} onUpload={bulkPick} onRemove={handleRemoveDoc} locked={savingResidency} slow={slowDocs} fieldLabel={fieldLabel}
             classify={(file, person) => classifyDocument(applicationId, file, person).then((found) => (
               // WIZARD-OPTIONAL-DOCS: the scanner names a health insurance certificate but has no step for it; it goes to the Health insurance step
               !found.step && found.type === "Health Insurance" && bulkSteps.some((entry) => entry.step.id === "health") ? { ...found, step: "health" } : found))}
@@ -1981,14 +2011,16 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
             <i className="ri-close-line" aria-hidden="true" />
             Save and close
           </button>
-          {step > 0 && ready && !submittedRef ? <WizardBackButton onClick={() => void goTo(step - 1)} disabled={finishing} /> : null}
+          {/* // rule-policy: technical wizard-back 2026-12-25 owner (WIZARD-BACK: "fix to go back plz on all screens"): Back on every screen; on the first it saves and goes back to where the wizard was opened from; navigation only, no configurable value. */}
+          {step > 0 && ready && !submittedRef ? <WizardBackButton onClick={() => void goTo(step - 1)} disabled={finishing} />
+            : ready && !submittedRef ? <WizardBackButton onClick={() => void leaveDraft()} disabled={finishing} /> : null}
         </>
       }
       footerEnd={
         // DRAFT-WIZARD-ONLY (owner, 2026-12-08: "once all docs are uploaded allow Next"): the Next button is always there on the
         // documents screen, greyed with what is still needed until every required document is in.
         // rule-policy: technical draft-wizard-only 2026-12-08 owner (DRAFT-WIZARD-ONLY): an application not submitted yet opens in the document wizard for every role; layout only, no configurable value.
-        chooseView ? null : bulkView ? (
+        bulkView ? (
           <button type="button" onClick={() => void continueFromBulk()} disabled={savingResidency || bulkBusy || bulkHolding || bulkMissing.length > 0 || !hasPassport || !residencyDone}
             title={bulkHolding ? "Wait until the files are scanned and read" : bulkMissing.length ? `Still needed: ${bulkMissing.map((entry) => entry.step.short).join(", ")}` : !residencyDone && hasPassport ? "Answer the residency question first" : bulkBusy ? "Wait until the documents are read" : undefined}
             className={primaryClass} data-testid="bulk-continue">
@@ -2137,7 +2169,8 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
       }
     >
       {/* SCAN-PROGRESS (owner 2026-12-21): several documents read at once show their progress at the top of every screen of the form. */}
-      {ready && !chooseView && !submittedRef ? (
+      {/* SCAN-LOOK-BACK: on the documents page each card shows its own reading; the list comes back there only for a file that could not be read. */}
+      {ready && !submittedRef && !(bulkView && !scanDocs.some((doc) => doc.extraction === "failed")) ? (
         <WizardScanProgress docs={scanDocs} pending={pending} slow={slowDocs}
           typeOf={(doc) => WIZARD_STEPS.find((item) => item.category === doc.category)?.title ?? doc.category}
           onRetry={(doc) => void handleRetryDoc(doc)}

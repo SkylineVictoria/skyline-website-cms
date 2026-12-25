@@ -1,11 +1,15 @@
 import { useDataChanged } from "@/lib/liveData";
+import { Modal } from "@/components/hr/HrDrawer";
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { AdminError, AdminLoading, Badge, Button, Card, Field, Modal, PageHeader, Select, TextInput, Toggle } from "@/pages/admin/components/ui";
+import { AdminError, AdminLoading, Button, Card, Field, Select, TextInput, Toggle } from "@/pages/admin/components/ui";
 
-import { STAFF_TIMESHEETS_PATH } from "@/pages/admin/lib/staffRoutes";
+import { LINK, Badge, ALERT, Saved } from "@/components/hr/HrUi";
+import { HrRows } from "@/components/hr/HrTable";
+import { LockCheck, UnlockQuestion } from "@/pages/admin/components/hrms/PeriodLock";
+import { approveHoursPath } from "@/pages/admin/lib/staffRoutes";
 import { getHrSettings, listSchedules, saveSchedule, setPeriodStatus, type HrSettings, type PaySchedule } from "@/lib/hrmsApi";
-import { PERIOD_STATUS_LABEL, WEEKDAY_SHORT, fmtDate, fmtRange } from "@/lib/hrTime";
+import { PERIOD_STATUS_LABEL, WEEKDAY_SHORT, fmtDate, fmtRange, isoToday } from "@/lib/hrTime";
 import { hrList, hrObject } from "@/lib/hrRules";
 import { institutionTimeZone } from "@/lib/timeZone";
 
@@ -21,19 +25,18 @@ const payDateWindow = () => {
   return { before: typeof w.daysBefore === "number" ? w.daysBefore : 14, after: typeof w.daysAfter === "number" ? w.daysAfter : 31 };
 };
 
-const ALERT = "rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-primary-900";
-const NOTICE = "rounded-md border border-secondary-200 bg-secondary-50 px-3 py-2 text-sm text-secondary-900";
 type ScheduleForm = { id: string | null; name: string; frequency: "fortnightly" | "monthly"; anchorDate: string; payDateOffsetDays: string; isActive: boolean };
 
-/** Staff > Pay Schedules: fortnightly and monthly schedules with their periods (lock / unlock), and the HR settings. */
-export default function PaySchedulesPage() {
+/** HR settings › Pay schedule (HR-PORTAL-TIDY 2026-12-25, before its own page): fortnightly and monthly schedules with their periods (lock / unlock), and the HR settings. */
+export default function PaySchedulesPanel() {
   const [schedules, setSchedules] = useState<PaySchedule[] | null>(null);
   const [settings, setSettings] = useState<HrSettings | null>(null);
   const [error, setError] = useState(""); const [notice, setNotice] = useState("");
   const [editing, setEditing] = useState<ScheduleForm | null>(null);
   const [dialogError, setDialogError] = useState(""); const [busy, setBusy] = useState("");
   const [showAll, setShowAll] = useState<Record<string, boolean>>({});
-  const today = new Date().toISOString().slice(0, 10);
+  const [asking, setAsking] = useState<{ id: string; kind: "lock" | "unlock" } | null>(null);
+  const today = isoToday();
 
   const load = useCallback(async () => {
     try { setError(""); const [s, st] = await Promise.all([listSchedules(), getHrSettings()]); setSchedules(s); setSettings(st); }
@@ -51,21 +54,22 @@ export default function PaySchedulesPage() {
     } catch (e) { setDialogError(e instanceof Error ? e.message : "The pay schedule could not be saved."); }
     finally { setBusy(""); }
   };
-  const setStatus = async (periodId: string, status: "open" | "locked") => {
+  const unlock = async (periodId: string) => {
+    setAsking(null);
     setBusy(periodId); setError("");
-    try { await setPeriodStatus(periodId, status); setNotice(status === "locked" ? "Period locked; leave accrued for the approved timesheets." : "Period reopened; its accruals were removed."); await load(); }
+    try { await setPeriodStatus(periodId, "open"); setNotice("Period unlocked. Its leave was taken off the balances."); await load(); }
     catch (e) { setError(e instanceof Error ? e.message : "The period could not be updated."); }
     finally { setBusy(""); }
   };
 
   if (error && !schedules) return <AdminError message={error} onRetry={() => void load()} />;
-  if (!schedules || !settings) return <AdminLoading label="Loading pay schedules…" />;
+  if (!schedules || !settings) return <AdminLoading label="Loading pay schedules" variant="table" />;
   return (
     <div>
-      <PageHeader breadcrumb="HRMS" title="Pay schedules" description="Pay periods for Xero Payroll AU. Fortnightly periods run Monday to Sunday from the anchor Monday; monthly periods are calendar months. Periods are generated a year ahead and topped up daily."
-        actions={<Button onClick={() => { setEditing({ id: null, name: "", frequency: allowedFrequencies()[0], anchorDate: "", payDateOffsetDays: "0", isActive: true }); setDialogError(""); }} data-testid="schedule-new">New schedule</Button>} />
+      <div className="mb-4 flex flex-wrap items-start justify-between gap-3"><p className="max-w-2xl text-sm text-foreground-600">Fortnightly periods run Monday to Sunday; monthly periods are calendar months. Periods are made a year ahead.</p>
+        <Button onClick={() => { setEditing({ id: null, name: "", frequency: allowedFrequencies()[0], anchorDate: "", payDateOffsetDays: "0", isActive: true }); setDialogError(""); }} icon="ri-add-line" data-testid="schedule-new">New schedule</Button></div>
       {error ? <p role="alert" className={`mb-4 ${ALERT}`}>{error}</p> : null}
-      {notice ? <p role="status" className={`mb-4 ${NOTICE}`} data-testid="schedule-notice">{notice}</p> : null}
+      <Saved text={notice} onDone={() => setNotice("")} testId="schedule-notice" />
       <div className="space-y-6">
         {schedules.map((s) => {
           const periods = [...(s.periods ?? [])].sort((a, b) => (a.startDate < b.startDate ? -1 : 1));
@@ -77,26 +81,24 @@ export default function PaySchedulesPage() {
                   <h2 className="font-heading text-base font-bold text-foreground-950">{s.name} {s.isActive ? null : <Badge tone="muted">Inactive</Badge>}</h2>
                   <p className="text-xs text-foreground-600">{s.frequency === "fortnightly" ? "Fortnightly" : "Monthly"} · from {fmtDate(s.anchorDate)} · pay date {s.payDateOffsetDays >= 0 ? "+" : ""}{s.payDateOffsetDays} day{Math.abs(s.payDateOffsetDays) === 1 ? "" : "s"} after the period · {s.employeeCount ?? 0} employee{s.employeeCount === 1 ? "" : "s"}</p>
                 </div>
-                <Button size="sm" variant="outline" onClick={() => { setEditing({ id: s.id, name: s.name, frequency: s.frequency, anchorDate: s.anchorDate, payDateOffsetDays: String(s.payDateOffsetDays), isActive: s.isActive }); setDialogError(""); }} data-testid={`schedule-edit-${s.id}`}>Edit</Button>
+                <Button size="sm" variant="outline" icon="ri-edit-line" onClick={() => { setEditing({ id: s.id, name: s.name, frequency: s.frequency, anchorDate: s.anchorDate, payDateOffsetDays: String(s.payDateOffsetDays), isActive: s.isActive }); setDialogError(""); }} data-testid={`schedule-edit-${s.id}`}>Edit</Button>
               </div>
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[560px] text-left text-sm">
-                  <thead className="text-xs uppercase tracking-wide text-foreground-600"><tr><th className="px-2 py-1">Period</th><th className="px-2 py-1">Pay date</th><th className="px-2 py-1">Status</th><th className="px-2 py-1" /></tr></thead>
-                  <tbody className="divide-y divide-background-200">
+              <HrRows>
+                  <thead><tr><th>Period</th><th>Pay date</th><th>Status</th><th className="w-28"><span className="sr-only">Action</span></th></tr></thead>
+                  <tbody>
                     {visible.map((p) => (
-                      <tr key={p.id} data-testid={`period-${p.id}`} className={p.startDate <= today && p.endDate >= today ? "bg-secondary-50" : ""}>
-                        <td className="px-2 py-1.5"><Link to={`${STAFF_TIMESHEETS_PATH}?period=${p.id}`} className="text-primary-700 hover:underline">{fmtRange(p.startDate, p.endDate)}</Link></td>
-                        <td className="px-2 py-1.5">{fmtDate(p.payDate)}</td>
-                        <td className="px-2 py-1.5"><Badge tone={p.status === "exported" ? "success" : p.status === "locked" ? "warn" : "muted"}>{PERIOD_STATUS_LABEL[p.status]}</Badge></td>
-                        <td className="px-2 py-1.5 text-right">
-                          {p.status === "open" ? <Button size="sm" variant="outline" disabled={busy === p.id} onClick={() => void setStatus(p.id, "locked")} data-testid={`period-lock-${p.id}`}>Lock</Button> : null}
-                          {p.status === "locked" ? <Button size="sm" variant="outline" disabled={busy === p.id} onClick={() => void setStatus(p.id, "open")} data-testid={`period-unlock-${p.id}`}>Unlock</Button> : null}
+                      <tr key={p.id} data-testid={`period-${p.id}`} className={p.startDate <= today && p.endDate >= today ? "font-semibold" : ""}>
+                        <td data-label="Period"><Link to={approveHoursPath(p.id)} className={LINK}>{fmtRange(p.startDate, p.endDate)}</Link>{p.startDate <= today && p.endDate >= today ? <span className="ml-2"><Badge tone="accent">Now</Badge></span> : null}</td>
+                        <td data-label="Pay date">{fmtDate(p.payDate)}</td>
+                        <td data-label="Status"><Badge tone={p.status === "exported" ? "success" : p.status === "locked" ? "warn" : "muted"}>{PERIOD_STATUS_LABEL[p.status]}</Badge></td>
+                        <td data-label="" data-actions="" className="sm:text-right">
+                          {p.status === "open" ? <Button size="sm" variant="outline" disabled={busy === p.id} onClick={() => setAsking({ id: p.id, kind: "lock" })} data-testid={`period-lock-${p.id}`}>Lock</Button> : null}
+                          {p.status === "locked" ? <Button size="sm" variant="outline" disabled={busy === p.id} onClick={() => setAsking({ id: p.id, kind: "unlock" })} data-testid={`period-unlock-${p.id}`}>Unlock</Button> : null}
                         </td>
                       </tr>
                     ))}
                   </tbody>
-                </table>
-              </div>
+              </HrRows>
               {periods.length > visible.length || showAll[s.id] ? <button type="button" className="mt-2 cursor-pointer text-xs font-semibold text-primary-700 hover:underline" onClick={() => setShowAll((m) => ({ ...m, [s.id]: !m[s.id] }))}>{showAll[s.id] ? "Show fewer periods" : `Show all ${periods.length} periods`}</button> : null}
             </div></Card>
           );
@@ -104,6 +106,8 @@ export default function PaySchedulesPage() {
         {!schedules.length ? <p className="text-sm text-foreground-600">No pay schedule yet.</p> : null}
         <SettingsCard settings={settings} />
       </div>
+      {asking?.kind === "lock" ? <LockCheck periodId={asking.id} onClose={() => setAsking(null)} onDone={(text) => { setAsking(null); setNotice(text); void load(); }} /> : null}
+      {asking?.kind === "unlock" ? <UnlockQuestion onClose={() => setAsking(null)} onConfirm={() => void unlock(asking.id)} /> : null}
       <Modal open={editing !== null} title={editing?.id ? "Edit pay schedule" : "New pay schedule"} onClose={() => setEditing(null)}
         footer={<><Button variant="outline" onClick={() => setEditing(null)}>Cancel</Button><Button disabled={busy === "schedule"} onClick={() => void save()} data-testid="schedule-save">Save</Button></>}>
         {editing ? (
@@ -125,7 +129,7 @@ export default function PaySchedulesPage() {
 }
 
 function SettingsCard({ settings }: { settings: HrSettings }) {
-  // Every value here is set in Administration › Business Rules: the time zone is general.time_zone (the institution time zone
+  // Every value here is set in Business Rules: the time zone is general.time_zone (the institution time zone
   // used everywhere); ordinary hours, open-shift flag, paid breaks and usual work days are hrms.* (written to hr.settings by
   // hr.settings_rules_sync, migration 20261121002517).
   const fixed = (label: string, value: string, testId?: string) => (
@@ -133,8 +137,8 @@ function SettingsCard({ settings }: { settings: HrSettings }) {
   );
   return (
     <Card className="p-5"><div data-testid="hr-settings">
-      <h2 className="mb-1 font-heading text-base font-bold text-foreground-950">HR settings</h2>
-      <p className="mb-3 text-xs text-foreground-600">Every time is stored as an instant and shown in this time zone (daylight saving follows the IANA zone, never a fixed offset).</p>
+      <h2 className="mb-1 font-heading text-base font-bold text-foreground-950">Working time</h2>
+      <p className="mb-3 text-xs text-foreground-600">Every time is shown in this time zone. Daylight saving changes by itself.</p>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {fixed("Time zone", institutionTimeZone().replace(/_/g, " "), "settings-timezone")}
         {fixed("Full-time ordinary hours per week", String(settings.ordinaryHoursWeek))}
@@ -142,7 +146,7 @@ function SettingsCard({ settings }: { settings: HrSettings }) {
         {fixed("Breaks are paid", settings.breaksPaid ? "Yes" : "No")}
       </div>
       <div className="mt-3">{fixed("Usual work days", [...settings.usualWorkDays].sort().map((d) => WEEKDAY_SHORT[d]).join(", "))}</div>
-      <p className="mt-2 text-xs text-foreground-600">Time zone, hours, open-shift flag, paid breaks and work days: set in <Link to="/admin/business-rules" className="underline">Administration › Business Rules</Link>.</p>
+      <p className="mt-2 text-xs text-foreground-600">Time zone, hours, open-shift flag, paid breaks and work days: set in <Link to="/admin/business-rules" className="underline">Business Rules</Link>.</p>
     </div></Card>
   );
 }

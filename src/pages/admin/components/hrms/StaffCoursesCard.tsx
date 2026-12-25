@@ -9,7 +9,7 @@ import { CoursesMultiSelect } from "@/pages/admin/lib/courseTrainersUi";
 
 // rule-policy: technical course-source 2026-12-21 owner (COURSE-SOURCE): labels for course_trainers.source; display only, no configurable value.
 const SOURCE_LABEL: Record<CtSource, string> = { onboarding: "From their documents", skyline: "By the system (classes taught)", axcelerate: "From aXcelerate", manual: "Added by HR" };
-const SOURCE_TONE: Record<CtSource, string> = { onboarding: "bg-green-100 text-green-800", skyline: "bg-sky-100 text-sky-800", axcelerate: "bg-violet-100 text-violet-800", manual: "bg-background-100 text-foreground-700" };
+const SOURCE_TONE: Record<CtSource, string> = { onboarding: "bg-background-200 text-foreground-800", skyline: "bg-background-200 text-foreground-800", axcelerate: "bg-background-200 text-foreground-800", manual: "bg-background-100 text-foreground-700" };
 
 export default function StaffCoursesCard({ profileId, onSaved }: { profileId: string; onSaved?: (message: string) => void }) {
   const [rows, setRows] = useState<StaffCourse[] | null>(null);
@@ -58,17 +58,17 @@ export default function StaffCoursesCard({ profileId, onSaved }: { profileId: st
     <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
       <h2 className="text-base font-semibold text-foreground-950">Courses</h2>
     </div>
-    {error ? <p role="alert" className="mb-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p> : null}
+    {error ? <p role="alert" className="mb-2 rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-primary-700">{error}</p> : null}
     <div className="mb-3 flex flex-wrap items-end gap-2 rounded-md border border-background-200 bg-background-50 px-3 py-2" data-testid="employee-workload">
       <label className="text-sm font-semibold text-foreground-800">Teaching hours per week
         <input type="number" inputMode="decimal" min={0} max={60} step={0.5} value={maxDraft} onChange={(e) => setMaxDraft(e.target.value)} disabled={savingMax || week === null}
-          className="mt-1 block w-28 rounded-md border border-background-300 bg-white px-2 py-1.5 text-sm font-normal" data-testid="employee-workload-hours" /></label>
+          className="mt-1 block w-28 rounded-md border border-background-300 bg-background-50 px-2 py-1.5 text-sm font-normal" data-testid="employee-workload-hours" /></label>
       <Button size="sm" variant="outline" disabled={savingMax || week === null || maxDraft === String(week?.maxHours ?? "")} onClick={() => void saveMax()} data-testid="employee-workload-save">{savingMax ? "Saving…" : "Save"}</Button>
-      <span className={`text-xs ${week && week.weekHours > week.maxHours ? "font-semibold text-amber-800" : "text-foreground-600"}`} data-testid="employee-workload-week">
+      <span className={`text-xs ${week && week.weekHours > week.maxHours ? "font-semibold text-primary-800" : "text-foreground-600"}`} data-testid="employee-workload-week">
         {week ? `This week: ${hoursText(week).replace(" / ", " of ")}${week.isDefault ? " (default limit)" : ""}` : "Loading…"}</span>
     </div>
     {rows === null ? <p className="text-sm text-foreground-500">Loading…</p> : <>
-      {!confirmed.length ? <p className="mb-2 text-sm font-semibold text-amber-800" data-testid="employee-courses-none">No Skyline courses linked yet. They can still be made active; tick a course here when they will teach it.</p>
+      {!confirmed.length ? <p className="mb-2 text-sm font-semibold text-primary-800" data-testid="employee-courses-none">No Skyline courses linked yet. They can still be made active; tick a course here when they will teach it.</p>
         : <p className="mb-2 text-sm text-foreground-600">Tick the courses they teach; each tick saves at once.{busy ? " Saving…" : ""}</p>}
       <CoursesMultiSelect courses={courses} value={confirmed} onChange={(ids) => void save(ids)} disabled={busy}
         suggested={live.filter((r) => r.status === "suggested").map((r) => r.courseId)} emptyNote="None ticked" />
@@ -80,17 +80,17 @@ export default function StaffCoursesCard({ profileId, onSaved }: { profileId: st
         {([["Courses / qualifications", true], ["Units", false]] as const).map(([label, isQual]) => {
           const list = (held.held ?? []).filter((h) => h.qualification === isQual);
           return list.length ? <div key={label} className="mt-3" data-testid={`employee-held-${isQual ? "quals" : "units"}`}>
-            <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-foreground-500">{label} ({list.length})</p>
-            <div className="overflow-x-auto rounded-md border border-background-200 bg-white">
+            <p className="mb-1 text-xs font-medium text-foreground-600">{label} ({list.length})</p>
+            <div className="overflow-x-auto rounded-md border border-background-200 bg-background-50">
               <table className="w-full text-left text-xs">
                 <thead className="bg-background-100 text-foreground-600"><tr><th className="px-2 py-1.5">Code</th><th className="px-2 py-1.5">Name</th><th className="px-2 py-1.5">training.gov.au</th></tr></thead>
                 <tbody>{list.map((h) => {
                   const q = held.qualifications.find((x) => x.code === h.code);
                   return <tr key={h.code} className="border-t border-background-100" data-testid={`employee-held-${h.code}`}>
                     <td className="whitespace-nowrap px-2 py-1.5 font-semibold text-foreground-900">{h.code}</td>
-                    <td className="px-2 py-1.5 text-foreground-800">{h.title ?? q?.courseTitle ?? ""}{q?.linked === "confirmed" ? <span className="ml-2 rounded-full bg-green-100 px-2 py-0.5 text-2xs font-semibold text-green-800">Skyline course linked</span> : null}</td>
+                    <td className="px-2 py-1.5 text-foreground-800">{h.title ?? q?.courseTitle ?? ""}{q?.linked === "confirmed" ? <span className="ml-2 rounded-full bg-background-200 px-2 py-0.5 text-2xs font-semibold text-foreground-800">Skyline course linked</span> : null}</td>
                     {/* // rule-policy: technical trainer-quals-tga 2026-12-21 owner (TRAINER-QUALS-TGA): status labels from training.gov.au; display only, no configurable value. */}
-                    <td className="px-2 py-1.5"><span className={`rounded-full px-2 py-0.5 text-2xs font-semibold ${h.found === false ? "bg-red-50 text-red-700" : /current/i.test(h.status ?? "") ? "bg-green-100 text-green-800" : h.found ? "bg-amber-100 text-amber-900" : "bg-background-100 text-foreground-600"}`}>{heldStatusText(h)}</span></td>
+                    <td className="px-2 py-1.5"><span className={`rounded-full px-2 py-0.5 text-2xs font-semibold ${h.found === false ? "bg-primary-50 text-primary-700" : /current/i.test(h.status ?? "") ? "bg-background-200 text-foreground-800" : h.found ? "bg-primary-100 text-primary-900" : "bg-background-100 text-foreground-600"}`}>{heldStatusText(h)}</span></td>
                   </tr>;
                 })}</tbody>
               </table>
@@ -100,15 +100,15 @@ export default function StaffCoursesCard({ profileId, onSaved }: { profileId: st
       </div> : null}
       {/* // rule-policy: technical trainer-matrix 2026-12-21 owner (TRAINER-MATRIX): the trainer matrix checked against each course's core units from training.gov.au; display only, no configurable value. */}
       {held?.matrixUnits ? <div className="mt-3 rounded-lg border border-background-200 bg-background-50 p-3" data-testid="employee-matrix">
-        <p className="text-xs font-semibold uppercase tracking-wide text-foreground-500">Trainer matrix check</p>
+        <p className="text-xs font-medium text-foreground-600">Trainer matrix check</p>
         <p className="mt-0.5 text-xs text-foreground-600">{held.matrixUnits} unit code{held.matrixUnits === 1 ? "" : "s"} in their trainer matrix, checked against each course&apos;s core units from training.gov.au (with the units on their certificates). A course is added when every core unit is covered.</p>
         {held.matrix?.length ? <ul className="mt-2 space-y-1.5">
           {held.matrix.map((m) => {
             const missing = m.missing ?? [];
             const covered = m.core - missing.length;
             // rule-policy: technical trainer-matrix 2026-12-21 owner (TRAINER-MATRIX): link state labels; display only, no configurable value.
-            const tag = m.linked === "confirmed" ? ["Linked", "bg-green-100 text-green-800"] : m.linked === "removed" ? ["Taken off by HR", "bg-red-50 text-red-700"]
-              : missing.length ? [`${missing.length} core unit${missing.length === 1 ? "" : "s"} missing`, "bg-amber-100 text-amber-900"] : ["Covered", "bg-green-100 text-green-800"];
+            const tag = m.linked === "confirmed" ? ["Linked", "bg-background-200 text-foreground-800"] : m.linked === "removed" ? ["Taken off by HR", "bg-primary-50 text-primary-700"]
+              : missing.length ? [`${missing.length} core unit${missing.length === 1 ? "" : "s"} missing`, "bg-primary-100 text-primary-900"] : ["Covered", "bg-background-200 text-foreground-800"];
             return <li key={m.courseId} className="text-sm" data-testid={`employee-matrix-${m.code}`}>
               <span className="flex flex-wrap items-center gap-2"><b className="text-foreground-900">{m.code}</b><span className="text-foreground-700">{m.title}</span>
                 <span className="text-xs text-foreground-600">{covered} / {m.core} core units</span>
@@ -120,7 +120,7 @@ export default function StaffCoursesCard({ profileId, onSaved }: { profileId: st
       </div> : null}
       {/* // rule-policy: technical course-source 2026-12-21 owner (COURSE-SOURCE, "show which cources are taken by documents also by system"): where each course came from; display only, no configurable value. */}
       {rows.some((r) => r.status === "confirmed") ? <ul className="mt-3 space-y-1.5" data-testid="employee-course-sources">
-        <li className="text-xs font-semibold uppercase tracking-wide text-foreground-500">Where each course came from</li>
+        <li className="text-xs font-medium text-foreground-600">Where each course came from</li>
         {/* // rule-policy: technical course-source 2026-12-21 owner (COURSE-SOURCE): lists the confirmed courses with their source; display only, no configurable value. */}
         {rows.filter((r) => r.status === "confirmed").map((r) => <li key={r.courseId} className="flex flex-wrap items-center gap-2 text-sm">
           <b className="text-foreground-900">{r.code}</b><span className="text-foreground-700">{r.title}</span>

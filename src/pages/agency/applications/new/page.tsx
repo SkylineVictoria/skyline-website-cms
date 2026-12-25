@@ -11,6 +11,7 @@ import {
   chooseStudentAgency,
   changeStudentAgent,
   type StudentAgencyOptions,
+  startBlankApplication,
 } from "@/pages/agency/lib/portalApplications";
 import { useApplicationPaths } from "@/pages/agency/lib/applicationPaths";
 import ApplicationWizard from "@/pages/agency/components/ApplicationWizard";
@@ -171,6 +172,20 @@ export default function NewApplicationPage() {
         // ADD-STUDENT-ENROLMENT-FORM (owner 2026-12-21, replaces the blank student of WIZARD-FIRST): the enrolment form opens on its personal
         // details; the student and the application are created when that step is saved with a name and an email (nothing before).
         // rule-policy: technical add-student-enrolment-form 2026-12-21 owner (ADD-STUDENT-ENROLMENT-FORM): fixed rule in fixedRules.ts; no configurable value.
+        // WIZARD-FIRST-AGAIN (owner 2026-12-25: "we cancelled it in past plz cancel"): in the agency portal, New application opens the
+        // enrolment wizard at once (a blank student of the consultant, as WIZARD-FIRST); its Personal details step asks the name, email and
+        // mobile. The separate first step stays only where it carries a choice the blank start cannot: the CMS (agency and consultant
+        // picked by an Admin) and a social lead (its details prefilled).
+        // rule-policy: technical wizard-first-again 2026-12-25 owner (WIZARD-FIRST-AGAIN): fixed rule in fixedRules.ts; no configurable value.
+        if (addFirst && role !== "student" && paths.area === "portal" && !params.get("lead")) {
+          setCreating(true);
+          try {
+            const id = await startBlankApplication(clientKeyRef.current);
+            clientKeyRef.current = newClientKey();
+            openWizard(id);
+          } finally { setCreating(false); }
+          return;
+        }
         if (addFirst && role !== "student") {
           setPhase("details");
           return;

@@ -70,7 +70,7 @@ export default function TemplateEditor({ value, onChange, placeholders, minHeigh
         </div>
         <div ref={ref} contentEditable suppressContentEditableWarning role="textbox" aria-multiline="true" aria-label="Template text" data-testid="template-editor"
           onInput={emit} onBlur={emit} onKeyUp={remember} onMouseUp={remember}
-          className={`overflow-y-auto bg-white px-5 py-4 outline-none ${TEMPLATE_PROSE}`} style={{ minHeight, maxHeight: "52vh" }} />
+          className={`overflow-y-auto bg-background-50 px-5 py-4 outline-none ${TEMPLATE_PROSE}`} style={{ minHeight, maxHeight: "52vh" }} />
       </div>
       {placeholders.length ? <aside className="rounded-md border border-background-200 bg-background-100 p-3" aria-label="Placeholders">
         <p className="text-label font-semibold text-foreground-900">Placeholders</p>
@@ -78,7 +78,7 @@ export default function TemplateEditor({ value, onChange, placeholders, minHeigh
         <div className="max-h-[46vh] space-y-3 overflow-y-auto pr-1">
           {groups.map((group) => (
             <div key={group}>
-              <p className="mb-1 text-2xs font-bold uppercase tracking-wide text-foreground-500">{group}</p>
+              <p className="mb-1 text-xs font-medium text-foreground-600">{group}</p>
               <ul className="space-y-1">
                 {placeholders.filter((p) => p.group === group).map((p) => (
                   <li key={p.key}>

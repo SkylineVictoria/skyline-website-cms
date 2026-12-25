@@ -48,11 +48,14 @@ export const WIZARD_STEPS: WizardStep[] = [
     id: "visa",
     title: "Australian visa",
     short: "Visa",
-    subtitle: "Required. Upload the visa grant notice or VEVO record.",
+    // rule-policy: technical docs-one-page 2026-12-25 owner (DOCS-ONE-PAGE): layout and wording only; no configurable value.
+    subtitle: "Required. Upload the visa grant notice and VEVO record; several files are fine.",
     icon: "ri-passport-line",
     category: "Visa",
     noun: "visa",
     skipLabel: "Continue without visa",
+    // VISA-MULTIPLE (owner 2026-12-25: "if its visa related allow multiple files to be stored also"): grant notice, VEVO and the like together.
+    multiple: true,
     required: true,
   },
   {

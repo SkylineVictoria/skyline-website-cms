@@ -52,6 +52,8 @@ export function isoDateIn(instant: string | number | Date, timeZone = institutio
   return `${get("year")}-${get("month")}-${get("day")}`;
 }
 export const isoToday = (timeZone = institutionTimeZone()): string => isoDateIn(Date.now(), timeZone);
+/** The day of a moment, in words: "Mon 16 Nov 2026". */
+export const fmtDay = (instant: string | number | Date | null | undefined, timeZone = institutionTimeZone()): string => (instant ? fmtDate(isoDateIn(new Date(instant).getTime(), timeZone)) : "");
 /** ISO date n days from a date. */
 export function addDays(iso: string, days: number): string {
   const [y, m, d] = iso.split("-").map(Number);

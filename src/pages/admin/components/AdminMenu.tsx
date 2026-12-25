@@ -92,25 +92,34 @@ const OFFICE_LAYOUT: MenuGroup[] = [
   { id: "staff", label: "HR", icon: "ri-user-star-line", items: [
     // rule-policy: technical staff-attendance 2026-12-24 owner (STAFF-ATTENDANCE): sidebar link to the Attendance screen; no configurable value.
     { id: "staff-attendance", label: "Attendance", icon: "ri-user-follow-line", route: "/admin/staff/attendance" },
-    "/admin/staff/employees", "/admin/staff/candidates", "/admin/jobs", "/admin/staff/timesheets", "/admin/staff/trainer-hours", "/admin/staff/leave", "/admin/staff/pay-schedules",
+    "/admin/staff/employees", "/admin/staff/candidates", "/admin/jobs", "/admin/staff/trainer-hours", "/admin/staff/leave",
     "/admin/staff/holidays", "/admin/staff/locations", "/admin/staff/xero-export"] },
   // TEMPLATES-HUB (owner 2026-12-22: "move templates as seprate part in menu where we can see module wise templates"): one Templates
   // section with a link per module, all on the Templates page (?module=).
   // rule-policy: technical templates-hub 2026-12-22 owner (TEMPLATES-HUB): sidebar layout of an existing link; no configurable value.
   { id: "templates", label: "Documents", icon: "ri-file-copy-2-line", items: ["@templates"] },
+  // DOCUMENT-STUDIO (owner 2026-12-25: "Universal Document Studio"): its own section; each link opens a part of the Studio page (?s=).
+  // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): sidebar links to Document Studio; no configurable value.
+  { id: "studio", label: "Document Studio", icon: "ri-pen-nib-line", items: [
+    { id: "studio-overview", label: "Dashboard", icon: "ri-dashboard-line", route: "/admin/studio" },
+    { id: "studio-library", label: "Component library", icon: "ri-stack-line", route: "/admin/studio?s=brand" },
+    // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): sidebar link to Pending approvals; no configurable value.
+    { id: "studio-approvals", label: "Pending approvals", icon: "ri-time-line", route: "/admin/studio?s=approvals" },
+    { id: "studio-history", label: "Version history", icon: "ri-history-line", route: "/admin/studio?s=history" }] },
   { id: "website", label: "Website", icon: "ri-global-line", items: ["@website"] },
   { id: "system-integrations", label: "Settings", icon: "ri-settings-3-line", items: [
     "/admin/users", "/admin/institution", "/admin/business-rules", "/admin/settings/application-statuses",
     { route: "/admin/integrations", label: "Integrations" }, { id: "settings-backups", label: "Backups", icon: "ri-cloud-line", route: "/admin/backups" }, // SHAREPOINT-BACKUP
     // rule-policy: technical staff-attendance 2026-12-24 owner (STAFF-ATTENDANCE): sidebar link to the attendance settings; no configurable value.
-    { id: "settings-attendance", label: "Attendance", icon: "ri-user-follow-line", route: "/admin/settings/attendance" },
+    { id: "settings-attendance", label: "HR settings", icon: "ri-user-settings-line", route: "/admin/settings/attendance" },
     "/admin/activity", "/agency/audit-log", "/admin/knowledge"] },
 ];
 /** Website links shown under Settings instead. */
 // rule-policy: technical simple-menu 2026-11-29 owner (SIMPLE-MENU): sidebar layout of existing links; fixed, no configurable value.
 const LATER = new Set(["/admin/settings/application-statuses"]);
 /** Not in the sidebar on purpose (see SIMPLE-MENU above); never listed under "Other". */
-const HIDDEN = new Set(["/admin/signing/templates", "/admin/signing/sent", "/admin/signing/signed", "/admin/signing/partial", "/admin/signing/declined", "/admin/signing/expired",
+// HR-PORTAL-TIDY (owner 2026-12-25): Timesheets is Attendance › Approve hours and Pay schedules is in HR settings; their old addresses still open.
+const HIDDEN = new Set(["/admin/staff/timesheets", "/admin/staff/pay-schedules", "/admin/signing/templates", "/admin/signing/sent", "/admin/signing/signed", "/admin/signing/partial", "/admin/signing/declined", "/admin/signing/expired",
   "/admin/signing/void", "/admin/courses/intakes", "/admin/intakes", "/admin/qualifications", "/admin/lms/enrolments"]);
 
 function groupedModules(configured: Entry[], counts: Counts | null = null, socialOn = false, socialAdmin = false, socialRole: string | null = null, board: { show: boolean; badge?: number; admin?: boolean; on?: boolean } = { show: false }, friend: { show: boolean; badge?: number } = { show: false }): Entry[] {
@@ -180,7 +189,10 @@ function groupedModules(configured: Entry[], counts: Counts | null = null, socia
       if (slot === "@templates") {
         const hub = take("/admin/staff/templates");
         // DOCUMENT-LIBRARY (owner 2026-12-24: "create just one document library"): one Documents link; its sections are filters on the page.
-        return hub ? [{ ...hub, configured: undefined, under: false, id: "templates-all", label: "All documents", icon: "ri-folders-line", route: "/admin/staff/templates" }] : [];
+        return hub ? [{ ...hub, configured: undefined, under: false, id: "templates-all", label: "All documents", icon: "ri-folders-line", route: "/admin/staff/templates" },
+          // DOCUMENT-FOLDERS (owner 2026-12-25: "create under All documents"): folders get their own page under Documents.
+          // rule-policy: technical document-folders 2026-12-25 owner (DOCUMENT-FOLDERS): menu placement only; no configurable value.
+          { id: "templates-folders", label: "Folders", icon: "ri-folder-line", route: "/admin/staff/templates/folders" }] : [];
       }
       // rule-policy: technical student-board 2026-12-23 owner (STUDENT-BOARD): the link shows for an Admin always (to reach its settings) and for other staff while it is on; no configurable value.
       // BOARD-MENU (owner 2026-12-24: "have sub menu"): one sub-link per section the person may open; while off, an Admin gets Settings to turn it on.
@@ -200,7 +212,8 @@ function groupedModules(configured: Entry[], counts: Counts | null = null, socia
         const e = take(slot);
         return e ? [e] : [];
       }
-      if ("id" in slot) return configured.length ? [slot] : [];
+      // DOCUMENT-STUDIO: its links show to the people who may open Documents (Admins)
+      if ("id" in slot) return configured.length && (!slot.id.startsWith("studio-") || byRoute.has("/admin/staff/templates")) ? [slot] : [];
       const e = take(slot.route, slot.label); return e ? [e] : [];
     });
     if (!children.length) return [];

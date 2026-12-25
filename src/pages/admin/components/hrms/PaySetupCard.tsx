@@ -1,7 +1,9 @@
 import { useDataChanged } from "@/lib/liveData";
+import { Modal } from "@/components/hr/HrDrawer";
+import { ALERT } from "@/components/hr/HrUi";
 import { useCallback, useEffect, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
-import { Button, Card, Field, Modal, Select, TextInput } from "@/pages/admin/components/ui";
+import { Button, Card, Field, Select, TextInput } from "@/pages/admin/components/ui";
 import ReasonBox, { NeedsButton } from "@/components/ui/ReasonBox";
 import { reasonMissing } from "@/lib/reason";
 import { BalanceTable } from "@/pages/admin/LeaveAdminPage";
@@ -9,9 +11,8 @@ import { adjustLeave, getEmployeePay, leaveBalances, saveEmployeePay, type Emplo
 import { WEEKDAY_SHORT, hoursLabel, money, weekdayNames } from "@/lib/hrTime";
 import { hrNumber } from "@/lib/hrRules";
 
-const ALERT = "rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-primary-900";
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
-  return <div><dt className="text-xs font-semibold uppercase tracking-wide text-foreground-500">{label}</dt><dd className="text-sm text-foreground-900">{children || "—"}</dd></div>;
+  return <div><dt className="text-xs font-medium text-foreground-600">{label}</dt><dd className="text-sm text-foreground-900">{children || "—"}</dd></div>;
 }
 
 /** Staff > Employees > person: the pay setup (schedule, basis, rate, ordinary hours, usual days, award, Xero id) and the leave balances. */

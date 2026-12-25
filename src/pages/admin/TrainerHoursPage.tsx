@@ -6,8 +6,12 @@
 import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import Drawer from "@/components/ui/Drawer";
-import { AdminError, AdminLoading, PageHeader } from "@/pages/admin/components/ui";
+import Drawer from "@/components/hr/HrDrawer";
+import HrTable from "@/components/hr/HrTable";
+import { Badge, LINK, SummaryRow, Toolbar, Saved } from "@/components/hr/HrUi";
+import { SearchBox } from "@/pages/admin/components/ListControls";
+import { showName } from "@/lib/personName";
+import { AdminError, AdminLoading, Button, PageHeader } from "@/pages/admin/components/ui";
 import {
   trainerHours, trainerHoursDetail, trainerWeekAdjustmentDismiss, trainerWeekSignoff, trainerWeekSignoffMany, trainerWeekSignoffUndo, trainerWeekSignoffsList,
   type TrainerHoursDetail, type TrainerHoursRow, type TrainerWeek, type TrainerWeekStatus,
@@ -15,11 +19,9 @@ import {
 import DatePicker from "@/components/ui/DatePicker";
 import SearchableSelect from "@/components/ui/SearchableSelect";
 
-const TAG = "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold";
-const INPUT = "mt-1 block rounded-md border border-background-300 bg-white px-3 py-2 text-sm font-normal";
+const INPUT = "mt-1 block rounded-md border border-background-300 bg-background-50 px-3 py-2 text-sm font-normal";
+const BAR = "w-full rounded-md border border-background-300 bg-background-50 px-3 py-2 text-sm";
 // rule-policy: technical trainer-billable-split 2026-12-21 owner (TRAINER-BILLABLE-SPLIT): display of the trainer hours and sign-off; no configurable value.
-const BTN = "rounded-md border border-background-300 bg-white px-3 py-1.5 text-sm font-semibold text-foreground-800 hover:bg-background-50 disabled:cursor-not-allowed disabled:opacity-50";
-const PRIMARY = "rounded-md bg-primary-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-50";
 
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const day = (s: string) => new Date(`${s}T00:00:00`).toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short" });
@@ -29,11 +31,11 @@ const hrs = (n: number | null | undefined) => `${Number(n ?? 0).toLocaleString("
 const signed = (n: number) => `${n > 0 ? "+" : n < 0 ? "−" : "±"}${hrs(Math.abs(n))}`;
 const weekLabel = (w: { monday: string; sunday: string }) => `${day(w.monday)} – ${day(w.sunday)}`;
 
-const STATUS: Record<TrainerWeekStatus, { label: string; cls: string }> = {
-  open: { label: "Open", cls: "bg-background-100 text-foreground-700" },
-  ready: { label: "Ready to sign off", cls: "bg-primary-100 text-primary-900" },
-  signed: { label: "Signed off", cls: "bg-green-100 text-green-800" },
-  adjustment: { label: "Adjustment", cls: "bg-amber-100 text-amber-900" },
+const STATUS: Record<TrainerWeekStatus, { label: string; tone: "muted" | "warn" | "success" | "primary" }> = {
+  open: { label: "Open", tone: "muted" },
+  ready: { label: "Ready to sign off", tone: "warn" },
+  signed: { label: "Signed off", tone: "success" },
+  adjustment: { label: "Adjustment", tone: "primary" },
 };
 
 function presets() {
@@ -56,10 +58,9 @@ function download(name: string, lines: (string | number | null)[][]) {
   const a = document.createElement("a"); a.href = url; a.download = name; a.click(); URL.revokeObjectURL(url);
 }
 
-function Badge({ w }: { w: TrainerWeek }) {
-  const s = STATUS[w.status];
+function WeekBadge({ w }: { w: TrainerWeek }) {
   // rule-policy: technical trainer-billable-split 2026-12-21 owner (TRAINER-BILLABLE-SPLIT): display of the trainer hours and sign-off; no configurable value.
-  return <span className={`${TAG} ${s.cls}`} data-testid="trainer-week-status">{w.status === "adjustment" ? <i className="ri-error-warning-line" aria-hidden="true" /> : w.status === "signed" ? <i className="ri-checkbox-circle-line" aria-hidden="true" /> : null}{s.label}</span>;
+  return <span data-testid="trainer-week-status"><Badge tone={STATUS[w.status].tone}>{STATUS[w.status].label}</Badge></span>;
 }
 
 type Line = { row: TrainerHoursRow; week: TrainerWeek };
@@ -115,66 +116,50 @@ export function TrainerHoursReport() {
 
   return (
     <div>
-      <div className="flex flex-wrap items-end gap-3">
-        <label className="text-sm font-semibold">Period
-          <SearchableSelect className={INPUT} value={preset} onChange={(e) => pick(e.target.value)}>
+      <Toolbar>
+        <div className="w-full sm:w-44"><SearchableSelect aria-label="Period" className={BAR} value={preset} onChange={(e) => pick(e.target.value)}>
             {ranges.map((r) => <option key={r.key} value={r.key}>{r.label}</option>)}<option value="custom">Custom dates</option>
-          </SearchableSelect></label>
+          </SearchableSelect></div>
         {preset === "custom" ? <>
-          <label className="text-sm font-semibold">From<DatePicker className={INPUT} value={from} max={to} onChange={(e) => e.target.value && setFrom(e.target.value)} /></label>
-          <label className="text-sm font-semibold">To<DatePicker className={INPUT} value={to} min={from} onChange={(e) => e.target.value && setTo(e.target.value)} /></label>
+          <div className="w-full sm:w-40"><DatePicker aria-label="From" className={BAR} value={from} max={to} onChange={(e) => e.target.value && setFrom(e.target.value)} /></div>
+          <div className="w-full sm:w-40"><DatePicker aria-label="To" className={BAR} value={to} min={from} onChange={(e) => e.target.value && setTo(e.target.value)} /></div>
         </> : null}
         {/* // rule-policy: technical trainer-billable-split 2026-12-21 owner (TRAINER-BILLABLE-SPLIT): display of the trainer hours and sign-off; no configurable value. */}
-        <label className="text-sm font-semibold">Status
-          <SearchableSelect className={INPUT} value={status} onChange={(e) => setStatus(e.target.value as "" | TrainerWeekStatus)} data-testid="trainer-hours-status-filter">
+        <div className="w-full sm:w-44"><SearchableSelect aria-label="Status" className={BAR} value={status} onChange={(e) => setStatus(e.target.value as "" | TrainerWeekStatus)} data-testid="trainer-hours-status-filter">
             <option value="">All weeks</option>{(Object.keys(STATUS) as TrainerWeekStatus[]).map((s) => <option key={s} value={s}>{STATUS[s].label}</option>)}
-          </SearchableSelect></label>
-        <label className="text-sm font-semibold">Search<input className={`${INPUT} w-52`} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Trainer name" /></label>
-        <button type="button" className={`${BTN} ml-auto`} disabled={!data} onClick={() => void exportSigned()}><i className="ri-download-2-line mr-1" aria-hidden="true" />Export signed-off (CSV)</button>
-      </div>
+          </SearchableSelect></div>
+        <div className="w-full sm:w-56"><SearchBox label="Search trainers" placeholder="Search a trainer" value={q} onSearch={setQ} /></div>
+        <Button size="sm" variant="outline" icon="ri-download-2-line" className="sm:ml-auto" disabled={!data} onClick={() => void exportSigned()}>Export signed-off (CSV)</Button>
+      </Toolbar>
       {/* // rule-policy: technical trainer-billable-split 2026-12-21 owner (TRAINER-BILLABLE-SPLIT): display of the trainer hours and sign-off; no configurable value. */}
-      {data ? <p className="mt-2 text-xs text-foreground-500">Whole weeks, Monday to Sunday: {day(data.from)} – {day(data.to)}. Only delivered classes count.</p> : null}
-      {notice ? <p role="status" className="mt-3 rounded-md border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-900">{notice}</p> : null}
+      {data ? <p className="mb-3 text-xs text-foreground-600">Whole weeks, Monday to Sunday: {day(data.from)} – {day(data.to)}. Only delivered classes count.</p> : null}
+      <Saved text={notice} onDone={() => setNotice("")} />
 
       {error ? <AdminError message={error} onRetry={() => void load()} /> : !data ? <AdminLoading label="Loading trainer hours…" variant="table" /> : <>
-        <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-5">
-          {[["Billable", hrs(sum("billable"))], ["Non-billable", hrs(sum("nonBillable"))], ["Total delivered", hrs(sum("total"))],
-            ["Ready to sign off", String(count("ready"))], ["Adjustments", String(count("adjustment"))]].map(([a, b]) =>
-            <div key={a} className={`rounded-xl border p-3 ${a === "Adjustments" && count("adjustment") ? "border-amber-300 bg-amber-50" : "border-background-200 bg-background-50"}`}>
-              <p className="text-xs text-foreground-600">{a}</p><p className="text-xl font-semibold text-foreground-950">{b}</p></div>)}
-        </div>
-        {data.canSign && ready.length ? <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-primary-200 bg-primary-50 px-3 py-2 text-sm">
-          <span className="text-primary-900">{chosen.length ? `${chosen.length} of ${ready.length} ready week${ready.length === 1 ? "" : "s"} picked` : `${ready.length} week${ready.length === 1 ? " is" : "s are"} ready to sign off`}</span>
+        <dl className="mb-3 flex flex-wrap gap-x-6 gap-y-1 text-sm text-foreground-600">
+          {[["Billable", hrs(sum("billable"))], ["Non-billable", hrs(sum("nonBillable"))], ["Total delivered", hrs(sum("total"))]].map(([a, b]) => <div key={a} className="flex gap-1.5"><dt>{a}</dt><dd className="font-semibold text-foreground-950">{b}</dd></div>)}
+        </dl>
+        <SummaryRow active={status} onPick={(k) => setStatus(k as "" | TrainerWeekStatus)} items={[{ key: "ready", label: "Ready to sign off", count: count("ready"), alert: true }, { key: "adjustment", label: "Adjustments", count: count("adjustment"), alert: true }]} />
+        {data.canSign && ready.length ? <div className="mb-3 flex flex-wrap items-center gap-2 rounded-card border border-background-200 bg-background-50 px-3 py-2 text-sm">
+          <span className="text-foreground-800">{chosen.length ? `${chosen.length} of ${ready.length} ready week${ready.length === 1 ? "" : "s"} picked` : `${ready.length} week${ready.length === 1 ? " is" : "s are"} ready to sign off`}</span>
           {/* // rule-policy: technical trainer-billable-split 2026-12-21 owner (TRAINER-BILLABLE-SPLIT): display of the trainer hours and sign-off; no configurable value. */}
-          <button type="button" className={`${PRIMARY} ml-auto`} onClick={() => { setNotice(""); setBulk(true); }} data-testid="trainer-hours-bulk">
-            Sign off {chosen.length ? `${chosen.length} picked` : `all ${ready.length}`}</button>
+          <Button className="ml-auto" onClick={() => { setNotice(""); setBulk(true); }} data-testid="trainer-hours-bulk">
+            Sign off {chosen.length ? `${chosen.length} picked` : `all ${ready.length}`}</Button>
         </div> : null}
         {/* // rule-policy: technical trainer-billable-split 2026-12-21 owner (TRAINER-BILLABLE-SPLIT): display of the trainer hours and sign-off; no configurable value. */}
-        {!lines.length ? <p className="mt-6 rounded-xl border border-dashed border-background-300 p-6 text-center text-sm text-foreground-600">No trainer weeks{status ? ` with the status ${STATUS[status].label}` : ""} in this period.</p> :
-          <div className="mt-4 overflow-x-auto rounded-xl border border-background-200">
-            <table className="w-full min-w-[820px] text-sm">
-              <thead className="bg-background-100 text-left text-xs uppercase text-foreground-600"><tr>
-                {data.canSign ? <th scope="col" className="w-8 px-3 py-2"><span className="sr-only">Pick</span></th> : null}
-                {/* // rule-policy: technical trainer-billable-split 2026-12-21 owner (TRAINER-BILLABLE-SPLIT): display of the trainer hours and sign-off; no configurable value. */}
-                {["Trainer", "Week", "Billable", "Non-billable", "Total", "Classes", "Status"].map((h) => <th key={h} scope="col" className="px-3 py-2">{h}</th>)}</tr></thead>
-              <tbody className="divide-y divide-background-200">
-                {lines.map((l) => <tr key={key(l)} className="align-top">
-                  {/* // rule-policy: technical trainer-billable-split 2026-12-21 owner (TRAINER-BILLABLE-SPLIT): display of the trainer hours and sign-off; no configurable value. */}
-                  {data.canSign ? <td className="px-3 py-2">{l.week.status === "ready" && l.week.canSign
-                    ? <input type="checkbox" aria-label={`Pick ${l.row.name}, ${weekLabel(l.week)}`} checked={picked.has(key(l))} onChange={() => toggle(key(l))} /> : null}</td> : null}
-                  <td className="px-3 py-2"><button type="button" className="font-semibold text-primary-700 underline" onClick={() => setOpen(l.row.profileId)}>{l.row.name}</button></td>
-                  <td className="px-3 py-2 whitespace-nowrap">{weekLabel(l.week)}</td>
-                  <td className="px-3 py-2">{hrs(l.week.billable)}</td>
-                  <td className="px-3 py-2">{hrs(l.week.nonBillable)}</td>
-                  <td className="px-3 py-2 font-semibold">{hrs(l.week.total)}</td>
-                  <td className="px-3 py-2 text-xs text-foreground-600">{l.week.delivered} delivered{l.week.pending ? <span className="block text-amber-800">{l.week.pending} not delivered yet</span> : null}</td>
-                  <td className="px-3 py-2"><Badge w={l.week} />
-                    {l.week.signoff ? <p className="mt-1 text-xs text-foreground-500">Signed off by {l.week.signoff.by || "—"} on {when(l.week.signoff.at)}</p> : null}
-                    {l.week.adjustment ? <p className="mt-1 text-xs text-amber-900">Billable {signed(l.week.adjustment.billable)} · Non-billable {signed(l.week.adjustment.nonBillable)}</p> : null}</td>
-                </tr>)}
-              </tbody>
-            </table>
-          </div>}
+        <HrTable rows={lines} rowKey={key} onOpen={(l) => setOpen(l.row.profileId)} selected={(l) => picked.has(key(l))} emptyIcon="ri-time-line" empty="No trainer weeks" emptyText={`Nothing${status ? ` with the status ${STATUS[status].label}` : ""} in this period.`}
+          columns={[
+            ...(data.canSign ? [{ key: "pick", label: "Pick", quiet: true, width: "w-10", cell: (l: Line) => (l.week.status === "ready" && l.week.canSign ? <input type="checkbox" className="accent-primary-600" aria-label={`Pick ${l.row.name}, ${weekLabel(l.week)}`} checked={picked.has(key(l))} onChange={() => toggle(key(l))} /> : null) }] : []),
+            { key: "trainer", label: "Trainer", width: "w-[20%]", sort: (l) => showName(l.row.name), cell: (l) => <button type="button" className={LINK} onClick={() => setOpen(l.row.profileId)}>{showName(l.row.name)}</button> },
+            { key: "week", label: "Week", sort: (l) => l.week.monday, cell: (l) => weekLabel(l.week) },
+            { key: "billable", label: "Billable", num: true, width: "w-24", sort: (l) => Number(l.week.billable), cell: (l) => hrs(l.week.billable) },
+            { key: "nonBillable", label: "Non-billable", num: true, width: "w-28", sort: (l) => Number(l.week.nonBillable), cell: (l) => hrs(l.week.nonBillable) },
+            { key: "total", label: "Total", num: true, width: "w-24", sort: (l) => Number(l.week.total), cell: (l) => <b>{hrs(l.week.total)}</b> },
+            { key: "classes", label: "Classes", extra: true, cell: (l) => <>{l.week.delivered} delivered{l.week.pending ? <span className="block text-xs text-primary-800">{l.week.pending} not delivered yet</span> : null}</> },
+            { key: "status", label: "Status", cell: (l) => <><WeekBadge w={l.week} />
+              {l.week.signoff ? <span className="mt-1 block text-xs text-foreground-600">By {l.week.signoff.by || "—"}, {when(l.week.signoff.at)}</span> : null}
+              {l.week.adjustment ? <span className="mt-1 block text-xs text-primary-900">Billable {signed(l.week.adjustment.billable)} · Non-billable {signed(l.week.adjustment.nonBillable)}</span> : null}</> },
+          ]} />
       </>}
       {open ? <TrainerDrawer profileId={open} from={from} to={to} onClose={() => setOpen(null)} onChanged={(m) => { setNotice(m); void load(); }} /> : null}
       {bulk ? <BulkDrawer items={(chosen.length ? chosen : ready).map((l) => ({ profileId: l.row.profileId, week: l.week.monday, label: `${l.row.name} · ${weekLabel(l.week)} · ${hrs(l.week.total)}` }))}
@@ -196,25 +181,19 @@ function BulkDrawer({ items, onClose, onDone }: { items: { profileId: string; we
   };
   // rule-policy: technical trainer-billable-split 2026-12-21 owner (TRAINER-BILLABLE-SPLIT): display of the trainer hours and sign-off; no configurable value.
   return <Drawer title={`Sign off ${items.length} week${items.length === 1 ? "" : "s"}`} onClose={onClose} testId="trainer-hours-bulk-drawer"
-    actions={<div className="flex gap-2"><button type="button" className={BTN} onClick={onClose}>Cancel</button>
-      <button type="button" className={PRIMARY} disabled={busy} onClick={() => void run()}>{busy ? "Signing off…" : "Sign off"}</button></div>}>
+    footer={<><Button variant="outline" onClick={onClose}>Cancel</Button><Button disabled={busy} onClick={() => void run()}>{busy ? "Signing off…" : "Sign off"}</Button></>}>
     <div className="space-y-3 text-sm">
       {/* // rule-policy: technical trainer-billable-split 2026-12-21 owner (TRAINER-BILLABLE-SPLIT): display of the trainer hours and sign-off; no configurable value. */}
       <p className="text-foreground-600">Each week&rsquo;s billable and non-billable hours are saved as they are now and will not change. A later class change shows as an adjustment.</p>
       <ul className="max-h-72 divide-y divide-background-200 overflow-y-auto rounded-md border border-background-200">{items.map((i) => <li key={`${i.profileId}${i.week}`} className="px-3 py-1.5">{i.label}</li>)}</ul>
       {/* // rule-policy: technical trainer-billable-split 2026-12-21 owner (TRAINER-BILLABLE-SPLIT): display of the trainer hours and sign-off; no configurable value. */}
       <label className="block text-xs font-semibold text-foreground-700">Note (optional)<textarea className={`${INPUT} w-full`} rows={2} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} /></label>
-      {error ? <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-red-800">{error}</p> : null}
+      {error ? <p role="alert" className="rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text-primary-800">{error}</p> : null}
     </div>
   </Drawer>;
 }
 
-const TAGS: Record<string, { label: string; cls: string }> = {
-  billable: { label: "Billable", cls: "bg-green-100 text-green-800" },
-  non_billable: { label: "Non-billable", cls: "bg-sky-100 text-sky-900" },
-  split: { label: "Split", cls: "bg-violet-100 text-violet-900" },
-  joined: { label: "Joined (counted once)", cls: "bg-background-100 text-foreground-600" },
-};
+const TAGS: Record<string, string> = { billable: "Billable", non_billable: "Non-billable", split: "Split", joined: "Joined (counted once)" };
 
 function WeekCard({ profileId, w, onChanged }: { profileId: string; w: TrainerWeek; onChanged: (m: string) => void }) {
   const [form, setForm] = useState<null | "sign" | "undo" | "dismiss">(null);
@@ -231,33 +210,33 @@ function WeekCard({ profileId, w, onChanged }: { profileId: string; w: TrainerWe
   };
   const needsReason = form === "undo" || form === "dismiss";
   return <li className="rounded-lg border border-background-200 p-3" data-testid="trainer-week-card">
-    <div className="flex flex-wrap items-center justify-between gap-2"><p className="font-semibold">{weekLabel(w)}</p><Badge w={w} /></div>
+    <div className="flex flex-wrap items-center justify-between gap-2"><p className="font-semibold">{weekLabel(w)}</p><WeekBadge w={w} /></div>
     <p className="mt-1 text-sm">Billable <b>{hrs(w.billable)}</b> · Non-billable <b>{hrs(w.nonBillable)}</b> · Total <b>{hrs(w.total)}</b>
       <span className="text-xs text-foreground-500"> · {w.delivered} delivered{w.pending ? `, ${w.pending} not delivered yet` : ""}</span></p>
-    {w.signoff ? <p className="mt-1 text-xs text-foreground-600"><i className="ri-checkbox-circle-line text-green-700" aria-hidden="true" /> Signed off by {w.signoff.by || "—"} on {when(w.signoff.at)}{w.signoff.note ? ` · “${w.signoff.note}”` : ""}</p> : null}
+    {w.signoff ? <p className="mt-1 text-xs text-foreground-600"><i className="ri-checkbox-circle-line text-foreground-800" aria-hidden="true" /> Signed off by {w.signoff.by || "—"} on {when(w.signoff.at)}{w.signoff.note ? ` · “${w.signoff.note}”` : ""}</p> : null}
     {/* // rule-policy: technical trainer-billable-split 2026-12-21 owner (TRAINER-BILLABLE-SPLIT): display of the trainer hours and sign-off; no configurable value. */}
     {w.dismissed && w.status === "signed" ? <p className="mt-1 text-xs text-foreground-500">Adjustment dismissed by {w.dismissed.by || "—"} on {when(w.dismissed.at)}: {w.dismissed.reason}</p> : null}
     {w.status === "open" && w.pending ? <p className="mt-1 text-xs text-foreground-500">Can be signed off once the week has ended and every class is delivered.</p> : null}
-    {w.adjustment ? <div className="mt-2 rounded-md bg-amber-50 p-2 text-xs text-amber-950">
+    {w.adjustment ? <div className="mt-2 rounded-md bg-primary-50 p-2 text-xs text-primary-950">
       <p className="font-semibold">Changed since the sign-off: billable {signed(w.adjustment.billable)}, non-billable {signed(w.adjustment.nonBillable)} (now {hrs(w.live.billable)} + {hrs(w.live.nonBillable)})</p>
       <ul className="mt-1 space-y-0.5">{w.adjustment.classes.map((c) => { const x = c.after ?? c.before; return <li key={`${c.id}${c.change}`}>
         {c.change === "added" ? "Added" : c.change === "removed" ? "No longer in this week" : "Changed"}: {x ? `${day(x.date)} ${x.start}–${x.end} ${x.unit ?? ""}` : c.id}
         {c.before && c.after ? ` (was ${hrs(c.before.billable)} + ${hrs(c.before.nonBillable)}, now ${hrs(c.after.billable)} + ${hrs(c.after.nonBillable)})` : ""}</li>; })}</ul></div> : null}
     {w.canSign || w.signoff ? <div className="mt-2 flex flex-wrap gap-2">
       {/* // rule-policy: technical trainer-billable-split 2026-12-21 owner (TRAINER-BILLABLE-SPLIT): display of the trainer hours and sign-off; no configurable value. */}
-      {w.status === "ready" ? <button type="button" className={PRIMARY} onClick={() => { setForm("sign"); setError(""); }}>Sign off</button> : null}
+      {w.status === "ready" ? <Button size="sm" onClick={() => { setForm("sign"); setError(""); }}>Sign off</Button> : null}
       {w.status === "adjustment" ? <>
-        <button type="button" className={PRIMARY} disabled={!w.canSign || w.pending > 0} title={w.pending ? "Every class must be delivered first" : undefined} onClick={() => { setForm("sign"); setError(""); }}>Re-sign with the new figures</button>
-        <button type="button" className={BTN} onClick={() => { setForm("dismiss"); setError(""); }}>Dismiss</button></> : null}
-      {w.signoff ? <button type="button" className={BTN} onClick={() => { setForm("undo"); setError(""); }}>Undo sign-off</button> : null}
+        <Button size="sm" disabled={!w.canSign || w.pending > 0} title={w.pending ? "Every class must be delivered first" : undefined} onClick={() => { setForm("sign"); setError(""); }}>Re-sign with the new figures</Button>
+        <Button size="sm" variant="outline" onClick={() => { setForm("dismiss"); setError(""); }}>Dismiss</Button></> : null}
+      {w.signoff ? <Button size="sm" variant="outline" onClick={() => { setForm("undo"); setError(""); }}>Undo sign-off</Button> : null}
     </div> : null}
     {form ? <div className="mt-2 space-y-2 rounded-md border border-background-200 bg-background-50 p-2">
       <label className="block text-xs font-semibold text-foreground-700">{needsReason ? "Reason" : "Note (optional)"}
         {/* // rule-policy: technical trainer-billable-split 2026-12-21 owner (TRAINER-BILLABLE-SPLIT): display of the trainer hours; no configurable value. */}
         <input className={`${INPUT} w-full`} maxLength={500} value={text} onChange={(e) => setText(e.target.value)} placeholder={form === "dismiss" ? "e.g. Paid as agreed with the trainer" : form === "undo" ? "e.g. Signed off too early" : ""} /></label>
-      {error ? <p role="alert" className="text-xs font-semibold text-red-700">{error}</p> : null}
-      <div className="flex justify-end gap-2"><button type="button" className={BTN} onClick={() => setForm(null)}>Cancel</button>
-        <button type="button" className={PRIMARY} disabled={busy || (needsReason && text.trim().length < 3)} onClick={() => void go()}>{busy ? "Saving…" : form === "sign" ? "Sign off" : form === "undo" ? "Undo sign-off" : "Dismiss"}</button></div>
+      {error ? <p role="alert" className="text-xs font-semibold text-primary-700">{error}</p> : null}
+      <div className="flex justify-end gap-2"><Button size="sm" variant="outline" onClick={() => setForm(null)}>Cancel</Button>
+        <Button size="sm" disabled={busy || (needsReason && text.trim().length < 3)} onClick={() => void go()}>{busy ? "Saving…" : form === "sign" ? "Sign off" : form === "undo" ? "Undo sign-off" : "Dismiss"}</Button></div>
     </div> : null}
   </li>;
 }
@@ -272,9 +251,8 @@ function TrainerDrawer({ profileId, from, to, onClose, onChanged }: { profileId:
   useDataChanged(load); // LIVE-DATA: reload when data changes
 
   return (
-    <Drawer title={d ? d.name : "Trainer hours"} onClose={onClose} testId="trainer-hours-drawer">
+    <Drawer title={d ? showName(d.name) : "Trainer hours"} subtitle={d ? `${day(d.from)} – ${day(d.to)}` : undefined} onClose={onClose} testId="trainer-hours-drawer">
       {error ? <AdminError message={error} onRetry={() => void load()} compact /> : !d ? <AdminLoading label="Loading…" variant="inline" /> : <div className="space-y-5">
-        <p className="text-sm text-foreground-600">{day(d.from)} – {day(d.to)}</p>
         <div className="grid grid-cols-3 gap-2 text-center text-sm">
           {/* // rule-policy: technical trainer-billable-split 2026-12-21 owner (TRAINER-BILLABLE-SPLIT): display of the trainer hours; no configurable value. */}
           {[["Billable", hrs(d.billable)], ["Non-billable", hrs(d.nonBillable)], ["Total delivered", hrs(d.classHours)]].map(([a, b]) =>
@@ -307,7 +285,7 @@ function TrainerDrawer({ profileId, from, to, onClose, onChanged }: { profileId:
                 {/* // rule-policy: technical trainer-billable-split 2026-12-21 owner (TRAINER-BILLABLE-SPLIT): display of the trainer hours; no configurable value. */}
                 {c.start}–{c.end} · {c.unit ?? "Class"}{c.batch ? ` · ${c.batch}` : ""} · {hrs(c.hours)}{" "}
                 {/* // rule-policy: technical trainer-billable-split 2026-12-21 owner (TRAINER-BILLABLE-SPLIT): display of the trainer hours and sign-off; no configurable value. */}
-                {c.tag ? <span className={`${TAG} ${TAGS[c.tag].cls}`}>{TAGS[c.tag].label}{c.tag === "split" ? `: ${hrs(c.billable)} + ${hrs(c.nonBillable)}` : ""}</span>
+                {c.tag ? <Badge>{TAGS[c.tag]}{c.tag === "split" ? `: ${hrs(c.billable)} + ${hrs(c.nonBillable)}` : ""}</Badge>
                   : <span className="text-xs">{c.state === "waiting" ? "being rescheduled" : "not delivered yet"}</span>}</p>)}</div>
             </li>)}
             {/* // rule-policy: technical trainer-billable-split 2026-12-21 owner (TRAINER-BILLABLE-SPLIT): display of the trainer hours; no configurable value. */}
@@ -323,7 +301,7 @@ function TrainerDrawer({ profileId, from, to, onClose, onChanged }: { profileId:
 export default function TrainerHoursPage() {
   return <div>
     {/* // rule-policy: technical trainer-billable-split 2026-12-21 owner (TRAINER-BILLABLE-SPLIT): display of the trainer hours; no configurable value. */}
-    <PageHeader breadcrumb="HRMS" title="Trainer hours" description="Hours from the classes each trainer delivered, split into billable and non-billable by the trainer's hours a week, and signed off week by week." />
+    <PageHeader breadcrumb="HR" title="Trainer hours" description="Classes each trainer delivered, signed off week by week." />
     <TrainerHoursReport />
   </div>;
 }

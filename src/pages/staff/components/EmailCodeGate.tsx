@@ -32,7 +32,7 @@ export default function EmailCodeGate({ token }: { token: string | null }) {
     } catch (e) { setProblem(e instanceof Error ? e.message : "The code could not be checked."); } finally { setBusy(false); }
   };
   return (
-    <fieldset className="mb-4 space-y-3 rounded-lg border border-secondary-200 bg-secondary-50 p-4" data-testid="staff-email-code">
+    <fieldset className="mb-4 space-y-3 rounded-lg border border-background-200 bg-background-100 p-4" data-testid="staff-email-code">
       <legend className="px-1 text-sm font-semibold text-foreground-900">Confirm your email</legend>
       <p className="text-sm text-foreground-700">You opened this link from our text message, which confirmed your mobile. Confirm your email too: we send a code to {state.emailTo || "your email"}.</p>
       {!sent ? <Button type="button" variant="outline" disabled={busy} onClick={() => void send()} data-testid="staff-email-code-send">{busy ? "Sending…" : "Email me a code"}</Button>
@@ -43,7 +43,7 @@ export default function EmailCodeGate({ token }: { token: string | null }) {
           <button type="button" className="mb-2 text-sm underline" disabled={busy} onClick={() => void send()}>Send a new code</button>
         </div>}
       {note && <p role="status" className="text-sm text-foreground-700">{note}</p>}
-      {problem && <p role="alert" className="text-sm text-red-700">{problem}</p>}
+      {problem && <p role="alert" className="text-sm text-primary-700">{problem}</p>}
     </fieldset>
   );
 }

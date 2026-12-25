@@ -9,6 +9,9 @@ import { Button } from "@/pages/admin/components/ui";
 import WorkspaceShell, { type NavEntry } from "@/pages/agency/components/WorkspaceShell";
 import { claimStaffAccount, getMyStaff, staffDocumentUrl, type MyStaff, type StaffDocument } from "@/lib/staffApi";
 import { STAFF_STATUS_LABEL } from "@/lib/staffStatus";
+import { ALERT, Badge, LINK } from "@/components/hr/HrUi";
+import { showName } from "@/lib/personName";
+import { fmtDate, fmtDay } from "@/lib/hrTime";
 import { hrNumber } from "@/lib/hrRules";
 import { myTeam, type MyTeam } from "@/lib/hrmsApi";
 import { myAttendance } from "@/lib/attendance";
@@ -50,7 +53,7 @@ function useStaff(): StaffPortalState {
 
 const ROLE_LABEL: Record<string, string> = { admin: "Admin", trainer: "Trainer" };
 const DAY = 86_400_000;
-const TONE = { ok: "bg-secondary-50 text-secondary-900", soon: "bg-amber-50 text-amber-900", expired: "bg-primary-50 text-primary-900", none: "bg-background-200 text-foreground-700" };
+const TONE = { ok: "success", soon: "warn", expired: "primary", none: "muted" } as const;
 const CRUMBS: Record<string, string> = {
   // rule-policy: technical reschedule-board 2026-12-06 owner (CLASS-NEVER-CANCELLED / RESCHEDULE-BOARD): classes only rescheduled, never cancelled; trainers and admins reschedule; no configurable value.
   workspace: "Trainer workspace", units: "My units", timetable: "My schedule", cohorts: "Intake / Batches", reschedule: "Reschedule classes", assessments: "Assessments", timesheet: "Punch in / out", leave: "Leave", documents: "Documents",
@@ -60,7 +63,7 @@ const CRUMBS: Record<string, string> = {
 function expiryState(date: string | null): { label: string; tone: keyof typeof TONE } {
   if (!date) return { label: "No expiry", tone: "none" };
   const days = Math.floor((new Date(`${date}T00:00:00`).getTime() - Date.now()) / DAY);
-  const when = new Date(`${date}T00:00:00`).toLocaleDateString();
+  const when = fmtDate(date);
   if (days < 0) return { label: `Expired ${when}`, tone: "expired" };
   if (days <= hrNumber("hrms.document_expiring_soon_days", 30)) return { label: `Expires ${when}`, tone: "soon" };
   return { label: `Expires ${when}`, tone: "ok" };
@@ -68,10 +71,10 @@ function expiryState(date: string | null): { label: string; tone: keyof typeof T
 
 export function StaffPageTitle({ title, intro, actions }: { title: string; intro?: string; actions?: ReactNode }) {
   return (
-    <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
+    <div className="mb-[var(--page-head-gap)] flex flex-wrap items-end justify-between gap-3 border-b border-background-200 pb-[calc(var(--page-head-gap)*0.8)]">
       <div>
-        <h1 className="font-heading text-2xl font-bold text-foreground-950">{title}</h1>
-        {intro ? <p className="mt-1 text-sm text-foreground-600">{intro}</p> : null}
+        <h1 className="font-heading text-[length:var(--page-title)] font-bold leading-tight text-foreground-950">{title}</h1>
+        {intro ? <p className="mt-1.5 max-w-2xl text-sm text-foreground-600">{intro}</p> : null}
       </div>
       {actions}
     </div>
@@ -80,7 +83,7 @@ export function StaffPageTitle({ title, intro, actions }: { title: string; intro
 function Section({ title, children, testId }: { title: string; children: ReactNode; testId?: string }) {
   return (
     <section className="mb-5 rounded-card border border-background-200 bg-background-50 p-5" data-testid={testId}>
-      <h2 className="font-heading text-lg font-bold text-foreground-950">{title}</h2>
+      <h2 className="font-heading text-base font-semibold text-foreground-950">{title}</h2>
       <div className="mt-3">{children}</div>
     </section>
   );
@@ -98,7 +101,7 @@ function Row({ label, value }: { label: string; value: ReactNode }) {
 // cohorts, rescheduling) before the HR pages. Other staff keep the Staff Portal name. The addresses stay /staff/... (links kept).
 // rule-policy: technical trainer-portal 2026-12-07 owner (TRAINER-PORTAL): portal name by the staff role; no configurable value.
 const portalName = (me: MyStaff) => (me.role === "trainer" ? "Trainer Portal" : "Staff Portal");
-const fullName = (me: MyStaff) => [me.profile.first_name, me.profile.middle_name, me.profile.last_name].filter(Boolean).join(" ");
+const fullName = (me: MyStaff) => showName([me.profile.first_name, me.profile.middle_name, me.profile.last_name].filter(Boolean).join(" "));
 
 /** The layout of /staff: loads the signed-in person's staff record once; active staff get the menu, everyone else the pre-active page. */
 export default function StaffPortalLayout() {
@@ -165,7 +168,7 @@ export default function StaffPortalLayout() {
       roleSuffix={me.employment?.department ? <span className="text-foreground-400">&middot; {me.employment.department}</span> : null}
       nav={nav} displayName={fullName(me) || me.profile.email} email={me.profile.email} profileTo="/staff/profile"
       notificationsTo="/staff/assessments?tab=notifications" crumbs={crumbs} onSignOut={signOut} staff>
-      {error ? <p role="alert" className="mb-4 rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-primary-900">{error}</p> : null}
+      {error ? <p role="alert" className={`mb-4 ${ALERT}`}>{error}</p> : null}
       <StaffContext.Provider value={{ me, team }}><Outlet /><RecordDrawer area="staff" /></StaffContext.Provider>
     </WorkspaceShell>
     </StaffMfaGate>
@@ -187,7 +190,7 @@ export function StaffDashboardPage() {
   ];
   return (
     <div className="mx-auto max-w-6xl max-sm:flex max-sm:flex-col" data-testid="staff-dashboard">
-      <StaffPageTitle title={`Welcome, ${me.profile.first_name || fullName(me)}`} intro={new Date().toLocaleDateString("en-AU", { timeZone: "Australia/Melbourne", weekday: "long", day: "numeric", month: "long", year: "numeric" })} />
+      <StaffPageTitle title={`Welcome, ${showName(me.profile.first_name) || fullName(me)}`} intro={new Date().toLocaleDateString("en-AU", { timeZone: "Australia/Melbourne", weekday: "long", day: "numeric", month: "long", year: "numeric" })} />
       {/* ATTENDANCE-APPROVALS: a manager's own team only */}
       {attendance.me?.isManager || team?.isManager ? <ApprovalsCard team className="mb-5" /> : null}
       {/* PHONE-APP (2026-12-19): on a phone the punch card and today's classes come first, the shortcuts after them */}
@@ -215,7 +218,7 @@ export function StaffDashboardPage() {
 /** STAFF-ATTENDANCE (owner 2026-12-24): a staff member's own attendance. */
 export function StaffMyAttendancePage() {
   const { me } = useStaff();
-  return <div className="mx-auto max-w-5xl"><StaffPageTitle title="Attendance" intro="Punch in when you start, start and end your breaks, and punch out when you finish." /><MyAttendance trainer={me.role === "trainer"} /></div>;
+  return <div className="mx-auto max-w-5xl"><StaffPageTitle title="Attendance" /><MyAttendance trainer={me.role === "trainer"} /></div>;
 }
 
 export function StaffTimesheetPage() {
@@ -227,7 +230,7 @@ export function StaffTimesheetPage() {
   return (
     <div className="mx-auto max-w-5xl">
       {/* // rule-policy: technical trainer-hours 2026-12-06 owner (TRAINER-HOURS): days worked from punches, hours from delivered classes; no configurable value. */}
-      <StaffPageTitle title="Punch in / out" intro="Punch in when you start and out when you finish. Your days worked come from your punches; your hours from the classes you delivered." />
+      <StaffPageTitle title="Punch in / out" intro="Your days worked come from your punches; your hours from the classes you delivered." />
       <Section title="Punch card"><PunchCard onChange={() => setPunches((n) => n + 1)} /></Section>
       {/* // rule-policy: technical trainer-hours 2026-12-06 owner (TRAINER-HOURS): days worked from punches, hours from delivered classes; no configurable value. */}
       <Section title="My days and hours"><MyHoursSummary refreshKey={punches} /></Section>
@@ -261,7 +264,7 @@ export function StaffDocumentsPage() {
   return (
     <div className="mx-auto max-w-5xl">
       <StaffPageTitle title="My documents" />
-      {error ? <p role="alert" className="mb-4 rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-primary-900">{error}</p> : null}
+      {error ? <p role="alert" className={`mb-4 ${ALERT}`}>{error}</p> : null}
       <Section title="Your documents" testId="my-hr-documents">
         {me.documents.length ? (
           <ul className="divide-y divide-background-200">
@@ -274,8 +277,8 @@ export function StaffDocumentsPage() {
                     <p className="truncate text-xs text-foreground-600">{d.filename}</p>
                   </div>
                   <div className="flex items-center gap-2">
-                    <span className={`rounded-full px-2 py-0.5 text-2xs font-medium ${TONE[expiry.tone]}`} data-testid="my-hr-expiry">{expiry.label}</span>
-                    <button type="button" onClick={() => void open(d.storagePath)} className="cursor-pointer text-sm font-semibold text-primary-700 hover:text-primary-800">View</button>
+                    <span data-testid="my-hr-expiry"><Badge tone={TONE[expiry.tone]}>{expiry.label}</Badge></span>
+                    <button type="button" onClick={() => void open(d.storagePath)} className={`text-sm ${LINK}`}>View</button>
                   </div>
                 </li>
               );
@@ -287,8 +290,8 @@ export function StaffDocumentsPage() {
       <Section title="Signed offer" testId="my-hr-offer">
         {me.signedOffer ? (
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-sm text-foreground-800">Signed on {new Date(me.signedOffer.signedAt).toLocaleDateString()}</p>
-            <Button type="button" onClick={() => void open(me.signedOffer!.signedPath)}>Open the signed offer</Button>
+            <p className="text-sm text-foreground-800">Signed on {fmtDay(me.signedOffer.signedAt)}</p>
+            <Button variant="outline" icon="ri-file-text-line" onClick={() => void open(me.signedOffer!.signedPath)}>Open the signed offer</Button>
           </div>
         ) : <p className="text-sm text-foreground-600">No signed offer on file.</p>}
       </Section>
@@ -307,7 +310,7 @@ export function StaffProfilePage() {
         <dl>
           <Row label="Name" value={fullName(me)} />
           <Row label="Role" value={me.role ? ROLE_LABEL[me.role] ?? me.role : ""} />
-          <Row label="Joining date" value={me.joiningDate ? new Date(`${me.joiningDate}T00:00:00`).toLocaleDateString() : ""} />
+          <Row label="Joining date" value={me.joiningDate ? fmtDate(me.joiningDate) : ""} />
           <Row label="Status" value={STAFF_STATUS_LABEL[me.status]} />
         </dl>
       </Section>
@@ -327,7 +330,7 @@ export function StaffProfilePage() {
         <dl>
           <Row label="Email" value={p.email} />
           <Row label="Mobile" value={formatPhone(p.phone_e164)} />
-          <Row label="Date of birth" value={p.date_of_birth ? new Date(`${p.date_of_birth}T00:00:00`).toLocaleDateString() : ""} />
+          <Row label="Date of birth" value={p.date_of_birth ? fmtDate(p.date_of_birth, { day: "numeric", month: "short", year: "numeric" }) : ""} />
           <Row label="Address" value={address} />
           <Row label="Emergency contact" value={[p.emergency_name, p.emergency_relationship, p.emergency_phone_e164].filter(Boolean).join(" · ")} />
         </dl>

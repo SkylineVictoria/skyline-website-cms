@@ -4,6 +4,8 @@ import { supabase } from "@/pages/admin/lib/supabase";
 import LoadingState from "@/components/ui/LoadingState";
 import { Button } from "@/pages/admin/components/ui";
 import { claimStaffAccount, getMyStaff, type MyStaff } from "@/lib/staffApi";
+import { ALERT, Badge } from "@/components/hr/HrUi";
+import { fmtDate } from "@/lib/hrTime";
 import { STAFF_STATUS_LABEL } from "@/lib/staffStatus";
 import OfferPanel from "./components/OfferPanel";
 import { myDocumentUrl, myDocumentsLink, myOfferApi, myOnboarding, type MyOnboarding } from "@/lib/staffOnboardingApi";
@@ -17,7 +19,6 @@ import { STAFF_DOC_LABEL, type StaffDocCategory } from "@/lib/staffStatus";
  * onboarding documents. Nothing else is loaded, and the database gives this login nothing else until an Admin activates them.
  */
 
-const TONE = { ok: "bg-secondary-50 text-secondary-900", soon: "bg-amber-50 text-amber-900", expired: "bg-primary-50 text-primary-900", none: "bg-background-200 text-foreground-700" };
 
 // STAFF-GUIDE (owner 2026-12-09: "after the trainer sets the password, open his workspace so it is easy to guide him"): a three-step guide
 // at the top of the pre-active page (sign the offer, add details and documents, wait for activation), the current step highlighted and
@@ -37,9 +38,9 @@ function Guide({ step, onAction, trainer = true }: { step: 1 | 2 | 3; onAction?:
           const done = x.n < step, now = x.n === step;
           return (
             <li key={x.n} aria-current={now ? "step" : undefined}
-              className={`rounded-lg border p-3 ${now ? "border-primary-400 bg-primary-50" : done ? "border-green-200 bg-green-50" : "border-background-200 bg-white"}`}>
+              className={`rounded-lg border p-3 ${now ? "border-primary-400 bg-primary-50" : done ? "border-background-300 bg-background-100" : "border-background-200 bg-background-50"}`}>
               <div className="flex items-center gap-2">
-                <span className={`grid h-6 w-6 shrink-0 place-items-center rounded-full text-xs font-bold ${now ? "bg-primary-600 text-white" : done ? "bg-green-600 text-white" : "bg-background-200 text-foreground-600"}`}>
+                <span className={`grid h-6 w-6 shrink-0 place-items-center rounded-full text-xs font-bold ${now ? "bg-primary-600 text-white" : done ? "bg-foreground-700 text-white" : "bg-background-200 text-foreground-600"}`}>
                   {done ? <i className="ri-check-line" aria-hidden="true" /> : x.n}</span>
                 <p className={`text-sm font-semibold ${now ? "text-primary-900" : "text-foreground-900"}`}>{x.title}</p>
               </div>
@@ -105,7 +106,7 @@ export default function StaffHomePage() {
           <h1 className="font-heading text-2xl font-bold text-foreground-950">{`Welcome${onboarding?.firstName ? `, ${onboarding.firstName}` : ""}`}</h1>
           <Button type="button" variant="outline" onClick={signOut}>Sign out</Button>
         </div>
-        {error ? <p role="alert" className="mt-4 rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-primary-900">{error}</p> : null}
+        {error ? <p role="alert" className={`mt-4 ${ALERT}`}>{error}</p> : null}
         {me === undefined && !error ? <LoadingState variant="panel" label="Loading your details" className="mt-4" /> : null}
         {me === null ? <p className="mt-4 text-sm text-foreground-700" data-testid="staff-home-none">There is no staff record for this login.</p> : null}
         {me && me.status !== "active" && !preActive ? (
@@ -138,10 +139,10 @@ export default function StaffHomePage() {
                     <li key={d.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5" data-testid="staff-preactive-document">
                       <div className="min-w-0">
                         <p className="text-sm font-semibold text-foreground-900">{STAFF_DOC_LABEL[d.category as StaffDocCategory] ?? d.category}</p>
-                        <p className="truncate text-xs text-foreground-600">{d.filename}{d.expiryDate ? ` · expires ${new Date(`${d.expiryDate}T00:00:00`).toLocaleDateString()}` : ""}</p>
+                        <p className="truncate text-xs text-foreground-600">{d.filename}{d.expiryDate ? ` · expires ${fmtDate(d.expiryDate)}` : ""}</p>
                       </div>
                       <div className="flex items-center gap-3">
-                        <span className={`rounded-full px-2 py-0.5 text-2xs font-medium ${d.status === "approved" ? TONE.ok : d.status === "rejected" ? TONE.expired : TONE.none}`}>{d.status === "approved" ? "Approved" : d.status === "rejected" ? "Rejected" : "In review"}</span>
+                        <Badge tone={d.status === "approved" ? "success" : d.status === "rejected" ? "primary" : "muted"}>{d.status === "approved" ? "Approved" : d.status === "rejected" ? "Rejected" : "In review"}</Badge>
                         <button type="button" onClick={() => void openDocument(d.id)} className="cursor-pointer text-sm font-semibold text-primary-700 hover:text-primary-800">View</button>
                       </div>
                     </li>

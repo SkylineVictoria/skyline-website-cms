@@ -1,5 +1,6 @@
 import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useState } from "react";
+import LoadingState from "@/components/ui/LoadingState";
 import { myHours, type TrainerHoursRow } from "@/lib/hrmsApi";
 
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -26,7 +27,7 @@ export default function MyHoursSummary({ refreshKey = 0 }: { refreshKey?: number
           className={`rounded-full border px-3 py-1 text-xs font-semibold ${last === v ? "border-primary-500 bg-primary-50 text-primary-900" : "border-background-300 text-foreground-700"}`}>{label}</button>)}
       </div>
       {/* // rule-policy: technical trainer-hours 2026-12-06 owner (TRAINER-HOURS): days worked from punches, hours from delivered classes; no configurable value. */}
-      {error ? <p className="text-sm text-red-700" role="alert">{error}</p> : !r ? <p className="text-sm text-foreground-600" role="status">Loading…</p> : <>
+      {error ? <p className="text-sm text-primary-700" role="alert">{error}</p> : !r ? <LoadingState variant="panel" rows={2} label="Loading your hours" /> : <>
         <div className="grid grid-cols-3 gap-2 text-center text-sm">
           {/* // rule-policy: technical trainer-billable-split 2026-12-21 owner (TRAINER-BILLABLE-SPLIT): display of the trainer hours; no configurable value. */}
           {[["Billable", r.billable], ["Non-billable", r.nonBillable], ["Total delivered", r.classHours]].map(([label, v]) =>

@@ -1,4 +1,6 @@
 import { useDataChanged } from "@/lib/liveData";
+import HrDrawer, { ConfirmDialog } from "@/components/hr/HrDrawer";
+import { ALERT, Badge, HEAD, LINK, Saved } from "@/components/hr/HrUi";
 import { useCallback, useEffect, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import { Button, Field, Select, TextArea, TextInput } from "@/pages/admin/components/ui";
@@ -8,9 +10,7 @@ import { supabase } from "@/pages/admin/lib/supabase";
 import LeaveClassMoves, { type LeaveClass, type LeaveClassMove } from "@/components/timetable/LeaveClassMoves";
 import { LEAVE_STATUS_LABEL, fmtDate, hoursLabel } from "@/lib/hrTime";
 
-const ALERT = "rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-primary-900";
-const NOTICE = "rounded-md border border-secondary-200 bg-secondary-50 px-3 py-2 text-sm text-secondary-900";
-const TONE: Record<string, string> = { pending: "bg-amber-50 text-amber-900", approved: "bg-secondary-50 text-secondary-900", rejected: "bg-primary-50 text-primary-900", cancelled: "bg-background-200 text-foreground-700" };
+const TONE: Record<string, "warn" | "success" | "primary" | "muted"> = { pending: "warn", approved: "success", rejected: "primary", cancelled: "muted" };
 
 /** My HR > Leave: balances, a request (days or hours), the history with cancel. `startDate`: the first day filled in (opened from a
  *  class on My schedule, SCHEDULE-REQUESTS). */
@@ -19,6 +19,7 @@ export default function MyLeave({ startDate: firstDay = "" }: { startDate?: stri
   // rule-policy: technical schedule-requests 2026-12-10 owner (SCHEDULE-REQUESTS): reschedule / leave / deferral opened from My schedule; existing server checks; no configurable value.
   const [form, setForm] = useState({ leaveTypeId: "", startDate: firstDay, endDate: "", unit: "days" as "days" | "hours" | "half", quantity: "", note: "" });
   const [error, setError] = useState(""); const [notice, setNotice] = useState(""); const [busy, setBusy] = useState(false);
+  const [asking, setAsking] = useState(false), [dropping, setDropping] = useState<MyLeaveData["requests"][number] | null>(null);
   const load = useCallback(async () => {
     try { setError(""); const d = await myLeave(); setData(d); setForm((f) => ({ ...f, leaveTypeId: f.leaveTypeId || d.types[0]?.id || "" })); }
     catch (e) { setError(e instanceof Error ? e.message : "Your leave could not be loaded."); }
@@ -44,7 +45,7 @@ export default function MyLeave({ startDate: firstDay = "" }: { startDate?: stri
         classes.filter((c) => picks[c.id]).map((c) => ({ sessionId: c.id, date: picks[c.id].date, start: picks[c.id].start, roomId: picks[c.id].roomId, trainerId: picks[c.id].trainerId })));
       // rule-policy: technical leave-class-moves 2026-12-06 owner (LEAVE-CLASS-MOVES): leave carries a new time per class; approving applies them; no configurable value.
       setNotice(`${r.leaveTypeName} requested for ${fmtDate(r.startDate)}${r.endDate !== r.startDate ? ` – ${fmtDate(r.endDate)}` : ""} (${hoursLabel(r.hours)}).${r.classesMoved ? ` ${r.classesMoved} class${r.classesMoved === 1 ? "" : "es"} will move to the new times you picked once it is approved.` : ""} Your manager will review it.`);
-      patch({ startDate: "", endDate: "", quantity: "", note: "" }); setPicks({}); await load();
+      patch({ startDate: "", endDate: "", quantity: "", note: "" }); setPicks({}); setAsking(false); await load();
     } catch (e) { setError(e instanceof Error ? e.message : "The leave request could not be sent."); }
     finally { setBusy(false); }
   };
@@ -55,25 +56,9 @@ export default function MyLeave({ startDate: firstDay = "" }: { startDate?: stri
     finally { setBusy(false); }
   };
   const type = data?.types.find((t) => t.id === form.leaveTypeId);
-  return (
-    <div data-testid="my-hr-leave">
-      {error ? <p role="alert" className={`mb-3 ${ALERT}`} data-testid="my-leave-error">{error}</p> : null}
-      {notice ? <p role="status" className={`mb-3 ${NOTICE}`} data-testid="my-leave-notice">{notice}</p> : null}
-      {!data ? (error ? null : <LoadingState variant="panel" label="Loading your leave" />) : (
-        <>
-          <h3 className="text-xs font-semibold uppercase tracking-wide text-foreground-600">Balances</h3>
-          <ul className="mt-1 grid gap-2 sm:grid-cols-2" data-testid="my-leave-balances">
-            {data.balances.filter((b) => b.requiresBalance || b.accrualMethod === "entitlement").map((b) => (
-              <li key={b.leaveTypeId} className="flex items-center justify-between rounded-md bg-background-100 px-3 py-2 text-sm" data-testid={`my-leave-balance-${b.code}`}>
-                <span className="text-foreground-800">{b.name}</span>
-                <span className="font-semibold text-foreground-950">{hoursLabel(b.availableHours ?? b.balanceHours)}{Number(b.pendingHours) ? <span className="ml-1 text-xs font-normal text-foreground-500">({hoursLabel(b.pendingHours)} pending)</span> : null}</span>
-              </li>
-            ))}
-          </ul>
-          <p className="mt-1 text-xs text-foreground-500">A day of leave is {hoursLabel(data.dailyHours)}. Balances grow when each pay period is finalised.</p>
-
-          <h3 className="mt-4 text-xs font-semibold uppercase tracking-wide text-foreground-600">Request leave</h3>
-          <div className="mt-1 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+  const sendButton = <Button disabled={busy || !form.startDate || !form.leaveTypeId || missing > 0} onClick={() => void send()} data-testid="my-leave-send">{busy ? "Sending…" : "Send request"}</Button>;
+  const fields = data ? <div>
+          <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Leave type"><Select value={form.leaveTypeId} onChange={(e) => patch({ leaveTypeId: e.target.value })} data-testid="my-leave-type">{data.types.map((t) => <option key={t.id} value={t.id}>{t.name}{t.isPaid ? "" : " (unpaid)"}</option>)}</Select></Field>
             <Field label="First day" required><TextInput type="date" value={form.startDate} onChange={(e) => patch({ startDate: e.target.value })} data-testid="my-leave-start" /></Field>
             {/* // rule-policy: technical employee-pay-hours 2026-12-22 owner (EMPLOYEE-PAY-HOURS): part of the rule recorded in fixedRules.ts; no configurable value. */}
@@ -87,17 +72,39 @@ export default function MyLeave({ startDate: firstDay = "" }: { startDate?: stri
           </div>
           {type?.description ? <p className="mt-1 text-xs text-foreground-500">{type.description}</p> : null}
           {form.startDate && classes.length ? <div className="mt-3"><LeaveClassMoves classes={classes} from={form.startDate} to={form.endDate || form.startDate} picks={picks} onPick={(id, m) => setPicks((x) => ({ ...x, [id]: m }))} /></div> : null}
-          <div className="mt-2"><Button disabled={busy || !form.startDate || !form.leaveTypeId || missing > 0} onClick={() => void send()} data-testid="my-leave-send">{busy ? "Sending…" : "Send request"}</Button></div>
+  </div> : null;
+  return (
+    <div data-testid="my-hr-leave">
+      {asking ? <HrDrawer title="Request leave" subtitle="Your manager reviews it." width="form" testId="my-leave-drawer" busy={busy} onClose={() => { setAsking(false); setError(""); }} footer={<><Button variant="outline" onClick={() => { setAsking(false); setError(""); }}>Cancel</Button>{sendButton}</>}>
+        {error ? <p role="alert" className={`mb-3 ${ALERT}`} data-testid="my-leave-error">{error}</p> : null}{fields}</HrDrawer> : null}
+      <ConfirmDialog open={!!dropping} title="Cancel this leave?" message={dropping ? `${dropping.leaveTypeName}, ${fmtDate(dropping.startDate)}${dropping.endDate !== dropping.startDate ? ` – ${fmtDate(dropping.endDate)}` : ""}. The hours go back to your balance.` : ""} confirmLabel="Cancel the leave" onCancel={() => setDropping(null)} onConfirm={() => { const id = dropping?.id; setDropping(null); if (id) void cancel(id); }} />
+      {error && !asking ? <p role="alert" className={`mb-3 ${ALERT}`} data-testid="my-leave-error">{error}</p> : null}
+      <Saved text={notice} onDone={() => setNotice("")} testId="my-leave-notice" />
+      {!data ? (error ? null : <LoadingState variant="panel" label="Loading your leave" />) : (
+        <>
+          <h3 className={HEAD}>Balances</h3>
+          <ul className="mt-1 grid gap-2 sm:grid-cols-2" data-testid="my-leave-balances">
+            {data.balances.filter((b) => b.requiresBalance || b.accrualMethod === "entitlement").map((b) => (
+              <li key={b.leaveTypeId} className="flex items-center justify-between rounded-md bg-background-100 px-3 py-2 text-sm" data-testid={`my-leave-balance-${b.code}`}>
+                <span className="text-foreground-800">{b.name}</span>
+                <span className="font-semibold text-foreground-950">{hoursLabel(b.availableHours ?? b.balanceHours)}{Number(b.pendingHours) ? <span className="ml-1 text-xs font-normal text-foreground-500">({hoursLabel(b.pendingHours)} pending)</span> : null}</span>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-1 text-xs text-foreground-500">A day of leave is {hoursLabel(data.dailyHours)}. Balances grow when each pay period is finalised.</p>
 
-          <h3 className="mt-4 text-xs font-semibold uppercase tracking-wide text-foreground-600">Your requests</h3>
+          {firstDay ? <div className="mt-5 space-y-3"><h3 className={HEAD}>Request leave</h3>{fields}<div>{sendButton}</div></div>
+            : <div className="mt-4"><Button icon="ri-add-line" onClick={() => { setError(""); setAsking(true); }} data-testid="my-leave-new">Request leave</Button></div>}
+
+          <h3 className={`mt-5 ${HEAD}`}>Your requests</h3>
           {data.requests.length ? (
             <ul className="mt-1 divide-y divide-background-200" data-testid="my-leave-requests">
               {data.requests.map((r) => (
                 <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm" data-testid={`my-leave-request-${r.id}`}>
                   <span className="text-foreground-800">{r.leaveTypeName}: {fmtDate(r.startDate)}{r.endDate !== r.startDate ? ` – ${fmtDate(r.endDate)}` : ""} · {hoursLabel(r.hours)}{r.decisionNote ? <span className="block text-xs text-foreground-500">{r.decisionNote}</span> : null}</span>
                   <span className="flex items-center gap-2">
-                    <span className={`rounded-full px-2 py-0.5 text-2xs font-medium ${TONE[r.status]}`} data-testid={`my-leave-status-${r.id}`}>{LEAVE_STATUS_LABEL[r.status]}</span>
-                    {r.status === "pending" || (r.status === "approved" && r.startDate > new Date().toISOString().slice(0, 10)) ? <button type="button" className="cursor-pointer text-xs font-semibold text-primary-700 hover:underline" disabled={busy} onClick={() => void cancel(r.id)} data-testid={`my-leave-cancel-${r.id}`}>Cancel</button> : null}
+                    <span data-testid={`my-leave-status-${r.id}`}><Badge tone={TONE[r.status]}>{LEAVE_STATUS_LABEL[r.status]}</Badge></span>
+                    {r.status === "pending" || (r.status === "approved" && r.startDate > new Date().toISOString().slice(0, 10)) ? <button type="button" className={`text-xs ${LINK}`} disabled={busy} onClick={() => setDropping(r)} data-testid={`my-leave-cancel-${r.id}`}>Cancel</button> : null}
                   </span>
                 </li>
               ))}

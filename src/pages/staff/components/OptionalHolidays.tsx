@@ -1,13 +1,12 @@
 import { useDataChanged } from "@/lib/liveData";
+import { Badge, ALERT, Saved } from "@/components/hr/HrUi";
 import { useCallback, useEffect, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import { Button, Select } from "@/pages/admin/components/ui";
 import { cancelOptionalHoliday, myOptionalHolidays, pickOptionalHoliday, type MyOptionalHolidays } from "@/lib/hrmsApi";
 import { LEAVE_STATUS_LABEL, fmtDate, isoToday } from "@/lib/hrTime";
 
-const ALERT = "rounded-md border border-primary-200 bg-primary-50 px-3 py-2 text-sm text-primary-900";
-const NOTICE = "rounded-md border border-secondary-200 bg-secondary-50 px-3 py-2 text-sm text-secondary-900";
-const TONE: Record<string, string> = { pending: "bg-amber-50 text-amber-900", approved: "bg-secondary-50 text-secondary-900", rejected: "bg-primary-50 text-primary-900", cancelled: "bg-background-200 text-foreground-700" };
+const TONE: Record<string, "warn" | "success" | "primary" | "muted"> = { pending: "warn", approved: "success", rejected: "primary", cancelled: "muted" };
 
 /** My HR > Optional holidays: the year's optional days (Diwali, Eid, ...), pick up to HR's allowance; the manager or HR approves. */
 export default function OptionalHolidays() {
@@ -45,7 +44,7 @@ export default function OptionalHolidays() {
         </p> : null}
       </div>
       {error ? <p role="alert" className={`mt-3 ${ALERT}`} data-testid="my-optional-error">{error}</p> : null}
-      {notice ? <p role="status" className={`mt-3 ${NOTICE}`} data-testid="my-optional-notice">{notice}</p> : null}
+      <Saved text={notice} onDone={() => setNotice("")} testId="my-optional-notice" />
       {/* // rule-policy: technical loading-states 2026-12-03 owner (LOADING-STATES): loading skeleton or error while data loads; no configurable value. */}
       {!data ? (error ? null : <LoadingState variant="list" label="Loading your optional holidays" className="mt-3" />) : data.holidays.length ? (
         <ul className="mt-3 divide-y divide-background-200" data-testid="my-optional-list">
@@ -56,7 +55,7 @@ export default function OptionalHolidays() {
               <li key={h.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm" data-testid={`my-optional-${h.date}`}>
                 <span className="text-foreground-800">{fmtDate(h.date)} · {h.name}{h.note ? <span className="block text-xs text-foreground-500">{h.note}</span> : null}</span>
                 <span className="flex items-center gap-2">
-                  {r ? <span className={`rounded-full px-2 py-0.5 text-2xs font-medium ${TONE[r.status]}`} data-testid={`my-optional-status-${h.date}`}>{LEAVE_STATUS_LABEL[r.status]}</span> : null}
+                  {r ? <span data-testid={`my-optional-status-${h.date}`}><Badge tone={TONE[r.status]}>{LEAVE_STATUS_LABEL[r.status]}</Badge></span> : null}
                   {r ? (r.status === "pending" || (r.status === "approved" && !past) ? <Button size="sm" variant="ghost" disabled={busy === r.id} onClick={() => void cancel(r.id, h.name)} data-testid={`my-optional-cancel-${h.date}`}>Cancel</Button> : null)
                     : past ? <span className="text-xs text-foreground-500">Passed</span>
                     : <Button size="sm" variant="outline" disabled={busy === h.id || !data.allowance || data.remaining === 0} onClick={() => void pick(h.id, h.name)} data-testid={`my-optional-pick-${h.date}`}>Take this day</Button>}

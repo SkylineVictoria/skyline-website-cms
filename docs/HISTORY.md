@@ -4,6 +4,11 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-25 ACCOUNT-MENU-FIT (frontend only)
+- Owner (photo): "Design clutter at this consultant". In the account menu the "Consultant" button under "Sign in as" was narrower than its word, and "My cards (ID and business card)" wrapped onto two centred lines. The menu is a little wider, each button is as wide as its word, and "My cards" is on one line, aligned left.
+- Checks: type-check, lint, build, offline tests, both rule checks; before and after drawn with the built styles. Browser e2e NOT RUN (no lab here).
+- rules-register: none layout only
+
 ## 2026-12-25 DOCUMENT-LIBRARY: one document library with folders and Use (released)
 - Owner: "Is it possible to create just one document library with diff things and all follow same path"; "yes build it with folders and use button" (after the DocuSign comparison).
 - Menu › Documents is one link (the sub-links per section are gone); the page opens All documents: chips All / Students / Agents / Staff / Other / Messages / Flyers / Certificates (filters in the address, ?module=), search, Document check and Kept files as links on the same page, a who-tag on each row in All.

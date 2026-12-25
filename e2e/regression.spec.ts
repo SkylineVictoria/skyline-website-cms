@@ -4661,3 +4661,87 @@ test("MC-7: a one-course letter is signed from the link as today (desktop and ph
   expect(sql(`select string_agg(e.status || ':' || (e.coe_number is not null)::text, ',') from public.intake_enrolments e where e.application_id = '${id}' and e.archived_at is null`), "one Qualification, Tentative, with the CoE number").toBe("tentative:true");
   expect(sql(`select count(*) from public.qualification_later_fees l join public.intake_enrolments e on e.id = l.enrolment_id where e.application_id = '${id}'`), "no later fee").toBe("0");
 });
+
+test("STUDIO-DESIGN: the AI Design Assistant designs a header, refines it, keeps every option in the library and fills only the working copy", async ({ page }) => {
+  const admin = await createAdmin("studio-design");
+  const client = await signedInClient(admin.email);
+  // a header to edit, checked out by this admin (the assistant only fills a working copy)
+  const made = await client.rpc("studio", { p_action: "create", p_args: { kind: "header", name: "ZZ Assistant header", content: { html: "<p>Old header</p>" } } });
+  expect(made.error).toBeNull();
+  const item = (made.data as { item: string }).item;
+  sql("update public.studio_designs set favourite = false");  // lab only: earlier runs' favourites would be listed first
+  const already = Number(sql("select count(*) from public.studio_designs where design_kind = 'header' and not archived").trim());
+  expect((await client.rpc("studio", { p_action: "checkout", p_args: { item } })).error).toBeNull();
+  // the AI answer is stubbed (no provider in the lab); the round is kept through the real public.studio_design as the signed-in admin
+  const asked: Array<Record<string, unknown>> = [];
+  const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "POST, OPTIONS" };
+  await page.route(/\/functions\/v1\/document-signing(\?|$)/, async (route) => {
+    if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
+    const body = (route.request().postDataJSON() ?? {}) as Record<string, unknown>;
+    if (body.action !== "studio_design") return route.continue();
+    asked.push(body);
+    const n = asked.length;
+    const options = ["Navy band", "Clean split", "Centred classic", "Side bar"].slice(0, Number(body.count) || 3).map((name, i) => ({
+      name: `${name} ${n}`, why: "A clear, balanced header.",
+      palette: { primary: ["#1F2A44", "#0F766E", "#7C3AED", "#B91C1C"][i], secondary: "#3B4A6B", accent: n > 1 ? "#0EA5E9" : "#F26B21", heading: "#1F2A44", body: "#222222", background: "#FFFFFF", border: "#D0D5DD", muted: "#555555" },
+      spec: { layout: ["band", "split_codes", "logo_centre", "logo_left"][i], lines: [{ role: "name", size: "l", bold: true, colour: "heading" }, { role: "codes", size: "xs", colour: "muted" }, { role: "contact", size: "xs", colour: "muted" }], accent: ["none", "thick_rule", "double_rule", "side_bar"][i], accentColour: "accent", logo: { show: true, height: 16 } },
+    }));
+    const auth = route.request().headers()["authorization"];
+    const kept = await fetch(`${E2E_API_URL}/rest/v1/rpc/studio_design`, { method: "POST", headers: { apikey: E2E_ANON_KEY, authorization: auth, "content-type": "application/json" },
+      body: JSON.stringify({ p_action: "keep", p_args: { conversation: body.conversation ?? null, design_kind: "header", component_kind: "header", answers: body.answers, instruction: body.instruction ?? "", source: "ai", provider: "openai", model: "lab-stub", based_on: body.based_on ?? null, options } }) });
+    const k = await kept.json() as { conversation: string; round: number; ids: string[] };
+    if (!kept.ok) throw new Error(`keep failed: ${JSON.stringify(k)}`);
+    await route.fulfill({ headers: cors, json: { conversation: k.conversation, round: k.round, provider: "openai", model: "lab-stub", options: options.map((o, i) => ({ id: k.ids[i], ...o })) } });
+  });
+  await signInThroughTheForm(page, admin.email);
+  await expect(page).toHaveURL(/\/admin/);
+  await page.goto(`/admin/studio?open=${item}`);
+  await expect(page.getByTestId("studio-item")).toBeVisible();
+  await page.getByTestId("studio-design-open").click();
+  const drawer = page.getByTestId("design-assistant");
+  await expect(drawer.getByTestId("design-questions")).toBeVisible();
+  await drawer.getByRole("button", { name: "Modern", exact: true }).click();
+  await drawer.getByRole("button", { name: "RTO and CRICOS codes" }).click();
+  await drawer.getByRole("button", { name: "Design options with AI" }).click();
+  await expect(drawer.getByTestId("design-option")).toHaveCount(4);
+  await expect(drawer.getByTestId("design-a4").first()).toBeVisible();
+  expect(asked[0].answers).toMatchObject({ Style: "Modern", Show: "RTO and CRICOS codes" });
+  expect(JSON.stringify(asked[0].brand ?? {})).not.toMatch(/date_of_birth|usi|passport/i);
+  await shot(page, "studio-design-options");
+  // refine one option: a second round, the first kept above for comparison
+  await drawer.getByRole("button", { name: "Select Clean split 1" }).click();
+  await drawer.getByTestId("design-refine-input").fill("less orange");
+  await drawer.getByTestId("design-refine-send").click();
+  await expect(drawer.getByTestId("design-round")).toHaveCount(2);
+  expect(asked[1].instruction).toBe("less orange");
+  expect(asked[1].based_on).toBeTruthy();
+  // library: all eight kept, favourite, reload keeps them, reuse without the AI
+  await drawer.getByTestId("design-tab-library").click();
+  await expect(drawer.getByTestId("design-library").getByTestId("design-option")).toHaveCount(already + 8);
+  await drawer.getByTestId("design-library").getByTestId("design-favourite").first().click();
+  await expect(drawer.getByTestId("design-library").getByRole("button", { name: "Unfavourite" })).toHaveCount(1);
+  await page.reload();
+  await page.getByTestId("studio-design-open").click();
+  await page.getByTestId("design-tab-library").click();
+  await expect(page.getByTestId("design-library").getByTestId("design-option")).toHaveCount(already + 8);
+  await expect(page.getByTestId("design-library").getByLabel("Favourite").first()).toBeVisible();
+  const before = asked.length;
+  await page.getByTestId("design-library").getByTestId("design-use").first().click();
+  await expect(page.getByTestId("design-note")).toContainText("check it in to keep it as a draft version");
+  expect(asked.length).toBe(before);
+  await shot(page, "studio-design-library");
+  // the working copy holds the drawn header (no AI markup); nothing was published
+  await page.getByTestId("design-assistant").getByRole("button", { name: "Close", exact: true }).click();
+  await expect(page.getByTestId("design-assistant")).toHaveCount(0);
+  await page.getByTestId("studio-save").click();
+  await expect.poll(() => sql(`select working_content->>'html' from public.studio_items where id = '${item}'`)).toContain("background-color");
+  const row = sql(`select working_content->>'html' from public.studio_items where id = '${item}'`);
+  expect(row).toContain("background-color");
+  expect(row).not.toContain("<script");
+  expect(sql(`select count(*) from public.studio_versions where item_id = '${item}' and state = 'published'`).trim()).toBe("0");
+  expect(sql(`select count(*) from public.studio_designs where status = 'used' and used_item = '${item}'`).trim()).toBe("1");
+  // a kept design never changes; another person cannot read the library
+  expect(() => sql(`update public.studio_designs set spec = '{}'::jsonb where used_item = '${item}'`)).toThrow(/never changed/);
+  const student = await signedInClient((await createStudentLogin()).email).catch(() => null);
+  if (student) { const r = await student.from("studio_designs").select("id"); expect(r.data ?? []).toHaveLength(0); expect((await student.rpc("studio_design", { p_action: "keep", p_args: {} })).error?.message).toMatch(/Only an Admin/); }
+});

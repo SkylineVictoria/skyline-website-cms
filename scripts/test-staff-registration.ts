@@ -5906,8 +5906,88 @@ test("STUDIO-AI-HELP: three AI-written options for a Studio component, read safe
   const core = read("supabase/functions/document-signing/core.ts");
   assert.match(core, /action === "studio_write"[\s\S]{0,200}await admin\("subject_search"/, "Admins only");
   const panel = read("src/pages/admin/studio/StudioAiHelp.tsx");
-  assert.match(panel, /STARTERS\[kind\]/, "ready-made starts when the AI writer is off");
+  assert.ok(!/STARTERS\[kind\]/.test(panel), "STUDIO-DESIGN: no silent ready-made fallback any more");
   assert.ok(!/window\.confirm/.test(panel), "no centred popups");
+});
+
+test("STUDIO-DESIGN: structured AI designs are checked, drawn safely, readable, kept in the library; Admins only; no person's data sent", async () => {
+  const d = await load.import<typeof import("../supabase/functions/_shared/studio-design.ts")>("../supabase/functions/_shared/studio-design.ts");
+  const run = await load.import<typeof import("../supabase/functions/_shared/studio-design-run.ts")>("../supabase/functions/_shared/studio-design-run.ts");
+  const lh = await load.import<typeof import("../supabase/functions/_shared/letterhead-design.ts")>("../supabase/functions/_shared/letterhead-design.ts");
+  const brand = { name: "Example College", legalName: "Example College Pty Ltd", rto: "12345", cricos: "01234A", abn: "11 222 333 444", address: "1 Main St, Melbourne VIC 3000", phone: "03 9000 0000", email: "info@example.test", website: "https://example.test" };
+  // palettes: every role readable on a white page, whatever the AI sends
+  const p = d.fixPalette({ primary: "#FFFF00", body: "#EEEEEE", heading: "#F0F0F0", muted: "#DDDDDD", background: "#000000", border: "#FFFFFF", accent: "nothing" });
+  assert.equal(p.background, "#FFFFFF", "a dark page is turned white (print-friendly)");
+  assert.ok(lh.contrast(p.body, p.background) >= 7 && lh.contrast(p.heading, p.background) >= 4.5 && lh.contrast(p.muted, p.background) >= 4.5, "text roles readable (WCAG AA)");
+  assert.ok(lh.contrast(p.border, p.background) >= 1.3, "lines visible");
+  // 1. logo: fixed choices only; the name is the organisation's own; drawn by the engine as SVG (no AI markup)
+  const logoAnswer = JSON.stringify([
+    { name: "Crest", why: "Classic", palette: { primary: "#1F2A44", accent: "#F26B21" }, spec: { layout: "emblem", symbol: "book", shape: "shield", font: "Georgia", weight: 700, text: "Other University", tagline: "<script>x()</script>Learn" } },
+    { name: "Mark", palette: {}, spec: { layout: "banana", symbol: "rocket", shape: "blob", font: "Comic", text: "EC" } },
+    { name: "Word", palette: {}, spec: { layout: "wordmark_rule" } },
+  ]);
+  const logos = d.readDesigns("```json\n" + logoAnswer + "\n```", "logo", brand, d.paletteFrom([]));
+  assert.equal(logos.length, 3);
+  const l0 = logos[0].spec as import("../supabase/functions/_shared/studio-design.ts").LogoSpec;
+  assert.equal(l0.text, "Example College", "another organisation's name is never put on the logo");
+  assert.ok(!l0.tagline.includes("<"), "no markup in wording");
+  const l1 = logos[1].spec as import("../supabase/functions/_shared/studio-design.ts").LogoSpec;
+  assert.deepEqual([l1.layout, l1.symbol, l1.shape, l1.font, l1.text], ["symbol_left", "initials", "circle", "Arial", "EC"], "unknown choices fall back; initials of the name are allowed");
+  const svg = d.renderLogoSvg(l0, logos[0].palette).svg;
+  assert.match(svg, /^<svg xmlns/); assert.ok(!/<script|onload=|href=/i.test(svg), "the SVG holds no script or links");
+  // 2. colour set request reads palettes; 3. header + footer: contact details come from Website Settings, page number once, in the footer
+  const header = d.checkPart({ layout: "split_codes", lines: [{ role: "name", size: "l", bold: true, colour: "heading" }, { role: "codes" }, { role: "contact" }, { role: "page" }], accent: "thick_rule", logo: { show: true, height: 99 } }, "header");
+  assert.ok(!header.lines.some((l) => l.role === "page"), "no page number in a header");
+  assert.equal(header.logo.height, 30, "logo height capped");
+  const footer = d.checkPart({ layout: "two_column", lines: [{ role: "legal" }, { role: "codes" }, { role: "page" }, { role: "page" }] }, "footer");
+  assert.equal(footer.lines.filter((l) => l.role === "page").length, 1, "a page number once");
+  const pal = d.paletteFrom(["#0F766E", "#F26B21"]);
+  const h = d.renderHeader(header, pal, brand), f = d.renderFooter(footer, pal, brand);
+  assert.match(h, /Example College/); assert.match(h, /RTO 12345/); assert.match(h, /03 9000 0000/);
+  assert.ok(!h.includes(d.LOGO_TOKEN), "a Studio header has no logo cell (the letterhead prints its linked logo)");
+  assert.ok(d.renderHeader(header, pal, brand, '<img src="data:image/png;base64,AA">').includes("<img"), "the preview shows the logo in its place");
+  assert.equal((f.match(/page\.number/g) ?? []).length, 1, "the footer prints the page number once");
+  // 4. letterhead: compact later-page header
+  const letter = d.checkSpec("letterhead", { header: { layout: "band", lines: [{ role: "name", size: "xl" }] }, footer: { layout: "centred" }, laterHeader: "compact" }, brand) as import("../supabase/functions/_shared/studio-design.ts").LetterheadSpec;
+  const parts = d.renderLetterhead(letter, pal, brand);
+  assert.ok(parts.headerLater && parts.headerLater !== parts.header, "a compact header on later pages");
+  assert.match(parts.header, /background-color/, "the band is shaded");
+  // 5. wording / template: plain text only, placeholders found, never HTML from the AI
+  const tpl = d.readDesigns(JSON.stringify([{ name: "Offer", palette: {}, spec: { title: "Letter of offer", clauses: ["Refund policy"], sections: [{ heading: "Your course", paragraphs: ["Dear {{student_name}}, <b>welcome</b> to {{course_name}}."], table: [["Course", "{{course_name}}"]], signatures: ["Student", "Organisation"] }] } }, { name: "Empty", palette: {}, spec: { sections: [] } }]), "template", brand, pal);
+  assert.equal(tpl.length, 1, "an option without wording is left out");
+  const ts = tpl[0].spec as import("../supabase/functions/_shared/studio-design.ts").TemplateSpec;
+  assert.deepEqual(ts.variables, ["student_name", "course_name"]);
+  const html = d.renderWording(ts, pal);
+  assert.ok(!html.includes("<b>") && html.includes("Dear {{student_name}}"), "the AI's text is escaped, placeholders kept");
+  assert.match(html, /Signature: ____/);
+  // prompt: only public details; policy wording never invented
+  const prompt = d.designPrompt({ kind: "wording", component: "policy", answers: { Purpose: "Refund policy" }, instruction: "", count: 4, brand, palette: pal, previous: null, existing: "" });
+  assert.ok(!prompt.includes(brand.phone) && !prompt.includes(brand.email) && !prompt.includes(brand.address), "contact details are not sent to the AI");
+  assert.match(prompt, /to be confirmed by SLIT/); assert.match(prompt, /Give 4 genuinely different options/);
+  // the run: 3-5 options, one retry, kept through public.studio_design, no silent fallback
+  const calls: Array<Record<string, unknown>> = [];
+  const asks: string[] = [];
+  const out = await run.runStudioDesign({ component: "header", answers: { Style: "Modern", "<x>": "y" }, count: 9, brand: { ...brand, dob: "1990-01-01" } },
+    async (q) => { asks.push(q); return asks.length === 1 ? "sorry" : JSON.stringify([{ name: "A", palette: {}, spec: {} }, { name: "B", palette: {}, spec: {} }, { name: "C", palette: {}, spec: {} }]); },
+    { provider: "openai", model: "test-model" }, async (name, args) => { calls.push({ name, ...args }); return { conversation: "c", round: 1, ids: ["1", "2", "3"] }; });
+  assert.equal(asks.length, 2, "an unreadable answer is asked once more");
+  assert.match(asks[0], /Give 5 genuinely different/, "at most five options");
+  assert.ok(!asks[0].includes("1990-01-01"), "nothing but public details goes out");
+  assert.equal(out.options.length, 3);
+  const kept = (calls[0].p_args ?? {}) as Record<string, unknown>;
+  assert.equal(calls[0].name, "studio_design"); assert.equal(kept.provider, "openai"); assert.equal(kept.model, "test-model"); assert.equal((kept.options as unknown[]).length, 3);
+  await assert.rejects(run.runStudioDesign({ component: "header", brand }, async () => "[]", { provider: "openai", model: "" }, async () => ({})), /did not return usable designs/);
+  await assert.rejects(run.runStudioDesign({ component: "image", brand }, async () => "[]", { provider: "openai", model: "" }, async () => ({})), /Choose what to design/);
+  // problems shown before use
+  assert.deepEqual(d.designProblems("footer", { name: "x", why: "", palette: pal, spec: footer }), []);
+  // wiring: Admins only on the server, no silent fallback, drawer (not a page), library migration
+  const core = read("supabase/functions/document-signing/core.ts");
+  assert.match(core, /action === "studio_design"[\s\S]{0,300}await admin\("subject_search"/, "Admins only");
+  const drawer = read("src/pages/admin/studio/StudioDesignAssistant.tsx");
+  assert.match(drawer, /<Drawer /); assert.match(drawer, /No silent fallback/); assert.ok(!/navigate\(|window\.confirm|refresh|reload/i.test(drawer), "stays on screen; no popups");
+  const mig = read("supabase/migrations/20261226270000_studio_design_library.sql");
+  assert.match(mig, /studio_designs_read[\s\S]{0,120}cms_is_admin\(\) and public\.tenant_scope/); assert.match(mig, /A kept design is never changed/);
+  assert.ok(!/insert into public\.studio_versions|state = 'published'/.test(mig), "the library never makes or publishes Studio versions");
 });
 
 test("DESIGN-PICKER: five AI designs at a time, each keeping the document's details; Show 5 more asks for new looks", async () => {

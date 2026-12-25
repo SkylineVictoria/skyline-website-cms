@@ -96,7 +96,7 @@ Deno.serve(async (req) => {
     abr: { guid: Deno.env.get("EF_ABR_GUID") || Deno.env.get("ABR_GUID") || "" },
     // Fallback only: the Google Maps key saved in Integrations > Connections (Vault) wins (core.ts placesKey).
     places: { key: Deno.env.get("EF_GOOGLE_MAPS_KEY") || "" },
-    ...(OPENAI_KEY ? { designer: (prompt: string) => askModel(prompt), reader: (prompt: string, pictures: string[]) => askModel(prompt, pictures) } : {}),
+    ...(OPENAI_KEY ? { designer: (prompt: string) => askModel(prompt), designerModel: { provider: "openai", model: DESIGN_MODEL }, reader: (prompt: string, pictures: string[]) => askModel(prompt, pictures) } : {}),
     address: (query) => searchAddresses(query, ADDRESS_KEY, addressFetch),
     isServiceCaller: isServiceCaller(authorization, serviceKey, env.SUPABASE_URL),
     uuid: () => crypto.randomUUID(),

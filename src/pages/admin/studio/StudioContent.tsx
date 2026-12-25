@@ -93,6 +93,8 @@ export function LetterheadPreview({ content, versions }: { content: StudioConten
 
 /** The editor with the AI help panel above it (STUDIO-AI-HELP) while it can be changed. */
 export default function StudioContentEditor(props: {
+  /** The item being edited (the AI Design Assistant records which item a design was used in). */
+  itemId?: string;
   kind: StudioKind; value: StudioContent; onChange: (c: StudioContent) => void; readOnly?: boolean; items: StudioItem[]; versions: StudioVersion[]; onError: (m: string) => void; onName?: (name: string) => void;
 }) {
   if (props.readOnly) return <KindEditor {...props} />;

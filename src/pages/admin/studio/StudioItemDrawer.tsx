@@ -141,7 +141,7 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
           </div>
         </div> : null}
 
-        <StudioContentEditor kind={item.kind} value={content} onChange={(c) => setDraft(c)} readOnly={!mineOut} items={items} versions={versions} onError={setError} />
+        <StudioContentEditor itemId={item.id} kind={item.kind} value={content} onChange={(c) => setDraft(c)} readOnly={!mineOut} items={items} versions={versions} onError={setError} />
 
         {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
         {mineOut ? <div className="flex flex-wrap items-end gap-2 rounded-md border border-primary-200 bg-primary-50 p-3">

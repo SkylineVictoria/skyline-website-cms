@@ -105,6 +105,7 @@ const OFFICE_LAYOUT: MenuGroup[] = [
     // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them (fixed rules STUDIO-RELATIONS); no configurable value.
     { id: "studio-library", label: "Brand & Defaults", icon: "ri-palette-line", route: "/admin/studio?s=kits" },
     { id: "studio-documents", label: "Documents", icon: "ri-file-text-line", route: "/admin/studio?s=documents" },
+    { id: "studio-register", label: "All documents made", icon: "ri-folder-shield-2-line", route: "/admin/studio?s=register" },
     { id: "studio-shared", label: "Shared Content", icon: "ri-stack-line", route: "/admin/studio?s=policies" },
     // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them (fixed rules STUDIO-RELATIONS); no configurable value.
     { id: "studio-approvals", label: "Waiting for approval", icon: "ri-time-line", route: "/admin/studio?s=approvals" }] },

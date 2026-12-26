@@ -4,6 +4,53 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-26 Release: STUDIO-VALUES, DOCUMENTS-REGISTER, STUDIO-WORKFLOWS, REGULATORY-WATCH, WIZARD-FRAMEWORK, STUDIO-HELPERS, STUDIO-LANGUAGE, STUDIO-FINISH (owner "Build all six and push")
+Migrations 20261226360000, 370000, 380000, 390000, 400000 and 410000 applied to hosted in one transaction with their history rows (fresh lab: 23 of 33 suites pass, the same 10 known suites fail; rolled-back hosted probe passed). Commit A 8e09c411 -> document-signing 96 deployed from that clean main, verify_jwt true, anonymous 401. Commit B = the frontend. Highest hosted and local migration: 20261226410000. Newly undeployed: nothing. The weekly regulatory-watch task is on (system_tick_tasks). Owner to do: make one staff offer document and one agency agreement document the default in Documents & Signatures before connecting them (hosted has 4 and 2 active, none default).
+- rules-register: STUDIO-FINISH
+- rules-register: STUDIO-WORKFLOWS
+- rules-register: STUDIO-HELPERS
+- rules-register: STUDIO-LANGUAGE
+- rules-register: STUDIO-VALUES
+- rules-register: DOCUMENTS-REGISTER
+- rules-register: REGULATORY-WATCH
+- rules-register: WIZARD-FRAMEWORK
+
+## 2026-12-26 STUDIO-FINISH: the six remaining items (migration 20261226410000)
+Owner: "Build all six and push don't stop plz".
+1. Staff offer letters (offer_letter) and agency agreement letters (agency_agreement) connect to Studio: studio_connections check and studio_docs extended; the target is the workflow's default template or its only active one; allowed fields = public.studio_category_tokens (what the document prints today or printed in an earlier version); catalogue rows staffoffer.<field> and the agency fields; a staff offer is written back with its one-word field names.
+2. Brand kit -> letterhead: letterhead content may hold brand_kit (studio_refs, content check); the editor fills logo / colours / font / header / footer from the kit; in a change set the parts that came from the kit move to the kit's new parts, hand-picked parts stay (studio_rel patched).
+3. Version details for every document: public.documents_register_detail (template version, file fingerprints; the Studio version, its parts and compliance record when the template version came from Studio via an 'apply' event); a Details drawer in All documents made.
+4. Condition tester in the document editor (sample values, ready-made cases, Prints / Left out per section).
+5. Variable chips: under a text block, the text as it reads with each variable on a chip by its name (markers shown in words).
+6. Wizards on the shared frame: ComponentWizard ("Guide me") for logos, colours, fonts, images, signatures, headers, footers, letterheads, page layouts, language profiles, policies, clauses, declarations, signature blocks, reusable sections (policies / clauses / declarations get a "requirements it answers" step linked into the Regulatory Register; optional send for approval), with the document / form / email wizard and the brand kit wizard. The Change default, Update and Restore flows stay as the review panels they already are.
+- Fixed rules added: three STUDIO-FINISH entries.
+- Tests: studio_relations.sql (76), e2e WIZARD-FRAMEWORK (+ Guide me, condition tester).
+
+## 2026-12-26 STUDIO-HELPERS, STUDIO-LANGUAGE, brand kit wizard (migration 20261226400000)
+Owner: "Finish all".
+- STUDIO-HELPERS: public.studio_tokens no longer counts the letter workflows' markers ({{#each courses}}, {{#each other_fees}}, {{#if multiple_courses}}, {{#if gst}}, {{#if discount}}, {{/each}}, {{/if}}) as variables, so a Studio document carries them as written; studio_docs 'apply' refuses them for the application form. Client: isHelper / hasHelpers; import keeps markers, write-back restores the workflow's own field names exactly (offline round-trip test); a Studio preview shows each section once. "Bring in the current Letter of Offer" no longer refuses a letter with a course table.
+- STUDIO-LANGUAGE: withDocumentFormat / formatDate: a Studio document's dates and money print as the language profile in force says (default for its document type, else department, else organisation; Australian English with none); the issued document records the language profile version among its parts.
+- Brand kit wizard on the shared frame (Name -> Logo -> Colours and font -> Header and footer -> Language -> Review) from Home › Create new. Editor wording: "Insert a policy, clause or section".
+- Fixed rules added: STUDIO-HELPERS, STUDIO-LANGUAGE.
+- Tests: studio_relations.sql (61), test-staff-registration (round trip, formats), e2e WIZARD-FRAMEWORK (+ brand kit).
+- Still not built: staff and agency documents connected to Studio (other field grammars, no default template), the remaining wizards of the spec, variable chips in the editor, version detail per part for documents made outside Studio.
+
+## 2026-12-26 STUDIO-WORKFLOWS, REGULATORY-WATCH, WIZARD-FRAMEWORK, version details (migrations 20261226380000, 20261226390000; document-signing action regulatory_check)
+Further parts of the owner's Document Studio programme (owner: "Let's first finish all and will push all together").
+- STUDIO-WORKFLOWS: studio_connections accepts the Letter of Offer and the student letters (enrolment, completion, attendance, holiday, leave, bank / address, transcript, scholarship, other); public.studio_docs 'connect' / 'apply' patched in place: the approved Studio version is written into that workflow's own default hr.sign_templates row (a new version through signing_admin template_save), tokens limited to public.studio_workflow_tokens (letter_variables keys and aliases, page / version, and the letter helpers); the workflow's own rule (its template cannot lose the fields it needs) still applies. The catalogue gains the letter / completion / scholarship / institute fields (153 general fields). "Bring in the current <document>" (importWorkflowTemplate) for every workflow: header / footer / body become published parts and a draft with each field mapped to the record; a document using {{#each}} / {{#if}} is refused with a message and keeps working where it is. Not connected: staff and agency documents (their engines use other field grammars and have no default template).
+- REGULATORY-WATCH: regulatory_sources.last_checked_at / last_hash / page_changed_at / last_read_ok, regulatory_checks (append only), public.regulatory_watch (list / record / seen; the weekly task or an Admin), system_tick task regulatory-watch (weekly 17:10 UTC) -> document-signing regulatory_check (supabase/functions/_shared/regulatory-watch.ts: official sites only, text fingerprint, an unread page is never a change). A changed page is flagged on its source; no requirement, verification or document changes; verifying a version or "nothing relevant changed" clears it. Register: Check the pages now, last read, the changed notice.
+- WIZARD-FRAMEWORK: src/components/ui/Wizard.tsx (steps, progress, Back / Continue, a step's missing item shown) + src/lib/wizardDraft.ts (answers kept on the device, resume); DocumentWizard (Purpose -> Look inherited from the defaults -> Content by Logi or a blank page -> Review) from Home › Create new for a document, a form or an email; ends with a working draft.
+- Version details: a Studio document's Details also shows the compliance record its version was approved with (studio_compliance_snapshots).
+- Fixed rules added: two STUDIO-WORKFLOWS, one REGULATORY-WATCH, one WIZARD-FRAMEWORK.
+- Tests: studio_relations.sql (58), studio_compliance.sql (41), test-staff-registration (page fingerprint, watch run), e2e STUDIO-WORKFLOWS (bring in, approve, connect, written back with the workflow's own field names) and WIZARD-FRAMEWORK. Real page fetches and real AI output: NOT RUN (lab).
+
+## 2026-12-26 STUDIO-VALUES and DOCUMENTS-REGISTER (migrations 20261226360000, 20261226370000)
+Next parts of the owner's Document Studio programme.
+- STUDIO-VALUES: the catalogue (studio_data_sources) gains the Letter of Offer fields (course, fees, offer, agent, agency, application, student: 103 general fields) and staff fields; public.studio_values(kind, id) returns a record's values: an application through the existing public.application_letter_values (same fee, payment plan, scholarship results; no second calculation), a staff member from hr.staff_profiles + hr.employment. studio_issued accepts subject 'staff'. Generate a document: "For a staff member", values filled from the record, a notice of how many were filled.
+- DOCUMENTS-REGISTER: public.documents_register(args) (Admins; read only) lists signing requests, Letters of Offer, CoE / VoE, staff offers and Studio documents with one status set (issued, awaiting signature, signed, superseded or closed, failed, not sent yet), search, filters and counts; Document Studio › Documents › All documents made (sidebar link); a row opens its application / staff / student record in the drawer.
+- Fixed rules added: two STUDIO-VALUES entries, one DOCUMENTS-REGISTER entry.
+- Tests: studio_relations.sql (+12: access, shapes, staff values, catalogue); rolled-back hosted probes (a real application returns course / fees / offer / agent / student values; the register lists 56 documents from four sources).
+
 ## 2026-12-26 Release: STUDIO-RELATIONS, STUDIO-COMPLIANCE, STUDIO-DRAFT (owner "Push")
 Migrations 20261226340000 and 20261226350000 applied to hosted with their history rows (fresh lab: 23 of 33 suites pass, the same 10 known suites fail; rolled-back hosted probe passed). Commit A d412b654 (migrations, studio-draft, rules entries) -> document-signing 95 deployed from that clean main, verify_jwt true, anonymous 401. Commit B = the frontend. Highest hosted and local migration: 20261226350000. Newly undeployed: nothing.
 

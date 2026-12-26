@@ -6,7 +6,8 @@ import type { StudioKind } from "@/lib/studioApi";
 
 export type Verification = "verified" | "verification_required" | "failed";
 export type MatrixStatus = "verified" | "requires_review" | "missing" | "conflicting" | "not_applicable" | "source_verification_required";
-export interface RegSource { id: string; title: string; identifier: string; kind: string; jurisdiction: string; source_url: string; status: "active" | "retired" }
+// rule-policy: technical studio-workflows 2026-12-26 owner (STUDIO-WORKFLOWS): Document Studio screens for workflows, the page check and the wizard (fixed rules STUDIO-WORKFLOWS, REGULATORY-WATCH, WIZARD-FRAMEWORK); display and steps the server enforces, no configurable value.
+export interface RegSource { id: string; title: string; identifier: string; kind: string; jurisdiction: string; source_url: string; status: "active" | "retired"; last_checked_at?: string | null; page_changed_at?: string | null; last_read_ok?: boolean | null }
 export interface RegVersion { id: string; source_id: string; version_label: string; version_url: string; effective_from: string | null; superseded_on: string | null; verification: Verification; verified_at: string | null; verify_note: string; created_at: string }
 export interface Applicability { doc_types?: string[]; student_type?: "international" | "domestic"; cricos?: boolean; under_18?: boolean; department?: string }
 export interface RegRequirement { id: string; source_id: string; source_version_id: string; clause_ref: string; title: string; summary: string; obligation: "mandatory" | "guidance"; applicability: Applicability; status: "active" | "retired" }

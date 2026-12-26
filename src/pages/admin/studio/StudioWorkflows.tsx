@@ -1,6 +1,8 @@
 // DOCUMENT-STUDIO stage 3: workflow connections (the Application for Enrolment first), generating documents from published templates, and
 // the issued documents register (exact versions, values and the stored file of every document made; reissues linked, nothing deleted).
 // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): workflow connections and issued documents (display and steps the server enforces); no configurable value.
+import { STATUS_LABEL, type MatrixRow } from "@/lib/studioCompliance";
+import { signingAdmin } from "@/lib/signingApi";
 import HowTo from "@/components/ui/HowTo";
 import { useEffect, useMemo, useState } from "react";
 import { useDataChanged } from "@/lib/liveData";
@@ -8,7 +10,7 @@ import { Button, Card, Modal } from "@/pages/admin/components/ui";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { KIND_LABEL, byNumber, loadStudio, numberOf, type StudioItem, type StudioVersion } from "@/lib/studioApi";
 import {
-  WORKFLOWS, applyConnection, connectionTarget, importApplicationForm, issueDocument, issuedUrl, loadConnections, loadIssued, resolveValues, studioDocs,
+  WORKFLOWS, applyConnection, connectionTarget, importWorkflowTemplate, issueDocument, issuedUrl, loadConnections, loadIssued, resolveValues, studioDocs,
   type Connection, type Issued, type TemplateContent,
 } from "@/lib/studioTemplates";
 
@@ -61,16 +63,19 @@ export function WorkflowConnections({ items, versions, onOpen, onChanged }: { it
           <p>Template: <button type="button" className="font-medium text-primary-700 hover:underline" onClick={() => onOpen(con.item_id)}>{it?.name}</button></p>
           {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
           <p>Uses: {con.policy === "pinned" ? `version ${target ? numberOf(target) : "?"} (pinned)` : `the latest published version${target ? ` (now ${numberOf(target)})` : ""}`}</p>
-          <p>In the workflow: {applied ? <span className="font-mono">{numberOf(applied)}</span> : "not yet"}{con.applied_target?.version ? <span className="text-foreground-500"> · Application form version {con.applied_target.version}, {when(con.applied_at)}</span> : null}</p>
+          <p>In the workflow: {applied ? <span className="font-mono">{numberOf(applied)}</span> : "not yet"}{con.applied_target?.version ? <span className="text-foreground-500"> · its own version {con.applied_target.version}, {when(con.applied_at)}</span> : null}</p>
           <div className="flex flex-wrap gap-2">
-            {target && target.id !== con.applied_version ? <Button size="sm" disabled={busy} onClick={() => void run(async () => { const r = await applyConnection(con, items, versions); return `The ${w.label} now prints ${numberOf(target)} (its version ${r.template_version}). Applications already signed keep the version they signed.`; })} data-testid="studio-apply">Put {numberOf(target)} into the workflow</Button>
+            {target && target.id !== con.applied_version ? <Button size="sm" disabled={busy} onClick={() => void run(async () => { const r = await applyConnection(con, items, versions); return `The ${w.label} now prints ${numberOf(target)} (its version ${r.template_version}). Documents already made keep the version they were made with.`; })} data-testid="studio-apply">Put {numberOf(target)} into the workflow</Button>
               : <span className="text-xs text-green-800"><i className="ri-check-line" aria-hidden="true" /> Up to date</span>}
             <Button size="sm" variant="outline" disabled={busy} onClick={() => { setEnding(con); setNote(""); }}>End the connection</Button>
           </div>
         </div> : <div className="mt-3 space-y-2 text-sm">
           <p className="text-foreground-600">Not connected: the {w.label} is printed from Documents & Signatures as before.</p>
           {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
-          {w.id === "application_form" ? <Button size="sm" variant="outline" disabled={busy} onClick={() => void run(async () => { const r = await importApplicationForm(); onOpen(r.template); return "The current Application for Enrolment is in Document Studio: its header, footer and body are published components, and the template (draft) has a variable for each field it prints. Review it, send it for approval, then connect it here."; })} data-testid="studio-import-application">Bring in the current Application for Enrolment</Button> : null}
+          {/* // rule-policy: technical studio-workflows 2026-12-26 owner (STUDIO-WORKFLOWS): bringing a workflow's live document into Studio (fixed rules STUDIO-WORKFLOWS); display and steps only. */}
+          <Button size="sm" variant="outline" disabled={busy} title="Copies the document this workflow uses today into Document Studio as a draft. Nothing in the workflow changes until you approve and connect it."
+            onClick={() => void run(async () => { const r = await importWorkflowTemplate(w.id); onOpen(r.template); return `The current ${w.label} is in Document Studio: its header, footer and body are published parts, and the document (a draft) has a variable for each field it prints. Review it, send it for approval, then connect it here.`; })}
+            data-testid={w.id === "application_form" ? "studio-import-application" : `studio-import-${w.id}`}>Bring in the current {w.label}</Button>
         </div>}
         {history.length ? <details className="mt-3 text-xs text-foreground-600"><summary className="cursor-pointer">Earlier connections ({history.length})</summary>
           <ul className="mt-1 space-y-1">{history.map((h) => <li key={h.id}>{items.find((i) => i.id === h.item_id)?.name} · {when(h.created_at)} to {when(h.ended_at)}{h.ended_note ? ` · ${h.ended_note}` : ""}</li>)}</ul></details> : null}
@@ -107,7 +112,7 @@ function ConnectDrawer({ workflow, templates, versions, current, onClose, onDone
       const con = await studioDocs<Connection>("connect", { workflow, item, policy, version: policy === "pinned" ? version : undefined });
       const data = await loadStudio();
       const r = await applyConnection(con, data.items, data.versions);
-      onDone(`Connected. The ${label} now prints this template (its version ${r.template_version}). Applications already signed keep the version they signed.`);
+      onDone(`Connected. The ${label} now prints this template (its version ${r.template_version}). Documents already made keep the version they were made with.`);
     } catch (e) { setError(e instanceof Error ? e.message : "It could not be connected."); } finally { setBusy(false); }
   };
   return <Modal open title={`Connect the ${label}`} onClose={onClose} width="max-w-xl"
@@ -140,7 +145,11 @@ export function GenerateDrawer({ items, versions, templateId, reissue, onClose, 
   const pub = versions.filter((v) => v.item_id === item && v.state === "published" && Date.parse(v.effective_from ?? "") <= Date.now()).sort(byNumber);
   const version = pub[0];
   const content = useMemo(() => (version?.content ?? {}) as TemplateContent, [version]);
-  const [subject, setSubject] = useState<"application" | "manual">(reissue?.subject_kind === "application" ? "application" : "manual");
+  const [subject, setSubject] = useState<"application" | "staff" | "manual">(reissue?.subject_kind === "application" ? "application" : reissue?.subject_kind === "staff" ? "staff" : "manual");
+  // STUDIO-VALUES: a staff member as the subject (their details come from the staff and employment records)
+  const [staff, setStaff] = useState<{ id: string; name: string } | null>(reissue?.subject_kind === "staff" && reissue.subject_id ? { id: reissue.subject_id, name: reissue.subject_label } : null);
+  const [staffFound, setStaffFound] = useState<Array<{ id: string; name: string; email: string }>>([]);
+  const [filled, setFilled] = useState<string[]>([]);
   const [search, setSearch] = useState("");
   const [found, setFound] = useState<Array<{ id: string; reference: string | null }>>([]);
   const [application, setApplication] = useState<{ id: string; reference: string } | null>(reissue?.subject_id ? { id: reissue.subject_id, reference: reissue.subject_label } : null);
@@ -159,14 +168,25 @@ export function GenerateDrawer({ items, versions, templateId, reissue, onClose, 
     return () => clearTimeout(t);
   }, [search, subject]);
   useEffect(() => {
-    if (!application || reissue) return;
-    void studioDocs<Record<string, string>>("record_values", { application: application.id }).then((vals) => {
+    if (subject !== "staff" || search.trim().length < 2) { setStaffFound([]); return; }
+    const t = setTimeout(() => { void signingAdmin<typeof staffFound>("subject_search", null, { type: "employee", query: search.trim() }).then(setStaffFound).catch(() => setStaffFound([])); }, 300);
+    return () => clearTimeout(t);
+  }, [search, subject]);
+  // the record's values fill every "From the record" variable (fees and payment plans as the Letter of Offer calculates them)
+  // rule-policy: technical studio-values 2026-12-26 owner (STUDIO-VALUES): a document's values come from the record (fixed rules STUDIO-VALUES); no configurable value.
+  useEffect(() => {
+    const who = subject === "application" && application ? { kind: "application", id: application.id, label: application.reference } : subject === "staff" && staff ? { kind: "staff", id: staff.id, label: staff.name } : null;
+    if (!who || reissue) return;
+    void supabase.rpc("studio_values", { p_kind: who.kind, p_id: who.id }).then(({ data, error: bad }) => {
+      if (bad) { setError(bad.message || "The record's details could not be read."); return; }
+      const vals = (data ?? {}) as Record<string, string>;
       const next: Record<string, string> = {};
-      for (const v of content.variables ?? []) if (v.source.kind === "record" && v.source.field && vals[v.source.field]) next[v.key] = vals[v.source.field];
-      setGiven((g) => ({ ...next, ...Object.fromEntries(Object.entries(g).filter(([k]) => !(k in next))) }));
-      setLabel(application.reference);
-    }).catch((e) => setError(e instanceof Error ? e.message : "The application's details could not be read."));
-  }, [application]); // eslint-disable-line react-hooks/exhaustive-deps
+      for (const v of content.variables ?? []) if (v.source.kind === "record" && v.source.field && vals[v.source.field]) next[v.key] = String(vals[v.source.field]);
+      setGiven((g) => ({ ...Object.fromEntries(Object.entries(g).filter(([k]) => !(k in next))), ...next }));
+      setFilled(Object.keys(next));
+      setLabel(who.label);
+    });
+  }, [application, staff, item]); // eslint-disable-line react-hooks/exhaustive-deps
   const typed = (content.variables ?? []).filter((v) => v.source.kind === "manual" || v.source.kind === "form" || (v.source.kind === "record" && !(workflow === "application_form" && subject === "application")));
   const missing = useMemo(() => (version ? resolveValues(content, given, { versionNumber: numberOf(version) }).missing : []), [content, given, version]);
   const appFormDirect = workflow === "application_form" && subject === "application";
@@ -175,13 +195,13 @@ export function GenerateDrawer({ items, versions, templateId, reissue, onClose, 
     if (!it || !version) return;
     setBusy(true); setError("");
     try {
-      const r = await issueDocument({ item: it, version, items, versions, given, subject: subject === "application" && application ? { kind: "application", id: application.id, label: application.reference } : { kind: "manual", label: label || "Typed in" }, reissueOf: reissue?.id, note, workflow });
+      const r = await issueDocument({ item: it, version, items, versions, given, subject: subject === "application" && application ? { kind: "application", id: application.id, label: application.reference } : subject === "staff" && staff ? { kind: "staff", id: staff.id, label: staff.name } : { kind: "manual", label: label || "Typed in" }, reissueOf: reissue?.id, note, workflow });
       onDone(`${r.title} was made from ${it.name} ${numberOf(version)} and kept under Issued documents.`);
     } catch (e) { setError(e instanceof Error ? e.message : "The document could not be made."); } finally { setBusy(false); }
   };
   return <Modal open title={reissue ? "Reissue a document" : "Generate a document"} onClose={onClose} width="max-w-2xl"
-    footer={<><Button variant="outline" onClick={onClose}>Cancel</Button><Button disabled={busy || !version || (subject === "application" && !application) || (!appFormDirect && missing.length > 0) || (!!reissue && note.trim().length < 3)}
-      title={!version ? "The template has no published version in effect" : subject === "application" && !application ? "Pick the application" : !appFormDirect && missing.length ? `Fill in: ${missing.join(", ")}` : reissue && note.trim().length < 3 ? "Say why it is reissued" : undefined}
+    footer={<><Button variant="outline" onClick={onClose}>Cancel</Button><Button disabled={busy || !version || (subject === "application" && !application) || (subject === "staff" && !staff) || (!appFormDirect && missing.length > 0) || (!!reissue && note.trim().length < 3)}
+      title={!version ? "The template has no published version in effect" : subject === "application" && !application ? "Pick the application" : subject === "staff" && !staff ? "Pick the staff member" : !appFormDirect && missing.length ? `Fill in: ${missing.join(", ")}` : reissue && note.trim().length < 3 ? "Say why it is reissued" : undefined}
       onClick={() => void go()} data-testid="studio-generate-confirm">{busy ? "Making…" : reissue ? "Reissue" : "Make the document"}</Button></>}>
     <div className="space-y-3" data-testid="studio-generate">
       {error ? <p role="alert" className="rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">{error}</p> : null}
@@ -190,7 +210,8 @@ export function GenerateDrawer({ items, versions, templateId, reissue, onClose, 
       {version ? <p className="text-xs text-foreground-600">Version {numberOf(version)} (the latest published version in effect) is used, and recorded with the document.{workflow ? ` Connected to the ${WORKFLOWS.find((w) => w.id === workflow)?.label}.` : ""}</p> : <p className="text-xs text-amber-900">This template has no published version in effect yet.</p>}
       <fieldset className="flex gap-4 text-sm"><legend className="sr-only">For</legend>
         <label className="flex items-center gap-2"><input type="radio" checked={subject === "application"} disabled={!!reissue} onChange={() => setSubject("application")} />For an application</label>
-        <label className="flex items-center gap-2"><input type="radio" checked={subject === "manual"} disabled={!!reissue} onChange={() => { setSubject("manual"); setApplication(null); }} />Type the details in</label>
+        <label className="flex items-center gap-2"><input type="radio" checked={subject === "staff"} disabled={!!reissue} onChange={() => { setSubject("staff"); setApplication(null); setSearch(""); }} data-testid="studio-generate-staff" />For a staff member</label>
+        <label className="flex items-center gap-2"><input type="radio" checked={subject === "manual"} disabled={!!reissue} onChange={() => { setSubject("manual"); setApplication(null); setStaff(null); }} />Type the details in</label>
       </fieldset>
       {subject === "application" ? <div className="space-y-1">
         {application ? <p className="text-sm">Application <strong>{application.reference}</strong>{!reissue ? <button type="button" className="ml-2 text-xs text-primary-700 underline" onClick={() => setApplication(null)}>Change</button> : null}</p> : <>
@@ -199,7 +220,13 @@ export function GenerateDrawer({ items, versions, templateId, reissue, onClose, 
         </>}
         {appFormDirect ? <p className="text-xs text-foreground-600">Printed with the application form's own renderer: the answers, declarations and signatures exactly as the student gave them.</p> : null}
       // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
+      </div> : subject === "staff" ? <div className="space-y-1">
+        {staff ? <p className="text-sm">Staff member <strong>{staff.name}</strong>{!reissue ? <button type="button" className="ml-2 text-xs text-primary-700 underline" onClick={() => setStaff(null)}>Change</button> : null}</p> : <>
+          <input className={FIELD} value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Staff name or email (2 characters or more)" data-testid="studio-generate-staff-search" />
+          <ul className="divide-y divide-background-100 rounded border border-background-200">{staffFound.map((p) => <li key={p.id}><button type="button" className="w-full px-3 py-1.5 text-left text-sm hover:bg-background-50" onClick={() => setStaff({ id: p.id, name: p.name })}>{p.name} <span className="text-xs text-foreground-500">{p.email}</span></button></li>)}</ul>
+        </>}
       </div> : <label className="block text-sm">Who or what it is for<input className={FIELD} value={label} maxLength={200} onChange={(e) => setLabel(e.target.value)} placeholder="e.g. Asha Patel" /></label>}
+      {filled.length ? <p className="rounded-md border border-green-300 bg-green-50 p-2 text-xs text-green-900" data-testid="studio-generate-filled">{filled.length} detail{filled.length === 1 ? " was" : "s were"} filled in from the record. Check them below; anything you change here applies to this document only.</p> : null}
       {typed.length ? <div className="space-y-2"><p className="text-sm font-medium">Details</p>
         {typed.map((v) => <label key={v.id} className="block text-xs text-foreground-700">{v.label}{v.missing === "block" || !v.missing ? " *" : ""}
           {v.type === "rich_text" || v.type === "table" || v.type === "list" ? <textarea className={FIELD} rows={3} value={given[v.key] ?? ""} onChange={(e) => setGiven({ ...given, [v.key]: e.target.value })} placeholder={v.type === "list" ? "One per line" : v.type === "table" ? 'e.g. [{"code":"BSB50120","name":"Diploma"}]' : ""} />
@@ -219,6 +246,13 @@ export function IssuedDocuments({ items, versions }: { items: StudioItem[]; vers
   const [notice, setNotice] = useState("");
   const [open, setOpen] = useState<Issued | null>(null);
   const [making, setMaking] = useState<{ reissue?: Issued } | null>(null);
+  // the compliance matrix kept when the document's version was published
+  const [snapshot, setSnapshot] = useState<MatrixRow[] | null>(null);
+  useEffect(() => {
+    setSnapshot(null);
+    if (!open) return;
+    void supabase.from("studio_compliance_snapshots").select("matrix").eq("version_id", open.version_id).maybeSingle().then(({ data }) => setSnapshot(((data?.matrix ?? []) as MatrixRow[])));
+  }, [open]);
   const [q, setQ] = useState("");
   const load = async () => { try { setRows(await loadIssued()); } catch (e) { setError(e instanceof Error ? e.message : "The issued documents could not be loaded."); } };
   useEffect(() => { void load(); }, []);
@@ -255,6 +289,11 @@ export function IssuedDocuments({ items, versions }: { items: StudioItem[]; vers
         {open.note ? <p>Reason: {open.note}</p> : null}
         <p className="break-all text-xs text-foreground-500">File fingerprint (SHA-256): {open.file_sha256} · {Math.max(1, Math.round(open.file_size / 1024))} KB</p>
         <div><p className="font-semibold">Exact versions used</p><ul className="list-disc pl-5">{open.parts.map((p, i) => <li key={i}>{p.role}: {p.name} <span className="font-mono">{p.number}</span></li>)}{!open.parts.length ? <li>Only the template itself</li> : null}</ul></div>
+        {/* // rule-policy: technical studio-compliance 2026-12-26 owner (STUDIO-COMPLIANCE): the compliance record a version was approved with, shown as kept (fixed rules STUDIO-COMPLIANCE); display only. */}
+        <div data-testid="studio-issued-compliance"><p className="font-semibold">Compliance record of this version</p>
+          {snapshot === null ? <p className="text-xs text-foreground-500">Loading…</p> : snapshot.length ? <ul className="list-disc pl-5 text-xs">{snapshot.map((m, i) => <li key={i}>{m.title} ({m.source_title}, {m.clause_ref}, version {m.source_version_label}): <strong>{STATUS_LABEL[m.status]?.label ?? m.status}</strong>{m.row?.section ? `, section “${m.row.section}”` : ""}</li>)}</ul>
+            // rule-policy: technical studio-workflows 2026-12-26 owner (STUDIO-WORKFLOWS): Document Studio screens for workflows, the page check and the wizard (fixed rules STUDIO-WORKFLOWS, REGULATORY-WATCH, WIZARD-FRAMEWORK); display and steps the server enforces, no configurable value.
+            : <p className="text-xs text-foreground-500">No regulatory requirement applied to this version when it was approved, so no record was kept.</p>}</div>
         <div><p className="font-semibold">Values</p><table className="w-full text-xs"><tbody>{Object.entries(open.values).map(([k, v]) => <tr key={k} className="border-b border-background-100"><td className="py-1 pr-2 font-mono">{k}</td><td className="py-1">{String(v)}</td></tr>)}</tbody></table></div>
       </div>
     </Modal> : null}

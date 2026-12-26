@@ -5,6 +5,8 @@ import { useCallback, useEffect, useState } from "react";
 import { Button, Card, Modal } from "@/pages/admin/components/ui";
 import HowTo from "@/components/ui/HowTo";
 import { useDataChanged } from "@/lib/liveData";
+import { signingAction } from "@/lib/signingApi";
+import { supabase } from "@/pages/admin/lib/supabase";
 import { KIND_LABEL, type StudioItem } from "@/lib/studioApi";
 import {
   SOURCE_KINDS, VERIFY_LABEL, applicabilityText, compliance, loadRegister,
@@ -22,6 +24,7 @@ export default function StudioRegister({ items, docTypes }: { items: StudioItem[
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [openId, setOpenId] = useState("");
+  const [checked, setChecked] = useState<{ checked: number; unread: number } | null>(null);
   const [source, setSource] = useState<Partial<RegSource> | null>(null);
   const [version, setVersion] = useState<{ source: string; label: string; url: string; effective_from: string; move: boolean } | null>(null);
   const [verify, setVerify] = useState<{ source: string; version: RegVersion; note: string } | null>(null);
@@ -42,12 +45,17 @@ export default function StudioRegister({ items, docTypes }: { items: StudioItem[
 
   return <Card className="space-y-4 p-5" data-testid="studio-register">
     <div className="flex flex-wrap items-center gap-3"><h2 className="flex-1 font-heading text-base font-bold">Regulatory requirements</h2>
+      {/* // rule-policy: technical regulatory-watch 2026-12-26 owner (REGULATORY-WATCH): the weekly page check flags a change for a person (fixed rules REGULATORY-WATCH); display only. */}
+      <Button size="sm" variant="outline" icon="ri-radar-line" disabled={busy || !data.sources.length} title="Reads each official page now and flags any that reads differently from last time. It runs by itself once a week."
+        onClick={() => void run(async () => { const r = await signingAction<{ checked: number; unread: number }>({ action: "regulatory_check" }); setChecked(r); }, "The official pages were checked.")} data-testid="register-check-now">{busy ? "Checking…" : "Check the pages now"}</Button>
       <Button size="sm" icon="ri-add-line" onClick={() => setSource({ kind: "act", jurisdiction: "Commonwealth" })} data-testid="register-source-new">Add a source</Button></div>
+    {checked ? <p className="text-xs text-foreground-600" data-testid="register-checked">{checked.checked} page{checked.checked === 1 ? "" : "s"} read{checked.unread ? `; ${checked.unread} could not be read (try again later, or open the page yourself)` : ""}.</p> : null}
     <HowTo testId="studio-register-help" intro="This register is filled in and checked by people. Logi and the system never add a regulation, a clause reference or a verification."
       items={[{ name: "Source", does: "An Act, standard or guidance, with the link to its official page (government and regulator sites only)." },
         { name: "Version", does: "The compilation or release you are working from, with its dates. A person opens the official page, checks it and marks the version Verified, saying what was checked." },
         { name: "Requirement", does: "One obligation from the source, with its exact reference, whether it is mandatory or guidance, and which documents it applies to." },
         { name: "Linked policy", does: "The approved policy or clause that answers the requirement. Each document's Compliance tab then shows the requirement with that policy's version." },
+        { name: "Weekly page check", does: "Once a week the system reads each official page and compares it with the last time. If it reads differently, the source shows “The official page has changed”. The system cannot tell what changed or whether it matters: open the page, then verify again, add the new version, or say nothing relevant changed." },
         { name: "New version of a source", does: "When a source is amended, add the new version and move the requirements to it: every decision made against the old version is flagged for review. Nothing is published by itself." }]} />
     {error ? <p role="alert" className="rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900" data-testid="register-error">{error}</p> : null}
     {notice ? <p role="status" className="rounded-md border border-green-300 bg-green-50 p-2 text-sm text-green-900">{notice}</p> : null}
@@ -58,9 +66,14 @@ export default function StudioRegister({ items, docTypes }: { items: StudioItem[
           <i className={open ? "ri-arrow-down-s-line" : "ri-arrow-right-s-line"} aria-hidden="true" />
           <span className="min-w-0 flex-1"><span className="font-medium text-foreground-900">{s.title}</span><span className="block text-xs text-foreground-500">{SOURCE_KINDS[s.kind] ?? s.kind} · {s.jurisdiction}{s.identifier ? ` · ${s.identifier}` : ""}</span></span>
           {cur ? <span className={`rounded-full px-2 py-0.5 text-xs ${TONE[cur.verification]}`}>{VERIFY_LABEL[cur.verification]}</span> : <span className="rounded-full bg-red-100 px-2 py-0.5 text-xs text-red-900">No version yet</span>}
+          {s.page_changed_at ? <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900" data-testid="register-page-changed">The official page has changed</span> : null}
           <span className="text-xs text-foreground-600">{reqs.length} requirement{reqs.length === 1 ? "" : "s"}</span>
         </button>
         {open ? <div className="space-y-3 border-t border-background-200 p-3 text-sm">
+          {s.page_changed_at ? <div className="flex flex-wrap items-center gap-2 rounded-md border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900" data-testid="register-page-changed-note">
+            <span className="flex-1">The official page read differently on {day(s.page_changed_at)} than the time before. Open it and check: if the source was amended, add the new version; if your version is still right, verify it again; if nothing relevant changed, say so.</span>
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => void run(async () => { const { error: bad } = await supabase.rpc("regulatory_watch", { p_action: "seen", p_args: { source: s.id } }); if (bad) throw new Error(bad.message); }, "Noted.")} data-testid="register-page-seen">I looked: nothing relevant changed</Button></div> : null}
+          <p className="text-xs text-foreground-500">{s.last_checked_at ? `Page last read ${day(s.last_checked_at)}${s.last_read_ok === false ? " (it could not be read that time)" : ""}.` : "The page has not been read yet (it is read once a week)."}</p>
           <p><a href={s.source_url} target="_blank" rel="noopener noreferrer" className="text-primary-700 underline">Open the official page</a> <button type="button" className="ml-2 text-xs text-foreground-600 underline" onClick={() => setSource(s)}>Edit the source</button></p>
           <div><p className="mb-1 font-semibold text-foreground-800">Versions</p>
             <ul className="divide-y divide-background-200 rounded-md border border-background-200">{versionsOf(s.id).map((v) => <li key={v.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2" data-testid="register-version">

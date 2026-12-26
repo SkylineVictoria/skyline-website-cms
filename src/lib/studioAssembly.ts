@@ -53,10 +53,34 @@ export const COND_OPS = [
   { id: "eq", label: "equals" }, { id: "ne", label: "does not equal" }, { id: "gt", label: "is more than" }, { id: "lt", label: "is less than" }, { id: "contains", label: "contains" },
 ];
 // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
-export const WORKFLOWS = [{ id: "application_form", label: "Application for Enrolment", detail: "The application form students sign; it is printed, emailed and kept with each application." }] as const;
+export const WORKFLOWS = [
+  { id: "application_form", label: "Application for Enrolment", detail: "The application form students sign; it is printed, emailed and kept with each application." },
+  // STUDIO-WORKFLOWS: the workflows that already make student documents; connecting writes the approved version into the workflow's own default template
+  { id: "student_offer_letter", label: "Letter of Offer", detail: "The Letter of Offer issued from an application, then signed and accepted by the student." },
+  // rule-policy: technical studio-workflows 2026-12-26 owner (STUDIO-WORKFLOWS): Document Studio screens for workflows, the page check and the wizard (fixed rules STUDIO-WORKFLOWS, REGULATORY-WATCH, WIZARD-FRAMEWORK); display and steps the server enforces, no configurable value.
+  { id: "enrolment_letter", label: "Enrolment letter", detail: "The confirmation of enrolment letter a student requests." },
+  { id: "completion_letter", label: "Completion letter", detail: "The letter given when a student completes their course." },
+  // rule-policy: technical studio-workflows 2026-12-26 owner (STUDIO-WORKFLOWS): Document Studio screens for workflows, the page check and the wizard (fixed rules STUDIO-WORKFLOWS, REGULATORY-WATCH, WIZARD-FRAMEWORK); display and steps the server enforces, no configurable value.
+  { id: "attendance_letter", label: "Attendance letter", detail: "The attendance letter a student requests." },
+  // rule-policy: technical studio-workflows 2026-12-26 owner (STUDIO-WORKFLOWS): Document Studio screens for workflows, the page check and the wizard (fixed rules STUDIO-WORKFLOWS, REGULATORY-WATCH, WIZARD-FRAMEWORK); display and steps the server enforces, no configurable value.
+  { id: "holiday_letter", label: "Holiday letter", detail: "The letter confirming a student's holiday break." },
+  // rule-policy: technical studio-workflows 2026-12-26 owner (STUDIO-WORKFLOWS): Document Studio screens for workflows, the page check and the wizard (fixed rules STUDIO-WORKFLOWS, REGULATORY-WATCH, WIZARD-FRAMEWORK); display and steps the server enforces, no configurable value.
+  { id: "leave_letter", label: "Leave letter", detail: "The letter confirming approved leave." },
+  { id: "bank_address_letter", label: "Bank or address letter", detail: "The letter a student needs for a bank or as proof of address." },
+  { id: "transcript_letter", label: "Transcript letter", detail: "The letter listing a student's units and results." },
+  { id: "scholarship_letter", label: "Scholarship letter", detail: "The scholarship letter sent for the student's signature." },
+  { id: "other_letter", label: "Other student letter", detail: "Any other letter a student requests." },
+  // STUDIO-FINISH: staff and agency documents
+  { id: "offer_letter", label: "Staff offer letter", detail: "The offer of employment made for a candidate or staff member, then sent for their signature." },
+  { id: "agency_agreement", label: "Agency agreement letter", detail: "The letter sent to an education agency about its agreement." },
+] as const;
 
 export const TOKEN = /\{\{\s*([^{}|]{1,80}?)\s*(\|[^{}]{0,40})?\}\}/g;
-export const tokensOf = (html: string | undefined | null) => [...new Set([...String(html ?? "").matchAll(TOKEN)].map((m) => m[1].trim().toLowerCase()))];
+// rule-policy: technical studio-helpers 2026-12-26 owner (STUDIO-HELPERS): the letter workflows' repeating and conditional markers pass through Studio as written (fixed rules STUDIO-HELPERS); no configurable value.
+/** STUDIO-HELPERS: the Letter of Offer's own repeating / conditional markers. Studio keeps them as written and never treats them as variables. */
+export const isHelper = (raw: string) => /^(#each (courses|other_fees)|#if (multiple_courses|gst|discount)|\/each|\/if)$/i.test(raw.trim());
+export const hasHelpers = (html: string | undefined | null) => /\{\{\s*(#each|#if|\/each|\/if)\b/i.test(String(html ?? ""));
+export const tokensOf = (html: string | undefined | null) => [...new Set([...String(html ?? "").matchAll(TOKEN)].map((m) => m[1].trim().toLowerCase()).filter((k) => !isHelper(k)))];
 export const newId = () => `v_${Math.random().toString(36).slice(2, 10)}`;
 export const keyFrom = (label: string) => label.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").replace(/^(\d)/, "v_$1").slice(0, 60) || "value";
 export const isRef = (x: unknown): x is Ref => Boolean(x && typeof x === "object" && "item" in (x as object) && "version" in (x as object));
@@ -210,7 +234,7 @@ export function partsUsed(c: TemplateContent, versions: StudioVersion[], items: 
   return refs.map(([role, r]) => { const v = versionOf(versions, r); return { role, item: r.item, version: r.version, name: items.find((x) => x.id === r.item)?.name ?? "", number: v ? numberOf(v) : "" }; });
 }
 
-const evalCond = (c: Condition | undefined, vals: Record<string, string>, byId: Map<string, Variable>): boolean => {
+export const evalCond = (c: Condition | undefined, vals: Record<string, string>, byId: Map<string, Variable>): boolean => {
   if (!c) return true;
   if (c.all) return c.all.every((x) => evalCond(x, vals, byId));
   if (c.any) return c.any.some((x) => evalCond(x, vals, byId));
@@ -246,10 +270,32 @@ const evalExpr = (e: Expr, vals: Record<string, string>, byId: Map<string, Varia
     default: return "";
   }
 };
+/** STUDIO-LANGUAGE: how dates and money print, from the document's language profile (Australian English when none is set). */
+export interface DocumentFormat { language: string; date_format: string; currency: string }
+// rule-policy: technical studio-helpers 2026-12-26 owner (STUDIO-HELPERS): Document Studio wizards, markers and formats (fixed rules STUDIO-HELPERS, STUDIO-LANGUAGE, WIZARD-FRAMEWORK); display and steps the server enforces, no configurable value.
+export const DEFAULT_FORMAT: DocumentFormat = { language: "en-AU", date_format: "d MMMM yyyy", currency: "AUD" };
+let documentFormat: DocumentFormat = DEFAULT_FORMAT;
+/** Runs the work with a language profile's formats, then puts the usual ones back. */
+export async function withDocumentFormat<T>(f: Partial<DocumentFormat> | null | undefined, work: () => Promise<T> | T): Promise<T> {
+  const before = documentFormat;
+  // rule-policy: technical studio-helpers 2026-12-26 owner (STUDIO-HELPERS): Document Studio wizards, markers and formats (fixed rules STUDIO-HELPERS, STUDIO-LANGUAGE, WIZARD-FRAMEWORK); display and steps the server enforces, no configurable value.
+  documentFormat = { language: /^[a-z]{2}(-[A-Z]{2})?$/.test(f?.language ?? "") ? f!.language! : DEFAULT_FORMAT.language, date_format: f?.date_format || DEFAULT_FORMAT.date_format, currency: /^[A-Z]{3}$/.test(f?.currency ?? "") ? f!.currency! : DEFAULT_FORMAT.currency };
+  try { return await work(); } finally { documentFormat = before; }
+}
+// rule-policy: technical studio-language 2026-12-26 owner (STUDIO-LANGUAGE): dates and money print as the document's language profile says (fixed rules STUDIO-LANGUAGE); no configurable value.
+export const formatDate = (iso: string, f: DocumentFormat = documentFormat): string => {
+  const d = new Date(`${iso.slice(0, 10)}T00:00:00Z`);
+  if (Number.isNaN(d.getTime())) return iso;
+  const two = (n: number) => String(n).padStart(2, "0");
+  if (f.date_format === "yyyy-MM-dd") return iso.slice(0, 10);
+  if (f.date_format === "dd/MM/yyyy") return `${two(d.getUTCDate())}/${two(d.getUTCMonth() + 1)}/${d.getUTCFullYear()}`;
+  const month = d.toLocaleDateString(f.language, { month: "long", timeZone: "UTC" });
+  return f.date_format === "MMMM d, yyyy" ? `${month} ${d.getUTCDate()}, ${d.getUTCFullYear()}` : `${d.getUTCDate()} ${month} ${d.getUTCFullYear()}`;
+};
 const formatValue = (v: Variable, raw: string): string => {
   if (raw === "") return raw;
-  if (v.type === "date" && /^\d{4}-\d{2}-\d{2}/.test(raw)) { const d = new Date(`${raw.slice(0, 10)}T00:00:00Z`); return d.toLocaleDateString("en-AU", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }); }
-  if (v.type === "currency" && !Number.isNaN(Number(raw))) return Number(raw).toLocaleString("en-AU", { style: "currency", currency: "AUD" });
+  if (v.type === "date" && /^\d{4}-\d{2}-\d{2}/.test(raw)) return formatDate(raw);
+  if (v.type === "currency" && !Number.isNaN(Number(raw))) return Number(raw).toLocaleString(documentFormat.language, { style: "currency", currency: documentFormat.currency });
   if (v.type === "boolean") return /^(true|yes|y|1)$/i.test(raw) ? "Yes" : "No";
   return raw;
 };
@@ -278,6 +324,7 @@ export function resolveValues(c: TemplateContent, given: Record<string, string>,
 }
 
 const fill = (html: string, vals: Record<string, string>, vars: Variable[], row?: Record<string, string>) => html.replace(TOKEN, (whole, raw: string) => {
+  if (isHelper(raw)) return "";  // the workflow repeats and hides these sections; a Studio preview shows each once
   const k = raw.trim().toLowerCase();
   if (row && k.startsWith("item.")) return esc(String(row[k.slice(5)] ?? ""));
   if (k === "page_number" || k === "page.number") return "{{page.number}}";
@@ -312,18 +359,22 @@ export function assemble(c: TemplateContent, versions: StudioVersion[], vals: Re
 
 
 // ------------------------------------------------------------------------------------------------ the Application form workflow
-export function applicationFormParts(c: TemplateContent, versions: StudioVersion[], title: string): { title: string; header_html: string; header_later_html: string; body_html: string; footer_html: string } {
+// rule-policy: technical studio-workflows 2026-12-26 owner (STUDIO-WORKFLOWS): the workflows a Studio document can be connected to and what they can print (fixed rules STUDIO-WORKFLOWS); no configurable value.
+export function applicationFormParts(c: TemplateContent, versions: StudioVersion[], title: string, workflow: string = "application_form"): { title: string; header_html: string; header_later_html: string; body_html: string; footer_html: string } {
   const vars = c.variables ?? [];
   const problems: string[] = [];
   for (const v of vars) {
-    if (v.source.kind === "manual" || v.source.kind === "calc" || v.source.kind === "form") problems.push(`"${v.label}" is ${SOURCE_LABEL[v.source.kind].toLowerCase()}: the application form fills only its own fields, fixed values and page numbers.`);
+    if (v.source.kind === "manual" || v.source.kind === "calc" || v.source.kind === "form") problems.push(`"${v.label}" is ${SOURCE_LABEL[v.source.kind].toLowerCase()}: this workflow fills only details from the record, fixed values and page numbers.`);
   }
-  if ((c.blocks ?? []).some((b) => b.when || b.type === "repeat")) problems.push("The application form prints every block: remove the conditions and repeating sections first.");
+  if ((c.blocks ?? []).some((b) => b.when || b.type === "repeat")) problems.push("This workflow prints every block: remove the conditions and repeating sections first.");
+  if (workflow === "application_form" && [partHtml(c, versions, "header"), partHtml(c, versions, "footer"), ...(c.blocks ?? []).map((b) => (b.type === "text" ? b.html : b.type === "part" ? versionOf(versions, b.part)?.content.html ?? "" : ""))].some(hasHelpers))
+    problems.push("The application form cannot print repeating or conditional markers ({{#each}} / {{#if}}): remove them first.");
   if (problems.length) throw new Error(problems.join(" "));
   const names: Record<string, string> = {};
   for (const v of vars) {
-    if (v.source.kind === "record") names[v.key] = `{{${v.source.field}}}`;
-    else if (v.source.kind === "system") names[v.key] = v.source.field === "page" ? "{{page.number}}" : v.source.field === "pages" ? "{{page.total}}" : v.source.field === "template_version" ? "{{document.version}}" : v.source.field === "today" ? "{{application.submitted_on}}" : "";
+    // a staff offer prints its fields by their one-word names
+    if (v.source.kind === "record") names[v.key] = `{{${workflow === "offer_letter" ? String(v.source.field ?? "").replace(/^staffoffer\./, "") : v.source.field}}}`;
+    else if (v.source.kind === "system") names[v.key] = v.source.field === "page" ? "{{page.number}}" : v.source.field === "pages" ? "{{page.total}}" : v.source.field === "template_version" ? "{{document.version}}" : v.source.field === "today" ? (workflow === "application_form" ? "{{application.submitted_on}}" : workflow === "student_offer_letter" ? "{{offer.date}}" : workflow === "offer_letter" ? "{{today}}" : "{{letter.date}}") : "";
     else if (v.source.kind === "fixed") names[v.key] = esc(String(v.source.value ?? ""));
   }
   // assemble with each value standing for its application form name (modifiers such as |h40 kept)
@@ -354,12 +405,14 @@ export function splitApplicationForm(tpl: { header_html?: unknown; header_later_
       return key;
     }
     const key = keyFrom(field);
+    // a one-word field (a staff offer's) is in the catalogue as staffoffer.<field>
+    if (!field.includes(".")) field = `staffoffer.${field}`;
     const src = cat.find((c) => c.key === field);
     // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
     if (!vars.has(key)) vars.set(key, { id: makeId(), key, label: src?.label ?? field, description: src?.description, type: (src?.type ?? "text") as VarType, source: { kind: "record", field }, missing: "blank", required: false });
     return key;
   };
-  const rewrite = (html: unknown) => String(html ?? "").replace(TOKEN, (_whole, raw: string, mod?: string) => `{{${local(raw.trim().toLowerCase())}${mod ?? ""}}}`);
+  const rewrite = (html: unknown) => String(html ?? "").replace(TOKEN, (whole, raw: string, mod?: string) => (isHelper(raw) ? whole : `{{${local(raw.trim().toLowerCase())}${mod ?? ""}}}`));
   const parts = { header: rewrite(tpl.header_html), later: rewrite(tpl.header_later_html), footer: rewrite(tpl.footer_html), body: rewrite(tpl.body_html) };
   return { ...parts, variables: [...vars.values()] };
 }

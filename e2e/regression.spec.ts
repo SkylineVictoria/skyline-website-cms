@@ -4845,6 +4845,13 @@ test("STUDIO-RELATIONS: defaults (one per kind, published only), and a new heade
   expect((await client.rpc("studio_rel", { p_action: "set_default", p_args: { item: draft, level: "organisation" } })).error?.message).toMatch(/Publish it first/);
   await signInThroughTheForm(page, admin.email);
   await expect(page).toHaveURL(/\/admin/);
+  // DOCUMENTS-REGISTER: one list of every document made, with its status chips
+  await page.goto("/admin/studio?s=register");
+  await expect(page.getByTestId("documents-register")).toBeVisible();
+  await expect(page.getByTestId("register-chip-signed")).toBeVisible();
+  await expect(page.getByTestId("register-table").or(page.getByTestId("register-empty"))).toBeVisible();
+  await page.getByTestId("register-search").fill("zz-nothing-matches-this");
+  await expect(page.getByTestId("register-empty")).toHaveText("Nothing matches.");
   // the four areas
   await page.goto("/admin/studio");
   for (const id of ["home", "brand", "documents", "shared"]) await expect(page.getByTestId(`studio-area-${id}`)).toBeVisible();
@@ -4895,6 +4902,122 @@ test("STUDIO-RELATIONS: defaults (one per kind, published only), and a new heade
   await page.getByTestId("studio-checkin").click();
   await expect.poll(() => sql(`select content #>> '{header,mode}' from public.studio_versions where item_id = '${lh}' order by created_at desc limit 1`)).toBe("inherit");
   expect(sql(`select content #>> '{header,item}' from public.studio_versions where item_id = '${lh}' order by created_at desc limit 1`)).toBe(b);
+});
+
+test("STUDIO-WORKFLOWS: the live enrolment letter is brought into Studio, approved, connected, and written back to the workflow's own template", async ({ page }) => {
+  const admin = await createAdmin("studio-workflows");
+  const client = await signedInClient(admin.email);
+  const live = () => sql("select version || '|' || (body_html like '%{{letter.%') from hr.sign_templates where category = 'enrolment_letter' and is_default and status = 'active' and deleted_at is null");
+  const before = Number(live().split("|")[0]);
+  sql("update public.studio_connections set active = false, ended_at = now(), ended_note = 'lab: earlier run' where active and workflow = 'enrolment_letter'");  // lab only
+  await signInThroughTheForm(page, admin.email);
+  await expect(page).toHaveURL(/\/admin/);
+  await page.goto("/admin/studio?s=workflows");
+  const card = page.getByTestId("studio-workflow-enrolment_letter");
+  await expect(page.getByTestId("studio-workflow-student_offer_letter")).toContainText("Letter of Offer");
+  await card.getByTestId("studio-import-enrolment_letter").click();
+  await expect(page.getByTestId("studio-item")).toBeVisible({ timeout: 30_000 });
+  const item = sql("select id from public.studio_items where kind = 'document_template' and doc_type = 'Enrolment letter' order by created_at desc limit 1");
+  expect(item).not.toBe("");
+  // every field of the live letter became a variable filled from the record
+  expect(Number(sql(`select jsonb_array_length(content -> 'variables') from public.studio_versions where item_id = '${item}' order by created_at desc limit 1`))).toBeGreaterThan(2);
+  expect(sql(`select count(*) from public.studio_versions v, jsonb_array_elements(v.content -> 'variables') x where v.item_id = '${item}' and x #>> '{source,kind}' = 'record' and x #>> '{source,field}' like 'letter.%'`)).not.toBe("0");
+  expect(Number(live().split("|")[0]), "bringing it in changes nothing in the workflow").toBe(before);
+  // approve, connect, and put it into the workflow
+  expect((await client.rpc("studio", { p_action: "submit", p_args: { item } })).error).toBeNull();
+  expect((await client.rpc("studio", { p_action: "approve", p_args: { item } })).error).toBeNull();
+  await page.goto("/admin/studio?s=workflows");
+  await card.getByTestId("studio-connect").click();
+  await page.getByTestId("studio-connect-template").selectOption(item);
+  await page.getByTestId("studio-connect-confirm").click();
+  // connecting puts the approved version into the workflow at once
+  await expect(card).toContainText("Up to date", { timeout: 30_000 });
+  const after = live().split("|");
+  expect(Number(after[0]), "the workflow's own template got a new version").toBeGreaterThan(before);
+  expect(after[1], "printed with the workflow's own field names").toBe("true");
+  expect(sql(`select applied_version = public.studio_latest_published('${item}') from public.studio_connections where active and workflow = 'enrolment_letter'`)).toBe("t");
+  expect(Number(sql("select count(*) from hr.sign_template_versions v join hr.sign_templates t on t.id = v.template_id where t.category = 'enrolment_letter' and t.is_default")), "earlier versions stay").toBeGreaterThan(0);
+  await shot(page, "studio-workflows");
+});
+
+test("WIZARD-FRAMEWORK: the document wizard keeps its answers, shows the inherited look, and ends with a draft", async ({ page }) => {
+  const admin = await createAdmin("studio-wizard");
+  const tag = Date.now().toString(36);
+  await signInThroughTheForm(page, admin.email);
+  await expect(page).toHaveURL(/\/admin/);
+  await page.goto("/admin/studio");
+  await page.evaluate(() => { for (const k of Object.keys(localStorage)) if (k.startsWith("wizard:")) localStorage.removeItem(k); });
+  await page.getByTestId("studio-start-documents").click();
+  const wizard = page.getByTestId("wizard");
+  await expect(wizard.getByTestId("wizard-next")).toBeDisabled();
+  await expect(wizard.getByTestId("wizard-needs")).toHaveText("Give it a name");
+  await wizard.getByTestId("wizard-name").fill(`ZZ Wizard letter ${tag}`);
+  await wizard.getByTestId("wizard-doctype").fill(`ZZ Wizard type ${tag}`);
+  // closed and opened again: the answers are back
+  await page.getByTestId("document-wizard").getByRole("button", { name: "Close (your answers are kept)" }).click();
+  await page.getByTestId("studio-start-documents").click();
+  await expect(wizard.getByTestId("wizard-resumed")).toBeVisible();
+  await expect(wizard.getByTestId("wizard-name")).toHaveValue(`ZZ Wizard letter ${tag}`);
+  await wizard.getByTestId("wizard-next").click();
+  await expect(wizard.getByTestId("wizard-inherited")).toContainText("Letterhead");
+  await wizard.getByTestId("wizard-next").click();
+  // Logi needs an instruction; a blank page does not
+  await expect(wizard.getByTestId("wizard-next")).toBeDisabled();
+  await wizard.getByTestId("wizard-how-blank").check();
+  await wizard.getByTestId("wizard-next").click();
+  await expect(wizard.getByTestId("wizard-review")).toContainText(`ZZ Wizard letter ${tag}`);
+  await shot(page, "studio-wizard");
+  await wizard.getByTestId("wizard-finish").click();
+  await expect(page.getByTestId("studio-item")).toBeVisible({ timeout: 30_000 });
+  const item = sql(`select id from public.studio_items where name = 'ZZ Wizard letter ${tag}'`);
+  expect(sql(`select doc_type || '|' || (checked_out_by is not null) from public.studio_items where id = '${item}'`)).toBe(`ZZ Wizard type ${tag}|true`);
+  expect(sql(`select count(*) from public.studio_versions where item_id = '${item}' and state = 'published'`)).toBe("0");
+  expect(await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("wizard:")).length), "the kept answers are cleared once the draft is made").toBe(0);
+  // the brand kit wizard, on the same frame: nothing picked = cannot finish; a published header picked = a draft kit
+  const client = await signedInClient(admin.email);
+  const made = await client.rpc("studio", { p_action: "create", p_args: { kind: "header", name: `ZZ Kit header ${tag}`, content: { html: "<p>ZZ kit header</p>" } } });
+  const header = (made.data as { item: string }).item;
+  expect((await client.rpc("studio", { p_action: "submit", p_args: { item: header } })).error).toBeNull();
+  expect((await client.rpc("studio", { p_action: "approve", p_args: { item: header } })).error).toBeNull();
+  await page.goto("/admin/studio");
+  await page.getByTestId("studio-start-kits").click();
+  const kit = page.getByTestId("brand-kit-wizard");
+  await kit.getByTestId("kit-name").fill(`ZZ Kit ${tag}`);
+  for (let i = 0; i < 5; i++) await kit.getByTestId("wizard-next").click();
+  await expect(kit.getByTestId("wizard-finish")).toBeDisabled();
+  await expect(kit.getByTestId("wizard-needs")).toContainText("Pick at least one part");
+  await kit.getByTestId("wizard-step-pages").click();
+  await kit.getByTestId("studio-ref-header").selectOption(header);
+  await kit.getByTestId("wizard-next").click();
+  await kit.getByTestId("wizard-next").click();
+  await expect(kit.getByTestId("kit-review")).toContainText(`ZZ Kit header ${tag}`);
+  await kit.getByTestId("wizard-finish").click();
+  await expect(page.getByTestId("studio-item")).toBeVisible({ timeout: 30_000 });
+  expect(sql(`select l.child_item_id from public.studio_items i join public.studio_versions v on v.item_id = i.id join public.studio_links l on l.parent_version_id = v.id where i.kind = 'brand_kit' and i.name = 'ZZ Kit ${tag}'`)).toBe(header);
+  // STUDIO-FINISH: the general "Guide me" wizard (here a font), sent for approval from its last step
+  await page.goto("/admin/studio?s=brand");
+  await page.getByTestId("studio-guide").click();
+  const part = page.getByTestId("component-wizard");
+  await part.getByTestId("part-kind-font").click();
+  await part.getByTestId("part-name").fill(`ZZ Guide font ${tag}`);
+  await part.getByTestId("wizard-next").click();
+  await expect(part.getByTestId("studio-font-family")).toHaveValue("Arimo");
+  await part.getByTestId("wizard-next").click();
+  await part.getByTestId("part-submit").check();
+  await part.getByTestId("wizard-finish").click();
+  await expect(page.getByTestId("studio-item")).toBeVisible({ timeout: 30_000 });
+  expect(sql(`select v.state from public.studio_items i join public.studio_versions v on v.item_id = i.id where i.name = 'ZZ Guide font ${tag}'`)).toBe("in_review");
+  // STUDIO-FINISH: the condition tester shows which sections print, and variables read as chips
+  const doc = await client.rpc("studio", { p_action: "create", p_args: { kind: "document_template", name: `ZZ Condition doc ${tag}`, content: { title: "ZZ", variables: [
+    { id: "v_int", key: "is_international", label: "International student", type: "boolean", source: { kind: "manual" }, required: false, missing: "blank" }],
+    blocks: [{ type: "text", html: "<p>Always here</p>" }, { type: "text", html: "<p>Visa section for {{is_international}}</p>", when: { var: "v_int", op: "true" }, label: "Visa section" }] } } });
+  expect(doc.error).toBeNull();
+  await page.goto(`/admin/studio?s=documents&open=${(doc.data as { item: string }).item}`);
+  await page.getByTestId("studio-condition-test-open").click();
+  await expect(page.getByTestId("condition-result").nth(1)).toContainText("Left out");
+  await page.getByTestId("condition-value-is_international").selectOption("true");
+  await expect(page.getByTestId("condition-result").nth(1)).toContainText("Prints");
+  await expect(page.getByTestId("condition-result").nth(0)).toContainText("Always prints");
 });
 
 test("STUDIO-COMPLIANCE: a requirement from the register blocks a document until the source is verified and a reviewer decides it", async ({ page }) => {

@@ -6095,6 +6095,41 @@ test("DESIGN-PICKER: five AI designs at a time, each keeping the document's deta
   assert.equal(dtries, 2); assert.equal(done.sections.length, 1); assert.ok(done.prompt.length > 100);
   await assert.rejects(() => sd.studioDraft({ purpose: "short" }, async () => "{}"), /say what the document is for/);
   assert.match(read("supabase/functions/document-signing/core.ts"), /action === "studio_draft"[\s\S]{0,900}await admin\("subject_search"/, "studio_draft: Admins only");
+  // STUDIO-HELPERS: the Letter of Offer's markers survive being brought into Studio and written hback, with the workflow's own field names
+  const sa = await load.import<typeof import("../src/lib/studioAssembly.ts")>("../src/lib/studioAssembly.ts");
+  const liveBody = "<p>Dear {{student.full_name}}</p><table><tbody>{{#each courses}}<tr><td>{{course.name}}</td><td>{{fees.tuition|money}}</td></tr>{{/each}}</tbody></table>{{#if gst}}<p>GST {{fees.gst}}</p>{{/if}}<p>Page {{page.number}}</p>";
+  let hn = 0;
+  const hcat = ["student.full_name", "course.name", "fees.tuition", "fees.gst"].map((key) => ({ key, grp: "x", label: key, type: "text" as const, description: "", sample: "", workflow: null }));
+  const hsp = sa.splitApplicationForm({ header_html: "", header_later_html: "", footer_html: "", body_html: liveBody }, hcat, () => `v_${++hn}`);
+  assert.ok(hsp.body.includes("{{#each courses}}") && hsp.body.includes("{{/each}}") && hsp.body.includes("{{#if gst}}") && hsp.body.includes("{{/if}}"), "the markers are kept as written");
+  assert.ok(hsp.body.includes("{{student_full_name}}") && hsp.body.includes("{{fees_tuition|money}}"), "fields become the document's own variables");
+  assert.ok(!hsp.variables.some((v) => /each|if/.test(v.key)), "a marker never becomes a variable");
+  assert.deepEqual(sa.tokensOf(hsp.body).sort(), ["course_name", "fees_gst", "fees_tuition", "page_number", "student_full_name"]);
+  const hback = sa.applicationFormParts({ blocks: [{ type: "text", html: hsp.body }], variables: hsp.variables, overrides: { header: { removed: true }, footer: { removed: true } } }, [], "Offer", "student_offer_letter");
+  assert.equal(hback.body_html, liveBody, "written hback exactly as the workflow had it");
+  assert.throws(() => sa.applicationFormParts({ blocks: [{ type: "text", html: hsp.body }], variables: hsp.variables, overrides: { header: { removed: true }, footer: { removed: true } } }, [], "Form", "application_form"), /repeating or conditional markers/);
+  // STUDIO-LANGUAGE: dates print as the language profile says
+  assert.equal(sa.formatDate("2026-02-09", { language: "en-AU", date_format: "d MMMM yyyy", currency: "AUD" }), "9 February 2026");
+  assert.equal(sa.formatDate("2026-02-09", { language: "en-AU", date_format: "dd/MM/yyyy", currency: "AUD" }), "09/02/2026");
+  assert.equal(sa.formatDate("2026-02-09", { language: "en-US", date_format: "MMMM d, yyyy", currency: "USD" }), "February 9, 2026");
+  assert.equal(sa.formatDate("2026-02-09", { language: "en-AU", date_format: "yyyy-MM-dd", currency: "AUD" }), "2026-02-09");
+  const langDoc = { blocks: [{ type: "text" as const, html: "<p>{{start}} {{fee}}</p>" }], variables: [{ id: "a", key: "start", label: "Start", type: "date" as const, source: { kind: "manual" as const } }, { id: "b", key: "fee", label: "Fee", type: "currency" as const, source: { kind: "manual" as const } }] };
+  const usual = sa.assemble(langDoc, [], { start: "2026-02-09", fee: "1500" }).body;
+  assert.ok(usual.includes("9 February 2026") && usual.includes("$1,500.00"), "Australian English when no profile is set");
+  const nz = await sa.withDocumentFormat({ language: "en-NZ", date_format: "dd/MM/yyyy", currency: "NZD" }, () => sa.assemble(langDoc, [], { start: "2026-02-09", fee: "1500" }).body);
+  assert.ok(nz.includes("09/02/2026") && /1,500\.00/.test(nz) && !nz.includes("9 February"), "the profile's formats are used");
+  assert.equal(sa.assemble(langDoc, [], { start: "2026-02-09", fee: "1500" }).body, usual, "and the usual formats are back afterwards");
+  // REGULATORY-WATCH: pages are fingerprinted by their words; an unread page is recorded as not read
+  const rw = await load.import<typeof import("../supabase/functions/_shared/regulatory-watch.ts")>("../supabase/functions/_shared/regulatory-watch.ts");
+  assert.equal(rw.pageText("<html><script>var t=Date.now()</script><style>p{}</style><!-- 12:01 --><p>Section&nbsp;1  The   Provider</p></html>"), "section 1 the provider");
+  assert.equal(await rw.fingerprint(rw.pageText("<p>A</p><script>1</script>")), await rw.fingerprint(rw.pageText("<p>A</p><script>2</script>")), "a script that changes on every load does not change the fingerprint");
+  const seen: Array<{ source: string; ok: boolean; hash: string | null }> = [];
+  const long = "<p>" + "requirement text ".repeat(30) + "</p>";
+  const out = await rw.watchSources([{ id: "s1", url: "https://www.legislation.gov.au/a" }, { id: "s2", url: "https://www.asqa.gov.au/b" }, { id: "s3", url: "https://example.com/not-official" }, { id: "s4", url: "https://www.tps.gov.au/short" }],
+    async (r) => { seen.push(r); }, async (url) => (url.endsWith("/a") ? { ok: true, status: 200, text: long } : url.endsWith("/short") ? { ok: true, status: 200, text: "<p>Access denied</p>" } : { ok: false, status: 503, text: "" }));
+  assert.deepEqual(out, { checked: 3, unread: 2 }, "a page outside the official sites is never fetched");
+  assert.ok(seen[0].ok && /^[0-9a-f]{64}$/.test(seen[0].hash ?? ""));
+  assert.ok(!seen[1].ok && seen[1].hash === null && !seen[2].ok, "an error page or a near-empty page is recorded as not read");
   const chat = read("src/lib/designChat.ts");
   assert.match(chat, /ruleBool\(LOGI_PLACES\[place\], true\)/, "a place is on until an Admin turns it off");
   for (const f of ["src/pages/admin/studio/StudioDesignAssistant.tsx", "src/pages/admin/components/signing/ReplaceWizard.tsx", "src/pages/admin/components/signing/TemplateEditor.tsx", "src/pages/admin/studio/TemplateEditor.tsx"])

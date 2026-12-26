@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { Button } from "@/pages/admin/components/ui";
+import { StudioTree } from "./StudioChangeLog";
 import HowTo from "@/components/ui/HowTo";
 import { followConnections } from "@/lib/studioTemplates";
 import {
@@ -158,6 +159,7 @@ export default function StudioRelations({ item, items, versions, relations, onOp
       <Button size="sm" variant="outline" className="self-end" disabled={busy || (dept === (item.department ?? "") && docType === (item.doc_type ?? ""))} onClick={() => void run(() => studioRel("set_scope", { item: item.id, department: dept, doc_type: docType }), "Saved.")} data-testid="studio-item-scope-save">Save</Button>
     </section>
 
+    <StudioTree item={item} items={items} versions={versions ?? []} onOpen={onOpen} />
     {translatable ? <Translations item={item} versions={versions ?? []} onOpen={onOpen} onChanged={onChanged} /> : null}
     <section>
       <h3 className="mb-1 text-sm font-semibold text-foreground-900">Uses</h3>

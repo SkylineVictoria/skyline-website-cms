@@ -5018,6 +5018,53 @@ test("WIZARD-FRAMEWORK: the document wizard keeps its answers, shows the inherit
   await expect(page.getByTestId("condition-result").nth(0)).toContainText("Always prints");
 });
 
+test("CHANGE-LOG: one entry per change with what was updated with it and what stayed behind; the tree shows what an item is made of and where it is used", async ({ page }) => {
+  const admin = await createAdmin("studio-changelog");
+  const client = await signedInClient(admin.email);
+  const tag = Date.now().toString(36);
+  const rpc = async (fn: string, action: string, args: Record<string, unknown>) => { const r = await client.rpc(fn, { p_action: action, p_args: args }); expect(r.error, `${action}: ${r.error?.message ?? ""}`).toBeNull(); return r.data as Record<string, string>; };
+  const make = async (kind: string, name: string, content: Record<string, unknown>) => { const item = (await rpc("studio", "create", { kind, name, content })).item; await rpc("studio", "submit", { item }); await rpc("studio", "approve", { item }); return item; };
+  const current = (item: string) => sql(`select public.studio_latest_published('${item}')`);
+  const page0 = { size: "A4", orientation: "portrait", margins: { top: 20, right: 18, bottom: 20, left: 18 } };
+  const f = await make("footer", `ZZ Log footer ${tag}`, { html: "<p>Footer one</p>" });
+  const follows = await make("letterhead", `ZZ Log follows ${tag}`, { page: page0, footer: { item: f, version: current(f), mode: "follow" } });
+  const fixed = await make("letterhead", `ZZ Log fixed ${tag}`, { page: page0, footer: { item: f, version: current(f), mode: "pin" } });
+  // the footer changes; the letterhead that follows it is updated in the same approval, the fixed one stays
+  await rpc("studio", "checkout", { item: f });
+  await rpc("studio", "checkin", { item: f, note: "New address in the footer", content: { html: "<p>Footer two</p>" } });
+  await rpc("studio", "submit", { item: f }); await rpc("studio", "approve", { item: f });
+  const set = (await rpc("studio_rel", "prepare", { item: f, note: "" })).set;
+  await rpc("studio_rel", "approve", { set });
+  await signInThroughTheForm(page, admin.email);
+  await expect(page).toHaveURL(/\/admin/);
+  await page.goto("/admin/studio?s=changes");
+  await page.getByTestId("change-log-search").fill(`ZZ Log footer ${tag}`);
+  const entry = page.getByTestId("change-log-entry").filter({ hasText: "New address in the footer" });
+  await expect(entry).toHaveCount(1);
+  await expect(entry).toContainText("2.0.0.0");
+  await expect(entry.getByTestId("change-log-updated")).toContainText(`ZZ Log follows ${tag}`);
+  await expect(entry.getByTestId("change-log-updated")).toContainText("1.0.0.0 → 1.1.0.0");
+  await expect(entry.getByTestId("change-log-behind")).toContainText(`ZZ Log fixed ${tag}`);
+  await expect(entry.getByTestId("change-log-behind")).toContainText("fixed to that version on purpose");
+  // the letterhead's own entry is not listed separately: it is under the change that caused it
+  await page.getByTestId("change-log-search").fill(`ZZ Log follows ${tag}`);
+  await expect(page.getByTestId("change-log-entry").filter({ hasText: "first published" })).toHaveCount(1);
+  await page.getByTestId("change-log-search").fill("zz-nothing-like-this");
+  await expect(page.getByTestId("change-log-empty")).toHaveText("Nothing matches.");
+  await shot(page, "studio-change-log");
+  // the tree: the letterhead is made of the footer (changed last); the footer is used in both letterheads
+  await page.goto(`/admin/studio?s=letterheads&open=${follows}`);
+  await page.getByTestId("studio-tab-used").click();
+  const tree = page.getByTestId("studio-tree");
+  await expect(tree.getByTestId("studio-tree-down")).toContainText(`ZZ Log footer ${tag}`);
+  await expect(tree.getByTestId("studio-tree-down")).toContainText("2.0.0.0");
+  await page.goto(`/admin/studio?s=footers&open=${f}`);
+  await page.getByTestId("studio-tab-used").click();
+  await expect(page.getByTestId("studio-tree").getByTestId("studio-tree-up")).toHaveCount(2);
+  await expect(page.getByTestId("studio-tree")).toContainText("fixed to an older version of this");
+  expect(fixed).toBeTruthy();
+});
+
 test("TEMPLATE-WIZARDS: a variable is added step by step, and a section is made to follow a Business rule", async ({ page }) => {
   const admin = await createAdmin("studio-tplwiz");
   const client = await signedInClient(admin.email);

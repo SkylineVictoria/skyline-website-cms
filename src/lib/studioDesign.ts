@@ -36,9 +36,10 @@ export async function brandNow(): Promise<{ brand: PublicBrand; logo: string | n
   };
 }
 
-/** The latest published version of each active component of a kind. */
+/** The latest published version of each active component of a kind; the default of the kind first (STUDIO-DEFAULT). */
 export function published(kind: StudioKind, items: StudioItem[], versions: StudioVersion[]): Array<{ item: StudioItem; version: StudioVersion }> {
-  return items.filter((i) => i.kind === kind && i.status === "active").flatMap((item) => {
+    // rule-policy: technical studio-default 2026-12-26 owner (STUDIO-DEFAULT): one default per kind, only an active published component; the server enforces it; no configurable value.
+  return items.filter((i) => i.kind === kind && i.status === "active").sort((a, b) => Number(Boolean(b.is_default)) - Number(Boolean(a.is_default))).flatMap((item) => {
     const v = versions.filter((x) => x.item_id === item.id && x.state === "published").sort(byNumber)[0];
     return v ? [{ item, version: v }] : [];
   });

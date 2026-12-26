@@ -4821,6 +4821,47 @@ test("LOGI-DESIGN-MORE: Logi designs a certificate's look and adds a checked let
   await expect(page.getByTestId("letterhead-design")).toHaveCount(before);
 });
 
+test("STUDIO-DEFAULT: an Admin makes a published component the default of its kind; one default per kind; a draft cannot be the default", async ({ page }) => {
+  const admin = await createAdmin("studio-default");
+  const client = await signedInClient(admin.email);
+  const tag = Date.now().toString(36);
+  const make = async (name: string, publish: boolean) => {
+    const r = await client.rpc("studio", { p_action: "create", p_args: { kind: "header", name, content: { html: `<p>${name}</p>` } } });
+    expect(r.error).toBeNull();
+    const item = (r.data as { item: string }).item;
+    if (publish) {
+      expect((await client.rpc("studio", { p_action: "submit", p_args: { item } })).error).toBeNull();
+      expect((await client.rpc("studio", { p_action: "approve", p_args: { item } })).error).toBeNull();
+    }
+    return item;
+  };
+  const a = await make(`ZZ Default A ${tag}`, true), b = await make(`ZZ Default B ${tag}`, true), draft = await make(`ZZ Default draft ${tag}`, false);
+  // the server refuses a draft
+  expect((await client.rpc("studio_make_default", { p_item: draft })).error?.message).toMatch(/Publish it first/);
+  await signInThroughTheForm(page, admin.email);
+  await expect(page).toHaveURL(/\/admin/);
+  await page.goto(`/admin/studio?s=headers&open=${draft}`);
+  await expect(page.getByTestId("studio-make-default")).toBeDisabled();
+  await page.goto(`/admin/studio?s=headers&open=${a}`);
+  await page.getByTestId("studio-make-default").click();
+  await expect(page.getByTestId("studio-default-badge")).toContainText("Default header");
+  expect(sql(`select string_agg(id::text, ',') from public.studio_items where kind = 'header' and is_default`)).toBe(a);
+  await page.goto(`/admin/studio?s=headers&open=${b}`);
+  await page.getByTestId("studio-make-default").click();
+  await expect(page.getByTestId("studio-default-badge")).toBeVisible();
+  expect(sql(`select string_agg(id::text, ',') from public.studio_items where kind = 'header' and is_default`), "one default per kind").toBe(b);
+  await page.goto("/admin/studio?s=headers");
+  await expect(page.getByTestId("studio-row").filter({ hasText: `ZZ Default B ${tag}` }).getByTestId("studio-row-default")).toBeVisible();
+  await expect(page.getByTestId("studio-row").filter({ hasText: `ZZ Default A ${tag}` }).getByTestId("studio-row-default")).toHaveCount(0);
+  await shot(page, "studio-default-list");
+  // stop being the default
+  await page.goto(`/admin/studio?s=headers&open=${b}`);
+  await page.getByTestId("studio-unset-default").click();
+  await expect(page.getByTestId("studio-default-badge")).toHaveCount(0);
+  expect(sql("select count(*) from public.studio_items where kind = 'header' and is_default")).toBe("0");
+  expect(sql(`select string_agg(action, ',' order by at) from public.studio_events where item_id = '${b}'`)).toContain("make_default,unset_default");
+});
+
 test("STUDIO-DESIGN: the AI Design Assistant designs a header, refines it, keeps every option in the library and fills only the working copy", async ({ page }) => {
   const admin = await createAdmin("studio-design");
   const client = await signedInClient(admin.email);
@@ -4939,11 +4980,11 @@ test("STUDIO-DESIGN: the AI Design Assistant designs a header, refines it, keeps
   // SCREEN-HINTS: on a phone the list shows a newer draft under In use, and the help explains when the version changes
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/admin/studio?s=headers");
-  await expect(page.getByTestId("studio-row").filter({ hasText: "ZZ Assistant header" })).toBeVisible();
+  await expect(page.getByTestId("studio-row").filter({ hasText: "ZZ Assistant header" }).first()).toBeVisible();  // earlier lab runs leave the same name
   await page.getByTestId("studio-list-help").locator("summary").click();
   await expect(page.getByTestId("studio-list-help")).toContainText("It changes only when a new version is approved");
   if (process.env.E2E_SHOTS_DIR) await page.screenshot({ path: `${process.env.E2E_SHOTS_DIR}/screen-hints-phone.png` });
-  await page.getByTestId("studio-row").filter({ hasText: "ZZ Assistant header" }).click();
+  await page.goto(`/admin/studio?s=headers&open=${item}`);
   await page.getByTestId("studio-item-help").locator("summary").click();
   await expect(page.getByTestId("studio-item-help")).toContainText("Editing alone never changes it");
   if (process.env.E2E_SHOTS_DIR) await page.screenshot({ path: `${process.env.E2E_SHOTS_DIR}/screen-hints-item-phone.png` });

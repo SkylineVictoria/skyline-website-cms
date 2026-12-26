@@ -7,7 +7,7 @@ import { Button, Modal } from "@/pages/admin/components/ui";
 import StudioContentEditor from "./StudioContent";
 import { followConnections } from "@/lib/studioTemplates";
 import {
-  KIND_LABEL, STATE_LABEL, TEMPLATE_KINDS, byNumber, currentOf, loadEvents, numberOf, studio,
+  KIND_LABEL, STATE_LABEL, TEMPLATE_KINDS, byNumber, currentOf, loadEvents, makeDefault, numberOf, studio,
   type ReleaseClass, type StudioContent, type StudioEvent, type StudioItem, type StudioVersion, type WhereUsed,
 } from "@/lib/studioApi";
 
@@ -86,6 +86,14 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
         {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
         {item.status === "retired" ? <span className="rounded-full bg-red-100 px-2 py-0.5 text-xs font-semibold text-red-800">Retired</span> : null}
         {item.copied_from_version ? <span className="text-xs text-foreground-500">Independent copy (does not follow the original)</span> : null}
+        {/* STUDIO-DEFAULT: the default of its kind is what Document Studio fills in by itself */}
+        {/* // rule-policy: technical studio-default 2026-12-26 owner (STUDIO-DEFAULT): one default per kind, only an active published component; the server enforces it; no configurable value. */}
+        {item.is_default ? <span className="rounded-full bg-primary-600 px-2 py-0.5 text-xs font-semibold text-white" data-testid="studio-default-badge"><i className="ri-star-fill mr-1" aria-hidden="true" />Default {KIND_LABEL[item.kind].one.toLowerCase()}</span> : null}
+        {item.status === "active" ? (item.is_default
+          /* // rule-policy: technical studio-default 2026-12-26 owner (STUDIO-DEFAULT): one default per kind, only an active published component; the server enforces it; no configurable value. */
+          ? <button type="button" className="text-xs text-primary-700 underline disabled:text-foreground-400" disabled={busy} title="Document Studio then has no default of this kind and fills in the latest published one" onClick={() => void run(() => makeDefault(item.id, false), "It is no longer the default.")} data-testid="studio-unset-default">Stop being the default</button>
+          // rule-policy: technical studio-default 2026-12-26 owner (STUDIO-DEFAULT): one default per kind, only an active published component; the server enforces it; no configurable value.
+          : <Button size="sm" variant="outline" icon="ri-star-line" disabled={busy || !current} title={current ? "Document Studio fills this in by itself (one-click letterhead, new templates, Logi). The website logo and documents already made stay as they are." : "Publish it first: only a published component can be the default"} onClick={() => void run(() => makeDefault(item.id), `“${item.name}” is now the default ${KIND_LABEL[item.kind].one.toLowerCase()}.`)} data-testid="studio-make-default">Make default</Button>) : null}
       </div>
       {error ? <p role="alert" className="rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900" data-testid="studio-error">{error}</p> : null}
       {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}

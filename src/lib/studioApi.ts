@@ -31,6 +31,8 @@ export interface StudioItem {
   id: string; kind: StudioKind; name: string; description: string; status: "active" | "retired"; copied_from_version: string | null;
   release_class: ReleaseClass | null; checked_out_by: string | null; checked_out_at: string | null; working_from: string | null;
   working_content: StudioContent | null; created_by: string | null; created_at: string;
+  /** STUDIO-DEFAULT: the default of its kind (what Document Studio fills in by itself). */
+  is_default?: boolean;
 }
 export interface StudioVersion {
   id: string; item_id: string; major: number; minor: number; patch: number; revision: number; state: VersionState; content: StudioContent;
@@ -139,4 +141,13 @@ export function blankContent(kind: StudioKind): StudioContent {
   if (kind === "email_template") return { variables: [], blocks: [], email: { subject: "", html: "" } } as StudioContent;
   if (kind === "document_template" || kind === "form_template") return { variables: [], blocks: [] } as StudioContent;
   return {};
+}
+
+// rule-policy: technical studio-default 2026-12-26 owner (STUDIO-DEFAULT): one default per kind, only an active published component; the server enforces it; no configurable value.
+/** STUDIO-DEFAULT: make a component the default of its kind (on = false: stop it being the default). */
+export async function makeDefault(item: string, on = true): Promise<void> {
+  // rule-policy: technical studio-default 2026-12-26 owner (STUDIO-DEFAULT): one default per kind, only an active published component; the server enforces it; no configurable value.
+  const { error } = await supabase.rpc("studio_make_default", { p_item: item, p_on: on });
+  // rule-policy: technical studio-default 2026-12-26 owner (STUDIO-DEFAULT): one default per kind, only an active published component; the server enforces it; no configurable value.
+  say(error, "The default could not be changed.");
 }

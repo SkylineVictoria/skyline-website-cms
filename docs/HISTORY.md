@@ -4,6 +4,13 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-26 STUDIO-DEFAULT: pick the default component of each kind in Document Studio (migration 20261226340000)
+Owner: "Allow me to select default" -> "Document Studio only". studio_items.is_default (one per kind and organisation, unique index); public.studio_make_default(item, on) for Admins: only an active, published component; switching moves the default; retiring removes it (trigger); events make_default / unset_default.
+- Screens: "Make default" / "Stop being the default" and a Default badge in the component drawer; a Default tag in the lists; the list help explains it. Document Studio's own fill-ins (one-click letterhead, brand colours for the AI designer, the letterhead / component pickers) take the default first, else the latest published one.
+- Unchanged: the logo in Website Settings, the website and documents already made.
+- Rules added: "Document Studio has at most one default of each kind, and it must be published", "A Document Studio default changes nothing outside Document Studio".
+- Tests: e2e STUDIO-DEFAULT (draft refused, switch, one per kind, unset, events); STUDIO-DESIGN made safe to re-run.
+
 ## 2026-12-26 SCREEN-HINTS: "How this works" help on the Document Studio screens; drafts visible on a phone
 Owner: "add hints on all screens and push. i don't see versions r getting changed". Versions were changing as designed (hosted: the Signature Academic Footer went 1.0.0.0 -> 1.0.1.0); the owner's new logo "Skyline Rise" is a separate item, so it starts at 1.0.0.0. The list's Latest column (drafts) was off-screen on a phone.
 - New src/components/ui/HowTo.tsx: a "How this works" box that opens with a tap, listing what each button does. On: Document Studio lists (In use / Latest / Status / New: a new item has its own versions), the item drawer (how versions change, step by step; Versions tab), the design library (Use this, Refine, Favourite, Compare, Designer tools, Duplicate, Archive, Regenerate), workflow connections, issued documents, the template editor. Buttons carry the same text as a hover hint.

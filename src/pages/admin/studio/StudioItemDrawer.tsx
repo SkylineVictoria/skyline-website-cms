@@ -5,6 +5,7 @@ import HowTo from "@/components/ui/HowTo";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Button, Modal } from "@/pages/admin/components/ui";
 import StudioContentEditor from "./StudioContent";
+import VersionLegend from "./VersionLegend";
 import StudioRelations from "./StudioRelations";
 import StudioComplianceTab from "./StudioComplianceTab";
 import { RestoreWizard, UpdateWizard } from "./StudioFlowWizards";
@@ -161,10 +162,7 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
           // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
           : waiting ? <span className="text-foreground-800"><i className="ri-time-line mr-1" aria-hidden="true" />Version {numberOf(waiting)} is waiting for approval (below). It can be checked out again once it is approved or rejected.</span>
           : <>
-            {published && !openRelease ? <label className="flex items-center gap-2"><span className="text-foreground-700">Next change is</span>
-              <select className="rounded-md border border-background-300 px-2 py-1 text-sm" value={klass} onChange={(e) => setKlass(e.target.value as ReleaseClass)} data-testid="studio-class">
-                {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
-                {(["patch", "minor", "major"] as ReleaseClass[]).map((c) => <option key={c} value={c}>{CLASS_HELP[c]}</option>)}</select></label> : null}
+            {published && !openRelease ? <span className="text-xs text-foreground-600" data-testid="studio-class">Your change will move the first digit.</span> : null}
             <Button size="sm" icon="ri-edit-line" disabled={busy} onClick={() => void checkout()} title="Locks it for you so you can edit; check in afterwards to make a new draft version" data-testid="studio-checkout">Check out to edit</Button>
             {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
             {latest?.state === "draft" ? <Button size="sm" variant="outline" icon="ri-send-plane-line" disabled={busy} onClick={() => void run(() => studio("submit", { item: item.id }), `Version ${numberOf(latest)} was sent for approval.`)} title="Asks an approver to review this draft; once approved it becomes the version in use" data-testid="studio-submit">Send {numberOf(latest)} for approval</Button>
@@ -178,10 +176,8 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
           {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
           <p className="text-sm font-semibold text-amber-900">Approve {numberOf(waiting)}: “{waiting.change_note}” by {who(waiting.created_by)}</p>
           <div className="grid gap-2 sm:grid-cols-3">
-            <label className="text-xs text-foreground-700">Classification
-              <select className={FIELD} value={klass} onChange={(e) => setKlass(e.target.value as ReleaseClass)} disabled={!published} data-testid="studio-review-class">
-                {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
-                {published ? (["patch", "minor", "major"] as ReleaseClass[]).map((c) => <option key={c} value={c}>{CLASS_HELP[c]}</option>) : <option>First publication (1.0.0.0)</option>}</select></label>
+            {/* // rule-policy: technical studio-level-versions 2026-12-26 owner (STUDIO-LEVEL-VERSIONS): version digits by level on Document Studio screens (fixed rule STUDIO-LEVEL-VERSIONS); display and numbering the server enforces, no configurable value. */}
+            <div className="text-xs text-foreground-700" data-testid="studio-review-class">{published ? "Approving publishes it with the first digit moved on: this item itself changed." : "First publication: 1.0.0.0"}</div>
             <label className="text-xs text-foreground-700">Takes effect (empty = now)<input type="datetime-local" className={FIELD} value={effective} onChange={(e) => setEffective(e.target.value)} data-testid="studio-review-when" /></label>
             {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
             <label className="text-xs text-foreground-700">Note (needed to reject)<input className={FIELD} value={note} maxLength={2000} onChange={(e) => setNote(e.target.value)} data-testid="studio-review-note" /></label>
@@ -223,6 +219,7 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
       </div> : null}
 
       {tab === "versions" ? <div className="space-y-3">
+        <VersionLegend testId="studio-versions-legend" />
         {/* // rule-policy: technical wizard-framework 2026-12-26 owner (WIZARD-FRAMEWORK): the change default, update and restore wizards (fixed rules WIZARD-FRAMEWORK); display and steps the server enforces, no configurable value. */}
         <div className="flex flex-wrap items-center gap-2"><Button size="sm" variant="outline" icon="ri-guide-line" disabled={busy || mine.length < 2} title={mine.length < 2 ? "There is no earlier version to restore" : "Step by step: pick a version, compare it, see what uses it, restore it as a new version"} onClick={() => setFlow("restore")} data-testid="studio-restore-guide">Restore a version (guided)</Button></div>
         <HowTo testId="studio-versions-help" items={[{ name: "Tick two boxes", does: "Shows the two versions side by side: removed lines in red, added lines in green." },
@@ -239,7 +236,7 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
             <td className="px-2 py-2"><input type="checkbox" checked={compare.includes(v.id)} disabled={!compare.includes(v.id) && compare.length >= 2} onChange={(e) => setCompare((c) => (e.target.checked ? [...c, v.id] : c.filter((x) => x !== v.id)))} aria-label={`Compare ${numberOf(v)}`} /></td>
             <td className="px-2 py-2 font-mono font-semibold">{numberOf(v)}{v.id === current?.id ? <span className="ml-1 rounded bg-green-600 px-1 text-[10px] font-sans text-white">IN USE</span> : null}</td>
             <td className="px-2 py-2"><span className={`rounded-full px-2 py-0.5 text-xs ${STATE_STYLE[v.state]}`}>{STATE_LABEL[v.state]}</span>{v.state === "published" && v.effective_from && Date.parse(v.effective_from) > Date.now() ? <span className="ml-1 text-xs text-foreground-500">from {when(v.effective_from)}</span> : null}</td>
-            <td className="px-2 py-2 text-foreground-700">{v.change_note}{v.review_note ? <span className="block text-xs text-foreground-500">Review: {v.review_note}</span> : null}</td>
+            <td className="px-2 py-2 text-foreground-700">{v.change_note.startsWith("Because ") ? <span className="mr-1 rounded bg-sky-100 px-1.5 py-0.5 text-[11px] font-medium text-sky-900" data-testid="studio-version-cause"><i className="ri-links-line mr-0.5" aria-hidden="true" />A part changed</span> : null}{v.change_note}{v.review_note ? <span className="block text-xs text-foreground-500">Review: {v.review_note}</span> : null}</td>
             <td className="px-2 py-2 text-foreground-600">{who(v.state === "published" ? v.reviewed_by : v.created_by)}</td>
             <td className="px-2 py-2 text-foreground-600">{when(v.created_at)}</td>
             <td className="px-2 py-2"><span className="flex justify-end gap-2 text-xs">

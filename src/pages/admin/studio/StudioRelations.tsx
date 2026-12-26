@@ -13,7 +13,7 @@ import {
 
 const FIELD = "block w-full rounded-md border border-background-300 px-3 py-2 text-sm";
 const LEVEL: Record<StudioDefault["level"], string> = { organisation: "The whole organisation", department: "A department", document_type: "A document type" };
-const CLASS: Record<ReleaseClass, string> = { patch: "Correction (1.0.1.0)", minor: "Update (1.1.0.0)", major: "Big change (2.0.0.0)" };
+import VersionLegend from "./VersionLegend";
 
 /** One change with every document that follows it: reviewed here, approved together. */
 export function ChangeReview({ title, plan, busy, onApprove, onCancel }: {
@@ -28,13 +28,13 @@ export function ChangeReview({ title, plan, busy, onApprove, onCancel }: {
       <thead className="bg-background-50 text-xs font-semibold uppercase tracking-wide text-foreground-500"><tr><th className="px-2 py-2">Document or part</th><th className="px-2 py-2">Now</th><th className="px-2 py-2">Becomes</th><th className="px-2 py-2">Notes</th></tr></thead>
       <tbody className="divide-y divide-background-200">{plan.items.map((i) => <tr key={i.item} data-testid="studio-change-item">
         <td className="px-2 py-2"><span className="font-medium">{i.name}</span> <span className="text-xs text-foreground-500">{KIND_LABEL[i.kind].one}</span></td>
-        <td className="px-2 py-2 font-mono">{i.from_number}</td><td className="px-2 py-2 font-mono font-semibold">{klass === "patch" ? i.to_number : "next " + klass}</td>
+        <td className="px-2 py-2 font-mono">{i.from_number}</td><td className="px-2 py-2 font-mono font-semibold">{i.to_number}</td>
         <td className="px-2 py-2 text-xs">{i.blocked ? <span className="text-red-700">{i.blocked}</span> : i.automations.length ? <span className="text-foreground-600">Used by: {i.automations.map((a) => a.replace(/_/g, " ")).join(", ")}</span> : <span className="text-green-700">Ready</span>}</td>
       </tr>)}</tbody></table></div>
     {plan.pinned.length ? <p className="text-xs text-foreground-700" data-testid="studio-change-pinned">Pinned, so left as they are: {plan.pinned.map((p) => p.name).join(", ")}.</p> : null}
     <p className="text-xs text-foreground-700">Each one gets a new version; the versions in use today stay on file, and documents already made or sent for signing do not change. Either every one is updated, or none is.</p>
     <div className="grid gap-2 sm:grid-cols-[14rem_1fr]">
-      <label className="text-xs text-foreground-700">This change is a<select className={FIELD} value={klass} onChange={(e) => setKlass(e.target.value as ReleaseClass)} data-testid="studio-change-class">{(Object.keys(CLASS) as ReleaseClass[]).map((c) => <option key={c} value={c}>{CLASS[c]}</option>)}</select></label>
+      <VersionLegend testId="studio-change-legend" />
       <label className="text-xs text-foreground-700">Note for the history (optional)<input className={FIELD} value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} /></label>
     </div>
     <div className="flex flex-wrap gap-2">

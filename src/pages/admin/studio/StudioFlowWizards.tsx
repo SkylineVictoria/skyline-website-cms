@@ -14,7 +14,7 @@ import {
 } from "@/lib/studioApi";
 
 const FIELD = "mt-1 block w-full rounded-md border border-background-300 px-3 py-2 text-sm";
-const CLASS: Record<ReleaseClass, string> = { patch: "A correction (1.0.1.0)", minor: "An update (1.1.0.0)", major: "A big change (2.0.0.0)" };
+import VersionLegend from "./VersionLegend";
 const LEVEL: Record<StudioDefault["level"], string> = { organisation: "The whole organisation", department: "A department", document_type: "A document type" };
 const SLOTS: StudioKind[] = ["brand_kit", "logo", "brand_colour", "font", "header", "footer", "letterhead", "language_profile"];
 
@@ -24,7 +24,7 @@ function PlanTable({ plan, klass }: { plan: ChangePlan; klass: ReleaseClass }) {
     {plan.items.length ? <div className="overflow-x-auto rounded-md border border-background-200"><table className="w-full text-left text-sm">
       <thead className="bg-background-50 text-xs font-semibold uppercase tracking-wide text-foreground-500"><tr><th className="px-2 py-2">Document or part</th><th className="px-2 py-2">Now</th><th className="px-2 py-2">Becomes</th><th className="px-2 py-2">Notes</th></tr></thead>
       <tbody className="divide-y divide-background-200">{plan.items.map((i) => <tr key={i.item} data-testid="flow-plan-item"><td className="px-2 py-2"><span className="font-medium">{i.name}</span> <span className="text-xs text-foreground-500">{KIND_LABEL[i.kind].one}</span></td>
-        <td className="px-2 py-2 font-mono">{i.from_number}</td><td className="px-2 py-2 font-mono font-semibold">{klass === "patch" ? i.to_number : `next ${klass}`}</td>
+        <td className="px-2 py-2 font-mono">{i.from_number}</td><td className="px-2 py-2 font-mono font-semibold">{i.to_number}</td>
         <td className="px-2 py-2 text-xs">{i.blocked ? <span className="text-red-700">{i.blocked}</span> : i.automations.length ? `Used by: ${i.automations.map((x) => x.replace(/_/g, " ")).join(", ")}` : <span className="text-green-700">Ready</span>}</td></tr>)}</tbody></table></div>
       : <p className="rounded-md border border-green-300 bg-green-50 p-2 text-sm text-green-900" data-testid="flow-plan-none">Nothing else has to change.</p>}
     {plan.pinned.length ? <p className="text-xs text-foreground-700">Pinned, so left as they are: {plan.pinned.map((p) => p.name).join(", ")}.</p> : null}
@@ -33,7 +33,7 @@ function PlanTable({ plan, klass }: { plan: ChangePlan; klass: ReleaseClass }) {
 }
 const blockedNote = (plan: ChangePlan | null) => (plan?.items.some((i) => i.blocked) ? "Finish the items marked in red first" : undefined);
 const ClassAndNote = ({ klass, setKlass, note, setNote }: { klass: ReleaseClass; setKlass: (k: ReleaseClass) => void; note: string; setNote: (n: string) => void }) => <div className="grid gap-2 sm:grid-cols-[14rem_1fr]">
-  <label className="text-xs text-foreground-700">This change is<select className={FIELD} value={klass} onChange={(e) => setKlass(e.target.value as ReleaseClass)} data-testid="flow-class">{(Object.keys(CLASS) as ReleaseClass[]).map((c) => <option key={c} value={c}>{CLASS[c]}</option>)}</select></label>
+  <VersionLegend testId="flow-legend" />
   <label className="text-xs text-foreground-700">Note for the history (optional)<input className={FIELD} value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} /></label></div>;
 async function approveSet(set: string, klass: ReleaseClass, note: string): Promise<string> {
   const r = await studioRel<{ made: Array<{ name: string; number: string }>; follow: string[] }>("approve", { set, class: klass, note });
@@ -159,7 +159,7 @@ export function RestoreWizard({ item, versions, relations, onClose, onDone }: { 
       {relations?.automations.length ? <p className="text-amber-900">Connected: {relations.automations.map((x) => x.workflow.replace(/_/g, " ")).join(", ")}. The workflow changes only when the restored version is approved.</p> : null}</div> },
     { id: "restore", title: "Restore", needs: blocked ?? (!old ? "Pick the version to restore" : undefined), body: <div className="space-y-3" data-testid="flow-restore-finish">
       <p className="text-sm">Restore <strong className="font-mono">{old ? numberOf(old) : "—"}</strong> as a new version.</p>
-      {current ? <label className="block text-xs text-foreground-700">The restored version is<select className={FIELD} value={klass} onChange={(e) => setKlass(e.target.value as ReleaseClass)}>{(Object.keys(CLASS) as ReleaseClass[]).map((c) => <option key={c} value={c}>{CLASS[c]}</option>)}</select></label> : null}
+      {current ? <VersionLegend own testId="flow-restore-legend" /> : null}
       <label className="block text-xs text-foreground-700">Why it is restored<input className={FIELD} value={note} maxLength={500} placeholder={old ? `Restored from ${numberOf(old)}` : ""} onChange={(e) => setNote(e.target.value)} data-testid="flow-restore-note" /></label>
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={submit} onChange={(e) => setSubmit(e.target.checked)} data-testid="flow-restore-submit" />Send it for approval straight away</label></div> },
   ];

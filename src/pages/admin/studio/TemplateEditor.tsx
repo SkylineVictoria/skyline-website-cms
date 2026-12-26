@@ -3,6 +3,7 @@
 // variables (created, mapped and inserted on the fly). Checks are shown as they happen; the server checks the same at check-in.
 // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): the template editor (display and steps the server enforces); no configurable value.
 import { ConditionTester, VariableChips } from "./TemplateTools";
+import { ConditionWizard, VariableWizard } from "./TemplateWizards";
 import HowTo from "@/components/ui/HowTo";
 import { useEffect, useMemo, useRef, useState } from "react";
 import RichTextEditor from "@/pages/admin/components/RichTextEditor";
@@ -134,6 +135,7 @@ export default function TemplateEditor({ kind, value, onChange, readOnly, items,
   const blocks = value.blocks ?? [];
   const problems = useMemo(() => templateProblems(kind, value, items, versions, cat), [kind, value, items, versions, cat]);
   const set = (patch: Partial<TemplateContent>) => onChange({ ...value, ...patch });
+  const [wizard, setWizard] = useState<"variable" | "condition" | null>(null);
   const setBlock = (i: number, b: Block) => set({ blocks: blocks.map((x, j) => (j === i ? b : x)) });
   const move = (i: number, d: -1 | 1) => { const next = [...blocks]; const [b] = next.splice(i, 1); next.splice(i + d, 0, b); set({ blocks: next }); setSel(i + d); };
 
@@ -231,6 +233,14 @@ export default function TemplateEditor({ kind, value, onChange, readOnly, items,
       {/* Structure */}
       <div className="space-y-2" data-testid="studio-template-structure">
         <ConditionTester content={value} blockName={(b) => blockName(b, items)} />
+        {/* // rule-policy: technical template-wizards 2026-12-26 owner (TEMPLATE-WIZARDS): the guided ways to add a variable or a condition; display only. */}
+        {!readOnly ? <div className="flex flex-wrap gap-1">
+          <button type="button" className={SMALL} title="Step by step: where the detail comes from, its name, and what happens when it is missing" onClick={() => setWizard("variable")} data-testid="studio-variable-wizard"><i className="ri-magic-line mr-1" aria-hidden="true" />Add a variable (guided)</button>
+          <button type="button" className={SMALL} disabled={!blocks.length} title={blocks.length ? "Step by step: make a section print only in some cases, or only while a Business rule is on" : "Add a section first"} onClick={() => setWizard("condition")} data-testid="studio-condition-wizard"><i className="ri-magic-line mr-1" aria-hidden="true" />Add a condition (guided)</button>
+        </div> : null}
+        {wizard === "variable" ? <VariableWizard vars={vars} catalogue={cat} onClose={() => setWizard(null)} onAdd={(v, ins) => { set({ variables: [...vars, v] }); setWizard(null); if (ins) setTimeout(() => insert(v.key), 0); }} /> : null}
+        {wizard === "condition" ? <ConditionWizard blocks={blocks} vars={vars} catalogue={cat} blockName={(b) => blockName(b, items)} onClose={() => setWizard(null)}
+          onApply={(i, when, added) => { const b = { ...blocks[i] } as Block; if (when) b.when = when; else delete b.when; set({ blocks: blocks.map((x, j) => (j === i ? b : x)), ...(added ? { variables: [...vars, added] } : {}) }); setWizard(null); }} /> : null}
         {!readOnly ? <HowTo testId="studio-template-help" items={[{ name: "Letterhead, header and footer", does: "Picks the published letterhead or header and footer printed on every page." },
           { name: "Write text", does: "Adds a block of your own text; type {{ to insert a variable." },
           // rule-policy: technical screen-hints 2026-12-26 owner (SCREEN-HINTS): help text on Document Studio screens; display only, no configurable value.

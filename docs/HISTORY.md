@@ -4,6 +4,9 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-26 TEMPLATE-WIZARDS: the variable wizard and the condition wizard (frontend only)
+Owner: "Finish". src/pages/admin/studio/TemplateWizards.tsx (VariableWizard: from the record / typed in / fixed text, required or a fallback; ConditionWizard: a section depends on a variable, follows a Yes / No Business rule (adds the rule.<name> variable when missing), or always prints), opened from the template editor's structure column. Fixed rule TEMPLATE-WIZARDS added. e2e TEMPLATE-WIZARDS. No migration, no function change. This closes the list of items left from the Document Studio programme.
+
 ## 2026-12-26 STUDIO-REMAINING: server generation, brand kits on headers and footers, translations, rule conditions, file import (migration 20261226420000; document-signing action studio_issue)
 Owner: "Build all remaining and push don't stop".
 - Server generation: supabase/functions/_shared/studio-issue.ts + action studio_issue (Admins): reads public.studio_issue_pack (version in use, every linked part to any depth, language profile), values from public.studio_values / studio_rule_values, refuses when a required detail is missing (422), builds the PDF or email with the shared assembly code, stores it in studio-issued, records it through studio_docs 'issue'. A request id gives the file path, so a repeat returns the document already made (studio_issued_find). The assembly code moved to supabase/functions/_shared/studio-assembly.ts (+ studio-types.ts) and src/lib/studioAssembly.ts re-exports it, so screens and server share one copy. The browser still builds only the application form's own printed copy.

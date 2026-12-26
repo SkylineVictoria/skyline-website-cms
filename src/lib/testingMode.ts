@@ -36,13 +36,16 @@ export function useTestingModeOn(): boolean | null {
   useEffect(() => {
     let live = true;
     // rule-policy: technical comms-testing-mode COMMS-TESTING-MODE (owner 2026-12-01): email / texts only to the testing-mode allow-list; no configurable value.
-    supabase.rpc("comms_testing_mode_status").then(({ data }) => {
-      if (live) setOn(data && typeof data === "object" ? (data as { enabled?: boolean }).enabled === true : null);
-    }, () => undefined);
-    // rule-policy: technical comms-testing-mode COMMS-TESTING-MODE (owner 2026-12-01): email / texts only to the testing-mode allow-list; no configurable value.
-    const refresh = () => supabase.rpc("comms_testing_mode_status").then(({ data }) => { if (live) setOn(data && typeof data === "object" ? (data as { enabled?: boolean }).enabled === true : null); }, () => undefined);
+    // LIVE-CHECK (2026-12-26): asked only when someone is signed in; a signed-out visitor used to get a refused (401) request on every page.
+    const refresh = () => supabase.auth.getSession().then(({ data: s }) => {
+      if (!s.session) { if (live) setOn(null); return; }
+      // rule-policy: technical comms-testing-mode COMMS-TESTING-MODE (owner 2026-12-01): the testing-mode banner asks only when someone is signed in; no configurable value.
+      return supabase.rpc("comms_testing_mode_status").then(({ data }) => { if (live) setOn(data && typeof data === "object" ? (data as { enabled?: boolean }).enabled === true : null); });
+    }).then(undefined, () => undefined);
+    void refresh();
+    const { data: sub } = supabase.auth.onAuthStateChange((event) => { if (event === "SIGNED_IN" || event === "SIGNED_OUT") void refresh(); });
     window.addEventListener("testing-mode-changed", refresh);
-    return () => { live = false; window.removeEventListener("testing-mode-changed", refresh); };
+    return () => { live = false; sub.subscription.unsubscribe(); window.removeEventListener("testing-mode-changed", refresh); };
   }, []);
   return on;
 }

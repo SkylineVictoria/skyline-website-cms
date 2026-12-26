@@ -4999,6 +4999,7 @@ test("WIZARD-FRAMEWORK: the document wizard keeps its answers, shows the inherit
   await page.getByTestId("studio-guide").click();
   const part = page.getByTestId("component-wizard");
   await part.getByTestId("part-kind-font").click();
+  if (await part.getByTestId("part-as-new").count()) await part.getByTestId("part-as-new").click();  // a font from another test exists: make a separate one here
   await part.getByTestId("part-name").fill(`ZZ Guide font ${tag}`);
   await part.getByTestId("wizard-next").click();
   await expect(part.getByTestId("studio-font-family")).toHaveValue("Arimo");
@@ -5098,6 +5099,33 @@ test("NEW-VERSION-FIRST: making a footer when one exists saves it as that footer
   await expect.poll(() => sql(`select format('%s.%s.%s.%s', major, minor, patch, revision) from public.studio_versions where id = public.studio_latest_published('${item}')`)).toBe("1.1.0.0");
   await expect.poll(() => sql(`select count(*) from public.studio_versions where item_id = '${lh}' and state = 'published'`), { timeout: 30_000 }).toBe("2");
   expect(sql(`select content #>> '{footer,version}' from public.studio_versions where id = public.studio_latest_published('${lh}')`)).toBe(sql(`select public.studio_latest_published('${item}')`));
+});
+
+test("NEW-VERSION-FIRST: the Guide me wizard saves a new logo-like part as the next version of the existing one", async ({ page }) => {
+  const admin = await createAdmin("studio-nextver2");
+  const client = await signedInClient(admin.email);
+  const tag = Date.now().toString(36);
+  const rpc = async (action: string, args: Record<string, unknown>) => { const r = await client.rpc("studio", { p_action: action, p_args: args }); expect(r.error, `${action}: ${r.error?.message ?? ""}`).toBeNull(); return r.data as Record<string, string>; };
+  const item = (await rpc("create", { kind: "footer", name: `ZZ Guided ${tag}`, content: { html: "<p>First</p>" } })).item;
+  await rpc("submit", { item }); await rpc("approve", { item });
+  await signInThroughTheForm(page, admin.email);
+  await expect(page).toHaveURL(/\/admin/);
+  await page.goto("/admin/studio?s=footers");
+  await page.getByTestId("studio-guide").click();
+  const w = page.getByTestId("wizard");
+  await expect(w.getByTestId("part-version-choice")).toBeVisible();
+  await w.getByTestId("part-target").selectOption(item);
+  await expect(w.getByTestId("wizard-next")).toBeDisabled();  // say what changed
+  await w.getByTestId("part-note").fill("New wording from the wizard");
+  await w.getByTestId("wizard-next").click();
+  await w.getByTestId("wizard-next").click();
+  await expect(w.getByTestId("part-review-version")).toContainText(`next version of “ZZ Guided ${tag}”`);
+  await w.getByTestId("wizard-finish").click();
+  await expect(page.getByTestId("studio-item")).toBeVisible({ timeout: 30_000 });
+  expect(sql(`select count(*) from public.studio_items where name like 'ZZ Guided ${tag}%'`)).toBe("1");
+  await page.getByTestId("studio-review-class").selectOption("minor");
+  await page.getByTestId("studio-approve").click();
+  await expect.poll(() => sql(`select format('%s.%s.%s.%s', major, minor, patch, revision) from public.studio_versions where id = public.studio_latest_published('${item}')`)).toBe("1.1.0.0");
 });
 
 test("WIZARD-FLOWS: the change default, update and restore wizards review first, then approve everything together", async ({ page }) => {
@@ -5207,6 +5235,7 @@ test("STUDIO-REMAINING: a Word file is imported with its details mapped, variabl
   // 4. a header offers a brand kit
   await page.goto("/admin/studio?s=headers");
   await page.getByTestId("studio-guide").click();
+  if (await page.getByTestId("part-as-new").count()) await page.getByTestId("part-as-new").click();
   await page.getByTestId("part-name").fill(`ZZ Kit-aware header ${tag}`);
   await page.getByTestId("wizard-next").click();
   await expect(page.getByTestId("studio-part-kit")).toContainText("Brand kit");

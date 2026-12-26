@@ -4,6 +4,7 @@
 // variables, workflow connections (the Application for Enrolment first) and issued documents.
 // rules-register: DOCUMENT-STUDIO (fixedRules.ts)
 // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): the sections of Document Studio; display only.
+import HowTo from "@/components/ui/HowTo";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useDataChanged } from "@/lib/liveData";
@@ -107,7 +108,7 @@ export default function StudioPage() {
         return <tr key={i.id} className={`cursor-pointer hover:bg-background-50 ${i.status === "retired" ? "text-foreground-400" : ""}`} onClick={() => set("open", i.id)} data-testid="studio-row">
           <td className="px-3 py-2"><span className="font-medium text-foreground-900">{i.name}</span>{i.description ? <span className="block text-xs text-foreground-500">{i.description}</span> : null}</td>
           {kinds.length > 1 ? <td className="px-3 py-2 text-foreground-600">{KIND_LABEL[i.kind].one}</td> : null}
-          <td className="px-3 py-2 font-mono font-semibold">{cur ? numberOf(cur) : "—"}</td>
+          <td className="px-3 py-2 font-mono font-semibold">{cur ? numberOf(cur) : "—"}{lat && lat.id !== cur?.id ? <span className="block font-sans text-xs font-normal text-amber-800 lg:hidden" data-testid="studio-row-latest">Latest {numberOf(lat)} ({STATE_LABEL[lat.state].toLowerCase()})</span> : null}</td>
           <td className="px-3 py-2 font-mono text-foreground-600">{lat && lat.id !== cur?.id ? `${numberOf(lat)} (${STATE_LABEL[lat.state].toLowerCase()})` : ""}</td>
           {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
           <td className="px-3 py-2">{i.status === "retired" ? "Retired" : i.checked_out_by ? <span className="text-amber-800"><i className="ri-lock-line" aria-hidden="true" /> {who(i.checked_out_by)}</span> : lat?.state === "in_review" ? <span className="text-amber-800">Waiting for approval</span> : cur ? "Published" : "Draft"}</td>
@@ -121,7 +122,19 @@ export default function StudioPage() {
     if (section.kinds) return <Card className="p-5"><div className="mb-3 flex flex-wrap items-center gap-3">
       <h2 className="flex-1 font-heading text-base font-bold text-foreground-950">{section.label}</h2>
       <input type="search" className="w-56 rounded-md border border-background-300 px-3 py-1.5 text-sm" placeholder="Search…" value={query} onChange={(e) => setQuery(e.target.value)} />
-      <Button size="sm" icon="ri-add-line" onClick={() => setCreating(true)} data-testid="studio-new">New</Button></div>{list(section.kinds)}</Card>;
+      {/* // rule-policy: technical screen-hints 2026-12-26 owner (SCREEN-HINTS): help text on Document Studio screens; display only, no configurable value. */}
+      <Button size="sm" icon="ri-add-line" title="Makes a new one as a draft (0.1.0.1); approve it to publish 1.0.0.0" onClick={() => setCreating(true)} data-testid="studio-new">New</Button></div>
+      <div className="mb-3"><HowTo testId="studio-list-help" items={[
+        // rule-policy: technical screen-hints 2026-12-26 owner (SCREEN-HINTS): help text on Document Studio screens; display only, no configurable value.
+        { name: "In use", does: "The approved version documents use now. It changes only when a new version is approved." },
+        // rule-policy: technical screen-hints 2026-12-26 owner (SCREEN-HINTS): help text on Document Studio screens; display only, no configurable value.
+        { name: "Latest", does: "A newer draft or a version waiting for approval, if there is one (on a phone it shows under In use)." },
+        // rule-policy: technical screen-hints 2026-12-26 owner (SCREEN-HINTS): help text on Document Studio screens; display only, no configurable value.
+        { name: "Status", does: "Draft (never published), Published, Waiting for approval, or locked by the person editing it." },
+        // rule-policy: technical screen-hints 2026-12-26 owner (SCREEN-HINTS): help text on Document Studio screens; display only, no configurable value.
+        { name: "Tap a row", does: "Opens it: check out to edit, check in a draft, send it for approval; the Versions tab lists every version." },
+        // rule-policy: technical screen-hints 2026-12-26 owner (SCREEN-HINTS): help text on Document Studio screens; display only, no configurable value.
+        { name: "New", does: "Makes a separate new one (its own versions start again: a draft 0.1.0.1, then 1.0.0.0 when approved). To get a new version of an existing one, open it and check it out instead." }]} /></div>{list(section.kinds)}</Card>;
     // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
     if (section.id === "approvals") return <Card className="p-5"><h2 className="mb-3 font-heading text-base font-bold">Pending approvals</h2>
       {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}

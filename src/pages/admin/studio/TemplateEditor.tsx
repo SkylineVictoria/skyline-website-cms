@@ -2,6 +2,7 @@
 // selected block (linked component with its variable mapping, or text written here) or the live preview. Right: the template's own
 // variables (created, mapped and inserted on the fly). Checks are shown as they happen; the server checks the same at check-in.
 // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): the template editor (display and steps the server enforces); no configurable value.
+import HowTo from "@/components/ui/HowTo";
 import { useEffect, useMemo, useRef, useState } from "react";
 import RichTextEditor from "@/pages/admin/components/RichTextEditor";
 import { useLogiPlace, useLogiTextDesign } from "@/lib/designChat";
@@ -228,6 +229,13 @@ export default function TemplateEditor({ kind, value, onChange, readOnly, items,
     <div className="grid gap-3 xl:grid-cols-[15rem_minmax(0,1fr)_17rem]">
       {/* Structure */}
       <div className="space-y-2" data-testid="studio-template-structure">
+        {!readOnly ? <HowTo testId="studio-template-help" items={[{ name: "Letterhead, header and footer", does: "Picks the published letterhead or header and footer printed on every page." },
+          { name: "Write text", does: "Adds a block of your own text; type {{ to insert a variable." },
+          // rule-policy: technical screen-hints 2026-12-26 owner (SCREEN-HINTS): help text on Document Studio screens; display only, no configurable value.
+          { name: "Link a component", does: "Adds a published policy, clause or declaration. It follows the version you link." },
+          { name: "Page break / Repeating section", does: "Starts a new page / repeats a block for each row (for example each unit or fee)." },
+          { name: "Live preview", does: "Shows the document with sample values." },
+          { name: "Save as a reusable clause", does: "Turns the selected text into a component you can link in other templates." }]} /> : null}
         <p className="text-xs font-semibold uppercase tracking-wide text-foreground-500">Structure</p>
         {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): a document title is up to 200 characters; no configurable value. */}
         <label className="block text-xs text-foreground-700">Document title<input className={FIELD} value={value.title ?? ""} maxLength={200} disabled={readOnly} onChange={(e) => set({ title: e.target.value })} placeholder="e.g. Letter of Offer" /></label>

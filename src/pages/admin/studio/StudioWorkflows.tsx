@@ -1,6 +1,7 @@
 // DOCUMENT-STUDIO stage 3: workflow connections (the Application for Enrolment first), generating documents from published templates, and
 // the issued documents register (exact versions, values and the stored file of every document made; reissues linked, nothing deleted).
 // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): workflow connections and issued documents (display and steps the server enforces); no configurable value.
+import HowTo from "@/components/ui/HowTo";
 import { useEffect, useMemo, useState } from "react";
 import { useDataChanged } from "@/lib/liveData";
 import { Button, Card, Modal } from "@/pages/admin/components/ui";
@@ -36,6 +37,11 @@ export function WorkflowConnections({ items, versions, onOpen, onChanged }: { it
   return <Card className="space-y-4 p-5" data-testid="studio-workflows">
     <div><h2 className="font-heading text-base font-bold">Workflow connections</h2>
       <p className="text-sm text-foreground-600">Which template each workflow uses: the latest published version (each publication goes live in the workflow) or one pinned version. Documents already made keep the version they were made from.</p></div>
+    <HowTo testId="studio-workflows-help" items={[{ name: "Connect a template", does: "Picks which published template a workflow (for example the offer letter) uses." },
+      // rule-policy: technical screen-hints 2026-12-26 owner (SCREEN-HINTS): help text on Document Studio screens; display only, no configurable value.
+      { name: "Latest or pinned", does: "Latest: each newly approved version is used at once. Pinned: one exact version stays in use until you change it." },
+      { name: "Change", does: "Switch the template or between latest and pinned." },
+      { name: "End the connection", does: "The workflow stops using the template; documents already made keep their copy." }]} />
     {error ? <p role="alert" className="rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">{error}</p> : null}
     {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
     {notice ? <p role="status" className="rounded-md border border-green-200 bg-green-50 p-2 text-sm text-green-800">{notice}</p> : null}
@@ -222,6 +228,10 @@ export function IssuedDocuments({ items, versions }: { items: StudioItem[]; vers
   const num = (id: string) => { const v = versions.find((x) => x.id === id); return v ? numberOf(v) : ""; };
   const shown = (rows ?? []).filter((r) => !q.trim() || `${r.title} ${r.subject_label} ${name(r.item_id)}`.toLowerCase().includes(q.trim().toLowerCase()));
   return <Card className="space-y-3 p-5" data-testid="studio-issued">
+    <HowTo testId="studio-issued-help" items={[{ name: "Generate a document", does: "Makes a document from a published template with the values you fill in." },
+      { name: "Open / Open the file", does: "Shows the document exactly as it was made." },
+      { name: "Details", does: "Lists the template and component versions and the values it was made from." },
+      { name: "Reissue", does: "Makes a corrected new document linked to the old one; the old one never changes." }]} />
     <div className="flex flex-wrap items-center gap-3"><h2 className="flex-1 font-heading text-base font-bold">Issued documents</h2>
       <input type="search" className="w-56 rounded-md border border-background-300 px-3 py-1.5 text-sm" placeholder="Search…" value={q} onChange={(e) => setQ(e.target.value)} />
       <Button size="sm" icon="ri-add-line" disabled={!items.some((i) => TEMPLATE_KINDS.includes(i.kind) && versions.some((v) => v.item_id === i.id && v.state === "published"))} title="Publish a template first" onClick={() => setMaking({})} data-testid="studio-generate">Generate a document</Button></div>

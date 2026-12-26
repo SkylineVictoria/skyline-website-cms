@@ -4918,6 +4918,9 @@ test("STUDIO-DESIGN: the AI Design Assistant designs a header, refines it, keeps
   await page.getByTestId("design-library").getByTestId("design-use").first().click();
   await expect(page.getByTestId("design-note")).toContainText("check it in to keep it as a draft version");
   expect(asked.length).toBe(before);
+  // SCREEN-HINTS: the library says what each button does (opens with a tap)
+  await page.getByTestId("design-library-help").locator("summary").click();
+  await expect(page.getByTestId("design-library-help")).toContainText("stays at the top of the library");
   await shot(page, "studio-design-library");
   // the working copy holds the drawn header (no AI markup); nothing was published
   await page.getByTestId("design-assistant").getByRole("button", { name: "Close", exact: true }).click();
@@ -4933,4 +4936,15 @@ test("STUDIO-DESIGN: the AI Design Assistant designs a header, refines it, keeps
   expect(() => sql(`update public.studio_designs set spec = '{}'::jsonb where used_item = '${item}'`)).toThrow(/never changed/);
   const student = await signedInClient((await createStudentLogin()).email).catch(() => null);
   if (student) { const r = await student.from("studio_designs").select("id"); expect(r.data ?? []).toHaveLength(0); expect((await student.rpc("studio_design", { p_action: "keep", p_args: {} })).error?.message).toMatch(/Only an Admin/); }
+  // SCREEN-HINTS: on a phone the list shows a newer draft under In use, and the help explains when the version changes
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/admin/studio?s=headers");
+  await expect(page.getByTestId("studio-row").filter({ hasText: "ZZ Assistant header" })).toBeVisible();
+  await page.getByTestId("studio-list-help").locator("summary").click();
+  await expect(page.getByTestId("studio-list-help")).toContainText("It changes only when a new version is approved");
+  if (process.env.E2E_SHOTS_DIR) await page.screenshot({ path: `${process.env.E2E_SHOTS_DIR}/screen-hints-phone.png` });
+  await page.getByTestId("studio-row").filter({ hasText: "ZZ Assistant header" }).click();
+  await page.getByTestId("studio-item-help").locator("summary").click();
+  await expect(page.getByTestId("studio-item-help")).toContainText("Editing alone never changes it");
+  if (process.env.E2E_SHOTS_DIR) await page.screenshot({ path: `${process.env.E2E_SHOTS_DIR}/screen-hints-item-phone.png` });
 });

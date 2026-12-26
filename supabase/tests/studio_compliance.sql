@@ -91,5 +91,22 @@ select public.studio_compliance('version_verify', jsonb_build_object('source', p
 select is(pg_temp.status('D', 'R1') || ' ' || pg_temp.status('D', 'R2'), 'requires_review requires_review', 'AMENDMENT: every decision made against the earlier version is flagged for review');
 select is((select m ->> 'source_version_label' from public.studio_compliance_snapshots s, jsonb_array_elements(s.matrix) m where s.item_id = pg_temp.id('D') and m ->> 'clause_ref' = 'ZZ s 1' order by s.taken_at limit 1), 'ZZ compilation 1', 'AMENDMENT: published versions keep the source version they were approved with');
 
+-- REGULATORY-WATCH: a changed page is flagged for a person; an unread page never counts as changed; verifying clears the flag
+select pg_temp.be(2);
+select throws_ok($$select public.regulatory_watch('list')$$, '42501', null, 'WATCH: only an Admin (or the weekly task)');
+select pg_temp.be(1);
+select ok(public.regulatory_watch('list') @> jsonb_build_array(jsonb_build_object('id', pg_temp.id('S'))), 'WATCH: the source is on the list to read');
+select is(public.regulatory_watch('record', jsonb_build_object('source', pg_temp.id('S'), 'ok', true, 'status', 200, 'hash', repeat('a', 64))) ->> 'changed', 'false', 'WATCH: the first read only keeps the fingerprint');
+select is(public.regulatory_watch('record', jsonb_build_object('source', pg_temp.id('S'), 'ok', false, 'status', 503)) ->> 'changed', 'false', 'WATCH: a page that could not be read is not a change');
+select is((select page_changed_at from public.regulatory_sources where id = pg_temp.id('S')), null, 'WATCH: no flag yet');
+select is(public.regulatory_watch('record', jsonb_build_object('source', pg_temp.id('S'), 'ok', true, 'status', 200, 'hash', repeat('b', 64))) ->> 'changed', 'true', 'WATCH: a different fingerprint flags the source');
+select isnt((select page_changed_at from public.regulatory_sources where id = pg_temp.id('S')), null, 'WATCH: the source says its page has changed');
+select is(pg_temp.status('D', 'R1'), 'requires_review', 'WATCH: the flag alone changes no decision or verification');
+select public.studio_compliance('version_verify', jsonb_build_object('source', pg_temp.id('S'), 'version', pg_temp.id('V2'), 'verification', 'verification_required'));
+select public.studio_compliance('version_verify', jsonb_build_object('source', pg_temp.id('S'), 'version', pg_temp.id('V2'), 'note', 'ZZ looked at the changed page'));
+select is((select page_changed_at from public.regulatory_sources where id = pg_temp.id('S')), null, 'WATCH: verifying a version clears the flag');
+select is((select count(*)::int from public.regulatory_checks where source_id = pg_temp.id('S')), 3, 'WATCH: every read is kept');
+select ok(exists (select 1 from public.system_tick_tasks where task = 'regulatory-watch' and kind = 'weekly'), 'WATCH: the weekly task exists');
+
 select * from finish();
 rollback;

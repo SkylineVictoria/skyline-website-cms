@@ -63,6 +63,8 @@ export interface SigningPorts {
   /** Any other RPC as the caller (the staff record's letter variables, hr_admin_template_values: Admin only in the database). */
   // deno-lint-ignore no-explicit-any
   callerRpc?(name: string, args: Record<string, unknown>): Promise<any>;
+  /** REGULATORY-WATCH: reads one official page (tests give their own). */
+  fetchPage?(url: string): Promise<{ ok: boolean; status: number; text: string }>;
   /** REPLACE-WIZARD: the AI model for a new document design (OpenAI, OPENAI_API_KEY): a prompt in, the model's text out. Absent = not set up. */
   designer?(prompt: string): Promise<string>;
   /** STUDIO-DESIGN: the design assistant's own model (a stronger one; JSON answers), with an optional design-idea picture. */
@@ -1053,6 +1055,17 @@ export async function handleSigning(call: SigningCall, ports: SigningPorts): Pro
       const { studioWrite } = await import("../_shared/studio-write.ts");
       try { return await studioWrite(body, ports.designer); }
       catch (e) { const said = e instanceof Error ? e.message : ""; throw new SigningError(/AI writer/.test(said) ? said : "The AI writer could not write options just now. Please try again.", 502); }
+    }
+    if (action === "regulatory_check") {
+      // REGULATORY-WATCH: reads the official pages of the Regulatory Register and records a fingerprint of each (the weekly task, or an
+      // Admin pressing "Check the pages now"). It flags a changed page for a person; it never changes a requirement or a document.
+      // rule-policy: technical regulatory-watch 2026-12-26 owner (REGULATORY-WATCH): the weekly task or an Admin may run the check; no configurable value.
+      const rpc = ports.isServiceCaller ? ports.serviceRpc : ports.callerRpc;
+      if (!ports.isServiceCaller) await admin("subject_search", null, { type: "none" });
+      if (!rpc) throw new SigningError("Not available.", 403);
+      const { watchSources } = await import("../_shared/regulatory-watch.ts");
+      const list = await rpc("regulatory_watch", { p_action: "list", p_args: {} }) as Array<{ id: string; url: string }>;
+      return await watchSources(Array.isArray(list) ? list : [], (r) => rpc("regulatory_watch", { p_action: "record", p_args: r }), ports.fetchPage);
     }
     if (action === "studio_draft") {
       // STUDIO-DRAFT: Logi drafts a whole document from approved content (rebuilt from an allow-list in _shared/studio-draft.ts).

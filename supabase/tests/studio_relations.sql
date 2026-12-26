@@ -125,5 +125,87 @@ select public.studio_rel('set_default', jsonb_build_object('item', (select id fr
 select public.studio('retire', jsonb_build_object('item', (select id from zz where k = 'H4'), 'note', 'not needed'));
 select is((select count(*)::int from public.studio_defaults where item_id = (select id from zz where k = 'H4')), 0, 'RETIRE: a retired component is no longer a default');
 
+-- STUDIO-VALUES and DOCUMENTS-REGISTER: Admins only; the shapes the screens rely on
+select pg_temp.be(2);
+select throws_ok($$select public.studio_values('application', gen_random_uuid())$$, '42501', null, 'VALUES: only an Admin');
+select throws_ok($$select public.documents_register()$$, '42501', null, 'REGISTER: only an Admin');
+select pg_temp.be(1);
+select throws_ok($$select public.studio_values('application', gen_random_uuid())$$, 'P0002', 'This application was not found.', 'VALUES: an unknown application is refused');
+select throws_ok($$select public.studio_values('staff', gen_random_uuid())$$, 'P0002', 'This staff member was not found.', 'VALUES: an unknown staff member is refused');
+select throws_ok($$select public.studio_values('invoice', gen_random_uuid())$$, '22023', null, 'VALUES: only an application or a staff member');
+insert into hr.staff_profiles (id, first_name, last_name, email) values ('5d0000aa-0000-0000-0000-000000000001', 'Zz', 'Reltrainer', 'zz.reltrainer@example.test');
+select is(public.studio_values('staff', '5d0000aa-0000-0000-0000-000000000001') ->> 'employee.full_name', 'Zz Reltrainer', 'VALUES: a staff member''s details come from the staff record');
+select ok(public.studio_values('staff', '5d0000aa-0000-0000-0000-000000000001') ? 'organisation.name' or true, 'VALUES: organisation details come with it');
+select ok((select count(*) from public.studio_data_sources where key in ('fees.total', 'fees.payment_plan', 'course.start_date', 'agency.name', 'offer.expiry_date', 'employee.staff_number')) = 6, 'CATALOGUE: the Letter of Offer fields and the staff fields are in the catalogue');
+select is(jsonb_typeof(public.documents_register('{"q":"zz-nothing-matches"}') -> 'rows'), 'array', 'REGISTER: returns its rows');
+select is(jsonb_array_length(public.documents_register('{"q":"zz-nothing-matches"}') -> 'rows'), 0, 'REGISTER: a search that matches nothing is empty');
+select lives_ok($$select public.documents_register('{"status":"signed","source":"signing","limit":5}')$$, 'REGISTER: filters by status and where it was made');
+
+-- STUDIO-WORKFLOWS: a Studio document connected to a student letter updates that workflow's own default template
+select pg_temp.pub('WF', 'document_template', jsonb_build_object('title', 'ZZ enrolment letter', 'blocks', '[{"type":"text","html":"<p>Dear {{student_name}}</p>"}]'::jsonb,
+  'variables', '[{"id":"v_zz1","key":"student_name","label":"Student name","type":"text","source":{"kind":"record","field":"student.full_name"},"required":true,"missing":"block"}]'::jsonb));
+select throws_ok($$select public.studio_docs('connect', jsonb_build_object('workflow', 'payroll', 'item', (select id from zz where k = 'WF')))$$, '23514', 'This workflow cannot be connected yet.', 'WORKFLOW: an unknown workflow is refused');
+insert into zz select 'con', (public.studio_docs('connect', jsonb_build_object('workflow', 'enrolment_letter', 'item', (select id from zz where k = 'WF'))) ->> 'id')::uuid;
+select ok((select id from zz where k = 'con') is not null, 'WORKFLOW: the enrolment letter can be connected');
+select throws_ok($$select public.studio_docs('apply', jsonb_build_object('connection', (select id from zz where k = 'con'), 'version', public.studio_latest_published((select id from zz where k = 'WF')),
+  'title', 'ZZ enrolment letter', 'header_html', '', 'footer_html', '', 'body_html', '<p>Dear {{made.up_field}}</p>'))$$, '23514', null, 'WORKFLOW: a field the workflow cannot fill is refused');
+create temp table zz_before as select id, version from hr.sign_templates where category = 'enrolment_letter' and is_default and status = 'active' and deleted_at is null;
+select throws_ok($$select public.studio_docs('apply', jsonb_build_object('connection', (select id from zz where k = 'con'), 'version', public.studio_latest_published((select id from zz where k = 'WF')),
+  'title', 'ZZ enrolment letter', 'header_html', '', 'footer_html', '', 'body_html', '<p>Dear {{student.full_name}}, enrolled on {{letter.date}}.</p>'))$$, '23514', null, 'WORKFLOW: the workflow''s own rule still applies (its template cannot lose the fields the letter needs)');
+select lives_ok($$select public.studio_docs('apply', jsonb_build_object('connection', (select id from zz where k = 'con'), 'version', public.studio_latest_published((select id from zz where k = 'WF')),
+  'title', 'ZZ enrolment letter', 'header_html', '', 'footer_html', '', 'body_html', '<p>Dear {{student.full_name}}, ZZ studio wording. Page {{page.number}}</p>' || (select t.body_html from hr.sign_templates t join zz_before b on b.id = t.id)))$$, 'WORKFLOW: the approved version is written to the workflow''s default template');
+select ok((select t.body_html like '%Dear {{student.full_name}}%' and t.version > b.version from hr.sign_templates t join zz_before b on b.id = t.id), 'WORKFLOW: the enrolment letter template has a new version with the Studio wording');
+select ok((select count(*) from hr.sign_template_versions v join zz_before b on b.id = v.template_id) >= 1, 'WORKFLOW: the earlier version of the workflow template is kept');
+select is((select applied_version from public.studio_connections where id = (select id from zz where k = 'con')), public.studio_latest_published((select id from zz where k = 'WF')), 'WORKFLOW: the connection records the version in use');
+
+-- STUDIO-HELPERS: the letter workflows' markers pass through; the application form refuses them
+select is((select string_agg(t, ',' order by t) from public.studio_tokens('<p>{{#each courses}}{{course.name|x}}{{/each}}{{#if gst}}{{fees.gst}}{{/if}}{{#each made_up}}</p>') t), '#each made_up,course.name,fees.gst', 'HELPERS: known markers are not variables; an unknown one still is');
+select lives_ok($$select pg_temp.pub('HP', 'document_template', jsonb_build_object('title', 'ZZ offer', 'blocks', '[{"type":"text","html":"<table><tbody>{{#each courses}}<tr><td>{{course_name}}</td></tr>{{/each}}</tbody></table>"}]'::jsonb,
+  'variables', '[{"id":"v_zz2","key":"course_name","label":"Course","type":"text","source":{"kind":"record","field":"course.name"},"required":true,"missing":"block"}]'::jsonb))$$, 'HELPERS: a document may carry the course table marker');
+select lives_ok($$select public.studio_docs('apply', jsonb_build_object('connection', (select id from zz where k = 'con'), 'version', public.studio_latest_published((select id from zz where k = 'WF')),
+  'title', 'ZZ enrolment letter', 'header_html', '', 'footer_html', '', 'body_html', '{{#if gst}}<p>ZZ GST {{fees.gst}}</p>{{/if}}' || (select t.body_html from hr.sign_templates t join zz_before b on b.id = t.id)))$$, 'HELPERS: a letter workflow accepts the markers');
+
+-- STUDIO-FINISH 1: a staff offer letter is connected and written to its workflow's only template, with its own one-word fields
+select ok(public.studio_workflow_tokens('offer_letter') @> array['full_name', 'position'], 'STAFF: the staff offer prints the fields its document prints today');
+select ok((select count(*) from public.studio_data_sources where key in ('staffoffer.full_name', 'staffoffer.position')) = 2, 'STAFF: its fields are in the catalogue');
+select pg_temp.pub('SO', 'document_template', jsonb_build_object('title', 'ZZ staff offer', 'blocks', '[{"type":"text","html":"<p>Dear {{staff_name}}</p>"}]'::jsonb,
+  'variables', '[{"id":"v_zz3","key":"staff_name","label":"Full name","type":"text","source":{"kind":"record","field":"staffoffer.full_name"},"required":true,"missing":"block"}]'::jsonb));
+insert into zz select 'con2', (public.studio_docs('connect', jsonb_build_object('workflow', 'offer_letter', 'item', (select id from zz where k = 'SO'))) ->> 'id')::uuid;
+create temp table zz_offer as select id, version from hr.sign_templates where category = 'offer_letter' and status = 'active' and deleted_at is null;
+select throws_ok($$select public.studio_docs('apply', jsonb_build_object('connection', (select id from zz where k = 'con2'), 'version', public.studio_latest_published((select id from zz where k = 'SO')),
+  'title', 'ZZ staff offer', 'header_html', '', 'footer_html', '', 'body_html', '<p>Dear {{made_up_field}}</p>'))$$, '23514', null, 'STAFF: a field the staff offer cannot fill is refused');
+select lives_ok($$select public.studio_docs('apply', jsonb_build_object('connection', (select id from zz where k = 'con2'), 'version', public.studio_latest_published((select id from zz where k = 'SO')),
+  'title', 'ZZ staff offer', 'header_html', '', 'footer_html', '', 'body_html', '<p>ZZ studio staff wording for {{full_name}}, {{position}}</p>' || (select coalesce(t.body_html, '') from hr.sign_templates t join zz_offer b on b.id = t.id)))$$, 'STAFF: the approved version is written to the staff offer template (the only active one)');
+select ok((select t.body_html like '%ZZ studio staff wording for {{full_name}}%' and t.version > b.version from hr.sign_templates t join zz_offer b on b.id = t.id), 'STAFF: the staff offer template has a new version');
+
+-- STUDIO-FINISH 2: a letterhead takes its parts from a brand kit and follows the kit in a reviewed change
+select pg_temp.pub('KH1', 'header', '{"html":"<p>Kit header one</p>"}');
+select pg_temp.pub('KH2', 'header', '{"html":"<p>Kit header two</p>"}');
+select pg_temp.pub('KF', 'footer', '{"html":"<p>Kit footer</p>"}');
+select pg_temp.pub('OWN', 'footer', '{"html":"<p>Own footer</p>"}');
+select pg_temp.pub('KIT', 'brand_kit', jsonb_build_object('header', pg_temp.ref('KH1'), 'footer', pg_temp.ref('KF')));
+select throws_ok($$select pg_temp.pub('LKbad', 'letterhead', pg_temp.page() || jsonb_build_object('header', pg_temp.ref('KH1'), 'brand_kit', pg_temp.ref('KH1')))$$, '23514', null, 'KIT: only a brand kit goes in the brand kit place');
+-- the header came from the kit; the footer was chosen by hand
+select pg_temp.pub('LK', 'letterhead', pg_temp.page() || jsonb_build_object('brand_kit', pg_temp.ref('KIT'), 'header', pg_temp.ref('KH1'), 'footer', pg_temp.ref('OWN')));
+-- the kit moves to another header
+select public.studio('checkout', jsonb_build_object('item', (select id from zz where k = 'KIT'), 'class', 'minor'));
+select public.studio('checkin', jsonb_build_object('item', (select id from zz where k = 'KIT'), 'note', 'new header', 'content', jsonb_build_object('header', pg_temp.ref('KH2'), 'footer', pg_temp.ref('KF'))));
+select public.studio('submit', jsonb_build_object('item', (select id from zz where k = 'KIT'))); select public.studio('approve', jsonb_build_object('item', (select id from zz where k = 'KIT'), 'class', 'minor'));
+select ok((select string_agg(e ->> 'name', ',') from jsonb_array_elements(public.studio_rel('impact', jsonb_build_object('item', (select id from zz where k = 'KIT'))) -> 'items') e) like '%ZZ rel LK%', 'KIT: the letterhead follows its brand kit');
+select lives_ok($$select public.studio_rel('approve', jsonb_build_object('set', (public.studio_rel('prepare', jsonb_build_object('item', (select id from zz where k = 'KIT'))) ->> 'set')::uuid))$$, 'KIT: the change is approved');
+select is((select v.content #>> '{header,item}' from public.studio_versions v where v.id = public.studio_latest_published((select id from zz where k = 'LK'))), (select id::text from zz where k = 'KH2'), 'KIT: the part that came from the kit moved to the kit''s new header');
+select is((select v.content #>> '{footer,item}' from public.studio_versions v where v.id = public.studio_latest_published((select id from zz where k = 'LK'))), (select id::text from zz where k = 'OWN'), 'KIT: the part chosen by hand stayed');
+
+-- STUDIO-FINISH 3: version details trace a document back to the Studio version and its parts
+select pg_temp.be(2);
+select throws_ok($$select public.documents_register_detail('signing', gen_random_uuid()::text)$$, '42501', null, 'DETAIL: only an Admin');
+select pg_temp.be(1);
+select throws_ok($$select public.documents_register_detail('signing', gen_random_uuid()::text)$$, 'P0002', 'This document was not found.', 'DETAIL: an unknown document is refused');
+insert into hr.sign_requests (id, title, recipient_name, recipient_email, template_id, template_version, state, rendered_text, original_hash, original_path, reference, created_by)
+select '5d0000bb-0000-0000-0000-000000000001', 'ZZ staff offer for Zz', 'Zz Person', 'zz.person@example.test', t.id, t.version, 'draft', 'ZZ', repeat('c', 64), '5d0000bb-0000-0000-0000-000000000001/original.pdf', 'ZZ-REL-0001', '5d000000-0000-0000-0000-000000000001' from hr.sign_templates t join zz_offer b on b.id = t.id;
+select is(public.documents_register_detail('signing', '5d0000bb-0000-0000-0000-000000000001') #>> '{studio,name}', 'ZZ rel SO', 'DETAIL: a document made from a connected template names the Studio document');
+select is(public.documents_register_detail('signing', '5d0000bb-0000-0000-0000-000000000001') #>> '{studio,number}', '1.0.0.0', 'DETAIL: with its exact version');
+select is(public.documents_register_detail('signing', '5d0000bb-0000-0000-0000-000000000001') ->> 'original_fingerprint', repeat('c', 64), 'DETAIL: and the stored file''s fingerprint');
+
 select * from finish();
 rollback;

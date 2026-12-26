@@ -16,6 +16,7 @@ import StudioRegister from "./StudioRegister";
 import DocumentsRegister from "./DocumentsRegister";
 import DocumentWizard from "./DocumentWizard";
 import BrandKitWizard from "./BrandKitWizard";
+import ComponentWizard from "./ComponentWizard";
 import { StudioSharedContext, useStudioShared } from "@/lib/studioContext";
 import { createWithLogi } from "@/lib/studioDraft";
 import { compliance } from "@/lib/studioCompliance";
@@ -83,6 +84,7 @@ export default function StudioPage() {
   const [events, setEvents] = useState<StudioEvent[] | null>(null);
   const [creating, setCreating] = useState(false);
   const [kitWizard, setKitWizard] = useState(false);
+  const [partWizard, setPartWizard] = useState<StudioKind[] | null>(null);
   const [wizard, setWizard] = useState<"document_template" | "form_template" | "email_template" | null>(null);
   const [query, setQuery] = useState("");
 
@@ -146,7 +148,8 @@ export default function StudioPage() {
       <h2 className="flex-1 font-heading text-base font-bold text-foreground-950">{section.label}</h2>
       <input type="search" className="w-56 rounded-md border border-background-300 px-3 py-1.5 text-sm" placeholder="Search…" value={query} onChange={(e) => setQuery(e.target.value)} />
       {/* // rule-policy: technical screen-hints 2026-12-26 owner (SCREEN-HINTS): help text on Document Studio screens; display only, no configurable value. */}
-      <Button size="sm" icon="ri-add-line" title="Makes a new one as a draft (0.1.0.1); approve it to publish 1.0.0.0" onClick={() => setCreating(true)} data-testid="studio-new">New</Button></div>
+      <Button size="sm" icon="ri-add-line" title="Makes a new one as a draft (0.1.0.1); approve it to publish 1.0.0.0" onClick={() => setCreating(true)} data-testid="studio-new">New</Button>
+      {section.kinds.every((k) => !k.endsWith("_template") && k !== "brand_kit") ? <Button size="sm" variant="outline" icon="ri-guide-line" title="Step by step: what it is, its content, review" onClick={() => setPartWizard(section.kinds!)} data-testid="studio-guide">Guide me</Button> : null}</div>
       <div className="mb-3"><HowTo testId="studio-list-help" items={[
         // rule-policy: technical screen-hints 2026-12-26 owner (SCREEN-HINTS): help text on Document Studio screens; display only, no configurable value.
         { name: "In use", does: "The approved version documents use now. It changes only when a new version is approved." },
@@ -219,7 +222,7 @@ export default function StudioPage() {
     return <div className="space-y-4" data-testid="studio-overview">
       {/* // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): the four areas of Document Studio and the Defaults screen; display and steps the server enforces. */}
       <Card className="p-5"><h2 className="mb-3 font-heading text-base font-bold">Create new</h2>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5" data-testid="studio-create-new">{START.map(([id, label, icon, hint]) => <button key={id} type="button" onClick={() => { if (id === "documents" || id === "forms" || id === "emails") setWizard(id === "documents" ? "document_template" : id === "forms" ? "form_template" : "email_template"); else if (id === "kits") setKitWizard(true); else { set("s", id); setCreating(true); } }} data-testid={`studio-start-${id}`}
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5" data-testid="studio-create-new">{START.map(([id, label, icon, hint]) => <button key={id} type="button" onClick={() => { if (id === "documents" || id === "forms" || id === "emails") setWizard(id === "documents" ? "document_template" : id === "forms" ? "form_template" : "email_template"); else if (id === "kits") setKitWizard(true); else if (id === "policies") setPartWizard(["policy"]); else { set("s", id); setCreating(true); } }} data-testid={`studio-start-${id}`}
           className="rounded-lg border border-background-300 bg-white p-4 text-left hover:border-primary-500 hover:bg-primary-50"><i className={`${icon} text-2xl text-primary-600`} aria-hidden="true" /><span className="mt-1 block font-semibold text-foreground-900">{label}</span><span className="block text-xs text-foreground-600">{hint}</span></button>)}</div></Card>
       {attention.length ? <Card className="p-5" ><h2 className="mb-2 font-heading text-base font-bold">Changes needing attention</h2>
         {/* // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them (fixed rules STUDIO-RELATIONS); no configurable value. */}
@@ -261,6 +264,7 @@ export default function StudioPage() {
     <div className="min-w-0">{body()}</div>
     {open && data ? <StudioItemDrawer key={open.id} item={open} items={items} versions={versions} people={people} me={me} onClose={() => set("open", null)} onChanged={load} onOpen={(id) => set("open", id)} /> : null}
     {creating && section.kinds && data ? <CreateDrawer kinds={section.kinds} items={items} versions={versions} onClose={() => setCreating(false)} onMade={async (id) => { setCreating(false); await load(); set("open", id); }} /> : null}
+    {partWizard && data ? <ComponentWizard kinds={partWizard} items={items} versions={versions} onClose={() => setPartWizard(null)} onMade={async (id) => { setPartWizard(null); await load(); set("open", id); }} /> : null}
     {kitWizard && data ? <BrandKitWizard items={items} versions={versions} onClose={() => setKitWizard(false)} onMade={async (id) => { setKitWizard(false); await load(); set("open", id); }} /> : null}
     {wizard && data ? <DocumentWizard kind={wizard} items={items} versions={versions} onClose={() => setWizard(null)} onMade={async (id) => { setWizard(null); await load(); set("open", id); }} /> : null}
     </StudioSharedContext.Provider>

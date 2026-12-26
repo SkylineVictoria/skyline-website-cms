@@ -70,6 +70,9 @@ export const WORKFLOWS = [
   { id: "transcript_letter", label: "Transcript letter", detail: "The letter listing a student's units and results." },
   { id: "scholarship_letter", label: "Scholarship letter", detail: "The scholarship letter sent for the student's signature." },
   { id: "other_letter", label: "Other student letter", detail: "Any other letter a student requests." },
+  // STUDIO-FINISH: staff and agency documents
+  { id: "offer_letter", label: "Staff offer letter", detail: "The offer of employment made for a candidate or staff member, then sent for their signature." },
+  { id: "agency_agreement", label: "Agency agreement letter", detail: "The letter sent to an education agency about its agreement." },
 ] as const;
 
 export const TOKEN = /\{\{\s*([^{}|]{1,80}?)\s*(\|[^{}]{0,40})?\}\}/g;
@@ -231,7 +234,7 @@ export function partsUsed(c: TemplateContent, versions: StudioVersion[], items: 
   return refs.map(([role, r]) => { const v = versionOf(versions, r); return { role, item: r.item, version: r.version, name: items.find((x) => x.id === r.item)?.name ?? "", number: v ? numberOf(v) : "" }; });
 }
 
-const evalCond = (c: Condition | undefined, vals: Record<string, string>, byId: Map<string, Variable>): boolean => {
+export const evalCond = (c: Condition | undefined, vals: Record<string, string>, byId: Map<string, Variable>): boolean => {
   if (!c) return true;
   if (c.all) return c.all.every((x) => evalCond(x, vals, byId));
   if (c.any) return c.any.some((x) => evalCond(x, vals, byId));
@@ -369,8 +372,9 @@ export function applicationFormParts(c: TemplateContent, versions: StudioVersion
   if (problems.length) throw new Error(problems.join(" "));
   const names: Record<string, string> = {};
   for (const v of vars) {
-    if (v.source.kind === "record") names[v.key] = `{{${v.source.field}}}`;
-    else if (v.source.kind === "system") names[v.key] = v.source.field === "page" ? "{{page.number}}" : v.source.field === "pages" ? "{{page.total}}" : v.source.field === "template_version" ? "{{document.version}}" : v.source.field === "today" ? (workflow === "application_form" ? "{{application.submitted_on}}" : workflow === "student_offer_letter" ? "{{offer.date}}" : "{{letter.date}}") : "";
+    // a staff offer prints its fields by their one-word names
+    if (v.source.kind === "record") names[v.key] = `{{${workflow === "offer_letter" ? String(v.source.field ?? "").replace(/^staffoffer\./, "") : v.source.field}}}`;
+    else if (v.source.kind === "system") names[v.key] = v.source.field === "page" ? "{{page.number}}" : v.source.field === "pages" ? "{{page.total}}" : v.source.field === "template_version" ? "{{document.version}}" : v.source.field === "today" ? (workflow === "application_form" ? "{{application.submitted_on}}" : workflow === "student_offer_letter" ? "{{offer.date}}" : workflow === "offer_letter" ? "{{today}}" : "{{letter.date}}") : "";
     else if (v.source.kind === "fixed") names[v.key] = esc(String(v.source.value ?? ""));
   }
   // assemble with each value standing for its application form name (modifiers such as |h40 kept)
@@ -401,6 +405,8 @@ export function splitApplicationForm(tpl: { header_html?: unknown; header_later_
       return key;
     }
     const key = keyFrom(field);
+    // a one-word field (a staff offer's) is in the catalogue as staffoffer.<field>
+    if (!field.includes(".")) field = `staffoffer.${field}`;
     const src = cat.find((c) => c.key === field);
     // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
     if (!vars.has(key)) vars.set(key, { id: makeId(), key, label: src?.label ?? field, description: src?.description, type: (src?.type ?? "text") as VarType, source: { kind: "record", field }, missing: "blank", required: false });

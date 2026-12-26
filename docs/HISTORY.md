@@ -4,6 +4,17 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-26 STUDIO-FINISH: the six remaining items (migration 20261226410000)
+Owner: "Build all six and push don't stop plz".
+1. Staff offer letters (offer_letter) and agency agreement letters (agency_agreement) connect to Studio: studio_connections check and studio_docs extended; the target is the workflow's default template or its only active one; allowed fields = public.studio_category_tokens (what the document prints today or printed in an earlier version); catalogue rows staffoffer.<field> and the agency fields; a staff offer is written back with its one-word field names.
+2. Brand kit -> letterhead: letterhead content may hold brand_kit (studio_refs, content check); the editor fills logo / colours / font / header / footer from the kit; in a change set the parts that came from the kit move to the kit's new parts, hand-picked parts stay (studio_rel patched).
+3. Version details for every document: public.documents_register_detail (template version, file fingerprints; the Studio version, its parts and compliance record when the template version came from Studio via an 'apply' event); a Details drawer in All documents made.
+4. Condition tester in the document editor (sample values, ready-made cases, Prints / Left out per section).
+5. Variable chips: under a text block, the text as it reads with each variable on a chip by its name (markers shown in words).
+6. Wizards on the shared frame: ComponentWizard ("Guide me") for logos, colours, fonts, images, signatures, headers, footers, letterheads, page layouts, language profiles, policies, clauses, declarations, signature blocks, reusable sections (policies / clauses / declarations get a "requirements it answers" step linked into the Regulatory Register; optional send for approval), with the document / form / email wizard and the brand kit wizard. The Change default, Update and Restore flows stay as the review panels they already are.
+- Fixed rules added: three STUDIO-FINISH entries.
+- Tests: studio_relations.sql (76), e2e WIZARD-FRAMEWORK (+ Guide me, condition tester).
+
 ## 2026-12-26 STUDIO-HELPERS, STUDIO-LANGUAGE, brand kit wizard (migration 20261226400000)
 Owner: "Finish all".
 - STUDIO-HELPERS: public.studio_tokens no longer counts the letter workflows' markers ({{#each courses}}, {{#each other_fees}}, {{#if multiple_courses}}, {{#if gst}}, {{#if discount}}, {{/each}}, {{/if}}) as variables, so a Studio document carries them as written; studio_docs 'apply' refuses them for the application form. Client: isHelper / hasHelpers; import keeps markers, write-back restores the workflow's own field names exactly (offline round-trip test); a Studio preview shows each section once. "Bring in the current Letter of Offer" no longer refuses a letter with a course table.

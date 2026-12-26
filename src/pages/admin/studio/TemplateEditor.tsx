@@ -2,6 +2,7 @@
 // selected block (linked component with its variable mapping, or text written here) or the live preview. Right: the template's own
 // variables (created, mapped and inserted on the fly). Checks are shown as they happen; the server checks the same at check-in.
 // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): the template editor (display and steps the server enforces); no configurable value.
+import { ConditionTester, VariableChips } from "./TemplateTools";
 import HowTo from "@/components/ui/HowTo";
 import { useEffect, useMemo, useRef, useState } from "react";
 import RichTextEditor from "@/pages/admin/components/RichTextEditor";
@@ -229,6 +230,7 @@ export default function TemplateEditor({ kind, value, onChange, readOnly, items,
     <div className="grid gap-3 xl:grid-cols-[15rem_minmax(0,1fr)_17rem]">
       {/* Structure */}
       <div className="space-y-2" data-testid="studio-template-structure">
+        <ConditionTester content={value} blockName={(b) => blockName(b, items)} />
         {!readOnly ? <HowTo testId="studio-template-help" items={[{ name: "Letterhead, header and footer", does: "Picks the published letterhead or header and footer printed on every page." },
           { name: "Write text", does: "Adds a block of your own text; type {{ to insert a variable." },
           // rule-policy: technical screen-hints 2026-12-26 owner (SCREEN-HINTS): help text on Document Studio screens; display only, no configurable value.
@@ -324,7 +326,7 @@ export default function TemplateEditor({ kind, value, onChange, readOnly, items,
               <span className="text-[11px] text-foreground-500">{"Use {{item.value}} for a list, or {{item.<column>}} for a table column."}</span></label> : null}
             {readOnly ? <div className="studio-html rounded-md border border-background-200 bg-white p-3" dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(selected.html) }} />
               // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
-              : <RichTextEditor key={sel} mode="document" value={selected.html} onChange={(html) => setBlock(sel, { ...selected, html })} letterVariables={picker} strictVariables={false} minHeight={220} label="Block text" testId="studio-block-text" />}
+              : <div className="space-y-2"><RichTextEditor key={sel} mode="document" value={selected.html} onChange={(html) => setBlock(sel, { ...selected, html })} letterVariables={picker} strictVariables={false} minHeight={220} label="Block text" testId="studio-block-text" /><VariableChips html={selected.html} vars={vars} /></div>}
             {!readOnly && selected.type === "text" && selected.html.trim() ? <button type="button" className={SMALL} onClick={() => void studio<{ item: string }>("create", { kind: "clause", name: (selected.label || "Clause from a template").slice(0, 120), content: { html: selected.html } })
               .then(() => setNotice("Saved as a reusable clause (draft 0.1.0.1): publish it under Component library › Reusable clauses, then link it here.")).catch((e) => onError(e instanceof Error ? e.message : "It could not be saved."))}>Save as a reusable clause</button> : null}
           </> : null}

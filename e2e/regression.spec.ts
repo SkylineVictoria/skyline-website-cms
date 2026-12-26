@@ -4994,6 +4994,30 @@ test("WIZARD-FRAMEWORK: the document wizard keeps its answers, shows the inherit
   await kit.getByTestId("wizard-finish").click();
   await expect(page.getByTestId("studio-item")).toBeVisible({ timeout: 30_000 });
   expect(sql(`select l.child_item_id from public.studio_items i join public.studio_versions v on v.item_id = i.id join public.studio_links l on l.parent_version_id = v.id where i.kind = 'brand_kit' and i.name = 'ZZ Kit ${tag}'`)).toBe(header);
+  // STUDIO-FINISH: the general "Guide me" wizard (here a font), sent for approval from its last step
+  await page.goto("/admin/studio?s=brand");
+  await page.getByTestId("studio-guide").click();
+  const part = page.getByTestId("component-wizard");
+  await part.getByTestId("part-kind-font").click();
+  await part.getByTestId("part-name").fill(`ZZ Guide font ${tag}`);
+  await part.getByTestId("wizard-next").click();
+  await expect(part.getByTestId("studio-font-family")).toHaveValue("Arimo");
+  await part.getByTestId("wizard-next").click();
+  await part.getByTestId("part-submit").check();
+  await part.getByTestId("wizard-finish").click();
+  await expect(page.getByTestId("studio-item")).toBeVisible({ timeout: 30_000 });
+  expect(sql(`select v.state from public.studio_items i join public.studio_versions v on v.item_id = i.id where i.name = 'ZZ Guide font ${tag}'`)).toBe("in_review");
+  // STUDIO-FINISH: the condition tester shows which sections print, and variables read as chips
+  const doc = await client.rpc("studio", { p_action: "create", p_args: { kind: "document_template", name: `ZZ Condition doc ${tag}`, content: { title: "ZZ", variables: [
+    { id: "v_int", key: "is_international", label: "International student", type: "boolean", source: { kind: "manual" }, required: false, missing: "blank" }],
+    blocks: [{ type: "text", html: "<p>Always here</p>" }, { type: "text", html: "<p>Visa section for {{is_international}}</p>", when: { var: "v_int", op: "true" }, label: "Visa section" }] } } });
+  expect(doc.error).toBeNull();
+  await page.goto(`/admin/studio?s=documents&open=${(doc.data as { item: string }).item}`);
+  await page.getByTestId("studio-condition-test-open").click();
+  await expect(page.getByTestId("condition-result").nth(1)).toContainText("Left out");
+  await page.getByTestId("condition-value-is_international").selectOption("true");
+  await expect(page.getByTestId("condition-result").nth(1)).toContainText("Prints");
+  await expect(page.getByTestId("condition-result").nth(0)).toContainText("Always prints");
 });
 
 test("STUDIO-COMPLIANCE: a requirement from the register blocks a document until the source is verified and a reviewer decides it", async ({ page }) => {

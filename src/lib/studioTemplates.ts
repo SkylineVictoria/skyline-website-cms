@@ -196,9 +196,12 @@ export async function importWorkflowTemplate(workflow: string): Promise<{ templa
   const { data, error } = await supabase.rpc("signing_admin", { p_action: "list", p_id: null, p_data: {} });
   if (error) throw new Error(error.message);
   // rule-policy: technical studio-workflows 2026-12-26 owner (STUDIO-WORKFLOWS): Document Studio screens for workflows, the page check and the wizard (fixed rules STUDIO-WORKFLOWS, REGULATORY-WATCH, WIZARD-FRAMEWORK); display and steps the server enforces, no configurable value.
-  const tpl = ((data as { templates?: Array<Record<string, unknown>> })?.templates ?? []).find((t) => t.category === workflow && t.is_default && t.status === "active");
-  // rule-policy: technical studio-workflows 2026-12-26 owner (STUDIO-WORKFLOWS): Document Studio screens for workflows, the page check and the wizard (fixed rules STUDIO-WORKFLOWS, REGULATORY-WATCH, WIZARD-FRAMEWORK); display and steps the server enforces, no configurable value.
-  if (!tpl) throw new Error(`There is no default ${label} in Documents & Signatures to bring in.`);
+  const live = ((data as { templates?: Array<Record<string, unknown>> })?.templates ?? []).filter((t) => t.category === workflow && t.status === "active");
+  // the workflow's document: its default, or its only active one
+  // rule-policy: technical studio-finish 2026-12-26 owner (STUDIO-FINISH): Document Studio screens for the six finishing items (fixed rules STUDIO-FINISH, WIZARD-FRAMEWORK); display and steps the server enforces, no configurable value.
+  const tpl = live.find((t) => t.is_default) ?? (live.length === 1 ? live[0] : undefined);
+  // rule-policy: technical studio-finish 2026-12-26 owner (STUDIO-FINISH): Document Studio screens for the six finishing items (fixed rules STUDIO-FINISH, WIZARD-FRAMEWORK); display and steps the server enforces, no configurable value.
+  if (!tpl) throw new Error(live.length > 1 ? `There are ${live.length} ${label} documents and none is the default: make one the default in Documents & Signatures first.` : `There is no ${label} in Documents & Signatures to bring in.`);
   if (!String(tpl.body_html ?? "").trim()) throw new Error(`The ${label} has no formatted body to bring in.`);
   const split = splitApplicationForm(tpl, await loadCatalogue());
   const base = String(tpl.name ?? label);

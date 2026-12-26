@@ -193,6 +193,21 @@ function KindEditor({ kind, value, onChange, readOnly, items, versions, onError 
       <div className="space-y-3">
         {/* // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them (fixed rules STUDIO-RELATIONS); no configurable value. */}
         <p className="text-xs text-foreground-600">A letterhead puts together a logo, a header and a footer with the page settings. Each part uses the default, follows the one you pick, or stays pinned to a version. It never holds the document body.</p>
+        {/* // rule-policy: technical studio-finish 2026-12-26 owner (STUDIO-FINISH): staff and agency workflow connections, brand kit letterheads and version details (fixed rules STUDIO-FINISH); no configurable value. */}
+        <div className="rounded-md border border-primary-200 bg-primary-50/50 p-3" data-testid="studio-letterhead-kit">
+          <RefPicker label="Brand kit" kind="brand_kit" value={isRef((value as Record<string, unknown>).brand_kit) ? (value as Record<string, unknown>).brand_kit as Ref : undefined} items={items} versions={versions} disabled={readOnly} optional
+            onChange={(r) => {
+              const next = { ...value } as Record<string, unknown>;
+              if (!r) { delete next.brand_kit; onChange(next as StudioContent); return; }
+              // the kit's logo, colours, font, header and footer fill the letterhead; they follow the kit when it changes
+              next.brand_kit = r;
+              const kit = versions.find((v) => v.id === r.version)?.content as Record<string, unknown> | undefined;
+              for (const k of ["logo", "colours", "font", "header", "footer"]) { const part = kit?.[k]; if (isRef(part)) next[k] = { item: part.item, version: part.version, mode: "follow" }; }
+              onChange(next as StudioContent);
+            }} />
+          {/* // rule-policy: technical studio-finish 2026-12-26 owner (STUDIO-FINISH): Document Studio screens for the six finishing items (fixed rules STUDIO-FINISH, WIZARD-FRAMEWORK); display and steps the server enforces, no configurable value. */}
+          <p className="mt-1 text-xs text-foreground-600">Pick a brand kit and its logo, colours, font, header and footer are filled in below. When the kit gets a new approved version, the parts that came from it move with it in the same reviewed change; a part you change by hand stays yours.</p>
+        </div>
         <RefPicker label="Logo" kind="logo" value={ref("logo") as Ref | undefined} onChange={(r) => set("logo", r)} items={items} versions={versions} disabled={readOnly} optional />
         <RefPicker label="Header" kind="header" value={ref("header") as Ref | undefined} onChange={(r) => set("header", r)} items={items} versions={versions} disabled={readOnly} optional />
         <RefPicker label="Footer" kind="footer" value={ref("footer") as Ref | undefined} onChange={(r) => set("footer", r)} items={items} versions={versions} disabled={readOnly} optional />

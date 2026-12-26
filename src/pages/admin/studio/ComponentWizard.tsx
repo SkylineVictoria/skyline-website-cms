@@ -7,6 +7,7 @@ import Drawer from "@/components/ui/Drawer";
 import Wizard, { type WizardStep } from "@/components/ui/Wizard";
 import { useWizardDraft } from "@/lib/wizardDraft";
 import StudioContentEditor from "./StudioContent";
+import VersionLegend from "./VersionLegend";
 import { compliance, loadRegister, type RegRequirement, type RegSource } from "@/lib/studioCompliance";
 import { KIND_LABEL, PICTURE_KINDS, blankContent, byNumber, defaultOf, numberOf, studio, type ReleaseClass, type StudioContent, type StudioItem, type StudioKind, type StudioVersion } from "@/lib/studioApi";
 import { useStudioShared } from "@/lib/studioContext";
@@ -78,9 +79,7 @@ export default function ComponentWizard({ kinds, items, versions, onClose, onMad
         <label className="block text-sm font-medium">Which one<select className="mt-1 block w-full rounded-md border border-background-300 px-3 py-2 text-sm font-normal" value={a.target} onChange={(e) => set({ target: e.target.value, content: latest(e.target.value, a.kind) })} data-testid="part-target">
           {/* // rule-policy: technical new-version-first 2026-12-26 owner (NEW-VERSION-FIRST): the next-version choice in the part wizard (fixed rule NEW-VERSION-FIRST); display and steps the server enforces, no configurable value. */}
           {targets.map((i) => { const v = versions.filter((x) => x.item_id === i.id && x.state === "published").sort(byNumber)[0]; return <option key={i.id} value={i.id}>{i.name}{v ? ` (now ${numberOf(v)})` : ""}{i.id === defaultOf(shared.defaults, a.kind) ? " · default" : ""}</option>; })}</select></label>
-        <label className="block text-sm font-medium">Size of the change<select className="mt-1 block w-full rounded-md border border-background-300 px-3 py-2 text-sm font-normal" value={a.cls} onChange={(e) => set({ cls: e.target.value as ReleaseClass })} data-testid="part-class">
-          {/* // rule-policy: technical new-version-first 2026-12-26 owner (NEW-VERSION-FIRST): the next-version choice in the part wizard (fixed rule NEW-VERSION-FIRST); display and steps the server enforces, no configurable value. */}
-          <option value="major">Major: a new look or meaning (2.0.0.0)</option><option value="minor">Minor: an improvement (1.1.0.0)</option><option value="patch">Patch: a small fix (1.0.1.0)</option></select></label>
+        <VersionLegend own testId="part-legend" />
         {/* // rule-policy: technical new-version-first 2026-12-26 owner (NEW-VERSION-FIRST): the next-version choice in the part wizard (fixed rule NEW-VERSION-FIRST); display and steps the server enforces, no configurable value. */}
         <label className="block text-sm font-medium sm:col-span-2">What changed<input className="mt-1 block w-full rounded-md border border-background-300 px-3 py-2 text-sm font-normal" value={a.note} maxLength={500} placeholder="e.g. New logo artwork" onChange={(e) => set({ note: e.target.value })} data-testid="part-note" /></label>
       </div> : null}
@@ -97,7 +96,7 @@ export default function ComponentWizard({ kinds, items, versions, onClose, onMad
     </div> } as WizardStep] : []),
     { id: "content", title: "Content", needs: contentNeeds, body: <div data-testid="part-content"><StudioContentEditor key={a.target || "new"} kind={a.kind} value={a.content} onChange={(c) => set({ content: c })} items={items} versions={versions} onError={setError} /></div> },
     { id: "review", title: "Review", body: <div className="space-y-2 text-sm" data-testid="part-review">
-      {target ? <p data-testid="part-review-version">You are about to save this as the <strong>next version of “{target.name}”</strong> ({a.cls} change: {a.note || "—"}). No new {one} is made.</p>
+      {target ? <p data-testid="part-review-version">You are about to save this as the <strong>next version of “{target.name}”</strong> ({a.note || "—"}). No new {one} is made.</p>
         : <p>You are about to make <strong>{a.name || "—"}</strong>, a separate {one}, as a draft (version 0.1.0.1).</p>}
       {answers ? <p>It answers {a.requirements.length} regulatory requirement{a.requirements.length === 1 ? "" : "s"}.</p> : null}
       <label className="flex items-center gap-2"><input type="checkbox" checked={a.submit} onChange={(e) => set({ submit: e.target.checked })} data-testid="part-submit" />Send it for approval straight away</label>

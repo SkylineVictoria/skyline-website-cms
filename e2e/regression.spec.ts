@@ -4882,11 +4882,11 @@ test("STUDIO-RELATIONS: defaults (one per kind, published only), and a new heade
   const review = page.getByTestId("studio-change-review");
   await expect(review.getByTestId("studio-change-item")).toHaveCount(1);
   await expect(review).toContainText(`ZZ Rel letterhead ${tag}`);
-  await expect(review).toContainText("1.0.1.0");
+  await expect(review).toContainText("1.1.0.0");
   await shot(page, "studio-change-review");
   await review.getByTestId("studio-change-approve").click();
   await expect(page.getByTestId("studio-relations-notice")).toContainText("1 updated");
-  expect(number(lh)).toBe("1.0.1.0");
+  expect(number(lh)).toBe("1.1.0.0");  // STUDIO-LEVEL-VERSIONS: a part it uses directly changed, so its second digit moves
   expect(sql(`select child_version_id from public.studio_links where parent_version_id = public.studio_latest_published('${lh}') and role = 'header'`)).toBe(current(a));
   expect(sql(`select count(*) from public.studio_versions where item_id = '${lh}' and state = 'published'`), "the earlier letterhead version stays").toBe("2");
   await expect(page.getByTestId("studio-change-review")).toHaveCount(0);
@@ -5090,12 +5090,18 @@ test("NEW-VERSION-FIRST: making a footer when one exists saves it as that footer
   // approving it in the drawer also gives the letterhead that inherits it its own new version
   await rpc("submit", { item });
   await page.goto(`/admin/studio?s=footers&open=${item}`);
-  await page.getByTestId("studio-review-class").selectOption("minor");
+  await expect(page.getByTestId("studio-review-class")).toContainText("first digit");
   await expect(page.getByTestId("studio-cascade").locator("input")).toBeChecked();
   await page.getByTestId("studio-approve").click();
-  await expect.poll(() => sql(`select format('%s.%s.%s.%s', major, minor, patch, revision) from public.studio_versions where id = public.studio_latest_published('${item}')`)).toBe("1.1.0.0");
+  await expect.poll(() => sql(`select format('%s.%s.%s.%s', major, minor, patch, revision) from public.studio_versions where id = public.studio_latest_published('${item}')`)).toBe("2.0.0.0");
   await expect.poll(() => sql(`select count(*) from public.studio_versions where item_id = '${lh}' and state = 'published'`), { timeout: 30_000 }).toBe("2");
   expect(sql(`select content #>> '{footer,version}' from public.studio_versions where id = public.studio_latest_published('${lh}')`)).toBe(sql(`select public.studio_latest_published('${item}')`));
+  // STUDIO-LEVEL-VERSIONS: the letterhead uses the footer directly, so its second digit moved, and its version says why
+  expect(sql(`select format('%s.%s.%s.%s', major, minor, patch, revision) || '|' || change_note from public.studio_versions where id = public.studio_latest_published('${lh}')`)).toContain(`1.1.0.0|Because ZZ Next ${tag} changed to 2.0.0.0 (used directly)`);
+  await page.goto(`/admin/studio?s=letterheads&open=${lh}`);
+  await page.getByTestId("studio-tab-versions").click();
+  await expect(page.getByTestId("studio-versions-legend")).toContainText("something it uses directly changed");
+  await expect(page.getByTestId("studio-version-cause").first()).toBeVisible();
 });
 
 test("NEW-VERSION-FIRST: the Guide me wizard saves a new logo-like part as the next version of the existing one", async ({ page }) => {
@@ -5120,9 +5126,9 @@ test("NEW-VERSION-FIRST: the Guide me wizard saves a new logo-like part as the n
   await w.getByTestId("wizard-finish").click();
   await expect(page.getByTestId("studio-item")).toBeVisible({ timeout: 30_000 });
   expect(sql(`select count(*) from public.studio_items where name like 'ZZ Guided ${tag}%'`)).toBe("1");
-  await page.getByTestId("studio-review-class").selectOption("minor");
+  await expect(page.getByTestId("studio-review-class")).toContainText("first digit");
   await page.getByTestId("studio-approve").click();
-  await expect.poll(() => sql(`select format('%s.%s.%s.%s', major, minor, patch, revision) from public.studio_versions where id = public.studio_latest_published('${item}')`)).toBe("1.1.0.0");
+  await expect.poll(() => sql(`select format('%s.%s.%s.%s', major, minor, patch, revision) from public.studio_versions where id = public.studio_latest_published('${item}')`)).toBe("2.0.0.0");
 });
 
 test("WIZARD-FLOWS: the change default, update and restore wizards review first, then approve everything together", async ({ page }) => {

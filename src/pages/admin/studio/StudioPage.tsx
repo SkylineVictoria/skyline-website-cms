@@ -18,6 +18,7 @@ import DocumentWizard from "./DocumentWizard";
 import BrandKitWizard from "./BrandKitWizard";
 import ComponentWizard from "./ComponentWizard";
 import ImportFileWizard from "./ImportFileWizard";
+import VersionLegend from "./VersionLegend";
 import { ChangeDefaultWizard } from "./StudioFlowWizards";
 import { StudioSharedContext, useStudioShared } from "@/lib/studioContext";
 import { createWithLogi } from "@/lib/studioDraft";
@@ -253,7 +254,7 @@ export default function StudioPage() {
         <ol className="list-decimal space-y-1 pl-5 text-sm text-foreground-700">
           <li>Make each piece once in the Component library: the logo, header, footer, letterhead, policies and clauses.</li>
           {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
-          <li>Each piece has its own version, Major.Minor.Patch.Revision. Check it out, edit, and check in a draft (0.1.0.1, 0.1.0.2 …).</li>
+          <li>Each piece has its own version of four digits: the 1st moves when the piece itself changes, the 2nd when something it uses directly changes, the 3rd when something further down changes, and the 4th counts drafts (0.1.0.1, 0.1.0.2 …).</li>
           {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
           <li>Send it for approval. Approving publishes it (1.0.0.0, then 1.0.1.0 for a correction, 1.1.0.0 for an update, 2.0.0.0 for a big change).</li>
           <li>A letterhead links exact published versions of the logo, header and footer. Where used shows every place a piece is used.</li>
@@ -379,9 +380,7 @@ function CreateDrawer({ kinds, items, versions, onClose, onMade }: { kinds: Stud
           <label className="text-sm font-medium text-foreground-800">Which one<select className="mt-1 block w-full rounded-md border border-background-300 px-3 py-2 text-sm font-normal" value={target} onChange={(e) => { setTarget(e.target.value); setContent(latestContent(e.target.value, kind)); }} data-testid="studio-version-target">
             {/* // rule-policy: technical new-version-first 2026-12-26 owner (NEW-VERSION-FIRST): the next-version choice in the New drawer (fixed rule NEW-VERSION-FIRST); display and steps the server enforces, no configurable value. */}
             {targetsOf(kind).map((i) => { const v = versions.filter((x) => x.item_id === i.id && x.state === "published").sort(byNumber)[0]; return <option key={i.id} value={i.id}>{i.name}{v ? ` (now ${numberOf(v)})` : ""}{i.id === defaultOf(shared.defaults, kind) ? " · default" : ""}</option>; })}</select></label>
-          <label className="text-sm font-medium text-foreground-800">Size of the change<select className="mt-1 block w-full rounded-md border border-background-300 px-3 py-2 text-sm font-normal" value={cls} onChange={(e) => setCls(e.target.value as ReleaseClass)} data-testid="studio-version-class">
-            {/* // rule-policy: technical new-version-first 2026-12-26 owner (NEW-VERSION-FIRST): the next-version choice in the New drawer (fixed rule NEW-VERSION-FIRST); display and steps the server enforces, no configurable value. */}
-            <option value="major">Major: a new look or meaning (2.0.0.0)</option><option value="minor">Minor: an improvement (1.1.0.0)</option><option value="patch">Patch: a small fix (1.0.1.0)</option></select></label>
+          <div className="sm:order-last sm:col-span-3"><VersionLegend own testId="studio-version-legend" /></div>
           {/* // rule-policy: technical new-version-first 2026-12-26 owner (NEW-VERSION-FIRST): the next-version choice in the New drawer (fixed rule NEW-VERSION-FIRST); display and steps the server enforces, no configurable value. */}
           <label className="text-sm font-medium text-foreground-800">What changed<input className="mt-1 block w-full rounded-md border border-background-300 px-3 py-2 text-sm font-normal" value={note} maxLength={500} placeholder="e.g. New logo artwork" onChange={(e) => setNote(e.target.value)} data-testid="studio-version-note" /></label>
         </div>

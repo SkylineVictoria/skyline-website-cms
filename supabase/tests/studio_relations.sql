@@ -61,9 +61,9 @@ select throws_ok($$select public.studio_rel('prepare', jsonb_build_object('item'
 
 -- a new header version: the letterhead, the brand kit and (through the letterhead) the template follow
 select pg_temp.bump('H');
-select is(pg_temp.num('H'), '1.0.1.0', 'the header is 1.0.1.0');
+select is(pg_temp.num('H'), '2.0.0.0', 'LEVELS: the header''s own change moves its first digit, whatever size was asked for');
 select is((select string_agg((e ->> 'name') || '@' || (e ->> 'depth') || '>' || (e ->> 'to_number'), ',' order by e ->> 'name') from jsonb_array_elements(public.studio_rel('impact', jsonb_build_object('item', (select id from zz where k = 'H'))) -> 'items') e),
-  'ZZ rel K@1>1.0.1.0,ZZ rel L@1>1.0.1.0,ZZ rel T@2>1.0.1.0', 'IMPACT: the letterhead and brand kit (1 link away) and the template (2 away)');
+  'ZZ rel K@1>1.1.0.0,ZZ rel L@1>1.1.0.0,ZZ rel T@2>1.0.1.0', 'IMPACT: the letterhead and brand kit (1 link away) will move their second digit, the template (2 away) its third');
 insert into zz select 'set1', (public.studio_rel('prepare', jsonb_build_object('item', (select id from zz where k = 'H'), 'note', 'new header')) ->> 'set')::uuid;
 -- a blocked item stops everything: nothing gets a new version
 select public.studio('checkout', jsonb_build_object('item', (select id from zz where k = 'T'), 'class', 'patch'));
@@ -73,14 +73,16 @@ select throws_ok($$select public.studio_rel('approve', jsonb_build_object('set',
 select is(pg_temp.num('L') || ' ' || pg_temp.num('K') || ' ' || pg_temp.num('T'), '1.0.0.0 1.0.0.0 1.0.0.0', 'ATOMIC: nothing was changed');
 select public.studio('release', jsonb_build_object('item', (select id from zz where k = 'T')));
 select is((select jsonb_array_length(public.studio_rel('approve', jsonb_build_object('set', (select id from zz where k = 'set1'))) -> 'made')), 3, 'APPROVE: three new versions in one go');
-select is(pg_temp.num('L') || ' ' || pg_temp.num('K') || ' ' || pg_temp.num('T'), '1.0.1.0 1.0.1.0 1.0.1.0', 'APPROVE: each gets its own next number (a correction)');
+select is(pg_temp.num('L') || ' ' || pg_temp.num('K') || ' ' || pg_temp.num('T'), '1.1.0.0 1.1.0.0 1.0.1.0', 'LEVELS: a direct child''s change moves the second digit, a deeper one the third');
+select is((select change_note from public.studio_versions where id = public.studio_latest_published((select id from zz where k = 'L'))), 'Because ZZ rel H changed to 2.0.0.0 (used directly)', 'LEVELS: the letterhead''s version says why it exists');
+select ok((select change_note from public.studio_versions where id = public.studio_latest_published((select id from zz where k = 'T'))) like 'Because ZZ rel H changed to 2.0.0.0 (2 levels down)%', 'LEVELS: the template''s version says how far down the change was');
 select is((select l.child_version_id from public.studio_links l where l.parent_version_id = public.studio_latest_published((select id from zz where k = 'L')) and l.role = 'header'),
   public.studio_latest_published((select id from zz where k = 'H')), 'APPROVE: the letterhead now uses the new header');
 select is((select l.child_version_id from public.studio_links l where l.parent_version_id = public.studio_latest_published((select id from zz where k = 'T')) and l.role = 'letterhead'),
   public.studio_latest_published((select id from zz where k = 'L')), 'APPROVE: the template uses the new letterhead');
 select is((select count(*)::int from public.studio_versions v where v.item_id = (select id from zz where k = 'L') and v.state = 'published'), 2, 'HISTORY: the old published letterhead version is kept');
-select is((select v.content #>> '{header,version}' from public.studio_versions v where v.item_id = (select id from zz where k = 'L') and v.state = 'published' and v.patch = 0),
-  (select v.id::text from public.studio_versions v where v.item_id = (select id from zz where k = 'H') and v.state = 'published' and v.patch = 0), 'HISTORY: the old letterhead version still points at the old header');
+select is((select v.content #>> '{header,version}' from public.studio_versions v where v.item_id = (select id from zz where k = 'L') and v.state = 'published' and v.major = 1 and v.minor = 0),
+  (select v.id::text from public.studio_versions v where v.item_id = (select id from zz where k = 'H') and v.state = 'published' and v.major = 1), 'HISTORY: the old letterhead version still points at the old header');
 select throws_ok($$select public.studio_rel('approve', jsonb_build_object('set', (select id from zz where k = 'set1')))$$, '23514', 'This change is already published.', 'APPROVE: a change is approved once');
 
 -- a pinned link stays: a new footer moves the brand kit, not the letterhead

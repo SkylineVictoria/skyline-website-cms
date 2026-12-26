@@ -259,11 +259,36 @@ select public.studio('checkout', jsonb_build_object('item', (select id from zz w
 select throws_ok($$select public.studio('checkin', jsonb_build_object('item', (select id from zz where k = 'PA'), 'note', 'circle', 'content', jsonb_build_object('html', '<p>Refund policy</p>', 'parts', jsonb_build_array(pg_temp.ref('PC') || '{"role":"relies_on"}'::jsonb))))$$, '23514', null, 'RELIES: a circle through two others is refused');
 select public.studio('checkin', jsonb_build_object('item', (select id from zz where k = 'PA'), 'note', 'new refund wording', 'content', jsonb_build_object('html', '<p>Refund policy, new wording</p>')));
 select public.studio('submit', jsonb_build_object('item', (select id from zz where k = 'PA'))); select public.studio('approve', jsonb_build_object('item', (select id from zz where k = 'PA')));
-select is((select string_agg((e ->> 'name') || '@' || (e ->> 'depth') || '>' || (e ->> 'to_number'), ',' order by e ->> 'name') from jsonb_array_elements(public.studio_rel('impact', jsonb_build_object('item', (select id from zz where k = 'PA'))) -> 'items') e),
-  'ZZ rel PB@1>1.1.0.0,ZZ rel PC@2>1.0.1.0', 'RELIES: a changed policy lists the policy relying on it (second digit) and the clause relying on that (third digit)');
-select is(jsonb_array_length(public.studio_rel('approve', jsonb_build_object('set', public.studio_rel('prepare', jsonb_build_object('item', (select id from zz where k = 'PA'))) ->> 'set')) -> 'made'), 2, 'RELIES: both are updated in one approval');
-select is((select v.content #>> '{parts,0,version}' from public.studio_versions v where v.id = public.studio_latest_published((select id from zz where k = 'PB'))), public.studio_latest_published((select id from zz where k = 'PA'))::text, 'RELIES: the relying policy now points at the new version');
-select is((select change_note from public.studio_versions where id = public.studio_latest_published((select id from zz where k = 'PC'))), 'Because ZZ rel PA changed to 2.0.0.0 (2 levels down)', 'RELIES: and the clause says why it changed');
+-- STUDIO-NEEDS-REVIEW: wording that relies on changed wording is not updated; it needs review until a person confirms or edits it
+select is(jsonb_array_length(public.studio_rel('impact', jsonb_build_object('item', (select id from zz where k = 'PA'))) -> 'items'), 0, 'REVIEW: a changed policy does not update the policy relying on it');
+select is((select string_agg(e ->> 'name', ',') from jsonb_array_elements(public.studio_rel('impact', jsonb_build_object('item', (select id from zz where k = 'PA'))) -> 'review') e), 'ZZ rel PB', 'REVIEW: the plan lists it as needing review');
+select throws_ok($$select public.studio_rel('prepare', jsonb_build_object('item', (select id from zz where k = 'PA')))$$, '23514', null, 'REVIEW: there is nothing to update together');
+select is(pg_temp.num('PB'), '1.0.0.0', 'REVIEW: the relying policy keeps its version');
+select is((select (e -> 'because' -> 0 ->> 'name') || ' ' || (e -> 'because' -> 0 ->> 'on') || '>' || (e -> 'because' -> 0 ->> 'now') from jsonb_array_elements(public.studio_rel('reviews')) e where e ->> 'name' = 'ZZ rel PB'),
+  'ZZ rel PA 1.0.0.0>2.0.0.0', 'REVIEW: it is listed with what changed, the version it was written against and the newest');
+select ok(not exists (select 1 from jsonb_array_elements(public.studio_rel('attention')) e where e ->> 'name' = 'ZZ rel PA'), 'REVIEW: it is not counted as an update waiting');
+select ok(not exists (select 1 from jsonb_array_elements(public.studio_rel('reviews')) e where e ->> 'name' = 'ZZ rel PC'), 'REVIEW: the clause relying on that policy is not flagged yet (its policy has not changed)');
+select is(public.studio_rel('confirm', jsonb_build_object('item', (select id from zz where k = 'PB'), 'note', 'read by the manager')) ->> 'number', '1.1.0.0', 'CONFIRM: still correct gives a new version on the second digit');
+select is((select change_note from public.studio_versions where id = public.studio_latest_published((select id from zz where k = 'PB'))), 'Reviewed against ZZ rel PA 2.0.0.0: still correct (read by the manager)', 'CONFIRM: the version says what it was reviewed against');
+select is((select v.content #>> '{parts,0,version}' from public.studio_versions v where v.id = public.studio_latest_published((select id from zz where k = 'PB'))), public.studio_latest_published((select id from zz where k = 'PA'))::text, 'CONFIRM: it now relies on the newest version');
+select is((select v.content ->> 'html' from public.studio_versions v where v.id = public.studio_latest_published((select id from zz where k = 'PB'))), '<p>Fees policy</p>', 'CONFIRM: its own wording is unchanged');
+select ok((select reviewed_by is not null and reviewed_at is not null from public.studio_versions where id = public.studio_latest_published((select id from zz where k = 'PB'))), 'CONFIRM: who and when are recorded');
+select throws_ok($$select public.studio_rel('confirm', jsonb_build_object('item', (select id from zz where k = 'PB')))$$, '23514', 'Nothing to review: everything it relies on is already the newest version.', 'CONFIRM: only when something it relies on has changed');
+select is((select e -> 'because' -> 0 ->> 'name' from jsonb_array_elements(public.studio_rel('reviews')) e where e ->> 'name' = 'ZZ rel PC'), 'ZZ rel PB', 'REVIEW: now the clause relying on that policy needs review in turn');
+select public.studio('checkout', jsonb_build_object('item', (select id from zz where k = 'PC')));
+select throws_ok($$select public.studio_rel('confirm', jsonb_build_object('item', (select id from zz where k = 'PC')))$$, '55P03', null, 'CONFIRM: not while the item is checked out');
+-- editing it instead: the person points it at the newest version while changing the wording
+select public.studio('checkin', jsonb_build_object('item', (select id from zz where k = 'PC'), 'note', 'reworded for the new fees policy', 'content', jsonb_build_object('html', '<p>Clause, reworded</p>', 'parts', jsonb_build_array(pg_temp.ref('PB') || '{"role":"relies_on","mode":"follow"}'::jsonb))));
+select public.studio('submit', jsonb_build_object('item', (select id from zz where k = 'PC'))); select public.studio('approve', jsonb_build_object('item', (select id from zz where k = 'PC')));
+select is(pg_temp.num('PC'), '2.0.0.0', 'EDIT: rewording it is its own change (first digit)');
+select is(jsonb_array_length(public.studio_rel('reviews')) - (select count(*)::int from jsonb_array_elements(public.studio_rel('reviews')) e where e ->> 'name' not like 'ZZ rel P%'), 0, 'REVIEW: nothing of these is left to review');
+-- a part printed as it is still updates automatically: a document that links the policy as a section
+select pg_temp.pub('PD', 'document_template', jsonb_build_object('title', 'ZZ doc with policy', 'variables', '[]'::jsonb, 'blocks', jsonb_build_array(jsonb_build_object('type', 'part', 'part', pg_temp.ref('PA', 'follow')))));
+select public.studio('checkout', jsonb_build_object('item', (select id from zz where k = 'PA')));
+select public.studio('checkin', jsonb_build_object('item', (select id from zz where k = 'PA'), 'note', 'third wording', 'content', jsonb_build_object('html', '<p>Refund policy, third wording</p>')));
+select public.studio('submit', jsonb_build_object('item', (select id from zz where k = 'PA'))); select public.studio('approve', jsonb_build_object('item', (select id from zz where k = 'PA')));
+select is((select string_agg(e ->> 'name', ',') from jsonb_array_elements(public.studio_rel('impact', jsonb_build_object('item', (select id from zz where k = 'PA'))) -> 'items') e), 'ZZ rel PD', 'AUTO: the document that prints the policy is still updated automatically');
+select is((select string_agg(e ->> 'name', ',') from jsonb_array_elements(public.studio_rel('impact', jsonb_build_object('item', (select id from zz where k = 'PA'))) -> 'review') e), 'ZZ rel PB', 'AUTO: and the relying policy is listed for review beside it');
 
 select * from finish();
 rollback;

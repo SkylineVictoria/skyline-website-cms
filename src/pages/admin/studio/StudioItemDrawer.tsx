@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Button, Modal } from "@/pages/admin/components/ui";
 import StudioContentEditor from "./StudioContent";
 import StudioRelations from "./StudioRelations";
+import StudioComplianceTab from "./StudioComplianceTab";
 import { StudioSharedContext, useStudioShared } from "@/lib/studioContext";
 import { followConnections } from "@/lib/studioTemplates";
 import {
@@ -32,7 +33,7 @@ function textLines(c: StudioContent): string[] {
 export default function StudioItemDrawer({ item, items, versions, people, me, onClose, onChanged, onOpen }: {
   item: StudioItem; items: StudioItem[]; versions: StudioVersion[]; people: Record<string, string>; me: string | null; onClose: () => void; onChanged: () => Promise<void> | void; onOpen?: (id: string) => void;
 }) {
-  const [tab, setTab] = useState<"content" | "versions" | "used" | "history">("content");
+  const [tab, setTab] = useState<"content" | "versions" | "used" | "compliance" | "history">("content");
   const shared = useStudioShared();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -78,7 +79,7 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
 
   const content = mineOut ? draft ?? {} : (latest?.content ?? {});
   // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
-  const tabs: Array<[typeof tab, string]> = [["content", "Content"], ["versions", `Versions (${mine.length})`], ["used", `Relationships${relations ? ` (${relations.uses.length + relations.used_by.length})` : ""}`], ["history", "History"]];
+  const tabs: Array<[typeof tab, string]> = [["content", "Content"], ["versions", `Versions (${mine.length})`], ["used", `Relationships${relations ? ` (${relations.uses.length + relations.used_by.length})` : ""}`], ...(TEMPLATE_KINDS.includes(item.kind) ? [["compliance", "Compliance"] as [typeof tab, string]] : []), ["history", "History"]];
   const compared = compare.map((id) => mine.find((v) => v.id === id)).filter((v): v is StudioVersion => Boolean(v)).sort(byNumber).reverse();
 
   return <Modal open title={item.name} onClose={onClose} width={TEMPLATE_KINDS.includes(item.kind) ? "max-w-7xl" : "max-w-5xl"} footer={<Button variant="outline" onClick={onClose}>Close</Button>}>
@@ -229,6 +230,7 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
         </div>
       </div> : null}
 
+      {tab === "compliance" ? <StudioComplianceTab item={item} people={people} onChanged={onChanged} onOpen={onOpen} /> : null}
       {tab === "used" ? <StudioRelations item={item} items={items} relations={relations} onOpen={onOpen} onChanged={async () => { await onChanged(); await loadSide(); }} /> : null}
       {tab === "used" && used?.length ? <h3 className="text-sm font-semibold text-foreground-900">Every place it is used (all levels)</h3> : null}
       {tab === "used" ? (!used ? <p className="text-sm text-foreground-500">Loading…</p> : used.length ? <div className="overflow-x-auto rounded-md border border-background-200"><table className="w-full text-left text-sm" data-testid="studio-where-used">

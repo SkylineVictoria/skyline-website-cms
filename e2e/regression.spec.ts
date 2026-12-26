@@ -4897,6 +4897,74 @@ test("STUDIO-RELATIONS: defaults (one per kind, published only), and a new heade
   expect(sql(`select content #>> '{header,item}' from public.studio_versions where item_id = '${lh}' order by created_at desc limit 1`)).toBe(b);
 });
 
+test("STUDIO-COMPLIANCE: a requirement from the register blocks a document until the source is verified and a reviewer decides it", async ({ page }) => {
+  const admin = await createAdmin("studio-compliance");
+  const client = await signedInClient(admin.email);
+  const tag = Date.now().toString(36);
+  const rpc = async (fn: string, action: string, args: Record<string, unknown>) => { const r = await client.rpc(fn, { p_action: action, p_args: args }); expect(r.error, `${action}: ${r.error?.message ?? ""}`).toBeNull(); return r.data as Record<string, string>; };
+  const policy = (await rpc("studio", "create", { kind: "policy", name: `ZZ Refund policy ${tag}`, content: { html: "<p>ZZ refunds</p>" } })).item;
+  await rpc("studio", "submit", { item: policy }); await rpc("studio", "approve", { item: policy });
+  const docType = `ZZ Offer ${tag}`;
+  const doc = (await rpc("studio", "create", { kind: "document_template", name: `ZZ Letter ${tag}`, content: { title: "ZZ letter", blocks: [{ type: "text", html: "<p>Dear student</p>" }], variables: [] } })).item;
+  await rpc("studio_rel", "set_scope", { item: doc, doc_type: docType });
+  await signInThroughTheForm(page, admin.email);
+  await expect(page).toHaveURL(/\/admin/);
+  // the register: a source from an official site, its version, a requirement for this document type, linked to the policy
+  await page.goto("/admin/studio?s=regulations");
+  await page.getByTestId("register-source-new").click();
+  await page.getByTestId("register-source-title").fill(`ZZ Test Act ${tag} (test data)`);
+  await page.getByTestId("register-source-url").fill("https://example.com/law");
+  await expect(page.getByTestId("register-source-save")).toBeDisabled();  // only an official site
+  await page.getByTestId("register-source-url").fill("https://www.legislation.gov.au/zz-test");
+  await page.getByTestId("register-source-save").click();
+  const source = page.getByTestId("register-source").filter({ hasText: `ZZ Test Act ${tag}` });
+  await source.getByRole("button", { expanded: false }).click();
+  await source.getByTestId("register-version-new").click();
+  await page.getByTestId("register-version-label").fill("ZZ compilation 1");
+  await page.getByTestId("register-version-from").fill("2026-01-01");
+  await page.getByTestId("register-version-save").click();
+  await expect(source.getByTestId("register-version")).toContainText("Verification required");
+  await source.getByTestId("register-requirement-new").click();
+  await page.getByTestId("register-requirement-ref").fill("ZZ s 1");
+  await page.getByTestId("register-requirement-title").fill("ZZ refunds are explained");
+  await page.getByTestId("register-requirement-doctypes").fill(docType);
+  await page.getByTestId("register-requirement-students").selectOption("international");
+  await page.getByTestId("register-requirement-save").click();
+  await source.getByTestId("register-link-pick").selectOption(policy);
+  await expect(source.getByTestId("register-link")).toContainText(`ZZ Refund policy ${tag}`);
+  await shot(page, "studio-register");
+  // the document's Compliance tab: listed, and Verified is not possible while the source is unverified
+  await page.goto(`/admin/studio?s=documents&open=${doc}`);
+  await page.getByTestId("studio-tab-compliance").click();
+  await page.getByTestId("compliance-students").selectOption("international");
+  const row = page.getByTestId("compliance-row").filter({ hasText: "ZZ refunds are explained" });
+  await expect(row.getByTestId("compliance-status")).toHaveText("Source verification required");
+  await expect(page.getByTestId("compliance-summary")).toContainText("cannot be published");
+  await rpc("studio", "submit", { item: doc });
+  expect((await client.rpc("studio", { p_action: "approve", p_args: { item: doc } })).error?.message).toMatch(/compliance review is not finished/);
+  // a person verifies the source, then the reviewer decides
+  await page.goto("/admin/studio?s=regulations");
+  await source.getByRole("button", { expanded: false }).click();
+  await source.getByTestId("register-verify-open").click();
+  await expect(page.getByTestId("register-verify-save")).toBeDisabled();
+  await page.getByTestId("register-verify-note").fill("ZZ compared with the official page");
+  await page.getByTestId("register-verify-save").click();
+  await expect(source.getByTestId("register-version")).toContainText("Verified");
+  await page.goto(`/admin/studio?s=documents&open=${doc}`);
+  await page.getByTestId("studio-tab-compliance").click();
+  await expect(row.getByTestId("compliance-status")).toHaveText("Missing");
+  await row.getByTestId("compliance-decide").click();
+  await row.getByTestId("compliance-form-status").selectOption("verified");
+  await row.getByTestId("compliance-form-section").fill("Refunds and cancellation");
+  await row.getByTestId("compliance-form-save").click();
+  await expect(row.getByTestId("compliance-status")).toHaveText("Verified");
+  await expect(page.getByTestId("compliance-summary")).toContainText("Every mandatory requirement has a current decision");
+  await shot(page, "studio-compliance");
+  await rpc("studio", "approve", { item: doc });
+  expect(sql(`select jsonb_array_length(matrix) from public.studio_compliance_snapshots where item_id = '${doc}'`)).toBe("1");
+  expect(sql(`select policy_version = public.studio_latest_published('${policy}') from public.studio_compliance_rows where item_id = '${doc}'`)).toBe("t");
+});
+
 test("STUDIO-DESIGN: the AI Design Assistant designs a header, refines it, keeps every option in the library and fills only the working copy", async ({ page }) => {
   const admin = await createAdmin("studio-design");
   const client = await signedInClient(admin.email);

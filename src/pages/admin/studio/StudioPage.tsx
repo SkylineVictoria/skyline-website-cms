@@ -12,7 +12,9 @@ import LoadingState from "@/components/ui/LoadingState";
 import { Button, Card, Modal, PageHeader } from "@/pages/admin/components/ui";
 import { supabase } from "@/pages/admin/lib/supabase";
 import StudioItemDrawer from "./StudioItemDrawer";
+import StudioRegister from "./StudioRegister";
 import { StudioSharedContext } from "@/lib/studioContext";
+import { compliance } from "@/lib/studioCompliance";
 import StudioContentEditor from "./StudioContent";
 import { IssuedDocuments, WorkflowConnections } from "./StudioWorkflows";
 import {
@@ -54,6 +56,8 @@ const GROUPS: Array<{ id: string; label: string; icon: string; sections: Section
     { id: "policies", label: "Policies", icon: "ri-shield-check-line", kinds: ["policy"] },
     { id: "clauses", label: "Clauses and declarations", icon: "ri-paragraph", kinds: ["clause", "declaration", "signature_block", "form_component", "email_component"] },
     { id: "bodies", label: "Reusable sections", icon: "ri-article-line", kinds: ["body"] },
+    // rule-policy: technical studio-compliance 2026-12-26 owner (STUDIO-COMPLIANCE): the register and the compliance review as the server enforces them (fixed rules STUDIO-COMPLIANCE); no configurable value.
+    { id: "regulations", label: "Regulatory requirements", icon: "ri-government-line" },
   ] },
 ];
 const SECTIONS = GROUPS.flatMap((g) => g.sections);
@@ -67,6 +71,7 @@ export default function StudioPage() {
   const openId = params.get("open");
   const [data, setData] = useState<{ items: StudioItem[]; versions: StudioVersion[]; defaults: StudioDefault[] } | null>(null);
   const [attention, setAttention] = useState<Array<{ item: string; name: string; kind: StudioKind; updates: number }>>([]);
+  const [reviews, setReviews] = useState<Array<{ item: string; name: string; kind: StudioKind; open: number }>>([]);
   const [people, setPeople] = useState<Record<string, string>>({});
   const [me, setMe] = useState<string | null>(null);
   const [error, setError] = useState("");
@@ -75,7 +80,7 @@ export default function StudioPage() {
   const [query, setQuery] = useState("");
 
   const load = useCallback(async () => {
-    try { setData(await loadStudio()); setError(""); void studioRel<typeof attention>("attention").then(setAttention).catch(() => undefined); } catch (e) { setError(e instanceof Error ? e.message : "Document Studio could not be loaded."); }
+    try { setData(await loadStudio()); setError(""); void studioRel<typeof attention>("attention").then(setAttention).catch(() => undefined); void compliance<typeof reviews>("attention").then(setReviews).catch(() => undefined); } catch (e) { setError(e instanceof Error ? e.message : "Document Studio could not be loaded."); }
   }, []);
   useEffect(() => { void load(); void studio<Record<string, string>>("people").then(setPeople).catch(() => undefined); void supabase.auth.getUser().then(({ data: u }) => setMe(u.user?.id ?? null)); }, [load]);
   useDataChanged(load);
@@ -183,6 +188,7 @@ export default function StudioPage() {
           : <p className="text-sm text-foreground-500" data-testid="studio-defaults-none">No defaults yet. Open a published logo, header, footer or letterhead and press Make default.</p>}
       </Card>;
     }
+    if (section.id === "regulations") return <StudioRegister items={items} docTypes={[...new Set(items.map((i) => i.doc_type ?? "").filter(Boolean))].sort()} />;
     if (section.id === "workflows") return <WorkflowConnections items={items} versions={versions} onOpen={(id) => set("open", id)} onChanged={load} />;
     if (section.id === "issued") return <IssuedDocuments items={items} versions={versions} />;
     if (section.id === "history") return <Card className="p-5"><h2 className="mb-3 font-heading text-base font-bold">Version history</h2>
@@ -213,6 +219,11 @@ export default function StudioPage() {
         <ul className="divide-y divide-background-200 rounded-md border border-background-200 text-sm" data-testid="studio-attention">{attention.map((a) => <li key={a.item} className="flex flex-wrap items-center gap-3 px-3 py-2">
           <button type="button" className="font-medium text-primary-700 hover:underline" onClick={() => set("open", a.item)}>{a.name}</button><span className="text-xs text-foreground-500">{KIND_LABEL[a.kind].one}</span>
           <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-900">{a.updates} connected to update</span></li>)}</ul></Card> : null}
+      {reviews.length ? <Card className="p-5"><h2 className="mb-2 font-heading text-base font-bold">Compliance reviews to finish</h2>
+        <ul className="divide-y divide-background-200 rounded-md border border-background-200 text-sm" data-testid="studio-reviews">{reviews.map((a) => <li key={a.item} className="flex flex-wrap items-center gap-3 px-3 py-2">
+          <button type="button" className="font-medium text-primary-700 hover:underline" onClick={() => set("open", a.item)}>{a.name}</button><span className="text-xs text-foreground-500">{KIND_LABEL[a.kind].one}</span>
+          {/* // rule-policy: technical studio-compliance 2026-12-26 owner (STUDIO-COMPLIANCE): the register and the compliance review as the server enforces them (fixed rules STUDIO-COMPLIANCE); no configurable value. */}
+          <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-900">{a.open} requirement{a.open === 1 ? "" : "s"} to decide</span></li>)}</ul></Card> : null}
       {drafts.length ? <Card className="p-5"><h2 className="mb-2 font-heading text-base font-bold">Continue drafts</h2><ul className="space-y-1 text-sm" data-testid="studio-drafts">{drafts.slice(0, 12).map((i) => <li key={i.id}><button type="button" className="text-primary-700 hover:underline" onClick={() => set("open", i.id)}>{i.name}</button> <span className="text-foreground-500">{KIND_LABEL[i.kind].one} · {when(latestOf(i.id)?.created_at ?? null)}</span></li>)}</ul></Card> : null}
       {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{[["Components", active.length, "ri-stack-line"], ["Published versions", versions.filter((v) => v.state === "published").length, "ri-checkbox-circle-line"], ["Waiting for approval", waiting.length, "ri-time-line"], ["Checked out by you", mineOut.length, "ri-lock-line"]].map(([label, n, icon]) =>

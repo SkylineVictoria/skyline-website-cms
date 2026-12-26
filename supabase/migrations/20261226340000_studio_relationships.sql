@@ -214,6 +214,12 @@ drop policy if exists studio_change_set_items_read on public.studio_change_set_i
 create policy studio_change_set_items_read on public.studio_change_set_items for select to authenticated
   using (exists (select 1 from public.studio_change_sets s where s.id = set_id and public.cms_is_admin() and public.tenant_scope(s.tenant_id)));
 
+-- Switch view: writes to these tables are logged like every other table.
+select public.admin_view_attach('public.studio_defaults');
+select public.admin_view_attach('public.studio_default_log');
+select public.admin_view_attach('public.studio_change_sets');
+select public.admin_view_attach('public.studio_change_set_items');
+
 do $$
 begin
   -- rule-policy: business studio-relations 2026-12-26 owner (STUDIO-RELATIONS): whether connected documents may be updated and approved together.

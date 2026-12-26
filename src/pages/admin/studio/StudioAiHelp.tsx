@@ -44,10 +44,11 @@ export default function StudioAiHelp({ itemId, kind, value, onChange, items, ver
     setBusy(true);
     try { onChange({ ...value, file: await uploadPicture(await make()) }); onName?.(name); } catch (e) { onError(e instanceof Error ? e.message : "The picture could not be used."); } finally { setBusy(false); }
   };
-  // A letterhead from the latest published logo, header, footer, colours, font and page layout, in one click.
+  // A letterhead from the default (else the latest) published logo, header, footer, colours, font and page layout, in one click.
   const latest = (k: StudioKind): Ref | undefined => {
     // rule-policy: technical studio-ai-help 2026-12-25 owner (STUDIO-AI-HELP): one-click suggestions in Document Studio; display only.
-    for (const i of items.filter((x) => x.kind === k && x.status === "active")) {
+    // STUDIO-RELATIONS: the default of the kind first
+    for (const i of items.filter((x) => x.kind === k && x.status === "active").sort((a, b) => Number(Boolean(b.is_default)) - Number(Boolean(a.is_default)))) {
       const v = versions.filter((x) => x.item_id === i.id && x.state === "published").sort(byNumber)[0];
       if (v) return { item: i.id, version: v.id };
     }
@@ -71,7 +72,7 @@ export default function StudioAiHelp({ itemId, kind, value, onChange, items, ver
         <i className="ri-sparkling-2-line" aria-hidden="true" />AI Design Assistant</button> : null}
       {/* // rule-policy: technical screen-hints 2026-12-26 owner (SCREEN-HINTS): help text on Document Studio screens; display only, no configurable value. */}
       {designs ? <span className="text-xs text-purple-900">Answer a few questions and pick from professional options, or reuse a saved design. A design you use goes into your working copy: check it in and get it approved to make a new version.</span> : null}
-      {kind === "letterhead" ? <button type="button" className={CHIP} onClick={autoLetterhead} data-testid="studio-ai-letterhead">Fill in the latest logo, header, footer, colours, font and page layout</button> : null}
+      {kind === "letterhead" ? <button type="button" className={CHIP} onClick={autoLetterhead} data-testid="studio-ai-letterhead">Fill in the default logo, header, footer, colours, font and page layout</button> : null}
     </div>
     {note ? <p className="mt-2 text-xs text-purple-900">{note}</p> : null}
     {kind === "signature" ? <div className="mt-2 space-y-2"><p className="text-xs text-purple-900">Draw the signature below with the mouse or a finger, or upload a picture of it underneath.</p>

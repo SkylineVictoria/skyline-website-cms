@@ -6,11 +6,12 @@ import { useLogiPlace, useLogiTextDesign } from "@/lib/designChat";
 import LogiDesignSign from "@/components/assistant/LogiDesignSign";
 import { signingAction } from "@/lib/signingApi";
 import StudioAiHelp from "./StudioAiHelp";
+import { useStudioShared } from "@/lib/studioContext";
 import TemplateEditor from "./TemplateEditor";
 import type { TemplateContent } from "@/lib/studioTemplates";
 import { sanitizeRichHtml } from "../../../../supabase/functions/_shared/rich-html";
 import {
-  DEFAULT_PAGE, HTML_KINDS, KIND_LABEL, PICTURE_KINDS, PICTURE_TYPES, byNumber, numberOf, pictureUrl, uploadPicture,
+  DEFAULT_PAGE, HTML_KINDS, KIND_LABEL, PICTURE_KINDS, PICTURE_TYPES, REF_MODE_LABEL, byNumber, defaultOf, numberOf, pictureUrl, uploadPicture,
   type PageSettings, type Ref, type StudioContent, type StudioItem, type StudioKind, type StudioVersion,
 } from "@/lib/studioApi";
 
@@ -24,27 +25,51 @@ export function Picture({ path, alt, className }: { path: string; alt: string; c
   return url ? <img src={url} alt={alt} className={className} /> : <span className={`inline-block animate-pulse rounded bg-background-100 ${className ?? "h-12 w-24"}`} />;
 }
 
-/** Picks a published version of a component of the given kind (link existing, exact version). */
+/**
+ * Picks a component of the given kind and how the link follows it (STUDIO-RELATIONS): the default of its kind, the selected item's
+ * newest approved version, or one pinned version. The saved link always holds the exact version in use.
+ */
+// rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them; no configurable value.
 export function RefPicker({ label, kind, value, onChange, items, versions, disabled, optional }: {
   label: string; kind: StudioKind; value?: Ref; onChange: (r: Ref | undefined) => void; items: StudioItem[]; versions: StudioVersion[]; disabled?: boolean; optional?: boolean;
 }) {
-  // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
+  const shared = useStudioShared();
   const choices = items.filter((i) => i.kind === kind && (i.status === "active" || i.id === value?.item));
   const published = (id: string) => versions.filter((v) => v.item_id === id && v.state === "published").sort(byNumber);
+  const fallbackId = defaultOf(shared.defaults, kind, shared.department, shared.docType);
+  const fallback = fallbackId && published(fallbackId).length ? items.find((i) => i.id === fallbackId) : undefined;
   const item = value?.item ?? "";
+  const mode = value?.mode ?? "follow";
+  const used = value ? versions.find((v) => v.id === value.version) : undefined;
+  const pick = (id: string) => {
+    // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them (fixed rules STUDIO-RELATIONS); no configurable value.
+    if (id === "__default") { if (fallback) onChange({ item: fallback.id, version: published(fallback.id)[0].id, mode: "inherit" }); return; }
+    const top = published(id)[0];
+    onChange(id && top ? { item: id, version: top.id, mode: "follow" } : undefined);
+  };
   return <div>
     <p className="mb-1 text-sm font-medium text-foreground-800">{label}{optional ? <span className="font-normal text-foreground-500"> (optional)</span> : null}</p>
-    <div className="grid grid-cols-[1fr_9rem] gap-2">
-      <select className={FIELD} value={item} disabled={disabled} aria-label={`${label}: component`} data-testid={`studio-ref-${label.toLowerCase()}`}
-        onChange={(e) => { const id = e.target.value; const top = published(id)[0]; onChange(id && top ? { item: id, version: top.id } : undefined); }}>
+    <div className="grid grid-cols-[1fr_11rem] gap-2">
+      {/* // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them (fixed rules STUDIO-RELATIONS); no configurable value. */}
+      <select className={FIELD} value={mode === "inherit" ? "__default" : item} disabled={disabled} aria-label={`${label}: component`} data-testid={`studio-ref-${label.toLowerCase()}`}
+        title={REF_MODE_LABEL[mode].hint} onChange={(e) => pick(e.target.value)}>
         <option value="">{optional ? "None" : "Pick one…"}</option>
+        {/* // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them (fixed rules STUDIO-RELATIONS); no configurable value. */}
+        {fallback || mode === "inherit" ? <option value="__default">Use the default{fallback ? ` (${fallback.name})` : ""}</option> : null}
         {choices.map((i) => <option key={i.id} value={i.id} disabled={!published(i.id).length}>{i.name}{published(i.id).length ? "" : " (not published yet)"}</option>)}
       </select>
-      <select className={FIELD} value={value?.version ?? ""} disabled={disabled || !item} aria-label={`${label}: version`} onChange={(e) => onChange({ item, version: e.target.value })}>
-        {!item ? <option value="">Version</option> : published(item).map((v, i) => <option key={v.id} value={v.id}>{numberOf(v)}{i === 0 ? " (latest)" : ""}</option>)}
+      <select className={FIELD} value={mode === "pin" ? value?.version ?? "" : "latest"} disabled={disabled || !item || mode === "inherit"} aria-label={`${label}: version`} data-testid={`studio-ref-${label.toLowerCase()}-version`}
+        title={mode === "pin" ? REF_MODE_LABEL.pin.hint : REF_MODE_LABEL.follow.hint}
+        onChange={(e) => { const top = published(item)[0]; onChange(e.target.value === "latest" ? { item, version: top.id, mode: "follow" } : { item, version: e.target.value, mode: "pin" }); }}>
+        {!item ? <option value="latest">Version</option> : <>
+          {/* // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them (fixed rules STUDIO-RELATIONS); no configurable value. */}
+          <option value="latest">{mode === "inherit" ? "Follows the default" : "Follows new versions"}{used ? ` (${numberOf(used)})` : ""}</option>
+          {published(item).map((v) => <option key={v.id} value={v.id}>Pin {numberOf(v)}</option>)}</>}
       </select>
     </div>
-    {!choices.length ? <p className="mt-1 text-xs text-foreground-500">No {KIND_LABEL[kind].many.toLowerCase()} yet: make one under Component library › {KIND_LABEL[kind].many}.</p> : null}
+    {!choices.length ? <p className="mt-1 text-xs text-foreground-500">No {KIND_LABEL[kind].many.toLowerCase()} yet: make one first.</p>
+      // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them (fixed rules STUDIO-RELATIONS); no configurable value.
+      : !disabled && !value && fallback ? <button type="button" className="mt-1 text-xs text-primary-700 underline" onClick={() => pick("__default")} data-testid={`studio-ref-${label.toLowerCase()}-default`}>Use the default ({fallback.name})</button> : null}
   </div>;
 }
 
@@ -166,7 +191,8 @@ function KindEditor({ kind, value, onChange, readOnly, items, versions, onError 
     const set = (key: "logo" | "header" | "footer" | "colours" | "font", r: Ref | undefined) => { const next = { ...value }; if (r) (next as Record<string, unknown>)[key] = r; else delete (next as Record<string, unknown>)[key]; onChange(next); };
     return <div className="grid gap-4 lg:grid-cols-[1fr_16rem]">
       <div className="space-y-3">
-        <p className="text-xs text-foreground-600">A letterhead links exact published versions of a logo, a header and a footer, with the page settings. It never holds the document body.</p>
+        {/* // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them (fixed rules STUDIO-RELATIONS); no configurable value. */}
+        <p className="text-xs text-foreground-600">A letterhead puts together a logo, a header and a footer with the page settings. Each part uses the default, follows the one you pick, or stays pinned to a version. It never holds the document body.</p>
         <RefPicker label="Logo" kind="logo" value={ref("logo") as Ref | undefined} onChange={(r) => set("logo", r)} items={items} versions={versions} disabled={readOnly} optional />
         <RefPicker label="Header" kind="header" value={ref("header") as Ref | undefined} onChange={(r) => set("header", r)} items={items} versions={versions} disabled={readOnly} optional />
         <RefPicker label="Footer" kind="footer" value={ref("footer") as Ref | undefined} onChange={(r) => set("footer", r)} items={items} versions={versions} disabled={readOnly} optional />
@@ -175,6 +201,46 @@ function KindEditor({ kind, value, onChange, readOnly, items, versions, onError 
         <PageEditor page={value.page ?? DEFAULT_PAGE} disabled={readOnly} onChange={(page) => onChange({ ...value, page })} />
       </div>
       <div><p className="mb-1 text-xs font-semibold text-foreground-600">Preview</p><LetterheadPreview content={value} versions={versions} /></div>
+    </div>;
+  }
+  // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them; no configurable value.
+  if (kind === "brand_kit") {
+    const slots: Array<[string, "logo" | "colours" | "font" | "header" | "footer" | "letterhead" | "language", StudioKind]> = [["Logo", "logo", "logo"], ["Colours", "colours", "brand_colour"], ["Font", "font", "font"],
+      ["Header", "header", "header"], ["Footer", "footer", "footer"], ["Letterhead", "letterhead", "letterhead"], ["Language", "language", "language_profile"]];
+    const set = (key: string, r: Ref | undefined) => { const next = { ...value } as Record<string, unknown>; if (r) next[key] = r; else delete next[key]; onChange(next as StudioContent); };
+    const lh = isRef(value.letterhead) ? versions.find((v) => v.id === (value.letterhead as Ref).version)?.content : undefined;
+    return <div className="grid gap-4 lg:grid-cols-[1fr_16rem]" data-testid="studio-brand-kit">
+      <div className="space-y-3">
+        <p className="text-xs text-foreground-600">A brand kit groups the look of your documents: pick each part once. Documents then use the kit's letterhead and language instead of choosing every part again.</p>
+        {slots.map(([label, key, k]) => <RefPicker key={key} label={label} kind={k} value={isRef((value as Record<string, unknown>)[key]) ? (value as Record<string, unknown>)[key] as Ref : undefined} onChange={(r) => set(key, r)} items={items} versions={versions} disabled={readOnly} optional />)}
+      </div>
+      <div><p className="mb-1 text-xs font-semibold text-foreground-600">Preview</p><LetterheadPreview content={lh ?? value} versions={versions} /></div>
+    </div>;
+  }
+  if (kind === "language_profile") {
+    const terms = value.terms ?? [];
+    const sample = new Date(2026, 1, 9);
+    const shown = { "d MMMM yyyy": "9 February 2026", "dd/MM/yyyy": "09/02/2026", "MMMM d, yyyy": "February 9, 2026", "yyyy-MM-dd": "2026-02-09" } as Record<string, string>;
+    void sample;
+    return <div className="space-y-3" data-testid="studio-language">
+      <p className="text-xs text-foreground-600">How documents are written: Logi writes in this language and tone, and dates and money print in these formats.</p>
+      <div className="grid gap-2 sm:grid-cols-2">
+        <label className="text-sm">Language<select className={FIELD} value={typeof value.language === "string" ? value.language : ""} disabled={readOnly} onChange={(e) => onChange({ ...value, language: e.target.value })} data-testid="studio-language-code">
+          <option value="">Pick one…</option><option value="en-AU">English (Australia)</option><option value="en-GB">English (United Kingdom)</option><option value="en-US">English (United States)</option><option value="en-NZ">English (New Zealand)</option></select></label>
+        <label className="text-sm">Currency<select className={FIELD} value={value.currency ?? ""} disabled={readOnly} onChange={(e) => onChange({ ...value, currency: e.target.value })}><option value="">Pick one…</option><option>AUD</option><option>NZD</option><option>USD</option><option>GBP</option></select></label>
+        <label className="text-sm">Dates<select className={FIELD} value={value.date_format ?? ""} disabled={readOnly} onChange={(e) => onChange({ ...value, date_format: e.target.value })}><option value="">Pick one…</option>{Object.entries(shown).map(([f, ex]) => <option key={f} value={f}>{ex}</option>)}</select></label>
+      </div>
+      {/* // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them (fixed rules STUDIO-RELATIONS); no configurable value. */}
+      <label className="block text-sm">Writing tone<textarea className={FIELD} rows={2} maxLength={300} value={value.tone ?? ""} disabled={readOnly} placeholder="e.g. Plain, warm and professional; short sentences; no jargon" onChange={(e) => onChange({ ...value, tone: e.target.value })} data-testid="studio-language-tone" /></label>
+      <div><p className="mb-1 text-sm font-medium text-foreground-800">Preferred words</p>
+        {terms.map((t, i) => <div key={i} className="mb-1 grid grid-cols-[1fr_1fr_auto] gap-2">
+          {/* // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them (fixed rules STUDIO-RELATIONS); no configurable value. */}
+          <input className={FIELD} value={t.use} maxLength={80} disabled={readOnly} placeholder="Use, e.g. enrolment" onChange={(e) => onChange({ ...value, terms: terms.map((x, j) => (j === i ? { ...x, use: e.target.value } : x)) })} />
+          {/* // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them (fixed rules STUDIO-RELATIONS); no configurable value. */}
+          <input className={FIELD} value={t.avoid ?? ""} maxLength={80} disabled={readOnly} placeholder="Instead of, e.g. enrollment" onChange={(e) => onChange({ ...value, terms: terms.map((x, j) => (j === i ? { ...x, avoid: e.target.value } : x)) })} />
+          {!readOnly ? <button type="button" className="text-xs text-red-700 underline" onClick={() => onChange({ ...value, terms: terms.filter((_, j) => j !== i) })}>Remove</button> : null}</div>)}
+        {!readOnly && terms.length < 100 ? <button type="button" className="text-sm text-primary-700 underline" onClick={() => onChange({ ...value, terms: [...terms, { use: "" }] })}>+ Add a word</button> : null}
+      </div>
     </div>;
   }
   // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.

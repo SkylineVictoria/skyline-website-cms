@@ -101,11 +101,13 @@ const OFFICE_LAYOUT: MenuGroup[] = [
   // DOCUMENT-STUDIO (owner 2026-12-25: "Universal Document Studio"): its own section; each link opens a part of the Studio page (?s=).
   // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): sidebar links to Document Studio; no configurable value.
   { id: "studio", label: "Document Studio", icon: "ri-pen-nib-line", items: [
-    { id: "studio-overview", label: "Dashboard", icon: "ri-dashboard-line", route: "/admin/studio" },
-    { id: "studio-library", label: "Component library", icon: "ri-stack-line", route: "/admin/studio?s=brand" },
-    // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): sidebar link to Pending approvals; no configurable value.
-    { id: "studio-approvals", label: "Pending approvals", icon: "ri-time-line", route: "/admin/studio?s=approvals" },
-    { id: "studio-history", label: "Version history", icon: "ri-history-line", route: "/admin/studio?s=history" }] },
+    { id: "studio-overview", label: "Home", icon: "ri-home-4-line", route: "/admin/studio" },
+    // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them (fixed rules STUDIO-RELATIONS); no configurable value.
+    { id: "studio-library", label: "Brand & Defaults", icon: "ri-palette-line", route: "/admin/studio?s=kits" },
+    { id: "studio-documents", label: "Documents", icon: "ri-file-text-line", route: "/admin/studio?s=documents" },
+    { id: "studio-shared", label: "Shared Content", icon: "ri-stack-line", route: "/admin/studio?s=policies" },
+    // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them (fixed rules STUDIO-RELATIONS); no configurable value.
+    { id: "studio-approvals", label: "Waiting for approval", icon: "ri-time-line", route: "/admin/studio?s=approvals" }] },
   { id: "website", label: "Website", icon: "ri-global-line", items: ["@website"] },
   { id: "system-integrations", label: "Settings", icon: "ri-settings-3-line", items: [
     "/admin/users", "/admin/institution", "/admin/business-rules", "/admin/settings/application-statuses",

@@ -4,12 +4,22 @@ import { supabase } from "@/pages/admin/lib/supabase";
 
 export type StudioKind = "logo" | "image" | "signature" | "brand_colour" | "font" | "header" | "footer" | "letterhead" | "page_layout"
   | "body" | "policy" | "clause" | "declaration" | "signature_block" | "form_component" | "email_component"
-  | "document_template" | "form_template" | "email_template";
+  | "document_template" | "form_template" | "email_template" | "brand_kit" | "language_profile";
 // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
 export type VersionState = "draft" | "in_review" | "approved" | "rejected" | "published";
 // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
 export type ReleaseClass = "major" | "minor" | "patch";
-export interface Ref { item: string; version: string }
+// rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them; no configurable value.
+/** How a link follows its component: inherit the default of its kind, follow the selected item, or pin this version. */
+export type RefMode = "inherit" | "follow" | "pin";
+export interface Ref { item: string; version: string; mode?: RefMode }
+export const REF_MODE_LABEL: Record<RefMode, { label: string; hint: string }> = {
+  // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them (fixed rules STUDIO-RELATIONS); no configurable value.
+  inherit: { label: "Use the default", hint: "Follows the default of this kind (organisation, department or document type). When the default changes, this follows it in a reviewed change." },
+  // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them (fixed rules STUDIO-RELATIONS); no configurable value.
+  follow: { label: "Follow this one", hint: "Stays with the selected item and follows its new approved versions in a reviewed change." },
+  pin: { label: "Pin this version", hint: "Stays on exactly this version until you change it." },
+};
 export interface PageSettings {
   size: "A4" | "Letter" | "Legal"; orientation: "portrait" | "landscape";
   margins: { top: number; right: number; bottom: number; left: number };
@@ -25,12 +35,19 @@ export interface StudioContent {
   family?: string; fallback?: string;
   page?: PageSettings;
   logo?: Ref; header?: Ref; footer?: Ref; font?: Ref;
+  /** brand kit: its letterhead and language profile */
+  letterhead?: Ref; language?: Ref | string;
+  /** language profile */
+  tone?: string; date_format?: string; currency?: string; terms?: Array<{ use: string; avoid?: string }>;
 }
 export interface StudioItem {
   // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
   id: string; kind: StudioKind; name: string; description: string; status: "active" | "retired"; copied_from_version: string | null;
   release_class: ReleaseClass | null; checked_out_by: string | null; checked_out_at: string | null; working_from: string | null;
   working_content: StudioContent | null; created_by: string | null; created_at: string;
+  /** STUDIO-RELATIONS: the organisation default of its kind (filled in from the Default Registry when Studio loads). */
+  is_default?: boolean;
+  department?: string; doc_type?: string;
 }
 export interface StudioVersion {
   id: string; item_id: string; major: number; minor: number; patch: number; revision: number; state: VersionState; content: StudioContent;
@@ -62,6 +79,8 @@ export const KIND_LABEL: Record<StudioKind, { one: string; many: string; icon: s
   document_template: { one: "Document template", many: "Document templates", icon: "ri-file-text-line" },
   form_template: { one: "Form template", many: "Form templates", icon: "ri-survey-line" },
   email_template: { one: "Email template", many: "Email templates", icon: "ri-mail-settings-line" },
+  brand_kit: { one: "Brand kit", many: "Brand kits", icon: "ri-palette-fill" },
+  language_profile: { one: "Language and writing style", many: "Language and writing styles", icon: "ri-translate-2" },
 };
 // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
 export const HTML_KINDS: StudioKind[] = ["header", "footer", "body", "policy", "clause", "declaration", "signature_block", "form_component", "email_component"];
@@ -90,13 +109,18 @@ export async function studio<T = Record<string, unknown>>(action: string, args: 
   say(error, "That did not work. Please try again.");
   return data as T;
 }
-export async function loadStudio(): Promise<{ items: StudioItem[]; versions: StudioVersion[] }> {
-  const [items, versions] = await Promise.all([
+// rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them (fixed rules STUDIO-RELATIONS); no configurable value.
+export interface StudioDefault { level: "organisation" | "department" | "document_type"; scope: string; slot: StudioKind; item_id: string }
+export async function loadStudio(): Promise<{ items: StudioItem[]; versions: StudioVersion[]; defaults: StudioDefault[] }> {
+  const [items, versions, defaults] = await Promise.all([
     supabase.from("studio_items").select("*").order("name"),
     supabase.from("studio_versions").select("id, item_id, major, minor, patch, revision, state, content, change_note, release_class, based_on, effective_from, review_note, reviewed_by, reviewed_at, created_by, created_at"),
+    supabase.from("studio_defaults").select("level, scope, slot, item_id"),
   ]);
   say(items.error, "Document Studio could not be loaded."); say(versions.error, "Document Studio could not be loaded.");
-  return { items: (items.data ?? []) as StudioItem[], versions: (versions.data ?? []) as StudioVersion[] };
+  const reg = (defaults.data ?? []) as StudioDefault[];
+  const org = new Set(reg.filter((d) => d.level === "organisation").map((d) => d.item_id));
+  return { items: ((items.data ?? []) as StudioItem[]).map((i) => ({ ...i, is_default: org.has(i.id) })), versions: (versions.data ?? []) as StudioVersion[], defaults: reg };
 }
 export async function loadEvents(itemId?: string): Promise<StudioEvent[]> {
   // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
@@ -136,7 +160,43 @@ export function blankContent(kind: StudioKind): StudioContent {
   // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
   if (kind === "page_layout" || kind === "letterhead") return { page: { ...DEFAULT_PAGE } };
   if (kind === "font") return { family: "Arimo", fallback: "Arial, sans-serif" };
+  if (kind === "language_profile") return { language: "en-AU", tone: "", date_format: "d MMMM yyyy", currency: "AUD", terms: [] };
   if (kind === "email_template") return { variables: [], blocks: [], email: { subject: "", html: "" } } as StudioContent;
   if (kind === "document_template" || kind === "form_template") return { variables: [], blocks: [] } as StudioContent;
   return {};
+}
+
+// rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them; no configurable value.
+export interface PlanItem { item: string; name: string; kind: StudioKind; depth: number; from: string; from_number: string; to_number: string; blocked: string | null; automations: string[] }
+export interface ChangePlan { items: PlanItem[]; pinned: Array<{ item: string; name: string; kind: StudioKind }> }
+export interface Relations {
+  uses: Array<{ role: string; mode: RefMode; item: string; name: string; kind: StudioKind; number: string; latest: string | null; update: boolean; default_item: string | null }>;
+  used_by: Array<{ item: string; name: string; kind: StudioKind; mode: RefMode; number: string; current: boolean }>;
+  // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them (fixed rules STUDIO-RELATIONS); no configurable value.
+  default_for: Array<{ level: StudioDefault["level"]; scope: string }>;
+  automations: Array<{ workflow: string; policy: string }>;
+  department: string; doc_type: string; impact: ChangePlan;
+}
+// rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them; no configurable value.
+export async function studioRel<T = Record<string, unknown>>(action: string, args: Record<string, unknown> = {}): Promise<T> {
+  const { data, error } = await supabase.rpc("studio_rel", { p_action: action, p_args: args });
+  say(error, "That did not work. Please try again.");
+  return data as T;
+}
+/** Make a component the default of its kind for the organisation, a department or a document type. Returns a change set when documents inherit another default. */
+// rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them (fixed rules STUDIO-RELATIONS); no configurable value.
+export const setDefault = (item: string, level: StudioDefault["level"] = "organisation", scope = "") =>
+  // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them (fixed rules STUDIO-RELATIONS); no configurable value.
+  studioRel<{ ok?: boolean; set?: string; plan?: ChangePlan }>("set_default", { item, level, scope });
+// rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them (fixed rules STUDIO-RELATIONS); no configurable value.
+export const unsetDefault = (slot: StudioKind, level: StudioDefault["level"] = "organisation", scope = "") => studioRel("unset_default", { slot, level, scope });
+/** The default of a kind for a document: its document type first, then its department, then the organisation. */
+// rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them (fixed rules STUDIO-RELATIONS); no configurable value.
+export function defaultOf(defaults: StudioDefault[], slot: StudioKind, department = "", docType = ""): string | null {
+  // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them (fixed rules STUDIO-RELATIONS); no configurable value.
+  return (docType && defaults.find((d) => d.slot === slot && d.level === "document_type" && d.scope === docType)?.item_id)
+    // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them (fixed rules STUDIO-RELATIONS); no configurable value.
+    || (department && defaults.find((d) => d.slot === slot && d.level === "department" && d.scope === department)?.item_id)
+    // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them (fixed rules STUDIO-RELATIONS); no configurable value.
+    || defaults.find((d) => d.slot === slot && d.level === "organisation")?.item_id || null;
 }

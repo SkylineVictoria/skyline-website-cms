@@ -4821,6 +4821,206 @@ test("LOGI-DESIGN-MORE: Logi designs a certificate's look and adds a checked let
   await expect(page.getByTestId("letterhead-design")).toHaveCount(before);
 });
 
+test("STUDIO-RELATIONS: defaults (one per kind, published only), and a new header version updates the connected letterhead in one approved change", async ({ page }) => {
+  const admin = await createAdmin("studio-relations");
+  const client = await signedInClient(admin.email);
+  const tag = Date.now().toString(36);
+  const make = async (kind: string, name: string, content: Record<string, unknown>, publish = true) => {
+    const r = await client.rpc("studio", { p_action: "create", p_args: { kind, name, content } });
+    expect(r.error).toBeNull();
+    const item = (r.data as { item: string }).item;
+    if (publish) {
+      expect((await client.rpc("studio", { p_action: "submit", p_args: { item } })).error).toBeNull();
+      expect((await client.rpc("studio", { p_action: "approve", p_args: { item } })).error).toBeNull();
+    }
+    return item;
+  };
+  const current = (item: string) => sql(`select public.studio_latest_published('${item}')`);
+  const number = (item: string) => sql(`select format('%s.%s.%s.%s', major, minor, patch, revision) from public.studio_versions where id = public.studio_latest_published('${item}')`);
+  const a = await make("header", `ZZ Rel A ${tag}`, { html: "<p>Header A</p>" }), b = await make("header", `ZZ Rel B ${tag}`, { html: "<p>Header B</p>" });
+  const draft = await make("header", `ZZ Rel draft ${tag}`, { html: "<p>Draft</p>" }, false);
+  const page0 = { size: "A4", orientation: "portrait", margins: { top: 20, right: 18, bottom: 20, left: 18 } };
+  const lh = await make("letterhead", `ZZ Rel letterhead ${tag}`, { page: page0, header: { item: a, version: current(a), mode: "follow" } });
+  // the server refuses a draft as the default
+  expect((await client.rpc("studio_rel", { p_action: "set_default", p_args: { item: draft, level: "organisation" } })).error?.message).toMatch(/Publish it first/);
+  await signInThroughTheForm(page, admin.email);
+  await expect(page).toHaveURL(/\/admin/);
+  // the four areas
+  await page.goto("/admin/studio");
+  for (const id of ["home", "brand", "documents", "shared"]) await expect(page.getByTestId(`studio-area-${id}`)).toBeVisible();
+  await expect(page.getByTestId("studio-create-new")).toBeVisible();
+  await page.goto(`/admin/studio?s=headers&open=${draft}`);
+  await expect(page.getByTestId("studio-make-default")).toBeDisabled();
+  // make B the organisation default; the list and the Defaults screen show it
+  sql("delete from public.studio_defaults where slot = 'header'");  // lab only: earlier runs
+  await page.goto(`/admin/studio?s=headers&open=${b}`);
+  await page.getByTestId("studio-make-default").click();
+  await expect(page.getByTestId("studio-default-badge")).toContainText("Default header");
+  expect(sql("select string_agg(item_id::text, ',') from public.studio_defaults where slot = 'header' and level = 'organisation'")).toBe(b);
+  await page.goto("/admin/studio?s=defaults");
+  await expect(page.getByTestId("studio-default-row").filter({ hasText: `ZZ Rel B ${tag}` })).toContainText("Whole organisation");
+  await shot(page, "studio-defaults");
+  // a department default, from Relationships
+  await page.goto(`/admin/studio?s=headers&open=${a}`);
+  await page.getByTestId("studio-tab-used").click();
+  await page.getByTestId("studio-default-level").selectOption("department");
+  await page.getByTestId("studio-default-scope").fill("Admissions");
+  await page.getByTestId("studio-default-set").click();
+  await expect(page.getByTestId("studio-default-for")).toContainText("Admissions");
+  await expect(page.getByTestId("studio-used-by")).toContainText(`ZZ Rel letterhead ${tag}`);
+  // a new approved version of header A: the letterhead that follows it is listed and updated in one approval
+  expect((await client.rpc("studio", { p_action: "checkout", p_args: { item: a, class: "patch" } })).error).toBeNull();
+  expect((await client.rpc("studio", { p_action: "checkin", p_args: { item: a, note: "new address", content: { html: "<p>Header A, new address</p>" } } })).error).toBeNull();
+  expect((await client.rpc("studio", { p_action: "submit", p_args: { item: a } })).error).toBeNull();
+  expect((await client.rpc("studio", { p_action: "approve", p_args: { item: a, class: "patch" } })).error).toBeNull();
+  await page.goto(`/admin/studio?s=headers&open=${a}`);
+  await page.getByTestId("studio-updates-chip").click();
+  const review = page.getByTestId("studio-change-review");
+  await expect(review.getByTestId("studio-change-item")).toHaveCount(1);
+  await expect(review).toContainText(`ZZ Rel letterhead ${tag}`);
+  await expect(review).toContainText("1.0.1.0");
+  await shot(page, "studio-change-review");
+  await review.getByTestId("studio-change-approve").click();
+  await expect(page.getByTestId("studio-relations-notice")).toContainText("1 updated");
+  expect(number(lh)).toBe("1.0.1.0");
+  expect(sql(`select child_version_id from public.studio_links where parent_version_id = public.studio_latest_published('${lh}') and role = 'header'`)).toBe(current(a));
+  expect(sql(`select count(*) from public.studio_versions where item_id = '${lh}' and state = 'published'`), "the earlier letterhead version stays").toBe("2");
+  await expect(page.getByTestId("studio-change-review")).toHaveCount(0);
+  // the letterhead editor offers the default
+  await page.goto(`/admin/studio?s=letterheads&open=${lh}`);
+  await page.getByTestId("studio-checkout").click();
+  await page.getByTestId("studio-ref-header").selectOption("__default");
+  await expect(page.getByTestId("studio-ref-header-version")).toBeDisabled();
+  await page.getByTestId("studio-checkin-note").fill("use the default header");
+  await page.getByTestId("studio-checkin").click();
+  await expect.poll(() => sql(`select content #>> '{header,mode}' from public.studio_versions where item_id = '${lh}' order by created_at desc limit 1`)).toBe("inherit");
+  expect(sql(`select content #>> '{header,item}' from public.studio_versions where item_id = '${lh}' order by created_at desc limit 1`)).toBe(b);
+});
+
+test("STUDIO-COMPLIANCE: a requirement from the register blocks a document until the source is verified and a reviewer decides it", async ({ page }) => {
+  const admin = await createAdmin("studio-compliance");
+  const client = await signedInClient(admin.email);
+  const tag = Date.now().toString(36);
+  const rpc = async (fn: string, action: string, args: Record<string, unknown>) => { const r = await client.rpc(fn, { p_action: action, p_args: args }); expect(r.error, `${action}: ${r.error?.message ?? ""}`).toBeNull(); return r.data as Record<string, string>; };
+  const policy = (await rpc("studio", "create", { kind: "policy", name: `ZZ Refund policy ${tag}`, content: { html: "<p>ZZ refunds</p>" } })).item;
+  await rpc("studio", "submit", { item: policy }); await rpc("studio", "approve", { item: policy });
+  const docType = `ZZ Offer ${tag}`;
+  const doc = (await rpc("studio", "create", { kind: "document_template", name: `ZZ Letter ${tag}`, content: { title: "ZZ letter", blocks: [{ type: "text", html: "<p>Dear student</p>" }], variables: [] } })).item;
+  await rpc("studio_rel", "set_scope", { item: doc, doc_type: docType });
+  await signInThroughTheForm(page, admin.email);
+  await expect(page).toHaveURL(/\/admin/);
+  // the register: a source from an official site, its version, a requirement for this document type, linked to the policy
+  await page.goto("/admin/studio?s=regulations");
+  await page.getByTestId("register-source-new").click();
+  await page.getByTestId("register-source-title").fill(`ZZ Test Act ${tag} (test data)`);
+  await page.getByTestId("register-source-url").fill("https://example.com/law");
+  await expect(page.getByTestId("register-source-save")).toBeDisabled();  // only an official site
+  await page.getByTestId("register-source-url").fill("https://www.legislation.gov.au/zz-test");
+  await page.getByTestId("register-source-save").click();
+  const source = page.getByTestId("register-source").filter({ hasText: `ZZ Test Act ${tag}` });
+  await source.getByRole("button", { expanded: false }).click();
+  await source.getByTestId("register-version-new").click();
+  await page.getByTestId("register-version-label").fill("ZZ compilation 1");
+  await page.getByTestId("register-version-from").fill("2026-01-01");
+  await page.getByTestId("register-version-save").click();
+  await expect(source.getByTestId("register-version")).toContainText("Verification required");
+  await source.getByTestId("register-requirement-new").click();
+  await page.getByTestId("register-requirement-ref").fill("ZZ s 1");
+  await page.getByTestId("register-requirement-title").fill("ZZ refunds are explained");
+  await page.getByTestId("register-requirement-doctypes").fill(docType);
+  await page.getByTestId("register-requirement-students").selectOption("international");
+  await page.getByTestId("register-requirement-save").click();
+  await source.getByTestId("register-link-pick").selectOption(policy);
+  await expect(source.getByTestId("register-link")).toContainText(`ZZ Refund policy ${tag}`);
+  await shot(page, "studio-register");
+  // the document's Compliance tab: listed, and Verified is not possible while the source is unverified
+  await page.goto(`/admin/studio?s=documents&open=${doc}`);
+  await page.getByTestId("studio-tab-compliance").click();
+  await page.getByTestId("compliance-students").selectOption("international");
+  const row = page.getByTestId("compliance-row").filter({ hasText: "ZZ refunds are explained" });
+  await expect(row.getByTestId("compliance-status")).toHaveText("Source verification required");
+  await expect(page.getByTestId("compliance-summary")).toContainText("cannot be published");
+  await rpc("studio", "submit", { item: doc });
+  expect((await client.rpc("studio", { p_action: "approve", p_args: { item: doc } })).error?.message).toMatch(/compliance review is not finished/);
+  // a person verifies the source, then the reviewer decides
+  await page.goto("/admin/studio?s=regulations");
+  await source.getByRole("button", { expanded: false }).click();
+  await source.getByTestId("register-verify-open").click();
+  await expect(page.getByTestId("register-verify-save")).toBeDisabled();
+  await page.getByTestId("register-verify-note").fill("ZZ compared with the official page");
+  await page.getByTestId("register-verify-save").click();
+  await expect(source.getByTestId("register-version")).toContainText("Verified");
+  await page.goto(`/admin/studio?s=documents&open=${doc}`);
+  await page.getByTestId("studio-tab-compliance").click();
+  await expect(row.getByTestId("compliance-status")).toHaveText("Missing");
+  await row.getByTestId("compliance-decide").click();
+  await row.getByTestId("compliance-form-status").selectOption("verified");
+  await row.getByTestId("compliance-form-section").fill("Refunds and cancellation");
+  await row.getByTestId("compliance-form-save").click();
+  await expect(row.getByTestId("compliance-status")).toHaveText("Verified");
+  await expect(page.getByTestId("compliance-summary")).toContainText("Every mandatory requirement has a current decision");
+  await shot(page, "studio-compliance");
+  await rpc("studio", "approve", { item: doc });
+  expect(sql(`select jsonb_array_length(matrix) from public.studio_compliance_snapshots where item_id = '${doc}'`)).toBe("1");
+  expect(sql(`select policy_version = public.studio_latest_published('${policy}') from public.studio_compliance_rows where item_id = '${doc}'`)).toBe("t");
+});
+
+test("STUDIO-DRAFT: Create with Logi makes a working draft from approved content; unknown variables and invented parts never get in", async ({ page }) => {
+  const admin = await createAdmin("studio-draft");
+  const client = await signedInClient(admin.email);
+  const tag = Date.now().toString(36);
+  const made = await client.rpc("studio", { p_action: "create", p_args: { kind: "policy", name: `ZZ Draft policy ${tag}`, content: { html: "<p>ZZ refunds are paid within the stated period.</p>" } } });
+  const policy = (made.data as { item: string }).item;
+  expect((await client.rpc("studio", { p_action: "submit", p_args: { item: policy } })).error).toBeNull();
+  expect((await client.rpc("studio", { p_action: "approve", p_args: { item: policy } })).error).toBeNull();
+  const asked: Array<Record<string, unknown>> = [];
+  const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "POST, OPTIONS" };
+  // the AI answer is stubbed (no provider in the lab), in the shape the server returns after its allow-list
+  await page.route(/\/functions\/v1\/document-signing(\?|$)/, async (route) => {
+    if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
+    const body = (route.request().postDataJSON() ?? {}) as Record<string, unknown>;
+    if (body.action !== "studio_draft") return route.continue();
+    asked.push(body);
+    const part = (body.parts as Array<{ item: string; version: string; name: string }>).find((p) => p.item === policy)!;
+    await route.fulfill({ headers: cors, json: { title: "ZZ Letter of Offer", variables: ["student.full_name"], missing: ["Commencement date"], questions: [], flags: ["“Law” names a law or a numbered section in Logi's own words: check it."], uncovered: [], coverage: [], prompt: "Lab prompt",
+      sections: [{ heading: "Greeting", type: "text", html: "<p>Dear {{student.full_name}}, we are pleased to offer you a place.</p>", requirements: [] }, { heading: part.name, type: "part", part: { item: part.item, version: part.version }, requirements: [] }] } });
+  });
+  await signInThroughTheForm(page, admin.email);
+  await expect(page).toHaveURL(/\/admin/);
+  await page.goto("/admin/studio?s=documents");
+  await page.getByTestId("studio-new").click();
+  const box = page.getByTestId("studio-logi-draft");
+  await expect(box.getByTestId("studio-logi-go")).toBeDisabled();
+  await box.getByTestId("studio-logi-purpose").fill("Create a Letter of Offer for an international student");
+  await box.getByTestId("studio-logi-doctype").fill(`ZZ Offer ${tag}`);
+  await box.getByTestId("studio-logi-students").selectOption("international");
+  await shot(page, "studio-logi-draft");
+  await box.getByTestId("studio-logi-go").click();
+  // it opens as a working draft with Logi's notes
+  await expect(page.getByTestId("studio-ai-notes")).toContainText("It is a proposal", { timeout: 30_000 });
+  await expect(page.getByTestId("studio-ai-missing")).toContainText("Commencement date");
+  await expect(page.getByTestId("studio-ai-flag")).toContainText("names a law");
+  // what went to the AI: public details and names only
+  const sent = asked[0];
+  expect(sent.audience).toEqual({ student_type: "international" });
+  expect(JSON.stringify(sent.organisation)).not.toMatch(/@|phone|address/i);
+  expect((sent.variables as Array<{ key: string }>).some((v) => v.key === "student.full_name")).toBe(true);
+  expect(JSON.stringify(sent)).not.toMatch(/blackhole|zz\.|@example/i);
+  const item = sql(`select id from public.studio_items where doc_type = 'ZZ Offer ${tag}'`);
+  expect(sql(`select compliance_context ->> 'student_type' from public.studio_items where id = '${item}'`)).toBe("international");
+  expect(sql(`select count(*) from public.studio_versions where item_id = '${item}' and state = 'published'`), "nothing is published").toBe("0");
+  expect(sql(`select count(*) from public.studio_events where item_id = '${item}' and action = 'ai_draft'`)).toBe("1");
+  // check it in: a draft version with Logi's text and the approved policy linked (not copied)
+  await page.getByTestId("studio-checkin-note").fill("Logi draft, reviewed");
+  await page.getByTestId("studio-checkin").click();
+  await expect.poll(() => sql(`select count(*) from public.studio_versions where item_id = '${item}' and state = 'draft'`)).toBe("2");
+  const latest = `(select id from public.studio_versions where item_id = '${item}' order by created_at desc limit 1)`;
+  expect(sql(`select child_item_id || ':' || mode from public.studio_links where parent_version_id = ${latest}`)).toBe(`${policy}:follow`);
+  expect(sql(`select content #>> '{blocks,0,html}' from public.studio_versions where id = ${latest}`)).toContain("{{student_full_name}}");
+  expect(sql(`select content #>> '{variables,0,source,field}' from public.studio_versions where id = ${latest}`)).toBe("student.full_name");
+  expect(sql(`select content::text from public.studio_versions where id = ${latest}`)).not.toContain("refunds are paid within");
+});
+
 test("STUDIO-DESIGN: the AI Design Assistant designs a header, refines it, keeps every option in the library and fills only the working copy", async ({ page }) => {
   const admin = await createAdmin("studio-design");
   const client = await signedInClient(admin.email);
@@ -4872,6 +5072,7 @@ test("STUDIO-DESIGN: the AI Design Assistant designs a header, refines it, keeps
   // a design idea picture (a tiny PNG) goes with the message
   await logi.getByTestId("logi-design-picture-input").setInputFiles({ name: "idea.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64") });
   await expect(logi.getByTestId("logi-design-picture")).toBeVisible();
+  await expect(drawer.getByTestId("design-brand")).toBeAttached();  // the organisation details are loaded before the first message
   await logi.getByTestId("assistant-input").fill("Formal header with the logo left and our codes underneath");
   await logi.getByTestId("assistant-send").click();
   await expect(drawer.getByTestId("design-option")).toHaveCount(4);
@@ -4939,11 +5140,11 @@ test("STUDIO-DESIGN: the AI Design Assistant designs a header, refines it, keeps
   // SCREEN-HINTS: on a phone the list shows a newer draft under In use, and the help explains when the version changes
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/admin/studio?s=headers");
-  await expect(page.getByTestId("studio-row").filter({ hasText: "ZZ Assistant header" })).toBeVisible();
+  await expect(page.getByTestId("studio-row").filter({ hasText: "ZZ Assistant header" }).first()).toBeVisible();  // earlier lab runs leave the same name
   await page.getByTestId("studio-list-help").locator("summary").click();
   await expect(page.getByTestId("studio-list-help")).toContainText("It changes only when a new version is approved");
   if (process.env.E2E_SHOTS_DIR) await page.screenshot({ path: `${process.env.E2E_SHOTS_DIR}/screen-hints-phone.png` });
-  await page.getByTestId("studio-row").filter({ hasText: "ZZ Assistant header" }).click();
+  await page.goto(`/admin/studio?s=headers&open=${item}`);
   await page.getByTestId("studio-item-help").locator("summary").click();
   await expect(page.getByTestId("studio-item-help")).toContainText("Editing alone never changes it");
   if (process.env.E2E_SHOTS_DIR) await page.screenshot({ path: `${process.env.E2E_SHOTS_DIR}/screen-hints-item-phone.png` });

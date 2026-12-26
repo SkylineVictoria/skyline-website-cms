@@ -12,43 +12,53 @@ import LoadingState from "@/components/ui/LoadingState";
 import { Button, Card, Modal, PageHeader } from "@/pages/admin/components/ui";
 import { supabase } from "@/pages/admin/lib/supabase";
 import StudioItemDrawer from "./StudioItemDrawer";
+import StudioRegister from "./StudioRegister";
+import { StudioSharedContext, useStudioShared } from "@/lib/studioContext";
+import { createWithLogi } from "@/lib/studioDraft";
+import { compliance } from "@/lib/studioCompliance";
 import StudioContentEditor from "./StudioContent";
 import { IssuedDocuments, WorkflowConnections } from "./StudioWorkflows";
 import {
-  KIND_LABEL, STATE_LABEL, blankContent, byNumber, currentOf, loadEvents, loadStudio, numberOf, studio,
+  KIND_LABEL, STATE_LABEL, blankContent, byNumber, currentOf, loadEvents, loadStudio, numberOf, studio, studioRel, type StudioDefault,
   type StudioContent, type StudioEvent, type StudioItem, type StudioKind, type StudioVersion,
 } from "@/lib/studioApi";
 
 interface Section { id: string; label: string; icon: string; kinds?: StudioKind[]; later?: string }
-const GROUPS: Array<{ label: string; sections: Section[] }> = [
-  { label: "Overview", sections: [{ id: "overview", label: "Dashboard", icon: "ri-dashboard-line" }] },
-  { label: "Component library", sections: [
-    { id: "brand", label: "Brand assets and logos", icon: "ri-palette-line", kinds: ["logo", "image", "signature", "brand_colour", "font"] },
+// STUDIO-RELATIONS (owner 2026-12-26): four areas instead of one long list of technical parts; each area shows only its own sections.
+// rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): the four areas of Document Studio and the Defaults screen; display and steps the server enforces.
+const GROUPS: Array<{ id: string; label: string; icon: string; sections: Section[] }> = [
+  { id: "home", label: "Home", icon: "ri-home-4-line", sections: [
+    { id: "overview", label: "Home", icon: "ri-home-4-line" },
+    // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them (fixed rules STUDIO-RELATIONS); no configurable value.
+    { id: "approvals", label: "Waiting for approval", icon: "ri-time-line" },
+    { id: "history", label: "Version history", icon: "ri-history-line" },
+    { id: "audit", label: "Activity", icon: "ri-file-list-3-line" },
+  ] },
+  // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them (fixed rules STUDIO-RELATIONS); no configurable value.
+  { id: "brand", label: "Brand & Defaults", icon: "ri-palette-line", sections: [
+    { id: "kits", label: "Brand kits", icon: "ri-palette-fill", kinds: ["brand_kit"] },
+    { id: "brand", label: "Logos, colours and fonts", icon: "ri-image-2-line", kinds: ["logo", "brand_colour", "font", "image", "signature"] },
     { id: "headers", label: "Headers", icon: "ri-layout-top-line", kinds: ["header"] },
     { id: "footers", label: "Footers", icon: "ri-layout-bottom-line", kinds: ["footer"] },
     { id: "letterheads", label: "Letterheads", icon: "ri-file-paper-2-line", kinds: ["letterhead", "page_layout"] },
-    { id: "bodies", label: "Document bodies", icon: "ri-article-line", kinds: ["body"] },
-    { id: "clauses", label: "Reusable clauses", icon: "ri-paragraph", kinds: ["clause", "declaration", "signature_block", "form_component", "email_component"] },
-    // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
+    { id: "language", label: "Language and writing style", icon: "ri-translate-2", kinds: ["language_profile"] },
+    // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them (fixed rules STUDIO-RELATIONS); no configurable value.
+    { id: "defaults", label: "Defaults", icon: "ri-star-line" },
+  ] },
+  { id: "documents", label: "Documents", icon: "ri-file-text-line", sections: [
+    { id: "documents", label: "Documents", icon: "ri-file-text-line", kinds: ["document_template"] },
+    { id: "forms", label: "Forms", icon: "ri-survey-line", kinds: ["form_template"] },
+    { id: "emails", label: "Emails", icon: "ri-mail-settings-line", kinds: ["email_template"] },
+    { id: "workflows", label: "Connected automations", icon: "ri-flow-chart" },
+    { id: "issued", label: "Documents made", icon: "ri-file-shield-2-line" },
+  ] },
+  { id: "shared", label: "Shared Content", icon: "ri-stack-line", sections: [
+    // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them (fixed rules STUDIO-RELATIONS); no configurable value.
     { id: "policies", label: "Policies", icon: "ri-shield-check-line", kinds: ["policy"] },
-  ] },
-  { label: "Templates", sections: [
-    // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
-    { id: "documents", label: "Document templates", icon: "ri-file-text-line", kinds: ["document_template"] },
-    // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
-    { id: "forms", label: "Form templates", icon: "ri-survey-line", kinds: ["form_template"] },
-    // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
-    { id: "emails", label: "Email templates", icon: "ri-mail-settings-line", kinds: ["email_template"] },
-  ] },
-  { label: "Management", sections: [
-    // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
-    { id: "workflows", label: "Workflow connections", icon: "ri-flow-chart" },
-    // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
-    { id: "approvals", label: "Pending approvals", icon: "ri-time-line" },
-    { id: "history", label: "Version history", icon: "ri-history-line" },
-    // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
-    { id: "issued", label: "Issued documents", icon: "ri-file-shield-2-line" },
-    { id: "audit", label: "Audit history", icon: "ri-file-list-3-line" },
+    { id: "clauses", label: "Clauses and declarations", icon: "ri-paragraph", kinds: ["clause", "declaration", "signature_block", "form_component", "email_component"] },
+    { id: "bodies", label: "Reusable sections", icon: "ri-article-line", kinds: ["body"] },
+    // rule-policy: technical studio-compliance 2026-12-26 owner (STUDIO-COMPLIANCE): the register and the compliance review as the server enforces them (fixed rules STUDIO-COMPLIANCE); no configurable value.
+    { id: "regulations", label: "Regulatory requirements", icon: "ri-government-line" },
   ] },
 ];
 const SECTIONS = GROUPS.flatMap((g) => g.sections);
@@ -60,7 +70,9 @@ export default function StudioPage() {
   const sectionId = params.get("s") ?? "overview";
   const section = SECTIONS.find((s) => s.id === sectionId) ?? SECTIONS[0];
   const openId = params.get("open");
-  const [data, setData] = useState<{ items: StudioItem[]; versions: StudioVersion[] } | null>(null);
+  const [data, setData] = useState<{ items: StudioItem[]; versions: StudioVersion[]; defaults: StudioDefault[] } | null>(null);
+  const [attention, setAttention] = useState<Array<{ item: string; name: string; kind: StudioKind; updates: number }>>([]);
+  const [reviews, setReviews] = useState<Array<{ item: string; name: string; kind: StudioKind; open: number }>>([]);
   const [people, setPeople] = useState<Record<string, string>>({});
   const [me, setMe] = useState<string | null>(null);
   const [error, setError] = useState("");
@@ -69,7 +81,7 @@ export default function StudioPage() {
   const [query, setQuery] = useState("");
 
   const load = useCallback(async () => {
-    try { setData(await loadStudio()); setError(""); } catch (e) { setError(e instanceof Error ? e.message : "Document Studio could not be loaded."); }
+    try { setData(await loadStudio()); setError(""); void studioRel<typeof attention>("attention").then(setAttention).catch(() => undefined); void compliance<typeof reviews>("attention").then(setReviews).catch(() => undefined); } catch (e) { setError(e instanceof Error ? e.message : "Document Studio could not be loaded."); }
   }, []);
   useEffect(() => { void load(); void studio<Record<string, string>>("people").then(setPeople).catch(() => undefined); void supabase.auth.getUser().then(({ data: u }) => setMe(u.user?.id ?? null)); }, [load]);
   useDataChanged(load);
@@ -78,6 +90,7 @@ export default function StudioPage() {
   const set = (key: "s" | "open", value: string | null) => setParams((p) => { const n = new URLSearchParams(p); if (value) n.set(key, value); else n.delete(key); if (key === "s") n.delete("open"); return n; });
   const items = useMemo(() => data?.items ?? [], [data]);
   const versions = useMemo(() => data?.versions ?? [], [data]);
+  const defaults = useMemo(() => data?.defaults ?? [], [data]);
   const of = (id: string) => versions.filter((v) => v.item_id === id);
   const latestOf = (id: string) => [...of(id)].sort((a, b) => b.created_at.localeCompare(a.created_at))[0] ?? null;
   const waiting = versions.filter((v) => v.state === "in_review");
@@ -85,16 +98,20 @@ export default function StudioPage() {
   const who = (id: string | null) => (id ? people[id] ?? "Someone" : "");
   const itemName = (id: string) => items.find((i) => i.id === id)?.name ?? "";
 
-  const nav = <nav className="space-y-4" aria-label="Document Studio">{GROUPS.map((g) => <div key={g.label}>
-    <p className="mb-1 px-2 text-xs font-semibold uppercase tracking-wide text-foreground-500">{g.label}</p>
-    {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
-    <ul className="space-y-0.5">{g.sections.map((s) => { const count = s.kinds ? items.filter((i) => s.kinds!.includes(i.kind) && i.status === "active").length : s.id === "approvals" ? waiting.length : null;
-      return <li key={s.id}><button type="button" onClick={() => !s.later && set("s", s.id)} disabled={Boolean(s.later)} title={s.later} data-testid={`studio-nav-${s.id}`}
-        /* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */
-        className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm ${s.later ? "cursor-not-allowed text-foreground-400" : s.id === section.id ? "bg-primary-50 font-semibold text-primary-800" : "text-foreground-800 hover:bg-background-100"}`}>
-        {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
-        <i className={s.icon} aria-hidden="true" /><span className="flex-1">{s.label}</span>{s.later ? <i className="ri-lock-line text-xs" aria-hidden="true" /> : count ? <span className={`rounded-full px-1.5 text-xs ${s.id === "approvals" ? "bg-amber-500 text-white" : "bg-background-200 text-foreground-700"}`}>{count}</span> : null}
-      </button></li>; })}</ul></div>)}</nav>;
+  const area = GROUPS.find((g) => g.sections.some((x) => x.id === section.id)) ?? GROUPS[0];
+  // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them (fixed rules STUDIO-RELATIONS); no configurable value.
+  const count = (x: Section) => (x.kinds ? items.filter((i) => x.kinds!.includes(i.kind) && i.status === "active").length : x.id === "approvals" ? waiting.length : x.id === "defaults" ? defaults.length : null);
+  // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): the four areas of Document Studio and the Defaults screen; display and steps the server enforces.
+  const nav = <nav className="mb-4 space-y-3" aria-label="Document Studio">
+    <div className="flex flex-wrap gap-2" data-testid="studio-areas">{GROUPS.map((g) => <button key={g.id} type="button" onClick={() => set("s", g.sections[0].id)} data-testid={`studio-area-${g.id}`} aria-pressed={g.id === area.id}
+      className={`inline-flex items-center gap-2 rounded-lg border px-4 py-2 text-sm font-semibold ${g.id === area.id ? "border-primary-600 bg-primary-600 text-white" : "border-background-300 bg-white text-foreground-800 hover:bg-background-50"}`}>
+      <i className={g.icon} aria-hidden="true" />{g.label}{g.id === "home" && waiting.length ? <span className="rounded-full bg-amber-500 px-1.5 text-xs text-white">{waiting.length}</span> : null}</button>)}</div>
+    {area.sections.length > 1 ? <div className="flex flex-wrap gap-1.5">{area.sections.map((x) => { const n = count(x);
+      return <button key={x.id} type="button" onClick={() => set("s", x.id)} data-testid={`studio-nav-${x.id}`}
+        className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-sm ${x.id === section.id ? "border-primary-500 bg-primary-50 font-semibold text-primary-800" : "border-background-300 bg-white text-foreground-700 hover:bg-background-50"}`}>
+        {/* // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them (fixed rules STUDIO-RELATIONS); no configurable value. */}
+        <i className={x.icon} aria-hidden="true" />{x.label}{n ? <span className={`rounded-full px-1.5 text-xs ${x.id === "approvals" ? "bg-amber-500 text-white" : "bg-background-200 text-foreground-700"}`}>{n}</span> : null}</button>; })}</div> : null}
+  </nav>;
 
   const list = (kinds: StudioKind[]) => {
     const q = query.trim().toLowerCase();
@@ -106,7 +123,7 @@ export default function StudioPage() {
       <tbody className="divide-y divide-background-200">{rows.map((i) => { const cur = currentOf(of(i.id)); const lat = latestOf(i.id);
         // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
         return <tr key={i.id} className={`cursor-pointer hover:bg-background-50 ${i.status === "retired" ? "text-foreground-400" : ""}`} onClick={() => set("open", i.id)} data-testid="studio-row">
-          <td className="px-3 py-2"><span className="font-medium text-foreground-900">{i.name}</span>{i.description ? <span className="block text-xs text-foreground-500">{i.description}</span> : null}</td>
+          <td className="px-3 py-2"><span className="font-medium text-foreground-900">{i.name}</span>{i.is_default ? <span className="ml-1.5 rounded-full bg-primary-600 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-white" data-testid="studio-row-default"><i className="ri-star-fill mr-0.5" aria-hidden="true" />Default</span> : null}{i.description ? <span className="block text-xs text-foreground-500">{i.description}</span> : null}</td>
           {kinds.length > 1 ? <td className="px-3 py-2 text-foreground-600">{KIND_LABEL[i.kind].one}</td> : null}
           <td className="px-3 py-2 font-mono font-semibold">{cur ? numberOf(cur) : "—"}{lat && lat.id !== cur?.id ? <span className="block font-sans text-xs font-normal text-amber-800 lg:hidden" data-testid="studio-row-latest">Latest {numberOf(lat)} ({STATE_LABEL[lat.state].toLowerCase()})</span> : null}</td>
           <td className="px-3 py-2 font-mono text-foreground-600">{lat && lat.id !== cur?.id ? `${numberOf(lat)} (${STATE_LABEL[lat.state].toLowerCase()})` : ""}</td>
@@ -132,6 +149,7 @@ export default function StudioPage() {
         // rule-policy: technical screen-hints 2026-12-26 owner (SCREEN-HINTS): help text on Document Studio screens; display only, no configurable value.
         { name: "Status", does: "Draft (never published), Published, Waiting for approval, or locked by the person editing it." },
         // rule-policy: technical screen-hints 2026-12-26 owner (SCREEN-HINTS): help text on Document Studio screens; display only, no configurable value.
+        { name: "Default", does: "The one Document Studio fills in by itself for its kind (one-click letterhead, new templates, Logi). Open a published one and press Make default. The website logo and documents already made stay as they are." },
         { name: "Tap a row", does: "Opens it: check out to edit, check in a draft, send it for approval; the Versions tab lists every version." },
         // rule-policy: technical screen-hints 2026-12-26 owner (SCREEN-HINTS): help text on Document Studio screens; display only, no configurable value.
         { name: "New", does: "Makes a separate new one (its own versions start again: a draft 0.1.0.1, then 1.0.0.0 when approved). To get a new version of an existing one, open it and check it out instead." }]} /></div>{list(section.kinds)}</Card>;
@@ -142,6 +160,36 @@ export default function StudioPage() {
         return <li key={v.id} className="flex flex-wrap items-center gap-3 px-3 py-2 text-sm"><span className="flex-1"><strong>{it?.name}</strong> <span className="text-foreground-500">{it ? KIND_LABEL[it.kind].one : ""}</span> <span className="font-mono">{numberOf(v)}</span><span className="block text-foreground-600">“{v.change_note}” by {who(v.created_by)} · {when(v.created_at)}</span></span>
           {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
           <Button size="sm" variant="outline" onClick={() => set("open", v.item_id)}>Review</Button></li>; })}</ul> : <p className="text-sm text-foreground-500">Nothing is waiting for approval.</p>}</Card>;
+    // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): the four areas of Document Studio and the Defaults screen; display and steps the server enforces.
+    if (section.id === "defaults") {
+      const LEVELS = { organisation: "Whole organisation", department: "Department", document_type: "Document type" } as const;
+      const rows = [...defaults].sort((a, b) => KIND_LABEL[a.slot].one.localeCompare(KIND_LABEL[b.slot].one) || a.level.localeCompare(b.level) || a.scope.localeCompare(b.scope));
+      // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them (fixed rules STUDIO-RELATIONS); no configurable value.
+      return <Card className="space-y-3 p-5"><h2 className="font-heading text-base font-bold">Defaults</h2>
+        {/* // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them (fixed rules STUDIO-RELATIONS); no configurable value. */}
+        <HowTo testId="studio-defaults-help" items={[
+          // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them (fixed rules STUDIO-RELATIONS); no configurable value.
+          { name: "What a default is", does: "The logo, header, footer, letterhead, language and so on that documents use when they say Use the default." },
+          // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them (fixed rules STUDIO-RELATIONS); no configurable value.
+          { name: "Three levels", does: "The whole organisation, a department, or a document type. The most specific one wins: a document type default beats a department default, which beats the organisation default." },
+          // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them (fixed rules STUDIO-RELATIONS); no configurable value.
+          { name: "Set or change one", does: "Open a published item, go to Relationships and press Make default. Documents already using another default are shown first and are updated together when you approve." },
+          // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them (fixed rules STUDIO-RELATIONS); no configurable value.
+          { name: "Documents already made", does: "They never change. Only new versions of your documents follow a new default." }]} />
+        {/* // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them (fixed rules STUDIO-RELATIONS); no configurable value. */}
+        {rows.length ? <div className="overflow-x-auto rounded-md border border-background-200"><table className="w-full text-left text-sm" data-testid="studio-defaults">
+          {/* // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them (fixed rules STUDIO-RELATIONS); no configurable value. */}
+          <thead className="bg-background-50 text-xs font-semibold uppercase tracking-wide text-foreground-500"><tr><th className="px-3 py-2">Kind</th><th className="px-3 py-2">Applies to</th><th className="px-3 py-2">Default</th><th className="px-3 py-2">Version in use</th></tr></thead>
+          <tbody className="divide-y divide-background-200">{rows.map((d) => { const cur = currentOf(of(d.item_id));
+            // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them (fixed rules STUDIO-RELATIONS); no configurable value.
+            return <tr key={d.slot + d.level + d.scope} className="cursor-pointer hover:bg-background-50" onClick={() => set("open", d.item_id)} data-testid="studio-default-row">
+              <td className="px-3 py-2">{KIND_LABEL[d.slot].one}</td><td className="px-3 py-2">{LEVELS[d.level]}{d.scope ? `: ${d.scope}` : ""}</td>
+              <td className="px-3 py-2 font-medium text-foreground-900">{itemName(d.item_id)}</td><td className="px-3 py-2 font-mono">{cur ? numberOf(cur) : "—"}</td></tr>; })}</tbody></table></div>
+          // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them (fixed rules STUDIO-RELATIONS); no configurable value.
+          : <p className="text-sm text-foreground-500" data-testid="studio-defaults-none">No defaults yet. Open a published logo, header, footer or letterhead and press Make default.</p>}
+      </Card>;
+    }
+    if (section.id === "regulations") return <StudioRegister items={items} docTypes={[...new Set(items.map((i) => i.doc_type ?? "").filter(Boolean))].sort()} />;
     if (section.id === "workflows") return <WorkflowConnections items={items} versions={versions} onOpen={(id) => set("open", id)} onChanged={load} />;
     if (section.id === "issued") return <IssuedDocuments items={items} versions={versions} />;
     if (section.id === "history") return <Card className="p-5"><h2 className="mb-3 font-heading text-base font-bold">Version history</h2>
@@ -156,7 +204,28 @@ export default function StudioPage() {
     // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
     const active = items.filter((i) => i.status === "active");
     const mineOut = items.filter((i) => i.checked_out_by && i.checked_out_by === me);
+    const START: Array<[string, string, string, string]> = [["documents", "A document", "ri-file-text-line", "A letter, agreement or offer"], ["forms", "A form", "ri-survey-line", "Questions people fill in"], ["emails", "An email", "ri-mail-line", "A message sent by the system"],
+      // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them (fixed rules STUDIO-RELATIONS); no configurable value.
+      ["kits", "A brand kit", "ri-palette-fill", "Logo, colours, letterhead"], ["policies", "A policy", "ri-shield-check-line", "Approved wording to reuse"]];
+    // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them (fixed rules STUDIO-RELATIONS); no configurable value.
+    const drafts = items.filter((i) => i.status === "active" && !i.checked_out_by && latestOf(i.id)?.state === "draft");
     return <div className="space-y-4" data-testid="studio-overview">
+      {/* // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): the four areas of Document Studio and the Defaults screen; display and steps the server enforces. */}
+      <Card className="p-5"><h2 className="mb-3 font-heading text-base font-bold">Create new</h2>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5" data-testid="studio-create-new">{START.map(([id, label, icon, hint]) => <button key={id} type="button" onClick={() => { set("s", id); setCreating(true); }} data-testid={`studio-start-${id}`}
+          className="rounded-lg border border-background-300 bg-white p-4 text-left hover:border-primary-500 hover:bg-primary-50"><i className={`${icon} text-2xl text-primary-600`} aria-hidden="true" /><span className="mt-1 block font-semibold text-foreground-900">{label}</span><span className="block text-xs text-foreground-600">{hint}</span></button>)}</div></Card>
+      {attention.length ? <Card className="p-5" ><h2 className="mb-2 font-heading text-base font-bold">Changes needing attention</h2>
+        {/* // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them (fixed rules STUDIO-RELATIONS); no configurable value. */}
+        <p className="mb-2 text-sm text-foreground-600">These use an older version of something that has since been approved. Open one to update everything connected to it together.</p>
+        <ul className="divide-y divide-background-200 rounded-md border border-background-200 text-sm" data-testid="studio-attention">{attention.map((a) => <li key={a.item} className="flex flex-wrap items-center gap-3 px-3 py-2">
+          <button type="button" className="font-medium text-primary-700 hover:underline" onClick={() => set("open", a.item)}>{a.name}</button><span className="text-xs text-foreground-500">{KIND_LABEL[a.kind].one}</span>
+          <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-900">{a.updates} connected to update</span></li>)}</ul></Card> : null}
+      {reviews.length ? <Card className="p-5"><h2 className="mb-2 font-heading text-base font-bold">Compliance reviews to finish</h2>
+        <ul className="divide-y divide-background-200 rounded-md border border-background-200 text-sm" data-testid="studio-reviews">{reviews.map((a) => <li key={a.item} className="flex flex-wrap items-center gap-3 px-3 py-2">
+          <button type="button" className="font-medium text-primary-700 hover:underline" onClick={() => set("open", a.item)}>{a.name}</button><span className="text-xs text-foreground-500">{KIND_LABEL[a.kind].one}</span>
+          {/* // rule-policy: technical studio-compliance 2026-12-26 owner (STUDIO-COMPLIANCE): the register and the compliance review as the server enforces them (fixed rules STUDIO-COMPLIANCE); no configurable value. */}
+          <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-900">{a.open} requirement{a.open === 1 ? "" : "s"} to decide</span></li>)}</ul></Card> : null}
+      {drafts.length ? <Card className="p-5"><h2 className="mb-2 font-heading text-base font-bold">Continue drafts</h2><ul className="space-y-1 text-sm" data-testid="studio-drafts">{drafts.slice(0, 12).map((i) => <li key={i.id}><button type="button" className="text-primary-700 hover:underline" onClick={() => set("open", i.id)}>{i.name}</button> <span className="text-foreground-500">{KIND_LABEL[i.kind].one} · {when(latestOf(i.id)?.created_at ?? null)}</span></li>)}</ul></Card> : null}
       {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{[["Components", active.length, "ri-stack-line"], ["Published versions", versions.filter((v) => v.state === "published").length, "ri-checkbox-circle-line"], ["Waiting for approval", waiting.length, "ri-time-line"], ["Checked out by you", mineOut.length, "ri-lock-line"]].map(([label, n, icon]) =>
         <Card key={label as string} className="p-4"><p className="text-xs font-semibold uppercase tracking-wide text-foreground-500"><i className={`${icon as string} mr-1`} aria-hidden="true" />{label}</p><p className="mt-1 text-2xl font-bold text-foreground-950">{n as number}</p></Card>)}</div>
@@ -177,14 +246,15 @@ export default function StudioPage() {
 
   return <div>
     {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
-    <PageHeader title={`Document Studio › ${section.label}`} description="One place to make, version, approve and reuse every piece of a document, assemble templates with their own variables, connect them to workflows and keep every document issued." />
+    <PageHeader title={section.id === "overview" ? "Document Studio" : `Document Studio › ${section.label}`} description="Set up your brand once, write your documents, and let every document follow approved changes. Nothing changes a document already made." />
     {error ? <p role="alert" className="mb-4 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">{error}</p> : null}
-    <div className="grid gap-5 lg:grid-cols-[15rem_1fr]">
-      <Card className="h-fit p-3">{nav}</Card>
-      <div className="min-w-0">{body()}</div>
-    </div>
-    {open && data ? <StudioItemDrawer key={open.id} item={open} items={items} versions={versions} people={people} me={me} onClose={() => set("open", null)} onChanged={load} /> : null}
+    {nav}
+    {/* // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them (fixed rules STUDIO-RELATIONS); no configurable value. */}
+    <StudioSharedContext.Provider value={{ defaults, department: "", docType: "" }}>
+    <div className="min-w-0">{body()}</div>
+    {open && data ? <StudioItemDrawer key={open.id} item={open} items={items} versions={versions} people={people} me={me} onClose={() => set("open", null)} onChanged={load} onOpen={(id) => set("open", id)} /> : null}
     {creating && section.kinds && data ? <CreateDrawer kinds={section.kinds} items={items} versions={versions} onClose={() => setCreating(false)} onMade={async (id) => { setCreating(false); await load(); set("open", id); }} /> : null}
+    </StudioSharedContext.Provider>
   </div>;
 }
 
@@ -201,6 +271,18 @@ function CreateDrawer({ kinds, items, versions, onClose, onMade }: { kinds: Stud
   const copyable = items.filter((i) => i.kind === kind);
   const fromVersions = (id: string) => versions.filter((v) => v.item_id === id).sort(byNumber);
   const [fromItem, setFromItem] = useState("");
+  // STUDIO-DRAFT: Logi drafts the whole document from what is approved; the result opens as a working draft for review
+  const shared = useStudioShared();
+  const canDraft = kind === "document_template" || kind === "email_template" || kind === "form_template";
+  const [logi, setLogi] = useState({ purpose: "", docType: "", students: "", busy: false });
+  const draftIt = async () => {
+    setLogi((l) => ({ ...l, busy: true })); setError("");
+    try {
+      const r = await createWithLogi({ kind: kind as "document_template", name: name.trim() || logi.docType.trim() || "Logi draft", purpose: logi.purpose.trim(), docType: logi.docType.trim(),
+        audience: logi.students ? { student_type: logi.students } : {} }, items, versions, shared.defaults);
+      await onMade(r.item);
+    } catch (e) { setError(e instanceof Error ? e.message : "Logi could not draft it. Please try again."); } finally { setLogi((l) => ({ ...l, busy: false })); }
+  };
   const make = async () => {
     setBusy(true); setError("");
     try {
@@ -212,6 +294,24 @@ function CreateDrawer({ kinds, items, versions, onClose, onMade }: { kinds: Stud
     footer={<><Button variant="outline" onClick={onClose}>Cancel</Button><Button disabled={busy || name.trim().length < 2 || (how === "copy" && !from)} title={name.trim().length < 2 ? "Give it a name first" : how === "copy" && !from ? "Pick the version to copy" : undefined} onClick={() => void make()} data-testid="studio-create">{busy ? "Making…" : "Make draft 0.1.0.1"}</Button></>}>
     <div className="space-y-4" data-testid="studio-create-drawer">
       {error ? <p role="alert" className="rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">{error}</p> : null}
+      {/* // rule-policy: technical studio-draft 2026-12-26 owner (STUDIO-DRAFT): Create with Logi (a proposal for review; display and steps the server enforces); no configurable value. */}
+      {canDraft ? <section className="space-y-2 rounded-lg border border-purple-200 bg-purple-50/60 p-3" data-testid="studio-logi-draft">
+        <p className="flex items-center gap-2 text-sm font-semibold text-purple-950"><i className="ri-sparkling-2-line" aria-hidden="true" />Create with Logi</p>
+        {/* // rule-policy: technical studio-draft 2026-12-26 owner (STUDIO-DRAFT): Create with Logi (a proposal for review; fixed rules STUDIO-DRAFT); no configurable value. */}
+        <p className="text-xs text-purple-900">Say what you need. Logi drafts the whole {KIND_LABEL[kind].one.toLowerCase().replace(" template", "")} using your default letterhead and language, your approved policies and clauses (linked, never reworded), the variables it needs, and the requirements your Regulatory Register lists. It opens as a draft for you to review; nothing is published.</p>
+        {/* // rule-policy: technical studio-draft 2026-12-26 owner (STUDIO-DRAFT): Create with Logi (a proposal for review; fixed rules STUDIO-DRAFT); no configurable value. */}
+        <textarea className="block w-full rounded-md border border-background-300 px-3 py-2 text-sm" rows={2} maxLength={1500} value={logi.purpose} placeholder="e.g. Create a Letter of Offer for an international student" onChange={(e) => setLogi({ ...logi, purpose: e.target.value })} data-testid="studio-logi-purpose" />
+        <div className="grid gap-2 sm:grid-cols-[1fr_14rem_auto]">
+          {/* // rule-policy: technical studio-draft 2026-12-26 owner (STUDIO-DRAFT): Create with Logi (a proposal for review; fixed rules STUDIO-DRAFT); no configurable value. */}
+          <input className="rounded-md border border-background-300 px-3 py-2 text-sm" value={logi.docType} maxLength={80} placeholder="Document type, e.g. Letter of Offer" onChange={(e) => setLogi({ ...logi, docType: e.target.value })} aria-label="Document type" data-testid="studio-logi-doctype" />
+          <select className="rounded-md border border-background-300 px-3 py-2 text-sm" value={logi.students} onChange={(e) => setLogi({ ...logi, students: e.target.value })} aria-label="Who it is for" data-testid="studio-logi-students"><option value="">For: not about students</option><option value="international">For overseas students</option><option value="domestic">For domestic students</option></select>
+          {/* // rule-policy: technical studio-draft 2026-12-26 owner (STUDIO-DRAFT): Create with Logi (a proposal for review; fixed rules STUDIO-DRAFT); no configurable value. */}
+          <Button icon="ri-sparkling-2-line" disabled={logi.busy || busy || logi.purpose.trim().length < 10 || logi.docType.trim().length < 2} title={logi.purpose.trim().length < 10 ? "Say what the document is for first" : logi.docType.trim().length < 2 ? "Name the document type (it picks the defaults and the requirements)" : undefined} onClick={() => void draftIt()} data-testid="studio-logi-go">{logi.busy ? "Logi is drafting…" : "Draft it with Logi"}</Button>
+        </div>
+        {/* // rule-policy: technical studio-draft 2026-12-26 owner (STUDIO-DRAFT): Create with Logi (a proposal for review; fixed rules STUDIO-DRAFT); no configurable value. */}
+        <p className="text-[11px] text-purple-900">Only your organisation's public name and codes, your instruction, variable names and approved wording go to the AI. No student or staff details.</p>
+      </section> : null}
+      {canDraft ? <p className="text-xs font-semibold uppercase tracking-wide text-foreground-500">Or make it yourself</p> : null}
       {kinds.length > 1 ? <div className="flex flex-wrap gap-2">{kinds.map((k) => <button key={k} type="button" onClick={() => { setKind(k); setContent(blankContent(k)); setFromItem(""); setFrom(""); }} data-testid="studio-create-kind"
         className={`rounded-md border px-3 py-1.5 text-sm ${k === kind ? "border-primary-600 bg-primary-50 font-semibold" : "border-background-300 hover:bg-background-50"}`}><i className={`${KIND_LABEL[k].icon} mr-1`} aria-hidden="true" />{KIND_LABEL[k].one}</button>)}</div> : null}
       <div className="flex gap-2">{([["new", "Create new"], ["copy", "Copy an existing one"]] as const).map(([h, label]) => <button key={h} type="button" disabled={h === "copy" && !copyable.length} title={h === "copy" && !copyable.length ? `There is no ${KIND_LABEL[kind].one.toLowerCase()} to copy yet` : undefined} onClick={() => setHow(h)}

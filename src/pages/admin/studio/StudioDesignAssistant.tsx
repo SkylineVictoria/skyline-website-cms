@@ -341,7 +341,7 @@ export default function StudioDesignAssistant({ itemId, kind, value, onChange, i
           </div>
           <aside className="space-y-2 rounded-md bg-background-50 p-3 text-xs text-foreground-700">
             <p className="font-semibold text-foreground-900">Already known</p>
-            {brand ? <ul className="space-y-0.5"><li>{brand.name || "No name yet"}</li>{brand.rto ? <li>RTO {brand.rto}{brand.cricos ? ` · CRICOS ${brand.cricos}` : ""}</li> : null}{brand.phone || brand.email ? <li>{[brand.phone, brand.email].filter(Boolean).join(" · ")}</li> : null}{brand.website ? <li>{brand.website}</li> : null}</ul> : <p>Loading Website Settings…</p>}
+            {brand ? <ul className="space-y-0.5" data-testid="design-brand"><li>{brand.name || "No name yet"}</li>{brand.rto ? <li>RTO {brand.rto}{brand.cricos ? ` · CRICOS ${brand.cricos}` : ""}</li> : null}{brand.phone || brand.email ? <li>{[brand.phone, brand.email].filter(Boolean).join(" · ")}</li> : null}{brand.website ? <li>{brand.website}</li> : null}</ul> : <p>Loading Website Settings…</p>}
             {logo ? <img src={logo} alt="Official logo" className="max-h-10" /> : null}
             <p>Colours from {from}:</p>
             <div className="flex gap-0.5">{ROLES.map((r) => <span key={r} className="h-4 flex-1 rounded-sm border border-background-200" style={{ background: palette[r] }} title={`${ROLE_LABEL[r]} ${palette[r]}`} />)}</div>

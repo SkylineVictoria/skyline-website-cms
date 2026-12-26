@@ -1054,6 +1054,16 @@ export async function handleSigning(call: SigningCall, ports: SigningPorts): Pro
       try { return await studioWrite(body, ports.designer); }
       catch (e) { const said = e instanceof Error ? e.message : ""; throw new SigningError(/AI writer/.test(said) ? said : "The AI writer could not write options just now. Please try again.", 502); }
     }
+    if (action === "studio_draft") {
+      // STUDIO-DRAFT: Logi drafts a whole document from approved content (rebuilt from an allow-list in _shared/studio-draft.ts).
+      // Admins only; only public organisation details, the catalogue and approved wording go out; nothing is saved here.
+      // rule-policy: technical studio-draft 2026-12-26 owner (STUDIO-DRAFT): Logi drafts are proposals for review, rebuilt from an allow-list; no configurable value.
+      await admin("subject_search", null, { type: "none" });
+      if (!ports.designer) throw new SigningError("Logi cannot draft just now (no AI provider is connected). Write the document yourself, or ask an Admin to connect the AI provider.", 503);
+      const { studioDraft } = await import("../_shared/studio-draft.ts");
+      try { return await studioDraft(body, ports.designer); }
+      catch (e) { const said = e instanceof Error ? e.message : ""; throw new SigningError(/^AI writer: /.test(said) ? said.replace(/^AI writer: /, "") : "Logi could not draft the document just now. Please try again.", /^AI writer: say/.test(said) ? 400 : 502); }
+    }
     if (action === "studio_design") {
       // STUDIO-DESIGN: three to five structured design options from the AI (checked and drawn by _shared/studio-design.ts, never AI code),
       // kept in the design library (public.studio_design 'keep') as private candidates. Admins only; only public organisation details go out.

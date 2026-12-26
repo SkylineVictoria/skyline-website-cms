@@ -246,5 +246,24 @@ select ok(jsonb_array_length(public.studio_issue_pack((select id from zz where k
 select throws_ok($$select public.studio_issue_pack((select id from zz where k = 'H'))$$, '23514', 'Only a document, a form or an email can be made.', 'SERVER: only a document can be made');
 select is(public.studio_issued_find('zz/none.pdf'), null, 'SERVER: nothing made for an unknown request');
 
+-- STUDIO-RELIES-ON: a policy relies on another policy; it follows it, shows in the plan, and circles are refused
+select pg_temp.pub('PA', 'policy', jsonb_build_object('html', '<p>Refund policy</p>'));
+select pg_temp.pub('PB', 'policy', jsonb_build_object('html', '<p>Fees policy</p>', 'parts', jsonb_build_array(pg_temp.ref('PA') || '{"role":"relies_on","mode":"follow"}'::jsonb)));
+select pg_temp.pub('PC', 'clause', jsonb_build_object('html', '<p>Clause quoting the fees policy</p>', 'parts', jsonb_build_array(pg_temp.ref('PB') || '{"role":"relies_on","mode":"follow"}'::jsonb)));
+select is((select l.role || ':' || l.mode from public.studio_links l where l.parent_version_id = public.studio_latest_published((select id from zz where k = 'PB'))), 'relies_on:follow', 'RELIES: the link is recorded');
+select throws_ok($$select pg_temp.pub('PX', 'policy', jsonb_build_object('html', '<p>x</p>', 'parts', jsonb_build_array(pg_temp.ref('H') || '{"role":"relies_on"}'::jsonb)))$$, '23514', 'It can rely only on a policy, a clause, a declaration or a reusable section.', 'RELIES: only shared wording can be relied on');
+select throws_ok($$select pg_temp.pub('HX', 'header', jsonb_build_object('html', '<p>x</p>', 'parts', jsonb_build_array(pg_temp.ref('PA') || '{"role":"relies_on"}'::jsonb)))$$, '23514', 'Only a policy, clause, declaration or reusable section can rely on another.', 'RELIES: only shared wording relies on others');
+select throws_ok($$select pg_temp.pub('PY', 'policy', jsonb_build_object('html', '<p>x</p>', 'parts', jsonb_build_array(pg_temp.ref('PA') || '{"role":"relies_on"}'::jsonb, pg_temp.ref('PA') || '{"role":"relies_on"}'::jsonb)))$$, '23514', 'The same item is listed twice under Relies on.', 'RELIES: no duplicates');
+-- a circle: PA (which PB relies on) cannot start relying on PB, nor on PC further up
+select public.studio('checkout', jsonb_build_object('item', (select id from zz where k = 'PA')));
+select throws_ok($$select public.studio('checkin', jsonb_build_object('item', (select id from zz where k = 'PA'), 'note', 'circle', 'content', jsonb_build_object('html', '<p>Refund policy</p>', 'parts', jsonb_build_array(pg_temp.ref('PC') || '{"role":"relies_on"}'::jsonb))))$$, '23514', null, 'RELIES: a circle through two others is refused');
+select public.studio('checkin', jsonb_build_object('item', (select id from zz where k = 'PA'), 'note', 'new refund wording', 'content', jsonb_build_object('html', '<p>Refund policy, new wording</p>')));
+select public.studio('submit', jsonb_build_object('item', (select id from zz where k = 'PA'))); select public.studio('approve', jsonb_build_object('item', (select id from zz where k = 'PA')));
+select is((select string_agg((e ->> 'name') || '@' || (e ->> 'depth') || '>' || (e ->> 'to_number'), ',' order by e ->> 'name') from jsonb_array_elements(public.studio_rel('impact', jsonb_build_object('item', (select id from zz where k = 'PA'))) -> 'items') e),
+  'ZZ rel PB@1>1.1.0.0,ZZ rel PC@2>1.0.1.0', 'RELIES: a changed policy lists the policy relying on it (second digit) and the clause relying on that (third digit)');
+select is(jsonb_array_length(public.studio_rel('approve', jsonb_build_object('set', public.studio_rel('prepare', jsonb_build_object('item', (select id from zz where k = 'PA'))) ->> 'set')) -> 'made'), 2, 'RELIES: both are updated in one approval');
+select is((select v.content #>> '{parts,0,version}' from public.studio_versions v where v.id = public.studio_latest_published((select id from zz where k = 'PB'))), public.studio_latest_published((select id from zz where k = 'PA'))::text, 'RELIES: the relying policy now points at the new version');
+select is((select change_note from public.studio_versions where id = public.studio_latest_published((select id from zz where k = 'PC'))), 'Because ZZ rel PA changed to 2.0.0.0 (2 levels down)', 'RELIES: and the clause says why it changed');
+
 select * from finish();
 rollback;

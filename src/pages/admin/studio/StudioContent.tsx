@@ -120,6 +120,47 @@ export function LetterheadPreview({ content, versions }: { content: StudioConten
 }
 
 /** The editor with the AI help panel above it (STUDIO-AI-HELP) while it can be changed. */
+// STUDIO-RELIES-ON (owner 2026-12-26): a policy, clause, declaration or reusable section names the ones it relies on. Each is a
+// recorded link, so when one of them gets a new approved version, this one is listed and updated with it.
+// rule-policy: technical studio-relies-on 2026-12-26 owner (STUDIO-RELIES-ON): the Relies on list (fixed rule STUDIO-RELIES-ON); display, and limits the server repeats.
+const RELY_KINDS: StudioKind[] = ["policy", "clause", "declaration", "body"];
+interface Relied { item: string; version: string; role: "relies_on"; mode: "follow" | "pin" }
+function ReliesOn({ itemId, value, onChange, items, versions, readOnly }: { itemId?: string; value: StudioContent; onChange: (c: StudioContent) => void; items: StudioItem[]; versions: StudioVersion[]; readOnly?: boolean }) {
+  const all = (Array.isArray((value as Record<string, unknown>).parts) ? (value as Record<string, unknown>).parts : []) as Array<Record<string, unknown>>;
+  // rule-policy: technical studio-relies-on 2026-12-26 owner (STUDIO-RELIES-ON): the Relies on list (fixed rule STUDIO-RELIES-ON); display, and limits the server repeats.
+  const mine = all.filter((x) => x.role === "relies_on") as unknown as Relied[];
+  const others = all.filter((x) => x.role !== "relies_on");
+  const put = (next: Relied[]) => { const parts = [...others, ...next]; const c = { ...value } as Record<string, unknown>; if (parts.length) c.parts = parts; else delete c.parts; onChange(c as StudioContent); };
+  const published = (id: string) => versions.filter((v) => v.item_id === id && v.state === "published").sort(byNumber)[0];
+  // rule-policy: technical studio-relies-on 2026-12-26 owner (STUDIO-RELIES-ON): the Relies on list (fixed rule STUDIO-RELIES-ON); display, and limits the server repeats.
+  const choices = items.filter((i) => RELY_KINDS.includes(i.kind) && i.status === "active" && i.id !== itemId && published(i.id) && !mine.some((m) => m.item === i.id));
+  if (readOnly && !mine.length) return null;
+  return <div className="rounded-md border border-background-200 bg-background-50 p-3" data-testid="studio-relies-on">
+    <p className="text-sm font-semibold text-foreground-900">Relies on</p>
+    {/* // rule-policy: technical studio-relies-on 2026-12-26 owner (STUDIO-RELIES-ON): the Relies on list (fixed rule STUDIO-RELIES-ON); display, and limits the server repeats. */}
+    <p className="mb-2 text-xs text-foreground-600">The policies, clauses and declarations this one depends on. When one of them gets a new approved version, this one is listed to update with it, and both show in the tree and the Change log.</p>
+    {/* // rule-policy: technical studio-relies-on 2026-12-26 owner (STUDIO-RELIES-ON): the Relies on list (fixed rule STUDIO-RELIES-ON); display, and limits the server repeats. */}
+    {mine.length ? <ul className="mb-2 space-y-1">{mine.map((m) => { const it = items.find((i) => i.id === m.item); const v = versions.find((x) => x.id === m.version); const newest = published(m.item);
+      return <li key={m.item} className="flex flex-wrap items-center gap-2 text-sm" data-testid="studio-relies-row">
+        <span className="text-xs text-foreground-500">{it ? KIND_LABEL[it.kind].one : ""}</span><span className="font-medium">{it?.name ?? "Not found"}</span><span className="font-mono text-xs">{v ? numberOf(v) : "—"}</span>
+        {newest && v && newest.id !== v.id ? <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[11px] text-amber-900">newest is {numberOf(newest)}</span> : null}
+        {readOnly ? <span className="text-xs text-foreground-500">{m.mode === "pin" ? "fixed to this version" : "follows new versions"}</span> : <>
+          {/* // rule-policy: technical studio-relies-on 2026-12-26 owner (STUDIO-RELIES-ON): the Relies on list (fixed rule STUDIO-RELIES-ON); display, and limits the server repeats. */}
+          <select className="rounded-md border border-background-300 px-2 py-1 text-xs" value={m.mode === "pin" ? "pin" : "follow"} aria-label={`How it follows ${it?.name ?? ""}`} onChange={(e) => put(mine.map((x) => (x.item === m.item ? { ...x, mode: e.target.value as "follow" | "pin" } : x)))}>
+            <option value="follow">Follows new versions</option><option value="pin">Fixed to this version</option></select>
+          {/* // rule-policy: technical studio-relies-on 2026-12-26 owner (STUDIO-RELIES-ON): the Relies on list (fixed rule STUDIO-RELIES-ON); display, and limits the server repeats. */}
+          <button type="button" className="text-xs text-red-700 underline" onClick={() => put(mine.filter((x) => x.item !== m.item))} data-testid="studio-relies-remove">Remove</button></>}
+      </li>; })}</ul> : <p className="mb-2 text-xs text-foreground-500">Nothing yet.</p>}
+    {/* // rule-policy: technical studio-relies-on 2026-12-26 owner (STUDIO-RELIES-ON): the Relies on list (fixed rule STUDIO-RELIES-ON); display, and limits the server repeats. */}
+    {!readOnly ? <select className="block w-full rounded-md border border-background-300 px-3 py-2 text-sm sm:w-96" value="" aria-label="Add something it relies on" disabled={!choices.length || mine.length >= 30}
+      /* // rule-policy: technical studio-relies-on 2026-12-26 owner (STUDIO-RELIES-ON): the Relies on list (fixed rule STUDIO-RELIES-ON); display, and limits the server repeats. */
+      onChange={(e) => { const v = published(e.target.value); if (v) put([...mine, { item: e.target.value, version: v.id, role: "relies_on", mode: "follow" }]); }} data-testid="studio-relies-add">
+      {/* // rule-policy: technical studio-relies-on 2026-12-26 owner (STUDIO-RELIES-ON): the Relies on list (fixed rule STUDIO-RELIES-ON); display, and limits the server repeats. */}
+      <option value="">{choices.length ? "Add a policy, clause or declaration it relies on…" : "Nothing published to pick yet"}</option>
+      {RELY_KINDS.map((k) => { const of = choices.filter((c) => c.kind === k); return of.length ? <optgroup key={k} label={KIND_LABEL[k].many ?? KIND_LABEL[k].one}>{of.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</optgroup> : null; })}</select> : null}
+  </div>;
+}
+
 export default function StudioContentEditor(props: {
   /** The item being edited (the AI Design Assistant records which item a design was used in). */
   itemId?: string;
@@ -129,8 +170,8 @@ export default function StudioContentEditor(props: {
   return <div className="space-y-3"><StudioAiHelp {...props} /><KindEditor {...props} /></div>;
 }
 
-function KindEditor({ kind, value, onChange, readOnly, items, versions, onError }: {
-  kind: StudioKind; value: StudioContent; onChange: (c: StudioContent) => void; readOnly?: boolean; items: StudioItem[]; versions: StudioVersion[]; onError: (m: string) => void;
+function KindEditor({ itemId, kind, value, onChange, readOnly, items, versions, onError }: {
+  itemId?: string; kind: StudioKind; value: StudioContent; onChange: (c: StudioContent) => void; readOnly?: boolean; items: StudioItem[]; versions: StudioVersion[]; onError: (m: string) => void;
 }) {
   const [uploading, setUploading] = useState(false);
   // LOGI-DESIGN-MORE: Logi changes the layout of this part's text (headers, footers, wording, clauses…), keeping every detail and variable.
@@ -140,12 +181,14 @@ function KindEditor({ kind, value, onChange, readOnly, items, versions, onError 
     redesign: (r) => signingAction<{ html: string; prompt?: string }>({ action: "template_design", html: r.html, style: "formal", variant: 0, ask: r.ask, picture: r.picture }),
   });
   if (HTML_KINDS.includes(kind)) {
-    return readOnly ? <div className="studio-html prose prose-sm max-w-none rounded-md border border-background-200 bg-white p-4" dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(value.html ?? "") }} data-testid="studio-html-view" />
+    const relies = RELY_KINDS.includes(kind) ? <ReliesOn itemId={itemId} value={value} onChange={onChange} items={items} versions={versions} readOnly={readOnly} /> : null;
+    return readOnly ? <div className="space-y-2"><div className="studio-html prose prose-sm max-w-none rounded-md border border-background-200 bg-white p-4" dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(value.html ?? "") }} data-testid="studio-html-view" />{relies}</div>
       // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
       : <div className="space-y-2"><LogiDesignSign on={logiOn} undo={logi.undo} lastPrompt={logi.lastPrompt} testId="studio-content-logi-sign"
           text={`Tell Logi how this ${KIND_LABEL[kind].one.toLowerCase()} should look, or upload a picture of one you like. It changes the text below; save as usual.`} />
         {/* // rule-policy: technical logi-design-more 2026-12-25 owner (LOGI-DESIGN-MORE): Logi design on this screen (display; design settings only, saved only by the admin); no configurable value. */}
         {/* // rule-policy: technical studio-remaining 2026-12-26 owner (STUDIO-REMAINING): brand kits on headers and footers, translations, rule conditions, server generation and file import (fixed rules STUDIO-REMAINING); no configurable value. */}
+        {relies}
         {kind === "header" || kind === "footer" ? <div className="rounded-md border border-primary-200 bg-primary-50/50 p-3" data-testid="studio-part-kit">
           <RefPicker label="Brand kit" kind="brand_kit" value={isRef((value as Record<string, unknown>).brand_kit) ? (value as Record<string, unknown>).brand_kit as Ref : undefined} items={items} versions={versions} optional
             onChange={(r) => { const next = { ...value } as Record<string, unknown>; if (r) next.brand_kit = r; else delete next.brand_kit; onChange(next as StudioContent); }} />

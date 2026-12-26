@@ -5018,6 +5018,49 @@ test("WIZARD-FRAMEWORK: the document wizard keeps its answers, shows the inherit
   await expect(page.getByTestId("condition-result").nth(0)).toContainText("Always prints");
 });
 
+test("STUDIO-RELIES-ON: a policy relies on another policy, follows its new versions, and a circle is refused", async ({ page }) => {
+  const admin = await createAdmin("studio-relies");
+  const client = await signedInClient(admin.email);
+  const tag = Date.now().toString(36);
+  const rpc = async (fn: string, action: string, args: Record<string, unknown>) => { const r = await client.rpc(fn, { p_action: action, p_args: args }); expect(r.error, `${action}: ${r.error?.message ?? ""}`).toBeNull(); return r.data as Record<string, string>; };
+  const make = async (name: string) => { const item = (await rpc("studio", "create", { kind: "policy", name, content: { html: `<p>${name}</p>` } })).item; await rpc("studio", "submit", { item }); await rpc("studio", "approve", { item }); return item; };
+  const refund = await make(`ZZ Refund policy ${tag}`);
+  const fees = await make(`ZZ Fees policy ${tag}`);
+  await signInThroughTheForm(page, admin.email);
+  await expect(page).toHaveURL(/\/admin/);
+  // the Fees policy relies on the Refund policy
+  await page.goto(`/admin/studio?s=policies&open=${fees}`);
+  await page.getByTestId("studio-checkout").click();
+  await page.getByTestId("studio-relies-add").selectOption(refund);
+  await expect(page.getByTestId("studio-relies-row")).toContainText(`ZZ Refund policy ${tag}`);
+  await page.getByTestId("studio-checkin-note").fill("Relies on the refund policy");
+  await page.getByTestId("studio-checkin").click();
+  await expect.poll(() => sql(`select count(*) from public.studio_versions where item_id = '${fees}' and state = 'draft' and content -> 'parts' -> 0 ->> 'role' = 'relies_on'`)).toBe("1");
+  await rpc("studio", "submit", { item: fees }); await rpc("studio", "approve", { item: fees });
+  expect(sql(`select l.role || ':' || l.mode from public.studio_links l where l.parent_version_id = public.studio_latest_published('${fees}')`)).toBe("relies_on:follow");
+  // a circle is refused in plain words
+  await page.goto(`/admin/studio?s=policies&open=${refund}`);
+  await page.getByTestId("studio-checkout").click();
+  await page.getByTestId("studio-relies-add").selectOption(fees);
+  await page.getByTestId("studio-checkin-note").fill("circle");
+  await page.getByTestId("studio-checkin").click();
+  await expect(page.getByText("A component cannot link one that already uses it.")).toBeVisible();
+  await page.getByTestId("studio-relies-remove").click();
+  // the Refund policy changes: approving it updates the Fees policy with it (second digit), with the reason
+  await page.getByTestId("studio-checkin-note").fill("New refund wording");
+  await page.getByTestId("studio-checkin").click();
+  await expect.poll(() => sql(`select count(*) from public.studio_versions where item_id = '${refund}' and state = 'draft' and change_note = 'New refund wording'`)).toBe("1");
+  await rpc("studio", "submit", { item: refund });
+  await page.goto(`/admin/studio?s=policies&open=${refund}`);
+  await expect(page.getByTestId("studio-cascade").locator("input")).toBeChecked();
+  await page.getByTestId("studio-approve").click();
+  await expect.poll(() => sql(`select format('%s.%s.%s.%s', major, minor, patch, revision) || '|' || change_note from public.studio_versions where id = public.studio_latest_published('${fees}')`), { timeout: 30_000 })
+    .toBe(`2.1.0.0|Because ZZ Refund policy ${tag} changed to 2.0.0.0 (used directly)`);  // the Fees policy was edited once itself (2.0.0.0), then moved its second digit
+  // the tree of the Refund policy shows the Fees policy above it
+  await page.getByTestId("studio-tab-used").click();
+  await expect(page.getByTestId("studio-tree").getByTestId("studio-tree-up")).toContainText(`ZZ Fees policy ${tag}`);
+});
+
 test("CHANGE-LOG: one entry per change with what was updated with it and what stayed behind; the tree shows what an item is made of and where it is used", async ({ page }) => {
   const admin = await createAdmin("studio-changelog");
   const client = await signedInClient(admin.email);

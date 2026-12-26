@@ -164,7 +164,7 @@ export default function StudioRelations({ item, items, versions, relations, onOp
     <section>
       <h3 className="mb-1 text-sm font-semibold text-foreground-900">Uses</h3>
       {relations.uses.length ? <ul className="divide-y divide-background-200 rounded-md border border-background-200 text-sm" data-testid="studio-uses">{relations.uses.map((u, i) => <li key={i} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
-        <span className="w-28 text-xs capitalize text-foreground-500">{u.role.replace(/^override_/, "").replace(/_/g, " ")}</span>{link(u.item, u.name)}<span className="font-mono text-xs">{u.number}</span>
+        <span className="w-28 text-xs capitalize text-foreground-500">{u.role === "relies_on" ? "relies on" : u.role.replace(/^override_/, "").replace(/_/g, " ")}</span>{link(u.item, u.name)}<span className="font-mono text-xs">{u.number}</span>
         <span className="rounded-full bg-background-100 px-2 py-0.5 text-xs text-foreground-700" title={REF_MODE_LABEL[u.mode].hint}>{REF_MODE_LABEL[u.mode].label}</span>
         {u.update ? <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-900">Update available: {u.latest}</span> : null}</li>)}</ul>
         : <p className="text-xs text-foreground-600">It uses no other part.</p>}

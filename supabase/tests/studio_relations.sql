@@ -158,5 +158,12 @@ select ok((select t.body_html like '%Dear {{student.full_name}}%' and t.version 
 select ok((select count(*) from hr.sign_template_versions v join zz_before b on b.id = v.template_id) >= 1, 'WORKFLOW: the earlier version of the workflow template is kept');
 select is((select applied_version from public.studio_connections where id = (select id from zz where k = 'con')), public.studio_latest_published((select id from zz where k = 'WF')), 'WORKFLOW: the connection records the version in use');
 
+-- STUDIO-HELPERS: the letter workflows' markers pass through; the application form refuses them
+select is((select string_agg(t, ',' order by t) from public.studio_tokens('<p>{{#each courses}}{{course.name|x}}{{/each}}{{#if gst}}{{fees.gst}}{{/if}}{{#each made_up}}</p>') t), '#each made_up,course.name,fees.gst', 'HELPERS: known markers are not variables; an unknown one still is');
+select lives_ok($$select pg_temp.pub('HP', 'document_template', jsonb_build_object('title', 'ZZ offer', 'blocks', '[{"type":"text","html":"<table><tbody>{{#each courses}}<tr><td>{{course_name}}</td></tr>{{/each}}</tbody></table>"}]'::jsonb,
+  'variables', '[{"id":"v_zz2","key":"course_name","label":"Course","type":"text","source":{"kind":"record","field":"course.name"},"required":true,"missing":"block"}]'::jsonb))$$, 'HELPERS: a document may carry the course table marker');
+select lives_ok($$select public.studio_docs('apply', jsonb_build_object('connection', (select id from zz where k = 'con'), 'version', public.studio_latest_published((select id from zz where k = 'WF')),
+  'title', 'ZZ enrolment letter', 'header_html', '', 'footer_html', '', 'body_html', '{{#if gst}}<p>ZZ GST {{fees.gst}}</p>{{/if}}' || (select t.body_html from hr.sign_templates t join zz_before b on b.id = t.id)))$$, 'HELPERS: a letter workflow accepts the markers');
+
 select * from finish();
 rollback;

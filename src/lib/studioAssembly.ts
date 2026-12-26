@@ -73,7 +73,11 @@ export const WORKFLOWS = [
 ] as const;
 
 export const TOKEN = /\{\{\s*([^{}|]{1,80}?)\s*(\|[^{}]{0,40})?\}\}/g;
-export const tokensOf = (html: string | undefined | null) => [...new Set([...String(html ?? "").matchAll(TOKEN)].map((m) => m[1].trim().toLowerCase()))];
+// rule-policy: technical studio-helpers 2026-12-26 owner (STUDIO-HELPERS): the letter workflows' repeating and conditional markers pass through Studio as written (fixed rules STUDIO-HELPERS); no configurable value.
+/** STUDIO-HELPERS: the Letter of Offer's own repeating / conditional markers. Studio keeps them as written and never treats them as variables. */
+export const isHelper = (raw: string) => /^(#each (courses|other_fees)|#if (multiple_courses|gst|discount)|\/each|\/if)$/i.test(raw.trim());
+export const hasHelpers = (html: string | undefined | null) => /\{\{\s*(#each|#if|\/each|\/if)\b/i.test(String(html ?? ""));
+export const tokensOf = (html: string | undefined | null) => [...new Set([...String(html ?? "").matchAll(TOKEN)].map((m) => m[1].trim().toLowerCase()).filter((k) => !isHelper(k)))];
 export const newId = () => `v_${Math.random().toString(36).slice(2, 10)}`;
 export const keyFrom = (label: string) => label.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").replace(/^(\d)/, "v_$1").slice(0, 60) || "value";
 export const isRef = (x: unknown): x is Ref => Boolean(x && typeof x === "object" && "item" in (x as object) && "version" in (x as object));
@@ -263,10 +267,32 @@ const evalExpr = (e: Expr, vals: Record<string, string>, byId: Map<string, Varia
     default: return "";
   }
 };
+/** STUDIO-LANGUAGE: how dates and money print, from the document's language profile (Australian English when none is set). */
+export interface DocumentFormat { language: string; date_format: string; currency: string }
+// rule-policy: technical studio-helpers 2026-12-26 owner (STUDIO-HELPERS): Document Studio wizards, markers and formats (fixed rules STUDIO-HELPERS, STUDIO-LANGUAGE, WIZARD-FRAMEWORK); display and steps the server enforces, no configurable value.
+export const DEFAULT_FORMAT: DocumentFormat = { language: "en-AU", date_format: "d MMMM yyyy", currency: "AUD" };
+let documentFormat: DocumentFormat = DEFAULT_FORMAT;
+/** Runs the work with a language profile's formats, then puts the usual ones back. */
+export async function withDocumentFormat<T>(f: Partial<DocumentFormat> | null | undefined, work: () => Promise<T> | T): Promise<T> {
+  const before = documentFormat;
+  // rule-policy: technical studio-helpers 2026-12-26 owner (STUDIO-HELPERS): Document Studio wizards, markers and formats (fixed rules STUDIO-HELPERS, STUDIO-LANGUAGE, WIZARD-FRAMEWORK); display and steps the server enforces, no configurable value.
+  documentFormat = { language: /^[a-z]{2}(-[A-Z]{2})?$/.test(f?.language ?? "") ? f!.language! : DEFAULT_FORMAT.language, date_format: f?.date_format || DEFAULT_FORMAT.date_format, currency: /^[A-Z]{3}$/.test(f?.currency ?? "") ? f!.currency! : DEFAULT_FORMAT.currency };
+  try { return await work(); } finally { documentFormat = before; }
+}
+// rule-policy: technical studio-language 2026-12-26 owner (STUDIO-LANGUAGE): dates and money print as the document's language profile says (fixed rules STUDIO-LANGUAGE); no configurable value.
+export const formatDate = (iso: string, f: DocumentFormat = documentFormat): string => {
+  const d = new Date(`${iso.slice(0, 10)}T00:00:00Z`);
+  if (Number.isNaN(d.getTime())) return iso;
+  const two = (n: number) => String(n).padStart(2, "0");
+  if (f.date_format === "yyyy-MM-dd") return iso.slice(0, 10);
+  if (f.date_format === "dd/MM/yyyy") return `${two(d.getUTCDate())}/${two(d.getUTCMonth() + 1)}/${d.getUTCFullYear()}`;
+  const month = d.toLocaleDateString(f.language, { month: "long", timeZone: "UTC" });
+  return f.date_format === "MMMM d, yyyy" ? `${month} ${d.getUTCDate()}, ${d.getUTCFullYear()}` : `${d.getUTCDate()} ${month} ${d.getUTCFullYear()}`;
+};
 const formatValue = (v: Variable, raw: string): string => {
   if (raw === "") return raw;
-  if (v.type === "date" && /^\d{4}-\d{2}-\d{2}/.test(raw)) { const d = new Date(`${raw.slice(0, 10)}T00:00:00Z`); return d.toLocaleDateString("en-AU", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }); }
-  if (v.type === "currency" && !Number.isNaN(Number(raw))) return Number(raw).toLocaleString("en-AU", { style: "currency", currency: "AUD" });
+  if (v.type === "date" && /^\d{4}-\d{2}-\d{2}/.test(raw)) return formatDate(raw);
+  if (v.type === "currency" && !Number.isNaN(Number(raw))) return Number(raw).toLocaleString(documentFormat.language, { style: "currency", currency: documentFormat.currency });
   if (v.type === "boolean") return /^(true|yes|y|1)$/i.test(raw) ? "Yes" : "No";
   return raw;
 };
@@ -295,6 +321,7 @@ export function resolveValues(c: TemplateContent, given: Record<string, string>,
 }
 
 const fill = (html: string, vals: Record<string, string>, vars: Variable[], row?: Record<string, string>) => html.replace(TOKEN, (whole, raw: string) => {
+  if (isHelper(raw)) return "";  // the workflow repeats and hides these sections; a Studio preview shows each once
   const k = raw.trim().toLowerCase();
   if (row && k.startsWith("item.")) return esc(String(row[k.slice(5)] ?? ""));
   if (k === "page_number" || k === "page.number") return "{{page.number}}";
@@ -337,6 +364,8 @@ export function applicationFormParts(c: TemplateContent, versions: StudioVersion
     if (v.source.kind === "manual" || v.source.kind === "calc" || v.source.kind === "form") problems.push(`"${v.label}" is ${SOURCE_LABEL[v.source.kind].toLowerCase()}: this workflow fills only details from the record, fixed values and page numbers.`);
   }
   if ((c.blocks ?? []).some((b) => b.when || b.type === "repeat")) problems.push("This workflow prints every block: remove the conditions and repeating sections first.");
+  if (workflow === "application_form" && [partHtml(c, versions, "header"), partHtml(c, versions, "footer"), ...(c.blocks ?? []).map((b) => (b.type === "text" ? b.html : b.type === "part" ? versionOf(versions, b.part)?.content.html ?? "" : ""))].some(hasHelpers))
+    problems.push("The application form cannot print repeating or conditional markers ({{#each}} / {{#if}}): remove them first.");
   if (problems.length) throw new Error(problems.join(" "));
   const names: Record<string, string> = {};
   for (const v of vars) {
@@ -377,7 +406,7 @@ export function splitApplicationForm(tpl: { header_html?: unknown; header_later_
     if (!vars.has(key)) vars.set(key, { id: makeId(), key, label: src?.label ?? field, description: src?.description, type: (src?.type ?? "text") as VarType, source: { kind: "record", field }, missing: "blank", required: false });
     return key;
   };
-  const rewrite = (html: unknown) => String(html ?? "").replace(TOKEN, (_whole, raw: string, mod?: string) => `{{${local(raw.trim().toLowerCase())}${mod ?? ""}}}`);
+  const rewrite = (html: unknown) => String(html ?? "").replace(TOKEN, (whole, raw: string, mod?: string) => (isHelper(raw) ? whole : `{{${local(raw.trim().toLowerCase())}${mod ?? ""}}}`));
   const parts = { header: rewrite(tpl.header_html), later: rewrite(tpl.header_later_html), footer: rewrite(tpl.footer_html), body: rewrite(tpl.body_html) };
   return { ...parts, variables: [...vars.values()] };
 }

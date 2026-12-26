@@ -4973,6 +4973,27 @@ test("WIZARD-FRAMEWORK: the document wizard keeps its answers, shows the inherit
   expect(sql(`select doc_type || '|' || (checked_out_by is not null) from public.studio_items where id = '${item}'`)).toBe(`ZZ Wizard type ${tag}|true`);
   expect(sql(`select count(*) from public.studio_versions where item_id = '${item}' and state = 'published'`)).toBe("0");
   expect(await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("wizard:")).length), "the kept answers are cleared once the draft is made").toBe(0);
+  // the brand kit wizard, on the same frame: nothing picked = cannot finish; a published header picked = a draft kit
+  const client = await signedInClient(admin.email);
+  const made = await client.rpc("studio", { p_action: "create", p_args: { kind: "header", name: `ZZ Kit header ${tag}`, content: { html: "<p>ZZ kit header</p>" } } });
+  const header = (made.data as { item: string }).item;
+  expect((await client.rpc("studio", { p_action: "submit", p_args: { item: header } })).error).toBeNull();
+  expect((await client.rpc("studio", { p_action: "approve", p_args: { item: header } })).error).toBeNull();
+  await page.goto("/admin/studio");
+  await page.getByTestId("studio-start-kits").click();
+  const kit = page.getByTestId("brand-kit-wizard");
+  await kit.getByTestId("kit-name").fill(`ZZ Kit ${tag}`);
+  for (let i = 0; i < 5; i++) await kit.getByTestId("wizard-next").click();
+  await expect(kit.getByTestId("wizard-finish")).toBeDisabled();
+  await expect(kit.getByTestId("wizard-needs")).toContainText("Pick at least one part");
+  await kit.getByTestId("wizard-step-pages").click();
+  await kit.getByTestId("studio-ref-header").selectOption(header);
+  await kit.getByTestId("wizard-next").click();
+  await kit.getByTestId("wizard-next").click();
+  await expect(kit.getByTestId("kit-review")).toContainText(`ZZ Kit header ${tag}`);
+  await kit.getByTestId("wizard-finish").click();
+  await expect(page.getByTestId("studio-item")).toBeVisible({ timeout: 30_000 });
+  expect(sql(`select l.child_item_id from public.studio_items i join public.studio_versions v on v.item_id = i.id join public.studio_links l on l.parent_version_id = v.id where i.kind = 'brand_kit' and i.name = 'ZZ Kit ${tag}'`)).toBe(header);
 });
 
 test("STUDIO-COMPLIANCE: a requirement from the register blocks a document until the source is verified and a reviewer decides it", async ({ page }) => {

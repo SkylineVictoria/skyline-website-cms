@@ -3,12 +3,11 @@
 // connection that publishes a template into the Application for Enrolment. The server checks the same rules again
 // (public.studio_template_check, public.studio_docs; migration 20261226250000).
 // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): template assembly, variables, preview and issued documents; no configurable value.
-import { studioRel } from "@/lib/studioApi";
 import { supabase } from "@/pages/admin/lib/supabase";
-import { loadStudio, numberOf, pictureUrl, studio, type Ref, type StudioItem, type StudioKind, type StudioVersion } from "@/lib/studioApi";
+import { defaultOf, loadStudio, numberOf, pictureUrl, studio, studioRel, type Ref, type StudioDefault, type StudioItem, type StudioKind, type StudioVersion } from "@/lib/studioApi";
 import {
-  SOURCE_LABEL, TOKEN, WORKFLOWS, applicationFormParts, assemble, esc, logoRef, partsUsed, resolveValues, splitApplicationForm, versionOf,
-  type DataSource, type TemplateContent,
+  SOURCE_LABEL, TOKEN, WORKFLOWS, applicationFormParts, assemble, esc, logoRef, partsUsed, resolveValues, splitApplicationForm, versionOf, withDocumentFormat,
+  type DataSource, type DocumentFormat, type TemplateContent,
 } from "./studioAssembly";
 export * from "./studioAssembly";
 
@@ -107,6 +106,24 @@ export async function issueDocument(input: {
   subject: { kind: "application" | "staff" | "manual"; id?: string; label: string }; reissueOf?: string; note?: string; workflow?: string;
 }): Promise<Issued> {
   const c = input.version.content as TemplateContent;
+  // STUDIO-LANGUAGE: the language profile that applies to this document (its type's default, else the organisation's) sets how dates and money print
+  const lang = await languageFor(input.item, input.items, input.versions);
+  return withDocumentFormat(lang?.format, () => issueWith(input, c, lang));
+}
+// rule-policy: technical studio-language 2026-12-26 owner (STUDIO-LANGUAGE): dates and money print as the document's language profile says (fixed rules STUDIO-LANGUAGE); no configurable value.
+/** The published language profile in force for a document: the default for its document type, else its department, else the organisation. */
+export async function languageFor(item: StudioItem, items: StudioItem[], versions: StudioVersion[]): Promise<{ format: Partial<DocumentFormat>; part: { role: string; item: string; version: string; name: string; number: string } } | null> {
+  // rule-policy: technical studio-helpers 2026-12-26 owner (STUDIO-HELPERS): Document Studio wizards, markers and formats (fixed rules STUDIO-HELPERS, STUDIO-LANGUAGE, WIZARD-FRAMEWORK); display and steps the server enforces, no configurable value.
+  const { data } = await supabase.from("studio_defaults").select("level, scope, slot, item_id").eq("slot", "language_profile");
+  // rule-policy: technical studio-helpers 2026-12-26 owner (STUDIO-HELPERS): Document Studio wizards, markers and formats (fixed rules STUDIO-HELPERS, STUDIO-LANGUAGE, WIZARD-FRAMEWORK); display and steps the server enforces, no configurable value.
+  const id = defaultOf((data ?? []) as StudioDefault[], "language_profile", item.department ?? "", item.doc_type ?? "");
+  // rule-policy: technical studio-helpers 2026-12-26 owner (STUDIO-HELPERS): Document Studio wizards, markers and formats (fixed rules STUDIO-HELPERS, STUDIO-LANGUAGE, WIZARD-FRAMEWORK); display and steps the server enforces, no configurable value.
+  const v = id ? versions.filter((x) => x.item_id === id && x.state === "published").sort((a, z) => z.major - a.major || z.minor - a.minor || z.patch - a.patch)[0] : undefined;
+  if (!id || !v) return null;
+  const k = v.content as { language?: unknown; date_format?: string; currency?: string };
+  return { format: { language: typeof k.language === "string" ? k.language : undefined, date_format: k.date_format, currency: k.currency }, part: { role: "language", item: id, version: v.id, name: items.find((i) => i.id === id)?.name ?? "Language", number: numberOf(v) } };
+}
+async function issueWith(input: Parameters<typeof issueDocument>[0], c: TemplateContent, lang: Awaited<ReturnType<typeof languageFor>>): Promise<Issued> {
   const { values, missing } = resolveValues(c, input.given, { versionNumber: numberOf(input.version), documentNumber: `DOC-${Date.now().toString(36).toUpperCase()}` });
   if (missing.length) throw new Error(`Fill in first: ${missing.join(", ")}.`);
   const title = c.title || input.item.name;
@@ -125,7 +142,7 @@ export async function issueDocument(input: {
   const up = await supabase.storage.from("studio-issued").upload(path, new Blob([bytes.slice().buffer as ArrayBuffer], { type: mime }), { contentType: mime, upsert: false });
   if (up.error) throw new Error(up.error.message);
   return studioDocs<Issued>("issue", {
-    version: input.version.id, values, parts: partsUsed(c, input.versions, input.items), file_path: path, sha256: await sha256(bytes), size: bytes.length, mime,
+    version: input.version.id, values, parts: [...partsUsed(c, input.versions, input.items), ...(lang ? [lang.part] : [])], file_path: path, sha256: await sha256(bytes), size: bytes.length, mime,
     title, subject_kind: input.subject.kind, subject_id: input.subject.id ?? null, subject_label: input.subject.label, reissue_of: input.reissueOf ?? null, note: input.note ?? "", workflow: input.workflow ?? null,
   });
 }
@@ -171,7 +188,7 @@ export async function importApplicationForm(): Promise<{ template: string }> {
 /**
  * STUDIO-WORKFLOWS: a workflow's default document (Letter of Offer, a student letter) brought into Studio as it is live today: its header,
  * footer and body become published components and a document draft with every field mapped to the record. Nothing in the workflow
- * changes until the document is approved and connected. A document that uses repeating or conditional helpers is not brought in.
+ * changes until the document is approved and connected. Repeating and conditional markers ({{#each}} / {{#if}}) are kept as written.
  */
 export async function importWorkflowTemplate(workflow: string): Promise<{ template: string }> {
   if (workflow === "application_form") return importApplicationForm();
@@ -182,8 +199,6 @@ export async function importWorkflowTemplate(workflow: string): Promise<{ templa
   const tpl = ((data as { templates?: Array<Record<string, unknown>> })?.templates ?? []).find((t) => t.category === workflow && t.is_default && t.status === "active");
   // rule-policy: technical studio-workflows 2026-12-26 owner (STUDIO-WORKFLOWS): Document Studio screens for workflows, the page check and the wizard (fixed rules STUDIO-WORKFLOWS, REGULATORY-WATCH, WIZARD-FRAMEWORK); display and steps the server enforces, no configurable value.
   if (!tpl) throw new Error(`There is no default ${label} in Documents & Signatures to bring in.`);
-  const all = [tpl.header_html, tpl.header_later_html, tpl.footer_html, tpl.body_html].map((x) => String(x ?? "")).join(" ");
-  if (/\{\{\s*(#|\/|else\b)/.test(all)) throw new Error(`The ${label} uses repeating or conditional sections ({{#each}} or {{#if}}). It cannot be brought in automatically yet; it keeps working as it is in Documents & Signatures.`);
   if (!String(tpl.body_html ?? "").trim()) throw new Error(`The ${label} has no formatted body to bring in.`);
   const split = splitApplicationForm(tpl, await loadCatalogue());
   const base = String(tpl.name ?? label);

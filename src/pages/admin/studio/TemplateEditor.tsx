@@ -232,7 +232,7 @@ export default function TemplateEditor({ kind, value, onChange, readOnly, items,
         {!readOnly ? <HowTo testId="studio-template-help" items={[{ name: "Letterhead, header and footer", does: "Picks the published letterhead or header and footer printed on every page." },
           { name: "Write text", does: "Adds a block of your own text; type {{ to insert a variable." },
           // rule-policy: technical screen-hints 2026-12-26 owner (SCREEN-HINTS): help text on Document Studio screens; display only, no configurable value.
-          { name: "Link a component", does: "Adds a published policy, clause or declaration. It follows the version you link." },
+          { name: "Insert a policy, clause or section", does: "Adds a published policy, clause or declaration. It follows the version you link." },
           { name: "Page break / Repeating section", does: "Starts a new page / repeats a block for each row (for example each unit or fee)." },
           { name: "Live preview", does: "Shows the document with sample values." },
           { name: "Save as a reusable clause", does: "Turns the selected text into a component you can link in other templates." }]} /> : null}
@@ -246,10 +246,11 @@ export default function TemplateEditor({ kind, value, onChange, readOnly, items,
               <span className="text-foreground-500">{i + 1}.</span> {blockName(b, items)}{b.when ? <i className="ri-git-branch-line ml-1 text-purple-700" title="Shown only when its condition holds" aria-hidden="true" /> : null}
             </button></li>)}</ol>
           {!readOnly ? <div className="space-y-1 rounded-md border border-dashed border-background-300 p-2">
-            <p className="text-[11px] font-semibold text-foreground-600">Add a block</p>
+            <p className="text-[11px] font-semibold text-foreground-600">Add to the document</p>
             <div className="flex flex-wrap gap-1">
-              <button type="button" className={SMALL} onClick={() => setAdding(adding ? "" : "part")} data-testid="studio-add-part">Link a component</button>
-              <button type="button" className={SMALL} onClick={() => { set({ blocks: [...blocks, { type: "text", html: "" }] }); setSel(blocks.length); }} data-testid="studio-add-text">Write text</button>
+              {/* // rule-policy: technical studio-helpers 2026-12-26 owner (STUDIO-HELPERS): Document Studio wizards, markers and formats (fixed rules STUDIO-HELPERS, STUDIO-LANGUAGE, WIZARD-FRAMEWORK); display and steps the server enforces, no configurable value. */}
+              <button type="button" className={SMALL} onClick={() => setAdding(adding ? "" : "part")} title="Adds an approved policy, clause, declaration or reusable section. It is linked, not copied, so it follows its approved versions." data-testid="studio-add-part">Insert a policy, clause or section</button>
+              <button type="button" className={SMALL} onClick={() => { set({ blocks: [...blocks, { type: "text", html: "" }] }); setSel(blocks.length); }} title="Adds a block of your own text. Use Insert on a variable to put a detail from the record into it." data-testid="studio-add-text">Write text</button>
               <button type="button" className={SMALL} onClick={() => set({ blocks: [...blocks, { type: "page_break" }] })}>Page break</button>
               <button type="button" className={SMALL} disabled={!vars.some((v) => v.type === "list" || v.type === "table")} title={!vars.some((v) => v.type === "list" || v.type === "table") ? "Add a List or Table variable first" : undefined}
                 onClick={() => { const over = vars.find((v) => v.type === "list" || v.type === "table"); if (over) { set({ blocks: [...blocks, { type: "repeat", over: over.id, html: "<p>{{item.value}}</p>" }] }); setSel(blocks.length); } }}>Repeating section</button>

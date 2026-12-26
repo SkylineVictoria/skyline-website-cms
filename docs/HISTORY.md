@@ -4,6 +4,17 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-26 Release: STUDIO-VALUES, DOCUMENTS-REGISTER, STUDIO-WORKFLOWS, REGULATORY-WATCH, WIZARD-FRAMEWORK, STUDIO-HELPERS, STUDIO-LANGUAGE, STUDIO-FINISH (owner "Build all six and push")
+Migrations 20261226360000, 370000, 380000, 390000, 400000 and 410000 applied to hosted in one transaction with their history rows (fresh lab: 23 of 33 suites pass, the same 10 known suites fail; rolled-back hosted probe passed). Commit A 8e09c411 -> document-signing 96 deployed from that clean main, verify_jwt true, anonymous 401. Commit B = the frontend. Highest hosted and local migration: 20261226410000. Newly undeployed: nothing. The weekly regulatory-watch task is on (system_tick_tasks). Owner to do: make one staff offer document and one agency agreement document the default in Documents & Signatures before connecting them (hosted has 4 and 2 active, none default).
+- rules-register: STUDIO-FINISH
+- rules-register: STUDIO-WORKFLOWS
+- rules-register: STUDIO-HELPERS
+- rules-register: STUDIO-LANGUAGE
+- rules-register: STUDIO-VALUES
+- rules-register: DOCUMENTS-REGISTER
+- rules-register: REGULATORY-WATCH
+- rules-register: WIZARD-FRAMEWORK
+
 ## 2026-12-26 STUDIO-FINISH: the six remaining items (migration 20261226410000)
 Owner: "Build all six and push don't stop plz".
 1. Staff offer letters (offer_letter) and agency agreement letters (agency_agreement) connect to Studio: studio_connections check and studio_docs extended; the target is the workflow's default template or its only active one; allowed fields = public.studio_category_tokens (what the document prints today or printed in an earlier version); catalogue rows staffoffer.<field> and the agency fields; a staff offer is written back with its one-word field names.

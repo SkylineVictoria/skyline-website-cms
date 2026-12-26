@@ -11,7 +11,7 @@ import { RestoreWizard, UpdateWizard } from "./StudioFlowWizards";
 import { StudioSharedContext, useStudioShared } from "@/lib/studioContext";
 import { followConnections } from "@/lib/studioTemplates";
 import {
-  KIND_LABEL, STATE_LABEL, TEMPLATE_KINDS, byNumber, currentOf, loadEvents, numberOf, setDefault, studio, studioRel, unsetDefault,
+  KIND_LABEL, STATE_LABEL, TEMPLATE_KINDS, byNumber, currentOf, loadEvents, numberOf, setDefault, studio, studioRel, unsetDefault, type ChangePlan,
   type ReleaseClass, type StudioContent, type StudioEvent, type Relations, type StudioItem, type StudioVersion, type WhereUsed,
 } from "@/lib/studioApi";
 
@@ -29,6 +29,23 @@ const ACTION_LABEL: Record<string, string> = { ai_draft: "Drafted by Logi (a pro
 function textLines(c: StudioContent): string[] {
   if (c.html !== undefined) { const d = new DOMParser().parseFromString(c.html, "text/html"); return [...d.body.querySelectorAll("p, h1, h2, h3, h4, li, td, th")].map((e) => e.textContent?.trim() ?? "").filter(Boolean); }
   return JSON.stringify(c, null, 1).split("\n").map((l) => l.trim()).filter((l) => l && l !== "{" && l !== "}");
+}
+
+// rule-policy: technical new-version-first 2026-12-26 owner (NEW-VERSION-FIRST): what inherits a changed item is updated with it (fixed rule NEW-VERSION-FIRST); the server makes and checks each new version.
+/** After an item's new version is approved: everything that inherits it gets its own new version, all together or not at all. */
+async function updateDependents(item: string, note: string, klass: ReleaseClass): Promise<string> {
+  try {
+    const plan = await studioRel<ChangePlan>("impact", { item });
+    const others = plan.items.filter((x) => x.item !== item);
+    if (!others.length) return "";
+    const blocked = others.filter((x) => x.blocked);
+    if (blocked.length) return `Not updated yet: ${blocked.map((x) => `${x.name} (${x.blocked})`).join("; ")}. Open Relationships to review and update them.`;
+    const p = await studioRel<{ set: string }>("prepare", { item, note });
+    // rule-policy: technical new-version-first 2026-12-26 owner (NEW-VERSION-FIRST): next version and dependents update on Document Studio screens (fixed rules NEW-VERSION-FIRST); display and steps the server enforces, no configurable value.
+    const r = await studioRel<{ made: Array<{ name: string; number: string }>; follow: string[] }>("approve", { set: p.set, class: klass, note });
+    const said = (await Promise.all((r.follow ?? []).map((id) => followConnections(id)))).filter(Boolean).join(" ");
+    return `Updated with it: ${r.made.map((m) => `${m.name} ${m.number}`).join(", ")}.${said ? ` ${said}` : ""}`;
+  } catch (e) { return `What inherits it was not updated: ${e instanceof Error ? e.message : "please try from Relationships"}`; }
 }
 
 export default function StudioItemDrawer({ item, items, versions, people, me, onClose, onChanged, onOpen }: {
@@ -49,6 +66,7 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
   const [used, setUsed] = useState<WhereUsed[] | null>(null);
   const [events, setEvents] = useState<StudioEvent[] | null>(null);
   const [relations, setRelations] = useState<Relations | null>(null);
+  const [cascade, setCascade] = useState(true);
   const [compare, setCompare] = useState<string[]>([]);
   const [copyName, setCopyName] = useState<{ version: string; name: string } | null>(null);
   const [retireNote, setRetireNote] = useState<string | null>(null);
@@ -168,9 +186,15 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
             {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
             <label className="text-xs text-foreground-700">Note (needed to reject)<input className={FIELD} value={note} maxLength={2000} onChange={(e) => setNote(e.target.value)} data-testid="studio-review-note" /></label>
           </div>
+          {/* // rule-policy: technical new-version-first 2026-12-26 owner (NEW-VERSION-FIRST): approving a change also updates what inherits it, in the same step (fixed rule NEW-VERSION-FIRST); the server makes and checks each new version. */}
+          {published ? <label className="flex items-start gap-2 rounded-md border border-primary-200 bg-primary-50/50 p-2 text-xs text-foreground-800" data-testid="studio-cascade">
+            <input type="checkbox" className="mt-0.5" checked={cascade} onChange={(e) => setCascade(e.target.checked)} />
+            {/* // rule-policy: technical new-version-first 2026-12-26 owner (NEW-VERSION-FIRST): next version and dependents update on Document Studio screens (fixed rules NEW-VERSION-FIRST); display and steps the server enforces, no configurable value. */}
+            <span><strong>Also update everything that inherits this.</strong> Each letterhead, brand kit or document that uses it by default or by "follow" gets its own new version with this change, in the same approval. Anything fixed to an exact version stays as it is.{effective ? " (Not with a later start time: update them from Relationships when it takes effect.)" : ""}</span>
+          </label> : null}
           <div className="flex gap-2">
             {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
-            <Button size="sm" icon="ri-check-line" disabled={busy} onClick={() => void run(async () => { await studio("approve", { version: waiting.id, class: published ? klass : undefined, note, ...(effective ? { effective_from: new Date(effective).toISOString() } : {}) }); const said = TEMPLATE_KINDS.includes(item.kind) && !effective ? await followConnections(item.id) : ""; if (said) setFollowNote(said); }, "Published.").then((ok) => { if (ok) { setNote(""); setEffective(""); } })} data-testid="studio-approve">Approve and publish</Button>
+            <Button size="sm" icon="ri-check-line" disabled={busy} onClick={() => void run(async () => { await studio("approve", { version: waiting.id, class: published ? klass : undefined, note, ...(effective ? { effective_from: new Date(effective).toISOString() } : {}) }); const said = TEMPLATE_KINDS.includes(item.kind) && !effective ? await followConnections(item.id) : ""; const moved = cascade && !effective ? await updateDependents(item.id, note, klass) : ""; if (said || moved) setFollowNote([moved, said].filter(Boolean).join(" ")); }, "Published.").then((ok) => { if (ok) { setNote(""); setEffective(""); } })} data-testid="studio-approve">Approve and publish</Button>
             <Button size="sm" variant="outline" disabled={busy || note.trim().length < 3} title={note.trim().length < 3 ? "Write why in the note first" : undefined} onClick={() => void run(() => studio("reject", { version: waiting.id, note }), "Rejected: check it out to work on it again.").then((ok) => { if (ok) setNote(""); })} data-testid="studio-reject">Reject</Button>
           </div>
         </div> : null}

@@ -5020,6 +5020,40 @@ test("WIZARD-FRAMEWORK: the document wizard keeps its answers, shows the inherit
   await expect(page.getByTestId("condition-result").nth(0)).toContainText("Always prints");
 });
 
+test("NEW-VERSION-FIRST: making a footer when one exists saves it as that footer's next version, so the number moves on", async ({ page }) => {
+  const admin = await createAdmin("studio-nextver");
+  const client = await signedInClient(admin.email);
+  const tag = Date.now().toString(36);
+  const rpc = async (action: string, args: Record<string, unknown>) => { const r = await client.rpc("studio", { p_action: action, p_args: args }); expect(r.error, `${action}: ${r.error?.message ?? ""}`).toBeNull(); return r.data as Record<string, string>; };
+  const item = (await rpc("create", { kind: "footer", name: `ZZ Next ${tag}`, content: { html: "<p>First footer</p>" } })).item;
+  await rpc("submit", { item }); await rpc("approve", { item });
+  const lh = (await rpc("create", { kind: "letterhead", name: `ZZ Next letterhead ${tag}`, content: { page: { size: "A4", orientation: "portrait", margins: { top: 20, right: 18, bottom: 20, left: 18 } }, footer: { item, version: sql(`select public.studio_latest_published('${item}')`), mode: "follow" } } })).item;
+  await rpc("submit", { item: lh }); await rpc("approve", { item: lh });
+  await signInThroughTheForm(page, admin.email);
+  await expect(page).toHaveURL(/\/admin/);
+  await page.goto("/admin/studio?s=footers");
+  await page.getByTestId("studio-new").click();
+  // the first choice is a new version of an existing footer, not another footer
+  await expect(page.getByTestId("studio-version-box")).toBeVisible();
+  await page.getByTestId("studio-version-target").selectOption(item);
+  await expect(page.getByTestId("studio-create")).toBeDisabled();  // say what changed first
+  await expect(page.getByTestId("studio-version-follows")).toContainText(`ZZ Next letterhead ${tag}`);  // what will update with it
+  await page.getByTestId("studio-version-note").fill("New footer wording");
+  await expect(page.getByTestId("studio-create")).toHaveText("Save as the next version (draft)");
+  await page.getByTestId("studio-create").click();
+  await expect(page.getByTestId("studio-item")).toBeVisible({ timeout: 30_000 });
+  expect(sql(`select count(*) from public.studio_items where name like 'ZZ Next ${tag}%'`)).toBe("1");  // no second item
+  // approving it in the drawer also gives the letterhead that inherits it its own new version
+  await rpc("submit", { item });
+  await page.goto(`/admin/studio?s=footers&open=${item}`);
+  await page.getByTestId("studio-review-class").selectOption("minor");
+  await expect(page.getByTestId("studio-cascade").locator("input")).toBeChecked();
+  await page.getByTestId("studio-approve").click();
+  await expect.poll(() => sql(`select format('%s.%s.%s.%s', major, minor, patch, revision) from public.studio_versions where id = public.studio_latest_published('${item}')`)).toBe("1.1.0.0");
+  await expect.poll(() => sql(`select count(*) from public.studio_versions where item_id = '${lh}' and state = 'published'`), { timeout: 30_000 }).toBe("2");
+  expect(sql(`select content #>> '{footer,version}' from public.studio_versions where id = public.studio_latest_published('${lh}')`)).toBe(sql(`select public.studio_latest_published('${item}')`));
+});
+
 test("WIZARD-FLOWS: the change default, update and restore wizards review first, then approve everything together", async ({ page }) => {
   const admin = await createAdmin("studio-flows");
   const client = await signedInClient(admin.email);

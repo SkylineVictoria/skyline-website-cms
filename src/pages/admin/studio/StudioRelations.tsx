@@ -36,6 +36,7 @@ export function ChangeReview({ title, plan, busy, onApprove, onCancel }: {
     <p className="text-xs text-foreground-700">Each one gets a new version; the versions in use today stay on file, and documents already made or sent for signing do not change. Either every one is updated, or none is.</p>
     <div className="grid gap-2 sm:grid-cols-[14rem_1fr]">
       <VersionLegend testId="studio-change-legend" />
+      {plan.review?.length ? <p className="rounded-md border border-amber-200 bg-amber-50 p-2 text-xs text-amber-900 sm:col-span-2" data-testid="studio-change-to-review">Not updated, needs review by a person: {plan.review.map((x) => x.name).join(", ")}.</p> : null}
       <label className="text-xs text-foreground-700">Note for the history (optional)<input className={FIELD} value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} /></label>
     </div>
     <div className="flex flex-wrap gap-2">

@@ -17,7 +17,7 @@ const formatDateTime = (iso: string) => new Date(iso).toLocaleString("en-AU", { 
 const FIELD = "rounded-md border border-background-300 px-2 py-1.5 text-sm";
 
 interface Entry { key: string; at: string; who: string | null; item: StudioItem; kind: "change" | "first" | "default"; number: string; note: string; versionId: string | null;
-  updated: Array<{ item: StudioItem; from: string; to: string; depth: number }>; behind: Array<{ item: StudioItem; on: string; fixed: boolean }>; scope?: string }
+  updated: Array<{ item: StudioItem; from: string; to: string; depth: number }>; behind: Array<{ item: StudioItem; on: string; fixed: boolean; review?: boolean }>; scope?: string }
 
 export default function StudioChangeLog({ items, versions, people, onOpen }: { items: StudioItem[]; versions: StudioVersion[]; people: Record<string, string>; onOpen: (id: string) => void }) {
   const [sets, setSets] = useState<ChangeSet[]>([]);
@@ -48,7 +48,7 @@ export default function StudioChangeLog({ items, versions, people, onOpen }: { i
       const isLatest = latestPublished(versions, item.id)?.id === v.id;
       // parents whose version in use still points at an older version of this item
       const behind = !isLatest ? [] : items.flatMap((p) => { const pv = latestPublished(versions, p.id); if (!pv || p.status !== "active") return [];
-        const l = links.find((x) => x.parent_version_id === pv.id && x.child_item_id === item.id && x.child_version_id !== v.id); return l ? [{ item: p, on: num(l.child_version_id), fixed: l.mode === "pin" }] : []; });
+        const l = links.find((x) => x.parent_version_id === pv.id && x.child_item_id === item.id && x.child_version_id !== v.id); return l ? [{ item: p, on: num(l.child_version_id), fixed: l.mode === "pin", review: l.role === "relies_on" }] : []; });
       out.push({ key: v.id, at: v.reviewed_at ?? v.created_at, who: v.reviewed_by ?? v.created_by, item, kind: v.major === 1 && v.minor === 0 && v.patch === 0 ? "first" : "change", number: numberOf(v), note: v.change_note, versionId: v.id,
         updated: sets.filter((s) => !s.new_default && s.root_version === v.id).flatMap(rows), behind });
     }
@@ -95,7 +95,7 @@ export default function StudioChangeLog({ items, versions, people, onOpen }: { i
           <span className="text-foreground-500">{u.depth <= 1 ? "uses it directly" : `${u.depth} levels up`}</span></li>)}</ul></div> : null}
       {e.behind.length ? <div className="mt-2 rounded-md bg-amber-50 p-2 text-xs" data-testid="change-log-behind"><p className="font-semibold text-amber-950">Still on an older version ({e.behind.length})</p>
         <ul className="mt-1 space-y-0.5">{e.behind.map((b) => <li key={b.item.id} className="flex flex-wrap gap-x-2"><button type="button" className="font-medium text-primary-700 hover:underline" onClick={() => onOpen(b.item.id)}>{b.item.name}</button>
-          <span className="font-mono">uses {b.on}</span><span className="text-foreground-600">{b.fixed ? "fixed to that version on purpose" : "not updated yet"}</span></li>)}</ul></div> : null}
+          <span className="font-mono">uses {b.on}</span><span className="text-foreground-600">{b.fixed ? "fixed to that version on purpose" : b.review ? "needs review: it relies on this" : "not updated yet"}</span></li>)}</ul></div> : null}
     </li>)}</ol> : <p className="text-sm text-foreground-500" data-testid="change-log-empty">{entries.length ? "Nothing matches." : "No approved changes yet."}</p>}
     {shown.length > 200 ? <p className="text-xs text-foreground-500">Showing the newest 200 of {shown.length}. Narrow the dates or search to see older ones.</p> : null}
   </div></Card>;

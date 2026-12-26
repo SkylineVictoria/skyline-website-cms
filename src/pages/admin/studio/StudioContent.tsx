@@ -169,7 +169,8 @@ export default function StudioContentEditor(props: {
   kind: StudioKind; value: StudioContent; onChange: (c: StudioContent) => void; readOnly?: boolean; items: StudioItem[]; versions: StudioVersion[]; onError: (m: string) => void; onName?: (name: string) => void;
 }) {
   if (props.readOnly) return <KindEditor {...props} />;
-  return <div className="space-y-3"><StudioAiHelp {...props} /><KindEditor {...props} /></div>;
+  // STUDIO-SIMPLE-FLOW: what you are editing comes first; the design help sits under it
+  return <div className="space-y-3"><KindEditor {...props} /><StudioAiHelp {...props} /></div>;
 }
 
 function KindEditor({ itemId, kind, value, onChange, readOnly, items, versions, onError }: {
@@ -186,7 +187,8 @@ function KindEditor({ itemId, kind, value, onChange, readOnly, items, versions, 
     const relies = RELY_KINDS.includes(kind) ? <ReliesOn itemId={itemId} value={value} onChange={onChange} items={items} versions={versions} readOnly={readOnly} /> : null;
     return readOnly ? <div className="space-y-2"><div className="studio-html prose prose-sm max-w-none rounded-md border border-background-200 bg-white p-4" dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(value.html ?? "") }} data-testid="studio-html-view" />{relies}</div>
       // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
-      : <div className="space-y-2"><LogiDesignSign on={logiOn} undo={logi.undo} lastPrompt={logi.lastPrompt} testId="studio-content-logi-sign"
+      : <div className="space-y-2"><RichTextEditor mode="document" value={value.html ?? ""} onChange={(html) => onChange({ ...value, html })} minHeight={kind === "header" || kind === "footer" ? 120 : 260} label={`${KIND_LABEL[kind].one} content`} testId="studio-html-editor" />
+        <LogiDesignSign on={logiOn} undo={logi.undo} lastPrompt={logi.lastPrompt} testId="studio-content-logi-sign"
           text={`Tell Logi how this ${KIND_LABEL[kind].one.toLowerCase()} should look, or upload a picture of one you like. It changes the text below; save as usual.`} />
         {/* // rule-policy: technical logi-design-more 2026-12-25 owner (LOGI-DESIGN-MORE): Logi design on this screen (display; design settings only, saved only by the admin); no configurable value. */}
         {/* // rule-policy: technical studio-remaining 2026-12-26 owner (STUDIO-REMAINING): brand kits on headers and footers, translations, rule conditions, server generation and file import (fixed rules STUDIO-REMAINING); no configurable value. */}
@@ -197,7 +199,7 @@ function KindEditor({ itemId, kind, value, onChange, readOnly, items, versions, 
           {/* // rule-policy: technical studio-remaining 2026-12-26 owner (STUDIO-REMAINING): Document Studio screens and helpers for the remaining items (fixed rules STUDIO-REMAINING); display and steps the server enforces, no configurable value. */}
           <p className="mt-1 text-xs text-foreground-600">With a brand kit, this {KIND_LABEL[kind].one.toLowerCase()} prints in the kit's text colour and font, and a document without a logo on its letterhead prints the kit's logo. It follows the kit's new approved versions in a reviewed change.</p>
         </div> : null}
-        <RichTextEditor mode="document" value={value.html ?? ""} onChange={(html) => onChange({ ...value, html })} minHeight={kind === "header" || kind === "footer" ? 120 : 260} label={`${KIND_LABEL[kind].one} content`} testId="studio-html-editor" /></div>;
+</div>;
   }
   if (PICTURE_KINDS.includes(kind)) {
     const pick = async (file?: File) => {

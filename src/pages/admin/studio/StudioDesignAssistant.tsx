@@ -269,7 +269,7 @@ export default function StudioDesignAssistant({ itemId, kind, value, onChange, i
       if (d.id) await designAction("used", { id: d.id, ...(itemId ? { item: itemId } : {}) }).catch(() => undefined);
       // rule-policy: technical design-box 2026-12-26 owner (DESIGN-BOX / NEW-VERSION-FIRST): the on-page design box and next-version saving (fixed rules LOGI-DESIGN, NEW-VERSION-FIRST); display and steps the server enforces, no configurable value.
       setNote([dk === "letterhead" ? `Saved as drafts: ${made.join(", ")}. Approve them and this letterhead updates with them; pick any new one in this letterhead.` : "", r.note ?? "",
-        "It is in your working copy now: check it in to keep it as a draft version. Nothing is published until it is approved."].filter(Boolean).join(" "));
+        "It is in front of you now: press Save and publish to put it in use, or Save as a draft. Nothing is published until then."].filter(Boolean).join(" "));
       loadLib();
     } catch (e) { onError(e instanceof Error ? e.message : "The design could not be used."); } finally { setBusy(false); }
   };
@@ -289,7 +289,7 @@ export default function StudioDesignAssistant({ itemId, kind, value, onChange, i
         {problems.length ? <p className="text-xs text-amber-800">{problems.join(" ")}</p> : null}
         <div className="flex flex-wrap gap-1 pt-1">
           {/* // rule-policy: technical screen-hints 2026-12-26 owner (SCREEN-HINTS): help text on Document Studio screens; display only, no configurable value. */}
-          <button type="button" className={CHIP} disabled={busy || problems.length > 0} title="Puts this design into your working copy. Nothing is published: check it in, send it for approval and approve it to get a new version." onClick={() => void use(d)} data-testid="design-use">Use this</button>
+          <button type="button" className={CHIP} disabled={busy || problems.length > 0} title="Puts this design in front of you to check. Nothing is published until you press Save and publish." onClick={() => void use(d)} data-testid="design-use">Use this</button>
           {d.id ? <button type="button" className={CHIP} disabled={busy} title="Goes back to Design with this design picked: your next message to Logi changes only this design." onClick={() => { setPicked(d as DesignOption & { id: string }); setTab("design"); }}>Refine</button> : null}
           {k ? <>
             <button type="button" className={CHIP} title="Stars this design so it stays at the top of the library. It does not use or publish it." onClick={() => void designAction("favourite", { id: k.id }).then(loadLib)} data-testid="design-favourite">{k.favourite ? "Unfavourite" : "Favourite"}</button>

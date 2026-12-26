@@ -296,7 +296,7 @@ export default function TemplateEditor({ kind, value, onChange, readOnly, items,
             <div><p className="mb-1 text-xs font-semibold text-foreground-600">Header of later pages</p>{overrideSelect("header_later")}</div>
             <div><p className="mb-1 text-xs font-semibold text-foreground-600">Footer</p>{overrideSelect("footer")}</div>
           </div>
-          <p className="text-xs text-foreground-500">Every link is to an exact published version. A newer version of a component is used only after this template is checked out, updated and published again.</p>
+          <p className="text-xs text-foreground-500">Every link is to an exact published version. A newer version of a component is used only after this template is updated to it and published again.</p>
         </div> : null}
         {selected && typeof sel === "number" ? <div className="space-y-2 rounded-md border border-background-200 p-3" data-testid="studio-block-editor">
           <div className="flex flex-wrap items-center gap-2">

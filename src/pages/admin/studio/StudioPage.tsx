@@ -19,7 +19,6 @@ import DocumentWizard from "./DocumentWizard";
 import BrandKitWizard from "./BrandKitWizard";
 import ComponentWizard from "./ComponentWizard";
 import ImportFileWizard from "./ImportFileWizard";
-import VersionLegend from "./VersionLegend";
 import { ChangeDefaultWizard } from "./StudioFlowWizards";
 import { StudioSharedContext, useStudioShared } from "@/lib/studioContext";
 import { createWithLogi } from "@/lib/studioDraft";
@@ -28,7 +27,7 @@ import StudioContentEditor from "./StudioContent";
 import { IssuedDocuments, WorkflowConnections } from "./StudioWorkflows";
 import {
   KIND_LABEL, STATE_LABEL, TEMPLATE_KINDS, blankContent, byNumber, currentOf, defaultOf, loadEvents, loadStudio, numberOf, studio, studioRel, type StudioDefault,
-  type NeedsReview, type Relations, type ReleaseClass, type StudioContent, type StudioEvent, type StudioItem, type StudioKind, type StudioVersion,
+  type ChangePlan, type NeedsReview, type Relations, type ReleaseClass, type StudioContent, type StudioEvent, type StudioItem, type StudioKind, type StudioVersion,
 } from "@/lib/studioApi";
 
 interface Section { id: string; label: string; icon: string; kinds?: StudioKind[]; later?: string }
@@ -170,7 +169,7 @@ export default function StudioPage() {
         { name: "Status", does: "Draft (never published), Published, Waiting for approval, or locked by the person editing it." },
         // rule-policy: technical screen-hints 2026-12-26 owner (SCREEN-HINTS): help text on Document Studio screens; display only, no configurable value.
         { name: "Default", does: "The one Document Studio fills in by itself for its kind (one-click letterhead, new templates, Logi). Open a published one and press Make default. The website logo and documents already made stay as they are." },
-        { name: "Tap a row", does: "Opens it: check out to edit, check in a draft, send it for approval; the Versions tab lists every version." },
+        { name: "Tap a row", does: "Opens it: press Edit, change it, then Save and publish; the Versions tab lists every version." },
         // rule-policy: technical screen-hints 2026-12-26 owner (SCREEN-HINTS): help text on Document Studio screens; display only, no configurable value.
         { name: "New", does: "Makes a separate new one (its own versions start again: a draft 0.1.0.1, then 1.0.0.0 when approved). To get a new version of an existing one, open it and check it out instead." }]} /></div>{list(section.kinds)}</Card>;
     // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
@@ -258,7 +257,7 @@ export default function StudioPage() {
           <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-900">{a.open} requirement{a.open === 1 ? "" : "s"} to decide</span></li>)}</ul></Card> : null}
       {drafts.length ? <Card className="p-5"><h2 className="mb-2 font-heading text-base font-bold">Continue drafts</h2><ul className="space-y-1 text-sm" data-testid="studio-drafts">{drafts.slice(0, 12).map((i) => <li key={i.id}><button type="button" className="text-primary-700 hover:underline" onClick={() => set("open", i.id)}>{i.name}</button> <span className="text-foreground-500">{KIND_LABEL[i.kind].one} · {when(latestOf(i.id)?.created_at ?? null)}</span></li>)}</ul></Card> : null}
       {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{[["Components", active.length, "ri-stack-line"], ["Published versions", versions.filter((v) => v.state === "published").length, "ri-checkbox-circle-line"], ["Waiting for approval", waiting.length, "ri-time-line"], ["Checked out by you", mineOut.length, "ri-lock-line"]].map(([label, n, icon]) =>
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{[["Components", active.length, "ri-stack-line"], ["Published versions", versions.filter((v) => v.state === "published").length, "ri-checkbox-circle-line"], ["Waiting for approval", waiting.length, "ri-time-line"], ["You are editing", mineOut.length, "ri-edit-line"]].map(([label, n, icon]) =>
         <Card key={label as string} className="p-4"><p className="text-xs font-semibold uppercase tracking-wide text-foreground-500"><i className={`${icon as string} mr-1`} aria-hidden="true" />{label}</p><p className="mt-1 text-2xl font-bold text-foreground-950">{n as number}</p></Card>)}</div>
       <Card className="p-5"><h2 className="mb-2 font-heading text-base font-bold">How it works</h2>
         <ol className="list-decimal space-y-1 pl-5 text-sm text-foreground-700">
@@ -271,7 +270,7 @@ export default function StudioPage() {
           <li>Published versions never change, and nothing is ever deleted. Restore makes a new version from an old one.</li>
         </ol></Card>
       {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
-      {mineOut.length ? <Card className="p-5"><h2 className="mb-2 font-heading text-base font-bold">Checked out by you</h2><ul className="space-y-1 text-sm">{mineOut.map((i) => <li key={i.id}><button type="button" className="text-primary-700 hover:underline" onClick={() => set("open", i.id)}>{i.name}</button> <span className="text-foreground-500">since {when(i.checked_out_at)}</span></li>)}</ul></Card> : null}
+      {mineOut.length ? <Card className="p-5"><h2 className="mb-2 font-heading text-base font-bold">You are editing</h2><ul className="space-y-1 text-sm">{mineOut.map((i) => <li key={i.id}><button type="button" className="text-primary-700 hover:underline" onClick={() => set("open", i.id)}>{i.name}</button> <span className="text-foreground-500">since {when(i.checked_out_at)}</span></li>)}</ul></Card> : null}
     </div>;
   };
 
@@ -341,22 +340,35 @@ function CreateDrawer({ kinds, items, versions, onClose, onMade }: { kinds: Stud
       await onMade(r.item);
     } catch (e) { setError(e instanceof Error ? e.message : "Logi could not draft it. Please try again."); } finally { setLogi((l) => ({ ...l, busy: false })); }
   };
-  const make = async () => {
+  // rule-policy: technical studio-simple-flow 2026-12-26 owner (STUDIO-SIMPLE-FLOW): the New screen in plain steps, with Save and publish (fixed rule STUDIO-SIMPLE-FLOW); the server still makes and checks every step.
+  const make = async (publish = false) => {
     setBusy(true); setError("");
     try {
+      const go = async (item: string) => {
+        if (!publish) return;
+        // rule-policy: technical studio-simple-flow 2026-12-26 owner (STUDIO-SIMPLE-FLOW): Edit, then Save and publish; plain words on Document Studio screens (fixed rule STUDIO-SIMPLE-FLOW); the server still makes and checks every step.
+        try { await studio("submit", { item }); await studio("approve", { item, note: note.trim() }); }
+        catch (e) { await onMade(item); throw new Error(`${e instanceof Error ? e.message : "It could not be published."} It is kept as a draft.`); }
+        // rule-policy: technical studio-simple-flow 2026-12-26 owner (STUDIO-SIMPLE-FLOW): Edit, then Save and publish; plain words on Document Studio screens (fixed rule STUDIO-SIMPLE-FLOW); the server still makes and checks every step.
+        try { const plan = await studioRel<ChangePlan>("impact", { item }); if (plan.items.length && !plan.items.some((x) => x.blocked)) { const p = await studioRel<{ set: string }>("prepare", { item, note: note.trim() }); await studioRel("approve", { set: p.set, note: note.trim() }); } } catch { /* shown on the item as updates waiting */ }
+      };
       if (how === "version") {
         // the existing item gets a working copy with this content; it becomes the next version once it is approved
         await studio("checkout", { item: target, class: cls });
         await studio("checkin", { item: target, note: note.trim(), content });
+        await go(target);
         await onMade(target);
         return;
       }
       const r = how === "copy" ? await studio<{ item: string }>("copy", { version: from, name, description }) : await studio<{ item: string }>("create", { kind, name, description, content });
+      await go(r.item);
       await onMade(r.item);
     } catch (e) { setError(e instanceof Error ? e.message : "It could not be made."); } finally { setBusy(false); }
   };
   return <Modal open title={`New ${kinds.length === 1 ? KIND_LABEL[kinds[0]].one.toLowerCase() : "component"}`} onClose={onClose} width={kinds.some((k) => k.endsWith("_template")) ? "max-w-7xl" : "max-w-4xl"}
-    footer={<><Button variant="outline" onClick={onClose}>Cancel</Button><Button disabled={busy || (how === "version" ? !target || note.trim().length < 3 : name.trim().length < 2 || (how === "copy" && !from))} title={how === "version" ? (!target ? "Pick which one gets the new version" : note.trim().length < 3 ? "Say what changed first" : undefined) : name.trim().length < 2 ? "Give it a name first" : how === "copy" && !from ? "Pick the version to copy" : undefined} onClick={() => void make()} data-testid="studio-create">{busy ? "Making…" : how === "version" ? "Save as the next version (draft)" : "Make draft 0.1.0.1"}</Button></>}>
+    /* // rule-policy: technical studio-simple-flow 2026-12-26 owner (STUDIO-SIMPLE-FLOW): Edit, then Save and publish; plain words on Document Studio screens (fixed rule STUDIO-SIMPLE-FLOW); the server still makes and checks every step. */
+    footer={<><Button size="sm" variant="outline" disabled={busy || (how === "version" ? !target || note.trim().length < 3 : name.trim().length < 2 || (how === "copy" && !from))} title="Keeps it as a draft: publish it later, or send it to someone else to approve" onClick={() => void make(false)} data-testid="studio-create">{busy ? "Saving…" : "Save as a draft"}</Button>
+      <Button size="sm" icon="ri-check-double-line" disabled={busy || (how === "version" ? !target || note.trim().length < 3 : name.trim().length < 2 || (how === "copy" && !from))} title={how === "version" ? (!target ? "Pick which one gets the new version" : note.trim().length < 3 ? "Say what changed first" : "Saves it and makes it the version in use") : name.trim().length < 2 ? "Give it a name first" : how === "copy" && !from ? "Pick the version to copy" : "Makes it and puts it in use straight away"} onClick={() => void make(true)} data-testid="studio-create-publish">{busy ? "Publishing…" : "Save and publish"}</Button></>}>
     <div className="space-y-4" data-testid="studio-create-drawer">
       {error ? <p role="alert" className="rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">{error}</p> : null}
       {/* // rule-policy: technical studio-draft 2026-12-26 owner (STUDIO-DRAFT): Create with Logi (a proposal for review; display and steps the server enforces); no configurable value. */}
@@ -379,26 +391,26 @@ function CreateDrawer({ kinds, items, versions, onClose, onMade }: { kinds: Stud
       {canDraft ? <p className="text-xs font-semibold uppercase tracking-wide text-foreground-500">Or make it yourself</p> : null}
       {kinds.length > 1 ? <div className="flex flex-wrap gap-2">{kinds.map((k) => <button key={k} type="button" onClick={() => { const t = firstTarget(k); setKind(k); setTarget(t); setHow(t ? "version" : "new"); setContent(t ? latestContent(t, k) : blankContent(k)); setFromItem(""); setFrom(""); }} data-testid="studio-create-kind"
         className={`rounded-md border px-3 py-1.5 text-sm ${k === kind ? "border-primary-600 bg-primary-50 font-semibold" : "border-background-300 hover:bg-background-50"}`}><i className={`${KIND_LABEL[k].icon} mr-1`} aria-hidden="true" />{KIND_LABEL[k].one}</button>)}</div> : null}
-      <div className="flex flex-wrap gap-2">{([["version", "New version of an existing one"], ["new", "A separate new one"], ["copy", "Copy an existing one"]] as const).map(([h, label]) => <button key={h} type="button" disabled={h !== "new" && !copyable.length} title={h !== "new" && !copyable.length ? `There is no ${KIND_LABEL[kind].one.toLowerCase()} yet` : h === "version" ? "Keeps one item and moves its version number on, e.g. 1.0.0.0 to 1.1.0.0" : h === "new" ? "A different item with its own versions, starting at 1.0.0.0" : undefined}
+      <div className="flex flex-wrap gap-2">{([["version", "Update one I have"], ["new", "Make a new one"], ["copy", "Copy one"]] as const).map(([h, label]) => <button key={h} type="button" disabled={h !== "new" && !copyable.length} title={h !== "new" && !copyable.length ? `There is no ${KIND_LABEL[kind].one.toLowerCase()} yet` : h === "version" ? "Keeps one item and moves its version number on, e.g. 1.0.0.0 to 1.1.0.0" : h === "new" ? "A different item with its own versions, starting at 1.0.0.0" : undefined}
         onClick={() => { setHow(h); if (h === "version") { const t = target || firstTarget(kind); setTarget(t); setContent(t ? latestContent(t, kind) : blankContent(kind)); } else if (how === "version") setContent(blankContent(kind)); }}
         /* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */
         className={`rounded-md border px-3 py-1.5 text-sm disabled:cursor-not-allowed disabled:opacity-50 ${how === h ? "border-primary-600 bg-primary-50 font-semibold" : "border-background-300 hover:bg-background-50"}`} data-testid={`studio-create-${h}`}>{label}</button>)}</div>
       {/* // rule-policy: technical new-version-first 2026-12-26 owner (NEW-VERSION-FIRST): a change to an existing item is offered as its next version first (fixed rule NEW-VERSION-FIRST); display and steps the server enforces. */}
       {how === "version" ? <div className="space-y-2 rounded-md border border-primary-200 bg-primary-50/50 p-3" data-testid="studio-version-box">
-        <p className="text-xs text-foreground-700">The {KIND_LABEL[kind].one.toLowerCase()} you pick keeps its name and its place in every document that uses it. What you put below becomes its next version once it is approved; the version in use stays until then.</p>
+        <p className="text-xs text-foreground-700">It keeps its name and its place in every document; its version number moves on.</p>
         <div className="grid gap-2 sm:grid-cols-3">
           <label className="text-sm font-medium text-foreground-800">Which one<select className="mt-1 block w-full rounded-md border border-background-300 px-3 py-2 text-sm font-normal" value={target} onChange={(e) => { setTarget(e.target.value); setContent(latestContent(e.target.value, kind)); }} data-testid="studio-version-target">
             {/* // rule-policy: technical new-version-first 2026-12-26 owner (NEW-VERSION-FIRST): the next-version choice in the New drawer (fixed rule NEW-VERSION-FIRST); display and steps the server enforces, no configurable value. */}
             {targetsOf(kind).map((i) => { const v = versions.filter((x) => x.item_id === i.id && x.state === "published").sort(byNumber)[0]; return <option key={i.id} value={i.id}>{i.name}{v ? ` (now ${numberOf(v)})` : ""}{i.id === defaultOf(shared.defaults, kind) ? " · default" : ""}</option>; })}</select></label>
-          <div className="sm:order-last sm:col-span-3"><VersionLegend own testId="studio-version-legend" /></div>
+
           {/* // rule-policy: technical new-version-first 2026-12-26 owner (NEW-VERSION-FIRST): the next-version choice in the New drawer (fixed rule NEW-VERSION-FIRST); display and steps the server enforces, no configurable value. */}
           <label className="text-sm font-medium text-foreground-800">What changed<input className="mt-1 block w-full rounded-md border border-background-300 px-3 py-2 text-sm font-normal" value={note} maxLength={500} placeholder="e.g. New logo artwork" onChange={(e) => setNote(e.target.value)} data-testid="studio-version-note" /></label>
         </div>
-        {follows ? <div className="rounded-md border border-background-200 bg-white p-2 text-xs" data-testid="studio-version-follows">
+        {follows && follows.used_by.some((x) => x.current) ? <div className="rounded-md border border-background-200 bg-white p-2 text-xs" data-testid="studio-version-follows">
           {/* // rule-policy: technical new-version-first 2026-12-26 owner (NEW-VERSION-FIRST): next version and dependents update on Document Studio screens (fixed rules NEW-VERSION-FIRST); display and steps the server enforces, no configurable value. */}
           {follows.used_by.filter((x) => x.current && x.mode !== "pin").length ? <><p className="font-semibold text-foreground-900">When this is approved, these update with it (each gets its own new version, in the same approval):</p>
             <ul className="mt-1 space-y-0.5">{follows.used_by.filter((x) => x.current && x.mode !== "pin").map((x) => <li key={x.item} className="flex flex-wrap gap-x-2"><span className="text-foreground-500">{KIND_LABEL[x.kind].one}</span><span className="font-medium">{x.name}</span><span className="font-mono">now {x.number}</span></li>)}</ul></>
-            : <p className="text-foreground-700">Nothing inherits this one yet, so only its own version changes.</p>}
+            : null}
           {follows.used_by.some((x) => x.current && x.mode === "pin") ? <p className="mt-1 text-amber-800">Kept on their fixed version (not updated): {follows.used_by.filter((x) => x.current && x.mode === "pin").map((x) => x.name).join(", ")}.</p> : null}
         </div> : null}
       </div> : null}

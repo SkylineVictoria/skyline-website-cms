@@ -24,7 +24,7 @@ const STATE_STYLE: Record<string, string> = { draft: "bg-background-100 text-for
 // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
 const CLASS_HELP: Record<ReleaseClass, string> = { major: "Major: a big or incompatible change", minor: "Minor: content, component or policy update", patch: "Patch: a small correction (spelling, formatting)" };
 // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
-const ACTION_LABEL: Record<string, string> = { ai_draft: "Drafted by Logi (a proposal)", compliance_decision: "Compliance decision recorded", compliance_context: "Who it is for was set", make_default: "Made a default", unset_default: "No longer a default", set_scope: "Department or document type set", create: "Made", copy: "Made as a copy", checkout: "Checked out", restore_started: "Restore started", checkin: "Checked in", release: "Check-out released", submit: "Sent for approval", reject: "Rejected", publish: "Published", rename: "Renamed", retire: "Retired", reactivate: "Brought back" };
+const ACTION_LABEL: Record<string, string> = { ai_draft: "Drafted by Logi (a proposal)", compliance_decision: "Compliance decision recorded", compliance_context: "Who it is for was set", make_default: "Made a default", unset_default: "No longer a default", set_scope: "Department or document type set", create: "Made", copy: "Made as a copy", checkout: "Editing started", restore_started: "Restore started", checkin: "Saved as a draft", release: "Editing cancelled", review_confirmed: "Reviewed: still correct", set_translation: "Recorded as a translation", unset_translation: "No longer a translation", submit: "Sent for approval", reject: "Rejected", publish: "Published", rename: "Renamed", retire: "Retired", reactivate: "Brought back" };
 
 /** Paragraph-level comparison: lines only in one version are marked. */
 function textLines(c: StudioContent): string[] {
@@ -102,14 +102,40 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
     try { await work(); await onChanged(); await loadSide(); if (done) setNotice(done); return true; }
     catch (e) { setError(e instanceof Error ? e.message : "That did not work. Please try again."); return false; } finally { setBusy(false); }
   };
-  const checkout = (from?: string) => run(() => studio("checkout", { item: item.id, ...(from ? { from } : {}), ...(published && !openRelease ? { class: klass } : {}) }), from ? "The old version is in your working copy: check it in to make it a new version." : "Checked out: you can edit now.");
+  // rule-policy: technical studio-simple-flow 2026-12-26 owner (STUDIO-SIMPLE-FLOW): Edit, then Save and publish in one step; plain words for the editing steps (fixed rule STUDIO-SIMPLE-FLOW); the server still makes and checks every step.
+  /** One step: save what was edited (when editing), then publish it and update what inherits it. If a check refuses, the draft is kept. */
+  const publishNow = (editing: boolean) => run(async () => {
+    const why = note;
+    try {
+      if (editing) await studio("checkin", { item: item.id, note: why, content: draft });
+      await studio("submit", { item: item.id });
+      // rule-policy: technical studio-simple-flow 2026-12-26 owner (STUDIO-SIMPLE-FLOW): Edit, then Save and publish; plain words on Document Studio screens (fixed rule STUDIO-SIMPLE-FLOW); the server still makes and checks every step.
+      await studio("approve", { item: item.id, note: why });
+    } catch (e) { throw new Error(`${e instanceof Error ? e.message : "It could not be published."} Your change is kept as a draft.`); }
+    const said = TEMPLATE_KINDS.includes(item.kind) ? await followConnections(item.id) : "";
+    const moved = await updateDependents(item.id, why, klass);
+    setNote("");
+    if (said || moved) setFollowNote([moved, said].filter(Boolean).join(" "));
+  }, "Published. It is now the version in use.");
+  const checkout = (from?: string) => run(() => studio("checkout", { item: item.id, ...(from ? { from } : {}), ...(published && !openRelease ? { class: klass } : {}) }), from ? "The old version is in front of you: change it if needed, then press Save and publish." : "You can edit now.");
 
   const content = mineOut ? draft ?? {} : (latest?.content ?? {});
   // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
   const tabs: Array<[typeof tab, string]> = [["content", "Content"], ["versions", `Versions (${mine.length})`], ["used", `Relationships${relations ? ` (${relations.uses.length + relations.used_by.length})` : ""}`], ...(TEMPLATE_KINDS.includes(item.kind) ? [["compliance", "Compliance"] as [typeof tab, string]] : []), ["history", "History"]];
   const compared = compare.map((id) => mine.find((v) => v.id === id)).filter((v): v is StudioVersion => Boolean(v)).sort(byNumber).reverse();
 
-  return <Modal open title={item.name} onClose={onClose} width={TEMPLATE_KINDS.includes(item.kind) ? "max-w-7xl" : "max-w-5xl"} footer={<Button variant="outline" onClick={onClose}>Close</Button>}>
+  // rule-policy: technical studio-simple-flow 2026-12-26 owner (STUDIO-SIMPLE-FLOW): Edit, then Save and publish; plain words on Document Studio screens (fixed rule STUDIO-SIMPLE-FLOW); the server still makes and checks every step.
+  return <Modal open title={item.name} onClose={onClose} width={TEMPLATE_KINDS.includes(item.kind) ? "max-w-7xl" : "max-w-5xl"} footer={mineOut && tab === "content"
+      ? <div className="flex w-full flex-wrap items-end gap-2" data-testid="studio-save-bar">
+          <label className="min-w-[12rem] flex-1 text-left text-sm font-medium text-foreground-800">What changed
+            {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): a check-in says what changed (at least 3 characters, also checked by the server); no configurable value. */}
+            <input className={FIELD} value={note} maxLength={2000} placeholder="e.g. Updated the refund period" onChange={(e) => setNote(e.target.value)} data-testid="studio-checkin-note" /></label>
+          {/* // rule-policy: technical studio-simple-flow 2026-12-26 owner (STUDIO-SIMPLE-FLOW): Edit, then Save and publish in one step; plain words for the editing steps (fixed rule STUDIO-SIMPLE-FLOW); the server still makes and checks every step. */}
+          <Button size="sm" icon="ri-check-double-line" disabled={busy || note.trim().length < 3} title={note.trim().length < 3 ? "Say what changed first" : "Saves it and makes it the version in use, and updates what inherits it"} onClick={() => void publishNow(true)} data-testid="studio-publish-now">Save and publish</Button>
+          <Button size="sm" variant="outline" icon="ri-save-line" disabled={busy || note.trim().length < 3} title={note.trim().length < 3 ? "Say what changed first" : "Keeps it as a draft: publish it later, or send it to someone else to approve"}
+            onClick={() => void run(() => studio("checkin", { item: item.id, note, content: draft }), "Saved as a draft. It is not published yet.").then((ok) => { if (ok) setNote(""); })} data-testid="studio-checkin">Save as a draft</Button>
+        </div>
+      : <Button variant="outline" onClick={onClose}>Close</Button>}>
     <div className="space-y-4" data-testid="studio-item">
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <span className="rounded-full bg-background-100 px-2 py-0.5 text-xs font-semibold text-foreground-700"><i className={`${KIND_LABEL[item.kind].icon} mr-1`} aria-hidden="true" />{KIND_LABEL[item.kind].one}</span>
@@ -148,39 +174,42 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
         className={`-mb-px border-b-2 px-3 py-2 text-sm ${tab === id ? "border-primary-600 font-semibold text-primary-700" : "border-transparent text-foreground-600 hover:text-foreground-900"}`}>{label}</button>)}</div>
 
       {tab === "content" ? <div className="space-y-3">
-        <HowTo testId="studio-item-help" title="How versions change"
-          /* // rule-policy: technical screen-hints 2026-12-26 owner (SCREEN-HINTS): help text on Document Studio screens; display only, no configurable value. */
-          intro={<>The version in use changes only when a new version is approved. Editing alone never changes it. Steps: <strong>1</strong> Check out to edit · <strong>2</strong> change the content (by hand, with AI help or Logi) · <strong>3</strong> Check in: a draft appears as Latest (e.g. 1.0.1.1) · <strong>4</strong> Send for approval · <strong>5</strong> an approver approves: it becomes the version in use (1.0.1.0 for a correction, 1.1.0.0 for an update, 2.0.0.0 for a big change).</>}
-          items={[{ name: "Check out to edit", does: "Locks it for you so nobody else edits at the same time. Pick first what kind of change it is (correction, update or big change)." },
-            { name: "Save working copy", does: "Keeps your unfinished changes without making a version." },
-            { name: "Discard changes", does: "Gives the lock back and throws away the working copy; no version is made." },
-            { name: "Check in", does: "Makes a new draft version from your changes (say what changed first). The version in use stays the same." },
-            // rule-policy: technical screen-hints 2026-12-26 owner (SCREEN-HINTS): help text on Document Studio screens; display only, no configurable value.
-            { name: "Send for approval", does: "Asks an approver to review the latest draft." },
-            // rule-policy: technical screen-hints 2026-12-26 owner (SCREEN-HINTS): help text on Document Studio screens; display only, no configurable value.
-            { name: "Approve / Reject", does: "Approve makes the draft the version in use (now or from a date). Reject sends it back with your note." },
-            { name: "Take back", does: "Releases someone else's check-out when they have left it locked (say why)." }]} />
+        {/* // rule-policy: technical screen-hints 2026-12-26 owner (SCREEN-HINTS): help text on Document Studio screens; display only, no configurable value. */}
+        <HowTo testId="studio-item-help" title="How this works"
+          intro={<>Two steps: press <strong>Edit</strong>, change it, then press <strong>Save and publish</strong> at the bottom. The version in use changes only when you publish, and everything that inherits it is updated with it.</>}
+          items={[{ name: "Edit", does: "Opens it for you to change. Nobody else can edit it until you finish or cancel." },
+            { name: "Save and publish", does: "Saves your change and makes it the version in use in one step (say what changed first)." },
+            // rule-policy: technical studio-simple-flow 2026-12-26 owner (STUDIO-SIMPLE-FLOW): Edit, then Save and publish; plain words on Document Studio screens (fixed rule STUDIO-SIMPLE-FLOW); the server still makes and checks every step.
+            { name: "Save as a draft", does: "Keeps your change without putting it in use: publish it later, or send it to someone else to approve." },
+            { name: "Save for later / Cancel editing", does: "Save for later keeps unfinished work. Cancel editing throws it away; the version in use is untouched." },
+            // rule-policy: technical studio-simple-flow 2026-12-26 owner (STUDIO-SIMPLE-FLOW): Edit, then Save and publish; plain words on Document Studio screens (fixed rule STUDIO-SIMPLE-FLOW); the server still makes and checks every step.
+            { name: "Approve / Reject", does: "For a change someone sent to an approver: Approve puts it in use (now or from a date), Reject sends it back with a note." },
+            { name: "Take back", does: "Ends someone else's editing when they have left it open (say why)." }]} />
         {/* the step that is possible now; the others are greyed with the step that unlocks them */}
         <div className="flex flex-wrap items-center gap-2 rounded-md border border-background-200 bg-background-50 p-3 text-sm" data-testid="studio-steps">
           {mineOut ? <>
-            <span className="font-medium text-foreground-800">You have it checked out{item.release_class ? ` (${item.release_class} change)` : ""}.</span>
-            <Button size="sm" variant="outline" disabled={busy || !draft} onClick={() => void run(() => studio("save", { item: item.id, content: draft }), "Working copy saved.")} title="Keeps your unfinished changes without making a version" data-testid="studio-save">Save working copy</Button>
-            <Button size="sm" variant="ghost" disabled={busy} onClick={() => void run(() => studio("release", { item: item.id }), "Check-out released; nothing was versioned.")} title="Gives the lock back and throws away the working copy" data-testid="studio-discard">Discard changes</Button>
+            <span className="font-medium text-foreground-800"><i className="ri-edit-line mr-1" aria-hidden="true" />You are editing. Change it below, then press Save and publish.</span>
+            <Button size="sm" variant="outline" disabled={busy || !draft} onClick={() => void run(() => studio("save", { item: item.id, content: draft }), "Saved for later. Nothing is published yet.")} title="Keeps your unfinished changes so you can come back to them. Nothing is published." data-testid="studio-save">Save for later</Button>
+            <Button size="sm" variant="ghost" disabled={busy} onClick={() => void run(() => studio("release", { item: item.id }), "Editing cancelled. Nothing was changed.")} title="Throws away what you changed and leaves the version in use as it is" data-testid="studio-discard">Cancel editing</Button>
           </> : holder ? <>
-            <span className="text-foreground-800"><i className="ri-lock-line mr-1" aria-hidden="true" />Checked out by {who(holder)} since {when(item.checked_out_at)}. Only they can edit and check in.</span>
-            <input className="min-w-[14rem] flex-1 rounded-md border border-background-300 px-2 py-1 text-sm" placeholder="Why take it back (to release their check-out)" value={note} onChange={(e) => setNote(e.target.value)} />
-            <Button size="sm" variant="outline" disabled={busy || note.trim().length < 3} onClick={() => void run(() => studio("release", { item: item.id, note }), "Their check-out was released.").then((ok) => { if (ok) setNote(""); })} data-testid="studio-take-back">Take back</Button>
+            <span className="text-foreground-800"><i className="ri-lock-line mr-1" aria-hidden="true" />{who(holder)} has been editing this since {when(item.checked_out_at)}. Only they can change it until they finish.</span>
+            <input className="min-w-[14rem] flex-1 rounded-md border border-background-300 px-2 py-1 text-sm" placeholder="Why take it back (ends their editing)" value={note} onChange={(e) => setNote(e.target.value)} />
+            <Button size="sm" variant="outline" disabled={busy || note.trim().length < 3} onClick={() => void run(() => studio("release", { item: item.id, note }), "Their editing was ended.").then((ok) => { if (ok) setNote(""); })} data-testid="studio-take-back">Take back</Button>
           // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
           </> : item.status === "retired" ? <span className="text-foreground-700">Retired: bring it back under Versions to edit it again.</span>
           // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
-          : waiting ? <span className="text-foreground-800"><i className="ri-time-line mr-1" aria-hidden="true" />Version {numberOf(waiting)} is waiting for approval (below). It can be checked out again once it is approved or rejected.</span>
+          : waiting ? <span className="text-foreground-800"><i className="ri-time-line mr-1" aria-hidden="true" />A change is waiting for approval (below). It can be edited again once it is approved or rejected.</span>
           : <>
-            {published && !openRelease ? <span className="text-xs text-foreground-600" data-testid="studio-class">Your change will move the first digit.</span> : null}
-            <Button size="sm" icon="ri-edit-line" disabled={busy} onClick={() => void checkout()} title="Locks it for you so you can edit; check in afterwards to make a new draft version" data-testid="studio-checkout">Check out to edit</Button>
+            {published && !openRelease && latest?.state !== "draft" ? <span className="text-xs text-foreground-600" data-testid="studio-class">In use now: {current ? numberOf(current) : "—"}.</span> : null}
+            <Button size="sm" icon="ri-edit-line" disabled={busy} onClick={() => void checkout()} title="Opens it for editing. The version in use stays as it is until you publish." data-testid="studio-checkout">Edit</Button>
             {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
-            {latest?.state === "draft" ? <Button size="sm" variant="outline" icon="ri-send-plane-line" disabled={busy} onClick={() => void run(() => studio("submit", { item: item.id }), `Version ${numberOf(latest)} was sent for approval.`)} title="Asks an approver to review this draft; once approved it becomes the version in use" data-testid="studio-submit">Send {numberOf(latest)} for approval</Button>
+            {/* // rule-policy: technical studio-simple-flow 2026-12-26 owner (STUDIO-SIMPLE-FLOW): Edit, then Save and publish in one step; plain words for the editing steps (fixed rule STUDIO-SIMPLE-FLOW); the server still makes and checks every step. */}
+            {latest?.state === "draft" ? <span className="w-full text-xs text-amber-900" data-testid="studio-draft-waiting">A draft ({latest.change_note || "no note"}) is saved but not published yet.</span> : null}
+            {latest?.state === "draft" ? <Button size="sm" icon="ri-check-double-line" disabled={busy} title="Makes the saved draft the version in use, and updates what inherits it" onClick={() => void publishNow(false)} data-testid="studio-publish-draft">Publish the draft</Button> : null}
+            {/* // rule-policy: technical studio-simple-flow 2026-12-26 owner (STUDIO-SIMPLE-FLOW): Edit, then Save and publish; plain words on Document Studio screens (fixed rule STUDIO-SIMPLE-FLOW); the server still makes and checks every step. */}
+            {latest?.state === "draft" ? <Button size="sm" variant="outline" icon="ri-send-plane-line" disabled={busy} onClick={() => void run(() => studio("submit", { item: item.id }), `Version ${numberOf(latest)} was sent for approval.`)} title="For when someone else should approve it. They see it under Waiting for approval." data-testid="studio-submit">Send to an approver</Button>
               // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
-              : <Button size="sm" variant="outline" disabled title="Check out, edit and check in a new draft first">Send for approval</Button>}
+              : null}
           </>}
         </div>
 
@@ -204,14 +233,14 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
           <div className="flex gap-2">
             {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
             <Button size="sm" icon="ri-check-line" disabled={busy} onClick={() => void run(async () => { await studio("approve", { version: waiting.id, class: published ? klass : undefined, note, ...(effective ? { effective_from: new Date(effective).toISOString() } : {}) }); const said = TEMPLATE_KINDS.includes(item.kind) && !effective ? await followConnections(item.id) : ""; const moved = cascade && !effective ? await updateDependents(item.id, note, klass) : ""; if (said || moved) setFollowNote([moved, said].filter(Boolean).join(" ")); }, "Published.").then((ok) => { if (ok) { setNote(""); setEffective(""); } })} data-testid="studio-approve">Approve and publish</Button>
-            <Button size="sm" variant="outline" disabled={busy || note.trim().length < 3} title={note.trim().length < 3 ? "Write why in the note first" : undefined} onClick={() => void run(() => studio("reject", { version: waiting.id, note }), "Rejected: check it out to work on it again.").then((ok) => { if (ok) setNote(""); })} data-testid="studio-reject">Reject</Button>
+            <Button size="sm" variant="outline" disabled={busy || note.trim().length < 3} title={note.trim().length < 3 ? "Write why in the note first" : undefined} onClick={() => void run(() => studio("reject", { version: waiting.id, note }), "Rejected: press Edit to work on it again.").then((ok) => { if (ok) setNote(""); })} data-testid="studio-reject">Reject</Button>
           </div>
         </div> : null}
 
         {/* // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them (fixed rules STUDIO-RELATIONS); no configurable value. */}
         {/* // rule-policy: technical studio-draft 2026-12-26 owner (STUDIO-DRAFT): Create with Logi (a proposal for review; display and steps the server enforces); no configurable value. */}
         {mineOut && aiDraft ? <section className="space-y-1 rounded-md border border-purple-200 bg-purple-50/60 p-3 text-sm" data-testid="studio-ai-notes">
-          <p className="font-semibold text-purple-950"><i className="ri-sparkling-2-line mr-1" aria-hidden="true" />Logi drafted this ({String(aiDraft.detail.sections ?? "")} sections). It is a proposal: read it, finish the Compliance tab, then check it in.</p>
+          <p className="font-semibold text-purple-950"><i className="ri-sparkling-2-line mr-1" aria-hidden="true" />Logi drafted this ({String(aiDraft.detail.sections ?? "")} sections). It is a proposal: read it, finish the Compliance tab, then save it.</p>
           {list(aiDraft.detail.questions).length ? <p className="text-purple-950">Logi asks: {list(aiDraft.detail.questions).join(" · ")}</p> : null}
           {list(aiDraft.detail.missing).length ? <p className="text-amber-900" data-testid="studio-ai-missing">Missing information (no variable for it, left blank): {list(aiDraft.detail.missing).join("; ")}.</p> : null}
           {/* // rule-policy: technical studio-draft 2026-12-26 owner (STUDIO-DRAFT): Create with Logi (a proposal for review; fixed rules STUDIO-DRAFT); no configurable value. */}
@@ -222,13 +251,7 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
         <StudioSharedContext.Provider value={{ ...shared, department: item.department ?? "", docType: item.doc_type ?? "" }}><StudioContentEditor itemId={item.id} kind={item.kind} value={content} onChange={(c) => setDraft(c)} readOnly={!mineOut} items={items} versions={versions} onError={setError} /></StudioSharedContext.Provider>
 
         {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
-        {mineOut ? <div className="flex flex-wrap items-end gap-2 rounded-md border border-primary-200 bg-primary-50 p-3">
-          <label className="min-w-[16rem] flex-1 text-sm font-medium text-foreground-800">What changed
-            {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): a check-in says what changed (at least 3 characters, also checked by the server); no configurable value. */}
-            <input className={FIELD} value={note} maxLength={2000} placeholder="e.g. Updated the refund period" onChange={(e) => setNote(e.target.value)} data-testid="studio-checkin-note" /></label>
-          <Button icon="ri-upload-line" disabled={busy || note.trim().length < 3} title={note.trim().length < 3 ? "Say what changed first" : undefined}
-            onClick={() => void run(() => studio("checkin", { item: item.id, note, content: draft }), "Checked in as a new draft version.").then((ok) => { if (ok) setNote(""); })} data-testid="studio-checkin">Check in</Button>
-        </div> : null}
+
       </div> : null}
 
       {tab === "versions" ? <div className="space-y-3">
@@ -236,7 +259,7 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
         {/* // rule-policy: technical wizard-framework 2026-12-26 owner (WIZARD-FRAMEWORK): the change default, update and restore wizards (fixed rules WIZARD-FRAMEWORK); display and steps the server enforces, no configurable value. */}
         <div className="flex flex-wrap items-center gap-2"><Button size="sm" variant="outline" icon="ri-guide-line" disabled={busy || mine.length < 2} title={mine.length < 2 ? "There is no earlier version to restore" : "Step by step: pick a version, compare it, see what uses it, restore it as a new version"} onClick={() => setFlow("restore")} data-testid="studio-restore-guide">Restore a version (guided)</Button></div>
         <HowTo testId="studio-versions-help" items={[{ name: "Tick two boxes", does: "Shows the two versions side by side: removed lines in red, added lines in green." },
-          { name: "Restore", does: "Puts that old version in your working copy; checking it in makes a new version. Old versions never change." },
+          { name: "Restore", does: "Opens that old version for editing; Save and publish makes it a new version. Old versions never change." },
           { name: "Copy", does: "Makes a separate new component from that version; it does not follow this one any more." },
           { name: "Retire / Bring back", does: "Retire stops it being picked for new documents (nothing is deleted); Bring back makes it usable again." },
           // rule-policy: technical screen-hints 2026-12-26 owner (SCREEN-HINTS): help text on Document Studio screens; display only, no configurable value.
@@ -254,7 +277,7 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
             <td className="px-2 py-2 text-foreground-600">{when(v.created_at)}</td>
             <td className="px-2 py-2"><span className="flex justify-end gap-2 text-xs">
               {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
-              <button type="button" className="text-primary-700 underline disabled:text-foreground-400 disabled:no-underline" disabled={busy || Boolean(holder) || Boolean(waiting) || item.status === "retired"} title={holder ? "Checked out: check in or release first" : waiting ? "A version is waiting for approval" : undefined} onClick={() => void checkout(v.id).then((ok) => { if (ok) setTab("content"); })} data-testid="studio-restore">Restore</button>
+              <button type="button" className="text-primary-700 underline disabled:text-foreground-400 disabled:no-underline" disabled={busy || Boolean(holder) || Boolean(waiting) || item.status === "retired"} title={holder ? "Someone is editing it: finish or cancel that first" : waiting ? "A version is waiting for approval" : undefined} onClick={() => void checkout(v.id).then((ok) => { if (ok) setTab("content"); })} data-testid="studio-restore">Restore</button>
               <button type="button" className="text-primary-700 underline" disabled={busy} onClick={() => setCopyName({ version: v.id, name: `${item.name} (copy)` })} data-testid="studio-copy">Copy</button>
             </span></td>
           </tr>)}</tbody></table></div>

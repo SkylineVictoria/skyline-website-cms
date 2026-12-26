@@ -141,7 +141,8 @@ export function RestoreWizard({ item, versions, relations, onClose, onDone }: { 
       await onDone(`Version ${numberOf(old)} was restored as the new draft ${r.number}${submit ? " and sent for approval" : ""}. The version in use stays until it is approved.`);
     } catch (e) { setError(e instanceof Error ? e.message : "The version could not be restored."); } finally { setBusy(false); }
   };
-  const blocked = item.checked_out_by ? "It is checked out: check it in or release it first" : mine.some((v) => v.state === "in_review") ? "A version is waiting for approval: finish that first" : item.status === "retired" ? "It is retired: bring it back first" : undefined;
+  // rule-policy: technical studio-simple-flow 2026-12-26 owner (STUDIO-SIMPLE-FLOW): Edit, then Save and publish; plain words on Document Studio screens (fixed rule STUDIO-SIMPLE-FLOW); the server still makes and checks every step.
+  const blocked = item.checked_out_by ? "It is being edited: finish or cancel that first" : mine.some((v) => v.state === "in_review") ? "A version is waiting for approval: finish that first" : item.status === "retired" ? "It is retired: bring it back first" : undefined;
   const steps: WizardStep[] = [
     { id: "pick", title: "Version", needs: blocked ?? (!from ? "Pick the version to restore" : undefined), body: <>
       <p className="text-sm text-foreground-700">Restoring never rewrites history: the old content becomes a new draft version of <strong>{item.name}</strong>, and it is used only once approved.</p>

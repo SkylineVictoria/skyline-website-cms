@@ -6,6 +6,7 @@
 // rule-policy: technical studio-design 2026-12-25 owner (STUDIO-DESIGN): the AI Design Assistant (questions, options, library, use); display and steps the server enforces.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Drawer from "@/components/ui/Drawer";
+import HowTo from "@/components/ui/HowTo";
 import { useDataChanged } from "@/lib/liveData";
 import { registerDesignTarget, useLogiPlace } from "@/lib/designChat";
 import LogiDesignSign from "@/components/assistant/LogiDesignSign";
@@ -274,14 +275,15 @@ export default function StudioDesignAssistant({ itemId, kind, value, onChange, i
         <div className="flex gap-0.5">{ROLES.slice(0, 4).map((r) => <span key={r} className="h-2 flex-1 rounded-sm" style={{ background: d.palette[r] }} title={`${ROLE_LABEL[r]} ${d.palette[r]}`} />)}</div>
         {problems.length ? <p className="text-xs text-amber-800">{problems.join(" ")}</p> : null}
         <div className="flex flex-wrap gap-1 pt-1">
-          <button type="button" className={CHIP} disabled={busy || problems.length > 0} onClick={() => void use(d)} data-testid="design-use">Use this</button>
-          {d.id ? <button type="button" className={CHIP} disabled={busy} onClick={() => { setPicked(d as DesignOption & { id: string }); setTab("design"); }}>Refine</button> : null}
+          {/* // rule-policy: technical screen-hints 2026-12-26 owner (SCREEN-HINTS): help text on Document Studio screens; display only, no configurable value. */}
+          <button type="button" className={CHIP} disabled={busy || problems.length > 0} title="Puts this design into your working copy. Nothing is published: check it in, send it for approval and approve it to get a new version." onClick={() => void use(d)} data-testid="design-use">Use this</button>
+          {d.id ? <button type="button" className={CHIP} disabled={busy} title="Goes back to Design with this design picked: your next message to Logi changes only this design." onClick={() => { setPicked(d as DesignOption & { id: string }); setTab("design"); }}>Refine</button> : null}
           {k ? <>
-            <button type="button" className={CHIP} onClick={() => void designAction("favourite", { id: k.id }).then(loadLib)} data-testid="design-favourite">{k.favourite ? "Unfavourite" : "Favourite"}</button>
-            <button type="button" className={CHIP} onClick={() => setCompare((c) => (c.includes(k.id) ? c.filter((x) => x !== k.id) : [...c, k.id].slice(-3)))}>{compare.includes(k.id) ? "Remove from compare" : "Compare"}</button>
-            <button type="button" className={CHIP} onClick={() => setEditing(k)} data-testid="design-edit"><i className="ri-palette-line mr-0.5" aria-hidden="true" />Designer tools</button>
-            <button type="button" className={CHIP} onClick={() => void keepEdited(k, k, "copy").then(loadLib)}>Duplicate</button>
-            <button type="button" className={CHIP} onClick={() => void designAction("archive", { id: k.id }).then(loadLib)}>{k.archived ? "Bring back" : "Archive"}</button>
+            <button type="button" className={CHIP} title="Stars this design so it stays at the top of the library. It does not use or publish it." onClick={() => void designAction("favourite", { id: k.id }).then(loadLib)} data-testid="design-favourite">{k.favourite ? "Unfavourite" : "Favourite"}</button>
+            <button type="button" className={CHIP} title="Shows up to three designs side by side." onClick={() => setCompare((c) => (c.includes(k.id) ? c.filter((x) => x !== k.id) : [...c, k.id].slice(-3)))}>{compare.includes(k.id) ? "Remove from compare" : "Compare"}</button>
+            <button type="button" className={CHIP} title="Change the colours, fonts and layout yourself. Saved as a new design; this one stays as it is." onClick={() => setEditing(k)} data-testid="design-edit"><i className="ri-palette-line mr-0.5" aria-hidden="true" />Designer tools</button>
+            <button type="button" className={CHIP} title="Makes a copy to try changes on; this one stays as it is." onClick={() => void keepEdited(k, k, "copy").then(loadLib)}>Duplicate</button>
+            <button type="button" className={CHIP} title="Hides this design from the library. Nothing is deleted: tick Show archived to see it and Bring back." onClick={() => void designAction("archive", { id: k.id }).then(loadLib)}>{k.archived ? "Bring back" : "Archive"}</button>
           </> : null}
         </div>
       </div>
@@ -363,9 +365,14 @@ export default function StudioDesignAssistant({ itemId, kind, value, onChange, i
         </section>)}
       </> : <section className="space-y-3" data-testid="design-library">
         <div className="flex flex-wrap items-center gap-2 text-xs text-foreground-600">
-          <span>Saved {KIND_LABEL[kind].many.toLowerCase()} designs, newest first. Using one does not call the AI.</span>
+          <span>Saved {KIND_LABEL[kind].many.toLowerCase()} designs, favourites first, then newest. Using one does not call the AI.</span>
           <label className="ml-auto flex items-center gap-1"><input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} />Show archived</label>
         </div>
+        <HowTo testId="design-library-help" intro="Every design the AI makes is kept here, private to your organisation. Favourites are shown first. Using a design never calls the AI."
+          /* // rule-policy: technical screen-hints 2026-12-26 owner (SCREEN-HINTS): help text on Document Studio screens; display only, no configurable value. */
+          items={[{ name: "Use this", does: "Puts this design into your working copy. Nothing is published: check it in, send it for approval and approve it to get a new version." }, { name: "Refine", does: "Goes back to Design with this design picked: your next message to Logi changes only this design." }, { name: "Favourite / Unfavourite", does: "Stars this design so it stays at the top of the library. It does not use or publish it." },
+            { name: "Compare", does: "Shows up to three designs side by side." }, { name: "Designer tools", does: "Change the colours, fonts and layout yourself. Saved as a new design; this one stays as it is." }, { name: "Duplicate", does: "Makes a copy to try changes on; this one stays as it is." },
+            { name: "Archive / Bring back", does: "Hides this design from the library. Nothing is deleted: tick Show archived to see it and Bring back." }, { name: "Regenerate with the same answers", does: "Asks the AI for new designs from the same choices; the old ones stay." }]} />
         {!sameKind.length ? <p className="text-sm text-foreground-500">No saved designs yet. Answer the questions under Design and ask the AI for options: every option is kept here.</p> : null}
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">{[...sameKind].sort((a, b) => Number(b.favourite) - Number(a.favourite)).map((d) => <div key={d.id}>
           {card(d, d)}

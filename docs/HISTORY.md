@@ -4,6 +4,13 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-26 SCREEN-HINTS: "How this works" help on the Document Studio screens; drafts visible on a phone
+Owner: "add hints on all screens and push. i don't see versions r getting changed". Versions were changing as designed (hosted: the Signature Academic Footer went 1.0.0.0 -> 1.0.1.0); the owner's new logo "Skyline Rise" is a separate item, so it starts at 1.0.0.0. The list's Latest column (drafts) was off-screen on a phone.
+- New src/components/ui/HowTo.tsx: a "How this works" box that opens with a tap, listing what each button does. On: Document Studio lists (In use / Latest / Status / New: a new item has its own versions), the item drawer (how versions change, step by step; Versions tab), the design library (Use this, Refine, Favourite, Compare, Designer tools, Duplicate, Archive, Regenerate), workflow connections, issued documents, the template editor. Buttons carry the same text as a hover hint.
+- On a phone the list shows "Latest 1.0.1.1 (draft)" under In use.
+- Frontend only. rules-register: none help text only, changes no rule.
+- Tests: e2e STUDIO-DESIGN (+ library help, phone list and item help).
+
 ## 2026-12-25 LOGI-DESIGN-MORE: Logi in the Letterhead designer, course flyers, certificate designs and Document Studio's part editors (migration 20261226330000, document-signing action design_settings)
 Owner: "Add Logi to letterhead designer and flyers certificates and also all screens on designer". The "Design with Logi" sign and Logi as the screen's designer in four more places, each with its own Admin switch (Business rules, all on): design.logi_letterhead, design.logi_flyer, design.logi_certificate, design.logi_studio_content.
 - New document-signing action design_settings (Admins; supabase/functions/_shared/design-settings.ts): place letterhead / flyer / certificate, the current settings, the message, earlier messages and an idea picture -> settings rebuilt from an allow-list (layout, colours, fonts, sizes, which parts show, flyer tagline), Logi's reply and the exact prompt; a bad answer is asked again (3 tries); a letterhead must pass checkLetterhead. Only the organisation's public name, RTO, CRICOS and colours go with the message.

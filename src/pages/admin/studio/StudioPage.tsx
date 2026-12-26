@@ -17,6 +17,7 @@ import DocumentsRegister from "./DocumentsRegister";
 import DocumentWizard from "./DocumentWizard";
 import BrandKitWizard from "./BrandKitWizard";
 import ComponentWizard from "./ComponentWizard";
+import ImportFileWizard from "./ImportFileWizard";
 import { ChangeDefaultWizard } from "./StudioFlowWizards";
 import { StudioSharedContext, useStudioShared } from "@/lib/studioContext";
 import { createWithLogi } from "@/lib/studioDraft";
@@ -24,8 +25,8 @@ import { compliance } from "@/lib/studioCompliance";
 import StudioContentEditor from "./StudioContent";
 import { IssuedDocuments, WorkflowConnections } from "./StudioWorkflows";
 import {
-  KIND_LABEL, STATE_LABEL, blankContent, byNumber, currentOf, loadEvents, loadStudio, numberOf, studio, studioRel, type StudioDefault,
-  type StudioContent, type StudioEvent, type StudioItem, type StudioKind, type StudioVersion,
+  KIND_LABEL, STATE_LABEL, TEMPLATE_KINDS, blankContent, byNumber, currentOf, defaultOf, loadEvents, loadStudio, numberOf, studio, studioRel, type StudioDefault,
+  type Relations, type ReleaseClass, type StudioContent, type StudioEvent, type StudioItem, type StudioKind, type StudioVersion,
 } from "@/lib/studioApi";
 
 interface Section { id: string; label: string; icon: string; kinds?: StudioKind[]; later?: string }
@@ -85,6 +86,7 @@ export default function StudioPage() {
   const [events, setEvents] = useState<StudioEvent[] | null>(null);
   const [creating, setCreating] = useState(false);
   const [kitWizard, setKitWizard] = useState(false);
+  const [importing, setImporting] = useState(false);
   // rule-policy: technical wizard-framework 2026-12-26 owner (WIZARD-FRAMEWORK): the change default, update and restore wizards (fixed rules WIZARD-FRAMEWORK); display and steps the server enforces, no configurable value.
   const [defaultWizard, setDefaultWizard] = useState(false);
   const [flowNotice, setFlowNotice] = useState("");
@@ -153,6 +155,7 @@ export default function StudioPage() {
       <input type="search" className="w-56 rounded-md border border-background-300 px-3 py-1.5 text-sm" placeholder="Search…" value={query} onChange={(e) => setQuery(e.target.value)} />
       {/* // rule-policy: technical screen-hints 2026-12-26 owner (SCREEN-HINTS): help text on Document Studio screens; display only, no configurable value. */}
       <Button size="sm" icon="ri-add-line" title="Makes a new one as a draft (0.1.0.1); approve it to publish 1.0.0.0" onClick={() => setCreating(true)} data-testid="studio-new">New</Button>
+      {section.id === "documents" ? <Button size="sm" variant="outline" icon="ri-file-upload-line" title="Bring a Word or PDF file in as a draft document" onClick={() => setImporting(true)} data-testid="studio-import-file">Import a file</Button> : null}
       {section.kinds.every((k) => !k.endsWith("_template") && k !== "brand_kit") ? <Button size="sm" variant="outline" icon="ri-guide-line" title="Step by step: what it is, its content, review" onClick={() => setPartWizard(section.kinds!)} data-testid="studio-guide">Guide me</Button> : null}</div>
       <div className="mb-3"><HowTo testId="studio-list-help" items={[
         // rule-policy: technical screen-hints 2026-12-26 owner (SCREEN-HINTS): help text on Document Studio screens; display only, no configurable value.
@@ -274,6 +277,7 @@ export default function StudioPage() {
     {partWizard && data ? <ComponentWizard kinds={partWizard} items={items} versions={versions} onClose={() => setPartWizard(null)} onMade={async (id) => { setPartWizard(null); await load(); set("open", id); }} /> : null}
     {/* // rule-policy: technical wizard-framework 2026-12-26 owner (WIZARD-FRAMEWORK): the change default, update and restore wizards (fixed rules WIZARD-FRAMEWORK); display and steps the server enforces, no configurable value. */}
     {defaultWizard && data ? <ChangeDefaultWizard items={items} versions={versions} defaults={defaults} onClose={() => setDefaultWizard(false)} onDone={async (said) => { setDefaultWizard(false); setFlowNotice(said); await load(); }} /> : null}
+    {importing && data ? <ImportFileWizard versions={versions} onClose={() => setImporting(false)} onMade={async (id) => { setImporting(false); await load(); set("open", id); }} /> : null}
     {kitWizard && data ? <BrandKitWizard items={items} versions={versions} onClose={() => setKitWizard(false)} onMade={async (id) => { setKitWizard(false); await load(); set("open", id); }} /> : null}
     {wizard && data ? <DocumentWizard kind={wizard} items={items} versions={versions} onClose={() => setWizard(null)} onMade={async (id) => { setWizard(null); await load(); set("open", id); }} /> : null}
     </StudioSharedContext.Provider>
@@ -283,10 +287,32 @@ export default function StudioPage() {
 /** New component: blank or an independent copy of an existing version; it is made as draft 0.1.0.1. */
 function CreateDrawer({ kinds, items, versions, onClose, onMade }: { kinds: StudioKind[]; items: StudioItem[]; versions: StudioVersion[]; onClose: () => void; onMade: (id: string) => Promise<void> }) {
   const [kind, setKind] = useState<StudioKind>(kinds[0]);
-  const [how, setHow] = useState<"new" | "copy">("new");
+  // NEW-VERSION-FIRST (owner 2026-12-26: "Logo version is remaining same"): when one of this kind already exists, the first choice is
+  // a new version of it (1.0.0.0 becomes 1.1.0.0 after approval), not another separate item that starts again at 1.0.0.0.
+  const shared = useStudioShared();
+  // rule-policy: technical new-version-first 2026-12-26 owner (NEW-VERSION-FIRST): the next-version choice in the New drawer (fixed rule NEW-VERSION-FIRST); display and steps the server enforces, no configurable value.
+  const targetsOf = (k: StudioKind) => items.filter((i) => i.kind === k && i.status === "active");
+  // documents, policies and clauses are usually different items; a logo, colours, a font, a header or a letterhead is usually one that improves
+  // rule-policy: technical new-version-first 2026-12-26 owner (NEW-VERSION-FIRST): the next-version choice in the New drawer (fixed rule NEW-VERSION-FIRST); display and steps the server enforces, no configurable value.
+  const firstTarget = (k: StudioKind) => { if (TEMPLATE_KINDS.includes(k) || k === "policy" || k === "clause" || k === "image" || k === "signature") return ""; const t = targetsOf(k); return (t.find((i) => i.id === defaultOf(shared.defaults, k)) ?? t[0])?.id ?? ""; };
+  const latestContent = (id: string, k: StudioKind) => versions.filter((v) => v.item_id === id).sort(byNumber)[0]?.content ?? blankContent(k);
+  const [how, setHow] = useState<"version" | "new" | "copy">(() => (firstTarget(kinds[0]) ? "version" : "new"));
+  const [target, setTarget] = useState(() => firstTarget(kinds[0]));
+  // rule-policy: technical new-version-first 2026-12-26 owner (NEW-VERSION-FIRST): the next-version choice in the New drawer (fixed rule NEW-VERSION-FIRST); display and steps the server enforces, no configurable value.
+  const [cls, setCls] = useState<ReleaseClass>("minor");
+  const [note, setNote] = useState("");
+  // what inherits the one picked: each of these gets its own new version in the same approval
+  const [follows, setFollows] = useState<Relations | null>(null);
+  useEffect(() => {
+    setFollows(null);
+    if (how !== "version" || !target) return;
+    let live = true;
+    void studioRel<Relations>("relations", { item: target }).then((r) => { if (live) setFollows(r); }).catch(() => undefined);
+    return () => { live = false; };
+  }, [how, target]);
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
-  const [content, setContent] = useState<StudioContent>(blankContent(kinds[0]));
+  const [content, setContent] = useState<StudioContent>(() => (firstTarget(kinds[0]) ? latestContent(firstTarget(kinds[0]), kinds[0]) : blankContent(kinds[0])));
   const [from, setFrom] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -294,7 +320,6 @@ function CreateDrawer({ kinds, items, versions, onClose, onMade }: { kinds: Stud
   const fromVersions = (id: string) => versions.filter((v) => v.item_id === id).sort(byNumber);
   const [fromItem, setFromItem] = useState("");
   // STUDIO-DRAFT: Logi drafts the whole document from what is approved; the result opens as a working draft for review
-  const shared = useStudioShared();
   const canDraft = kind === "document_template" || kind === "email_template" || kind === "form_template";
   const [logi, setLogi] = useState({ purpose: "", docType: "", students: "", busy: false });
   const draftIt = async () => {
@@ -308,12 +333,19 @@ function CreateDrawer({ kinds, items, versions, onClose, onMade }: { kinds: Stud
   const make = async () => {
     setBusy(true); setError("");
     try {
+      if (how === "version") {
+        // the existing item gets a working copy with this content; it becomes the next version once it is approved
+        await studio("checkout", { item: target, class: cls });
+        await studio("checkin", { item: target, note: note.trim(), content });
+        await onMade(target);
+        return;
+      }
       const r = how === "copy" ? await studio<{ item: string }>("copy", { version: from, name, description }) : await studio<{ item: string }>("create", { kind, name, description, content });
       await onMade(r.item);
     } catch (e) { setError(e instanceof Error ? e.message : "It could not be made."); } finally { setBusy(false); }
   };
   return <Modal open title={`New ${kinds.length === 1 ? KIND_LABEL[kinds[0]].one.toLowerCase() : "component"}`} onClose={onClose} width={kinds.some((k) => k.endsWith("_template")) ? "max-w-7xl" : "max-w-4xl"}
-    footer={<><Button variant="outline" onClick={onClose}>Cancel</Button><Button disabled={busy || name.trim().length < 2 || (how === "copy" && !from)} title={name.trim().length < 2 ? "Give it a name first" : how === "copy" && !from ? "Pick the version to copy" : undefined} onClick={() => void make()} data-testid="studio-create">{busy ? "Making…" : "Make draft 0.1.0.1"}</Button></>}>
+    footer={<><Button variant="outline" onClick={onClose}>Cancel</Button><Button disabled={busy || (how === "version" ? !target || note.trim().length < 3 : name.trim().length < 2 || (how === "copy" && !from))} title={how === "version" ? (!target ? "Pick which one gets the new version" : note.trim().length < 3 ? "Say what changed first" : undefined) : name.trim().length < 2 ? "Give it a name first" : how === "copy" && !from ? "Pick the version to copy" : undefined} onClick={() => void make()} data-testid="studio-create">{busy ? "Making…" : how === "version" ? "Save as the next version (draft)" : "Make draft 0.1.0.1"}</Button></>}>
     <div className="space-y-4" data-testid="studio-create-drawer">
       {error ? <p role="alert" className="rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">{error}</p> : null}
       {/* // rule-policy: technical studio-draft 2026-12-26 owner (STUDIO-DRAFT): Create with Logi (a proposal for review; display and steps the server enforces); no configurable value. */}
@@ -334,12 +366,34 @@ function CreateDrawer({ kinds, items, versions, onClose, onMade }: { kinds: Stud
         <p className="text-[11px] text-purple-900">Only your organisation's public name and codes, your instruction, variable names and approved wording go to the AI. No student or staff details.</p>
       </section> : null}
       {canDraft ? <p className="text-xs font-semibold uppercase tracking-wide text-foreground-500">Or make it yourself</p> : null}
-      {kinds.length > 1 ? <div className="flex flex-wrap gap-2">{kinds.map((k) => <button key={k} type="button" onClick={() => { setKind(k); setContent(blankContent(k)); setFromItem(""); setFrom(""); }} data-testid="studio-create-kind"
+      {kinds.length > 1 ? <div className="flex flex-wrap gap-2">{kinds.map((k) => <button key={k} type="button" onClick={() => { const t = firstTarget(k); setKind(k); setTarget(t); setHow(t ? "version" : "new"); setContent(t ? latestContent(t, k) : blankContent(k)); setFromItem(""); setFrom(""); }} data-testid="studio-create-kind"
         className={`rounded-md border px-3 py-1.5 text-sm ${k === kind ? "border-primary-600 bg-primary-50 font-semibold" : "border-background-300 hover:bg-background-50"}`}><i className={`${KIND_LABEL[k].icon} mr-1`} aria-hidden="true" />{KIND_LABEL[k].one}</button>)}</div> : null}
-      <div className="flex gap-2">{([["new", "Create new"], ["copy", "Copy an existing one"]] as const).map(([h, label]) => <button key={h} type="button" disabled={h === "copy" && !copyable.length} title={h === "copy" && !copyable.length ? `There is no ${KIND_LABEL[kind].one.toLowerCase()} to copy yet` : undefined} onClick={() => setHow(h)}
+      <div className="flex flex-wrap gap-2">{([["version", "New version of an existing one"], ["new", "A separate new one"], ["copy", "Copy an existing one"]] as const).map(([h, label]) => <button key={h} type="button" disabled={h !== "new" && !copyable.length} title={h !== "new" && !copyable.length ? `There is no ${KIND_LABEL[kind].one.toLowerCase()} yet` : h === "version" ? "Keeps one item and moves its version number on, e.g. 1.0.0.0 to 1.1.0.0" : h === "new" ? "A different item with its own versions, starting at 1.0.0.0" : undefined}
+        onClick={() => { setHow(h); if (h === "version") { const t = target || firstTarget(kind); setTarget(t); setContent(t ? latestContent(t, kind) : blankContent(kind)); } else if (how === "version") setContent(blankContent(kind)); }}
         /* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */
         className={`rounded-md border px-3 py-1.5 text-sm disabled:cursor-not-allowed disabled:opacity-50 ${how === h ? "border-primary-600 bg-primary-50 font-semibold" : "border-background-300 hover:bg-background-50"}`} data-testid={`studio-create-${h}`}>{label}</button>)}</div>
-      <div className="grid gap-2 sm:grid-cols-2">
+      {/* // rule-policy: technical new-version-first 2026-12-26 owner (NEW-VERSION-FIRST): a change to an existing item is offered as its next version first (fixed rule NEW-VERSION-FIRST); display and steps the server enforces. */}
+      {how === "version" ? <div className="space-y-2 rounded-md border border-primary-200 bg-primary-50/50 p-3" data-testid="studio-version-box">
+        <p className="text-xs text-foreground-700">The {KIND_LABEL[kind].one.toLowerCase()} you pick keeps its name and its place in every document that uses it. What you put below becomes its next version once it is approved; the version in use stays until then.</p>
+        <div className="grid gap-2 sm:grid-cols-3">
+          <label className="text-sm font-medium text-foreground-800">Which one<select className="mt-1 block w-full rounded-md border border-background-300 px-3 py-2 text-sm font-normal" value={target} onChange={(e) => { setTarget(e.target.value); setContent(latestContent(e.target.value, kind)); }} data-testid="studio-version-target">
+            {/* // rule-policy: technical new-version-first 2026-12-26 owner (NEW-VERSION-FIRST): the next-version choice in the New drawer (fixed rule NEW-VERSION-FIRST); display and steps the server enforces, no configurable value. */}
+            {targetsOf(kind).map((i) => { const v = versions.filter((x) => x.item_id === i.id && x.state === "published").sort(byNumber)[0]; return <option key={i.id} value={i.id}>{i.name}{v ? ` (now ${numberOf(v)})` : ""}{i.id === defaultOf(shared.defaults, kind) ? " · default" : ""}</option>; })}</select></label>
+          <label className="text-sm font-medium text-foreground-800">Size of the change<select className="mt-1 block w-full rounded-md border border-background-300 px-3 py-2 text-sm font-normal" value={cls} onChange={(e) => setCls(e.target.value as ReleaseClass)} data-testid="studio-version-class">
+            {/* // rule-policy: technical new-version-first 2026-12-26 owner (NEW-VERSION-FIRST): the next-version choice in the New drawer (fixed rule NEW-VERSION-FIRST); display and steps the server enforces, no configurable value. */}
+            <option value="major">Major: a new look or meaning (2.0.0.0)</option><option value="minor">Minor: an improvement (1.1.0.0)</option><option value="patch">Patch: a small fix (1.0.1.0)</option></select></label>
+          {/* // rule-policy: technical new-version-first 2026-12-26 owner (NEW-VERSION-FIRST): the next-version choice in the New drawer (fixed rule NEW-VERSION-FIRST); display and steps the server enforces, no configurable value. */}
+          <label className="text-sm font-medium text-foreground-800">What changed<input className="mt-1 block w-full rounded-md border border-background-300 px-3 py-2 text-sm font-normal" value={note} maxLength={500} placeholder="e.g. New logo artwork" onChange={(e) => setNote(e.target.value)} data-testid="studio-version-note" /></label>
+        </div>
+        {follows ? <div className="rounded-md border border-background-200 bg-white p-2 text-xs" data-testid="studio-version-follows">
+          {/* // rule-policy: technical new-version-first 2026-12-26 owner (NEW-VERSION-FIRST): next version and dependents update on Document Studio screens (fixed rules NEW-VERSION-FIRST); display and steps the server enforces, no configurable value. */}
+          {follows.used_by.filter((x) => x.current && x.mode !== "pin").length ? <><p className="font-semibold text-foreground-900">When this is approved, these update with it (each gets its own new version, in the same approval):</p>
+            <ul className="mt-1 space-y-0.5">{follows.used_by.filter((x) => x.current && x.mode !== "pin").map((x) => <li key={x.item} className="flex flex-wrap gap-x-2"><span className="text-foreground-500">{KIND_LABEL[x.kind].one}</span><span className="font-medium">{x.name}</span><span className="font-mono">now {x.number}</span></li>)}</ul></>
+            : <p className="text-foreground-700">Nothing inherits this one yet, so only its own version changes.</p>}
+          {follows.used_by.some((x) => x.current && x.mode === "pin") ? <p className="mt-1 text-amber-800">Kept on their fixed version (not updated): {follows.used_by.filter((x) => x.current && x.mode === "pin").map((x) => x.name).join(", ")}.</p> : null}
+        </div> : null}
+      </div> : null}
+      <div className={how === "version" ? "hidden" : "grid gap-2 sm:grid-cols-2"}>
         {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
         {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): a name is 2 to 120 characters (also checked by the server); no configurable value. */}
         {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
@@ -353,7 +407,7 @@ function CreateDrawer({ kinds, items, versions, onClose, onMade }: { kinds: Stud
         <label className="text-sm">Version<select className="mt-1 block w-full rounded-md border border-background-300 px-3 py-2 text-sm" value={from} disabled={!fromItem} onChange={(e) => setFrom(e.target.value)}>
           {fromVersions(fromItem).map((v) => <option key={v.id} value={v.id}>{numberOf(v)} · {STATE_LABEL[v.state]}</option>)}</select></label>
         <p className="col-span-full text-xs text-foreground-600">The copy is a separate {KIND_LABEL[kind].one.toLowerCase()} with its own versions: later changes to the original do not reach it.</p>
-      </div> : <StudioContentEditor kind={kind} value={content} onChange={setContent} items={items} versions={versions} onError={setError} onName={(n) => { if (!name.trim()) setName(n); }} />}
+      </div> : <StudioContentEditor key={how === "version" ? target : "new"} kind={kind} value={content} onChange={setContent} items={items} versions={versions} onError={setError} onName={(n) => { if (!name.trim()) setName(n); if (how === "version" && !note.trim()) setNote(`New design: ${n}`.slice(0, 500)); }} />}
     </div>
   </Modal>;
 }

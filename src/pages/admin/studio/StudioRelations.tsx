@@ -1,13 +1,14 @@
 // STUDIO-RELATIONS (owner 2026-12-26): the relationships of one Document Studio item: what it uses, what uses it, where it is the
 // default, and the connected documents that still use an older version, updated and approved together (all or none).
 // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them; display and steps only.
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { supabase } from "@/pages/admin/lib/supabase";
 import { Button } from "@/pages/admin/components/ui";
 import HowTo from "@/components/ui/HowTo";
 import { followConnections } from "@/lib/studioTemplates";
 import {
-  KIND_LABEL, REF_MODE_LABEL, setDefault, studioRel, unsetDefault,
-  type ChangePlan, type ReleaseClass, type Relations, type StudioDefault, type StudioItem,
+  HTML_KINDS, KIND_LABEL, REF_MODE_LABEL, TEMPLATE_KINDS, setDefault, studio, studioRel, unsetDefault,
+  type ChangePlan, type ReleaseClass, type Relations, type StudioDefault, type StudioItem, type StudioVersion,
 } from "@/lib/studioApi";
 
 const FIELD = "block w-full rounded-md border border-background-300 px-3 py-2 text-sm";
@@ -45,8 +46,53 @@ export function ChangeReview({ title, plan, busy, onApprove, onCancel }: {
   </section>;
 }
 
-export default function StudioRelations({ item, items, relations, onOpen, onChanged }: {
-  item: StudioItem; items: StudioItem[]; relations: Relations | null; onOpen?: (id: string) => void; onChanged: () => Promise<void> | void;
+interface TranslationList { original: { item: string; name: string; number: string | null }; is_translation: boolean; language: string; translations: Array<{ item: string; name: string; language: string; number: string | null; behind: boolean }> }
+const LANGUAGES: Array<[string, string]> = [["hi", "Hindi"], ["pa", "Punjabi"], ["gu", "Gujarati"], ["ne", "Nepali"], ["zh-CN", "Chinese (Simplified)"], ["vi", "Vietnamese"], ["th", "Thai"], ["es", "Spanish"], ["pt", "Portuguese"], ["ar", "Arabic"], ["ko", "Korean"], ["ja", "Japanese"], ["id", "Indonesian"], ["tl", "Filipino"], ["ur", "Urdu"], ["bn", "Bengali"], ["si", "Sinhala"], ["ta", "Tamil"]];
+const languageName = (code: string) => LANGUAGES.find(([c]) => c === code)?.[1] ?? code;
+
+// rule-policy: technical studio-remaining 2026-12-26 owner (STUDIO-REMAINING): brand kits on headers and footers, translations, rule conditions, server generation and file import (fixed rules STUDIO-REMAINING); no configurable value.
+/** STUDIO-REMAINING: a document's translations. A translation is its own document with its own versions; it is flagged when its original has moved on. */
+function Translations({ item, versions, onOpen, onChanged }: { item: StudioItem; versions: StudioVersion[]; onOpen?: (id: string) => void; onChanged: () => Promise<void> | void }) {
+  const [list, setList] = useState<TranslationList | null>(null);
+  const [lang, setLang] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const load = useCallback(() => { void supabase.rpc("studio_translations", { p_action: "list", p_args: { item: item.id } }).then(({ data }) => setList((data ?? null) as TranslationList | null)); }, [item.id]);
+  useEffect(load, [load, versions]);
+  if (!list) return null;
+  // rule-policy: technical studio-remaining 2026-12-26 owner (STUDIO-REMAINING): Document Studio screens and helpers for the remaining items (fixed rules STUDIO-REMAINING); display and steps the server enforces, no configurable value.
+  const source = versions.filter((v) => v.item_id === item.id).sort((a, z) => z.major - a.major || z.minor - a.minor || z.patch - a.patch || z.revision - a.revision)[0];
+  const add = async () => {
+    setBusy(true); setError("");
+    try {
+      const made = await studio<{ item: string }>("copy", { version: source.id, name: `${item.name} (${languageName(lang)})`.slice(0, 120) });
+      const { error: bad } = await supabase.rpc("studio_translations", { p_action: "set", p_args: { item: made.item, of: item.id, language: lang } });
+      if (bad) throw new Error(bad.message);
+      await onChanged(); load(); setLang("");
+      onOpen?.(made.item);
+    } catch (e) { setError(e instanceof Error ? e.message : "The translation could not be started."); } finally { setBusy(false); }
+  };
+  return <section data-testid="studio-translations">
+    <h3 className="mb-1 text-sm font-semibold text-foreground-900">Translations</h3>
+    {error ? <p role="alert" className="mb-2 rounded-md border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900">{error}</p> : null}
+    {list.is_translation ? <p className="mb-2 text-xs text-foreground-700">This is the {languageName(list.language)} translation of {onOpen ? <button type="button" className="font-medium text-primary-700 underline" onClick={() => onOpen(list.original.item)}>{list.original.name}</button> : <strong>{list.original.name}</strong>}{list.original.number ? <span className="font-mono"> {list.original.number}</span> : null}.</p> : null}
+    {list.translations.length ? <ul className="mb-2 divide-y divide-background-200 rounded-md border border-background-200 text-sm">{list.translations.map((t) => <li key={t.item} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2" data-testid="studio-translation">
+      <span className="w-40 text-xs text-foreground-600">{languageName(t.language)}</span>{onOpen ? <button type="button" className="font-medium text-primary-700 hover:underline" onClick={() => onOpen(t.item)}>{t.name}</button> : <span className="font-medium">{t.name}</span>}
+      <span className="font-mono text-xs">{t.number ?? "not published yet"}</span>
+      {t.behind ? <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-900">The original has changed since: update this translation</span> : <span className="text-xs text-green-700">Up to date</span>}</li>)}</ul>
+      : !list.is_translation ? <p className="mb-2 text-xs text-foreground-600">No translations yet.</p> : null}
+    {!list.is_translation ? <div className="grid gap-2 sm:grid-cols-[14rem_auto]">
+      <select className={FIELD} value={lang} onChange={(e) => setLang(e.target.value)} aria-label="Language of the translation" data-testid="studio-translation-language"><option value="">Add a translation in…</option>{LANGUAGES.filter(([c]) => !list.translations.some((t) => t.language === c)).map(([c, n]) => <option key={c} value={c}>{n}</option>)}</select>
+      {/* // rule-policy: technical studio-remaining 2026-12-26 owner (STUDIO-REMAINING): Document Studio screens and helpers for the remaining items (fixed rules STUDIO-REMAINING); display and steps the server enforces, no configurable value. */}
+      <Button size="sm" variant="outline" icon="ri-translate-2" disabled={busy || !lang || !source} title="Makes a copy of this document as its own document for that language. Translate its text there; it has its own versions and approval." onClick={() => void add()} data-testid="studio-translation-add">{busy ? "Starting…" : "Start the translation"}</Button>
+    </div> : null}
+    {/* // rule-policy: technical studio-remaining 2026-12-26 owner (STUDIO-REMAINING): Document Studio screens and helpers for the remaining items (fixed rules STUDIO-REMAINING); display and steps the server enforces, no configurable value. */}
+    <p className="mt-1 text-[11px] text-foreground-500">The system does not translate by itself: a person (or Logi, from the editor) writes the translated text, and it is approved like any document.</p>
+  </section>;
+}
+
+export default function StudioRelations({ item, items, versions, relations, onOpen, onChanged }: {
+  item: StudioItem; items: StudioItem[]; versions?: StudioVersion[]; relations: Relations | null; onOpen?: (id: string) => void; onChanged: () => Promise<void> | void;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -71,6 +117,7 @@ export default function StudioRelations({ item, items, relations, onOpen, onChan
   const kindName = KIND_LABEL[item.kind].one.toLowerCase();
   const publishedOk = items.some((i) => i.id === item.id && i.status === "active");
   const scopes = (l: StudioDefault["level"]) => [...new Set(items.map((i) => (l === "department" ? i.department : i.doc_type) ?? "").filter(Boolean))].sort();
+  const translatable = TEMPLATE_KINDS.includes(item.kind) || HTML_KINDS.includes(item.kind);
   return <div className="space-y-4" data-testid="studio-relations">
     <HowTo testId="studio-relations-help" items={[
       { name: "Uses", does: "The parts this one is made of. Each part uses the default, follows the one picked, or is pinned to a version." },
@@ -111,6 +158,7 @@ export default function StudioRelations({ item, items, relations, onOpen, onChan
       <Button size="sm" variant="outline" className="self-end" disabled={busy || (dept === (item.department ?? "") && docType === (item.doc_type ?? ""))} onClick={() => void run(() => studioRel("set_scope", { item: item.id, department: dept, doc_type: docType }), "Saved.")} data-testid="studio-item-scope-save">Save</Button>
     </section>
 
+    {translatable ? <Translations item={item} versions={versions ?? []} onOpen={onOpen} onChanged={onChanged} /> : null}
     <section>
       <h3 className="mb-1 text-sm font-semibold text-foreground-900">Uses</h3>
       {relations.uses.length ? <ul className="divide-y divide-background-200 rounded-md border border-background-200 text-sm" data-testid="studio-uses">{relations.uses.map((u, i) => <li key={i} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">

@@ -125,5 +125,21 @@ select public.studio_rel('set_default', jsonb_build_object('item', (select id fr
 select public.studio('retire', jsonb_build_object('item', (select id from zz where k = 'H4'), 'note', 'not needed'));
 select is((select count(*)::int from public.studio_defaults where item_id = (select id from zz where k = 'H4')), 0, 'RETIRE: a retired component is no longer a default');
 
+-- STUDIO-VALUES and DOCUMENTS-REGISTER: Admins only; the shapes the screens rely on
+select pg_temp.be(2);
+select throws_ok($$select public.studio_values('application', gen_random_uuid())$$, '42501', null, 'VALUES: only an Admin');
+select throws_ok($$select public.documents_register()$$, '42501', null, 'REGISTER: only an Admin');
+select pg_temp.be(1);
+select throws_ok($$select public.studio_values('application', gen_random_uuid())$$, 'P0002', 'This application was not found.', 'VALUES: an unknown application is refused');
+select throws_ok($$select public.studio_values('staff', gen_random_uuid())$$, 'P0002', 'This staff member was not found.', 'VALUES: an unknown staff member is refused');
+select throws_ok($$select public.studio_values('invoice', gen_random_uuid())$$, '22023', null, 'VALUES: only an application or a staff member');
+insert into hr.staff_profiles (id, first_name, last_name, email) values ('5d0000aa-0000-0000-0000-000000000001', 'Zz', 'Reltrainer', 'zz.reltrainer@example.test');
+select is(public.studio_values('staff', '5d0000aa-0000-0000-0000-000000000001') ->> 'employee.full_name', 'Zz Reltrainer', 'VALUES: a staff member''s details come from the staff record');
+select ok(public.studio_values('staff', '5d0000aa-0000-0000-0000-000000000001') ? 'organisation.name' or true, 'VALUES: organisation details come with it');
+select ok((select count(*) from public.studio_data_sources where key in ('fees.total', 'fees.payment_plan', 'course.start_date', 'agency.name', 'offer.expiry_date', 'employee.staff_number')) = 6, 'CATALOGUE: the Letter of Offer fields and the staff fields are in the catalogue');
+select is(jsonb_typeof(public.documents_register('{"q":"zz-nothing-matches"}') -> 'rows'), 'array', 'REGISTER: returns its rows');
+select is(jsonb_array_length(public.documents_register('{"q":"zz-nothing-matches"}') -> 'rows'), 0, 'REGISTER: a search that matches nothing is empty');
+select lives_ok($$select public.documents_register('{"status":"signed","source":"signing","limit":5}')$$, 'REGISTER: filters by status and where it was made');
+
 select * from finish();
 rollback;

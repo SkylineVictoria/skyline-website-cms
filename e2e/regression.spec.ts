@@ -4845,6 +4845,13 @@ test("STUDIO-RELATIONS: defaults (one per kind, published only), and a new heade
   expect((await client.rpc("studio_rel", { p_action: "set_default", p_args: { item: draft, level: "organisation" } })).error?.message).toMatch(/Publish it first/);
   await signInThroughTheForm(page, admin.email);
   await expect(page).toHaveURL(/\/admin/);
+  // DOCUMENTS-REGISTER: one list of every document made, with its status chips
+  await page.goto("/admin/studio?s=register");
+  await expect(page.getByTestId("documents-register")).toBeVisible();
+  await expect(page.getByTestId("register-chip-signed")).toBeVisible();
+  await expect(page.getByTestId("register-table").or(page.getByTestId("register-empty"))).toBeVisible();
+  await page.getByTestId("register-search").fill("zz-nothing-matches-this");
+  await expect(page.getByTestId("register-empty")).toHaveText("Nothing matches.");
   // the four areas
   await page.goto("/admin/studio");
   for (const id of ["home", "brand", "documents", "shared"]) await expect(page.getByTestId(`studio-area-${id}`)).toBeVisible();

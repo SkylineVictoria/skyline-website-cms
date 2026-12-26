@@ -103,7 +103,7 @@ const sha256 = async (bytes: Uint8Array) => [...new Uint8Array(await crypto.subt
 /** Makes the document from a published version, stores the file and records it (with the exact versions and values). */
 export async function issueDocument(input: {
   item: StudioItem; version: StudioVersion; items: StudioItem[]; versions: StudioVersion[]; given: Record<string, string>;
-  subject: { kind: "application" | "manual"; id?: string; label: string }; reissueOf?: string; note?: string; workflow?: string;
+  subject: { kind: "application" | "staff" | "manual"; id?: string; label: string }; reissueOf?: string; note?: string; workflow?: string;
 }): Promise<Issued> {
   const c = input.version.content as TemplateContent;
   const { values, missing } = resolveValues(c, input.given, { versionNumber: numberOf(input.version), documentNumber: `DOC-${Date.now().toString(36).toUpperCase()}` });

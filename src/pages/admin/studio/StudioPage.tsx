@@ -13,6 +13,7 @@ import { Button, Card, Modal, PageHeader } from "@/pages/admin/components/ui";
 import { supabase } from "@/pages/admin/lib/supabase";
 import StudioItemDrawer from "./StudioItemDrawer";
 import StudioRegister from "./StudioRegister";
+import DocumentsRegister from "./DocumentsRegister";
 import { StudioSharedContext, useStudioShared } from "@/lib/studioContext";
 import { createWithLogi } from "@/lib/studioDraft";
 import { compliance } from "@/lib/studioCompliance";
@@ -50,7 +51,8 @@ const GROUPS: Array<{ id: string; label: string; icon: string; sections: Section
     { id: "forms", label: "Forms", icon: "ri-survey-line", kinds: ["form_template"] },
     { id: "emails", label: "Emails", icon: "ri-mail-settings-line", kinds: ["email_template"] },
     { id: "workflows", label: "Connected automations", icon: "ri-flow-chart" },
-    { id: "issued", label: "Documents made", icon: "ri-file-shield-2-line" },
+    { id: "register", label: "All documents made", icon: "ri-folder-shield-2-line" },
+    { id: "issued", label: "Made in Studio", icon: "ri-file-shield-2-line" },
   ] },
   { id: "shared", label: "Shared Content", icon: "ri-stack-line", sections: [
     // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them (fixed rules STUDIO-RELATIONS); no configurable value.
@@ -189,6 +191,7 @@ export default function StudioPage() {
           : <p className="text-sm text-foreground-500" data-testid="studio-defaults-none">No defaults yet. Open a published logo, header, footer or letterhead and press Make default.</p>}
       </Card>;
     }
+    if (section.id === "register") return <DocumentsRegister onStudio={() => set("s", "issued")} />;
     if (section.id === "regulations") return <StudioRegister items={items} docTypes={[...new Set(items.map((i) => i.doc_type ?? "").filter(Boolean))].sort()} />;
     if (section.id === "workflows") return <WorkflowConnections items={items} versions={versions} onOpen={(id) => set("open", id)} onChanged={load} />;
     if (section.id === "issued") return <IssuedDocuments items={items} versions={versions} />;

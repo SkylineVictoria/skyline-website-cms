@@ -1,6 +1,7 @@
 // DOCUMENT-STUDIO stage 3: workflow connections (the Application for Enrolment first), generating documents from published templates, and
 // the issued documents register (exact versions, values and the stored file of every document made; reissues linked, nothing deleted).
 // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): workflow connections and issued documents (display and steps the server enforces); no configurable value.
+import { signingAdmin } from "@/lib/signingApi";
 import HowTo from "@/components/ui/HowTo";
 import { useEffect, useMemo, useState } from "react";
 import { useDataChanged } from "@/lib/liveData";
@@ -140,7 +141,11 @@ export function GenerateDrawer({ items, versions, templateId, reissue, onClose, 
   const pub = versions.filter((v) => v.item_id === item && v.state === "published" && Date.parse(v.effective_from ?? "") <= Date.now()).sort(byNumber);
   const version = pub[0];
   const content = useMemo(() => (version?.content ?? {}) as TemplateContent, [version]);
-  const [subject, setSubject] = useState<"application" | "manual">(reissue?.subject_kind === "application" ? "application" : "manual");
+  const [subject, setSubject] = useState<"application" | "staff" | "manual">(reissue?.subject_kind === "application" ? "application" : reissue?.subject_kind === "staff" ? "staff" : "manual");
+  // STUDIO-VALUES: a staff member as the subject (their details come from the staff and employment records)
+  const [staff, setStaff] = useState<{ id: string; name: string } | null>(reissue?.subject_kind === "staff" && reissue.subject_id ? { id: reissue.subject_id, name: reissue.subject_label } : null);
+  const [staffFound, setStaffFound] = useState<Array<{ id: string; name: string; email: string }>>([]);
+  const [filled, setFilled] = useState<string[]>([]);
   const [search, setSearch] = useState("");
   const [found, setFound] = useState<Array<{ id: string; reference: string | null }>>([]);
   const [application, setApplication] = useState<{ id: string; reference: string } | null>(reissue?.subject_id ? { id: reissue.subject_id, reference: reissue.subject_label } : null);
@@ -159,14 +164,25 @@ export function GenerateDrawer({ items, versions, templateId, reissue, onClose, 
     return () => clearTimeout(t);
   }, [search, subject]);
   useEffect(() => {
-    if (!application || reissue) return;
-    void studioDocs<Record<string, string>>("record_values", { application: application.id }).then((vals) => {
+    if (subject !== "staff" || search.trim().length < 2) { setStaffFound([]); return; }
+    const t = setTimeout(() => { void signingAdmin<typeof staffFound>("subject_search", null, { type: "employee", query: search.trim() }).then(setStaffFound).catch(() => setStaffFound([])); }, 300);
+    return () => clearTimeout(t);
+  }, [search, subject]);
+  // the record's values fill every "From the record" variable (fees and payment plans as the Letter of Offer calculates them)
+  // rule-policy: technical studio-values 2026-12-26 owner (STUDIO-VALUES): a document's values come from the record (fixed rules STUDIO-VALUES); no configurable value.
+  useEffect(() => {
+    const who = subject === "application" && application ? { kind: "application", id: application.id, label: application.reference } : subject === "staff" && staff ? { kind: "staff", id: staff.id, label: staff.name } : null;
+    if (!who || reissue) return;
+    void supabase.rpc("studio_values", { p_kind: who.kind, p_id: who.id }).then(({ data, error: bad }) => {
+      if (bad) { setError(bad.message || "The record's details could not be read."); return; }
+      const vals = (data ?? {}) as Record<string, string>;
       const next: Record<string, string> = {};
-      for (const v of content.variables ?? []) if (v.source.kind === "record" && v.source.field && vals[v.source.field]) next[v.key] = vals[v.source.field];
-      setGiven((g) => ({ ...next, ...Object.fromEntries(Object.entries(g).filter(([k]) => !(k in next))) }));
-      setLabel(application.reference);
-    }).catch((e) => setError(e instanceof Error ? e.message : "The application's details could not be read."));
-  }, [application]); // eslint-disable-line react-hooks/exhaustive-deps
+      for (const v of content.variables ?? []) if (v.source.kind === "record" && v.source.field && vals[v.source.field]) next[v.key] = String(vals[v.source.field]);
+      setGiven((g) => ({ ...Object.fromEntries(Object.entries(g).filter(([k]) => !(k in next))), ...next }));
+      setFilled(Object.keys(next));
+      setLabel(who.label);
+    });
+  }, [application, staff, item]); // eslint-disable-line react-hooks/exhaustive-deps
   const typed = (content.variables ?? []).filter((v) => v.source.kind === "manual" || v.source.kind === "form" || (v.source.kind === "record" && !(workflow === "application_form" && subject === "application")));
   const missing = useMemo(() => (version ? resolveValues(content, given, { versionNumber: numberOf(version) }).missing : []), [content, given, version]);
   const appFormDirect = workflow === "application_form" && subject === "application";
@@ -175,13 +191,13 @@ export function GenerateDrawer({ items, versions, templateId, reissue, onClose, 
     if (!it || !version) return;
     setBusy(true); setError("");
     try {
-      const r = await issueDocument({ item: it, version, items, versions, given, subject: subject === "application" && application ? { kind: "application", id: application.id, label: application.reference } : { kind: "manual", label: label || "Typed in" }, reissueOf: reissue?.id, note, workflow });
+      const r = await issueDocument({ item: it, version, items, versions, given, subject: subject === "application" && application ? { kind: "application", id: application.id, label: application.reference } : subject === "staff" && staff ? { kind: "staff", id: staff.id, label: staff.name } : { kind: "manual", label: label || "Typed in" }, reissueOf: reissue?.id, note, workflow });
       onDone(`${r.title} was made from ${it.name} ${numberOf(version)} and kept under Issued documents.`);
     } catch (e) { setError(e instanceof Error ? e.message : "The document could not be made."); } finally { setBusy(false); }
   };
   return <Modal open title={reissue ? "Reissue a document" : "Generate a document"} onClose={onClose} width="max-w-2xl"
-    footer={<><Button variant="outline" onClick={onClose}>Cancel</Button><Button disabled={busy || !version || (subject === "application" && !application) || (!appFormDirect && missing.length > 0) || (!!reissue && note.trim().length < 3)}
-      title={!version ? "The template has no published version in effect" : subject === "application" && !application ? "Pick the application" : !appFormDirect && missing.length ? `Fill in: ${missing.join(", ")}` : reissue && note.trim().length < 3 ? "Say why it is reissued" : undefined}
+    footer={<><Button variant="outline" onClick={onClose}>Cancel</Button><Button disabled={busy || !version || (subject === "application" && !application) || (subject === "staff" && !staff) || (!appFormDirect && missing.length > 0) || (!!reissue && note.trim().length < 3)}
+      title={!version ? "The template has no published version in effect" : subject === "application" && !application ? "Pick the application" : subject === "staff" && !staff ? "Pick the staff member" : !appFormDirect && missing.length ? `Fill in: ${missing.join(", ")}` : reissue && note.trim().length < 3 ? "Say why it is reissued" : undefined}
       onClick={() => void go()} data-testid="studio-generate-confirm">{busy ? "Making…" : reissue ? "Reissue" : "Make the document"}</Button></>}>
     <div className="space-y-3" data-testid="studio-generate">
       {error ? <p role="alert" className="rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">{error}</p> : null}
@@ -190,7 +206,8 @@ export function GenerateDrawer({ items, versions, templateId, reissue, onClose, 
       {version ? <p className="text-xs text-foreground-600">Version {numberOf(version)} (the latest published version in effect) is used, and recorded with the document.{workflow ? ` Connected to the ${WORKFLOWS.find((w) => w.id === workflow)?.label}.` : ""}</p> : <p className="text-xs text-amber-900">This template has no published version in effect yet.</p>}
       <fieldset className="flex gap-4 text-sm"><legend className="sr-only">For</legend>
         <label className="flex items-center gap-2"><input type="radio" checked={subject === "application"} disabled={!!reissue} onChange={() => setSubject("application")} />For an application</label>
-        <label className="flex items-center gap-2"><input type="radio" checked={subject === "manual"} disabled={!!reissue} onChange={() => { setSubject("manual"); setApplication(null); }} />Type the details in</label>
+        <label className="flex items-center gap-2"><input type="radio" checked={subject === "staff"} disabled={!!reissue} onChange={() => { setSubject("staff"); setApplication(null); setSearch(""); }} data-testid="studio-generate-staff" />For a staff member</label>
+        <label className="flex items-center gap-2"><input type="radio" checked={subject === "manual"} disabled={!!reissue} onChange={() => { setSubject("manual"); setApplication(null); setStaff(null); }} />Type the details in</label>
       </fieldset>
       {subject === "application" ? <div className="space-y-1">
         {application ? <p className="text-sm">Application <strong>{application.reference}</strong>{!reissue ? <button type="button" className="ml-2 text-xs text-primary-700 underline" onClick={() => setApplication(null)}>Change</button> : null}</p> : <>
@@ -199,7 +216,13 @@ export function GenerateDrawer({ items, versions, templateId, reissue, onClose, 
         </>}
         {appFormDirect ? <p className="text-xs text-foreground-600">Printed with the application form's own renderer: the answers, declarations and signatures exactly as the student gave them.</p> : null}
       // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
+      </div> : subject === "staff" ? <div className="space-y-1">
+        {staff ? <p className="text-sm">Staff member <strong>{staff.name}</strong>{!reissue ? <button type="button" className="ml-2 text-xs text-primary-700 underline" onClick={() => setStaff(null)}>Change</button> : null}</p> : <>
+          <input className={FIELD} value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Staff name or email (2 characters or more)" data-testid="studio-generate-staff-search" />
+          <ul className="divide-y divide-background-100 rounded border border-background-200">{staffFound.map((p) => <li key={p.id}><button type="button" className="w-full px-3 py-1.5 text-left text-sm hover:bg-background-50" onClick={() => setStaff({ id: p.id, name: p.name })}>{p.name} <span className="text-xs text-foreground-500">{p.email}</span></button></li>)}</ul>
+        </>}
       </div> : <label className="block text-sm">Who or what it is for<input className={FIELD} value={label} maxLength={200} onChange={(e) => setLabel(e.target.value)} placeholder="e.g. Asha Patel" /></label>}
+      {filled.length ? <p className="rounded-md border border-green-300 bg-green-50 p-2 text-xs text-green-900" data-testid="studio-generate-filled">{filled.length} detail{filled.length === 1 ? " was" : "s were"} filled in from the record. Check them below; anything you change here applies to this document only.</p> : null}
       {typed.length ? <div className="space-y-2"><p className="text-sm font-medium">Details</p>
         {typed.map((v) => <label key={v.id} className="block text-xs text-foreground-700">{v.label}{v.missing === "block" || !v.missing ? " *" : ""}
           {v.type === "rich_text" || v.type === "table" || v.type === "list" ? <textarea className={FIELD} rows={3} value={given[v.key] ?? ""} onChange={(e) => setGiven({ ...given, [v.key]: e.target.value })} placeholder={v.type === "list" ? "One per line" : v.type === "table" ? 'e.g. [{"code":"BSB50120","name":"Diploma"}]' : ""} />

@@ -4,6 +4,13 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-26 STUDIO-VALUES and DOCUMENTS-REGISTER (migrations 20261226360000, 20261226370000)
+Next parts of the owner's Document Studio programme.
+- STUDIO-VALUES: the catalogue (studio_data_sources) gains the Letter of Offer fields (course, fees, offer, agent, agency, application, student: 103 general fields) and staff fields; public.studio_values(kind, id) returns a record's values: an application through the existing public.application_letter_values (same fee, payment plan, scholarship results; no second calculation), a staff member from hr.staff_profiles + hr.employment. studio_issued accepts subject 'staff'. Generate a document: "For a staff member", values filled from the record, a notice of how many were filled.
+- DOCUMENTS-REGISTER: public.documents_register(args) (Admins; read only) lists signing requests, Letters of Offer, CoE / VoE, staff offers and Studio documents with one status set (issued, awaiting signature, signed, superseded or closed, failed, not sent yet), search, filters and counts; Document Studio › Documents › All documents made (sidebar link); a row opens its application / staff / student record in the drawer.
+- Fixed rules added: two STUDIO-VALUES entries, one DOCUMENTS-REGISTER entry.
+- Tests: studio_relations.sql (+12: access, shapes, staff values, catalogue); rolled-back hosted probes (a real application returns course / fees / offer / agent / student values; the register lists 56 documents from four sources).
+
 ## 2026-12-26 Release: STUDIO-RELATIONS, STUDIO-COMPLIANCE, STUDIO-DRAFT (owner "Push")
 Migrations 20261226340000 and 20261226350000 applied to hosted with their history rows (fresh lab: 23 of 33 suites pass, the same 10 known suites fail; rolled-back hosted probe passed). Commit A d412b654 (migrations, studio-draft, rules entries) -> document-signing 95 deployed from that clean main, verify_jwt true, anonymous 401. Commit B = the frontend. Highest hosted and local migration: 20261226350000. Newly undeployed: nothing.
 

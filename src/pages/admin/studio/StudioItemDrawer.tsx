@@ -183,6 +183,7 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
           {list(aiDraft.detail.uncovered).length ? <p className="text-amber-900" data-testid="studio-ai-uncovered">Requirements the draft does not cover yet: {list(aiDraft.detail.uncovered).join("; ")}.</p> : null}
           {list(aiDraft.detail.flags).map((f) => <p key={f} className="text-amber-900" data-testid="studio-ai-flag">{f}</p>)}
         </section> : null}
+        {/* // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them (fixed rules STUDIO-RELATIONS); no configurable value. */}
         <StudioSharedContext.Provider value={{ ...shared, department: item.department ?? "", docType: item.doc_type ?? "" }}><StudioContentEditor itemId={item.id} kind={item.kind} value={content} onChange={(c) => setDraft(c)} readOnly={!mineOut} items={items} versions={versions} onError={setError} /></StudioSharedContext.Provider>
 
         {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}

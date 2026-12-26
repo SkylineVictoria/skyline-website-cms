@@ -4,6 +4,9 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-26 Release: STUDIO-RELATIONS, STUDIO-COMPLIANCE, STUDIO-DRAFT (owner "Push")
+Migrations 20261226340000 and 20261226350000 applied to hosted with their history rows (fresh lab: 23 of 33 suites pass, the same 10 known suites fail; rolled-back hosted probe passed). Commit A d412b654 (migrations, studio-draft, rules entries) -> document-signing 95 deployed from that clean main, verify_jwt true, anonymous 401. Commit B = the frontend. Highest hosted and local migration: 20261226350000. Newly undeployed: nothing.
+
 ## 2026-12-26 STUDIO-DRAFT: Create with Logi drafts a whole document from approved content (document-signing action studio_draft)
 Third part of the owner's Document Studio programme. New document / form / email: a "Create with Logi" box (purpose, document type, who it is for).
 - Server (supabase/functions/_shared/studio-draft.ts, action studio_draft, Admins): the prompt carries the purpose, the public organisation details, the default language profile, the catalogue's variable names, approved policy / clause titles with their first lines, and the requirement titles the Regulatory Register lists for the document (never the clause references or source titles). The answer is rebuilt from an allow-list: only catalogue variables (others are left blank and reported as missing), approved parts linked by id (unknown ids dropped), requirement ids it was given, sanitised HTML; a sentence naming a law or numbered section is flagged. Three tries; nothing is saved.

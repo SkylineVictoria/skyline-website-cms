@@ -1,0 +1,129 @@
+begin;
+-- STUDIO-RELATIONS (owner 2026-12-26): the relationship engine of Document Studio, checked in the database.
+do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project (xcpydisstlvtvcsqnjob). Set skyline.allow_hosted to on only for an approved, rolled-back hosted test.'; end if; end $hosted_guard$;
+create extension if not exists pgtap with schema extensions;
+set local search_path = public, extensions;
+select no_plan();
+
+insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values
+ ('5d000000-0000-0000-0000-000000000001', 'zz.rel1@example.test', now(), '{}', 'authenticated', 'authenticated'),
+ ('5d000000-0000-0000-0000-000000000002', 'zz.rel2@example.test', now(), '{}', 'authenticated', 'authenticated');
+insert into public.cms_users(id, name, email, role, status, auth_user_id, must_change_password, rto_manager) values
+ ('zz-rel-1', 'Zz Rel Admin', 'zz.rel1@example.test', 'Admin', 'Active', '5d000000-0000-0000-0000-000000000001', false, false),
+ ('zz-rel-2', 'Zz Rel Editor', 'zz.rel2@example.test', 'Editor', 'Active', '5d000000-0000-0000-0000-000000000002', false, false);
+create or replace function pg_temp.be(n int) returns void language plpgsql as $$
+begin perform set_config('request.jwt.claims', json_build_object('sub', '5d000000-0000-0000-0000-00000000000' || n, 'role', 'authenticated')::text, true); end $$;
+create temp table zz (k text primary key, id uuid);
+-- make and publish an item; returns its id
+create or replace function pg_temp.pub(p_key text, p_kind text, p_content jsonb, p_publish boolean default true) returns uuid language plpgsql as $$
+declare i uuid;
+begin
+  i := (public.studio('create', jsonb_build_object('kind', p_kind, 'name', 'ZZ rel ' || p_key, 'content', p_content)) ->> 'item')::uuid;
+  if p_publish then perform public.studio('submit', jsonb_build_object('item', i)); perform public.studio('approve', jsonb_build_object('item', i)); end if;
+  insert into zz values (p_key, i);
+  return i;
+end $$;
+-- a new published version of an item (same content with a marker)
+create or replace function pg_temp.bump(p_key text) returns void language plpgsql as $$
+declare i uuid := (select id from zz where k = p_key); c jsonb;
+begin
+  perform public.studio('checkout', jsonb_build_object('item', i, 'class', 'patch'));
+  select working_content into c from public.studio_items where id = i;
+  perform public.studio('checkin', jsonb_build_object('item', i, 'note', 'bump', 'content', jsonb_set(c, '{html}', to_jsonb((c ->> 'html') || '<p>more</p>'))));
+  perform public.studio('submit', jsonb_build_object('item', i)); perform public.studio('approve', jsonb_build_object('item', i, 'class', 'patch'));
+end $$;
+create or replace function pg_temp.ref(p_key text, p_mode text default null) returns jsonb language sql as $$
+  select jsonb_strip_nulls(jsonb_build_object('item', z.id, 'version', public.studio_latest_published(z.id), 'mode', p_mode)) from zz z where z.k = p_key $$;
+create or replace function pg_temp.num(p_key text) returns text language sql as $$
+  select format('%s.%s.%s.%s', v.major, v.minor, v.patch, v.revision) from public.studio_versions v where v.id = public.studio_latest_published((select id from zz where k = p_key)) $$;
+create or replace function pg_temp.page() returns jsonb language sql as $$ select '{"page":{"size":"A4","orientation":"portrait","margins":{"top":"20","right":"20","bottom":"20","left":"20"}}}'::jsonb $$;
+
+select pg_temp.be(2);
+select throws_ok($$select public.studio_rel('defaults')$$, '42501', 'Only an Admin can use Document Studio.', 'ACCESS: only an Admin');
+select pg_temp.be(1);
+
+-- header H, footer F; letterhead L follows H and pins F; template T uses L; brand kit K groups H
+select pg_temp.pub('H', 'header', '{"html":"<p>Header one</p>"}');
+select pg_temp.pub('F', 'footer', '{"html":"<p>Footer one</p>"}');
+select pg_temp.pub('L', 'letterhead', pg_temp.page() || jsonb_build_object('header', pg_temp.ref('H'), 'footer', pg_temp.ref('F', 'pin')));
+select pg_temp.pub('T', 'document_template', jsonb_build_object('title', 'ZZ letter', 'letterhead', pg_temp.ref('L'), 'blocks', '[{"type":"text","html":"<p>Dear student</p>"}]'::jsonb, 'variables', '[]'::jsonb));
+select pg_temp.pub('K', 'brand_kit', jsonb_build_object('header', pg_temp.ref('H'), 'footer', pg_temp.ref('F')));
+select is((select string_agg(l.role || ':' || l.mode, ',' order by l.role) from public.studio_links l where l.parent_version_id = public.studio_latest_published((select id from zz where k = 'L'))),
+  'footer:pin,header:follow', 'LINKS: each link keeps how it follows (a link without a choice follows its item)');
+select throws_ok($$select pg_temp.pub('Kbad', 'brand_kit', jsonb_build_object('logo', pg_temp.ref('H')))$$, '23514', null, 'BRAND KIT: a header is refused in the logo place');
+select throws_ok($$select pg_temp.pub('Lbad', 'letterhead', pg_temp.page() || jsonb_build_object('header', pg_temp.ref('H', 'sometimes')))$$, '23514', 'A link inherits the default, follows its item or pins a version.', 'LINKS: an unknown way of following is refused');
+select lives_ok($$select pg_temp.pub('LP', 'language_profile', '{"language":"en-AU","tone":"Plain, warm and professional","date_format":"d MMMM yyyy","currency":"AUD","terms":[{"use":"enrolment","avoid":"enrollment"}]}')$$, 'LANGUAGE: a language profile is published');
+select throws_ok($$select pg_temp.pub('LPbad', 'language_profile', '{"language":"English","tone":"x","date_format":"d MMMM yyyy","currency":"AUD"}')$$, '23514', null, 'LANGUAGE: a language must be a code like en-AU');
+
+-- nothing to update yet
+select is(jsonb_array_length(public.studio_rel('impact', jsonb_build_object('item', (select id from zz where k = 'H'))) -> 'items'), 0, 'IMPACT: up to date = nothing to change');
+select throws_ok($$select public.studio_rel('prepare', jsonb_build_object('item', (select id from zz where k = 'H')))$$, '23514', 'Nothing follows this component, or everything is already up to date.', 'PREPARE: refused when nothing follows');
+
+-- a new header version: the letterhead, the brand kit and (through the letterhead) the template follow
+select pg_temp.bump('H');
+select is(pg_temp.num('H'), '1.0.1.0', 'the header is 1.0.1.0');
+select is((select string_agg((e ->> 'name') || '@' || (e ->> 'depth') || '>' || (e ->> 'to_number'), ',' order by e ->> 'name') from jsonb_array_elements(public.studio_rel('impact', jsonb_build_object('item', (select id from zz where k = 'H'))) -> 'items') e),
+  'ZZ rel K@1>1.0.1.0,ZZ rel L@1>1.0.1.0,ZZ rel T@2>1.0.1.0', 'IMPACT: the letterhead and brand kit (1 link away) and the template (2 away)');
+insert into zz select 'set1', (public.studio_rel('prepare', jsonb_build_object('item', (select id from zz where k = 'H'), 'note', 'new header')) ->> 'set')::uuid;
+-- a blocked item stops everything: nothing gets a new version
+select public.studio('checkout', jsonb_build_object('item', (select id from zz where k = 'T'), 'class', 'patch'));
+select is((select e ->> 'blocked' from jsonb_array_elements(public.studio_rel('impact', jsonb_build_object('item', (select id from zz where k = 'H'))) -> 'items') e where e ->> 'name' = 'ZZ rel T'),
+  'It is checked out: check it in or release it first.', 'IMPACT: a checked-out document is shown as blocked');
+select throws_ok($$select public.studio_rel('approve', jsonb_build_object('set', (select id from zz where k = 'set1')))$$, '55P03', null, 'ATOMIC: a checked-out document refuses the whole change');
+select is(pg_temp.num('L') || ' ' || pg_temp.num('K') || ' ' || pg_temp.num('T'), '1.0.0.0 1.0.0.0 1.0.0.0', 'ATOMIC: nothing was changed');
+select public.studio('release', jsonb_build_object('item', (select id from zz where k = 'T')));
+select is((select jsonb_array_length(public.studio_rel('approve', jsonb_build_object('set', (select id from zz where k = 'set1'))) -> 'made')), 3, 'APPROVE: three new versions in one go');
+select is(pg_temp.num('L') || ' ' || pg_temp.num('K') || ' ' || pg_temp.num('T'), '1.0.1.0 1.0.1.0 1.0.1.0', 'APPROVE: each gets its own next number (a correction)');
+select is((select l.child_version_id from public.studio_links l where l.parent_version_id = public.studio_latest_published((select id from zz where k = 'L')) and l.role = 'header'),
+  public.studio_latest_published((select id from zz where k = 'H')), 'APPROVE: the letterhead now uses the new header');
+select is((select l.child_version_id from public.studio_links l where l.parent_version_id = public.studio_latest_published((select id from zz where k = 'T')) and l.role = 'letterhead'),
+  public.studio_latest_published((select id from zz where k = 'L')), 'APPROVE: the template uses the new letterhead');
+select is((select count(*)::int from public.studio_versions v where v.item_id = (select id from zz where k = 'L') and v.state = 'published'), 2, 'HISTORY: the old published letterhead version is kept');
+select is((select v.content #>> '{header,version}' from public.studio_versions v where v.item_id = (select id from zz where k = 'L') and v.state = 'published' and v.patch = 0),
+  (select v.id::text from public.studio_versions v where v.item_id = (select id from zz where k = 'H') and v.state = 'published' and v.patch = 0), 'HISTORY: the old letterhead version still points at the old header');
+select throws_ok($$select public.studio_rel('approve', jsonb_build_object('set', (select id from zz where k = 'set1')))$$, '23514', 'This change is already published.', 'APPROVE: a change is approved once');
+
+-- a pinned link stays: a new footer moves the brand kit, not the letterhead
+select pg_temp.bump('F');
+select is((select string_agg(e ->> 'name', ',' order by e ->> 'name') from jsonb_array_elements(public.studio_rel('impact', jsonb_build_object('item', (select id from zz where k = 'F'))) -> 'items') e), 'ZZ rel K', 'PIN: only the brand kit follows the new footer');
+select is((select string_agg(e ->> 'name', ',') from jsonb_array_elements(public.studio_rel('impact', jsonb_build_object('item', (select id from zz where k = 'F'))) -> 'pinned') e), 'ZZ rel L', 'PIN: the letterhead is listed as pinned');
+-- a stale change is refused: prepared, then the footer changes again
+insert into zz select 'set2', (public.studio_rel('prepare', jsonb_build_object('item', (select id from zz where k = 'F'))) ->> 'set')::uuid;
+select pg_temp.bump('F');
+select throws_ok($$select public.studio_rel('approve', jsonb_build_object('set', (select id from zz where k = 'set2')))$$, '23514', 'The component changed since this was prepared: prepare the change again.', 'STALE: a change prepared before a newer version is refused');
+
+-- the Default Registry
+select pg_temp.pub('H2', 'header', '{"html":"<p>Header two</p>"}');
+select pg_temp.pub('H3', 'header', '{"html":"<p>Header HR</p>"}');
+select pg_temp.pub('Hd', 'header', '{"html":"<p>Draft header</p>"}', false);
+select throws_ok($$select public.studio_rel('set_default', jsonb_build_object('item', (select id from zz where k = 'Hd'), 'level', 'organisation'))$$, '23514', 'Publish it first: only a published component can be the default.', 'DEFAULT: a draft cannot be the default');
+select throws_ok($$select public.studio_rel('set_default', jsonb_build_object('item', (select id from zz where k = 'H'), 'level', 'department'))$$, '23514', 'Name the department or the document type.', 'DEFAULT: a department default names its department');
+select is(public.studio_rel('set_default', jsonb_build_object('item', (select id from zz where k = 'H'), 'level', 'organisation')) ->> 'ok', 'true', 'DEFAULT: set at once when nothing inherits another one');
+-- two letterheads inherit the default header; one belongs to HR
+select pg_temp.pub('LI', 'letterhead', pg_temp.page() || jsonb_build_object('header', pg_temp.ref('H', 'inherit')));
+select pg_temp.pub('LH', 'letterhead', pg_temp.page() || jsonb_build_object('header', pg_temp.ref('H', 'inherit')));
+select public.studio_rel('set_scope', jsonb_build_object('item', (select id from zz where k = 'LH'), 'department', 'HR'));
+-- HR gets its own default header: only the HR letterhead changes
+insert into zz select 'set3', (public.studio_rel('set_default', jsonb_build_object('item', (select id from zz where k = 'H3'), 'level', 'department', 'scope', 'HR')) ->> 'set')::uuid;
+select is((select count(*)::int from public.studio_defaults where item_id = (select id from zz where k = 'H3')), 0, 'DEFAULT: with documents inheriting, the default changes only on approval');
+select is((select string_agg(i.name, ',') from public.studio_change_set_items c join public.studio_items i on i.id = c.item_id where c.set_id = (select id from zz where k = 'set3')), 'ZZ rel LH', 'DEFAULT: a department default touches only that department');
+select lives_ok($$select public.studio_rel('approve', jsonb_build_object('set', (select id from zz where k = 'set3')))$$, 'DEFAULT: the change set is approved');
+select is((select l.child_item_id from public.studio_links l where l.parent_version_id = public.studio_latest_published((select id from zz where k = 'LH')) and l.role = 'header'), (select id from zz where k = 'H3'), 'DEFAULT: the HR letterhead now uses the HR header');
+select is((select l.mode from public.studio_links l where l.parent_version_id = public.studio_latest_published((select id from zz where k = 'LH')) and l.role = 'header'), 'inherit', 'DEFAULT: it still inherits');
+-- the organisation default changes: the other letterhead follows, the HR one keeps its department default
+insert into zz select 'set4', (public.studio_rel('set_default', jsonb_build_object('item', (select id from zz where k = 'H2'), 'level', 'organisation')) ->> 'set')::uuid;
+select is((select string_agg(i.name, ',') from public.studio_change_set_items c join public.studio_items i on i.id = c.item_id where c.set_id = (select id from zz where k = 'set4')), 'ZZ rel LI', 'DEFAULT: the most specific default wins (HR keeps its own)');
+select lives_ok($$select public.studio_rel('approve', jsonb_build_object('set', (select id from zz where k = 'set4')))$$, 'DEFAULT: organisation change approved');
+select is((select l.child_item_id from public.studio_links l where l.parent_version_id = public.studio_latest_published((select id from zz where k = 'LI')) and l.role = 'header'), (select id from zz where k = 'H2'), 'DEFAULT: the letterhead uses the new organisation header');
+select is((select count(*)::int from public.studio_default_log where slot = 'header' and item_id in (select id from zz)), 3, 'DEFAULT: every change of default is logged');
+select is(jsonb_array_length(public.studio_rel('relations', jsonb_build_object('item', (select id from zz where k = 'H2'))) -> 'default_for'), 1, 'RELATIONS: an item says where it is the default');
+select is((select e ->> 'mode' from jsonb_array_elements(public.studio_rel('relations', jsonb_build_object('item', (select id from zz where k = 'LI'))) -> 'uses') e), 'inherit', 'RELATIONS: uses shows how each link follows');
+-- loops are still refused; the log cannot be rewritten; retiring removes a default
+select throws_ok($$update public.studio_default_log set slot = 'x'$$, null, null, 'LOG: the default log is append only');
+select pg_temp.pub('H4', 'header', '{"html":"<p>Header four</p>"}');
+select public.studio_rel('set_default', jsonb_build_object('item', (select id from zz where k = 'H4'), 'level', 'document_type', 'scope', 'Letter of Offer'));
+select public.studio('retire', jsonb_build_object('item', (select id from zz where k = 'H4'), 'note', 'not needed'));
+select is((select count(*)::int from public.studio_defaults where item_id = (select id from zz where k = 'H4')), 0, 'RETIRE: a retired component is no longer a default');
+
+select * from finish();
+rollback;

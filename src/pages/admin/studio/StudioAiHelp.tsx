@@ -47,7 +47,7 @@ export default function StudioAiHelp({ itemId, kind, value, onChange, items, ver
   // A letterhead from the default (else the latest) published logo, header, footer, colours, font and page layout, in one click.
   const latest = (k: StudioKind): Ref | undefined => {
     // rule-policy: technical studio-ai-help 2026-12-25 owner (STUDIO-AI-HELP): one-click suggestions in Document Studio; display only.
-    // STUDIO-DEFAULT: the default of the kind first
+    // STUDIO-RELATIONS: the default of the kind first
     for (const i of items.filter((x) => x.kind === k && x.status === "active").sort((a, b) => Number(Boolean(b.is_default)) - Number(Boolean(a.is_default)))) {
       const v = versions.filter((x) => x.item_id === i.id && x.state === "published").sort(byNumber)[0];
       if (v) return { item: i.id, version: v.id };

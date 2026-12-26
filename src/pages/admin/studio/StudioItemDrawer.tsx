@@ -5,10 +5,12 @@ import HowTo from "@/components/ui/HowTo";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Button, Modal } from "@/pages/admin/components/ui";
 import StudioContentEditor from "./StudioContent";
+import StudioRelations from "./StudioRelations";
+import { StudioSharedContext, useStudioShared } from "@/lib/studioContext";
 import { followConnections } from "@/lib/studioTemplates";
 import {
-  KIND_LABEL, STATE_LABEL, TEMPLATE_KINDS, byNumber, currentOf, loadEvents, makeDefault, numberOf, studio,
-  type ReleaseClass, type StudioContent, type StudioEvent, type StudioItem, type StudioVersion, type WhereUsed,
+  KIND_LABEL, STATE_LABEL, TEMPLATE_KINDS, byNumber, currentOf, loadEvents, numberOf, setDefault, studio, studioRel, unsetDefault,
+  type ReleaseClass, type StudioContent, type StudioEvent, type Relations, type StudioItem, type StudioVersion, type WhereUsed,
 } from "@/lib/studioApi";
 
 const FIELD = "block w-full rounded-md border border-background-300 px-3 py-2 text-sm";
@@ -27,10 +29,11 @@ function textLines(c: StudioContent): string[] {
   return JSON.stringify(c, null, 1).split("\n").map((l) => l.trim()).filter((l) => l && l !== "{" && l !== "}");
 }
 
-export default function StudioItemDrawer({ item, items, versions, people, me, onClose, onChanged }: {
-  item: StudioItem; items: StudioItem[]; versions: StudioVersion[]; people: Record<string, string>; me: string | null; onClose: () => void; onChanged: () => Promise<void> | void;
+export default function StudioItemDrawer({ item, items, versions, people, me, onClose, onChanged, onOpen }: {
+  item: StudioItem; items: StudioItem[]; versions: StudioVersion[]; people: Record<string, string>; me: string | null; onClose: () => void; onChanged: () => Promise<void> | void; onOpen?: (id: string) => void;
 }) {
   const [tab, setTab] = useState<"content" | "versions" | "used" | "history">("content");
+  const shared = useStudioShared();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -42,6 +45,7 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
   const [effective, setEffective] = useState("");
   const [used, setUsed] = useState<WhereUsed[] | null>(null);
   const [events, setEvents] = useState<StudioEvent[] | null>(null);
+  const [relations, setRelations] = useState<Relations | null>(null);
   const [compare, setCompare] = useState<string[]>([]);
   const [copyName, setCopyName] = useState<{ version: string; name: string } | null>(null);
   const [retireNote, setRetireNote] = useState<string | null>(null);
@@ -61,7 +65,7 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
 
   useEffect(() => { setDraft(item.working_content); }, [item.working_content]);
   const loadSide = useCallback(async () => {
-    try { const [u, e] = await Promise.all([studio<WhereUsed[]>("where_used", { item: item.id }), loadEvents(item.id)]); setUsed(u ?? []); setEvents(e); } catch { /* shown as empty */ }
+    try { const [u, e, r] = await Promise.all([studio<WhereUsed[]>("where_used", { item: item.id }), loadEvents(item.id), studioRel<Relations>("relations", { item: item.id })]); setUsed(u ?? []); setEvents(e); setRelations(r); } catch { /* shown as empty */ }
   }, [item.id]);
   useEffect(() => { void loadSide(); }, [loadSide, versions]);
 
@@ -74,7 +78,7 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
 
   const content = mineOut ? draft ?? {} : (latest?.content ?? {});
   // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
-  const tabs: Array<[typeof tab, string]> = [["content", "Content"], ["versions", `Versions (${mine.length})`], ["used", `Where used${used ? ` (${new Set(used.map((u) => u.item)).size})` : ""}`], ["history", "History"]];
+  const tabs: Array<[typeof tab, string]> = [["content", "Content"], ["versions", `Versions (${mine.length})`], ["used", `Relationships${relations ? ` (${relations.uses.length + relations.used_by.length})` : ""}`], ["history", "History"]];
   const compared = compare.map((id) => mine.find((v) => v.id === id)).filter((v): v is StudioVersion => Boolean(v)).sort(byNumber).reverse();
 
   return <Modal open title={item.name} onClose={onClose} width={TEMPLATE_KINDS.includes(item.kind) ? "max-w-7xl" : "max-w-5xl"} footer={<Button variant="outline" onClick={onClose}>Close</Button>}>
@@ -86,14 +90,17 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
         {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
         {item.status === "retired" ? <span className="rounded-full bg-red-100 px-2 py-0.5 text-xs font-semibold text-red-800">Retired</span> : null}
         {item.copied_from_version ? <span className="text-xs text-foreground-500">Independent copy (does not follow the original)</span> : null}
-        {/* STUDIO-DEFAULT: the default of its kind is what Document Studio fills in by itself */}
-        {/* // rule-policy: technical studio-default 2026-12-26 owner (STUDIO-DEFAULT): one default per kind, only an active published component; the server enforces it; no configurable value. */}
+        {/* STUDIO-RELATIONS: the default of its kind is what Document Studio fills in by itself */}
+        {/* // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): defaults (only an active published component; the most specific level wins), as the server enforces; no configurable value. */}
         {item.is_default ? <span className="rounded-full bg-primary-600 px-2 py-0.5 text-xs font-semibold text-white" data-testid="studio-default-badge"><i className="ri-star-fill mr-1" aria-hidden="true" />Default {KIND_LABEL[item.kind].one.toLowerCase()}</span> : null}
         {item.status === "active" ? (item.is_default
-          /* // rule-policy: technical studio-default 2026-12-26 owner (STUDIO-DEFAULT): one default per kind, only an active published component; the server enforces it; no configurable value. */
-          ? <button type="button" className="text-xs text-primary-700 underline disabled:text-foreground-400" disabled={busy} title="Document Studio then has no default of this kind and fills in the latest published one" onClick={() => void run(() => makeDefault(item.id, false), "It is no longer the default.")} data-testid="studio-unset-default">Stop being the default</button>
-          // rule-policy: technical studio-default 2026-12-26 owner (STUDIO-DEFAULT): one default per kind, only an active published component; the server enforces it; no configurable value.
-          : <Button size="sm" variant="outline" icon="ri-star-line" disabled={busy || !current} title={current ? "Document Studio fills this in by itself (one-click letterhead, new templates, Logi). The website logo and documents already made stay as they are." : "Publish it first: only a published component can be the default"} onClick={() => void run(() => makeDefault(item.id), `“${item.name}” is now the default ${KIND_LABEL[item.kind].one.toLowerCase()}.`)} data-testid="studio-make-default">Make default</Button>) : null}
+          // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them (fixed rules STUDIO-RELATIONS); no configurable value.
+          ? <button type="button" className="text-xs text-primary-700 underline disabled:text-foreground-400" disabled={busy} title="Documents that use the default then keep what they have until another default is set" onClick={() => void run(() => unsetDefault(item.kind), "It is no longer the default.")} data-testid="studio-unset-default">Stop being the default</button>
+          // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them (fixed rules STUDIO-RELATIONS); no configurable value.
+          : <Button size="sm" variant="outline" icon="ri-star-line" disabled={busy || !current} title={current ? "Documents that say Use the default then use this one. For a department or a document type, open Relationships." : "Publish it first: only a published component can be the default"}
+              /* // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them (fixed rules STUDIO-RELATIONS); no configurable value. */
+              onClick={() => void run(async () => { const r = await setDefault(item.id); if (r.set) { setTab("used"); throw new Error("Other documents use the current default: review them under Relationships (Make default there) to change them together."); } }, `“${item.name}” is now the default ${KIND_LABEL[item.kind].one.toLowerCase()}.`)} data-testid="studio-make-default">Make default</Button>) : null}
+        {relations?.impact.items.length ? <button type="button" className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900 hover:bg-amber-200" onClick={() => setTab("used")} data-testid="studio-updates-chip">{relations.impact.items.length} connected to update</button> : null}
       </div>
       {error ? <p role="alert" className="rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900" data-testid="studio-error">{error}</p> : null}
       {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
@@ -162,7 +169,8 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
           </div>
         </div> : null}
 
-        <StudioContentEditor itemId={item.id} kind={item.kind} value={content} onChange={(c) => setDraft(c)} readOnly={!mineOut} items={items} versions={versions} onError={setError} />
+        {/* // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them (fixed rules STUDIO-RELATIONS); no configurable value. */}
+        <StudioSharedContext.Provider value={{ ...shared, department: item.department ?? "", docType: item.doc_type ?? "" }}><StudioContentEditor itemId={item.id} kind={item.kind} value={content} onChange={(c) => setDraft(c)} readOnly={!mineOut} items={items} versions={versions} onError={setError} /></StudioSharedContext.Provider>
 
         {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
         {mineOut ? <div className="flex flex-wrap items-end gap-2 rounded-md border border-primary-200 bg-primary-50 p-3">
@@ -221,6 +229,8 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
         </div>
       </div> : null}
 
+      {tab === "used" ? <StudioRelations item={item} items={items} relations={relations} onOpen={onOpen} onChanged={async () => { await onChanged(); await loadSide(); }} /> : null}
+      {tab === "used" && used?.length ? <h3 className="text-sm font-semibold text-foreground-900">Every place it is used (all levels)</h3> : null}
       {tab === "used" ? (!used ? <p className="text-sm text-foreground-500">Loading…</p> : used.length ? <div className="overflow-x-auto rounded-md border border-background-200"><table className="w-full text-left text-sm" data-testid="studio-where-used">
         {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
         <thead className="bg-background-50 text-xs font-semibold uppercase tracking-wide text-foreground-500"><tr><th className="px-2 py-2">Used by</th><th className="px-2 py-2">Its version</th><th className="px-2 py-2">Status</th><th className="px-2 py-2">Uses this version</th><th className="px-2 py-2">How</th></tr></thead>

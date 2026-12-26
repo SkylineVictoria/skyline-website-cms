@@ -4821,12 +4821,12 @@ test("LOGI-DESIGN-MORE: Logi designs a certificate's look and adds a checked let
   await expect(page.getByTestId("letterhead-design")).toHaveCount(before);
 });
 
-test("STUDIO-DEFAULT: an Admin makes a published component the default of its kind; one default per kind; a draft cannot be the default", async ({ page }) => {
-  const admin = await createAdmin("studio-default");
+test("STUDIO-RELATIONS: defaults (one per kind, published only), and a new header version updates the connected letterhead in one approved change", async ({ page }) => {
+  const admin = await createAdmin("studio-relations");
   const client = await signedInClient(admin.email);
   const tag = Date.now().toString(36);
-  const make = async (name: string, publish: boolean) => {
-    const r = await client.rpc("studio", { p_action: "create", p_args: { kind: "header", name, content: { html: `<p>${name}</p>` } } });
+  const make = async (kind: string, name: string, content: Record<string, unknown>, publish = true) => {
+    const r = await client.rpc("studio", { p_action: "create", p_args: { kind, name, content } });
     expect(r.error).toBeNull();
     const item = (r.data as { item: string }).item;
     if (publish) {
@@ -4835,31 +4835,66 @@ test("STUDIO-DEFAULT: an Admin makes a published component the default of its ki
     }
     return item;
   };
-  const a = await make(`ZZ Default A ${tag}`, true), b = await make(`ZZ Default B ${tag}`, true), draft = await make(`ZZ Default draft ${tag}`, false);
-  // the server refuses a draft
-  expect((await client.rpc("studio_make_default", { p_item: draft })).error?.message).toMatch(/Publish it first/);
+  const current = (item: string) => sql(`select public.studio_latest_published('${item}')`);
+  const number = (item: string) => sql(`select format('%s.%s.%s.%s', major, minor, patch, revision) from public.studio_versions where id = public.studio_latest_published('${item}')`);
+  const a = await make("header", `ZZ Rel A ${tag}`, { html: "<p>Header A</p>" }), b = await make("header", `ZZ Rel B ${tag}`, { html: "<p>Header B</p>" });
+  const draft = await make("header", `ZZ Rel draft ${tag}`, { html: "<p>Draft</p>" }, false);
+  const page0 = { size: "A4", orientation: "portrait", margins: { top: 20, right: 18, bottom: 20, left: 18 } };
+  const lh = await make("letterhead", `ZZ Rel letterhead ${tag}`, { page: page0, header: { item: a, version: current(a), mode: "follow" } });
+  // the server refuses a draft as the default
+  expect((await client.rpc("studio_rel", { p_action: "set_default", p_args: { item: draft, level: "organisation" } })).error?.message).toMatch(/Publish it first/);
   await signInThroughTheForm(page, admin.email);
   await expect(page).toHaveURL(/\/admin/);
+  // the four areas
+  await page.goto("/admin/studio");
+  for (const id of ["home", "brand", "documents", "shared"]) await expect(page.getByTestId(`studio-area-${id}`)).toBeVisible();
+  await expect(page.getByTestId("studio-create-new")).toBeVisible();
   await page.goto(`/admin/studio?s=headers&open=${draft}`);
   await expect(page.getByTestId("studio-make-default")).toBeDisabled();
-  await page.goto(`/admin/studio?s=headers&open=${a}`);
+  // make B the organisation default; the list and the Defaults screen show it
+  sql("delete from public.studio_defaults where slot = 'header'");  // lab only: earlier runs
+  await page.goto(`/admin/studio?s=headers&open=${b}`);
   await page.getByTestId("studio-make-default").click();
   await expect(page.getByTestId("studio-default-badge")).toContainText("Default header");
-  expect(sql(`select string_agg(id::text, ',') from public.studio_items where kind = 'header' and is_default`)).toBe(a);
-  await page.goto(`/admin/studio?s=headers&open=${b}`);
-  await page.getByTestId("studio-make-default").click();
-  await expect(page.getByTestId("studio-default-badge")).toBeVisible();
-  expect(sql(`select string_agg(id::text, ',') from public.studio_items where kind = 'header' and is_default`), "one default per kind").toBe(b);
-  await page.goto("/admin/studio?s=headers");
-  await expect(page.getByTestId("studio-row").filter({ hasText: `ZZ Default B ${tag}` }).getByTestId("studio-row-default")).toBeVisible();
-  await expect(page.getByTestId("studio-row").filter({ hasText: `ZZ Default A ${tag}` }).getByTestId("studio-row-default")).toHaveCount(0);
-  await shot(page, "studio-default-list");
-  // stop being the default
-  await page.goto(`/admin/studio?s=headers&open=${b}`);
-  await page.getByTestId("studio-unset-default").click();
-  await expect(page.getByTestId("studio-default-badge")).toHaveCount(0);
-  expect(sql("select count(*) from public.studio_items where kind = 'header' and is_default")).toBe("0");
-  expect(sql(`select string_agg(action, ',' order by at) from public.studio_events where item_id = '${b}'`)).toContain("make_default,unset_default");
+  expect(sql("select string_agg(item_id::text, ',') from public.studio_defaults where slot = 'header' and level = 'organisation'")).toBe(b);
+  await page.goto("/admin/studio?s=defaults");
+  await expect(page.getByTestId("studio-default-row").filter({ hasText: `ZZ Rel B ${tag}` })).toContainText("Whole organisation");
+  await shot(page, "studio-defaults");
+  // a department default, from Relationships
+  await page.goto(`/admin/studio?s=headers&open=${a}`);
+  await page.getByTestId("studio-tab-used").click();
+  await page.getByTestId("studio-default-level").selectOption("department");
+  await page.getByTestId("studio-default-scope").fill("Admissions");
+  await page.getByTestId("studio-default-set").click();
+  await expect(page.getByTestId("studio-default-for")).toContainText("Admissions");
+  await expect(page.getByTestId("studio-used-by")).toContainText(`ZZ Rel letterhead ${tag}`);
+  // a new approved version of header A: the letterhead that follows it is listed and updated in one approval
+  expect((await client.rpc("studio", { p_action: "checkout", p_args: { item: a, class: "patch" } })).error).toBeNull();
+  expect((await client.rpc("studio", { p_action: "checkin", p_args: { item: a, note: "new address", content: { html: "<p>Header A, new address</p>" } } })).error).toBeNull();
+  expect((await client.rpc("studio", { p_action: "submit", p_args: { item: a } })).error).toBeNull();
+  expect((await client.rpc("studio", { p_action: "approve", p_args: { item: a, class: "patch" } })).error).toBeNull();
+  await page.goto(`/admin/studio?s=headers&open=${a}`);
+  await page.getByTestId("studio-updates-chip").click();
+  const review = page.getByTestId("studio-change-review");
+  await expect(review.getByTestId("studio-change-item")).toHaveCount(1);
+  await expect(review).toContainText(`ZZ Rel letterhead ${tag}`);
+  await expect(review).toContainText("1.0.1.0");
+  await shot(page, "studio-change-review");
+  await review.getByTestId("studio-change-approve").click();
+  await expect(page.getByTestId("studio-relations-notice")).toContainText("1 updated");
+  expect(number(lh)).toBe("1.0.1.0");
+  expect(sql(`select child_version_id from public.studio_links where parent_version_id = public.studio_latest_published('${lh}') and role = 'header'`)).toBe(current(a));
+  expect(sql(`select count(*) from public.studio_versions where item_id = '${lh}' and state = 'published'`), "the earlier letterhead version stays").toBe("2");
+  await expect(page.getByTestId("studio-change-review")).toHaveCount(0);
+  // the letterhead editor offers the default
+  await page.goto(`/admin/studio?s=letterheads&open=${lh}`);
+  await page.getByTestId("studio-checkout").click();
+  await page.getByTestId("studio-ref-header").selectOption("__default");
+  await expect(page.getByTestId("studio-ref-header-version")).toBeDisabled();
+  await page.getByTestId("studio-checkin-note").fill("use the default header");
+  await page.getByTestId("studio-checkin").click();
+  await expect.poll(() => sql(`select content #>> '{header,mode}' from public.studio_versions where item_id = '${lh}' order by created_at desc limit 1`)).toBe("inherit");
+  expect(sql(`select content #>> '{header,item}' from public.studio_versions where item_id = '${lh}' order by created_at desc limit 1`)).toBe(b);
 });
 
 test("STUDIO-DESIGN: the AI Design Assistant designs a header, refines it, keeps every option in the library and fills only the working copy", async ({ page }) => {
@@ -4913,6 +4948,7 @@ test("STUDIO-DESIGN: the AI Design Assistant designs a header, refines it, keeps
   // a design idea picture (a tiny PNG) goes with the message
   await logi.getByTestId("logi-design-picture-input").setInputFiles({ name: "idea.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64") });
   await expect(logi.getByTestId("logi-design-picture")).toBeVisible();
+  await expect(drawer.getByTestId("design-brand")).toBeAttached();  // the organisation details are loaded before the first message
   await logi.getByTestId("assistant-input").fill("Formal header with the logo left and our codes underneath");
   await logi.getByTestId("assistant-send").click();
   await expect(drawer.getByTestId("design-option")).toHaveCount(4);

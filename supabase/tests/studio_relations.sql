@@ -141,5 +141,22 @@ select is(jsonb_typeof(public.documents_register('{"q":"zz-nothing-matches"}') -
 select is(jsonb_array_length(public.documents_register('{"q":"zz-nothing-matches"}') -> 'rows'), 0, 'REGISTER: a search that matches nothing is empty');
 select lives_ok($$select public.documents_register('{"status":"signed","source":"signing","limit":5}')$$, 'REGISTER: filters by status and where it was made');
 
+-- STUDIO-WORKFLOWS: a Studio document connected to a student letter updates that workflow's own default template
+select pg_temp.pub('WF', 'document_template', jsonb_build_object('title', 'ZZ enrolment letter', 'blocks', '[{"type":"text","html":"<p>Dear {{student_name}}</p>"}]'::jsonb,
+  'variables', '[{"id":"v_zz1","key":"student_name","label":"Student name","type":"text","source":{"kind":"record","field":"student.full_name"},"required":true,"missing":"block"}]'::jsonb));
+select throws_ok($$select public.studio_docs('connect', jsonb_build_object('workflow', 'payroll', 'item', (select id from zz where k = 'WF')))$$, '23514', 'This workflow cannot be connected yet.', 'WORKFLOW: an unknown workflow is refused');
+insert into zz select 'con', (public.studio_docs('connect', jsonb_build_object('workflow', 'enrolment_letter', 'item', (select id from zz where k = 'WF'))) ->> 'id')::uuid;
+select ok((select id from zz where k = 'con') is not null, 'WORKFLOW: the enrolment letter can be connected');
+select throws_ok($$select public.studio_docs('apply', jsonb_build_object('connection', (select id from zz where k = 'con'), 'version', public.studio_latest_published((select id from zz where k = 'WF')),
+  'title', 'ZZ enrolment letter', 'header_html', '', 'footer_html', '', 'body_html', '<p>Dear {{made.up_field}}</p>'))$$, '23514', null, 'WORKFLOW: a field the workflow cannot fill is refused');
+create temp table zz_before as select id, version from hr.sign_templates where category = 'enrolment_letter' and is_default and status = 'active' and deleted_at is null;
+select throws_ok($$select public.studio_docs('apply', jsonb_build_object('connection', (select id from zz where k = 'con'), 'version', public.studio_latest_published((select id from zz where k = 'WF')),
+  'title', 'ZZ enrolment letter', 'header_html', '', 'footer_html', '', 'body_html', '<p>Dear {{student.full_name}}, enrolled on {{letter.date}}.</p>'))$$, '23514', null, 'WORKFLOW: the workflow''s own rule still applies (its template cannot lose the fields the letter needs)');
+select lives_ok($$select public.studio_docs('apply', jsonb_build_object('connection', (select id from zz where k = 'con'), 'version', public.studio_latest_published((select id from zz where k = 'WF')),
+  'title', 'ZZ enrolment letter', 'header_html', '', 'footer_html', '', 'body_html', '<p>Dear {{student.full_name}}, ZZ studio wording. Page {{page.number}}</p>' || (select t.body_html from hr.sign_templates t join zz_before b on b.id = t.id)))$$, 'WORKFLOW: the approved version is written to the workflow''s default template');
+select ok((select t.body_html like '%Dear {{student.full_name}}%' and t.version > b.version from hr.sign_templates t join zz_before b on b.id = t.id), 'WORKFLOW: the enrolment letter template has a new version with the Studio wording');
+select ok((select count(*) from hr.sign_template_versions v join zz_before b on b.id = v.template_id) >= 1, 'WORKFLOW: the earlier version of the workflow template is kept');
+select is((select applied_version from public.studio_connections where id = (select id from zz where k = 'con')), public.studio_latest_published((select id from zz where k = 'WF')), 'WORKFLOW: the connection records the version in use');
+
 select * from finish();
 rollback;

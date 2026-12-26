@@ -6095,6 +6095,17 @@ test("DESIGN-PICKER: five AI designs at a time, each keeping the document's deta
   assert.equal(dtries, 2); assert.equal(done.sections.length, 1); assert.ok(done.prompt.length > 100);
   await assert.rejects(() => sd.studioDraft({ purpose: "short" }, async () => "{}"), /say what the document is for/);
   assert.match(read("supabase/functions/document-signing/core.ts"), /action === "studio_draft"[\s\S]{0,900}await admin\("subject_search"/, "studio_draft: Admins only");
+  // REGULATORY-WATCH: pages are fingerprinted by their words; an unread page is recorded as not read
+  const rw = await load.import<typeof import("../supabase/functions/_shared/regulatory-watch.ts")>("../supabase/functions/_shared/regulatory-watch.ts");
+  assert.equal(rw.pageText("<html><script>var t=Date.now()</script><style>p{}</style><!-- 12:01 --><p>Section&nbsp;1  The   Provider</p></html>"), "section 1 the provider");
+  assert.equal(await rw.fingerprint(rw.pageText("<p>A</p><script>1</script>")), await rw.fingerprint(rw.pageText("<p>A</p><script>2</script>")), "a script that changes on every load does not change the fingerprint");
+  const seen: Array<{ source: string; ok: boolean; hash: string | null }> = [];
+  const long = "<p>" + "requirement text ".repeat(30) + "</p>";
+  const out = await rw.watchSources([{ id: "s1", url: "https://www.legislation.gov.au/a" }, { id: "s2", url: "https://www.asqa.gov.au/b" }, { id: "s3", url: "https://example.com/not-official" }, { id: "s4", url: "https://www.tps.gov.au/short" }],
+    async (r) => { seen.push(r); }, async (url) => (url.endsWith("/a") ? { ok: true, status: 200, text: long } : url.endsWith("/short") ? { ok: true, status: 200, text: "<p>Access denied</p>" } : { ok: false, status: 503, text: "" }));
+  assert.deepEqual(out, { checked: 3, unread: 2 }, "a page outside the official sites is never fetched");
+  assert.ok(seen[0].ok && /^[0-9a-f]{64}$/.test(seen[0].hash ?? ""));
+  assert.ok(!seen[1].ok && seen[1].hash === null && !seen[2].ok, "an error page or a near-empty page is recorded as not read");
   const chat = read("src/lib/designChat.ts");
   assert.match(chat, /ruleBool\(LOGI_PLACES\[place\], true\)/, "a place is on until an Admin turns it off");
   for (const f of ["src/pages/admin/studio/StudioDesignAssistant.tsx", "src/pages/admin/components/signing/ReplaceWizard.tsx", "src/pages/admin/components/signing/TemplateEditor.tsx", "src/pages/admin/studio/TemplateEditor.tsx"])

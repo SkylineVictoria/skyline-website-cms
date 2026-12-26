@@ -53,7 +53,24 @@ export const COND_OPS = [
   { id: "eq", label: "equals" }, { id: "ne", label: "does not equal" }, { id: "gt", label: "is more than" }, { id: "lt", label: "is less than" }, { id: "contains", label: "contains" },
 ];
 // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
-export const WORKFLOWS = [{ id: "application_form", label: "Application for Enrolment", detail: "The application form students sign; it is printed, emailed and kept with each application." }] as const;
+export const WORKFLOWS = [
+  { id: "application_form", label: "Application for Enrolment", detail: "The application form students sign; it is printed, emailed and kept with each application." },
+  // STUDIO-WORKFLOWS: the workflows that already make student documents; connecting writes the approved version into the workflow's own default template
+  { id: "student_offer_letter", label: "Letter of Offer", detail: "The Letter of Offer issued from an application, then signed and accepted by the student." },
+  // rule-policy: technical studio-workflows 2026-12-26 owner (STUDIO-WORKFLOWS): Document Studio screens for workflows, the page check and the wizard (fixed rules STUDIO-WORKFLOWS, REGULATORY-WATCH, WIZARD-FRAMEWORK); display and steps the server enforces, no configurable value.
+  { id: "enrolment_letter", label: "Enrolment letter", detail: "The confirmation of enrolment letter a student requests." },
+  { id: "completion_letter", label: "Completion letter", detail: "The letter given when a student completes their course." },
+  // rule-policy: technical studio-workflows 2026-12-26 owner (STUDIO-WORKFLOWS): Document Studio screens for workflows, the page check and the wizard (fixed rules STUDIO-WORKFLOWS, REGULATORY-WATCH, WIZARD-FRAMEWORK); display and steps the server enforces, no configurable value.
+  { id: "attendance_letter", label: "Attendance letter", detail: "The attendance letter a student requests." },
+  // rule-policy: technical studio-workflows 2026-12-26 owner (STUDIO-WORKFLOWS): Document Studio screens for workflows, the page check and the wizard (fixed rules STUDIO-WORKFLOWS, REGULATORY-WATCH, WIZARD-FRAMEWORK); display and steps the server enforces, no configurable value.
+  { id: "holiday_letter", label: "Holiday letter", detail: "The letter confirming a student's holiday break." },
+  // rule-policy: technical studio-workflows 2026-12-26 owner (STUDIO-WORKFLOWS): Document Studio screens for workflows, the page check and the wizard (fixed rules STUDIO-WORKFLOWS, REGULATORY-WATCH, WIZARD-FRAMEWORK); display and steps the server enforces, no configurable value.
+  { id: "leave_letter", label: "Leave letter", detail: "The letter confirming approved leave." },
+  { id: "bank_address_letter", label: "Bank or address letter", detail: "The letter a student needs for a bank or as proof of address." },
+  { id: "transcript_letter", label: "Transcript letter", detail: "The letter listing a student's units and results." },
+  { id: "scholarship_letter", label: "Scholarship letter", detail: "The scholarship letter sent for the student's signature." },
+  { id: "other_letter", label: "Other student letter", detail: "Any other letter a student requests." },
+] as const;
 
 export const TOKEN = /\{\{\s*([^{}|]{1,80}?)\s*(\|[^{}]{0,40})?\}\}/g;
 export const tokensOf = (html: string | undefined | null) => [...new Set([...String(html ?? "").matchAll(TOKEN)].map((m) => m[1].trim().toLowerCase()))];
@@ -312,18 +329,19 @@ export function assemble(c: TemplateContent, versions: StudioVersion[], vals: Re
 
 
 // ------------------------------------------------------------------------------------------------ the Application form workflow
-export function applicationFormParts(c: TemplateContent, versions: StudioVersion[], title: string): { title: string; header_html: string; header_later_html: string; body_html: string; footer_html: string } {
+// rule-policy: technical studio-workflows 2026-12-26 owner (STUDIO-WORKFLOWS): the workflows a Studio document can be connected to and what they can print (fixed rules STUDIO-WORKFLOWS); no configurable value.
+export function applicationFormParts(c: TemplateContent, versions: StudioVersion[], title: string, workflow: string = "application_form"): { title: string; header_html: string; header_later_html: string; body_html: string; footer_html: string } {
   const vars = c.variables ?? [];
   const problems: string[] = [];
   for (const v of vars) {
-    if (v.source.kind === "manual" || v.source.kind === "calc" || v.source.kind === "form") problems.push(`"${v.label}" is ${SOURCE_LABEL[v.source.kind].toLowerCase()}: the application form fills only its own fields, fixed values and page numbers.`);
+    if (v.source.kind === "manual" || v.source.kind === "calc" || v.source.kind === "form") problems.push(`"${v.label}" is ${SOURCE_LABEL[v.source.kind].toLowerCase()}: this workflow fills only details from the record, fixed values and page numbers.`);
   }
-  if ((c.blocks ?? []).some((b) => b.when || b.type === "repeat")) problems.push("The application form prints every block: remove the conditions and repeating sections first.");
+  if ((c.blocks ?? []).some((b) => b.when || b.type === "repeat")) problems.push("This workflow prints every block: remove the conditions and repeating sections first.");
   if (problems.length) throw new Error(problems.join(" "));
   const names: Record<string, string> = {};
   for (const v of vars) {
     if (v.source.kind === "record") names[v.key] = `{{${v.source.field}}}`;
-    else if (v.source.kind === "system") names[v.key] = v.source.field === "page" ? "{{page.number}}" : v.source.field === "pages" ? "{{page.total}}" : v.source.field === "template_version" ? "{{document.version}}" : v.source.field === "today" ? "{{application.submitted_on}}" : "";
+    else if (v.source.kind === "system") names[v.key] = v.source.field === "page" ? "{{page.number}}" : v.source.field === "pages" ? "{{page.total}}" : v.source.field === "template_version" ? "{{document.version}}" : v.source.field === "today" ? (workflow === "application_form" ? "{{application.submitted_on}}" : workflow === "student_offer_letter" ? "{{offer.date}}" : "{{letter.date}}") : "";
     else if (v.source.kind === "fixed") names[v.key] = esc(String(v.source.value ?? ""));
   }
   // assemble with each value standing for its application form name (modifiers such as |h40 kept)

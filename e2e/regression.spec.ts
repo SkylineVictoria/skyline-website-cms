@@ -4904,6 +4904,77 @@ test("STUDIO-RELATIONS: defaults (one per kind, published only), and a new heade
   expect(sql(`select content #>> '{header,item}' from public.studio_versions where item_id = '${lh}' order by created_at desc limit 1`)).toBe(b);
 });
 
+test("STUDIO-WORKFLOWS: the live enrolment letter is brought into Studio, approved, connected, and written back to the workflow's own template", async ({ page }) => {
+  const admin = await createAdmin("studio-workflows");
+  const client = await signedInClient(admin.email);
+  const live = () => sql("select version || '|' || (body_html like '%{{letter.%') from hr.sign_templates where category = 'enrolment_letter' and is_default and status = 'active' and deleted_at is null");
+  const before = Number(live().split("|")[0]);
+  sql("update public.studio_connections set active = false, ended_at = now(), ended_note = 'lab: earlier run' where active and workflow = 'enrolment_letter'");  // lab only
+  await signInThroughTheForm(page, admin.email);
+  await expect(page).toHaveURL(/\/admin/);
+  await page.goto("/admin/studio?s=workflows");
+  const card = page.getByTestId("studio-workflow-enrolment_letter");
+  await expect(page.getByTestId("studio-workflow-student_offer_letter")).toContainText("Letter of Offer");
+  await card.getByTestId("studio-import-enrolment_letter").click();
+  await expect(page.getByTestId("studio-item")).toBeVisible({ timeout: 30_000 });
+  const item = sql("select id from public.studio_items where kind = 'document_template' and doc_type = 'Enrolment letter' order by created_at desc limit 1");
+  expect(item).not.toBe("");
+  // every field of the live letter became a variable filled from the record
+  expect(Number(sql(`select jsonb_array_length(content -> 'variables') from public.studio_versions where item_id = '${item}' order by created_at desc limit 1`))).toBeGreaterThan(2);
+  expect(sql(`select count(*) from public.studio_versions v, jsonb_array_elements(v.content -> 'variables') x where v.item_id = '${item}' and x #>> '{source,kind}' = 'record' and x #>> '{source,field}' like 'letter.%'`)).not.toBe("0");
+  expect(Number(live().split("|")[0]), "bringing it in changes nothing in the workflow").toBe(before);
+  // approve, connect, and put it into the workflow
+  expect((await client.rpc("studio", { p_action: "submit", p_args: { item } })).error).toBeNull();
+  expect((await client.rpc("studio", { p_action: "approve", p_args: { item } })).error).toBeNull();
+  await page.goto("/admin/studio?s=workflows");
+  await card.getByTestId("studio-connect").click();
+  await page.getByTestId("studio-connect-template").selectOption(item);
+  await page.getByTestId("studio-connect-confirm").click();
+  // connecting puts the approved version into the workflow at once
+  await expect(card).toContainText("Up to date", { timeout: 30_000 });
+  const after = live().split("|");
+  expect(Number(after[0]), "the workflow's own template got a new version").toBeGreaterThan(before);
+  expect(after[1], "printed with the workflow's own field names").toBe("true");
+  expect(sql(`select applied_version = public.studio_latest_published('${item}') from public.studio_connections where active and workflow = 'enrolment_letter'`)).toBe("t");
+  expect(Number(sql("select count(*) from hr.sign_template_versions v join hr.sign_templates t on t.id = v.template_id where t.category = 'enrolment_letter' and t.is_default")), "earlier versions stay").toBeGreaterThan(0);
+  await shot(page, "studio-workflows");
+});
+
+test("WIZARD-FRAMEWORK: the document wizard keeps its answers, shows the inherited look, and ends with a draft", async ({ page }) => {
+  const admin = await createAdmin("studio-wizard");
+  const tag = Date.now().toString(36);
+  await signInThroughTheForm(page, admin.email);
+  await expect(page).toHaveURL(/\/admin/);
+  await page.goto("/admin/studio");
+  await page.evaluate(() => { for (const k of Object.keys(localStorage)) if (k.startsWith("wizard:")) localStorage.removeItem(k); });
+  await page.getByTestId("studio-start-documents").click();
+  const wizard = page.getByTestId("wizard");
+  await expect(wizard.getByTestId("wizard-next")).toBeDisabled();
+  await expect(wizard.getByTestId("wizard-needs")).toHaveText("Give it a name");
+  await wizard.getByTestId("wizard-name").fill(`ZZ Wizard letter ${tag}`);
+  await wizard.getByTestId("wizard-doctype").fill(`ZZ Wizard type ${tag}`);
+  // closed and opened again: the answers are back
+  await page.getByTestId("document-wizard").getByRole("button", { name: "Close (your answers are kept)" }).click();
+  await page.getByTestId("studio-start-documents").click();
+  await expect(wizard.getByTestId("wizard-resumed")).toBeVisible();
+  await expect(wizard.getByTestId("wizard-name")).toHaveValue(`ZZ Wizard letter ${tag}`);
+  await wizard.getByTestId("wizard-next").click();
+  await expect(wizard.getByTestId("wizard-inherited")).toContainText("Letterhead");
+  await wizard.getByTestId("wizard-next").click();
+  // Logi needs an instruction; a blank page does not
+  await expect(wizard.getByTestId("wizard-next")).toBeDisabled();
+  await wizard.getByTestId("wizard-how-blank").check();
+  await wizard.getByTestId("wizard-next").click();
+  await expect(wizard.getByTestId("wizard-review")).toContainText(`ZZ Wizard letter ${tag}`);
+  await shot(page, "studio-wizard");
+  await wizard.getByTestId("wizard-finish").click();
+  await expect(page.getByTestId("studio-item")).toBeVisible({ timeout: 30_000 });
+  const item = sql(`select id from public.studio_items where name = 'ZZ Wizard letter ${tag}'`);
+  expect(sql(`select doc_type || '|' || (checked_out_by is not null) from public.studio_items where id = '${item}'`)).toBe(`ZZ Wizard type ${tag}|true`);
+  expect(sql(`select count(*) from public.studio_versions where item_id = '${item}' and state = 'published'`)).toBe("0");
+  expect(await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("wizard:")).length), "the kept answers are cleared once the draft is made").toBe(0);
+});
+
 test("STUDIO-COMPLIANCE: a requirement from the register blocks a document until the source is verified and a reviewer decides it", async ({ page }) => {
   const admin = await createAdmin("studio-compliance");
   const client = await signedInClient(admin.email);

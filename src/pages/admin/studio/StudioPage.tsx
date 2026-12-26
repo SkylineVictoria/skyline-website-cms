@@ -14,6 +14,7 @@ import { supabase } from "@/pages/admin/lib/supabase";
 import StudioItemDrawer from "./StudioItemDrawer";
 import StudioRegister from "./StudioRegister";
 import DocumentsRegister from "./DocumentsRegister";
+import DocumentWizard from "./DocumentWizard";
 import { StudioSharedContext, useStudioShared } from "@/lib/studioContext";
 import { createWithLogi } from "@/lib/studioDraft";
 import { compliance } from "@/lib/studioCompliance";
@@ -80,6 +81,7 @@ export default function StudioPage() {
   const [error, setError] = useState("");
   const [events, setEvents] = useState<StudioEvent[] | null>(null);
   const [creating, setCreating] = useState(false);
+  const [wizard, setWizard] = useState<"document_template" | "form_template" | "email_template" | null>(null);
   const [query, setQuery] = useState("");
 
   const load = useCallback(async () => {
@@ -215,7 +217,7 @@ export default function StudioPage() {
     return <div className="space-y-4" data-testid="studio-overview">
       {/* // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): the four areas of Document Studio and the Defaults screen; display and steps the server enforces. */}
       <Card className="p-5"><h2 className="mb-3 font-heading text-base font-bold">Create new</h2>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5" data-testid="studio-create-new">{START.map(([id, label, icon, hint]) => <button key={id} type="button" onClick={() => { set("s", id); setCreating(true); }} data-testid={`studio-start-${id}`}
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5" data-testid="studio-create-new">{START.map(([id, label, icon, hint]) => <button key={id} type="button" onClick={() => { if (id === "documents" || id === "forms" || id === "emails") setWizard(id === "documents" ? "document_template" : id === "forms" ? "form_template" : "email_template"); else { set("s", id); setCreating(true); } }} data-testid={`studio-start-${id}`}
           className="rounded-lg border border-background-300 bg-white p-4 text-left hover:border-primary-500 hover:bg-primary-50"><i className={`${icon} text-2xl text-primary-600`} aria-hidden="true" /><span className="mt-1 block font-semibold text-foreground-900">{label}</span><span className="block text-xs text-foreground-600">{hint}</span></button>)}</div></Card>
       {attention.length ? <Card className="p-5" ><h2 className="mb-2 font-heading text-base font-bold">Changes needing attention</h2>
         {/* // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them (fixed rules STUDIO-RELATIONS); no configurable value. */}
@@ -257,6 +259,7 @@ export default function StudioPage() {
     <div className="min-w-0">{body()}</div>
     {open && data ? <StudioItemDrawer key={open.id} item={open} items={items} versions={versions} people={people} me={me} onClose={() => set("open", null)} onChanged={load} onOpen={(id) => set("open", id)} /> : null}
     {creating && section.kinds && data ? <CreateDrawer kinds={section.kinds} items={items} versions={versions} onClose={() => setCreating(false)} onMade={async (id) => { setCreating(false); await load(); set("open", id); }} /> : null}
+    {wizard && data ? <DocumentWizard kind={wizard} items={items} versions={versions} onClose={() => setWizard(null)} onMade={async (id) => { setWizard(null); await load(); set("open", id); }} /> : null}
     </StudioSharedContext.Provider>
   </div>;
 }

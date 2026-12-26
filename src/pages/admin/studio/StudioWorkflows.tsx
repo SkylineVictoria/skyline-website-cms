@@ -1,6 +1,7 @@
 // DOCUMENT-STUDIO stage 3: workflow connections (the Application for Enrolment first), generating documents from published templates, and
 // the issued documents register (exact versions, values and the stored file of every document made; reissues linked, nothing deleted).
 // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): workflow connections and issued documents (display and steps the server enforces); no configurable value.
+import { STATUS_LABEL, type MatrixRow } from "@/lib/studioCompliance";
 import { signingAdmin } from "@/lib/signingApi";
 import HowTo from "@/components/ui/HowTo";
 import { useEffect, useMemo, useState } from "react";
@@ -9,7 +10,7 @@ import { Button, Card, Modal } from "@/pages/admin/components/ui";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { KIND_LABEL, byNumber, loadStudio, numberOf, type StudioItem, type StudioVersion } from "@/lib/studioApi";
 import {
-  WORKFLOWS, applyConnection, connectionTarget, importApplicationForm, issueDocument, issuedUrl, loadConnections, loadIssued, resolveValues, studioDocs,
+  WORKFLOWS, applyConnection, connectionTarget, importWorkflowTemplate, issueDocument, issuedUrl, loadConnections, loadIssued, resolveValues, studioDocs,
   type Connection, type Issued, type TemplateContent,
 } from "@/lib/studioTemplates";
 
@@ -62,16 +63,19 @@ export function WorkflowConnections({ items, versions, onOpen, onChanged }: { it
           <p>Template: <button type="button" className="font-medium text-primary-700 hover:underline" onClick={() => onOpen(con.item_id)}>{it?.name}</button></p>
           {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
           <p>Uses: {con.policy === "pinned" ? `version ${target ? numberOf(target) : "?"} (pinned)` : `the latest published version${target ? ` (now ${numberOf(target)})` : ""}`}</p>
-          <p>In the workflow: {applied ? <span className="font-mono">{numberOf(applied)}</span> : "not yet"}{con.applied_target?.version ? <span className="text-foreground-500"> · Application form version {con.applied_target.version}, {when(con.applied_at)}</span> : null}</p>
+          <p>In the workflow: {applied ? <span className="font-mono">{numberOf(applied)}</span> : "not yet"}{con.applied_target?.version ? <span className="text-foreground-500"> · its own version {con.applied_target.version}, {when(con.applied_at)}</span> : null}</p>
           <div className="flex flex-wrap gap-2">
-            {target && target.id !== con.applied_version ? <Button size="sm" disabled={busy} onClick={() => void run(async () => { const r = await applyConnection(con, items, versions); return `The ${w.label} now prints ${numberOf(target)} (its version ${r.template_version}). Applications already signed keep the version they signed.`; })} data-testid="studio-apply">Put {numberOf(target)} into the workflow</Button>
+            {target && target.id !== con.applied_version ? <Button size="sm" disabled={busy} onClick={() => void run(async () => { const r = await applyConnection(con, items, versions); return `The ${w.label} now prints ${numberOf(target)} (its version ${r.template_version}). Documents already made keep the version they were made with.`; })} data-testid="studio-apply">Put {numberOf(target)} into the workflow</Button>
               : <span className="text-xs text-green-800"><i className="ri-check-line" aria-hidden="true" /> Up to date</span>}
             <Button size="sm" variant="outline" disabled={busy} onClick={() => { setEnding(con); setNote(""); }}>End the connection</Button>
           </div>
         </div> : <div className="mt-3 space-y-2 text-sm">
           <p className="text-foreground-600">Not connected: the {w.label} is printed from Documents & Signatures as before.</p>
           {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
-          {w.id === "application_form" ? <Button size="sm" variant="outline" disabled={busy} onClick={() => void run(async () => { const r = await importApplicationForm(); onOpen(r.template); return "The current Application for Enrolment is in Document Studio: its header, footer and body are published components, and the template (draft) has a variable for each field it prints. Review it, send it for approval, then connect it here."; })} data-testid="studio-import-application">Bring in the current Application for Enrolment</Button> : null}
+          {/* // rule-policy: technical studio-workflows 2026-12-26 owner (STUDIO-WORKFLOWS): bringing a workflow's live document into Studio (fixed rules STUDIO-WORKFLOWS); display and steps only. */}
+          <Button size="sm" variant="outline" disabled={busy} title="Copies the document this workflow uses today into Document Studio as a draft. Nothing in the workflow changes until you approve and connect it."
+            onClick={() => void run(async () => { const r = await importWorkflowTemplate(w.id); onOpen(r.template); return `The current ${w.label} is in Document Studio: its header, footer and body are published parts, and the document (a draft) has a variable for each field it prints. Review it, send it for approval, then connect it here.`; })}
+            data-testid={w.id === "application_form" ? "studio-import-application" : `studio-import-${w.id}`}>Bring in the current {w.label}</Button>
         </div>}
         {history.length ? <details className="mt-3 text-xs text-foreground-600"><summary className="cursor-pointer">Earlier connections ({history.length})</summary>
           <ul className="mt-1 space-y-1">{history.map((h) => <li key={h.id}>{items.find((i) => i.id === h.item_id)?.name} · {when(h.created_at)} to {when(h.ended_at)}{h.ended_note ? ` · ${h.ended_note}` : ""}</li>)}</ul></details> : null}
@@ -108,7 +112,7 @@ function ConnectDrawer({ workflow, templates, versions, current, onClose, onDone
       const con = await studioDocs<Connection>("connect", { workflow, item, policy, version: policy === "pinned" ? version : undefined });
       const data = await loadStudio();
       const r = await applyConnection(con, data.items, data.versions);
-      onDone(`Connected. The ${label} now prints this template (its version ${r.template_version}). Applications already signed keep the version they signed.`);
+      onDone(`Connected. The ${label} now prints this template (its version ${r.template_version}). Documents already made keep the version they were made with.`);
     } catch (e) { setError(e instanceof Error ? e.message : "It could not be connected."); } finally { setBusy(false); }
   };
   return <Modal open title={`Connect the ${label}`} onClose={onClose} width="max-w-xl"
@@ -242,6 +246,13 @@ export function IssuedDocuments({ items, versions }: { items: StudioItem[]; vers
   const [notice, setNotice] = useState("");
   const [open, setOpen] = useState<Issued | null>(null);
   const [making, setMaking] = useState<{ reissue?: Issued } | null>(null);
+  // the compliance matrix kept when the document's version was published
+  const [snapshot, setSnapshot] = useState<MatrixRow[] | null>(null);
+  useEffect(() => {
+    setSnapshot(null);
+    if (!open) return;
+    void supabase.from("studio_compliance_snapshots").select("matrix").eq("version_id", open.version_id).maybeSingle().then(({ data }) => setSnapshot(((data?.matrix ?? []) as MatrixRow[])));
+  }, [open]);
   const [q, setQ] = useState("");
   const load = async () => { try { setRows(await loadIssued()); } catch (e) { setError(e instanceof Error ? e.message : "The issued documents could not be loaded."); } };
   useEffect(() => { void load(); }, []);
@@ -278,6 +289,11 @@ export function IssuedDocuments({ items, versions }: { items: StudioItem[]; vers
         {open.note ? <p>Reason: {open.note}</p> : null}
         <p className="break-all text-xs text-foreground-500">File fingerprint (SHA-256): {open.file_sha256} · {Math.max(1, Math.round(open.file_size / 1024))} KB</p>
         <div><p className="font-semibold">Exact versions used</p><ul className="list-disc pl-5">{open.parts.map((p, i) => <li key={i}>{p.role}: {p.name} <span className="font-mono">{p.number}</span></li>)}{!open.parts.length ? <li>Only the template itself</li> : null}</ul></div>
+        {/* // rule-policy: technical studio-compliance 2026-12-26 owner (STUDIO-COMPLIANCE): the compliance record a version was approved with, shown as kept (fixed rules STUDIO-COMPLIANCE); display only. */}
+        <div data-testid="studio-issued-compliance"><p className="font-semibold">Compliance record of this version</p>
+          {snapshot === null ? <p className="text-xs text-foreground-500">Loading…</p> : snapshot.length ? <ul className="list-disc pl-5 text-xs">{snapshot.map((m, i) => <li key={i}>{m.title} ({m.source_title}, {m.clause_ref}, version {m.source_version_label}): <strong>{STATUS_LABEL[m.status]?.label ?? m.status}</strong>{m.row?.section ? `, section “${m.row.section}”` : ""}</li>)}</ul>
+            // rule-policy: technical studio-workflows 2026-12-26 owner (STUDIO-WORKFLOWS): Document Studio screens for workflows, the page check and the wizard (fixed rules STUDIO-WORKFLOWS, REGULATORY-WATCH, WIZARD-FRAMEWORK); display and steps the server enforces, no configurable value.
+            : <p className="text-xs text-foreground-500">No regulatory requirement applied to this version when it was approved, so no record was kept.</p>}</div>
         <div><p className="font-semibold">Values</p><table className="w-full text-xs"><tbody>{Object.entries(open.values).map(([k, v]) => <tr key={k} className="border-b border-background-100"><td className="py-1 pr-2 font-mono">{k}</td><td className="py-1">{String(v)}</td></tr>)}</tbody></table></div>
       </div>
     </Modal> : null}

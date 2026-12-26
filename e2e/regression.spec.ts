@@ -5081,6 +5081,57 @@ test("WIZARD-FLOWS: the change default, update and restore wizards review first,
   expect(current(b), "the version in use is unchanged until the restored one is approved").toBe(inUse);
 });
 
+test("STUDIO-REMAINING: a Word file is imported with its details mapped, variables show as chips while editing, a translation is started, a header takes a brand kit", async ({ page }) => {
+  const admin = await createAdmin("studio-remaining");
+  const tag = Date.now().toString(36);
+  const { zipSync, strToU8 } = await import("fflate");
+  const r = (t: string) => `<w:r><w:t xml:space="preserve">${t}</w:t></w:r>`;
+  const docx = Buffer.from(zipSync({
+    "[Content_Types].xml": strToU8(`<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>`),
+    "_rels/.rels": strToU8(`<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`),
+    "word/document.xml": strToU8(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr>${r("ZZ welcome letter")}</w:p><w:p>${r("Dear [Full name], your guardian is [Guardian Name].")}</w:p></w:body></w:document>`),
+  }));
+  await signInThroughTheForm(page, admin.email);
+  await expect(page).toHaveURL(/\/admin/);
+  // 1. import a Word file: the place that matches the catalogue is filled from the record, the other is typed in
+  await page.goto("/admin/studio?s=documents");
+  await page.getByTestId("studio-import-file").click();
+  const w = page.getByTestId("wizard");
+  await expect(w.getByTestId("wizard-next")).toBeDisabled();
+  await page.getByTestId("import-file-input").setInputFiles({ name: `zz-welcome-${tag}.docx`, mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", buffer: docx });
+  await expect(w.getByTestId("import-preview")).toContainText("ZZ welcome letter");
+  await w.getByTestId("wizard-next").click();
+  await expect(w.getByTestId("import-place-source")).toHaveCount(2);
+  await expect(w.getByTestId("import-place-source").first()).not.toHaveValue("");  // "Full name" matched a catalogue field
+  await expect(w.getByTestId("import-place-source").nth(1)).toHaveValue("");       // "Guardian Name" is typed in
+  await w.getByTestId("wizard-next").click();
+  await w.getByTestId("import-name").fill(`ZZ Imported ${tag}`);
+  await w.getByTestId("wizard-next").click();
+  await w.getByTestId("wizard-finish").click();
+  await expect(page.getByTestId("studio-item")).toBeVisible({ timeout: 30_000 });
+  const item = sql(`select id from public.studio_items where name = 'ZZ Imported ${tag}'`);
+  expect(sql(`select string_agg(x #>> '{source,kind}', ',' order by x ->> 'key') from public.studio_versions v, jsonb_array_elements(v.content -> 'variables') x where v.item_id = '${item}'`).split(",").sort()).toEqual(["manual", "record"]);
+  expect(sql(`select content #>> '{blocks,0,html}' from public.studio_versions where item_id = '${item}'`)).not.toContain("[Guardian Name]");
+  // 2. while editing, each variable is a chip that carries its name, not its code
+  await page.getByTestId("studio-checkout").click();
+  await page.getByTestId("studio-block").first().click();
+  await expect(page.getByTestId("studio-block-text").locator(".var-chip").first()).toBeVisible();
+  await expect(page.getByTestId("studio-chips")).toContainText("Guardian Name");
+  await page.getByTestId("studio-discard").click();
+  // 3. a translation is started: its own document, recorded against the original
+  await page.getByTestId("studio-tab-used").click();
+  await page.getByTestId("studio-translation-language").selectOption("hi");
+  await page.getByTestId("studio-translation-add").click();
+  await expect.poll(() => sql(`select language from public.studio_items where translation_of = '${item}'`)).toBe("hi");
+  expect(sql(`select name from public.studio_items where translation_of = '${item}'`)).toBe(`ZZ Imported ${tag} (Hindi)`);
+  // 4. a header offers a brand kit
+  await page.goto("/admin/studio?s=headers");
+  await page.getByTestId("studio-guide").click();
+  await page.getByTestId("part-name").fill(`ZZ Kit-aware header ${tag}`);
+  await page.getByTestId("wizard-next").click();
+  await expect(page.getByTestId("studio-part-kit")).toContainText("Brand kit");
+});
+
 test("STUDIO-COMPLIANCE: a requirement from the register blocks a document until the source is verified and a reviewer decides it", async ({ page }) => {
   const admin = await createAdmin("studio-compliance");
   const client = await signedInClient(admin.email);

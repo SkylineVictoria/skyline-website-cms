@@ -4,6 +4,17 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-26 STUDIO-REMAINING: server generation, brand kits on headers and footers, translations, rule conditions, file import (migration 20261226420000; document-signing action studio_issue)
+Owner: "Build all remaining and push don't stop".
+- Server generation: supabase/functions/_shared/studio-issue.ts + action studio_issue (Admins): reads public.studio_issue_pack (version in use, every linked part to any depth, language profile), values from public.studio_values / studio_rule_values, refuses when a required detail is missing (422), builds the PDF or email with the shared assembly code, stores it in studio-issued, records it through studio_docs 'issue'. A request id gives the file path, so a repeat returns the document already made (studio_issued_find). The assembly code moved to supabase/functions/_shared/studio-assembly.ts (+ studio-types.ts) and src/lib/studioAssembly.ts re-exports it, so screens and server share one copy. The browser still builds only the application form's own printed copy.
+- Header / footer brand kit: content.brand_kit (studio_refs, ref path, content check); printed in the kit's text colour and font (serif / sans), the kit's logo when the letterhead has none; follows the kit through change sets.
+- Translations: studio_items.translation_of / language, public.studio_translations (set / unset / list with "behind"); Relationships › Translations starts one as a copy.
+- Rule conditions: public.studio_rule_sync puts every Yes / No Business rule in the catalogue as rule.<identifier>; public.studio_rule_values; studio_values carries them; a block condition on such a variable follows the rule.
+- Import a file: ImportFileWizard (Word through the existing docxToTemplateHtml, PDF text through pdfjs; places like [Name] / {{name}} matched to the catalogue or typed in; pictures left out).
+- Variable chips while editing were already drawn by the shared editor (it receives the document's variables); now covered by a test.
+- Fixed rules added: five STUDIO-REMAINING entries.
+- Tests: studio_relations.sql (94), test-staff-registration (server generation with stand-in ports, repeat, kit style), e2e STUDIO-REMAINING. Real server generation on the Edge runtime: NOT RUN (the lab's functions do not start).
+
 ## 2026-12-26 WIZARD-FLOWS: Change a default, Update and Restore as wizards (frontend only)
 Owner: "Build the change default, update and restore wizards too". src/pages/admin/studio/StudioFlowWizards.tsx, on the shared wizard frame, using the same server steps as the review panels (studio_rel impact / set_default / prepare / approve; studio checkout from a version / checkin / submit).
 - Change a default (Brand & Defaults › Defaults › Change a default): Replacement (kind, level, department or document type, the new default) -> What it affects (the plan, blockers in red, pinned ones) -> Approve (the change set, all together).

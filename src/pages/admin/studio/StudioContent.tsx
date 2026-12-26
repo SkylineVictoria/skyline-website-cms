@@ -145,6 +145,13 @@ function KindEditor({ kind, value, onChange, readOnly, items, versions, onError 
       : <div className="space-y-2"><LogiDesignSign on={logiOn} undo={logi.undo} lastPrompt={logi.lastPrompt} testId="studio-content-logi-sign"
           text={`Tell Logi how this ${KIND_LABEL[kind].one.toLowerCase()} should look, or upload a picture of one you like. It changes the text below; save as usual.`} />
         {/* // rule-policy: technical logi-design-more 2026-12-25 owner (LOGI-DESIGN-MORE): Logi design on this screen (display; design settings only, saved only by the admin); no configurable value. */}
+        {/* // rule-policy: technical studio-remaining 2026-12-26 owner (STUDIO-REMAINING): brand kits on headers and footers, translations, rule conditions, server generation and file import (fixed rules STUDIO-REMAINING); no configurable value. */}
+        {kind === "header" || kind === "footer" ? <div className="rounded-md border border-primary-200 bg-primary-50/50 p-3" data-testid="studio-part-kit">
+          <RefPicker label="Brand kit" kind="brand_kit" value={isRef((value as Record<string, unknown>).brand_kit) ? (value as Record<string, unknown>).brand_kit as Ref : undefined} items={items} versions={versions} optional
+            onChange={(r) => { const next = { ...value } as Record<string, unknown>; if (r) next.brand_kit = r; else delete next.brand_kit; onChange(next as StudioContent); }} />
+          {/* // rule-policy: technical studio-remaining 2026-12-26 owner (STUDIO-REMAINING): Document Studio screens and helpers for the remaining items (fixed rules STUDIO-REMAINING); display and steps the server enforces, no configurable value. */}
+          <p className="mt-1 text-xs text-foreground-600">With a brand kit, this {KIND_LABEL[kind].one.toLowerCase()} prints in the kit's text colour and font, and a document without a logo on its letterhead prints the kit's logo. It follows the kit's new approved versions in a reviewed change.</p>
+        </div> : null}
         <RichTextEditor mode="document" value={value.html ?? ""} onChange={(html) => onChange({ ...value, html })} minHeight={kind === "header" || kind === "footer" ? 120 : 260} label={`${KIND_LABEL[kind].one} content`} testId="studio-html-editor" /></div>;
   }
   if (PICTURE_KINDS.includes(kind)) {

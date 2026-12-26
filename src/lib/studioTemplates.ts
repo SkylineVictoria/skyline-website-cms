@@ -104,6 +104,8 @@ const sha256 = async (bytes: Uint8Array) => [...new Uint8Array(await crypto.subt
 export async function issueDocument(input: {
   item: StudioItem; version: StudioVersion; items: StudioItem[]; versions: StudioVersion[]; given: Record<string, string>;
   subject: { kind: "application" | "staff" | "manual"; id?: string; label: string }; reissueOf?: string; note?: string; workflow?: string;
+  /** The same request id again returns the document already made (a double click never makes two). */
+  requestId?: string;
 }): Promise<Issued> {
   const c = input.version.content as TemplateContent;
   // STUDIO-LANGUAGE: the language profile that applies to this document (its type's default, else the organisation's) sets how dates and money print
@@ -124,6 +126,13 @@ export async function languageFor(item: StudioItem, items: StudioItem[], version
   return { format: { language: typeof k.language === "string" ? k.language : undefined, date_format: k.date_format, currency: k.currency }, part: { role: "language", item: id, version: v.id, name: items.find((i) => i.id === id)?.name ?? "Language", number: numberOf(v) } };
 }
 async function issueWith(input: Parameters<typeof issueDocument>[0], c: TemplateContent, lang: Awaited<ReturnType<typeof languageFor>>): Promise<Issued> {
+  // STUDIO-REMAINING: the server makes the document (values from the record, built and stored there). Only the application form's own
+  // printed copy is still built here, because it uses the application form renderer.
+  if (!(input.workflow === "application_form" && input.subject.kind === "application" && input.subject.id)) {
+    const { signingAction } = await import("@/lib/signingApi");
+    return signingAction<Issued>({ action: "studio_issue", item: input.item.id, subject_kind: input.subject.kind, subject_id: input.subject.id ?? null, subject_label: input.subject.label,
+      given: input.given, request_id: input.requestId ?? crypto.randomUUID(), reissue_of: input.reissueOf ?? null, note: input.note ?? "" });
+  }
   const { values, missing } = resolveValues(c, input.given, { versionNumber: numberOf(input.version), documentNumber: `DOC-${Date.now().toString(36).toUpperCase()}` });
   if (missing.length) throw new Error(`Fill in first: ${missing.join(", ")}.`);
   const title = c.title || input.item.name;

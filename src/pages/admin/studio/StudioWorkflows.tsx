@@ -150,6 +150,16 @@ export function GenerateDrawer({ items, versions, templateId, reissue, onClose, 
   const [staff, setStaff] = useState<{ id: string; name: string } | null>(reissue?.subject_kind === "staff" && reissue.subject_id ? { id: reissue.subject_id, name: reissue.subject_label } : null);
   const [staffFound, setStaffFound] = useState<Array<{ id: string; name: string; email: string }>>([]);
   const [filled, setFilled] = useState<string[]>([]);
+  // one id per open dialog: pressing the button twice makes one document
+  const [requestId] = useState(() => crypto.randomUUID());
+  // STUDIO-REMAINING: sections that follow a Business rule get the rule's value
+  useEffect(() => {
+    if (!(content.variables ?? []).some((v) => v.source.kind === "record" && v.source.field?.startsWith("rule."))) return;
+    void supabase.rpc("studio_rule_values").then(({ data }) => {
+      const vals = (data ?? {}) as Record<string, string>;
+      setGiven((g) => ({ ...Object.fromEntries((content.variables ?? []).filter((v) => v.source.kind === "record" && v.source.field && vals[v.source.field] !== undefined).map((v) => [v.key, vals[v.source.field!]])), ...g }));
+    });
+  }, [content]);
   const [search, setSearch] = useState("");
   const [found, setFound] = useState<Array<{ id: string; reference: string | null }>>([]);
   const [application, setApplication] = useState<{ id: string; reference: string } | null>(reissue?.subject_id ? { id: reissue.subject_id, reference: reissue.subject_label } : null);
@@ -195,7 +205,7 @@ export function GenerateDrawer({ items, versions, templateId, reissue, onClose, 
     if (!it || !version) return;
     setBusy(true); setError("");
     try {
-      const r = await issueDocument({ item: it, version, items, versions, given, subject: subject === "application" && application ? { kind: "application", id: application.id, label: application.reference } : subject === "staff" && staff ? { kind: "staff", id: staff.id, label: staff.name } : { kind: "manual", label: label || "Typed in" }, reissueOf: reissue?.id, note, workflow });
+      const r = await issueDocument({ item: it, version, items, versions, given, subject: subject === "application" && application ? { kind: "application", id: application.id, label: application.reference } : subject === "staff" && staff ? { kind: "staff", id: staff.id, label: staff.name } : { kind: "manual", label: label || "Typed in" }, reissueOf: reissue?.id, note, workflow, requestId });
       onDone(`${r.title} was made from ${it.name} ${numberOf(version)} and kept under Issued documents.`);
     } catch (e) { setError(e instanceof Error ? e.message : "The document could not be made."); } finally { setBusy(false); }
   };

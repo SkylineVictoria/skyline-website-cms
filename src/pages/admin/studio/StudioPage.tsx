@@ -17,6 +17,7 @@ import DocumentsRegister from "./DocumentsRegister";
 import DocumentWizard from "./DocumentWizard";
 import BrandKitWizard from "./BrandKitWizard";
 import ComponentWizard from "./ComponentWizard";
+import ImportFileWizard from "./ImportFileWizard";
 import { ChangeDefaultWizard } from "./StudioFlowWizards";
 import { StudioSharedContext, useStudioShared } from "@/lib/studioContext";
 import { createWithLogi } from "@/lib/studioDraft";
@@ -85,6 +86,7 @@ export default function StudioPage() {
   const [events, setEvents] = useState<StudioEvent[] | null>(null);
   const [creating, setCreating] = useState(false);
   const [kitWizard, setKitWizard] = useState(false);
+  const [importing, setImporting] = useState(false);
   // rule-policy: technical wizard-framework 2026-12-26 owner (WIZARD-FRAMEWORK): the change default, update and restore wizards (fixed rules WIZARD-FRAMEWORK); display and steps the server enforces, no configurable value.
   const [defaultWizard, setDefaultWizard] = useState(false);
   const [flowNotice, setFlowNotice] = useState("");
@@ -153,6 +155,7 @@ export default function StudioPage() {
       <input type="search" className="w-56 rounded-md border border-background-300 px-3 py-1.5 text-sm" placeholder="Search…" value={query} onChange={(e) => setQuery(e.target.value)} />
       {/* // rule-policy: technical screen-hints 2026-12-26 owner (SCREEN-HINTS): help text on Document Studio screens; display only, no configurable value. */}
       <Button size="sm" icon="ri-add-line" title="Makes a new one as a draft (0.1.0.1); approve it to publish 1.0.0.0" onClick={() => setCreating(true)} data-testid="studio-new">New</Button>
+      {section.id === "documents" ? <Button size="sm" variant="outline" icon="ri-file-upload-line" title="Bring a Word or PDF file in as a draft document" onClick={() => setImporting(true)} data-testid="studio-import-file">Import a file</Button> : null}
       {section.kinds.every((k) => !k.endsWith("_template") && k !== "brand_kit") ? <Button size="sm" variant="outline" icon="ri-guide-line" title="Step by step: what it is, its content, review" onClick={() => setPartWizard(section.kinds!)} data-testid="studio-guide">Guide me</Button> : null}</div>
       <div className="mb-3"><HowTo testId="studio-list-help" items={[
         // rule-policy: technical screen-hints 2026-12-26 owner (SCREEN-HINTS): help text on Document Studio screens; display only, no configurable value.
@@ -274,6 +277,7 @@ export default function StudioPage() {
     {partWizard && data ? <ComponentWizard kinds={partWizard} items={items} versions={versions} onClose={() => setPartWizard(null)} onMade={async (id) => { setPartWizard(null); await load(); set("open", id); }} /> : null}
     {/* // rule-policy: technical wizard-framework 2026-12-26 owner (WIZARD-FRAMEWORK): the change default, update and restore wizards (fixed rules WIZARD-FRAMEWORK); display and steps the server enforces, no configurable value. */}
     {defaultWizard && data ? <ChangeDefaultWizard items={items} versions={versions} defaults={defaults} onClose={() => setDefaultWizard(false)} onDone={async (said) => { setDefaultWizard(false); setFlowNotice(said); await load(); }} /> : null}
+    {importing && data ? <ImportFileWizard versions={versions} onClose={() => setImporting(false)} onMade={async (id) => { setImporting(false); await load(); set("open", id); }} /> : null}
     {kitWizard && data ? <BrandKitWizard items={items} versions={versions} onClose={() => setKitWizard(false)} onMade={async (id) => { setKitWizard(false); await load(); set("open", id); }} /> : null}
     {wizard && data ? <DocumentWizard kind={wizard} items={items} versions={versions} onClose={() => setWizard(null)} onMade={async (id) => { setWizard(null); await load(); set("open", id); }} /> : null}
     </StudioSharedContext.Provider>

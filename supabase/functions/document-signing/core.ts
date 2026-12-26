@@ -63,6 +63,8 @@ export interface SigningPorts {
   /** Any other RPC as the caller (the staff record's letter variables, hr_admin_template_values: Admin only in the database). */
   // deno-lint-ignore no-explicit-any
   callerRpc?(name: string, args: Record<string, unknown>): Promise<any>;
+  /** STUDIO-REMAINING: the Document Studio buckets (studio-assets to read a logo, studio-issued to keep a made document). */
+  files?: { download(bucket: string, path: string): Promise<Uint8Array | null>; upload(bucket: string, path: string, bytes: Uint8Array, type: string): Promise<boolean> };
   /** REGULATORY-WATCH: reads one official page (tests give their own). */
   fetchPage?(url: string): Promise<{ ok: boolean; status: number; text: string }>;
   /** REPLACE-WIZARD: the AI model for a new document design (OpenAI, OPENAI_API_KEY): a prompt in, the model's text out. Absent = not set up. */
@@ -1055,6 +1057,23 @@ export async function handleSigning(call: SigningCall, ports: SigningPorts): Pro
       const { studioWrite } = await import("../_shared/studio-write.ts");
       try { return await studioWrite(body, ports.designer); }
       catch (e) { const said = e instanceof Error ? e.message : ""; throw new SigningError(/AI writer/.test(said) ? said : "The AI writer could not write options just now. Please try again.", 502); }
+    }
+    if (action === "studio_issue") {
+      // STUDIO-REMAINING: the server makes a Document Studio document (values from the record, built and stored here, recorded with its
+      // exact versions). Admins only; the database functions it calls check that again. A request id makes a repeat safe.
+      // rule-policy: technical studio-remaining 2026-12-26 owner (STUDIO-REMAINING): only an Admin makes a Studio document; the same request never makes two; no configurable value.
+      await admin("subject_search", null, { type: "none" });
+      if (!ports.callerRpc || !ports.files) throw new SigningError("Not available.", 503);
+      const { issueStudioDocument, IssueError } = await import("../_shared/studio-issue.ts");
+      const { buildDocumentPdf } = await import("../_shared/document-pdf.ts");
+      try {
+        return await issueStudioDocument(body, { rpc: ports.callerRpc, files: ports.files, uuid: ports.uuid,
+          pdf: async (d) => (await buildDocumentPdf({ title: d.title, header: d.header, headerLater: d.headerLater, footer: d.footer, body: d.body, values: {}, brackets: false, images: {},
+            curly: (k) => (k === "page.number" ? { kind: "page" } : k === "page.total" ? { kind: "total" } : { kind: "value", text: "" }) })).bytes });
+      } catch (e) {
+        if (e instanceof IssueError) throw new SigningError(e.message, e.status);
+        throw new SigningError(e instanceof Error && e.message ? e.message : "The document could not be made. Please try again.", 400);
+      }
     }
     if (action === "regulatory_check") {
       // REGULATORY-WATCH: reads the official pages of the Regulatory Register and records a fingerprint of each (the weekly task, or an

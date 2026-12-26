@@ -207,5 +207,42 @@ select is(public.documents_register_detail('signing', '5d0000bb-0000-0000-0000-0
 select is(public.documents_register_detail('signing', '5d0000bb-0000-0000-0000-000000000001') #>> '{studio,number}', '1.0.0.0', 'DETAIL: with its exact version');
 select is(public.documents_register_detail('signing', '5d0000bb-0000-0000-0000-000000000001') ->> 'original_fingerprint', repeat('c', 64), 'DETAIL: and the stored file''s fingerprint');
 
+-- STUDIO-REMAINING 1: a header uses a brand kit and follows it
+select throws_ok($$select pg_temp.pub('HKbad', 'header', jsonb_build_object('html', '<p>x</p>', 'brand_kit', pg_temp.ref('KF')))$$, '23514', null, 'HEADER KIT: only a brand kit goes in a header''s brand kit place');
+select pg_temp.pub('HK', 'header', jsonb_build_object('html', '<p>Header with a kit</p>', 'brand_kit', pg_temp.ref('KIT')));
+select is((select l.role || ':' || l.mode from public.studio_links l where l.parent_version_id = public.studio_latest_published((select id from zz where k = 'HK'))), 'brand_kit:follow', 'HEADER KIT: the header links its brand kit');
+select public.studio('checkout', jsonb_build_object('item', (select id from zz where k = 'KIT'), 'class', 'patch'));
+select public.studio('checkin', jsonb_build_object('item', (select id from zz where k = 'KIT'), 'note', 'tidy', 'content', jsonb_build_object('header', pg_temp.ref('KH2'), 'footer', pg_temp.ref('OWN'))));
+select public.studio('submit', jsonb_build_object('item', (select id from zz where k = 'KIT'))); select public.studio('approve', jsonb_build_object('item', (select id from zz where k = 'KIT'), 'class', 'patch'));
+select ok((select string_agg(e ->> 'name', ',') from jsonb_array_elements(public.studio_rel('impact', jsonb_build_object('item', (select id from zz where k = 'KIT'))) -> 'items') e) like '%ZZ rel HK%', 'HEADER KIT: a new kit version lists the header to update');
+
+-- STUDIO-REMAINING 2: translations
+select pg_temp.pub('TR', 'document_template', jsonb_build_object('title', 'ZZ original', 'blocks', '[{"type":"text","html":"<p>Original</p>"}]'::jsonb, 'variables', '[]'::jsonb));
+select pg_temp.pub('TRhi', 'document_template', jsonb_build_object('title', 'ZZ hindi', 'blocks', '[{"type":"text","html":"<p>Hindi</p>"}]'::jsonb, 'variables', '[]'::jsonb));
+select pg_temp.pub('TRhi2', 'document_template', jsonb_build_object('title', 'ZZ hindi 2', 'blocks', '[{"type":"text","html":"<p>Hindi 2</p>"}]'::jsonb, 'variables', '[]'::jsonb));
+select throws_ok($$select public.studio_translations('set', jsonb_build_object('item', (select id from zz where k = 'TRhi'), 'of', (select id from zz where k = 'TR'), 'language', 'Hindi'))$$, '23514', null, 'TRANSLATION: the language is a code');
+select throws_ok($$select public.studio_translations('set', jsonb_build_object('item', (select id from zz where k = 'TRhi'), 'of', (select id from zz where k = 'H'), 'language', 'hi'))$$, '23514', 'A translation is the same kind of document as its original.', 'TRANSLATION: same kind as its original');
+select lives_ok($$select public.studio_translations('set', jsonb_build_object('item', (select id from zz where k = 'TRhi'), 'of', (select id from zz where k = 'TR'), 'language', 'hi'))$$, 'TRANSLATION: recorded');
+select throws_ok($$select public.studio_translations('set', jsonb_build_object('item', (select id from zz where k = 'TRhi2'), 'of', (select id from zz where k = 'TR'), 'language', 'hi'))$$, '23514', 'This document already has a translation in that language.', 'TRANSLATION: one per language');
+select throws_ok($$select public.studio_translations('set', jsonb_build_object('item', (select id from zz where k = 'TRhi2'), 'of', (select id from zz where k = 'TRhi'), 'language', 'vi'))$$, '23514', 'Pick the original document, not another translation.', 'TRANSLATION: of the original, not of a translation');
+select is(public.studio_translations('list', jsonb_build_object('item', (select id from zz where k = 'TR'))) #>> '{translations,0,behind}', 'false', 'TRANSLATION: up to date when made after the original');
+select public.studio('checkout', jsonb_build_object('item', (select id from zz where k = 'TR'), 'class', 'minor'));
+select public.studio('checkin', jsonb_build_object('item', (select id from zz where k = 'TR'), 'note', 'new wording', 'content', jsonb_build_object('title', 'ZZ original', 'blocks', '[{"type":"text","html":"<p>Original, changed</p>"}]'::jsonb, 'variables', '[]'::jsonb)));
+select public.studio('submit', jsonb_build_object('item', (select id from zz where k = 'TR'))); select public.studio('approve', jsonb_build_object('item', (select id from zz where k = 'TR'), 'class', 'minor'));
+select is(public.studio_translations('list', jsonb_build_object('item', (select id from zz where k = 'TRhi'))) #>> '{translations,0,behind}', 'true', 'TRANSLATION: flagged as behind when the original gets a new approved version');
+
+-- STUDIO-REMAINING 3: a section can follow a Business rule
+select ok((select count(*) from public.studio_data_sources where key = 'rule.studio.compliance_review_required' and type = 'boolean') = 1, 'RULES: each Yes / No Business rule is a catalogue field');
+select is(public.studio_rule_values() ->> 'rule.studio.compliance_review_required', 'true', 'RULES: its value comes from the Business rules engine');
+select is(public.studio_values('staff', '5d0000aa-0000-0000-0000-000000000001') ->> 'rule.studio.compliance_review_required', 'true', 'RULES: a record''s values carry the rule values');
+select lives_ok($$select pg_temp.pub('RD', 'document_template', jsonb_build_object('title', 'ZZ rule doc', 'blocks', '[{"type":"text","html":"<p>Always</p>"},{"type":"text","html":"<p>Only when the rule is on</p>","when":{"var":"v_rule1","op":"true"}}]'::jsonb,
+  'variables', '[{"id":"v_rule1","key":"review_needed","label":"Compliance review needed","type":"boolean","source":{"kind":"record","field":"rule.studio.compliance_review_required"},"required":false,"missing":"blank"}]'::jsonb))$$, 'RULES: a document section may depend on a Business rule');
+
+-- STUDIO-REMAINING 4: what the server reads to make a document; a repeat finds the document already made
+select is(public.studio_issue_pack((select id from zz where k = 'RD')) ->> 'version', public.studio_latest_published((select id from zz where k = 'RD'))::text, 'SERVER: the pack names the version in use');
+select ok(jsonb_array_length(public.studio_issue_pack((select id from zz where k = 'T')) -> 'versions') >= 3, 'SERVER: with every linked part, to any depth (template, letterhead, header)');
+select throws_ok($$select public.studio_issue_pack((select id from zz where k = 'H'))$$, '23514', 'Only a document, a form or an email can be made.', 'SERVER: only a document can be made');
+select is(public.studio_issued_find('zz/none.pdf'), null, 'SERVER: nothing made for an unknown request');
+
 select * from finish();
 rollback;

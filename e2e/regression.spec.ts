@@ -5020,6 +5020,52 @@ test("WIZARD-FRAMEWORK: the document wizard keeps its answers, shows the inherit
   await expect(page.getByTestId("condition-result").nth(0)).toContainText("Always prints");
 });
 
+test("TEMPLATE-WIZARDS: a variable is added step by step, and a section is made to follow a Business rule", async ({ page }) => {
+  const admin = await createAdmin("studio-tplwiz");
+  const client = await signedInClient(admin.email);
+  const tag = Date.now().toString(36);
+  const made = await client.rpc("studio", { p_action: "create", p_args: { kind: "document_template", name: `ZZ Wizards ${tag}`, content: { title: "ZZ", variables: [], blocks: [{ type: "text", html: "<p>Always here</p>", label: "Opening" }, { type: "text", html: "<p>Sometimes here</p>", label: "Extra section" }] } } });
+  expect(made.error).toBeNull();
+  const item = (made.data as { item: string }).item;
+  await signInThroughTheForm(page, admin.email);
+  await expect(page).toHaveURL(/\/admin/);
+  await page.goto(`/admin/studio?s=documents&open=${item}`);
+  await page.getByTestId("studio-checkout").click();
+  // 1. the variable wizard: a typed-in date the document cannot be made without
+  await page.getByTestId("studio-variable-wizard").click();
+  const w = page.getByTestId("wizard");
+  await w.getByTestId("varwiz-from-manual").click();
+  await w.getByTestId("wizard-next").click();
+  await expect(w.getByTestId("wizard-next")).toBeDisabled();
+  await w.getByTestId("varwiz-label").fill("Meeting date");
+  await w.getByTestId("varwiz-type").selectOption("date");
+  await w.getByTestId("wizard-next").click();
+  await expect(w.getByTestId("varwiz-required")).toBeChecked();
+  await w.getByTestId("wizard-next").click();
+  await expect(w.getByTestId("varwiz-review")).toContainText("the document is not made without it");
+  await w.getByTestId("varwiz-review").locator("input").uncheck();
+  await w.getByTestId("wizard-finish").click();
+  // 2. the condition wizard: the second section prints only while a Business rule is on
+  await page.getByTestId("studio-condition-wizard").click();
+  await w.getByTestId("condwiz-section").nth(1).click();
+  await w.getByTestId("wizard-next").click();
+  await w.getByTestId("condwiz-mode-rule").click();
+  await expect(w.getByTestId("wizard-next")).toBeDisabled();
+  await w.getByTestId("condwiz-rule").selectOption("rule.studio.compliance_review_required");
+  await w.getByTestId("wizard-next").click();
+  await expect(w.getByTestId("condwiz-review")).toContainText("prints only while the Business rule");
+  await w.getByTestId("wizard-finish").click();
+  await page.getByTestId("studio-checkin-note").fill("wizards");
+  await page.getByTestId("studio-checkin").click();
+  const draft = () => sql(`select content::text from public.studio_versions where item_id = '${item}' order by created_at desc limit 1`);
+  await expect.poll(() => draft().includes("meeting_date")).toBe(true);
+  const c = JSON.parse(draft()) as { variables: Array<{ id: string; key: string; type: string; required?: boolean; source: { kind: string; field?: string } }>; blocks: Array<{ when?: { var: string; op: string } }> };
+  expect(c.variables.find((v) => v.key === "meeting_date")).toMatchObject({ type: "date", required: true, source: { kind: "manual" } });
+  const ruleVar = c.variables.find((v) => v.source.field === "rule.studio.compliance_review_required")!;
+  expect(c.blocks[1].when).toEqual({ var: ruleVar.id, op: "true" });
+  expect(c.blocks[0].when).toBeUndefined();
+});
+
 test("NEW-VERSION-FIRST: making a footer when one exists saves it as that footer's next version, so the number moves on", async ({ page }) => {
   const admin = await createAdmin("studio-nextver");
   const client = await signedInClient(admin.email);

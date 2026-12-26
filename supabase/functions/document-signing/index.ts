@@ -71,6 +71,11 @@ Deno.serve(async (req) => {
       remove: async (paths) => { await bucket.remove(paths); },
       signedUrl: async (path, seconds, name) => { const { data, error } = await bucket.createSignedUrl(path, seconds, name ? { download: name } : undefined); return error || !data ? null : data.signedUrl; },
     },
+    files: {
+      // only the two Document Studio buckets
+      download: async (name, path) => { if (name !== "studio-assets") return null; const { data, error } = await service.storage.from(name).download(path); return error || !data ? null : new Uint8Array(await data.arrayBuffer()); },
+      upload: async (name, path, bytes, type) => name === "studio-issued" && !(await service.storage.from(name).upload(path, bytes, { contentType: type, upsert: false })).error,
+    },
     letterhead: () => loadLetterhead(service),
     portalAccount: {
       create: async (email, name, password) => {

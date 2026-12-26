@@ -6119,6 +6119,43 @@ test("DESIGN-PICKER: five AI designs at a time, each keeping the document's deta
   const nz = await sa.withDocumentFormat({ language: "en-NZ", date_format: "dd/MM/yyyy", currency: "NZD" }, () => sa.assemble(langDoc, [], { start: "2026-02-09", fee: "1500" }).body);
   assert.ok(nz.includes("09/02/2026") && /1,500\.00/.test(nz) && !nz.includes("9 February"), "the profile's formats are used");
   assert.equal(sa.assemble(langDoc, [], { start: "2026-02-09", fee: "1500" }).body, usual, "and the usual formats are back afterwards");
+  // STUDIO-REMAINING: the server makes a document: record values, nothing required missing, one document per request, kit colours
+  const si = await load.import<typeof import("../supabase/functions/_shared/studio-issue.ts")>("../supabase/functions/_shared/studio-issue.ts");
+  const ID = { item: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", v: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", app: "cccccccc-cccc-4ccc-8ccc-cccccccccccc", req: "dddddddd-dddd-4ddd-8ddd-dddddddddddd" };
+  const ver = (id: string, item_id: string, content: Record<string, unknown>) => ({ id, item_id, major: 1, minor: 0, patch: 0, revision: 0, state: "published", content, change_note: "", release_class: null, based_on: null, effective_from: "2026-01-01", review_note: "", reviewed_by: null, reviewed_at: null, created_by: null, created_at: "2026-01-01" });
+  const docContent = { title: "ZZ letter", blocks: [{ type: "text", html: "<p>Dear {{student_name}}, start {{start}}</p>" }], variables: [
+    { id: "v1", key: "student_name", label: "Student name", type: "text", source: { kind: "record", field: "student.full_name" }, required: true, missing: "block" },
+    { id: "v2", key: "start", label: "Start date", type: "date", source: { kind: "manual" }, required: true, missing: "block" }] };
+  const stored: Record<string, Uint8Array> = {}; const issued: Record<string, Record<string, unknown>> = {}; const pdfs: string[] = [];
+  const iports = {
+    uuid: () => ID.req,
+    files: { download: async () => null, upload: async (_b: string, path: string, bytes: Uint8Array) => { if (stored[path]) return false; stored[path] = bytes; return true; } },
+    pdf: async (d: { body: string }) => { pdfs.push(d.body); return new TextEncoder().encode(`PDF:${d.body}`); },
+    rpc: async (name: string, args: Record<string, unknown>) => {
+      if (name === "studio_issue_pack") return { item: { id: ID.item, name: "ZZ letter", kind: "document_template" }, version: ID.v, prefix: "default", versions: [ver(ID.v, ID.item, docContent)], items: [], language: null, workflow: null };
+      if (name === "studio_issued_find") return issued[String(args.p_path)] ?? null;
+      if (name === "studio_values") return { "student.full_name": "Asha Patel" };
+      if (name === "studio_rule_values") return {};
+      if (name === "studio_docs") { const a = args.p_args as Record<string, unknown>; issued[String(a.file_path)] = { id: "made-1", ...a }; return issued[String(a.file_path)]; }
+      throw new Error(`unexpected rpc ${name}`);
+    },
+  };
+  await assert.rejects(() => si.issueStudioDocument({ item: ID.item, subject_kind: "application", subject_id: ID.app, request_id: ID.req, given: {} }, iports), /These details are missing, so the document was not made: Start date/);
+  assert.equal(Object.keys(stored).length, 0, "nothing is stored when a required detail is missing");
+  const one = await si.issueStudioDocument({ item: ID.item, subject_kind: "application", subject_id: ID.app, subject_label: "APP-1", request_id: ID.req, given: { start: "2026-02-09" } }, iports);
+  assert.ok(pdfs[0].includes("Dear Asha Patel") && pdfs[0].includes("9 February 2026"), "the record's value and the formatted date are printed");
+  assert.equal((one.values as Record<string, string>).student_name, "Asha Patel");
+  assert.match(String(one.file_path), new RegExp(`^default/${ID.item}/${ID.req}\\.pdf$`));
+  assert.match(String(one.sha256), /^[0-9a-f]{64}$/);
+  const again = await si.issueStudioDocument({ item: ID.item, subject_kind: "application", subject_id: ID.app, request_id: ID.req, given: { start: "2026-02-09" } }, iports);
+  assert.equal(again.repeated, true, "the same request returns the document already made");
+  assert.equal(pdfs.length, 1, "and builds nothing again");
+  await assert.rejects(() => si.issueStudioDocument({ item: ID.item, subject_kind: "staff" }, iports), /Pick the staff member/);
+  // a header that uses a brand kit prints in the kit's colour and font
+  const kv = (id: string, content: Record<string, unknown>) => ver(id, id, content) as never;
+  const styled = sa.kitStyled(kv("h", { html: "<p>Head</p>", brand_kit: { item: "k", version: "k" } }), [kv("k", { colours: { item: "c", version: "c" }, font: { item: "f", version: "f" } }), kv("c", { colours: [{ name: "Primary", hex: "#ff6600" }, { name: "Text", hex: "#112233" }] }), kv("f", { family: "Tinos", fallback: "serif" })] as never);
+  assert.equal(styled, '<div style="color:#112233;font-family:Tinos, serif"><p>Head</p></div>');
+  assert.equal(sa.kitStyled(kv("h", { html: "<p>Head</p>" }), []), "<p>Head</p>", "a header without a kit is unchanged");
   // REGULATORY-WATCH: pages are fingerprinted by their words; an unread page is recorded as not read
   const rw = await load.import<typeof import("../supabase/functions/_shared/regulatory-watch.ts")>("../supabase/functions/_shared/regulatory-watch.ts");
   assert.equal(rw.pageText("<html><script>var t=Date.now()</script><style>p{}</style><!-- 12:01 --><p>Section&nbsp;1  The   Provider</p></html>"), "section 1 the provider");

@@ -17,6 +17,7 @@ import DocumentsRegister from "./DocumentsRegister";
 import DocumentWizard from "./DocumentWizard";
 import BrandKitWizard from "./BrandKitWizard";
 import ComponentWizard from "./ComponentWizard";
+import { ChangeDefaultWizard } from "./StudioFlowWizards";
 import { StudioSharedContext, useStudioShared } from "@/lib/studioContext";
 import { createWithLogi } from "@/lib/studioDraft";
 import { compliance } from "@/lib/studioCompliance";
@@ -84,6 +85,9 @@ export default function StudioPage() {
   const [events, setEvents] = useState<StudioEvent[] | null>(null);
   const [creating, setCreating] = useState(false);
   const [kitWizard, setKitWizard] = useState(false);
+  // rule-policy: technical wizard-framework 2026-12-26 owner (WIZARD-FRAMEWORK): the change default, update and restore wizards (fixed rules WIZARD-FRAMEWORK); display and steps the server enforces, no configurable value.
+  const [defaultWizard, setDefaultWizard] = useState(false);
+  const [flowNotice, setFlowNotice] = useState("");
   const [partWizard, setPartWizard] = useState<StudioKind[] | null>(null);
   const [wizard, setWizard] = useState<"document_template" | "form_template" | "email_template" | null>(null);
   const [query, setQuery] = useState("");
@@ -174,7 +178,10 @@ export default function StudioPage() {
       const LEVELS = { organisation: "Whole organisation", department: "Department", document_type: "Document type" } as const;
       const rows = [...defaults].sort((a, b) => KIND_LABEL[a.slot].one.localeCompare(KIND_LABEL[b.slot].one) || a.level.localeCompare(b.level) || a.scope.localeCompare(b.scope));
       // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them (fixed rules STUDIO-RELATIONS); no configurable value.
-      return <Card className="space-y-3 p-5"><h2 className="font-heading text-base font-bold">Defaults</h2>
+      return <Card className="space-y-3 p-5"><div className="flex flex-wrap items-center gap-3"><h2 className="flex-1 font-heading text-base font-bold">Defaults</h2>
+        {/* // rule-policy: technical wizard-framework 2026-12-26 owner (WIZARD-FRAMEWORK): the change default, update and restore wizards (fixed rules WIZARD-FRAMEWORK); display and steps the server enforces, no configurable value. */}
+        <Button size="sm" icon="ri-guide-line" title="Step by step: pick the replacement, see what it affects, approve it all together" onClick={() => setDefaultWizard(true)} data-testid="studio-change-default">Change a default</Button></div>
+        {flowNotice ? <p role="status" className="rounded-md border border-green-300 bg-green-50 p-2 text-sm text-green-900" data-testid="studio-flow-notice">{flowNotice}</p> : null}
         {/* // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them (fixed rules STUDIO-RELATIONS); no configurable value. */}
         <HowTo testId="studio-defaults-help" items={[
           // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them (fixed rules STUDIO-RELATIONS); no configurable value.
@@ -265,6 +272,8 @@ export default function StudioPage() {
     {open && data ? <StudioItemDrawer key={open.id} item={open} items={items} versions={versions} people={people} me={me} onClose={() => set("open", null)} onChanged={load} onOpen={(id) => set("open", id)} /> : null}
     {creating && section.kinds && data ? <CreateDrawer kinds={section.kinds} items={items} versions={versions} onClose={() => setCreating(false)} onMade={async (id) => { setCreating(false); await load(); set("open", id); }} /> : null}
     {partWizard && data ? <ComponentWizard kinds={partWizard} items={items} versions={versions} onClose={() => setPartWizard(null)} onMade={async (id) => { setPartWizard(null); await load(); set("open", id); }} /> : null}
+    {/* // rule-policy: technical wizard-framework 2026-12-26 owner (WIZARD-FRAMEWORK): the change default, update and restore wizards (fixed rules WIZARD-FRAMEWORK); display and steps the server enforces, no configurable value. */}
+    {defaultWizard && data ? <ChangeDefaultWizard items={items} versions={versions} defaults={defaults} onClose={() => setDefaultWizard(false)} onDone={async (said) => { setDefaultWizard(false); setFlowNotice(said); await load(); }} /> : null}
     {kitWizard && data ? <BrandKitWizard items={items} versions={versions} onClose={() => setKitWizard(false)} onMade={async (id) => { setKitWizard(false); await load(); set("open", id); }} /> : null}
     {wizard && data ? <DocumentWizard kind={wizard} items={items} versions={versions} onClose={() => setWizard(null)} onMade={async (id) => { setWizard(null); await load(); set("open", id); }} /> : null}
     </StudioSharedContext.Provider>

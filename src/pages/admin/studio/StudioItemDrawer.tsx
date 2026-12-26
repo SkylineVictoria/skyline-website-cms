@@ -7,6 +7,7 @@ import { Button, Modal } from "@/pages/admin/components/ui";
 import StudioContentEditor from "./StudioContent";
 import StudioRelations from "./StudioRelations";
 import StudioComplianceTab from "./StudioComplianceTab";
+import { RestoreWizard, UpdateWizard } from "./StudioFlowWizards";
 import { StudioSharedContext, useStudioShared } from "@/lib/studioContext";
 import { followConnections } from "@/lib/studioTemplates";
 import {
@@ -35,6 +36,7 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
 }) {
   const [tab, setTab] = useState<"content" | "versions" | "used" | "compliance" | "history">("content");
   const shared = useStudioShared();
+  const [flow, setFlow] = useState<"update" | "restore" | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -197,6 +199,8 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
       </div> : null}
 
       {tab === "versions" ? <div className="space-y-3">
+        {/* // rule-policy: technical wizard-framework 2026-12-26 owner (WIZARD-FRAMEWORK): the change default, update and restore wizards (fixed rules WIZARD-FRAMEWORK); display and steps the server enforces, no configurable value. */}
+        <div className="flex flex-wrap items-center gap-2"><Button size="sm" variant="outline" icon="ri-guide-line" disabled={busy || mine.length < 2} title={mine.length < 2 ? "There is no earlier version to restore" : "Step by step: pick a version, compare it, see what uses it, restore it as a new version"} onClick={() => setFlow("restore")} data-testid="studio-restore-guide">Restore a version (guided)</Button></div>
         <HowTo testId="studio-versions-help" items={[{ name: "Tick two boxes", does: "Shows the two versions side by side: removed lines in red, added lines in green." },
           { name: "Restore", does: "Puts that old version in your working copy; checking it in makes a new version. Old versions never change." },
           { name: "Copy", does: "Makes a separate new component from that version; it does not follow this one any more." },
@@ -244,6 +248,10 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
       </div> : null}
 
       {tab === "compliance" ? <StudioComplianceTab item={item} people={people} onChanged={onChanged} onOpen={onOpen} /> : null}
+      {/* // rule-policy: technical wizard-framework 2026-12-26 owner (WIZARD-FRAMEWORK): the change default, update and restore wizards (fixed rules WIZARD-FRAMEWORK); display and steps the server enforces, no configurable value. */}
+      {tab === "used" && relations?.impact.items.length ? <Button size="sm" variant="outline" icon="ri-guide-line" disabled={busy} title="Step by step: the change, what it affects, approve" onClick={() => setFlow("update")} data-testid="studio-update-guide">Guide me through the update</Button> : null}
+      {flow === "update" && relations ? <UpdateWizard item={item} relations={relations} onClose={() => setFlow(null)} onDone={async (said) => { setFlow(null); await onChanged(); await loadSide(); setNotice(said); }} /> : null}
+      {flow === "restore" ? <RestoreWizard item={item} versions={versions} relations={relations} onClose={() => setFlow(null)} onDone={async (said) => { setFlow(null); await onChanged(); await loadSide(); setNotice(said); }} /> : null}
       {tab === "used" ? <StudioRelations item={item} items={items} relations={relations} onOpen={onOpen} onChanged={async () => { await onChanged(); await loadSide(); }} /> : null}
       {tab === "used" && used?.length ? <h3 className="text-sm font-semibold text-foreground-900">Every place it is used (all levels)</h3> : null}
       {tab === "used" ? (!used ? <p className="text-sm text-foreground-500">Loading…</p> : used.length ? <div className="overflow-x-auto rounded-md border border-background-200"><table className="w-full text-left text-sm" data-testid="studio-where-used">

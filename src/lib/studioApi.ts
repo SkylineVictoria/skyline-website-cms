@@ -125,7 +125,11 @@ export function blankContent(kind: StudioKind): StudioContent {
 
 // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them; no configurable value.
 export interface PlanItem { item: string; name: string; kind: StudioKind; depth: number; from: string; from_number: string; to_number: string; blocked: string | null; automations: string[] }
-export interface ChangePlan { items: PlanItem[]; pinned: Array<{ item: string; name: string; kind: StudioKind }> }
+export interface ChangePlan { items: PlanItem[]; pinned: Array<{ item: string; name: string; kind: StudioKind }>;
+  /** STUDIO-NEEDS-REVIEW: wording that relies on the changed item: not updated, a person reviews it. */
+  review?: Array<{ item: string; name: string; kind: StudioKind }> }
+/** An item whose wording relies on something that has changed since it was written or last reviewed. */
+export interface NeedsReview { item: string; name: string; kind: StudioKind; because: Array<{ item: string; name: string; kind: StudioKind; on: string; now: string }> }
 export interface Relations {
   uses: Array<{ role: string; mode: RefMode; item: string; name: string; kind: StudioKind; number: string; latest: string | null; update: boolean; default_item: string | null }>;
   used_by: Array<{ item: string; name: string; kind: StudioKind; mode: RefMode; number: string; current: boolean }>;

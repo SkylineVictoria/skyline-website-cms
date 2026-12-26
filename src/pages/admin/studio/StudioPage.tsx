@@ -28,7 +28,7 @@ import StudioContentEditor from "./StudioContent";
 import { IssuedDocuments, WorkflowConnections } from "./StudioWorkflows";
 import {
   KIND_LABEL, STATE_LABEL, TEMPLATE_KINDS, blankContent, byNumber, currentOf, defaultOf, loadEvents, loadStudio, numberOf, studio, studioRel, type StudioDefault,
-  type Relations, type ReleaseClass, type StudioContent, type StudioEvent, type StudioItem, type StudioKind, type StudioVersion,
+  type NeedsReview, type Relations, type ReleaseClass, type StudioContent, type StudioEvent, type StudioItem, type StudioKind, type StudioVersion,
 } from "@/lib/studioApi";
 
 interface Section { id: string; label: string; icon: string; kinds?: StudioKind[]; later?: string }
@@ -83,6 +83,7 @@ export default function StudioPage() {
   const [data, setData] = useState<{ items: StudioItem[]; versions: StudioVersion[]; defaults: StudioDefault[] } | null>(null);
   const [attention, setAttention] = useState<Array<{ item: string; name: string; kind: StudioKind; updates: number }>>([]);
   const [reviews, setReviews] = useState<Array<{ item: string; name: string; kind: StudioKind; open: number }>>([]);
+  const [toReview, setToReview] = useState<NeedsReview[]>([]);
   const [people, setPeople] = useState<Record<string, string>>({});
   const [me, setMe] = useState<string | null>(null);
   const [error, setError] = useState("");
@@ -98,7 +99,7 @@ export default function StudioPage() {
   const [query, setQuery] = useState("");
 
   const load = useCallback(async () => {
-    try { setData(await loadStudio()); setError(""); void studioRel<typeof attention>("attention").then(setAttention).catch(() => undefined); void compliance<typeof reviews>("attention").then(setReviews).catch(() => undefined); } catch (e) { setError(e instanceof Error ? e.message : "Document Studio could not be loaded."); }
+    try { setData(await loadStudio()); setError(""); void studioRel<typeof attention>("attention").then(setAttention).catch(() => undefined); void studioRel<NeedsReview[]>("reviews").then(setToReview).catch(() => undefined); void compliance<typeof reviews>("attention").then(setReviews).catch(() => undefined); } catch (e) { setError(e instanceof Error ? e.message : "Document Studio could not be loaded."); }
   }, []);
   useEffect(() => { void load(); void studio<Record<string, string>>("people").then(setPeople).catch(() => undefined); void supabase.auth.getUser().then(({ data: u }) => setMe(u.user?.id ?? null)); }, [load]);
   useDataChanged(load);
@@ -140,7 +141,7 @@ export default function StudioPage() {
       <tbody className="divide-y divide-background-200">{rows.map((i) => { const cur = currentOf(of(i.id)); const lat = latestOf(i.id);
         // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
         return <tr key={i.id} className={`cursor-pointer hover:bg-background-50 ${i.status === "retired" ? "text-foreground-400" : ""}`} onClick={() => set("open", i.id)} data-testid="studio-row">
-          <td className="px-3 py-2"><span className="font-medium text-foreground-900">{i.name}</span>{i.is_default ? <span className="ml-1.5 rounded-full bg-primary-600 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-white" data-testid="studio-row-default"><i className="ri-star-fill mr-0.5" aria-hidden="true" />Default</span> : null}{i.description ? <span className="block text-xs text-foreground-500">{i.description}</span> : null}</td>
+          <td className="px-3 py-2"><span className="font-medium text-foreground-900">{i.name}</span>{i.is_default ? <span className="ml-1.5 rounded-full bg-primary-600 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-white" data-testid="studio-row-default"><i className="ri-star-fill mr-0.5" aria-hidden="true" />Default</span> : null}{toReview.some((r) => r.item === i.id) ? <span className="ml-1.5 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-amber-900" title="Something it relies on has changed. Open it to read it against the new version." data-testid="studio-row-review"><i className="ri-eye-line mr-0.5" aria-hidden="true" />Needs review</span> : null}{i.description ? <span className="block text-xs text-foreground-500">{i.description}</span> : null}</td>
           {kinds.length > 1 ? <td className="px-3 py-2 text-foreground-600">{KIND_LABEL[i.kind].one}</td> : null}
           <td className="px-3 py-2 font-mono font-semibold">{cur ? numberOf(cur) : "—"}{lat && lat.id !== cur?.id ? <span className="block font-sans text-xs font-normal text-amber-800 lg:hidden" data-testid="studio-row-latest">Latest {numberOf(lat)} ({STATE_LABEL[lat.state].toLowerCase()})</span> : null}</td>
           <td className="px-3 py-2 font-mono text-foreground-600">{lat && lat.id !== cur?.id ? `${numberOf(lat)} (${STATE_LABEL[lat.state].toLowerCase()})` : ""}</td>
@@ -238,6 +239,12 @@ export default function StudioPage() {
       <Card className="p-5"><h2 className="mb-3 font-heading text-base font-bold">Create new</h2>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5" data-testid="studio-create-new">{START.map(([id, label, icon, hint]) => <button key={id} type="button" onClick={() => { if (id === "documents" || id === "forms" || id === "emails") setWizard(id === "documents" ? "document_template" : id === "forms" ? "form_template" : "email_template"); else if (id === "kits") setKitWizard(true); else if (id === "policies") setPartWizard(["policy"]); else { set("s", id); setCreating(true); } }} data-testid={`studio-start-${id}`}
           className="rounded-lg border border-background-300 bg-white p-4 text-left hover:border-primary-500 hover:bg-primary-50"><i className={`${icon} text-2xl text-primary-600`} aria-hidden="true" /><span className="mt-1 block font-semibold text-foreground-900">{label}</span><span className="block text-xs text-foreground-600">{hint}</span></button>)}</div></Card>
+      {/* // rule-policy: technical studio-needs-review 2026-12-26 owner (STUDIO-NEEDS-REVIEW): wording that relies on changed wording is flagged for review, with a Still correct confirmation (fixed rule STUDIO-NEEDS-REVIEW); display and steps the server enforces. */}
+      {toReview.length ? <Card className="p-5"><h2 className="mb-2 font-heading text-base font-bold">Wording that needs review</h2>
+        <p className="mb-2 text-sm text-foreground-600">Each of these relies on a policy, clause or declaration that has changed. They were not updated automatically: open one, read it against the new version, then confirm it is still correct or edit it.</p>
+        <ul className="divide-y divide-background-200 rounded-md border border-background-200 text-sm" data-testid="studio-to-review">{toReview.map((r) => <li key={r.item} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
+          <span className="text-xs text-foreground-500">{KIND_LABEL[r.kind].one}</span><button type="button" className="font-medium text-primary-700 hover:underline" onClick={() => set("open", r.item)}>{r.name}</button>
+          <span className="text-xs text-foreground-600">because {r.because.map((b) => `${b.name} changed (${b.on} → ${b.now})`).join("; ")}</span></li>)}</ul></Card> : null}
       {attention.length ? <Card className="p-5" ><h2 className="mb-2 font-heading text-base font-bold">Changes needing attention</h2>
         {/* // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them (fixed rules STUDIO-RELATIONS); no configurable value. */}
         <p className="mb-2 text-sm text-foreground-600">These use an older version of something that has since been approved. Open one to update everything connected to it together.</p>

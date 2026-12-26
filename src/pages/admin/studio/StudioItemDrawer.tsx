@@ -38,14 +38,15 @@ async function updateDependents(item: string, note: string, klass: ReleaseClass)
   try {
     const plan = await studioRel<ChangePlan>("impact", { item });
     const others = plan.items.filter((x) => x.item !== item);
-    if (!others.length) return "";
+    const toReview = plan.review?.length ? ` Needs review (not updated): ${plan.review.map((x) => x.name).join(", ")}.` : "";
+    if (!others.length) return toReview.trim();
     const blocked = others.filter((x) => x.blocked);
     if (blocked.length) return `Not updated yet: ${blocked.map((x) => `${x.name} (${x.blocked})`).join("; ")}. Open Relationships to review and update them.`;
     const p = await studioRel<{ set: string }>("prepare", { item, note });
     // rule-policy: technical new-version-first 2026-12-26 owner (NEW-VERSION-FIRST): next version and dependents update on Document Studio screens (fixed rules NEW-VERSION-FIRST); display and steps the server enforces, no configurable value.
     const r = await studioRel<{ made: Array<{ name: string; number: string }>; follow: string[] }>("approve", { set: p.set, class: klass, note });
     const said = (await Promise.all((r.follow ?? []).map((id) => followConnections(id)))).filter(Boolean).join(" ");
-    return `Updated with it: ${r.made.map((m) => `${m.name} ${m.number}`).join(", ")}.${said ? ` ${said}` : ""}`;
+    return `Updated with it: ${r.made.map((m) => `${m.name} ${m.number}`).join(", ")}.${toReview}${said ? ` ${said}` : ""}`;
   } catch (e) { return `What inherits it was not updated: ${e instanceof Error ? e.message : "please try from Relationships"}`; }
 }
 
@@ -68,6 +69,8 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
   const [events, setEvents] = useState<StudioEvent[] | null>(null);
   const [relations, setRelations] = useState<Relations | null>(null);
   const [cascade, setCascade] = useState(true);
+  const [reviewNote, setReviewNote] = useState("");
+  const behind = (relations?.uses ?? []).filter((u) => u.role === "relies_on" && u.mode !== "pin" && u.update);
   const [compare, setCompare] = useState<string[]>([]);
   const [copyName, setCopyName] = useState<{ version: string; name: string } | null>(null);
   const [retireNote, setRetireNote] = useState<string | null>(null);
@@ -127,6 +130,16 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
               onClick={() => void run(async () => { const r = await setDefault(item.id); if (r.set) { setTab("used"); throw new Error("Other documents use the current default: review them under Relationships (Make default there) to change them together."); } }, `“${item.name}” is now the default ${KIND_LABEL[item.kind].one.toLowerCase()}.`)} data-testid="studio-make-default">Make default</Button>) : null}
         {relations?.impact.items.length ? <button type="button" className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900 hover:bg-amber-200" onClick={() => setTab("used")} data-testid="studio-updates-chip">{relations.impact.items.length} connected to update</button> : null}
       </div>
+      {/* // rule-policy: technical studio-needs-review 2026-12-26 owner (STUDIO-NEEDS-REVIEW): wording that relies on changed wording is flagged for review, with a Still correct confirmation (fixed rule STUDIO-NEEDS-REVIEW); display and steps the server enforces. */}
+      {behind.length && !mineOut ? <div className="space-y-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm" data-testid="studio-needs-review">
+        <p className="font-semibold text-amber-950"><i className="ri-eye-line mr-1" aria-hidden="true" />Needs review</p>
+        <p className="text-amber-900">This {KIND_LABEL[item.kind].one.toLowerCase()} relies on {behind.map((b) => `${b.name} (written against ${b.number}, now ${b.latest ?? "newer"})`).join(", ")}. It was not updated automatically. Read it against the new wording, then confirm it is still correct, or check it out and edit it.</p>
+        <div className="flex flex-wrap items-end gap-2">
+          {/* // rule-policy: technical studio-needs-review 2026-12-26 owner (STUDIO-NEEDS-REVIEW): the Needs review mark and the Still correct confirmation (fixed rule STUDIO-NEEDS-REVIEW); display and steps the server enforces, no configurable value. */}
+          <label className="min-w-[14rem] flex-1 text-xs text-amber-900">Note (optional)<input className={FIELD} value={reviewNote} maxLength={500} placeholder="e.g. Read by the compliance manager" onChange={(e) => setReviewNote(e.target.value)} data-testid="studio-review-confirm-note" /></label>
+          <Button size="sm" icon="ri-check-double-line" disabled={busy} title="Records that you read it and it is still correct. Its wording stays; its second digit moves on." onClick={() => void run(async () => { const r = await studioRel<{ number: string }>("confirm", { item: item.id, note: reviewNote }); setReviewNote(""); setFollowNote(`Reviewed: still correct. It is now version ${r.number}.`); })} data-testid="studio-review-confirm">Still correct</Button>
+        </div>
+      </div> : null}
       {error ? <p role="alert" className="rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900" data-testid="studio-error">{error}</p> : null}
       {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
       {notice ? <p role="status" className="rounded-md border border-green-300 bg-green-50 p-2 text-sm text-green-900">{notice}</p> : null}
@@ -186,7 +199,7 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
           {published ? <label className="flex items-start gap-2 rounded-md border border-primary-200 bg-primary-50/50 p-2 text-xs text-foreground-800" data-testid="studio-cascade">
             <input type="checkbox" className="mt-0.5" checked={cascade} onChange={(e) => setCascade(e.target.checked)} />
             {/* // rule-policy: technical new-version-first 2026-12-26 owner (NEW-VERSION-FIRST): next version and dependents update on Document Studio screens (fixed rules NEW-VERSION-FIRST); display and steps the server enforces, no configurable value. */}
-            <span><strong>Also update everything that inherits this.</strong> Each letterhead, brand kit or document that uses it by default or by "follow" gets its own new version with this change, in the same approval. Anything fixed to an exact version stays as it is.{effective ? " (Not with a later start time: update them from Relationships when it takes effect.)" : ""}</span>
+            <span><strong>Also update everything that inherits this.</strong> Each letterhead, brand kit or document that uses it by default or by "follow" gets its own new version with this change, in the same approval. Anything fixed to an exact version stays as it is. Wording that relies on this is not updated: it is flagged "Needs review" for a person to read.{effective ? " (Not with a later start time: update them from Relationships when it takes effect.)" : ""}</span>
           </label> : null}
           <div className="flex gap-2">
             {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}

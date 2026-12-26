@@ -71,7 +71,7 @@ export default function StudioAiHelp({ itemId, kind, value, onChange, items, ver
       {designs ? <button type="button" className="inline-flex items-center gap-2 rounded-md bg-purple-700 px-3 py-2 text-sm font-medium text-white hover:bg-purple-800" onClick={() => setOpen(true)} data-testid="studio-design-open" aria-label="Open the AI Design Assistant">
         <i className="ri-sparkling-2-line" aria-hidden="true" />AI Design Assistant</button> : null}
       {/* // rule-policy: technical screen-hints 2026-12-26 owner (SCREEN-HINTS): help text on Document Studio screens; display only, no configurable value. */}
-      {designs ? <span className="text-xs text-purple-900">Answer a few questions and pick from professional options, or reuse a saved design. A design you use goes into your working copy: check it in and get it approved to make a new version.</span> : null}
+      {designs ? <span className="text-xs text-purple-900">Answer a few questions and pick from professional options, or reuse a saved design. A design you use is put in front of you to check; press Save and publish to put it in use.</span> : null}
       {kind === "letterhead" ? <button type="button" className={CHIP} onClick={autoLetterhead} data-testid="studio-ai-letterhead">Fill in the default logo, header, footer, colours, font and page layout</button> : null}
     </div>
     {note ? <p className="mt-2 text-xs text-purple-900">{note}</p> : null}

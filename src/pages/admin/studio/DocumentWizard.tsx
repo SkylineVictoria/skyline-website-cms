@@ -76,7 +76,7 @@ export default function DocumentWizard({ kind, items, versions, onClose, onMade 
       <ul className="list-disc space-y-1 pl-5"><li><strong>{a.name || "—"}</strong>, a {what} of type “{a.docType || "—"}”{a.students ? `, for ${a.students === "international" ? "overseas" : "domestic"} students` : ""}.</li>
         {kind !== "email_template" ? <li>Letterhead: {a.look === "default" ? (lh.name ? `the default (${lh.name})` : "none yet (no default is set)") : "none for now"}.</li> : null}
         <li>Content: {a.how === "logi" ? "drafted by Logi from your approved content" : "a blank page"}.</li></ul>
-      <p className="text-xs text-foreground-600">It opens as a working draft. Nothing is published: you review it, finish its Compliance tab, check it in and send it for approval.</p>
+      <p className="text-xs text-foreground-600">It opens as a working draft. Nothing is published: you review it, finish its Compliance tab, then press Save and publish.</p>
     </div> },
   ];
   return <Drawer title={`New ${what}`} onClose={onClose} testId="document-wizard">

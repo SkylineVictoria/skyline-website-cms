@@ -5018,6 +5018,49 @@ test("WIZARD-FRAMEWORK: the document wizard keeps its answers, shows the inherit
   await expect(page.getByTestId("condition-result").nth(0)).toContainText("Always prints");
 });
 
+test("STUDIO-SIMPLE-FLOW: Edit then Save and publish puts a change in use in one step and updates what inherits it; the New screen publishes too", async ({ page }) => {
+  const admin = await createAdmin("studio-simple");
+  const client = await signedInClient(admin.email);
+  const tag = Date.now().toString(36);
+  const rpc = async (action: string, args: Record<string, unknown>) => { const r = await client.rpc("studio", { p_action: action, p_args: args }); expect(r.error, `${action}: ${r.error?.message ?? ""}`).toBeNull(); return r.data as Record<string, string>; };
+  const num = (item: string) => sql(`select format('%s.%s.%s.%s', major, minor, patch, revision) from public.studio_versions where id = public.studio_latest_published('${item}')`);
+  const f = (await rpc("create", { kind: "footer", name: `ZZ Simple footer ${tag}`, content: { html: "<p>First</p>" } })).item;
+  await rpc("submit", { item: f }); await rpc("approve", { item: f });
+  const lh = (await rpc("create", { kind: "letterhead", name: `ZZ Simple letterhead ${tag}`, content: { page: { size: "A4", orientation: "portrait", margins: { top: 20, right: 18, bottom: 20, left: 18 } }, footer: { item: f, version: sql(`select public.studio_latest_published('${f}')`), mode: "follow" } } })).item;
+  await rpc("submit", { item: lh }); await rpc("approve", { item: lh });
+  await signInThroughTheForm(page, admin.email);
+  await expect(page).toHaveURL(/\/admin/);
+  await page.goto(`/admin/studio?s=footers&open=${f}`);
+  await expect(page.getByTestId("studio-checkout")).toHaveText("Edit");
+  await page.getByTestId("studio-checkout").click();
+  // the save bar stays at the bottom of the drawer; it needs to know what changed
+  const bar = page.getByTestId("studio-save-bar");
+  await expect(bar.getByTestId("studio-publish-now")).toBeDisabled();
+  await bar.getByTestId("studio-checkin-note").fill("New address");
+  await bar.getByTestId("studio-publish-now").click();
+  await expect.poll(() => num(f), { timeout: 30_000 }).toBe("2.0.0.0");
+  await expect.poll(() => num(lh), { timeout: 30_000 }).toBe("1.1.0.0");  // what inherits it moved in the same click
+  await expect(page.getByTestId("studio-save-bar")).toHaveCount(0);
+  await expect(page.getByTestId("studio-checkout")).toBeVisible();
+  // Save as a draft keeps it out of use; Publish the draft then puts it in use
+  await page.getByTestId("studio-checkout").click();
+  await bar.getByTestId("studio-checkin-note").fill("Draft only");
+  await bar.getByTestId("studio-checkin").click();
+  await expect(page.getByTestId("studio-draft-waiting")).toContainText("Draft only");
+  expect(num(f)).toBe("2.0.0.0");
+  await page.getByTestId("studio-publish-draft").click();
+  await expect.poll(() => num(f), { timeout: 30_000 }).toBe("3.0.0.0");
+  // the New screen: update the one I have, and publish in the same step
+  await page.goto("/admin/studio?s=footers");
+  await page.getByTestId("studio-new").click();
+  await page.getByTestId("studio-version-target").selectOption(f);
+  await expect(page.getByTestId("studio-create-publish")).toBeDisabled();
+  await page.getByTestId("studio-version-note").fill("From the New screen");
+  await page.getByTestId("studio-create-publish").click();
+  await expect.poll(() => num(f), { timeout: 30_000 }).toBe("4.0.0.0");
+  await expect.poll(() => num(lh), { timeout: 30_000 }).toBe("1.3.0.0");
+});
+
 test("STUDIO-RELIES-ON: a policy relies on another policy; a circle is refused; when the other changes it needs review and is confirmed by a person", async ({ page }) => {
   const admin = await createAdmin("studio-relies");
   const client = await signedInClient(admin.email);
@@ -5190,7 +5233,7 @@ test("NEW-VERSION-FIRST: making a footer when one exists saves it as that footer
   await expect(page.getByTestId("studio-create")).toBeDisabled();  // say what changed first
   await expect(page.getByTestId("studio-version-follows")).toContainText(`ZZ Next letterhead ${tag}`);  // what will update with it
   await page.getByTestId("studio-version-note").fill("New footer wording");
-  await expect(page.getByTestId("studio-create")).toHaveText("Save as the next version (draft)");
+  await expect(page.getByTestId("studio-create")).toHaveText("Save as a draft");
   await page.getByTestId("studio-create").click();
   await expect(page.getByTestId("studio-item")).toBeVisible({ timeout: 30_000 });
   expect(sql(`select count(*) from public.studio_items where name like 'ZZ Next ${tag}%'`)).toBe("1");  // no second item
@@ -5571,7 +5614,7 @@ test("STUDIO-DESIGN: the AI Design Assistant designs a header, refines it, keeps
   await expect(page.getByTestId("design-library").getByLabel("Favourite").first()).toBeVisible();
   const before = asked.length;
   await page.getByTestId("design-library").getByTestId("design-use").first().click();
-  await expect(page.getByTestId("design-note")).toContainText("check it in to keep it as a draft version");
+  await expect(page.getByTestId("design-note")).toContainText("press Save and publish to put it in use");
   expect(asked.length).toBe(before);
   // SCREEN-HINTS: the library says what each button does (opens with a tap)
   await page.getByTestId("design-library-help").locator("summary").click();
@@ -5600,6 +5643,6 @@ test("STUDIO-DESIGN: the AI Design Assistant designs a header, refines it, keeps
   if (process.env.E2E_SHOTS_DIR) await page.screenshot({ path: `${process.env.E2E_SHOTS_DIR}/screen-hints-phone.png` });
   await page.goto(`/admin/studio?s=headers&open=${item}`);
   await page.getByTestId("studio-item-help").locator("summary").click();
-  await expect(page.getByTestId("studio-item-help")).toContainText("Editing alone never changes it");
+  await expect(page.getByTestId("studio-item-help")).toContainText("The version in use changes only when you publish");
   if (process.env.E2E_SHOTS_DIR) await page.screenshot({ path: `${process.env.E2E_SHOTS_DIR}/screen-hints-item-phone.png` });
 });

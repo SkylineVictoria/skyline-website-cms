@@ -13,7 +13,8 @@ import { Button, Card, Modal, PageHeader } from "@/pages/admin/components/ui";
 import { supabase } from "@/pages/admin/lib/supabase";
 import StudioItemDrawer from "./StudioItemDrawer";
 import StudioRegister from "./StudioRegister";
-import { StudioSharedContext } from "@/lib/studioContext";
+import { StudioSharedContext, useStudioShared } from "@/lib/studioContext";
+import { createWithLogi } from "@/lib/studioDraft";
 import { compliance } from "@/lib/studioCompliance";
 import StudioContentEditor from "./StudioContent";
 import { IssuedDocuments, WorkflowConnections } from "./StudioWorkflows";
@@ -270,6 +271,18 @@ function CreateDrawer({ kinds, items, versions, onClose, onMade }: { kinds: Stud
   const copyable = items.filter((i) => i.kind === kind);
   const fromVersions = (id: string) => versions.filter((v) => v.item_id === id).sort(byNumber);
   const [fromItem, setFromItem] = useState("");
+  // STUDIO-DRAFT: Logi drafts the whole document from what is approved; the result opens as a working draft for review
+  const shared = useStudioShared();
+  const canDraft = kind === "document_template" || kind === "email_template" || kind === "form_template";
+  const [logi, setLogi] = useState({ purpose: "", docType: "", students: "", busy: false });
+  const draftIt = async () => {
+    setLogi((l) => ({ ...l, busy: true })); setError("");
+    try {
+      const r = await createWithLogi({ kind: kind as "document_template", name: name.trim() || logi.docType.trim() || "Logi draft", purpose: logi.purpose.trim(), docType: logi.docType.trim(),
+        audience: logi.students ? { student_type: logi.students } : {} }, items, versions, shared.defaults);
+      await onMade(r.item);
+    } catch (e) { setError(e instanceof Error ? e.message : "Logi could not draft it. Please try again."); } finally { setLogi((l) => ({ ...l, busy: false })); }
+  };
   const make = async () => {
     setBusy(true); setError("");
     try {
@@ -281,6 +294,24 @@ function CreateDrawer({ kinds, items, versions, onClose, onMade }: { kinds: Stud
     footer={<><Button variant="outline" onClick={onClose}>Cancel</Button><Button disabled={busy || name.trim().length < 2 || (how === "copy" && !from)} title={name.trim().length < 2 ? "Give it a name first" : how === "copy" && !from ? "Pick the version to copy" : undefined} onClick={() => void make()} data-testid="studio-create">{busy ? "Making…" : "Make draft 0.1.0.1"}</Button></>}>
     <div className="space-y-4" data-testid="studio-create-drawer">
       {error ? <p role="alert" className="rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">{error}</p> : null}
+      {/* // rule-policy: technical studio-draft 2026-12-26 owner (STUDIO-DRAFT): Create with Logi (a proposal for review; display and steps the server enforces); no configurable value. */}
+      {canDraft ? <section className="space-y-2 rounded-lg border border-purple-200 bg-purple-50/60 p-3" data-testid="studio-logi-draft">
+        <p className="flex items-center gap-2 text-sm font-semibold text-purple-950"><i className="ri-sparkling-2-line" aria-hidden="true" />Create with Logi</p>
+        {/* // rule-policy: technical studio-draft 2026-12-26 owner (STUDIO-DRAFT): Create with Logi (a proposal for review; fixed rules STUDIO-DRAFT); no configurable value. */}
+        <p className="text-xs text-purple-900">Say what you need. Logi drafts the whole {KIND_LABEL[kind].one.toLowerCase().replace(" template", "")} using your default letterhead and language, your approved policies and clauses (linked, never reworded), the variables it needs, and the requirements your Regulatory Register lists. It opens as a draft for you to review; nothing is published.</p>
+        {/* // rule-policy: technical studio-draft 2026-12-26 owner (STUDIO-DRAFT): Create with Logi (a proposal for review; fixed rules STUDIO-DRAFT); no configurable value. */}
+        <textarea className="block w-full rounded-md border border-background-300 px-3 py-2 text-sm" rows={2} maxLength={1500} value={logi.purpose} placeholder="e.g. Create a Letter of Offer for an international student" onChange={(e) => setLogi({ ...logi, purpose: e.target.value })} data-testid="studio-logi-purpose" />
+        <div className="grid gap-2 sm:grid-cols-[1fr_14rem_auto]">
+          {/* // rule-policy: technical studio-draft 2026-12-26 owner (STUDIO-DRAFT): Create with Logi (a proposal for review; fixed rules STUDIO-DRAFT); no configurable value. */}
+          <input className="rounded-md border border-background-300 px-3 py-2 text-sm" value={logi.docType} maxLength={80} placeholder="Document type, e.g. Letter of Offer" onChange={(e) => setLogi({ ...logi, docType: e.target.value })} aria-label="Document type" data-testid="studio-logi-doctype" />
+          <select className="rounded-md border border-background-300 px-3 py-2 text-sm" value={logi.students} onChange={(e) => setLogi({ ...logi, students: e.target.value })} aria-label="Who it is for" data-testid="studio-logi-students"><option value="">For: not about students</option><option value="international">For overseas students</option><option value="domestic">For domestic students</option></select>
+          {/* // rule-policy: technical studio-draft 2026-12-26 owner (STUDIO-DRAFT): Create with Logi (a proposal for review; fixed rules STUDIO-DRAFT); no configurable value. */}
+          <Button icon="ri-sparkling-2-line" disabled={logi.busy || busy || logi.purpose.trim().length < 10 || logi.docType.trim().length < 2} title={logi.purpose.trim().length < 10 ? "Say what the document is for first" : logi.docType.trim().length < 2 ? "Name the document type (it picks the defaults and the requirements)" : undefined} onClick={() => void draftIt()} data-testid="studio-logi-go">{logi.busy ? "Logi is drafting…" : "Draft it with Logi"}</Button>
+        </div>
+        {/* // rule-policy: technical studio-draft 2026-12-26 owner (STUDIO-DRAFT): Create with Logi (a proposal for review; fixed rules STUDIO-DRAFT); no configurable value. */}
+        <p className="text-[11px] text-purple-900">Only your organisation's public name and codes, your instruction, variable names and approved wording go to the AI. No student or staff details.</p>
+      </section> : null}
+      {canDraft ? <p className="text-xs font-semibold uppercase tracking-wide text-foreground-500">Or make it yourself</p> : null}
       {kinds.length > 1 ? <div className="flex flex-wrap gap-2">{kinds.map((k) => <button key={k} type="button" onClick={() => { setKind(k); setContent(blankContent(k)); setFromItem(""); setFrom(""); }} data-testid="studio-create-kind"
         className={`rounded-md border px-3 py-1.5 text-sm ${k === kind ? "border-primary-600 bg-primary-50 font-semibold" : "border-background-300 hover:bg-background-50"}`}><i className={`${KIND_LABEL[k].icon} mr-1`} aria-hidden="true" />{KIND_LABEL[k].one}</button>)}</div> : null}
       <div className="flex gap-2">{([["new", "Create new"], ["copy", "Copy an existing one"]] as const).map(([h, label]) => <button key={h} type="button" disabled={h === "copy" && !copyable.length} title={h === "copy" && !copyable.length ? `There is no ${KIND_LABEL[kind].one.toLowerCase()} to copy yet` : undefined} onClick={() => setHow(h)}

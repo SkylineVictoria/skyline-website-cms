@@ -4,6 +4,13 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-26 STUDIO-DRAFT: Create with Logi drafts a whole document from approved content (document-signing action studio_draft)
+Third part of the owner's Document Studio programme. New document / form / email: a "Create with Logi" box (purpose, document type, who it is for).
+- Server (supabase/functions/_shared/studio-draft.ts, action studio_draft, Admins): the prompt carries the purpose, the public organisation details, the default language profile, the catalogue's variable names, approved policy / clause titles with their first lines, and the requirement titles the Regulatory Register lists for the document (never the clause references or source titles). The answer is rebuilt from an allow-list: only catalogue variables (others are left blank and reported as missing), approved parts linked by id (unknown ids dropped), requirement ids it was given, sanitised HTML; a sentence naming a law or numbered section is flagged. Three tries; nothing is saved.
+- Client (src/lib/studioDraft.ts): makes the item with its document type and audience, reads its matrix, asks Logi, and leaves the result in the admin's working copy (default letterhead inherited, approved parts linked with Follow, variables from the catalogue); the history gets an "ai_draft" entry (studio_compliance 'ai_draft_log') and the drawer shows Logi's notes (questions, missing information, requirements not covered, flags).
+- Fixed rules added: four STUDIO-DRAFT entries. rules-register: STUDIO-DRAFT
+- Tests: test-staff-registration (allow-list, prompt, retry); e2e STUDIO-DRAFT. Real AI output: NOT RUN (stub in the lab).
+
 ## 2026-12-26 STUDIO-COMPLIANCE: Regulatory Register, applicability, compliance matrix and the publish gate (migration 20261226350000)
 Second part of the owner's Document Studio programme. Nothing is written by AI: sources and requirements are entered and verified by people.
 - Register: regulatory_sources (official .gov.au / .edu.au pages only), regulatory_source_versions (label, dates, verification by a person with what was checked), regulatory_requirements (exact reference, mandatory / guidance, applicability: document types, overseas / domestic, CRICOS, under 18), regulatory_policy_links (requirement -> Studio policy / clause / declaration).

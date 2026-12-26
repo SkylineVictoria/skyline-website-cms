@@ -4965,6 +4965,62 @@ test("STUDIO-COMPLIANCE: a requirement from the register blocks a document until
   expect(sql(`select policy_version = public.studio_latest_published('${policy}') from public.studio_compliance_rows where item_id = '${doc}'`)).toBe("t");
 });
 
+test("STUDIO-DRAFT: Create with Logi makes a working draft from approved content; unknown variables and invented parts never get in", async ({ page }) => {
+  const admin = await createAdmin("studio-draft");
+  const client = await signedInClient(admin.email);
+  const tag = Date.now().toString(36);
+  const made = await client.rpc("studio", { p_action: "create", p_args: { kind: "policy", name: `ZZ Draft policy ${tag}`, content: { html: "<p>ZZ refunds are paid within the stated period.</p>" } } });
+  const policy = (made.data as { item: string }).item;
+  expect((await client.rpc("studio", { p_action: "submit", p_args: { item: policy } })).error).toBeNull();
+  expect((await client.rpc("studio", { p_action: "approve", p_args: { item: policy } })).error).toBeNull();
+  const asked: Array<Record<string, unknown>> = [];
+  const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "POST, OPTIONS" };
+  // the AI answer is stubbed (no provider in the lab), in the shape the server returns after its allow-list
+  await page.route(/\/functions\/v1\/document-signing(\?|$)/, async (route) => {
+    if (route.request().method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
+    const body = (route.request().postDataJSON() ?? {}) as Record<string, unknown>;
+    if (body.action !== "studio_draft") return route.continue();
+    asked.push(body);
+    const part = (body.parts as Array<{ item: string; version: string; name: string }>).find((p) => p.item === policy)!;
+    await route.fulfill({ headers: cors, json: { title: "ZZ Letter of Offer", variables: ["student.full_name"], missing: ["Commencement date"], questions: [], flags: ["“Law” names a law or a numbered section in Logi's own words: check it."], uncovered: [], coverage: [], prompt: "Lab prompt",
+      sections: [{ heading: "Greeting", type: "text", html: "<p>Dear {{student.full_name}}, we are pleased to offer you a place.</p>", requirements: [] }, { heading: part.name, type: "part", part: { item: part.item, version: part.version }, requirements: [] }] } });
+  });
+  await signInThroughTheForm(page, admin.email);
+  await expect(page).toHaveURL(/\/admin/);
+  await page.goto("/admin/studio?s=documents");
+  await page.getByTestId("studio-new").click();
+  const box = page.getByTestId("studio-logi-draft");
+  await expect(box.getByTestId("studio-logi-go")).toBeDisabled();
+  await box.getByTestId("studio-logi-purpose").fill("Create a Letter of Offer for an international student");
+  await box.getByTestId("studio-logi-doctype").fill(`ZZ Offer ${tag}`);
+  await box.getByTestId("studio-logi-students").selectOption("international");
+  await shot(page, "studio-logi-draft");
+  await box.getByTestId("studio-logi-go").click();
+  // it opens as a working draft with Logi's notes
+  await expect(page.getByTestId("studio-ai-notes")).toContainText("It is a proposal", { timeout: 30_000 });
+  await expect(page.getByTestId("studio-ai-missing")).toContainText("Commencement date");
+  await expect(page.getByTestId("studio-ai-flag")).toContainText("names a law");
+  // what went to the AI: public details and names only
+  const sent = asked[0];
+  expect(sent.audience).toEqual({ student_type: "international" });
+  expect(JSON.stringify(sent.organisation)).not.toMatch(/@|phone|address/i);
+  expect((sent.variables as Array<{ key: string }>).some((v) => v.key === "student.full_name")).toBe(true);
+  expect(JSON.stringify(sent)).not.toMatch(/blackhole|zz\.|@example/i);
+  const item = sql(`select id from public.studio_items where doc_type = 'ZZ Offer ${tag}'`);
+  expect(sql(`select compliance_context ->> 'student_type' from public.studio_items where id = '${item}'`)).toBe("international");
+  expect(sql(`select count(*) from public.studio_versions where item_id = '${item}' and state = 'published'`), "nothing is published").toBe("0");
+  expect(sql(`select count(*) from public.studio_events where item_id = '${item}' and action = 'ai_draft'`)).toBe("1");
+  // check it in: a draft version with Logi's text and the approved policy linked (not copied)
+  await page.getByTestId("studio-checkin-note").fill("Logi draft, reviewed");
+  await page.getByTestId("studio-checkin").click();
+  await expect.poll(() => sql(`select count(*) from public.studio_versions where item_id = '${item}' and state = 'draft'`)).toBe("2");
+  const latest = `(select id from public.studio_versions where item_id = '${item}' order by created_at desc limit 1)`;
+  expect(sql(`select child_item_id || ':' || mode from public.studio_links where parent_version_id = ${latest}`)).toBe(`${policy}:follow`);
+  expect(sql(`select content #>> '{blocks,0,html}' from public.studio_versions where id = ${latest}`)).toContain("{{student_full_name}}");
+  expect(sql(`select content #>> '{variables,0,source,field}' from public.studio_versions where id = ${latest}`)).toBe("student.full_name");
+  expect(sql(`select content::text from public.studio_versions where id = ${latest}`)).not.toContain("refunds are paid within");
+});
+
 test("STUDIO-DESIGN: the AI Design Assistant designs a header, refines it, keeps every option in the library and fills only the working copy", async ({ page }) => {
   const admin = await createAdmin("studio-design");
   const client = await signedInClient(admin.email);

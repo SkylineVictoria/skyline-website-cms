@@ -22,7 +22,7 @@ const STATE_STYLE: Record<string, string> = { draft: "bg-background-100 text-for
 // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
 const CLASS_HELP: Record<ReleaseClass, string> = { major: "Major: a big or incompatible change", minor: "Minor: content, component or policy update", patch: "Patch: a small correction (spelling, formatting)" };
 // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
-const ACTION_LABEL: Record<string, string> = { create: "Made", copy: "Made as a copy", checkout: "Checked out", restore_started: "Restore started", checkin: "Checked in", release: "Check-out released", submit: "Sent for approval", reject: "Rejected", publish: "Published", rename: "Renamed", retire: "Retired", reactivate: "Brought back" };
+const ACTION_LABEL: Record<string, string> = { ai_draft: "Drafted by Logi (a proposal)", compliance_decision: "Compliance decision recorded", compliance_context: "Who it is for was set", make_default: "Made a default", unset_default: "No longer a default", set_scope: "Department or document type set", create: "Made", copy: "Made as a copy", checkout: "Checked out", restore_started: "Restore started", checkin: "Checked in", release: "Check-out released", submit: "Sent for approval", reject: "Rejected", publish: "Published", rename: "Renamed", retire: "Retired", reactivate: "Brought back" };
 
 /** Paragraph-level comparison: lines only in one version are marked. */
 function textLines(c: StudioContent): string[] {
@@ -63,6 +63,9 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
   // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
   const openRelease = published && mine.some((v) => (v.state === "draft" || v.state === "rejected") && current && (v.major > current.major || (v.major === current.major && (v.minor > current.minor || (v.minor === current.minor && v.patch > current.patch)))));
   const who = (id: string | null) => (id ? people[id] ?? "Someone" : "");
+  // STUDIO-DRAFT: Logi's notes on the draft it made (kept in the item's history)
+  const aiDraft = events?.find((e) => e.action === "ai_draft") ?? null;
+  const list = (v: unknown) => (Array.isArray(v) ? v.map(String) : []);
 
   useEffect(() => { setDraft(item.working_content); }, [item.working_content]);
   const loadSide = useCallback(async () => {
@@ -171,6 +174,15 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
         </div> : null}
 
         {/* // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them (fixed rules STUDIO-RELATIONS); no configurable value. */}
+        {/* // rule-policy: technical studio-draft 2026-12-26 owner (STUDIO-DRAFT): Create with Logi (a proposal for review; display and steps the server enforces); no configurable value. */}
+        {mineOut && aiDraft ? <section className="space-y-1 rounded-md border border-purple-200 bg-purple-50/60 p-3 text-sm" data-testid="studio-ai-notes">
+          <p className="font-semibold text-purple-950"><i className="ri-sparkling-2-line mr-1" aria-hidden="true" />Logi drafted this ({String(aiDraft.detail.sections ?? "")} sections). It is a proposal: read it, finish the Compliance tab, then check it in.</p>
+          {list(aiDraft.detail.questions).length ? <p className="text-purple-950">Logi asks: {list(aiDraft.detail.questions).join(" · ")}</p> : null}
+          {list(aiDraft.detail.missing).length ? <p className="text-amber-900" data-testid="studio-ai-missing">Missing information (no variable for it, left blank): {list(aiDraft.detail.missing).join("; ")}.</p> : null}
+          {/* // rule-policy: technical studio-draft 2026-12-26 owner (STUDIO-DRAFT): Create with Logi (a proposal for review; fixed rules STUDIO-DRAFT); no configurable value. */}
+          {list(aiDraft.detail.uncovered).length ? <p className="text-amber-900" data-testid="studio-ai-uncovered">Requirements the draft does not cover yet: {list(aiDraft.detail.uncovered).join("; ")}.</p> : null}
+          {list(aiDraft.detail.flags).map((f) => <p key={f} className="text-amber-900" data-testid="studio-ai-flag">{f}</p>)}
+        </section> : null}
         <StudioSharedContext.Provider value={{ ...shared, department: item.department ?? "", docType: item.doc_type ?? "" }}><StudioContentEditor itemId={item.id} kind={item.kind} value={content} onChange={(c) => setDraft(c)} readOnly={!mineOut} items={items} versions={versions} onError={setError} /></StudioSharedContext.Provider>
 
         {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}

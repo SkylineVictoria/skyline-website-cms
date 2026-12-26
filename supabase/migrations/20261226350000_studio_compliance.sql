@@ -317,6 +317,15 @@ begin
     return jsonb_build_object('ok', true);
   end if;
 
+  -- where an AI draft came from: kept in the item's history (what was asked, what Logi could not cover, what it flagged)
+  if p_action = 'ai_draft_log' then
+    select * into it from public.studio_items where id = (p_args ->> 'item')::uuid;
+    if not found or not public.tenant_scope(it.tenant_id) then raise exception 'The document was not found.' using errcode = 'P0002'; end if;
+    insert into public.studio_events (tenant_id, item_id, action, note, detail) values (it.tenant_id, it.id, 'ai_draft', left(coalesce(p_args ->> 'purpose', ''), 2000),
+      jsonb_build_object('sections', p_args -> 'sections', 'missing', p_args -> 'missing', 'flags', p_args -> 'flags', 'uncovered', p_args -> 'uncovered', 'questions', p_args -> 'questions'));
+    return jsonb_build_object('ok', true);
+  end if;
+
   -- documents whose review is open (for Home): unresolved mandatory requirements
   if p_action = 'attention' then
     return coalesce((select jsonb_agg(jsonb_build_object('item', x.id, 'name', x.name, 'kind', x.kind, 'open', x.n) order by x.n desc, x.name) from (

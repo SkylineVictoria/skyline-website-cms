@@ -6060,6 +6060,41 @@ test("DESIGN-PICKER: five AI designs at a time, each keeping the document's deta
   const made = await ds.designSettings("flyer", { layout: "classic" }, { instruction: "bolder", earlier: [], picture: false }, {}, async () => (++tries === 1 ? "not json" : JSON.stringify({ reply: "Made it bold.", settings: { layout: "bold" } })), null);
   assert.equal(made.settings.layout, "bold"); assert.equal(made.reply, "Made it bold."); assert.equal(tries, 2, "a bad answer is asked again");
   assert.match(read("supabase/functions/document-signing/core.ts"), /action === "design_settings"[\s\S]{0,900}await admin\("subject_search"/, "design_settings: Admins only");
+  // STUDIO-DRAFT: a Logi draft is rebuilt from an allow-list
+  const sd = await load.import<typeof import("../supabase/functions/_shared/studio-draft.ts")>("../supabase/functions/_shared/studio-draft.ts");
+  const P1 = "11111111-1111-4111-8111-111111111111", V1 = "22222222-2222-4222-8222-222222222222", R1 = "33333333-3333-4333-8333-333333333333", R2 = "44444444-4444-4444-8444-444444444444";
+  const din = sd.cleanDraftInput({ kind: "document_template", purpose: "Create a Letter of Offer for an international student", doc_type: "Letter of Offer", audience: { student_type: "international", cricos: true, age: 12 },
+    organisation: { name: "Skyline", rto: "45989", cricos: "04114B", phone: "0400 000 000" }, language: { language: "en-AU", tone: "Plain and warm", terms: [{ use: "enrolment", avoid: "enrollment" }] },
+    variables: [{ key: "student.full_name", label: "Student name", type: "text" }, { key: "course.name", label: "Course", type: "text" }, { key: "DROP TABLE", label: "x", type: "text" }],
+    parts: [{ item: P1, version: V1, name: "Refund policy", kind: "policy", excerpt: "Refunds are paid when" }, { item: "nope", version: V1, name: "Bad", kind: "policy", excerpt: "" }],
+    requirements: [{ id: R1, clause_ref: "s 1", title: "Refunds are explained", source_title: "An Act", obligation: "mandatory" }, { id: R2, clause_ref: "s 2", title: "Complaints are explained", source_title: "An Act", obligation: "mandatory" }] });
+  assert.equal(din.variables.length, 2, "only well-formed variable keys are sent");
+  assert.equal(din.parts.length, 1, "only approved parts with real ids are sent");
+  assert.ok(!("phone" in din.organisation) && !("age" in din.audience), "only the public organisation details and the known audience answers go out");
+  const dp = sd.draftPrompt(din);
+  assert.match(dp, /Never name an Act, a standard, a code, a section or a clause number/);
+  assert.match(dp, /Never copy, shorten or reword them/);
+  assert.match(dp, new RegExp(`id ${R1} \\| mandatory \\| Refunds are explained`));
+  assert.ok(!dp.includes("s 1") && !dp.includes("An Act"), "clause references and source titles are not given to the model to quote");
+  const dr = sd.readDraft(JSON.stringify({ title: "Letter of Offer", sections: [
+    { heading: "Greeting", type: "text", html: "<p>Dear {{student.full_name}}, your passport {{student.passport_no}} <script>x()</script></p>", requirements: [] },
+    { heading: "Refunds", type: "part", part: P1, requirements: [R1, "made-up-id"] },
+    { heading: "Invented", type: "part", part: "99999999-9999-4999-8999-999999999999", requirements: [] },
+    { heading: "Law", type: "text", html: "<p>Under section 47 of the ESOS Act 2000 you may complain.</p>", requirements: [] }], missing: ["Commencement date"], questions: ["a", "b", "c", "d"] }), din)!;
+  assert.deepEqual(dr.sections.map((x) => x.type + ":" + x.written_by), ["text:logi", "part:approved", "text:logi"], "an unknown approved part is left out");
+  assert.ok(dr.sections[0].html!.includes("{{student.full_name}}") && !dr.sections[0].html!.includes("passport_no") && !/script/i.test(dr.sections[0].html!), "unknown variables and scripts never print");
+  assert.deepEqual(dr.variables, ["student.full_name"]);
+  assert.ok(dr.missing.includes("student passport no") && dr.missing.includes("Commencement date"), "a detail without a variable is reported as missing");
+  assert.deepEqual(dr.sections[1].requirements, [R1], "only requirement ids it was given are kept");
+  assert.deepEqual(dr.uncovered, [R2], "a requirement no section addresses is reported");
+  assert.equal(dr.questions.length, 3);
+  assert.ok(dr.flags.some((f) => /names a law/.test(f)) && dr.flags.some((f) => /not in your library/.test(f)), "a law named in Logi's own words is flagged");
+  assert.equal(sd.readDraft("not json", din), null);
+  let dtries = 0;
+  const done = await sd.studioDraft({ ...din } as unknown as Record<string, unknown>, async () => (++dtries === 1 ? "nope" : JSON.stringify({ title: "T", sections: [{ heading: "A", type: "text", html: "<p>Hello</p>" }] })));
+  assert.equal(dtries, 2); assert.equal(done.sections.length, 1); assert.ok(done.prompt.length > 100);
+  await assert.rejects(() => sd.studioDraft({ purpose: "short" }, async () => "{}"), /say what the document is for/);
+  assert.match(read("supabase/functions/document-signing/core.ts"), /action === "studio_draft"[\s\S]{0,900}await admin\("subject_search"/, "studio_draft: Admins only");
   const chat = read("src/lib/designChat.ts");
   assert.match(chat, /ruleBool\(LOGI_PLACES\[place\], true\)/, "a place is on until an Admin turns it off");
   for (const f of ["src/pages/admin/studio/StudioDesignAssistant.tsx", "src/pages/admin/components/signing/ReplaceWizard.tsx", "src/pages/admin/components/signing/TemplateEditor.tsx", "src/pages/admin/studio/TemplateEditor.tsx"])

@@ -5020,6 +5020,67 @@ test("WIZARD-FRAMEWORK: the document wizard keeps its answers, shows the inherit
   await expect(page.getByTestId("condition-result").nth(0)).toContainText("Always prints");
 });
 
+test("WIZARD-FLOWS: the change default, update and restore wizards review first, then approve everything together", async ({ page }) => {
+  const admin = await createAdmin("studio-flows");
+  const client = await signedInClient(admin.email);
+  const tag = Date.now().toString(36);
+  const rpc = async (fn: string, action: string, args: Record<string, unknown>) => { const r = await client.rpc(fn, { p_action: action, p_args: args }); expect(r.error, `${action}: ${r.error?.message ?? ""}`).toBeNull(); return r.data as Record<string, string>; };
+  const make = async (kind: string, name: string, content: Record<string, unknown>) => { const item = (await rpc("studio", "create", { kind, name, content })).item; await rpc("studio", "submit", { item }); await rpc("studio", "approve", { item }); return item; };
+  const current = (item: string) => sql(`select public.studio_latest_published('${item}')`);
+  const a = await make("footer", `ZZ Flow A ${tag}`, { html: "<p>Flow footer A, first wording</p>" });
+  const b = await make("footer", `ZZ Flow B ${tag}`, { html: "<p>Flow footer B</p>" });
+  sql("delete from public.studio_defaults where slot = 'footer'");  // lab only: earlier runs
+  // footers, so the header defaults other tests use are left alone; letterheads from an earlier lab run may still inherit: approve that too
+  const first = await rpc("studio_rel", "set_default", { item: a, level: "organisation" });
+  if (first.set && !first.ok) await rpc("studio_rel", "approve", { set: first.set });
+  const lh = await make("letterhead", `ZZ Flow letterhead ${tag}`, { page: { size: "A4", orientation: "portrait", margins: { top: 20, right: 18, bottom: 20, left: 18 } }, footer: { item: a, version: current(a), mode: "inherit" } });
+  await signInThroughTheForm(page, admin.email);
+  await expect(page).toHaveURL(/\/admin/);
+  // 1. Change a default: the letterhead that inherits the default header is listed, then moved in the same approval
+  await page.goto("/admin/studio?s=defaults");
+  await page.getByTestId("studio-change-default").click();
+  const w = page.getByTestId("wizard");
+  await w.getByTestId("flow-default-kind").selectOption("footer");
+  await expect(w.getByTestId("wizard-next")).toBeDisabled();
+  await w.getByTestId("flow-default-item").selectOption(b);
+  await w.getByTestId("wizard-next").click();
+  await expect(w.getByTestId("flow-plan-item").filter({ hasText: `ZZ Flow letterhead ${tag}` })).toHaveCount(1);
+  await w.getByTestId("wizard-next").click();
+  await w.getByTestId("wizard-finish").click();
+  await expect(page.getByTestId("studio-flow-notice")).toContainText("is now the default footer");
+  expect(sql("select item_id from public.studio_defaults where slot = 'footer' and level = 'organisation'")).toBe(b);
+  expect(sql(`select content #>> '{footer,item}' from public.studio_versions where id = public.studio_latest_published('${lh}')`), "the letterhead moved to the new default").toBe(b);
+  // 2. Update: header B gets a new approved version; the wizard updates the letterhead
+  await rpc("studio", "checkout", { item: b, class: "patch" });
+  await rpc("studio", "checkin", { item: b, note: "new address", content: { html: "<p>Flow footer B, new address</p>" } });
+  await rpc("studio", "submit", { item: b }); await rpc("studio", "approve", { item: b, class: "patch" });
+  await page.goto(`/admin/studio?s=footers&open=${b}`);
+  await page.getByTestId("studio-tab-used").click();
+  await page.getByTestId("studio-update-guide").click();
+  await expect(w.getByTestId("flow-update-change")).toContainText("connected item");
+  await w.getByTestId("wizard-next").click();
+  await expect(w.getByTestId("flow-plan-item").filter({ hasText: `ZZ Flow letterhead ${tag}` })).toHaveCount(1);
+  await w.getByTestId("wizard-next").click();
+  await w.getByTestId("wizard-finish").click();
+  await expect.poll(() => sql(`select content #>> '{footer,version}' from public.studio_versions where id = public.studio_latest_published('${lh}')`)).toBe(current(b));
+  // 3. Restore: header B's first version comes back as a new draft, sent for approval; the version in use stays
+  const inUse = current(b);
+  await page.goto(`/admin/studio?s=footers&open=${b}`);
+  await page.getByTestId("studio-tab-versions").click();
+  await page.getByTestId("studio-restore-guide").click();
+  await expect(w.getByTestId("wizard-next")).toBeDisabled();
+  await w.getByTestId("flow-restore-versions").locator("li", { hasText: "1.0.0.0" }).getByTestId("flow-restore-pick").check();
+  await w.getByTestId("wizard-next").click();
+  await expect(w.getByTestId("flow-restore-compare")).toContainText("Flow footer B, new address");
+  await w.getByTestId("wizard-next").click();
+  await expect(w.getByTestId("flow-restore-impact")).toContainText(`ZZ Flow letterhead ${tag}`);
+  await w.getByTestId("wizard-next").click();
+  await shot(page, "studio-restore-wizard");
+  await w.getByTestId("wizard-finish").click();
+  await expect.poll(() => sql(`select state || '|' || (content ->> 'html') from public.studio_versions where item_id = '${b}' order by created_at desc limit 1`)).toBe("in_review|<p>Flow footer B</p>");
+  expect(current(b), "the version in use is unchanged until the restored one is approved").toBe(inUse);
+});
+
 test("STUDIO-COMPLIANCE: a requirement from the register blocks a document until the source is verified and a reviewer decides it", async ({ page }) => {
   const admin = await createAdmin("studio-compliance");
   const client = await signedInClient(admin.email);

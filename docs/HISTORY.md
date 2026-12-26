@@ -4,6 +4,14 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-26 WIZARD-FLOWS: Change a default, Update and Restore as wizards (frontend only)
+Owner: "Build the change default, update and restore wizards too". src/pages/admin/studio/StudioFlowWizards.tsx, on the shared wizard frame, using the same server steps as the review panels (studio_rel impact / set_default / prepare / approve; studio checkout from a version / checkin / submit).
+- Change a default (Brand & Defaults › Defaults › Change a default): Replacement (kind, level, department or document type, the new default) -> What it affects (the plan, blockers in red, pinned ones) -> Approve (the change set, all together).
+- Update (an item's Relationships › Guide me through the update, when connected items use an older version): The change -> What it affects -> Approve.
+- Restore (an item's Versions › Restore a version (guided)): Version -> Compare (what comes back, what goes away) -> What uses it -> Restore as a new draft, optionally sent for approval; the version in use stays until approval.
+- Fixed rules added: two WIZARD-FRAMEWORK entries (restore makes a new version; a default change or update is reviewed before approval).
+- Tests: e2e WIZARD-FLOWS (all three, with the database checked after each). Released: frontend only, no migration, no function deploy.
+
 ## 2026-12-26 Release: STUDIO-VALUES, DOCUMENTS-REGISTER, STUDIO-WORKFLOWS, REGULATORY-WATCH, WIZARD-FRAMEWORK, STUDIO-HELPERS, STUDIO-LANGUAGE, STUDIO-FINISH (owner "Build all six and push")
 Migrations 20261226360000, 370000, 380000, 390000, 400000 and 410000 applied to hosted in one transaction with their history rows (fresh lab: 23 of 33 suites pass, the same 10 known suites fail; rolled-back hosted probe passed). Commit A 8e09c411 -> document-signing 96 deployed from that clean main, verify_jwt true, anonymous 401. Commit B = the frontend. Highest hosted and local migration: 20261226410000. Newly undeployed: nothing. The weekly regulatory-watch task is on (system_tick_tasks). Owner to do: make one staff offer document and one agency agreement document the default in Documents & Signatures before connecting them (hosted has 4 and 2 active, none default).
 - rules-register: STUDIO-FINISH

@@ -243,19 +243,32 @@ export default function StudioDesignAssistant({ itemId, kind, value, onChange, i
     if (!brand) return;
     setBusy(true); setNote("");
     try {
+      const made: string[] = [];
       if (dk === "letterhead") {
         // the header, footer and colours become their own drafts (publish them, then link them here)
         const s = d.spec as LetterheadSpec;
         const madeWith = `Made with the AI Design Assistant: ${d.name}`;
-        await studio("create", { kind: "header", name: `${d.name} header`, description: madeWith, content: { html: renderHeader(s.header, d.palette, brand) }, note: madeWith });
-        await studio("create", { kind: "footer", name: `${d.name} footer`, description: madeWith, content: { html: renderFooter(s.footer, d.palette, brand) }, note: madeWith });
-        await studio("create", { kind: "brand_colour", name: `${d.name} colours`, description: madeWith, content: { colours: ROLES.map((r) => ({ name: ROLE_LABEL[r], hex: d.palette[r] })) }, note: madeWith });
+        // NEW-VERSION-FIRST: the header, footer and colours this letterhead already uses get the design as their next version (a draft);
+        // a separate new one is made only for a part the letterhead does not have yet
+        // rule-policy: technical new-version-first 2026-12-26 owner (NEW-VERSION-FIRST): a design goes to the parts already in use as their next version (fixed rule NEW-VERSION-FIRST); no configurable value.
+        const part = async (role: "header" | "footer" | "colours", kind: StudioKind, content: StudioContent) => {
+          const r = (value as Record<string, unknown>)[role] as { item?: string } | undefined;
+          // rule-policy: technical design-box 2026-12-26 owner (DESIGN-BOX / NEW-VERSION-FIRST): the on-page design box and next-version saving (fixed rules LOGI-DESIGN, NEW-VERSION-FIRST); display and steps the server enforces, no configurable value.
+          const had = r?.item ? items.find((i) => i.id === r.item && i.status === "active" && !i.checked_out_by) : undefined;
+          // rule-policy: technical design-box 2026-12-26 owner (DESIGN-BOX / NEW-VERSION-FIRST): the on-page design box and next-version saving (fixed rules LOGI-DESIGN, NEW-VERSION-FIRST); display and steps the server enforces, no configurable value.
+          if (had) { await studio("checkout", { item: had.id, class: "minor" }); await studio("checkin", { item: had.id, note: madeWith, content }); made.push(`a new draft version of “${had.name}”`); }
+          else { await studio("create", { kind, name: `${d.name} ${role}`, description: madeWith, content, note: madeWith }); made.push(`“${d.name} ${role}” (new)`); }
+        };
+        await part("header", "header", { html: renderHeader(s.header, d.palette, brand) });
+        await part("footer", "footer", { html: renderFooter(s.footer, d.palette, brand) });
+        await part("colours", "brand_colour", { colours: ROLES.map((r) => ({ name: ROLE_LABEL[r], hex: d.palette[r] })) });
       }
       const cat = dk === "template" ? await loadCatalogue().catch(() => []) : [];
       const r = await contentFor(kind, d, value, { brand, items, versions, catalogue: cat, letterhead: letterhead || null });
       onChange(r.content); onName?.(d.name);
       if (d.id) await designAction("used", { id: d.id, ...(itemId ? { item: itemId } : {}) }).catch(() => undefined);
-      setNote([dk === "letterhead" ? `The header, footer and colours were made as drafts in the library ("${d.name} header", "${d.name} footer", "${d.name} colours"): publish them, then pick them in this letterhead.` : "", r.note ?? "",
+      // rule-policy: technical design-box 2026-12-26 owner (DESIGN-BOX / NEW-VERSION-FIRST): the on-page design box and next-version saving (fixed rules LOGI-DESIGN, NEW-VERSION-FIRST); display and steps the server enforces, no configurable value.
+      setNote([dk === "letterhead" ? `Saved as drafts: ${made.join(", ")}. Approve them and this letterhead updates with them; pick any new one in this letterhead.` : "", r.note ?? "",
         "It is in your working copy now: check it in to keep it as a draft version. Nothing is published until it is approved."].filter(Boolean).join(" "));
       loadLib();
     } catch (e) { onError(e instanceof Error ? e.message : "The design could not be used."); } finally { setBusy(false); }

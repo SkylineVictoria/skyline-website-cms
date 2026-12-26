@@ -4689,11 +4689,11 @@ test("LOGI-DESIGN: on the Replace wizard's design step Logi is the design chat (
   await expect(page.getByTestId("replace-design").filter({ hasText: "Lab" })).toHaveCount(5);
   // Logi opens beside the wizard as the design chat
   const logi = page.getByTestId("assistant-drawer");
-  await expect(logi.getByTestId("logi-design-greeting")).toContainText("Scholarship letter");
-  await logi.getByTestId("logi-design-picture-input").setInputFiles({ name: "idea.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64") });
-  await logi.getByTestId("assistant-input").fill("Navy headings and the amounts in a table");
-  await logi.getByTestId("assistant-send").click();
-  await expect(logi.getByTestId("logi-design-reply")).toContainText("3 new designs");
+  await expect(logi).toHaveCount(0);  // DESIGN-BOX: the text box is on this screen; Logi does not open
+  await page.getByTestId("replace-logi-picture-input").setInputFiles({ name: "idea.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64") });
+  await page.getByTestId("replace-logi-input").fill("Navy headings and the amounts in a table");
+  await page.getByTestId("replace-logi-send").click();
+  await expect(page.getByTestId("replace-logi-reply")).toContainText("3 new designs");
   await expect(page.getByTestId("replace-design")).toHaveCount(8);
   const chat = asked.filter((b) => b.ask);
   expect(chat).toHaveLength(3);
@@ -4704,9 +4704,9 @@ test("LOGI-DESIGN: on the Replace wizard's design step Logi is the design chat (
   await shot(page, "logi-design-replace");
   // pick one: the next message changes just that design
   await page.getByTestId("replace-design").nth(5).click();
-  await logi.getByTestId("assistant-input").fill("Smaller headings");
-  await logi.getByTestId("assistant-send").click();
-  await expect(logi.getByTestId("logi-design-reply").last()).toContainText("changed copy");
+  await page.getByTestId("replace-logi-input").fill("Smaller headings");
+  await page.getByTestId("replace-logi-send").click();
+  await expect(page.getByTestId("replace-logi-reply").last()).toContainText("changed copy");
   await expect(page.getByTestId("replace-design")).toHaveCount(9);
   const change = asked.filter((b) => b.ask).at(-1)!;
   expect(change.ask).toMatchObject({ instruction: "Smaller headings", changing: true, earlier: ["Navy headings and the amounts in a table"] });
@@ -4720,11 +4720,10 @@ test("LOGI-DESIGN: on the Replace wizard's design step Logi is the design chat (
   await row.getByTestId("template-edit").dispatchEvent("click");
   await expect(page.getByTestId("template-logi-sign")).toBeVisible();
   await expect(page.getByTestId("assistant-drawer")).toHaveCount(0);  // Logi waits for the sign in an editor
-  await page.getByTestId("template-logi-sign-open").click();
-  await expect(logi.getByTestId("logi-design-greeting")).toContainText("Agreement extension letter");
-  await logi.getByTestId("assistant-input").fill("Put the key details in a table");
-  await logi.getByTestId("assistant-send").click();
-  await expect(logi.getByTestId("logi-design-reply").last()).toContainText("Done");
+  await expect(logi).toHaveCount(0);  // DESIGN-BOX: the text box is on this screen; Logi does not open
+  await page.getByTestId("template-logi-sign-input").fill("Put the key details in a table");
+  await page.getByTestId("template-logi-sign-send").click();
+  await expect(page.getByTestId("template-logi-sign-reply").last()).toContainText("Done");
   const edit = asked.filter((b) => b.ask).at(-1)!;
   expect(edit.ask).toMatchObject({ instruction: "Put the key details in a table", changing: true });
   await expect(page.getByText("Lab formal").first()).toBeVisible();
@@ -4785,12 +4784,11 @@ test("LOGI-DESIGN-MORE: Logi designs a certificate's look and adds a checked let
   const editor = page.getByTestId("certificate-template-editor");
   const signer = await editor.getByPlaceholder("e.g. Hardik Amin").inputValue();
   await expect(editor.getByTestId("certificate-logi-sign")).toBeVisible();
-  await editor.getByTestId("certificate-logi-sign-open").click();
   const logi = page.getByTestId("assistant-drawer");
-  await expect(logi.getByTestId("logi-design-greeting")).toContainText("certificate designer");
-  await logi.getByTestId("assistant-input").fill("Formal with gold");
-  await logi.getByTestId("assistant-send").click();
-  await expect(logi.getByTestId("logi-design-reply").last()).toContainText("Lab design for: Formal with gold");
+  await expect(logi).toHaveCount(0);  // DESIGN-BOX: the text box is on this screen; Logi does not open
+  await editor.getByTestId("certificate-logi-sign-input").fill("Formal with gold");
+  await editor.getByTestId("certificate-logi-sign-send").click();
+  await expect(editor.getByTestId("certificate-logi-sign-reply").last()).toContainText("Lab design for: Formal with gold");
   const cert = asked.at(-1)!;
   expect(cert).toMatchObject({ place: "certificate", ask: { instruction: "Formal with gold", changing: true } });
   expect(Object.keys(cert.current as object).sort()).toEqual(["accent", "dark", "layout", "show_contact", "show_logo", "show_qr"]);
@@ -4808,10 +4806,9 @@ test("LOGI-DESIGN-MORE: Logi designs a certificate's look and adds a checked let
   await page.getByTestId("letterhead-designer-open").click();
   await expect(page.getByTestId("letterhead-design").first()).toBeVisible({ timeout: 60_000 });
   const before = await page.getByTestId("letterhead-design").count();
-  await page.getByTestId("letterhead-logi-sign-open").click();
-  await logi.getByTestId("assistant-input").fill("Navy and more formal");
-  await logi.getByTestId("assistant-send").click();
-  await expect(logi.getByTestId("logi-design-reply").last()).toContainText("Lab design for: Navy and more formal");
+  await page.getByTestId("letterhead-logi-sign-input").fill("Navy and more formal");
+  await page.getByTestId("letterhead-logi-sign-send").click();
+  await expect(page.getByTestId("letterhead-logi-sign-reply").last()).toContainText("Lab design for: Navy and more formal");
   await expect(page.getByTestId("letterhead-design")).toHaveCount(before + 1);
   await expect(page.getByTestId("letterhead-design").last()).toContainText("Logi navy");
   expect(asked.at(-1)).toMatchObject({ place: "letterhead" });
@@ -5405,7 +5402,7 @@ test("STUDIO-DESIGN: the AI Design Assistant designs a header, refines it, keeps
   await expect(drawer.getByTestId("design-questions")).toBeVisible();
   // LOGI-DESIGN: Logi opens beside the assistant and is its chat
   const logi = page.getByTestId("assistant-drawer");
-  await expect(logi.getByTestId("logi-design-greeting")).toBeVisible();
+  await expect(logi).toHaveCount(0);  // DESIGN-BOX: the text box is on this screen; Logi does not open
   await drawer.getByTestId("design-quick").locator("summary").click();
   await drawer.getByRole("button", { name: "Modern", exact: true }).click();
   await drawer.getByRole("button", { name: "RTO and CRICOS codes" }).click();
@@ -5414,30 +5411,30 @@ test("STUDIO-DESIGN: the AI Design Assistant designs a header, refines it, keeps
   await expect(drawer.getByTestId("design-prompt-preview")).toContainText("Modern");
   await expect(drawer.getByTestId("design-prompt-preview")).not.toContainText("info@");
   // a design idea picture (a tiny PNG) goes with the message
-  await logi.getByTestId("logi-design-picture-input").setInputFiles({ name: "idea.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64") });
-  await expect(logi.getByTestId("logi-design-picture")).toBeVisible();
+  await drawer.getByTestId("design-logi-sign-picture-input").setInputFiles({ name: "idea.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64") });
+  await expect(drawer.getByTestId("design-logi-sign-picture")).toBeVisible();
   await expect(drawer.getByTestId("design-brand")).toBeAttached();  // the organisation details are loaded before the first message
-  await logi.getByTestId("assistant-input").fill("Formal header with the logo left and our codes underneath");
-  await logi.getByTestId("assistant-send").click();
+  await drawer.getByTestId("design-logi-sign-input").fill("Formal header with the logo left and our codes underneath");
+  await drawer.getByTestId("design-logi-sign-send").click();
   await expect(drawer.getByTestId("design-option")).toHaveCount(4);
   await expect(drawer.getByTestId("design-round-prompt").first()).toContainText("The exact text the AI was given");
   await expect(drawer.getByTestId("design-a4").first()).toBeVisible();
   expect(asked[0].answers).toMatchObject({ Brief: "Formal header with the logo left and our codes underneath", Style: "Modern", Show: "RTO and CRICOS codes" });
   expect(String(asked[0].picture)).toMatch(/^data:image\/jpeg;base64,/);
-  await expect(logi.getByTestId("logi-design-reply")).toContainText("Round 1: I made 4 headers.");
-  await expect(logi.getByTestId("logi-design-picture")).toHaveCount(0);
+  await expect(drawer.getByTestId("design-logi-sign-reply")).toContainText("Round 1: I made 4 headers.");
+  await expect(drawer.getByTestId("design-logi-sign-picture")).toHaveCount(0);
   expect(JSON.stringify(asked[0].brand ?? {})).not.toMatch(/date_of_birth|usi|passport/i);
   await shot(page, "studio-design-options");
   // refine one option: a second round, the first kept above for comparison
   await drawer.getByRole("button", { name: "Select Clean split 1" }).click();
-  await logi.getByTestId("assistant-input").fill("less orange");
-  await logi.getByTestId("assistant-send").click();
+  await drawer.getByTestId("design-logi-sign-input").fill("less orange");
+  await drawer.getByTestId("design-logi-sign-send").click();
   await expect(drawer.getByTestId("design-round")).toHaveCount(2);
   expect(asked[1].instruction).toBe("less orange");
   expect(asked[1].based_on).toBeTruthy();
   expect(asked[1].picture ?? null).toBeNull();
   expect(JSON.stringify(asked[1].chat)).toContain("Round 1: I made 4 headers.");
-  await expect(logi.getByTestId("logi-design-reply").last()).toContainText("Round 2");
+  await expect(drawer.getByTestId("design-logi-sign-reply").last()).toContainText("Round 2");
   // designer tools: change the layout by hand, live preview, kept as a new design
   await drawer.getByTestId("design-tab-library").click();
   await drawer.getByTestId("design-library").getByTestId("design-edit").first().click();

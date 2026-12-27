@@ -119,13 +119,14 @@ export default function StudioPage() {
   // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them (fixed rules STUDIO-RELATIONS); no configurable value.
   const count = (x: Section) => (x.kinds ? items.filter((i) => x.kinds!.includes(i.kind) && i.status === "active").length : x.id === "approvals" ? waiting.length : x.id === "defaults" ? defaults.length : null);
   // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): the four areas of Document Studio and the Defaults screen; display and steps the server enforces.
-  const nav = <nav className="mb-4 space-y-3" aria-label="Document Studio">
-    <div className="flex flex-wrap gap-2" data-testid="studio-areas">{GROUPS.map((g) => <button key={g.id} type="button" onClick={() => set("s", g.sections[0].id)} data-testid={`studio-area-${g.id}`} aria-pressed={g.id === area.id}
-      className={`inline-flex items-center gap-2 rounded-lg border px-4 py-2 text-sm font-semibold ${g.id === area.id ? "border-primary-600 bg-primary-600 text-white" : "border-background-300 bg-white text-foreground-800 hover:bg-background-50"}`}>
+  // STUDIO-SIMPLE-FLOW: two rows, each one line (it slides sideways on a phone); never a wall of chips
+  const nav = <nav className="mb-4 space-y-2" aria-label="Document Studio">
+    <div className="-mx-1 flex gap-2 overflow-x-auto whitespace-nowrap px-1 pb-1 [scrollbar-width:none]" data-testid="studio-areas">{GROUPS.map((g) => <button key={g.id} type="button" onClick={() => set("s", g.sections[0].id)} data-testid={`studio-area-${g.id}`} aria-pressed={g.id === area.id}
+      className={`inline-flex shrink-0 items-center gap-2 rounded-lg border px-3 py-1.5 text-sm font-semibold sm:px-4 sm:py-2 ${g.id === area.id ? "border-primary-600 bg-primary-600 text-white" : "border-background-300 bg-white text-foreground-800 hover:bg-background-50"}`}>
       <i className={g.icon} aria-hidden="true" />{g.label}{g.id === "home" && waiting.length ? <span className="rounded-full bg-amber-500 px-1.5 text-xs text-white">{waiting.length}</span> : null}</button>)}</div>
-    {area.sections.length > 1 ? <div className="flex flex-wrap gap-1.5">{area.sections.map((x) => { const n = count(x);
+    {area.sections.length > 1 ? <div className="-mx-1 flex gap-1.5 overflow-x-auto whitespace-nowrap px-1 pb-1 [scrollbar-width:none]" data-testid="studio-sections">{area.sections.map((x) => { const n = count(x);
       return <button key={x.id} type="button" onClick={() => set("s", x.id)} data-testid={`studio-nav-${x.id}`}
-        className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-sm ${x.id === section.id ? "border-primary-500 bg-primary-50 font-semibold text-primary-800" : "border-background-300 bg-white text-foreground-700 hover:bg-background-50"}`}>
+        ref={x.id === section.id ? (el) => el?.scrollIntoView({ block: "nearest", inline: "nearest" }) : undefined} className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1 text-sm ${x.id === section.id ? "border-primary-500 bg-primary-50 font-semibold text-primary-800" : "border-background-300 bg-white text-foreground-700 hover:bg-background-50"}`}>
         {/* // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them (fixed rules STUDIO-RELATIONS); no configurable value. */}
         <i className={x.icon} aria-hidden="true" />{x.label}{n ? <span className={`rounded-full px-1.5 text-xs ${x.id === "approvals" ? "bg-amber-500 text-white" : "bg-background-200 text-foreground-700"}`}>{n}</span> : null}</button>; })}</div> : null}
   </nav>;
@@ -276,7 +277,7 @@ export default function StudioPage() {
 
   return <div>
     {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
-    <PageHeader title={section.id === "overview" ? "Document Studio" : `Document Studio › ${section.label}`} description="Set up your brand once, write your documents, and let every document follow approved changes. Nothing changes a document already made." />
+    <PageHeader title={section.id === "overview" ? "Document Studio" : `Document Studio › ${section.label}`} description={section.id === "overview" ? "Set up your brand once, write your documents, and let every document follow approved changes. Nothing changes a document already made." : undefined} />
     {error ? <p role="alert" className="mb-4 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">{error}</p> : null}
     {nav}
     {/* // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them (fixed rules STUDIO-RELATIONS); no configurable value. */}

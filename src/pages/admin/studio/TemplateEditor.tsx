@@ -225,29 +225,13 @@ export default function TemplateEditor({ kind, value, onChange, readOnly, items,
     {errors.length || warnings.length ? <div className="space-y-1 rounded-md border border-amber-300 bg-amber-50 p-2 text-xs" data-testid="studio-template-problems">
       {errors.map((p, i) => <p key={`e${i}`} className="text-red-800"><i className="ri-error-warning-line mr-1" aria-hidden="true" />{p.text}</p>)}
       {warnings.map((p, i) => <p key={`w${i}`} className="text-amber-900"><i className="ri-information-line mr-1" aria-hidden="true" />{p.text}</p>)}
-    </div> : <p className="rounded-md border border-green-200 bg-green-50 p-2 text-xs text-green-800" data-testid="studio-template-ok"><i className="ri-check-line mr-1" aria-hidden="true" />Every variable is defined and every linked component is mapped.</p>}
+    </div> : <p className="text-xs text-green-700" data-testid="studio-template-ok"><i className="ri-check-line mr-1" aria-hidden="true" />Every variable is defined and every linked component is mapped.</p>}
     {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
     {notice ? <p className="text-xs text-amber-900" role="status">{notice}</p> : null}
     {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
     <div className="grid gap-3 xl:grid-cols-[15rem_minmax(0,1fr)_17rem]">
       {/* Structure */}
-      <div className="space-y-2" data-testid="studio-template-structure">
-        <ConditionTester content={value} blockName={(b) => blockName(b, items)} />
-        {/* // rule-policy: technical template-wizards 2026-12-26 owner (TEMPLATE-WIZARDS): the guided ways to add a variable or a condition; display only. */}
-        {!readOnly ? <div className="flex flex-wrap gap-1">
-          <button type="button" className={SMALL} title="Step by step: where the detail comes from, its name, and what happens when it is missing" onClick={() => setWizard("variable")} data-testid="studio-variable-wizard"><i className="ri-magic-line mr-1" aria-hidden="true" />Add a variable (guided)</button>
-          <button type="button" className={SMALL} disabled={!blocks.length} title={blocks.length ? "Step by step: make a section print only in some cases, or only while a Business rule is on" : "Add a section first"} onClick={() => setWizard("condition")} data-testid="studio-condition-wizard"><i className="ri-magic-line mr-1" aria-hidden="true" />Add a condition (guided)</button>
-        </div> : null}
-        {wizard === "variable" ? <VariableWizard vars={vars} catalogue={cat} onClose={() => setWizard(null)} onAdd={(v, ins) => { set({ variables: [...vars, v] }); setWizard(null); if (ins) setTimeout(() => insert(v.key), 0); }} /> : null}
-        {wizard === "condition" ? <ConditionWizard blocks={blocks} vars={vars} catalogue={cat} blockName={(b) => blockName(b, items)} onClose={() => setWizard(null)}
-          onApply={(i, when, added) => { const b = { ...blocks[i] } as Block; if (when) b.when = when; else delete b.when; set({ blocks: blocks.map((x, j) => (j === i ? b : x)), ...(added ? { variables: [...vars, added] } : {}) }); setWizard(null); }} /> : null}
-        {!readOnly ? <HowTo testId="studio-template-help" items={[{ name: "Letterhead, header and footer", does: "Picks the published letterhead or header and footer printed on every page." },
-          { name: "Write text", does: "Adds a block of your own text; type {{ to insert a variable." },
-          // rule-policy: technical screen-hints 2026-12-26 owner (SCREEN-HINTS): help text on Document Studio screens; display only, no configurable value.
-          { name: "Insert a policy, clause or section", does: "Adds a published policy, clause or declaration. It follows the version you link." },
-          { name: "Page break / Repeating section", does: "Starts a new page / repeats a block for each row (for example each unit or fee)." },
-          { name: "Live preview", does: "Shows the document with sample values." },
-          { name: "Save as a reusable clause", does: "Turns the selected text into a component you can link in other templates." }]} /> : null}
+      <div className="min-w-0 space-y-2" data-testid="studio-template-structure">
         <p className="text-xs font-semibold uppercase tracking-wide text-foreground-500">Structure</p>
         {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): a document title is up to 200 characters; no configurable value. */}
         <label className="block text-xs text-foreground-700">Document title<input className={FIELD} value={value.title ?? ""} maxLength={200} disabled={readOnly} onChange={(e) => set({ title: e.target.value })} placeholder="e.g. Letter of Offer" /></label>
@@ -275,6 +259,23 @@ export default function TemplateEditor({ kind, value, onChange, readOnly, items,
           </div> : null}
         </> : null}
         <button type="button" className={`w-full rounded-md border px-2 py-1.5 text-left text-xs ${sel === "preview" ? "border-primary-500 bg-primary-50" : "border-background-200 hover:bg-background-50"}`} onClick={() => setSel("preview")} data-testid="studio-template-preview-tab"><i className="ri-eye-line mr-1" aria-hidden="true" />Live preview</button>
+        {/* STUDIO-SIMPLE-FLOW: the document's own structure comes first; the helpers sit under it */}
+        <ConditionTester content={value} blockName={(b) => blockName(b, items)} />
+        {/* // rule-policy: technical template-wizards 2026-12-26 owner (TEMPLATE-WIZARDS): the guided ways to add a variable or a condition; display only. */}
+        {!readOnly ? <div className="flex flex-wrap gap-1">
+          <button type="button" className={SMALL} title="Step by step: where the detail comes from, its name, and what happens when it is missing" onClick={() => setWizard("variable")} data-testid="studio-variable-wizard"><i className="ri-magic-line mr-1" aria-hidden="true" />Add a variable (guided)</button>
+          <button type="button" className={SMALL} disabled={!blocks.length} title={blocks.length ? "Step by step: make a section print only in some cases, or only while a Business rule is on" : "Add a section first"} onClick={() => setWizard("condition")} data-testid="studio-condition-wizard"><i className="ri-magic-line mr-1" aria-hidden="true" />Add a condition (guided)</button>
+        </div> : null}
+        {wizard === "variable" ? <VariableWizard vars={vars} catalogue={cat} onClose={() => setWizard(null)} onAdd={(v, ins) => { set({ variables: [...vars, v] }); setWizard(null); if (ins) setTimeout(() => insert(v.key), 0); }} /> : null}
+        {wizard === "condition" ? <ConditionWizard blocks={blocks} vars={vars} catalogue={cat} blockName={(b) => blockName(b, items)} onClose={() => setWizard(null)}
+          onApply={(i, when, added) => { const b = { ...blocks[i] } as Block; if (when) b.when = when; else delete b.when; set({ blocks: blocks.map((x, j) => (j === i ? b : x)), ...(added ? { variables: [...vars, added] } : {}) }); setWizard(null); }} /> : null}
+        {!readOnly ? <HowTo testId="studio-template-help" items={[{ name: "Letterhead, header and footer", does: "Picks the published letterhead or header and footer printed on every page." },
+          { name: "Write text", does: "Adds a block of your own text; type {{ to insert a variable." },
+          // rule-policy: technical screen-hints 2026-12-26 owner (SCREEN-HINTS): help text on Document Studio screens; display only, no configurable value.
+          { name: "Insert a policy, clause or section", does: "Adds a published policy, clause or declaration. It follows the version you link." },
+          { name: "Page break / Repeating section", does: "Starts a new page / repeats a block for each row (for example each unit or fee)." },
+          { name: "Live preview", does: "Shows the document with sample values." },
+          { name: "Save as a reusable clause", does: "Turns the selected text into a component you can link in other templates." }]} /> : null}
       </div>
 
       {/* Content / preview */}
@@ -331,12 +332,12 @@ export default function TemplateEditor({ kind, value, onChange, readOnly, items,
             </div>;
           })() : null}
           {selected.type === "text" || selected.type === "repeat" ? <>
-            {logiSign}
             {selected.type === "repeat" ? <label className="block text-xs text-foreground-700">Repeat for each row of<select className={FIELD} value={selected.over} disabled={readOnly} onChange={(e) => setBlock(sel, { ...selected, over: e.target.value })}>{vars.filter((v) => v.type === "list" || v.type === "table").map((v) => <option key={v.id} value={v.id}>{v.label}</option>)}</select>
               <span className="text-[11px] text-foreground-500">{"Use {{item.value}} for a list, or {{item.<column>}} for a table column."}</span></label> : null}
             {readOnly ? <div className="studio-html rounded-md border border-background-200 bg-white p-3" dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(selected.html) }} />
               // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
               : <div className="space-y-2"><RichTextEditor key={sel} mode="document" value={selected.html} onChange={(html) => setBlock(sel, { ...selected, html })} letterVariables={picker} strictVariables={false} minHeight={220} label="Block text" testId="studio-block-text" /><VariableChips html={selected.html} vars={vars} /></div>}
+            {logiSign}
             {!readOnly && selected.type === "text" && selected.html.trim() ? <button type="button" className={SMALL} onClick={() => void studio<{ item: string }>("create", { kind: "clause", name: (selected.label || "Clause from a template").slice(0, 120), content: { html: selected.html } })
               .then(() => setNotice("Saved as a reusable clause (draft 0.1.0.1): publish it under Component library › Reusable clauses, then link it here.")).catch((e) => onError(e instanceof Error ? e.message : "It could not be saved."))}>Save as a reusable clause</button> : null}
           </> : null}
@@ -351,7 +352,7 @@ export default function TemplateEditor({ kind, value, onChange, readOnly, items,
       </div>
 
       {/* Variables */}
-      <div className="space-y-2" data-testid="studio-template-variables">
+      <div className="min-w-0 space-y-2" data-testid="studio-template-variables">
         <p className="text-xs font-semibold uppercase tracking-wide text-foreground-500">This template's variables</p>
         <p className="text-[11px] text-foreground-500">They belong to this template only. Map each one to a field, a fixed value, a calculation, or have it typed in when the document is made.</p>
         {!readOnly ? <div className="flex gap-1">

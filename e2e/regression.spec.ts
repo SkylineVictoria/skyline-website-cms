@@ -4805,7 +4805,9 @@ test("LOGI-DESIGN-MORE: Logi designs a certificate's look and adds a checked let
   await page.goto("/admin/signing/templates");
   await page.getByTestId("letterhead-designer-open").click();
   await expect(page.getByTestId("letterhead-design").first()).toBeVisible({ timeout: 60_000 });
-  const before = await page.getByTestId("letterhead-design").count();
+  // the ready-made designs arrive one after another: wait until their number stops changing before counting
+  let before = -1;
+  await expect.poll(async () => { const n = await page.getByTestId("letterhead-design").count(); const same = n === before; before = n; return same; }, { intervals: [1500], timeout: 60_000 }).toBe(true);
   await page.getByTestId("letterhead-logi-sign-input").fill("Navy and more formal");
   await page.getByTestId("letterhead-logi-sign-send").click();
   await expect(page.getByTestId("letterhead-logi-sign-reply").last()).toContainText("Lab design for: Navy and more formal");

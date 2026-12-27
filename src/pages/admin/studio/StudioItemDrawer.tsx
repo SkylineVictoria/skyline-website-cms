@@ -170,21 +170,11 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
       {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
       {notice ? <p role="status" className="rounded-md border border-green-300 bg-green-50 p-2 text-sm text-green-900">{notice}</p> : null}
       {followNote ? <p role="status" className="rounded-md border border-sky-300 bg-sky-50 p-2 text-sm text-sky-900" data-testid="studio-follow-note">{followNote}</p> : null}
-      <div className="flex gap-1 border-b border-background-200">{tabs.map(([id, label]) => <button key={id} type="button" onClick={() => setTab(id)} data-testid={`studio-tab-${id}`}
+      <div className="-mx-1 flex gap-1 overflow-x-auto whitespace-nowrap border-b border-background-200 px-1 [scrollbar-width:none]">{tabs.map(([id, label]) => <button key={id} type="button" onClick={() => setTab(id)} data-testid={`studio-tab-${id}`}
         className={`-mb-px border-b-2 px-3 py-2 text-sm ${tab === id ? "border-primary-600 font-semibold text-primary-700" : "border-transparent text-foreground-600 hover:text-foreground-900"}`}>{label}</button>)}</div>
 
       {tab === "content" ? <div className="space-y-3">
-        {/* // rule-policy: technical screen-hints 2026-12-26 owner (SCREEN-HINTS): help text on Document Studio screens; display only, no configurable value. */}
-        <HowTo testId="studio-item-help" title="How this works"
-          intro={<>Two steps: press <strong>Edit</strong>, change it, then press <strong>Save and publish</strong> at the bottom. The version in use changes only when you publish, and everything that inherits it is updated with it.</>}
-          items={[{ name: "Edit", does: "Opens it for you to change. Nobody else can edit it until you finish or cancel." },
-            { name: "Save and publish", does: "Saves your change and makes it the version in use in one step (say what changed first)." },
-            // rule-policy: technical studio-simple-flow 2026-12-26 owner (STUDIO-SIMPLE-FLOW): Edit, then Save and publish; plain words on Document Studio screens (fixed rule STUDIO-SIMPLE-FLOW); the server still makes and checks every step.
-            { name: "Save as a draft", does: "Keeps your change without putting it in use: publish it later, or send it to someone else to approve." },
-            { name: "Save for later / Cancel editing", does: "Save for later keeps unfinished work. Cancel editing throws it away; the version in use is untouched." },
-            // rule-policy: technical studio-simple-flow 2026-12-26 owner (STUDIO-SIMPLE-FLOW): Edit, then Save and publish; plain words on Document Studio screens (fixed rule STUDIO-SIMPLE-FLOW); the server still makes and checks every step.
-            { name: "Approve / Reject", does: "For a change someone sent to an approver: Approve puts it in use (now or from a date), Reject sends it back with a note." },
-            { name: "Take back", does: "Ends someone else's editing when they have left it open (say why)." }]} />
+
         {/* the step that is possible now; the others are greyed with the step that unlocks them */}
         <div className="flex flex-wrap items-center gap-2 rounded-md border border-background-200 bg-background-50 p-3 text-sm" data-testid="studio-steps">
           {mineOut ? <>
@@ -204,7 +194,7 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
             <Button size="sm" icon="ri-edit-line" disabled={busy} onClick={() => void checkout()} title="Opens it for editing. The version in use stays as it is until you publish." data-testid="studio-checkout">Edit</Button>
             {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
             {/* // rule-policy: technical studio-simple-flow 2026-12-26 owner (STUDIO-SIMPLE-FLOW): Edit, then Save and publish in one step; plain words for the editing steps (fixed rule STUDIO-SIMPLE-FLOW); the server still makes and checks every step. */}
-            {latest?.state === "draft" ? <span className="w-full text-xs text-amber-900" data-testid="studio-draft-waiting">A draft ({latest.change_note || "no note"}) is saved but not published yet.</span> : null}
+            {latest?.state === "draft" ? <span className="order-first w-full text-xs text-amber-900" data-testid="studio-draft-waiting">A draft ({latest.change_note || "no note"}) is saved but not published yet.</span> : null}
             {latest?.state === "draft" ? <Button size="sm" icon="ri-check-double-line" disabled={busy} title="Makes the saved draft the version in use, and updates what inherits it" onClick={() => void publishNow(false)} data-testid="studio-publish-draft">Publish the draft</Button> : null}
             {/* // rule-policy: technical studio-simple-flow 2026-12-26 owner (STUDIO-SIMPLE-FLOW): Edit, then Save and publish; plain words on Document Studio screens (fixed rule STUDIO-SIMPLE-FLOW); the server still makes and checks every step. */}
             {latest?.state === "draft" ? <Button size="sm" variant="outline" icon="ri-send-plane-line" disabled={busy} onClick={() => void run(() => studio("submit", { item: item.id }), `Version ${numberOf(latest)} was sent for approval.`)} title="For when someone else should approve it. They see it under Waiting for approval." data-testid="studio-submit">Send to an approver</Button>
@@ -249,6 +239,17 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
         </section> : null}
         {/* // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them (fixed rules STUDIO-RELATIONS); no configurable value. */}
         <StudioSharedContext.Provider value={{ ...shared, department: item.department ?? "", docType: item.doc_type ?? "" }}><StudioContentEditor itemId={item.id} kind={item.kind} value={content} onChange={(c) => setDraft(c)} readOnly={!mineOut} items={items} versions={versions} onError={setError} /></StudioSharedContext.Provider>
+        {/* // rule-policy: technical screen-hints 2026-12-26 owner (SCREEN-HINTS): help text on Document Studio screens; display only, no configurable value. */}
+        <HowTo testId="studio-item-help" title="How this works"
+          intro={<>Two steps: press <strong>Edit</strong>, change it, then press <strong>Save and publish</strong> at the bottom. The version in use changes only when you publish, and everything that inherits it is updated with it.</>}
+          items={[{ name: "Edit", does: "Opens it for you to change. Nobody else can edit it until you finish or cancel." },
+            { name: "Save and publish", does: "Saves your change and makes it the version in use in one step (say what changed first)." },
+            // rule-policy: technical studio-simple-flow 2026-12-26 owner (STUDIO-SIMPLE-FLOW): Edit, then Save and publish; plain words on Document Studio screens (fixed rule STUDIO-SIMPLE-FLOW); the server still makes and checks every step.
+            { name: "Save as a draft", does: "Keeps your change without putting it in use: publish it later, or send it to someone else to approve." },
+            { name: "Save for later / Cancel editing", does: "Save for later keeps unfinished work. Cancel editing throws it away; the version in use is untouched." },
+            // rule-policy: technical studio-simple-flow 2026-12-26 owner (STUDIO-SIMPLE-FLOW): Edit, then Save and publish; plain words on Document Studio screens (fixed rule STUDIO-SIMPLE-FLOW); the server still makes and checks every step.
+            { name: "Approve / Reject", does: "For a change someone sent to an approver: Approve puts it in use (now or from a date), Reject sends it back with a note." },
+            { name: "Take back", does: "Ends someone else's editing when they have left it open (say why)." }]} />
 
         {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
 

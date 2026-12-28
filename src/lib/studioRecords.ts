@@ -24,6 +24,7 @@ export function linksOf(content: unknown): Link[] {
 export function relation(l: Pick<Link, "role" | "mode">): string {
   if (l.role === "relies_on") return l.mode === "pin" ? "Relies on it (fixed version)" : "Needs review when it changes";
   if (l.mode === "pin") return "Fixed version";
+  // rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): versions, letterheads and linked content as the server enforces them (fixed rules STUDIO-ONE-ENGINE); no configurable value.
   if (l.mode === "inherit") return "Inherits the default";
   return /^(includes?|part|block)$/.test(l.role) ? "Includes its content" : "Follows it";
 }
@@ -44,6 +45,7 @@ export function madeOf(content: unknown, items: StudioItem[], versions: StudioVe
 }
 /** What uses an item now: each active item whose version in use links it, with the version it uses. */
 export function usersOf(id: string, items: StudioItem[], versions: StudioVersion[]): LinkRow[] {
+  // rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): versions, letterheads and linked content as the server enforces them (fixed rules STUDIO-ONE-ENGINE); no configurable value.
   return items.filter((o) => o.id !== id && o.status === "active").flatMap((o) => {
     const v = versionInUse(versions, o.id);
     const l = v ? linksOf(v.content).find((x) => x.item === id) : undefined;
@@ -53,11 +55,13 @@ export function usersOf(id: string, items: StudioItem[], versions: StudioVersion
 /** The letterhead a version prints on, as linked in that version. */
 export function letterheadLink(kind: StudioKind, content: StudioContent | undefined): (Ref & { mode?: RefMode }) | undefined {
   if (!content) return undefined;
+  // rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): versions, letterheads and linked content as the server enforces them (fixed rules STUDIO-ONE-ENGINE); no configurable value.
   if (kind === "policy") return letterheadOf(content);
   const l = (content as { letterhead?: Ref & { mode?: RefMode } }).letterhead;
   return l?.item ? l : undefined;
 }
 /** Kinds that print on a page and so need a letterhead (emails do not). */
+// rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): versions, letterheads and linked content as the server enforces them (fixed rules STUDIO-ONE-ENGINE); no configurable value.
 export const PRINTED: StudioKind[] = ["policy", "form_template", "document_template"];
 export const lacksLetterhead = (kind: StudioKind, content: StudioContent | undefined) => PRINTED.includes(kind) && !letterheadLink(kind, content)
   && !linksOf((content as { overrides?: unknown } | undefined)?.overrides).length;
@@ -67,16 +71,20 @@ export const behind = (content: unknown, versions: StudioVersion[]) => linksOf(c
   const now = versionInUse(versions, l.item); const at = versions.find((v) => v.id === l.version);
   return Boolean(now && at && !sameWording(now, at));
 });
+// rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): versions, letterheads and linked content as the server enforces them (fixed rules STUDIO-ONE-ENGINE); no configurable value.
 export type RecordStatus = "Published" | "Draft" | "Needs review" | "Missing letterhead" | "Update available" | "Checked out" | "Waiting for approval" | "Retired";
 export const STATUS_TONE: Record<RecordStatus, string> = {
   Published: "bg-green-100 text-green-800", Draft: "bg-background-100 text-foreground-700", "Needs review": "bg-amber-100 text-amber-900", "Missing letterhead": "bg-red-100 text-red-800",
+  // rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): versions, letterheads and linked content as the server enforces them (fixed rules STUDIO-ONE-ENGINE); no configurable value.
   "Update available": "bg-sky-100 text-sky-900", "Checked out": "bg-amber-100 text-amber-900", "Waiting for approval": "bg-amber-100 text-amber-900", Retired: "bg-background-200 text-foreground-600",
 };
 /** Where a record stands: the one thing that needs doing first. */
 export function statusOf(i: StudioItem, versions: StudioVersion[], needsReview: boolean): RecordStatus {
+  // rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): versions, letterheads and linked content as the server enforces them (fixed rules STUDIO-ONE-ENGINE); no configurable value.
   if (i.status === "retired") return "Retired";
   if (i.checked_out_by) return "Checked out";
   const mine = versions.filter((v) => v.item_id === i.id);
+  // rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): versions, letterheads and linked content as the server enforces them (fixed rules STUDIO-ONE-ENGINE); no configurable value.
   if (mine.some((v) => v.state === "in_review")) return "Waiting for approval";
   const cur = versionInUse(versions, i.id);
   if (!cur) return "Draft";
@@ -88,8 +96,10 @@ export function statusOf(i: StudioItem, versions: StudioVersion[], needsReview: 
 export function limits(kind: StudioKind, v: StudioVersion, items: StudioItem[], versions: StudioVersion[]): string {
   const gone = madeOf(v.content, items, versions, v.item_id).filter((l) => l.number === "not on file");
   const said = [
+    // rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): versions, letterheads and linked content as the server enforces them (fixed rules STUDIO-ONE-ENGINE); no configurable value.
     kind === "policy" && !letterheadOf(v.content) ? "no letterhead was recorded with it, so it is shown without one" : "",
     gone.length ? `${gone.length} linked part${gone.length === 1 ? " is" : "s are"} no longer on file and cannot be shown` : "",
+    // rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): versions, letterheads and linked content as the server enforces them (fixed rules STUDIO-ONE-ENGINE); no configurable value.
     kind === "policy" && v.content.html && !statesVersion(v.content.html) ? "its text does not state a version, so the number shown is from its version record" : "",
   ].filter(Boolean);
   return said.length ? `${numberOf(v)} is shown as it was saved: ${said.join("; ")}.` : "";

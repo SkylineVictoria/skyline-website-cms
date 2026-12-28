@@ -3,11 +3,13 @@
 // rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): the effect of a change as the server works it out (fixed rules STUDIO-ONE-ENGINE); display only.
 import { KIND_LABEL, type ChangePlan, type PublishPreview, type StudioKind } from "@/lib/studioApi";
 
+// rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): versions, letterheads and linked content as the server enforces them (fixed rules STUDIO-ONE-ENGINE); no configurable value.
 export default function ImpactTable({ plan, own, rowTestId = "studio-impact-row" }: { plan: ChangePlan; own?: { name: string; kind: StudioKind; preview: PublishPreview }; rowTestId?: string }) {
   const none = !plan.items.length && !own;
   return <div className="space-y-2" data-testid="studio-impact">
     {none ? <p className="rounded-md border border-green-300 bg-green-50 p-2 text-sm text-green-900" data-testid="flow-plan-none">Nothing else has to change.</p>
     : <div className="overflow-x-auto rounded-md border border-background-200 bg-white"><table className="w-full text-left text-sm">
+      {/* // rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): versions, letterheads and linked content as the server enforces them (fixed rules STUDIO-ONE-ENGINE); no configurable value. */}
       <thead className="bg-background-50 text-xs font-semibold uppercase tracking-wide text-foreground-500"><tr><th className="px-2 py-2">Affected component</th><th className="px-2 py-2">Current version</th><th className="px-2 py-2">New version</th><th className="px-2 py-2">Reason</th><th className="px-2 py-2">Status</th></tr></thead>
       <tbody className="divide-y divide-background-200">
         {own ? <tr data-testid="studio-impact-own"><td className="px-2 py-1.5"><span className="font-medium">{own.name}</span> <span className="text-xs text-foreground-500">{KIND_LABEL[own.kind].one}</span></td>

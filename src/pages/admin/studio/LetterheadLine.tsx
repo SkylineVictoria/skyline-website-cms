@@ -20,6 +20,7 @@ export default function LetterheadLine({ item, content, items, versions, fallbac
         {v ? <button type="button" className="ml-auto text-xs text-primary-700 underline" onClick={() => setLook(!look)} data-testid="studio-letterhead-look">{look ? "Hide the page" : "See the whole page"}</button> : null}</>
       : <><strong className="flex-1 text-red-900">Missing letterhead: it is not connected to one, so it prints without it.</strong>
         <Button size="sm" icon="ri-links-line" disabled={busy || !ready || !repair} data-testid="studio-letterhead-connect" onClick={() => repair?.()}
+          /* // rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): versions, letterheads and linked content as the server enforces them (fixed rules STUDIO-ONE-ENGINE); no configurable value. */
           title={!ready ? "Approve a letterhead and make it the default first (Brand, Letterheads)" : !repair ? "Finish the editing or approval that is open first; it takes the letterhead when it is published" : `Makes a new approved version on ${def?.name ?? "the letterhead in use"}; the published one stays as it is`}>Connect {def?.name ?? "a letterhead"}</Button></>}
     </div>
     {look && v ? <div className="pt-2"><LetterheadPreview content={v.content} versions={versions} /></div> : null}

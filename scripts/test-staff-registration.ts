@@ -7757,3 +7757,29 @@ test("PDF-TO-STANDARD: drawn tables stay tables and the PDF's own letterhead and
   assert.equal(p.boxToken({ type: "signature", role: "referee", page: 1, x: 0, y: 0, w: 0.1, h: 0.1 }), null);
   assert.equal(p.boxToken({ type: "text", role: "sender", page: 1, x: 0, y: 0, w: 0.1, h: 0.1, value: "{{agent_agency_name}}" }), "{{agent_agency_name}}");
 });
+
+test("STUDIO-ONE-ENGINE: typed version numbers become the version record's own, and a record's status, links and digits read right", async () => {
+  const s = await load.import<typeof import("../supabase/functions/_shared/studio-assembly.ts")>("../supabase/functions/_shared/studio-assembly.ts");
+  assert.equal(s.dynamicVersion("<p>Version: 3.2</p><p>Owner {{owner}}, the National Code version 2018</p>"), "<p>Version: {{document.version}}</p><p>Owner {{owner}}, the National Code version 2018</p>");
+  assert.equal(s.dynamicVersion("<p>{{policy_version}}</p>"), "<p>{{document.version}}</p>");
+  // the AI, an uploaded file and typing all go through it; the prompts ask for the detail, never a number
+  assert.match(read("src/pages/admin/studio/PolicyWriter.tsx"), /pick\(dynamicVersion\(h\), source\)/);
+  assert.match(read("src/lib/policiesNeeded.ts"), /\{\{document\.version\}\}/); assert.match(read("supabase/functions/_shared/studio-write.ts"), /\{\{document\.version\}\}, never a number/);
+  const r = await load.import<typeof import("../src/lib/studioRecords.ts")>("../src/lib/studioRecords.ts");
+  type I = import("../src/lib/studioApi.ts").StudioItem; type V = import("../src/lib/studioApi.ts").StudioVersion;
+  const item = (id: string, kind: string, x: object = {}) => ({ id, kind, name: id, status: "active", checked_out_by: null, ...x }) as unknown as I;
+  const ver = (id: string, item_id: string, n: string, content: object, state = "published") => { const [major, minor, patch, revision] = n.split(".").map(Number); return { id, item_id, major, minor, patch, revision, state, content, effective_from: "2026-01-01T00:00:00Z", created_at: "2026-01-01T00:00:00Z" } as unknown as V; };
+  const items = [item("L", "letterhead"), item("P", "policy"), item("Q", "policy"), item("F", "form_template")];
+  const versions = [ver("l1", "L", "1.0.0.0", {}), ver("l2", "L", "1.1.0.0", {}), ver("p1", "P", "1.0.0.0", { html: "p", parts: [{ role: "letterhead", item: "L", version: "l2", mode: "inherit" }] }),
+    ver("q1", "Q", "1.0.0.0", { html: "q" }), ver("f1", "F", "1.0.0.0", { letterhead: { item: "L", version: "l1", mode: "inherit" }, blocks: [{ type: "part", part: { item: "P", version: "p1", mode: "follow" } }] })];
+  const status = (id: string, review = false) => r.statusOf(items.find((i) => i.id === id)!, versions, review);
+  assert.equal(status("P"), "Published"); assert.equal(status("P", true), "Needs review"); assert.equal(status("Q"), "Missing letterhead"); assert.equal(status("F"), "Update available");
+  assert.equal(r.statusOf(item("P", "policy", { status: "retired" }), versions, false), "Retired"); assert.equal(r.statusOf(item("P", "policy", { checked_out_by: "x" }), versions, false), "Checked out"); assert.equal(r.statusOf(item("N", "policy"), versions, false), "Draft");
+  assert.deepEqual(r.madeOf(versions[4].content, items, versions, "F").map((l) => [l.name, l.number, l.depth]), [["L", "1.0.0.0", 1], ["P", "1.0.0.0", 1], ["L", "1.1.0.0", 2]], "every link, each at the exact version used");
+  assert.deepEqual(r.usersOf("P", items, versions).map((l) => [l.name, r.relation(l)]), [["F", "Includes its content"]]);
+  assert.deepEqual([{ role: "relies_on", mode: "follow" }, { role: "includes", mode: "pin" }, { role: "letterhead", mode: "inherit" }].map((l) => r.relation(l as never)), ["Needs review when it changes", "Fixed version", "Inherits the default"]);
+  assert.match(r.limits("policy", versions[3], items, versions), /no letterhead was recorded with it/);
+  // the browser never works out a published number: every preview asks the server
+  const api = read("src/lib/studioApi.ts") + read("src/lib/studioTemplates.ts") + read("src/pages/admin/studio/StudioPage.tsx");
+  assert.ok(!/toDefaultLinks|takeOverPlan|catchUp\b|swapRef/.test(api), "no publishing cascade in the browser");
+});

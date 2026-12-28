@@ -10,8 +10,7 @@ import Wizard, { type WizardStep } from "@/components/ui/Wizard";
 import { followConnections } from "@/lib/studioTemplates";
 import {
   KIND_LABEL, STATE_LABEL, byNumber, currentOf, numberOf, studio, studioRel,
-  type ChangePlan, type ReleaseClass, type Relations, type StudioContent, type StudioDefault, type StudioItem, type StudioKind, type StudioVersion,
-} from "@/lib/studioApi";
+  type ChangePlan, type ReleaseClass, type Relations, type StudioContent, type StudioDefault, type StudioItem, type StudioKind, type StudioVersion, takeOver } from "@/lib/studioApi";
 
 const FIELD = "mt-1 block w-full rounded-md border border-background-300 px-3 py-2 text-sm";
 import VersionLegend from "./VersionLegend";
@@ -68,7 +67,9 @@ export function ChangeDefaultWizard({ items, versions, defaults, onClose, onDone
     try {
       const r = await studioRel<{ ok?: boolean; set?: string }>("set_default", { item, level, scope: level === "organisation" ? "" : scope.trim(), note });
       const said = r.set ? await approveSet(r.set, klass, note) : "";
-      await onDone(`“${items.find((i) => i.id === item)?.name}” is now the default ${KIND_LABEL[slot].one.toLowerCase()}${level === "organisation" ? "" : ` for ${scope.trim()}`}. ${said}`.trim());
+      // rule-policy: technical one-logo 2026-12-28 owner (LOGO-WIZARD): one logo in use; the default takes over every item using another logo; the server checks every step.
+      const moved = level === "organisation" ? await takeOver(item) : [];
+      await onDone(`“${items.find((i) => i.id === item)?.name}” is now the default ${KIND_LABEL[slot].one.toLowerCase()}${level === "organisation" ? "" : ` for ${scope.trim()}`}. ${said}${moved.length ? ` ${moved.join(", ")} now use it.` : ""}`.trim());
     } catch (e) { setError(e instanceof Error ? e.message : "The default could not be changed. Nothing was changed."); } finally { setBusy(false); }
   };
   const scopes = [...new Set(items.map((i) => (level === "department" ? i.department : i.doc_type) ?? "").filter(Boolean))].sort();

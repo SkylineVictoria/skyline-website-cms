@@ -1,0 +1,89 @@
+// DEFAULT-PREVIEW (owner 2026-12-28: "if u change default show all dependencies how it will look"; "only one logo can be used at time
+// ... when u approve it will be inherited in future docs"): before an item becomes the one in use, a drawer shows the one in use now and
+// the new one side by side, and every item that uses the current one. Confirming makes the new one the default and moves each of those
+// items to it (each gets its own new version, approved in the same step), so new documents use it.
+// rule-policy: technical default-preview 2026-12-28 owner (LOGO-WIZARD): the switch is shown before it is made; the server makes and checks every version.
+import { useRef, useState } from "react";
+import Drawer from "@/components/ui/Drawer";
+import { Button } from "@/pages/admin/components/ui";
+import { HeaderLook, LetterheadPreview, Picture } from "./StudioContent";
+import { forPreview } from "@/lib/studioDesign";
+import { KIND_LABEL, ONE_IN_USE, PICTURE_KINDS, byNumber, numberOf, setDefault, studioRel, takeOver, takeOverPlan, type StudioContent, type StudioItem, type StudioVersion } from "@/lib/studioApi";
+
+// rule-policy: technical one-logo 2026-12-28 owner (LOGO-WIZARD): one logo in use; the default takes over every item using another logo, shown before and after, in one click; the server checks every step.
+export default function DefaultPreview({ item, items, versions, onClose, onDone, before }: {
+  item: StudioItem; items: StudioItem[]; versions: StudioVersion[]; onClose: () => void; onDone: (message: string) => void;
+  /** A change waiting for approval: approved first, in the same click. */
+  before?: () => Promise<unknown>;
+}) {
+  const [busy, setBusy] = useState(false);
+  const clicked = useRef(false);
+  const [open, setOpen] = useState("");
+  const [error, setError] = useState("");
+  const one = KIND_LABEL[item.kind].one.toLowerCase();
+  const versionOf = (id: string) => versions.filter((x) => x.item_id === id && x.state === "published").sort(byNumber)[0]
+    ?? versions.filter((x) => x.item_id === id).sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
+  const mineV = versionOf(item.id);
+  // exactly what the switch will change (the same plan the move itself uses)
+  // rule-policy: technical one-logo 2026-12-28 owner (LOGO-WIZARD): one logo in use; the default takes over every item using another logo, shown before and after, in one click; the server checks every step.
+  const plan = ONE_IN_USE.includes(item.kind) && mineV ? takeOverPlan(items, versions, item.id, mineV) : [];
+  // the one in use now: the current default (another one), else the one those items use
+  // rule-policy: technical one-logo 2026-12-28 owner (LOGO-WIZARD): one logo in use; the default takes over every item using another logo, shown before and after, in one click; the server checks every step.
+  // fixed when the drawer opens, so it does not change under the person while it works
+  const [start] = useState(() => ({ wasDefault: item.is_default,
+    // rule-policy: technical names-by-system 2026-12-28 owner (LOGO-WIZARD): new items are named by the system; pick from three designs; one logo in use; the server checks every step.
+    now: items.find((i) => i.kind === item.kind && i.id !== item.id && i.is_default && i.status === "active") ?? items.find((i) => i.id === plan[0]?.from[0]) ?? null }));
+  const now = start.now;
+  const nothing = start.wasDefault && !plan.length && !before;
+  const look = (kind: StudioItem["kind"], c: StudioContent, label: string) => {
+    const r = (x: unknown) => (x && typeof x === "object" && "version" in x ? versions.find((v) => v.id === (x as { version: string }).version) : undefined);
+    const o = c as Record<string, unknown>;
+    const logo = r(o.logo)?.content.file?.path; const cols = r(o.colours)?.content.colours;
+    return <div className="flex-1 space-y-1"><p className="text-xs font-semibold uppercase tracking-wide text-foreground-500">{label}</p>
+      {kind === "letterhead" ? <LetterheadPreview content={c} versions={versions} />
+        : <div className="space-y-2 rounded-md border border-background-200 bg-white p-3">
+          <div className="flex h-16 items-center justify-center">{logo ? <Picture path={logo} alt="" className="max-h-full max-w-full object-contain" /> : <span className="text-xs text-foreground-400">No logo</span>}</div>
+          {Array.isArray(cols) && cols.length ? <div className="flex gap-1">{cols.map((x, n) => <span key={n} className="h-4 flex-1 rounded-sm border border-background-200" style={{ background: x.hex }} title={x.hex} />)}</div> : null}</div>}</div>;
+  };
+  const show = (it: StudioItem | null, label: string) => { const v = it ? versionOf(it.id) : undefined; return <div className="flex-1 space-y-1">
+    <p className="text-xs font-semibold uppercase tracking-wide text-foreground-500">{label}</p>
+    <div className="flex h-28 items-center justify-center rounded-md border border-background-200 bg-white p-2">
+      {v && it?.kind === "header" ? <div className="w-full"><HeaderLook content={v.content} versions={versions} /></div> : v?.content.file?.path ? <Picture path={v.content.file.path} alt="" className="max-h-full max-w-full object-contain" /> : v?.content.html ? <div className="studio-html max-h-full w-full overflow-hidden text-[10px]" dangerouslySetInnerHTML={{ __html: forPreview(v.content.html) }} /> : <span className="text-sm text-foreground-400">{it ? "No picture" : `No ${one} in use yet`}</span>}</div>
+    {it ? <p className="text-xs text-foreground-600">{it.name}{v?.state === "published" ? ` · ${numberOf(v)}` : ""}</p> : null}</div>; };
+  // rule-policy: technical names-by-system 2026-12-28 owner (LOGO-WIZARD): new items are named by the system; pick from three designs; one logo in use; the server checks every step.
+  const title = nothing ? `“${item.name}” is the ${one} in use` : start.wasDefault ? `Move everything to “${item.name}”` : `Use “${item.name}” as the ${one}`;
+  // one click does it all; a second click is ignored
+  const go = () => {
+    if (clicked.current) return;
+    clicked.current = true; setBusy(true); setError("");
+    void (async () => {
+      if (before) await before().catch((e) => { if (!/already published/i.test(e instanceof Error ? e.message : "")) throw e; });
+      // rule-policy: technical one-logo 2026-12-28 owner (LOGO-WIZARD): one logo in use; the default takes over every item using another logo, shown before and after, in one click; the server checks every step.
+      const r = item.is_default ? { set: undefined, moved: await takeOver(item.id) } : await setDefault(item.id);
+      // a step another screen already finished counts as done
+      // rule-policy: technical names-by-system 2026-12-28 owner (LOGO-WIZARD): new items are named by the system; pick from three designs; one logo in use; the server checks every step.
+      if (r.set) await studioRel("approve", { set: r.set, class: "minor", note: `${item.name} is now the ${one} in use` }).catch((e) => { if (!/already published/i.test(e instanceof Error ? e.message : "")) throw e; });
+      const moved = r.moved ?? [];
+      onDone(`“${item.name}” is now the ${one} in use${moved.length ? `: ${moved.join(", ")} now use it` : ""}. New documents use it.`);
+    })().catch((e) => { clicked.current = false; setBusy(false); setError(e instanceof Error ? e.message : `It could not be made the ${one} in use.`); });
+  };
+  // rule-policy: technical names-by-system 2026-12-28 owner (LOGO-WIZARD): new items are named by the system; pick from three designs; one logo in use; the server checks every step.
+  return <Drawer title={title} onClose={onClose} testId="studio-default-preview"
+    /* // rule-policy: technical names-by-system 2026-12-28 owner (LOGO-WIZARD): new items are named by the system; pick from three designs; one logo in use; the server checks every step. */
+    actions={<><Button variant="outline" onClick={onClose} disabled={busy}>{nothing ? "Close" : "Cancel"}</Button>{nothing ? null : <Button icon={busy ? "ri-loader-4-line" : "ri-check-line"} disabled={busy} onClick={go} data-testid="studio-default-confirm">{busy ? "Switching…" : start.wasDefault ? `Move them to this ${one}` : before ? `Approve and use this ${one}` : `Use this ${one}`}</Button>}</>}>
+    <div className="space-y-4">
+      {PICTURE_KINDS.includes(item.kind) || ONE_IN_USE.includes(item.kind) ? (nothing ? <div className="flex gap-3">{show(item, "In use now")}</div> : <div className="flex gap-3">{show(now, "In use now")}{show(item, "After")}</div>) : null}
+      {plan.length ? <div className="space-y-2">
+        <p className="text-sm font-medium text-foreground-800">These switch to {item.name} (open one to see how it will look). Documents already sent keep what they had.</p>
+        <ul className="divide-y divide-background-200 rounded-md border border-background-200">{plan.map((p) => { const on = open === p.item.id;
+          // rule-policy: technical names-by-system 2026-12-28 owner (LOGO-WIZARD): new items are named by the system; pick from three designs; one logo in use; the server checks every step.
+          return <li key={p.item.id} data-testid="studio-default-used">
+            <button type="button" className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-sm hover:bg-background-50" aria-expanded={on} onClick={() => setOpen(on ? "" : p.item.id)}>
+              <span className="flex items-center gap-1 font-medium text-foreground-900"><i className={on ? "ri-arrow-down-s-line" : "ri-arrow-right-s-line"} aria-hidden="true" />{p.item.name}</span>
+              <span className="text-xs text-foreground-500">{KIND_LABEL[p.item.kind].one} · {on ? "Hide" : "See how it looks"}</span></button>
+            {on ? <div className="flex gap-3 px-3 pb-3">{look(p.item.kind, p.current.content, "Now")}{look(p.item.kind, p.content, "After")}</div> : null}</li>; })}</ul></div>
+        : <p className="text-sm text-foreground-600">{nothing ? `Everything already uses ${item.name}. Nothing needs to change.` : `Nothing else needs to change: new documents will use ${item.name}.`}</p>}
+      {error ? <p role="alert" className="rounded-md bg-amber-50 p-2 text-sm text-amber-900">{error}</p> : null}
+    </div>
+  </Drawer>;
+}

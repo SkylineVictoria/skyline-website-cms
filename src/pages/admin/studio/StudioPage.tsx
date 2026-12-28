@@ -5,7 +5,7 @@
 // rules-register: DOCUMENT-STUDIO (fixedRules.ts)
 // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): the sections of Document Studio; display only.
 import HowTo from "@/components/ui/HowTo";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useDataChanged } from "@/lib/liveData";
 import LoadingState from "@/components/ui/LoadingState";
@@ -18,6 +18,10 @@ import StudioChangeLog from "./StudioChangeLog";
 import DocumentWizard from "./DocumentWizard";
 import BrandKitWizard from "./BrandKitWizard";
 import ComponentWizard from "./ComponentWizard";
+import StudioLibrary from "./StudioLibrary";
+import UploadNew from "./UploadNew";
+import NewMenu from "./NewMenu";
+import PoliciesNeeded from "./PoliciesNeeded";
 import ImportFileWizard from "./ImportFileWizard";
 import { ChangeDefaultWizard } from "./StudioFlowWizards";
 import { StudioSharedContext, useStudioShared } from "@/lib/studioContext";
@@ -26,57 +30,62 @@ import { compliance } from "@/lib/studioCompliance";
 import StudioContentEditor from "./StudioContent";
 import { IssuedDocuments, WorkflowConnections } from "./StudioWorkflows";
 import {
-  KIND_LABEL, STATE_LABEL, TEMPLATE_KINDS, blankContent, byNumber, currentOf, defaultOf, loadEvents, loadStudio, numberOf, studio, studioRel, type StudioDefault,
+  KIND_LABEL, STATE_LABEL, TEMPLATE_KINDS, blankContent, byNumber, currentOf, defaultOf, loadEvents, loadStudio, numberOf, studio, studioRel, takeOver, behindOn, headerLogo, headerTakesLogo, ONE_IN_USE, type StudioDefault, type WhereUsed,
   type ChangePlan, type NeedsReview, type Relations, type ReleaseClass, type StudioContent, type StudioEvent, type StudioItem, type StudioKind, type StudioVersion,
 } from "@/lib/studioApi";
 
-interface Section { id: string; label: string; icon: string; kinds?: StudioKind[]; later?: string }
+interface Section { id: string; label: string; icon: string; kinds?: StudioKind[]; later?: string; only?: "certificates" | "documents" }
 // STUDIO-RELATIONS (owner 2026-12-26): four areas instead of one long list of technical parts; each area shows only its own sections.
 // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): the four areas of Document Studio and the Defaults screen; display and steps the server enforces.
+// STUDIO-TABS (owner 2026-12-28: "cancel home, make brand the landing page; forms, emails and certificates separate like brand and
+// policies; documents, all documents made, made in Studio and shared content under Other")
+const CERT = /certif|statement of attainment|transcript|record of results/i;
 const GROUPS: Array<{ id: string; label: string; icon: string; sections: Section[] }> = [
-  { id: "home", label: "Home", icon: "ri-home-4-line", sections: [
-    { id: "overview", label: "Home", icon: "ri-home-4-line" },
+  // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them (fixed rules STUDIO-RELATIONS); no configurable value.
+  { id: "brand", label: "Brand & Defaults", icon: "ri-palette-line", sections: [
+    // owner 2026-12-28 ("remove brand kits and defaults"): no Brand kits or Defaults tab; the brand kit still follows the logo, header, footer and letterhead in use
+    { id: "brand", label: "Logos, colours and fonts", icon: "ri-image-2-line", kinds: ["logo"] },
+    { id: "headers", label: "Headers", icon: "ri-layout-top-line", kinds: ["header"] },
+    { id: "footers", label: "Footers", icon: "ri-layout-bottom-line", kinds: ["footer"] },
+    { id: "letterheads", label: "Letterheads", icon: "ri-file-paper-2-line", kinds: ["letterhead", "page_layout"] },
+    // owner 2026-12-28 ("No need"): no Language and writing style tab; the brand kit still takes the language in use
+  ] },
+  // POLICIES-NEEDED (owner 2026-12-28): policies get their own tab: what the college needs, then the policies themselves
+  // rule-policy: technical policies-needed 2026-12-28 owner (POLICIES-NEEDED): the Policies tab and the document wizard routes; display only, the server checks every step.
+  { id: "policies", label: "Policies", icon: "ri-shield-check-line", sections: [{ id: "needed", label: "Policies", icon: "ri-shield-check-line" }] },
+  { id: "forms", label: "Forms", icon: "ri-survey-line", sections: [{ id: "forms", label: "Forms", icon: "ri-survey-line", kinds: ["form_template"] }] },
+  { id: "emails", label: "Emails", icon: "ri-mail-settings-line", sections: [{ id: "emails", label: "Emails", icon: "ri-mail-settings-line", kinds: ["email_template"] }] },
+  // certificates are documents whose name says so (certificate, statement of attainment, record of results)
+  { id: "certificates", label: "Certificates", icon: "ri-award-line", sections: [{ id: "certificates", label: "Certificates", icon: "ri-award-line", kinds: ["document_template"], only: "certificates" }] },
+  { id: "other", label: "Other", icon: "ri-more-2-line", sections: [
+    { id: "documents", label: "Documents", icon: "ri-file-text-line", kinds: ["document_template"], only: "documents" },
+    // ASSET-LIBRARY (owner 2026-12-28): every asset in one list with a menu of asset types on the left
+    { id: "library", label: "Asset library", icon: "ri-apps-2-line" },
+    { id: "workflows", label: "Connected automations", icon: "ri-flow-chart" },
+    { id: "register", label: "All documents made", icon: "ri-folder-shield-2-line" },
+    { id: "issued", label: "Made in Studio", icon: "ri-file-shield-2-line" },
+    // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them (fixed rules STUDIO-RELATIONS); no configurable value.
+    { id: "clauses", label: "Clauses and declarations", icon: "ri-paragraph", kinds: ["clause", "declaration", "signature_block", "form_component", "email_component"] },
+    { id: "bodies", label: "Reusable sections", icon: "ri-article-line", kinds: ["body"] },
+    // rule-policy: technical studio-compliance 2026-12-26 owner (STUDIO-COMPLIANCE): the register and the compliance review as the server enforces them (fixed rules STUDIO-COMPLIANCE); no configurable value.
+    { id: "regulations", label: "Regulatory requirements", icon: "ri-government-line" },
     // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them (fixed rules STUDIO-RELATIONS); no configurable value.
     { id: "approvals", label: "Waiting for approval", icon: "ri-time-line" },
     { id: "changes", label: "Change log", icon: "ri-git-commit-line" },
     { id: "history", label: "Version history", icon: "ri-history-line" },
     { id: "audit", label: "Activity", icon: "ri-file-list-3-line" },
   ] },
-  // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them (fixed rules STUDIO-RELATIONS); no configurable value.
-  { id: "brand", label: "Brand & Defaults", icon: "ri-palette-line", sections: [
-    { id: "kits", label: "Brand kits", icon: "ri-palette-fill", kinds: ["brand_kit"] },
-    { id: "brand", label: "Logos, colours and fonts", icon: "ri-image-2-line", kinds: ["logo", "brand_colour", "font", "image", "signature"] },
-    { id: "headers", label: "Headers", icon: "ri-layout-top-line", kinds: ["header"] },
-    { id: "footers", label: "Footers", icon: "ri-layout-bottom-line", kinds: ["footer"] },
-    { id: "letterheads", label: "Letterheads", icon: "ri-file-paper-2-line", kinds: ["letterhead", "page_layout"] },
-    { id: "language", label: "Language and writing style", icon: "ri-translate-2", kinds: ["language_profile"] },
-    // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them (fixed rules STUDIO-RELATIONS); no configurable value.
-    { id: "defaults", label: "Defaults", icon: "ri-star-line" },
-  ] },
-  { id: "documents", label: "Documents", icon: "ri-file-text-line", sections: [
-    { id: "documents", label: "Documents", icon: "ri-file-text-line", kinds: ["document_template"] },
-    { id: "forms", label: "Forms", icon: "ri-survey-line", kinds: ["form_template"] },
-    { id: "emails", label: "Emails", icon: "ri-mail-settings-line", kinds: ["email_template"] },
-    { id: "workflows", label: "Connected automations", icon: "ri-flow-chart" },
-    { id: "register", label: "All documents made", icon: "ri-folder-shield-2-line" },
-    { id: "issued", label: "Made in Studio", icon: "ri-file-shield-2-line" },
-  ] },
-  { id: "shared", label: "Shared Content", icon: "ri-stack-line", sections: [
-    // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them (fixed rules STUDIO-RELATIONS); no configurable value.
-    { id: "policies", label: "Policies", icon: "ri-shield-check-line", kinds: ["policy"] },
-    { id: "clauses", label: "Clauses and declarations", icon: "ri-paragraph", kinds: ["clause", "declaration", "signature_block", "form_component", "email_component"] },
-    { id: "bodies", label: "Reusable sections", icon: "ri-article-line", kinds: ["body"] },
-    // rule-policy: technical studio-compliance 2026-12-26 owner (STUDIO-COMPLIANCE): the register and the compliance review as the server enforces them (fixed rules STUDIO-COMPLIANCE); no configurable value.
-    { id: "regulations", label: "Regulatory requirements", icon: "ri-government-line" },
-  ] },
 ];
 const SECTIONS = GROUPS.flatMap((g) => g.sections);
 // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString("en-AU", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: "Australia/Melbourne" }) : "");
 
+// ONE-LOGO (owner 2026-12-28 "only one logo can be used at time"): the default logo is the one documents use; the others are not in use
 export default function StudioPage() {
   const [params, setParams] = useSearchParams();
-  const sectionId = params.get("s") ?? "overview";
+  // old addresses still land: Home (overview) on Brand & Defaults, policies on the Policies tab
+  // rule-policy: technical studio-tabs 2026-12-28 owner (STUDIO-TABS / POLICY-STEPS): Document Studio tabs and the policy writer; display only.
+  const sectionId = (({ overview: "brand", kits: "brand", defaults: "brand", policies: "needed" } as Record<string, string>)[params.get("s") ?? "brand"] ?? params.get("s") ?? "brand");
   const section = SECTIONS.find((s) => s.id === sectionId) ?? SECTIONS[0];
   const openId = params.get("open");
   const [data, setData] = useState<{ items: StudioItem[]; versions: StudioVersion[]; defaults: StudioDefault[] } | null>(null);
@@ -94,6 +103,42 @@ export default function StudioPage() {
   const [defaultWizard, setDefaultWizard] = useState(false);
   const [flowNotice, setFlowNotice] = useState("");
   const [partWizard, setPartWizard] = useState<StudioKind[] | null>(null);
+  const [policyName, setPolicyName] = useState("");
+  const [editFirst, setEditFirst] = useState("");
+  const [retiring, setRetiring] = useState("");
+  // the dependency tree opened under one row (what uses it, through what, at which version)
+  const [tree, setTree] = useState<{ id: string; list: WhereUsed[] | null } | null>(null);
+  // the tree shows each item once, as it is now (its version in use), never its old versions
+  const nowOnly = (u: WhereUsed[], id: string) => {
+    const top = (x: string) => versions.filter((v) => v.item_id === x && v.state === "published").sort(byNumber)[0]?.id;
+    const seen = new Set<string>();
+    return u.filter((x) => x.item !== id && x.version === top(x.item) && !seen.has(x.item) && Boolean(seen.add(x.item)));
+  };
+  // what an item is made of: the parts its version in use links, and theirs, each at the exact version it uses
+  const madeOf = (id: string) => {
+    const top = (x: string) => versions.filter((v) => v.item_id === x && v.state === "published").sort(byNumber)[0];
+    const out: Array<{ item: string; name: string; kind: StudioKind; number: string; depth: number; follows: boolean }> = [];
+    const walk = (content: unknown, depth: number, seen: Set<string>) => {
+      const refs: Array<Record<string, unknown>> = [];
+      const find = (v: unknown) => { if (Array.isArray(v)) v.forEach(find); else if (v && typeof v === "object") { const o = v as Record<string, unknown>; if (typeof o.item === "string" && typeof o.version === "string") refs.push(o); else Object.values(o).forEach(find); } };
+      find(content);
+      for (const r of refs) {
+        const it = items.find((x) => x.id === r.item); const v = versions.find((x) => x.id === r.version);
+        if (!it || !v || seen.has(it.id) || r.role === "relies_on") continue;
+        out.push({ item: it.id, name: it.name, kind: it.kind, number: numberOf(v), depth, follows: r.mode === "inherit" });
+        if (depth < 4) walk(v.content, depth + 1, new Set([...seen, it.id]));
+      }
+    };
+    const cur = top(id); if (cur) walk(cur.content, 1, new Set([id]));
+    return out;
+  };
+  const toggleTree = (id: string) => {
+    if (tree?.id === id) { setTree(null); return; }
+    setTree({ id, list: null });
+    void studio<WhereUsed[]>("where_used", { item: id }).then((u) => setTree((t) => (t?.id === id ? { id, list: nowOnly(u ?? [], id) } : t))).catch(() => setTree((t) => (t?.id === id ? { id, list: [] } : t)));
+  };
+  const [uploading, setUploading] = useState<StudioKind[] | null>(null);
+  const [certWizard, setCertWizard] = useState(false);
   const [wizard, setWizard] = useState<"document_template" | "form_template" | "email_template" | null>(null);
   const [query, setQuery] = useState("");
 
@@ -109,6 +154,51 @@ export default function StudioPage() {
   const versions = useMemo(() => data?.versions ?? [], [data]);
   const defaults = useMemo(() => data?.defaults ?? [], [data]);
   const of = (id: string) => versions.filter((v) => v.item_id === id);
+  // USED-BY (owner 2026-12-28): which other items use this one (their version in use, else their latest, names it)
+  const usedBy = useMemo(() => {
+    const text = new Map<string, string>();
+    // rule-policy: technical used-by 2026-12-28 owner (LOGO-WIZARD): the Used by column counts the other items that use this one; display only, no configurable value.
+    for (const i of items) { if (i.status === "retired") continue; const vs = versions.filter((v) => v.item_id === i.id); const v = currentOf(vs) ?? [...vs].sort((x, y) => y.created_at.localeCompare(x.created_at))[0]; if (v) text.set(i.id, JSON.stringify(v.content)); }
+    return (id: string) => items.filter((o) => o.id !== id && (text.get(o.id) ?? "").includes(id)).map((o) => o.name);
+  }, [items, versions]);
+  // ONE-LOGO (owner 2026-12-28: "we must move to default"): anything still using another logo moves to the default by itself
+  // rule-policy: technical one-logo 2026-12-28 owner (LOGO-WIZARD): one logo in use; the default takes over every item using another logo; the server checks every step.
+  const tried = useRef(new Set<string>());
+  const [moving, setMoving] = useState("");
+  // the header in use holds the logo in use (once; then the letterheads above it follow)
+  const headerChecked = useRef("");
+  useEffect(() => {
+    // rule-policy: technical header-holds-logo 2026-12-28 owner (LOGO-WIZARD): the header holds the logo in use; trees show what an item is made of and what uses it; the server checks every version.
+    const h = items.find((i) => i.kind === "header" && i.is_default);
+    const key = `${h?.id}:${versions.length}`;
+    if (!h || moving || headerChecked.current === key) return;
+    headerChecked.current = key;
+    const hv = versions.filter((v) => v.item_id === h.id && v.state === "published").sort(byNumber)[0];
+    // rule-policy: technical header-holds-logo 2026-12-28 owner (LOGO-WIZARD): the header holds the logo in use; trees show what an item is made of and what uses it; the server checks every version.
+    if (!hv || hv.content.file || headerLogo(hv.content) || !items.some((i) => i.kind === "logo" && i.is_default)) return;
+    setMoving(h.name);
+    void headerTakesLogo().then((n) => { if (n) setFlowNotice(`${n} now holds the logo in use.`); })
+      .catch((e) => setError(e instanceof Error ? e.message : "The header could not take the logo."))
+      .finally(() => { setMoving(""); void load(); });
+  }, [items, versions, moving, load]);
+  useEffect(() => {
+    for (const k of ONE_IN_USE) {
+      // rule-policy: technical one-logo 2026-12-28 owner (LOGO-WIZARD): one logo in use; the default takes over every item using another logo; the server checks every step.
+      const def = items.find((i) => i.kind === k && i.is_default && i.status === "active");
+      if (!def || moving) continue;
+      const stale = items.some((i) => i.kind === k && i.id !== def.id && usedBy(i.id).length) || behindOn(items, versions, def.id);
+      const key = `${def.id}:${versions.length}`;
+      if (!stale || tried.current.has(key)) continue;
+      tried.current.add(key); setMoving(def.name);
+      void takeOver(def.id).then((m) => { if (m.length) setFlowNotice(`${m.join(", ")} now use ${def.name}, the ${KIND_LABEL[def.kind].one.toLowerCase()} in use.`); })
+        .catch((e) => setError(e instanceof Error ? e.message : "They could not be moved to the one in use."))
+        .finally(() => { setMoving(""); void load(); });
+    }
+  }, [items, versions, usedBy, moving, load]);
+  // ONE-LOGO: the one in use is the default, else the one the most items use
+  // rule-policy: technical one-logo 2026-12-28 owner (LOGO-WIZARD): the default logo takes over every item using another logo, shown before and after; display and steps the server enforces.
+  // rule-policy: technical one-logo 2026-12-28 owner (LOGO-WIZARD): one logo in use; a logo is never edited; the default takes over every item using another logo, shown before and after; the server checks every step.
+  const inUseOf = (k: StudioKind) => { const own = items.filter((i) => i.kind === k && i.status === "active"); return (own.find((i) => i.is_default) ?? [...own].sort((a, b) => usedBy(b.id).length - usedBy(a.id).length).find((i) => usedBy(i.id).length) ?? [...own].sort((a, b) => b.created_at.localeCompare(a.created_at))[0])?.id ?? ""; };
   const latestOf = (id: string) => [...of(id)].sort((a, b) => b.created_at.localeCompare(a.created_at))[0] ?? null;
   const waiting = versions.filter((v) => v.state === "in_review");
   const open = openId ? items.find((i) => i.id === openId) ?? null : null;
@@ -123,7 +213,7 @@ export default function StudioPage() {
   const nav = <nav className="mb-4 space-y-2" aria-label="Document Studio">
     <div className="-mx-1 flex gap-2 overflow-x-auto whitespace-nowrap px-1 pb-1 [scrollbar-width:none]" data-testid="studio-areas">{GROUPS.map((g) => <button key={g.id} type="button" onClick={() => set("s", g.sections[0].id)} data-testid={`studio-area-${g.id}`} aria-pressed={g.id === area.id}
       className={`inline-flex shrink-0 items-center gap-2 rounded-lg border px-3 py-1.5 text-sm font-semibold sm:px-4 sm:py-2 ${g.id === area.id ? "border-primary-600 bg-primary-600 text-white" : "border-background-300 bg-white text-foreground-800 hover:bg-background-50"}`}>
-      <i className={g.icon} aria-hidden="true" />{g.label}{g.id === "home" && waiting.length ? <span className="rounded-full bg-amber-500 px-1.5 text-xs text-white">{waiting.length}</span> : null}</button>)}</div>
+      <i className={g.icon} aria-hidden="true" />{g.label}{g.id === "other" && waiting.length ? <span className="rounded-full bg-amber-500 px-1.5 text-xs text-white">{waiting.length}</span> : null}</button>)}</div>
     {area.sections.length > 1 ? <div className="-mx-1 flex gap-1.5 overflow-x-auto whitespace-nowrap px-1 pb-1 [scrollbar-width:none]" data-testid="studio-sections">{area.sections.map((x) => { const n = count(x);
       return <button key={x.id} type="button" onClick={() => set("s", x.id)} data-testid={`studio-nav-${x.id}`}
         ref={x.id === section.id ? (el) => el?.scrollIntoView({ block: "nearest", inline: "nearest" }) : undefined} className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1 text-sm ${x.id === section.id ? "border-primary-500 bg-primary-50 font-semibold text-primary-800" : "border-background-300 bg-white text-foreground-700 hover:bg-background-50"}`}>
@@ -131,24 +221,60 @@ export default function StudioPage() {
         <i className={x.icon} aria-hidden="true" />{x.label}{n ? <span className={`rounded-full px-1.5 text-xs ${x.id === "approvals" ? "bg-amber-500 text-white" : "bg-background-200 text-foreground-700"}`}>{n}</span> : null}</button>; })}</div> : null}
   </nav>;
 
-  const list = (kinds: StudioKind[]) => {
+  const list = (kinds: StudioKind[], only?: Section["only"]) => {
     const q = query.trim().toLowerCase();
     // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
-    const rows = items.filter((i) => kinds.includes(i.kind) && (!q || `${i.name} ${i.description}`.toLowerCase().includes(q))).sort((a, b) => Number(a.status === "retired") - Number(b.status === "retired") || a.name.localeCompare(b.name));
+    const rows = items.filter((i) => kinds.includes(i.kind) && (!only || (only === "certificates") === CERT.test(`${i.name} ${i.doc_type ?? ""}`)) && (!q || `${i.name} ${i.description}`.toLowerCase().includes(q))).sort((a, b) => Number(b.is_default) - Number(a.is_default) || Number(a.status === "retired") - Number(b.status === "retired") || a.name.localeCompare(b.name));
+    // the Kind column only when the rows are of more than one kind
+    const mixed = new Set(rows.map((r) => r.kind)).size > 1;
     return rows.length ? <div className="overflow-x-auto rounded-md border border-background-200"><table className="w-full text-left text-sm" data-testid="studio-list">
       {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
-      <thead className="bg-background-50 text-xs font-semibold uppercase tracking-wide text-foreground-500"><tr><th className="px-3 py-2">Name</th>{kinds.length > 1 ? <th className="px-3 py-2">Kind</th> : null}<th className="px-3 py-2">In use</th><th className="px-3 py-2">Latest</th><th className="px-3 py-2">Status</th><th className="px-3 py-2">Updated</th></tr></thead>
+      <thead className="bg-background-50 text-xs font-semibold uppercase tracking-wide text-foreground-500"><tr><th className="px-3 py-2">Name</th>{mixed ? <th className="px-3 py-2">Kind</th> : null}<th className="px-3 py-2">In use</th><th className="px-3 py-2">Tree</th><th className="px-3 py-2">Used by</th><th className="px-3 py-2">Status</th><th className="px-3 py-2">Updated</th><th className="px-3 py-2"><span className="sr-only">Edit</span></th></tr></thead>
       <tbody className="divide-y divide-background-200">{rows.map((i) => { const cur = currentOf(of(i.id)); const lat = latestOf(i.id);
         // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
-        return <tr key={i.id} className={`cursor-pointer hover:bg-background-50 ${i.status === "retired" ? "text-foreground-400" : ""}`} onClick={() => set("open", i.id)} data-testid="studio-row">
+        return <Fragment key={i.id}><tr className={`cursor-pointer hover:bg-background-50 ${i.status === "retired" ? "text-foreground-400" : ""}`} onClick={() => set("open", i.id)} data-testid="studio-row">
           <td className="px-3 py-2"><span className="font-medium text-foreground-900">{i.name}</span>{i.is_default ? <span className="ml-1.5 rounded-full bg-primary-600 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-white" data-testid="studio-row-default"><i className="ri-star-fill mr-0.5" aria-hidden="true" />Default</span> : null}{toReview.some((r) => r.item === i.id) ? <span className="ml-1.5 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-amber-900" title="Something it relies on has changed. Open it to read it against the new version." data-testid="studio-row-review"><i className="ri-eye-line mr-0.5" aria-hidden="true" />Needs review</span> : null}{i.description ? <span className="block text-xs text-foreground-500">{i.description}</span> : null}</td>
-          {kinds.length > 1 ? <td className="px-3 py-2 text-foreground-600">{KIND_LABEL[i.kind].one}</td> : null}
-          <td className="px-3 py-2 font-mono font-semibold">{cur ? numberOf(cur) : "—"}{lat && lat.id !== cur?.id ? <span className="block font-sans text-xs font-normal text-amber-800 lg:hidden" data-testid="studio-row-latest">Latest {numberOf(lat)} ({STATE_LABEL[lat.state].toLowerCase()})</span> : null}</td>
-          <td className="px-3 py-2 font-mono text-foreground-600">{lat && lat.id !== cur?.id ? `${numberOf(lat)} (${STATE_LABEL[lat.state].toLowerCase()})` : ""}</td>
+          {mixed ? <td className="px-3 py-2 text-foreground-600">{KIND_LABEL[i.kind].one}</td> : null}
+          {/* // rule-policy: technical retired-view 2026-12-28 owner (LOGO-WIZARD): a retired item shows its version history read-only and Make it the default; display only, the server still checks it. */}
+          <td className={`px-3 py-2 font-mono ${ONE_IN_USE.includes(i.kind) && inUseOf(i.kind) !== i.id ? "text-foreground-400" : "font-semibold"}`}>{i.status === "retired" ? "" : cur ? numberOf(cur) : "—"}{lat && lat.id !== cur?.id ? <span className="block font-sans text-xs font-normal text-amber-800" data-testid="studio-row-latest">Latest {numberOf(lat)} ({STATE_LABEL[lat.state].toLowerCase()})</span> : null}</td>
+          {/* TREE (owner 2026-12-28 "latest should be showing dependencies by clicking tree"): what uses it, opened under the row */}
+          <td className="px-3 py-2"><button type="button" className="inline-flex items-center gap-1 rounded-md border border-background-300 bg-white px-2 py-1 text-xs text-foreground-700 hover:bg-background-50" aria-expanded={tree?.id === i.id}
+            onClick={(e) => { e.stopPropagation(); toggleTree(i.id); }} data-testid="studio-row-tree"><i className={tree?.id === i.id ? "ri-arrow-down-s-line" : "ri-arrow-right-s-line"} aria-hidden="true" />Tree</button></td>
+          {/* // rule-policy: technical used-by 2026-12-28 owner (LOGO-WIZARD): the Used by column counts the other items that use this one; display only, no configurable value. */}
+          {(() => { const u = usedBy(i.id); const def = ONE_IN_USE.includes(i.kind) && !i.is_default && u.length ? items.find((o) => o.kind === i.kind && o.is_default && o.status === "active") : undefined;
+            return <td className="px-3 py-2 text-foreground-700" title={u.join(", ")} data-testid="studio-row-used">{u.length ? `${u.length} item${u.length === 1 ? "" : "s"}` : i.is_default ? "Default" : <span className="text-foreground-400">Nothing</span>}
+              {/* // rule-policy: technical one-logo 2026-12-28 owner (LOGO-WIZARD): the default takes over: items still using another logo are moved to it, shown first. */}
+              {def ? <span className="block text-xs text-amber-800" data-testid="studio-row-move">{moving ? `Moving to ${def.name}…` : `Moves to ${def.name}`}</span> : null}</td>; })()}
           {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
-          <td className="px-3 py-2">{i.status === "retired" ? "Retired" : i.checked_out_by ? <span className="text-amber-800"><i className="ri-lock-line" aria-hidden="true" /> {who(i.checked_out_by)}</span> : lat?.state === "in_review" ? <span className="text-amber-800">Waiting for approval</span> : cur ? "Published" : "Draft"}</td>
+          <td className="px-3 py-2">{i.status === "retired" ? "Retired" : i.checked_out_by ? <span className="text-amber-800"><i className="ri-lock-line" aria-hidden="true" /> {who(i.checked_out_by)}</span> : lat?.state === "in_review" ? <span className="text-amber-800">Waiting for approval</span> : cur ? (ONE_IN_USE.includes(i.kind) && inUseOf(i.kind) !== i.id ? <span className="text-foreground-500">Not in use</span> : "Published") : "Draft"}</td>
           <td className="px-3 py-2 text-foreground-600">{when(lat?.created_at ?? i.created_at)}</td>
-        </tr>; })}</tbody></table></div>
+          {/* // rule-policy: technical row-edit 2026-12-28 owner (ROW-EDIT): Edit on each row; greyed with the reason when it cannot be edited now; the server still checks it. */}
+          <td className="px-3 py-2 text-right">{ONE_IN_USE.includes(i.kind) ? null : (() => { const why = i.status === "retired" ? "Retired: bring it back under Versions first" : i.checked_out_by && i.checked_out_by !== me ? `Being edited by ${who(i.checked_out_by)}` : lat?.state === "in_review" ? "Waiting for approval" : "";
+            return <button type="button" className="rounded-md border border-background-300 bg-white px-2.5 py-1 text-xs font-medium text-foreground-800 hover:border-primary-500 hover:bg-primary-50 disabled:cursor-not-allowed disabled:opacity-40" disabled={Boolean(why)} title={why || "Opens it for editing"}
+              onClick={(e) => { e.stopPropagation(); setEditFirst(i.id); set("open", i.id); }} data-testid="studio-row-edit"><i className="ri-edit-line mr-1" aria-hidden="true" />{i.checked_out_by ? "Continue" : "Edit"}</button>; })()}
+            {/* // rule-policy: technical used-by 2026-12-28 owner (LOGO-WIZARD): an item nothing uses can be retired from its row; the server still refuses one that is used. */}
+            {i.status === "active" && !i.is_default && !(ONE_IN_USE.includes(i.kind) && inUseOf(i.kind) === i.id) && (!i.checked_out_by || ONE_IN_USE.includes(i.kind)) && lat?.state !== "in_review" && !usedBy(i.id).length
+              ? <button type="button" className="ml-1.5 rounded-md border border-red-300 bg-white px-2.5 py-1 text-xs font-medium text-red-700 hover:bg-red-50 disabled:opacity-40" disabled={Boolean(retiring)} title="Nothing uses it: delete it (it is retired and deleted in one step; its history is kept for the audit)"
+                onClick={(e) => { e.stopPropagation(); setRetiring(i.id); void (i.checked_out_by ? studio("release", { item: i.id, note: "Ended to delete it" }) : Promise.resolve()).then(() => studio("retire", { item: i.id, note: "Not used by anything" })).then(() => studio("delete", { item: i.id })).then(() => load()).catch((er) => { setError(er instanceof Error ? er.message : "It could not be deleted."); void load(); }).finally(() => setRetiring("")); }} data-testid="studio-row-delete-active">
+                <i className="ri-delete-bin-line mr-1" aria-hidden="true" />{retiring === i.id ? "Deleting…" : "Delete"}</button> : null}
+            {/* // rule-policy: technical studio-delete 2026-12-28 owner (STUDIO-UNIQUE-VERSIONS): a retired item nothing uses can be deleted; the server checks it again. */}
+            {i.status === "retired" && !i.is_default && !usedBy(i.id).length
+              ? <button type="button" className="ml-1.5 rounded-md border border-red-300 bg-white px-2.5 py-1 text-xs font-medium text-red-700 hover:bg-red-50 disabled:opacity-40" disabled={Boolean(retiring)} title="Nothing uses it: delete it (its history is kept for the audit)"
+                onClick={(e) => { e.stopPropagation(); setRetiring(i.id); void studio("delete", { item: i.id }).then(() => load()).catch((er) => setError(er instanceof Error ? er.message : "It could not be deleted.")).finally(() => setRetiring("")); }} data-testid="studio-row-delete">
+                <i className="ri-delete-bin-line mr-1" aria-hidden="true" />{retiring === i.id ? "Deleting…" : "Delete"}</button> : null}</td>
+        </tr>{tree?.id === i.id ? <tr data-testid="studio-row-tree-list"><td colSpan={mixed ? 8 : 7} className="bg-background-50 px-6 py-2 text-sm">
+          {/* MADE-OF (owner 2026-12-28: "must show who is getting used here"): what this item uses, its parts and their parts, each at the version it uses */}
+          {(() => { const made = madeOf(i.id); return made.length ? <div className="mb-2" data-testid="studio-row-made-of"><p className="mb-1 text-xs font-semibold uppercase tracking-wide text-foreground-500">Made of</p><ul className="space-y-1">
+            {made.map((m, n) => <li key={`${m.item}-${n}`} style={{ paddingLeft: `${(m.depth - 1) * 1.25}rem` }} className="flex items-center gap-2 text-foreground-700">
+              <i className="ri-corner-down-right-line text-foreground-400" aria-hidden="true" /><button type="button" className="text-primary-700 hover:underline" onClick={() => set("open", m.item)}>{m.name}</button>
+              <span className="text-xs text-foreground-500">{KIND_LABEL[m.kind].one} · <span className="font-mono">{m.number}</span>{m.follows ? " · follows the one in use" : ""}</span></li>)}</ul></div> : null; })()}
+          <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-foreground-500">Used by</p>
+          {tree.list === null ? <span className="text-foreground-500">Loading…</span> : tree.list.length ? <ul className="space-y-1">
+            <li className="font-medium text-foreground-900"><i className="ri-node-tree mr-1" aria-hidden="true" />{i.name} {cur ? <span className="font-mono text-xs text-foreground-500">{numberOf(cur)}</span> : null}</li>
+            {tree.list.map((u) => <li key={`${u.item}-${u.version}`} style={{ paddingLeft: `${u.depth * 1.25}rem` }} className="flex items-center gap-2 text-foreground-700">
+              <i className="ri-corner-down-right-line text-foreground-400" aria-hidden="true" /><button type="button" className="text-primary-700 hover:underline" onClick={() => set("open", u.item)}>{u.name}</button>
+              <span className="text-xs text-foreground-500">{KIND_LABEL[u.kind].one} · <span className="font-mono">{u.number}</span>{u.uses ? ` · uses ${u.uses}` : ""}</span></li>)}</ul>
+            : <span className="text-foreground-500">Nothing uses {i.name}.</span>}</td></tr> : null}</Fragment>; })}</tbody></table></div>
       : <p className="text-sm text-foreground-500">{q ? "Nothing matches the search." : `No ${section.label.toLowerCase()} yet: use New to make the first one.`}</p>;
   };
 
@@ -158,9 +284,9 @@ export default function StudioPage() {
       <h2 className="flex-1 font-heading text-base font-bold text-foreground-950">{section.label}</h2>
       <input type="search" className="w-56 rounded-md border border-background-300 px-3 py-1.5 text-sm" placeholder="Search…" value={query} onChange={(e) => setQuery(e.target.value)} />
       {/* // rule-policy: technical screen-hints 2026-12-26 owner (SCREEN-HINTS): help text on Document Studio screens; display only, no configurable value. */}
-      <Button size="sm" icon="ri-add-line" title="Makes a new one as a draft (0.1.0.1); approve it to publish 1.0.0.0" onClick={() => setCreating(true)} data-testid="studio-new">New</Button>
+      <NewMenu kinds={section.kinds} onWizard={() => (section.kinds!.every((k) => !k.endsWith("_template") && k !== "brand_kit") ? setPartWizard(section.kinds!.includes("letterhead") ? ["letterhead"] : section.kinds!) : section.kinds!.includes("brand_kit") ? setKitWizard(true) : section.kinds!.length === 1 && ["document_template", "form_template", "email_template"].includes(section.kinds![0]) ? (setCertWizard(section.only === "certificates"), setWizard(section.kinds![0] as "document_template")) : setCreating(true))} onUpload={(k) => setUploading(k)} />
       {section.id === "documents" ? <Button size="sm" variant="outline" icon="ri-file-upload-line" title="Bring a Word or PDF file in as a draft document" onClick={() => setImporting(true)} data-testid="studio-import-file">Import a file</Button> : null}
-      {section.kinds.every((k) => !k.endsWith("_template") && k !== "brand_kit") ? <Button size="sm" variant="outline" icon="ri-guide-line" title="Step by step: what it is, its content, review" onClick={() => setPartWizard(section.kinds!)} data-testid="studio-guide">Guide me</Button> : null}</div>
+</div>
       <div className="mb-3"><HowTo testId="studio-list-help" items={[
         // rule-policy: technical screen-hints 2026-12-26 owner (SCREEN-HINTS): help text on Document Studio screens; display only, no configurable value.
         { name: "In use", does: "The approved version documents use now. It changes only when a new version is approved." },
@@ -172,7 +298,7 @@ export default function StudioPage() {
         { name: "Default", does: "The one Document Studio fills in by itself for its kind (one-click letterhead, new templates, Logi). Open a published one and press Make default. The website logo and documents already made stay as they are." },
         { name: "Tap a row", does: "Opens it: press Edit, change it, then Save and publish; the Versions tab lists every version." },
         // rule-policy: technical screen-hints 2026-12-26 owner (SCREEN-HINTS): help text on Document Studio screens; display only, no configurable value.
-        { name: "New", does: "Makes a separate new one (its own versions start again: a draft 0.1.0.1, then 1.0.0.0 when approved). To get a new version of an existing one, open it and check it out instead." }]} /></div>{list(section.kinds)}</Card>;
+        { name: "New", does: "Makes a separate new one (its own versions start again: a draft 0.1.0.1, then 1.0.0.0 when approved). To get a new version of an existing one, open it and check it out instead." }]} /></div>{list(section.kinds, section.only)}</Card>;
     // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
     if (section.id === "approvals") return <Card className="p-5"><h2 className="mb-3 font-heading text-base font-bold">Pending approvals</h2>
       {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
@@ -214,7 +340,13 @@ export default function StudioPage() {
     }
     if (section.id === "changes") return <StudioChangeLog items={items} versions={versions} people={people} onOpen={(id) => set("open", id)} />;
     if (section.id === "register") return <DocumentsRegister onStudio={() => set("s", "issued")} />;
+    // rule-policy: technical policies-needed 2026-12-28 owner (POLICIES-NEEDED): the Policies tab and the document wizard routes; display only, the server checks every step.
+    if (section.id === "needed") return <Card className="space-y-3 p-5">{flowNotice ? <p role="status" className="rounded-md border border-green-300 bg-green-50 p-2 text-sm text-green-900" data-testid="policy-done">{flowNotice}</p> : null}<PoliciesNeeded items={items} table={list(["policy"])} onMake={(n) => { setPolicyName(n); setPartWizard(["policy"]); }} /></Card>;
     if (section.id === "regulations") return <StudioRegister items={items} docTypes={[...new Set(items.map((i) => i.doc_type ?? "").filter(Boolean))].sort()} />;
+    if (section.id === "library") return <StudioLibrary at={params.get("a") ?? "all"} onAt={(id) => setParams((p) => { const n = new URLSearchParams(p); n.set("a", id); return n; })}
+      items={items} versions={versions} me={me} who={who} onOpen={(id) => set("open", id)} onEdit={(id) => { setEditFirst(id); set("open", id); }}
+      onAdd={(k) => (k.length === 1 && k[0].endsWith("_template") ? setWizard(k[0] as "form_template") : setPartWizard(k.filter((x) => !x.endsWith("_template"))))} onUpload={(k) => setUploading(k)}
+      onAi={(k) => (k.length === 1 && k[0].endsWith("_template") ? setWizard(k[0] as "form_template") : setPartWizard(k.filter((x) => !x.endsWith("_template"))))} />;
     if (section.id === "workflows") return <WorkflowConnections items={items} versions={versions} onOpen={(id) => set("open", id)} onChanged={load} />;
     if (section.id === "issued") return <IssuedDocuments items={items} versions={versions} />;
     if (section.id === "history") return <Card className="p-5"><h2 className="mb-3 font-heading text-base font-bold">Version history</h2>
@@ -237,7 +369,7 @@ export default function StudioPage() {
     return <div className="space-y-4" data-testid="studio-overview">
       {/* // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): the four areas of Document Studio and the Defaults screen; display and steps the server enforces. */}
       <Card className="p-5"><h2 className="mb-3 font-heading text-base font-bold">Create new</h2>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5" data-testid="studio-create-new">{START.map(([id, label, icon, hint]) => <button key={id} type="button" onClick={() => { if (id === "documents" || id === "forms" || id === "emails") setWizard(id === "documents" ? "document_template" : id === "forms" ? "form_template" : "email_template"); else if (id === "kits") setKitWizard(true); else if (id === "policies") setPartWizard(["policy"]); else { set("s", id); setCreating(true); } }} data-testid={`studio-start-${id}`}
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5" data-testid="studio-create-new">{START.map(([id, label, icon, hint]) => <button key={id} type="button" onClick={() => { if (id === "documents" || id === "forms" || id === "emails") setWizard(id === "documents" ? "document_template" : id === "forms" ? "form_template" : "email_template"); else if (id === "kits") setKitWizard(true); else if (id === "policies") set("s", "needed"); else { set("s", id); setCreating(true); } }} data-testid={`studio-start-${id}`}
           className="rounded-lg border border-background-300 bg-white p-4 text-left hover:border-primary-500 hover:bg-primary-50"><i className={`${icon} text-2xl text-primary-600`} aria-hidden="true" /><span className="mt-1 block font-semibold text-foreground-900">{label}</span><span className="block text-xs text-foreground-600">{hint}</span></button>)}</div></Card>
       {/* // rule-policy: technical studio-needs-review 2026-12-26 owner (STUDIO-NEEDS-REVIEW): wording that relies on changed wording is flagged for review, with a Still correct confirmation (fixed rule STUDIO-NEEDS-REVIEW); display and steps the server enforces. */}
       {toReview.length ? <Card className="p-5"><h2 className="mb-2 font-heading text-base font-bold">Wording that needs review</h2>
@@ -283,14 +415,16 @@ export default function StudioPage() {
     {/* // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them (fixed rules STUDIO-RELATIONS); no configurable value. */}
     <StudioSharedContext.Provider value={{ defaults, department: "", docType: "" }}>
     <div className="min-w-0">{body()}</div>
-    {open && data ? <StudioItemDrawer key={open.id} item={open} items={items} versions={versions} people={people} me={me} onClose={() => set("open", null)} onChanged={load} onOpen={(id) => set("open", id)} /> : null}
+    {open && data ? <StudioItemDrawer key={open.id} item={open} startEditing={editFirst === open.id} items={items} versions={versions} people={people} me={me} onClose={() => { setEditFirst(""); set("open", null); }} onChanged={load} onOpen={(id) => set("open", id)} onNotice={setFlowNotice} /> : null}
     {creating && section.kinds && data ? <CreateDrawer kinds={section.kinds} items={items} versions={versions} onClose={() => setCreating(false)} onMade={async (id) => { setCreating(false); await load(); set("open", id); }} /> : null}
-    {partWizard && data ? <ComponentWizard kinds={partWizard} items={items} versions={versions} onClose={() => setPartWizard(null)} onMade={async (id) => { setPartWizard(null); await load(); set("open", id); }} /> : null}
+    {uploading && data ? <UploadNew kinds={uploading} items={items} versions={versions} onClose={() => setUploading(null)} onOpen={(id) => set("open", id)} onMade={async (id) => { setUploading(null); await load(); set("open", id); }} /> : null}
+    {/* // rule-policy: technical policies-needed 2026-12-28 owner (POLICIES-NEEDED): the Policies tab and the document wizard routes; display only, the server checks every step. */}
+    {partWizard && data ? <ComponentWizard kinds={partWizard} items={items} versions={versions} presetName={policyName || undefined} onClose={() => { setPartWizard(null); setPolicyName(""); }} onMade={async (id) => { const policy = partWizard.includes("policy"); const name = policyName; setPartWizard(null); setPolicyName(""); await load(); if (policy) setFlowNotice(`“${name || "The policy"}” is done: it is in the list below.`); else set("open", id); }} /> : null}
     {/* // rule-policy: technical wizard-framework 2026-12-26 owner (WIZARD-FRAMEWORK): the change default, update and restore wizards (fixed rules WIZARD-FRAMEWORK); display and steps the server enforces, no configurable value. */}
     {defaultWizard && data ? <ChangeDefaultWizard items={items} versions={versions} defaults={defaults} onClose={() => setDefaultWizard(false)} onDone={async (said) => { setDefaultWizard(false); setFlowNotice(said); await load(); }} /> : null}
     {importing && data ? <ImportFileWizard versions={versions} onClose={() => setImporting(false)} onMade={async (id) => { setImporting(false); await load(); set("open", id); }} /> : null}
     {kitWizard && data ? <BrandKitWizard items={items} versions={versions} onClose={() => setKitWizard(false)} onMade={async (id) => { setKitWizard(false); await load(); set("open", id); }} /> : null}
-    {wizard && data ? <DocumentWizard kind={wizard} items={items} versions={versions} onClose={() => setWizard(null)} onMade={async (id) => { setWizard(null); await load(); set("open", id); }} /> : null}
+    {wizard && data ? <DocumentWizard certificate={certWizard} kind={wizard} items={items} versions={versions} onClose={() => setWizard(null)} onMade={async (id) => { setWizard(null); await load(); set("open", id); }} onUpload={() => { setWizard(null); setImporting(true); }} /> : null}
     </StudioSharedContext.Provider>
   </div>;
 }

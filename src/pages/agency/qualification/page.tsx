@@ -10,6 +10,7 @@ import StudentTimelineDrawer from "@/components/qualification/StudentTimeline";
 import { deferralReturnOptions, DOCUMENT_KIND_LABELS, formatQualificationDate, openQualificationDocument, qualificationTone, returnOptionLabel, type PortalQualification, type ReturnOption } from "@/lib/qualification";
 import DatePicker from "@/components/ui/DatePicker";
 import SearchableSelect from "@/components/ui/SearchableSelect";
+import { useCloseOutside } from "@/hooks/useCloseOutside";
 
 /** plain (MC-7): the course in plain words (running now, waiting for the course before it, finished, cancelled). */
 export type MyQualification = PortalQualification & { type: string; plain?: string | null };
@@ -234,11 +235,12 @@ export function RequestDeferral({ q, reasons, onClose, onDone, initialFrom }: { 
 // rule-policy: technical change-status-portal 2026-12-04 owner (CHANGE-STATUS-PORTAL): a student can only request a deferral; no configurable value.
 function StatusMenu({ status, label, pending, onRequest, returnPending, onReturn }: { status: string; label: string; pending: boolean; onRequest: () => void; returnPending: boolean; onReturn: (kind: ReturnKind) => void }) {
   const [open, setOpen] = useState(false);
+  const box = useCloseOutside(open, () => setOpen(false));
   const canAsk = ["active", "tentative"].includes(status) && !pending;
   // rule-policy: technical deferral-return-alerts 2026-12-04 owner (DEFERRAL-RETURN-ALERTS): early return asked while deferred or suspended; no configurable value.
   const canReturn = ["deferred", "suspended"].includes(status) && !returnPending;
   return (
-    <div className="relative" onMouseLeave={() => setOpen(false)}>
+    <div className="relative" ref={box}>
       <button type="button" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((v) => !v)} data-testid="my-status-menu" title="Change status"
         className={`inline-flex items-center gap-1 rounded-full border px-3 py-0.5 text-sm font-semibold hover:shadow-sm ${qualificationTone(status)}`}>
         {label}{pending ? <span className="text-xs font-normal">· deferral requested</span> : null} <i className="ri-arrow-down-s-line" aria-hidden="true" /></button>

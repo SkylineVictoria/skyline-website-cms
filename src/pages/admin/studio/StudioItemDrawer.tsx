@@ -4,16 +4,19 @@
 import HowTo from "@/components/ui/HowTo";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Button, Modal } from "@/pages/admin/components/ui";
-import StudioContentEditor from "./StudioContent";
+import StudioContentEditor, { HeaderLook, LetterheadPreview, Picture } from "./StudioContent";
+import { forPreview } from "@/lib/studioDesign";
 import VersionLegend from "./VersionLegend";
+import DefaultPreview from "./DefaultPreview";
 import StudioRelations from "./StudioRelations";
 import StudioComplianceTab from "./StudioComplianceTab";
 import { RestoreWizard, UpdateWizard } from "./StudioFlowWizards";
 import { StudioSharedContext, useStudioShared } from "@/lib/studioContext";
 import { followConnections } from "@/lib/studioTemplates";
 import {
-  KIND_LABEL, STATE_LABEL, TEMPLATE_KINDS, byNumber, currentOf, loadEvents, numberOf, setDefault, studio, studioRel, unsetDefault, type ChangePlan,
+  KIND_LABEL, ONE_IN_USE, STATE_LABEL, TEMPLATE_KINDS, byNumber, currentOf, defaultOf, loadEvents, numberOf, setDefault, studio, studioRel, unsetDefault, type ChangePlan,
   type ReleaseClass, type StudioContent, type StudioEvent, type Relations, type StudioItem, type StudioVersion, type WhereUsed,
+  shortNote,
 } from "@/lib/studioApi";
 
 const FIELD = "block w-full rounded-md border border-background-300 px-3 py-2 text-sm";
@@ -50,8 +53,10 @@ async function updateDependents(item: string, note: string, klass: ReleaseClass)
   } catch (e) { return `What inherits it was not updated: ${e instanceof Error ? e.message : "please try from Relationships"}`; }
 }
 
-export default function StudioItemDrawer({ item, items, versions, people, me, onClose, onChanged, onOpen }: {
-  item: StudioItem; items: StudioItem[]; versions: StudioVersion[]; people: Record<string, string>; me: string | null; onClose: () => void; onChanged: () => Promise<void> | void; onOpen?: (id: string) => void;
+export default function StudioItemDrawer({ item, items, versions, people, me, onClose, onChanged, onOpen, onNotice, startEditing }: {
+  item: StudioItem; items: StudioItem[]; versions: StudioVersion[]; people: Record<string, string>; me: string | null; onClose: () => void; onChanged: () => Promise<void> | void; onOpen?: (id: string) => void; onNotice?: (message: string) => void;
+  /** Opened from a row's Edit button: opens it for editing straight away (when it can be edited). */
+  startEditing?: boolean;
 }) {
   const [tab, setTab] = useState<"content" | "versions" | "used" | "compliance" | "history">("content");
   const shared = useStudioShared();
@@ -78,8 +83,22 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
   // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
   const latest = useMemo(() => [...mine].sort((a, b) => b.created_at.localeCompare(a.created_at))[0] ?? null, [mine]);
   const current = currentOf(mine);
+  // RETIRED-VIEW (owner 2026-12-28): a retired item is shown as one final version, with only "Make it the default" (it is brought back for that)
+  // rule-policy: technical retired-view 2026-12-28 owner (LOGO-WIZARD): a retired item shows only its final version and Make it the default; display only, the server still checks it.
+  const retired = item.status === "retired";
+  const finalVersion = current ?? latest;
+  // rule-policy: technical default-preview 2026-12-28 owner (LOGO-WIZARD): the default change is shown before it is made, approval is one click; the server makes and checks it.
+  const [previewDefault, setPreviewDefault] = useState(false);
+  // ONE-IN-USE (owner 2026-12-28: "make header, footer and rest all like logo"): never edited; a new one replaces it
+  const oneInUse = ONE_IN_USE.includes(item.kind);
+  // POLICY-LOOK (owner 2026-12-28: "same style as logo"): a policy shows how it reads on the letterhead, and its version history; Edit is on its row
+  // rule-policy: technical studio-tabs 2026-12-28 owner (STUDIO-TABS): the Document Studio tabs (Brand first; Policies, Forms, Emails, Certificates, Other); display only.
+  const lookOnly = oneInUse || item.kind === "policy";
+  const kindName = KIND_LABEL[item.kind].one.toLowerCase();
   // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
   const waiting = mine.find((v) => v.state === "in_review") ?? null;
+  // a change waiting for approval shows only the change and Approve / Reject (no tabs)
+  const view = retired ? null : waiting ? "content" : tab;
   const holder = item.checked_out_by;
   const mineOut = Boolean(holder && holder === me);
   // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
@@ -117,43 +136,65 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
     setNote("");
     if (said || moved) setFollowNote([moved, said].filter(Boolean).join(" "));
   }, "Published. It is now the version in use.");
+  // ROW-EDIT (owner 2026-12-28: "Edit should go with each item"): the row's Edit opens the drawer already editing
+  // rule-policy: technical row-edit 2026-12-28 owner (ROW-EDIT): Edit on each row starts the same edit the drawer's Edit button starts; the server still checks it.
+  const [autoEdited, setAutoEdited] = useState(false);
+  useEffect(() => {
+    if (!startEditing || autoEdited) return;
+    setAutoEdited(true);
+    // rule-policy: technical row-edit 2026-12-28 owner (ROW-EDIT): New opens the guide and Edit sits on each row; display and steps the server enforces, no configurable value.
+    if (item.status === "active" && !oneInUse && !item.checked_out_by && !waiting) void checkout();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when opened from a row's Edit
+  }, [startEditing]);
   const checkout = (from?: string) => run(() => studio("checkout", { item: item.id, ...(from ? { from } : {}), ...(published && !openRelease ? { class: klass } : {}) }), from ? "The old version is in front of you: change it if needed, then press Save and publish." : "You can edit now.");
 
   const content = mineOut ? draft ?? {} : (latest?.content ?? {});
   // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
   const tabs: Array<[typeof tab, string]> = [["content", "Content"], ["versions", `Versions (${mine.length})`], ["used", `Relationships${relations ? ` (${relations.uses.length + relations.used_by.length})` : ""}`], ...(TEMPLATE_KINDS.includes(item.kind) ? [["compliance", "Compliance"] as [typeof tab, string]] : []), ["history", "History"]];
+  // STUDIO-UNIQUE-VERSIONS: an item's own change takes the next free first digit of its kind (the server makes it; this shows it)
+  const nextNumber = (() => {
+    // rule-policy: technical studio-unique-versions 2026-12-28 owner (STUDIO-UNIQUE-VERSIONS): unique numbers and names per kind, retired numbering, delete, tree; the server enforces them, no configurable value.
+    const top = Math.max(0, ...versions.filter((v) => v.state === "published" && v.major < 1000 && items.find((x) => x.id === v.item_id)?.kind === item.kind).map((v) => v.major));
+    return `${top + 1}.0.0.0`;
+  })();
   const compared = compare.map((id) => mine.find((v) => v.id === id)).filter((v): v is StudioVersion => Boolean(v)).sort(byNumber).reverse();
 
   // rule-policy: technical studio-simple-flow 2026-12-26 owner (STUDIO-SIMPLE-FLOW): Edit, then Save and publish; plain words on Document Studio screens (fixed rule STUDIO-SIMPLE-FLOW); the server still makes and checks every step.
-  return <Modal open title={item.name} onClose={onClose} width={TEMPLATE_KINDS.includes(item.kind) ? "max-w-7xl" : "max-w-5xl"} footer={mineOut && tab === "content"
+  return <Modal open title={item.name} onClose={onClose} width={TEMPLATE_KINDS.includes(item.kind) ? "max-w-7xl" : "max-w-5xl"} footer={mineOut && view === "content"
       ? <div className="flex w-full flex-wrap items-end gap-2" data-testid="studio-save-bar">
           <label className="min-w-[12rem] flex-1 text-left text-sm font-medium text-foreground-800">What changed
             {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): a check-in says what changed (at least 3 characters, also checked by the server); no configurable value. */}
             <input className={FIELD} value={note} maxLength={2000} placeholder="e.g. Updated the refund period" onChange={(e) => setNote(e.target.value)} data-testid="studio-checkin-note" /></label>
+          {/* VERSION-PICK (owner 2026-12-28): the admin picks which digit moves; only the numbers this item can still take are offered (a first version is always 1.0.0.0) */}
+          {/* // rule-policy: technical version-pick 2026-12-28 owner (LOGO-WIZARD): the next version number is picked from the free ones; the server makes the number. */}
+          {published && nextNumber ? <p className="self-center text-sm text-foreground-700" data-testid="studio-version-next">New version: <strong className="font-mono">{nextNumber}</strong></p> : null}
           {/* // rule-policy: technical studio-simple-flow 2026-12-26 owner (STUDIO-SIMPLE-FLOW): Edit, then Save and publish in one step; plain words for the editing steps (fixed rule STUDIO-SIMPLE-FLOW); the server still makes and checks every step. */}
           <Button size="sm" icon="ri-check-double-line" disabled={busy || note.trim().length < 3} title={note.trim().length < 3 ? "Say what changed first" : "Saves it and makes it the version in use, and updates what inherits it"} onClick={() => void publishNow(true)} data-testid="studio-publish-now">Save and publish</Button>
           <Button size="sm" variant="outline" icon="ri-save-line" disabled={busy || note.trim().length < 3} title={note.trim().length < 3 ? "Say what changed first" : "Keeps it as a draft: publish it later, or send it to someone else to approve"}
             onClick={() => void run(() => studio("checkin", { item: item.id, note, content: draft }), "Saved as a draft. It is not published yet.").then((ok) => { if (ok) setNote(""); })} data-testid="studio-checkin">Save as a draft</Button>
         </div>
       : <Button variant="outline" onClick={onClose}>Close</Button>}>
+    {/* // rule-policy: technical default-preview 2026-12-28 owner (LOGO-WIZARD): the default change is shown before it is made, approval is one click; the server makes and checks it. */}
+    {previewDefault ? <DefaultPreview item={item} items={items} versions={versions} before={waiting ? () => studio("approve", { version: waiting.id, note }) : undefined} onClose={() => setPreviewDefault(false)} onDone={(m) => { setPreviewDefault(false); onNotice?.(m); void onChanged(); onClose(); }} /> : null}
     <div className="space-y-4" data-testid="studio-item">
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <span className="rounded-full bg-background-100 px-2 py-0.5 text-xs font-semibold text-foreground-700"><i className={`${KIND_LABEL[item.kind].icon} mr-1`} aria-hidden="true" />{KIND_LABEL[item.kind].one}</span>
-        <span className="text-foreground-700">In use: <strong data-testid="studio-current">{current ? numberOf(current) : "not published yet"}</strong></span>
-        {latest && latest !== current ? <span className="text-foreground-600">· Latest: <strong>{numberOf(latest)}</strong> ({STATE_LABEL[latest.state].toLowerCase()})</span> : null}
+        {retired ? null
+          : <span className="text-foreground-700">In use: <strong data-testid="studio-current">{current ? numberOf(current) : "not published yet"}</strong></span>}
+        {!retired && latest && latest !== current ? <span className="text-foreground-600">· Latest: <strong>{numberOf(latest)}</strong> ({STATE_LABEL[latest.state].toLowerCase()})</span> : null}
         {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
         {item.status === "retired" ? <span className="rounded-full bg-red-100 px-2 py-0.5 text-xs font-semibold text-red-800">Retired</span> : null}
         {item.copied_from_version ? <span className="text-xs text-foreground-500">Independent copy (does not follow the original)</span> : null}
         {/* STUDIO-RELATIONS: the default of its kind is what Document Studio fills in by itself */}
         {/* // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): defaults (only an active published component; the most specific level wins), as the server enforces; no configurable value. */}
         {item.is_default ? <span className="rounded-full bg-primary-600 px-2 py-0.5 text-xs font-semibold text-white" data-testid="studio-default-badge"><i className="ri-star-fill mr-1" aria-hidden="true" />Default {KIND_LABEL[item.kind].one.toLowerCase()}</span> : null}
-        {item.status === "active" ? (item.is_default
+        {item.status === "active" && !waiting && !(oneInUse && item.is_default) && item.kind !== "policy" ? (item.is_default
           // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them (fixed rules STUDIO-RELATIONS); no configurable value.
           ? <button type="button" className="text-xs text-primary-700 underline disabled:text-foreground-400" disabled={busy} title="Documents that use the default then keep what they have until another default is set" onClick={() => void run(() => unsetDefault(item.kind), "It is no longer the default.")} data-testid="studio-unset-default">Stop being the default</button>
           // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them (fixed rules STUDIO-RELATIONS); no configurable value.
           : <Button size="sm" variant="outline" icon="ri-star-line" disabled={busy || !current} title={current ? "Documents that say Use the default then use this one. For a department or a document type, open Relationships." : "Publish it first: only a published component can be the default"}
               /* // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them (fixed rules STUDIO-RELATIONS); no configurable value. */
-              onClick={() => void run(async () => { const r = await setDefault(item.id); if (r.set) { setTab("used"); throw new Error("Other documents use the current default: review them under Relationships (Make default there) to change them together."); } }, `“${item.name}” is now the default ${KIND_LABEL[item.kind].one.toLowerCase()}.`)} data-testid="studio-make-default">Make default</Button>) : null}
+              onClick={() => setPreviewDefault(true)} data-testid="studio-make-default">Make default</Button>) : null}
         {relations?.impact.items.length ? <button type="button" className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900 hover:bg-amber-200" onClick={() => setTab("used")} data-testid="studio-updates-chip">{relations.impact.items.length} connected to update</button> : null}
       </div>
       {/* // rule-policy: technical studio-needs-review 2026-12-26 owner (STUDIO-NEEDS-REVIEW): wording that relies on changed wording is flagged for review, with a Still correct confirmation (fixed rule STUDIO-NEEDS-REVIEW); display and steps the server enforces. */}
@@ -170,13 +211,26 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
       {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
       {notice ? <p role="status" className="rounded-md border border-green-300 bg-green-50 p-2 text-sm text-green-900">{notice}</p> : null}
       {followNote ? <p role="status" className="rounded-md border border-sky-300 bg-sky-50 p-2 text-sm text-sky-900" data-testid="studio-follow-note">{followNote}</p> : null}
-      <div className="-mx-1 flex gap-1 overflow-x-auto whitespace-nowrap border-b border-background-200 px-1 [scrollbar-width:none]">{tabs.map(([id, label]) => <button key={id} type="button" onClick={() => setTab(id)} data-testid={`studio-tab-${id}`}
+      {retired ? <div className="space-y-3" data-testid="studio-retired">
+        <p className="text-sm text-foreground-700">Retired{(() => { const at = events?.filter((e) => e.action === "retire").map((e) => e.at).sort().pop(); return at ? ` ${when(at)}` : ""; })()}. It is not picked for new documents; its history is kept below.</p>
+        {finalVersion ? <p className="text-xs font-semibold uppercase tracking-wide text-foreground-500">How it last looked</p> : null}
+        {finalVersion ? <StudioSharedContext.Provider value={{ ...shared, department: item.department ?? "", docType: item.doc_type ?? "" }}><StudioContentEditor itemId={item.id} kind={item.kind} value={finalVersion.content} onChange={() => undefined} readOnly items={items} versions={versions} onError={setError} /></StudioSharedContext.Provider> : null}
+        <div className="overflow-x-auto rounded-md border border-background-200"><table className="w-full text-left text-sm" data-testid="studio-retired-history">
+          <thead className="bg-background-50 text-xs font-semibold uppercase tracking-wide text-foreground-500"><tr><th className="px-2 py-2">Version history</th><th className="px-2 py-2">What changed</th><th className="px-2 py-2">By</th><th className="px-2 py-2">When</th></tr></thead>
+          {/* // rule-policy: technical retired-view 2026-12-28 owner (LOGO-WIZARD): a retired item shows its version history read-only and Make it the default; display only, the server still checks it. */}
+          <tbody className="divide-y divide-background-200">{mine.filter((v) => v.state === "published").map((v) => <tr key={v.id}><td className="px-2 py-2 font-mono">{numberOf(v)}</td><td className="px-2 py-2 text-foreground-700">{v.change_note}</td><td className="px-2 py-2 text-foreground-600">{who(v.reviewed_by ?? v.created_by)}</td><td className="px-2 py-2 text-foreground-600">{when(v.created_at)}</td></tr>)}</tbody></table></div>
+        {/* // rule-policy: technical retired-view 2026-12-28 owner (LOGO-WIZARD): the only action on a retired item is to make it the default again (it is brought back for that); the server still checks it. */}
+        <Button size="sm" icon="ri-star-line" disabled={busy || !current} title={current ? "Brings it back and makes it the default" : "It was never published, so it cannot be the default"} data-testid="studio-retired-default"
+          onClick={() => void run(async () => { await studio("reactivate", { item: item.id, note: "Made the default again" }); const r = await setDefault(item.id); if (r.set) await studioRel("approve", { set: r.set, class: "minor", note: "Made the default again" }); }, "It is back and is now the default.")}>Make it the default</Button>
+      </div> : null}
+      <div className={`-mx-1 flex gap-1 overflow-x-auto whitespace-nowrap border-b border-background-200 px-1 [scrollbar-width:none] ${retired || waiting ? "hidden" : ""}`}>{tabs.map(([id, label]) => <button key={id} type="button" onClick={() => setTab(id)} data-testid={`studio-tab-${id}`}
         className={`-mb-px border-b-2 px-3 py-2 text-sm ${tab === id ? "border-primary-600 font-semibold text-primary-700" : "border-transparent text-foreground-600 hover:text-foreground-900"}`}>{label}</button>)}</div>
 
-      {tab === "content" ? <div className="space-y-3">
+      {view === "content" ? <div className="space-y-3">
 
         {/* the step that is possible now; the others are greyed with the step that unlocks them */}
-        <div className="flex flex-wrap items-center gap-2 rounded-md border border-background-200 bg-background-50 p-3 text-sm" data-testid="studio-steps">
+        {/* // rule-policy: technical one-logo 2026-12-28 owner (LOGO-WIZARD): the default logo takes over every item using another logo, shown before and after; display and steps the server enforces. */}
+        <div className={`flex flex-wrap items-center gap-2 rounded-md border border-background-200 bg-background-50 p-3 text-sm ${(waiting || ONE_IN_USE.includes(item.kind) || (item.kind === "policy" && latest?.state !== "draft")) && !mineOut && !holder ? "hidden" : ""}`} data-testid="studio-steps">
           {mineOut ? <>
             <span className="font-medium text-foreground-800"><i className="ri-edit-line mr-1" aria-hidden="true" />You are editing. Change it below, then press Save and publish.</span>
             <Button size="sm" variant="outline" disabled={busy || !draft} onClick={() => void run(() => studio("save", { item: item.id, content: draft }), "Saved for later. Nothing is published yet.")} title="Keeps your unfinished changes so you can come back to them. Nothing is published." data-testid="studio-save">Save for later</Button>
@@ -188,10 +242,12 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
           // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
           </> : item.status === "retired" ? <span className="text-foreground-700">Retired: bring it back under Versions to edit it again.</span>
           // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
-          : waiting ? <span className="text-foreground-800"><i className="ri-time-line mr-1" aria-hidden="true" />A change is waiting for approval (below). It can be edited again once it is approved or rejected.</span>
+          : waiting ? null
           : <>
             {published && !openRelease && latest?.state !== "draft" ? <span className="text-xs text-foreground-600" data-testid="studio-class">In use now: {current ? numberOf(current) : "—"}.</span> : null}
-            <Button size="sm" icon="ri-edit-line" disabled={busy} onClick={() => void checkout()} title="Opens it for editing. The version in use stays as it is until you publish." data-testid="studio-checkout">Edit</Button>
+            {/* // rule-policy: technical logo-no-edit 2026-12-28 owner (LOGO-WIZARD): a logo is never edited: a new logo replaces it, then the old one is retired and deleted. */}
+            {oneInUse ? <span className="text-xs text-foreground-600" data-testid="studio-logo-no-edit">A {kindName} is not edited: make a new one with New. When it is approved it takes over, and this one can be deleted.</span>
+              : <Button size="sm" icon="ri-edit-line" disabled={busy} onClick={() => void checkout()} title="Opens it for editing. The version in use stays as it is until you publish." data-testid="studio-checkout">Edit</Button>}
             {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
             {/* // rule-policy: technical studio-simple-flow 2026-12-26 owner (STUDIO-SIMPLE-FLOW): Edit, then Save and publish in one step; plain words for the editing steps (fixed rule STUDIO-SIMPLE-FLOW); the server still makes and checks every step. */}
             {latest?.state === "draft" ? <span className="order-first w-full text-xs text-amber-900" data-testid="studio-draft-waiting">A draft ({latest.change_note || "no note"}) is saved but not published yet.</span> : null}
@@ -209,10 +265,7 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
           <p className="text-sm font-semibold text-amber-900">Approve {numberOf(waiting)}: “{waiting.change_note}” by {who(waiting.created_by)}</p>
           <div className="grid gap-2 sm:grid-cols-3">
             {/* // rule-policy: technical studio-level-versions 2026-12-26 owner (STUDIO-LEVEL-VERSIONS): version digits by level on Document Studio screens (fixed rule STUDIO-LEVEL-VERSIONS); display and numbering the server enforces, no configurable value. */}
-            <div className="text-xs text-foreground-700" data-testid="studio-review-class">{published ? "Approving publishes it with the first digit moved on: this item itself changed." : "First publication: 1.0.0.0"}</div>
-            <label className="text-xs text-foreground-700">Takes effect (empty = now)<input type="datetime-local" className={FIELD} value={effective} onChange={(e) => setEffective(e.target.value)} data-testid="studio-review-when" /></label>
-            {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
-            <label className="text-xs text-foreground-700">Note (needed to reject)<input className={FIELD} value={note} maxLength={2000} onChange={(e) => setNote(e.target.value)} data-testid="studio-review-note" /></label>
+            <div className="text-xs text-foreground-700" data-testid="studio-review-class">Approving publishes it as <strong className="font-mono">{nextNumber}</strong> (the next free number for {KIND_LABEL[item.kind].many.toLowerCase()}; no two share a number).</div>
           </div>
           {/* // rule-policy: technical new-version-first 2026-12-26 owner (NEW-VERSION-FIRST): approving a change also updates what inherits it, in the same step (fixed rule NEW-VERSION-FIRST); the server makes and checks each new version. */}
           {published ? <label className="flex items-start gap-2 rounded-md border border-primary-200 bg-primary-50/50 p-2 text-xs text-foreground-800" data-testid="studio-cascade">
@@ -222,8 +275,12 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
           </label> : null}
           <div className="flex gap-2">
             {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
-            <Button size="sm" icon="ri-check-line" disabled={busy} onClick={() => void run(async () => { await studio("approve", { version: waiting.id, class: published ? klass : undefined, note, ...(effective ? { effective_from: new Date(effective).toISOString() } : {}) }); const said = TEMPLATE_KINDS.includes(item.kind) && !effective ? await followConnections(item.id) : ""; const moved = cascade && !effective ? await updateDependents(item.id, note, klass) : ""; if (said || moved) setFollowNote([moved, said].filter(Boolean).join(" ")); }, "Published.").then((ok) => { if (ok) { setNote(""); setEffective(""); } })} data-testid="studio-approve">Approve and publish</Button>
-            <Button size="sm" variant="outline" disabled={busy || note.trim().length < 3} title={note.trim().length < 3 ? "Write why in the note first" : undefined} onClick={() => void run(() => studio("reject", { version: waiting.id, note }), "Rejected: press Edit to work on it again.").then((ok) => { if (ok) setNote(""); })} data-testid="studio-reject">Reject</Button>
+            {oneInUse && !item.is_default ? <Button size="sm" icon="ri-check-line" disabled={busy} title={`Shows what changes, then approves it and makes it the ${kindName} every new document uses`} onClick={() => setPreviewDefault(true)} data-testid="studio-approve-logo">Approve and use this {kindName}</Button>
+              : <Button size="sm" icon="ri-check-line" disabled={busy} onClick={() => void run(async () => { await studio("approve", { version: waiting.id, class: published ? klass : undefined, note, ...(effective ? { effective_from: new Date(effective).toISOString() } : {}) }); const said = TEMPLATE_KINDS.includes(item.kind) && !effective ? await followConnections(item.id) : ""; const moved = cascade && !effective ? await updateDependents(item.id, note, klass) : ""; if (said || moved) setFollowNote([moved, said].filter(Boolean).join(" ")); }, "Published.").then((ok) => { if (ok) { setNote(""); setEffective(""); } })} data-testid="studio-approve">Approve and publish</Button>}
+            {/* // rule-policy: technical one-logo 2026-12-28 owner (LOGO-WIZARD): the default logo takes over every item using another logo, shown before and after; display and steps the server enforces. */}
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => void run(() => studio("reject", { version: waiting.id, note: note.trim().length >= 3 ? note : "Not approved" }), "Rejected: press Edit to work on it again.").then((ok) => { if (ok) setNote(""); })} data-testid="studio-reject">Reject</Button>
+            {/* // rule-policy: technical default-preview 2026-12-28 owner (LOGO-WIZARD): the default change is shown before it is made, approval is one click; the server makes and checks it. */}
+            {!item.is_default && !oneInUse ? <Button size="sm" variant="outline" icon="ri-star-line" disabled={busy} title="Shows what changes, then approves it and makes it the default" onClick={() => setPreviewDefault(true)} data-testid="studio-approve-default">Approve and make default</Button> : null}
           </div>
         </div> : null}
 
@@ -238,9 +295,28 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
           {list(aiDraft.detail.flags).map((f) => <p key={f} className="text-amber-900" data-testid="studio-ai-flag">{f}</p>)}
         </section> : null}
         {/* // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them (fixed rules STUDIO-RELATIONS); no configurable value. */}
-        <StudioSharedContext.Provider value={{ ...shared, department: item.department ?? "", docType: item.doc_type ?? "" }}><StudioContentEditor itemId={item.id} kind={item.kind} value={content} onChange={(c) => setDraft(c)} readOnly={!mineOut} items={items} versions={versions} onError={setError} /></StudioSharedContext.Provider>
+        {/* a logo, header, footer or letterhead is never edited: only how it looks */}
+        {lookOnly && !mineOut ? <div className="rounded-md border border-background-200 bg-white p-3" data-testid="studio-look">
+          {/* // rule-policy: technical studio-tabs 2026-12-28 owner (STUDIO-TABS): the Document Studio tabs (Brand first; Policies, Forms, Emails, Certificates, Other); display only. */}
+          {item.kind === "policy" ? (() => { const parts = (Array.isArray((content as Record<string, unknown>).parts) ? (content as Record<string, unknown>).parts : []) as Array<{ role?: string; version?: string }>;
+              const lh = versions.find((v) => v.id === parts.find((x) => x.role === "letterhead")?.version);
+              return lh ? <LetterheadPreview content={lh.content} versions={versions} body={forPreview(content.html ?? "")} /> : <div className="studio-html prose prose-sm max-w-none text-sm" dangerouslySetInnerHTML={{ __html: forPreview(content.html ?? "") }} />; })()
+            : item.kind === "letterhead" ? <LetterheadPreview content={content} versions={versions} />
+            : item.kind === "header" ? <HeaderLook content={content} versions={versions} />
+            : content.file?.path ? <Picture path={content.file.path} alt={item.name} className="mx-auto max-h-48 w-auto object-contain" />
+            : <div className="studio-html text-sm" dangerouslySetInnerHTML={{ __html: forPreview(content.html ?? "") }} />}</div>
+        // rule-policy: technical one-in-use 2026-12-28 owner (LOGO-WIZARD): one logo, header, footer and letterhead in use, never edited; uploads and picked designs; the server checks every step.
+        : <StudioSharedContext.Provider value={{ ...shared, department: item.department ?? "", docType: item.doc_type ?? "" }}><StudioContentEditor itemId={item.id} kind={item.kind} value={content} onChange={(c) => setDraft(c)} readOnly={!mineOut} items={items} versions={versions} onError={setError} /></StudioSharedContext.Provider>}
+        {/* // rule-policy: technical version-history 2026-12-28 owner (LOGO-WIZARD): each version shows in a few words what changed; display only. */}
+        {lookOnly && !mineOut ? <div className="rounded-md border border-background-200" data-testid="studio-short-history">
+          <p className="border-b border-background-200 bg-background-50 px-3 py-1.5 text-xs font-semibold uppercase tracking-wide text-foreground-500">Version history</p>
+          {/* // rule-policy: technical version-history 2026-12-28 owner (LOGO-WIZARD): published versions newest first, each with its short change; display only. */}
+          <ul className="max-h-56 divide-y divide-background-100 overflow-y-auto text-sm">{mine.filter((v) => v.state === "published").reverse().map((v) => <li key={v.id} className="flex gap-3 px-3 py-1.5">
+            <span className="w-20 shrink-0 font-mono font-semibold">{numberOf(v)}</span>
+            <span className="flex-1 text-foreground-700">{shortNote(v.change_note)}{v.id === current?.id ? <span className="ml-1 rounded bg-green-600 px-1 text-[10px] text-white">IN USE</span> : null}</span>
+            <span className="shrink-0 text-xs text-foreground-500">{when(v.created_at)}</span></li>)}</ul></div> : null}
         {/* // rule-policy: technical screen-hints 2026-12-26 owner (SCREEN-HINTS): help text on Document Studio screens; display only, no configurable value. */}
-        <HowTo testId="studio-item-help" title="How this works"
+        {lookOnly ? null : <HowTo testId="studio-item-help" title="How this works"
           intro={<>Two steps: press <strong>Edit</strong>, change it, then press <strong>Save and publish</strong> at the bottom. The version in use changes only when you publish, and everything that inherits it is updated with it.</>}
           items={[{ name: "Edit", does: "Opens it for you to change. Nobody else can edit it until you finish or cancel." },
             { name: "Save and publish", does: "Saves your change and makes it the version in use in one step (say what changed first)." },
@@ -249,13 +325,13 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
             { name: "Save for later / Cancel editing", does: "Save for later keeps unfinished work. Cancel editing throws it away; the version in use is untouched." },
             // rule-policy: technical studio-simple-flow 2026-12-26 owner (STUDIO-SIMPLE-FLOW): Edit, then Save and publish; plain words on Document Studio screens (fixed rule STUDIO-SIMPLE-FLOW); the server still makes and checks every step.
             { name: "Approve / Reject", does: "For a change someone sent to an approver: Approve puts it in use (now or from a date), Reject sends it back with a note." },
-            { name: "Take back", does: "Ends someone else's editing when they have left it open (say why)." }]} />
+            { name: "Take back", does: "Ends someone else's editing when they have left it open (say why)." }]} />}
 
         {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
 
       </div> : null}
 
-      {tab === "versions" ? <div className="space-y-3">
+      {view === "versions" ? <div className="space-y-3">
         <VersionLegend testId="studio-versions-legend" />
         {/* // rule-policy: technical wizard-framework 2026-12-26 owner (WIZARD-FRAMEWORK): the change default, update and restore wizards (fixed rules WIZARD-FRAMEWORK); display and steps the server enforces, no configurable value. */}
         <div className="flex flex-wrap items-center gap-2"><Button size="sm" variant="outline" icon="ri-guide-line" disabled={busy || mine.length < 2} title={mine.length < 2 ? "There is no earlier version to restore" : "Step by step: pick a version, compare it, see what uses it, restore it as a new version"} onClick={() => setFlow("restore")} data-testid="studio-restore-guide">Restore a version (guided)</Button></div>
@@ -278,8 +354,8 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
             <td className="px-2 py-2 text-foreground-600">{when(v.created_at)}</td>
             <td className="px-2 py-2"><span className="flex justify-end gap-2 text-xs">
               {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
-              <button type="button" className="text-primary-700 underline disabled:text-foreground-400 disabled:no-underline" disabled={busy || Boolean(holder) || Boolean(waiting) || item.status === "retired"} title={holder ? "Someone is editing it: finish or cancel that first" : waiting ? "A version is waiting for approval" : undefined} onClick={() => void checkout(v.id).then((ok) => { if (ok) setTab("content"); })} data-testid="studio-restore">Restore</button>
-              <button type="button" className="text-primary-700 underline" disabled={busy} onClick={() => setCopyName({ version: v.id, name: `${item.name} (copy)` })} data-testid="studio-copy">Copy</button>
+              {oneInUse ? null : <><button type="button" className="text-primary-700 underline disabled:text-foreground-400 disabled:no-underline" disabled={busy || Boolean(holder) || Boolean(waiting) || item.status === "retired"} title={holder ? "Someone is editing it: finish or cancel that first" : waiting ? "A version is waiting for approval" : undefined} onClick={() => void checkout(v.id).then((ok) => { if (ok) setTab("content"); })} data-testid="studio-restore">Restore</button>
+              <button type="button" className="text-primary-700 underline" disabled={busy} onClick={() => setCopyName({ version: v.id, name: `${item.name} (copy)` })} data-testid="studio-copy">Copy</button></>}
             </span></td>
           </tr>)}</tbody></table></div>
         {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
@@ -305,21 +381,21 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
         </div>
       </div> : null}
 
-      {tab === "compliance" ? <StudioComplianceTab item={item} people={people} onChanged={onChanged} onOpen={onOpen} /> : null}
+      {view === "compliance" ? <StudioComplianceTab item={item} people={people} onChanged={onChanged} onOpen={onOpen} /> : null}
       {/* // rule-policy: technical wizard-framework 2026-12-26 owner (WIZARD-FRAMEWORK): the change default, update and restore wizards (fixed rules WIZARD-FRAMEWORK); display and steps the server enforces, no configurable value. */}
-      {tab === "used" && relations?.impact.items.length ? <Button size="sm" variant="outline" icon="ri-guide-line" disabled={busy} title="Step by step: the change, what it affects, approve" onClick={() => setFlow("update")} data-testid="studio-update-guide">Guide me through the update</Button> : null}
+      {view === "used" && relations?.impact.items.length ? <Button size="sm" variant="outline" icon="ri-guide-line" disabled={busy} title="Step by step: the change, what it affects, approve" onClick={() => setFlow("update")} data-testid="studio-update-guide">Guide me through the update</Button> : null}
       {flow === "update" && relations ? <UpdateWizard item={item} relations={relations} onClose={() => setFlow(null)} onDone={async (said) => { setFlow(null); await onChanged(); await loadSide(); setNotice(said); }} /> : null}
       {flow === "restore" ? <RestoreWizard item={item} versions={versions} relations={relations} onClose={() => setFlow(null)} onDone={async (said) => { setFlow(null); await onChanged(); await loadSide(); setNotice(said); }} /> : null}
-      {tab === "used" ? <StudioRelations item={item} items={items} versions={versions} relations={relations} onOpen={onOpen} onChanged={async () => { await onChanged(); await loadSide(); }} /> : null}
-      {tab === "used" && used?.length ? <h3 className="text-sm font-semibold text-foreground-900">Every place it is used (all levels)</h3> : null}
-      {tab === "used" ? (!used ? <p className="text-sm text-foreground-500">Loading…</p> : used.length ? <div className="overflow-x-auto rounded-md border border-background-200"><table className="w-full text-left text-sm" data-testid="studio-where-used">
+      {view === "used" ? <StudioRelations item={item} items={items} versions={versions} relations={relations} onOpen={onOpen} onChanged={async () => { await onChanged(); await loadSide(); }} /> : null}
+      {view === "used" && used?.length ? <h3 className="text-sm font-semibold text-foreground-900">Every place it is used (all levels)</h3> : null}
+      {view === "used" ? (!used ? <p className="text-sm text-foreground-500">Loading…</p> : used.length ? <div className="overflow-x-auto rounded-md border border-background-200"><table className="w-full text-left text-sm" data-testid="studio-where-used">
         {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
         <thead className="bg-background-50 text-xs font-semibold uppercase tracking-wide text-foreground-500"><tr><th className="px-2 py-2">Used by</th><th className="px-2 py-2">Its version</th><th className="px-2 py-2">Status</th><th className="px-2 py-2">Uses this version</th><th className="px-2 py-2">How</th></tr></thead>
         <tbody className="divide-y divide-background-200">{used.map((u) => <tr key={`${u.version}-${u.uses}`}><td className="px-2 py-2 font-medium">{u.name} <span className="text-xs text-foreground-500">{KIND_LABEL[u.kind].one}</span></td><td className="px-2 py-2 font-mono">{u.number}</td>
           <td className="px-2 py-2"><span className={`rounded-full px-2 py-0.5 text-xs ${STATE_STYLE[u.state]}`}>{STATE_LABEL[u.state]}</span></td><td className="px-2 py-2 font-mono">{u.uses}</td><td className="px-2 py-2 text-foreground-600">{u.depth === 1 ? "Directly" : `Through ${u.depth - 1} other component${u.depth > 2 ? "s" : ""}`}</td></tr>)}</tbody></table></div>
         : <p className="text-sm text-foreground-500" data-testid="studio-not-used">Nothing uses this {KIND_LABEL[item.kind].one.toLowerCase()} yet.</p>) : null}
 
-      {tab === "history" ? (!events ? <p className="text-sm text-foreground-500">Loading…</p> : <ul className="divide-y divide-background-200 rounded-md border border-background-200 text-sm" data-testid="studio-history">
+      {view === "history" ? (!events ? <p className="text-sm text-foreground-500">Loading…</p> : <ul className="divide-y divide-background-200 rounded-md border border-background-200 text-sm" data-testid="studio-history">
         {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
         {events.map((e) => { const v = mine.find((x) => x.id === e.version_id); return <li key={e.id} className="flex flex-wrap gap-x-3 px-3 py-2"><span className="w-40 text-foreground-500">{when(e.at)}</span><span className="font-medium">{ACTION_LABEL[e.action] ?? e.action}{v ? ` ${numberOf(v)}` : ""}</span><span className="text-foreground-600">{who(e.actor)}</span>{e.note ? <span className="w-full text-foreground-700">{e.note}</span> : null}</li>; })}
       </ul>) : null}

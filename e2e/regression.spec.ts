@@ -5022,7 +5022,7 @@ test("WIZARD-FRAMEWORK: the document wizard keeps its answers, shows the inherit
   expect(sql(`select l.child_item_id from public.studio_items i join public.studio_versions v on v.item_id = i.id join public.studio_links l on l.parent_version_id = v.id where i.kind = 'brand_kit' and i.name = 'ZZ Kit ${tag}'`)).toBe(header);
   // STUDIO-FINISH: the general "Guide me" wizard (here a font), sent for approval from its last step
   await page.goto("/admin/studio?s=brand");
-  await page.getByTestId("studio-guide").click();
+  await page.getByTestId("studio-new").click();
   const part = page.getByTestId("component-wizard");
   await part.getByTestId("part-kind-font").click();
   if (await part.getByTestId("part-as-new").count()) await part.getByTestId("part-as-new").click();  // a font from another test exists: make a separate one here
@@ -5293,7 +5293,7 @@ test("NEW-VERSION-FIRST: the Guide me wizard saves a new logo-like part as the n
   await signInThroughTheForm(page, admin.email);
   await expect(page).toHaveURL(/\/admin/);
   await page.goto("/admin/studio?s=footers");
-  await page.getByTestId("studio-guide").click();
+  await page.getByTestId("studio-new").click();
   const w = page.getByTestId("wizard");
   await expect(w.getByTestId("part-version-choice")).toBeVisible();
   await w.getByTestId("part-target").selectOption(item);
@@ -5416,7 +5416,7 @@ test("STUDIO-REMAINING: a Word file is imported with its details mapped, variabl
   expect(sql(`select name from public.studio_items where translation_of = '${item}'`)).toBe(`ZZ Imported ${tag} (Hindi)`);
   // 4. a header offers a brand kit
   await page.goto("/admin/studio?s=headers");
-  await page.getByTestId("studio-guide").click();
+  await page.getByTestId("studio-new").click();
   if (await page.getByTestId("part-as-new").count()) await page.getByTestId("part-as-new").click();
   await page.getByTestId("part-name").fill(`ZZ Kit-aware header ${tag}`);
   await page.getByTestId("wizard-next").click();
@@ -5555,7 +5555,7 @@ test("STUDIO-DESIGN: the AI Design Assistant designs a header, refines it, keeps
   expect(made.error).toBeNull();
   const item = (made.data as { item: string }).item;
   sql("update public.studio_designs set favourite = false");  // lab only: earlier runs' favourites would be listed first
-  const already = Number(sql("select count(*) from public.studio_designs where design_kind = 'header' and not archived").trim());
+  const already = Number(sql("select count(*) from public.studio_designs where design_kind = 'header' and favourite and not archived").trim());
   expect((await client.rpc("studio", { p_action: "checkout", p_args: { item } })).error).toBeNull();
   // the AI answer is stubbed (no provider in the lab); the round is kept through the real public.studio_design as the signed-in admin
   const asked: Array<Record<string, unknown>> = [];
@@ -5588,13 +5588,6 @@ test("STUDIO-DESIGN: the AI Design Assistant designs a header, refines it, keeps
   // LOGI-DESIGN: Logi opens beside the assistant and is its chat
   const logi = page.getByTestId("assistant-drawer");
   await expect(logi).toHaveCount(0);  // DESIGN-BOX: the text box is on this screen; Logi does not open
-  await drawer.getByTestId("design-quick").locator("summary").click();
-  await drawer.getByRole("button", { name: "Modern", exact: true }).click();
-  await drawer.getByRole("button", { name: "RTO and CRICOS codes" }).click();
-  // the text the AI will get is shown before sending
-  await drawer.getByTestId("design-prompt-preview").locator("summary").click();
-  await expect(drawer.getByTestId("design-prompt-preview")).toContainText("Modern");
-  await expect(drawer.getByTestId("design-prompt-preview")).not.toContainText("info@");
   // a design idea picture (a tiny PNG) goes with the message
   await drawer.getByTestId("design-logi-sign-picture-input").setInputFiles({ name: "idea.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64") });
   await expect(drawer.getByTestId("design-logi-sign-picture")).toBeVisible();
@@ -5602,9 +5595,8 @@ test("STUDIO-DESIGN: the AI Design Assistant designs a header, refines it, keeps
   await drawer.getByTestId("design-logi-sign-input").fill("Formal header with the logo left and our codes underneath");
   await drawer.getByTestId("design-logi-sign-send").click();
   await expect(drawer.getByTestId("design-option")).toHaveCount(4);
-  await expect(drawer.getByTestId("design-round-prompt").first()).toContainText("The exact text the AI was given");
   await expect(drawer.getByTestId("design-a4").first()).toBeVisible();
-  expect(asked[0].answers).toMatchObject({ Brief: "Formal header with the logo left and our codes underneath", Style: "Modern", Show: "RTO and CRICOS codes" });
+  expect(asked[0].answers).toMatchObject({ Brief: "Formal header with the logo left and our codes underneath" });
   expect(String(asked[0].picture)).toMatch(/^data:image\/jpeg;base64,/);
   await expect(drawer.getByTestId("design-logi-sign-reply")).toContainText("Round 1: I made 4 headers.");
   await expect(drawer.getByTestId("design-logi-sign-picture")).toHaveCount(0);
@@ -5620,7 +5612,13 @@ test("STUDIO-DESIGN: the AI Design Assistant designs a header, refines it, keeps
   expect(asked[1].picture ?? null).toBeNull();
   expect(JSON.stringify(asked[1].chat)).toContain("Round 1: I made 4 headers.");
   await expect(drawer.getByTestId("design-logi-sign-reply").last()).toContainText("Round 2");
-  // designer tools: change the layout by hand, live preview, kept as a new design
+  // SAVE-DESIGNS: an option has only Use this and Save; Saved designs offer Edit and Delete
+  for (const gone of ["Refine", "Favourite", "Compare", "Designer tools", "Duplicate", "Archive"]) await expect(drawer.getByRole("button", { name: gone, exact: true })).toHaveCount(0);
+  await drawer.getByTestId("design-save").first().click();
+  await expect(drawer.getByTestId("design-saved")).toHaveCount(1);
+  await drawer.getByTestId("design-save").first().click();
+  await expect(drawer.getByTestId("design-saved")).toHaveCount(2);
+  // edit a saved design: change the layout by hand, live preview, saved in its place
   await drawer.getByTestId("design-tab-library").click();
   await drawer.getByTestId("design-library").getByTestId("design-edit").first().click();
   const tools = drawer.getByTestId("design-editor");
@@ -5631,23 +5629,20 @@ test("STUDIO-DESIGN: the AI Design Assistant designs a header, refines it, keeps
   await expect(drawer.getByTestId("design-editor")).toHaveCount(0);
   await expect.poll(() => sql("select count(*) from public.studio_designs where source = 'edit' and spec->>'layout' = 'minimal' and spec->>'accent' = 'thick_rule'").trim()).not.toBe("0");
   await drawer.getByTestId("design-tab-new").click();
-  // library: all eight kept, favourite, reload keeps them, reuse without the AI
+  // Saved designs: the two saved (the edited one in place of its original), delete one, reuse without the AI
   await drawer.getByTestId("design-tab-library").click();
-  await expect(drawer.getByTestId("design-library").getByTestId("design-option")).toHaveCount(already + 9);
-  await drawer.getByTestId("design-library").getByTestId("design-favourite").first().click();
-  await expect(drawer.getByTestId("design-library").getByRole("button", { name: "Unfavourite" })).toHaveCount(1);
+  await expect(drawer.getByTestId("design-library").getByTestId("design-option")).toHaveCount(already + 2);
+  await drawer.getByTestId("design-library").getByTestId("design-delete").last().click();
+  await drawer.getByTestId("design-library").getByTestId("design-delete-yes").click();
+  await expect(drawer.getByTestId("design-library").getByTestId("design-option")).toHaveCount(already + 1);
   await page.reload();
   await page.getByTestId("studio-design-open").click();
   await page.getByTestId("design-tab-library").click();
-  await expect(page.getByTestId("design-library").getByTestId("design-option")).toHaveCount(already + 9);
-  await expect(page.getByTestId("design-library").getByLabel("Favourite").first()).toBeVisible();
+  await expect(page.getByTestId("design-library").getByTestId("design-option")).toHaveCount(already + 1);
   const before = asked.length;
   await page.getByTestId("design-library").getByTestId("design-use").first().click();
   await expect(page.getByTestId("design-note")).toContainText("press Save and publish to put it in use");
   expect(asked.length).toBe(before);
-  // SCREEN-HINTS: the library says what each button does (opens with a tap)
-  await page.getByTestId("design-library-help").locator("summary").click();
-  await expect(page.getByTestId("design-library-help")).toContainText("stays at the top of the library");
   await shot(page, "studio-design-library");
   // the working copy holds the drawn header (no AI markup); nothing was published
   await page.getByTestId("design-assistant").getByRole("button", { name: "Close", exact: true }).click();

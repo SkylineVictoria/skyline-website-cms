@@ -1,8 +1,9 @@
 // WIZARD-FRAMEWORK (owner 2026-12-26): the guided way to make a document, a form or an email in Document Studio:
-// Purpose -> Look (inherited from the defaults) -> Content (Logi or a blank page) -> Review. It ends with a draft to review;
+// DOC-WIZARD-SIMPLE (owner 2026-12-28: "first select student, agent, staff, ask for name, searchable"): Who -> Name -> Make it
+// (Logi on the default letterhead, upload a file, or a blank page). It ends with a draft to review;
 // approval and publication stay where they are. Answers are kept on this device until the draft is made.
 // rule-policy: technical wizard-framework 2026-12-26 owner (WIZARD-FRAMEWORK): the steps of the document wizard (fixed rules WIZARD-FRAMEWORK); display and steps the server enforces.
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import Drawer from "@/components/ui/Drawer";
 import Wizard, { type WizardStep } from "@/components/ui/Wizard";
 import { useWizardDraft } from "@/lib/wizardDraft";
@@ -10,36 +11,61 @@ import { useStudioShared } from "@/lib/studioContext";
 import { createWithLogi } from "@/lib/studioDraft";
 import { compliance } from "@/lib/studioCompliance";
 import type { TemplateContent } from "@/lib/studioAssembly";
-import { KIND_LABEL, byNumber, defaultOf, numberOf, studio, studioRel, type StudioItem, type StudioKind, type StudioVersion } from "@/lib/studioApi";
+import { byNumber, defaultOf, studio, studioRel, type StudioItem, type StudioVersion } from "@/lib/studioApi";
 
 type Kind = "document_template" | "form_template" | "email_template";
 const WHAT: Record<Kind, string> = { document_template: "document", form_template: "form", email_template: "email" };
 const FIELD = "mt-1 block w-full rounded-md border border-background-300 px-3 py-2 text-sm";
 
-export default function DocumentWizard({ kind, items, versions, onClose, onMade }: { kind: Kind; items: StudioItem[]; versions: StudioVersion[]; onClose: () => void; onMade: (id: string) => Promise<void> | void }) {
+type Who = "student" | "agent" | "staff";
+const WHO: Array<[Who, string, string]> = [["student", "A student", "ri-graduation-cap-line"], ["agent", "An agent", "ri-briefcase-4-line"], ["staff", "A staff member", "ri-user-star-line"]];
+// common names offered as you type; any other name can be typed
+const COMMON: Record<Who, string[]> = {
+  // rule-policy: technical doc-wizard-simple 2026-12-28 owner (DOC-WIZARD-SIMPLE): who, a unique name, then AI on the default letterhead, upload or blank; the server checks every step.
+  student: ["Letter of Offer", "Confirmation of Enrolment", "Welcome letter", "Completion letter", "Statement of Attainment cover letter", "Academic warning letter", "Attendance warning letter", "Intention to report letter", "Deferral approval letter", "Refund letter", "Payment reminder", "Course transfer letter", "Release letter", "Student agreement"],
+  // rule-policy: technical doc-wizard-simple 2026-12-28 owner (DOC-WIZARD-SIMPLE): who, a unique name, then AI on the default letterhead, upload or blank; the server checks every step.
+  agent: ["Agent agreement", "Agent appointment letter", "Commission statement", "Agent performance review", "Agent termination letter", "Agent welcome letter"],
+  staff: ["Offer of employment", "Employment contract", "Position description", "Staff warning letter", "Reference letter", "Separation letter", "Trainer appointment letter"],
+};
+
+export default function DocumentWizard({ kind, items, versions, onClose, onMade, onUpload, certificate }: { certificate?: boolean; kind: Kind; items: StudioItem[]; versions: StudioVersion[]; onClose: () => void; onMade: (id: string) => Promise<void> | void; onUpload?: () => void }) {
   const shared = useStudioShared();
-  const [a, set, clear, resumed] = useWizardDraft(`studio-${kind}`, { name: "", docType: "", students: "", purpose: "", look: "default" as "default" | "none", how: "logi" as "logi" | "blank" });
+  const [a, set, clear, resumed] = useWizardDraft(`studio-${kind}${certificate ? "-cert" : ""}-v2`, { who: (certificate ? "student" : "") as Who | "", students: "", name: "", purpose: "", how: "logi" as "logi" | "upload" | "blank" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const what = WHAT[kind];
+  const [listOpen, setListOpen] = useState(false);
+  const what = certificate ? "certificate" : WHAT[kind];
   const latest = (id: string | null) => (id ? versions.filter((v) => v.item_id === id && v.state === "published").sort(byNumber)[0] : undefined);
-  const name = (id: string | null) => items.find((i) => i.id === id)?.name;
-  const inherited = (["letterhead", "language_profile", "brand_kit"] as StudioKind[]).map((k) => { const id = defaultOf(shared.defaults, k, "", a.docType.trim()); const v = latest(id); return { kind: k, id, name: name(id), version: v }; });
-  const lh = inherited[0];
-  const approved = items.filter((i) => ["policy", "clause", "declaration"].includes(i.kind) && i.status === "active" && latest(i.id)).length;
+  const name = a.name.trim();
+  // rule-policy: technical doc-wizard-simple 2026-12-28 owner (DOC-WIZARD-SIMPLE): who, a unique name, then AI on the default letterhead, upload or blank; the server checks every step.
+  const lhId = defaultOf(shared.defaults, "letterhead", "", name);
+  const lhName = items.find((i) => i.id === lhId)?.name;
+  const lhVersion = latest(lhId);
+  const taken = items.some((i) => i.kind === kind && i.name.trim().toLowerCase() === name.toLowerCase());
+  const suggestions = useMemo(() => {
+    // STUDIO-TABS: from the Certificates tab only certificate names are offered (the tab lists documents named so)
+    // rule-policy: technical studio-tabs 2026-12-28 owner (STUDIO-TABS): the Document Studio tabs (Brand first; Policies, Forms, Emails, Certificates, Other); display only.
+    const mine = certificate ? ["Certificate of Completion", "Statement of Attainment", "Record of Results", "Certificate of Attendance"] : a.who ? COMMON[a.who] : [];
+    const have = items.filter((i) => i.kind === kind).map((i) => i.doc_type ?? "").filter(Boolean);
+    const q = name.toLowerCase();
+    // rule-policy: technical doc-wizard-simple 2026-12-28 owner (DOC-WIZARD-SIMPLE): who, a unique name, then AI on the default letterhead, upload or blank; the server checks every step.
+    return [...new Set([...mine, ...have])].filter((n) => !q || n.toLowerCase().includes(q)).slice(0, 8);
+  }, [a.who, certificate, items, kind, name]);
+  const audience = { for: a.who, ...(a.who === "student" && a.students ? { student_type: a.students } : {}) };
   const finish = async () => {
+    if (a.how === "upload") { clear(); onUpload?.(); return; }
     setBusy(true); setError("");
     try {
-      const audience = a.students ? { student_type: a.students } : {};
       let item: string;
       if (a.how === "logi") {
-        item = (await createWithLogi({ kind, name: a.name.trim(), purpose: a.purpose.trim(), docType: a.docType.trim(), audience }, items, versions, a.look === "default" ? shared.defaults : shared.defaults.filter((d) => d.slot !== "letterhead"))).item;
+        // the draft always sits on the default letterhead; Logi writes the text and the variables it needs are listed on their own
+        item = (await createWithLogi({ kind, name, purpose: a.purpose.trim(), docType: name, audience }, items, versions, shared.defaults)).item;
       } else {
         const content = { variables: [], blocks: [{ type: "text", html: "<p>Write your text here.</p>", label: "Text" }],
-          ...(kind === "email_template" ? { email: { subject: a.name.trim(), html: "<p>Write your email here.</p>" } } : {}),
-          ...(kind !== "email_template" && a.look === "default" && lh.id && lh.version ? { letterhead: { item: lh.id, version: lh.version.id, mode: "inherit" } } : {}) } as TemplateContent;
-        item = (await studio<{ item: string }>("create", { kind, name: a.name.trim(), description: a.purpose.trim().slice(0, 1000), content })).item;
-        await studioRel("set_scope", { item, doc_type: a.docType.trim() });
+          ...(kind === "email_template" ? { email: { subject: name, html: "<p>Write your email here.</p>" } } : {}),
+          ...(kind !== "email_template" && lhId && lhVersion ? { letterhead: { item: lhId, version: lhVersion.id, mode: "inherit" } } : {}) } as TemplateContent;
+        item = (await studio<{ item: string }>("create", { kind, name, description: a.purpose.trim().slice(0, 1000), content })).item;
+        await studioRel("set_scope", { item, doc_type: name });
         await compliance("context", { item, context: audience });
         await studio("checkout", { item });
       }
@@ -47,40 +73,38 @@ export default function DocumentWizard({ kind, items, versions, onClose, onMade 
       await onMade(item);
     } catch (e) { setError(e instanceof Error ? e.message : "It could not be made. Please try again."); } finally { setBusy(false); }
   };
+  const card = (on: boolean) => `flex cursor-pointer items-center gap-2 rounded-lg border p-3 text-sm ${on ? "border-primary-500 bg-primary-50 font-semibold text-primary-900" : "border-background-300 hover:border-primary-300"}`;
   const steps: WizardStep[] = [
-    { id: "purpose", title: "Purpose", needs: a.name.trim().length < 2 ? "Give it a name" : a.docType.trim().length < 2 ? "Say what type of document it is" : undefined, body: <>
-      <p className="text-sm text-foreground-700">What is this {what}? The type picks the defaults and the regulatory requirements that apply to it.</p>
-      <label className="block text-sm font-medium">Name<input className={FIELD} value={a.name} maxLength={120} placeholder="e.g. Letter of Offer (international)" onChange={(e) => set({ name: e.target.value })} data-testid="wizard-name" /></label>
-      <label className="block text-sm font-medium">Type<input className={FIELD} list="wizard-doc-types" value={a.docType} maxLength={80} placeholder="e.g. Letter of Offer" onChange={(e) => set({ docType: e.target.value })} data-testid="wizard-doctype" />
-        <datalist id="wizard-doc-types">{[...new Set(items.map((i) => i.doc_type ?? "").filter(Boolean))].sort().map((t) => <option key={t} value={t} />)}</datalist></label>
-      <label className="block text-sm font-medium">Who it is for<select className={FIELD} value={a.students} onChange={(e) => set({ students: e.target.value })} data-testid="wizard-students"><option value="">Not about students (staff, agents, others)</option><option value="international">Overseas students</option><option value="domestic">Domestic students</option></select></label>
+    { id: "who", title: "Who", needs: a.who ? undefined : "Pick who it is for", body: <>
+      <p className="text-sm text-foreground-700">Who is this {what} for?</p>
+      <div className="grid gap-2 sm:grid-cols-3" data-testid="wizard-who">{WHO.map(([id, label, icon]) => <button key={id} type="button" className={card(a.who === id)} onClick={() => set({ who: id, ...(id !== "student" ? { students: "" } : {}) })} data-testid={`wizard-who-${id}`}><i className={`${icon} text-lg`} aria-hidden="true" />{label}</button>)}</div>
+      {a.who === "student" ? <div className="flex flex-wrap gap-2 text-sm">{[["", "Any student"], ["international", "Overseas"], ["domestic", "Domestic"]].map(([v, l]) => <button key={v} type="button" className={`rounded-full border px-3 py-1 ${a.students === v ? "border-primary-500 bg-primary-50 text-primary-900" : "border-background-300"}`} onClick={() => set({ students: v })}>{l}</button>)}</div> : null}
     </> },
-    { id: "look", title: "Look", body: <>
-      <p className="text-sm text-foreground-700">The look comes from your defaults, so you do not pick a logo, header and footer again. Change the defaults under Brand &amp; Defaults.</p>
-      <ul className="divide-y divide-background-200 rounded-md border border-background-200 text-sm" data-testid="wizard-inherited">{inherited.map((d) => <li key={d.kind} className="flex flex-wrap items-center gap-2 px-3 py-2">
-        <span className="w-44 text-foreground-600">{KIND_LABEL[d.kind].one}</span>{d.name && d.version ? <><span className="font-medium">{d.name}</span><span className="font-mono text-xs">{numberOf(d.version)}</span><span className="rounded-full bg-primary-50 px-2 py-0.5 text-xs text-primary-900">Default</span></> : <span className="text-amber-800">No default yet</span>}</li>)}</ul>
-      {kind !== "email_template" ? <fieldset className="space-y-1 text-sm"><legend className="font-medium">Letterhead</legend>
-        <label className="flex items-center gap-2"><input type="radio" checked={a.look === "default"} onChange={() => set({ look: "default" })} data-testid="wizard-look-default" />Use the default letterhead{lh.name ? ` (${lh.name})` : " (none is set yet: the document starts without one)"}. It follows the default if that changes.</label>
-        <label className="flex items-center gap-2"><input type="radio" checked={a.look === "none"} onChange={() => set({ look: "none" })} />No letterhead for now (you can pick one in the editor)</label></fieldset> : null}
+    { id: "name", title: "Name", needs: name.length < 2 ? "Give it a name" : certificate && !/certif|statement of attainment|transcript|record of results/i.test(name) ? "A certificate's name says Certificate, Statement of Attainment or Record of Results" : taken ? `There is already a ${what} called “${name}”` : undefined, body: <>
+      <label className="relative block text-sm font-medium">Name
+        {/* // rule-policy: technical doc-wizard-simple 2026-12-28 owner (DOC-WIZARD-SIMPLE): who, a unique name, then AI on the default letterhead, upload or blank; the server checks every step. */}
+        <input className={FIELD} value={a.name} maxLength={120} placeholder="Type to search, e.g. Letter of Offer" autoFocus autoComplete="off"
+          onChange={(e) => { set({ name: e.target.value }); setListOpen(true); }} onFocus={() => setListOpen(true)} onBlur={() => setTimeout(() => setListOpen(false), 150)} data-testid="wizard-name" />
+        {listOpen && suggestions.length ? <ul className="absolute z-20 mt-1 max-h-60 w-full overflow-y-auto rounded-md border border-background-200 bg-white py-1 font-normal shadow-lg" role="listbox" data-testid="wizard-name-list">
+          {/* // rule-policy: technical doc-wizard-simple 2026-12-28 owner (DOC-WIZARD-SIMPLE): who, a unique name, then AI on the default letterhead, upload or blank; the server checks every step. */}
+          {suggestions.map((n) => <li key={n}><button type="button" className="block w-full px-3 py-1.5 text-left hover:bg-background-50" onMouseDown={(e) => { e.preventDefault(); set({ name: n }); setListOpen(false); }}>{n}</button></li>)}</ul> : null}
+      </label>
+      {taken ? <p className="text-xs text-amber-800">That name is taken: open the one you have, or give this one another name.</p> : null}
     </> },
-    { id: "content", title: "Content", needs: a.how === "logi" && a.purpose.trim().length < 10 ? "Tell Logi what the document is for" : undefined, body: <>
-      <fieldset className="space-y-2 text-sm"><legend className="font-medium">How do you want to start?</legend>
-        <label className={`flex cursor-pointer items-start gap-2 rounded-md border p-3 ${a.how === "logi" ? "border-purple-400 bg-purple-50/60" : "border-background-300"}`}><input type="radio" className="mt-1" checked={a.how === "logi"} onChange={() => set({ how: "logi" })} data-testid="wizard-how-logi" />
-          <span><span className="font-semibold">Let Logi draft it</span><span className="block text-xs text-foreground-600">Logi writes the whole {what} from your {approved} approved polic{approved === 1 ? "y or clause" : "ies and clauses"} (linked, never reworded), the variables it needs and the requirements your Regulatory Register lists. Only your instruction and public details go to the AI.</span></span></label>
-        <label className={`flex cursor-pointer items-start gap-2 rounded-md border p-3 ${a.how === "blank" ? "border-primary-400 bg-primary-50" : "border-background-300"}`}><input type="radio" className="mt-1" checked={a.how === "blank"} onChange={() => set({ how: "blank" })} data-testid="wizard-how-blank" />
-          <span><span className="font-semibold">Start with a blank page</span><span className="block text-xs text-foreground-600">You write it yourself in the editor, and insert variables, policies and clauses there.</span></span></label></fieldset>
-      <label className="block text-sm font-medium">{a.how === "logi" ? "What should it say? (your instruction to Logi)" : "What is it for? (optional note)"}<textarea className={FIELD} rows={3} maxLength={1500} value={a.purpose} placeholder="e.g. Create a Letter of Offer for an international student" onChange={(e) => set({ purpose: e.target.value })} data-testid="wizard-purpose" /></label>
+    { id: "make", title: "Make it", needs: a.how === "logi" && a.purpose.trim().length < 10 ? "Say what it should say" : undefined, body: <>
+      <div className="grid gap-2 sm:grid-cols-3" data-testid="wizard-how">
+        <button type="button" className={card(a.how === "logi")} onClick={() => set({ how: "logi" })} data-testid="wizard-how-logi"><i className="ri-sparkling-2-line text-lg" aria-hidden="true" />Draft it with AI</button>
+        {onUpload && kind === "document_template" ? <button type="button" className={card(a.how === "upload")} onClick={() => set({ how: "upload" })} data-testid="wizard-how-upload"><i className="ri-upload-2-line text-lg" aria-hidden="true" />Upload a Word or PDF</button> : null}
+        <button type="button" className={card(a.how === "blank")} onClick={() => set({ how: "blank" })} data-testid="wizard-how-blank"><i className="ri-file-line text-lg" aria-hidden="true" />Blank page</button></div>
+      {/* // rule-policy: technical doc-wizard-simple 2026-12-28 owner (DOC-WIZARD-SIMPLE): who, a unique name, then AI on the default letterhead, upload or blank; the server checks every step. */}
+      {a.how === "logi" ? <label className="block text-sm font-medium">What should it say?<textarea className={FIELD} rows={4} maxLength={1500} value={a.purpose} placeholder={`e.g. ${name || "A letter"} for ${a.who === "agent" ? "an agent" : a.who === "staff" ? "a staff member" : "a student"}: what it tells them and what they must do`} onChange={(e) => set({ purpose: e.target.value })} data-testid="wizard-purpose" /></label> : null}
+      {kind !== "email_template" && a.how !== "upload" ? <p className="text-xs text-foreground-600" data-testid="wizard-letterhead">{lhName ? <>It is put on your letterhead in use, <strong>{lhName}</strong>{a.how === "logi" ? ", the text goes on it and the details it needs (name, dates, course…) are taken out as variables" : ""}.</> : "No letterhead is in use yet: it starts without one."}</p> : null}
+      {/* // rule-policy: technical doc-wizard-simple 2026-12-28 owner (DOC-WIZARD-SIMPLE): who, a unique name, then AI on the default letterhead, upload or blank; the server checks every step. */}
+      <p className="text-xs text-foreground-500">It opens as a draft. Nothing is published until you approve it.</p>
     </> },
-    { id: "review", title: "Review", body: <div className="space-y-2 text-sm" data-testid="wizard-review">
-      <p className="font-medium">You are about to make a draft:</p>
-      <ul className="list-disc space-y-1 pl-5"><li><strong>{a.name || "—"}</strong>, a {what} of type “{a.docType || "—"}”{a.students ? `, for ${a.students === "international" ? "overseas" : "domestic"} students` : ""}.</li>
-        {kind !== "email_template" ? <li>Letterhead: {a.look === "default" ? (lh.name ? `the default (${lh.name})` : "none yet (no default is set)") : "none for now"}.</li> : null}
-        <li>Content: {a.how === "logi" ? "drafted by Logi from your approved content" : "a blank page"}.</li></ul>
-      <p className="text-xs text-foreground-600">It opens as a working draft. Nothing is published: you review it, finish its Compliance tab, then press Save and publish.</p>
-    </div> },
   ];
   return <Drawer title={`New ${what}`} onClose={onClose} testId="document-wizard">
-    <Wizard steps={steps} finishLabel={a.how === "logi" ? "Make the draft with Logi" : "Make the draft"} busy={busy} onFinish={() => void finish()} onCancel={onClose} error={error} testId="wizard"
-      notice={resumed ? <p className="rounded-md border border-sky-200 bg-sky-50 p-2 text-xs text-sky-950" data-testid="wizard-resumed">You started this earlier: your answers are back. <button type="button" className="underline" onClick={() => { clear(); set({ name: "", docType: "", students: "", purpose: "", look: "default", how: "logi" }); }}>Start again</button></p> : null} />
+    <Wizard steps={steps} finishLabel={a.how === "upload" ? "Choose the file" : a.how === "logi" ? "Draft it" : "Make the draft"} busy={busy} onFinish={() => void finish()} onCancel={onClose} error={error} testId="wizard"
+      notice={resumed ? <p className="rounded-md border border-sky-200 bg-sky-50 p-2 text-xs text-sky-950" data-testid="wizard-resumed">Your answers from earlier are back. <button type="button" className="underline" onClick={() => { clear(); set({ who: "", students: "", name: "", purpose: "", how: "logi" }); }}>Start again</button></p> : null} />
   </Drawer>;
 }

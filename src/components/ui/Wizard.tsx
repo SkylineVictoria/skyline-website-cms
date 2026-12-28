@@ -23,7 +23,7 @@ export default function Wizard({ steps, finishLabel, busy, onFinish, onCancel, e
       {i < steps.length - 1 ? <span className="text-foreground-300" aria-hidden="true">›</span> : null}</li>)}</ol>
     {notice}
     {error ? <p role="alert" className="rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900" data-testid="wizard-error">{error}</p> : null}
-    <div className="min-h-0 flex-1 space-y-3">{step.body}</div>
+    <div className="min-h-0 flex-1 space-y-3 overflow-y-auto pb-2">{step.body}</div>
     <div className="flex flex-wrap items-center gap-2 border-t border-background-200 pt-3">
       <button type="button" className={`${btn} border border-background-300 bg-white text-foreground-800`} onClick={onCancel} disabled={busy}>Close (your answers are kept)</button>
       <span className="flex-1 text-right text-xs text-amber-800" data-testid="wizard-needs">{step.needs ?? ""}</span>

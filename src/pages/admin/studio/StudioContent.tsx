@@ -5,7 +5,9 @@ import RichTextEditor from "@/pages/admin/components/RichTextEditor";
 import { useLogiPlace, useLogiTextDesign } from "@/lib/designChat";
 import LogiDesignSign from "@/components/assistant/LogiDesignSign";
 import { signingAction } from "@/lib/signingApi";
+import { headerLogo } from "@/lib/studioApi";
 import StudioAiHelp from "./StudioAiHelp";
+import type { LogoAnswers } from "@/lib/studioAi";
 import { useStudioShared } from "@/lib/studioContext";
 import TemplateEditor from "./TemplateEditor";
 import type { TemplateContent } from "@/lib/studioTemplates";
@@ -103,18 +105,28 @@ function PageEditor({ page, onChange, disabled }: { page: PageSettings; onChange
   </div>;
 }
 
+/** A header as it prints: the logo it holds on the left, its wording beside it. */
+export function HeaderLook({ content, versions }: { content: StudioContent; versions: StudioVersion[] }) {
+  const r = headerLogo(content); const file = r ? versions.find((v) => v.id === r.version)?.content.file : undefined;
+  return <div className="flex items-start gap-3 text-[11px]">{file ? <Picture path={file.path} alt="Logo" className="h-10 w-auto shrink-0" /> : null}
+    {content.file ? <Picture path={content.file.path} alt="Header" className="w-full" /> : <div className="studio-html min-w-0 flex-1" dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(content.html ?? "") }} />}</div>;
+}
+
 /** The letterhead as it prints: logo and header on top, footer at the bottom (each the exact linked version). */
-export function LetterheadPreview({ content, versions }: { content: StudioContent; versions: StudioVersion[] }) {
+export function LetterheadPreview({ content, versions, body }: { content: StudioContent; versions: StudioVersion[]; /** POLICY-LOOK: the text printed on the letterhead (the full page is shown). */ body?: string }) {
   const v = (r?: Ref) => (r ? versions.find((x) => x.id === r.version) : undefined);
-  const logo = v(content.logo)?.content.file; const header = v(content.header)?.content.html; const footer = v(content.footer)?.content.html;
+  const hl = headerLogo(v(content.header)?.content);
+  const logo = (hl ? v(hl) : undefined)?.content.file ?? v(content.logo)?.content.file; const header = v(content.header)?.content.html; const footer = v(content.footer)?.content.html;
+  // an uploaded header or footer is a picture across the page
+  const headerPic = v(content.header)?.content.file ?? content.file; const footerPic = v(content.footer)?.content.file;
   const page = content.page ?? DEFAULT_PAGE;
   const colours = isRef(content.colours) ? v(content.colours)?.content.colours : undefined;
   const accent = Array.isArray(colours) ? colours[0]?.hex : undefined;
-  return <div className="mx-auto flex aspect-[210/297] w-full max-w-sm flex-col rounded border border-background-300 bg-white text-[9px] shadow-sm" data-testid="studio-letterhead-preview"
-    style={{ padding: `${page.margins.top / 3}px ${page.margins.right / 3}px ${page.margins.bottom / 3}px ${page.margins.left / 3}px`, borderTop: accent ? `4px solid ${accent}` : undefined }}>
-    <div className="flex items-start gap-2 border-b border-background-200 pb-1">{logo ? <Picture path={logo.path} alt="Logo" className="h-8 w-auto" /> : null}<div className="studio-html min-w-0 flex-1" dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(header ?? "") }} /></div>
-    <div className="flex-1 py-2 text-foreground-400">The document body goes here.</div>
-    <div className="studio-html border-t border-background-200 pt-1" dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(footer ?? "") }} />
+  return <div className={`mx-auto flex w-full flex-col rounded border border-background-300 bg-white shadow-sm ${body !== undefined ? "min-h-[40rem] max-w-3xl text-[11px]" : "aspect-[210/297] max-w-sm text-[9px]"}`} data-testid="studio-letterhead-preview"
+    style={{ padding: body !== undefined ? `${page.margins.top / 2}px ${page.margins.right / 2}px ${page.margins.bottom / 2}px ${page.margins.left / 2}px` : `${page.margins.top / 3}px ${page.margins.right / 3}px ${page.margins.bottom / 3}px ${page.margins.left / 3}px`, borderTop: accent ? `4px solid ${accent}` : undefined }}>
+    {headerPic ? <div className="border-b border-background-200 pb-1"><Picture path={headerPic.path} alt="Header" className="w-full" /></div> : <div className="flex items-start gap-2 border-b border-background-200 pb-1">{logo ? <Picture path={logo.path} alt="Logo" className="h-8 w-auto" /> : null}<div className="studio-html min-w-0 flex-1" dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(header ?? "") }} /></div>}
+    {body !== undefined ? <div className="studio-html max-w-none flex-1 py-3 text-sm [&_h1]:mb-2 [&_h1]:text-lg [&_h1]:font-bold [&_h2]:mb-2 [&_h2]:mt-3 [&_h2]:text-base [&_h2]:font-bold [&_h3]:mb-1 [&_h3]:mt-3 [&_h3]:font-semibold [&_li]:my-0.5 [&_ol]:list-decimal [&_ol]:pl-5 [&_p]:my-1 [&_table]:w-full [&_td]:border [&_td]:border-background-200 [&_td]:p-1 [&_ul]:list-disc [&_ul]:pl-5" dangerouslySetInnerHTML={{ __html: body }} /> : <div className="flex-1 py-2 text-foreground-400">The document body goes here.</div>}
+    {footerPic ? <div className="border-t border-background-200 pt-1"><Picture path={footerPic.path} alt="Footer" className="w-full" /></div> : <div className="studio-html border-t border-background-200 pt-1" dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(footer ?? "") }} />}
     {page.numbering?.show ? <p className="text-right text-foreground-500">{(page.numbering.format || "Page {page} of {pages}").replace("{page}", "1").replace("{pages}", "2")}</p> : null}
   </div>;
 }
@@ -124,21 +136,26 @@ export function LetterheadPreview({ content, versions }: { content: StudioConten
 // recorded link, so when one of them gets a new approved version, this one is listed and updated with it.
 // rule-policy: technical studio-relies-on 2026-12-26 owner (STUDIO-RELIES-ON): the Relies on list (fixed rule STUDIO-RELIES-ON); display, and limits the server repeats.
 const RELY_KINDS: StudioKind[] = ["policy", "clause", "declaration", "body"];
-interface Relied { item: string; version: string; role: "relies_on"; mode: "follow" | "pin" }
-function ReliesOn({ itemId, value, onChange, items, versions, readOnly }: { itemId?: string; value: StudioContent; onChange: (c: StudioContent) => void; items: StudioItem[]; versions: StudioVersion[]; readOnly?: boolean }) {
+interface Relied { item: string; version: string; role: "relies_on" | "includes"; mode: "follow" | "pin" }
+export function ReliesOn({ itemId, kind, value, onChange, items, versions, readOnly }: { itemId?: string; kind?: StudioKind; value: StudioContent; onChange: (c: StudioContent) => void; items: StudioItem[]; versions: StudioVersion[]; readOnly?: boolean }) {
   const all = (Array.isArray((value as Record<string, unknown>).parts) ? (value as Record<string, unknown>).parts : []) as Array<Record<string, unknown>>;
   // rule-policy: technical studio-relies-on 2026-12-26 owner (STUDIO-RELIES-ON): the Relies on list (fixed rule STUDIO-RELIES-ON); display, and limits the server repeats.
-  const mine = all.filter((x) => x.role === "relies_on") as unknown as Relied[];
-  const others = all.filter((x) => x.role !== "relies_on");
+  // POLICY-INHERITS (owner 2026-12-28): a policy can include another one; a new approved version of it moves this one's version on
+  const mine = all.filter((x) => x.role === "relies_on" || x.role === "includes") as unknown as Relied[];
+  const others = all.filter((x) => x.role !== "relies_on" && x.role !== "includes");
+  const how = (m: Relied) => (m.role === "includes" ? "inherit" : m.mode === "pin" ? "pin" : "follow");
+  const asHow = (m: Relied, h: string): Relied => (h === "inherit" ? { ...m, role: "includes", mode: "follow" } : { ...m, role: "relies_on", mode: h === "pin" ? "pin" : "follow" });
   const put = (next: Relied[]) => { const parts = [...others, ...next]; const c = { ...value } as Record<string, unknown>; if (parts.length) c.parts = parts; else delete c.parts; onChange(c as StudioContent); };
   const published = (id: string) => versions.filter((v) => v.item_id === id && v.state === "published").sort(byNumber)[0];
   // rule-policy: technical studio-relies-on 2026-12-26 owner (STUDIO-RELIES-ON): the Relies on list (fixed rule STUDIO-RELIES-ON); display, and limits the server repeats.
   const choices = items.filter((i) => RELY_KINDS.includes(i.kind) && i.status === "active" && i.id !== itemId && published(i.id) && !mine.some((m) => m.item === i.id));
   if (readOnly && !mine.length) return null;
   return <div className="rounded-md border border-background-200 bg-background-50 p-3" data-testid="studio-relies-on">
-    <p className="text-sm font-semibold text-foreground-900">Relies on</p>
+    {/* // rule-policy: technical policy-writer 2026-12-28 owner (POLICY-WRITER): new policies are written by the AI on the letterhead in use and can inherit other policies; display and steps the server checks. */}
+    <p className="text-sm font-semibold text-foreground-900">{kind === "policy" ? "Includes and relies on" : "Relies on"}</p>
     {/* // rule-policy: technical studio-relies-on 2026-12-26 owner (STUDIO-RELIES-ON): the Relies on list (fixed rule STUDIO-RELIES-ON); display, and limits the server repeats. */}
-    <p className="mb-2 text-xs text-foreground-600">The policies, clauses and declarations this one depends on. When one of them gets a new approved version, this one is flagged "Needs review" (it is not changed automatically), and both show in the tree and the Change log.</p>
+    {kind === "policy" ? <p className="mb-2 text-xs text-foreground-600">Other policies, clauses and declarations this policy uses. <strong>Inherits</strong>: when one gets a new approved version, this policy gets a new version too (second digit). <strong>Flag for review</strong>: it is only marked Needs review. <strong>Fixed</strong>: it stays on that version.</p>
+    : <p className="mb-2 text-xs text-foreground-600">The policies, clauses and declarations this one depends on. When one of them gets a new approved version, this one is flagged "Needs review" (it is not changed automatically), and both show in the tree and the Change log.</p>}
     {/* // rule-policy: technical studio-relies-on 2026-12-26 owner (STUDIO-RELIES-ON): the Relies on list (fixed rule STUDIO-RELIES-ON); display, and limits the server repeats. */}
     {mine.length ? <ul className="mb-2 space-y-1">{mine.map((m) => { const it = items.find((i) => i.id === m.item); const v = versions.find((x) => x.id === m.version); const newest = published(m.item);
       return <li key={m.item} className="flex flex-wrap items-center gap-2 text-sm" data-testid="studio-relies-row">
@@ -146,17 +163,17 @@ function ReliesOn({ itemId, value, onChange, items, versions, readOnly }: { item
         {newest && v && newest.id !== v.id ? <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[11px] text-amber-900">newest is {numberOf(newest)}</span> : null}
         {/* // rule-policy: technical studio-needs-review 2026-12-26 owner (STUDIO-NEEDS-REVIEW): the Needs review mark and the Still correct confirmation (fixed rule STUDIO-NEEDS-REVIEW); display and steps the server enforces, no configurable value. */}
         {!readOnly && newest && v && newest.id !== v.id ? <button type="button" className="text-xs font-semibold text-primary-700 underline" title="Use this once your wording agrees with the newest version" onClick={() => put(mine.map((x) => (x.item === m.item ? { ...x, version: newest.id } : x)))} data-testid="studio-relies-newest">I have checked it against {numberOf(newest)}</button> : null}
-        {readOnly ? <span className="text-xs text-foreground-500">{m.mode === "pin" ? "fixed to this version" : "follows new versions"}</span> : <>
+        {readOnly ? <span className="text-xs text-foreground-500">{how(m) === "inherit" ? "inherits new versions" : m.mode === "pin" ? "fixed to this version" : "follows new versions"}</span> : <>
           {/* // rule-policy: technical studio-relies-on 2026-12-26 owner (STUDIO-RELIES-ON): the Relies on list (fixed rule STUDIO-RELIES-ON); display, and limits the server repeats. */}
-          <select className="rounded-md border border-background-300 px-2 py-1 text-xs" value={m.mode === "pin" ? "pin" : "follow"} aria-label={`How it follows ${it?.name ?? ""}`} onChange={(e) => put(mine.map((x) => (x.item === m.item ? { ...x, mode: e.target.value as "follow" | "pin" } : x)))}>
-            <option value="follow">Follows new versions</option><option value="pin">Fixed to this version</option></select>
+          <select className="rounded-md border border-background-300 px-2 py-1 text-xs" value={how(m)} aria-label={`How it follows ${it?.name ?? ""}`} onChange={(e) => put(mine.map((x) => (x.item === m.item ? asHow(x, e.target.value) : x)))}>
+            <option value="inherit">Inherits (moves its version)</option><option value="follow">Flag for review</option><option value="pin">Fixed to this version</option></select>
           {/* // rule-policy: technical studio-relies-on 2026-12-26 owner (STUDIO-RELIES-ON): the Relies on list (fixed rule STUDIO-RELIES-ON); display, and limits the server repeats. */}
           <button type="button" className="text-xs text-red-700 underline" onClick={() => put(mine.filter((x) => x.item !== m.item))} data-testid="studio-relies-remove">Remove</button></>}
       </li>; })}</ul> : <p className="mb-2 text-xs text-foreground-500">Nothing yet.</p>}
     {/* // rule-policy: technical studio-relies-on 2026-12-26 owner (STUDIO-RELIES-ON): the Relies on list (fixed rule STUDIO-RELIES-ON); display, and limits the server repeats. */}
     {!readOnly ? <select className="block w-full rounded-md border border-background-300 px-3 py-2 text-sm sm:w-96" value="" aria-label="Add something it relies on" disabled={!choices.length || mine.length >= 30}
       /* // rule-policy: technical studio-relies-on 2026-12-26 owner (STUDIO-RELIES-ON): the Relies on list (fixed rule STUDIO-RELIES-ON); display, and limits the server repeats. */
-      onChange={(e) => { const v = published(e.target.value); if (v) put([...mine, { item: e.target.value, version: v.id, role: "relies_on", mode: "follow" }]); }} data-testid="studio-relies-add">
+      onChange={(e) => { const v = published(e.target.value); if (v) put([...mine, { item: e.target.value, version: v.id, role: kind === "policy" ? "includes" : "relies_on", mode: "follow" }]); }} data-testid="studio-relies-add">
       {/* // rule-policy: technical studio-relies-on 2026-12-26 owner (STUDIO-RELIES-ON): the Relies on list (fixed rule STUDIO-RELIES-ON); display, and limits the server repeats. */}
       <option value="">{choices.length ? "Add a policy, clause or declaration it relies on…" : "Nothing published to pick yet"}</option>
       {RELY_KINDS.map((k) => { const of = choices.filter((c) => c.kind === k); return of.length ? <optgroup key={k} label={KIND_LABEL[k].many ?? KIND_LABEL[k].one}>{of.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</optgroup> : null; })}</select> : null}
@@ -167,14 +184,24 @@ export default function StudioContentEditor(props: {
   /** The item being edited (the AI Design Assistant records which item a design was used in). */
   itemId?: string;
   kind: StudioKind; value: StudioContent; onChange: (c: StudioContent) => void; readOnly?: boolean; items: StudioItem[]; versions: StudioVersion[]; onError: (m: string) => void; onName?: (name: string) => void;
+  /** A new logo: the answers given in the wizard's first step (name, colours, font, picture style). */
+  logoAsk?: LogoAnswers;
+  /** POLICY-WRITER: the policy wizard has its own AI bar, so the design help is left out. */
+  noAiHelp?: boolean;
+  /** POLICY-STEPS: only the text editor (the wizard has its own steps for the AI, what it relies on and the variables). */
+  bare?: boolean;
 }) {
-  if (props.readOnly) return <KindEditor {...props} />;
+  const { logoAsk, noAiHelp, bare, ...rest } = props;
+  if (props.readOnly) return <KindEditor {...rest} />;
   // STUDIO-SIMPLE-FLOW: what you are editing comes first; the design help sits under it
-  return <div className="space-y-3"><KindEditor {...props} /><StudioAiHelp {...props} /></div>;
+  // LOGO-WIZARD (owner 2026-12-28 "fix clutter in content"): in the logo wizard the picture was set in the Image step, so only the logos to pick show here
+  if (logoAsk) return <div className="space-y-3"><StudioAiHelp {...rest} logoAsk={logoAsk} /></div>;
+  if (bare) return <KindEditor {...rest} bare />;
+  return <div className="space-y-3"><KindEditor {...rest} />{noAiHelp ? null : <StudioAiHelp {...rest} logoAsk={logoAsk} />}</div>;
 }
 
-function KindEditor({ itemId, kind, value, onChange, readOnly, items, versions, onError }: {
-  itemId?: string; kind: StudioKind; value: StudioContent; onChange: (c: StudioContent) => void; readOnly?: boolean; items: StudioItem[]; versions: StudioVersion[]; onError: (m: string) => void;
+function KindEditor({ itemId, kind, value, onChange, readOnly, items, versions, onError, bare }: {
+  bare?: boolean; itemId?: string; kind: StudioKind; value: StudioContent; onChange: (c: StudioContent) => void; readOnly?: boolean; items: StudioItem[]; versions: StudioVersion[]; onError: (m: string) => void;
 }) {
   const [uploading, setUploading] = useState(false);
   // LOGI-DESIGN-MORE: Logi changes the layout of this part's text (headers, footers, wording, clauses…), keeping every detail and variable.
@@ -184,7 +211,7 @@ function KindEditor({ itemId, kind, value, onChange, readOnly, items, versions, 
     redesign: (r) => signingAction<{ html: string; prompt?: string }>({ action: "template_design", html: r.html, style: "formal", variant: 0, ask: r.ask, picture: r.picture }),
   });
   if (HTML_KINDS.includes(kind)) {
-    const relies = RELY_KINDS.includes(kind) ? <ReliesOn itemId={itemId} value={value} onChange={onChange} items={items} versions={versions} readOnly={readOnly} /> : null;
+    const relies = RELY_KINDS.includes(kind) && !bare ? <ReliesOn itemId={itemId} kind={kind} value={value} onChange={onChange} items={items} versions={versions} readOnly={readOnly} /> : null;
     return readOnly ? <div className="space-y-2"><div className="studio-html prose prose-sm max-w-none rounded-md border border-background-200 bg-white p-4" dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(value.html ?? "") }} data-testid="studio-html-view" />{relies}</div>
       // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
       : <div className="space-y-2"><RichTextEditor mode="document" value={value.html ?? ""} onChange={(html) => onChange({ ...value, html })} minHeight={kind === "header" || kind === "footer" ? 120 : 260} label={`${KIND_LABEL[kind].one} content`} testId="studio-html-editor" />

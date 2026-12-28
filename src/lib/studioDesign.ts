@@ -10,7 +10,7 @@ import { byNumber, uploadPicture, DEFAULT_PAGE, type PageSettings, type StudioCo
 import { keyFrom, newId, tokensOf, type Block, type DataSource, type TemplateContent, type Variable } from "@/lib/studioAssembly";
 import { sanitizeRichHtml } from "../../supabase/functions/_shared/rich-html";
 import {
-  KIND_OF, PAGE_TEXT, ROLES, ROLE_LABEL, designProblems, fixPalette, paletteFrom, renderFooter, renderHeader, renderLetterhead, renderLogoSvg, renderWording,
+  KIND_OF, LOGO_FONTS, PAGE_TEXT, ROLES, ROLE_LABEL, designProblems, fixPalette, paletteFrom, renderFooter, renderHeader, renderLetterhead, renderLogoSvg, renderWording,
   type DesignKind, type DesignOption, type FontSpec, type LetterheadSpec, type LogoSpec, type PageSpec, type Palette, type PartSpec, type PublicBrand,
   type TemplateSpec, type WordingSpec,
 } from "../../supabase/functions/_shared/studio-design";
@@ -195,3 +195,6 @@ export async function contentFor(component: StudioKind, d: DesignOption, current
   }
 }
 export { PAGE_TEXT };
+
+// the logo engine's fonts: the picked font, else the nearest one (serif or sans)
+export const engineFont = (css?: string): LogoSpec["font"] => { const f = LOGO_FONTS.find((n) => (css ?? "").includes(n)); return f ?? (/serif/i.test(css ?? "") && !/sans/i.test(css ?? "") ? "Georgia" : "Arial"); };

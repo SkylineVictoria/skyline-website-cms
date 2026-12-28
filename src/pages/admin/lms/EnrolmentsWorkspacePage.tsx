@@ -48,6 +48,7 @@ import InductionPanel from "@/components/shared/induction/InductionPanel";
 import { copyPendingDocuments, formatQualificationDate, getQualification, listQualifications,
   openQualificationTasks, qualificationTone, type OpenQualificationTask, type QualificationDetail, type QualificationRow, type QualificationTask } from "@/lib/qualification";
 import DatePicker from "@/components/ui/DatePicker";
+import { useCloseOutside } from "@/hooks/useCloseOutside";
 
 interface Extra {
   units: { unitId: string; code: string; name: string; status: string; outcome: string | null; attempts: number; batchId: string | null; batchStart: string | null; batchEnd: string | null; batchType: string | null; cohort: string | null; catchUp?: boolean }[];
@@ -303,6 +304,7 @@ export function EnrolmentDetail({ id, row, onChanged, compact = false, student =
   const [alertOpen, setAlertOpen] = useState(false);
   const [returnOn, setReturnOn] = useState<string | null>(null);
   const [menu, setMenu] = useState(false);
+  const menuBox = useCloseOutside(menu, () => setMenu(false));
   const [timeline, setTimeline] = useState(false);
   const [placing, setPlacing] = useState(false);
   const [recordingPrior, setRecordingPrior] = useState(false);
@@ -411,9 +413,9 @@ export function EnrolmentDetail({ id, row, onChanged, compact = false, student =
           </div>
           {q && !student ? <div className="flex flex-wrap items-center gap-2" aria-label="Actions">
             {primary ? <button type="button" className={`${btn} border-primary-600 bg-primary-600 text-white hover:bg-primary-700`} onClick={primary.run}>{primary.label}</button> : null}
-            <div className="relative">
+            <div className="relative" ref={menuBox}>
               <button type="button" className={`${btn} inline-flex items-center gap-1`} aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu((v) => !v)}>More actions <i className="ri-arrow-down-s-line" aria-hidden="true" /></button>
-              {menu ? <div role="menu" className="absolute left-0 z-30 mt-1 w-64 max-w-[calc(100vw-2rem)] overflow-hidden rounded-lg border border-background-200 bg-white py-1 shadow-lg" onMouseLeave={() => setMenu(false)}>
+              {menu ? <div role="menu" className="absolute left-0 z-30 mt-1 w-64 max-w-[calc(100vw-2rem)] overflow-hidden rounded-lg border border-background-200 bg-white py-1 shadow-lg">
                 {moreActions.map((m) => m.to
                   ? <Link key={m.label} role="menuitem" to={m.to} className="block px-3 py-2 text-sm text-foreground-800 hover:bg-background-100">{m.label}</Link>
                   : <button key={m.label} type="button" role="menuitem" disabled={m.disabled} title={m.title} onClick={() => { setMenu(false); m.run?.(); }}

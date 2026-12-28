@@ -9,7 +9,7 @@ import { signingAction } from "@/lib/signingApi";
 import { renderLetterhead, type Brand } from "../../supabase/functions/_shared/letterhead-design";
 import { generateDesigns } from "../../supabase/functions/_shared/letterhead-engine";
 import { sanitizeRichHtml } from "../../supabase/functions/_shared/rich-html";
-import type { PageSettings } from "@/lib/studioApi";
+import { pictureUrl, type PageSettings } from "@/lib/studioApi";
 
 export type BrandInfo = Brand & { warnings: string[] };
 let brandCache: Promise<BrandInfo> | null = null;
@@ -104,7 +104,7 @@ export const PAGE_PRESETS: Array<{ name: string; page: PageSettings }> = [
 
 const dataUrlToFile = async (url: string, name: string) => { const blob = await (await fetch(url)).blob(); return new File([blob], name, { type: blob.type || "image/png" }); };
 const canvasFile = (c: HTMLCanvasElement, name: string) => new Promise<File>((resolve, reject) => c.toBlob((b) => (b ? resolve(new File([b], name, { type: "image/png" })) : reject(new Error("The picture could not be made."))), "image/png"));
-const initials = (name: string) => name.split(/\s+/).filter((w) => /^[A-Za-z]/.test(w) && !/^(of|and|the|pty|ltd)$/i.test(w)).slice(0, 4).map((w) => w[0].toUpperCase()).join("") || "LOGO";
+export const initials = (name: string) => name.split(/\s+/).filter((w) => /^[A-Za-z]/.test(w) && !/^(of|and|the|pty|ltd)$/i.test(w)).slice(0, 4).map((w) => w[0].toUpperCase()).join("") || "LOGO";
 
 export interface PictureOption { name: string; preview: string; file: () => Promise<File> }
 type Painter = { name: string; w: number; h: number; paint: (x: CanvasRenderingContext2D, k: { name: string; ini: string; codes: string; main: string; accent: string; font: string; fit: (t: string, weight: string, max: number, size: number) => void }) => void };
@@ -125,25 +125,106 @@ const LOGO_FONTS = ["Arial, sans-serif", "Georgia, serif", "\"Trebuchet MS\", sa
 
 /** Logo options: the website's logo (first round), and five logos drawn from the organisation's name; each round (1, 2, 3 …) draws
  *  five new ones with other layouts, colours and fonts. */
-export async function logoOptions(round = 1): Promise<PictureOption[]> {
+// LOGO-QUESTIONS (owner 2026-12-28: "at time of creation of logo we ask these questions and create based on answers")
+export interface LogoAnswers {
+  name?: string; colours?: string[]; font?: string; style?: string;
+  /** A published Studio image (its stored path) used as the logo's picture. */
+  image?: string;
+  /** What the admin wants, in their own words (the AI makes three logos from it). */
+  brief?: string;
+  // LOGO-WIZARD step 1 (owner 2026-12-28 spec): business information read from Website Settings; changing it here never changes Website Settings
+  legalName?: string; tradingName?: string; initials?: string; industry?: string; description?: string; products?: string; audience?: string;
+  tagline?: string; taglineMode?: "none" | "custom" | "ai";
+  /** The symbol picked in the Image step (ready-made or drawn by the AI): every logo option uses it. */
+  symbol?: { symbol: string; shape: string; svg?: string };
+  /** LOGO-WIZARD step 2: the logo types to explore (several may be picked; "ai" = let the AI recommend). */
+  types?: string[];
+}
+// rule-policy: technical logo-wizard 2026-12-28 owner (LOGO-WIZARD): the logo types and the drawn layouts that show each; display only, no configurable value.
+export const LOGO_TYPES: Array<{ id: string; name: string; does: string; layouts: string[] }> = [
+  { id: "wordmark", name: "Wordmark", does: "The business name only", layouts: ["Name wordmark", "Underlined wordmark", "Stacked name"] },
+  { id: "lettermark", name: "Lettermark", does: "The initials", layouts: ["Initials badge", "Outlined square"] },
+  { id: "combination", name: "Combination mark", does: "A symbol and the business name", layouts: ["Initials and name", "Ring and name", "Pill"] },
+  { id: "emblem", name: "Emblem", does: "A crest or badge", layouts: ["Shield", "Banner"] },
+  { id: "abstract", name: "Abstract", does: "A unique abstract symbol", layouts: ["Ring and name", "Outlined square"] },
+  { id: "pictorial", name: "Pictorial", does: "A recognisable picture", layouts: ["Initials and name", "Ring and name"] },
+  { id: "ai", name: "AI recommended", does: "Let the AI choose what suits you", layouts: [] },
+];
+/** Logo layouts drawn around a picture the admin uploaded under Image (it sits where the symbol would). */
+// rule-policy: technical logo-questions 2026-12-28 owner (LOGO-QUESTIONS): the logo layouts drawn around the admin's own picture; display only, no configurable value.
+type PicturePainter = { name: string; w: number; h: number; paint: (x: CanvasRenderingContext2D, k: { name: string; main: string; accent: string; img: ImageBitmap; fit: (t: string, weight: string, max: number, size: number) => void; put: (cx: number, cy: number, box: number) => void }) => void };
+const PICTURE_LAYOUTS: PicturePainter[] = [
+  { name: "Picture and name", w: 1600, h: 400, paint: (x, k) => { k.put(200, 200, 340); x.fillStyle = k.main; x.textBaseline = "middle"; k.fit(k.name, "bold", 1180, 110); x.fillText(k.name, 400, 200); } },
+  { name: "Picture above name", w: 1200, h: 700, paint: (x, k) => { k.put(600, 250, 420); x.fillStyle = k.main; x.textAlign = "center"; x.textBaseline = "middle"; k.fit(k.name, "bold", 1120, 90); x.fillText(k.name, 600, 590); } },
+  { name: "Picture in a circle", w: 1600, h: 400, paint: (x, k) => { x.fillStyle = k.accent; x.beginPath(); x.arc(200, 200, 180, 0, Math.PI * 2); x.fill(); x.fillStyle = "#FFFFFF"; x.beginPath(); x.arc(200, 200, 150, 0, Math.PI * 2); x.fill(); k.put(200, 200, 230); x.fillStyle = k.main; x.textBaseline = "middle"; k.fit(k.name, "bold", 1160, 110); x.fillText(k.name, 420, 200); } },
+  { name: "Picture and name with a line", w: 1600, h: 420, paint: (x, k) => { k.put(190, 210, 320); x.fillStyle = k.accent; x.fillRect(380, 60, 12, 300); x.fillStyle = k.main; x.textBaseline = "middle"; k.fit(k.name, "bold", 1150, 100); x.fillText(k.name, 430, 210); } },
+  { name: "Picture on a band", w: 1600, h: 400, paint: (x, k) => { x.fillStyle = k.main; x.fillRect(0, 0, 1600, 400); x.fillStyle = "#FFFFFF"; x.beginPath(); x.roundRect(40, 40, 320, 320, 40); x.fill(); k.put(200, 200, 280); x.fillStyle = "#FFFFFF"; x.textBaseline = "middle"; k.fit(k.name, "bold", 1160, 100); x.fillText(k.name, 410, 200); x.fillStyle = k.accent; x.fillRect(0, 370, 1600, 30); } },
+];
+/** The picture without its empty (transparent or white) edges, so it fills its place in the logo. */
+async function trimmed(img: ImageBitmap): Promise<ImageBitmap> {
+  const c = document.createElement("canvas"); c.width = img.width; c.height = img.height;
+  const x = c.getContext("2d", { willReadFrequently: true })!; x.drawImage(img, 0, 0);
+  const d = x.getImageData(0, 0, c.width, c.height).data;
+  let l = c.width, t = c.height, r = -1, b = -1;
+  for (let y = 0; y < c.height; y++) for (let px = 0; px < c.width; px++) {
+    const k = (y * c.width + px) * 4;
+    if (d[k + 3] > 16 && !(d[k] > 245 && d[k + 1] > 245 && d[k + 2] > 245)) { if (px < l) l = px; if (px > r) r = px; if (y < t) t = y; if (y > b) b = y; }
+  }
+  return r < l || b < t ? img : createImageBitmap(c, l, t, r - l + 1, b - t + 1);
+}
+async function bitmapOf(path: string): Promise<ImageBitmap | null> {
+  try { const r = await fetch(await pictureUrl(path)); return await trimmed(await createImageBitmap(await r.blob())); } catch { return null; }
+}
+export const LOGO_STYLES: Record<string, string[]> = {
+  "Any": [], "Initials": ["Initials badge", "Initials and name", "Outlined square"], "Shield": ["Shield"],
+  "Name only": ["Name wordmark", "Underlined wordmark", "Stacked name"], "Name on a shape": ["Banner", "Pill", "Ring and name"],
+};
+export const LOGO_FONT_CHOICES = [{ name: "Clean (Arial)", css: "Arial, sans-serif" }, { name: "Classic (Georgia)", css: "Georgia, serif" }, { name: "Friendly (Trebuchet)", css: "\"Trebuchet MS\", sans-serif" },
+  { name: "Wide (Verdana)", css: "Verdana, sans-serif" }, { name: "Formal (Times)", css: "\"Times New Roman\", serif" }, { name: "Compact (Tahoma)", css: "Tahoma, sans-serif" }];
+export async function logoOptions(round = 1, ask: LogoAnswers = {}): Promise<PictureOption[]> {
   const b = await studioBrand();
   const out: PictureOption[] = [];
-  if (b.logoSrc && round === 1) { const src = b.logoSrc; out.push({ name: "Your website logo", preview: src, file: () => dataUrlToFile(src, "website-logo.png") }); }
-  const name = b.name || "Organisation";
+  const answered = Boolean(ask.colours?.length || ask.font || ask.image || ask.types?.length);
+  if (b.logoSrc && !answered) { const src = b.logoSrc; out.push({ name: "Your website logo", preview: src, file: () => dataUrlToFile(src, "website-logo.png") }); }
+  const name = ask.name?.trim() || b.name || "Organisation";
   const brandColours = [...b.logoColors, ...b.siteColors].filter((c, i, all) => all.indexOf(c) === i);
-  const palette = [...brandColours, "#1F2A44", "#F26B21", "#0F766E", "#7C3AED", "#B91C1C", "#111827"];
-  const fonts = [...b.siteFonts.map((f) => `"${f}", Arial, sans-serif`), ...LOGO_FONTS];
-  const codes = [b.rto && `RTO ${b.rto}`, b.cricos && `CRICOS ${b.cricos}`].filter(Boolean).join("  ·  ") || "Education and training";
+  const palette = ask.colours?.length ? ask.colours : [...brandColours, "#1F2A44", "#F26B21", "#0F766E", "#7C3AED", "#B91C1C", "#111827"];
+  const fonts = ask.font ? [ask.font] : [...b.siteFonts.map((f) => `"${f}", Arial, sans-serif`), ...LOGO_FONTS];
+  const byType = (ask.types ?? []).flatMap((t) => LOGO_TYPES.find((x) => x.id === t)?.layouts ?? []);
+  const wanted = byType.length ? byType : LOGO_STYLES[ask.style ?? ""] ?? [];
+  const layouts = wanted.length ? LAYOUTS.filter((l) => wanted.includes(l.name)) : LAYOUTS;
+  const symbolTypes = ["combination", "emblem", "pictorial", "abstract", "ai"];
+  const wantsPicture = !(ask.types ?? []).length || (ask.types ?? []).some((t) => symbolTypes.includes(t));
+  const img = ask.image && wantsPicture ? await bitmapOf(ask.image) : null;
+  if (img) {
+    // the admin's own picture: five layouts around it, in the chosen colours and font
+    for (let i = 0; i < 5; i++) {
+      const n = (round - 1) * 5 + i, layout = PICTURE_LAYOUTS[n % PICTURE_LAYOUTS.length], cycle = Math.floor(n / PICTURE_LAYOUTS.length) + i;
+      const main = palette[cycle % palette.length], accent = palette.length > 1 ? palette[(cycle + 1) % palette.length] : "#9CA3AF";
+      const font = fonts[cycle % fonts.length];
+      const c = document.createElement("canvas"); c.width = layout.w; c.height = layout.h;
+      const x = c.getContext("2d")!;
+      const fit = (t: string, weight: string, max: number, size: number) => { let sz = size; do { x.font = `${weight} ${sz}px ${font}`; sz -= 2; } while (x.measureText(t).width > max && sz > 10); };
+      const put = (cx: number, cy: number, box: number) => { const r = Math.min(box / img.width, box / img.height); const w = img.width * r, h = img.height * r; x.drawImage(img, cx - w / 2, cy - h / 2, w, h); };
+      layout.paint(x, { name, main, accent, img, fit, put });
+      // the tagline under the name (in the picture layouts the name sits right of the picture, except "above")
+      const tag = ask.taglineMode !== "none" ? ask.tagline?.trim() : "";
+      if (tag) { x.save(); x.fillStyle = accent === "#FFFFFF" ? main : accent; x.textBaseline = "middle"; const above = layout.name === "Picture above name"; x.textAlign = above ? "center" : "left"; fit(tag, "normal", above ? 1000 : 1100, 44); x.fillStyle = layout.name === "Picture on a band" ? "#FFFFFF" : x.fillStyle; x.fillText(tag, above ? layout.w / 2 : layout.name === "Picture on a band" ? 410 : layout.name === "Picture in a circle" ? 420 : layout.name === "Picture and name with a line" ? 430 : 400, above ? 655 : layout.h / 2 + 85); x.restore(); }
+      out.push({ name: layout.name, preview: c.toDataURL("image/png"), file: () => canvasFile(c, `${layout.name.toLowerCase().replace(/\s+/g, "-")}.png`) });
+    }
+    return out;
+  }
+  const codes = (ask.taglineMode !== "none" && ask.tagline?.trim()) || [b.rto && `RTO ${b.rto}`, b.cricos && `CRICOS ${b.cricos}`].filter(Boolean).join("  ·  ") || "Education and training";
   for (let i = 0; i < 5; i++) {
     const n = (round - 1) * 5 + i;
-    const layout = LAYOUTS[n % LAYOUTS.length];
-    const cycle = Math.floor(n / LAYOUTS.length);
+    const layout = layouts[n % layouts.length];
+    const cycle = Math.floor(n / layouts.length) + (layouts.length < 5 ? i : 0);
     const main = palette[cycle % palette.length], accent = palette[(cycle + 1 + (i % 2)) % palette.length] === main ? palette[(cycle + 2) % palette.length] : palette[(cycle + 1 + (i % 2)) % palette.length];
     const font = fonts[(cycle + i) % fonts.length];
     const c = document.createElement("canvas"); c.width = layout.w; c.height = layout.h;
     const x = c.getContext("2d")!;
     const fit = (t: string, weight: string, max: number, size: number) => { let s = size; do { x.font = `${weight} ${s}px ${font}`; s -= 2; } while (x.measureText(t).width > max && s > 10); };
-    layout.paint(x, { name, ini: initials(name), codes, main, accent, font, fit });
+    layout.paint(x, { name, ini: ask.initials?.trim() || initials(name), codes, main, accent, font, fit });
     const preview = c.toDataURL("image/png");
     out.push({ name: layout.name, preview, file: () => canvasFile(c, `${layout.name.toLowerCase().replace(/\s+/g, "-")}.png`) });
   }

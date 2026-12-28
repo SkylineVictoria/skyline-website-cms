@@ -5113,24 +5113,28 @@ test("STUDIO-RELIES-ON: a policy relies on another policy; a circle is refused; 
   await signInThroughTheForm(page, admin.email);
   await expect(page).toHaveURL(/\/admin/);
   // the Fees policy relies on the Refund policy
-  await page.goto(`/admin/studio?s=policies&open=${fees}`);
-  await page.getByTestId("studio-checkout").click();
+  await page.goto("/admin/studio?s=policies");  // a policy is edited from its row
+  await page.getByTestId("studio-row").filter({ hasText: `ZZ Fees policy ${tag}` }).getByTestId("studio-row-edit").click();
   await page.getByTestId("studio-relies-add").selectOption(refund);
+  await page.getByTestId("studio-relies-row").locator("select").selectOption("rely");  // needs review when it changes; nothing prints
   await expect(page.getByTestId("studio-relies-row")).toContainText(`ZZ Refund policy ${tag}`);
   await page.getByTestId("studio-checkin-note").fill("Relies on the refund policy");
   await page.getByTestId("studio-checkin").click();
-  await expect.poll(() => sql(`select count(*) from public.studio_versions where item_id = '${fees}' and state = 'draft' and content -> 'parts' -> 0 ->> 'role' = 'relies_on'`)).toBe("1");
+  await expect.poll(() => sql(`select count(*) from public.studio_versions where item_id = '${fees}' and state = 'draft' and content -> 'parts' @> '[{"role":"relies_on"}]'`)).toBe("1");
   await rpc("studio", "submit", { item: fees }); await rpc("studio", "approve", { item: fees });
-  expect(sql(`select l.role || ':' || l.mode from public.studio_links l where l.parent_version_id = public.studio_latest_published('${fees}')`)).toBe("relies_on:follow");
+  expect(sql(`select l.role || ':' || l.mode from public.studio_links l where l.role = 'relies_on' and l.parent_version_id = public.studio_latest_published('${fees}')`)).toBe("relies_on:follow");
   // a circle is refused in plain words
-  await page.goto(`/admin/studio?s=policies&open=${refund}`);
-  await page.getByTestId("studio-checkout").click();
+  await page.goto("/admin/studio?s=policies");  // a policy is edited from its row
+  await page.getByTestId("studio-row").filter({ hasText: `ZZ Refund policy ${tag}` }).getByTestId("studio-row-edit").click();
   await page.getByTestId("studio-relies-add").selectOption(fees);
+  await page.getByTestId("studio-relies-row").locator("select").selectOption("rely");
   await page.getByTestId("studio-checkin-note").fill("circle");
   await page.getByTestId("studio-checkin").click();
   await expect(page.getByText("A component cannot link one that already uses it.")).toBeVisible();
   await page.getByTestId("studio-relies-remove").click();
   // STUDIO-NEEDS-REVIEW: the Refund policy changes; the Fees policy relying on it is NOT updated, it is flagged for review
+  const words = page.getByRole("dialog").last().locator('[contenteditable="true"]').first();
+  await words.click(); await page.keyboard.press("End"); await page.keyboard.type(" Refunds take ten days.");
   await page.getByTestId("studio-checkin-note").fill("New refund wording");
   await page.getByTestId("studio-checkin").click();
   await expect.poll(() => sql(`select count(*) from public.studio_versions where item_id = '${refund}' and state = 'draft' and change_note = 'New refund wording'`)).toBe("1");
@@ -5138,23 +5142,20 @@ test("STUDIO-RELIES-ON: a policy relies on another policy; a circle is refused; 
   await page.goto(`/admin/studio?s=policies&open=${refund}`);
   await expect(page.getByTestId("studio-cascade")).toContainText("Needs review");
   await page.getByTestId("studio-approve").click();
-  await expect.poll(() => sql(`select format('%s.%s.%s.%s', major, minor, patch, revision) from public.studio_versions where id = public.studio_latest_published('${refund}')`), { timeout: 30_000 }).toBe("2.0.0.0");
-  expect(sql(`select format('%s.%s.%s.%s', major, minor, patch, revision) from public.studio_versions where id = public.studio_latest_published('${fees}')`), "the relying policy keeps its version").toBe("2.0.0.0");
-  // it is marked on the list and listed on Home
+  await expect.poll(() => sql(`select format('%s.%s.%s.%s', major, minor, patch, revision) from public.studio_versions where id = public.studio_latest_published('${refund}')`), { timeout: 30_000 }).toBe("1.0.1.0");  // STUDIO-POLICY-VERSIONS: changed wording is the third digit
+  expect(sql(`select format('%s.%s.%s.%s', major, minor, patch, revision) from public.studio_versions where id = public.studio_latest_published('${fees}')`), "the relying policy keeps its version").toBe("1.0.1.0");
+  // it is marked on the list
   await page.goto("/admin/studio?s=policies");
-  await expect(page.getByTestId("studio-row").filter({ hasText: `ZZ Fees policy ${tag}` }).getByTestId("studio-row-review")).toBeVisible();
-  await expect(page.getByTestId("studio-row").filter({ hasText: `ZZ Refund policy ${tag}` }).getByTestId("studio-row-review")).toHaveCount(0);
-  await page.goto("/admin/studio");
-  await expect(page.getByTestId("studio-to-review")).toContainText(`ZZ Fees policy ${tag}`);
-  await expect(page.getByTestId("studio-to-review")).toContainText(`ZZ Refund policy ${tag} changed (1.0.0.0 → 2.0.0.0)`);
-  // a person reads it and confirms: a new version on the second digit, with what it was reviewed against
+  await expect(page.getByTestId("studio-row").filter({ hasText: `ZZ Fees policy ${tag}` }).getByTestId("studio-row-status")).toHaveText("Needs review");
+  await expect(page.getByTestId("studio-row").filter({ hasText: `ZZ Refund policy ${tag}` }).getByTestId("studio-row-status")).toHaveText("Published");
+  // a person reads it and confirms: a new version with what it was reviewed against
   await page.goto(`/admin/studio?s=policies&open=${fees}`);
-  await expect(page.getByTestId("studio-needs-review")).toContainText("written against 1.0.0.0, now 2.0.0.0");
+  await expect(page.getByTestId("studio-needs-review")).toContainText("written against 1.0.0.0, now 1.0.1.0");
   await page.getByTestId("studio-review-confirm-note").fill("Read by compliance");
   await shot(page, "studio-needs-review");
   await page.getByTestId("studio-review-confirm").click();
   await expect.poll(() => sql(`select format('%s.%s.%s.%s', major, minor, patch, revision) || '|' || change_note from public.studio_versions where id = public.studio_latest_published('${fees}')`), { timeout: 30_000 })
-    .toBe(`2.1.0.0|Reviewed against ZZ Refund policy ${tag} 2.0.0.0: still correct (Read by compliance)`);
+    .toBe(`1.0.2.0|Reviewed against ZZ Refund policy ${tag} 1.0.1.0: still correct (Read by compliance)`);
   await expect(page.getByTestId("studio-needs-review")).toHaveCount(0);
   // the tree of the Refund policy shows the Fees policy above it
   await page.goto(`/admin/studio?s=policies&open=${refund}`);

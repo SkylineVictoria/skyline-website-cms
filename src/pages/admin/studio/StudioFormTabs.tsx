@@ -1,0 +1,102 @@
+// STUDIO-FORMS (owner 2026-12-28): the parts of a form in Document Studio: its questions (in the draft being edited), the policies and clauses it
+// prints, and the preview of the online form and of the PDF. The question list, the online preview and the PDF are the live form's own.
+// rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): a connected form is managed in Document Studio: its questions, PDF, policies and versions together (fixed rules STUDIO-FORMS); no configurable value.
+import { useEffect, useMemo, useState } from "react";
+import { Button } from "@/pages/admin/components/ui";
+import PdfPages from "@/components/signing/PdfPages";
+import FormQuestionList from "@/pages/admin/components/signing/FormQuestionList";
+import OnlineFormPreview from "@/pages/admin/components/signing/OnlineFormPreview";
+import { questionByHand } from "@/lib/formQuestions";
+import { formPdf, liveQuestions, questionReasons, specOfContent, takesForm, workflowName } from "@/lib/studioForms";
+import { WORKFLOWS, newId, type TemplateContent } from "@/lib/studioTemplates";
+import { letterheadLink, madeOf } from "@/lib/studioRecords";
+import { LinksTable } from "./LinksDrawer";
+import type { StudioContent, StudioItem, StudioVersion } from "@/lib/studioApi";
+import { detailReason, EMPTY_FORM, fieldProblem, sampleAnswer, type FormDelta } from "../../../../supabase/functions/_shared/document-form";
+import { questionLine } from "../../../../supabase/functions/_shared/letter-questions";
+
+export function FormQuestionsTab({ content, base, editing, versions, onChange, onError }: {
+  content: TemplateContent; /** the version in use */ base?: TemplateContent; editing: boolean; versions: StudioVersion[]; onChange: (c: TemplateContent) => void; onError: (m: string) => void;
+}) {
+  const [open, setOpen] = useState<string | null>(null);
+  const [reasons, setReasons] = useState<Record<string, string> | null>(null);
+  const [workflow, setWorkflow] = useState("application_form");
+  const [busy, setBusy] = useState(false);
+  const spec = useMemo(() => specOfContent(content, versions), [content, versions]);
+  const kind = content.form_kind;
+  useEffect(() => {
+    if (!spec || !kind) return;
+    let live = true; void questionReasons(kind, spec).then((r) => { if (live) setReasons(r); }, (e: Error) => { if (live) onError(e.message); });
+    return () => { live = false; };
+  }, [kind]); // eslint-disable-line react-hooks/exhaustive-deps -- the reasons depend on the kind of form only
+
+  // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): a connected form is managed in Document Studio: its questions, PDF, policies and versions together (fixed rules STUDIO-FORMS); no configurable value.
+  if (!content.form || !spec) return <div className="space-y-3 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950" data-testid="studio-questions-missing">
+    <p><strong>The questions of the online form are not managed here yet.</strong> Until they are, the form in use keeps the questions it has.</p>
+    {editing ? <div className="flex flex-wrap items-end gap-2">
+      <label className="text-xs">Which form<select className="mt-1 block rounded-md border border-background-300 bg-white px-2 py-1.5 text-sm" value={workflow} onChange={(e) => setWorkflow(e.target.value)} data-testid="studio-questions-kind">
+        {WORKFLOWS.filter((w) => takesForm(w.id)).map((w) => <option key={w.id} value={w.id}>{w.label}</option>)}</select></label>
+      <Button size="sm" disabled={busy} title="Copies the questions of the form in use into this draft. Nothing live changes." data-testid="studio-questions-bring"
+        onClick={() => { setBusy(true); void liveQuestions(workflow).then((q) => onChange({ ...content, ...q }), (e: Error) => onError(e.message)).finally(() => setBusy(false)); }}>Bring in its questions</Button>
+    </div> : <p>Press Edit to bring them in.</p>}
+  </div>;
+
+  const form = content.form, letter = Boolean(spec.letter);
+  // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): a connected form is managed in Document Studio: its questions, PDF, policies and versions together (fixed rules STUDIO-FORMS); no configurable value.
+  const reasonOf = (name: string) => (letter && !name.startsWith("x_") ? detailReason(name) || "it is part of the wording (change it under Design)" : reasons?.[name] ?? "");
+  /** A letter's question stands in its wording: a new one gets its line at the end, one taken out leaves the wording and the details with it. */
+  const set = (next: FormDelta) => {
+    if (!letter) { onChange({ ...content, form: next }); return; }
+    const gone = form.added.filter((f) => !next.added.some((x) => x.key === f.key)), fresh = next.added.filter((f) => !form.added.some((x) => x.key === f.key));
+    // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): a connected form is managed in Document Studio: its questions, PDF, policies and versions together (fixed rules STUDIO-FORMS); no configurable value.
+    const strip = (html: string) => gone.reduce((h, f) => h.replace(new RegExp(`<p>(?:(?!</p>).)*\\{\\{\\s*${f.key}\\s*\\}\\}(?:(?!</p>).)*</p>`, "gs"), ""), html);
+    onChange({ ...content, form: next,
+      blocks: [...(content.blocks ?? []).map((b) => (b.type === "text" ? { ...b, html: strip(b.html) } : b)).filter((b) => b.type !== "text" || b.html.trim()), ...fresh.map((f) => ({ type: "text" as const, html: questionLine(f), label: "Question" }))],
+      variables: [...(content.variables ?? []).filter((v) => !gone.some((f) => f.key === v.key)), ...fresh.map((f) => ({ id: newId(), key: f.key, label: f.label, type: "text" as const, source: { kind: "form" as const }, missing: "blank" as const, required: false }))] });
+  };
+  const add = () => { const made = questionByHand(form, spec); set({ ...form, added: [...form.added, made] }); setOpen(made.key); };
+  const problems = form.added.map((f) => ({ f, why: fieldProblem(f) })).filter((x) => x.why);
+  return <div className="space-y-3" data-testid="studio-questions">
+    <p className="text-sm text-foreground-600">{letter ? "What staff are asked before this letter is made. Each question stands in the wording." : `The online ${workflowName(kind)}: what each step asks. Questions marked with a lock are needed for the CoE, the USI or government reporting and stay.`}{editing ? " Nothing reaches applicants until you publish." : ""}</p>
+    {editing ? <Button size="sm" variant="outline" icon="ri-add-line" onClick={add} data-testid="form-add">Add a question</Button> : null}
+    {problems.length ? <ul className="rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900" data-testid="studio-question-problems">{problems.map((x) => <li key={x.f.key}>{x.f.label || "New question"}: {x.why}</li>)}</ul> : null}
+    {reasons || letter ? <FormQuestionList spec={spec} form={form} base={base?.form ?? EMPTY_FORM} onChange={set} reasonOf={reasonOf} open={open} onOpen={setOpen} readOnly={!editing} /> : <p className="text-sm text-foreground-500">Loading…</p>}
+  </div>;
+}
+
+export function FormPoliciesTab({ item, content, items, versions, editing, onOpen, onDesign }: { item: StudioItem; content: StudioContent; items: StudioItem[]; versions: StudioVersion[]; editing: boolean; onOpen?: (id: string, version?: string) => void; onDesign: () => void }) {
+  // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): a connected form is managed in Document Studio: its questions, PDF, policies and versions together (fixed rules STUDIO-FORMS); no configurable value.
+  const rows = madeOf(content, items, versions, item.id).filter((r) => r.kind && ["policy", "clause", "declaration"].includes(r.kind));
+  return <div className="space-y-3 text-sm" data-testid="studio-form-policies">
+    <p className="text-foreground-600">Each policy is linked, not copied: only its wording is printed, on this form's letterhead. The online form shows applicants the same version. When a policy changes, this form gets a new version with it.</p>
+    <LinksTable rows={rows} onOpen={onOpen} empty="This form prints no policy or clause." />
+    <Button size="sm" variant="outline" icon="ri-links-line" onClick={onDesign} title={editing ? "Add a linked part, pick Policy" : "Press Edit first to change them"}>{editing ? "Add or remove one in the design" : "See them in the design"}</Button>
+  </div>;
+}
+
+export function FormPreviewTab({ item, content, items, versions }: { item: StudioItem; content: TemplateContent; items: StudioItem[]; versions: StudioVersion[] }) {
+  const [phone, setPhone] = useState(false);
+  const form = content.form ?? EMPTY_FORM;
+  const spec = useMemo(() => specOfContent(content.form_kind ? content : { ...content, form_kind: "application_form" }, versions), [content, versions]);
+  const [answers, setAnswers] = useState<Record<string, string>>(() => Object.fromEntries(form.added.map((f) => [f.key, sampleAnswer(f)])));
+  const [pdf, setPdf] = useState<Uint8Array | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let live = true;
+    const timer = setTimeout(() => { setError(""); void formPdf(item, content, versions, answers).then((b) => { if (live) setPdf(b); }, (e: Error) => { if (live) { setPdf(null); setError(e.message); } }); }, 600);
+    return () => { live = false; clearTimeout(timer); };
+  }, [content, versions, answers]); // eslint-disable-line react-hooks/exhaustive-deps -- the item's name only titles it
+  const lh = letterheadLink(item.kind, content);
+  const parts = madeOf(content, items, versions, item.id).filter((r) => (r.item === lh?.item && r.depth === 1) || r.kind === "policy");
+  return <div className="space-y-4 text-sm" data-testid="studio-form-preview">
+    <p className="rounded-md border border-sky-300 bg-sky-50 p-2 text-sky-950">Made-up answers; nothing is saved or sent.{parts.length ? <> Uses {parts.map((r) => `${r.name} ${r.number}`).join(", ")}.</> : null}</p>
+    <div className="grid gap-4 lg:grid-cols-2">
+      <section className="space-y-2"><div className="flex items-center justify-between"><h3 className="font-heading font-semibold">The online form</h3>
+        <span className="flex gap-1"><Button size="sm" variant={phone ? "outline" : "primary"} onClick={() => setPhone(false)}>Computer</Button><Button size="sm" variant={phone ? "primary" : "outline"} onClick={() => setPhone(true)}>Phone</Button></span></div>
+        {!content.form ? <p className="text-amber-900">The questions are not managed here yet: this is Skyline's own form.</p> : null}
+        {spec ? <OnlineFormPreview all spec={spec} form={form} answers={answers} onAnswer={(n, v) => setAnswers((a) => ({ ...a, [n]: v }))} phone={phone} /> : null}</section>
+      <section className="space-y-2"><h3 className="font-heading font-semibold">The PDF</h3>
+        {error ? <p role="alert" className="rounded-md border border-amber-300 bg-amber-50 p-2 text-amber-900">{error}</p> : pdf ? <div data-testid="studio-form-pdf"><PdfPages source={pdf} maxWidth={620} /></div> : <p className="text-foreground-600">Making the PDF…</p>}</section>
+    </div>
+  </div>;
+}

@@ -1,3 +1,4 @@
+import { loadConnections } from "@/lib/studioTemplates";
 import { useDataChanged } from "@/lib/liveData";
 import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
@@ -74,7 +75,7 @@ export default function TemplatesPage() {
   useEffect(() => { void loadFolderList(); }, [loadFolderList]);
   useDataChanged(loadFolderList);
   const setFilter = (key: "module" | "folder", value: string | null) => setParams((p) => { const n = new URLSearchParams(p); if (value) n.set(key, value); else n.delete(key); if (key === "module") n.delete("folder"); return n; });
-  const [editing, setEditing] = useState<{ template: SigningTemplate | null; kind?: "text" | "email" | "pdf"; category?: string; audience?: SigningTemplate["audience"]; keep?: string[]; start?: { body_html: string; header_html: string; footer_html: string; name?: string; title?: string; bracket_variables?: boolean; roles?: SigningTemplate["roles"]; signing_mode?: SigningTemplate["signing_mode"] } } | null>(null);
+  const [editing, setEditingNow] = useState<{ template: SigningTemplate | null; kind?: "text" | "email" | "pdf"; category?: string; audience?: SigningTemplate["audience"]; keep?: string[]; start?: { body_html: string; header_html: string; footer_html: string; name?: string; title?: string; bracket_variables?: boolean; roles?: SigningTemplate["roles"]; signing_mode?: SigningTemplate["signing_mode"] } } | null>(null);
   // ONE-DOCUMENT-FORM: rebuild one document (opens it for checking) or every document of the module (saved as new versions).
   // DOCUMENT-COMPARE: the document before and after, side by side (rebuilt = the standard form not saved yet).
   const [comparing, setComparing] = useState<{ template: SigningTemplate; rebuilt?: { body_html: string; header_html: string; footer_html: string }; confirm?: boolean } | null>(null);
@@ -143,6 +144,16 @@ export default function TemplatesPage() {
   const loadFlows = useCallback(async () => { const { data } = await supabase.rpc("signing_template_flows"); if (data && typeof data === "object") setConnections(data as Record<string, FlowLink[]>); }, []);
   useEffect(() => { void loadFlows(); }, [loadFlows]);
   useDataChanged(loadFlows);
+  // STUDIO-FORMS: a document connected to Document Studio is changed there only (the database refuses it here); its row opens it there
+  // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): a connected form is managed in Document Studio: its questions, PDF, policies and versions together (fixed rules STUDIO-FORMS); no configurable value.
+  const [managed, setManaged] = useState<Record<string, string>>({});
+  const loadManaged = useCallback(async () => { try { setManaged(Object.fromEntries((await loadConnections()).filter((c) => c.active && c.applied_version && c.applied_target?.template).map((c) => [c.applied_target!.template!, c.item_id]))); } catch { /* the database still refuses a change */ } }, []);
+  useEffect(() => { void loadManaged(); }, [loadManaged]);
+  useDataChanged(loadManaged);
+  const setEditing = (next: typeof editing) => {
+    if (next?.template && managed[next.template.id]) { setError(`“${next.template.name}” is managed in Document Studio. Use Open in Document Studio on its row.`); return; }
+    setEditingNow(next);
+  };
 
   const act = async (key: string, work: () => Promise<unknown>, done: string) => {
     if (busy) return;
@@ -181,10 +192,11 @@ export default function TemplatesPage() {
   // REPLACE-WIZARD: the new-version wizard, its document in the address (?replace=<id>) so it stays open over the list.
   // DYNAMIC-DOCUMENTS: the fields of a document's form, the document in the address (?fields=<id>).
   const fieldsId = params.get("fields");
-  const fieldsOf = fieldsId ? templates?.find((t) => t.id === fieldsId && t.status === "active" && hasFields(t)) ?? null : null;
+  // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): forms managed in Document Studio as the server enforces them (fixed rules STUDIO-FORMS); no configurable value.
+  const fieldsOf = fieldsId && !managed[fieldsId] ? templates?.find((t) => t.id === fieldsId && t.status === "active" && hasFields(t)) ?? null : null;
   const openFields = (id: string | null) => setParams((p) => { const n = new URLSearchParams(p); if (id) n.set("fields", id); else n.delete("fields"); return n; }, { replace: !id });
   const replaceId = params.get("replace");
-  const replacing = replaceId ? templates?.find((t) => t.id === replaceId) ?? null : null;
+  const replacing = replaceId && !managed[replaceId] ? templates?.find((t) => t.id === replaceId) ?? null : null;
   const openReplace = (id: string | null) => setParams((p) => { const n = new URLSearchParams(p); if (id) n.set("replace", id); else n.delete("replace"); return n; }, { replace: !id });
   /** After the wizard: reload, then open the editor on the document when staff asked to adjust its boxes. */
   const editAfter = async (id: string | null) => { const list = await load(); const t = id ? list?.find((x) => x.id === id) : null; if (t) setEditing({ template: t }); };
@@ -218,9 +230,11 @@ export default function TemplatesPage() {
             {/* // rule-policy: technical document-library 2026-12-24 owner (DOCUMENT-LIBRARY): Use opens a drawer to send the document for signature or open the flows that use it; only a document in use can be used; no configurable value. */}
             {t.status === "active" && t.kind !== "email" ? <Button size="sm" onClick={() => setUseOf(t)} title="Send it for signature, or open the flow that uses it" data-testid="template-use">Use</Button> : null}
             <Button size="sm" variant="outline" disabled={busy === `preview-${t.id}`} onClick={() => preview(t)} data-testid="template-preview">Preview</Button>
+            {/* // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): a connected form is managed in Document Studio: its questions, PDF, policies and versions together (fixed rules STUDIO-FORMS); no configurable value. */}
+            {managed[t.id] ? <Link to={`/admin/studio?open=${managed[t.id]}`} className="inline-flex h-8 items-center whitespace-nowrap rounded-md border border-primary-300 bg-primary-50 px-2.5 text-xs font-semibold text-primary-800 hover:bg-primary-100" title="Its wording, questions and versions are managed in Document Studio" data-testid="template-in-studio">Open in Document Studio</Link> : null}
             {/* // rule-policy: technical templates-hub 2026-12-22 owner (TEMPLATES-HUB): display / design data; no configurable value. */}
-            {t.status !== "archived" && hasFields(t) ? <Button size="sm" variant="outline" onClick={() => openFields(t.id)} data-testid="template-fields" title="Add, remove or change what the form asks; upload the new document or edit by hand">Fields</Button> : null}
-            {t.status === "archived" ? (
+            {t.status !== "archived" && hasFields(t) && !managed[t.id] ? <Button size="sm" variant="outline" onClick={() => openFields(t.id)} data-testid="template-fields" title="Add, remove or change what the form asks; upload the new document or edit by hand">Fields</Button> : null}
+            {managed[t.id] ? null : t.status === "archived" ? (
               <Button size="sm" variant="outline" disabled={Boolean(busy)} onClick={() => void act(`restore-${t.id}`, () => signingAdmin("template_archive", t.id), "The template was restored.")} data-testid="template-restore">Restore</Button>
             ) : (
               <Button size="sm" variant="outline" onClick={() => openReplace(t.id)} data-testid="template-replace"
@@ -233,17 +247,17 @@ export default function TemplatesPage() {
                 <button type="button" className="block w-full px-3 py-2 text-left hover:bg-background-50" onClick={() => openVersions(t.id)} data-testid="template-versions-open">Versions &amp; where used</button>
                 <button type="button" className="block w-full px-3 py-2 text-left hover:bg-background-50" onClick={() => setFiling({ item: { kind: "template", id: t.id, name: t.name } })} data-testid="template-folders">Folders…</button>
                 {t.status !== "archived" ? <>
-                  <button type="button" className="block w-full px-3 py-2 text-left hover:bg-background-50" onClick={() => setEditing({ template: t, keep: inUse(t) ? vars : undefined })} data-testid="template-edit">Edit</button>
+                  {managed[t.id] ? null : <button type="button" className="block w-full px-3 py-2 text-left hover:bg-background-50" onClick={() => setEditing({ template: t, keep: inUse(t) ? vars : undefined })} data-testid="template-edit">Edit</button>}
                   {canRebuild(t) ? <button type="button" className="block w-full px-3 py-2 text-left hover:bg-background-50 disabled:opacity-50" disabled={Boolean(busy)} onClick={() => void compareRebuilt(t)} data-testid="template-compare-standard">Compare with the standard form</button> : null}
                   {t.kind === "pdf" ? <button type="button" className="block w-full px-3 py-2 text-left hover:bg-background-50 disabled:opacity-50" disabled={Boolean(busy)} onClick={() => void fromPdf(t)} data-testid="template-from-pdf">Make an editable version from this PDF</button> : null}
                   {t.version > 1 ? <button type="button" className="block w-full px-3 py-2 text-left hover:bg-background-50" onClick={() => setComparing({ template: t })} data-testid="template-compare">Compare with the earlier version</button> : null}
-                  {canRebuild(t) ? <button type="button" className="block w-full px-3 py-2 text-left hover:bg-background-50 disabled:opacity-50" disabled={Boolean(busy)} onClick={() => void rebuildOne(t)} data-testid="template-rebuild">Rebuild in the standard form</button> : null}
+                  {canRebuild(t) && !managed[t.id] ? <button type="button" className="block w-full px-3 py-2 text-left hover:bg-background-50 disabled:opacity-50" disabled={Boolean(busy)} onClick={() => void rebuildOne(t)} data-testid="template-rebuild">Rebuild in the standard form</button> : null}
                   <button type="button" className="block w-full px-3 py-2 text-left hover:bg-background-50 disabled:opacity-50" disabled={Boolean(busy)} onClick={() => void act(`copy-${t.id}`, () => signingAction({ action: "template_duplicate", id: t.id }), "A copy was made.")} data-testid="template-duplicate">Duplicate</button>
-                  <button type="button" className="block w-full px-3 py-2 text-left hover:bg-background-50 disabled:opacity-50" disabled={Boolean(busy)}
-                    onClick={() => { if (window.confirm(`Archive “${t.name}”? It stays on file and can be restored, but is not used.`)) void act(`archive-${t.id}`, () => signingAdmin("template_archive", t.id), "The template was archived."); }} data-testid="template-archive">Archive</button>
+                  {managed[t.id] ? null : <button type="button" className="block w-full px-3 py-2 text-left hover:bg-background-50 disabled:opacity-50" disabled={Boolean(busy)}
+                    onClick={() => { if (window.confirm(`Archive “${t.name}”? It stays on file and can be restored, but is not used.`)) void act(`archive-${t.id}`, () => signingAdmin("template_archive", t.id), "The template was archived."); }} data-testid="template-archive">Archive</button>}
                 </> : null}
-                <button type="button" className="block w-full px-3 py-2 text-left text-red-700 hover:bg-red-50 disabled:opacity-50" disabled={Boolean(busy)}
-                  onClick={() => { if (window.confirm(`Delete “${t.name}”? Letters and requests already made from it keep their own copy.`)) void act(`delete-${t.id}`, () => signingAdmin("template_delete", t.id), "The template was deleted."); }} data-testid="template-delete">Delete</button>
+                {managed[t.id] ? null : <button type="button" className="block w-full px-3 py-2 text-left text-red-700 hover:bg-red-50 disabled:opacity-50" disabled={Boolean(busy)}
+                  onClick={() => { if (window.confirm(`Delete “${t.name}”? Letters and requests already made from it keep their own copy.`)) void act(`delete-${t.id}`, () => signingAdmin("template_delete", t.id), "The template was deleted."); }} data-testid="template-delete">Delete</button>}
               </div>
             </details>
           </div>
@@ -286,7 +300,7 @@ export default function TemplatesPage() {
     ...(fresh ? [{ key: "fresh", label: active === "hr" ? "Document employees sign" : "Document", kind: "text" as const, category: fresh.category, audience: fresh.audience }] : []),
   ];
   // rule-policy: technical one-document-form 2026-12-24 owner (ONE-DOCUMENT-FORM): which documents Rebuild all lists; display only.
-  const rebuildable = templates ? visible(templates.filter((t) => (active === "all" ? SIGNING_MODULES.includes(templateModule(t)) : templateModule(t) === active) && t.status !== "archived" && canRebuild(t) && !keepsItsDesign(t))) : [];
+  const rebuildable = templates ? visible(templates.filter((t) => (active === "all" ? SIGNING_MODULES.includes(templateModule(t)) : templateModule(t) === active) && t.status !== "archived" && canRebuild(t) && !managed[t.id] && !keepsItsDesign(t))) : [];
 
   return (
     <div>
@@ -339,7 +353,7 @@ export default function TemplatesPage() {
         template={editing.template} start={editing.start} newKind={editing.kind} newCategory={editing.category} audience={editing.audience} keepVariables={editing.keep}
         onClose={() => setEditing(null)} onSaved={(message) => { setEditing(null); setNotice(message); setError(""); void load(); }} /> : null}
       {previewing ? <TemplatePreviewDialog template={{ id: previewing.id, type: previewing.category as TemplateType, name: previewing.name, subject: previewing.subject ?? previewing.title, bodyHtml: previewing.body_html?.trim() ? previewing.body_html : textToHtml(previewing.body ?? "") }} onClose={() => setPreviewing(null)} /> : null}
-      {versionsOf ? <TemplateVersionsDrawer key={versionsOf.id} initialTab={params.get("doctab") === "details" ? "details" : "versions"} template={versionsOf} onClose={() => openVersions(null)} onRestored={(message) => { setNotice(message); setError(""); void load(); }} /> : null}
+      {versionsOf ? <TemplateVersionsDrawer key={versionsOf.id} managed={Boolean(managed[versionsOf.id])} initialTab={params.get("doctab") === "details" ? "details" : "versions"} template={versionsOf} onClose={() => openVersions(null)} onRestored={(message) => { setNotice(message); setError(""); void load(); }} /> : null}
       {flowsOf ? <Modal open title={`Flows that use “${flowsOf.name}”`} onClose={() => setFlowsOf(null)}>
         <p className="mb-3 text-sm text-foreground-600">These flows make documents from it. Check them before you change it; documents already made keep their own version.</p>
         <ul className="space-y-2" data-testid="template-flow-list">{documentFlowLinks(flowsOf, connections[flowsOf.id]).map((f) => <li key={f.label} className="rounded-md border border-background-300 px-3 py-2 text-sm">

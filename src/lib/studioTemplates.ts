@@ -9,6 +9,7 @@ import {
   SOURCE_LABEL, TOKEN, WORKFLOWS, applicationFormParts, assemble, esc, partsUsed, policyDocument, printedFrame, resolveValues, splitApplicationForm, versionOf, withDocumentFormat, withPageNumbers,
   type DataSource, type DocumentFormat, type TemplateContent,
 } from "./studioAssembly";
+import { EMPTY_FORM, readForm } from "../../supabase/functions/_shared/document-form";
 export * from "./studioAssembly";
 
 let catalogue: Promise<DataSource[]> | null = null;
@@ -74,7 +75,7 @@ export async function assembleForApplicationForm(c: TemplateContent, versions: S
 }
 
 // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
-export interface Connection { id: string; workflow: string; item_id: string; policy: "latest" | "pinned"; pinned_version: string | null; applied_version: string | null; applied_at: string | null; applied_target: { template?: string; version?: number; name?: string } | null; active: boolean; created_at: string; ended_at: string | null; ended_note: string | null }
+export interface Connection { id: string; workflow: string; item_id: string; policy: "latest" | "pinned"; pinned_version: string | null; applied_version: string | null; applied_at: string | null; applied_target: { template?: string; version?: number; name?: string } | null; /** why the last attempt to put a version in use failed */ last_error?: string | null; last_error_at?: string | null; active: boolean; created_at: string; ended_at: string | null; ended_note: string | null }
 export async function loadConnections(): Promise<Connection[]> {
   const { data, error } = await supabase.from("studio_connections").select("*").order("created_at", { ascending: false });
   if (error) throw new Error(error.message);
@@ -93,14 +94,23 @@ export function connectionTarget(con: Connection, versions: StudioVersion[]): St
     // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
     .filter((v) => v.major < 1000).sort((a, z) => z.major - a.major || z.minor - a.minor || z.patch - a.patch || z.revision - a.revision)[0] ?? null;
 }
-/** Publishes the connected version into the workflow (the application form gets a new version; earlier applications keep theirs). */
-export async function applyConnection(con: Connection, items: StudioItem[], versions: StudioVersion[]) {
+/* Publishes the connected version into the workflow (the application form gets a new version; earlier applications keep theirs). */
+async function putInUse(con: Connection, items: StudioItem[], versions: StudioVersion[]) {
   const v = connectionTarget(con, versions);
   if (!v) throw new Error("The connected template has no published version in effect yet.");
   // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
   const name = items.find((i) => i.id === con.item_id)?.name ?? "Document";
   const parts = await assembleForApplicationForm(v.content as TemplateContent, versions, (v.content as TemplateContent).title || name, con.workflow);
-  return studioDocs<{ template: string; template_version: number }>("apply", { connection: con.id, version: v.id, ...parts });
+  return studioDocs<{ template: string; template_version: number; already?: boolean; same?: boolean }>("apply", { connection: con.id, version: v.id, ...parts });
+}
+/** Puts the connected version in use. A failure leaves the live form as it is; the reason is kept on the connection, and trying again is safe. */
+export async function applyConnection(con: Connection, items: StudioItem[], versions: StudioVersion[]) {
+  try { return await putInUse(con, items, versions); }
+  catch (e) {
+    // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): a connected form is managed in Document Studio: its questions, PDF, policies and versions together (fixed rules STUDIO-FORMS); no configurable value.
+    await studioDocs("apply_failed", { connection: con.id, version: connectionTarget(con, versions)?.id, note: e instanceof Error ? e.message : "It did not work." }).catch(() => undefined);
+    throw e;
+  }
 }
 
 // ------------------------------------------------------------------------------------------------ issued documents
@@ -174,68 +184,44 @@ async function issueWith(input: Parameters<typeof issueDocument>[0], c: Template
   });
 }
 
-// ------------------------------------------------------------------------------------------------ the existing Application for Enrolment, brought in
-/** The default Application form (Documents & Signatures) as Studio components (published as they are live today) and a template draft
- *  whose variables are the application form's own fields. Nothing in the existing workflow changes until the template is connected. */
-export async function importApplicationForm(): Promise<{ template: string }> {
-  const { data, error } = await supabase.rpc("signing_admin", { p_action: "list", p_id: null, p_data: {} });
-  if (error) throw new Error(error.message);
-  // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
-  const tpl = ((data as { templates?: Array<Record<string, unknown>> })?.templates ?? []).find((t) => t.category === "application_form" && t.is_default && t.status === "active");
-  // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
-  if (!tpl) throw new Error("There is no default Application form in Documents & Signatures to bring in.");
-  const split = splitApplicationForm(tpl, await loadCatalogue());
-  // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
-  const base = `${String(tpl.name ?? "Application for Enrolment")}`;
-  const made: Record<string, Ref> = {};
-  const publish = async (kind: StudioKind, name: string, html: string) => {
-    const r = await studio<{ item: string; version: string }>("create", { kind, name, description: `Brought in from ${base} version ${String(tpl.version)} (Documents & Signatures).`, content: { html }, note: "Brought in from Documents & Signatures" });
-    await studio("submit", { item: r.item, note: "Brought in as it is live today" });
-    // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
-    const p = await studio<{ version: string }>("approve", { item: r.item, class: "minor", note: `The live ${base} version ${String(tpl.version)}` });
-    return { item: r.item, version: p.version };
-  };
-  const { header, later, footer, body } = split;
-  if (header.trim()) made.header = await publish("header", `${base}: header`, header);
-  if (later.trim()) made.header_later = await publish("header", `${base}: header of later pages`, later);
-  if (footer.trim()) made.footer = await publish("footer", `${base}: footer`, footer);
-  made.body = await publish("body", `${base}: body`, body);
-  const content: TemplateContent = {
-    title: String(tpl.title ?? base),
-    overrides: { ...(made.header ? { header: made.header } : { header: { removed: true } }), ...(made.footer ? { footer: made.footer } : { footer: { removed: true } }), ...(made.header_later ? { header_later: made.header_later } : {}), logo: { removed: true } },
-    blocks: [{ type: "part", part: made.body, label: "Application form body" }],
-    variables: split.variables,
-  };
-  // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
-  const t = await studio<{ item: string }>("create", { kind: "document_template", name: base, description: "The Application for Enrolment, assembled in Document Studio. Connect it under Workflow connections.", content });
-  return { template: t.item };
-}
-
-// rule-policy: technical studio-workflows 2026-12-26 owner (STUDIO-WORKFLOWS): bringing a workflow's live document into Studio (fixed rules STUDIO-WORKFLOWS); no configurable value.
+// ------------------------------------------------------------------------------------------------ a live form or document, brought in
 /**
- * STUDIO-WORKFLOWS: a workflow's default document (Letter of Offer, a student letter) brought into Studio as it is live today: its header,
- * footer and body become published components and a document draft with every field mapped to the record. Nothing in the workflow
- * changes until the document is approved and connected. Repeating and conditional markers ({{#each}} / {{#if}}) are kept as written.
+ * STUDIO-WORKFLOWS, STUDIO-FORMS: a workflow's default document (the application form, Letter of Offer, a student letter) brought into Studio as it
+ * is live today: its header, footer and body as published components, every field mapped to the record, and its questions. Nothing in the workflow
+ * changes until it is approved and connected. Brought in again, it opens the one already here; a part with the same wording is used again.
+ * Repeating and conditional markers ({{#each}} / {{#if}}) are kept as written.
  */
-export async function importWorkflowTemplate(workflow: string): Promise<{ template: string }> {
-  if (workflow === "application_form") return importApplicationForm();
+export async function importWorkflowTemplate(workflow: string): Promise<{ template: string; existing?: boolean }> {
   const label = WORKFLOWS.find((w) => w.id === workflow)?.label ?? workflow;
+  // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): a connected form is managed in Document Studio: its questions, PDF, policies and versions together (fixed rules STUDIO-FORMS); no configurable value.
+  const isForm = workflow === "application_form";
+  const [{ items, versions }, cons] = await Promise.all([loadStudio(), loadConnections()]);
+  const latestOf = (id: string) => versions.filter((v) => v.item_id === id).sort((a, z) => z.created_at.localeCompare(a.created_at))[0];
+  // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): a connected form is managed in Document Studio: its questions, PDF, policies and versions together (fixed rules STUDIO-FORMS); no configurable value.
+  const here = cons.find((c) => c.active && c.workflow === workflow)?.item_id ?? items.find((i) => i.status === "active" && (i.kind === "form_template" || i.kind === "document_template") && ((i.working_content ?? latestOf(i.id)?.content) as TemplateContent | undefined)?.form_kind === workflow)?.id;
+  if (here) return { template: here, existing: true };
   const { data, error } = await supabase.rpc("signing_admin", { p_action: "list", p_id: null, p_data: {} });
   if (error) throw new Error(error.message);
-  // rule-policy: technical studio-workflows 2026-12-26 owner (STUDIO-WORKFLOWS): Document Studio screens for workflows, the page check and the wizard (fixed rules STUDIO-WORKFLOWS, REGULATORY-WATCH, WIZARD-FRAMEWORK); display and steps the server enforces, no configurable value.
+  // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): a connected form is managed in Document Studio: its questions, PDF, policies and versions together (fixed rules STUDIO-FORMS); no configurable value.
   const live = ((data as { templates?: Array<Record<string, unknown>> })?.templates ?? []).filter((t) => t.category === workflow && t.status === "active");
   // the workflow's document: its default, or its only active one
-  // rule-policy: technical studio-finish 2026-12-26 owner (STUDIO-FINISH): Document Studio screens for the six finishing items (fixed rules STUDIO-FINISH, WIZARD-FRAMEWORK); display and steps the server enforces, no configurable value.
+  // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): a connected form is managed in Document Studio: its questions, PDF, policies and versions together (fixed rules STUDIO-FORMS); no configurable value.
   const tpl = live.find((t) => t.is_default) ?? (live.length === 1 ? live[0] : undefined);
-  // rule-policy: technical studio-finish 2026-12-26 owner (STUDIO-FINISH): Document Studio screens for the six finishing items (fixed rules STUDIO-FINISH, WIZARD-FRAMEWORK); display and steps the server enforces, no configurable value.
+  // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): a connected form is managed in Document Studio: its questions, PDF, policies and versions together (fixed rules STUDIO-FORMS); no configurable value.
   if (!tpl) throw new Error(live.length > 1 ? `There are ${live.length} ${label} documents and none is the default: make one the default in Documents & Signatures first.` : `There is no ${label} in Documents & Signatures to bring in.`);
   if (!String(tpl.body_html ?? "").trim()) throw new Error(`The ${label} has no formatted body to bring in.`);
-  const split = splitApplicationForm(tpl, await loadCatalogue());
   const base = String(tpl.name ?? label);
-  const publish = async (kind: StudioKind, name: string, html: string) => {
+  // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): a connected form is managed in Document Studio: its questions, PDF, policies and versions together (fixed rules STUDIO-FORMS); no configurable value.
+  const before = items.find((i) => i.status === "active" && (i.kind === "form_template" || i.kind === "document_template") && i.name === base && /brought into|assembled in Document Studio/i.test(i.description ?? ""));
+  if (before) return { template: before.id, existing: true };
+  const split = splitApplicationForm(tpl, await loadCatalogue());
+  const publish = async (kind: StudioKind, name: string, html: string): Promise<Ref> => {
+    // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): a connected form is managed in Document Studio: its questions, PDF, policies and versions together (fixed rules STUDIO-FORMS); no configurable value.
+    const had = items.filter((i) => i.kind === kind && i.name === name && i.status === "active").map((i) => ({ item: i.id, v: versionInUse(versions, i.id) })).find((x) => (x.v?.content as { html?: string } | undefined)?.html === html);
+    if (had?.v) return { item: had.item, version: had.v.id };
     const r = await studio<{ item: string }>("create", { kind, name, description: `Brought in from ${base} version ${String(tpl.version)} (Documents & Signatures).`, content: { html }, note: "Brought in from Documents & Signatures" });
     await studio("submit", { item: r.item, note: "Brought in as it is live today" });
-    // rule-policy: technical studio-workflows 2026-12-26 owner (STUDIO-WORKFLOWS): Document Studio screens for workflows, the page check and the wizard (fixed rules STUDIO-WORKFLOWS, REGULATORY-WATCH, WIZARD-FRAMEWORK); display and steps the server enforces, no configurable value.
+    // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): a connected form is managed in Document Studio: its questions, PDF, policies and versions together (fixed rules STUDIO-FORMS); no configurable value.
     const p = await studio<{ version: string }>("approve", { item: r.item, class: "minor", note: `The live ${base} version ${String(tpl.version)}` });
     return { item: r.item, version: p.version };
   };
@@ -246,12 +232,14 @@ export async function importWorkflowTemplate(workflow: string): Promise<{ templa
   made.body = await publish("body", `${base}: body`, split.body);
   const content: TemplateContent = {
     title: String(tpl.title ?? base),
+    // an empty form is Skyline's own questions, unchanged; the letters without questions have none to manage
+    ...(isForm || tpl.form ? { form: readForm(tpl.form) ?? EMPTY_FORM, form_kind: workflow } : {}),
     overrides: { ...(made.header ? { header: made.header } : { header: { removed: true } }), ...(made.footer ? { footer: made.footer } : { footer: { removed: true } }), ...(made.header_later ? { header_later: made.header_later } : {}), logo: { removed: true } },
     blocks: [{ type: "part", part: made.body, label: `${label} body` }],
     variables: split.variables,
   };
-  // rule-policy: technical studio-workflows 2026-12-26 owner (STUDIO-WORKFLOWS): Document Studio screens for workflows, the page check and the wizard (fixed rules STUDIO-WORKFLOWS, REGULATORY-WATCH, WIZARD-FRAMEWORK); display and steps the server enforces, no configurable value.
-  const t = await studio<{ item: string }>("create", { kind: "document_template", name: base, description: `The ${label}, brought into Document Studio as it is live today. Approve it, then connect it under Connected automations.`, content });
+  // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): a connected form is managed in Document Studio: its questions, PDF, policies and versions together (fixed rules STUDIO-FORMS); no configurable value.
+  const t = await studio<{ item: string }>("create", { kind: isForm ? "form_template" : "document_template", name: base, description: `The ${label}, brought into Document Studio as it is live today (its version ${String(tpl.version)}). Approve it, then connect it under Connected automations.`, content });
   await studioRel("set_scope", { item: t.item, doc_type: label });
   return { template: t.item };
 }

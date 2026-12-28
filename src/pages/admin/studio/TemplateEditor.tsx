@@ -14,7 +14,7 @@ import { sanitizeRichHtml } from "../../../../supabase/functions/_shared/rich-ht
 import { KIND_LABEL, byNumber, numberOf, studio, type Ref, type StudioItem, type StudioKind, type StudioVersion } from "@/lib/studioApi";
 import {
   CALC_OPS, COND_OPS, SOURCE_LABEL, SYSTEM_FIELDS, VAR_TYPES, assemble, keyFrom, loadCatalogue, newId, pickerVariables, renameVariable, renderPdf,
-  resolveValues, sampleOf, templateProblems, tokensOf, whereVariableUsed,
+  composedHtml, composedTokens, resolveValues, sampleOf, templateProblems, whereVariableUsed,
   type Block, type Condition, type DataSource, type Expr, type SourceKind, type TemplateContent, type Variable, type VarType,
 } from "@/lib/studioTemplates";
 import { RefPicker } from "./StudioContent";
@@ -160,8 +160,8 @@ export default function TemplateEditor({ kind, value, onChange, readOnly, items,
     set({ variables: vars.filter((x) => x.id !== v.id) });
   };
   // A component's {{key}}s that have no variable of the same key: one click makes them (mapped by key).
-  const addMissingFor = (html: string) => {
-    const keys = tokensOf(html).filter((k) => !vars.some((v) => v.key === k) && /^[a-z][a-z0-9_]{0,59}$/.test(k));
+  const addMissingFor = (found: string[]) => {
+    const keys = found.filter((k) => !vars.some((v) => v.key === k) && /^[a-z][a-z0-9_]{0,59}$/.test(k));
     if (keys.length) set({ variables: [...vars, ...keys.map((k) => ({ id: newId(), key: k, label: k.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase()), type: "text" as VarType, source: { kind: "manual" as SourceKind }, missing: "block" as const }))] });
   };
 
@@ -313,11 +313,13 @@ export default function TemplateEditor({ kind, value, onChange, readOnly, items,
           {selected.type === "part" ? (() => {
             const pv = versions.find((x) => x.id === selected.part.version);
             const latest = published(versions, selected.part.item)[0];
-            const toks = tokensOf(pv?.content.html);
+            let inside = ""; let broken = ""; try { inside = composedHtml(versions, selected.part); } catch (e) { broken = e instanceof Error ? e.message : ""; }
+            const toks = composedTokens(versions, selected.part);
             return <div className="space-y-2">
               <RefPicker label="Component" kind={items.find((i) => i.id === selected.part.item)?.kind ?? "body"} value={selected.part} onChange={(r) => r && setBlock(sel, { ...selected, part: r })} items={items} versions={versions} disabled={readOnly} />
               {latest && pv && latest.id !== pv.id && !readOnly ? <button type="button" className={SMALL} onClick={() => setBlock(sel, { ...selected, part: { item: selected.part.item, version: latest.id } })} data-testid="studio-part-update">Use the newer version {numberOf(latest)}</button> : null}
-              <div className="studio-html max-h-64 overflow-auto rounded border border-background-100 bg-background-50 p-2 text-xs" dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(pv?.content.html ?? "") }} />
+              <div className="studio-html max-h-64 overflow-auto rounded border border-background-100 bg-background-50 p-2 text-xs" dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(inside) }} />
+              {broken ? <p className="text-xs text-red-700" data-testid="studio-part-broken">{broken}</p> : null}
               {toks.length ? <div className="space-y-1" data-testid="studio-part-imports">
                 <p className="text-xs font-semibold text-foreground-700">What the component prints, from this template's variables</p>
                 {toks.map((k) => <div key={k} className="grid grid-cols-[9rem_1fr] items-center gap-2 text-xs">
@@ -326,9 +328,9 @@ export default function TemplateEditor({ kind, value, onChange, readOnly, items,
                     <option value="">{vars.some((v) => v.key === k) ? `The variable "${k}"` : "Not mapped yet"}</option>
                     {vars.map((v) => <option key={v.id} value={v.id}>{v.label} ({v.key})</option>)}
                   </select></div>)}
-                {!readOnly && toks.some((k) => !selected.imports?.[k] && !vars.some((v) => v.key === k)) ? <button type="button" className={SMALL} onClick={() => addMissingFor(pv?.content.html ?? "")} data-testid="studio-part-add-vars">Make a variable for each one not mapped</button> : null}
+                {!readOnly && toks.some((k) => !selected.imports?.[k] && !vars.some((v) => v.key === k)) ? <button type="button" className={SMALL} onClick={() => addMissingFor(toks)} data-testid="studio-part-add-vars">Make a variable for each one not mapped</button> : null}
               </div> : null}
-              {!readOnly ? <button type="button" className={SMALL} onClick={() => setBlock(sel, { type: "text", html: (pv?.content.html ?? "").replace(/\{\{\s*([^{}|]+?)\s*(\|[^{}]*)?\}\}/g, (w, k: string, m?: string) => { const id = selected.imports?.[k.trim().toLowerCase()]; const v = vars.find((x) => x.id === id); return v ? `{{${v.key}${m ?? ""}}}` : w; }), label: `${blockName(selected, items)} (copy)`, when: selected.when })} title="The text becomes this template's own and no longer follows the component">Copy into this template as text</button> : null}
+              {!readOnly ? <button type="button" className={SMALL} onClick={() => setBlock(sel, { type: "text", html: inside.replace(/\{\{\s*([^{}|]+?)\s*(\|[^{}]*)?\}\}/g, (w, k: string, m?: string) => { const id = selected.imports?.[k.trim().toLowerCase()]; const v = vars.find((x) => x.id === id); return v ? `{{${v.key}${m ?? ""}}}` : w; }), label: `${blockName(selected, items)} (copy)`, when: selected.when })} title="The text becomes this template's own and no longer follows the component">Copy into this template as text</button> : null}
             </div>;
           })() : null}
           {selected.type === "text" || selected.type === "repeat" ? <>

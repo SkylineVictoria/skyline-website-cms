@@ -51,11 +51,17 @@ export const DEFAULT_PAGE: PageSettings = {
 // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
 export const numberOf = (v: Pick<StudioVersion, "major" | "minor" | "patch" | "revision">) => `${v.major}.${v.minor}.${v.patch}.${v.revision}`;
 /** Newest first, by the four parts as integers (never as text or decimals). */
-export const byNumber = (a: StudioVersion, b: StudioVersion) => b.major - a.major || b.minor - a.minor || b.patch - a.patch || b.revision - a.revision || b.created_at.localeCompare(a.created_at);
-// rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): the version in use is the newest published one whose date has come; display only.
+// rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): versions, letterheads and linked content as the server enforces them (fixed rules STUDIO-ONE-ENGINE); no configurable value.
+export const byNumber = (a: StudioVersion, b: StudioVersion) => Number(a.major >= 1000) - Number(b.major >= 1000) || b.major - a.major || b.minor - a.minor || b.patch - a.patch || b.revision - a.revision || b.created_at.localeCompare(a.created_at);
+/** The version in use of one item's versions: published and started. The number a retired item closes with (from 1000) counts only while
+ *  it is the newest one: an item brought back is on its ordinary numbers again. */
 export function currentOf(versions: StudioVersion[], now = Date.now()): StudioVersion | null {
-  return versions.filter((v) => v.state === "published" && v.effective_from && Date.parse(v.effective_from) <= now).sort(byNumber)[0] ?? null;
+  const live = versions.filter((v) => v.state === "published" && v.effective_from && Date.parse(v.effective_from) <= now);
+  const last = [...live].sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
+  return last && last.major >= 1000 ? last : [...live].sort(byNumber)[0] ?? null;
 }
+/** The version of an item that is in use now (never one that starts later). */
+export const versionInUse = (versions: StudioVersion[], item: string | null | undefined): StudioVersion | undefined => (item ? currentOf(versions.filter((v) => v.item_id === item)) ?? undefined : undefined);
 // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
 export const STATE_LABEL: Record<VersionState, string> = { draft: "Draft", in_review: "Waiting for approval", approved: "Approved", rejected: "Rejected", published: "Published" };
 
@@ -72,7 +78,7 @@ export async function loadStudio(): Promise<{ items: StudioItem[]; versions: Stu
   const [items, versions, defaults] = await Promise.all([
     // rule-policy: technical studio-unique-versions 2026-12-28 owner (STUDIO-UNIQUE-VERSIONS): unique numbers and names per kind, retired numbering, delete, tree; the server enforces them, no configurable value.
     supabase.from("studio_items").select("*").neq("status", "deleted").order("name"),  // STUDIO-DELETE: a deleted item is hidden
-    supabase.from("studio_versions").select("id, item_id, major, minor, patch, revision, state, content, change_note, release_class, based_on, effective_from, review_note, reviewed_by, reviewed_at, created_by, created_at"),
+    supabase.from("studio_versions").select("id, item_id, kind, major, minor, patch, revision, state, content, change_note, release_class, based_on, effective_from, review_note, reviewed_by, reviewed_at, created_by, created_at"),
     supabase.from("studio_defaults").select("level, scope, slot, item_id"),
   ]);
   say(items.error, "Document Studio could not be loaded."); say(versions.error, "Document Studio could not be loaded.");
@@ -125,15 +131,19 @@ export function blankContent(kind: StudioKind): StudioContent {
 }
 
 // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them; no configurable value.
-export interface PlanItem { item: string; name: string; kind: StudioKind; depth: number; from: string; from_number: string; to_number: string; blocked: string | null; automations: string[] }
+export interface PlanItem { item: string; name: string; kind: StudioKind; depth: number; from: string; from_number: string; to_number: string; blocked: string | null; automations: string[];
+  /** Uses the changed one itself (else through something else), which digit moves, and why. */
+  direct: boolean; digit: number; reason: string }
 export interface ChangePlan { items: PlanItem[]; pinned: Array<{ item: string; name: string; kind: StudioKind }>;
   /** STUDIO-NEEDS-REVIEW: wording that relies on the changed item: not updated, a person reviews it. */
   review?: Array<{ item: string; name: string; kind: StudioKind }> }
+/** What publishing a content would do, worked out by the functions that then do it (studio_rel "preview"). */
+export interface PublishPreview { changed: boolean; digit: number; from_number: string | null; number: string; reason: string; letterhead: { item: string; version: string } | null; plan: ChangePlan }
 /** An item whose wording relies on something that has changed since it was written or last reviewed. */
 export interface NeedsReview { item: string; name: string; kind: StudioKind; because: Array<{ item: string; name: string; kind: StudioKind; on: string; now: string }> }
 export interface Relations {
-  uses: Array<{ role: string; mode: RefMode; item: string; name: string; kind: StudioKind; number: string; latest: string | null; update: boolean; default_item: string | null }>;
-  used_by: Array<{ item: string; name: string; kind: StudioKind; mode: RefMode; number: string; current: boolean }>;
+  uses: Array<{ role: string; mode: RefMode; item: string; name: string; kind: StudioKind; number: string; latest: string | null; update: boolean; default_item: string | null; version: string }>;
+  used_by: Array<{ item: string; name: string; kind: StudioKind; mode: RefMode; number: string; current: boolean; version: string; role: string; uses: string }>;
   // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them (fixed rules STUDIO-RELATIONS); no configurable value.
   default_for: Array<{ level: StudioDefault["level"]; scope: string }>;
   automations: Array<{ workflow: string; policy: string }>;
@@ -145,34 +155,6 @@ export async function studioRel<T = Record<string, unknown>>(action: string, arg
   say(error, "That did not work. Please try again.");
   return data as T;
 }
-/** Make a component the default of its kind for the organisation, a department or a document type. Returns a change set when documents inherit another default. */
-// rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them (fixed rules STUDIO-RELATIONS); no configurable value.
-export async function setDefault(item: string, level: StudioDefault["level"] = "organisation", scope = "") {
-  // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them (fixed rules STUDIO-RELATIONS); no configurable value.
-  const r = await studioRel<{ ok?: boolean; set?: string; plan?: ChangePlan; moved?: string[] }>("set_default", { item, level, scope });
-  // DIGITS-FOR-PARTS (owner 2026-12-28: "we have given dedicated digit to track dependencies child version"): items that use the
-  // default get their new version from the server's change set: the second digit when they use it directly, the third deeper down
-  if (r.set && level === "organisation") {
-    const plan = r.plan?.items ?? [];
-    // rule-policy: technical digits-for-parts 2026-12-28 owner (STUDIO-LEVEL-VERSIONS): items using the one in use follow the default; a new default gives them the second digit (third deeper); the server numbers and checks every version.
-    await studioRel("approve", { set: r.set, class: "minor", note: "The one in use changed" });
-    r.moved = plan.map((p) => p.name); r.set = undefined;
-  }
-  if (level === "organisation") r.moved = [...new Set([...(r.moved ?? []), ...await takeOver(item)])];
-  return r;
-}
-
-/** Every reference to one item inside a content tree, pointed at another item's version (the way it was linked is kept). */
-export function swapRef(v: unknown, from: string, to: string, version: string): unknown {
-  if (Array.isArray(v)) return v.map((x) => swapRef(x, from, to, version));
-  if (v && typeof v === "object") {
-    const o = v as Record<string, unknown>;
-    if (o.item === from) return { ...o, item: to, version };
-    return Object.fromEntries(Object.entries(o).map(([k, x]) => [k, swapRef(x, from, to, version)]));
-  }
-  return v;
-}
-
 /** NAMES-BY-SYSTEM (owner 2026-12-28: "dont allow manual names"; "fix all wizards"): a new item is named by the system, the next free "<Kind> n". */
 // rule-policy: technical names-by-system 2026-12-28 owner (LOGO-WIZARD): new items are named by the system; the server refuses a name already used in the kind.
 export function freeName(items: StudioItem[], kind: StudioKind): string {
@@ -186,91 +168,26 @@ export const ONE_IN_USE: StudioKind[] = ["logo", "header", "footer", "letterhead
 /** Kinds that can be uploaded as a picture (a header or footer upload prints as a picture across the page). */
 export const UPLOAD_KINDS: StudioKind[] = [...PICTURE_KINDS, "header", "footer", "letterhead"];
 
-/**
- * ONE-LOGO (owner 2026-12-28: "default must take over items"; "we must move to default"): after a logo becomes the default, every
- * active item whose version in use points at another logo gets a new approved version pointing at the default. Returns their names.
- */
-// rule-policy: technical one-logo 2026-12-28 owner (LOGO-WIZARD): one logo in use; the default takes over every item using another logo; the server makes and checks every version.
-export interface TakeOverStep { item: StudioItem; current: StudioVersion; from: string[]; content: StudioContent }
-/** What a take-over changes: each active item whose version in use points at another item of the same kind, and its new content. */
-export function takeOverPlan(items: StudioItem[], versions: StudioVersion[], itemId: string, use?: StudioVersion): TakeOverStep[] {
-  const it = items.find((i) => i.id === itemId);
-  if (!it) return [];
-  const top = (id: string) => versions.filter((v) => v.item_id === id && v.state === "published").sort(byNumber)[0];
-  const mine = use ?? top(it.id);
-  if (!mine) return [];
-  const others = items.filter((i) => i.kind === it.kind && i.id !== it.id).map((i) => i.id);
-  const out: TakeOverStep[] = [];
-  for (const d of items) {
-    // rule-policy: technical names-by-system 2026-12-28 owner (LOGO-WIZARD): new items are named by the system; pick from three designs; one logo in use; the server checks every step.
-    if (d.kind === it.kind || d.status !== "active") continue;
-    const current = top(d.id);
-    if (!current) continue;
-    const text = JSON.stringify(current.content);
-    const from = others.filter((f) => text.includes(f));
-    if (!from.length) continue;
-    const content = from.reduce<unknown>((c, f) => swapRef(c, f, it.id, mine.id), current.content) as StudioContent;
-    if (JSON.stringify(content) !== text) out.push({ item: d, current, from, content });
-  }
-  return out;
-}
-
-/**
- * DIGITS-FOR-PARTS (owner 2026-12-28): everything that uses an item and is not on its newest version yet gets its new version from the
- * server's change set ("Because <name> changed …"): the second digit when it uses it directly, the third further up. Returns their names.
- */
-// rule-policy: technical digits-for-parts 2026-12-28 owner (STUDIO-LEVEL-VERSIONS): a part's change reaches what uses it through the server's change set and its digits; no configurable value.
-export async function catchUp(itemId: string, note = "A part it uses changed"): Promise<string[]> {
-  const p = await studioRel<{ set?: string; plan?: ChangePlan }>("prepare", { item: itemId, note }).catch(() => ({} as { set?: string; plan?: ChangePlan }));
-  if (!p.set) return [];
-  // rule-policy: technical digits-for-parts 2026-12-28 owner (STUDIO-LEVEL-VERSIONS): a part's change reaches what uses it through the server's change set and its digits; no configurable value.
-  const r = await studioRel<{ made?: Array<{ name: string }> }>("approve", { set: p.set, class: "minor", note });
-  return (r.made ?? []).map((m) => m.name);
-}
-
 /** The logo a header holds (HEADER-HOLDS-LOGO): its linked logo part, if any. */
 export function headerLogo(header: StudioContent | undefined): Ref | undefined {
   const parts = (header as unknown as Record<string, unknown> | undefined)?.parts;
   return Array.isArray(parts) ? (parts as Array<Record<string, unknown>>).find((p) => p.role === "logo") as unknown as Ref | undefined : undefined;
 }
 
-/** Links to these items become "use the default" (inherit): a new default then reaches them through the server's change set. */
-export function toDefaultLinks(v: unknown, ids: Set<string>): unknown {
-  if (Array.isArray(v)) return v.map((x) => toDefaultLinks(x, ids));
-  if (v && typeof v === "object") {
-    const o = v as Record<string, unknown>;
-    if (typeof o.item === "string" && ids.has(o.item) && o.mode !== "inherit" && o.mode !== "pin" && o.role !== "relies_on") return { ...o, mode: "inherit" };
-    return Object.fromEntries(Object.entries(o).map(([k, x]) => [k, toDefaultLinks(x, ids)]));
-  }
-  return v;
-}
-
-/** True when an active item's version in use points at an older version of this one (it has not caught up yet). */
-export function behindOn(items: StudioItem[], versions: StudioVersion[], id: string): boolean {
-  const top = (x: string) => versions.filter((v) => v.item_id === x && v.state === "published").sort(byNumber)[0];
-  const now = top(id);
-  if (!now) return false;
-  const kin = new Set(items.filter((i) => i.kind === items.find((x) => x.id === id)?.kind).map((i) => i.id));
-  const old = (v: unknown): boolean => Array.isArray(v) ? v.some(old) : v && typeof v === "object" ? ((() => { const o = v as Record<string, unknown>;
-    return (o.item === id && o.version !== now.id) || (typeof o.item === "string" && kin.has(o.item) && o.mode !== "inherit" && o.mode !== "pin" && o.role !== "relies_on"); })() || Object.values(v as Record<string, unknown>).some(old)) : false;
-  // rule-policy: technical one-in-use 2026-12-28 owner (LOGO-WIZARD): the one in use takes over at every level; the server checks every step.
-  return items.some((d) => d.status === "active" && d.id !== id && !d.checked_out_by && old(top(d.id)?.content));
-}
-
 /**
  * HEADER-HOLDS-LOGO (owner 2026-12-28: "if ai is creating stuff we must inherit default stuff header must inherit logo"): the header in
- * use that does not hold a logo yet gets one new version holding the logo in use ("use the one in use"). Returns its name, or "".
+ * use that does not hold a logo yet gets one new version holding the logo in use ("use the one in use"). Returns it, or null.
  */
 // rule-policy: technical header-holds-logo 2026-12-28 owner (LOGO-WIZARD): the header in use holds the logo in use; the server makes and checks the version.
-export async function headerTakesLogo(): Promise<string> {
+export async function headerTakesLogo(): Promise<{ id: string; name: string } | null> {
   const { items, versions } = await loadStudio();
-  const top = (id: string) => versions.filter((v) => v.item_id === id && v.state === "published").sort(byNumber)[0];
+  const top = (id: string) => versionInUse(versions, id);
   // rule-policy: technical header-holds-logo 2026-12-28 owner (LOGO-WIZARD): the header holds the logo in use; trees show what an item is made of and what uses it; the server checks every version.
   const header = items.find((i) => i.kind === "header" && i.is_default && i.status === "active" && !i.checked_out_by);
   // rule-policy: technical header-holds-logo 2026-12-28 owner (LOGO-WIZARD): the header holds the logo in use; trees show what an item is made of and what uses it; the server checks every version.
   const logo = items.find((i) => i.kind === "logo" && i.is_default && i.status === "active");
   const hv = header ? top(header.id) : undefined; const lv = logo ? top(logo.id) : undefined;
-  if (!header || !logo || !hv || !lv || hv.content.file || headerLogo(hv.content)) return "";
+  if (!header || !logo || !hv || !lv || hv.content.file || headerLogo(hv.content)) return null;
   const parts = Array.isArray((hv.content as unknown as Record<string, unknown>).parts) ? (hv.content as unknown as { parts: unknown[] }).parts : [];
   const content = { ...hv.content, parts: [...parts, { role: "logo", item: logo.id, version: lv.id, mode: "inherit" }] } as StudioContent;
   const note = `Holds ${logo.name}, the logo in use`;
@@ -281,59 +198,9 @@ export async function headerTakesLogo(): Promise<string> {
     // rule-policy: technical header-holds-logo 2026-12-28 owner (LOGO-WIZARD): the header holds the logo in use; trees show what an item is made of and what uses it; the server checks every version.
     await studio("approve", { item: header.id, note });
   } catch (e) { await studio("release", { item: header.id }).catch(() => undefined); throw e; }
-  await catchUp(header.id, `Because ${header.name} now holds the logo`);
-  return header.name;
+  return { id: header.id, name: header.name };
 }
 
-let takingOver: Promise<string[]> | null = null;
-/** One take-over at a time (a second call waits for the first, then finds nothing left to move). */
-export async function takeOver(itemId: string): Promise<string[]> {
-  while (takingOver) await takingOver.catch(() => undefined);
-  const run = (async () => {
-    const first = await loadStudio();
-    const it = first.items.find((i) => i.id === itemId);
-    if (!it || !ONE_IN_USE.includes(it.kind)) return [];
-    const others = first.items.filter((i) => i.kind === it.kind && i.id !== it.id).map((i) => i.id);
-    // the new one, and every item moved in this run: whatever uses them is brought to their newest version too (all the way up)
-    const fresh = new Set<string>([it.id]);
-    const kindIds = new Set<string>([it.id, ...others]);
-    const moved: string[] = [];
-    for (let round = 0; round < 6; round++) {
-      const { items, versions } = round ? await loadStudio() : first;
-      const top = (id: string) => versions.filter((v) => v.item_id === id && v.state === "published").sort(byNumber)[0];
-      const mine = top(it.id);
-      if (!mine) return moved;
-      let changed = false;
-      for (const d of items) {
-        // rule-policy: technical one-in-use 2026-12-28 owner (LOGO-WIZARD): the one in use takes over at every level; the server checks every step.
-        if (d.kind === it.kind || d.status !== "active" || d.checked_out_by) continue;
-        const current = top(d.id);
-        if (!current) continue;
-        const text = JSON.stringify(current.content);
-        const olds = others.filter((f) => text.includes(f));
-        const content = toDefaultLinks(olds.reduce<unknown>((c, f) => swapRef(c, f, it.id, mine.id), current.content), kindIds) as StudioContent;
-        if (JSON.stringify(content) === text) continue;
-        const note = olds.length ? `Uses ${it.name} instead of ${items.find((i) => i.id === olds[0])?.name ?? "the old one"}` : `Uses the newest version of what it is made of (${it.name} is now in use)`;
-        await studio("checkout", { item: d.id });
-        try {
-          await studio("checkin", { item: d.id, note, content });
-          await studio("submit", { item: d.id, note });
-          // rule-policy: technical one-in-use 2026-12-28 owner (LOGO-WIZARD): the one in use takes over at every level; the server checks every step.
-          await studio("approve", { item: d.id, note });
-        } catch (e) { await studio("release", { item: d.id }).catch(() => undefined); throw e; }
-        fresh.add(d.id); changed = true;
-        if (!moved.includes(d.name)) moved.push(d.name);
-      }
-      if (!changed) break;
-    }
-    // whatever uses the new one or the items just moved catches up through the server: second digit when it uses them directly,
-    // third further up (DIGITS-FOR-PARTS), never a new first digit
-    for (const id of fresh) moved.push(...(await catchUp(id)).filter((n) => !moved.includes(n)));
-    return moved;
-  })();
-  takingOver = run;
-  try { return await run; } finally { if (takingOver === run) takingOver = null; }
-}
 // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them (fixed rules STUDIO-RELATIONS); no configurable value.
 export const unsetDefault = (slot: StudioKind, level: StudioDefault["level"] = "organisation", scope = "") => studioRel("unset_default", { slot, level, scope });
 /** The default of a kind for a document: its document type first, then its department, then the organisation. */

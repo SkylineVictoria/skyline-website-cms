@@ -5,7 +5,7 @@
 import { useEffect, useState } from "react";
 import Drawer from "@/components/ui/Drawer";
 import { PAGE_PRESETS } from "@/lib/studioAi";
-import { KIND_LABEL, ONE_IN_USE, PICTURE_TYPES, byNumber, freeName, numberOf, studio, uploadPicture, type StudioContent, type StudioItem, type StudioKind, type StudioVersion, type WhereUsed } from "@/lib/studioApi";
+import { KIND_LABEL, ONE_IN_USE, PICTURE_TYPES, versionInUse, freeName, numberOf, studio, uploadPicture, type StudioContent, type StudioItem, type StudioKind, type StudioVersion, type WhereUsed } from "@/lib/studioApi";
 
 const FIELD = "mt-1 block w-full rounded-md border border-background-300 px-3 py-2 text-sm font-normal";
 const BTN = "rounded-md px-4 py-2 text-sm font-semibold disabled:opacity-50";
@@ -26,7 +26,7 @@ export default function UploadNew({ kinds, items, versions, onClose, onMade, onO
   const [error, setError] = useState("");
   // a logo is never given a new version: an upload is always a new logo
   const item = ONE_IN_USE.includes(kind) ? undefined : existing.find((i) => i.id === target);
-  const inUse = item ? versions.filter((v) => v.item_id === item.id && v.state === "published").sort(byNumber)[0] : undefined;
+  const inUse = item ? versionInUse(versions, item.id) : undefined;
   useEffect(() => {
     setUsed(null);
     if (!target) return;
@@ -37,7 +37,7 @@ export default function UploadNew({ kinds, items, versions, onClose, onMade, onO
   const direct = (used ?? []).filter((u) => u.depth <= 1);
   const further = (used ?? []).filter((u) => u.depth > 1);
   const ready = Boolean(file) && (item ? note.trim().length >= 3 : true);
-  const inUseRef = (k: StudioKind) => { const top = (id: string) => versions.filter((v) => v.item_id === id && v.state === "published").sort(byNumber)[0];
+  const inUseRef = (k: StudioKind) => { const top = (id: string) => versionInUse(versions, id);
     // rule-policy: technical one-in-use 2026-12-28 owner (LOGO-WIZARD): one logo, header, footer and letterhead in use, never edited; uploads and picked designs; the server checks every step.
     const own = items.filter((i) => i.kind === k && i.status === "active" && top(i.id)); const it = own.find((i) => i.is_default) ?? own[0];
     return it ? { item: it.id, version: top(it.id).id, mode: "follow" } : undefined; };
@@ -74,7 +74,7 @@ export default function UploadNew({ kinds, items, versions, onClose, onMade, onO
       {ONE_IN_USE.includes(kind) ? null : <label className="block text-sm font-medium">What is it?
         <select className={FIELD} value={target} onChange={(e) => setTarget(e.target.value)} data-testid="upload-target">
           {/* // rule-policy: technical logo-wizard 2026-12-28 owner (LOGO-WIZARD): logo wizard, asset library and upload screens; display and steps the server enforces, no configurable value. */}
-          {(ONE_IN_USE.includes(kind) ? [] : existing).map((i) => { const v = versions.filter((x) => x.item_id === i.id && x.state === "published").sort(byNumber)[0]; return <option key={i.id} value={i.id}>A new version of {i.name}{v ? ` (now ${numberOf(v)})` : ""}{i.is_default ? " · default" : ""}</option>; })}
+          {(ONE_IN_USE.includes(kind) ? [] : existing).map((i) => { const v = versionInUse(versions, i.id); return <option key={i.id} value={i.id}>A new version of {i.name}{v ? ` (now ${numberOf(v)})` : ""}{i.is_default ? " · default" : ""}</option>; })}
           <option value="">A separate new {KIND_LABEL[kind].one.toLowerCase()}</option>
         </select></label>}
       {/* // rule-policy: technical logo-wizard 2026-12-28 owner (LOGO-WIZARD): logo wizard, asset library and upload screens; display and steps the server enforces, no configurable value. */}

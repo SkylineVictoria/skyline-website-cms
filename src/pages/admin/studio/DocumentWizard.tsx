@@ -9,9 +9,11 @@ import Wizard, { type WizardStep } from "@/components/ui/Wizard";
 import { useWizardDraft } from "@/lib/wizardDraft";
 import { useStudioShared } from "@/lib/studioContext";
 import { createWithLogi } from "@/lib/studioDraft";
+import { letterheadFor } from "@/lib/studioTemplates";
+import { LetterheadPreview } from "./StudioContent";
 import { compliance } from "@/lib/studioCompliance";
 import type { TemplateContent } from "@/lib/studioAssembly";
-import { byNumber, defaultOf, studio, studioRel, type StudioItem, type StudioVersion } from "@/lib/studioApi";
+import { numberOf, versionInUse, studio, studioRel, type Ref, type StudioItem, type StudioVersion } from "@/lib/studioApi";
 
 type Kind = "document_template" | "form_template" | "email_template";
 const WHAT: Record<Kind, string> = { document_template: "document", form_template: "form", email_template: "email" };
@@ -30,17 +32,22 @@ const COMMON: Record<Who, string[]> = {
 
 export default function DocumentWizard({ kind, items, versions, onClose, onMade, onUpload, certificate }: { certificate?: boolean; kind: Kind; items: StudioItem[]; versions: StudioVersion[]; onClose: () => void; onMade: (id: string) => Promise<void> | void; onUpload?: () => void }) {
   const shared = useStudioShared();
-  const [a, set, clear, resumed] = useWizardDraft(`studio-${kind}${certificate ? "-cert" : ""}-v2`, { who: (certificate ? "student" : "") as Who | "", students: "", name: "", purpose: "", how: "logi" as "logi" | "upload" | "blank" });
+  const [a, set, clear, resumed] = useWizardDraft(`studio-${kind}${certificate ? "-cert" : ""}-v2`, { who: (certificate ? "student" : "") as Who | "", students: "", name: "", purpose: "", how: "logi" as "logi" | "upload" | "blank", letterhead: "" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [listOpen, setListOpen] = useState(false);
   const what = certificate ? "certificate" : WHAT[kind];
-  const latest = (id: string | null) => (id ? versions.filter((v) => v.item_id === id && v.state === "published").sort(byNumber)[0] : undefined);
   const name = a.name.trim();
   // rule-policy: technical doc-wizard-simple 2026-12-28 owner (DOC-WIZARD-SIMPLE): who, a unique name, then AI on the default letterhead, upload or blank; the server checks every step.
-  const lhId = defaultOf(shared.defaults, "letterhead", "", name);
-  const lhName = items.find((i) => i.id === lhId)?.name;
-  const lhVersion = latest(lhId);
+  // the default that applies to this kind of document; another approved one can be picked on purpose (it then stays on that version)
+  const byDefault = letterheadFor(shared.defaults, versions, "", name);
+  // rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): versions, letterheads and linked content as the server enforces them (fixed rules STUDIO-ONE-ENGINE); no configurable value.
+  const others = items.filter((i) => i.kind === "letterhead" && i.status === "active" && i.id !== byDefault?.item && versionInUse(versions, i.id));
+  const pickedVersion = versionInUse(versions, a.letterhead);
+  // rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): versions, letterheads and linked content as the server enforces them (fixed rules STUDIO-ONE-ENGINE); no configurable value.
+  const letterhead: Ref | null = a.letterhead === "none" ? null : pickedVersion && others.some((o) => o.id === a.letterhead) ? { item: a.letterhead, version: pickedVersion.id, mode: "pin" } as Ref : byDefault ?? null;
+  const lhVersion = versions.find((v) => v.id === letterhead?.version);
+  const lhName = items.find((i) => i.id === letterhead?.item)?.name;
   const taken = items.some((i) => i.kind === kind && i.name.trim().toLowerCase() === name.toLowerCase());
   const suggestions = useMemo(() => {
     // STUDIO-TABS: from the Certificates tab only certificate names are offered (the tab lists documents named so)
@@ -59,11 +66,11 @@ export default function DocumentWizard({ kind, items, versions, onClose, onMade,
       let item: string;
       if (a.how === "logi") {
         // the draft always sits on the default letterhead; Logi writes the text and the variables it needs are listed on their own
-        item = (await createWithLogi({ kind, name, purpose: a.purpose.trim(), docType: name, audience }, items, versions, shared.defaults)).item;
+        item = (await createWithLogi({ kind, name, purpose: a.purpose.trim(), docType: name, audience, letterhead }, items, versions, shared.defaults)).item;
       } else {
         const content = { variables: [], blocks: [{ type: "text", html: "<p>Write your text here.</p>", label: "Text" }],
           ...(kind === "email_template" ? { email: { subject: name, html: "<p>Write your email here.</p>" } } : {}),
-          ...(kind !== "email_template" && lhId && lhVersion ? { letterhead: { item: lhId, version: lhVersion.id, mode: "inherit" } } : {}) } as TemplateContent;
+          ...(kind !== "email_template" && letterhead ? { letterhead } : {}) } as TemplateContent;
         item = (await studio<{ item: string }>("create", { kind, name, description: a.purpose.trim().slice(0, 1000), content })).item;
         await studioRel("set_scope", { item, doc_type: name });
         await compliance("context", { item, context: audience });
@@ -91,6 +98,12 @@ export default function DocumentWizard({ kind, items, versions, onClose, onMade,
       </label>
       {taken ? <p className="text-xs text-amber-800">That name is taken: open the one you have, or give this one another name.</p> : null}
     </> },
+    ...(kind === "email_template" ? [] : [{ id: "letterhead", title: "Letterhead", body: <div className="space-y-2 text-sm" data-testid="wizard-letterhead-step">
+      <label className="block font-medium">Printed on<select className={FIELD} value={a.letterhead} onChange={(e) => set({ letterhead: e.target.value })} data-testid="wizard-letterhead-pick">
+        {/* // rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): versions, letterheads and linked content as the server enforces them (fixed rules STUDIO-ONE-ENGINE); no configurable value. */}
+        <option value="">{byDefault ? `The letterhead in use: ${items.find((i) => i.id === byDefault.item)?.name}` : "No letterhead is in use yet"}</option>
+        {others.map((o) => <option key={o.id} value={o.id}>{o.name} (stays on its version {numberOf(versionInUse(versions, o.id)!)})</option>)}<option value="none">No letterhead</option></select></label>
+      {lhVersion ? <LetterheadPreview content={lhVersion.content} versions={versions} /> : <p className="text-amber-900">It starts without a letterhead and is marked Missing letterhead until one is connected.</p>}</div> } as WizardStep]),
     { id: "make", title: "Make it", needs: a.how === "logi" && a.purpose.trim().length < 10 ? "Say what it should say" : undefined, body: <>
       <div className="grid gap-2 sm:grid-cols-3" data-testid="wizard-how">
         <button type="button" className={card(a.how === "logi")} onClick={() => set({ how: "logi" })} data-testid="wizard-how-logi"><i className="ri-sparkling-2-line text-lg" aria-hidden="true" />Draft it with AI</button>
@@ -100,11 +113,11 @@ export default function DocumentWizard({ kind, items, versions, onClose, onMade,
       {a.how === "logi" ? <label className="block text-sm font-medium">What should it say?<textarea className={FIELD} rows={4} maxLength={1500} value={a.purpose} placeholder={`e.g. ${name || "A letter"} for ${a.who === "agent" ? "an agent" : a.who === "staff" ? "a staff member" : "a student"}: what it tells them and what they must do`} onChange={(e) => set({ purpose: e.target.value })} data-testid="wizard-purpose" /></label> : null}
       {kind !== "email_template" && a.how !== "upload" ? <p className="text-xs text-foreground-600" data-testid="wizard-letterhead">{lhName ? <>It is put on your letterhead in use, <strong>{lhName}</strong>{a.how === "logi" ? ", the text goes on it and the details it needs (name, dates, course…) are taken out as variables" : ""}.</> : "No letterhead is in use yet: it starts without one."}</p> : null}
       {/* // rule-policy: technical doc-wizard-simple 2026-12-28 owner (DOC-WIZARD-SIMPLE): who, a unique name, then AI on the default letterhead, upload or blank; the server checks every step. */}
-      <p className="text-xs text-foreground-500">It opens as a draft. Nothing is published until you approve it.</p>
+      <p className="text-xs text-foreground-500">It opens as a draft in the editor: its content, linked policies, variables, preview and approval are done there, then it can be connected to a workflow. Nothing is published until you approve it.</p>
     </> },
   ];
   return <Drawer title={`New ${what}`} onClose={onClose} testId="document-wizard">
     <Wizard steps={steps} finishLabel={a.how === "upload" ? "Choose the file" : a.how === "logi" ? "Draft it" : "Make the draft"} busy={busy} onFinish={() => void finish()} onCancel={onClose} error={error} testId="wizard"
-      notice={resumed ? <p className="rounded-md border border-sky-200 bg-sky-50 p-2 text-xs text-sky-950" data-testid="wizard-resumed">Your answers from earlier are back. <button type="button" className="underline" onClick={() => { clear(); set({ who: "", students: "", name: "", purpose: "", how: "logi" }); }}>Start again</button></p> : null} />
+      notice={resumed ? <p className="rounded-md border border-sky-200 bg-sky-50 p-2 text-xs text-sky-950" data-testid="wizard-resumed">Your answers from earlier are back. <button type="button" className="underline" onClick={() => { clear(); set({ who: "", students: "", name: "", purpose: "", how: "logi", letterhead: "" }); }}>Start again</button></p> : null} />
   </Drawer>;
 }

@@ -6,8 +6,8 @@
 import { supabase } from "@/pages/admin/lib/supabase";
 import { signingAction } from "@/lib/signingApi";
 import { studioBrand } from "@/lib/studioAi";
-import { byNumber, uploadPicture, DEFAULT_PAGE, type PageSettings, type StudioContent, type StudioItem, type StudioKind, type StudioVersion } from "@/lib/studioApi";
-import { keyFrom, newId, tokensOf, type Block, type DataSource, type TemplateContent, type Variable } from "@/lib/studioAssembly";
+import { versionInUse, uploadPicture, DEFAULT_PAGE, type PageSettings, type StudioContent, type StudioItem, type StudioKind, type StudioVersion } from "@/lib/studioApi";
+import { composedTokens, keyFrom, newId, tokensOf, type Block, type DataSource, type TemplateContent, type Variable } from "@/lib/studioAssembly";
 import { sanitizeRichHtml } from "../../supabase/functions/_shared/rich-html";
 import {
   KIND_OF, LOGO_FONTS, PAGE_TEXT, ROLES, ROLE_LABEL, designProblems, fixPalette, paletteFrom, renderFooter, renderHeader, renderLetterhead, renderLogoSvg, renderWording,
@@ -40,7 +40,7 @@ export async function brandNow(): Promise<{ brand: PublicBrand; logo: string | n
 export function published(kind: StudioKind, items: StudioItem[], versions: StudioVersion[]): Array<{ item: StudioItem; version: StudioVersion }> {
     // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): defaults (only an active published component; the most specific level wins), as the server enforces; no configurable value.
   return items.filter((i) => i.kind === kind && i.status === "active").sort((a, b) => Number(Boolean(b.is_default)) - Number(Boolean(a.is_default))).flatMap((item) => {
-    const v = versions.filter((x) => x.item_id === item.id && x.state === "published").sort(byNumber)[0];
+    const v = versionInUse(versions, item.id);
     return v ? [{ item, version: v }] : [];
   });
 }
@@ -187,7 +187,7 @@ export async function contentFor(component: StudioKind, d: DesignOption, current
         else missing.push(name);
       }
       const lh = ctx.letterhead ? published("letterhead", ctx.items, ctx.versions).find((x) => x.item.id === ctx.letterhead) : undefined;
-      const allHtml = blocks.map((b) => ("html" in b ? b.html : ctx.versions.find((v) => b.type === "part" && v.id === b.part.version)?.content.html ?? "")).join("");
+      const allHtml = blocks.map((b) => ("html" in b ? b.html : b.type === "part" ? composedTokens(ctx.versions, b.part).map((k) => `{{${k}}}`).join("") : "")).join("");
       const content: TemplateContent = { ...t, blocks, variables: variablesFor(allHtml, ctx.catalogue, t.variables), title: s.title || t.title, ...(lh ? { letterhead: { item: lh.item.id, version: lh.version.id } } : {}) };
       return { content, note: missing.length ? `Not in your published library yet (add them later): ${missing.join(", ")}.` : undefined };
     }

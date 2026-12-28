@@ -4,14 +4,14 @@
 // rule-policy: technical letterhead-picker 2026-12-28 owner (LOGO-WIZARD): a new letterhead is picked from three built from the parts in use; display only, the server checks every version.
 import { useMemo, useState } from "react";
 import { PAGE_PRESETS } from "@/lib/studioAi";
-import { byNumber, headerLogo, type Ref, type StudioContent, type StudioItem, type StudioKind, type StudioVersion } from "@/lib/studioApi";
+import { versionInUse, headerLogo, type Ref, type StudioContent, type StudioItem, type StudioKind, type StudioVersion } from "@/lib/studioApi";
 import { LetterheadPreview } from "./StudioContent";
 
 export default function LetterheadPicker({ value, onChange, items, versions }: {
   value: StudioContent; onChange: (c: StudioContent) => void; items: StudioItem[]; versions: StudioVersion[];
 }) {
   const [round, setRound] = useState(0);
-  const top = (id: string) => versions.filter((v) => v.item_id === id && v.state === "published").sort(byNumber)[0];
+  const top = (id: string) => versionInUse(versions, id);
   // the one in use of a kind: the default, else the newest published
   const inUse = (k: StudioKind): Ref | undefined => {
     // rule-policy: technical policy-steps 2026-12-28 owner (POLICY-STEPS): the policy writer's AI, chat and upload controls; display only.

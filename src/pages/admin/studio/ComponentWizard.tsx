@@ -12,7 +12,7 @@ import { compliance, loadRegister, type RegRequirement, type RegSource } from "@
 import PartPicker from "./PartPicker";
 import { policySteps } from "./PolicySteps";
 import LetterheadPicker from "./LetterheadPicker";
-import { KIND_LABEL, PICTURE_KINDS, pictureUrl, blankContent, byNumber, defaultOf, freeName, numberOf, studio, type ReleaseClass, type StudioContent, type StudioItem, type StudioKind, type StudioVersion } from "@/lib/studioApi";
+import { KIND_LABEL, PICTURE_KINDS, pictureUrl, blankContent, byNumber, versionInUse, defaultOf, freeName, numberOf, studio, type ReleaseClass, type StudioContent, type StudioItem, type StudioKind, type StudioVersion } from "@/lib/studioApi";
 import { useStudioShared } from "@/lib/studioContext";
 import { BusinessStep, ColourStep, FontStep, ImageStep } from "./LogoSteps";
 import { studioBrand, type LogoAnswers } from "@/lib/studioAi";
@@ -124,17 +124,8 @@ export default function ComponentWizard({ kinds, items, versions, onClose, onMad
         await onMade(target.id);
         return;
       }
-      // POLICY-ON-LETTERHEAD (owner 2026-12-28): a new policy inherits the letterhead in use, so a new letterhead moves its version
-      let content = a.content;
-      // rule-policy: technical policy-writer 2026-12-28 owner (POLICY-WRITER): new policies are written by the AI on the letterhead in use and can inherit other policies; display and steps the server checks.
-      if (a.kind === "policy") {
-        // rule-policy: technical policy-writer 2026-12-28 owner (POLICY-WRITER): new policies are written by the AI on the letterhead in use and can inherit other policies; display and steps the server checks.
-        const lh = items.find((i) => i.kind === "letterhead" && i.status === "active" && i.is_default);
-        const lv = lh ? versions.filter((v) => v.item_id === lh.id && v.state === "published").sort(byNumber)[0] : undefined;
-        const parts = (Array.isArray((content as Record<string, unknown>).parts) ? (content as Record<string, unknown>).parts : []) as Array<Record<string, unknown>>;
-        if (lh && lv && !parts.some((p) => p.role === "letterhead")) content = { ...content, parts: [...parts, { role: "letterhead", item: lh.id, version: lv.id, mode: "inherit" }] } as StudioContent;
-      }
-      const r = await studio<{ item: string }>("create", { kind: a.kind, name: a.name.trim(), description: a.description.trim(), content });
+      // a new policy takes the approved letterhead that applies to it by itself (the server puts it on)
+      const r = await studio<{ item: string }>("create", { kind: a.kind, name: a.name.trim(), description: a.description.trim(), content: a.content });
       for (const q of answers ? a.requirements : []) await compliance("link", { requirement: q, item: r.item });
       // rule-policy: technical policy-steps 2026-12-28 owner (POLICY-STEPS): a new policy goes Inherits, Write, Variables, Publish; publishing now makes 1.0.0.0, the server checks who may approve.
       if (a.submit || policyFlow) await studio("submit", { item: r.item, note: "Sent from the wizard" });
@@ -148,8 +139,7 @@ export default function ComponentWizard({ kinds, items, versions, onClose, onMad
   // rule-policy: technical policy-steps 2026-12-28 owner (POLICY-STEPS): a new policy goes Inherits, Write, Variables, Publish; publishing now makes 1.0.0.0, the server checks who may approve.
   const policyFlow = a.kind === "policy" && !target && kinds.length === 1;
   // rule-policy: technical policy-steps 2026-12-28 owner (POLICY-STEPS): a new policy goes Inherits, Write, Variables, Publish; publishing now makes 1.0.0.0, the server checks who may approve.
-  const lhName = items.find((i) => i.kind === "letterhead" && i.status === "active" && i.is_default)?.name;
-  const steps: WizardStep[] = policyFlow ? policySteps({ name: a.name, content: a.content, set: (c) => set({ content: c }), items, versions, onError: setError, publish: a.publish, setPublish: (v) => set({ publish: v }), letterhead: lhName }) : [
+  const steps: WizardStep[] = policyFlow ? policySteps({ name: a.name, content: a.content, set: (c) => set({ content: c }), items, versions, onError: setError, publish: a.publish, setPublish: (v) => set({ publish: v }), defaults: shared.defaults }) : [
     { id: "what", title: "What", needs: target ? (a.note.trim().length < 3 ? "Say what changed" : undefined) : a.name.trim().length < 2 ? "Give it a name" : nameTaken ? "That name is taken: pick another" : undefined, body: <>
       {/* // rule-policy: technical new-version-first 2026-12-26 owner (NEW-VERSION-FIRST): the next-version choice in the part wizard (fixed rule NEW-VERSION-FIRST); display and steps the server enforces, no configurable value. */}
       {kinds.length > 1 ? <div className="flex flex-wrap gap-2">{kinds.map((k) => <button key={k} type="button" onClick={() => { const t = firstTarget(k); set({ kind: k, target: t, content: t ? latest(t, k) : blankContent(k) as StudioContent, requirements: [] }); }} data-testid={`part-kind-${k}`}
@@ -165,7 +155,7 @@ export default function ComponentWizard({ kinds, items, versions, onClose, onMad
       {target ? <div className="grid gap-2 sm:grid-cols-2">
         <label className="block text-sm font-medium">Which one<select className="mt-1 block w-full rounded-md border border-background-300 px-3 py-2 text-sm font-normal" value={a.target} onChange={(e) => set({ target: e.target.value, content: latest(e.target.value, a.kind) })} data-testid="part-target">
           {/* // rule-policy: technical new-version-first 2026-12-26 owner (NEW-VERSION-FIRST): the next-version choice in the part wizard (fixed rule NEW-VERSION-FIRST); display and steps the server enforces, no configurable value. */}
-          {targets.map((i) => { const v = versions.filter((x) => x.item_id === i.id && x.state === "published").sort(byNumber)[0]; return <option key={i.id} value={i.id}>{i.name}{v ? ` (now ${numberOf(v)})` : ""}{i.id === defaultOf(shared.defaults, a.kind) ? " · default" : ""}</option>; })}</select></label>
+          {targets.map((i) => { const v = versionInUse(versions, i.id); return <option key={i.id} value={i.id}>{i.name}{v ? ` (now ${numberOf(v)})` : ""}{i.id === defaultOf(shared.defaults, a.kind) ? " · default" : ""}</option>; })}</select></label>
         <VersionLegend own testId="part-legend" />
         {/* // rule-policy: technical new-version-first 2026-12-26 owner (NEW-VERSION-FIRST): the next-version choice in the part wizard (fixed rule NEW-VERSION-FIRST); display and steps the server enforces, no configurable value. */}
         <label className="block text-sm font-medium sm:col-span-2">What changed<input className="mt-1 block w-full rounded-md border border-background-300 px-3 py-2 text-sm font-normal" value={a.note} maxLength={500} placeholder="e.g. New logo artwork" onChange={(e) => set({ note: e.target.value })} data-testid="part-note" /></label>

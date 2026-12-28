@@ -26,11 +26,14 @@ import ImportFileWizard from "./ImportFileWizard";
 import { ChangeDefaultWizard } from "./StudioFlowWizards";
 import { StudioSharedContext, useStudioShared } from "@/lib/studioContext";
 import { createWithLogi } from "@/lib/studioDraft";
+import { loadConnections, makeDefault, updateDependents, type Connection } from "@/lib/studioTemplates";
+import { madeOf as partsOfVersion } from "@/lib/studioRecords";
+import RecordsTable from "./RecordsTable";
 import { compliance } from "@/lib/studioCompliance";
 import StudioContentEditor from "./StudioContent";
 import { IssuedDocuments, WorkflowConnections } from "./StudioWorkflows";
 import {
-  KIND_LABEL, STATE_LABEL, TEMPLATE_KINDS, blankContent, byNumber, currentOf, defaultOf, loadEvents, loadStudio, numberOf, studio, studioRel, takeOver, behindOn, headerLogo, headerTakesLogo, ONE_IN_USE, type StudioDefault, type WhereUsed,
+  KIND_LABEL, STATE_LABEL, TEMPLATE_KINDS, blankContent, byNumber, versionInUse, currentOf, defaultOf, loadEvents, loadStudio, numberOf, studio, studioRel, headerLogo, headerTakesLogo, ONE_IN_USE, type StudioDefault, type WhereUsed,
   type ChangePlan, type NeedsReview, type Relations, type ReleaseClass, type StudioContent, type StudioEvent, type StudioItem, type StudioKind, type StudioVersion,
 } from "@/lib/studioApi";
 
@@ -42,7 +45,7 @@ interface Section { id: string; label: string; icon: string; kinds?: StudioKind[
 const CERT = /certif|statement of attainment|transcript|record of results/i;
 const GROUPS: Array<{ id: string; label: string; icon: string; sections: Section[] }> = [
   // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them (fixed rules STUDIO-RELATIONS); no configurable value.
-  { id: "brand", label: "Brand & Defaults", icon: "ri-palette-line", sections: [
+  { id: "brand", label: "Brand", icon: "ri-palette-line", sections: [
     // owner 2026-12-28 ("remove brand kits and defaults"): no Brand kits or Defaults tab; the brand kit still follows the logo, header, footer and letterhead in use
     { id: "brand", label: "Logos, colours and fonts", icon: "ri-image-2-line", kinds: ["logo"] },
     { id: "headers", label: "Headers", icon: "ri-layout-top-line", kinds: ["header"] },
@@ -54,11 +57,12 @@ const GROUPS: Array<{ id: string; label: string; icon: string; sections: Section
   // rule-policy: technical policies-needed 2026-12-28 owner (POLICIES-NEEDED): the Policies tab and the document wizard routes; display only, the server checks every step.
   { id: "policies", label: "Policies", icon: "ri-shield-check-line", sections: [{ id: "needed", label: "Policies", icon: "ri-shield-check-line" }] },
   { id: "forms", label: "Forms", icon: "ri-survey-line", sections: [{ id: "forms", label: "Forms", icon: "ri-survey-line", kinds: ["form_template"] }] },
+  // STUDIO-ONE-ENGINE (owner 2026-12-28): Brand, Policies, Forms, Documents, Emails, Certificates
+  { id: "documents", label: "Documents", icon: "ri-file-text-line", sections: [{ id: "documents", label: "Documents", icon: "ri-file-text-line", kinds: ["document_template"], only: "documents" }] },
   { id: "emails", label: "Emails", icon: "ri-mail-settings-line", sections: [{ id: "emails", label: "Emails", icon: "ri-mail-settings-line", kinds: ["email_template"] }] },
   // certificates are documents whose name says so (certificate, statement of attainment, record of results)
   { id: "certificates", label: "Certificates", icon: "ri-award-line", sections: [{ id: "certificates", label: "Certificates", icon: "ri-award-line", kinds: ["document_template"], only: "certificates" }] },
   { id: "other", label: "Other", icon: "ri-more-2-line", sections: [
-    { id: "documents", label: "Documents", icon: "ri-file-text-line", kinds: ["document_template"], only: "documents" },
     // ASSET-LIBRARY (owner 2026-12-28): every asset in one list with a menu of asset types on the left
     { id: "library", label: "Asset library", icon: "ri-apps-2-line" },
     { id: "workflows", label: "Connected automations", icon: "ri-flow-chart" },
@@ -110,28 +114,12 @@ export default function StudioPage() {
   const [tree, setTree] = useState<{ id: string; list: WhereUsed[] | null } | null>(null);
   // the tree shows each item once, as it is now (its version in use), never its old versions
   const nowOnly = (u: WhereUsed[], id: string) => {
-    const top = (x: string) => versions.filter((v) => v.item_id === x && v.state === "published").sort(byNumber)[0]?.id;
+    const top = (x: string) => versionInUse(versions, x)?.id;
     const seen = new Set<string>();
     return u.filter((x) => x.item !== id && x.version === top(x.item) && !seen.has(x.item) && Boolean(seen.add(x.item)));
   };
   // what an item is made of: the parts its version in use links, and theirs, each at the exact version it uses
-  const madeOf = (id: string) => {
-    const top = (x: string) => versions.filter((v) => v.item_id === x && v.state === "published").sort(byNumber)[0];
-    const out: Array<{ item: string; name: string; kind: StudioKind; number: string; depth: number; follows: boolean }> = [];
-    const walk = (content: unknown, depth: number, seen: Set<string>) => {
-      const refs: Array<Record<string, unknown>> = [];
-      const find = (v: unknown) => { if (Array.isArray(v)) v.forEach(find); else if (v && typeof v === "object") { const o = v as Record<string, unknown>; if (typeof o.item === "string" && typeof o.version === "string") refs.push(o); else Object.values(o).forEach(find); } };
-      find(content);
-      for (const r of refs) {
-        const it = items.find((x) => x.id === r.item); const v = versions.find((x) => x.id === r.version);
-        if (!it || !v || seen.has(it.id) || r.role === "relies_on") continue;
-        out.push({ item: it.id, name: it.name, kind: it.kind, number: numberOf(v), depth, follows: r.mode === "inherit" });
-        if (depth < 4) walk(v.content, depth + 1, new Set([...seen, it.id]));
-      }
-    };
-    const cur = top(id); if (cur) walk(cur.content, 1, new Set([id]));
-    return out;
-  };
+  const madeOf = (id: string) => partsOfVersion(versionInUse(versions, id)?.content, items, versions, id).filter((m) => m.role !== "relies_on");
   const toggleTree = (id: string) => {
     if (tree?.id === id) { setTree(null); return; }
     setTree({ id, list: null });
@@ -149,7 +137,13 @@ export default function StudioPage() {
   useDataChanged(load);
   useEffect(() => { if (sectionId === "audit") void loadEvents().then(setEvents).catch(() => setEvents([])); }, [sectionId, data]);
 
-  const set = (key: "s" | "open", value: string | null) => setParams((p) => { const n = new URLSearchParams(p); if (value) n.set(key, value); else n.delete(key); if (key === "s") n.delete("open"); return n; });
+  const set = (key: "s" | "open", value: string | null) => setParams((p) => { const n = new URLSearchParams(p); if (value) n.set(key, value); else n.delete(key); if (key === "s") n.delete("open"); n.delete("v"); return n; });
+  /** Opens an item at one exact version (kept in the address, so a link reopens the same one). */
+  const openAt = (id: string, version?: string | null) => setParams((p) => { const n = new URLSearchParams(p); n.set("open", id); if (version) n.set("v", version); else n.delete("v"); return n; });
+  const [connections, setConnections] = useState<Connection[]>([]);
+  useEffect(() => { void loadConnections().then(setConnections).catch(() => undefined); }, [data]);
+  // rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): versions, letterheads and linked content as the server enforces them (fixed rules STUDIO-ONE-ENGINE); no configurable value.
+  const remove = (i: StudioItem) => { setRetiring(i.id); void (i.status === "retired" ? Promise.resolve() : studio("retire", { item: i.id, note: "Not used by anything" }).then(() => undefined)).then(() => studio("delete", { item: i.id })).then(() => load()).catch((er) => { setError(er instanceof Error ? er.message : "It could not be deleted."); void load(); }).finally(() => setRetiring("")); };
   const items = useMemo(() => data?.items ?? [], [data]);
   const versions = useMemo(() => data?.versions ?? [], [data]);
   const defaults = useMemo(() => data?.defaults ?? [], [data]);
@@ -173,11 +167,11 @@ export default function StudioPage() {
     const key = `${h?.id}:${versions.length}`;
     if (!h || moving || headerChecked.current === key) return;
     headerChecked.current = key;
-    const hv = versions.filter((v) => v.item_id === h.id && v.state === "published").sort(byNumber)[0];
+    const hv = versionInUse(versions, h.id);
     // rule-policy: technical header-holds-logo 2026-12-28 owner (LOGO-WIZARD): the header holds the logo in use; trees show what an item is made of and what uses it; the server checks every version.
     if (!hv || hv.content.file || headerLogo(hv.content) || !items.some((i) => i.kind === "logo" && i.is_default)) return;
     setMoving(h.name);
-    void headerTakesLogo().then((n) => { if (n) setFlowNotice(`${n} now holds the logo in use.`); })
+    void headerTakesLogo().then(async (h2) => { if (!h2) return; const r = await updateDependents(h2.id, `Because ${h2.name} now holds the logo`); setFlowNotice(`${h2.name} now holds the logo in use.${r.blocked ? ` Not updated yet: ${r.blocked}.` : ""}`); })
       .catch((e) => setError(e instanceof Error ? e.message : "The header could not take the logo."))
       .finally(() => { setMoving(""); void load(); });
   }, [items, versions, moving, load]);
@@ -186,15 +180,18 @@ export default function StudioPage() {
       // rule-policy: technical one-logo 2026-12-28 owner (LOGO-WIZARD): one logo in use; the default takes over every item using another logo; the server checks every step.
       const def = items.find((i) => i.kind === k && i.is_default && i.status === "active");
       if (!def || moving) continue;
-      const stale = items.some((i) => i.kind === k && i.id !== def.id && usedBy(i.id).length) || behindOn(items, versions, def.id);
+      const stale = items.some((i) => i.kind === k && i.id !== def.id && usedBy(i.id).length) || attention.some((a) => a.item === def.id);
       const key = `${def.id}:${versions.length}`;
       if (!stale || tried.current.has(key)) continue;
       tried.current.add(key); setMoving(def.name);
-      void takeOver(def.id).then((m) => { if (m.length) setFlowNotice(`${m.join(", ")} now use ${def.name}, the ${KIND_LABEL[def.kind].one.toLowerCase()} in use.`); })
+      // only finishes what follows the one in use: a screen opened before somebody changed the default never puts the old one back
+      // the server plans it: what is fixed to a version, uses another default of its own or is being edited is left as it is
+      // rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): versions, letterheads and linked content as the server enforces them (fixed rules STUDIO-ONE-ENGINE); no configurable value.
+      void makeDefault(def.id, "organisation", "", undefined, true).then((r) => { if (r.made.length) setFlowNotice(`${r.made.map((m) => `${m.name} ${m.number}`).join(", ")} now use ${def.name}, the ${KIND_LABEL[def.kind].one.toLowerCase()} in use.${r.said ? ` ${r.said}` : ""}`); })
         .catch((e) => setError(e instanceof Error ? e.message : "They could not be moved to the one in use."))
         .finally(() => { setMoving(""); void load(); });
     }
-  }, [items, versions, usedBy, moving, load]);
+  }, [items, versions, usedBy, moving, load, attention]);
   // ONE-LOGO: the one in use is the default, else the one the most items use
   // rule-policy: technical one-logo 2026-12-28 owner (LOGO-WIZARD): the default logo takes over every item using another logo, shown before and after; display and steps the server enforces.
   // rule-policy: technical one-logo 2026-12-28 owner (LOGO-WIZARD): one logo in use; a logo is never edited; the default takes over every item using another logo, shown before and after; the server checks every step.
@@ -225,6 +222,8 @@ export default function StudioPage() {
     const q = query.trim().toLowerCase();
     // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
     const rows = items.filter((i) => kinds.includes(i.kind) && (!only || (only === "certificates") === CERT.test(`${i.name} ${i.doc_type ?? ""}`)) && (!q || `${i.name} ${i.description}`.toLowerCase().includes(q))).sort((a, b) => Number(b.is_default) - Number(a.is_default) || Number(a.status === "retired") - Number(b.status === "retired") || a.name.localeCompare(b.name));
+    if (rows.length && rows.every((r) => r.kind === "policy" || r.kind.endsWith("_template"))) return <RecordsTable rows={rows} items={items} versions={versions} connections={connections} review={new Set(toReview.map((r) => r.item))} me={me} who={who}
+      onOpen={openAt} onEdit={(id) => { setEditFirst(id); set("open", id); }} onDelete={remove} busy={retiring} />;
     // the Kind column only when the rows are of more than one kind
     const mixed = new Set(rows.map((r) => r.kind)).size > 1;
     return rows.length ? <div className="overflow-x-auto rounded-md border border-background-200"><table className="w-full text-left text-sm" data-testid="studio-list">
@@ -266,13 +265,13 @@ export default function StudioPage() {
           {/* MADE-OF (owner 2026-12-28: "must show who is getting used here"): what this item uses, its parts and their parts, each at the version it uses */}
           {(() => { const made = madeOf(i.id); return made.length ? <div className="mb-2" data-testid="studio-row-made-of"><p className="mb-1 text-xs font-semibold uppercase tracking-wide text-foreground-500">Made of</p><ul className="space-y-1">
             {made.map((m, n) => <li key={`${m.item}-${n}`} style={{ paddingLeft: `${(m.depth - 1) * 1.25}rem` }} className="flex items-center gap-2 text-foreground-700">
-              <i className="ri-corner-down-right-line text-foreground-400" aria-hidden="true" /><button type="button" className="text-primary-700 hover:underline" onClick={() => set("open", m.item)}>{m.name}</button>
-              <span className="text-xs text-foreground-500">{KIND_LABEL[m.kind].one} · <span className="font-mono">{m.number}</span>{m.follows ? " · follows the one in use" : ""}</span></li>)}</ul></div> : null; })()}
+              <i className="ri-corner-down-right-line text-foreground-400" aria-hidden="true" /><button type="button" className="text-primary-700 hover:underline" onClick={() => openAt(m.item, m.version)}>{m.name}</button>
+              <span className="text-xs text-foreground-500">{m.kind ? KIND_LABEL[m.kind].one : ""} · <span className="font-mono">{m.number}</span>{m.mode === "inherit" ? " · follows the one in use" : ""}</span></li>)}</ul></div> : null; })()}
           <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-foreground-500">Used by</p>
           {tree.list === null ? <span className="text-foreground-500">Loading…</span> : tree.list.length ? <ul className="space-y-1">
             <li className="font-medium text-foreground-900"><i className="ri-node-tree mr-1" aria-hidden="true" />{i.name} {cur ? <span className="font-mono text-xs text-foreground-500">{numberOf(cur)}</span> : null}</li>
             {tree.list.map((u) => <li key={`${u.item}-${u.version}`} style={{ paddingLeft: `${u.depth * 1.25}rem` }} className="flex items-center gap-2 text-foreground-700">
-              <i className="ri-corner-down-right-line text-foreground-400" aria-hidden="true" /><button type="button" className="text-primary-700 hover:underline" onClick={() => set("open", u.item)}>{u.name}</button>
+              <i className="ri-corner-down-right-line text-foreground-400" aria-hidden="true" /><button type="button" className="text-primary-700 hover:underline" onClick={() => openAt(u.item, u.version)}>{u.name}</button>
               <span className="text-xs text-foreground-500">{KIND_LABEL[u.kind].one} · <span className="font-mono">{u.number}</span>{u.uses ? ` · uses ${u.uses}` : ""}</span></li>)}</ul>
             : <span className="text-foreground-500">Nothing uses {i.name}.</span>}</td></tr> : null}</Fragment>; })}</tbody></table></div>
       : <p className="text-sm text-foreground-500">{q ? "Nothing matches the search." : `No ${section.label.toLowerCase()} yet: use New to make the first one.`}</p>;
@@ -347,7 +346,7 @@ export default function StudioPage() {
       items={items} versions={versions} me={me} who={who} onOpen={(id) => set("open", id)} onEdit={(id) => { setEditFirst(id); set("open", id); }}
       onAdd={(k) => (k.length === 1 && k[0].endsWith("_template") ? setWizard(k[0] as "form_template") : setPartWizard(k.filter((x) => !x.endsWith("_template"))))} onUpload={(k) => setUploading(k)}
       onAi={(k) => (k.length === 1 && k[0].endsWith("_template") ? setWizard(k[0] as "form_template") : setPartWizard(k.filter((x) => !x.endsWith("_template"))))} />;
-    if (section.id === "workflows") return <WorkflowConnections items={items} versions={versions} onOpen={(id) => set("open", id)} onChanged={load} />;
+    if (section.id === "workflows") return <WorkflowConnections items={items} versions={versions} onOpen={openAt} onChanged={load} />;
     if (section.id === "issued") return <IssuedDocuments items={items} versions={versions} />;
     if (section.id === "history") return <Card className="p-5"><h2 className="mb-3 font-heading text-base font-bold">Version history</h2>
       {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
@@ -411,11 +410,13 @@ export default function StudioPage() {
     {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
     <PageHeader title={section.id === "overview" ? "Document Studio" : `Document Studio › ${section.label}`} description={section.id === "overview" ? "Set up your brand once, write your documents, and let every document follow approved changes. Nothing changes a document already made." : undefined} />
     {error ? <p role="alert" className="mb-4 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">{error}</p> : null}
+    {/* // rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): versions, letterheads and linked content as the server enforces them (fixed rules STUDIO-ONE-ENGINE); no configurable value. */}
+    {flowNotice && section.id !== "defaults" ? <p role="status" className="mb-4 flex items-start gap-2 rounded-md border border-green-300 bg-green-50 p-2 text-sm text-green-900" data-testid="studio-flow-notice"><span className="flex-1">{flowNotice}</span><button type="button" className="text-xs underline" onClick={() => setFlowNotice("")}>Close</button></p> : null}
     {nav}
     {/* // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them (fixed rules STUDIO-RELATIONS); no configurable value. */}
     <StudioSharedContext.Provider value={{ defaults, department: "", docType: "" }}>
     <div className="min-w-0">{body()}</div>
-    {open && data ? <StudioItemDrawer key={open.id} item={open} startEditing={editFirst === open.id} items={items} versions={versions} people={people} me={me} onClose={() => { setEditFirst(""); set("open", null); }} onChanged={load} onOpen={(id) => set("open", id)} onNotice={setFlowNotice} /> : null}
+    {open && data ? <StudioItemDrawer key={open.id} item={open} startEditing={editFirst === open.id} items={items} versions={versions} people={people} me={me} onClose={() => { setEditFirst(""); set("open", null); }} onChanged={load} onOpen={openAt} versionId={params.get("v")} onVersion={(v) => openAt(open.id, v)} onNotice={setFlowNotice} /> : null}
     {creating && section.kinds && data ? <CreateDrawer kinds={section.kinds} items={items} versions={versions} onClose={() => setCreating(false)} onMade={async (id) => { setCreating(false); await load(); set("open", id); }} /> : null}
     {uploading && data ? <UploadNew kinds={uploading} items={items} versions={versions} onClose={() => setUploading(null)} onOpen={(id) => set("open", id)} onMade={async (id) => { setUploading(null); await load(); set("open", id); }} /> : null}
     {/* // rule-policy: technical policies-needed 2026-12-28 owner (POLICIES-NEEDED): the Policies tab and the document wizard routes; display only, the server checks every step. */}
@@ -536,7 +537,7 @@ function CreateDrawer({ kinds, items, versions, onClose, onMade }: { kinds: Stud
         <div className="grid gap-2 sm:grid-cols-3">
           <label className="text-sm font-medium text-foreground-800">Which one<select className="mt-1 block w-full rounded-md border border-background-300 px-3 py-2 text-sm font-normal" value={target} onChange={(e) => { setTarget(e.target.value); setContent(latestContent(e.target.value, kind)); }} data-testid="studio-version-target">
             {/* // rule-policy: technical new-version-first 2026-12-26 owner (NEW-VERSION-FIRST): the next-version choice in the New drawer (fixed rule NEW-VERSION-FIRST); display and steps the server enforces, no configurable value. */}
-            {targetsOf(kind).map((i) => { const v = versions.filter((x) => x.item_id === i.id && x.state === "published").sort(byNumber)[0]; return <option key={i.id} value={i.id}>{i.name}{v ? ` (now ${numberOf(v)})` : ""}{i.id === defaultOf(shared.defaults, kind) ? " · default" : ""}</option>; })}</select></label>
+            {targetsOf(kind).map((i) => { const v = versionInUse(versions, i.id); return <option key={i.id} value={i.id}>{i.name}{v ? ` (now ${numberOf(v)})` : ""}{i.id === defaultOf(shared.defaults, kind) ? " · default" : ""}</option>; })}</select></label>
 
           {/* // rule-policy: technical new-version-first 2026-12-26 owner (NEW-VERSION-FIRST): the next-version choice in the New drawer (fixed rule NEW-VERSION-FIRST); display and steps the server enforces, no configurable value. */}
           <label className="text-sm font-medium text-foreground-800">What changed<input className="mt-1 block w-full rounded-md border border-background-300 px-3 py-2 text-sm font-normal" value={note} maxLength={500} placeholder="e.g. New logo artwork" onChange={(e) => setNote(e.target.value)} data-testid="studio-version-note" /></label>

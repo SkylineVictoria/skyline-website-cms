@@ -86,7 +86,11 @@ export const WORKFLOWS = [
 ] as const;
 /** STUDIO-FORMS-REST: a form that keeps its own pages; its Studio version is its questions only. */
 // rule-policy: technical studio-forms-rest 2026-12-28 owner (STUDIO-FORMS-REST): the forms managed in Document Studio by their questions (fixed rules STUDIO-FORMS-REST); no configurable value.
-export const isQuestionForm = (kind?: string) => ["agent_application_form", "agent_agreement", "agent_referee_check_form", "staff_registration_form"].includes(kind ?? "");
+/** UNIVERSAL-FORMS: a form made in Studio that belongs to no workflow: people fill it in from their workspace. */
+// rule-policy: technical universal-forms 2026-12-28 owner (UNIVERSAL-FORMS): a form made in Document Studio for people to fill in (fixed rules UNIVERSAL-FORMS); no configurable value.
+export const FILL_IN_FORM = "custom_form";
+export const isFillInForm = (kind?: string) => kind === FILL_IN_FORM;
+export const isQuestionForm = (kind?: string) => ["agent_application_form", "agent_agreement", "agent_referee_check_form", "staff_registration_form", FILL_IN_FORM].includes(kind ?? "");
 
 export const TOKEN = /\{\{\s*([^{}|]{1,80}?)\s*(\|[^{}]{0,40})?\}\}/g;
 // rule-policy: technical studio-helpers 2026-12-26 owner (STUDIO-HELPERS): the letter workflows' repeating and conditional markers pass through Studio as written (fixed rules STUDIO-HELPERS); no configurable value.

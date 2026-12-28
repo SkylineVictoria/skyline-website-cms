@@ -7811,6 +7811,8 @@ await test("STUDIO-FORMS-REST: the staff form's added questions: the function pa
   const a = await import("../supabase/functions/_shared/studio-assembly");
   for (const id of ["agent_application_form", "agent_agreement", "agent_referee_check_form", "staff_registration_form"]) { assert.ok(a.isQuestionForm(id)); assert.ok(a.WORKFLOWS.some((w) => w.id === id)); }
   assert.ok(!a.isQuestionForm("application_form"));
+  // UNIVERSAL-FORMS: a form made in Studio for people to fill in has no pages either, and is no workflow
+  assert.ok(a.isFillInForm("custom_form") && a.isQuestionForm("custom_form") && !a.WORKFLOWS.some((w) => w.id === "custom_form") && !a.isFillInForm("staff_registration_form"));
   const { takesQuestions } = await import("../supabase/functions/_shared/letter-questions");
   assert.equal(takesQuestions({ kind: "text", category: "other", system_key: "staff_registration_form" } as never), false, "it is not a letter");
 });

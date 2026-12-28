@@ -695,5 +695,70 @@ create temp table sch as select * from hr.sign_templates where id = public.studi
 select lives_ok($$select public.studio_docs('apply', jsonb_build_object('connection', c.id, 'version', public.studio_latest_published(c.item_id), 'title', 'ZZ scholarship', 'header_html', '<p>ZZ head</p>', 'header_later_html', '', 'footer_html', '<p>ZZ foot</p>', 'body_html', (select body_html from sch) || '<p>ZZ mark</p>')) from public.studio_connections c where active and workflow = 'scholarship_letter'$$, 'SCHOLARSHIP: and is put in use');
 select ok((select t.version = s.version + 1 and t.body_html like '%ZZ mark%' and t.studio_version is not null from hr.sign_templates t join sch s using (id)), 'SCHOLARSHIP: the live letter is the Studio version');
 
+-- UNIVERSAL-FORMS: a form made in Studio that belongs to no workflow: its own questions, published to workspaces, answered once, counted
+insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role)
+select ('5d000000-0000-0000-0000-00000000000' || n)::uuid, 'zz.uf' || n || '@example.test', now(), '{}', 'authenticated', 'authenticated' from generate_series(3, 6) n;
+set local session_replication_role = replica;  -- fixtures only: a student, a staff member, an agent and an outsider as the workspaces know them
+insert into public.agencies(id, name, code) values ('5f200000-0000-0000-0000-0000000000aa', 'ZZ UF agency', 'ZZ-UF');
+insert into public.portal_profiles(id, auth_user_id, full_name, email) values ('5f200000-0000-0000-0000-000000000003', '5d000000-0000-0000-0000-000000000003', 'Zz Student', 'zz.uf3@example.test'),
+  ('5f200000-0000-0000-0000-000000000005', '5d000000-0000-0000-0000-000000000005', 'Zz Agent', 'zz.uf5@example.test');
+insert into public.enrollment_students(id, agency_id, full_name, email) values ('5f200000-0000-0000-0000-0000000000b3', '5f200000-0000-0000-0000-0000000000aa', 'Zz Student', 'zz.uf3@example.test');
+insert into public.agency_memberships(user_id, agency_id, role, student_id) values ('5f200000-0000-0000-0000-000000000003', '5f200000-0000-0000-0000-0000000000aa', 'student', '5f200000-0000-0000-0000-0000000000b3'),
+  ('5f200000-0000-0000-0000-000000000005', '5f200000-0000-0000-0000-0000000000aa', 'agent', null);
+insert into hr.staff_profiles(id, email, first_name, last_name, status, auth_user_id) values ('5f200000-0000-0000-0000-000000000004', 'zz.uf4@example.test', 'Zz', 'Staff', 'active', '5d000000-0000-0000-0000-000000000004');
+set local session_replication_role = origin;
+create function pg_temp.uf(p_added jsonb, p_more jsonb default '{}') returns jsonb language sql as $f$
+  select jsonb_build_object('title', 'ZZ survey', 'form_kind', 'custom_form', 'form', jsonb_build_object('removed', '[]'::jsonb, 'changed', '{}'::jsonb, 'added', p_added) || p_more, 'variables', '[]'::jsonb, 'blocks', '[]'::jsonb) $f$;
+create function pg_temp.ufq() returns jsonb language sql as $f$ select jsonb_build_array(
+  jsonb_build_object('key', 'x_zz_car', 'label', 'ZZ car?', 'type', 'yes_no', 'required', true, 'step', 'questions', 'by', 'student'),
+  jsonb_build_object('key', 'x_zz_plate', 'label', 'ZZ plate', 'type', 'text', 'required', true, 'step', 'questions', 'by', 'student', 'showIf', jsonb_build_object('field', 'x_zz_car', 'equals', jsonb_build_array('Yes'))),
+  jsonb_build_object('key', 'x_zz_note', 'label', 'ZZ note', 'type', 'long_text', 'required', false, 'step', 'questions', 'by', 'student')) $f$;
+create function pg_temp.sf(p_action text, p_more jsonb default '{}') returns jsonb language sql as $f$ select public.studio_forms(p_action, jsonb_build_object('item', (select id from zz where k = 'UF')) || p_more) $f$;
+create function pg_temp.send(p jsonb) returns jsonb language sql as $f$ select public.my_form_submit((select id from zz where k = 'UF'), p) $f$;
+select pg_temp.be(1);
+select throws_like($$select pg_temp.pub('UFbad1', 'form_template', pg_temp.uf(pg_temp.ufq(), '{"removed":["first_name"]}'))$$, '%only its own questions%', 'UF: a new form has only its own questions');
+select throws_like($$select pg_temp.pub('UFbad2', 'form_template', pg_temp.uf(jsonb_build_array(pg_temp.ufq() -> 0 || '{"type":"file"}')))$$, '%cannot be a file or a signature%', 'UF: no file or signature yet');
+select throws_like($$select pg_temp.pub('UFbad3', 'form_template', pg_temp.uf(jsonb_build_array(pg_temp.ufq() -> 0 || '{"showIf":{"field":"passport_number","equals":["A"]}}')))$$, '%not on the form%', 'UF: a condition looks at one of its own questions');
+select lives_ok($$select pg_temp.pub('UF', 'form_template', pg_temp.uf(pg_temp.ufq()), false)$$, 'UF: a new form is made in Studio with no workflow');
+select throws_ok($$select pg_temp.sf('publish', '{"audiences":["student"]}')$$, '23514', 'Publish the form first: people only get a published version.', 'UF: a draft reaches nobody');
+select public.studio('submit', jsonb_build_object('item', (select id from zz where k = 'UF'))); select public.studio('approve', jsonb_build_object('item', (select id from zz where k = 'UF')));
+select pg_temp.be(3); select is(public.my_forms(), '[]'::jsonb, 'UF: published in Studio is not yet in a workspace');
+select pg_temp.be(1);
+select throws_ok($$select pg_temp.sf('publish', '{"audiences":["everyone"]}')$$, '22023', 'Pick who fills it in: students, staff or agents.', 'UF: the workspaces are students, staff and agents');
+select throws_ok($$select public.studio_forms('publish', jsonb_build_object('item', (select id from zz where k = 'FM'), 'audiences', '["student"]'::jsonb))$$, '23514', 'This form belongs to a workflow: connect it under Connections.', 'UF: a workflow''s form is not published this way');
+select is(pg_temp.sf('publish', '{"audiences":["student","staff","agent"]}') -> 'audiences', '["agent","staff","student"]'::jsonb, 'UF: one form goes to the three workspaces');
+select is(pg_temp.sf('publish', '{"audiences":["agent","student","staff"]}') ->> 'same', 'true', 'UF: the same again changes nothing');
+select pg_temp.be(3); select ok(jsonb_array_length(public.my_forms()) = 1 and public.my_forms() #>> '{0,questions,0,label}' = 'ZZ car?', 'UF: the student sees it, with its questions');
+select pg_temp.be(4); select is(jsonb_array_length(public.my_forms()), 1, 'UF: the staff member sees it');
+select pg_temp.be(5); select is(jsonb_array_length(public.my_forms()), 1, 'UF: the agent sees it');
+select pg_temp.be(6); select is(public.my_forms(), '[]'::jsonb, 'UF: someone in no workspace sees nothing');
+select throws_ok($$select pg_temp.send('{"x_zz_car":"No"}')$$, '42501', 'This form is not open for you.', 'UF: and cannot answer');
+select pg_temp.be(3);
+select throws_ok($$select pg_temp.send('{}')$$, '23514', 'Answer "ZZ car?".', 'UF: a mandatory question must be answered');
+select throws_ok($$select pg_temp.send('{"x_zz_car":"Maybe"}')$$, '23514', null, 'UF: an answer is checked by the form''s own rules');
+select throws_ok($$select pg_temp.send('{"x_zz_car":"Yes"}')$$, '23514', 'Answer "ZZ plate".', 'UF: a question that depends on an answer is asked when that answer is given');
+select is(pg_temp.send('{"x_zz_car":"Yes","x_zz_plate":" ABC123 ","x_other":"x"}') ->> 'sent', 'true', 'UF: the student sends it');
+select throws_ok($$select pg_temp.send('{"x_zz_car":"No"}')$$, '23505', 'You have already sent this form.', 'UF: once each');
+select ok(public.my_forms() #>> '{0,sent_at}' is not null, 'UF: it shows as sent');
+select pg_temp.be(4); select is(pg_temp.send('{"x_zz_car":"No","x_zz_plate":"HIDDEN","x_zz_note":"ZZ note"}') ->> 'sent', 'true', 'UF: the staff member sends it; the dependent question is not asked');
+select pg_temp.be(5); select is(pg_temp.send('{"x_zz_car":"No"}') ->> 'sent', 'true', 'UF: the agent sends it');
+reset role; select pg_temp.be(1);
+select is((select answers from public.studio_form_responses where user_id = '5d000000-0000-0000-0000-000000000003'), '{"x_zz_car":"Yes","x_zz_plate":"ABC123"}'::jsonb, 'UF: only answers to its questions are kept, trimmed');
+select is((select answers from public.studio_form_responses where user_id = '5d000000-0000-0000-0000-000000000004'), '{"x_zz_car":"No","x_zz_note":"ZZ note"}'::jsonb, 'UF: an answer to a question that did not apply is not kept');
+select is((select string_agg(audience || ':' || person, ',' order by audience) from public.studio_form_responses), 'agent:Zz Agent,staff:Zz Staff,student:Zz Student', 'UF: each answer names its workspace and person');
+select ok((select r -> 'total' = '3' and r -> 'by_audience' = '{"agent":1,"staff":1,"student":1}' and r #> '{questions,0,counts}' = '{"No":2,"Yes":1}' and r #>> '{questions,1,answered}' = '1' and jsonb_array_length(r -> 'rows') = 3 from (select pg_temp.sf('responses') r) x), 'ANALYTICS: totals, by workspace, and each answer counted');
+-- a new version: a draft changes nothing; published again it reaches those who have not answered, and old answers keep their version
+select pg_temp.next('UF', pg_temp.uf(pg_temp.ufq() || jsonb_build_array(jsonb_build_object('key', 'x_zz_new', 'label', 'ZZ new?', 'type', 'yes_no', 'required', false, 'step', 'questions', 'by', 'student'))));
+select is((select version_id from public.studio_form_live), (select version_id from public.studio_form_responses limit 1), 'VERSION: a newer Studio version reaches nobody until it is published to the workspaces');
+select pg_temp.sf('publish', '{"audiences":["student"]}');
+select ok((select count(*) = 3 and count(distinct version_id) = 1 and bool_and(version_id <> (select version_id from public.studio_form_live)) from public.studio_form_responses), 'VERSION: answers keep the version they were given');
+select pg_temp.be(4); select is(public.my_forms(), '[]'::jsonb, 'AUDIENCE: taken out of a workspace, it is gone there');
+select pg_temp.be(1); select pg_temp.sf('close');
+select pg_temp.be(3); select is(public.my_forms(), '[]'::jsonb, 'CLOSE: a closed form is shown to nobody');
+select pg_temp.be(1); select is(pg_temp.sf('responses') ->> 'total', '3', 'CLOSE: its answers stay');
+select pg_temp.be(2); select throws_ok($$select pg_temp.sf('responses')$$, '42501', 'Only an Admin can use Document Studio.', 'ACCESS: only an Admin reads the answers');
+reset role;
+select ok(not has_table_privilege(r, 'public.studio_form_responses', 'select') and not has_table_privilege(r, 'public.studio_form_live', 'select') and (r = 'authenticated') = has_function_privilege(r, 'public.my_form_submit(uuid, jsonb)', 'execute'), 'ACCESS: the tables are closed to ' || r) from unnest(array['anon', 'authenticated']) r;
+
 select * from finish();
 rollback;

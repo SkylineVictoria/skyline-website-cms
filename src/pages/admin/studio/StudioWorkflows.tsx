@@ -10,7 +10,7 @@ import { Button, Card, Modal } from "@/pages/admin/components/ui";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { KIND_LABEL, byNumber, loadStudio, numberOf, versionInUse, type StudioItem, type StudioVersion } from "@/lib/studioApi";
 import {
-  WORKFLOWS, applicationFormParts, applyConnection, connectionTarget, importWorkflowTemplate, loadCatalogue, templateProblems, issueDocument, issuedUrl, loadConnections, loadIssued, resolveValues, studioDocs,
+  WORKFLOWS, isQuestionForm, applicationFormParts, applyConnection, connectionTarget, importWorkflowTemplate, loadCatalogue, templateProblems, issueDocument, issuedUrl, loadConnections, loadIssued, resolveValues, studioDocs,
   type Connection, type DataSource, type Issued, type TemplateContent,
 } from "@/lib/studioTemplates";
 
@@ -84,16 +84,16 @@ export function WorkflowConnections({ items, versions, onOpen, onChanged, only }
           <p className="sm:col-span-2">Where used: {w.detail}{elsewhere.length ? ` Also in: ${elsewhere.join(", ")}.` : ""}</p>
           {problems.length ? <div className="rounded-md border border-red-300 bg-red-50 p-2 text-xs text-red-900 sm:col-span-2" data-testid="studio-workflow-missing"><p className="font-semibold">Missing mappings</p><ul className="list-disc pl-4">{problems.map((p) => <li key={p}>{p}</li>)}</ul></div> : null}
           <div className="flex flex-wrap gap-2">
-            {target && target.id !== con.applied_version ? <Button size="sm" disabled={busy || problems.length > 0} title={problems.length ? "Finish the missing mappings in the document first" : undefined} onClick={() => void run(async () => { const r = await applyConnection(con, items, versions); return `The ${w.label} now prints ${numberOf(target)} (its version ${r.template_version}). Documents already made keep the version they were made with.`; })} data-testid="studio-apply">Put {numberOf(target)} into the workflow</Button>
+            {target && target.id !== con.applied_version ? <Button size="sm" disabled={busy || problems.length > 0} title={problems.length ? "Finish the missing mappings in the document first" : undefined} onClick={() => void run(async () => { const r = await applyConnection(con, items, versions); return `The ${w.label} now ${isQuestionForm(w.id) ? "asks" : "prints"} ${numberOf(target)} (its version ${r.template_version}). Documents already made keep the version they were made with.`; })} data-testid="studio-apply">Put {numberOf(target)} into the workflow</Button>
               : <span className="text-xs text-green-800"><i className="ri-check-line" aria-hidden="true" /> Up to date</span>}
             <Button size="sm" variant="outline" disabled={busy} onClick={() => { setEnding(con); setNote(""); }}>End the connection</Button>
           </div>
         </div> : <div className="mt-3 space-y-2 text-sm">
-          <p className="text-foreground-600">Not connected: the {w.label} is printed from Documents & Signatures as before.</p>
+          <p className="text-foreground-600">Not connected: the {w.label} {isQuestionForm(w.id) ? "asks the questions it has now." : "is printed from Documents & Signatures as before."}</p>
           {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
           {/* // rule-policy: technical studio-workflows 2026-12-26 owner (STUDIO-WORKFLOWS): bringing a workflow's live document into Studio (fixed rules STUDIO-WORKFLOWS); display and steps only. */}
           <Button size="sm" variant="outline" disabled={busy} title="Copies the document this workflow uses today into Document Studio as a draft. Nothing in the workflow changes until you approve and connect it."
-            onClick={() => void run(async () => { const r = await importWorkflowTemplate(w.id); onOpen(r.template); if (r.existing) return `The ${w.label} is already in Document Studio: nothing was made again.`; return `The current ${w.label} is in Document Studio: its header, footer and body are published parts, and the document (a draft) has a variable for each field it prints. Review it, send it for approval, then connect it here.`; })}
+            onClick={() => void run(async () => { const r = await importWorkflowTemplate(w.id); onOpen(r.template); if (r.existing) return `The ${w.label} is already in Document Studio: nothing was made again.`; if (isQuestionForm(w.id)) return `The questions of the current ${w.label} are in Document Studio as a draft. Nothing else in the form changes. Publish it, then connect it here.`; return `The current ${w.label} is in Document Studio: its header, footer and body are published parts, and the document (a draft) has a variable for each field it prints. Review it, send it for approval, then connect it here.`; })}
             data-testid={w.id === "application_form" ? "studio-import-application" : `studio-import-${w.id}`}>Bring in the current {w.label}</Button>
         </div>}
         {history.length ? <details className="mt-3 text-xs text-foreground-600"><summary className="cursor-pointer">Earlier connections ({history.length})</summary>
@@ -119,9 +119,10 @@ export function WorkflowConnections({ items, versions, onOpen, onChanged, only }
 function workflowProblems(it: StudioItem, c: TemplateContent, workflow: string, items: StudioItem[], versions: StudioVersion[], cat: DataSource[]): string[] {
   if (!cat.length) return [];
   // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): a connected form is managed in Document Studio: its questions, PDF, policies and versions together (fixed rules STUDIO-FORMS); no configurable value.
-  if (c.form && c.form_kind !== workflow) return ["The questions of this form belong to another kind of form."];
+  // rule-policy: technical studio-forms-rest 2026-12-28 owner (STUDIO-FORMS-REST): forms managed in Document Studio by their questions (fixed rules STUDIO-FORMS-REST); no configurable value.
+  if ((c.form || isQuestionForm(workflow)) && c.form_kind !== workflow) return ["The questions of this form belong to another kind of form."];
   const out = templateProblems(it.kind, c, items, versions, cat).filter((p) => p.level === "error").map((p) => p.text);
-  try { applicationFormParts(c, versions, c.title || it.name, workflow); } catch (e) { out.push(e instanceof Error ? e.message : "The workflow cannot print it."); }
+  if (!isQuestionForm(workflow)) try { applicationFormParts(c, versions, c.title || it.name, workflow); } catch (e) { out.push(e instanceof Error ? e.message : "The workflow cannot print it."); }
   return [...new Set(out)];
 }
 

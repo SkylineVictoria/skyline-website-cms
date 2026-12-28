@@ -7795,3 +7795,22 @@ test("STUDIO-ONE-ENGINE: typed version numbers become the version record's own, 
   const api = read("src/lib/studioApi.ts") + read("src/lib/studioTemplates.ts") + read("src/pages/admin/studio/StudioPage.tsx");
   assert.ok(!/toDefaultLinks|takeOverPlan|catchUp\b|swapRef/.test(api), "no publishing cascade in the browser");
 });
+
+await test("STUDIO-FORMS-REST: the staff form's added questions: the function passes only answers, conditions use the wizard's words, and question forms have no blocks", async () => {
+  const run = linkDeps({ hr_svc_onboarding_answers_save: { profile: {} } } as never);
+  for (const answers of [null, "x", [], {}, { first_name: "a" }, { x_a: 1 }, { x_a: "a".repeat(4001) }]) assert.equal((await onboard.handleOnboarding(linkRequest("answers", { answers }), run.deps)).status, 400, JSON.stringify(answers)?.slice(0, 40));
+  assert.ok(!run.calls.some((c: { fn?: string; name?: string }) => JSON.stringify(c).includes("answers_save")), "nothing wrong reaches the database");
+  await onboard.handleOnboarding(linkRequest("answers", { answers: { x_a: "Yes" } }), run.deps);
+  assert.ok(run.calls.some((c: unknown) => JSON.stringify(c).includes("answers_save") && JSON.stringify(c).includes('"x_a":"Yes"')));
+  const f = await import("../src/lib/staffForm"), { EMPTY_STAFF_DETAILS } = await import("../supabase/functions/_shared/validation/staff-onboarding");
+  const field = { key: "x_a", label: "ZZ?", type: "yes_no" as const, required: true, step: "tax", by: "staff" as const, showIf: { field: "tax_residency", equals: ["Foreign resident"] } };
+  const form = { version: 2, label: "1.1", added: [field], answers: {} };
+  assert.deepEqual(f.staffFormAsked(form, { ...EMPTY_STAFF_DETAILS, tax_residency: "resident" }, {}), []);
+  assert.equal(f.staffFormAsked(form, { ...EMPTY_STAFF_DETAILS, tax_residency: "foreign" }, {}).filter((x) => x.problem).length, 1);
+  assert.equal(f.staffFormAsked(form, { ...EMPTY_STAFF_DETAILS, tax_residency: "foreign" }, { x_a: "Yes" })[0].problem, "");
+  const a = await import("../supabase/functions/_shared/studio-assembly");
+  for (const id of ["agent_application_form", "agent_agreement", "agent_referee_check_form", "staff_registration_form"]) { assert.ok(a.isQuestionForm(id)); assert.ok(a.WORKFLOWS.some((w) => w.id === id)); }
+  assert.ok(!a.isQuestionForm("application_form"));
+  const { takesQuestions } = await import("../supabase/functions/_shared/letter-questions");
+  assert.equal(takesQuestions({ kind: "text", category: "other", system_key: "staff_registration_form" } as never), false, "it is not a letter");
+});

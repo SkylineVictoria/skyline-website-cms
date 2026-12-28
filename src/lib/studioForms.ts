@@ -6,8 +6,9 @@ import { signingAdmin, type SigningTemplate } from "@/lib/signingApi";
 import { formSpecOf, type FormSpec } from "@/lib/documentForms";
 import { formPreview } from "@/lib/documentPreview";
 import { isStudentLetterCategory } from "@/lib/offerLetters";
-import { WORKFLOWS, assembleForApplicationForm, applicationFormParts, renderPdf, type TemplateContent } from "@/lib/studioTemplates";
+import { WORKFLOWS, isQuestionForm, ofWorkflow, assembleForApplicationForm, applicationFormParts, renderPdf, type TemplateContent } from "@/lib/studioTemplates";
 import type { StudioItem, StudioVersion } from "@/lib/studioApi";
+import { withPrinted } from "@/lib/agentFormSpots";
 import { EMPTY_FORM, currentFields, readForm, type FormDelta } from "../../supabase/functions/_shared/document-form";
 
 // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): a connected form is managed in Document Studio: its questions, PDF, policies and versions together (fixed rules STUDIO-FORMS); no configurable value.
@@ -17,13 +18,15 @@ export const workflowName = (id?: string) => WORKFLOWS.find((w) => w.id === id)?
 /** The live document a workflow uses: its default, or its only active one. */
 export async function liveTemplate(workflow: string): Promise<SigningTemplate | null> {
   // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): forms managed in Document Studio as the server enforces them (fixed rules STUDIO-FORMS); no configurable value.
-  const live = ((await signingAdmin<{ templates: SigningTemplate[] }>("list")).templates ?? []).filter((t) => t.category === workflow && t.status === "active");
+  const live = ((await signingAdmin<{ templates: SigningTemplate[] }>("list")).templates ?? []).filter((t) => ofWorkflow(t, workflow) && t.status === "active");
   // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): forms managed in Document Studio as the server enforces them (fixed rules STUDIO-FORMS); no configurable value.
   return live.find((t) => t.is_default) ?? (live.length === 1 ? live[0] : null);
 }
 /** What the form's questions are made of; a letter's also depends on its wording as this draft has it. */
 export function specOfContent(c: TemplateContent, versions: StudioVersion[]): FormSpec | null {
   if (!c.form_kind) return null;
+  // rule-policy: technical studio-forms-rest 2026-12-28 owner (STUDIO-FORMS-REST): the forms managed in Document Studio by their questions (fixed rules STUDIO-FORMS-REST); no configurable value.
+  if (isQuestionForm(c.form_kind)) return formSpecOf({ category: "other", system_key: c.form_kind, kind: "text", title: "", form: c.form ?? null } as unknown as SigningTemplate);
   let body = "";
   // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): a connected form is managed in Document Studio: its questions, PDF, policies and versions together (fixed rules STUDIO-FORMS); no configurable value.
   if (c.form_kind !== "application_form") { try { body = applicationFormParts(c, versions, c.title ?? "", c.form_kind).body_html; } catch { body = ""; } }
@@ -47,6 +50,12 @@ export async function liveQuestions(workflow: string): Promise<{ form: FormDelta
 /** The PDF this draft prints, with the questions and made-up answers, made by the live form's own PDF code. Nothing is saved. */
 export async function formPdf(item: StudioItem, c: TemplateContent, versions: StudioVersion[], answers: Record<string, string>): Promise<Uint8Array> {
   const kind = c.form_kind ?? "application_form";
+  // rule-policy: technical studio-forms-rest 2026-12-28 owner (STUDIO-FORMS-REST): the forms managed in Document Studio by their questions (fixed rules STUDIO-FORMS-REST); no configurable value.
+  if (isQuestionForm(kind)) {
+    const live = await liveTemplate(kind);
+    if (!live) throw new Error(`The ${workflowName(kind)} is not set up yet.`);
+    return formPreview(live, await withPrinted(live, c.form ?? EMPTY_FORM), answers);
+  }
   // letters to staff and agents are printed by document-signing from the live template, so a draft is printed here by the same PDF builder
   if (kind !== "application_form" && !isStudentLetterCategory(kind)) return renderPdf(c, versions, answers, c.title || item.name);
   const parts = await assembleForApplicationForm(c, versions, c.title || item.name, kind);

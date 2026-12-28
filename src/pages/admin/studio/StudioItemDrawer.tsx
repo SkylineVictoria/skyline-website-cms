@@ -3,7 +3,7 @@
 // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): the steps of changing a component (check out, check in, send for approval, approve or reject); the server enforces each step; no configurable value.
 import { FormPoliciesTab, FormPreviewTab, FormQuestionsTab } from "./StudioFormTabs";
 import { WorkflowConnections } from "./StudioWorkflows";
-import type { TemplateContent } from "@/lib/studioTemplates";
+import { isQuestionForm, type TemplateContent } from "@/lib/studioTemplates";
 import HowTo from "@/components/ui/HowTo";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Button, Modal } from "@/pages/admin/components/ui";
@@ -104,7 +104,7 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
   // a change waiting for approval shows only the change and Approve / Reject (no tabs)
   // EXACT-VERSION: an earlier version is shown as it was saved, with the exact parts linked in it; it is only looked at
   const viewing = versionId && versionId !== current?.id ? mine.find((v) => v.id === versionId) ?? null : null;
-  const view = viewing ? null : retired ? null : waiting ? "content" : tab;
+  const view = viewing ? null : retired ? null : waiting ? "content" : tab === "content" && isQuestionForm((latest?.content as TemplateContent | undefined)?.form_kind) ? "questions" : tab;
   const holder = item.checked_out_by;
   const mineOut = Boolean(holder && holder === me);
   // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
@@ -161,9 +161,11 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
   // STUDIO-FORMS: a form (or a document with questions) has its questions, its policies, its connections and a preview of both sides
   // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): a connected form is managed in Document Studio: its questions, PDF, policies and versions together (fixed rules STUDIO-FORMS); no configurable value.
   const isForm = item.kind === "form_template" || (item.kind === "document_template" && "form_kind" in content);
-  const formTabs: Array<[typeof tab, string]> = isForm ? [["policies", "Policies and clauses"], ["connections", "Connections"], ["preview", "Preview"]] : [];
+  // rule-policy: technical studio-forms-rest 2026-12-28 owner (STUDIO-FORMS-REST): forms managed in Document Studio by their questions, shown as people see them (fixed rules STUDIO-FORMS-REST); no configurable value.
+  const questionsOnly = isForm && isQuestionForm((content as TemplateContent).form_kind);
+  const formTabs: Array<[typeof tab, string]> = isForm ? [...(questionsOnly ? [] : [["policies", "Policies and clauses"] as [typeof tab, string]]), ["connections", "Connections"], ["preview", "Preview"]] : [];
   // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): forms managed in Document Studio as the server enforces them (fixed rules STUDIO-FORMS); no configurable value.
-  const tabs: Array<[typeof tab, string]> = [...(isForm ? [["questions", "Questions and fields"] as [typeof tab, string]] : []), ["content", isForm ? "Design, letterhead and variables" : "Content"], ...formTabs, ["versions", `Versions (${mine.length})`], ["used", `Relationships${relations ? ` (${relations.uses.length + relations.used_by.length})` : ""}`], ...(TEMPLATE_KINDS.includes(item.kind) ? [["compliance", "Compliance"] as [typeof tab, string]] : []), ["history", "History"]];
+  const tabs: Array<[typeof tab, string]> = [...(isForm ? [["questions", "Questions and fields"] as [typeof tab, string]] : []), ...(questionsOnly ? [] : [["content", isForm ? "Design, letterhead and variables" : "Content"] as [typeof tab, string]]), ...formTabs, ["versions", `Versions (${mine.length})`], ["used", `Relationships${relations ? ` (${relations.uses.length + relations.used_by.length})` : ""}`], ...(TEMPLATE_KINDS.includes(item.kind) ? [["compliance", "Compliance"] as [typeof tab, string]] : []), ["history", "History"]];
   // the number and everything else a publication changes, worked out by the server that then does it
   // rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): versions, letterheads and linked content as the server enforces them (fixed rules STUDIO-ONE-ENGINE); no configurable value.
   const { preview, error: previewError } = usePublishPreview(item.id, mineOut ? draft : (waiting ?? latest)?.content, item.status === "active" && !viewing && (mineOut || Boolean(waiting) || latest?.state === "draft"), versions.length);

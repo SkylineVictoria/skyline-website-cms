@@ -1,3 +1,4 @@
+import type { StaffForm } from "@/lib/staffForm";
 import { isRejectedDocumentStatus, RejectedDocumentError } from "@/lib/validatedDocumentUpload";
 import { passwordProblem } from "./passwords";
 import { reportFunctionFailure, supabase } from "@/pages/admin/lib/supabase";
@@ -33,6 +34,7 @@ export interface OnboardingView {
   employment?: OnboardingEmployment | null;
   /** STAFF-ROLE-WORDING: trainer-only asks (USI transcript, TAE, trainer matrix) are shown to trainers only. */
   isTrainer?: boolean;
+  /** STUDIO-FORMS-REST: the version of the form this person started with: the questions SLIT added, and their answers. */ form?: StaffForm | null;
 }
 /** A refused save or upload: the message and, when the server names it, the field it belongs to. */
 export class FieldError extends Error { field?: string; constructor(message: string, field?: string) { super(message); this.field = field; } }
@@ -136,6 +138,7 @@ function uploadWithProgress(body: FormData, onProgress?: (fraction: number) => v
 export const onboarding = {
   open: async (t: string) => viewOf(await invoke({ action: "open", t })),
   save: async (t: string, patch: Record<string, string | boolean | null>) => viewOf(await invoke({ action: "save", t, patch })),
+  saveAnswers: async (t: string, answers: Record<string, string>) => viewOf(await invoke({ action: "answers", t, answers })),
   setExpiry: async (t: string, id: string, expiryDate: string) => viewOf(await invoke({ action: "expiry", t, id, expiryDate })),
   remove: async (t: string, id: string) => viewOf(await invoke({ action: "remove", t, id })),
   extract: async (t: string, id: string) => viewOf(await invoke({ action: "extract", t, id })),

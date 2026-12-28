@@ -23,7 +23,9 @@ import StaffSignedDocuments from "@/pages/admin/components/hrms/StaffSignedDocum
 import TrainerPayInvoices from "@/pages/admin/components/hrms/TrainerPayInvoices";
 import EmployeePayHours from "@/pages/admin/components/hrms/EmployeePayHours";
 import { EXTRACTED_LABEL, SECTION, accountText, timelineText } from "@/pages/admin/lib/onboardingText";
-import { READABLE_CATEGORIES, taxSuperRows } from "@/lib/staffOnboardingWizard";
+import { READABLE_CATEGORIES, detailsOf, taxSuperRows } from "@/lib/staffOnboardingWizard";
+import { staffFormAsked } from "@/lib/staffForm";
+import { answerText } from "../../../supabase/functions/_shared/document-form";
 import { money, fmtDate, fmtDay, fmtDateTime } from "@/lib/hrTime";
 import { EMPLOYMENT_TYPE_LABEL, JOB_APPLICATION_STATUS_LABEL } from "@/lib/jobs";
 import { PAY_TYPE_LABEL } from "../../../supabase/functions/_shared/hr-template";
@@ -555,6 +557,12 @@ function StaffOnboardingDetailScreen() {
       ) : null}
       {/* // rule-policy: technical trainer-drawer-courses 2026-12-21 owner (TRAINER-DRAWER-COURSES, "Add on employees plz"): a trainer's courses and training.gov.au qualifications, as Employee › Courses; display only, no configurable value. */}
       {(activeRole ?? application.requested_role) === "trainer" ? <div className="mt-6"><StaffCoursesCard profileId={profile.id} onSaved={(m) => { setNotice(m); setError(""); }} /></div> : null}
+      {/* // rule-policy: technical studio-forms-rest 2026-12-28 owner (STUDIO-FORMS-REST): the questions SLIT added to the staff registration form, shown as they were asked (fixed rules STUDIO-FORMS-REST); no configurable value. */}
+      {detail.registrationForm?.added.length ? <Card className="mt-6 p-5"><div data-testid="staff-registration-questions">
+        <h2 className="mb-1 font-heading text-base font-bold text-foreground-950">Registration questions</h2>
+        <p className="mb-3 text-xs text-foreground-600">The questions SLIT added to the staff registration form{detail.registrationForm.label ? `, version ${detail.registrationForm.label}` : ""}. This person keeps the version they started with.</p>
+        <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{staffFormAsked(detail.registrationForm, detailsOf(profile as unknown as Record<string, unknown>), detail.registrationForm.answers).map((x) => <Row key={x.field.key} label={x.field.label}>{answerText(x.field, detail.registrationForm!.answers[x.field.key] ?? "") || <span className="text-foreground-500">Not answered</span>}</Row>)}</dl>
+      </div></Card> : null}
       </>) : null}
 
       {tab === "documents" ? (<>

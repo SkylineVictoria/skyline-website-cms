@@ -27,7 +27,7 @@ const person = (n: number): Person => ({ role: `signer${n}`, label: n === 1 ? "S
 const SUBJECT_LABEL = { student: "Student", employee: "Employee", agent: "Consultant", agency: "Agency" } as const;
 const SUBJECT_PLURAL = { student: "students", employee: "employees", agent: "agents", agency: "agencies" } as const;
 /** The agent onboarding blanks (F04, P06, F05) go only through the business onboarding flow; document-signing refuses them here too. */
-const ONBOARDING_KEYS = new Set(["agent_application_form", "agent_agreement", "agent_referee_check_form"]);
+const ONBOARDING_KEYS = new Set(["agent_application_form", "agent_agreement", "agent_referee_check_form", "staff_registration_form"]);
 /**
  * A template that is filled from one of the student's applications (2026-11-21): the student offer letter (its course, fee and
  * intake variables and {{#each courses}} blocks come from the application). It is prepared and sent by the Applications offer

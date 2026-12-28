@@ -13,6 +13,10 @@ export default function FormPolicies({ applicationId }: { applicationId: string 
     return () => { live = false; };
   }, [applicationId]);
   if (failed) return <p className="text-sm text-red-700" role="alert" data-testid="form-policies-failed">The policies of this form could not be shown. They are printed in the PDF of the form.</p>;
+  return <PolicyList policies={policies} />;
+}
+// rule-policy: technical studio-forms-rest 2026-12-28 owner (STUDIO-FORMS-REST): forms managed in Document Studio by their questions, shown as people see them (fixed rules STUDIO-FORMS-REST); no configurable value.
+export function PolicyList({ policies }: { policies: Array<{ name: string; number: string; html: string }> }) {
   if (!policies.length) return null;
   return <div className="space-y-2" data-testid="form-policies"><p className="text-sm font-medium text-foreground-900">Policies of this form</p>
     {policies.map((p) => <details key={p.name} className="rounded-md border border-background-200 bg-white px-3 py-2 text-sm"><summary className="cursor-pointer font-medium">{p.name} <span className="text-xs text-foreground-500">version {p.number}</span></summary>

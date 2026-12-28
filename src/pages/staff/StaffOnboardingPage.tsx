@@ -1,6 +1,9 @@
+import AddedFields from "@/components/shared/wizard/AddedFieldInput";
+import { staffFormAsked, staffFormStep, staffFormValues } from "@/lib/staffForm";
+import { answerProblem, answerText } from "../../../supabase/functions/_shared/document-form";
 import { sizeAwareQueue } from "@/lib/uploadQueue";
 import ContractSigner, { type ContractSignState } from "@/components/signing/ContractSigner";
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import { Button } from "@/pages/admin/components/ui";
 import { PhoneInput } from "@/components/feature/applicationInputs";
@@ -257,6 +260,12 @@ function Wizard({ view, token, onChange, onError }: Props) {
   const [save, setSave] = useState<SaveState>("idle");
   const [saveError, setSaveError] = useState("");
   const [submitError, setSubmitError] = useState("");
+  // STUDIO-FORMS-REST: the questions SLIT added in Document Studio, saved apart from the person's details
+  const [extra, setExtra] = useState<Record<string, string>>(() => ({ ...(view.form?.answers ?? {}) }));
+  const [extraErrors, setExtraErrors] = useState<Record<string, string>>({});
+  const extraLatest = useRef(extra);
+  const extraDirty = useRef(new Set<string>());
+  const extraTimer = useRef<number | undefined>(undefined);
   const [submitting, setSubmitting] = useState(false);
   const [bank, setBank] = useState<BankDetails>(EMPTY_BANK);
   const [bankErrors, setBankErrors] = useState<BankProblems>({});
@@ -314,7 +323,9 @@ function Wizard({ view, token, onChange, onError }: Props) {
   const signReady = Boolean(signName.trim() && signImage && signAgreed && initialsState.complete);
   const citizen = details.is_australian_citizen;
   const documents = view.documents;
-  const problems = useMemo(() => wizardProblems(details, documents, Boolean(view.bank)), [details, documents, view.bank]);
+  const askedNow = useMemo(() => staffFormAsked(view.form, details, extra), [view.form, details, extra]);
+  const problems = useMemo(() => [...wizardProblems(details, documents, Boolean(view.bank)),
+    ...askedNow.filter((x) => x.problem).map((x) => ({ step: staffFormStep(x.field) as StaffWizardStepId, text: `${x.field.label}: ${x.problem}` }))], [details, documents, view.bank, askedNow]);
   // The address sits with the other pre-filled details when an Australian licence gave it; otherwise it is typed on Personal details.
   const addressFromLicence = licenceGaveAddress(documents);
 
@@ -363,7 +374,36 @@ function Wizard({ view, token, onChange, onError }: Props) {
     });
   }, [served]);
 
+  // rule-policy: technical studio-forms-rest 2026-12-28 owner (STUDIO-FORMS-REST): the questions SLIT added to the staff registration form (fixed rules STUDIO-FORMS-REST); no configurable value.
+  const flushExtra = useCallback(async (): Promise<boolean> => {
+    window.clearTimeout(extraTimer.current);
+    const keys = [...extraDirty.current];
+    if (!keys.length) return true;
+    extraDirty.current = new Set();
+    setSave("saving"); setSaveError("");
+    try { onChange(await onboarding.saveAnswers(token, Object.fromEntries(keys.map((k) => [k, extraLatest.current[k] ?? ""])))); setSave("saved"); return true; }
+    catch (e) {
+      if (e instanceof LinkInvalidError) { onError(e); return false; }
+      for (const k of keys) extraDirty.current.add(k);
+      setSaveError(e instanceof Error ? e.message : "Your answers could not be saved."); setSave("error");
+      return false;
+    }
+  }, [onChange, onError, token]);
+  const answer = useCallback((key: string, value: string) => {
+    extraLatest.current = { ...extraLatest.current, [key]: value };
+    setExtra(extraLatest.current); setSave("idle");
+    const field = view.form?.added.find((f) => f.key === key);
+    // an empty answer may be saved as a draft; it is asked for when the step is left
+    const why = field && value.trim() ? answerProblem(field, value) : "";
+    setExtraErrors((prev) => ({ ...prev, [key]: why }));
+    window.clearTimeout(extraTimer.current);
+    if (why) { extraDirty.current.delete(key); return; }
+    extraDirty.current.add(key);
+    extraTimer.current = window.setTimeout(() => { void flushExtra(); }, DEBOUNCE_MS);
+  }, [flushExtra, view.form]);
+  useEffect(() => () => window.clearTimeout(extraTimer.current), []);
   const flush = useCallback(async (): Promise<boolean> => {
+    if (!(await flushExtra())) return false;
     window.clearTimeout(timer.current);
     const fields = [...dirty.current];
     if (!fields.length) return true;
@@ -383,7 +423,7 @@ function Wizard({ view, token, onChange, onError }: Props) {
       setSave("error");
       return false;
     }
-  }, [onChange, onError, token]);
+  }, [flushExtra, onChange, onError, token]);
 
   /** A change to one field: checked at once (as a draft), and saved a moment later when it is valid. */
   const edit = useCallback((field: StaffField, value: string | boolean | null, now = false) => {
@@ -413,7 +453,10 @@ function Wizard({ view, token, onChange, onError }: Props) {
       setErrors((prev) => { const next = { ...prev }; for (const field of fields) next[field] = ""; for (const p of found) next[p.field] = p.message; return next; });
       const others = wizardProblems(latest.current, documents, Boolean(view.bank)).filter((p) => p.step === id && !p.field);
       setNotice(others[0]?.text ?? "");
-      return found.length === 0 && others.length === 0;
+      // rule-policy: technical studio-forms-rest 2026-12-28 owner (STUDIO-FORMS-REST): the questions SLIT added to the staff registration form (fixed rules STUDIO-FORMS-REST); no configurable value.
+      const wrong = staffFormAsked(view.form, latest.current, extraLatest.current).filter((x) => staffFormStep(x.field) === id && x.problem);
+      setExtraErrors((prev) => ({ ...prev, ...Object.fromEntries(wrong.map((x) => [x.field.key, x.problem])) }));
+      return found.length === 0 && others.length === 0 && wrong.length === 0;
     }
     return true;
   };
@@ -805,6 +848,7 @@ function Wizard({ view, token, onChange, onError }: Props) {
                 </>}
             </div>
           ) : null}
+          <AddedFields idPrefix="staff-extra-" fields={(view.form?.added ?? []).filter((f) => staffFormStep(f) === "prefill")} answers={staffFormValues(details, extra)} errors={extraErrors} onChange={answer} />
         </div>
       );
     }
@@ -838,6 +882,7 @@ function Wizard({ view, token, onChange, onError }: Props) {
               errors={{ name: errors.emergency_name, phone: errors.emergency_phone, relationship: errors.emergency_relationship }}
               onChange={(key, value) => edit(key === "name" ? "emergency_name" : "emergency_relationship", value)} />
           </div>
+          <AddedFields idPrefix="staff-extra-" fields={(view.form?.added ?? []).filter((f) => staffFormStep(f) === "personal")} answers={staffFormValues(details, extra)} errors={extraErrors} onChange={answer} />
         </form>
       );
     }
@@ -895,6 +940,7 @@ function Wizard({ view, token, onChange, onError }: Props) {
               : details.tax_residency === "foreign" ? <p className="text-sm text-foreground-700" data-testid="staff-tax-foreign">A foreign resident cannot claim the tax-free threshold.</p> : null}
             {yesNo("study_loan", "Do you have a study or training support loan?", "For example HELP, VSL, SSL, AASL or TSL. Answer yes if any is still owing.")}
           </div>
+          <AddedFields idPrefix="staff-extra-" fields={(view.form?.added ?? []).filter((f) => staffFormStep(f) === "tax")} answers={staffFormValues(details, extra)} errors={extraErrors} onChange={answer} />
         </div>
       );
     }
@@ -952,6 +998,11 @@ function Wizard({ view, token, onChange, onError }: Props) {
             </ReviewCard>
           ) : null}
         </div>
+        {askedNow.length ? (
+          <ReviewCard icon="ri-question-line" title="More questions" edit={edits(staffFormStep(askedNow[0].field) as StaffWizardStepId, "More questions")}>
+            <dl className="mt-3 space-y-2" data-testid="staff-review-extra">{askedNow.map((x) => <Fragment key={x.field.key}>{row(x.field.label, answerText(x.field, extra[x.field.key] ?? ""))}</Fragment>)}</dl>
+          </ReviewCard>
+        ) : null}
         <ReviewCard icon="ri-file-list-3-line" title="Documents" edit={edits("documents", "Documents")}>
           <div className="mt-3"><Checklist view={view} token={token} onChange={onChange} canReupload={false} /></div>
         </ReviewCard>

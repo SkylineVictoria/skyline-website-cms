@@ -6,10 +6,10 @@
 import { supabase } from "@/pages/admin/lib/supabase";
 import { defaultOf, loadStudio, numberOf, pictureUrl, studio, studioRel, versionInUse, type ChangePlan, type StudioContent, type Ref, type StudioDefault, type StudioItem, type StudioKind, type StudioVersion } from "@/lib/studioApi";
 import {
-  SOURCE_LABEL, TOKEN, WORKFLOWS, applicationFormParts, assemble, esc, partsUsed, policyDocument, printedFrame, resolveValues, splitApplicationForm, versionOf, withDocumentFormat, withPageNumbers,
+  SOURCE_LABEL, TOKEN, WORKFLOWS, applicationFormParts, assemble, esc, isQuestionForm, partsUsed, policyDocument, printedFrame, resolveValues, splitApplicationForm, versionOf, withDocumentFormat, withPageNumbers,
   type DataSource, type DocumentFormat, type TemplateContent,
 } from "./studioAssembly";
-import { EMPTY_FORM, readForm } from "../../supabase/functions/_shared/document-form";
+import { EMPTY_FORM, readForm, type FormDelta } from "../../supabase/functions/_shared/document-form";
 export * from "./studioAssembly";
 
 let catalogue: Promise<DataSource[]> | null = null;
@@ -94,12 +94,22 @@ export function connectionTarget(con: Connection, versions: StudioVersion[]): St
     // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
     .filter((v) => v.major < 1000).sort((a, z) => z.major - a.major || z.minor - a.minor || z.patch - a.patch || z.revision - a.revision)[0] ?? null;
 }
+/** Whether a live document is the one a workflow uses: an agent form or the staff form by its own key, every other by its category. */
+// rule-policy: technical studio-forms-rest 2026-12-28 owner (STUDIO-FORMS-REST): the forms managed in Document Studio by their questions (fixed rules STUDIO-FORMS-REST); no configurable value.
+export const ofWorkflow = (t: { category?: unknown; system_key?: unknown }, workflow: string) => (isQuestionForm(workflow) ? t.system_key === workflow : t.category === workflow && !isQuestionForm(String(t.system_key ?? "")));
 /* Publishes the connected version into the workflow (the application form gets a new version; earlier applications keep theirs). */
 async function putInUse(con: Connection, items: StudioItem[], versions: StudioVersion[]) {
   const v = connectionTarget(con, versions);
   if (!v) throw new Error("The connected template has no published version in effect yet.");
   // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
   const name = items.find((i) => i.id === con.item_id)?.name ?? "Document";
+  // rule-policy: technical studio-forms-rest 2026-12-28 owner (STUDIO-FORMS-REST): the forms managed in Document Studio by their questions (fixed rules STUDIO-FORMS-REST); no configurable value.
+  if (isQuestionForm(con.workflow)) {
+    const { liveTemplate } = await import("./studioForms"), { withPrinted } = await import("./agentFormSpots");
+    const live = await liveTemplate(con.workflow);
+    const form = live && live.kind === "pdf" ? await withPrinted(live, (v.content as TemplateContent).form ?? EMPTY_FORM) as FormDelta & { printed?: unknown } : null;
+    return studioDocs<{ template: string; template_version: number; already?: boolean; same?: boolean }>("apply", { connection: con.id, version: v.id, ...(form?.printed ? { printed: form.printed } : {}) });
+  }
   const parts = await assembleForApplicationForm(v.content as TemplateContent, versions, (v.content as TemplateContent).title || name, con.workflow);
   return studioDocs<{ template: string; template_version: number; already?: boolean; same?: boolean }>("apply", { connection: con.id, version: v.id, ...parts });
 }
@@ -203,12 +213,23 @@ export async function importWorkflowTemplate(workflow: string): Promise<{ templa
   const { data, error } = await supabase.rpc("signing_admin", { p_action: "list", p_id: null, p_data: {} });
   if (error) throw new Error(error.message);
   // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): a connected form is managed in Document Studio: its questions, PDF, policies and versions together (fixed rules STUDIO-FORMS); no configurable value.
-  const live = ((data as { templates?: Array<Record<string, unknown>> })?.templates ?? []).filter((t) => t.category === workflow && t.status === "active");
+  const live = ((data as { templates?: Array<Record<string, unknown>> })?.templates ?? []).filter((t) => ofWorkflow(t, workflow) && t.status === "active");
   // the workflow's document: its default, or its only active one
   // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): a connected form is managed in Document Studio: its questions, PDF, policies and versions together (fixed rules STUDIO-FORMS); no configurable value.
   const tpl = live.find((t) => t.is_default) ?? (live.length === 1 ? live[0] : undefined);
   // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): a connected form is managed in Document Studio: its questions, PDF, policies and versions together (fixed rules STUDIO-FORMS); no configurable value.
   if (!tpl) throw new Error(live.length > 1 ? `There are ${live.length} ${label} documents and none is the default: make one the default in Documents & Signatures first.` : `There is no ${label} in Documents & Signatures to bring in.`);
+  // rule-policy: technical studio-forms-rest 2026-12-28 owner (STUDIO-FORMS-REST): the forms managed in Document Studio by their questions (fixed rules STUDIO-FORMS-REST); no configurable value.
+  if (isQuestionForm(workflow)) {
+    const own = String(tpl.name ?? label), taken = new Set(items.map((i) => i.name.toLowerCase()));
+    // a retired copy keeps its name
+    let base = own;
+    for (let n = 2; taken.has(base.toLowerCase()); n += 1) base = `${own} (${n})`;
+    const t = await studio<{ item: string }>("create", { kind: "form_template", name: base, description: `The questions of the ${label}, brought into Document Studio as they are live today (its version ${String(tpl.version)}). Publish it, then connect it under Connections.`,
+      content: { title: String(tpl.title ?? base), form: readForm(tpl.form) ?? EMPTY_FORM, form_kind: workflow, blocks: [], variables: [] } });
+    await studioRel("set_scope", { item: t.item, doc_type: label });
+    return { template: t.item };
+  }
   if (!String(tpl.body_html ?? "").trim()) throw new Error(`The ${label} has no formatted body to bring in.`);
   const base = String(tpl.name ?? label);
   // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): a connected form is managed in Document Studio: its questions, PDF, policies and versions together (fixed rules STUDIO-FORMS); no configurable value.

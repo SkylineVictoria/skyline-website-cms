@@ -2,7 +2,8 @@ import { signingAction, type SigningTemplate } from "@/lib/signingApi";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { answerKey, type PlacedField } from "../../supabase/functions/_shared/agent-onboarding";
 import { findPrinted, type PageWord, type PrintedSpot } from "../../supabase/functions/_shared/agent-form";
-import { likeness, type FormDelta } from "../../supabase/functions/_shared/document-form";
+import { formSpecOf } from "@/lib/documentForms";
+import { currentFields, likeness, type FormDelta } from "../../supabase/functions/_shared/document-form";
 
 /**
  * DYNAMIC-DOCUMENTS: where the printed words of the renamed and removed questions are on the document's own pages, read from the PDF in the
@@ -53,4 +54,12 @@ export async function printedSpots(t: SigningTemplate, form: FormDelta, labelOf:
     }
   } finally { void task.destroy(); }
   return { printed: spots.length ? { source: own.sourceHash, spots } : null, unfound };
+}
+
+/** STUDIO-FORMS-REST: a Studio form's questions with the places of the renamed and removed words on the live document's own pages. */
+export async function withPrinted(t: SigningTemplate, form: FormDelta): Promise<FormDelta> {
+  const spec = formSpecOf(t);
+  const own = spec ? currentFields(spec.sections, null, spec.steps) : [];
+  const { printed } = await printedSpots(t, form, (n) => own.find((f) => f.name === n)?.label ?? n);
+  return printed ? { ...form, printed } as FormDelta : form;
 }

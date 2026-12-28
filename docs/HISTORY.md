@@ -4,6 +4,18 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-28 STUDIO-FORMS-REST: agent forms and staff registration in Document Studio, policies for the parent, a real preview (migration 20261228250000, staff-onboarding 49, document-signing 101)
+Owner "fix the remaining limits and then release": the limits STUDIO-FORMS listed.
+- Agent application form, Agent agreement, Agent referee check form and Staff registration form are workflows of Document Studio. A version of them is their questions; the agent forms keep their uploaded PDF pages (replaced in Documents & Signatures as before), and an added question prints on a page after them. Same version, publish, connect and retry steps as every other form. "Agency agreement letter" can no longer pick the agent agreement.
+- Staff registration: SLIT can add questions (not files or signatures) on Check details, Personal details and Tax; Skyline's own questions stay. A new staff member keeps the version they started with, cannot submit without a required answer, and the answers show on the employee page (Registration questions). It has no PDF.
+- The parent or guardian reads the policies of the application's own form version once the emailed code is confirmed.
+- The online preview shows Skyline's own questions as real boxes, lists and choices, with their conditions.
+- Correction: STUDIO-FORMS listed the scholarship letter as not covered. Its wording, letterhead and policies could already be connected; it asks no questions because it is made automatically. Now tested.
+- Bringing a form in again after its first copy was retired takes the next free name instead of failing.
+- Released: rolled-back trial on hosted as an Admin with 11 checks on the real agent forms, all passed, nothing left behind; migration applied with its history row; commit A f9295de8 pushed, both functions deployed from it; commit B = the screens. No form is connected on hosted yet: nothing changes for anyone until an Admin connects one.
+- Checks: type-check, lint, build, 19 offline tests, deno check on 64 functions, AVETMISS gate, business rules: pass. Fresh lab (1373 versions), all 34 SQL suites: studio_relations 296/296, avetmiss_no_junk 39/39; the same 11 suites fail with the same counts of failures as before. Browser: STUDIO-FORMS-REST and the 12 other Studio, wizard and offer tests pass. Not run: a signed-in Admin on the live site.
+- rules-register: STUDIO-FORMS-REST (4 fixed rules added, topic Documents)
+
 ## 2026-12-28 STUDIO-FORMS: a form is managed in Document Studio, questions and PDF together (migration 20261228240000, document-signing 100)
 Owner (pasted specification "Integrate Studio with Existing Frontend Forms and PDF Forms"): one place for a connected form. Nothing new was built beside what exists: Studio keeps the same question set the live form uses (hr.sign_templates.form), and the same question editor, protected-question check, version pinning, connector, renderer and PDF code serve both.
 - Studio: a form opens with Questions and fields, Design, letterhead and variables, Policies and clauses, Connections, Preview (online form beside the PDF, made-up answers, nothing saved) and Versions. "Bring in the current ..." takes the questions, wording, letterhead and policies in one go; pressed again it makes nothing twice.

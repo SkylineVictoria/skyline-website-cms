@@ -1,3 +1,4 @@
+import type { StaffForm } from "@/lib/staffForm";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { hrNumber } from "@/lib/hrRules";
 import type { StaffDocCategory, StaffDocReview, StaffRole, StaffStatus } from "@/lib/staffStatus";
@@ -145,6 +146,7 @@ export interface StaffDetail {
   profile: StaffProfile; application: StaffApplicationDetail; documents: StaffDocument[]; requiredCategories: StaffDocCategory[]; summary: StaffDocSummary;
   roles: Array<{ role: StaffRole; grantedAt: string; revokedAt: string | null }>; events: StaffEvent[]; hasCmsAccess: boolean; hasAccount: boolean;
   invites: StaffInvite[]; offers: StaffOffer[]; emails: StaffEmail[]; emailFailed: boolean; jobApplications: StaffJobApplication[]; employment: StaffEmployment | null;
+  /** STUDIO-FORMS-REST: the added questions of the registration form this person started with, and their answers. */ registrationForm?: StaffForm | null;
 }
 /** The editable employment fields (hr_admin_staff_employment_save); the joining date is set at activation, not here. */
 export interface StaffEmploymentForm { department: string; jobTitle: string; employmentType: "full_time" | "part_time" | "contract" | ""; managerId: string; locationId: string }

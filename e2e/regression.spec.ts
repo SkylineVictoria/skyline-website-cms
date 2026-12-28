@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { createHash, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { zipSync } from "fflate";
 import { E2E_API_URL, E2E_ANON_KEY, E2E_MAIL_URL, E2E_PORT, E2E_SERVICE_KEY } from "./env";
@@ -5075,6 +5076,113 @@ test("STUDIO-FORMS: the enrolment form is managed in Studio: a question is added
     await page.getByTestId("form-audit").locator("summary").click();
     await expect(page.getByTestId("form-audit")).toContainText("Put in use");
     await shot(page, "studio-form-audit");
+  } finally { end(); }
+});
+
+test("STUDIO-FORMS-REST: the agent forms and the staff registration form are managed in Studio by their questions, a new staff member answers the added question, and a parent reads the policies", async ({ page, browser }) => {
+  test.setTimeout(200_000);
+  const admin = await createAdmin("studio-rest");
+  const tag = person("wf-sr").local.slice(-6), KINDS = "('agent_application_form', 'staff_registration_form')";
+  const live = (key: string, label: string) => sql(`select version || '|' || coalesce(form ->> 'added' like '%${label}%', false)::text from hr.sign_templates where system_key = '${key}' and deleted_at is null`);
+  const end = () => sql(`update public.studio_connections set active = false, ended_at = now(), ended_note = 'lab: test over' where active and workflow in ${KINDS}; update public.studio_items set status = 'retired' where id in (select item_id from public.studio_versions where content ->> 'form_kind' in ${KINDS}); update hr.sign_templates set form = null, version = version + 1 where system_key in ${KINDS} and form is not null and deleted_at is null`); // lab only
+  await signInThroughTheForm(page, admin.email);
+  await expect(page).toHaveURL(/\/admin/);
+  if (sql("select count(*) from hr.sign_templates where system_key = 'agent_application_form' and deleted_at is null") === "0") {
+    const jwt = await page.evaluate(() => { const k = Object.keys(localStorage).find((x) => x.endsWith("-auth-token")); return k ? (JSON.parse(localStorage.getItem(k)!) as { access_token: string }).access_token : ""; });
+    const body = new FormData(); body.set("data", JSON.stringify({ action: "agent_onboarding_install", which: "form" })); body.set("file", new Blob([new Uint8Array(readFileSync("public/templates/agent_application_form_template_blank.pdf"))], { type: "application/pdf" }), "form.pdf");
+    const r = await fetch(`${E2E_API_URL}/functions/v1/document-signing`, { method: "POST", headers: { authorization: `Bearer ${jwt}`, apikey: E2E_ANON_KEY }, body }); expect(r.status, await r.text()).toBeLessThan(300);
+  }
+  end();
+  const view = async (name: string) => { if (process.env.E2E_SHOTS_DIR) await page.screenshot({ path: `${process.env.E2E_SHOTS_DIR}/${name}.png` }); };
+  const drawer = page.getByTestId("studio-item");
+  /** Brings a form in, adds one question, looks at the preview, publishes and connects it. */
+  const manage = async (key: string, step: string, preview: () => Promise<void>) => {
+    const label = `ZZ ${key.slice(0, 5)} ${tag}?`, started = Number(live(key, label).split("|")[0]), pages = () => sql(`select coalesce(source_hash, 'none') from hr.sign_templates where system_key = '${key}' and deleted_at is null`), before = pages();
+    await page.goto("/admin/studio?s=workflows");
+    await page.getByTestId(`studio-import-${key}`).click();
+    await expect(drawer).toBeVisible({ timeout: 40_000 });
+    await expect(drawer.getByTestId("studio-tab-questions")).toBeVisible();
+    await expect(drawer.getByTestId("studio-tab-content"), "its pages are not designed here").toHaveCount(0);
+    await drawer.getByTestId("studio-form-edit").click();
+    await drawer.getByTestId("form-add").click();
+    await drawer.getByTestId("field-label").fill(label);
+    await drawer.getByTestId("field-type").selectOption("yes_no");
+    await drawer.getByTestId("field-step").selectOption(step);
+    await drawer.getByTestId("field-required").check();
+    await drawer.getByTestId("studio-tab-preview").click();
+    await expect(drawer.getByTestId("form-preview")).toContainText(label);
+    await preview();
+    await page.getByTestId("studio-checkin-note").fill("Asks one more question");
+    await page.getByTestId("studio-publish-now").click();
+    await drawer.getByTestId("studio-tab-connections").click();
+    await expect(drawer.getByTestId("studio-connect")).toBeEnabled({ timeout: 30_000 });
+    expect(live(key, label), "published but not connected").toBe(`${started}|false`);
+    await drawer.getByTestId("studio-connect").click();
+    await page.getByTestId("studio-connect-confirm").click();
+    await expect(drawer.getByTestId("studio-workflow-status")).toHaveText("Up to date", { timeout: 40_000 });
+    expect(live(key, label)).toBe(`${started + 1}|true`);
+    expect(pages(), "the uploaded pages stay").toBe(before);
+    return label;
+  };
+  try {
+    await manage("agent_application_form", "agency", async () => {
+      await expect(drawer.getByTestId("studio-form-pdf").locator("canvas").first()).toBeVisible({ timeout: 40_000 });
+      await drawer.getByTestId("form-preview").locator("#preview-own-agent_legal_entity").fill("Zz Pty Ltd"); // Skyline's own question is a real box
+      await view("studio-agent-form");
+    });
+    const label = await manage("staff_registration_form", "personal", async () => {
+      await expect(drawer.getByTestId("studio-form-no-pdf")).toBeVisible();
+      await expect(drawer.getByTestId("form-preview")).not.toContainText("tax-free threshold");
+      await drawer.getByTestId("form-preview").locator("#preview-own-tax_residency").click(); await page.getByRole("option", { name: "Australian resident for tax purposes" }).click();
+      await expect(drawer.getByTestId("form-preview")).toContainText("tax-free threshold"); // and its conditions work
+      await view("studio-staff-form");
+    });
+    await page.goto("/admin/staff/templates");
+    await expect(page.getByTestId("template-row").first()).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId("template-row").filter({ hasText: "Staff registration form" })).toHaveCount(0);
+
+    // a new staff member is asked it, cannot go on without it, and the employee page shows the answer
+    const token = randomBytes(32).toString("base64url"), mail = `zz.rest.${tag}@example.test`;
+    const profile = sql(`insert into hr.staff_profiles(email, first_name, last_name) values ('${mail}', 'Zz', 'Rest') returning id`).split("\n")[0];
+    sql(`update hr.staff_profiles set status = 'invited', is_australian_citizen = true, date_of_birth = '1990-05-06', nationality = 'Australian', passport_number = 'PE1234567', phone_e164 = '+614${String(Date.now()).slice(-8)}', address_street = '1 E2E St', address_suburb = 'Melbourne', address_state = 'VIC', address_postcode = '3000', address_country = 'Australia', emergency_name = 'Em', emergency_relationship = 'Sibling', emergency_phone_e164 = '+61422333444' where id = '${profile}';
+      insert into hr.staff_invites(profile_id, purpose, token_hash, created_by, expires_at) select '${profile}', 'documents', '${createHash("sha256").update(token).digest("hex")}', auth_user_id, now() + interval '1 day' from public.cms_users where email = '${admin.email}';
+      set session_replication_role = replica; -- lab only: a passport that is already there (the upload check has its own tests)
+      with a as (insert into hr.staff_applications(profile_id) values ('${profile}') returning id) insert into hr.staff_documents(application_id, profile_id, category, storage_path, filename, mime_type, file_size, extraction_status, expiry_date) select id, '${profile}', 'Passport', '${profile}/zz.pdf', 'zz.pdf', 'application/pdf', 10, 'no_fields', '2030-01-01' from a`);
+    const context = await browser.newContext({ baseURL: `http://127.0.0.1:${E2E_PORT}` }), form = await context.newPage();
+    await form.goto(`/staff/onboard#t=${token}`);
+    const step = form.getByTestId("staff-stepper").getByRole("button", { name: /Personal/ }), question = form.locator("[data-field^=x_]").filter({ hasText: label });
+    await step.click({ timeout: 30_000 });
+    await expect(question).toBeVisible({ timeout: 30_000 });
+    await form.getByTestId("staff-next").click();
+    await expect(question).toContainText("Answer");
+    await question.getByRole("combobox").or(question.getByRole("radio", { name: "Yes" })).first().click();
+    if (await form.getByRole("option", { name: "Yes" }).count()) await form.getByRole("option", { name: "Yes" }).click();
+    await expect.poll(() => sql(`select answers::text like '%"Yes"%' from hr.staff_form_answers where profile_id = '${profile}'`), { timeout: 20_000 }).toBe("t");
+    await shot(form, "staff-form-question");
+    await form.reload(); await step.click({ timeout: 30_000 });
+    await expect(question).toContainText("Yes");
+    await page.goto(`/admin/staff/${profile}`);
+    await expect(page.getByTestId("staff-registration-questions")).toContainText(label, { timeout: 30_000 });
+    await expect(page.getByTestId("staff-registration-questions")).toContainText("Yes");
+    await shot(page, "staff-registration-questions");
+
+    // the parent: the policies are there once the code is confirmed (the database part is in application_student_signs.sql)
+    let confirmed = false;
+    await form.route("**/functions/v1/student-application-invite**", async (r) => {
+      const action = (r.request().postDataJSON() as { action: string } | null)?.action, headers = { "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, x-client-info, apikey, content-type, x-region" };
+      if (r.request().method() === "OPTIONS") return r.fulfill({ status: 200, headers });
+      if (action === "guardian_verify") confirmed = true;
+      return r.fulfill({ headers, json: action === "guardian_open" ? { studentName: "Zz Minor", reference: null, guardianName: "Pat Parent", relationship: "Mother", email: "p***@example.test", verified: confirmed, expiresAt: new Date(Date.now() + 172_800_000).toISOString(),
+        declarations: [], policies: confirmed ? [{ name: "ZZ Refund Policy", number: "1.0.0.0", html: "<p>ZZ refund wording</p>" }] : [] } : { ok: true } });
+    });
+    await form.goto(`/guardian-sign#t=${randomBytes(32).toString("base64url")}`);
+    await form.getByRole("button", { name: "Email me a code" }).click();
+    await expect(form.getByTestId("guardian-sign")).not.toContainText("ZZ Refund Policy");
+    await form.getByTestId("guardian-code").fill("123456");
+    await form.getByRole("button", { name: "Check code" }).click();
+    await expect(form.getByTestId("guardian-sign")).toContainText("ZZ Refund Policy");
+    await shot(form, "guardian-policies");
+    await context.close();
   } finally { end(); }
 });
 

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import LoadingState from "@/components/ui/LoadingState";
 import { Button } from "@/pages/admin/components/ui";
+import { PolicyList } from "@/pages/agency/components/FormPolicies";
 import { DeclarationTicks } from "@/pages/agency/components/ApplicationHandoff";
 import { guardianOpen, guardianSendCode, guardianSign, guardianVerify, type DeclarationTick, type GuardianView } from "@/pages/agency/lib/handoff";
 
@@ -42,6 +43,8 @@ export default function GuardianSignPage() {
   const verify = () => run(async () => {
     const result = await guardianVerify(token, code.trim());
     if (!result.ok) throw new Error(result.error ?? "That code is not right.");
+    // the policies of the form come only once the code is confirmed
+    setView(await guardianOpen(token));
     setStep("sign");
   });
   const sign = () => run(async () => { await guardianSign(token, ticked.value, ticked.ticks); setStep("done"); try { sessionStorage.removeItem(STORE); } catch { /* ignore */ } });
@@ -75,6 +78,7 @@ export default function GuardianSignPage() {
         ) : null}
         {step === "sign" && view ? (
           <div className="space-y-4">
+            <PolicyList policies={view.policies ?? []} />
             <DeclarationTicks who="guardian" declarations={view.declarations} onChange={(value, complete, ticks) => setTicked({ value, complete, ticks })} />
             <p className="text-xs text-foreground-600">Signed electronically as {view.guardianName} ({view.relationship}). Your name, verified email, the date and time, this device and the exact text above are recorded.</p>
             <Button disabled={busy || !ticked.complete} onClick={() => void sign()} data-testid="guardian-sign-button">{busy ? "Signing…" : "Sign and submit the application"}</Button>

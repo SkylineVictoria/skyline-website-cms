@@ -69,6 +69,7 @@ export const sendGuardianRequest = (applicationId: string, guardian: { name: str
 export interface GuardianView {
   studentName: string; reference: string | null; guardianName: string; relationship: string; email: string;
   verified: boolean; expiresAt: string; declarations: Declaration[];
+  /** STUDIO-FORMS-REST: the policies of the application's own form version, once the code is confirmed. */ policies?: Array<{ name: string; number: string; html: string }>;
 }
 /** The parent / guardian's page (no account: the link token and a one-time code). */
 export const guardianOpen = (token: string) => invokeInvite<GuardianView>({ action: "guardian_open", token }, "This link is invalid, expired, or no longer available.");

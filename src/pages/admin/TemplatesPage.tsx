@@ -133,7 +133,7 @@ export default function TemplatesPage() {
   const [busy, setBusy] = useState("");
 
   const load = useCallback(async () => {
-    try { const list = (await signingAdmin<SigningContext>("list")).templates; setTemplates(list); setError(""); return list; }
+    try { /* the staff registration form is an online form, managed in Document Studio */ const list = (await signingAdmin<SigningContext>("list")).templates.filter((t) => t.system_key !== "staff_registration_form"); setTemplates(list); setError(""); return list; }
     catch (e) { setError(e instanceof Error ? e.message : "The templates could not be loaded."); return null; }
   }, []);
   useEffect(() => { void load(); }, [load]);
@@ -196,7 +196,7 @@ export default function TemplatesPage() {
   const fieldsOf = fieldsId && !managed[fieldsId] ? templates?.find((t) => t.id === fieldsId && t.status === "active" && hasFields(t)) ?? null : null;
   const openFields = (id: string | null) => setParams((p) => { const n = new URLSearchParams(p); if (id) n.set("fields", id); else n.delete("fields"); return n; }, { replace: !id });
   const replaceId = params.get("replace");
-  const replacing = replaceId && !managed[replaceId] ? templates?.find((t) => t.id === replaceId) ?? null : null;
+  const replacing = replaceId ? templates?.find((t) => t.id === replaceId && (!managed[t.id] || agentDocOf(t))) ?? null : null;
   const openReplace = (id: string | null) => setParams((p) => { const n = new URLSearchParams(p); if (id) n.set("replace", id); else n.delete("replace"); return n; }, { replace: !id });
   /** After the wizard: reload, then open the editor on the document when staff asked to adjust its boxes. */
   const editAfter = async (id: string | null) => { const list = await load(); const t = id ? list?.find((x) => x.id === id) : null; if (t) setEditing({ template: t }); };
@@ -234,7 +234,7 @@ export default function TemplatesPage() {
             {managed[t.id] ? <Link to={`/admin/studio?open=${managed[t.id]}`} className="inline-flex h-8 items-center whitespace-nowrap rounded-md border border-primary-300 bg-primary-50 px-2.5 text-xs font-semibold text-primary-800 hover:bg-primary-100" title="Its wording, questions and versions are managed in Document Studio" data-testid="template-in-studio">Open in Document Studio</Link> : null}
             {/* // rule-policy: technical templates-hub 2026-12-22 owner (TEMPLATES-HUB): display / design data; no configurable value. */}
             {t.status !== "archived" && hasFields(t) && !managed[t.id] ? <Button size="sm" variant="outline" onClick={() => openFields(t.id)} data-testid="template-fields" title="Add, remove or change what the form asks; upload the new document or edit by hand">Fields</Button> : null}
-            {managed[t.id] ? null : t.status === "archived" ? (
+            {managed[t.id] && !agentDocOf(t) ? null : t.status === "archived" ? (
               <Button size="sm" variant="outline" disabled={Boolean(busy)} onClick={() => void act(`restore-${t.id}`, () => signingAdmin("template_archive", t.id), "The template was restored.")} data-testid="template-restore">Restore</Button>
             ) : (
               <Button size="sm" variant="outline" onClick={() => openReplace(t.id)} data-testid="template-replace"

@@ -248,6 +248,7 @@ function Wizard({ view, token, onChange, onError }: Props) {
   // the student's screen when scanning is unavailable; the upload checks the file is that document and reads it.
   // rule-policy: technical staff-bulk-same 2026-12-09 owner (STAFF-BULK-SAME): the student's bulk upload screen on the staff link; the checks are unchanged. No configurable value.
   const [pending, setPending] = useState<PendingUpload[]>([]);
+  const passportUpload = useRef<Promise<void>>(Promise.resolve());
   const [bulkProblem, setBulkProblem] = useState<Record<string, string>>({});
   const uploadingAll = pending.some((p) => !p.error);
   // BULK-SCAN-NO-CONTINUE (owner 2026-12-21: "don't allow continue while scanning is going on"): Continue waits for every reading;
@@ -579,7 +580,9 @@ function Wizard({ view, token, onChange, onError }: Props) {
     // rule-policy: technical staff-role-wording 2026-12-22 owner (STAFF-ROLE-WORDING): trainer-only asks shown to trainers only; screen wording only.
     other: view.isTrainer === false ? "anything else: resume, certificates, forms" : "anything else: resume, PD or attendance certificates, trainer matrix, forms" };
   const bulkNeeded = bulkSteps.map((s) => ({ id: s.step.id, title: s.step.title, what: BULK_WHAT[s.step.id] ?? s.step.subtitle, icon: s.step.icon, optional: !s.required }));
-  const bulkUpload = (stepId: string, files: File[]) => {
+  // PASSPORT-GOES-FIRST: the server checks every other document against the passport, so files chosen together wait until it is uploaded.
+  // rule-policy: technical passport-goes-first 2026-12-28 owner (PASSPORT-GOES-FIRST): the order of uploads only, as on the student form; no configurable value.
+  const bulkUpload = (stepId: string, files: File[], passportComing = false) => {
     const found = docSteps.find((d) => d.step.id === stepId);
     if (!found) return;
     const adapter = linkAdapter(token, onChange);
@@ -588,8 +591,11 @@ function Wizard({ view, token, onChange, onError }: Props) {
       const key = crypto.randomUUID();
       setPending((prev) => [...prev, { key, category: found.kind.category, file }]);
       const replaces = found.kind.multiple ? undefined : documents.find((d) => d.category === found.kind.category)?.id;
-      void adapter.upload(found.kind, file, null, replaces, (fraction) => setPending((prev) => prev.map((p) => (p.key === key ? { ...p, progress: fraction } : p))))
-        .then(() => setPending((prev) => prev.filter((p) => p.key !== key)),
+      // rule-policy: technical passport-goes-first 2026-12-28 owner (PASSPORT-GOES-FIRST): the order of uploads only, as on the student form; no configurable value.
+      const turn = stepId !== "passport" && passportComing ? passportUpload.current : Promise.resolve();
+      const sent = turn.then(() => adapter.upload(found.kind, file, null, replaces, (fraction) => setPending((prev) => prev.map((p) => (p.key === key ? { ...p, progress: fraction } : p)))));
+      if (stepId === "passport") passportUpload.current = sent.then(() => undefined, () => undefined);
+      void sent.then(() => setPending((prev) => prev.filter((p) => p.key !== key)),
           (e: unknown) => { setPending((prev) => prev.filter((p) => p.key !== key)); setBulkProblem((prev) => ({ ...prev, [stepId]: e instanceof Error ? e.message : "The upload failed." })); });
     }
   };

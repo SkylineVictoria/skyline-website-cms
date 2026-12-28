@@ -219,12 +219,17 @@ export async function importWorkflowTemplate(workflow: string): Promise<{ templa
   const tpl = live.find((t) => t.is_default) ?? (live.length === 1 ? live[0] : undefined);
   // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): a connected form is managed in Document Studio: its questions, PDF, policies and versions together (fixed rules STUDIO-FORMS); no configurable value.
   if (!tpl) throw new Error(live.length > 1 ? `There are ${live.length} ${label} documents and none is the default: make one the default in Documents & Signatures first.` : `There is no ${label} in Documents & Signatures to bring in.`);
+  // names are unique per kind and a retired copy keeps its name: the next one is "Name (2)", "Name (3)"
+  const freeName = (own: string, kind: StudioKind) => {
+    // rule-policy: technical studio-unique-versions 2026-12-29 owner (STUDIO-UNIQUE-VERSIONS): picks a free name; the server enforces that names are unique, no configurable value.
+    const taken = new Set(items.filter((i) => i.kind === kind).map((i) => i.name.trim().toLowerCase()));
+    let name = own;
+    for (let n = 2; taken.has(name.trim().toLowerCase()); n += 1) name = `${own} (${n})`;
+    return name;
+  };
   // rule-policy: technical studio-forms-rest 2026-12-28 owner (STUDIO-FORMS-REST): the forms managed in Document Studio by their questions (fixed rules STUDIO-FORMS-REST); no configurable value.
   if (isQuestionForm(workflow)) {
-    const own = String(tpl.name ?? label), taken = new Set(items.map((i) => i.name.toLowerCase()));
-    // a retired copy keeps its name
-    let base = own;
-    for (let n = 2; taken.has(base.toLowerCase()); n += 1) base = `${own} (${n})`;
+    const base = freeName(String(tpl.name ?? label), "form_template");
     const t = await studio<{ item: string }>("create", { kind: "form_template", name: base, description: `The questions of the ${label}, brought into Document Studio as they are live today (its version ${String(tpl.version)}). Publish it, then connect it under Connections.`,
       content: { title: String(tpl.title ?? base), form: readForm(tpl.form) ?? EMPTY_FORM, form_kind: workflow, blocks: [], variables: [] } });
     await studioRel("set_scope", { item: t.item, doc_type: label });
@@ -233,14 +238,14 @@ export async function importWorkflowTemplate(workflow: string): Promise<{ templa
   if (!String(tpl.body_html ?? "").trim()) throw new Error(`The ${label} has no formatted body to bring in.`);
   const base = String(tpl.name ?? label);
   // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): a connected form is managed in Document Studio: its questions, PDF, policies and versions together (fixed rules STUDIO-FORMS); no configurable value.
-  const before = items.find((i) => i.status === "active" && (i.kind === "form_template" || i.kind === "document_template") && i.name === base && /brought into|assembled in Document Studio/i.test(i.description ?? ""));
+  const before = items.find((i) => i.status === "active" && (i.kind === "form_template" || i.kind === "document_template") && i.name.replace(/ \(\d+\)$/, "") === base.replace(/ \(\d+\)$/, "") && /brought into|assembled in Document Studio/i.test(i.description ?? ""));
   if (before) return { template: before.id, existing: true };
   const split = splitApplicationForm(tpl, await loadCatalogue());
   const publish = async (kind: StudioKind, name: string, html: string): Promise<Ref> => {
     // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): a connected form is managed in Document Studio: its questions, PDF, policies and versions together (fixed rules STUDIO-FORMS); no configurable value.
-    const had = items.filter((i) => i.kind === kind && i.name === name && i.status === "active").map((i) => ({ item: i.id, v: versionInUse(versions, i.id) })).find((x) => (x.v?.content as { html?: string } | undefined)?.html === html);
+    const had = items.filter((i) => i.kind === kind && (i.name === name || i.name.replace(/ \(\d+\)$/, "") === name) && i.status === "active").map((i) => ({ item: i.id, v: versionInUse(versions, i.id) })).find((x) => (x.v?.content as { html?: string } | undefined)?.html === html);
     if (had?.v) return { item: had.item, version: had.v.id };
-    const r = await studio<{ item: string }>("create", { kind, name, description: `Brought in from ${base} version ${String(tpl.version)} (Documents & Signatures).`, content: { html }, note: "Brought in from Documents & Signatures" });
+    const r = await studio<{ item: string }>("create", { kind, name: freeName(name, kind), description: `Brought in from ${base} version ${String(tpl.version)} (Documents & Signatures).`, content: { html }, note: "Brought in from Documents & Signatures" });
     await studio("submit", { item: r.item, note: "Brought in as it is live today" });
     // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): a connected form is managed in Document Studio: its questions, PDF, policies and versions together (fixed rules STUDIO-FORMS); no configurable value.
     const p = await studio<{ version: string }>("approve", { item: r.item, class: "minor", note: `The live ${base} version ${String(tpl.version)}` });
@@ -260,7 +265,7 @@ export async function importWorkflowTemplate(workflow: string): Promise<{ templa
     variables: split.variables,
   };
   // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): a connected form is managed in Document Studio: its questions, PDF, policies and versions together (fixed rules STUDIO-FORMS); no configurable value.
-  const t = await studio<{ item: string }>("create", { kind: isForm ? "form_template" : "document_template", name: base, description: `The ${label}, brought into Document Studio as it is live today (its version ${String(tpl.version)}). Approve it, then connect it under Connected automations.`, content });
+  const t = await studio<{ item: string }>("create", { kind: isForm ? "form_template" : "document_template", name: freeName(base, isForm ? "form_template" : "document_template"), description: `The ${label}, brought into Document Studio as it is live today (its version ${String(tpl.version)}). Approve it, then connect it under Connected automations.`, content });
   await studioRel("set_scope", { item: t.item, doc_type: label });
   return { template: t.item };
 }

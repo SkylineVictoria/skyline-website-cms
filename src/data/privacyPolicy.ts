@@ -7,7 +7,7 @@
  */
 // rule-policy: technical privacy-policy 2026-12-22 owner (PRIVACY-POLICY): wording and display of the privacy policy; no configurable value.
 export const PRIVACY_PATH = "/privacy-policy";
-export const PRIVACY_UPDATED = "22 December 2026";
+export const PRIVACY_UPDATED = "29 December 2026";
 
 export interface PrivacySection { title: string; paragraphs?: string[]; items?: string[] }
 export interface PrivacyContact { name: string; legal: string; address: string; phone: string; email: string }
@@ -25,7 +25,7 @@ export function privacySections(c: PrivacyContact): PrivacySection[] {
       "Parents and guardians of students under 18: name, contact details and signature.",
       // rule-policy: technical privacy-policy 2026-12-22 owner (PRIVACY-POLICY): wording and display of the privacy policy; no configurable value.
       "Education agents: business and contact details, references, agreements and commission records.",
-      "Job applicants and staff: contact details, resume, qualifications, right to work, checks, pay and leave records. A tax file number goes straight to our payroll provider (Xero) and is not kept in this system.",
+      "Job applicants and staff: contact details, resume, qualifications, right to work, checks, pay and leave records, bank account details, and the answers needed for tax (whether you are a resident for tax purposes, claim the tax-free threshold or have a study loan). A tax file number goes straight to our payroll provider (Xero) and is not kept in this system.",
       "Website visitors: details you type into a form or our assistant, and technical data such as your IP address used for security.",
     ] },
     { title: "How we collect it", paragraphs: [
@@ -54,6 +54,9 @@ export function privacySections(c: PrivacyContact): PrivacySection[] {
       "Tavily (United States): searches made by the website assistant.",
       "Postmark (United States): sending email.",
       "Stripe (United States and other countries): card payments. We do not store your card number.",
+      // Countries: section 11 of Xero's privacy notice, https://www.xero.com/au/legal/privacy/ (last updated 26 October 2026, read 28 December 2026).
+      // rule-policy: technical privacy-policy 2026-12-28 owner (PRIVACY-POLICY): wording and display of the privacy policy; no configurable value.
+      "Xero (Australia, New Zealand, the United States and other countries): staff payroll. We send staff names, contact details, dates of birth, addresses, pay, hours, bank details and tax details.",
       "Microsoft, Google, Cloudflare and Vercel (Australia, the United States and other countries): email accounts and Teams, address search, security checks and website hosting.",
     ] },
     { title: "Decisions made with the help of computer programs", paragraphs: [

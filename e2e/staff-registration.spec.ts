@@ -1,32 +1,25 @@
 import { expect, test } from "@playwright/test";
-import { PDF, pdfFor, applyAsStaff, candidateAction, createAdmin, createEditor, expectStatus, hrMails, inDays, journeyFromDocumentLink, linkToken, onboard, person, resetRateLimits, shot, sideBySide, signInAsAdmin, signedInClient, sql, staffAdmin, waitForHrMail, choose, selectOf } from "./support";
+import { PDF, pdfFor, applyAsStaff, candidateAction, createAdmin, createEditor, expectStatus, hrMails, inDays, journeyFromDocumentLink, linkToken, onboard, person, resetRateLimits, shot, sideBySide, staffTab, signInAsAdmin, signedInClient, sql, staffAdmin, waitForHrMail, choose, selectOf } from "./support";
 
 // Staff enrolment v2 end to end, against the LOCAL lab stack only (scripts/lab/staff-lab.mjs e2e): the public form without a login,
 // onboarding by emailed link, the admin review, the offer signed on the page, activation by the Auth invite, and My HR.
 test.describe.configure({ mode: "serial" });
 test.beforeEach(() => { resetRateLimits(); });
 
-test("Enroll now > Staff: one full journey from the public form to My HR (document link from Employees)", async ({ browser, baseURL }) => {
+// Students only (885a0598, 2026-11-12): "Enroll now" has no staff form any more. Staff apply on Careers (its own journey below) or are added by SLIT.
+test("An applicant without a job: Enroll now offers no staff form; one full journey from the document link to My HR", async ({ browser, baseURL }) => {
   test.setTimeout(300_000); // the whole journey, screenshotted at each step
-  const applicant = person("journey");
   const admin = await createAdmin("journey-admin");
   const visitor = await (await browser.newContext()).newPage();
   const office = await (await browser.newContext()).newPage();
 
-  // 1. Enroll now > Staff: the public form, no password.
+  // 1. Enroll now, even with the old staff address, opens the student form; the application itself is made through the server.
   await visitor.goto("/login?mode=enroll&as=staff");
-  await expect(visitor.getByRole("radio", { name: /Staff/ })).toHaveAttribute("aria-checked", "true");
-  await visitor.getByRole("button", { name: "Continue" }).click();
-  await visitor.getByTestId("staff-apply-first-name").fill("Jo");
-  await visitor.getByTestId("staff-apply-last-name").fill("Journey");
-  await visitor.getByTestId("staff-apply-email").fill(applicant.email);
-  await visitor.locator("#staff-mobile").fill(applicant.local);
-  await visitor.getByTestId("staff-apply-resume").setInputFiles({ name: "cv.pdf", mimeType: "application/pdf", buffer: PDF });
-  await visitor.getByRole("checkbox", { name: /I agree/ }).check();
-  await visitor.getByTestId("staff-captcha-mock").check();
-  await visitor.getByTestId("staff-apply-submit").click();
-  await expect(visitor.getByTestId("staff-apply-thanks")).toBeVisible();
-  const profileId = sql(`select id from hr.staff_profiles where email = '${applicant.email}'`);
+  await expect(visitor.locator("form").first()).toBeVisible();
+  await expect(visitor.getByRole("radio", { name: /Staff/ })).toHaveCount(0);
+  await expect(visitor.getByTestId("staff-apply-resume")).toHaveCount(0);
+  const applicant = await applyAsStaff("journey");
+  const profileId = applicant.id;
   expect(sql(`select status || '/' || (select count(*) from auth.users where lower(email) = '${applicant.email}') from hr.staff_profiles where id = '${profileId}'`)).toBe("applied/0");
   await waitForHrMail(applicant.email, /received/i);
 
@@ -46,36 +39,35 @@ test("Enroll now > Staff: one full journey from the public form to My HR (docume
   await expect(office.getByTestId("staff-action-resend_documents_link")).toBeVisible();
   await shot(office, "admin-documents-requested");
   // 3-7. Details and documents by link, review, offer, signing, activation, sign in to My HR (shared with the Careers journey).
-  await journeyFromDocumentLink(visitor, office, baseURL!, { email: applicant.email, profileId, fullName: "Jo Journey", street: "1 Journey St" });
+  await journeyFromDocumentLink(visitor, office, baseURL!, { email: applicant.email, profileId, fullName: "E2E journey", street: "1 Journey St" });
   expect(sql(`select (joining_date is not null)::text from hr.employment where profile_id = '${profileId}'`)).toBe("true");
 });
 
-test("the public form: an address that already applied is told an account exists (owner decision 2026-11-12), and a fake resume is refused", async ({ page }) => {
+// The checks of the public staff form, on the one that is open: Careers (Enroll now is students only since 885a0598, 2026-11-12).
+test("the Careers form: a fake resume is refused, and an address that already applied is told so (owner decision 2026-11-12)", async ({ page }) => {
   const who = person("dupe");
+  const job = sql(`insert into hr.jobs(title, description, employment_type, location, department) values ('E2E Dupe ${Date.now()}', 'Teach our students.', 'full_time', 'Melbourne', 'Training') returning id`).split("\n")[0];
   const fill = async (resume: { name: string; buffer: Buffer; mimeType: string }) => {
-    await page.goto("/login?mode=enroll&as=staff");
-    await page.getByRole("button", { name: "Continue" }).click();
-    await page.getByTestId("staff-apply-first-name").fill("Dee");
-    await page.getByTestId("staff-apply-last-name").fill("Dupe");
-    await page.getByTestId("staff-apply-email").fill(who.email);
-    await page.locator("#staff-mobile").fill(who.local);
-    await page.getByTestId("staff-apply-resume").setInputFiles(resume);
-    await page.getByRole("checkbox", { name: /I agree/ }).check();
+    await page.goto(`/careers/${job}/apply`);
+    await page.getByTestId("job-apply-first-name").fill("Dee");
+    await page.getByTestId("job-apply-last-name").fill("Dupe");
+    await page.getByTestId("job-apply-email").fill(who.email);
+    await page.locator("#job-mobile").fill(who.local);
+    await page.getByTestId("job-apply-resume").setInputFiles(resume);
+    await page.getByTestId("job-apply-agree").check();
     await page.getByTestId("staff-captcha-mock").check();
-    await page.getByTestId("staff-apply-submit").click();
+    await page.getByTestId("job-apply-submit").click();
   };
   await fill({ name: "cv.pdf", mimeType: "application/pdf", buffer: Buffer.from("MZ not a pdf") });
-  await expect(page.getByTestId("staff-apply-thanks")).toHaveCount(0);
+  await expect(page.getByTestId("job-apply-thanks")).toHaveCount(0);
   expect(sql(`select count(*) from hr.staff_profiles where email = '${who.email}'`)).toBe("0");
   await fill({ name: "cv.pdf", mimeType: "application/pdf", buffer: PDF });
-  await expect(page.getByTestId("staff-apply-thanks")).toBeVisible();
+  await expect(page.getByTestId("job-apply-thanks")).toBeVisible();
   await fill({ name: "cv.pdf", mimeType: "application/pdf", buffer: PDF });
   // Email unique within a role: the public "account already exists" answer on the email field, never the role.
   await expect(page.getByTestId("email-in-use")).toContainText("An account with this email already exists. Sign in or reset your password.");
-  await expect(page.getByTestId("staff-apply-thanks")).toHaveCount(0);
+  await expect(page.getByTestId("job-apply-thanks")).toHaveCount(0);
   expect(sql(`select count(*) from hr.staff_profiles where email = '${who.email}'`)).toBe("1");
-  await waitForHrMail(who.email, /already have your staff application/);
-  expect((await hrMails(who.email)).filter((m) => /already have/.test(m.subject))).toHaveLength(1);
 });
 
 test("an unknown or used onboarding link shows 'This link cannot be used'", async ({ page }) => {
@@ -162,27 +154,24 @@ test("onboarding wizard on a phone: required documents, checks on the field, add
   const requests: string[] = [];
   page.on("request", (request) => requests.push(request.url()));
 
-  // 1. Documents: nothing can be skipped, and the list of required documents follows the citizenship answer.
+  // 1. Documents (UPLOAD-ALL-ONLY, 2026-12-09): one screen, nothing required can be skipped; a visa or the passport says they are not a citizen.
   await page.goto(`/staff/onboard#t=${token}`);
   await expect(page.getByTestId("staff-step-documents")).toBeVisible();
-  await expect(page.getByTestId("wizard-camera").first()).toBeAttached();
+  await expect(page.getByTestId("bulk-item-passport")).toHaveAttribute("data-state", "missing");
+  await expect(page.getByTestId("bulk-item-licence")).toHaveAttribute("data-state", "optional");
   await page.getByTestId("staff-next").click();
-  await expect(page.getByText("Tell us whether you are an Australian citizen.")).toBeVisible();
-  await page.getByTestId("staff-citizen-no").click();
-  await expect(page.getByTestId("staff-required-summary")).toContainText("Passport, Visa, English test result, Academic results, Health insurance (0 of 5 uploaded)");
-  await expect(page.getByTestId("staff-required-summary")).toContainText("Optional: Driving licence");
-  await page.getByTestId("staff-next").click();
-  await expect(page.getByTestId("staff-step-notice")).toContainText("A passport is required before you can submit.");
+  await expect(page.getByTestId("staff-step-notice")).toContainText("Upload your passport to continue.");
   await shot(page, "staff-wizard-documents-required");
   // A file that is not a PDF, JPG or PNG is refused before it is sent, with the student wizard's message.
-  await page.getByTestId("staff-doc-passport").locator('input[type="file"]').first().setInputFiles({ name: "passport.gif", mimeType: "image/gif", buffer: Buffer.from("GIF89a....") });
-  await expect(page.getByTestId("staff-doc-passport")).toContainText("Only PDF, JPG, and PNG documents are supported.");
-  for (const slug of ["passport", "visa", "english", "academic", "health-insurance"]) {
-    // Each fixture says what it is: the reader classifies every staff upload (staff-onboarding v7 / PR #29).
-    await page.getByTestId(`staff-doc-${slug}`).locator('input[type="file"]').first().setInputFiles({ name: `${slug}.pdf`, mimeType: "application/pdf", buffer: pdfFor({ passport: "Passport", visa: "Visa", english: "English", academic: "Academic", "health-insurance": "Health Insurance" }[slug]!) });
-    await expect.poll(() => sql(`select count(*) from hr.staff_documents d where d.profile_id = '${applicant.id}' and d.is_current and lower(replace(d.category, ' ', '-')) = '${slug}'`)).toBe("1");
-  }
-  await expect(page.getByTestId("staff-doc-visa")).toContainText("Ready for review");
+  await page.getByTestId("bulk-missing-passport").setInputFiles({ name: "passport.gif", mimeType: "image/gif", buffer: Buffer.from("GIF89a....") });
+  await expect(page.getByTestId("bulk-item-passport")).toContainText("Only PDF, JPG, and PNG documents are supported.");
+  // Everything together: each file is scanned and goes to its own document (the bank letter by its name); one nobody asked for is kept under Other.
+  await page.getByTestId("bulk-files").setInputFiles([["passport.pdf", "Passport"], ["visa.pdf", "Visa"], ["results.pdf", "Academic"], ["bank letter.pdf", "Other"], ["cover.pdf", "Health Insurance"]].map(([name, category]) => ({ name, mimeType: "application/pdf", buffer: pdfFor(category, category === "Visa" ? "E2E wizard PASSPORT READER" : "") })));
+  await expect.poll(() => sql(`select string_agg(d.category, ',' order by d.category) from hr.staff_documents d where d.profile_id = '${applicant.id}' and d.is_current`), { timeout: 90_000 }).toBe("Academic,Other,Passport,Visa,Void Cheque");
+  for (const id of ["passport", "visa", "academic", "cheque"]) await expect(page.getByTestId(`bulk-item-${id}`)).toHaveAttribute("data-state", "done", { timeout: 60_000 });
+  await expect(page.getByTestId("staff-citizen-ask")).toHaveCount(0);
+  await shot(page, "staff-wizard-documents-uploaded");
+  await expect(page.getByTestId("staff-next")).toBeEnabled({ timeout: 60_000 });
   await page.getByTestId("staff-next").click();
 
   // 2. Check details: read from the passport and the visa; what cannot be read is marked; a mismatch can take the document's value.
@@ -190,19 +179,39 @@ test("onboarding wizard on a phone: required documents, checks on the field, add
   await expect(page.getByTestId("staff-visa_subclass")).toHaveValue("485");
   await expect(page.getByTestId("staff-source-visa_subclass")).toContainText("From your visa");
   await expect(page.getByTestId("staff-expiry-visa")).toHaveValue("2031-03-04");
-  await expect(page.getByTestId("staff-step-prefill").locator('[data-source="unread"]').first()).toBeVisible();
-  await expect(page.getByTestId("staff-source-last_name")).toContainText('which shows "READER"');
-  await page.getByTestId("staff-use-last_name").click();
-  await expect(page.getByTestId("staff-last_name")).toHaveValue("READER");
+  await expect(page.getByTestId("staff-step-prefill").locator('[data-source="unread"]')).toContainText("We do not read"); // the visa's work conditions
+  // PASSPORT-FILL (2026-12-09): no warning for a name that differs; typing the document's name says where it is from.
+  await expect(page.getByTestId("staff-step-prefill").locator('[data-source="differs"]')).toHaveCount(0);
+  await expect(page.getByTestId("staff-source-last_name")).toHaveCount(0);
+  await page.getByTestId("staff-last_name").fill("READER");
   await expect(page.getByTestId("staff-source-last_name")).toContainText("From your passport");
   await page.getByTestId("staff-date_of_birth").fill("2020-01-01");
-  await expect(page.getByText("You must be between 10 and 100 years old.")).toBeVisible();
+  await expect(page.getByText("You must be between 14 and 100 years old.")).toBeVisible(); // the ages set in Business Rules (admissions.applicant_age_range)
   await page.getByTestId("staff-date_of_birth").fill("1985-02-03");
   await page.getByTestId("staff-passport_number").fill("12");
   await expect(page.getByText("Enter the passport number: 6 to 12 letters and numbers.")).toBeVisible();
   await page.getByTestId("staff-passport_number").fill("pa1234567");
   await page.getByTestId("staff-visa_conditions").fill("8105 work limitation");
-  await page.getByTestId("staff-expiry-health-insurance").fill(inDays(300));
+  // The bank details come with the bank document (2026-12-22): checked on the field, saved, masked from then on.
+  await expect(page.getByTestId("staff-check-bank")).toContainText("We could not find a BSB and account number on your bank document. Type them here.");
+  await page.getByTestId("staff-bank-save").click();
+  await expect(page.getByText("Enter the account name.")).toBeVisible();
+  await page.getByTestId("staff-bank-accountName").fill("Lab Wizard");
+  await page.getByTestId("staff-bank-bsb").fill("0620");
+  await page.getByTestId("staff-bank-bsb").blur();
+  await expect(page.getByText("The BSB must be 6 digits, for example 062-000.")).toBeVisible();
+  await page.getByTestId("staff-bank-bsb").fill("733000");
+  await page.getByTestId("staff-bank-bsb").blur();
+  await expect(page.getByTestId("staff-bank-bsb")).toHaveValue("733-000");
+  await expect(page.getByTestId("staff-bank-name")).toContainText("Westpac");
+  await page.getByTestId("staff-bank-accountNumber").fill("7711223344");
+  // Leave the field first (as a person tabbing out does): its check on blur can move the button under a tap.
+  await page.getByTestId("staff-bank-accountNumber").blur();
+  await shot(page, "staff-wizard-bank-phone");
+  await page.getByTestId("staff-bank-save").click();
+  await expect(page.getByTestId("staff-bank-saved")).toContainText("73••••");
+  await expect(page.getByTestId("staff-bank-saved")).toContainText("•••• 3344");
+  await expect(page.locator("body")).not.toContainText("7711223344");
   await shot(page, "staff-wizard-check-details-phone");
   await page.getByTestId("staff-next").click();
 
@@ -219,11 +228,11 @@ test("onboarding wizard on a phone: required documents, checks on the field, add
   await page.locator("#staff-emergency_phone").fill("0412");
   await page.locator("#staff-emergency_phone").blur();
   await page.getByTestId("staff-next").click();
-  await expect(page.getByText("Enter a valid phone number, e.g. 0412 345 678, or include the country code, e.g. +91 98765 43210.").first()).toBeVisible();
+  await expect(page.getByText("Australian numbers have 9 digits after +61, e.g. 412 345 678.").first()).toBeVisible();
   await shot(page, "staff-wizard-personal-phone");
   await page.locator("#staff-emergency_phone").fill("0422333444");
-  // The mobile has the country picker, +61 first; a number without enough digits is refused on the field.
-  await expect(selectOf(page.getByTestId("staff-step-personal").getByLabel("Country code").first())).toHaveValue("61");
+  // The mobile has the country picker, Australia first (PHONE-COUNTRY); a number without enough digits is refused on the field.
+  await expect(selectOf(page.getByTestId("staff-step-personal").getByLabel("Country code").first())).toHaveValue("AU");
   // The lookup fails: the box says so, and the address is typed by hand.
   await page.locator("#address-search").fill("1 Outage St");
   await expect(page.getByTestId("staff-address-search")).toContainText("Address search is unavailable right now.");
@@ -244,115 +253,79 @@ test("onboarding wizard on a phone: required documents, checks on the field, add
   await shot(page, "staff-wizard-address-picked");
   await page.getByTestId("staff-next").click();
 
-  // 4. Bank details: checked on the field; saved on Continue; masked from then on.
-  await expect(page.getByTestId("staff-step-bank")).toBeVisible();
-  await page.getByTestId("staff-next").click();
-  await expect(page.getByText("Enter the account name.")).toBeVisible();
-  await page.getByTestId("staff-bank-accountName").fill("Lab Wizard");
-  await page.getByTestId("staff-bank-bsb").fill("0620");
-  await page.getByTestId("staff-bank-bsb").blur();
-  await expect(page.getByText("The BSB must be 6 digits, for example 062-000.")).toBeVisible();
-  await page.getByTestId("staff-bank-bsb").fill("733000");
-  await page.getByTestId("staff-bank-bsb").blur();
-  await expect(page.getByTestId("staff-bank-bsb")).toHaveValue("733-000");
-  await expect(page.getByTestId("staff-bank-name")).toContainText("Westpac");
-  await page.getByTestId("staff-bank-accountNumber").fill("7711223344");
-  // Leave the field first (as a person tabbing out does): its check on blur re-renders the footer, which can move the button under a tap.
-  await page.getByTestId("staff-bank-accountNumber").blur();
-  await shot(page, "staff-wizard-bank-phone");
-  await page.getByTestId("staff-next").click();
-
-  // 5. Tax and super: the declaration answers and the super choice; the fund details only for a fund of one's own; no tax file number asked.
+  // 4. Tax (XERO-BANK-TAX, 2026-12-28): three answers, checked on Continue; no tax file number and no super question (payroll takes the super).
   await expect(page.getByTestId("staff-step-tax")).toBeVisible();
   await expect(page.getByTestId("staff-tax-note")).toContainText("We do not ask for your tax file number");
-  await expect(page.getByTestId("staff-step-tax")).not.toContainText(/enter your tfn|tax file number\s*\*/i);
+  await expect(page.getByTestId("staff-step-tax")).not.toContainText(/enter your tfn|tax file number\s*\*|super fund/i);
   await page.getByTestId("staff-next").click();
   await expect(page.getByText("Tell us your residency status for tax purposes.")).toBeVisible();
   await expect(page.getByText("Tell us whether you have a study or training support loan.")).toBeVisible();
-  await expect(page.getByText("Choose how your super is paid.")).toBeVisible();
   await shot(page, "staff-wizard-tax-required");
   await page.getByTestId("staff-tax_residency-resident").click();
   await page.getByTestId("staff-tax_free_threshold-yes").click();
   await page.getByTestId("staff-study_loan-no").click();
-  await expect(page.getByTestId("staff-super-fund")).toHaveCount(0);
-  await page.getByTestId("staff-super_choice-own").click();
-  await expect(page.getByTestId("staff-super-fund")).toBeVisible();
-  await page.getByTestId("staff-next").click();
-  await expect(page.getByText("Enter the name of your super fund.")).toBeVisible();
-  await page.getByTestId("staff-super_fund_name").fill("Lab Super");
-  await page.getByTestId("staff-super_fund_abn").fill("51824753557");
-  await expect(page.getByText("Enter a valid ABN; its check digits do not match.")).toBeVisible();
-  await page.getByTestId("staff-super_fund_abn").fill("51 824 753 556");
-  await page.getByTestId("staff-super_usi").fill("lab0100au");
-  await page.getByTestId("staff-super_member_number").fill("123456");
   await shot(page, "staff-wizard-tax-super-phone");
   await page.getByTestId("staff-next").click();
 
-  // 6. Review: everything grouped, Edit goes to the section, the bank numbers are masked, Submit only when complete.
+  // 5. Review: everything grouped, Edit goes to the section, the bank numbers are masked, Submit only when complete.
   await expect(page.getByTestId("staff-step-review")).toBeVisible();
-  await expect(page.getByTestId("staff-review-bank")).toContainText("73••••");
-  await expect(page.getByTestId("staff-review-bank")).toContainText("•••• 3344");
   await expect(page.locator("body")).not.toContainText("7711223344");
   await expect(page.getByTestId("staff-review-tax")).toContainText("Australian resident for tax purposes");
-  await expect(page.getByTestId("staff-review-tax")).toContainText("51 824 753 556");
-  await expect(page.getByTestId("staff-review-tax")).toContainText("LAB0100AU");
-  await expect(page.getByTestId("staff-review-tax")).toContainText("Given through Xero, not collected here");
+  await expect(page.getByTestId("staff-problems")).toContainText("All required fields are complete.");
   await expect(page.getByTestId("staff-submit")).toBeEnabled();
-  await page.getByRole("button", { name: "Edit Bank details" }).click();
+  await page.getByRole("button", { name: "Edit Your details" }).click();
   await expect(page.getByTestId("staff-bank-saved")).toContainText("•••• 3344");
   await shot(page, "staff-wizard-bank-saved");
-  await page.getByTestId("staff-stepper").getByRole("button", { name: /Review and submit/ }).click();
-  await expect(page.getByTestId("staff-stepper").locator("i.ri-check-line")).toHaveCount(6);
+  await page.getByTestId("staff-stepper").getByRole("button", { name: /Review/ }).click();
+  await expect(page.getByTestId("staff-stepper").locator("i.ri-check-line")).toHaveCount(5);
   await shot(page, "staff-wizard-review-phone");
   // A refresh keeps the place and everything typed (saved as they went); the link is not in the address.
   await page.reload();
   await expect(page.getByTestId("staff-step-review")).toBeVisible();
   expect(page.url()).not.toContain(token);
-  expect(requests.some((url) => /7711223344|733000|bsb=|account/i.test(url)), "no bank value ever travels in an address").toBe(false);
+  // The dev server serves its own source files (/src/components/account/...): the word is looked for everywhere else, the numbers everywhere.
+  expect(requests.filter((url) => /7711223344|733-?000/.test(url) || (/bsb|account/i.test(url) && !new URL(url).pathname.startsWith("/src/"))), "no bank value ever travels in an address").toEqual([]);
   await page.getByTestId("staff-submit").click();
   await expect(page.getByTestId("staff-onboard-submitted")).toBeVisible();
-  expect(sql(`select status || '/' || visa_conditions || '/' || last_name || '/' || super_fund_abn || '/' || super_usi from hr.staff_profiles where id = '${applicant.id}'`)).toBe("documents_submitted/8105 work limitation/READER/51824753556/LAB0100AU");
+  expect(sql(`select status || '/' || visa_conditions || '/' || last_name || '/' || tax_residency || '/' || tax_free_threshold || '/' || study_loan from hr.staff_profiles where id = '${applicant.id}'`)).toBe("documents_submitted/8105 work limitation/READER/resident/yes/no");
   await phone.close();
 
-  // The administrator: what was read beside each document, a tick per section, bank details masked until Reveal.
+  // The administrator: what was read beside each document, bank details masked until Reveal. The "Verified by admin" ticks were removed
+  // on 2026-12-21 (e75d9d43, TRAINER-QUALS-TGA); the page has its tabs.
   const office = await (await browser.newContext()).newPage();
   await signInAsAdmin(office, admin.email);
   await office.goto(`/admin/staff/employees/${applicant.id}`);
   const passport = sql(`select id from hr.staff_documents where profile_id = '${applicant.id}' and category = 'Passport' and is_current`);
+  await staffTab(office, "documents");
   // STAFF-DOCS-TABLE: what was read from each document is folded under its row.
   for (const toggle of await office.locator('[data-testid^="staff-doc-details-"]').all()) await toggle.click();
   await expect(office.getByTestId(`staff-doc-extracted-${passport}`)).toContainText("Passport number");
   await expect(office.getByTestId(`staff-doc-extracted-${passport}`)).toContainText("PA1234567");
-  await expect(office.getByTestId("staff-documents")).toContainText("This document type is not read automatically");
-  await office.getByTestId("staff-check-passport").getByRole("checkbox").click();
-  await expect(office.getByTestId("staff-check-passport")).toHaveAttribute("data-verified", "yes");
-  await expect(office.getByTestId("staff-check-passport")).toContainText("E2E Admin");
-  await office.getByTestId("staff-check-personal").getByRole("checkbox").click();
-  await expect(office.getByTestId("staff-check-personal")).toHaveAttribute("data-verified", "yes");
+  // Every document sent on the link is read (STAFF-BANK-FROM-DOCUMENT, 2026-12-22: an Other file for a trainer matrix or a bank account): the page says what was found.
+  const read = async (category: string) => office.getByTestId(`staff-doc-extracted-${sql(`select id from hr.staff_documents where profile_id = '${applicant.id}' and category = '${category}' and is_current`)}`);
+  await expect(await read("Void Cheque")).toContainText("Nothing could be read from this file.");
+  await expect(await read("Other")).toContainText("Trainer matrix");
+  await expect(office.locator('[data-testid^="staff-check-"]')).toHaveCount(0);
+  await staffTab(office, "offer");
   await expect(office.getByTestId("bank-bsb")).toHaveText("73••••");
   await expect(office.getByTestId("bank-account-number")).toHaveText("•••• 3344");
   await expect(office.locator("body")).not.toContainText("7711223344");
-  await office.getByTestId("staff-check-bank").getByRole("checkbox").click();
-  await expect(office.getByTestId("staff-check-bank")).toHaveAttribute("data-verified", "yes");
-  await expect(office.getByTestId("staff-tax-super")).toContainText("My own super fund");
-  await expect(office.getByTestId("staff-tax-super")).toContainText("51 824 753 556");
-  await expect(office.getByTestId("staff-tax-super")).toContainText("Given through Xero, not collected here");
-  await office.getByTestId("staff-check-tax").getByRole("checkbox").click();
-  await expect(office.getByTestId("staff-check-tax")).toHaveAttribute("data-verified", "yes");
+  await expect(office.getByTestId("staff-tax-super")).toContainText("Australian resident for tax purposes");
   await shot(office, "admin-wizard-extracted-ticks-bank-masked");
   await office.getByTestId("bank-reveal").click();
   await expect(office.getByTestId("bank-account-number")).toHaveText("7711223344");
   await expect(office.getByTestId("bank-bsb")).toHaveText("733-000");
-  await expect(office.getByTestId("staff-timeline")).toContainText("Bank details revealed (viewed in full)");
-  await expect(office.getByTestId("staff-timeline")).toContainText("Verified: Passport");
-  await shot(office, "admin-wizard-bank-revealed-history");
   await office.getByTestId("bank-hide").click();
   await expect(office.getByTestId("bank-account-number")).toHaveText("•••• 3344");
+  await staffTab(office, "emails");
+  await expect(office.getByTestId("staff-timeline")).toContainText("Bank details revealed (viewed in full)");
+  await shot(office, "admin-wizard-bank-revealed-history");
+  await staffTab(office, "documents");
   expect(sql(`select count(*) from hr.staff_audit where profile_id = '${applicant.id}' and action = 'bank_revealed'`)).toBe("1");
   // STAFF-DOCS-NO-APPROVAL (2026-12-21): the uploaded documents count at once (no Approve button) and the stage moves on.
   await expect(office.locator('[data-testid^="staff-doc-approve-"]')).toHaveCount(0);
   await expect(office.getByTestId("staff-onboarding-progress")).toHaveAttribute("data-stage", "documents_approved");
-  await expect(office.getByTestId("staff-summary")).toContainText("5 / 5");
+  await expect(office.getByTestId("staff-summary")).toContainText("1 / 1");
 
   // An Editor: no bank details, masked or not.
   const editor = await createEditor("wizard-editor");

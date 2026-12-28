@@ -12,7 +12,8 @@ export const PASSWORD = "Correct-Horse-9-Battery";
 export const PDF = Buffer.from("%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n");
 /** A fixture file the lab's mock reader recognises as the given staff document type (staff-onboarding checks every upload's contents since v7). */
 const LAB_TYPE: Record<string, string> = { Passport: "Passport", Visa: "Australian Visa", English: "English Evidence", Academic: "Academic", "Driving Licence": "Driving Licence", "Health Insurance": "Health Insurance" };
-export const pdfFor = (category: string) => Buffer.from(`%PDF-1.4\n%lab-category:${LAB_TYPE[category] ?? "Other"}\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n`);
+/** `holder`: the name printed on the file, compared with the person's first name until the passport is read, then with the passport's (the lab's is PASSPORT READER). */
+export const pdfFor = (category: string, holder = "") => Buffer.from(`%PDF-1.4\n%lab-category:${LAB_TYPE[category] ?? "Other"}\n${holder ? `%lab-holder:${holder}\n` : ""}1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n`);
 export const NEUTRAL_EMAIL = "This email can't be used. Sign in or contact the administrator.";
 export const NEUTRAL_PHONE = "This number can't be used. Sign in or contact the administrator.";
 
@@ -334,8 +335,14 @@ export async function employeeAction(page: Page, action: string, fill?: () => Pr
   if (fill) await fill();
   await page.getByTestId("staff-decision-confirm").click();
 }
+/** Opens a tab of the employee page (Details, Documents, Offer and pay, ..., Emails and history). */
+export async function staffTab(page: Page, id: "details" | "documents" | "offer" | "emails"): Promise<void> {
+  await page.getByTestId(`staff-tab-${id}`).click();
+  await expect(page.getByTestId(`staff-tab-${id}`)).toHaveAttribute("aria-current", "page");
+}
 export async function expectStatus(page: Page, label: string): Promise<void> {
-  await expect(page.getByTestId("staff-detail-status")).toHaveText(label);
+  // An active person's status is a list to change it from: the chosen one comes first.
+  await expect(page.getByTestId("staff-detail-status")).toHaveText(label === "Active" ? /^Active/ : label);
 }
 
 /** Runs one Candidates action through its confirmation dialog (HR-02j). */
@@ -355,21 +362,18 @@ export async function candidateAction(page: Page, action: string, fill?: () => P
 export async function journeyFromDocumentLink(visitor: Page, office: Page, baseURL: string, who: { email: string; profileId: string; fullName: string; street: string; jobTitle?: string }): Promise<void> {
   const token = linkToken((await waitForHrMail(who.email, /your documents/i)).text);
 
-  // The applicant's wizard on /staff/onboard (no login): documents first, details read from them, the rest typed, bank details, review.
+  // The applicant's wizard on /staff/onboard (no login): every document on one screen, details read from them, the rest typed, tax, review.
   await visitor.goto(`/staff/onboard#t=${token}`);
   await expect(visitor.getByTestId("staff-step-documents")).toBeVisible();
   expect(visitor.url()).not.toContain(token);
   await shot(visitor, "staff-wizard-documents");
-  await visitor.getByTestId("staff-citizen-yes").click();
-  await expect(visitor.getByTestId("staff-required-summary")).toContainText("Passport, Academic results, Health insurance (0 of 3 uploaded)");
-  for (const slug of ["passport", "academic", "health-insurance"]) {
-    // Each fixture file says what it is (the reader classifies every upload since staff-onboarding v7 / PR #29).
-    await visitor.getByTestId(`staff-doc-${slug}`).locator('input[type="file"]').first().setInputFiles({ name: `${slug}.pdf`, mimeType: "application/pdf", buffer: pdfFor({ passport: "Passport", academic: "Academic", "health-insurance": "Health Insurance" }[slug]!) });
-    await expect.poll(() => sql(`select count(*) from hr.staff_documents d where d.profile_id = '${who.profileId}' and d.is_current and lower(replace(d.category, ' ', '-')) = '${slug}'`)).toBe("1");
-  }
-  await expect(visitor.getByTestId("staff-doc-passport")).toContainText("Ready for review");
-  await expect(visitor.getByTestId("staff-required-summary")).toContainText("3 of 3 uploaded");
+  // UPLOAD-ALL-ONLY (2026-12-09): one button for every document; each file is scanned and goes to its place. Whether they are a citizen is read from the passport.
+  await expect(visitor.getByTestId("staff-citizen-ask")).toHaveCount(0);
+  await visitor.getByTestId("bulk-files").setInputFiles([["passport.pdf", "Passport"], ["visa.pdf", "Visa"], ["bank letter.pdf", "Other"]].map(([name, category]) => ({ name, mimeType: "application/pdf", buffer: pdfFor(category, category === "Visa" ? `${who.fullName} PASSPORT READER` : "") })));
+  for (const category of ["Passport", "Visa", "Void Cheque"]) await expect.poll(() => sql(`select count(*) from hr.staff_documents d where d.profile_id = '${who.profileId}' and d.is_current and d.category = '${category}'`), { timeout: 60_000 }).toBe("1");
+  await expect(visitor.getByTestId("bulk-item-passport")).toHaveAttribute("data-state", "done", { timeout: 60_000 });
   await shot(visitor, "staff-wizard-documents-uploaded");
+  await expect(visitor.getByTestId("staff-next")).toBeEnabled({ timeout: 60_000 });
   await visitor.getByTestId("staff-next").click();
 
   // Check details: read from the passport (the lab reader answers a fixed passport), each with where it came from.
@@ -377,15 +381,22 @@ export async function journeyFromDocumentLink(visitor: Page, office: Page, baseU
   await expect(visitor.getByTestId("staff-date_of_birth")).toHaveValue("1985-02-03");
   await expect(visitor.getByTestId("staff-source-date_of_birth")).toContainText("From your passport");
   await expect(visitor.getByTestId("staff-passport_number")).toHaveValue("PA1234567");
-  await expect(visitor.getByTestId("staff-nationality")).toHaveValue("New Zealander");
+  await expect(visitor.getByTestId("staff-nationality")).toHaveValue("New Zealand");
   await expect(visitor.getByTestId("staff-expiry-passport")).toHaveValue("2033-01-01");
-  // The name they applied with is kept; the passport's different name is pointed out for checking.
-  await expect(visitor.getByTestId("staff-source-first_name")).toContainText('does not match your passport, which shows "PASSPORT"');
+  // The name they applied with is kept, without a warning (PASSPORT-FILL, 2026-12-09: the admin checks the documents).
+  await expect(visitor.getByLabel(/^First name/)).toHaveValue(who.fullName.split(" ")[0]);
+  await expect(visitor.getByTestId("staff-source-first_name")).toHaveCount(0);
   await shot(visitor, "staff-wizard-check-details");
-  await visitor.getByTestId("staff-next").click();
-  await expect(visitor.getByTestId("staff-step-notice")).toContainText("Enter a current expiry date for your health insurance.");
-  await visitor.getByTestId("staff-expiry-health-insurance").fill(inDays(300));
-  await expect.poll(() => sql(`select count(*) from hr.staff_documents where profile_id = '${who.profileId}' and category = 'Health Insurance' and is_current and expiry_date is not null`)).toBe("1");
+  // STAFF-BANK-FROM-DOCUMENT (2026-12-22): the bank details come with the bank document; what could not be read is typed here, saved and shown back masked.
+  await expect(visitor.getByTestId("staff-check-bank")).toContainText("We could not find a BSB and account number on your bank document. Type them here.");
+  await visitor.getByTestId("staff-bank-accountName").fill(who.fullName);
+  await visitor.getByTestId("staff-bank-bsb").fill("062000");
+  await visitor.getByTestId("staff-bank-accountNumber").fill("12344321");
+  await expect(visitor.getByTestId("staff-bank-name")).toContainText("Commonwealth Bank");
+  await visitor.getByTestId("staff-bank-save").click();
+  await expect(visitor.getByTestId("staff-bank-saved")).toContainText("•••• 4321");
+  await expect(visitor.getByTestId("staff-bank-saved")).not.toContainText("12344321");
+  await shot(visitor, "staff-wizard-bank");
   await visitor.getByTestId("staff-next").click();
 
   // Personal details: the address search (the student form's Geoscape lookup; the lab answers fixed addresses), then the emergency contact.
@@ -404,29 +415,19 @@ export async function journeyFromDocumentLink(visitor: Page, office: Page, baseU
   await visitor.locator("#staff-emergency_phone").fill("0422333444");
   await visitor.getByTestId("staff-next").click();
 
-  // Bank details: saved on Continue, shown back masked.
-  await expect(visitor.getByTestId("staff-step-bank")).toBeVisible();
-  await visitor.getByTestId("staff-bank-accountName").fill(who.fullName);
-  await visitor.getByTestId("staff-bank-bsb").fill("062000");
-  await visitor.getByTestId("staff-bank-accountNumber").fill("12344321");
-  await expect(visitor.getByTestId("staff-bank-name")).toContainText("Commonwealth Bank");
-  await shot(visitor, "staff-wizard-bank");
-  await visitor.getByTestId("staff-next").click();
-
-  // Tax and super: the declaration answers and the super choice (no tax file number is asked for).
+  // Tax: three answers (no tax file number is asked for; payroll takes the super).
   await expect(visitor.getByTestId("staff-step-tax")).toBeVisible();
   await visitor.getByTestId("staff-tax_residency-resident").click();
   await visitor.getByTestId("staff-tax_free_threshold-yes").click();
   await visitor.getByTestId("staff-study_loan-no").click();
-  await visitor.getByTestId("staff-super_choice-default").click();
   await shot(visitor, "staff-wizard-tax-super");
   await visitor.getByTestId("staff-next").click();
 
   // Review and submit.
   await expect(visitor.getByTestId("staff-step-review")).toBeVisible();
   await expect(visitor.getByTestId("staff-problems")).toContainText("All required fields are complete.");
-  await expect(visitor.getByTestId("staff-review-bank")).toContainText("•••• 4321");
-  await expect(visitor.getByTestId("staff-review-bank")).not.toContainText("12344321");
+  await expect(visitor.getByTestId("staff-review-tax")).toContainText("Australian resident for tax purposes");
+  await expect(visitor.locator("body")).not.toContainText("12344321");
   expect(sql(`select address_street || '/' || address_state || '/' || emergency_phone_e164 from hr.staff_profiles where id = '${who.profileId}'`)).toBe(`${who.street}/VIC/+61422333444`);
   await shot(visitor, "staff-wizard-review");
   await visitor.getByTestId("staff-submit").click();
@@ -451,38 +452,37 @@ export async function journeyFromDocumentLink(visitor: Page, office: Page, baseU
   await choose(office.getByTestId("pay-employment-type"), "full_time");
   await office.getByTestId("pay-start-date").fill(inDays(21));
   await choose(office.getByTestId("pay-basis"), "hourly");
-  await office.getByTestId("pay-rate").fill("85000");
-  await office.getByTestId("pay-details-save").click();
-  await expect(office.getByTestId("pay-problem-rate")).toContainText("too high");
-  await expect(office.getByTestId("pay-problem-payScheduleId")).toBeVisible();
-  await expect(office.getByTestId("pay-problem-hoursPerWeek")).toBeVisible();
-  await office.getByTestId("pay-rate").fill("42.50");
   await choose(office.getByTestId("pay-schedule"), { index: 1 });
+  // Nothing can be saved until every field is right: an hourly rate of 85,000 or missing hours keep Save switched off.
+  await office.getByTestId("pay-rate").fill("42.50");
+  await expect(office.getByTestId("pay-details-save")).toBeDisabled();
   await office.getByTestId("pay-hours").fill("38");
-  // A work location is required since LET-01 (20261113090000): the lab seeds one.
-  await choose(office.getByTestId("pay-location"), { index: 1 });
+  await expect(office.getByTestId("pay-details-save")).toBeEnabled();
+  await office.getByTestId("pay-rate").fill("85000");
+  await expect(office.getByTestId("pay-details-save")).toBeDisabled();
+  await office.getByTestId("pay-rate").fill("42.50");
   await shot(office, "admin-pay-details-form");
   await office.getByTestId("pay-details-save").click();
   await expect(office.getByTestId("staff-onboarding-progress")).toHaveAttribute("data-stage", "pay_details");
+  await staffTab(office, "offer");
   await expect(office.getByTestId("staff-pay-details")).toContainText("$42.50 an hour");
   await shot(office, "admin-pay-details-added");
 
-  // Send offer letter: pick the template, preview it filled in, confirm, send (one email with the sign-in link).
+  // Send offer letter (OFFER-SEND-SIMPLE, 2026-12-09): the letter opens as the PDF that will be sent, and Send offer emails it with the sign-in link.
+  const made = office.waitForResponse(async (r) => r.url().includes("/staff-admin") && r.request().method() === "POST" && Boolean(((await r.json().catch(() => ({}))) as { pdfBase64?: string }).pdfBase64));
   await office.getByTestId("staff-action-send_offer").click();
-  await expect(office.getByTestId("offer-letter-preview")).toContainText("$42.50 per hour");
-  await expect(office.getByTestId("offer-letter-preview")).toContainText(who.jobTitle ?? "Trainer");
-  await expect(office.getByTestId("offer-letter-preview")).not.toContainText("{{");
-  await shot(office, "admin-offer-preview");
-  // Since LET-01 the dialog shows the PDF exactly as it will be sent before the send step.
-  await office.getByTestId("offer-preview-next").click();
-  await expect(office.getByTestId("offer-pdf-preview")).toBeVisible();
-  await office.getByTestId("offer-send-next").click();
-  await expect(office.getByTestId("offer-confirm")).toContainText(who.email);
+  const letter = String(((await (await made).json()) as { html?: string }).html ?? "");
+  expect(letter).toContain("$42.50 per hour");
+  expect(letter).toContain(who.jobTitle ?? "Trainer");
+  expect(letter).not.toContain("{{");
+  await expect(office.getByTestId("offer-pdf-preview")).toContainText(who.email);
   await shot(office, "admin-offer-confirm");
   await office.getByTestId("offer-send-confirm").click();
   await expectStatus(office, "Offer sent");
-  await expect(office.getByTestId("staff-login-state")).toContainText("password not chosen yet");
+  await staffTab(office, "offer");
   await expect(office.getByTestId("staff-offer-template")).toContainText("Standard offer letter");
+  await staffTab(office, "details");
+  await expect(office.getByTestId("staff-login-state")).toContainText("password not chosen yet");
   await shot(office, "admin-offer-sent");
   const offerMail = await waitForHrMail(who.email, /offer letter from/i);
   expect(offerMail.text).toContain("/staff/welcome#t=");
@@ -490,14 +490,19 @@ export async function journeyFromDocumentLink(visitor: Page, office: Page, baseU
   const accountToken = linkToken(offerMail.text);
   expect(sql(`select count(*) from hr.staff_invites where profile_id = '${who.profileId}' and token_hash = '${accountToken}'`)).toBe("0");
 
+  // The lab signs file links with its containers' own address: the browser's requests go to the lab's public one (hosted signs public links).
+  await visitor.context().route("http://kong:8000/**", async (route) => {
+    const res = await fetch(route.request().url().replace("http://kong:8000", E2E_API_URL));
+    await route.fulfill({ status: res.status, contentType: res.headers.get("content-type") ?? "application/pdf", headers: { "access-control-allow-origin": "*" }, body: Buffer.from(await res.arrayBuffer()) });
+  });
   // The person: choose a password through the one-time link, then read and sign the offer on their own page.
   await visitor.goto(`/staff/welcome#t=${accountToken}`);
   await expect(visitor.getByTestId("staff-set-password")).toContainText(who.email);
   expect(visitor.url()).not.toContain(accountToken);
-  await visitor.getByTestId("set-password-new").fill("short1");
-  await visitor.getByTestId("set-password-confirm").fill("short1");
+  await visitor.getByTestId("set-password-new").fill("abc12");
+  await visitor.getByTestId("set-password-confirm").fill("abc12");
   await visitor.getByTestId("set-password-save").click();
-  await expect(visitor.getByTestId("staff-set-password")).toContainText("at least 12 characters");
+  await expect(visitor.getByTestId("staff-set-password")).toContainText("at least 6 characters"); // PASSWORD-MIN-SIX (2026-12-09)
   await visitor.getByTestId("set-password-new").fill(PASSWORD);
   await visitor.getByTestId("set-password-confirm").fill(PASSWORD);
   await shot(visitor, "person-set-password");
@@ -510,9 +515,21 @@ export async function journeyFromDocumentLink(visitor: Page, office: Page, baseU
   await expect(visitor.getByTestId("offer-open-pdf")).toHaveAttribute("target", "_blank");
   await shot(visitor, "person-own-offer-before-active");
   expect((await onboard({ action: "account_open", t: accountToken })).status).toBe(403); // the link works once
-  await visitor.getByLabel(/Your full name/).fill(who.fullName);
-  await visitor.getByRole("checkbox").check();
-  await visitor.getByRole("button", { name: "Sign the offer" }).click();
+  // Accept opens the signature form (OFFER-ACCEPT-TOP, 2026-12-09); every page is initialled and the letter signed on its own yellow tags
+  // (SIGN-LIKE-DOCUSIGN, 2026-12-22): the first tag asks for the name, initials and signature once.
+  await visitor.getByTestId("offer-accept-continue").click();
+  await expect(visitor.getByTestId("offer-sign-form")).toBeVisible();
+  await expect(visitor.getByTestId("offer-contract-progress")).toContainText("left");
+  const tags = visitor.locator('[data-testid^="offer-contract-initial-"], [data-testid="offer-contract-sign"]');
+  await tags.first().click();
+  await visitor.getByTestId("offer-contract-name").fill(who.fullName);
+  await shot(visitor, "person-adopt-signature");
+  await visitor.getByTestId("offer-contract-adopt-button").click();
+  while (await tags.count()) await tags.first().click();
+  await expect(visitor.getByTestId("offer-contract-progress")).toContainText("Every page is initialled");
+  await expect(visitor.getByTestId("offer-contract-status")).toContainText(who.fullName);
+  await visitor.getByTestId("offer-sign-form").getByRole("checkbox").check();
+  await visitor.getByTestId("offer-accept").click();
   await expect(visitor.getByTestId("offer-status-line")).toContainText("You signed this offer");
   await expect(visitor.getByTestId("staff-home-status")).toContainText("Thank you for signing");
   await shot(visitor, "person-offer-signed");
@@ -523,6 +540,7 @@ export async function journeyFromDocumentLink(visitor: Page, office: Page, baseU
     const failed = sql(`select e.id from hr.staff_emails e where e.profile_id = '${who.profileId}' and e.kind = 'signed_offer' and e.state = 'failed' order by e.id desc limit 1`);
     if (!failed) throw e;
     await office.reload();
+    await staffTab(office, "emails");
     await office.getByTestId(`staff-email-retry-${failed}`).click();
     signedMail = await waitForHrMail(who.email, /Your signed offer letter/);
   }
@@ -531,11 +549,13 @@ export async function journeyFromDocumentLink(visitor: Page, office: Page, baseU
   // Activation: the person already has their login, so they are a current employee at once.
   await office.reload();
   await expectStatus(office, "Offer signed");
+  await staffTab(office, "details");
   await expect(office.getByTestId("staff-login-state")).toContainText("Password chosen");
   await shot(office, "admin-offer-signed");
   await employeeAction(office, "activate", async () => { await expect(office.getByTestId("staff-joining-date")).toHaveValue(inDays(21)); });
   await expectStatus(office, "Active");
   await expect(office.getByTestId("onboarding-step-active")).toHaveAttribute("data-state", "done");
+  await staffTab(office, "emails");
   await expect(office.getByTestId("staff-timeline")).toContainText("Offer signed");
   await expect(office.getByTestId("staff-timeline")).toContainText("E2E Admin");
   await shot(office, "admin-active");

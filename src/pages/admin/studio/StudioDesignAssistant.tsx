@@ -337,7 +337,7 @@ export default function StudioDesignAssistant({ itemId, kind, value, onChange, i
         {problems.length ? <p className="text-xs text-amber-800">{problems.join(" ")}</p> : null}
         <div className="flex flex-wrap gap-1 pt-1">
           {/* // rule-policy: technical screen-hints 2026-12-26 owner (SCREEN-HINTS): help text on Document Studio screens; display only, no configurable value. */}
-          <button type="button" className={CHIP} disabled={busy || problems.length > 0} title="Puts this design in front of you to check. Nothing is published until you press Save and publish." onClick={() => void use(d)} data-testid="design-use">Use this</button>
+          <button type="button" className={CHIP} disabled={busy || !brand || problems.length > 0} title="Puts this design in front of you to check. Nothing is published until you press Save and publish." onClick={() => void use(d)} data-testid="design-use">Use this</button>
           {k && !saved ? <button type="button" className={CHIP} disabled={busy} title="Keeps this design in Saved designs, where you can edit or delete it." onClick={() => saveNow(k, d)} data-testid="design-save">Save</button> : null}
           {k && saved && !inSaved ? <span className="inline-flex items-center gap-1 px-1 text-xs text-green-800" data-testid="design-saved"><i className="ri-check-line" aria-hidden="true" />Saved</span> : null}
           {k && saved && inSaved ? <>

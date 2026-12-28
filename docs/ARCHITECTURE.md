@@ -41,6 +41,7 @@ function_region_pin; scripts/test-function-region.ts fails on an unpinned call).
 | Postmark | Names, email addresses, email content (offers, signing links, notices) | USA |
 | ClickSend | Mobile numbers, SMS text | Australia |
 | Stripe | Payer name, email, amounts, invoices | USA (Stripe Payments Australia; global processing) |
+| Xero (payroll; xero-push) | Staff only: name, contact details, date of birth, address, pay, hours, bank details, tax answers; a tax file number passes straight through and is never stored in Skyline | Australia, New Zealand and the United States (Xero privacy notice, section 11 "International transfers", last updated 26 October 2026: "such as" these countries; no hosting region is named) |
 | Microsoft 365 / Graph (SLIT tenant) | Student and staff names, emails, groups, Teams messages; the document backup (SharePoint site SLIT-Backup, Sites.Selected, SHAREPOINT-BACKUP: off until the data location is confirmed and the owner approves) | The tenant's data location (owner to confirm Australia) |
 | Google Maps Places | Address text typed in address search | USA / global |
 | USI Registry (Department of Education) | Student name, date of birth, USI | Australia |
@@ -48,7 +49,7 @@ function_region_pin; scripts/test-function-region.ts fails on an unpinned call).
 | Cloudflare Turnstile | Browser signals and IP on public forms | Global |
 | Tavily | Public assistant search text | USA |
 | Vercel | Serves the frontend files; request IPs in its logs; no records stored | Global edge |
-Not connected (no data sent): Xero, DocuSign, Calendly, WhatsApp, PRISMS, VEVO, Data Zoo. No personal data: training.gov.au, ABR (business numbers),
+Not connected (no data sent): DocuSign, Calendly, WhatsApp, PRISMS, VEVO, Data Zoo. No personal data: training.gov.au, ABR (business numbers),
 OMARA (agent numbers), data.gov.au / Nager (holidays), Wikimedia / Openverse (photos).
 Proposed Australian replacement for OpenAI document reading (not switched; owner approval needed): Azure AI Document Intelligence (prebuilt ID document /
 custom models, already wired: EF_DOCUMENT_EXTRACTION_PROVIDER=azure) on a resource in Australia East for passports, visas and certificates, plus

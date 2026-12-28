@@ -4888,6 +4888,8 @@ test("STUDIO-RELATIONS: defaults (one per kind, published only), and the letterh
   const before = number(lh);
   // the server refuses a draft as the default
   expect((await client.rpc("studio_rel", { p_action: "set_default", p_args: { item: draft, level: "organisation" } })).error?.message).toMatch(/Publish it first/);
+  // Lab only: an earlier run's header in use. Cleared before Document Studio is opened, which would move this letterhead to it first.
+  sql("delete from public.studio_defaults where slot = 'header'");
   await signInThroughTheForm(page, admin.email);
   await expect(page).toHaveURL(/\/admin/);
   // DOCUMENTS-REGISTER: one list of every document made, with its status chips
@@ -4903,7 +4905,6 @@ test("STUDIO-RELATIONS: defaults (one per kind, published only), and the letterh
   await page.goto(`/admin/studio?s=headers&open=${draft}`);
   await expect(page.getByTestId("studio-make-default")).toBeDisabled();
   // make B the organisation default; the list and the Defaults screen show it
-  sql("delete from public.studio_defaults where slot = 'header'");  // lab only: earlier runs
   await page.goto(`/admin/studio?s=headers&open=${b}`);
   await page.getByTestId("studio-make-default").click();
   await page.getByTestId("studio-default-confirm").click();  // the effect is shown first
@@ -4941,6 +4942,10 @@ test("STUDIO-WORKFLOWS: the live enrolment letter is brought into Studio, approv
   const live = () => sql("select version || '|' || (body_html like '%{{letter.%') from hr.sign_templates where category = 'enrolment_letter' and is_default and status = 'active' and deleted_at is null");
   const before = Number(live().split("|")[0]);
   sql("update public.studio_connections set active = false, ended_at = now(), ended_note = 'lab: earlier run' where active and workflow = 'enrolment_letter'");  // lab only
+  // Lab only: a letter that is already in Studio is opened, not made again, so an earlier run's copy is retired first.
+  sql("update public.studio_items set status = 'retired' where kind = 'document_template' and doc_type = 'Enrolment letter' and status = 'active'");
+  // Lab only: the live letter as one that never came from Studio (the same wording again makes no new version).
+  sql("set session_replication_role = replica; update hr.sign_templates set studio_version = null where category = 'enrolment_letter' and is_default");
   await signInThroughTheForm(page, admin.email);
   await expect(page).toHaveURL(/\/admin/);
   await page.goto("/admin/studio?s=workflows");
@@ -4969,6 +4974,13 @@ test("STUDIO-WORKFLOWS: the live enrolment letter is brought into Studio, approv
   expect(sql(`select applied_version = public.studio_latest_published('${item}') from public.studio_connections where active and workflow = 'enrolment_letter'`)).toBe("t");
   expect(Number(sql("select count(*) from hr.sign_template_versions v join hr.sign_templates t on t.id = v.template_id where t.category = 'enrolment_letter' and t.is_default")), "earlier versions stay").toBeGreaterThan(0);
   await shot(page, "studio-workflows");
+  // a retired copy keeps its name, so the letter brought in after it gets the next free one (it was refused: "pick another name")
+  sql("update public.studio_connections set active = false, ended_at = now(), ended_note = 'lab: retired' where active and workflow = 'enrolment_letter'");  // lab only
+  sql(`update public.studio_items set status = 'retired' where id = '${item}'`);  // lab only
+  await page.goto("/admin/studio?s=workflows");
+  await card.getByTestId("studio-import-enrolment_letter").click();
+  await expect(page.getByTestId("studio-item")).toBeVisible({ timeout: 30_000 });
+  expect(sql(`select n.id <> o.id and n.name like regexp_replace(o.name, ' \\(\\d+\\)$', '') || ' (%)' from public.studio_items o, lateral (select id, name from public.studio_items where kind = 'document_template' and doc_type = 'Enrolment letter' and status = 'active' order by created_at desc limit 1) n where o.id = '${item}'`)).toBe("t");
 });
 
 test("STUDIO-FORMS: the enrolment form is managed in Studio: a question is added in a draft, previewed online and in the PDF, published, and asked of new applications only", async ({ page, browser }) => {

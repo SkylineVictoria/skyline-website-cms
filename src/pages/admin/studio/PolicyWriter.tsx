@@ -10,7 +10,7 @@ import { pdfToHtml } from "@/lib/pdfImport";
 
 const plain = (h: string) => h.replace(/<[^>]*>/g, "").trim();
 
-export default function PolicyWriter({ name, uses = [], html, onPick, editor }: { name: string; uses?: string[]; html: string; onPick: (html: string) => void; /** shown only once the policy is ready */ editor?: ReactNode }) {
+export default function PolicyWriter({ name, uses = [], html, onPick, editor }: { name: string; uses?: string[]; html: string; onPick: (html: string, source?: { file: string; at: string }) => void; /** shown only once the policy is ready */ editor?: ReactNode }) {
   const [options, setOptions] = useState<HtmlOption[]>([]);
   const [writing, setWriting] = useState(false);
   const [error, setError] = useState("");
@@ -54,7 +54,8 @@ export default function PolicyWriter({ name, uses = [], html, onPick, editor }: 
       else if (/\.pdf$/i.test(file.name)) { out = await pdfToHtml(bytes); setFileNote("A PDF gives its text only: check the headings and lists below."); }
       else throw new Error("Choose a Word (.docx) or PDF file.");
       if (!plain(out)) throw new Error("No text was found in this file.");
-      onPick(out);
+      // STUDIO-POLICY-VERSIONS: an uploaded document is marked with its file and time, so publishing it moves the 1st digit
+      onPick(out, { file: file.name, at: new Date().toISOString() });
       setFileNote((n) => n || `“${file.name}” is in. Check it below.`);
     } catch (e) { setError(e instanceof Error ? e.message : "The file could not be read."); }
   };

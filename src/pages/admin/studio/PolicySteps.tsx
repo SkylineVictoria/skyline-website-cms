@@ -27,7 +27,7 @@ export function policySteps(p: { name: string; content: StudioContent; set: (c: 
       <ReliesOn kind="policy" value={p.content} onChange={p.set} items={p.items} versions={p.versions} /></div> },
     // rule-policy: technical policy-steps 2026-12-28 owner (POLICY-STEPS): the policy writer's AI, chat and upload controls; display only.
     { id: "write", title: "Write", needs: html.replace(/<[^>]*>/g, "").trim() ? undefined : "Write the policy, or upload it", body: <div className="space-y-2" data-testid="policy-step-write">
-      <PolicyWriter name={p.name} uses={uses} html={html} onPick={(h) => p.set({ ...p.content, html: h })}
+      <PolicyWriter name={p.name} uses={uses} html={html} onPick={(h, source) => p.set({ ...p.content, html: h, ...(source ? { source } : {}) })}
         /* // rule-policy: technical policy-steps 2026-12-28 owner (POLICY-STEPS): the policy writer's AI, chat and upload controls; display only. */
         editor={<StudioContentEditor kind="policy" bare value={p.content} onChange={p.set} items={p.items} versions={p.versions} onError={p.onError} />} /></div> },
     // rule-policy: technical policy-steps 2026-12-28 owner (POLICY-STEPS): the policy writer's AI, chat and upload controls; display only.

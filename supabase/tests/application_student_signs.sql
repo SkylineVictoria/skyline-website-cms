@@ -3,7 +3,7 @@ begin;
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project (xcpydisstlvtvcsqnjob); set skyline.allow_hosted = on to override.'; end if; end $hosted_guard$;
 -- APPLICATION-STUDENT-SIGNS (20261125190517): agent fills, only the student (and, under 18, a parent / guardian) signs and submits.
 -- Synthetic fixtures, rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(459);
+select plan(462);
 
 -- Invitation settings as published on hosted (the lab has none); everything else reads the real rules.
 alter function public.business_rule_evaluate(text, text, jsonb) rename to business_rule_evaluate_t0;
@@ -277,9 +277,15 @@ reset role;
 select is(pg_temp.status('e5100000-0000-0000-0000-000000000003'), 'awaiting_student_signature', 'not submitted without the guardian (still Draft – Awaiting Student Signature)');
 select ok(public.portal_guardian_request_delivered((select id from skyline_private.application_guardian_requests where application_id = 'e5100000-0000-0000-0000-000000000003'), true), 'guardian email delivered');
 select throws_ok($$select public.portal_guardian_sign(pg_temp.hash(pg_temp.tok(7)), pg_temp.decl(), '1.2.3.4', 'ua')$$, '42501', null, 'guardian must enter the code first');
+-- STUDIO-FORMS-REST: the policies of the application's own form version, once the code is confirmed
+create temp table rest_pol as select skyline_private.application_form_policies('e5100000-0000-0000-0000-000000000003') p;
+create or replace function skyline_private.application_form_policies(p_application uuid) returns jsonb language sql stable as $f$ select jsonb_build_array(jsonb_build_object('name', 'ZZ refund', 'number', '1.0.0.0', 'html', '<p>ZZ ' || p_application || '</p>')) $f$;
+select is(public.portal_guardian_open(pg_temp.hash(pg_temp.tok(7))) -> 'policies', '[]'::jsonb, 'guardian: no policies before the code');
 select public.portal_guardian_code_issue(pg_temp.hash(pg_temp.tok(7)), '123456');
 select is(public.portal_guardian_code_verify(pg_temp.hash(pg_temp.tok(7)), '000000')->>'ok', 'false', 'wrong code refused');
 select is(public.portal_guardian_code_verify(pg_temp.hash(pg_temp.tok(7)), '123456')->>'ok', 'true', 'right code verifies');
+select is(public.portal_guardian_open(pg_temp.hash(pg_temp.tok(7))) #>> '{policies,0,html}', '<p>ZZ e5100000-0000-0000-0000-000000000003</p>', 'guardian: reads the policies of this application');
+select is(jsonb_typeof((select p from rest_pol)), 'array', 'guardian: they come from the application''s own form version');
 select lives_ok($$select public.portal_guardian_sign(pg_temp.hash(pg_temp.tok(7)), pg_temp.decl(), '1.2.3.4', 'ua')$$, 'guardian signs');
 select is(pg_temp.status('e5100000-0000-0000-0000-000000000003'), 'submitted', 'submitted once both signed');
 select is((select count(*)::int from public.enrollment_application_consents where application_id = 'e5100000-0000-0000-0000-000000000003'

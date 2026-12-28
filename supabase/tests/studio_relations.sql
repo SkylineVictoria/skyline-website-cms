@@ -629,5 +629,71 @@ select pg_temp.pub('FS', 'document_template', '{"title":"ZZ shared","variables":
 select public.studio_docs('connect', jsonb_build_object('workflow', w, 'item', (select id from zz where k = 'FS'))) from unnest(array['holiday_letter', 'other_letter']) w;
 select is((select count(*) from public.studio_connections where active and item_id = (select id from zz where k = 'FS')), 2::bigint, 'REUSE: one document serves two workflows');
 
+-- STUDIO-FORMS-REST: the agent forms and the staff registration form: a Studio version of them is their questions
+create function pg_temp.qf(p_kind text, p_added jsonb default '[]', p_more jsonb default '{}') returns jsonb language sql as $f$
+  select jsonb_build_object('title', 'ZZ ' || p_kind, 'form_kind', p_kind, 'form', jsonb_build_object('removed', '[]'::jsonb, 'changed', '{}'::jsonb, 'added', p_added) || p_more, 'variables', '[]'::jsonb, 'blocks', '[]'::jsonb) $f$;
+create function pg_temp.ask(p_step text, p_by text, p_more jsonb default '{}') returns jsonb language sql as $f$
+  select jsonb_build_object('key', 'x_zz_more', 'label', 'ZZ more?', 'type', 'text', 'required', true, 'step', p_step, 'by', p_by) || p_more $f$;
+create function pg_temp.putq(p_workflow text, p_more jsonb default '{}') returns jsonb language plpgsql as $f$ declare c public.studio_connections; begin
+  select * into c from public.studio_connections where active and workflow = p_workflow;
+  return public.studio_docs('apply', jsonb_build_object('connection', c.id, 'version', coalesce(c.pinned_version, public.studio_latest_published(c.item_id))) || p_more); end $f$;
+create function pg_temp.live(p_key text) returns hr.sign_templates language sql as $f$ select t from hr.sign_templates t where t.system_key = p_key and t.status = 'active' and t.deleted_at is null $f$;
+insert into hr.sign_templates (id, name, title, kind, category, audience, system_key, source_path, source_hash, source_pages, created_by)
+select g, 'ZZ ' || k, 'ZZ ' || k, 'pdf', cat, 'agent', k, 'templates/' || g || '/zz.pdf', repeat('a', 64), 2, '5d000000-0000-0000-0000-000000000001'
+  from (values ('5f000000-0000-0000-0000-000000000001'::uuid, 'agent_application_form', 'other'), ('5f000000-0000-0000-0000-000000000002', 'agent_agreement', 'agency_agreement'), ('5f000000-0000-0000-0000-000000000003', 'agent_referee_check_form', 'other')) x(g, k, cat)
+ where not exists (select 1 from hr.sign_templates t where t.system_key = k and t.deleted_at is null);
+select is((select count(*) from unnest(public.studio_question_forms()) k where public.studio_workflow_target(k) = (pg_temp.live(k)).id), 4::bigint, 'REST: each of the four forms is found by its own key');
+select isnt(public.studio_workflow_target('agency_agreement'), (pg_temp.live('agent_agreement')).id, 'REST: the agreement letter never takes the agent agreement');
+select throws_like($$select pg_temp.pub('Q0', 'form_template', pg_temp.qf('agent_application_form', '[]', '{"removed":["agent_legal_entity"]}'))$$, '%cannot be removed: the agreement, the register check and commission need it%', 'REST: a protected agent question stays');
+select throws_ok($$select pg_temp.pub('Q1', 'form_template', pg_temp.qf('agent_agreement') || '{"blocks":[{"type":"text","html":"<p>ZZ</p>"}]}')$$, '23514', 'This form keeps its own pages: only its questions are managed here.', 'REST: wording that would never print is refused');
+select throws_ok($$select pg_temp.pub('Q2', 'form_template', pg_temp.qf('agent_agreement') - 'form')$$, '23514', 'The questions of the form are missing: bring in the current form first.', 'REST: so is a form without its questions');
+select throws_ok($$select pg_temp.pub('Q3', 'form_template', '{"title":"ZZ","variables":[],"blocks":[]}')$$, '23514', 'Add at least one block (a component or text).', 'REST: any other form still needs its content');
+create temp table pages as select system_key k, version, source_path, source_hash, fields, title, body from hr.sign_templates where system_key = any (public.studio_question_forms()) and deleted_at is null;
+select pg_temp.pub('Q' || k, 'form_template', pg_temp.qf(k, jsonb_build_array(pg_temp.ask(s, w)))) from (values ('agent_application_form', 'agency', 'agent'), ('agent_agreement', 'agreement', 'agent'), ('agent_referee_check_form', 'referee', 'agent'), ('staff_registration_form', 'personal', 'staff')) x(k, s, w);
+select throws_ok($$select public.studio_docs('connect', jsonb_build_object('workflow', 'agent_agreement', 'item', (select id from zz where k = 'Qagent_application_form')))$$, '23514', 'The questions of this form belong to another kind of form, so it cannot be used here.', 'REST: a form connects only to its own workflow');
+select public.studio_docs('connect', jsonb_build_object('workflow', k, 'item', (select id from zz where zz.k = 'Q' || p.k))) from pages p;
+select is((select count(*) from pages p where (pg_temp.live(p.k)).version = p.version), 4::bigint, 'REST: connecting alone changes nothing live');
+select pg_temp.putq(k) from pages;
+select is((select count(*) from pages p where (pg_temp.live(p.k)).version = p.version + 1 and (pg_temp.live(p.k)).form #>> '{added,0,label}' = 'ZZ more?'
+  and (pg_temp.live(p.k)).studio_version = public.studio_latest_published((select id from zz where zz.k = 'Q' || p.k))), 4::bigint, 'REST: putting them in use gives each one new version with its question and its Studio version');
+select is((select count(*) from pages p join hr.sign_templates t on t.system_key = p.k and t.deleted_at is null where (t.source_path, t.source_hash, t.title, t.body) is not distinct from (p.source_path, p.source_hash, p.title, p.body) and t.fields is not distinct from p.fields), 4::bigint, 'REST: the pages and the signing places stay as they were');
+select is((select count(*) from pages p join hr.sign_template_versions s on s.template_id = (pg_temp.live(p.k)).id and s.version = p.version + 1 where s.snapshot -> 'form' = (pg_temp.live(p.k)).form), 4::bigint, 'REST: each version is kept');
+select is((select count(*) from pages p where pg_temp.putq(p.k) ->> 'already' = 'true'), 4::bigint, 'RETRY: again changes nothing');
+select throws_like($$update hr.sign_templates set form = null where system_key = 'agent_agreement' and deleted_at is null$$, '%Document Studio%', 'REST: a connected form''s questions change in Studio only');
+select lives_ok($$update hr.sign_templates set source_hash = repeat('b', 64), version = version + 1 where system_key = 'agent_agreement' and deleted_at is null$$, 'REST: its uploaded pages can still be replaced');
+select is((pg_temp.live('agent_agreement')).form #>> '{added,0,label}', 'ZZ more?', 'REST: and the questions stay');
+-- the staff form
+select throws_like($$select pg_temp.next('Qstaff_registration_form', pg_temp.qf('staff_registration_form', '[]', '{"changed":{"phone":{"label":"ZZ"}}}'))$$, '%keep their wording%', 'STAFF: Skyline''s own questions keep their words');
+select throws_like($$select pg_temp.next('Qstaff_registration_form', pg_temp.qf('staff_registration_form', '[]', '{"removed":["passport_number"]}'))$$, '%payroll, the right to work check%', 'STAFF: and none can be removed');
+select throws_like($$select pg_temp.next('Qstaff_registration_form', pg_temp.qf('staff_registration_form', jsonb_build_array(pg_temp.ask('personal', 'staff', '{"type":"file"}'))))$$, '%cannot be a file or a signature%', 'STAFF: files stay on the Documents step');
+create function pg_temp.person(n int) returns void language plpgsql as $f$ declare p uuid := ('5f100000-0000-0000-0000-00000000000' || n)::uuid; begin
+  insert into hr.staff_profiles(id, email, first_name, last_name) values (p, format('zz.staff%s@example.test', n), 'Zz', 'Person');
+  update hr.staff_profiles set status = 'invited', tax_residency = 'resident' where id = p;
+  insert into hr.staff_invites(profile_id, purpose, token_hash, created_by, expires_at) values (p, 'documents', encode(sha256(convert_to('zz-staff-' || n, 'UTF8')), 'hex'), '5d000000-0000-0000-0000-000000000001', now() + interval '1 day'); end $f$;
+create function pg_temp.st(n int) returns text language sql as $f$ select encode(sha256(convert_to('zz-staff-' || n, 'UTF8')), 'hex') $f$;
+create function pg_temp.prob(n int) returns text language sql as $f$ select hr.staff_form_problem(p) from hr.staff_profiles p where id = ('5f100000-0000-0000-0000-00000000000' || n)::uuid $f$;
+select pg_temp.person(1), pg_temp.person(2);
+select is(public.hr_svc_onboarding_open(pg_temp.st(1)) #>> '{form,added,0,label}', 'ZZ more?', 'STAFF: a person is asked the added question');
+select is(pg_temp.prob(1), 'Answer "ZZ more?".', 'STAFF: Submit asks for it');
+select throws_ok($$select public.hr_svc_onboarding_answers_save(pg_temp.st(1), '{"x_other":"a"}')$$, '22023', 'This question is not on your form.', 'STAFF: only questions on the form are kept');
+select throws_ok($$select public.hr_svc_onboarding_answers_save(pg_temp.st(1), jsonb_build_object('x_zz_more', repeat('a', 501)))$$, '22023', null, 'STAFF: an answer is checked by the database');
+select is(public.hr_svc_onboarding_answers_save(pg_temp.st(1), '{"x_zz_more":" ZZ yes "}') #>> '{form,answers,x_zz_more}', 'ZZ yes', 'STAFF: an answer is saved');
+select is(pg_temp.prob(1), '', 'STAFF: and Submit is content');
+select pg_temp.next('Qstaff_registration_form', pg_temp.qf('staff_registration_form', jsonb_build_array(pg_temp.ask('tax', 'staff', '{"label":"ZZ later?","type":"yes_no","showIf":{"field":"tax_residency","equals":["Foreign resident"]}}')))); select pg_temp.putq('staff_registration_form');
+select is(public.hr_svc_onboarding_open(pg_temp.st(1)) #>> '{form,added,0,label}', 'ZZ more?', 'STAFF: a person keeps the version they started with');
+select is(public.hr_svc_onboarding_open(pg_temp.st(2)) #>> '{form,added,0,label}', 'ZZ later?', 'STAFF: a new one gets the new version');
+select is(pg_temp.prob(2), '', 'STAFF: a question that does not apply is not asked');
+update hr.staff_profiles set tax_residency = 'foreign' where id = '5f100000-0000-0000-0000-000000000002';
+select is(pg_temp.prob(2), 'Answer "ZZ later?".', 'STAFF: and is once it applies');
+select is(public.hr_admin_staff_detail('5f100000-0000-0000-0000-000000000001') #>> '{registrationForm,answers,x_zz_more}', 'ZZ yes', 'STAFF: the employee page shows the answers');
+select ok(not has_function_privilege(r, 'public.hr_svc_onboarding_answers_save(text, jsonb)', 'execute') and not has_table_privilege(r, 'hr.staff_form_answers', 'select'), 'STAFF: not reachable by ' || r) from unnest(array['anon', 'authenticated']) r;
+-- the scholarship letter: made automatically, so it asks nothing; its wording, letterhead and policies are Studio's like any letter
+select throws_ok($$select pg_temp.pub('SQ', 'document_template', '{"title":"ZZ","variables":[],"blocks":[{"type":"text","html":"<p>ZZ</p>"}],"form_kind":"scholarship_letter"}'::jsonb || jsonb_build_object('letterhead', pg_temp.ref('L'), 'form', pg_temp.qf('scholarship_letter', jsonb_build_array(pg_temp.ask('details', 'staff'))) -> 'form'))$$, null, null, 'SCHOLARSHIP: it takes no questions');
+select pg_temp.pub('SC', 'document_template', '{"title":"ZZ scholarship","variables":[],"blocks":[{"type":"text","html":"<p>ZZ</p>"}]}'::jsonb || jsonb_build_object('letterhead', pg_temp.ref('L')));
+select lives_ok($$select public.studio_docs('connect', jsonb_build_object('workflow', 'scholarship_letter', 'item', (select id from zz where k = 'SC')))$$, 'SCHOLARSHIP: it connects like any letter');
+create temp table sch as select * from hr.sign_templates where id = public.studio_workflow_target('scholarship_letter');
+select lives_ok($$select public.studio_docs('apply', jsonb_build_object('connection', c.id, 'version', public.studio_latest_published(c.item_id), 'title', 'ZZ scholarship', 'header_html', '<p>ZZ head</p>', 'header_later_html', '', 'footer_html', '<p>ZZ foot</p>', 'body_html', (select body_html from sch) || '<p>ZZ mark</p>')) from public.studio_connections c where active and workflow = 'scholarship_letter'$$, 'SCHOLARSHIP: and is put in use');
+select ok((select t.version = s.version + 1 and t.body_html like '%ZZ mark%' and t.studio_version is not null from hr.sign_templates t join sch s using (id)), 'SCHOLARSHIP: the live letter is the Studio version');
+
 select * from finish();
 rollback;

@@ -51,7 +51,7 @@ export const BAD_LINK_WINDOW = 600;
 /** Address searches per link per minute, and the shortest text worth a search (both as in the address-search function). */
 export const ADDRESS_SEARCH_LIMIT = 40;
 export const ADDRESS_SEARCH_MIN = 4;
-export const ACTIONS = ["open", "save", "bank_save", "address_search", "upload", "remove", "expiry", "view_url", "extract", "submit", "offer_open", "offer_view_url", "offer_sign", "offer_decline", "documents_link", "account_open", "account_start", "account_setup", "my_document_url", "contact_code_send", "contact_code_verify", "classify"] as const;
+export const ACTIONS = ["open", "save", "bank_save", "answers", "address_search", "upload", "remove", "expiry", "view_url", "extract", "submit", "offer_open", "offer_view_url", "offer_sign", "offer_decline", "documents_link", "account_open", "account_start", "account_setup", "my_document_url", "contact_code_send", "contact_code_verify", "classify"] as const;
 export type OnboardingAction = (typeof ACTIONS)[number];
 
 export interface OnboardingRequest { action: string; token: unknown; ip: string | null; userAgent?: string | null; fields: Record<string, unknown>; file?: File | null;
@@ -349,6 +349,14 @@ async function handleLink(action: OnboardingAction, req: OnboardingRequest, deps
       const clean: Record<string, string | boolean | null> = {};
       for (const key of read.keys) clean[key] = key === "is_australian_citizen" ? details.is_australian_citizen : normalizeStaffField(key, details, deps.now());
       return view("hr_svc_onboarding_save", { p_patch: clean });
+    }
+    case "answers": {
+      // STUDIO-FORMS-REST: the questions SLIT added to the form; the database knows this person's version and checks every answer against it.
+      const answers = req.fields.answers;
+      if (!answers || typeof answers !== "object" || Array.isArray(answers)) return bad("Nothing to save.");
+      const given = Object.entries(answers as Record<string, unknown>);
+      if (!given.length || given.length > 100 || given.some(([key, value]) => !/^x_[a-z_]{1,50}$/.test(key) || typeof value !== "string" || value.length > 4000)) return bad("Check your answers.");
+      return view("hr_svc_onboarding_answers_save", { p_answers: Object.fromEntries(given) });
     }
     case "address_search": {
       // The link must be this person's open documents link (the database says so on every call).

@@ -77,7 +77,16 @@ export const WORKFLOWS = [
   // STUDIO-FINISH: staff and agency documents
   { id: "offer_letter", label: "Staff offer letter", detail: "The offer of employment made for a candidate or staff member, then sent for their signature." },
   { id: "agency_agreement", label: "Agency agreement letter", detail: "The letter sent to an education agency about its agreement." },
+  // STUDIO-FORMS-REST: forms whose pages stay (an uploaded PDF, or an online form without one); Studio holds their questions
+  // rule-policy: technical studio-forms-rest 2026-12-28 owner (STUDIO-FORMS-REST): the forms managed in Document Studio by their questions (fixed rules STUDIO-FORMS-REST); no configurable value.
+  { id: "agent_application_form", label: "Agent application form", detail: "The form an education agent fills in to apply to work with SLIT." },
+  { id: "agent_agreement", label: "Agent agreement", detail: "The Education Agent Agreement an approved agent signs." },
+  { id: "agent_referee_check_form", label: "Agent referee check form", detail: "The form an agent's referees fill in." },
+  { id: "staff_registration_form", label: "Staff registration form", detail: "The online form a new staff member fills in before they start." },
 ] as const;
+/** STUDIO-FORMS-REST: a form that keeps its own pages; its Studio version is its questions only. */
+// rule-policy: technical studio-forms-rest 2026-12-28 owner (STUDIO-FORMS-REST): the forms managed in Document Studio by their questions (fixed rules STUDIO-FORMS-REST); no configurable value.
+export const isQuestionForm = (kind?: string) => ["agent_application_form", "agent_agreement", "agent_referee_check_form", "staff_registration_form"].includes(kind ?? "");
 
 export const TOKEN = /\{\{\s*([^{}|]{1,80}?)\s*(\|[^{}]{0,40})?\}\}/g;
 // rule-policy: technical studio-helpers 2026-12-26 owner (STUDIO-HELPERS): the letter workflows' repeating and conditional markers pass through Studio as written (fixed rules STUDIO-HELPERS); no configurable value.
@@ -197,7 +206,8 @@ export function templateProblems(kind: StudioKind, c: TemplateContent, items: St
   }
   const used = new Set<string>();
   const blocks = c.blocks ?? [];
-  if (kind !== "email_template" && !blocks.length) out.push({ level: "error", text: "Add at least one block (a component or text)." });
+  // rule-policy: technical studio-forms-rest 2026-12-28 owner (STUDIO-FORMS-REST): the forms managed in Document Studio by their questions (fixed rules STUDIO-FORMS-REST); no configurable value.
+  if (kind !== "email_template" && !blocks.length && !isQuestionForm(c.form_kind)) out.push({ level: "error", text: "Add at least one block (a component or text)." });
   blocks.forEach((b, i) => {
     const where = `Block ${i + 1}`;
     if (b.when && !conditionVars(b.when).every((id) => ids.has(id))) out.push({ level: "error", text: `${where}: its condition uses a variable that is not in this template.` });

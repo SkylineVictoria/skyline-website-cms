@@ -12,7 +12,7 @@ export const QUESTION_TYPES = ["text", "long_text", "number", "date", "yes_no", 
 /** Letters Skyline makes by itself, with nobody there to answer a question. */
 // rule-policy: technical dynamic-documents 2026-12-24 owner (DYNAMIC-DOCUMENTS): letters made without staff ask nothing; no configurable value.
 export const takesQuestions = (t: { kind?: string | null; category: string; system_key?: string | null }) =>
-  t.kind === "text" && t.category !== "application_form" && t.category !== "scholarship_letter" && t.system_key !== "acm_agreement_extension_letter";
+  t.kind === "text" && t.category !== "application_form" && t.category !== "scholarship_letter" && t.system_key !== "acm_agreement_extension_letter" && t.system_key !== "staff_registration_form";
 
 const VOID = new Set(["br", "hr", "img", "col", "wbr", "input"]);
 /** The blocks of a document's HTML, outermost elements only (joined again they are the same HTML). */

@@ -4,7 +4,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- Staff enrolment v2 (hr schema): phone normalisation, public apply, token links (hash only, expiry, replace, revoke, read-only
 -- after submit), documents and review, re-upload, offer and signature, activation (new login or existing login), My HR,
 -- rejection, retention, email outbox, privileges and the status log. Fixtures only; rolled back. Run: npx supabase test db
-select plan(766);
+select plan(768);
 
 -- ---------------------------------------------------------------- phone normalisation (same vectors as scripts/test-staff-registration.ts)
 select is(hr.phone_e164('+61 412 345 678'), '+61412345678', 'e164 with spaces');
@@ -242,6 +242,10 @@ select is(public.hr_svc_document_for_extraction(pg_temp.h('tok-3'), (select id f
 select throws_ok($$select public.hr_svc_document_for_extraction(pg_temp.h('tok-3'), gen_random_uuid())$$, 'P0002', 'Document not found.', 'another document is not');
 -- STAFF-ONBOARD-SIMPLE (20261122023517): bank details are optional in the link wizard; the person may still save them.
 select lives_ok($$select public.hr_svc_onboarding_bank_save(pg_temp.h('tok-3'), '{"accountName":"Ann Applicant","bsb":"062-000","accountNumber":"1234 4321","bankName":"Commonwealth Bank"}')$$, 'the person saves their bank details through the link');
+-- STUDIO-FORMS-REST: a question SLIT added is answered before submitting
+update hr.staff_form_answers set form = '{"removed":[],"changed":{},"added":[{"key":"x_zz_q","label":"ZZ question","type":"text","required":true,"step":"personal","by":"staff"}]}' where profile_id = (select profile_id from hr.staff_invites where token_hash = pg_temp.h('tok-3'));
+select throws_ok($$select public.hr_svc_onboarding_submit(pg_temp.h('tok-3'))$$, '23514', 'Answer "ZZ question".', 'an added question that must be answered stops the submit');
+select is(public.hr_svc_onboarding_answers_save(pg_temp.h('tok-3'), '{"x_zz_q":"yes"}') #>> '{form,answers,x_zz_q}', 'yes', 'it is answered');
 select lives_ok($$select public.hr_svc_onboarding_submit(pg_temp.h('tok-3'))$$, 'the applicant submits');
 select is((select status from hr.staff_profiles where id = pg_temp.v('a1')), 'documents_submitted', 'documents_submitted');
 select ok((select used_at is not null from hr.staff_invites where token_hash = pg_temp.h('tok-3')), 'the link is used');

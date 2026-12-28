@@ -41,6 +41,8 @@ export interface StudioItem {
   department?: string; doc_type?: string;
 }
 export interface StudioVersion {
+  /** The kind of its item (studio_versions.kind). */
+  kind?: StudioKind;
   id: string; item_id: string; major: number; minor: number; patch: number; revision: number; state: VersionState; content: StudioContent;
   change_note: string; release_class: string | null; based_on: string | null; effective_from: string | null; review_note: string;
   reviewed_by: string | null; reviewed_at: string | null; created_by: string | null; created_at: string;

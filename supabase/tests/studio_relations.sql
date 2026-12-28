@@ -83,7 +83,8 @@ select is((select l.child_version_id from public.studio_links l where l.parent_v
 select is((select count(*)::int from public.studio_versions v where v.item_id = (select id from zz where k = 'L') and v.state = 'published'), 2, 'HISTORY: the old published letterhead version is kept');
 select is((select v.content #>> '{header,version}' from public.studio_versions v where v.item_id = (select id from zz where k = 'L') and v.state = 'published' and v.major = 1 and v.minor = 0),
   (select v.id::text from public.studio_versions v where v.item_id = (select id from zz where k = 'H') and v.state = 'published' and v.major = 1), 'HISTORY: the old letterhead version still points at the old header');
-select throws_ok($$select public.studio_rel('approve', jsonb_build_object('set', (select id from zz where k = 'set1')))$$, '23514', 'This change is already published.', 'APPROVE: a change is approved once');
+select is((select (x ->> 'already') || ' ' || jsonb_array_length(x -> 'made') from public.studio_rel('approve', jsonb_build_object('set', (select id from zz where k = 'set1'))) x), 'true 3', 'APPROVE: approving it again answers with what was made');
+select is(pg_temp.num('L') || ' ' || pg_temp.num('K') || ' ' || pg_temp.num('T'), '1.1.0.0 1.1.0.0 1.0.1.0', 'APPROVE: and makes nothing twice');
 
 -- a pinned link stays: a new footer moves the brand kit, not the letterhead
 select pg_temp.bump('F');
@@ -114,7 +115,7 @@ select is((select l.child_item_id from public.studio_links l where l.parent_vers
 select is((select l.mode from public.studio_links l where l.parent_version_id = public.studio_latest_published((select id from zz where k = 'LH')) and l.role = 'header'), 'inherit', 'DEFAULT: it still inherits');
 -- the organisation default changes: the other letterhead follows, the HR one keeps its department default
 insert into zz select 'set4', (public.studio_rel('set_default', jsonb_build_object('item', (select id from zz where k = 'H2'), 'level', 'organisation')) ->> 'set')::uuid;
-select is((select string_agg(i.name, ',') from public.studio_change_set_items c join public.studio_items i on i.id = c.item_id where c.set_id = (select id from zz where k = 'set4')), 'ZZ rel LI', 'DEFAULT: the most specific default wins (HR keeps its own)');
+select is((select string_agg(i.name, ',' order by i.name) from public.studio_change_set_items c join public.studio_items i on i.id = c.item_id where c.set_id = (select id from zz where k = 'set4')), 'ZZ rel K,ZZ rel L,ZZ rel LI,ZZ rel T', 'DEFAULT: one header in use: what inherits it and what follows another one moves (and the document above); HR keeps its own');
 select lives_ok($$select public.studio_rel('approve', jsonb_build_object('set', (select id from zz where k = 'set4')))$$, 'DEFAULT: organisation change approved');
 select is((select l.child_item_id from public.studio_links l where l.parent_version_id = public.studio_latest_published((select id from zz where k = 'LI')) and l.role = 'header'), (select id from zz where k = 'H2'), 'DEFAULT: the letterhead uses the new organisation header');
 select is((select count(*)::int from public.studio_default_log where slot = 'header' and item_id in (select id from zz)), 3, 'DEFAULT: every change of default is logged');
@@ -243,14 +244,19 @@ select lives_ok($$select pg_temp.pub('RD', 'document_template', jsonb_build_obje
 -- STUDIO-REMAINING 4: what the server reads to make a document; a repeat finds the document already made
 select is(public.studio_issue_pack((select id from zz where k = 'RD')) ->> 'version', public.studio_latest_published((select id from zz where k = 'RD'))::text, 'SERVER: the pack names the version in use');
 select ok(jsonb_array_length(public.studio_issue_pack((select id from zz where k = 'T')) -> 'versions') >= 3, 'SERVER: with every linked part, to any depth (template, letterhead, header)');
-select throws_ok($$select public.studio_issue_pack((select id from zz where k = 'H'))$$, '23514', 'Only a document, a form or an email can be made.', 'SERVER: only a document can be made');
+select throws_ok($$select public.studio_issue_pack((select id from zz where k = 'H'))$$, '23514', 'Only a policy, a document, a form or an email can be made.', 'SERVER: only a document can be made');
 select is(public.studio_issued_find('zz/none.pdf'), null, 'SERVER: nothing made for an unknown request');
 
 -- STUDIO-RELIES-ON: a policy relies on another policy; it follows it, shows in the plan, and circles are refused
+-- STUDIO-ONE-ENGINE: a policy sits on the approved letterhead, so one is needed first
+select throws_ok($$select pg_temp.pub('PNO', 'policy', jsonb_build_object('html', '<p>No letterhead</p>'))$$, '23514', '"ZZ rel PNO" has no letterhead. Approve a letterhead and make it the default (Brand, Letterheads), then publish the policy.', 'LETTERHEAD: a policy cannot be published without one; the message says what to do');
+select pg_temp.pub('PL', 'letterhead', pg_temp.page() || jsonb_build_object('footer', pg_temp.ref('KF')));
+insert into zz select 'setPL', (public.studio_rel('set_default', jsonb_build_object('item', (select id from zz where k = 'PL'), 'level', 'organisation')) ->> 'set')::uuid;
+select lives_ok($$select public.studio_rel('approve', jsonb_build_object('set', (select id from zz where k = 'setPL')))$$, 'LETTERHEAD: the default letterhead is approved');
 select pg_temp.pub('PA', 'policy', jsonb_build_object('html', '<p>Refund policy</p>'));
 select pg_temp.pub('PB', 'policy', jsonb_build_object('html', '<p>Fees policy</p>', 'parts', jsonb_build_array(pg_temp.ref('PA') || '{"role":"relies_on","mode":"follow"}'::jsonb)));
 select pg_temp.pub('PC', 'clause', jsonb_build_object('html', '<p>Clause quoting the fees policy</p>', 'parts', jsonb_build_array(pg_temp.ref('PB') || '{"role":"relies_on","mode":"follow"}'::jsonb)));
-select is((select l.role || ':' || l.mode from public.studio_links l where l.parent_version_id = public.studio_latest_published((select id from zz where k = 'PB'))), 'relies_on:follow', 'RELIES: the link is recorded');
+select is((select string_agg(l.role || ':' || l.mode, ',' order by l.role) from public.studio_links l where l.parent_version_id = public.studio_latest_published((select id from zz where k = 'PB'))), 'letterhead:inherit,relies_on:follow', 'RELIES: the link is recorded');
 select throws_ok($$select pg_temp.pub('PX', 'policy', jsonb_build_object('html', '<p>x</p>', 'parts', jsonb_build_array(pg_temp.ref('H') || '{"role":"relies_on"}'::jsonb)))$$, '23514', 'It can rely only on a policy, a clause, a declaration or a reusable section.', 'RELIES: only shared wording can be relied on');
 select throws_ok($$select pg_temp.pub('HX', 'header', jsonb_build_object('html', '<p>x</p>', 'parts', jsonb_build_array(pg_temp.ref('PA') || '{"role":"relies_on"}'::jsonb)))$$, '23514', 'Only a policy, clause, declaration or reusable section can rely on another.', 'RELIES: only shared wording relies on others');
 select throws_ok($$select pg_temp.pub('PY', 'policy', jsonb_build_object('html', '<p>x</p>', 'parts', jsonb_build_array(pg_temp.ref('PA') || '{"role":"relies_on"}'::jsonb, pg_temp.ref('PA') || '{"role":"relies_on"}'::jsonb)))$$, '23514', 'The same item is listed twice under Relies on.', 'RELIES: no duplicates');
@@ -263,13 +269,13 @@ select public.studio('submit', jsonb_build_object('item', (select id from zz whe
 select is(jsonb_array_length(public.studio_rel('impact', jsonb_build_object('item', (select id from zz where k = 'PA'))) -> 'items'), 0, 'REVIEW: a changed policy does not update the policy relying on it');
 select is((select string_agg(e ->> 'name', ',') from jsonb_array_elements(public.studio_rel('impact', jsonb_build_object('item', (select id from zz where k = 'PA'))) -> 'review') e), 'ZZ rel PB', 'REVIEW: the plan lists it as needing review');
 select throws_ok($$select public.studio_rel('prepare', jsonb_build_object('item', (select id from zz where k = 'PA')))$$, '23514', null, 'REVIEW: there is nothing to update together');
-select is(pg_temp.num('PB'), '2.0.0.0', 'REVIEW: the relying policy keeps its version (the second policy took the next free first digit)');
+select is(pg_temp.num('PB'), '1.0.0.0', 'REVIEW: the relying policy keeps its version (each policy numbers its own versions)');
 select is((select (e -> 'because' -> 0 ->> 'name') || ' ' || (e -> 'because' -> 0 ->> 'on') || '>' || (e -> 'because' -> 0 ->> 'now') from jsonb_array_elements(public.studio_rel('reviews')) e where e ->> 'name' = 'ZZ rel PB'),
-  'ZZ rel PA 1.0.0.0>3.0.0.0', 'REVIEW: it is listed with what changed, the version it was written against and the newest');
+  'ZZ rel PA 1.0.0.0>1.0.1.0', 'REVIEW: it is listed with what changed, the version it was written against and the newest');
 select ok(not exists (select 1 from jsonb_array_elements(public.studio_rel('attention')) e where e ->> 'name' = 'ZZ rel PA'), 'REVIEW: it is not counted as an update waiting');
 select ok(not exists (select 1 from jsonb_array_elements(public.studio_rel('reviews')) e where e ->> 'name' = 'ZZ rel PC'), 'REVIEW: the clause relying on that policy is not flagged yet (its policy has not changed)');
-select is(public.studio_rel('confirm', jsonb_build_object('item', (select id from zz where k = 'PB'), 'note', 'read by the manager')) ->> 'number', '2.1.0.0', 'CONFIRM: still correct gives a new version on the second digit');
-select is((select change_note from public.studio_versions where id = public.studio_latest_published((select id from zz where k = 'PB'))), 'Reviewed against ZZ rel PA 3.0.0.0: still correct (read by the manager)', 'CONFIRM: the version says what it was reviewed against');
+select is(public.studio_rel('confirm', jsonb_build_object('item', (select id from zz where k = 'PB'), 'note', 'read by the manager')) ->> 'number', '1.0.1.0', 'CONFIRM: still correct gives a new version on the third digit (something it relies on changed)');
+select is((select change_note from public.studio_versions where id = public.studio_latest_published((select id from zz where k = 'PB'))), 'Reviewed against ZZ rel PA 1.0.1.0: still correct (read by the manager)', 'CONFIRM: the version says what it was reviewed against');
 select is((select v.content #>> '{parts,0,version}' from public.studio_versions v where v.id = public.studio_latest_published((select id from zz where k = 'PB'))), public.studio_latest_published((select id from zz where k = 'PA'))::text, 'CONFIRM: it now relies on the newest version');
 select is((select v.content ->> 'html' from public.studio_versions v where v.id = public.studio_latest_published((select id from zz where k = 'PB'))), '<p>Fees policy</p>', 'CONFIRM: its own wording is unchanged');
 select ok((select reviewed_by is not null and reviewed_at is not null from public.studio_versions where id = public.studio_latest_published((select id from zz where k = 'PB'))), 'CONFIRM: who and when are recorded');
@@ -291,7 +297,7 @@ select is((select string_agg(e ->> 'name', ',') from jsonb_array_elements(public
 select is((select string_agg(e ->> 'name', ',') from jsonb_array_elements(public.studio_rel('impact', jsonb_build_object('item', (select id from zz where k = 'PA'))) -> 'review') e), 'ZZ rel PB', 'AUTO: and the relying policy is listed for review beside it');
 
 -- STUDIO-UNIQUE-VERSIONS: a published number is never shared within a kind; names are unique per kind; retired from 1000; delete
-select is((select count(*)::int from (select tenant_id, kind, major, minor, patch from public.studio_versions where state = 'published' group by 1, 2, 3, 4, 5 having count(*) > 1) d), 0, 'UNIQUE: no two items of a kind share a published number');
+select is((select count(*)::int from (select tenant_id, kind, major, minor, patch from public.studio_versions where state = 'published' and kind <> 'policy' group by 1, 2, 3, 4, 5 having count(*) > 1) d), 0, 'UNIQUE: no two items of a kind share a published number (each policy numbers its own)');
 select pg_temp.pub('U1', 'footer', '{"html":"<p>Unique one</p>"}');
 select ok(pg_temp.num('U1') <> pg_temp.num('F') and pg_temp.num('U1') like '%.0.0.0', 'UNIQUE: a new footer takes the next free first digit');
 select throws_ok($$select public.studio('create', jsonb_build_object('kind', 'footer', 'name', ' zz REL u1 ', 'content', '{"html":"<p>x</p>"}'::jsonb))$$, '23514', null, 'NAMES: a second footer with the same name is refused');
@@ -305,6 +311,200 @@ select lives_ok($$select public.studio('delete', jsonb_build_object('item', (sel
 select is((select status from public.studio_items where id = (select id from zz where k = 'U1')), 'deleted', 'DELETE: it is hidden, its versions are kept');
 select throws_ok($$select public.studio('reactivate', jsonb_build_object('item', (select id from zz where k = 'U1')))$$, '23514', 'A deleted item cannot be brought back.', 'DELETE: it cannot be brought back');
 select lives_ok($$select public.studio('create', jsonb_build_object('kind', 'footer', 'name', 'ZZ rel U1', 'content', '{"html":"<p>x</p>"}'::jsonb))$$, 'NAMES: a deleted item''s name is free again');
+
+-- STUDIO-ONE-ENGINE (owner 2026-12-28): acceptance of the relationship and versioning fix
+create or replace function pg_temp.id(p_key text) returns uuid language sql as $$ select id from zz where k = p_key $$;
+create or replace function pg_temp.cur(p_key text) returns jsonb language sql as $$ select v.content from public.studio_versions v where v.id = public.studio_current_version(pg_temp.id(p_key)) $$;
+-- check out, check in a content, send for review and approve; returns the published number
+create or replace function pg_temp.edit(p_key text, p_content jsonb, p_from timestamptz default null) returns text language plpgsql as $$
+begin
+  perform public.studio('checkout', jsonb_build_object('item', pg_temp.id(p_key)));
+  perform public.studio('checkin', jsonb_build_object('item', pg_temp.id(p_key), 'note', 'edit', 'content', p_content));
+  perform public.studio('submit', jsonb_build_object('item', pg_temp.id(p_key)));
+  return public.studio('approve', jsonb_strip_nulls(jsonb_build_object('item', pg_temp.id(p_key), 'effective_from', p_from))) ->> 'number';
+end $$;
+-- make a default and approve what moves with it; returns "name from>to" of what was planned
+create or replace function pg_temp.def(p_key text, p_level text default 'organisation', p_scope text default '') returns text language plpgsql as $$
+declare r jsonb; made jsonb;
+begin
+  r := public.studio_rel('set_default', jsonb_build_object('item', pg_temp.id(p_key), 'level', p_level, 'scope', p_scope));
+  if r ? 'set' then
+    made := public.studio_rel('approve', jsonb_build_object('set', r ->> 'set')) -> 'made';
+    -- the numbers approved are the numbers shown before
+    if (select string_agg((e ->> 'name') || (e ->> 'number'), ',' order by e ->> 'name') from jsonb_array_elements(made) e) is distinct from
+       (select string_agg((e ->> 'name') || (e ->> 'to_number'), ',' order by e ->> 'name') from jsonb_array_elements(r #> '{plan,items}') e) then return 'PREVIEW DIFFERS ' || made::text; end if;
+    return (select string_agg((e ->> 'name') || ' ' || (e ->> 'from_number') || '>' || (e ->> 'to_number'), ', ' order by e ->> 'name') from jsonb_array_elements(r #> '{plan,items}') e where e ->> 'name' like 'ZZ rel E%');
+  end if;
+  return case when (r ->> 'unchanged')::boolean then 'unchanged' else 'set' end;
+end $$;
+-- logo-like chain: header EH holds a clause-free logo part; letterhead EL inherits the header; policy, document and form inherit the letterhead
+select pg_temp.pub('EH1', 'header', '{"html":"<p>Header E1</p>"}');
+select pg_temp.def('EH1');
+select pg_temp.pub('EL', 'letterhead', pg_temp.page() || jsonb_build_object('header', pg_temp.ref('EH1', 'inherit')));
+select pg_temp.def('EL');
+select pg_temp.pub('EP', 'policy', '{"html":"<h2>1. Purpose</h2><p>Why we have it.</p><h2>2. Refunds</h2><p>Students may ask for a refund within ten days.</p>"}');
+select is((select l.role || ':' || l.mode || ':' || (l.child_item_id = pg_temp.id('EL')) || ':' || (l.child_version_id = public.studio_current_version(pg_temp.id('EL'))) from public.studio_links l where l.parent_version_id = public.studio_current_version(pg_temp.id('EP'))),
+  'letterhead:inherit:true:true', 'POLICY LETTERHEAD: a new policy takes the approved letterhead, its item and exact version stored');
+select is(pg_temp.num('EP'), '1.0.0.0', 'POLICY DIGITS: a policy starts at 1.0.0.0');
+select pg_temp.pub('EDoc', 'document_template', jsonb_build_object('title', 'ZZ E doc', 'variables', '[]'::jsonb, 'letterhead', pg_temp.ref('EL', 'inherit'), 'blocks', '[{"type":"text","html":"<p>Doc</p>"}]'::jsonb));
+-- a form that uses the header by itself and through the letterhead, and prints the policy
+select pg_temp.pub('EForm', 'form_template', jsonb_build_object('title', 'ZZ E form', 'variables', '[]'::jsonb, 'letterhead', pg_temp.ref('EL', 'inherit'), 'overrides', jsonb_build_object('header', pg_temp.ref('EH1', 'follow')), 'blocks', '[{"type":"text","html":"<p>Form</p>"}]'::jsonb));
+select pg_temp.pub('EUse', 'form_template', jsonb_build_object('title', 'ZZ E uses policy', 'variables', '[]'::jsonb, 'letterhead', pg_temp.ref('EL', 'pin'), 'blocks', jsonb_build_array(jsonb_build_object('type', 'part', 'part', pg_temp.ref('EP', 'follow')))));
+create temp table e_before as select f.item_id, public.studio_latest_published(f.item_id) as v from (select id as item_id from zz where k in ('EForm', 'EUse', 'EDoc', 'EP', 'EL')) f;
+create or replace function pg_temp.txt(p text) returns text language sql as $$ select regexp_replace(p, '\d+\.(\d+\.\d+\.\d+)', '*.\1', 'g') $$;
+
+-- AT 1 / 2 / 3: a new header version: direct beats indirect, each item moves once, the policy only its 4th digit
+select pg_temp.edit('EH1', '{"html":"<p>Header E1, new logo</p>"}');
+insert into zz select 'Eset1', (public.studio_rel('prepare', jsonb_build_object('item', pg_temp.id('EH1'))) ->> 'set')::uuid;
+select is(pg_temp.txt((select string_agg((e ->> 'name') || ' ' || (e ->> 'to_number') || ' ' || (e ->> 'direct'), ', ' order by e ->> 'name') from jsonb_array_elements(public.studio_rel('impact', jsonb_build_object('item', pg_temp.id('EH1'))) -> 'items') e where e ->> 'name' like 'ZZ rel E%')),
+  'ZZ rel EDoc *.0.1.0 false, ZZ rel EForm *.1.0.0 true, ZZ rel EL *.1.0.0 true, ZZ rel EP *.0.0.1 false', 'DIRECT BEATS INDIRECT: the form using the header itself and through the letterhead moves its second digit; the policy its fourth; the form that prints the policy is untouched');
+select is((select count(*)::int from jsonb_array_elements(public.studio_rel('approve', jsonb_build_object('set', pg_temp.id('Eset1'))) -> 'made') e where e ->> 'name' like 'ZZ rel E%'), 4, 'ONCE: one new version each');
+select is((select string_agg(z.k || ':' || (select count(*) from public.studio_versions x where x.item_id = z.id and x.state = 'published'), ',' order by z.k) from zz z where z.k in ('EForm', 'EUse', 'EDoc', 'EP', 'EL')), 'EDoc:2,EForm:2,EL:2,EP:2,EUse:1', 'ONCE: no item is versioned twice by one change');
+select is(pg_temp.txt(pg_temp.num('EForm')) || ' ' || pg_temp.num('EP'), '*.1.0.0 1.0.0.1', 'POLICY DIGITS: a letterhead-only change moves the fourth digit');
+select ok(not exists (select 1 from jsonb_array_elements(public.studio_rel('attention')) e where e ->> 'name' = 'ZZ rel EP'), 'LETTERHEAD ONLY: what prints the policy is not told to update');
+select throws_ok($$select public.studio_rel('prepare', jsonb_build_object('item', pg_temp.id('EP')))$$, '23514', 'Nothing follows this component, or everything is already up to date.', 'LETTERHEAD ONLY: nothing to update');
+
+-- AT 4: a new default header: the letterhead's second digit, the documents' third, the policy's fourth; the override stays
+select pg_temp.pub('EH2', 'header', '{"html":"<p>Header E2</p>"}');
+select is(pg_temp.txt(pg_temp.def('EH2')), 'ZZ rel EDoc *.0.1.0>*.0.2.0, ZZ rel EForm *.1.0.0>*.1.1.0, ZZ rel EL *.1.0.0>*.2.0.0, ZZ rel EP *.0.0.1>*.0.0.2', 'DEFAULT: one change through the server; what was shown is what was made');
+select is((select l.child_item_id from public.studio_links l where l.parent_version_id = public.studio_current_version(pg_temp.id('EForm')) and l.role = 'override_header'), pg_temp.id('EH1'), 'DEFAULT: a header chosen for one form stays');
+select is((select l.child_version_id from public.studio_links l where l.parent_version_id = public.studio_current_version(pg_temp.id('EUse')) and l.role = 'letterhead'), (select v.id from public.studio_versions v where v.item_id = pg_temp.id('EL') and v.state = 'published' order by v.created_at limit 1), 'PIN: the pinned letterhead stays on its version');
+select is(pg_temp.def('EH2'), 'unchanged', 'IDEMPOTENT: making the same default again changes nothing');
+select is((select count(*)::int from public.studio_versions x where x.item_id = pg_temp.id('EL') and x.state = 'published'), 3, 'IDEMPOTENT: no extra version');
+
+-- AT 5: all or nothing: one checked-out item refuses the whole change, and it is named before
+select pg_temp.pub('EH3', 'header', '{"html":"<p>Header E3</p>"}');
+select public.studio('checkout', jsonb_build_object('item', pg_temp.id('EDoc')));
+insert into zz select 'Eset3', (public.studio_rel('set_default', jsonb_build_object('item', pg_temp.id('EH3'), 'level', 'organisation')) ->> 'set')::uuid;
+select is((select e ->> 'blocked' from jsonb_array_elements(public.studio_rel('impact', jsonb_build_object('item', pg_temp.id('EH3'), 'level', 'organisation')) -> 'items') e where e ->> 'name' = 'ZZ rel EDoc'), 'It is checked out: check it in or release it first.', 'BLOCKED: shown before approval, not skipped');
+select throws_ok($$select public.studio_rel('approve', jsonb_build_object('set', pg_temp.id('Eset3')))$$, '55P03', '"ZZ rel EDoc" is checked out: check it in or release it first. Nothing was changed.', 'ATOMIC: one blocked item refuses the new default');
+select is(public.studio_default_item('header', '', '', (select tenant_id from public.studio_items where id = pg_temp.id('EH2'))) = pg_temp.id('EH2') and pg_temp.txt(pg_temp.num('EL')) = '*.2.0.0', true, 'ATOMIC: the default and every item are as they were');
+select public.studio('release', jsonb_build_object('item', pg_temp.id('EDoc')));
+-- an item that starts using it between preparing and approving is not left behind
+select pg_temp.pub('EL9', 'letterhead', pg_temp.page() || jsonb_build_object('header', pg_temp.ref('EH2', 'inherit')));
+select throws_ok($$select public.studio_rel('approve', jsonb_build_object('set', pg_temp.id('Eset3')))$$, '23514', 'Another item uses it since this was prepared: prepare the change again.', 'CONCURRENT: a change prepared before another item joined is prepared again');
+
+-- AT 6: scoped defaults: the department's letterhead for its policy, the organisation's for the rest; the most specific wins
+select pg_temp.pub('ELD', 'letterhead', pg_temp.page() || jsonb_build_object('header', pg_temp.ref('EH1', 'pin')));
+select pg_temp.pub('ELT', 'letterhead', pg_temp.page() || jsonb_build_object('header', pg_temp.ref('EH1', 'pin')));
+select public.studio_rel('set_scope', jsonb_build_object('item', pg_temp.id('EP'), 'department', 'ZZ Finance', 'doc_type', 'ZZ Fees'));
+select is(pg_temp.def('ELD', 'department', 'ZZ Finance'), 'ZZ rel EP 1.0.0.2>1.0.0.3', 'SCOPED: a department default moves only that department');
+select is(pg_temp.def('ELT', 'document_type', 'ZZ Fees'), 'ZZ rel EP 1.0.0.3>1.0.0.4', 'SCOPED: the document type default is more specific');
+select pg_temp.pub('EL2', 'letterhead', pg_temp.page() || jsonb_build_object('header', pg_temp.ref('EH2', 'inherit'), 'footer', pg_temp.ref('KF')));
+select ok(pg_temp.def('EL2') not like '%ZZ rel EP %', 'SCOPED: a new organisation default leaves it alone');
+select is((select l.child_item_id from public.studio_links l where l.parent_version_id = public.studio_current_version(pg_temp.id('EP')) and l.role = 'letterhead'), pg_temp.id('ELT'), 'SCOPED: the policy keeps its document type''s letterhead');
+
+-- AT 7: the owner's sequence: 1.0.0.0, letterhead 1.0.0.1, clause added 1.1.0.0, letterhead 1.1.0.1; then wording, a removed clause and an upload
+select pg_temp.pub('EQ', 'policy', '{"html":"<h2>1. Purpose</h2><p>Why we have it.</p><ul><li>First point</li><li>Second point</li></ul>"}');
+select pg_temp.edit('EL2', pg_temp.cur('EL2') || '{"note":"a"}'::jsonb);
+select public.studio_rel('approve', jsonb_build_object('set', public.studio_rel('prepare', jsonb_build_object('item', pg_temp.id('EL2'))) ->> 'set'));
+select is(pg_temp.num('EQ'), '1.0.0.1', 'SEQUENCE: the letterhead changed');
+select is(pg_temp.edit('EQ', pg_temp.cur('EQ') || '{"html":"<h2>1. Purpose</h2><p>Why we have it.</p><ul><li>First point</li><li>Second point</li><li>Third point</li></ul>"}'), '1.1.0.0', 'SEQUENCE: a clause was added');
+select pg_temp.edit('EL2', pg_temp.cur('EL2') || '{"note":"b"}'::jsonb);
+select public.studio_rel('approve', jsonb_build_object('set', public.studio_rel('prepare', jsonb_build_object('item', pg_temp.id('EL2'))) ->> 'set'));
+select is(pg_temp.num('EQ'), '1.1.0.1', 'SEQUENCE: the letterhead changed again, no number clashes with a draft');
+select is(pg_temp.edit('EQ', pg_temp.cur('EQ') || '{"html":"<h2>1. Purpose</h2><p>Why we have it.</p><ul><li>First point</li><li>Second point, made clearer</li><li>Third point</li></ul>"}'), '1.1.1.0', 'CLAUSES: rewording a clause moves the third digit');
+select is(pg_temp.edit('EQ', pg_temp.cur('EQ') || '{"html":"<h2>1. Purpose</h2><p>Why we have it.</p><ul><li>First point</li><li>Appeals go to the ombudsman within twenty days</li><li>Third point</li></ul>"}'), '1.2.0.0', 'CLAUSES: one clause taken out and another put in is a clause change, though their number is the same');
+select is(pg_temp.edit('EQ', pg_temp.cur('EQ') || '{"html":"<h2>1. Purpose</h2><p>Why we have it.</p><ul><li>Third point</li><li>Appeals go to the ombudsman within twenty days</li><li>First point</li></ul>"}'), '1.2.1.0', 'CLAUSES: moving clauses around moves the third digit');
+select is(pg_temp.edit('EQ', pg_temp.cur('EQ') || '{"source":{"kind":"upload","name":"new.pdf"}}'), '2.0.0.0', 'UPLOAD: a new document moves the first digit');
+select is((select count(distinct format('%s.%s.%s.%s', major, minor, patch, revision)) = count(*) from public.studio_versions where item_id = pg_temp.id('EQ') and state = 'published'), true, 'NUMBERS: each number is used once');
+select ok((select bool_and(major = 0) from public.studio_versions where item_id = pg_temp.id('EQ') and state <> 'published'), 'DRAFTS: a policy''s drafts are numbered 0.1.0.n, apart from its published numbers');
+-- numbering a clause list again is not a clause change
+select ok(not public.studio_clauses_changed('<p>1. Fees are due</p><p>2. Refunds are paid</p>', '<h3>1) Fees are due</h3><h3>2) Refunds are paid</h3>'), 'CLAUSES: a new numbering style alone is not another clause');
+select ok(public.studio_clauses_changed('<p>1. Fees are due</p>', '<p>1. Fees are due</p><p>2. Refunds are paid</p>'), 'CLAUSES: a numbered paragraph is a clause');
+
+-- AT 8: the preview is what approval gives; nothing changed gives nothing
+select is((select (x ->> 'number') || ' ' || (x ->> 'digit') from public.studio_rel('preview', jsonb_build_object('item', pg_temp.id('EQ'), 'content', pg_temp.cur('EQ') || '{"html":"<p>Only one line now</p>"}')) x), '2.1.0.0 2', 'PREVIEW: the number approval will give');
+select is(public.studio_rel('preview', jsonb_build_object('item', pg_temp.id('EQ'), 'content', pg_temp.cur('EQ'))) ->> 'changed', 'false', 'PREVIEW: nothing changed');
+select is((select string_agg((e ->> 'name') || ' ' || pg_temp.txt(e ->> 'to_number'), ',') from jsonb_array_elements(public.studio_rel('preview', jsonb_build_object('item', pg_temp.id('EP'), 'content', pg_temp.cur('EP') || '{"html":"<p>New wording</p>"}')) #> '{plan,items}') e), 'ZZ rel EUse *.1.0.0', 'PREVIEW: lists what would follow, before approval');
+select public.studio('checkout', jsonb_build_object('item', pg_temp.id('EQ')));
+select throws_ok($$select public.studio('checkin', jsonb_build_object('item', pg_temp.id('EQ'), 'note', 'no change'))$$, '23514', 'Nothing changed since version 2.0.0.0: there is nothing to save.', 'NO CHANGE: no version');
+select public.studio('release', jsonb_build_object('item', pg_temp.id('EQ')));
+select public.studio('checkout', jsonb_build_object('item', pg_temp.id('EH2')));
+select throws_ok($$select public.studio('checkin', jsonb_build_object('item', pg_temp.id('EH2'), 'note', 'no change'))$$, '23514', 'Nothing changed since version ' || pg_temp.num('EH2') || ': there is nothing to save.', 'NO CHANGE: any kind');
+select public.studio('release', jsonb_build_object('item', pg_temp.id('EH2')));
+
+-- AT 9: a version that starts later is not used before its start
+select pg_temp.edit('EH2', '{"html":"<p>Header E2 from next month</p>"}', now() + interval '30 days');
+select is(jsonb_array_length(public.studio_rel('impact', jsonb_build_object('item', pg_temp.id('EH2'))) -> 'items'), 0, 'LATER START: nothing moves to a version that has not started');
+select ok(not exists (select 1 from jsonb_array_elements(public.studio_rel('attention')) e where e ->> 'name' = 'ZZ rel EH2'), 'LATER START: it is not an update yet');
+select pg_temp.edit('EDoc', pg_temp.cur('EDoc') || '{"title":"ZZ E doc later"}', now() + interval '30 days');
+select pg_temp.pub('EH4', 'header', '{"html":"<p>Header E4</p>"}');
+select ok((select e ->> 'blocked' from jsonb_array_elements(public.studio_rel('impact', jsonb_build_object('item', pg_temp.id('EL2'), 'level', 'organisation')) -> 'items') e where e ->> 'name' = 'ZZ rel EDoc') is null, 'LATER START: nothing to move there now');
+select ok(public.studio_blocked(pg_temp.id('EDoc')) like 'Its version % starts on %: make this change after that date.', 'LATER START: an item with a version waiting to start is not renumbered over');
+
+-- AT 10: retire and bring back: the retired number is never the one in use of an active item
+select public.studio('retire', jsonb_build_object('item', pg_temp.id('EQ'), 'note', 'replaced'));
+select ok(pg_temp.num('EQ') like '1___.0.0.0', 'RETIRE: a final number from 1000');
+select public.studio('reactivate', jsonb_build_object('item', pg_temp.id('EQ'), 'note', 'needed again'));
+select is(pg_temp.num('EQ') || ' ' || (select format('%s.%s.%s.%s', major, minor, patch, revision) from public.studio_versions where id = public.studio_current_version(pg_temp.id('EQ'))), '2.0.0.0 2.0.0.0', 'BRING BACK: the policy resumes the version it had');
+select is(pg_temp.edit('EQ', pg_temp.cur('EQ') || '{"html":"<h2>1. Purpose</h2><p>Why we have it, again.</p><ul><li>Third point</li><li>Appeals go to the ombudsman within twenty days</li><li>First point</li></ul>"}'), '2.0.1.0', 'BRING BACK: and numbers on from there');
+select public.studio('retire', jsonb_build_object('item', pg_temp.id('EQ'), 'note', 'replaced again'));
+select is((select v.content ->> 'html' like '%again.%' from public.studio_versions v where v.id = public.studio_latest_published(pg_temp.id('EQ'))), true, 'RETIRE AGAIN: the final copy is the content last in use');
+
+-- AT 11: a policy without a letterhead from before this rule: checked out and in, it takes the approved one in a new version
+alter table public.studio_versions disable trigger studio_policy_letterhead;
+select pg_temp.pub('EOld', 'policy', '{"html":"<p>Old policy</p>"}');
+alter table public.studio_versions enable trigger studio_policy_letterhead;
+select is((select count(*)::int from public.studio_links where parent_version_id = public.studio_current_version(pg_temp.id('EOld'))), 0, 'REPAIR: a policy from before has no letterhead');
+select is(pg_temp.edit('EOld', '{"html":"<p>Old policy</p>"}'), '1.0.0.1', 'REPAIR: the new approved version has it (only the letterhead changed)');
+select is((select count(*)::int from public.studio_versions v join public.studio_links l on l.parent_version_id = v.id where v.item_id = pg_temp.id('EOld') and v.major = 1 and v.revision = 0), 0, 'REPAIR: the published version was not touched');
+select pg_temp.pub('EPin', 'policy', jsonb_build_object('html', '<p>Pinned policy</p>', 'parts', jsonb_build_array(pg_temp.ref('ELD', 'pin') || '{"role":"letterhead"}'::jsonb)));
+select is((select l.child_item_id from public.studio_links l where l.parent_version_id = public.studio_current_version(pg_temp.id('EPin'))), pg_temp.id('ELD'), 'EXCEPTION: a letterhead pinned for one policy is kept');
+
+-- STUDIO-ONE-ENGINE part 2: included content, details and issued documents
+select pg_temp.pub('CC', 'clause', '{"html":"<p>Clause for {{student_name}}</p>"}');
+select pg_temp.pub('CPo', 'policy', jsonb_build_object('html', '<p>Policy version {{document.version}}, page {{page.number}}</p>', 'parts', jsonb_build_array(pg_temp.ref('CC', 'follow') || '{"role":"includes"}'::jsonb)));
+select ok((select jsonb_array_length(v.content -> 'parts') = 2 from public.studio_versions v where v.id = public.studio_current_version(pg_temp.id('CPo'))), 'INCLUDE: the policy keeps its included clause and takes the letterhead');
+select throws_ok($$select pg_temp.pub('CBad', 'policy', jsonb_build_object('html', '<p>x</p>', 'parts', jsonb_build_array(pg_temp.ref('EH2', 'follow') || '{"role":"includes"}'::jsonb)))$$, '23514', 'Only wording can be included: a policy, clause, declaration, section or signature block.', 'INCLUDE: a header cannot be included as wording');
+select throws_ok($$select pg_temp.pub('CBad2', 'policy', jsonb_build_object('html', '<p>x</p>', 'parts', jsonb_build_array(pg_temp.ref('EH2', 'follow') || '{"role":"letterhead"}'::jsonb)))$$, '23514', 'The letterhead of a policy must be a letterhead.', 'INCLUDE: a header cannot be the letterhead');
+select throws_ok($$select pg_temp.pub('CDx', 'document_template', jsonb_build_object('title', 'ZZ C', 'variables', '[]'::jsonb, 'blocks', jsonb_build_array(jsonb_build_object('type', 'part', 'part', pg_temp.ref('CPo', 'follow')))))$$, '23514', null, 'NESTED DETAILS: a detail printed two levels down must be mapped before approval');
+select pg_temp.pub('CD', 'document_template', jsonb_build_object('title', 'ZZ C doc', 'letterhead', pg_temp.ref('EL2', 'inherit'), 'blocks', jsonb_build_array(jsonb_build_object('type', 'part', 'part', pg_temp.ref('CPo', 'follow'), 'imports', '{"student_name":"v_zc1"}'::jsonb)),
+  'variables', '[{"id":"v_zc1","key":"learner","label":"Learner name","type":"text","source":{"kind":"record","field":"student.full_name"},"required":true,"missing":"block"}]'::jsonb));
+select is((select string_agg(k, ',') from public.studio_composed_tokens(public.studio_current_version(pg_temp.id('CPo'))) k), 'student_name', 'NESTED DETAILS: only the clause''s detail is asked for; the policy fills its own version and page numbers');
+-- a new clause version: the policy (which prints it) moves its third digit, the document above follows
+select is(pg_temp.edit('CC', '{"html":"<p>Clause for {{student_name}}, reworded</p>"}') is not null, true, 'INCLUDE: the clause is reworded');
+select is((select string_agg((e ->> 'name') || ' ' || pg_temp.txt(e ->> 'to_number'), ', ' order by e ->> 'name') from jsonb_array_elements(public.studio_rel('impact', jsonb_build_object('item', pg_temp.id('CC'))) -> 'items') e), 'ZZ rel CD *.0.1.0, ZZ rel CPo *.0.1.0', 'INCLUDE: what prints it follows, to any depth');
+create temp table c_old as select public.studio_current_version(pg_temp.id('CPo')) as v, (select content from public.studio_versions where id = public.studio_current_version(pg_temp.id('CPo'))) as content, public.studio_graph(public.studio_current_version(pg_temp.id('CPo'))) as graph;
+select public.studio_rel('approve', jsonb_build_object('set', public.studio_rel('prepare', jsonb_build_object('item', pg_temp.id('CC'))) ->> 'set'));
+select is(pg_temp.num('CPo'), '1.0.1.0', 'INCLUDE: an included clause''s wording is the policy''s third digit');
+-- the pack: the version in use, and an earlier one exactly as it was
+select is(public.studio_issue_pack(pg_temp.id('CPo')) ->> 'version', public.studio_current_version(pg_temp.id('CPo'))::text, 'POLICY DOCUMENT: a policy can be made by itself');
+select is(public.studio_issue_pack(pg_temp.id('CPo'), (select v from c_old)) ->> 'version', (select v::text from c_old), 'HISTORY: an earlier version can be made');
+select ok(exists (select 1 from jsonb_array_elements(public.studio_issue_pack(pg_temp.id('CPo'), (select v from c_old)) -> 'versions') e where e #>> '{content,html}' = '<p>Clause for {{student_name}}</p>'), 'HISTORY: with the clause wording of that time');
+select is((select content from public.studio_versions where id = (select v from c_old)), (select content from c_old), 'HISTORY: the earlier version is unchanged');
+select throws_ok($$select public.studio_issue_pack(pg_temp.id('CPo'), public.studio_current_version(pg_temp.id('EP')))$$, '23514', null, 'HISTORY: another item''s version is refused');
+select throws_ok($$select public.studio_issue_pack(pg_temp.id('EH2'), (select v.id from public.studio_versions v where v.item_id = pg_temp.id('EH2') limit 1))$$, '23514', 'Only a policy, a document, a form or an email can be made.', 'ISSUE: not a header');
+select throws_ok($$select public.studio_issue_pack(pg_temp.id('EDoc'), (select v.id from public.studio_versions v where v.item_id = pg_temp.id('EDoc') and v.effective_from > now()))$$, '23514', null, 'LATER START: a version that has not started cannot be made');
+-- issuing: nothing required left empty, the parts recorded from the stored links to any depth
+insert into storage.objects (bucket_id, name) values ('studio-issued', 'default/zz/one.pdf'), ('studio-issued', 'default/zz/two.pdf');
+create or replace function pg_temp.issue(p_path text, p_values jsonb, p_of uuid default null) returns jsonb language sql as $$
+  select public.studio_docs('issue', jsonb_strip_nulls(jsonb_build_object('version', public.studio_current_version(pg_temp.id('CD')), 'file_path', p_path, 'sha256', repeat('a', 64), 'size', 10, 'values', p_values, 'title', 'ZZ made', 'reissue_of', p_of, 'parts', '[{"role":"made up","name":"x"}]'::jsonb))) $$;
+select throws_ok($$select pg_temp.issue('default/zz/one.pdf', '{"learner":""}')$$, '23514', 'These details are missing, so the document was not recorded: Learner name.', 'ISSUE: a missing required detail is refused by the server');
+insert into zz select 'Iss', (pg_temp.issue('default/zz/one.pdf', '{"learner":"Zz Person"}') ->> 'id')::uuid;
+select is((select string_agg(e ->> 'role', ', ' order by e ->> 'role') from public.studio_issued x, jsonb_array_elements(x.parts) e where x.id = pg_temp.id('Iss') and e ->> 'role' like 'block%'), 'block 1, block 1 > includes, block 1 > letterhead, block 1 > letterhead > footer, block 1 > letterhead > header', 'ISSUE: every exact version is recorded, to any depth, from the stored links');
+select ok(not exists (select 1 from public.studio_issued x, jsonb_array_elements(x.parts) e where x.id = pg_temp.id('Iss') and e ->> 'role' = 'made up'), 'ISSUE: parts named by the caller are not taken');
+create temp table c_iss as select to_jsonb(x) as j from public.studio_issued x where x.id = pg_temp.id('Iss');
+select pg_temp.edit('CC', '{"html":"<p>Clause for {{student_name}}, third wording</p>"}');
+select public.studio_rel('approve', jsonb_build_object('set', public.studio_rel('prepare', jsonb_build_object('item', pg_temp.id('CC'))) ->> 'set'));
+select is((select to_jsonb(x) from public.studio_issued x where x.id = pg_temp.id('Iss')), (select j from c_iss), 'ISSUED: new versions of its parts do not touch a document already made');
+select throws_ok($$update public.studio_issued set title = 'x' where id = pg_temp.id('Iss')$$, null, null, 'ISSUED: it cannot be changed');
+select is((pg_temp.issue('default/zz/two.pdf', '{"learner":"Zz Person"}', pg_temp.id('Iss')) ->> 'reissue_of')::uuid, pg_temp.id('Iss'), 'ISSUED: a correction is a new document linked to the first');
+select is((select missing[1] from (select public.studio_missing_values(public.studio_current_version(pg_temp.id('CPo')), '{}') as missing) q), 'student_name', 'POLICY DOCUMENT: its details are checked as well');
+
+-- STALE-SCREEN: two administrators, one with the page open from before the other changed the default
+select pg_temp.pub('SA', 'header', '{"html":"<p>Stale A</p>"}'); select pg_temp.pub('SB', 'header', '{"html":"<p>Stale B</p>"}');
+create function pg_temp.use(p_k text, p_more jsonb default '{}') returns jsonb language plpgsql as $f$ declare r jsonb; begin
+  r := public.studio_rel('set_default', jsonb_build_object('item', (select id from zz where k = p_k), 'level', 'organisation') || p_more);
+  if r ? 'set' then r := public.studio_rel('approve', jsonb_build_object('set', r ->> 'set')); end if; return r; end $f$;
+select pg_temp.use('SA'); select pg_temp.use('SB');
+create temp table zz_count as select count(*) n from public.studio_versions;
+select is(pg_temp.use('SA', '{"keep": true}') ->> 'unchanged', 'true', 'STALE-SCREEN: finishing what follows an old default changes nothing');
+select is((select item_id from public.studio_defaults where slot = 'header' and level = 'organisation' and tenant_id is not distinct from (select tenant_id from public.studio_items where id = (select id from zz where k = 'SB'))), (select id from zz where k = 'SB'), 'STALE-SCREEN: the newer default stays');
+select is((select count(*) from public.studio_versions), (select n from zz_count), 'STALE-SCREEN: and no version is made');
+insert into zz select 'stale', (public.studio_rel('set_default', jsonb_build_object('item', (select id from zz where k = 'SA'), 'level', 'organisation')) ->> 'set')::uuid;
+select pg_temp.use('H');
+select throws_ok($$select public.studio_rel('approve', jsonb_build_object('set', (select id from zz where k = 'stale')))$$, '23514', 'Someone else changed the one in use since this was prepared: prepare the change again.', 'STALE-SCREEN: a change of default prepared before another one is not approved over it');
 
 select * from finish();
 rollback;

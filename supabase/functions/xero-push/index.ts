@@ -1,8 +1,8 @@
 // =====================================================================
 // xero-push — Xero Payroll AU link (XERO-LINK, owner 2026-12-06).
 //
-// Uses the Xero OAuth connection made in Integrations > Connections > Xero (integration_connections 'xero'; app
-// registration EF_XERO_CLIENT_ID / EF_XERO_CLIENT_SECRET, tokens renewed by accessToken()). HR admin only.
+// Uses the Xero OAuth connection made in Integrations > Connections > Xero (integration_connections 'xero'; the organisation's own app keys
+// saved there, else EF_XERO_CLIENT_ID / EF_XERO_CLIENT_SECRET; tokens renewed by accessToken()). HR admin only.
 //   action 'sync': reads the organisation, employees, pay items (earnings rates, leave types) and payroll calendars from Xero and stores
 //                  them (public.hr_xero_sync_store); staff with the same e-mail are matched automatically.
 //   action 'push': sends the hours of a period as DRAFT timesheets (payroll approves them in Xero). The hours come only from
@@ -112,7 +112,7 @@ Deno.serve(async (req: Request) => {
     try { token = (await accessToken(conn.data, (n, a) => admin.rpc(n, a), (n) => Deno.env.get(n))).token; }
     catch (e) {
       const code = e instanceof Error ? e.message : "";
-      return json({ error: code === "oauth_configuration_missing" ? "Skyline's Xero app is not registered yet (EF_XERO_CLIENT_ID / EF_XERO_CLIENT_SECRET)." : "Xero needs to be reconnected (Integrations › Connections › Xero)." }, 409);
+      return json({ error: code === "oauth_configuration_missing" ? "No Xero app keys are saved yet. Add them in Integrations › Connections › Xero." : "Xero needs to be reconnected (Integrations › Connections › Xero)." }, 409);
     }
     if (!token) return json({ error: "Connect Xero first (Integrations › Connections › Xero)." }, 409);
 

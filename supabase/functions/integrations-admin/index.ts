@@ -1,5 +1,5 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.57.4';
-import { pkceChallenge, oauthCallback, oauthConfig, oauthProviders, readOAuthCredential, stateHash, authorizeUrl, exchange, revokeAtProvider } from '../_shared/integrations/oauth.ts';
+import { checkAppKeys, docusignIsProduction, maskClientId, ownApp, ownKeyProviders, pkceChallenge, oauthCallback, oauthConfig, oauthProviders, readOAuthCredential, stateHash, authorizeUrl, exchange, revokeAtProvider } from '../_shared/integrations/oauth.ts';
 import { accessToken } from '../_shared/integrations/credentials.ts';
 import { testProvider } from '../_shared/integrations/provider.ts';
 import { microsoft365Status } from '../_shared/microsoft365.ts';
@@ -112,14 +112,30 @@ Deno.serve(async(req:Request)=>{
    if(!oauthProviders.includes(c.connector_id))return json({error:'This application does not use sign-in authorization.'},400);
    const env=(name:string)=>Deno.env.get(name);
    const callbackUrl=oauthCallback(env);
-   // Skyline is registered once per provider; app credentials come only from Edge Function secrets.
-   if(action==='oauth_app_save')return json({error:'App credentials are managed by Skyline. Click Connect to sign in with your account.'},410);
-   const {token:existingToken}=await readOAuthCredential(c.id,(name,args)=>admin.rpc(name,args));
+   // INTEGRATION-OWN-KEYS (owner 2026-12-28): each organisation can save its own app keys. They go to Vault only; no answer or log carries them.
+   if(action==='oauth_app_save'){
+   // rule-policy: security integration-own-keys 2026-12-28 owner (INTEGRATION-OWN-KEYS): Social sign-ins keep using Skyline's app; no configurable value.
+    if(!ownKeyProviders.includes(c.connector_id))return json({error:'App keys for this application are managed by Skyline.'},409);
+    if(c.status==='disabled')return json({error:'Enable the connection first.'},409);
+    const keys=checkAppKeys(body);
+    if('error' in keys)return json({error:keys.error},400);
+    const current=await admin.rpc('integration_credential_read',{p_connection:c.id,p_kind:'api_key'});check(current.error);
+   // rule-policy: security integration-own-keys 2026-12-28 owner (INTEGRATION-OWN-KEYS): a pasted Stripe API key takes payments, so app keys never replace it; no configurable value.
+    if(c.connector_id==='stripe'&&typeof current.data==='string'&&current.data&&!current.data.startsWith('{'))return json({error:'Stripe is connected with an API key. Disconnect it before saving app keys.'},409);
+    // New keys drop the earlier sign-in: a token belongs to the app that asked for it. The version stops a save over someone else's change.
+    const saved=await admin.rpc('integration_credential_write',{p_connection:c.id,p_kind:'api_key',p_secret:JSON.stringify({version:1,app:keys.app}),p_version:c.updated_at});
+    if(saved.error)return json({error:'The keys were not saved. The connection may have just changed. Enter the secret and try again.'},409);
+    // Keys without a sign-in are not a working connection yet.
+    const flag=await admin.from('integration_connections').update({credential_configured:false}).eq('id',c.id);check(flag.error);
+    await log('app_keys_saved');return json({ok:true});
+   }
+   const stored=await readOAuthCredential(c.id,(name,args)=>admin.rpc(name,args)), own=ownApp(c.connector_id,stored);
    let config;
-   try{config=oauthConfig(c.connector_id,env);}catch{/* Report missing platform app registration below. */}
-   if(action==='oauth_setup')return json({callbackUrl,configured:!!config,authorized:!!existingToken,environment:env('EF_DOCUSIGN_ENVIRONMENT')==='production'?'production':'demo'});
+   try{config=oauthConfig(c.connector_id,env,stored);}catch{/* Report missing app keys below. */}
+   if(action==='oauth_setup')return json({callbackUrl,configured:!!config,authorized:!!stored.token,environment:docusignIsProduction(env,own)?'production':'demo',keySource:own?'own':config?'skyline':'none',clientIdHint:own?maskClientId(own.clientId):null});
    if(c.status==='disabled')return json({error:'Enable the connection first.'},409);
-   if(!config)return json({error:'Skyline is not yet registered with this provider. Ask the platform administrator to add the app registration.'},409);
+   // rule-policy: security integration-own-keys 2026-12-28 owner (INTEGRATION-OWN-KEYS): says who must add the keys; no configurable value.
+   if(!config)return json({error:ownKeyProviders.includes(c.connector_id)?'No app keys are saved yet. Enter your organisation\'s app keys first.':'Skyline is not yet registered with this provider. Ask the platform administrator to add the app registration.'},409);
    if(action==='oauth_start'){
     if(req.headers.get('origin') && req.headers.get('origin')!==new URL(callbackUrl).origin){
      return json({error:'Open the CRM at the domain shown in the redirect URL to sign in.'},409);
@@ -128,7 +144,7 @@ Deno.serve(async(req:Request)=>{
     const state=crypto.randomUUID()+'.'+await stateHash(verifier);
     const r=await admin.rpc('integration_oauth_state',{p_hash:await stateHash(state),p_connection:c.id,p_user:user.user.id,p_consume:false});check(r.error);
     const latest=await caller.from('integration_connections').select('updated_at').eq('id',c.id).maybeSingle();check(latest.error);
-    if(!r.data||latest.data?.updated_at!==c.updated_at)return json({error:'Connection changed. Reload and retry.'},409);
+    if(!r.data||latest.data?.updated_at!==c.updated_at)return json({error:'The connection has just changed. Try again.'},409);
     return json({url:authorizeUrl(config,state,await pkceChallenge(verifier)),state,verifier});
    }
    if(typeof body.state!=='string'||typeof body.code!=='string'||body.state.length>200||body.code.length>4000)return json({error:'Invalid authorization response.'},400);
@@ -136,37 +152,46 @@ Deno.serve(async(req:Request)=>{
    const r=await admin.rpc('integration_oauth_state',{p_hash:await stateHash(body.state),p_connection:c.id,p_user:user.user.id,p_consume:true});check(r.error);
    if(!r.data)return json({error:'Authorization expired, already used, or belongs to a different session. Reconnect.'},409);
    let token;try{token=await exchange(config,body.code,typeof body.verifier==='string'?body.verifier:undefined);}catch{return json({error:'Provider authorization failed. Start Reconnect again.'},409);}
-   const saved=await admin.rpc('integration_credential_write',{p_connection:c.id,p_kind:'api_key',p_secret:JSON.stringify({version:1,token}),p_version:c.updated_at});check(saved.error);
+   const saved=await admin.rpc('integration_credential_write',{p_connection:c.id,p_kind:'api_key',p_secret:JSON.stringify({version:1,app:own,token}),p_version:c.updated_at});check(saved.error);
    await log('oauth_authorized');return json({ok:true});
   }
   if(action==='disable'||action==='enable'){
    const {error}=await admin.from('integration_connections').update({status:action==='disable'?'disabled':'not_connected',updated_at:new Date().toISOString()}).eq('id',c.id);check(error);await log(action==='disable'?'connection_disabled':'connection_enabled');return json({ok:true});
   }
-  if(action==='credential'||action==='revoke'){
+  if(action==='credential'||action==='revoke'||action==='oauth_app_remove'){
+   // Disconnect ('revoke') removes the sign-in and keeps the organisation's own app keys; 'oauth_app_remove' removes both.
+   const clearing=action!=='credential';
    if(action==='credential'&&c.connector_id!=='stripe')return json({error:'Use Connect to sign in to this provider.'},409);
-   const kind=String(body.kind??'api_key'),secret=action==='revoke'?'':String(body.secret??'').trim();
+   const kind=String(body.kind??'api_key'),secret=clearing?'':String(body.secret??'').trim();
    if(action==='credential'&&(!['api_key','webhook_secret'].includes(kind)||secret.length<20||secret.length>8000||/[\r\n]/.test(secret)))return json({error:'Invalid credential format.'},400);
    if(c.connector_id==='stripe'&&action==='credential'&&!(kind==='webhook_secret'?/^whsec_/.test(secret):/^(sk|rk)_(test|live)_/.test(secret)))return json({error:'Enter a Stripe secret/restricted API key or webhook signing secret.'},400);
-   // Disconnect: revoke Skyline's access at the provider first (best effort), then delete the stored token.
-   let revokeCode='';
-   if(action==='revoke'&&oauthProviders.includes(c.connector_id)){
-    try{
-     const {token:t}=await readOAuthCredential(c.id,(name,args)=>admin.rpc(name,args));
-     if(t)revokeCode=await revokeAtProvider(oauthConfig(c.connector_id,n=>Deno.env.get(n)),t);
-    }catch{revokeCode='revoke_failed';}
-   }
+   // Revoke the access at the provider first (best effort), then delete the stored token.
+   let revokeCode='',kept='',own;
+   if(oauthProviders.includes(c.connector_id)){
+    let stored;
+    try{stored=await readOAuthCredential(c.id,(name,args)=>admin.rpc(name,args));}
+    // A store that does not answer stops here, so keys that could not be read are never wiped; an unreadable old value is cleared as before.
+    catch(e){if(e instanceof Error&&e.message==='credential_store_unavailable')throw e;}
+    own=ownApp(c.connector_id,stored);
+    if(action==='credential'&&kind==='api_key'&&own)return json({error:'Remove the saved app keys before saving an API key.'},409);
+    if(action==='oauth_app_remove'&&!own)return json({error:'No app keys of your own are saved.'},409);
+    if(clearing&&stored?.token){try{revokeCode=await revokeAtProvider(oauthConfig(c.connector_id,n=>Deno.env.get(n),stored),stored.token);}catch{revokeCode='revoke_failed';}}
+    if(action==='revoke'&&own)kept=JSON.stringify({version:1,app:own});
+   }else if(action==='oauth_app_remove')return json({error:'This application does not use sign-in authorization.'},400);
    if(c.connector_id==='calendly'){
-    const r=await caller.rpc('cms_integration_secret_set',{p_provider:'calendly',p_tenant:tenant,p_secret:''});check(r.error);
-    const cleared=await admin.rpc('integration_credential_write',{p_connection:c.id,p_kind:'api_key',p_secret:''});check(cleared.error);
-   }else{for(const k of action==='revoke'?['api_key','webhook_secret']:[kind]){const {error}=await admin.rpc('integration_credential_write',{p_connection:c.id,p_kind:k,p_secret:secret});check(error);}}
-   if(action==='revoke'){
+    // The booking token saved on its own screen goes with Disconnect, as before; removing the app keys leaves it alone.
+    if(action==='revoke'){const r=await caller.rpc('cms_integration_secret_set',{p_provider:'calendly',p_tenant:tenant,p_secret:''});check(r.error);}
+    const cleared=await admin.rpc('integration_credential_write',{p_connection:c.id,p_kind:'api_key',p_secret:kept});check(cleared.error);
+   }else{for(const k of clearing?['api_key','webhook_secret']:[kind]){const {error}=await admin.rpc('integration_credential_write',{p_connection:c.id,p_kind:k,p_secret:clearing&&k==='api_key'?kept:secret});check(error);}}
+   if(clearing){
     const r2=await admin.from('integration_connections').update({credential_configured:false,status:c.status==='disabled'?'disabled':'not_connected',updated_at:new Date().toISOString()}).eq('id',c.id);check(r2.error);
     if(revokeCode)await log(revokeCode,revokeCode==='revoke_failed'?'warn':'info');
    }
-   await log(action==='revoke'?'credentials_revoked':'credential_rotated');
-   if(action==='revoke'&&revokeCode==='revoke_not_supported')return json({ok:true,providerRevoked:false,message:'Disconnected in Skyline. This provider has no revoke API: remove Skyline from the account\'s connected apps there if required.'});
-   if(action==='revoke'&&revokeCode==='revoke_failed')return json({ok:true,providerRevoked:false,message:'Disconnected in Skyline, but the provider did not confirm revocation. Remove Skyline from the account\'s connected apps there.'});
-   return json({ok:true,...(action==='revoke'?{providerRevoked:revokeCode==='revoked'}:{})});
+   await log(action==='oauth_app_remove'?'app_keys_removed':action==='revoke'?'credentials_revoked':'credential_rotated');
+   // rule-policy: security integration-own-keys 2026-12-28 owner (INTEGRATION-OWN-KEYS): the same wording after Disconnect and after Remove app keys; no configurable value.
+   if(clearing&&revokeCode==='revoke_not_supported')return json({ok:true,providerRevoked:false,message:'Disconnected in Skyline. This provider has no revoke API: remove Skyline from the account\'s connected apps there if required.'});
+   if(clearing&&revokeCode==='revoke_failed')return json({ok:true,providerRevoked:false,message:'Disconnected in Skyline, but the provider did not confirm revocation. Remove Skyline from the account\'s connected apps there.'});
+   return json({ok:true,...(clearing?{providerRevoked:revokeCode==='revoked'}:{})});
   }
   // AXCELERATE (2026-11-28): Check connection only (GET /courses displayLength=1) through axcelerateClient (GET only, read-only
   // allow-list). The free API caller is gone (owner: no screen runs a custom request in aXcelerate); reading for imports is done by the

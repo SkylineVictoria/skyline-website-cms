@@ -912,3 +912,164 @@ test("INDUCTION-OSHC: the dialog's checks (required values, member = student, ex
   assert.equal(sameName("ASHA TESTPERSON", "Asha Rani Testperson", { allowMissingMiddle: true }), true);
   assert.equal(sameName("Asha", "Asha Rani Testperson", { allowMissingMiddle: true }), false);
 });
+
+// INTEGRATION-OWN-KEYS (owner 2026-12-28): the real integrations-admin and payments handlers, bundled with a pretend database and a pretend
+// provider. Every value below is made up; nothing leaves this process.
+const OWN = { id: "own-client-id-1234", secret: "OWN-SECRET-never-shown" }, EF = { id: "skyline-client-id", secret: "SKYLINE-SECRET-never-shown" };
+const CONN = "11111111-1111-4111-8111-111111111111", TENANT_B = "22222222-2222-4222-8222-222222222222";
+const CRM = "https://crm.example/admin/integrations/credentials";
+const handlers = new Map<string, Promise<(env: Record<string, string>, client: unknown, request: typeof fetch) => Promise<(req: Request) => Promise<Response>>>>();
+/** The function's own index.ts with only the Supabase client replaced. */
+function handlerOf(name: string) {
+  if (!handlers.has(name)) handlers.set(name, (async () => {
+    const { build } = await import("vite");
+    const { fileURLToPath } = await import("node:url");
+    const out = await build({ configFile: false, logLevel: "error", ssr: { noExternal: true },
+      build: { ssr: fileURLToPath(new URL(`../supabase/functions/${name}/index.ts`, import.meta.url)), write: false, minify: false, rollupOptions: { output: { format: "iife", name: "edge" } } },
+      plugins: [{ name: "pretend-supabase", enforce: "pre", resolveId: (id: string) => /supabase-js/.test(id) ? "\0pretend-supabase" : undefined,
+        load: (id: string) => id === "\0pretend-supabase" ? "export const createClient = (...a) => pretendClient(...a);" : undefined }] }) as unknown;
+    const code = (Array.isArray(out) ? out[0] : out as { output: { code: string }[] }).output[0].code as string;
+    return async (env: Record<string, string>, client: unknown, request: typeof fetch) => {
+      let serve: ((req: Request) => Promise<Response>) | undefined;
+      const Deno = { env: { get: (k: string) => env[k] }, serve: (f: typeof serve) => { serve = f; } };
+      new Function("Deno", "pretendClient", "fetch", code)(Deno, client, request);
+      return serve!;
+    };
+  })());
+  return handlers.get(name)!;
+}
+/** One connection, its Vault entry, its log, and the same version checks the database makes. */
+async function integrationWorld(connector: string, options: { env?: Record<string, string>; vault?: string; admin?: boolean; tenant?: string | null; status?: string; storeDown?: boolean } = {}) {
+  let tick = 0; const stamp = () => `2026-12-28T00:00:00.${String(++tick).padStart(6, "0")}Z`;
+  const row = { id: CONN, tenant_id: options.tenant ?? null as string | null, connector_id: connector, status: options.status ?? "not_connected", credential_configured: !!options.vault, webhook_configured: false, updated_at: stamp() };
+  const vault: Record<string, string> = options.vault ? { api_key: options.vault } : {}, logs: Record<string, unknown>[] = [], hits: { url: string; body: string; auth: string }[] = [];
+  let state = "", lease = "";
+  const table = (name: string) => {
+    let change: Record<string, unknown> | null = null; const where: [string, unknown, boolean][] = [];
+    const run = () => {
+      if (name !== "integration_connections") return { data: null, error: null };
+      const hit = where.every(([k, v, same]) => ((row as Record<string, unknown>)[k] === v) === same);
+      if (change && hit) Object.assign(row, change);
+      return { data: hit ? { ...row } : null, error: null };
+    };
+    const q: Record<string, unknown> = { select: () => q, order: () => q, limit: () => q, is: () => q,
+      eq: (k: string, v: unknown) => { where.push([k, v, true]); return q; }, neq: (k: string, v: unknown) => { where.push([k, v, false]); return q; },
+      update: (v: Record<string, unknown>) => { change = v; return q; }, insert: (v: Record<string, unknown>) => { if (name === "integration_logs") logs.push(v); return q; },
+      maybeSingle: async () => run(), single: async () => ({ data: { id: "job" }, error: null }), then: (ok: (v: unknown) => unknown) => Promise.resolve(run()).then(ok) };
+    return q;
+  };
+  const rpc = async (name: string, a: Record<string, unknown> = {}) => {
+    const bad = (message: string) => ({ data: null, error: { message } });
+    if (name === "integration_can_manage") return { data: options.admin !== false && a.p_tenant === (options.tenant ?? null), error: null };
+    if (name === "integration_module_access" || name === "integration_access") return { data: true, error: null };
+    if (name === "integration_credential_read") return options.storeDown ? bad("down") : { data: vault[String(a.p_kind)] ?? null, error: null };
+    if (name === "integration_credential_write") {
+      if (a.p_version && (a.p_version !== row.updated_at || row.status === "disabled")) return bad("Connection changed");
+      const kind = String(a.p_kind); if (a.p_secret === "") delete vault[kind]; else vault[kind] = String(a.p_secret);
+      if (kind === "api_key") { row.credential_configured = a.p_secret !== ""; if (row.status !== "disabled") row.status = "not_connected"; }
+      row.updated_at = stamp(); return { data: null, error: null };
+    }
+    if (name === "integration_oauth_state") { if (!a.p_consume) { state = `${a.p_hash}|${row.updated_at}`; return { data: true, error: null }; } const ok = state === `${a.p_hash}|${row.updated_at}`; state = ""; return { data: ok, error: null }; }
+    if (name === "integration_refresh_claim") { if (a.p_version !== row.updated_at) return { data: null, error: null }; lease = "lease"; return { data: lease, error: null }; }
+    if (name === "integration_refresh_finish") { if (a.p_lease !== lease || !a.p_secret) return { data: null, error: null }; lease = ""; vault.api_key = String(a.p_secret); row.updated_at = stamp(); return { data: row.updated_at, error: null }; }
+    return { data: null, error: null };
+  };
+  const client = () => ({ auth: { getUser: async () => ({ data: { user: { id: "user" } }, error: null }) }, from: table, rpc });
+  const request = (async (url: string | URL, init: RequestInit = {}) => {
+    hits.push({ url: String(url), body: String(init.body ?? ""), auth: new Headers(init.headers).get("authorization") ?? "" });
+    if (/revo|deauthorize/.test(String(url))) return new Response("{}");
+    if (/\/token$/.test(String(url))) return Response.json(connector === "stripe" ? { stripe_user_id: "acct_Pretend1" } : { access_token: `access-${hits.length}`, refresh_token: `refresh-${hits.length}`, expires_in: 1800 });
+    return Response.json({ id: "ok" });
+  }) as typeof fetch;
+  const env = { SUPABASE_URL: "https://lab.example", SUPABASE_ANON_KEY: "anon", SUPABASE_SERVICE_ROLE_KEY: "service", EF_INTEGRATIONS_OAUTH_REDIRECT_URI: CRM, ...options.env };
+  const said: string[] = [];
+  const call = async (action: string, values: Record<string, unknown> = {}, name = "integrations-admin", headers: Record<string, string> = { Authorization: "Bearer user" }) => {
+    const handler = await (await handlerOf(name))(env, client, request);
+    const response = await handler(new Request("https://lab.example/f", { method: "POST", headers, body: JSON.stringify({ action, connectionId: CONN, tenantId: options.tenant ?? null, ...values }) }));
+    const text = await response.text(); said.push(text); return { status: response.status, body: JSON.parse(text) as Record<string, unknown> };
+  };
+  const signIn = async () => { const s = (await call("oauth_start")).body; return { url: new URL(String(s.url)), done: await call("oauth_complete", { state: s.state, verifier: s.verifier, code: "code" }) }; };
+  return { row, vault, logs, hits, said, env, rpc, request, call, signIn, saved: () => JSON.parse(vault.api_key) as { version: number; app?: Record<string, string>; token?: Record<string, unknown> } };
+}
+const efKeys = (p: string) => ({ [`EF_${p}_CLIENT_ID`]: EF.id, [`EF_${p}_CLIENT_SECRET`]: EF.secret });
+const ownKeys = { clientId: `  ${OWN.id} `, clientSecret: ` ${OWN.secret}\n`, environment: "production" };
+const ownVault = (token?: unknown, environment = "production") => JSON.stringify({ version: 1, app: { clientId: OWN.id, clientSecret: OWN.secret, environment }, ...(token ? { token } : {}) });
+const basic = (k: { id: string; secret: string }) => `Basic ${btoa(`${k.id}:${k.secret}`)}`;
+
+test("INTEGRATION-OWN-KEYS: save, sign in with the saved keys, renew, disconnect and remove; the keys win over Skyline's and are never shown", async () => {
+  const w = await integrationWorld("xero", { env: efKeys("XERO") });
+  assert.equal((await w.call("oauth_setup")).body.keySource, "skyline");
+  assert.deepEqual(await w.call("oauth_app_save", ownKeys), { status: 200, body: { ok: true } });
+  assert.deepEqual(w.saved(), { version: 1, app: { clientId: OWN.id, clientSecret: OWN.secret, environment: "production" } }, "trimmed, no sign-in yet");
+  assert.equal(w.row.credential_configured, false); assert.equal(w.row.status, "not_connected");
+  assert.deepEqual((await w.call("oauth_setup")).body, { callbackUrl: CRM, configured: true, authorized: false, environment: "production", keySource: "own", clientIdHint: "\u2022\u2022\u2022\u20221234" });
+  const { url, done } = await w.signIn();
+  assert.equal(url.searchParams.get("client_id"), OWN.id); assert.equal(done.status, 200);
+  assert.equal(w.hits[0].auth, basic(OWN), "the code is exchanged with the organisation's own pair");
+  assert.equal(w.saved().app?.clientSecret, OWN.secret, "the keys survive the sign-in"); assert.ok(w.saved().token); assert.equal(w.row.credential_configured, true);
+  // Renewal
+  const { accessToken } = await import("../supabase/functions/_shared/integrations/credentials.ts");
+  w.vault.api_key = JSON.stringify({ ...w.saved(), token: { access_token: "old", refresh_token: "old-refresh", expires_at: 0 } });
+  const renewed = await accessToken({ id: CONN, connector_id: "xero", updated_at: w.row.updated_at }, w.rpc, (k) => w.env[k as keyof typeof w.env], w.request);
+  assert.match(renewed.token, /^access-/); assert.equal(w.hits.at(-1)!.auth, basic(OWN)); assert.equal(w.saved().app?.clientSecret, OWN.secret, "the keys survive a renewal");
+  // Disconnect keeps the keys, Remove clears them
+  assert.equal((await w.call("revoke")).body.providerRevoked, true); assert.equal(w.hits.at(-1)!.auth, basic(OWN));
+  assert.deepEqual(w.saved(), { version: 1, app: { clientId: OWN.id, clientSecret: OWN.secret, environment: "production" } });
+  assert.equal(w.row.credential_configured, false); assert.equal(w.row.status, "not_connected");
+  assert.equal((await w.signIn()).done.status, 200, "signing in again needs no new keys");
+  assert.equal((await w.call("oauth_app_remove")).status, 200); assert.equal(w.vault.api_key, undefined); assert.equal(w.row.credential_configured, false);
+  assert.equal((await w.call("oauth_setup")).body.keySource, "skyline"); assert.equal((await w.call("oauth_app_remove")).status, 409, "nothing of their own left to remove");
+  assert.deepEqual(w.logs.map((l) => l.code), ["app_keys_saved", "oauth_authorized", "revoked", "credentials_revoked", "oauth_authorized", "revoked", "app_keys_removed"]);
+  for (const secret of [OWN.secret, EF.secret, OWN.id]) assert.ok(!JSON.stringify([w.said.filter((t) => !t.includes('"url"')), w.logs]).includes(secret), "no answer or log carries a key");
+  assert.ok(!JSON.stringify(w.said).includes(OWN.secret));
+});
+test("INTEGRATION-OWN-KEYS: Skyline's keys still work, the two sources are never mixed, and missing keys are said plainly", async () => {
+  const { oauthConfig } = await import("../supabase/functions/_shared/integrations/oauth.ts");
+  const w = await integrationWorld("calendly", { env: efKeys("CALENDLY") });
+  const { url, done } = await w.signIn(); assert.equal(url.searchParams.get("client_id"), EF.id); assert.equal(done.status, 200); assert.equal(w.saved().app, undefined);
+  assert.equal((await w.call("revoke")).status, 200); assert.equal(w.vault.api_key, undefined, "without own keys Disconnect clears everything, as before");
+  const env = (k: string) => ({ ...efKeys("XERO"), EF_INTEGRATIONS_OAUTH_REDIRECT_URI: CRM } as Record<string, string>)[k];
+  for (const app of [{ clientId: OWN.id, clientSecret: "" }, { clientId: "", clientSecret: OWN.secret }]) { const c = oauthConfig("xero", env, { version: 1, app }); assert.deepEqual([c.clientId, c.clientSecret], [EF.id, EF.secret]); }
+  const social = oauthConfig("social_google", (k) => k.endsWith("_ID") ? EF.id : k.endsWith("_SECRET") ? EF.secret : CRM, JSON.parse(ownVault())); assert.equal(social.clientId, EF.id, "Social keeps Skyline's app");
+  const none = await integrationWorld("xero"); assert.equal((await none.call("oauth_setup")).body.keySource, "none");
+  assert.deepEqual(await none.call("oauth_start"), { status: 409, body: { error: "No app keys are saved yet. Enter your organisation's app keys first." } });
+  for (const p of ["docusign", "microsoft365", "xero", "calendly", "stripe"]) { const s = await integrationWorld(p); assert.equal((await s.call("oauth_app_save", ownKeys)).status, 200, p); assert.equal((await s.signIn()).done.status, 200, p); assert.equal(s.saved().app?.clientId, OWN.id, p); }
+});
+test("INTEGRATION-OWN-KEYS: DocuSign's demo and live hosts follow the environment saved with the keys", async () => {
+  const { oauthConfig } = await import("../supabase/functions/_shared/integrations/oauth.ts"); const { accessToken } = await import("../supabase/functions/_shared/integrations/credentials.ts");
+  for (const [saved, server, host] of [["demo", "production", "account-d.docusign.com"], ["production", "demo", "account.docusign.com"]] as const) {
+    const env = (k: string) => k === "EF_DOCUSIGN_ENVIRONMENT" ? server : k === "EF_INTEGRATIONS_OAUTH_REDIRECT_URI" ? CRM : undefined;
+    const c = oauthConfig("docusign", env, JSON.parse(ownVault(undefined, saved))); assert.equal(new URL(c.authorize).host, host); assert.equal(new URL(c.token).host, host);
+    const vault = ownVault({ access_token: "a", refresh_token: "r", expires_at: Date.now() + 3600000 }, saved);
+    assert.equal((await accessToken({ id: CONN, connector_id: "docusign", updated_at: "v" }, async () => ({ data: vault, error: null }), env)).docusignProduction, saved === "production");
+  }
+});
+test("INTEGRATION-OWN-KEYS: refused for a non-Admin, another organisation, a disabled connection, Social, a wrong value and a changed connection", async () => {
+  const outsider = await integrationWorld("xero", { admin: false }); assert.equal((await outsider.call("oauth_app_save", ownKeys)).status, 403); assert.equal((await outsider.call("oauth_app_remove")).status, 403);
+  const other = await integrationWorld("xero", { tenant: TENANT_B, vault: ownVault() }); other.row.tenant_id = null; // the caller manages B, the connection is not B's
+  for (const action of ["oauth_app_save", "oauth_app_remove", "oauth_setup"]) assert.equal((await other.call(action, ownKeys)).status, 404, action);
+  assert.equal((await other.call("oauth_app_save", { ...ownKeys, tenantId: null })).status, 403, "naming the other organisation does not help"); assert.equal(other.vault.api_key, ownVault());
+  const off = await integrationWorld("xero", { status: "disabled" }); assert.equal((await off.call("oauth_app_save", ownKeys)).status, 409);
+  const social = await integrationWorld("social_google"); assert.equal((await social.call("oauth_app_save", ownKeys)).status, 409);
+  const w = await integrationWorld("xero");
+  for (const [bad, says] of [[{ clientId: " " }, "Enter the client ID."], [{ clientSecret: "" }, "Enter the client secret."], [{ clientId: "a\nb" }, "The client ID must be on one line."], [{ clientSecret: "a\r\nb" }, "The client secret must be on one line."],
+    [{ clientId: "x".repeat(301) }, "The client ID is too long (300 characters at most)."], [{ clientSecret: "x".repeat(3001) }, "The client secret is too long (3000 characters at most)."], [{ environment: "test" }, "Choose Demo or Live."]] as const)
+    assert.deepEqual(await w.call("oauth_app_save", { ...ownKeys, ...bad }), { status: 400, body: { error: says } });
+  assert.equal((await w.call("oauth_app_save", { ...ownKeys, clientId: "x".repeat(300), clientSecret: "y".repeat(3000) })).status, 200, "the limits themselves are accepted");
+  const down = await integrationWorld("xero", { vault: ownVault(), storeDown: true }); assert.equal((await down.call("revoke")).status, 500); assert.equal(down.vault.api_key, ownVault(), "keys that could not be read are not wiped");
+  assert.equal(outsider.logs.length + other.logs.length + off.logs.length + social.logs.length + down.logs.length, 0);
+});
+test("INTEGRATION-OWN-KEYS: Stripe payments use the pasted API key as before, the own platform key after an own sign-in, else Skyline's", async () => {
+  const service = { Authorization: `Bearer x.${btoa(JSON.stringify({ role: "service_role" }))}.x` }, token = { access_token: "", refresh_token: null, expires_at: 0, stripe_account: "acct_Pretend1" };
+  for (const [vault, key] of [["sk_test_pretend_key_0000000000", "sk_test_pretend_key_0000000000"], [ownVault(token), OWN.secret], [JSON.stringify({ version: 1, token }), EF.secret]]) {
+    const w = await integrationWorld("stripe", { vault, env: efKeys("STRIPE"), status: "connected" }); await w.call("payout_apply", { payoutId: "po_pretend1" }, "payments", service);
+    assert.equal(w.hits[0].auth, `Bearer ${key}`);
+  }
+  const live = await integrationWorld("stripe", { vault: "sk_test_pretend_key_0000000000", status: "connected" });
+  assert.equal((await live.call("oauth_app_save", ownKeys)).status, 409, "app keys never replace a working API key"); assert.equal(live.vault.api_key, "sk_test_pretend_key_0000000000"); assert.equal(live.row.status, "connected");
+});
+test("INTEGRATION-OWN-KEYS: storing Page keys keeps whatever app is saved beside the sign-in", async () => {
+  const { keepPageTokens } = await import("../supabase/functions/_shared/social/tokens.ts"); let wrote = "";
+  await keepPageTokens(CONN, { p: "page-key" }, async (name, a) => { if (name.endsWith("write")) wrote = String(a.p_secret); return { data: ownVault({ access_token: "t" }), error: null }; });
+  assert.deepEqual(JSON.parse(wrote), { ...JSON.parse(ownVault({ access_token: "t" })), pages: { p: "page-key" } });
+});

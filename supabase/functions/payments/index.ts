@@ -28,6 +28,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2.57.4";
 import { isServiceCaller } from "../_shared/service-role.ts";
 import { functionUrl } from "../_shared/function-region.ts";
+import { ownApp, parseOAuthCredential, type OAuthCredential } from "../_shared/integrations/oauth.ts";
 
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info, x-tenant-domain",
   "Access-Control-Allow-Methods": "POST, OPTIONS" };
@@ -82,10 +83,10 @@ Deno.serve(async (req) => {
     if (r.error || typeof r.data !== "string" || !r.data) throw new Fail("Online payment is not set up yet. Please contact us.", 503);
     const raw = r.data as string;
     if (!raw.startsWith("{")) return { key: raw, account: undefined as string | undefined };
-    // Signed in with Stripe (Connect): Skyline's platform key acting on the connected account.
-    let stored: { token?: { stripe_account?: string } };
-    try { stored = JSON.parse(raw); } catch { throw new Fail("Online payment is not set up correctly. Please contact us.", 503); }
-    const account = stored?.token?.stripe_account, platform = Deno.env.get("EF_STRIPE_CLIENT_SECRET") ?? "";
+    // Signed in with Stripe (Connect): the platform key acting on the connected account. INTEGRATION-OWN-KEYS: the platform is the organisation's own app when it has one, else Skyline's.
+    let stored: OAuthCredential;
+    try { stored = parseOAuthCredential(raw); } catch { throw new Fail("Online payment is not set up correctly. Please contact us.", 503); }
+    const account = stored?.token?.stripe_account, platform = ownApp("stripe", stored)?.clientSecret ?? Deno.env.get("EF_STRIPE_CLIENT_SECRET") ?? "";
     if (!account || !/^acct_[A-Za-z0-9]+$/.test(account) || !platform) throw new Fail("Online payment is not set up correctly. Please contact us.", 503);
     return { key: platform, account };
   };

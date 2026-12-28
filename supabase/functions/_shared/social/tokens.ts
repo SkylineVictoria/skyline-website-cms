@@ -13,5 +13,5 @@ export async function accountToken(a: NonNullable<Work['account']>, rpc: Rpc, en
 /** Keeps each Page's key beside the sign-in's key, in the same Vault entry. */
 export async function keepPageTokens(connection: string, pages: Record<string, string>, rpc: Rpc): Promise<void> {
   const s = await readOAuthCredential(connection, rpc) as Stored;
-  const r = await rpc('integration_credential_write', { p_connection: connection, p_kind: 'api_key', p_secret: JSON.stringify({ version: 1, token: s.token, pages }) }); if (r.error) throw Error('credential_store_unavailable');
+  const r = await rpc('integration_credential_write', { p_connection: connection, p_kind: 'api_key', p_secret: JSON.stringify({ version: 1, app: s.app, token: s.token, pages }) }); if (r.error) throw Error('credential_store_unavailable');
 }

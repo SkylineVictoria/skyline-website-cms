@@ -13,8 +13,36 @@ export function oauthCallback(env: OAuthEnv) {
  return url.href;
 }
 
-/** Stored per connection. Legacy rows may still carry an `app` field; it is ignored. */
+/** Stored per connection in Vault: the organisation's own app keys (INTEGRATION-OWN-KEYS), the sign-in, or both. Every write keeps `app`. */
 export type OAuthCredential = { version: 1; app?: OAuthApp; token?: OAuthToken };
+/** The providers an organisation can connect with its own app. Social sign-ins always use Skyline's. */
+export const ownKeyProviders = ['docusign', 'microsoft365', 'xero', 'calendly', 'stripe'];
+/** The connection's own app, only when it is complete: an ID is never paired with a secret from somewhere else. */
+export function ownApp(provider: string, stored?: OAuthCredential | null): OAuthApp | undefined {
+ const app = stored?.app;
+ return ownKeyProviders.includes(provider) && typeof app?.clientId === 'string' && !!app.clientId && typeof app.clientSecret === 'string' && !!app.clientSecret ? app : undefined;
+}
+/** DocuSign's demo and live accounts are on different hosts: the saved choice for an own app, the server setting for Skyline's. */
+export function docusignIsProduction(env: OAuthEnv, app?: OAuthApp) {
+ // rule-policy: security integration-own-keys 2026-12-28 owner (INTEGRATION-OWN-KEYS): an own app uses the environment saved with it, else the server's; no configurable value.
+ return (app ? app.environment : env('EF_DOCUSIGN_ENVIRONMENT')) === 'production';
+}
+export type AppKeysInput = { clientId?: unknown; clientSecret?: unknown; environment?: unknown };
+/** Checks what an Admin typed. The message never repeats a value. */
+export function checkAppKeys(input: AppKeysInput): { app: OAuthApp } | { error: string } {
+ const clientId = typeof input.clientId === 'string' ? input.clientId.trim() : '', clientSecret = typeof input.clientSecret === 'string' ? input.clientSecret.trim() : '';
+ if (!clientId) return { error: 'Enter the client ID.' };
+ if (!clientSecret) return { error: 'Enter the client secret.' };
+ if (/[\r\n]/.test(clientId)) return { error: 'The client ID must be on one line.' };
+ if (/[\r\n]/.test(clientSecret)) return { error: 'The client secret must be on one line.' };
+ if (clientId.length > 300) return { error: 'The client ID is too long (300 characters at most).' };
+ if (clientSecret.length > 3000) return { error: 'The client secret is too long (3000 characters at most).' };
+ // rule-policy: security integration-own-keys 2026-12-28 owner (INTEGRATION-OWN-KEYS): only the provider's two environments exist; no configurable value.
+ if (input.environment !== 'demo' && input.environment !== 'production') return { error: 'Choose Demo or Live.' };
+ return { app: { clientId, clientSecret, environment: input.environment } };
+}
+/** Enough of a client ID to recognise it, never the whole. */
+export const maskClientId = (id: string) => '\u2022\u2022\u2022\u2022' + (id.length > 8 ? id.slice(-4) : '');
 export function parseOAuthCredential(secret: string): OAuthCredential {
  const value = JSON.parse(secret);
  return value?.version === 1 ? value : { version: 1, token: value };
@@ -27,9 +55,12 @@ export async function readOAuthCredential(connectionId: string, rpc: OAuthRpc): 
 }
 
 export type Config = { provider:string; authorize:string; token:string; scope:string; clientId:string; clientSecret:string; redirect:string; basic:boolean };
-/** Skyline's one-time app registration per provider, read only from Edge Function secrets (EF_<PROVIDER>_CLIENT_ID / _CLIENT_SECRET). */
-export function oauthConfig(provider:string, env: OAuthEnv):Config {
- const ds=env('EF_DOCUSIGN_ENVIRONMENT')==='production'?'account.docusign.com':'account-d.docusign.com';
+/** The connection's own app when it has one, else Skyline's (Edge Function secrets EF_<PROVIDER>_CLIENT_ID / _CLIENT_SECRET). Both values
+ *  always come from the same place. Callers with a connection pass its stored credential. */
+export function oauthConfig(provider:string, env: OAuthEnv, stored?: OAuthCredential | null):Config {
+ const own=ownApp(provider,stored);
+ // rule-policy: security integration-own-keys 2026-12-28 owner (INTEGRATION-OWN-KEYS): the DocuSign host follows the app in use; no configurable value.
+ const ds=docusignIsProduction(env,own)?'account.docusign.com':'account-d.docusign.com';
  const providers:Record<string,{authorize:string;token:string;scope:string;basic:boolean}>={
   stripe:{authorize:'https://connect.stripe.com/oauth/authorize',token:'https://connect.stripe.com/oauth/token',scope:'read_only',basic:false},
   calendly:{authorize:'https://auth.calendly.com/oauth/authorize',token:'https://auth.calendly.com/oauth/token',scope:'users:read',basic:true},
@@ -39,8 +70,8 @@ export function oauthConfig(provider:string, env: OAuthEnv):Config {
  };
  const p=isSocial(provider)?{basic:false,...socialApps[provider]}:providers[provider];if(!p)throw Error('oauth_not_supported');
  const prefix=`EF_${provider.toUpperCase()}`;
- const clientId=env(`${prefix}_CLIENT_ID`) ?? '';
- const clientSecret=env(`${prefix}_CLIENT_SECRET`) ?? '';
+ const clientId=own?own.clientId:env(`${prefix}_CLIENT_ID`) ?? '';
+ const clientSecret=own?own.clientSecret:env(`${prefix}_CLIENT_SECRET`) ?? '';
  const redirect=oauthCallback(env);
  if(!clientId||!clientSecret)throw Error('oauth_configuration_missing');
  return {authorize:p.authorize,token:p.token,scope:p.scope,basic:p.basic,provider,clientId,clientSecret,redirect};

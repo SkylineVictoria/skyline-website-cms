@@ -161,6 +161,8 @@ function StaffOnboardingDetailScreen() {
   // TRAINER-QUALS-TGA: the qualifications on their certificates, with what training.gov.au says.
   const held = useHeldQualifications(detail?.profile.id, detail);
   const [signing, setSigning] = useState<StaffSigning | null>(null);
+  const [printing, setPrinting] = useState(false);
+  const [printError, setPrintError] = useState("");
   const [payOpen, setPayOpen] = useState(false);
   const [offerOpen, setOfferOpen] = useState<"send" | "resend" | null>(null);
   const [offerAuto, setOfferAuto] = useState(false); // SAVE-AND-SEND: the offer drawer sends at once when the letter is ready
@@ -558,10 +560,16 @@ function StaffOnboardingDetailScreen() {
       {/* // rule-policy: technical trainer-drawer-courses 2026-12-21 owner (TRAINER-DRAWER-COURSES, "Add on employees plz"): a trainer's courses and training.gov.au qualifications, as Employee › Courses; display only, no configurable value. */}
       {(activeRole ?? application.requested_role) === "trainer" ? <div className="mt-6"><StaffCoursesCard profileId={profile.id} onSaved={(m) => { setNotice(m); setError(""); }} /></div> : null}
       {/* // rule-policy: technical studio-forms-rest 2026-12-28 owner (STUDIO-FORMS-REST): the questions SLIT added to the staff registration form, shown as they were asked (fixed rules STUDIO-FORMS-REST); no configurable value. */}
-      {detail.registrationForm?.added.length ? <Card className="mt-6 p-5"><div data-testid="staff-registration-questions">
-        <h2 className="mb-1 font-heading text-base font-bold text-foreground-950">Registration questions</h2>
-        <p className="mb-3 text-xs text-foreground-600">The questions SLIT added to the staff registration form{detail.registrationForm.label ? `, version ${detail.registrationForm.label}` : ""}. This person keeps the version they started with.</p>
-        <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{staffFormAsked(detail.registrationForm, detailsOf(profile as unknown as Record<string, unknown>), detail.registrationForm.answers).map((x) => <Row key={x.field.key} label={x.field.label}>{answerText(x.field, detail.registrationForm!.answers[x.field.key] ?? "") || <span className="text-foreground-500">Not answered</span>}</Row>)}</dl>
+      {detail.registrationForm ? <Card className="mt-6 p-5"><div data-testid="staff-registration-questions">
+        <div className="mb-1 flex flex-wrap items-center gap-3"><h2 className="flex-1 font-heading text-base font-bold text-foreground-950">Registration form</h2>
+          <Button size="sm" variant="outline" disabled={printing} title="The form with this person's answers, as a PDF on the letterhead in use. Nothing is stored." data-testid="staff-registration-pdf"
+            onClick={() => { setPrinting(true); setPrintError(""); const form = detail.registrationForm!, d = detailsOf(profile as unknown as Record<string, unknown>);
+              void import("@/lib/staffFormPdf").then(async (m) => { const bytes = await m.staffFormPdf(m.staffFormHtml(d, form.added, form.answers, name, form.label)); const url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: "application/pdf" }));
+                const a = document.createElement("a"); a.href = url; a.download = `Staff registration form - ${name}.pdf`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 60_000); })
+                .catch((e: unknown) => setPrintError(e instanceof Error ? e.message : "The PDF could not be made.")).finally(() => setPrinting(false)); }}>{printing ? "Making the PDF…" : "Download as PDF"}</Button></div>
+        <p className="mb-3 text-xs text-foreground-600">Filled in online{detail.registrationForm.label ? `, form version ${detail.registrationForm.label}` : ""}. This person keeps the version they started with.{detail.registrationForm.added.length ? " The questions SLIT added:" : ""}</p>
+        {printError ? <p role="alert" className="mb-3 rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">{printError}</p> : null}
+        {detail.registrationForm.added.length ? <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{staffFormAsked(detail.registrationForm, detailsOf(profile as unknown as Record<string, unknown>), detail.registrationForm.answers).map((x) => <Row key={x.field.key} label={x.field.label}>{answerText(x.field, detail.registrationForm!.answers[x.field.key] ?? "") || <span className="text-foreground-500">Not answered</span>}</Row>)}</dl> : null}
       </div></Card> : null}
       </>) : null}
 

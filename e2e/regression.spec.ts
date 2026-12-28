@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator } from "@playwright/test";
 import { createHash, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { zipSync } from "fflate";
@@ -577,6 +577,16 @@ test("the enrolment wizard's intake follows the course: only open intakes from t
   await expect(page.getByTestId("review-complete")).toBeVisible();
 });
 
+// The Documents step asks what no document gives: the student's email, mobile and country of birth (the residency comes from the visa).
+async function answerDocumentsStep(wizard: Locator, email: string, mobile: string) {
+  const box = wizard.getByRole("textbox", { name: /Student's email/ });
+  await expect(box).toBeVisible({ timeout: 30_000 });
+  if (!(await box.inputValue())) await box.fill(email);
+  await wizard.getByRole("textbox", { name: /Mobile \(or phone\)/ }).fill(mobile);
+  const born = wizard.getByRole("combobox", { name: /Country of birth/ });
+  if (!/India/.test((await born.inputValue().catch(() => "")) ?? "")) { await born.fill("India"); await wizard.getByRole("option", { name: "India", exact: true }).click(); }
+}
+
 test("WIZARD-NEXT-ONCE: pick intake → single Next click → lands on the next step", async ({ page }) => {
   test.setTimeout(240_000);
   const student = person("next-once");
@@ -619,19 +629,15 @@ test("WIZARD-NEXT-ONCE: pick intake → single Next click → lands on the next 
   const resume = page.getByRole("button", { name: /Continue my application|Resume|Open the wizard|Continue/ }).first();
   if (!(await page.locator("#wizard-title").isVisible()) && await resume.isVisible()) await resume.click();
   await expect(page.locator("#wizard-title")).toBeVisible();
-  const wizard = page.getByRole("dialog");
+  const wizard = page.getByRole("dialog", { name: /Enrollment form/ });
   const next = wizard.getByRole("button", { name: "Next" });
-  // The documents are in; the residency answer completes the passport step. The answer screens before the course are not what this
-  // test is about: the wizard reopens on the course screen (its saved step), as a student coming back to the draft does.
-  const residency = wizard.getByRole("group", { name: /Australian permanent resident/ });
-  await expect(residency).toBeVisible({ timeout: 30_000 });
-  await residency.getByText("No", { exact: true }).click();
+  // The documents are in; the three answers under them complete the step.
+  await answerDocumentsStep(wizard, student.email, "0412 345 678");
   await expect(next).toBeEnabled({ timeout: 30_000 });
   await next.click();
-  await expect.poll(() => page.evaluate((id) => Object.keys(localStorage).some((k) => k.startsWith("slit-portal-wizard-step:") && k.endsWith(id)), applicationId), { timeout: 30_000 }).toBe(true);
-  await page.evaluate((id) => { for (const k of Object.keys(localStorage)) if (k.startsWith("slit-portal-wizard-step:") && k.endsWith(id)) localStorage.setItem(k, "11"); }, applicationId);
-  await page.reload();
-  if (!(await page.locator("#wizard-title").isVisible()) && await resume.isVisible()) await resume.click();
+  // The answer screens before the course are not what this test is about: the Course stage is opened from the progress bar.
+  await expect(wizard.getByText("Personal details", { exact: true }).first().or(wizard.getByText("Address in Australia", { exact: true }).first())).toBeVisible({ timeout: 30_000 });
+  await wizard.getByRole("list", { name: "Progress" }).getByRole("button", { name: "Course" }).click();
   await expect(wizard.locator("#wizard-course")).toBeVisible();
   // As on production: the start has a PreReq run leading into it and two class groups run from it. The lab has neither, so the two
   // start-date reads answer as the database does there, a little late (the student picks while they are still loading).
@@ -658,7 +664,7 @@ test("WIZARD-NEXT-ONCE: pick intake → single Next click → lands on the next 
   await wizard.getByTestId("wizard-next").click();
   await expect(wizard.getByTestId("intake-settling")).toContainText("Checking the class times");
   await expect(wizard.getByTestId("wizard-next")).toHaveAttribute("aria-busy", "true");
-  await expect(wizard.getByText(/Step \d+ of \d+ · Study details/)).toBeVisible({ timeout: 30_000 });
+  await expect(wizard.getByRole("heading", { name: "Study details" })).toBeVisible({ timeout: 30_000 });
   await expect(wizard.locator("#wizard-course")).toHaveCount(0);
   // The course step's save carried the start picked and the PreReq run leading into it (read once it had arrived; the lab database has no
   // PreReq batch, so it keeps only the start).
@@ -675,7 +681,7 @@ const PUBLIC_IN_USE = "An account with this email already exists. Sign in or res
 test("DRAFT-RESUME: documents, personal details and address done -> close -> reopen lands on Language with everything filled", async ({ page }) => {
   test.setTimeout(240_000);
   const student = person("draft-resume");
-  await page.route("**/functions/v1/address-search", (route) => route.request().method() === "OPTIONS"
+  await page.route("**/functions/v1/address-search**", (route) => route.request().method() === "OPTIONS"
     ? route.fulfill({ status: 200, headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "*" }, body: "" })
     : route.fulfill({ status: 200, headers: { "content-type": "application/json", "access-control-allow-origin": "*" },
       body: JSON.stringify({ ok: true, suggestions: [{ line: "12 Smith St", line2: "", suburb: "Melbourne", state: "VIC", postcode: "3000" }] }) }));
@@ -712,23 +718,22 @@ test("DRAFT-RESUME: documents, personal details and address done -> close -> reo
   // the draft opens the wizard by itself (Continue on the page only if it does not)
   await expect(wizard).toBeVisible({ timeout: 30_000 }).catch(async () => { await resume.click(); await expect(wizard).toBeVisible(); });
   const next = wizard.getByRole("button", { name: /^Next/ });
-  // Documents done: the residency answer completes the passport step, then each Next moves on until Personal details.
-  for (let i = 0; i < 12 && !(await wizard.getByText("Personal details", { exact: true }).first().isVisible()); i++) {
-    const no = wizard.getByRole("group", { name: /Australian permanent resident/ }).getByText("No", { exact: true });
-    if (await no.isVisible()) await no.click();
+  // Documents done: the three answers under them complete the step, then each Next moves on until Personal details.
+  await answerDocumentsStep(wizard, student.email, "03 9125 1661");
+  const address = wizard.getByText("Address in Australia", { exact: true }).first();
+  for (let i = 0; i < 12 && !(await address.isVisible()); i++) {
     const noOshc = wizard.getByRole("button", { name: "Continue without health insurance" });
     if (await noOshc.isVisible()) { await noOshc.click(); await page.waitForTimeout(800); continue; }
     if (await next.isEnabled()) await next.click();
     await page.waitForTimeout(800);
   }
-  await expect(wizard.getByText("Personal details", { exact: true }).first()).toBeVisible({ timeout: 30_000 });
-  // WIZARD-TITLE: the title comes from the passport gender (Female -> Ms) and is one dropdown.
-  // PERSONAL-SKIP (2026-12-21): the title set from the passport is not asked again. BIRTH-COUNTRY-FILL: the country comes from the passport's place of birth, marked for checking.
-  await expect(wizard.locator("#wizard-person-title")).toHaveCount(0);
-  await expect(wizard.getByText(/From passport – please check/).first()).toBeVisible();
-  await wizard.locator("#wizard-mobile").fill("03 9125 1661");
-  await next.click();
+  // PERSONAL-SKIP: the passport and the Documents step answered everything Personal details asks, so the wizard goes on to the address.
   await expect(wizard.getByText("Address in Australia", { exact: true }).first()).toBeVisible({ timeout: 15_000 });
+  // The lab does not serve the signed-in address-search function, so its answer is given here (the page's request is unchanged).
+  await page.route("**/functions/v1/address-search", (route) => route.request().method() === "OPTIONS"
+    ? route.fulfill({ status: 200, headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "*" }, body: "" })
+    : route.fulfill({ status: 200, headers: { "content-type": "application/json", "access-control-allow-origin": "*" },
+      body: JSON.stringify({ ok: true, suggestions: [{ line: "12 Smith St", line2: "", suburb: "Melbourne", state: "VIC", postcode: "3000" }] }) }));
   // HOME-ADDRESS-SEARCH (2026-12-21): the home country address has its own search below; the first is the Australian address.
   const search = wizard.getByRole("combobox", { name: /Search the address/ }).first();
   await search.fill("12 Smith St Mel");
@@ -752,13 +757,13 @@ test("DRAFT-RESUME: documents, personal details and address done -> close -> reo
   await shown.getByRole("button", { name: /^Back/ }).click();
   await expect(shown.getByText("12 Smith St").first()).toBeVisible({ timeout: 15_000 });
   await shown.getByRole("button", { name: /^Back/ }).click();
-  // Personal details: every answer is in (the mobile is answered, so not asked again); the title from the passport gender stays Ms.
+  // Personal details: every answer is in (the mobile is answered, so not asked again); the title comes from the passport gender.
   await expect(shown.getByText("Nothing else is needed here. Press Next.")).toBeVisible({ timeout: 15_000 });
-  // PERSONAL-SKIP (2026-12-21): the title is no longer asked on this step; it stays Ms in the filled-in list.
-  await expect(shown.getByText("Ms", { exact: true }).first()).toBeAttached();
+  // PERSONAL-SKIP (2026-12-21): the title is no longer asked on this step; the filled-in list says it was set automatically (Miss for a female passport, checked in the record below).
+  await expect(shown.getByRole("complementary", { name: "Filled in for you" }).getByRole("listitem").filter({ hasText: "Title" })).toContainText("Set automatically");
   await page.screenshot({ path: "test-results/draft-resume-personal.png", fullPage: true });
   expect(sql(`select s.details->>'mobile' from public.enrollment_applications a join public.enrollment_students s on s.id = a.student_id where a.id = '${applicationId}'`)).toMatch(/9125 ?1661/);
-  expect(sql(`select s.details->>'title' from public.enrollment_applications a join public.enrollment_students s on s.id = a.student_id where a.id = '${applicationId}'`)).toBe("Ms");
+  expect(sql(`select s.details->>'title' from public.enrollment_applications a join public.enrollment_students s on s.id = a.student_id where a.id = '${applicationId}'`)).toBe("Miss");
 });
 
 test("SCAN-PROGRESS: five documents show live scanning progress (n of 5 done); the one that could not be read is listed apart with Retry / Replace file", async ({ page }) => {
@@ -5131,7 +5136,8 @@ test("STUDIO-FORMS-REST: the agent forms and the staff registration form are man
       await view("studio-agent-form");
     });
     const label = await manage("staff_registration_form", "personal", async () => {
-      await expect(drawer.getByTestId("studio-form-no-pdf")).toBeVisible();
+      await expect(drawer.getByTestId("studio-form-online")).toBeVisible();
+      await expect(drawer.getByTestId("studio-form-pdf").locator("canvas").first()).toBeVisible({ timeout: 40_000 }); // its answers print as a PDF
       await expect(drawer.getByTestId("form-preview")).not.toContainText("tax-free threshold");
       await drawer.getByTestId("form-preview").locator("#preview-own-tax_residency").click(); await page.getByRole("option", { name: "Australian resident for tax purposes" }).click();
       await expect(drawer.getByTestId("form-preview")).toContainText("tax-free threshold"); // and its conditions work
@@ -5164,6 +5170,11 @@ test("STUDIO-FORMS-REST: the agent forms and the staff registration form are man
     await page.goto(`/admin/staff/${profile}`);
     await expect(page.getByTestId("staff-registration-questions")).toContainText(label, { timeout: 30_000 });
     await expect(page.getByTestId("staff-registration-questions")).toContainText("Yes");
+    const [file] = await Promise.all([page.waitForEvent("download", { timeout: 40_000 }), page.getByTestId("staff-registration-pdf").click()]);
+    expect(file.suggestedFilename()).toBe("Staff registration form - Zz Rest.pdf");
+    const printed = readFileSync((await file.path())!);
+    if (process.env.E2E_SHOTS_DIR) await file.saveAs(`${process.env.E2E_SHOTS_DIR}/staff-registration-form.pdf`);
+    expect(printed.subarray(0, 5).toString()).toBe("%PDF-"); expect(printed.length).toBeGreaterThan(2000);
     await shot(page, "staff-registration-questions");
 
     // the parent: the policies are there once the code is confirmed (the database part is in application_student_signs.sql)
@@ -5442,71 +5453,49 @@ test("TEMPLATE-WIZARDS: a variable is added step by step, and a section is made 
   expect(c.blocks[0].when).toBeUndefined();
 });
 
-test("NEW-VERSION-FIRST: making a footer when one exists saves it as that footer's next version, so the number moves on", async ({ page }) => {
+test("NEW-VERSION-FIRST: New makes a separate footer; a change to an existing one is its next version, and approving it updates the letterhead that uses it", async ({ page }) => {
   const admin = await createAdmin("studio-nextver");
   const client = await signedInClient(admin.email);
   const tag = Date.now().toString(36);
   const rpc = async (action: string, args: Record<string, unknown>) => { const r = await client.rpc("studio", { p_action: action, p_args: args }); expect(r.error, `${action}: ${r.error?.message ?? ""}`).toBeNull(); return r.data as Record<string, string>; };
   const item = (await rpc("create", { kind: "footer", name: `ZZ Next ${tag}`, content: { html: "<p>First footer</p>" } })).item;
   await rpc("submit", { item }); await rpc("approve", { item });
+  // one footer is in use at a time (owner 2026-12-28): this one, so its change is approved like any other and moves what uses it
+  sql("delete from public.studio_defaults where slot = 'footer'");  // lab only: earlier runs
+  const made = await client.rpc("studio_rel", { p_action: "set_default", p_args: { item, level: "organisation" } }); expect(made.error?.message ?? "").toBe("");
+  if ((made.data as { set?: string; ok?: boolean }).set && !(made.data as { ok?: boolean }).ok) await client.rpc("studio_rel", { p_action: "approve", p_args: { set: (made.data as { set: string }).set } });
   const lh = (await rpc("create", { kind: "letterhead", name: `ZZ Next letterhead ${tag}`, content: { page: { size: "A4", orientation: "portrait", margins: { top: 20, right: 18, bottom: 20, left: 18 } }, footer: { item, version: sql(`select public.studio_latest_published('${item}')`), mode: "follow" } } })).item;
   await rpc("submit", { item: lh }); await rpc("approve", { item: lh });
   await signInThroughTheForm(page, admin.email);
   await expect(page).toHaveURL(/\/admin/);
   await page.goto("/admin/studio?s=footers");
+  // New makes a separate footer (owner 2026-12-28, simpler wizards): the next-version choice is gone from it
   await page.getByTestId("studio-new").click();
-  // the first choice is a new version of an existing footer, not another footer
-  await expect(page.getByTestId("studio-version-box")).toBeVisible();
-  await page.getByTestId("studio-version-target").selectOption(item);
-  await expect(page.getByTestId("studio-create")).toBeDisabled();  // say what changed first
-  await expect(page.getByTestId("studio-version-follows")).toContainText(`ZZ Next letterhead ${tag}`);  // what will update with it
-  await page.getByTestId("studio-version-note").fill("New footer wording");
-  await expect(page.getByTestId("studio-create")).toHaveText("Save as a draft");
-  await page.getByTestId("studio-create").click();
-  await expect(page.getByTestId("studio-item")).toBeVisible({ timeout: 30_000 });
-  expect(sql(`select count(*) from public.studio_items where name like 'ZZ Next ${tag}%'`)).toBe("1");  // no second item
+  await page.getByTestId("studio-new-wizard").click();
+  await expect(page.getByTestId("wizard")).toBeVisible();
+  await expect(page.getByTestId("wizard").getByTestId("part-version-choice")).toHaveCount(0);
+  await page.getByRole("button", { name: "Close (your answers are kept)" }).click();
+  // an existing footer is changed with Edit, which saves its next version: no second item
+  await rpc("checkout", { item });
+  await rpc("checkin", { item, note: "New footer wording", content: { html: "<p>Second footer</p>" } });
+  expect(sql(`select count(*) from public.studio_items where name like 'ZZ Next ${tag}%'`)).toBe("1");
   // approving it in the drawer also gives the letterhead that inherits it its own new version
+  const number = (id: string) => sql(`select format('%s.%s.%s.%s', major, minor, patch, revision) from public.studio_versions where id = public.studio_latest_published('${id}')`);
+  const next = `${Number(number(item).split(".")[0]) + 1}.0.0.0`, [lhMajor, lhMinor] = number(lh).split(".").map(Number), lhCount = Number(sql(`select count(*) from public.studio_versions where item_id = '${lh}' and state = 'published'`));
   await rpc("submit", { item });
   await page.goto(`/admin/studio?s=footers&open=${item}`);
-  await expect(page.getByTestId("studio-review-class")).toContainText("first digit");
+  await expect(page.getByTestId("studio-review-class")).toContainText(`${next} (its own change)`);
   await expect(page.getByTestId("studio-cascade").locator("input")).toBeChecked();
   await page.getByTestId("studio-approve").click();
-  await expect.poll(() => sql(`select format('%s.%s.%s.%s', major, minor, patch, revision) from public.studio_versions where id = public.studio_latest_published('${item}')`)).toBe("2.0.0.0");
-  await expect.poll(() => sql(`select count(*) from public.studio_versions where item_id = '${lh}' and state = 'published'`), { timeout: 30_000 }).toBe("2");
+  await expect.poll(() => number(item)).toBe(next);
+  await expect.poll(() => sql(`select count(*) from public.studio_versions where item_id = '${lh}' and state = 'published'`), { timeout: 30_000 }).toBe(String(lhCount + 1));
   expect(sql(`select content #>> '{footer,version}' from public.studio_versions where id = public.studio_latest_published('${lh}')`)).toBe(sql(`select public.studio_latest_published('${item}')`));
   // STUDIO-LEVEL-VERSIONS: the letterhead uses the footer directly, so its second digit moved, and its version says why
-  expect(sql(`select format('%s.%s.%s.%s', major, minor, patch, revision) || '|' || change_note from public.studio_versions where id = public.studio_latest_published('${lh}')`)).toContain(`1.1.0.0|Because ZZ Next ${tag} changed to 2.0.0.0 (used directly)`);
+  expect(sql(`select format('%s.%s.%s.%s', major, minor, patch, revision) || '|' || change_note from public.studio_versions where id = public.studio_latest_published('${lh}')`)).toContain(`${lhMajor}.${lhMinor + 1}.0.0|Because ZZ Next ${tag} changed to ${next} (used directly)`);
   await page.goto(`/admin/studio?s=letterheads&open=${lh}`);
   await page.getByTestId("studio-tab-versions").click();
   await expect(page.getByTestId("studio-versions-legend")).toContainText("something it uses directly changed");
   await expect(page.getByTestId("studio-version-cause").first()).toBeVisible();
-});
-
-test("NEW-VERSION-FIRST: the Guide me wizard saves a new logo-like part as the next version of the existing one", async ({ page }) => {
-  const admin = await createAdmin("studio-nextver2");
-  const client = await signedInClient(admin.email);
-  const tag = Date.now().toString(36);
-  const rpc = async (action: string, args: Record<string, unknown>) => { const r = await client.rpc("studio", { p_action: action, p_args: args }); expect(r.error, `${action}: ${r.error?.message ?? ""}`).toBeNull(); return r.data as Record<string, string>; };
-  const item = (await rpc("create", { kind: "footer", name: `ZZ Guided ${tag}`, content: { html: "<p>First</p>" } })).item;
-  await rpc("submit", { item }); await rpc("approve", { item });
-  await signInThroughTheForm(page, admin.email);
-  await expect(page).toHaveURL(/\/admin/);
-  await page.goto("/admin/studio?s=footers");
-  await page.getByTestId("studio-new").click();
-  const w = page.getByTestId("wizard");
-  await expect(w.getByTestId("part-version-choice")).toBeVisible();
-  await w.getByTestId("part-target").selectOption(item);
-  await expect(w.getByTestId("wizard-next")).toBeDisabled();  // say what changed
-  await w.getByTestId("part-note").fill("New wording from the wizard");
-  await w.getByTestId("wizard-next").click();
-  await w.getByTestId("wizard-next").click();
-  await expect(w.getByTestId("part-review-version")).toContainText(`next version of “ZZ Guided ${tag}”`);
-  await w.getByTestId("wizard-finish").click();
-  await expect(page.getByTestId("studio-item")).toBeVisible({ timeout: 30_000 });
-  expect(sql(`select count(*) from public.studio_items where name like 'ZZ Guided ${tag}%'`)).toBe("1");
-  await expect(page.getByTestId("studio-review-class")).toContainText("first digit");
-  await page.getByTestId("studio-approve").click();
-  await expect.poll(() => sql(`select format('%s.%s.%s.%s', major, minor, patch, revision) from public.studio_versions where id = public.studio_latest_published('${item}')`)).toBe("2.0.0.0");
 });
 
 test("WIZARD-FLOWS: the change default, update and restore wizards review first, then approve everything together", async ({ page }) => {
@@ -5525,49 +5514,49 @@ test("WIZARD-FLOWS: the change default, update and restore wizards review first,
   const lh = await make("letterhead", `ZZ Flow letterhead ${tag}`, { page: { size: "A4", orientation: "portrait", margins: { top: 20, right: 18, bottom: 20, left: 18 } }, footer: { item: a, version: current(a), mode: "inherit" } });
   await signInThroughTheForm(page, admin.email);
   await expect(page).toHaveURL(/\/admin/);
-  // 1. Change a default: the letterhead that inherits the default header is listed, then moved in the same approval
-  await page.goto("/admin/studio?s=defaults");
-  await page.getByTestId("studio-change-default").click();
-  const w = page.getByTestId("wizard");
-  await w.getByTestId("flow-default-kind").selectOption("footer");
-  await expect(w.getByTestId("wizard-next")).toBeDisabled();
-  await w.getByTestId("flow-default-item").selectOption(b);
-  await w.getByTestId("wizard-next").click();
-  await expect(w.getByTestId("flow-plan-item").filter({ hasText: `ZZ Flow letterhead ${tag}` })).toHaveCount(1);
-  await w.getByTestId("wizard-next").click();
-  await w.getByTestId("wizard-finish").click();
-  await expect(page.getByTestId("studio-flow-notice")).toContainText("is now the default footer");
-  expect(sql("select item_id from public.studio_defaults where slot = 'footer' and level = 'organisation'")).toBe(b);
-  expect(sql(`select content #>> '{footer,item}' from public.studio_versions where id = public.studio_latest_published('${lh}')`), "the letterhead moved to the new default").toBe(b);
-  // 2. Update: header B gets a new approved version; the wizard updates the letterhead
-  await rpc("studio", "checkout", { item: b, class: "patch" });
-  await rpc("studio", "checkin", { item: b, note: "new address", content: { html: "<p>Flow footer B, new address</p>" } });
-  await rpc("studio", "submit", { item: b }); await rpc("studio", "approve", { item: b, class: "patch" });
+  // 1. Change a default (the Defaults tab is gone, owner 2026-12-28: it is done from the item): the effect is shown first, then the
+  // letterhead that inherits the default footer moves in the same approval
   await page.goto(`/admin/studio?s=footers&open=${b}`);
+  await page.getByTestId("studio-make-default").click();
+  await page.getByTestId("studio-default-confirm").click();
+  await expect.poll(() => sql("select string_agg(item_id::text, ',') from public.studio_defaults where slot = 'footer' and level = 'organisation'"), { timeout: 30_000 }).toBe(b);
+  await expect.poll(() => sql(`select content #>> '{footer,item}' from public.studio_versions where id = public.studio_latest_published('${lh}')`), { timeout: 30_000, message: "the letterhead moved to the new default" }).toBe(b);
+  const w = page.getByTestId("wizard");
+  // 2. Update: the one footer in use moves its letterheads by itself (STUDIO-ONE-ENGINE), so the wizards are shown on a clause a document follows
+  const c = await make("clause", `ZZ Flow clause ${tag}`, { html: "<p>Flow clause, first wording</p>" });
+  const d = await make("document_template", `ZZ Flow document ${tag}`, { title: "ZZ Flow", variables: [], letterhead: { item: lh, version: current(lh), mode: "follow" }, blocks: [{ type: "part", part: { item: c, version: current(c), mode: "follow" } }] });
+  const used = () => sql(`select content #>> '{blocks,0,part,version}' from public.studio_versions where id = public.studio_latest_published('${d}')`);
+  await rpc("studio", "checkout", { item: c, class: "patch" });
+  await rpc("studio", "checkin", { item: c, note: "new wording", content: { html: "<p>Flow clause, new wording</p>" } });
+  await rpc("studio", "submit", { item: c }); await rpc("studio", "approve", { item: c, class: "patch" });
+  expect(used(), "the document waits for the update").not.toBe(current(c));
+  await page.goto(`/admin/studio?s=clauses&open=${c}`);
   await page.getByTestId("studio-tab-used").click();
   await page.getByTestId("studio-update-guide").click();
   await expect(w.getByTestId("flow-update-change")).toContainText("connected item");
   await w.getByTestId("wizard-next").click();
-  await expect(w.getByTestId("flow-plan-item").filter({ hasText: `ZZ Flow letterhead ${tag}` })).toHaveCount(1);
+  await expect(w.getByTestId("flow-plan-item").filter({ hasText: `ZZ Flow document ${tag}` })).toHaveCount(1);
   await w.getByTestId("wizard-next").click();
   await w.getByTestId("wizard-finish").click();
-  await expect.poll(() => sql(`select content #>> '{footer,version}' from public.studio_versions where id = public.studio_latest_published('${lh}')`)).toBe(current(b));
-  // 3. Restore: header B's first version comes back as a new draft, sent for approval; the version in use stays
-  const inUse = current(b);
-  await page.goto(`/admin/studio?s=footers&open=${b}`);
+  await expect.poll(used, { timeout: 30_000 }).toBe(current(c));
+  // 3. Restore: the clause's first version comes back as a new draft, sent for approval; the version in use stays
+  const inUse = current(c);
+  await page.goto(`/admin/studio?s=clauses&open=${c}`);
   await page.getByTestId("studio-tab-versions").click();
   await page.getByTestId("studio-restore-guide").click();
   await expect(w.getByTestId("wizard-next")).toBeDisabled();
-  await w.getByTestId("flow-restore-versions").locator("li", { hasText: "1.0.0.0" }).getByTestId("flow-restore-pick").check();
+  // numbers are unique across clauses, so its first version is found by its own number
+  const firstNumber = sql(`select format('%s.%s.%s.%s', major, minor, patch, revision) from public.studio_versions where item_id = '${c}' and state = 'published' order by created_at limit 1`);
+  await w.getByTestId("flow-restore-versions").locator("li", { hasText: firstNumber }).getByTestId("flow-restore-pick").check();
   await w.getByTestId("wizard-next").click();
-  await expect(w.getByTestId("flow-restore-compare")).toContainText("Flow footer B, new address");
+  await expect(w.getByTestId("flow-restore-compare")).toContainText("Flow clause, new wording");
   await w.getByTestId("wizard-next").click();
-  await expect(w.getByTestId("flow-restore-impact")).toContainText(`ZZ Flow letterhead ${tag}`);
+  await expect(w.getByTestId("flow-restore-impact")).toContainText(`ZZ Flow document ${tag}`);
   await w.getByTestId("wizard-next").click();
   await shot(page, "studio-restore-wizard");
   await w.getByTestId("wizard-finish").click();
-  await expect.poll(() => sql(`select state || '|' || (content ->> 'html') from public.studio_versions where item_id = '${b}' order by created_at desc limit 1`)).toBe("in_review|<p>Flow footer B</p>");
-  expect(current(b), "the version in use is unchanged until the restored one is approved").toBe(inUse);
+  await expect.poll(() => sql(`select state || '|' || (content ->> 'html') from public.studio_versions where item_id = '${c}' order by created_at desc limit 1`)).toBe("in_review|<p>Flow clause, first wording</p>");
+  expect(current(c), "the version in use is unchanged until the restored one is approved").toBe(inUse);
 });
 
 test("STUDIO-REMAINING: a Word file is imported with its details mapped, variables show as chips while editing, a translation is started, a header takes a brand kit", async ({ page }) => {

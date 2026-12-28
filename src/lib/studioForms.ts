@@ -48,8 +48,13 @@ export async function liveQuestions(workflow: string): Promise<{ form: FormDelta
   return { form: readForm(tpl.form) ?? EMPTY_FORM, form_kind: workflow };
 }
 /** The PDF this draft prints, with the questions and made-up answers, made by the live form's own PDF code. Nothing is saved. */
-export async function formPdf(item: StudioItem, c: TemplateContent, versions: StudioVersion[], answers: Record<string, string>): Promise<Uint8Array> {
+export async function formPdf(item: StudioItem, c: TemplateContent, versions: StudioVersion[], answers: Record<string, string>, items?: StudioItem[]): Promise<Uint8Array> {
   const kind = c.form_kind ?? "application_form";
+  // rule-policy: technical studio-forms-rest 2026-12-28 owner (STUDIO-FORMS-REST): the printed staff registration form (fixed rules STUDIO-FORMS-REST); display only, no configurable value.
+  if (kind === "staff_registration_form") {
+    const { SAMPLE_STAFF, staffFormHtml, staffFormPdf } = await import("@/lib/staffFormPdf");
+    return staffFormPdf(staffFormHtml(SAMPLE_STAFF, (c.form ?? EMPTY_FORM).added, answers, "Alex Sample (made-up answers)"), items ? { items, versions } : undefined);
+  }
   // rule-policy: technical studio-forms-rest 2026-12-28 owner (STUDIO-FORMS-REST): the forms managed in Document Studio by their questions (fixed rules STUDIO-FORMS-REST); no configurable value.
   if (isQuestionForm(kind)) {
     const live = await liveTemplate(kind);

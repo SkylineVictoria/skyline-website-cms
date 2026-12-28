@@ -4,6 +4,14 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-28 STUDIO-FORMS-PDF: the staff registration form prints as a PDF; four browser tests brought up to the current screens (frontend only)
+Owner "Finish remaining": what STUDIO-FORMS-REST left open.
+- Staff registration form: Document Studio's preview shows how it prints, and the employee page has "Download as PDF" (the questions with that person's answers, on the letterhead in use). It is made in the browser with the document PDF code; nothing is stored and no signed or issued document changes.
+- Browser tests on screens the owner changed since they were written: NEW-VERSION-FIRST (New makes a separate footer; a change is the next version and updates the letterhead), WIZARD-FLOWS (the default is changed from the item; update and restore wizards on a clause a document follows), WIZARD-NEXT-ONCE and DRAFT-RESUME (the Documents step asks email, mobile and country of birth; residency comes from the visa; a female passport sets Miss).
+- Rules changed: "Changing a logo, header, footer or letterhead saves its next version" replaces "... is offered first as the next version" (the choice left the New wizard on 2026-12-28); the staff form's rule now says its answers print as a PDF.
+- No migration, no Edge Function change. Still open: agent form pages are uploaded PDFs (their questions are Studio's); no signed-in Admin test on the live site.
+- rules-register: STUDIO-FORMS-REST (two fixed rules reworded)
+
 ## 2026-12-28 STUDIO-FORMS-REST: agent forms and staff registration in Document Studio, policies for the parent, a real preview (migration 20261228250000, staff-onboarding 49, document-signing 101)
 Owner "fix the remaining limits and then release": the limits STUDIO-FORMS listed.
 - Agent application form, Agent agreement, Agent referee check form and Staff registration form are workflows of Document Studio. A version of them is their questions; the agent forms keep their uploaded PDF pages (replaced in Documents & Signatures as before), and an added question prints on a page after them. Same version, publish, connect and retry steps as every other form. "Agency agreement letter" can no longer pick the agent agreement.

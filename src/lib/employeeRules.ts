@@ -113,7 +113,7 @@ export function duplicateCategories(categories: readonly string[]): string[] {
    supabase/functions/_shared/validation/person.ts), which the database repeats with the same messages. */
 
 /** masked: true when the BSB and account number are shown masked (06••••, •••• 4321), as an administrator first sees them. */
-export interface EmployeeBank { accountName: string; bsb: string; accountNumber: string; bankName: string; updatedAt?: string; masked?: boolean }
+export interface EmployeeBank { accountName: string; bsb: string; accountNumber: string; bankName: string; /** What they see on their bank statement; absent where it is not asked. */ statementText?: string; updatedAt?: string; masked?: boolean }
 export const EMPTY_BANK: EmployeeBank = { accountName: "", bsb: "", accountNumber: "", bankName: "" };
 
 /** True when nothing was typed (on Add / Edit employee the bank details are optional). */
@@ -124,6 +124,8 @@ export function bankProblems(b: EmployeeBank): Partial<Record<keyof EmployeeBank
   if (bankIsEmpty(b)) return {};
   const out: Partial<Record<keyof EmployeeBank, string>> = sharedBankProblems(b);
   if (b.bankName.trim().length > 100) out.bankName = "The bank name must be 100 characters or fewer.";
+  // rule-policy: technical xero-bank-tax 2026-12-28 owner (XERO-BANK-TAX): Xero's own limit, repeated from the database; no configurable value.
+  if ((b.statementText ?? "").trim().length > 18) out.statementText = "The statement text must be 18 characters or fewer.";
   return out;
 }
 

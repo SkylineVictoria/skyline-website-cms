@@ -59,7 +59,9 @@ export function timelineText(e: OnboardingTimelineEntry): { text: string; note?:
     case "xero_pay_taken": return { text: `Pay taken from Xero: ${String(d.from || "blank")} to ${String(d.to || "blank")}` };
     case "start_date_changed": return { text: `Start date changed: ${day(d.from)} to ${day(d.to)}`, note: String(d.reason ?? "") || undefined };
     case "details_completed": return { text: `Details added for Xero: ${fields(d)}` };
-    case "bank_saved": return { text: "Bank details saved" };
+    case "bank_saved": return { text: d.to ? `Bank details changed: ${String(d.from ?? "blank")} to ${String(d.to)}` : "Bank details saved" };
+    case "tax_details_saved": return { text: `Tax details changed: ${fields(d)}` };
+    case "xero_tfn_given": return { text: "Tax file number given to Xero (Skyline does not keep it)" };
     case "bank_removed": return { text: "Bank details removed" };
     case "bank_revealed": return { text: "Bank details revealed (viewed in full)" };
     case "tax_super_saved": return { text: "Tax and super answers saved" };

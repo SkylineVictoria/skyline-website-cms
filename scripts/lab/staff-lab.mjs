@@ -1633,6 +1633,7 @@ const RULE_VECTORS = {
       // Tax and super: the answers depend on each other (the threshold only for residents, the fund details only for a fund of one's own).
       add({ ...base, tax_residency: "resident", tax_free_threshold: "" }, ["tax_free_threshold"], final);
       add({ ...base, tax_residency: "foreign", tax_free_threshold: "" }, ["tax_free_threshold"], final);
+      add({ ...base, tax_residency: "foreign", tax_free_threshold: "yes" }, ["tax_free_threshold"], final);
       add({ ...base, super_choice: "own", super_fund_name: "", super_fund_abn: "", super_usi: "", super_member_number: "" }, ["super_fund_name", "super_fund_abn", "super_usi", "super_member_number"], final);
       add({ ...base, super_choice: "own", super_fund_name: "Fund", super_fund_abn: "51824753556", super_usi: "", super_member_number: "" }, ["super_fund_name", "super_fund_abn", "super_usi", "super_member_number"], final);
       add({ ...base, super_choice: "smsf", super_fund_name: "Fund", super_fund_abn: "51824753556", super_usi: "", super_member_number: "" }, ["super_fund_name", "super_fund_abn", "super_usi", "super_member_number"], final);

@@ -1,7 +1,7 @@
 // The staff onboarding wizard's logic, pure and browser-free so it is tested offline (scripts/test-staff-registration.ts):
 // the steps, what is still missing (the same list the database checks on Submit), and the "from your passport" notes.
 import {
-  EMPTY_STAFF_DETAILS, STAFF_FIELDS, STAFF_STEP_FIELDS, SUPER_CHOICE_LABEL, TAX_RESIDENCY_LABEL, setStaffMinimumAge, staffProblems, superFundNeeded, type StaffDetails, type StaffField,
+  EMPTY_STAFF_DETAILS, STAFF_FIELDS, STAFF_LINK_TAX, STAFF_STEP_FIELDS, SUPER_CHOICE_LABEL, TAX_RESIDENCY_LABEL, setStaffMinimumAge, staffProblems, superFundNeeded, type StaffDetails, type StaffField,
 } from "../../supabase/functions/_shared/validation/staff-onboarding";
 import { hrNumber, onHrRules } from "@/lib/hrRules";
 import { expiryState, requiredStaffCategories, staffDocNeedsExpiry, todayIso, type StaffDocCategory } from "@/lib/staffStatus";
@@ -12,11 +12,12 @@ onHrRules(() => setStaffMinimumAge(hrNumber("hrms.staff_minimum_age", 14)));
 export type StaffWizardStepId = "sign" | "documents" | "prefill" | "personal" | "bank" | "tax" | "review";
 export interface StaffWizardStep { id: StaffWizardStepId; short: string; icon: string; title: string; subtitle: string }
 
-/** The steps across the top. Tax and super keeps the declaration answers and the super choice only; the tax file number goes through Xero. */
+/** The steps across the top. Tax (XERO-BANK-TAX 2026-12-28) asks three answers payroll needs; never the tax file number, and super stays with HR. */
 export const STAFF_WIZARD: readonly StaffWizardStep[] = [
   { id: "documents", short: "Documents", icon: "ri-upload-cloud-2-line", title: "Upload your documents", subtitle: "Start here. We read your documents and fill in your details for you." },
   { id: "prefill", short: "Check details", icon: "ri-magic-line", title: "We filled this in for you", subtitle: "Read from your documents. Check each one and correct anything that is wrong." },
   { id: "personal", short: "Personal details", icon: "ri-user-line", title: "Personal details", subtitle: "Only what your documents could not tell us." },
+  { id: "tax", short: "Tax", icon: "ri-percent-line", title: "Tax", subtitle: "Three questions, so that payroll can pay you the right amount." },
   { id: "review", short: "Review and submit", icon: "ri-checkbox-circle-line", title: "Review and submit", subtitle: "Check everything, then send it to us." },
 ];
 
@@ -61,7 +62,7 @@ const YES_NO_TEXT: Record<string, string> = { yes: "Yes", no: "No" };
 /** "51 824 753 556": an ABN as the ABR prints it. */
 export const formatAbn = (abn: string): string => abn.replace(/\s/g, "").replace(/^(\d{2})(\d{3})(\d{3})(\d{3})$/, "$1 $2 $3 $4");
 export type TaxSuperAnswers = Pick<StaffDetails, "tax_residency" | "tax_free_threshold" | "study_loan" | "super_choice" | "super_fund_name" | "super_fund_abn" | "super_usi" | "super_member_number">;
-/** The Tax and super answers as label / value pairs (the review card and the Admin's card). The last line says where the tax file number goes. */
+/** The Tax and super answers as label / value pairs (the review card and the Admin's card). The last line says that the tax file number is not among them. */
 export function taxSuperRows(d: TaxSuperAnswers): Array<[string, string]> {
   const label = (map: Record<string, string>, value: string) => map[value] ?? "";
   const rows: Array<[string, string]> = [["Residency for tax", label(TAX_RESIDENCY_LABEL, d.tax_residency)]];
@@ -71,15 +72,15 @@ export function taxSuperRows(d: TaxSuperAnswers): Array<[string, string]> {
     rows.push(["Fund", d.super_fund_name], ["Fund ABN", formatAbn(d.super_fund_abn)]);
     if (d.super_choice === "own") rows.push(["USI", d.super_usi], ["Member number", d.super_member_number]);
   }
-  rows.push(["Tax file number", "Given through Xero, not collected here"]);
+  rows.push(["Tax file number", "Not asked in onboarding"]);
   return rows;
 }
 
 /* ------------------------------------------------------------------ what is still missing (mirrors hr_svc_onboarding_submit) */
 
-/** What the documents link checks: the details without tax and super (documents only since 2026-11-22; HR collects those). */
-const TAX_FIELDS = new Set<StaffField>(STAFF_STEP_FIELDS.tax);
-export const ONBOARDING_FIELDS: readonly StaffField[] = STAFF_FIELDS.filter((field) => !TAX_FIELDS.has(field));
+/** What the documents link checks: the details with the three tax answers, without super (HR collects that). */
+const LINK_TAX = new Set<StaffField>(STAFF_LINK_TAX), SUPER_FIELDS = new Set<StaffField>(STAFF_STEP_FIELDS.tax.filter((field) => !LINK_TAX.has(field)));
+export const ONBOARDING_FIELDS: readonly StaffField[] = STAFF_FIELDS.filter((field) => !SUPER_FIELDS.has(field));
 
 export interface WizardProblem { step: StaffWizardStepId; text: string; field?: StaffField; category?: string }
 
@@ -95,7 +96,7 @@ const isAddress = (field: StaffField) => field.startsWith("address_");
 export function stepFields(step: StaffWizardStepId, addressOnPrefill: boolean): StaffField[] {
   if (step === "prefill") return [...STAFF_STEP_FIELDS.prefill, ...(addressOnPrefill ? STAFF_STEP_FIELDS.personal.filter(isAddress) : [])];
   if (step === "personal") return STAFF_STEP_FIELDS.personal.filter((field) => !(addressOnPrefill && isAddress(field)));
-  if (step === "tax") return [...STAFF_STEP_FIELDS.tax];
+  if (step === "tax") return [...STAFF_LINK_TAX];
   return step === "documents" ? [...STAFF_STEP_FIELDS.documents] : [];
 }
 

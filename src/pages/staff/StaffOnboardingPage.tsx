@@ -20,13 +20,13 @@ import { guessDocumentType } from "@/pages/agency/lib/bulkDocuments";
 import type { PendingUpload } from "@/pages/agency/lib/wizardConfig";
 import { FieldError as SaveError, LinkInvalidError, accountLink, myOfferApi, newPasswordProblem, offerApiForLink, onboarding, pendingAccountLink, takeLinkToken, type OnboardingView } from "@/lib/staffOnboardingApi";
 import { supabase } from "@/pages/admin/lib/supabase";
-import { PREFILL_SOURCE, STAFF_WIZARD, detailsOf, staffWizardSteps, isBeingRead, licenceGaveAddress, prefillNote, prefillValue, stepComplete, stepFields, taxSuperRows, wizardProblems, type PrefillField, type StaffWizardStepId } from "@/lib/staffOnboardingWizard";
+import { PREFILL_SOURCE, STAFF_WIZARD, detailsOf, staffWizardSteps, isBeingRead, licenceGaveAddress, prefillNote, prefillValue, stepComplete, stepFields, wizardProblems, type PrefillField, type StaffWizardStepId } from "@/lib/staffOnboardingWizard";
 import { STAFF_DOC_LABEL, staffDocKinds, todayIso, type StaffDocCategory } from "@/lib/staffStatus";
 import { formatPhone } from "../../../supabase/functions/_shared/validation/identifiers";
 import { JOB_TYPE_LABEL, PAY_TYPE_LABEL } from "../../../supabase/functions/_shared/hr-template";
 import { bankIsBlank, bankProblems, bsbBank, formatBsb, type Address, type BankDetails, type BankProblems } from "../../../supabase/functions/_shared/validation/person";
 import {
-  SUPER_CHOICE, SUPER_CHOICE_LABEL, TAX_RESIDENCY, TAX_RESIDENCY_LABEL, normalizeStaffField, staffDateOfBirthRange, staffFieldProblem, staffProblems, superFundNeeded,
+  TAX_RESIDENCY, TAX_RESIDENCY_LABEL, normalizeStaffField, staffDateOfBirthRange, staffFieldProblem, staffProblems,
   type StaffDetails, type StaffField, type StaffTextField,
 } from "../../../supabase/functions/_shared/validation/staff-onboarding";
 import DatePicker from "@/components/ui/DatePicker";
@@ -48,8 +48,8 @@ const staffUploads = sizeAwareQueue(2);
  *   2 Check details: what the documents told us, each with where it came from; anything unread or not matching is marked.
  *   3 Personal details: mobile, address (unless the licence gave it) and an emergency contact.
  *   4 Bank details: saved encrypted; shown back masked. Never kept in the browser.
- *   5 Tax and super: the declaration answers and the super choice only (owner's option A); the tax file number is never asked
- *     for here, the person gives it through Xero.
+ *   5 Tax (XERO-BANK-TAX, 2026-12-28): resident for tax, tax-free threshold and study loan. The tax file number is never asked for
+ *     here: HR gives it to the payroll system. Super stays with HR.
  *   6 Review and submit: everything on one page with an Edit button per section; Submit only when nothing is missing.
  * Details save by themselves a moment after typing; only valid values are sent.
  */
@@ -855,14 +855,13 @@ function Wizard({ view, token, onChange, onError }: Props) {
     }
     if (current.id === "tax") {
       const pick = (name: StaffTextField, value: string) => edit(name, value, true);
-      // Changing how super is paid also clears the fund details that no longer apply, in one save.
-      const pickSuper = (value: string) => {
-        const cleared = value === "default" ? { super_fund_name: "", super_fund_abn: "", super_usi: "", super_member_number: "" } : value === "smsf" ? { super_usi: "", super_member_number: "" } : {};
-        const next = { ...latest.current, super_choice: value, ...cleared } as StaffDetails;
+      // A foreign resident has no answer about the threshold, so it is cleared in the same save.
+      const pickResidency = (value: string) => {
+        const next = { ...latest.current, tax_residency: value, ...(value === "foreign" ? { tax_free_threshold: "" } : {}) } as StaffDetails;
         latest.current = next;
         setDetails(next);
-        setErrors((prev) => ({ ...prev, super_choice: "", super_fund_name: "", super_fund_abn: "", super_usi: "", super_member_number: "" }));
-        for (const name of ["super_choice", ...Object.keys(cleared)] as StaffField[]) dirty.current.add(name);
+        setErrors((prev) => ({ ...prev, tax_residency: "", tax_free_threshold: "" }));
+        for (const name of ["tax_residency", "tax_free_threshold"] as const) dirty.current.add(name);
         void flush();
       };
       const yesNo = (name: "tax_free_threshold" | "study_loan", label: string, hint: string) => (
@@ -876,45 +875,25 @@ function Wizard({ view, token, onChange, onError }: Props) {
           <FieldError text={errors[name]} />
         </div>
       );
-      const RESIDENCY_HINT: Record<string, string> = { resident: "Most people who live in Australia.", foreign: "You live outside Australia for tax purposes.", whm: "On a 417 or 462 visa." };
-      const SUPER_HINT: Record<string, string> = { default: "We pay your super into Skyline's default fund. You can change this later.", own: "An APRA-regulated fund or retirement savings account. Have your member number handy.", smsf: "Your own self-managed fund." };
+      const RESIDENCY_HINT: Record<string, string> = { resident: "Most people who live in Australia.", foreign: "You live outside Australia for tax purposes." };
       return (
         <div className="space-y-6">
           <StepHeading title={current.title} subtitle={current.subtitle} />
           <p className="flex items-start gap-2 rounded-md border border-background-200 bg-background-100 px-3 py-2 text-label text-foreground-800" data-testid="staff-tax-note">
             <i className="ri-shield-check-line mt-0.5 text-primary-600" aria-hidden="true" />
-            We do not ask for your tax file number (TFN) here. Xero, our payroll system, will ask you for it securely once you start. The answers below go on your tax and super declarations.
+            We do not ask for your tax file number (TFN) here, so please do not type it anywhere in this form. HR asks you for it when they set up your pay. On a working holiday visa (417 or 462), choose what fits best: payroll sets your tax.
           </p>
           <div className="space-y-5">
-            <p className="font-heading text-sm font-semibold text-foreground-950">Tax</p>
             <div>
-              <p className="mb-2 text-label font-medium text-foreground-800">Your residency status for tax purposes <span className="text-primary-600">*</span></p>
-              <div className="grid gap-2 sm:grid-cols-3" role="radiogroup" aria-label="Residency status for tax purposes">
-                {TAX_RESIDENCY.map((value) => <Choice key={value} selected={details.tax_residency === value} onClick={() => pick("tax_residency", value)} title={TAX_RESIDENCY_LABEL[value]} text={RESIDENCY_HINT[value]} testId={`staff-tax_residency-${value}`} />)}
+              <p className="mb-2 text-label font-medium text-foreground-800">Are you a resident for tax purposes? <span className="text-primary-600">*</span></p>
+              <div className="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Resident for tax purposes">
+                {TAX_RESIDENCY.filter((value) => value !== "whm").map((value) => <Choice key={value} selected={details.tax_residency === value} onClick={() => pickResidency(value)} title={TAX_RESIDENCY_LABEL[value]} text={RESIDENCY_HINT[value]} testId={`staff-tax_residency-${value}`} />)}
               </div>
               <FieldError text={errors.tax_residency} />
             </div>
-            {details.tax_residency === "resident" ? yesNo("tax_free_threshold", "Do you want to claim the tax-free threshold from Skyline?", "Claim it from one employer only, usually the one that pays you the most.") : null}
+            {details.tax_residency === "resident" ? yesNo("tax_free_threshold", "Do you want to claim the tax-free threshold from Skyline?", "Claim it from one employer only, usually the one that pays you the most.")
+              : details.tax_residency === "foreign" ? <p className="text-sm text-foreground-700" data-testid="staff-tax-foreign">A foreign resident cannot claim the tax-free threshold.</p> : null}
             {yesNo("study_loan", "Do you have a study or training support loan?", "For example HELP, VSL, SSL, AASL or TSL. Answer yes if any is still owing.")}
-          </div>
-          <div className="space-y-4">
-            <p className="font-heading text-sm font-semibold text-foreground-950">Superannuation</p>
-            <div>
-              <p className="mb-2 text-label font-medium text-foreground-800">Where should your super go? <span className="text-primary-600">*</span></p>
-              <div className="grid gap-2 sm:grid-cols-3" role="radiogroup" aria-label="Super fund">
-                {SUPER_CHOICE.map((value) => <Choice key={value} selected={details.super_choice === value} onClick={() => pickSuper(value)} title={SUPER_CHOICE_LABEL[value]} text={SUPER_HINT[value]} testId={`staff-super_choice-${value}`} />)}
-              </div>
-              <FieldError text={errors.super_choice} />
-            </div>
-            {superFundNeeded(details.super_choice) ? (
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2" data-testid="staff-super-fund">
-                {field("super_fund_name", "Fund name", { placeholder: "e.g. AustralianSuper" })}
-                {field("super_fund_abn", "Fund ABN", { maxLength: 14, placeholder: "11 digits" })}
-                {details.super_choice === "own" ? field("super_usi", "Unique Superannuation Identifier (USI)", { required: false, maxLength: 20, upper: true, placeholder: "On your fund's website or statement" }) : null}
-                {details.super_choice === "own" ? field("super_member_number", "Member number", { maxLength: 30 }) : null}
-                {details.super_choice === "smsf" ? <p className="text-xs text-foreground-600 sm:col-span-2">We will ask you separately for the fund's electronic service address and bank account.</p> : null}
-              </div>
-            ) : null}
           </div>
         </div>
       );
@@ -952,6 +931,13 @@ function Wizard({ view, token, onChange, onError }: Props) {
               {row("Name", details.emergency_name)}
               {row("Relationship", details.emergency_relationship)}
               {row("Phone", formatPhone(details.emergency_phone))}
+            </dl>
+          </ReviewCard>
+          <ReviewCard icon="ri-percent-line" title="Tax" edit={edits("tax", "Tax")}>
+            <dl className="mt-3 space-y-2" data-testid="staff-review-tax">
+              {row("Resident for tax", details.tax_residency ? TAX_RESIDENCY_LABEL[details.tax_residency as keyof typeof TAX_RESIDENCY_LABEL] : "")}
+              {details.tax_residency === "resident" ? row("Claims the tax-free threshold", details.tax_free_threshold === "yes" ? "Yes" : details.tax_free_threshold === "no" ? "No" : "") : null}
+              {row("Study or training loan", details.study_loan === "yes" ? "Yes" : details.study_loan === "no" ? "No" : "")}
             </dl>
           </ReviewCard>
           {view.employment ? (

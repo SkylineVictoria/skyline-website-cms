@@ -6,6 +6,8 @@ import { ALERT, Badge, HEAD, LINK, NOTICE } from "@/components/hr/HrUi";
 import { Button } from "@/pages/admin/components/ui";
 import { showName } from "@/lib/personName";
 import { xeroCall, xeroFill, xeroMap, type XeroAddResult, type XeroFillPick, type XeroFillResult, type XeroPerson } from "@/lib/hrmsApi";
+import { TfnInput } from "./TaxFields";
+import { tfnProblem } from "../../../../../supabase/functions/_shared/validation/tfn";
 import { PAY_WARNING, detailText, neededText, sentLines } from "./xeroText";
 
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong.");
@@ -36,7 +38,7 @@ export function XeroFillDrawer({ people, only, onClose, onDone }: { people: Xero
   return <HrDrawer title="Fill missing details" subtitle="From Xero to Skyline" onClose={onClose} busy={busy} testId="xero-fill"
     footer={<><Button variant="outline" disabled={busy} onClick={onClose}>Close</Button><Button disabled={busy || !count} onClick={() => void save()} data-testid="xero-fill-save">{busy ? "Saving…" : count ? `Take ${count} detail${count === 1 ? "" : "s"}` : "Tick what to take"}</Button></>}>
     <div className="space-y-5">
-      <p className="text-sm text-foreground-700">Blanks are ticked. Where both sides have a value, Skyline keeps its own unless you choose Xero's. Tax, super and bank details are never read.</p>
+      <p className="text-sm text-foreground-700">Blanks are ticked. Where both sides have a value, Skyline keeps its own unless you choose Xero's. Bank and tax details are compared, never taken from Xero. Super is never read.</p>
       {error ? <p role="alert" className={ALERT}>{error}</p> : null}
       {left.length ? <div role="alert" className={ALERT} data-testid="xero-fill-left"><p className="font-semibold">Not taken:</p><ul className="mt-1 space-y-1">{left.flatMap((r) => r.left.map((x) => <li key={`${r.profileId}.${x.label}`}>{showName(r.name)}, {x.label.toLowerCase()}: {x.reason}</li>))}</ul></div> : null}
       {lines.length > 1 ? <div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" onClick={() => all(true)}>Tick every blank</Button><Button size="sm" variant="outline" onClick={() => all(false)}>Untick all</Button></div> : null}
@@ -75,7 +77,7 @@ export function XeroAddDrawer({ people, demo, calendarName, blocked, onClose, on
   return <HrDrawer title="Add to Xero" subtitle="This is exactly what is sent" onClose={onClose} busy={busy} testId="xero-add"
     footer={<><Button variant="outline" disabled={busy} onClick={onClose}>Close</Button>{ready.length ? <Button disabled={busy || !!why} title={why} onClick={() => void send()} data-testid="xero-add-send">{busy ? "Adding…" : `Add ${Math.min(ready.length, 20)} to Xero`}</Button> : null}</>}>
     <div className="space-y-5">
-      <p className={NOTICE}>Payroll completes the tax file number, super and bank details in Xero, and checks the income type. Skyline never stores the tax file number.</p>
+      <p className={NOTICE}>Payroll completes super in Xero and checks the income type. A tax file number is typed one person at a time: press Complete details. Skyline does not keep it.</p>
       {ready.length > 20 ? <p className="text-sm text-foreground-700">Twenty people are added at a time. Press the button again for the rest.</p> : null}
       {ready.length && demo ? <DemoTick checked={ok} onChange={setOk} /> : null}
       {ready.length && why ? <p className="text-sm text-foreground-700" data-testid="xero-add-why">{why}</p> : null}
@@ -95,14 +97,16 @@ export function XeroAddDrawer({ people, demo, calendarName, blocked, onClose, on
 /** A matched person whose details here differ: the admin ticks what Xero should get. */
 // rule-policy: technical xero-pay-sync 2026-12-28 owner (XERO-PAY-SYNC): screen only; the rules are on the server and in fixedRules.ts; no configurable value.
 export function XeroUpdateDrawer({ person, only, demo, blocked, onClose, onDone, onFill }: { person: XeroPerson; /** Ticked at the start (the others can be ticked too). */ only?: string[]; demo: boolean; blocked: string; onClose: () => void; onDone: (text: string) => void; onFill?: () => void }) {
-  const items = person.compare.filter((c) => c.here && (c.state === "different" || c.state === "missing_there"));
+  // XERO-BANK-TAX: a tax file number that Xero did not take is typed again; Skyline has no copy
+  const tfnRow = person.compare.find((c) => c.field === "tfn"), askTfn = !!tfnRow && !tfnRow.send && (tfnRow.state === "different" || !!person.pending?.fields.includes("tfn")), [tfn, setTfn] = useState(""), tfnBad = tfn ? tfnProblem(tfn) : "";
+  const items = person.compare.filter((c) => c.here && (c.state === "different" || c.state === "missing_there") && !(askTfn && c.field === "tfn"));
   const [pick, setPick] = useState<string[]>(() => items.filter((c) => c.send && (!only || only.includes(c.field))).map((c) => c.field)), [ok, setOk] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState("");
   const going = items.filter((c) => c.send && pick.includes(c.field));
-  const why = blocked || (!going.length ? "Tick what to update." : demo && !ok ? "Tick the Demo Company box first." : "");
+  const why = blocked || (!going.length && !tfn ? (askTfn && !items.length ? "Type the tax file number." : "Tick what to update.") : tfnBad ? "Check the tax file number." : demo && !ok ? "Tick the Demo Company box first." : "");
   const send = async () => {
     setBusy(true); setError("");
-    try { await xeroCall({ action: "update", profileId: person.profileId, fields: going.map((c) => c.field), seen: Object.fromEntries(going.map((c) => [c.field, c.there])), confirmDemo: ok }); onDone(`${showName(person.name)} is updated in Xero.`); }
-    catch (e) { setError(messageOf(e)); } finally { setBusy(false); }
+    try { await xeroCall({ action: "update", profileId: person.profileId, fields: [...going.map((c) => c.field), ...(tfn ? ["tfn"] : [])], seen: Object.fromEntries(going.map((c) => [c.field, c.there])), confirmDemo: ok, ...(tfn ? { taxFileNumber: tfn } : {}) }); onDone(`${showName(person.name)} is updated in Xero.`); }
+    catch (e) { setError(messageOf(e)); } finally { setTfn(""); setBusy(false); }
   };
   return <HrDrawer title="Update in Xero" subtitle={showName(person.name)} onClose={onClose} busy={busy} testId="xero-update"
     footer={<><Button variant="outline" disabled={busy} onClick={onClose}>Cancel</Button><Button disabled={busy || !!why} title={why} onClick={() => void send()} data-testid="xero-update-send">{busy ? "Updating…" : person.pending ? "Retry" : "Update in Xero"}</Button></>}>
@@ -112,6 +116,7 @@ export function XeroUpdateDrawer({ person, only, demo, blocked, onClose, onDone,
       {error ? <p role="alert" className={ALERT} data-testid="xero-update-error"><b>Not updated in Xero yet.</b> {error}</p>
         : person.pending && !person.pending.sending ? <p className={ALERT} data-testid="xero-update-pending"><b>Not updated in Xero yet.</b> {person.pending.reason}</p> : null}
       {going.some((c) => c.field === "pay") ? <p className={NOTICE} data-testid="xero-pay-warning">{PAY_WARNING}</p> : null}
+      {askTfn ? <TfnInput value={tfn} onChange={setTfn} disabled={busy} problem={tfnBad} label="Tax file number (type it again)" /> : null}
       <ul className="divide-y divide-background-200 border-y border-background-200">{items.map((c) => <li key={c.field} className="py-2.5 text-sm" data-testid={`xero-update-${c.field}`}><label className={`flex items-start gap-2 ${c.send ? "" : "text-foreground-600"}`}>
         <input type="checkbox" className={TICK} disabled={busy || !c.send} checked={c.send && pick.includes(c.field)} onChange={(e) => setPick(e.target.checked ? [...pick, c.field] : pick.filter((f) => f !== c.field))} />
         <span className="min-w-0 flex-1"><span className="font-medium">{c.label}</span><span className="mt-1 grid gap-1 sm:grid-cols-2"><span className="break-words"><span className="block text-xs text-foreground-600">Skyline</span>{detailText(c.field, c.here)}</span>

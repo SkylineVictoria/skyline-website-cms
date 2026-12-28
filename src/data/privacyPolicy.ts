@@ -25,7 +25,7 @@ export function privacySections(c: PrivacyContact): PrivacySection[] {
       "Parents and guardians of students under 18: name, contact details and signature.",
       // rule-policy: technical privacy-policy 2026-12-22 owner (PRIVACY-POLICY): wording and display of the privacy policy; no configurable value.
       "Education agents: business and contact details, references, agreements and commission records.",
-      "Job applicants and staff: contact details, resume, qualifications, right to work, checks, pay and leave records. We do not collect tax file numbers in this system.",
+      "Job applicants and staff: contact details, resume, qualifications, right to work, checks, pay and leave records. A tax file number goes straight to our payroll provider (Xero) and is not kept in this system.",
       "Website visitors: details you type into a form or our assistant, and technical data such as your IP address used for security.",
     ] },
     { title: "How we collect it", paragraphs: [

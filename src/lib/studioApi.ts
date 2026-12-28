@@ -51,6 +51,7 @@ export const DEFAULT_PAGE: PageSettings = {
 // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
 export const numberOf = (v: Pick<StudioVersion, "major" | "minor" | "patch" | "revision">) => `${v.major}.${v.minor}.${v.patch}.${v.revision}`;
 /** Newest first, by the four parts as integers (never as text or decimals). */
+// rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): versions, letterheads and linked content as the server enforces them (fixed rules STUDIO-ONE-ENGINE); no configurable value.
 export const byNumber = (a: StudioVersion, b: StudioVersion) => Number(a.major >= 1000) - Number(b.major >= 1000) || b.major - a.major || b.minor - a.minor || b.patch - a.patch || b.revision - a.revision || b.created_at.localeCompare(a.created_at);
 /** The version in use of one item's versions: published and started. The number a retired item closes with (from 1000) counts only while
  *  it is the newest one: an item brought back is on its ordinary numbers again. */

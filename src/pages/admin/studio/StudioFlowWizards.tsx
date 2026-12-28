@@ -7,6 +7,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Drawer from "@/components/ui/Drawer";
 import Wizard, { type WizardStep } from "@/components/ui/Wizard";
+import ImpactTable from "./ImpactTable";
 import { approveChange } from "@/lib/studioTemplates";
 import {
   KIND_LABEL, STATE_LABEL, byNumber, currentOf, numberOf, studio, studioRel,
@@ -17,19 +18,6 @@ import VersionLegend from "./VersionLegend";
 const LEVEL: Record<StudioDefault["level"], string> = { organisation: "The whole organisation", department: "A department", document_type: "A document type" };
 const SLOTS: StudioKind[] = ["brand_kit", "logo", "brand_colour", "font", "header", "footer", "letterhead", "language_profile"];
 
-/** The plan as a table: what gets a new version, and what is in the way. */
-function PlanTable({ plan, klass }: { plan: ChangePlan; klass: ReleaseClass }) {
-  return <div className="space-y-2" data-testid="flow-plan">
-    {plan.items.length ? <div className="overflow-x-auto rounded-md border border-background-200"><table className="w-full text-left text-sm">
-      <thead className="bg-background-50 text-xs font-semibold uppercase tracking-wide text-foreground-500"><tr><th className="px-2 py-2">Document or part</th><th className="px-2 py-2">Now</th><th className="px-2 py-2">Becomes</th><th className="px-2 py-2">Notes</th></tr></thead>
-      <tbody className="divide-y divide-background-200">{plan.items.map((i) => <tr key={i.item} data-testid="flow-plan-item"><td className="px-2 py-2"><span className="font-medium">{i.name}</span> <span className="text-xs text-foreground-500">{KIND_LABEL[i.kind].one}</span></td>
-        <td className="px-2 py-2 font-mono">{i.from_number}</td><td className="px-2 py-2 font-mono font-semibold">{i.to_number}</td>
-        <td className="px-2 py-2 text-xs">{i.blocked ? <span className="text-red-700">{i.blocked}</span> : i.automations.length ? `Used by: ${i.automations.map((x) => x.replace(/_/g, " ")).join(", ")}` : <span className="text-green-700">Ready</span>}</td></tr>)}</tbody></table></div>
-      : <p className="rounded-md border border-green-300 bg-green-50 p-2 text-sm text-green-900" data-testid="flow-plan-none">Nothing else has to change.</p>}
-    {plan.pinned.length ? <p className="text-xs text-foreground-700">Pinned, so left as they are: {plan.pinned.map((p) => p.name).join(", ")}.</p> : null}
-    <p className="text-xs text-foreground-600">Each one gets its own new version, all together or none. The versions in use today stay on file; documents already made or sent for signing never change.</p>
-  </div>;
-}
 const blockedNote = (plan: ChangePlan | null) => (plan?.items.some((i) => i.blocked) ? "Finish the items marked in red first" : undefined);
 const ClassAndNote = ({ klass, setKlass, note, setNote }: { klass: ReleaseClass; setKlass: (k: ReleaseClass) => void; note: string; setNote: (n: string) => void }) => <div className="grid gap-2 sm:grid-cols-[14rem_1fr]">
   <VersionLegend testId="flow-legend" />
@@ -66,6 +54,7 @@ export function ChangeDefaultWizard({ items, versions, defaults, onClose, onDone
     try {
       const r = await studioRel<{ ok?: boolean; set?: string }>("set_default", { item, level, scope: level === "organisation" ? "" : scope.trim(), note });
       const said = r.set ? await approveSet(r.set, note) : "";
+      // rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): versions, letterheads and linked content as the server enforces them (fixed rules STUDIO-ONE-ENGINE); no configurable value.
       await onDone(`“${items.find((i) => i.id === item)?.name}” is now the default ${KIND_LABEL[slot].one.toLowerCase()}${level === "organisation" ? "" : ` for ${scope.trim()}`}. ${said}`.trim());
     } catch (e) { setError(e instanceof Error ? e.message : "The default could not be changed. Nothing was changed."); } finally { setBusy(false); }
   };
@@ -80,7 +69,8 @@ export function ChangeDefaultWizard({ items, versions, defaults, onClose, onDone
       {level !== "organisation" ? <label className="block text-sm font-medium">{level === "department" ? "Department" : "Document type"}<input className={FIELD} list="flow-scopes" value={scope} maxLength={80} onChange={(e) => setScope(e.target.value)} data-testid="flow-default-scope" /><datalist id="flow-scopes">{scopes.map((x) => <option key={x} value={x} />)}</datalist></label> : null}
       <p className="text-sm">The default there now: <strong>{nowName ?? "none"}</strong></p>
       <label className="block text-sm font-medium">New default<select className={FIELD} value={item} onChange={(e) => setItem(e.target.value)} data-testid="flow-default-item"><option value="">{published.length ? "Pick one…" : `No published ${KIND_LABEL[slot].many.toLowerCase()} yet`}</option>{published.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}</select></label></> },
-    { id: "impact", title: "What it affects", needs: !plan ? "Working out what it affects…" : blockedNote(plan), body: plan ? <><p className="text-sm text-foreground-700">These use the default of this kind and would move to the new one.</p><PlanTable plan={plan} klass={klass} /></> : <p className="text-sm text-foreground-500">Working out what it affects…</p> },
+    // rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): versions, letterheads and linked content as the server enforces them (fixed rules STUDIO-ONE-ENGINE); no configurable value.
+    { id: "impact", title: "What it affects", needs: !plan ? "Working out what it affects…" : blockedNote(plan), body: plan ? <><p className="text-sm text-foreground-700">These use the default of this kind and would move to the new one.</p><ImpactTable plan={plan} rowTestId="flow-plan-item" /></> : <p className="text-sm text-foreground-500">Working out what it affects…</p> },
     { id: "approve", title: "Approve", needs: blockedNote(plan), body: <div className="space-y-3" data-testid="flow-approve">
       <p className="text-sm">Make <strong>{items.find((i) => i.id === item)?.name}</strong> the default {KIND_LABEL[slot].one.toLowerCase()} for {level === "organisation" ? "the whole organisation" : scope.trim()}{plan?.items.length ? `, and give ${plan.items.length} connected item${plan.items.length === 1 ? "" : "s"} a new version` : ""}.</p>
       {plan?.items.length ? <ClassAndNote klass={klass} setKlass={setKlass} note={note} setNote={setNote} /> : null}</div> },
@@ -97,6 +87,7 @@ export function UpdateWizard({ item, relations, onClose, onDone }: { item: Studi
   const plan = relations.impact;
   const finish = async () => {
     setBusy(true); setError("");
+    // rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): versions, letterheads and linked content as the server enforces them (fixed rules STUDIO-ONE-ENGINE); no configurable value.
     try { const p = await studioRel<{ set: string }>("prepare", { item: item.id, note }); await onDone(await approveSet(p.set, note)); }
     catch (e) { setError(e instanceof Error ? e.message : "The update did not go through. Nothing was changed."); } finally { setBusy(false); }
   };
@@ -104,7 +95,7 @@ export function UpdateWizard({ item, relations, onClose, onDone }: { item: Studi
     { id: "change", title: "The change", body: <div className="space-y-2 text-sm" data-testid="flow-update-change">
       <p><strong>{item.name}</strong> has a newer approved version than the one {plan.items.length} connected item{plan.items.length === 1 ? " uses" : "s use"}.</p>
       <p className="text-foreground-700">Updating gives each of them a new version that uses the new {KIND_LABEL[item.kind].one.toLowerCase()}. You review the list, then approve them together.</p></div> },
-    { id: "impact", title: "What it affects", needs: blockedNote(plan), body: <PlanTable plan={plan} klass={klass} /> },
+    { id: "impact", title: "What it affects", needs: blockedNote(plan), body: <ImpactTable plan={plan} rowTestId="flow-plan-item" /> },
     { id: "approve", title: "Approve", needs: !plan.items.length ? "Nothing needs updating" : blockedNote(plan), body: <div className="space-y-3"><p className="text-sm">Approve a new version of {plan.items.length} item{plan.items.length === 1 ? "" : "s"}, all together.</p><ClassAndNote klass={klass} setKlass={setKlass} note={note} setNote={setNote} /></div> },
   ];
   return <Drawer title={`Update what uses ${item.name}`} onClose={onClose} testId="update-wizard"><Wizard steps={steps} finishLabel={`Approve and update all ${plan.items.length}`} busy={busy} onFinish={() => void finish()} onCancel={onClose} error={error} testId="wizard" /></Drawer>;

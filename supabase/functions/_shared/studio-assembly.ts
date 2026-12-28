@@ -125,18 +125,22 @@ export const letterheadOf = (c: StudioContent | undefined): Part | undefined => 
 /** The number a policy prints for itself: its own version record, whether the text holds the detail or a number typed before (text from
  *  before the detail existed is only read, never rewritten). A typed number counts only where a policy states its own version. */
 const OWN_VERSION = /\{\{\s*(?:document\.version|document_version|policy_version|version_number)\s*(?:\|[^{}]*)?\}\}/gi;
+// rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): versions, letterheads and linked content as the server enforces them (fixed rules STUDIO-ONE-ENGINE); no configurable value.
 const STATED_VERSION = /((?:^|[>|(\u2022\u00b7\u2013\u2014]|\b(?:policy|document)(?=\s))(?:\s|&nbsp;)*(?:version|ver\.?)(?:\s|&nbsp;|:|<[^>]*>)*)(\d{1,3}(?:\.\d{1,3}){1,3})(?![\d.]*\d)/gi;
 export const statesVersion = (html: string) => new RegExp(OWN_VERSION.source, "i").test(html) || new RegExp(STATED_VERSION.source, "i").test(html);
 export function policyHtml(v: StudioVersion): string {
   const n = numberOf(v);
   return String(v.content.html ?? "").replace(OWN_VERSION, n).replace(STATED_VERSION, (_w, before: string) => `${before}${n}`);
 }
+/** A new policy text (from the AI, a file or typed): the version it states becomes the detail the system fills in, never a typed number. */
+export const dynamicVersion = (html: string) => html.replace(OWN_VERSION, "{{document.version}}").replace(STATED_VERSION, "$1{{document.version}}");
 export class CompositionError extends Error {}
 /** A linked component's text with everything it includes. Refuses (never leaves out) a part that is missing or uses itself. */
 export function composedHtml(versions: StudioVersion[], ref: Ref | undefined, trail: string[] = [], printed: Set<string> = new Set()): string {
   const v = versionOf(versions, ref);
   if (!v) throw new CompositionError("A linked component was not found, so the document was not made. Open the document and pick it again.");
   if (trail.includes(v.item_id)) throw new CompositionError("These components include each other in a circle, so the document was not made.");
+  // rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): versions, letterheads and linked content as the server enforces them (fixed rules STUDIO-ONE-ENGINE); no configurable value.
   let html = v.kind === "policy" ? policyHtml(v) : String(v.content.html ?? "");
   const list = includesOf(v.content);
   // what is listed here prints here, as often as it is listed; reached again through another part, it is not printed a second time
@@ -150,6 +154,7 @@ export function composedHtml(versions: StudioVersion[], ref: Ref | undefined, tr
 }
 /** The {{details}} a linked component prints, its included parts too; [] when a part is missing (the problem list says so). */
 export function composedTokens(versions: StudioVersion[], ref: Ref | undefined): string[] {
+  // rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): versions, letterheads and linked content as the server enforces them (fixed rules STUDIO-ONE-ENGINE); no configurable value.
   try { return tokensOf(composedHtml(versions, ref)).filter((k) => versionOf(versions, ref)?.kind !== "policy" || !PAGE_TOKENS.has(k)); } catch { return []; }
 }
 const PAGE_TOKENS = new Set(["page.number", "page.total", "page_number"]);
@@ -298,6 +303,7 @@ export function logoRef(c: TemplateContent, versions: StudioVersion[]): Ref | nu
   return isRef(kit?.content.logo) ? kit!.content.logo as Ref : null;
 }
 /** Two versions with the same wording: the same one, or a policy's versions that differ only in the letterhead digit. */
+// rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): versions, letterheads and linked content as the server enforces them (fixed rules STUDIO-ONE-ENGINE); no configurable value.
 export const sameWording = (a: StudioVersion, b: StudioVersion) => a.id === b.id || (a.item_id === b.item_id && a.kind === "policy" && a.major === b.major && a.minor === b.minor && a.patch === b.patch);
 
 /** The header and footer as they print, pictures included: an uploaded header, footer or letterhead is a picture across the page; a
@@ -325,6 +331,7 @@ const FROM_VERSION: Record<string, (v: StudioVersion) => string | null> = {
 const melbourneDay = (iso: string) => new Date(iso).toLocaleDateString("en-CA", { timeZone: "Australia/Melbourne" });
 /** One exact policy version as a document: its title, version and start date, its wording with what it includes, and the letterhead linked
  *  in that version. Details come from the version record or the organisation; any other is asked for, and nothing is made while it is missing. */
+// rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): versions, letterheads and linked content as the server enforces them (fixed rules STUDIO-ONE-ENGINE); no configurable value.
 export function policyDocument(v: StudioVersion, name: string, versions: StudioVersion[], cat: Array<Pick<DataSource, "key" | "label" | "type">>): { content: TemplateContent; given: Record<string, string>; letterheadMissing: boolean } {
   const ref: Ref = { item: v.item_id, version: v.id };
   const html = composedHtml(versions, ref);
@@ -332,7 +339,9 @@ export function policyDocument(v: StudioVersion, name: string, versions: StudioV
   const given: Record<string, string> = {};
   const words = (k: string) => k.replace(/[._]+/g, " ").replace(/^\w/, (ch) => ch.toUpperCase());
   const variables: Variable[] = composedTokens(versions, ref).filter((k) => k !== "page_total").map((k, i) => {
+    // rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): versions, letterheads and linked content as the server enforces them (fixed rules STUDIO-ONE-ENGINE); no configurable value.
     const key = keyFrom(k); const id = `v_pol${i}`; const base = { id, key, required: true, missing: "block" as const };
+    // rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): versions, letterheads and linked content as the server enforces them (fixed rules STUDIO-ONE-ENGINE); no configurable value.
     if (/^(policy|document)_?(title|name)$/.test(key)) { given[key] = name; return { ...base, label: "Title", type: "text", source: { kind: "manual" } }; }
     const own = FROM_VERSION[key]?.(v);
     if (own) { given[key] = melbourneDay(own); return { ...base, label: words(k), type: "date", source: { kind: "manual" } }; }

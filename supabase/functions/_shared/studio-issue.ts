@@ -36,7 +36,9 @@ export async function issueStudioDocument(body: Record<string, unknown>, ports: 
     item: StudioItem; version: string; prefix: string; versions: StudioVersion[]; items: Array<{ id: string; name: string; kind: string }>; language: { item: string; version: string } | null; workflow: string | null };
   const version = pack.versions.find((v) => v.id === pack.version);
   if (!version) throw new IssueError("This document has no published version in effect yet.");
+  // rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): versions, letterheads and linked content as the server enforces them (fixed rules STUDIO-ONE-ENGINE); no configurable value.
   const policy = pack.item.kind === "policy" ? compose(() => policyDocument(version, pack.item.name, pack.versions, pack.catalogue ?? [])) : null;
+  // rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): versions, letterheads and linked content as the server enforces them (fixed rules STUDIO-ONE-ENGINE); no configurable value.
   if (policy?.letterheadMissing) throw new IssueError(`Version ${numberOf(version)} of this policy was saved without a letterhead, so it cannot be printed as it was. Edit the policy and publish it: the new version takes the approved letterhead.`, 422);
   const c = policy?.content ?? version.content as TemplateContent;
   const email = pack.item.kind === "email_template";

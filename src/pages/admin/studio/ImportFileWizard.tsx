@@ -7,10 +7,10 @@ import Drawer from "@/components/ui/Drawer";
 import Wizard, { type WizardStep } from "@/components/ui/Wizard";
 import { docxToTemplateHtml } from "@/lib/docxImport";
 import { pdfToHtml } from "@/lib/pdfImport";
-import { loadCatalogue } from "@/lib/studioTemplates";
+import { letterheadFor, loadCatalogue } from "@/lib/studioTemplates";
 import { keyFrom, newId, type DataSource, type TemplateContent, type Variable } from "@/lib/studioAssembly";
 import { sanitizeRichHtml } from "../../../../supabase/functions/_shared/rich-html";
-import { defaultOf, studio, studioRel, type StudioVersion } from "@/lib/studioApi";
+import { studio, studioRel, type StudioVersion } from "@/lib/studioApi";
 import { useStudioShared } from "@/lib/studioContext";
 
 const FIELD = "mt-1 block w-full rounded-md border border-background-300 px-3 py-2 text-sm";
@@ -59,9 +59,8 @@ export default function ImportFileWizard({ versions, onClose, onMade }: { versio
           : { id: newId(), key, label, type: "text", source: { kind: "manual" }, required: true, missing: "block" });
         return `{{${key}}}`;
       });
-      const lh = defaultOf(shared.defaults, "letterhead", "", docType.trim());
-      const lhv = lh ? versions.filter((v) => v.item_id === lh && v.state === "published").sort((a, z) => z.major - a.major || z.minor - a.minor || z.patch - a.patch)[0] : undefined;
-      const content: TemplateContent = { title: name.trim(), variables: [...vars.values()], blocks: [{ type: "text", html: body, label: "Imported text" }], ...(lh && lhv ? { letterhead: { item: lh, version: lhv.id, mode: "inherit" } } : {}) };
+      const lh = letterheadFor(shared.defaults, versions, "", docType.trim());
+      const content: TemplateContent = { title: name.trim(), variables: [...vars.values()], blocks: [{ type: "text", html: body, label: "Imported text" }], ...(lh ? { letterhead: lh } : {}) };
       const r = await studio<{ item: string }>("create", { kind: "document_template", name: name.trim(), description: `Brought in from the file ${fileName}.`, content });
       if (docType.trim()) await studioRel("set_scope", { item: r.item, doc_type: docType.trim() });
       await onMade(r.item);
@@ -85,7 +84,8 @@ export default function ImportFileWizard({ versions, onClose, onMade }: { versio
     { id: "review", title: "Review", body: <div className="space-y-2 text-sm" data-testid="import-review">
       <p>You are about to make <strong>{name || "—"}</strong> as a draft document from <strong>{fileName}</strong>.</p>
       <ul className="list-disc space-y-1 pl-5"><li>{places.filter((p) => map[p]).length} detail{places.filter((p) => map[p]).length === 1 ? "" : "s"} filled from the record, {places.filter((p) => !map[p]).length} typed in.</li>
-        <li>The default letterhead is used when there is one.</li><li>Nothing is published: review it, link your approved policies, finish its Compliance tab, then send it for approval.</li></ul></div> },
+        {/* // rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): versions, letterheads and linked content as the server enforces them (fixed rules STUDIO-ONE-ENGINE); no configurable value. */}
+        <li data-testid="import-letterhead">{letterheadFor(shared.defaults, versions, "", docType.trim()) ? "It goes on the letterhead in use for this type; you can pick another in the editor." : "No letterhead is in use yet: it starts without one and is marked Missing letterhead."}</li><li>Nothing is published: review it, link your approved policies, finish its Compliance tab, then send it for approval.</li></ul></div> },
   ];
   return <Drawer title="Import a file" onClose={onClose} testId="import-file-wizard"><Wizard steps={steps} finishLabel="Make the draft" busy={busy} onFinish={() => void finish()} onCancel={onClose} error={error} testId="wizard" /></Drawer>;
 }

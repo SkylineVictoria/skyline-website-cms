@@ -4,7 +4,7 @@
 // (public.studio_template_check, public.studio_docs; migration 20261226250000).
 // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): template assembly, variables, preview and issued documents; no configurable value.
 import { supabase } from "@/pages/admin/lib/supabase";
-import { defaultOf, loadStudio, numberOf, pictureUrl, studio, studioRel, type ChangePlan, type Ref, type StudioDefault, type StudioItem, type StudioKind, type StudioVersion } from "@/lib/studioApi";
+import { defaultOf, loadStudio, numberOf, pictureUrl, studio, studioRel, versionInUse, type ChangePlan, type StudioContent, type Ref, type StudioDefault, type StudioItem, type StudioKind, type StudioVersion } from "@/lib/studioApi";
 import {
   SOURCE_LABEL, TOKEN, WORKFLOWS, applicationFormParts, assemble, esc, partsUsed, policyDocument, printedFrame, resolveValues, splitApplicationForm, versionOf, withDocumentFormat, withPageNumbers,
   type DataSource, type DocumentFormat, type TemplateContent,
@@ -53,8 +53,10 @@ export async function policyPrint(item: StudioItem, version: StudioVersion, vers
   return { ...doc, values, missing, ask: (doc.content.variables ?? []).filter((v) => !(v.key in given) || v.key in typed) };
 }
 /** The PDF of one exact policy version, current or earlier, on the letterhead linked in that version. */
+// rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): versions, letterheads and linked content as the server enforces them (fixed rules STUDIO-ONE-ENGINE); no configurable value.
 export async function policyPdf(item: StudioItem, version: StudioVersion, versions: StudioVersion[], typed: Record<string, string> = {}): Promise<Uint8Array> {
   const p = await policyPrint(item, version, versions, typed);
+  // rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): versions, letterheads and linked content as the server enforces them (fixed rules STUDIO-ONE-ENGINE); no configurable value.
   if (p.letterheadMissing) throw new Error(`Version ${numberOf(version)} was saved without a letterhead, so it cannot be printed as it was. Edit the policy and publish it: the new version takes the approved letterhead.`);
   if (p.missing.length) throw new Error(`Fill in first: ${p.missing.join(", ")}.`);
   return renderPdf(p.content, versions, p.values, item.name, true);
@@ -136,7 +138,7 @@ export async function languageFor(item: StudioItem, items: StudioItem[], version
   // rule-policy: technical studio-helpers 2026-12-26 owner (STUDIO-HELPERS): Document Studio wizards, markers and formats (fixed rules STUDIO-HELPERS, STUDIO-LANGUAGE, WIZARD-FRAMEWORK); display and steps the server enforces, no configurable value.
   const id = defaultOf((data ?? []) as StudioDefault[], "language_profile", item.department ?? "", item.doc_type ?? "");
   // rule-policy: technical studio-helpers 2026-12-26 owner (STUDIO-HELPERS): Document Studio wizards, markers and formats (fixed rules STUDIO-HELPERS, STUDIO-LANGUAGE, WIZARD-FRAMEWORK); display and steps the server enforces, no configurable value.
-  const v = id ? versions.filter((x) => x.item_id === id && x.state === "published").sort((a, z) => z.major - a.major || z.minor - a.minor || z.patch - a.patch)[0] : undefined;
+  const v = id ? versionInUse(versions, id) : undefined;
   if (!id || !v) return null;
   const k = v.content as { language?: unknown; date_format?: string; currency?: string };
   return { format: { language: typeof k.language === "string" ? k.language : undefined, date_format: k.date_format, currency: k.currency }, part: { role: "language", item: id, version: v.id, name: items.find((i) => i.id === id)?.name ?? "Language", number: numberOf(v) } };
@@ -259,6 +261,7 @@ export async function importWorkflowTemplate(workflow: string): Promise<{ templa
 export const inTheWay = (plan: ChangePlan | null | undefined) => (plan?.items ?? []).filter((x) => x.blocked).map((x) => `${x.name} (${x.blocked})`).join("; ");
 /** Approves a change set: every item in it gets its new version, or none does. Workflows that follow the version in use move with it. */
 export async function approveChange(set: string, note: string): Promise<{ made: Array<{ name: string; number: string }>; said: string }> {
+  // rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): versions, letterheads and linked content as the server enforces them (fixed rules STUDIO-ONE-ENGINE); no configurable value.
   const r = await studioRel<{ made: Array<{ name: string; number: string }>; follow: string[] }>("approve", { set, class: "minor", note });
   const said: string[] = [];
   for (const id of r.follow ?? []) said.push(await followConnections(id));
@@ -274,6 +277,30 @@ export async function makeDefault(item: string, level: StudioDefault["level"] = 
     throw new Error(`Nothing was changed. Finish these first: ${blocked}.`);
   }
   return approveChange(r.set, note);
+}
+/** The letterhead a new or unconnected document takes: the approved default for its type, else its department, else the organisation. */
+// rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): versions, letterheads and linked content as the server enforces them (fixed rules STUDIO-ONE-ENGINE); no configurable value.
+export function letterheadFor(defaults: StudioDefault[], versions: StudioVersion[], department = "", docType = ""): (Ref & { mode: "inherit" }) | undefined {
+  // rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): versions, letterheads and linked content as the server enforces them (fixed rules STUDIO-ONE-ENGINE); no configurable value.
+  const id = defaultOf(defaults, "letterhead", department, docType);
+  const v = versionInUse(versions, id);
+  return id && v ? { item: id, version: v.id, mode: "inherit" } : undefined;
+}
+// rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): an unconnected record is repaired with a new approved version; the published one is never edited (fixed rules STUDIO-ONE-ENGINE); no configurable value.
+export async function connectLetterhead(item: StudioItem, content: StudioContent, defaults: StudioDefault[], versions: StudioVersion[]): Promise<void> {
+  const lh = letterheadFor(defaults, versions, item.department ?? "", item.doc_type ?? "");
+  // rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): versions, letterheads and linked content as the server enforces them (fixed rules STUDIO-ONE-ENGINE); no configurable value.
+  if (!lh) throw new Error("No letterhead is approved and in use yet. Approve a letterhead and make it the default (Brand, Letterheads), then connect it here.");
+  const note = "Put on the letterhead in use";
+  await studio("checkout", { item: item.id });
+  try {
+    // a policy takes it by itself when it is checked in; a form or document holds it in its own settings
+    // rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): versions, letterheads and linked content as the server enforces them (fixed rules STUDIO-ONE-ENGINE); no configurable value.
+    await studio("checkin", { item: item.id, note, content: item.kind === "policy" ? content : { ...content, letterhead: lh } });
+    await studio("submit", { item: item.id, note });
+    // rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): versions, letterheads and linked content as the server enforces them (fixed rules STUDIO-ONE-ENGINE); no configurable value.
+    await studio("approve", { item: item.id, note });
+  } catch (e) { await studio("release", { item: item.id }).catch(() => undefined); throw e; }
 }
 /** Everything that inherits an item's new version gets its own, together or not at all. */
 export async function updateDependents(item: string, note: string): Promise<{ made: Array<{ name: string; number: string }>; said: string; blocked: string; review: string[] }> {

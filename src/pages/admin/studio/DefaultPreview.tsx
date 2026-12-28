@@ -36,6 +36,7 @@ export default function DefaultPreview({ item, items, versions, onClose, onDone,
   const blocked = inTheWay(server);
   // how each will look: the new one put in where the default is used, at every level
   const swapped = (v: unknown): unknown => { if (Array.isArray(v)) return v.map(swapped); if (!v || typeof v !== "object") return v; const o = v as Record<string, unknown>;
+    // rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): versions, letterheads and linked content as the server enforces them (fixed rules STUDIO-ONE-ENGINE); no configurable value.
     if (typeof o.item === "string" && typeof o.version === "string") return o.mode !== "pin" && o.role !== "relies_on" && mineV && items.find((i) => i.id === o.item)?.kind === item.kind ? { ...o, item: item.id, version: mineV.id } : o;
     return Object.fromEntries(Object.entries(o).map(([k, x]) => [k, k === "overrides" ? x : swapped(x)])); };
   const planned = new Set(plan.map((p) => p.from));
@@ -55,6 +56,7 @@ export default function DefaultPreview({ item, items, versions, onClose, onDone,
     const logo = r(o.logo)?.content.file?.path; const cols = r(o.colours)?.content.colours;
     return <div className="flex-1 space-y-1"><p className="text-xs font-semibold uppercase tracking-wide text-foreground-500">{label}</p>
       {kind === "letterhead" ? <LetterheadPreview content={c} versions={vs} />
+        // rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): versions, letterheads and linked content as the server enforces them (fixed rules STUDIO-ONE-ENGINE); no configurable value.
         : kind === "policy" ? (() => { const lh = letterheadOf(c); const l = vs.find((v) => v.id === lh?.version); return l ? <LetterheadPreview content={l.content} versions={vs} body={forPreview(c.html ?? "")} /> : null; })()
         : kind === "header" ? <HeaderLook content={c} versions={vs} />
         : <div className="space-y-2 rounded-md border border-background-200 bg-white p-3">
@@ -74,6 +76,7 @@ export default function DefaultPreview({ item, items, versions, onClose, onDone,
     clicked.current = true; setBusy(true); setError("");
     void (async () => {
       if (before) await before().catch((e) => { if (!/already published/i.test(e instanceof Error ? e.message : "")) throw e; });
+      // rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): versions, letterheads and linked content as the server enforces them (fixed rules STUDIO-ONE-ENGINE); no configurable value.
       const r = await makeDefault(item.id, "organisation", "", `${item.name} is now the ${one} in use`);
       onDone(`“${item.name}” is now the ${one} in use${r.made.length ? `: ${r.made.map((m) => `${m.name} ${m.number}`).join(", ")} now use it` : ""}. New documents use it.${r.said ? ` ${r.said}` : ""}`);
     })().catch((e) => { clicked.current = false; setBusy(false); setError(e instanceof Error ? e.message : `It could not be made the ${one} in use.`); });
@@ -95,6 +98,7 @@ export default function DefaultPreview({ item, items, versions, onClose, onDone,
             {on ? <div className="flex gap-3 px-3 pb-3">{look(p.kind, p.from, versions, "Now")}{look(p.kind, p.from, after, "After")}</div> : null}</li>; })}</ul></div>
         : <p className="text-sm text-foreground-600">{!server ? "Working out what changes…" : nothing ? `Everything already uses ${item.name}. Nothing needs to change.` : `Nothing else needs to change: new documents will use ${item.name}.`}</p>}
       {server?.pinned.length ? <p className="text-xs text-foreground-600">Fixed to their own version, so left as they are: {server.pinned.map((p) => p.name).join(", ")}.</p> : null}
+      {/* // rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): versions, letterheads and linked content as the server enforces them (fixed rules STUDIO-ONE-ENGINE); no configurable value. */}
       {blocked ? <p className="rounded-md bg-amber-50 p-2 text-sm text-amber-900" data-testid="studio-default-blocked">Finish first: {blocked}. Until then nothing changes.</p> : null}
       {error ? <p role="alert" className="rounded-md bg-amber-50 p-2 text-sm text-amber-900">{error}</p> : null}
     </div>

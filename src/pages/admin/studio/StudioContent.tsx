@@ -6,6 +6,7 @@ import { useLogiPlace, useLogiTextDesign } from "@/lib/designChat";
 import LogiDesignSign from "@/components/assistant/LogiDesignSign";
 import { signingAction } from "@/lib/signingApi";
 import { headerLogo } from "@/lib/studioApi";
+import { relation } from "@/lib/studioRecords";
 import StudioAiHelp from "./StudioAiHelp";
 import type { LogoAnswers } from "@/lib/studioAi";
 import { useStudioShared } from "@/lib/studioContext";
@@ -136,15 +137,15 @@ export function LetterheadPreview({ content, versions, body }: { content: Studio
 // recorded link, so when one of them gets a new approved version, this one is listed and updated with it.
 // rule-policy: technical studio-relies-on 2026-12-26 owner (STUDIO-RELIES-ON): the Relies on list (fixed rule STUDIO-RELIES-ON); display, and limits the server repeats.
 const RELY_KINDS: StudioKind[] = ["policy", "clause", "declaration", "body"];
-interface Relied { item: string; version: string; role: "relies_on" | "includes"; mode: "follow" | "pin" }
+interface Relied { item: string; version: string; role: "relies_on" | "includes"; mode: "inherit" | "follow" | "pin" }
 export function ReliesOn({ itemId, kind, value, onChange, items, versions, readOnly }: { itemId?: string; kind?: StudioKind; value: StudioContent; onChange: (c: StudioContent) => void; items: StudioItem[]; versions: StudioVersion[]; readOnly?: boolean }) {
   const all = (Array.isArray((value as Record<string, unknown>).parts) ? (value as Record<string, unknown>).parts : []) as Array<Record<string, unknown>>;
   // rule-policy: technical studio-relies-on 2026-12-26 owner (STUDIO-RELIES-ON): the Relies on list (fixed rule STUDIO-RELIES-ON); display, and limits the server repeats.
   // POLICY-INHERITS (owner 2026-12-28): a policy can include another one; a new approved version of it moves this one's version on
   const mine = all.filter((x) => x.role === "relies_on" || x.role === "includes") as unknown as Relied[];
   const others = all.filter((x) => x.role !== "relies_on" && x.role !== "includes");
-  const how = (m: Relied) => (m.role === "includes" ? "inherit" : m.mode === "pin" ? "pin" : "follow");
-  const asHow = (m: Relied, h: string): Relied => (h === "inherit" ? { ...m, role: "includes", mode: "follow" } : { ...m, role: "relies_on", mode: h === "pin" ? "pin" : "follow" });
+  const how = (m: Relied) => `${m.role === "includes" ? "include" : "rely"}${m.mode === "pin" ? "-pin" : ""}`;
+  const asHow = (m: Relied, h: string): Relied => ({ ...m, role: h.startsWith("include") ? "includes" : "relies_on", mode: h.endsWith("-pin") ? "pin" : "follow" });
   const put = (next: Relied[]) => { const parts = [...others, ...next]; const c = { ...value } as Record<string, unknown>; if (parts.length) c.parts = parts; else delete c.parts; onChange(c as StudioContent); };
   const published = (id: string) => versionInUse(versions, id);
   // rule-policy: technical studio-relies-on 2026-12-26 owner (STUDIO-RELIES-ON): the Relies on list (fixed rule STUDIO-RELIES-ON); display, and limits the server repeats.
@@ -152,22 +153,21 @@ export function ReliesOn({ itemId, kind, value, onChange, items, versions, readO
   if (readOnly && !mine.length) return null;
   return <div className="rounded-md border border-background-200 bg-background-50 p-3" data-testid="studio-relies-on">
     {/* // rule-policy: technical policy-writer 2026-12-28 owner (POLICY-WRITER): new policies are written by the AI on the letterhead in use and can inherit other policies; display and steps the server checks. */}
-    <p className="text-sm font-semibold text-foreground-900">{kind === "policy" ? "Includes and relies on" : "Relies on"}</p>
+    <p className="text-sm font-semibold text-foreground-900">Includes and relies on</p>
     {/* // rule-policy: technical studio-relies-on 2026-12-26 owner (STUDIO-RELIES-ON): the Relies on list (fixed rule STUDIO-RELIES-ON); display, and limits the server repeats. */}
-    {kind === "policy" ? <p className="mb-2 text-xs text-foreground-600">Other policies, clauses and declarations this policy uses. <strong>Inherits</strong>: when one gets a new approved version, this policy gets a new version too (second digit). <strong>Flag for review</strong>: it is only marked Needs review. <strong>Fixed</strong>: it stays on that version.</p>
-    : <p className="mb-2 text-xs text-foreground-600">The policies, clauses and declarations this one depends on. When one of them gets a new approved version, this one is flagged "Needs review" (it is not changed automatically), and both show in the tree and the Change log.</p>}
-    {/* // rule-policy: technical studio-relies-on 2026-12-26 owner (STUDIO-RELIES-ON): the Relies on list (fixed rule STUDIO-RELIES-ON); display, and limits the server repeats. */}
+    <p className="mb-2 text-xs text-foreground-600"><strong>Include its content</strong>: its wording prints here, after this text and in this order, without its letterhead, header or footer; a new approved version of it gives this one a new version. <strong>Needs review</strong>: nothing prints; this one is flagged for a person when it changes. <strong>Fixed version</strong>: it stays on that version until you change it.</p>
     {mine.length ? <ul className="mb-2 space-y-1">{mine.map((m) => { const it = items.find((i) => i.id === m.item); const v = versions.find((x) => x.id === m.version); const newest = published(m.item);
       return <li key={m.item} className="flex flex-wrap items-center gap-2 text-sm" data-testid="studio-relies-row">
         <span className="text-xs text-foreground-500">{it ? KIND_LABEL[it.kind].one : ""}</span><span className="font-medium">{it?.name ?? "Not found"}</span><span className="font-mono text-xs">{v ? numberOf(v) : "—"}</span>
         {newest && v && newest.id !== v.id ? <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[11px] text-amber-900">newest is {numberOf(newest)}</span> : null}
         {/* // rule-policy: technical studio-needs-review 2026-12-26 owner (STUDIO-NEEDS-REVIEW): the Needs review mark and the Still correct confirmation (fixed rule STUDIO-NEEDS-REVIEW); display and steps the server enforces, no configurable value. */}
         {!readOnly && newest && v && newest.id !== v.id ? <button type="button" className="text-xs font-semibold text-primary-700 underline" title="Use this once your wording agrees with the newest version" onClick={() => put(mine.map((x) => (x.item === m.item ? { ...x, version: newest.id } : x)))} data-testid="studio-relies-newest">I have checked it against {numberOf(newest)}</button> : null}
-        {readOnly ? <span className="text-xs text-foreground-500">{how(m) === "inherit" ? "inherits new versions" : m.mode === "pin" ? "fixed to this version" : "follows new versions"}</span> : <>
+        {readOnly ? <span className="text-xs text-foreground-500">{relation(m)}</span> : <>
           {/* // rule-policy: technical studio-relies-on 2026-12-26 owner (STUDIO-RELIES-ON): the Relies on list (fixed rule STUDIO-RELIES-ON); display, and limits the server repeats. */}
           <select className="rounded-md border border-background-300 px-2 py-1 text-xs" value={how(m)} aria-label={`How it follows ${it?.name ?? ""}`} onChange={(e) => put(mine.map((x) => (x.item === m.item ? asHow(x, e.target.value) : x)))}>
-            <option value="inherit">Inherits (moves its version)</option><option value="follow">Flag for review</option><option value="pin">Fixed to this version</option></select>
+            <option value="include">Include its content</option><option value="include-pin">Include its content, fixed version</option><option value="rely">Needs review when it changes</option><option value="rely-pin">Relies on it, fixed version</option></select>
           {/* // rule-policy: technical studio-relies-on 2026-12-26 owner (STUDIO-RELIES-ON): the Relies on list (fixed rule STUDIO-RELIES-ON); display, and limits the server repeats. */}
+          {m.role === "includes" && mine.indexOf(m) > 0 ? <button type="button" className="text-xs text-foreground-700 underline" title="Prints it earlier" onClick={() => { const n = [...mine]; const at = n.indexOf(m); [n[at - 1], n[at]] = [n[at], n[at - 1]]; put(n); }} data-testid="studio-relies-up">Move up</button> : null}
           <button type="button" className="text-xs text-red-700 underline" onClick={() => put(mine.filter((x) => x.item !== m.item))} data-testid="studio-relies-remove">Remove</button></>}
       </li>; })}</ul> : <p className="mb-2 text-xs text-foreground-500">Nothing yet.</p>}
     {/* // rule-policy: technical studio-relies-on 2026-12-26 owner (STUDIO-RELIES-ON): the Relies on list (fixed rule STUDIO-RELIES-ON); display, and limits the server repeats. */}
@@ -175,7 +175,7 @@ export function ReliesOn({ itemId, kind, value, onChange, items, versions, readO
       /* // rule-policy: technical studio-relies-on 2026-12-26 owner (STUDIO-RELIES-ON): the Relies on list (fixed rule STUDIO-RELIES-ON); display, and limits the server repeats. */
       onChange={(e) => { const v = published(e.target.value); if (v) put([...mine, { item: e.target.value, version: v.id, role: kind === "policy" ? "includes" : "relies_on", mode: "follow" }]); }} data-testid="studio-relies-add">
       {/* // rule-policy: technical studio-relies-on 2026-12-26 owner (STUDIO-RELIES-ON): the Relies on list (fixed rule STUDIO-RELIES-ON); display, and limits the server repeats. */}
-      <option value="">{choices.length ? "Add a policy, clause or declaration it relies on…" : "Nothing published to pick yet"}</option>
+      <option value="">{choices.length ? "Add a policy, clause or declaration…" : "Nothing published to pick yet"}</option>
       {RELY_KINDS.map((k) => { const of = choices.filter((c) => c.kind === k); return of.length ? <optgroup key={k} label={KIND_LABEL[k].many ?? KIND_LABEL[k].one}>{of.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</optgroup> : null; })}</select> : null}
   </div>;
 }

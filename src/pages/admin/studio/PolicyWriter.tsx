@@ -5,12 +5,15 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { aiWrite, type HtmlOption } from "@/lib/studioAi";
 import { policyAsk } from "@/lib/policiesNeeded";
+import { dynamicVersion } from "@/lib/studioAssembly";
 import { docxToTemplateHtml } from "@/lib/docxImport";
 import { pdfToHtml } from "@/lib/pdfImport";
 
 const plain = (h: string) => h.replace(/<[^>]*>/g, "").trim();
 
-export default function PolicyWriter({ name, uses = [], html, onPick, editor }: { name: string; uses?: string[]; html: string; onPick: (html: string, source?: { file: string; at: string }) => void; /** shown only once the policy is ready */ editor?: ReactNode }) {
+export default function PolicyWriter({ name, uses = [], html, onPick: pick, editor }: { name: string; uses?: string[]; html: string; onPick: (html: string, source?: { file: string; at: string }) => void; /** shown only once the policy is ready */ editor?: ReactNode }) {
+  // whatever the AI or the file says, the version printed is the version record's own (all four digits)
+  const onPick = (h: string, source?: { file: string; at: string }) => pick(dynamicVersion(h), source);
   const [options, setOptions] = useState<HtmlOption[]>([]);
   const [writing, setWriting] = useState(false);
   const [error, setError] = useState("");
@@ -69,7 +72,7 @@ export default function PolicyWriter({ name, uses = [], html, onPick, editor }: 
   return <div className="space-y-2" data-testid="policy-writer">
     <div className="flex flex-wrap items-center gap-2">
       {/* // rule-policy: technical policy-steps 2026-12-28 owner (POLICY-STEPS): the policy writer's AI, chat and upload controls; display only. */}
-      {options.map((o, i) => <button key={i} type="button" disabled={writing} className={`${bar} ${o.html === html ? "border-purple-500 bg-purple-50 font-semibold text-purple-900" : "border-background-300 hover:border-purple-300"}`} onClick={() => onPick(o.html)} data-testid="policy-draft">{o.name || `Draft ${i + 1}`}</button>)}
+      {options.map((o, i) => <button key={i} type="button" disabled={writing} className={`${bar} ${dynamicVersion(o.html) === html ? "border-purple-500 bg-purple-50 font-semibold text-purple-900" : "border-background-300 hover:border-purple-300"}`} onClick={() => onPick(o.html)} data-testid="policy-draft">{o.name || `Draft ${i + 1}`}</button>)}
       {/* // rule-policy: technical policy-steps 2026-12-28 owner (POLICY-STEPS): the policy writer's AI, chat and upload controls; display only. */}
       <button type="button" disabled={writing || !name.trim()} className={`${bar} border-purple-300 text-purple-800 hover:bg-purple-50 disabled:opacity-50`} onClick={() => write(true)} data-testid="policy-more"><i className="ri-sparkling-2-line mr-1" aria-hidden="true" />{options.length ? "Write 3 more" : "Write it with AI"}</button>
       {/* // rule-policy: technical policy-steps 2026-12-28 owner (POLICY-STEPS): the policy writer's AI, chat and upload controls; display only. */}

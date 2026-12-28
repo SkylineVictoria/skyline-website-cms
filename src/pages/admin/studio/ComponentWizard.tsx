@@ -124,17 +124,8 @@ export default function ComponentWizard({ kinds, items, versions, onClose, onMad
         await onMade(target.id);
         return;
       }
-      // POLICY-ON-LETTERHEAD (owner 2026-12-28): a new policy inherits the letterhead in use, so a new letterhead moves its version
-      let content = a.content;
-      // rule-policy: technical policy-writer 2026-12-28 owner (POLICY-WRITER): new policies are written by the AI on the letterhead in use and can inherit other policies; display and steps the server checks.
-      if (a.kind === "policy") {
-        // rule-policy: technical policy-writer 2026-12-28 owner (POLICY-WRITER): new policies are written by the AI on the letterhead in use and can inherit other policies; display and steps the server checks.
-        const lh = items.find((i) => i.kind === "letterhead" && i.status === "active" && i.is_default);
-        const lv = lh ? versionInUse(versions, lh.id) : undefined;
-        const parts = (Array.isArray((content as Record<string, unknown>).parts) ? (content as Record<string, unknown>).parts : []) as Array<Record<string, unknown>>;
-        if (lh && lv && !parts.some((p) => p.role === "letterhead")) content = { ...content, parts: [...parts, { role: "letterhead", item: lh.id, version: lv.id, mode: "inherit" }] } as StudioContent;
-      }
-      const r = await studio<{ item: string }>("create", { kind: a.kind, name: a.name.trim(), description: a.description.trim(), content });
+      // a new policy takes the approved letterhead that applies to it by itself (the server puts it on)
+      const r = await studio<{ item: string }>("create", { kind: a.kind, name: a.name.trim(), description: a.description.trim(), content: a.content });
       for (const q of answers ? a.requirements : []) await compliance("link", { requirement: q, item: r.item });
       // rule-policy: technical policy-steps 2026-12-28 owner (POLICY-STEPS): a new policy goes Inherits, Write, Variables, Publish; publishing now makes 1.0.0.0, the server checks who may approve.
       if (a.submit || policyFlow) await studio("submit", { item: r.item, note: "Sent from the wizard" });
@@ -148,8 +139,7 @@ export default function ComponentWizard({ kinds, items, versions, onClose, onMad
   // rule-policy: technical policy-steps 2026-12-28 owner (POLICY-STEPS): a new policy goes Inherits, Write, Variables, Publish; publishing now makes 1.0.0.0, the server checks who may approve.
   const policyFlow = a.kind === "policy" && !target && kinds.length === 1;
   // rule-policy: technical policy-steps 2026-12-28 owner (POLICY-STEPS): a new policy goes Inherits, Write, Variables, Publish; publishing now makes 1.0.0.0, the server checks who may approve.
-  const lhName = items.find((i) => i.kind === "letterhead" && i.status === "active" && i.is_default)?.name;
-  const steps: WizardStep[] = policyFlow ? policySteps({ name: a.name, content: a.content, set: (c) => set({ content: c }), items, versions, onError: setError, publish: a.publish, setPublish: (v) => set({ publish: v }), letterhead: lhName }) : [
+  const steps: WizardStep[] = policyFlow ? policySteps({ name: a.name, content: a.content, set: (c) => set({ content: c }), items, versions, onError: setError, publish: a.publish, setPublish: (v) => set({ publish: v }), defaults: shared.defaults }) : [
     { id: "what", title: "What", needs: target ? (a.note.trim().length < 3 ? "Say what changed" : undefined) : a.name.trim().length < 2 ? "Give it a name" : nameTaken ? "That name is taken: pick another" : undefined, body: <>
       {/* // rule-policy: technical new-version-first 2026-12-26 owner (NEW-VERSION-FIRST): the next-version choice in the part wizard (fixed rule NEW-VERSION-FIRST); display and steps the server enforces, no configurable value. */}
       {kinds.length > 1 ? <div className="flex flex-wrap gap-2">{kinds.map((k) => <button key={k} type="button" onClick={() => { const t = firstTarget(k); set({ kind: k, target: t, content: t ? latest(t, k) : blankContent(k) as StudioContent, requirements: [] }); }} data-testid={`part-kind-${k}`}

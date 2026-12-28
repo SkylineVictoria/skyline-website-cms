@@ -1,3 +1,4 @@
+import { MyFormsGate } from "@/components/portal/MyForms";
 import { RecordDrawer } from "@/router/recordDrawer";
 import PasswordSection from "@/components/account/PasswordSection";
 import StaffMfaGate from "@/components/StaffMfaGate";
@@ -169,6 +170,8 @@ export default function StaffPortalLayout() {
       nav={nav} displayName={fullName(me) || me.profile.email} email={me.profile.email} profileTo="/staff/profile"
       notificationsTo="/staff/assessments?tab=notifications" crumbs={crumbs} onSignOut={signOut} staff>
       {error ? <p role="alert" className={`mb-4 ${ALERT}`}>{error}</p> : null}
+      {/* // rule-policy: technical universal-forms 2026-12-28 owner (UNIVERSAL-FORMS): forms published from Document Studio to this workspace (fixed rules UNIVERSAL-FORMS); display only, the server decides who sees a form. */}
+      <MyFormsGate />
       <StaffContext.Provider value={{ me, team }}><Outlet /><RecordDrawer area="staff" /></StaffContext.Provider>
     </WorkspaceShell>
     </StaffMfaGate>

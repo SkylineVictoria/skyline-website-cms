@@ -3,7 +3,8 @@
 // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): the steps of changing a component (check out, check in, send for approval, approve or reject); the server enforces each step; no configurable value.
 import { FormPoliciesTab, FormPreviewTab, FormQuestionsTab } from "./StudioFormTabs";
 import { WorkflowConnections } from "./StudioWorkflows";
-import { isQuestionForm, type TemplateContent } from "@/lib/studioTemplates";
+import { isFillInForm, isQuestionForm, type TemplateContent } from "@/lib/studioTemplates";
+import { FillInPublish, FillInResponses } from "./StudioFillIn";
 import HowTo from "@/components/ui/HowTo";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Button, Modal } from "@/pages/admin/components/ui";
@@ -62,7 +63,7 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
   /** The exact version to show (an earlier one opened from a list, a link or the address); null is the one in use. */
   versionId?: string | null; onVersion?: (id: string | null) => void;
 }) {
-  const [tab, setTab] = useState<"content" | "questions" | "policies" | "connections" | "preview" | "versions" | "used" | "compliance" | "history">("content");
+  const [tab, setTab] = useState<"content" | "questions" | "policies" | "connections" | "preview" | "versions" | "used" | "compliance" | "history" | "responses">("content");
   const shared = useStudioShared();
   const [flow, setFlow] = useState<"update" | "restore" | null>(null);
   const [busy, setBusy] = useState(false);
@@ -163,7 +164,9 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
   const isForm = item.kind === "form_template" || (item.kind === "document_template" && "form_kind" in content);
   // rule-policy: technical studio-forms-rest 2026-12-28 owner (STUDIO-FORMS-REST): forms managed in Document Studio by their questions, shown as people see them (fixed rules STUDIO-FORMS-REST); no configurable value.
   const questionsOnly = isForm && isQuestionForm((content as TemplateContent).form_kind);
-  const formTabs: Array<[typeof tab, string]> = isForm ? [...(questionsOnly ? [] : [["policies", "Policies and clauses"] as [typeof tab, string]]), ["connections", "Connections"], ["preview", "Preview"]] : [];
+  // rule-policy: technical universal-forms 2026-12-28 owner (UNIVERSAL-FORMS): a form made in Document Studio for people to fill in (fixed rules UNIVERSAL-FORMS); display and steps the server enforces, no configurable value.
+  const fillIn = isForm && isFillInForm((content as TemplateContent).form_kind);
+  const formTabs: Array<[typeof tab, string]> = fillIn ? [["connections", "Publish"], ["preview", "Preview"], ["responses", "Responses"]] : isForm ? [...(questionsOnly ? [] : [["policies", "Policies and clauses"] as [typeof tab, string]]), ["connections", "Connections"], ["preview", "Preview"]] : [];
   // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): forms managed in Document Studio as the server enforces them (fixed rules STUDIO-FORMS); no configurable value.
   const tabs: Array<[typeof tab, string]> = [...(isForm ? [["questions", "Questions and fields"] as [typeof tab, string]] : []), ...(questionsOnly ? [] : [["content", isForm ? "Design, letterhead and variables" : "Content"] as [typeof tab, string]]), ...formTabs, ["versions", `Versions (${mine.length})`], ["used", `Relationships${relations ? ` (${relations.uses.length + relations.used_by.length})` : ""}`], ...(TEMPLATE_KINDS.includes(item.kind) ? [["compliance", "Compliance"] as [typeof tab, string]] : []), ["history", "History"]];
   // the number and everything else a publication changes, worked out by the server that then does it
@@ -368,7 +371,10 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
       {view === "questions" ? <FormQuestionsTab content={content as TemplateContent} base={current?.content as TemplateContent | undefined} editing={mineOut} versions={versions} onChange={setDraft} onError={setError} /> : null}
       {/* // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): forms managed in Document Studio as the server enforces them (fixed rules STUDIO-FORMS); no configurable value. */}
       {view === "policies" ? <FormPoliciesTab item={item} content={content} items={items} versions={versions} editing={mineOut} onOpen={onOpen} onDesign={() => setTab("content")} /> : null}
-      {view === "connections" ? <WorkflowConnections items={items} versions={versions} onOpen={(id, v) => onOpen?.(id, v)} onChanged={onChanged} only={item} /> : null}
+      {/* // rule-policy: technical universal-forms 2026-12-28 owner (UNIVERSAL-FORMS): a form made in Document Studio for people to fill in (fixed rules UNIVERSAL-FORMS); display and steps the server enforces, no configurable value. */}
+      {view === "connections" && fillIn ? <FillInPublish item={item} versions={versions} /> : null}
+      {view === "responses" && fillIn ? <FillInResponses item={item} /> : null}
+      {view === "connections" && !fillIn ? <WorkflowConnections items={items} versions={versions} onOpen={(id, v) => onOpen?.(id, v)} onChanged={onChanged} only={item} /> : null}
       {view === "preview" ? <FormPreviewTab item={item} content={content as TemplateContent} items={items} versions={versions} /> : null}
 
       {view === "versions" ? <div className="space-y-3">

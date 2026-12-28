@@ -6,13 +6,15 @@ import { Button } from "@/pages/admin/components/ui";
 import PdfPages from "@/components/signing/PdfPages";
 import FormQuestionList from "@/pages/admin/components/signing/FormQuestionList";
 import OnlineFormPreview from "@/pages/admin/components/signing/OnlineFormPreview";
-import { questionByHand } from "@/lib/formQuestions";
+import { createdField, questionByHand } from "@/lib/formQuestions";
 import { formPdf, liveQuestions, questionReasons, specOfContent, takesForm, workflowName } from "@/lib/studioForms";
-import { WORKFLOWS, isQuestionForm, newId, type TemplateContent } from "@/lib/studioTemplates";
+import { WORKFLOWS, isFillInForm, isQuestionForm, newId, type TemplateContent } from "@/lib/studioTemplates";
+import { readBlankDocument } from "@/lib/documentFile";
+import { signingAction } from "@/lib/signingApi";
 import { letterheadLink, madeOf } from "@/lib/studioRecords";
 import { LinksTable } from "./LinksDrawer";
 import type { StudioContent, StudioItem, StudioVersion } from "@/lib/studioApi";
-import { detailReason, EMPTY_FORM, fieldProblem, sampleAnswer, type FormDelta } from "../../../../supabase/functions/_shared/document-form";
+import { detailReason, EMPTY_FORM, fieldProblem, sampleAnswer, type CurrentField, type FormDelta, type ReadField } from "../../../../supabase/functions/_shared/document-form";
 import { questionLine } from "../../../../supabase/functions/_shared/letter-questions";
 
 export function FormQuestionsTab({ content, base, editing, versions, onChange, onError }: {
@@ -22,6 +24,8 @@ export function FormQuestionsTab({ content, base, editing, versions, onChange, o
   const [reasons, setReasons] = useState<Record<string, string> | null>(null);
   const [workflow, setWorkflow] = useState("application_form");
   const [busy, setBusy] = useState(false);
+  const [reading, setReading] = useState(false);
+  const [readNote, setReadNote] = useState("");
   const spec = useMemo(() => specOfContent(content, versions), [content, versions]);
   const kind = content.form_kind;
   useEffect(() => {
@@ -56,10 +60,35 @@ export function FormQuestionsTab({ content, base, editing, versions, onChange, o
       variables: [...(content.variables ?? []).filter((v) => !gone.some((f) => f.key === v.key)), ...fresh.map((f) => ({ id: newId(), key: f.key, label: f.label, type: "text" as const, source: { kind: "form" as const }, missing: "blank" as const, required: false }))] });
   };
   const add = () => { const made = questionByHand(form, spec); set({ ...form, added: [...form.added, made] }); setOpen(made.key); };
+  // rule-policy: technical universal-forms 2026-12-28 owner (UNIVERSAL-FORMS): a form made in Document Studio for people to fill in (fixed rules UNIVERSAL-FORMS); display and steps the server enforces, no configurable value.
+  /* The questions of an uploaded form: read by the same reader the Fields editor uses, then added to this draft for the Admin to check and change. */
+  const readFile = (file: File) => { setReading(true); setReadNote("");
+    void (async () => {
+      const d = await readBlankDocument(file);
+      const result = await signingAction<{ fields: ReadField[] }>({ action: "document_read", blank: true, text: d.text, pages: d.pages, current: form.added.map((f) => ({ name: f.key, label: f.label, type: f.type })), steps: spec.steps.map((s) => ({ id: s.id, label: s.label })), who: spec.who });
+      const types = spec.types ?? [];
+      let next = form; let made = 0;
+      for (const r of result.fields ?? []) {
+        if (r.matches || next.added.some((f) => f.label.trim().toLowerCase() === r.label.trim().toLowerCase())) continue;
+        const read = types.includes(r.type) ? r : { ...r, type: "text" as const };  // a file or a signature is asked as text here
+        // rule-policy: technical universal-forms 2026-12-28 owner (UNIVERSAL-FORMS): a form made in Document Studio for people to fill in (fixed rules UNIVERSAL-FORMS); no configurable value.
+        next = { ...next, added: [...next.added, createdField(read, next, spec, next.added.map((f) => ({ name: f.key, label: f.label, type: f.type, required: f.required, choices: f.choices }) as CurrentField))] }; made += 1;
+      }
+      if (made) set(next);
+      // rule-policy: technical universal-forms 2026-12-28 owner (UNIVERSAL-FORMS): a form made in Document Studio for people to fill in (fixed rules UNIVERSAL-FORMS); no configurable value.
+      setReadNote(made ? `${made} question${made === 1 ? " was" : "s were"} read from ${file.name}. Check each one: its type, whether it is required, and what it depends on.` : `No new question was found in ${file.name}.`);
+    })().catch((e: unknown) => onError(e instanceof Error ? e.message : "The file could not be read.")).finally(() => setReading(false)); };
   const problems = form.added.map((f) => ({ f, why: fieldProblem(f) })).filter((x) => x.why);
   return <div className="space-y-3" data-testid="studio-questions">
-    <p className="text-sm text-foreground-600">{letter ? "What staff are asked before this letter is made. Each question stands in the wording." : `The online ${workflowName(kind)}: what each step asks. Questions marked with a lock are needed for ${kind === "application_form" ? "the CoE, the USI or government reporting" : "Skyline's own checks and records"} and stay.${isQuestionForm(kind) ? kind === "staff_registration_form" ? " This form is filled in online: the answers are kept on the employee record and print as a PDF from there." : " Its pages stay the uploaded PDF; a question you add is printed on a page after them." : ""}`}{editing ? " Nothing reaches anyone until you publish." : ""}</p>
-    {editing ? <Button size="sm" variant="outline" icon="ri-add-line" onClick={add} data-testid="form-add">Add a question</Button> : null}
+    {/* // rule-policy: technical universal-forms 2026-12-28 owner (UNIVERSAL-FORMS): a form made in Document Studio for people to fill in (fixed rules UNIVERSAL-FORMS); display and steps the server enforces, no configurable value. */}
+    {isFillInForm(kind) ? <p className="text-sm text-foreground-600" data-testid="fill-in-intro">The questions people answer in their workspace. A question can be required, and can depend on the answer to another question. Nothing reaches anyone until you publish, then choose who fills it in under Publish.</p> :
+      <p className="text-sm text-foreground-600">{letter ? "What staff are asked before this letter is made. Each question stands in the wording." : `The online ${workflowName(kind)}: what each step asks. Questions marked with a lock are needed for ${kind === "application_form" ? "the CoE, the USI or government reporting" : "Skyline's own checks and records"} and stay.${isQuestionForm(kind) ? kind === "staff_registration_form" ? " This form is filled in online: the answers are kept on the employee record and print as a PDF from there." : " Its pages stay the uploaded PDF; a question you add is printed on a page after them." : ""}`}{editing ? " Nothing reaches anyone until you publish." : ""}</p>}
+    <div className="flex flex-wrap items-center gap-3">{editing ? <Button size="sm" variant="outline" icon="ri-add-line" onClick={add} data-testid="form-add">Add a question</Button> : null}
+      {/* // rule-policy: technical universal-forms 2026-12-28 owner (UNIVERSAL-FORMS): a form made in Document Studio for people to fill in (fixed rules UNIVERSAL-FORMS); display and steps the server enforces, no configurable value. */}
+      {editing && isFillInForm(kind) ? <label className="text-sm text-foreground-700">{reading ? "Reading the file…" : "Or read the questions from a PDF or Word file"}
+        <input type="file" accept=".pdf,.docx,application/pdf" className="ml-2 inline-block text-sm" disabled={reading} data-testid="fill-in-file" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) readFile(f); }} /></label> : null}</div>
+    {/* // rule-policy: technical universal-forms 2026-12-28 owner (UNIVERSAL-FORMS): a form made in Document Studio for people to fill in (fixed rules UNIVERSAL-FORMS); no configurable value. */}
+    {readNote ? <p role="status" className="rounded-md border border-green-200 bg-green-50 p-2 text-sm text-green-800" data-testid="fill-in-read-note">{readNote}</p> : null}
     {problems.length ? <ul className="rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900" data-testid="studio-question-problems">{problems.map((x) => <li key={x.f.key}>{x.f.label || "New question"}: {x.why}</li>)}</ul> : null}
     {reasons || letter ? <FormQuestionList spec={spec} form={form} base={base?.form ?? EMPTY_FORM} onChange={set} reasonOf={reasonOf} open={open} onOpen={setOpen} readOnly={!editing} /> : <p className="text-sm text-foreground-500">Loading…</p>}
   </div>;
@@ -85,7 +114,7 @@ export function FormPreviewTab({ item, content, items, versions }: { item: Studi
   const [answers, setAnswers] = useState<Record<string, string>>(() => Object.fromEntries(form.added.map((f) => [f.key, sampleAnswer(f)])));
   const [pdf, setPdf] = useState<Uint8Array | null>(null);
   // rule-policy: technical studio-forms-rest 2026-12-28 owner (STUDIO-FORMS-REST): forms managed in Document Studio by their questions, shown as people see them (fixed rules STUDIO-FORMS-REST); no configurable value.
-  const online = content.form_kind === "staff_registration_form";
+  const online = content.form_kind === "staff_registration_form" || isFillInForm(content.form_kind);
   const [error, setError] = useState("");
   useEffect(() => {
     let live = true;
@@ -104,7 +133,7 @@ export function FormPreviewTab({ item, content, items, versions }: { item: Studi
         {spec ? <OnlineFormPreview all spec={spec} form={form} answers={answers} onAnswer={(n, v) => setAnswers((a) => ({ ...a, [n]: v }))} phone={phone} /> : null}</section>
       <section className="space-y-2"><h3 className="font-heading font-semibold">The PDF</h3>
         {/* // rule-policy: technical studio-forms-rest 2026-12-28 owner (STUDIO-FORMS-REST): forms managed in Document Studio by their questions, shown as people see them (fixed rules STUDIO-FORMS-REST); no configurable value. */}
-        {online ? <p className="text-foreground-600" data-testid="studio-form-online">This form is filled in online. This is how its answers print from the employee's page, on the letterhead in use.</p> : null}
+        {online ? <p className="text-foreground-600" data-testid="studio-form-online">This form is filled in online. This is how one person's answers print, on the letterhead in use.</p> : null}
         {/* // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): forms managed in Document Studio as the server enforces them (fixed rules STUDIO-FORMS); no configurable value. */}
         {error ? <p role="alert" className="rounded-md border border-amber-300 bg-amber-50 p-2 text-amber-900">{error}</p> : pdf ? <div data-testid="studio-form-pdf"><PdfPages source={pdf} maxWidth={620} /></div> : <p className="text-foreground-600">Making the PDF…</p>}</section>
     </div>

@@ -6,14 +6,14 @@ import { signingAdmin, type SigningTemplate } from "@/lib/signingApi";
 import { formSpecOf, type FormSpec } from "@/lib/documentForms";
 import { formPreview } from "@/lib/documentPreview";
 import { isStudentLetterCategory } from "@/lib/offerLetters";
-import { WORKFLOWS, isQuestionForm, ofWorkflow, assembleForApplicationForm, applicationFormParts, renderPdf, type TemplateContent } from "@/lib/studioTemplates";
+import { WORKFLOWS, isFillInForm, isQuestionForm, ofWorkflow, assembleForApplicationForm, applicationFormParts, renderPdf, type TemplateContent } from "@/lib/studioTemplates";
 import type { StudioItem, StudioVersion } from "@/lib/studioApi";
 import { withPrinted } from "@/lib/agentFormSpots";
 import { EMPTY_FORM, currentFields, readForm, type FormDelta } from "../../supabase/functions/_shared/document-form";
 
 // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): a connected form is managed in Document Studio: its questions, PDF, policies and versions together (fixed rules STUDIO-FORMS); no configurable value.
 export const takesForm = (workflow: string) => workflow !== "agency_agreement" && workflow !== "scholarship_letter";
-export const workflowName = (id?: string) => WORKFLOWS.find((w) => w.id === id)?.label ?? id ?? "";
+export const workflowName = (id?: string) => (isFillInForm(id) ? "form" : WORKFLOWS.find((w) => w.id === id)?.label ?? id ?? "");
 
 /** The live document a workflow uses: its default, or its only active one. */
 export async function liveTemplate(workflow: string): Promise<SigningTemplate | null> {
@@ -34,7 +34,7 @@ export function specOfContent(c: TemplateContent, versions: StudioVersion[]): Fo
 }
 /** Why Skyline needs each question, from the database (the same reasons the live form is checked with). */
 export async function questionReasons(workflow: string, spec: FormSpec): Promise<Record<string, string>> {
-  if (spec.letter) return {};
+  if (spec.letter || isFillInForm(workflow)) return {};
   const tpl = await liveTemplate(workflow);
   if (!tpl) return {};
   const { data, error } = await supabase.rpc("document_form_state", { p_id: tpl.id, p_names: currentFields(spec.sections, null, spec.steps).map((f) => f.name) });
@@ -56,6 +56,11 @@ export async function formPdf(item: StudioItem, c: TemplateContent, versions: St
     return staffFormPdf(staffFormHtml(SAMPLE_STAFF, (c.form ?? EMPTY_FORM).added, answers, "Alex Sample (made-up answers)"), items ? { items, versions } : undefined);
   }
   // rule-policy: technical studio-forms-rest 2026-12-28 owner (STUDIO-FORMS-REST): the forms managed in Document Studio by their questions (fixed rules STUDIO-FORMS-REST); no configurable value.
+  // rule-policy: technical universal-forms 2026-12-28 owner (UNIVERSAL-FORMS): a form made in Document Studio for people to fill in (fixed rules UNIVERSAL-FORMS); no configurable value.
+  if (isFillInForm(kind)) {
+    const { answersHtml, staffFormPdf } = await import("@/lib/staffFormPdf");
+    return staffFormPdf(answersHtml(c.title || item.name, (c.form ?? EMPTY_FORM).added, answers, "Made-up answers"), items ? { items, versions } : undefined, c.title || item.name);
+  }
   if (isQuestionForm(kind)) {
     const live = await liveTemplate(kind);
     if (!live) throw new Error(`The ${workflowName(kind)} is not set up yet.`);

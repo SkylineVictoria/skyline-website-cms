@@ -28,13 +28,13 @@ export function staffFormHtml(details: StaffDetails, added: readonly AddedField[
 }
 
 /** The PDF, on the letterhead in use (none set: plain pages). */
-export async function staffFormPdf(html: string, studio?: { items: StudioItem[]; versions: StudioVersion[] }): Promise<Uint8Array> {
+export async function staffFormPdf(html: string, studio?: { items: StudioItem[]; versions: StudioVersion[] }, title = TITLE): Promise<Uint8Array> {
   const { items, versions } = studio ?? await loadStudio();
   // rule-policy: technical studio-forms-rest 2026-12-28 owner (STUDIO-FORMS-REST): the printed staff registration form (fixed rules STUDIO-FORMS-REST); display only, no configurable value.
   const letterhead = items.find((i) => i.kind === "letterhead" && i.is_default && i.status === "active");
   const version = versionInUse(versions, letterhead?.id);
-  const content: TemplateContent = { title: TITLE, variables: [], blocks: [{ type: "text", html }], ...(letterhead && version ? { letterhead: { item: letterhead.id, version: version.id, mode: "inherit" as const } } : {}) };
-  return renderPdf(content, versions, {}, TITLE, true);
+  const content: TemplateContent = { title, variables: [], blocks: [{ type: "text", html }], ...(letterhead && version ? { letterhead: { item: letterhead.id, version: version.id, mode: "inherit" as const } } : {}) };
+  return renderPdf(content, versions, {}, title, true);
 }
 
 /** Made-up details for the preview in Document Studio. */
@@ -42,3 +42,10 @@ export const SAMPLE_STAFF: StaffDetails = { ...EMPTY_STAFF_DETAILS, is_australia
   visa_subclass: "485", phone: "+61 412 345 678", address_street: "1 Sample St", address_suburb: "Melbourne", address_state: "VIC", address_postcode: "3000", address_country: "Australia",
   // rule-policy: technical studio-forms-rest 2026-12-28 owner (STUDIO-FORMS-REST): the printed staff registration form (fixed rules STUDIO-FORMS-REST); display only, no configurable value.
   emergency_name: "Sam Sample", emergency_phone: "+61 422 333 444", emergency_relationship: "Sibling", tax_residency: "resident", tax_free_threshold: "yes", study_loan: "no" };
+
+/** UNIVERSAL-FORMS: a fill-in form as it prints: its questions with one person's answers (a question that does not apply is left out). */
+// rule-policy: technical universal-forms 2026-12-28 owner (UNIVERSAL-FORMS): a form made in Document Studio for people to fill in, printed (fixed rules UNIVERSAL-FORMS); display only.
+export function answersHtml(title: string, added: readonly AddedField[], answers: Record<string, string>, who: string, label?: string | null): string {
+  const rows = added.filter((f) => conditionHolds(f.showIf, answers)).map((f) => { const a = answerText(f, answers[f.key] ?? ""); return `<tr><td style="width:45%">${cell(f.label)}</td><td>${a.trim() ? cell(a) : "&mdash;"}</td></tr>`; });
+  return `<h1>${cell(title)}</h1><p>${cell(who)}${label ? `, form version ${cell(label)}` : ""}</p><table>${rows.join("")}</table>`;
+}

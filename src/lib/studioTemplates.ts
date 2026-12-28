@@ -6,7 +6,7 @@
 import { supabase } from "@/pages/admin/lib/supabase";
 import { defaultOf, loadStudio, numberOf, pictureUrl, studio, studioRel, versionInUse, type ChangePlan, type StudioContent, type Ref, type StudioDefault, type StudioItem, type StudioKind, type StudioVersion } from "@/lib/studioApi";
 import {
-  SOURCE_LABEL, TOKEN, WORKFLOWS, applicationFormParts, assemble, esc, isQuestionForm, partsUsed, policyDocument, printedFrame, resolveValues, splitApplicationForm, versionOf, withDocumentFormat, withPageNumbers,
+  SOURCE_LABEL, TOKEN, WORKFLOWS, applicationFormParts, assemble, esc, isFillInForm, isQuestionForm, partsUsed, policyDocument, printedFrame, resolveValues, splitApplicationForm, versionOf, withDocumentFormat, withPageNumbers,
   type DataSource, type DocumentFormat, type TemplateContent,
 } from "./studioAssembly";
 import { EMPTY_FORM, readForm, type FormDelta } from "../../supabase/functions/_shared/document-form";

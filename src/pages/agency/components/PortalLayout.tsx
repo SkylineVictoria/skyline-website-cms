@@ -9,6 +9,7 @@ import { ROLE_LABELS } from "@/pages/agency/lib/portalData";
 import WorkspaceShell, { type NavEntry } from "@/pages/agency/components/WorkspaceShell";
 import { PaymentNoticeBanner } from "@/components/finance/PaymentNotices";
 import { PrivacyNoticeGate } from "@/components/portal/PrivacyNoticeGate";
+import { MyFormsGate } from "@/components/portal/MyForms";
 import AgencyAssistant from "@/pages/agency/components/AgencyAssistant";
 import StudentAssistant from "@/components/assistant/StudentAssistant";
 import { useBoardState } from "@/lib/board";
@@ -222,6 +223,8 @@ export default function PortalLayout() {
       {isStudent ? <PaymentNoticeBanner /> : null}
       {/* AVETMISS-81-READINESS (owner 2026-12-09): the NCVER privacy notice until the student has acknowledged it. */}
       {isStudent ? <PrivacyNoticeGate /> : null}
+      {/* // rule-policy: technical universal-forms 2026-12-28 owner (UNIVERSAL-FORMS): forms published from Document Studio to this workspace (fixed rules UNIVERSAL-FORMS); display only, the server decides who sees a form. */}
+      {isSlit ? null : <MyFormsGate />}
       <Outlet key={scopeEpoch} />
       <RecordDrawer area="agency" />
       {/* AGENCY-ASSISTANT (owner 2026-12-11): the agents' chat assistant, a drawer over any agency screen. */}

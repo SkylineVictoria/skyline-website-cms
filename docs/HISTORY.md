@@ -4,6 +4,18 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-28 UNIVERSAL-FORMS: a form with your own questions, made in Document Studio, filled in by students, staff and agents, with the answers counted (migration 20261228260000, document-signing 102)
+Owner "Build the Universal Form Builder, finish all and then release", to the five scenarios the owner listed (the 17-capability document was not given: anything in it beyond these five is not covered).
+- New form: Document Studio › Forms › "New fill-in form". It belongs to no workflow and has only its own questions. Same question editor, renderer, answer checks and version system as every other form; nothing was built beside them.
+- Questions from a file: "read the questions from a PDF or Word file" uses the reader the Fields editor already has (document-signing document_read) and adds what it finds to the draft for the Admin to check.
+- Required questions, and questions that depend on another answer, are checked in the browser and again by the database.
+- Publish tab: choose Students, Staff, Agents. People get the published version in use at that moment, in their own workspace (one panel serves the three); a later version reaches them only when it is published there again. Close takes it away and keeps the answers.
+- Each person answers once. Responses tab (Admins only): how many answered, by workspace, each choice counted with its share, every answer, and a PDF of one answer on the letterhead in use.
+- Not in this version: file or signature questions on a fill-in form, changing an answer after sending, reminders, export to a spreadsheet, anonymous forms.
+- Released: rolled-back trial on hosted with 14 checks (a real Admin and a real staff login, nothing left behind); migration applied with its history row; commit A 458fd661 pushed, document-signing 102 deployed from it (files identical to main); commit B = the screens. No fill-in form exists on hosted yet.
+- Checks: type-check, lint, build, 19 offline tests, deno check on 64 functions, AVETMISS gate, business rules: pass. Fresh lab (1374 versions), all 34 SQL suites: studio_relations 331/331 (35 new cases); the 10 known-failing suites fail the same cases as before, compared by name with the code before this work. Browser: UNIVERSAL-FORMS (the five scenarios in one run) and the 17 others pass. Not run: a signed-in person on the live site.
+- rules-register: UNIVERSAL-FORMS (4 fixed rules added, topic Documents)
+
 ## 2026-12-28 STUDIO-FORMS-PDF: the staff registration form prints as a PDF; four browser tests brought up to the current screens (frontend only)
 Owner "Finish remaining": what STUDIO-FORMS-REST left open.
 - Staff registration form: Document Studio's preview shows how it prints, and the employee page has "Download as PDF" (the questions with that person's answers, on the letterhead in use). It is made in the browser with the document PDF code; nothing is stored and no signed or issued document changes.

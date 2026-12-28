@@ -5202,6 +5202,122 @@ test("STUDIO-FORMS-REST: the agent forms and the staff registration form are man
   } finally { end(); }
 });
 
+test("UNIVERSAL-FORMS: a new form is made in Studio, its questions are read from a file, it is published to students, staff and agents, they answer it, and Studio counts the answers", async ({ page, browser }) => {
+  test.setTimeout(240_000);
+  const admin = await createAdmin("studio-uf");
+  const tag = person("wf-uf").local.slice(-6), name = `ZZ Parking survey ${tag}`;
+  const agency = wfAgency("universal forms");
+  sql("update public.studio_form_live set open = false, closed_at = now() where open and item_id in (select id from public.studio_items where name like 'ZZ Parking survey %')");  // lab only: earlier runs
+  const studentId = sql(`insert into public.enrollment_students(agency_id, full_name, email) values ('${agency}', 'Zz Uf Student ${tag}', 'zz.uf.student.${tag}@example.test') returning id`).split("\n")[0];
+  const student = await wfPortalUser("uf-student", agency, "student", studentId), agent = await wfPortalUser("uf-agent", agency, "agent");
+  // lab only: an active staff member with a login (the staff journey has its own tests)
+  const staff = person("uf-staff"), staffAuth = await createAuthUser(staff.email);
+  sql(`set session_replication_role = replica; with p as (insert into hr.staff_profiles(email, first_name, last_name, status, auth_user_id) values ('${staff.email}', 'Zz', 'UfStaff', 'active', '${staffAuth}') returning id)
+    insert into hr.staff_applications(profile_id, requested_role) select id, 'admin' from p`);
+  await signInThroughTheForm(page, admin.email);
+  await expect(page).toHaveURL(/\/admin/);
+  // the file's questions are read by the reader the Fields editor uses; here its answer is given (no AI in the lab)
+  const asked: string[] = [];
+  await page.route("**/functions/v1/document-signing**", async (route) => {
+    const raw = route.request().postData() ?? "";
+    if (!raw.startsWith("{") || (JSON.parse(raw) as { action?: string }).action !== "document_read") return route.continue();
+    asked.push(raw);
+    return route.fulfill({ status: 200, headers: { "content-type": "application/json", "access-control-allow-origin": "*" }, body: JSON.stringify({ filled: false, fields: [
+      { label: "Do you drive to campus?", type: "yes_no", required: true }, { label: "Car number plate", type: "text", required: true, showIf: { label: "Do you drive to campus?", equals: ["Yes"] } },
+      { label: "Which campus?", type: "choice", choices: ["Melbourne", "Perth"], required: false }] }) });
+  });
+  // 1. a new form, with no workflow
+  await page.goto("/admin/studio?s=forms");
+  await page.getByTestId("fill-in-name").fill(name);
+  await page.getByTestId("fill-in-new").click();
+  const drawer = page.getByTestId("studio-item");
+  await expect(drawer).toBeVisible({ timeout: 40_000 });
+  const item = sql(`select id from public.studio_items where name = '${name}'`);
+  await expect(drawer.getByTestId("fill-in-intro")).toBeVisible();
+  await expect(drawer.getByTestId("studio-tab-content"), "it has no pages to design").toHaveCount(0);
+  // a new form opens for editing by itself
+  await expect(drawer.getByTestId("fill-in-file")).toBeVisible({ timeout: 30_000 });
+  // 2. its questions from an uploaded form
+  const { PDFDocument, StandardFonts } = await import("pdf-lib");
+  const doc = await PDFDocument.create(), font = await doc.embedFont(StandardFonts.Helvetica), sheet = doc.addPage([595, 842]);
+  ["ZZ PARKING SURVEY", "Do you drive to campus?  Yes / No", "Car number plate: ____________", "Which campus?  Melbourne / Perth"].forEach((l, i) => sheet.drawText(l, { x: 40, y: 800 - i * 22, size: 11, font }));
+  await drawer.getByTestId("fill-in-file").setInputFiles({ name: "zz-parking.pdf", mimeType: "application/pdf", buffer: Buffer.from(await doc.save()) });
+  await expect(drawer.getByTestId("fill-in-read-note")).toContainText("3 questions were read from zz-parking.pdf", { timeout: 40_000 });
+  expect(asked.length, "the file's own text was sent to the reader").toBe(1); expect(asked[0]).toContain("Car number plate");
+  // 3. mandatory and dependent questions, as read and by hand
+  await drawer.getByTestId("form-add").click();
+  await drawer.getByTestId("field-label").fill("Anything else?");
+  await drawer.getByTestId("field-type").selectOption("long_text");
+  await drawer.getByTestId("studio-tab-preview").click();
+  const preview = drawer.getByTestId("form-preview");
+  await expect(preview).toContainText("Do you drive to campus?");
+  // the preview starts with made-up answers (Yes): the dependent question goes when the answer changes, and comes back
+  await preview.getByRole("radio", { name: "No" }).first().check();
+  await expect(preview, "a dependent question waits for its answer").not.toContainText("Car number plate");
+  await preview.getByRole("radio", { name: "Yes" }).first().check();
+  await expect(preview).toContainText("Car number plate");
+  await expect(drawer.getByTestId("studio-form-pdf").locator("canvas").first()).toBeVisible({ timeout: 40_000 });
+  if (process.env.E2E_SHOTS_DIR) await page.screenshot({ path: `${process.env.E2E_SHOTS_DIR}/universal-form-preview.png` });
+  await page.getByTestId("studio-checkin-note").fill("First version");
+  await page.getByTestId("studio-publish-now").click();
+  await expect.poll(() => sql(`select count(*) from public.studio_versions where item_id = '${item}' and state = 'published'`), { timeout: 30_000 }).toBe("1");
+  expect(sql(`select (content #>> '{form,added,0,required}') || '|' || (content #>> '{form,added,1,showIf,equals,0}') || '|' || (content #>> '{form,added,1,showIf,field}' = content #>> '{form,added,0,key}')::text || '|' || jsonb_array_length(content #> '{form,added}') from public.studio_versions where item_id = '${item}' and state = 'published'`)).toBe("true|Yes|true|4");
+  // 4. published to the three workspaces
+  expect(sql(`select count(*) from public.studio_form_live where item_id = '${item}'`), "published in Studio is not yet in a workspace").toBe("0");
+  await drawer.getByTestId("studio-tab-connections").click();
+  for (const who of ["student", "staff", "agent"]) await drawer.getByTestId(`fill-in-audience-${who}`).check();
+  await drawer.getByTestId("fill-in-publish-button").click();
+  await expect(drawer.getByTestId("fill-in-state")).toContainText("Students, Staff, Agents", { timeout: 30_000 });
+  if (process.env.E2E_SHOTS_DIR) await page.screenshot({ path: `${process.env.E2E_SHOTS_DIR}/universal-form-publish.png` });
+  // 5. each of them answers it in their own workspace
+  const answer = async (email: string, drives: boolean, shotName: string) => {
+    const context = await browser.newContext({ baseURL: `http://127.0.0.1:${E2E_PORT}` }), mine = await context.newPage();
+    await signInThroughTheForm(mine, email);
+    await expect(mine.getByTestId("my-forms-bar")).toContainText(name, { timeout: 60_000 });
+    // a new student reads the privacy notice once, first
+    const notice = mine.getByTestId("privacy-notice").getByRole("button");
+    if (email === student.email) { await notice.click({ timeout: 30_000 }); await expect(notice).toHaveCount(0); }
+    await mine.getByTestId("my-forms-open").click();
+    const form = mine.getByTestId("my-form");
+    await form.getByTestId("my-form-send").click();
+    await expect(form.getByTestId("my-form-error")).toBeVisible();  // the mandatory question
+    await expect(form).not.toContainText("Car number plate");
+    await form.getByRole("radio", { name: drives ? "Yes" : "No" }).check();
+    if (drives) {
+      await expect(form).toContainText("Car number plate");
+      await form.getByTestId("my-form-send").click();
+      await expect(form.getByTestId("my-form-error")).toBeVisible();  // the dependent question is now mandatory
+      await form.locator("[data-field]").filter({ hasText: "Car number plate" }).getByRole("textbox").fill("ZZ-123");
+    }
+    await shot(mine, shotName);
+    await form.getByTestId("my-form-send").click();
+    await expect(mine.getByTestId("my-forms-bar")).toContainText("was sent", { timeout: 30_000 });
+    await expect(mine.getByTestId("my-forms-open")).toHaveCount(0);  // once each
+    await context.close();
+  };
+  await answer(student.email, true, "universal-form-student");
+  await answer(staff.email, false, "universal-form-staff");
+  await answer(agent.email, false, "universal-form-agent");
+  expect(sql(`select string_agg(audience || ':' || (answers ->> (select content #>> '{form,added,0,key}' from public.studio_versions where id = r.version_id)), ',' order by audience) from public.studio_form_responses r where item_id = '${item}'`)).toBe("agent:No,staff:No,student:Yes");
+  // the answers, counted, in Studio
+  await drawer.getByTestId("studio-tab-responses").click();
+  const responses = drawer.getByTestId("fill-in-responses");
+  await expect(responses.getByTestId("fill-in-total")).toHaveText("3", { timeout: 30_000 });
+  for (const who of ["student", "staff", "agent"]) await expect(responses.getByTestId(`fill-in-count-${who}`)).toHaveText("1");
+  const first = responses.getByTestId("fill-in-question").filter({ hasText: "Do you drive to campus?" });
+  await expect(first).toContainText("3 of 3 answered");
+  await expect(first.getByTestId("fill-in-bar").filter({ hasText: "No" })).toContainText("2 (67%)");
+  await expect(first.getByTestId("fill-in-bar").filter({ hasText: "Yes" })).toContainText("1 (33%)");
+  await expect(responses.getByTestId("fill-in-row")).toHaveCount(3);
+  await expect(responses.getByTestId("fill-in-row").filter({ hasText: "Student" })).toContainText("ZZ-123");
+  if (process.env.E2E_SHOTS_DIR) await page.screenshot({ path: `${process.env.E2E_SHOTS_DIR}/universal-form-responses.png` });
+  // the Forms table names it; closing it takes it out of the workspaces and keeps the answers
+  await drawer.getByTestId("studio-tab-connections").click();
+  await drawer.getByTestId("fill-in-close").click();
+  await expect(drawer.getByTestId("fill-in-state")).toContainText("Closed", { timeout: 30_000 });
+  expect(sql(`select count(*) from public.studio_form_responses where item_id = '${item}'`)).toBe("3");
+});
+
 test("WIZARD-FRAMEWORK: the document wizard keeps its answers, shows the inherited look, and ends with a draft", async ({ page }) => {
   const admin = await createAdmin("studio-wizard");
   const tag = Date.now().toString(36);
@@ -5529,7 +5645,9 @@ test("WIZARD-FLOWS: the change default, update and restore wizards review first,
   const w = page.getByTestId("wizard");
   // 2. Update: the one footer in use moves its letterheads by itself (STUDIO-ONE-ENGINE), so the wizards are shown on a clause a document follows
   const c = await make("clause", `ZZ Flow clause ${tag}`, { html: "<p>Flow clause, first wording</p>" });
-  const d = await make("document_template", `ZZ Flow document ${tag}`, { title: "ZZ Flow", variables: [], letterhead: { item: lh, version: current(lh), mode: "follow" }, blocks: [{ type: "part", part: { item: c, version: current(c), mode: "follow" } }] });
+  // on the letterhead in use when there is one (a document on another letterhead is moved to it by itself, which would also bring the clause up to date)
+  const inUseLh = sql("select item_id from public.studio_defaults where slot = 'letterhead' and level = 'organisation' limit 1") || lh;
+  const d = await make("document_template", `ZZ Flow document ${tag}`, { title: "ZZ Flow", variables: [], letterhead: { item: inUseLh, version: current(inUseLh), mode: "follow" }, blocks: [{ type: "part", part: { item: c, version: current(c), mode: "follow" } }] });
   const used = () => sql(`select content #>> '{blocks,0,part,version}' from public.studio_versions where id = public.studio_latest_published('${d}')`);
   await rpc("studio", "checkout", { item: c, class: "patch" });
   await rpc("studio", "checkin", { item: c, note: "new wording", content: { html: "<p>Flow clause, new wording</p>" } });

@@ -27,6 +27,8 @@ export function formSpecOf(t: Doc): FormSpec | null {
   if (agent) return { sections: agentSections(agent), steps: AGENT_STEPS[agent], who: agent === "referee" ? ["agent"] : ["agent", "staff"], links: [], whoLabel: { ...WHO, agent: agent === "referee" ? "Referee" : "Agency" },
     types: agent === "form" ? FIELD_TYPES : FIELD_TYPES.filter((t) => t !== "file") };
   // rule-policy: technical studio-forms-rest 2026-12-28 owner (STUDIO-FORMS-REST): the forms managed in Document Studio by their questions (fixed rules STUDIO-FORMS-REST); no configurable value.
+  // rule-policy: technical universal-forms 2026-12-28 owner (UNIVERSAL-FORMS): a form made in Document Studio for people to fill in (fixed rules UNIVERSAL-FORMS); no configurable value.
+  if (t.system_key === "custom_form") return { sections: [], steps: [{ id: "questions", label: "Questions", anchor: "" }], who: ["student"], links: [], whoLabel: { ...WHO, student: "The person filling it in" }, types: STAFF_FORM_TYPES };
   if (t.system_key === STAFF_FORM_KEY) return { sections: staffSections, steps: STAFF_FORM_STEPS, who: ["staff"], links: [], whoLabel: { ...WHO, staff: "The new staff member" }, types: STAFF_FORM_TYPES, ownFixed: true };
   if (t.category === "application_form") return {
     sections: portalSections, steps: ENROLMENT_STEPS, who: ["student", "agent", "staff"], whoLabel: WHO,

@@ -52,6 +52,7 @@ export function FormQuestionsTab({ content, base, editing, versions, onChange, o
     const strip = (html: string) => gone.reduce((h, f) => h.replace(new RegExp(`<p>(?:(?!</p>).)*\\{\\{\\s*${f.key}\\s*\\}\\}(?:(?!</p>).)*</p>`, "gs"), ""), html);
     onChange({ ...content, form: next,
       blocks: [...(content.blocks ?? []).map((b) => (b.type === "text" ? { ...b, html: strip(b.html) } : b)).filter((b) => b.type !== "text" || b.html.trim()), ...fresh.map((f) => ({ type: "text" as const, html: questionLine(f), label: "Question" }))],
+      // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): forms managed in Document Studio as the server enforces them (fixed rules STUDIO-FORMS); no configurable value.
       variables: [...(content.variables ?? []).filter((v) => !gone.some((f) => f.key === v.key)), ...fresh.map((f) => ({ id: newId(), key: f.key, label: f.label, type: "text" as const, source: { kind: "form" as const }, missing: "blank" as const, required: false }))] });
   };
   const add = () => { const made = questionByHand(form, spec); set({ ...form, added: [...form.added, made] }); setOpen(made.key); };
@@ -68,8 +69,11 @@ export function FormPoliciesTab({ item, content, items, versions, editing, onOpe
   // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): a connected form is managed in Document Studio: its questions, PDF, policies and versions together (fixed rules STUDIO-FORMS); no configurable value.
   const rows = madeOf(content, items, versions, item.id).filter((r) => r.kind && ["policy", "clause", "declaration"].includes(r.kind));
   return <div className="space-y-3 text-sm" data-testid="studio-form-policies">
+    {/* // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): forms managed in Document Studio as the server enforces them (fixed rules STUDIO-FORMS); no configurable value. */}
     <p className="text-foreground-600">Each policy is linked, not copied: only its wording is printed, on this form's letterhead. The online form shows applicants the same version. When a policy changes, this form gets a new version with it.</p>
+    {/* // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): forms managed in Document Studio as the server enforces them (fixed rules STUDIO-FORMS); no configurable value. */}
     <LinksTable rows={rows} onOpen={onOpen} empty="This form prints no policy or clause." />
+    {/* // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): forms managed in Document Studio as the server enforces them (fixed rules STUDIO-FORMS); no configurable value. */}
     <Button size="sm" variant="outline" icon="ri-links-line" onClick={onDesign} title={editing ? "Add a linked part, pick Policy" : "Press Edit first to change them"}>{editing ? "Add or remove one in the design" : "See them in the design"}</Button>
   </div>;
 }
@@ -87,6 +91,7 @@ export function FormPreviewTab({ item, content, items, versions }: { item: Studi
     return () => { live = false; clearTimeout(timer); };
   }, [content, versions, answers]); // eslint-disable-line react-hooks/exhaustive-deps -- the item's name only titles it
   const lh = letterheadLink(item.kind, content);
+  // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): forms managed in Document Studio as the server enforces them (fixed rules STUDIO-FORMS); no configurable value.
   const parts = madeOf(content, items, versions, item.id).filter((r) => (r.item === lh?.item && r.depth === 1) || r.kind === "policy");
   return <div className="space-y-4 text-sm" data-testid="studio-form-preview">
     <p className="rounded-md border border-sky-300 bg-sky-50 p-2 text-sky-950">Made-up answers; nothing is saved or sent.{parts.length ? <> Uses {parts.map((r) => `${r.name} ${r.number}`).join(", ")}.</> : null}</p>
@@ -96,6 +101,7 @@ export function FormPreviewTab({ item, content, items, versions }: { item: Studi
         {!content.form ? <p className="text-amber-900">The questions are not managed here yet: this is Skyline's own form.</p> : null}
         {spec ? <OnlineFormPreview all spec={spec} form={form} answers={answers} onAnswer={(n, v) => setAnswers((a) => ({ ...a, [n]: v }))} phone={phone} /> : null}</section>
       <section className="space-y-2"><h3 className="font-heading font-semibold">The PDF</h3>
+        {/* // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): forms managed in Document Studio as the server enforces them (fixed rules STUDIO-FORMS); no configurable value. */}
         {error ? <p role="alert" className="rounded-md border border-amber-300 bg-amber-50 p-2 text-amber-900">{error}</p> : pdf ? <div data-testid="studio-form-pdf"><PdfPages source={pdf} maxWidth={620} /></div> : <p className="text-foreground-600">Making the PDF…</p>}</section>
     </div>
   </div>;

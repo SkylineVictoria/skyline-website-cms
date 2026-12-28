@@ -89,6 +89,7 @@ select pg_temp.swap('public.studio_template_check(text, jsonb, uuid)'::regproced
   if p_kind = 'email_template' then$q$, 'STUDIO-FORMS');
 
 /* ------------------------------------------------------------------ connecting */
+-- rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): forms managed in Document Studio (fixed rules STUDIO-FORMS); no configurable value.
 select pg_temp.swap('public.studio_docs(text, jsonb)'::regprocedure, $q$it.kind <> 'document_template' or it.status$q$, $q$it.kind not in ('document_template', 'form_template') or it.status$q$, $q$it.kind not in ('document_template', 'form_template') or$q$);
 select pg_temp.swap('public.studio_docs(text, jsonb)'::regprocedure, $q$    update public.studio_connections set active = false, ended_at = now(), ended_note = 'Replaced by another connection'$q$,
   $q$    /* FORM-FITS */ if exists (select 1 from public.studio_versions fv where fv.id = coalesce(v.id, public.studio_current_version(it.id)) and fv.content ? 'form' and fv.content ->> 'form_kind' <> p_args ->> 'workflow') then
@@ -108,6 +109,7 @@ begin
   a := position(v_from in v); z := position(v_to in v);
   if a = 0 or z = 0 or z < a then raise exception 'STUDIO-FORMS anchor not found: apply'; end if;
   v := left(v, a - 1) || $q$    /* FORM-APPLY */ select * into tpl from hr.sign_templates where id = public.studio_workflow_target(c.workflow) for update;
+    -- rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): forms managed in Document Studio (fixed rules STUDIO-FORMS); no configurable value.
     if tpl.id is null then raise exception 'This workflow has no default template in Documents & Signatures to update: make one the default there first.' using errcode = 'P0002'; end if;
     -- the same version again (a second click, a retry): what is live stays as it is
     if c.applied_version = v.id and c.applied_target ->> 'template' = tpl.id::text and c.applied_target ->> 'version' = tpl.version::text then
@@ -154,9 +156,11 @@ drop function pg_temp.swap(regprocedure, text, text, text);
 /* ------------------------------------------------------------------ what an application was made with */
 /* The Studio version behind the live version an application is pinned to (null = made outside Document Studio, or not recorded). */
 create or replace function skyline_private.application_studio_version(p_application uuid) returns uuid language sql stable security definer set search_path = '' as $$
+  -- rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): forms managed in Document Studio (fixed rules STUDIO-FORMS); no configurable value.
   select coalesce((select (s.snapshot ->> 'studio_version')::uuid from hr.sign_template_versions s where s.template_id = (a.data #>> '{form,template}')::uuid and s.version = (a.data #>> '{form,version}')::integer limit 1),
     (select t.studio_version from hr.sign_templates t where t.id = (a.data #>> '{form,template}')::uuid and t.version = (a.data #>> '{form,version}')::integer),
     -- a version put in use before this migration: the log names the live version it made
+    -- rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): forms managed in Document Studio (fixed rules STUDIO-FORMS); no configurable value.
     (select e.version_id from public.studio_events e where e.action = 'apply' and e.detail ->> 'template' = a.data #>> '{form,template}' and e.detail ->> 'template_version' = a.data #>> '{form,version}' order by e.at limit 1))
     from public.enrollment_applications a where a.id = p_application $$;
 revoke all on function skyline_private.application_studio_version(uuid) from public, anon, authenticated;
@@ -168,8 +172,10 @@ begin
     -- STUDIO-FORMS: for an Admin, the exact Document Studio version, what it is made of, who published it, and the moves between versions
     || case when public.cms_is_admin() then jsonb_build_object('runtime', (a.data -> 'form') - 'fields',
       'studio', (select jsonb_build_object('item', i.id, 'name', i.name, 'version', v.id, 'number', format('%s.%s.%s.%s', v.major, v.minor, v.patch, v.revision),
+          -- rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): forms managed in Document Studio (fixed rules STUDIO-FORMS); no configurable value.
           'published_at', v.created_at, 'published_by', (select u.name from public.cms_users u where u.auth_user_id = coalesce(v.reviewed_by, v.created_by) limit 1),
           'applied_at', (select min(e.at) from public.studio_events e where e.version_id = v.id and e.action = 'apply'),
+          -- rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): forms managed in Document Studio (fixed rules STUDIO-FORMS); no configurable value.
           'parts', (select coalesce(jsonb_agg(p order by p ->> 'role'), '[]') from jsonb_array_elements(public.studio_graph(v.id)) p where p ->> 'kind' in ('policy', 'clause', 'declaration', 'letterhead', 'header', 'footer')))
         from public.studio_versions v join public.studio_items i on i.id = v.item_id where v.id = skyline_private.application_studio_version(a.id)),
       'moves', (select coalesce(jsonb_agg(jsonb_build_object('at', l.created_at, 'by', l.actor_name, 'from', l.detail ->> 'from', 'to', l.detail ->> 'to') order by l.created_at), '[]') from public.portal_audit_log l where l.application_id = a.id and l.action = 'form_version_moved'))
@@ -185,6 +191,7 @@ begin
   if auth.uid() is null or not (public.portal_is_slit_admin() or public.portal_can_access_application(p_application)) then raise exception 'You cannot see this application' using errcode = '42501'; end if;
   for p in select x.name, x.number, v.content ->> 'html' as html
       from (select distinct e ->> 'version' as version, e ->> 'name' as name, e ->> 'number' as number from jsonb_array_elements(public.studio_graph(skyline_private.application_studio_version(p_application))) e
+             -- rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): forms managed in Document Studio (fixed rules STUDIO-FORMS); no configurable value.
              where e ->> 'kind' = 'policy' and e ->> 'role' !~ 'relies on') x join public.studio_versions v on v.id = x.version::uuid order by x.name loop
     v_html := p.html; v_org := coalesce(v_org, public.studio_organisation_values());
     for k in select public.studio_tokens(p.html) loop

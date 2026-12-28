@@ -9,6 +9,7 @@ import { canSwitchField } from "@/lib/formQuestions";
 import { FIELD_TYPE_LABEL, changeField, currentFields, keepField, removeField, type AddedField, type CurrentField, type FormDelta } from "../../../../../supabase/functions/_shared/document-form";
 
 const typeText = (f: { type: CurrentField["type"] }) => FIELD_TYPE_LABEL[f.type];
+// rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): forms managed in Document Studio as the server enforces them (fixed rules STUDIO-FORMS); no configurable value.
 export default function FormQuestionList({ spec, form, base, onChange, reasonOf, open, onOpen, readOnly = false }: {
   spec: FormSpec; form: FormDelta; /** what is in use now: a question it already has keeps its type */ base: FormDelta; onChange: (form: FormDelta) => void;
   /** Why Skyline needs a question ("" = it can be removed). */ reasonOf: (name: string) => string; open: string | null; onOpen: (name: string | null) => void; readOnly?: boolean;
@@ -30,15 +31,20 @@ export default function FormQuestionList({ spec, form, base, onChange, reasonOf,
           const mine = form.added.find((a) => a.key === f.name), why = mine ? "" : reasonOf(f.name);
           return <li key={f.name} className="px-3 py-2 text-sm" data-testid={`form-question-${f.name}`}>
             <div className="flex flex-wrap items-center justify-between gap-2">
+              {/* // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): forms managed in Document Studio as the server enforces them (fixed rules STUDIO-FORMS); no configurable value. */}
               <span>{f.label} <span className="text-xs text-foreground-500">{typeText(f)}{f.required ? " · required" : ""}</span> {mine ? <Badge tone="success">{base.added.some((a) => a.key === f.name) ? "Added" : "New"}</Badge> : null}</span>
               <span className="flex items-center gap-1.5">{why ? <span className="text-xs text-foreground-500" title={why}><i className="ri-lock-line" aria-hidden="true" /> Stays: {why}</span> : null}
+                {/* // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): forms managed in Document Studio as the server enforces them (fixed rules STUDIO-FORMS); no configurable value. */}
                 {mine && !readOnly ? <><button type="button" className="px-1 text-foreground-500 hover:text-foreground-900 disabled:opacity-30" disabled={!swapWith(f.name, -1)} title="Move up" aria-label="Move up" onClick={() => swap(f.name, -1)} data-testid="question-up"><i className="ri-arrow-up-line" aria-hidden="true" /></button><button type="button" className="px-1 text-foreground-500 hover:text-foreground-900 disabled:opacity-30" disabled={!swapWith(f.name, 1)} title="Move down" aria-label="Move down" onClick={() => swap(f.name, 1)} data-testid="question-down"><i className="ri-arrow-down-line" aria-hidden="true" /></button></> : null}
                 {readOnly ? null : <Button size="sm" variant="ghost" onClick={() => setOpen(open === f.name ? null : f.name)} data-testid="question-edit">{open === f.name ? "Close" : "Edit"}</Button>}
                 {why || readOnly ? null : <Button size="sm" variant="ghost" onClick={() => setForm(removeField(form, f.name))} data-testid="question-remove">Remove</Button>}</span></div>
             {open === f.name && !readOnly ? (mine ? <DocumentFieldEditor field={mine} spec={spec} fields={nowFields} fixedType={base.added.some((a) => a.key === f.name)} onChange={edit} />
               : <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                {/* // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): forms managed in Document Studio as the server enforces them (fixed rules STUDIO-FORMS); no configurable value. */}
                 <label className="text-xs text-foreground-600">Label<input className="mt-1 w-full rounded-md border border-background-300 px-3 py-2 text-sm text-foreground-950" value={f.label} maxLength={200} onChange={(e) => setForm(changeField(form, f.name, { label: e.target.value }))} data-testid="question-label" /></label>
+                {/* // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): forms managed in Document Studio as the server enforces them (fixed rules STUDIO-FORMS); no configurable value. */}
                 <label className="text-xs text-foreground-600">Help text<input className="mt-1 w-full rounded-md border border-background-300 px-3 py-2 text-sm text-foreground-950" value={f.help ?? ""} maxLength={500} onChange={(e) => setForm(changeField(form, f.name, { help: e.target.value }))} /></label>
+                {/* // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): forms managed in Document Studio as the server enforces them (fixed rules STUDIO-FORMS); no configurable value. */}
                 {!canSwitch(f) ? null : <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={f.required} onChange={(e) => setForm(changeField(form, f.name, { required: e.target.checked }))} data-testid="question-required" /> Must be answered</label>}
               </div>) : null}
           </li>;

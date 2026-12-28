@@ -16,7 +16,9 @@ export const workflowName = (id?: string) => WORKFLOWS.find((w) => w.id === id)?
 
 /** The live document a workflow uses: its default, or its only active one. */
 export async function liveTemplate(workflow: string): Promise<SigningTemplate | null> {
+  // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): forms managed in Document Studio as the server enforces them (fixed rules STUDIO-FORMS); no configurable value.
   const live = ((await signingAdmin<{ templates: SigningTemplate[] }>("list")).templates ?? []).filter((t) => t.category === workflow && t.status === "active");
+  // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): forms managed in Document Studio as the server enforces them (fixed rules STUDIO-FORMS); no configurable value.
   return live.find((t) => t.is_default) ?? (live.length === 1 ? live[0] : null);
 }
 /** What the form's questions are made of; a letter's also depends on its wording as this draft has it. */

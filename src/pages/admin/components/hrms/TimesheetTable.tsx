@@ -32,6 +32,9 @@ const MORE: { key: string; label: string; value: (r: TimesheetRow) => number | n
   { key: "ordinary", label: "Ordinary", value: (r) => Number(r.ordinaryHours), text: (r) => hoursLabel(r.ordinaryHours) }, { key: "overtime", label: "Overtime", value: (r) => Number(r.overtimeHours), text: (r) => hoursLabel(r.overtimeHours) },
   { key: "gross", label: "Estimate before tax", value: (r) => r.estimatedGross, text: (r) => (r.estimatedGross === null ? "–" : money(r.estimatedGross)) },
 ];
+// with extra columns on, every column has its own width (rem; the classes and WIDE say the same), so none is squeezed under its neighbour
+// rule-policy: technical hours-columns-fit 2026-12-28 owner (HOURS-COLUMNS-FIT): column widths on the screen; no configurable value.
+const WIDE = { pick: 2.5, name: 14, hours: 10, num: 7, status: 12 };
 const KEPT = "hours-columns", ORDER: Record<HoursState, number> = { look: 0, ready: 1, running: 2, approved: 3 };
 const PERIOD_CHIP = { open: "Open", locked: "Locked", exported: "Sent to Xero" };
 
@@ -128,14 +131,18 @@ export default function TimesheetTable({ team, admin, countsIn, settingsPath, em
 
   if (!team.schedules.length) return <div data-testid="timesheet-no-schedules"><EmptyState icon="ri-calendar-line" title="No pay schedule yet" description={settingsPath ? "Add one in HR settings, then the hours show here." : "HR adds it, then the hours show here."} /></div>;
 
-  const id = (r: TimesheetRow) => r.profileId;
+  const id = (r: TimesheetRow) => r.profileId, more = MORE.filter((m) => extras.includes(m.key));
+  // rule-policy: technical hours-columns-fit 2026-12-28 owner (HOURS-COLUMNS-FIT): column widths on the screen; no configurable value.
+  const minWidth = more.length ? (canFix ? WIDE.pick : 0) + WIDE.name + WIDE.hours + more.length * WIDE.num + WIDE.status : undefined;
   const columns: HrColumn<TimesheetRow>[] = [
     ...(canFix ? [{ key: "pick", label: "Choose", quiet: true, width: "w-10", head: <input type="checkbox" className="h-4 w-4 accent-primary-500" aria-label="Choose everybody who needs a look" title="Choose everybody who needs a look" checked={shown.some(fixable) && shown.filter(fixable).every((r) => picked.includes(id(r)))} onChange={(e) => setPicked(e.target.checked ? shown.filter(fixable).map(id) : [])} data-testid="timesheet-pick-all" />,
       cell: (r: TimesheetRow) => fixable(r) ? <input type="checkbox" className="h-4 w-4 accent-primary-500" aria-label={`Choose ${showName(r.name)}`} checked={picked.includes(id(r))} onChange={(e) => setPicked((l) => (e.target.checked ? [...l, id(r)] : l.filter((x) => x !== id(r))))} data-testid={`timesheet-pick-${id(r)}`} /> : null }] : []),
-    { key: "name", label: "Person", width: "w-[30%]", sort: (r) => showName(r.name), cell: (r) => <><button type="button" className={LINK} onClick={() => show(id(r))} data-testid={`timesheet-expand-${id(r)}`}>{showName(r.name)}</button><PersonLine text={r.email || (r.staffNumber ? `Staff ID ${r.staffNumber}` : "")} /></> },
-    { key: "hours", label: "Hours", sort: (r) => (Number(r.expectedHours) ? Number(r.reachedHours) / Number(r.expectedHours) : 0), testId: (r) => `timesheet-hours-${id(r)}`, cell: (r) => <HoursBar reached={Number(r.reachedHours)} expected={Number(r.expectedHours)} /> },
-    ...MORE.filter((m) => extras.includes(m.key)).map((m): HrColumn<TimesheetRow> => ({ key: m.key, label: m.label, num: true, width: "w-24", sort: m.value, testId: (r) => `timesheet-${m.key}-${id(r)}`, cell: m.text })),
-    { key: "status", label: "Status", width: "w-[26%]", sort: (r) => ORDER[stateOf(r)], testId: (r) => `timesheet-approval-${id(r)}`, cell: (r) => { const x = held[id(r)] ?? r, why = whyLook(x); return <><StateChip row={x} />{why.length ? <span className="mt-1 block text-xs text-foreground-600" data-testid={`timesheet-warnings-${id(r)}`}>{why.join(", ").replace(/^./, (c) => c.toUpperCase())}</span> : null}</>; } },
+    { key: "name", label: "Person", width: more.length ? "w-56" : "w-[30%]", sort: (r) => showName(r.name), cell: (r) => <><button type="button" className={LINK} onClick={() => show(id(r))} data-testid={`timesheet-expand-${id(r)}`}>{showName(r.name)}</button><PersonLine text={r.email || (r.staffNumber ? `Staff ID ${r.staffNumber}` : "")} /></> },
+    // rule-policy: technical hours-columns-fit 2026-12-28 owner (HOURS-COLUMNS-FIT): column widths on the screen; no configurable value.
+    { key: "hours", label: "Hours", width: more.length ? "w-40" : undefined, sort: (r) => (Number(r.expectedHours) ? Number(r.reachedHours) / Number(r.expectedHours) : 0), testId: (r) => `timesheet-hours-${id(r)}`, cell: (r) => <HoursBar reached={Number(r.reachedHours)} expected={Number(r.expectedHours)} /> },
+    ...more.map((m): HrColumn<TimesheetRow> => ({ key: m.key, label: m.label, num: true, width: "w-28", sort: m.value, testId: (r) => `timesheet-${m.key}-${id(r)}`, cell: m.text })),
+    // rule-policy: technical hours-columns-fit 2026-12-28 owner (HOURS-COLUMNS-FIT): column widths on the screen; no configurable value.
+    { key: "status", label: "Status", width: more.length ? "w-48" : "w-[26%]", sort: (r) => ORDER[stateOf(r)], testId: (r) => `timesheet-approval-${id(r)}`, cell: (r) => { const x = held[id(r)] ?? r, why = whyLook(x); return <><StateChip row={x} />{why.length ? <span className="mt-1 block text-xs text-foreground-600" data-testid={`timesheet-warnings-${id(r)}`}>{why.join(", ").replace(/^./, (c) => c.toUpperCase())}</span> : null}</>; } },
   ];
   const step = !period ? null
     : period.status === "open" ? ready.length ? <Button icon="ri-check-double-line" disabled={busy === "bulk"} onClick={() => void approveReady()} data-testid="approve-ready">{busy === "bulk" ? "Approving…" : `Approve ${ready.length} ready`}</Button>
@@ -160,7 +167,8 @@ export default function TimesheetTable({ team, admin, countsIn, settingsPath, em
     {error && current ? <p role="alert" className={`mb-3 ${ALERT}`} data-testid="timesheet-error">{error}</p> : null}
     {failed.length ? <div role="alert" className={`mb-3 ${ALERT}`} data-testid="approve-failed"><p className="font-semibold">{failed.length} not approved</p><ul>{failed.map((f) => <li key={f.profileId}>{showName(f.name)}: {f.reason}</li>)}</ul></div> : null}
     {error && !current ? <AdminError compact message={error} onRetry={() => void load()} /> : !current ? (periodId ? <LoadingState variant="table" rows={8} columns={3} label="Loading the hours" /> : null)
-      : <HrTable testId={rows.length ? undefined : "timesheet-empty"} key={current.period.id} columns={columns} rows={shown} rowKey={id} rowTestId={(r) => `timesheet-row-${id(r)}`} onOpen={(r) => show(id(r))} selected={(r) => picked.includes(id(r))}
+      // rule-policy: technical hours-columns-fit 2026-12-28 owner (HOURS-COLUMNS-FIT): column widths on the screen; no configurable value.
+      : <HrTable testId={rows.length ? undefined : "timesheet-empty"} key={current.period.id} columns={columns} minWidth={minWidth} rows={shown} rowKey={id} rowTestId={(r) => `timesheet-row-${id(r)}`} onOpen={(r) => show(id(r))} selected={(r) => picked.includes(id(r))}
         emptyIcon="ri-team-line" empty={rows.length ? "Nobody matches" : current.scope === "team" ? "None of your team is on this pay schedule" : "Nobody is on this pay schedule"} emptyText={rows.length ? "Change the search or the filter." : "The schedule is chosen in the Pay setup of each employee."} />}
 
     {row && period ? <TimesheetDrawer row={row} period={period} timezone={timezone} punches={punches?.id === row.profileId ? punches.data : null} punchesError={punchesError} onRetryPunches={() => void loadPunches(row.profileId)} employeePath={employeePath?.(row.profileId)}

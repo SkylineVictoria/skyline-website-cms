@@ -4,6 +4,10 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-28 HOURS-COLUMNS-FIT: Approve hours with every column on (frontend only)
+Owner: "Fix the UI in the attendance" (screenshot: with all of Columns ticked, Worked printed over Hours). The fixed widths added up to more than the table, so Hours was left with none. Now every column has its own width once an extra one is shown; where they do not all fit, the table slides sideways with the person kept in view (HrTable `minWidth`, used only here); a phone keeps its cards. The rounded border of the HR tables shows at all four corners.
+- rules-register: none (screen layout only; no rule changes)
+
 ## 2026-12-27 STUDIO-LAYOUT: the top navigation and the document editor (frontend only)
 Owner: "Fix the top section chips and document editor layout too". Phone screenshots: the navigation wrapped to five rows, and the item drawer slid sideways because its row of five tabs was wider than the screen (the editor looked cut off on the left). Now: the areas and the sections are one row each that slides sideways (the chosen section is kept in view); the page description shows on Home only; the drawer's tabs are one sliding row; the document editor shows the structure first (title, letterhead, sections, add), with the condition tester, the guided buttons and the help box under it; the design box sits under the text being edited; the "all defined" notice is one quiet line; the drawer's help box is at the bottom of the Content tab; a saved draft's message sits above its buttons. No server change.
 - rules-register: STUDIO-SIMPLE-FLOW (layout only; no rule changes)

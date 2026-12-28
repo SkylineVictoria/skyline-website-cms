@@ -842,6 +842,22 @@
 .hr-table .data-table > thead > tr > th { background: oklch(var(--background-100)); font-weight: 500; }
 @container (min-width: 640px) { .hr-table .data-table > thead { position: sticky; top: var(--hr-top, 0px); z-index: 1; } }
 [role="dialog"] .hr-table .data-table > thead { top: 0; }
+/* the rounded border shows at all four corners */
+.hr-table .data-table, .hr-table .data-table > thead { background: transparent; }
+.hr-table .data-table > thead > tr > th:first-child { border-top-left-radius: calc(var(--radius-card) - 1px); }
+.hr-table .data-table > thead > tr > th:last-child { border-top-right-radius: calc(var(--radius-card) - 1px); }
+.hr-table .data-table > tbody > tr:last-child > td:first-child { border-bottom-left-radius: calc(var(--radius-card) - 1px); }
+.hr-table .data-table > tbody > tr:last-child > td:last-child { border-bottom-right-radius: calc(var(--radius-card) - 1px); }
+/* a table with more columns than fit slides sideways and keeps its main column in view (a phone keeps its cards) */
+@container (min-width: 640px) {
+  .hr-table .data-table { min-width: var(--hr-min, 0); }
+  .hr-table.slides .data-table > thead { top: 0; }
+  .hr-table.slides .data-table > :is(thead, tbody) > tr > .cell-main { position: sticky; left: 0; z-index: 1; box-shadow: 1px 0 0 oklch(var(--background-200)); }
+  .hr-table.slides .data-table > tbody > tr > .cell-main { background: oklch(var(--background-50)); }
+  .hr-table.slides .data-table > tbody > tr:hover > .cell-main { background: oklch(var(--background-100)); }
+  .hr-table.slides .data-table > tbody > tr.is-selected > .cell-main { background: oklch(var(--primary-50)); }
+}
+.hr-table.slides .data-table-frame { overflow-x: auto; overscroll-behavior-x: contain; }
 .hr-table .data-table :is(th, td).num { text-align: right; font-variant-numeric: tabular-nums; }
 .hr-table .data-table > tbody > tr { transition: background-color 150ms ease-out; }
 .hr-table .data-table > tbody > tr.is-selected { background: oklch(var(--primary-50)); }

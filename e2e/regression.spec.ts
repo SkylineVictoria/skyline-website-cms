@@ -4847,6 +4847,18 @@ test("LOGI-DESIGN-MORE: Logi designs a certificate's look and adds a checked let
   await expect(page.getByTestId("letterhead-design")).toHaveCount(before);
 });
 
+/** STUDIO-ONE-ENGINE: a policy is published only on an approved letterhead, so the lab needs one in use (made once). */
+async function letterheadInUse(client: Awaited<ReturnType<typeof signedInClient>>) {
+  if (sql("select count(*) from public.studio_defaults where slot = 'letterhead' and level = 'organisation'") !== "0") return;
+  const call = async (fn: string, action: string, args: Record<string, unknown>) => { const r = await client.rpc(fn, { p_action: action, p_args: args }); expect(r.error, `${action}: ${r.error?.message ?? ""}`).toBeNull(); return r.data as Record<string, string>; };
+  const { item: footer } = await call("studio", "create", { kind: "footer", name: `ZZ Footer in use ${Date.now().toString(36)}`, content: { html: "<p>In use</p>" } });
+  await call("studio", "submit", { item: footer }); await call("studio", "approve", { item: footer });
+  const { item } = await call("studio", "create", { kind: "letterhead", name: `ZZ Letterhead in use ${Date.now().toString(36)}`, content: { page: { size: "A4", orientation: "portrait", margins: { top: 20, right: 18, bottom: 20, left: 18 } }, footer: { item: footer, version: sql(`select public.studio_latest_published('${footer}')`), mode: "follow" } } });
+  await call("studio", "submit", { item }); await call("studio", "approve", { item });
+  const change = await call("studio_rel", "set_default", { item, level: "organisation" });
+  if (change.set) await call("studio_rel", "approve", { set: change.set });
+}
+
 test("STUDIO-RELATIONS: defaults (one per kind, published only), and a new header version updates the connected letterhead in one approved change", async ({ page }) => {
   const admin = await createAdmin("studio-relations");
   const client = await signedInClient(admin.email);
@@ -4878,10 +4890,9 @@ test("STUDIO-RELATIONS: defaults (one per kind, published only), and a new heade
   await expect(page.getByTestId("register-table").or(page.getByTestId("register-empty"))).toBeVisible();
   await page.getByTestId("register-search").fill("zz-nothing-matches-this");
   await expect(page.getByTestId("register-empty")).toHaveText("Nothing matches.");
-  // the four areas
+  // the areas
   await page.goto("/admin/studio");
-  for (const id of ["home", "brand", "documents", "shared"]) await expect(page.getByTestId(`studio-area-${id}`)).toBeVisible();
-  await expect(page.getByTestId("studio-create-new")).toBeVisible();
+  for (const id of ["brand", "policies", "forms", "documents", "emails", "certificates"]) await expect(page.getByTestId(`studio-area-${id}`)).toBeVisible();
   await page.goto(`/admin/studio?s=headers&open=${draft}`);
   await expect(page.getByTestId("studio-make-default")).toBeDisabled();
   // make B the organisation default; the list and the Defaults screen show it
@@ -5093,6 +5104,7 @@ test("STUDIO-SIMPLE-FLOW: Edit then Save and publish puts a change in use in one
 test("STUDIO-RELIES-ON: a policy relies on another policy; a circle is refused; when the other changes it needs review and is confirmed by a person", async ({ page }) => {
   const admin = await createAdmin("studio-relies");
   const client = await signedInClient(admin.email);
+  await letterheadInUse(client);
   const tag = Date.now().toString(36);
   const rpc = async (fn: string, action: string, args: Record<string, unknown>) => { const r = await client.rpc(fn, { p_action: action, p_args: args }); expect(r.error, `${action}: ${r.error?.message ?? ""}`).toBeNull(); return r.data as Record<string, string>; };
   const make = async (name: string) => { const item = (await rpc("studio", "create", { kind: "policy", name, content: { html: `<p>${name}</p>` } })).item; await rpc("studio", "submit", { item }); await rpc("studio", "approve", { item }); return item; };
@@ -5426,6 +5438,7 @@ test("STUDIO-REMAINING: a Word file is imported with its details mapped, variabl
 test("STUDIO-COMPLIANCE: a requirement from the register blocks a document until the source is verified and a reviewer decides it", async ({ page }) => {
   const admin = await createAdmin("studio-compliance");
   const client = await signedInClient(admin.email);
+  await letterheadInUse(client);
   const tag = Date.now().toString(36);
   const rpc = async (fn: string, action: string, args: Record<string, unknown>) => { const r = await client.rpc(fn, { p_action: action, p_args: args }); expect(r.error, `${action}: ${r.error?.message ?? ""}`).toBeNull(); return r.data as Record<string, string>; };
   const policy = (await rpc("studio", "create", { kind: "policy", name: `ZZ Refund policy ${tag}`, content: { html: "<p>ZZ refunds</p>" } })).item;
@@ -5494,6 +5507,7 @@ test("STUDIO-COMPLIANCE: a requirement from the register blocks a document until
 test("STUDIO-DRAFT: Create with Logi makes a working draft from approved content; unknown variables and invented parts never get in", async ({ page }) => {
   const admin = await createAdmin("studio-draft");
   const client = await signedInClient(admin.email);
+  await letterheadInUse(client);
   const tag = Date.now().toString(36);
   const made = await client.rpc("studio", { p_action: "create", p_args: { kind: "policy", name: `ZZ Draft policy ${tag}`, content: { html: "<p>ZZ refunds are paid within the stated period.</p>" } } });
   const policy = (made.data as { item: string }).item;

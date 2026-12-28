@@ -4,6 +4,10 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-28 XERO-SIGN-IN-READ: the Xero export page reads from Xero by itself after a new sign-in (frontend only)
+Owner (screenshots): after signing in to Xero again, the page still asked to sign in. The sign-in had worked; whether it allows adding employees is known only after a read, and nothing read after it. Now a sign-in newer than the last read is read once by itself (also when it was made on Connections); if the read fails, its message and the Sign in button show as before.
+- rules-register: none (when the screen reads; no rule changes)
+
 ## 2026-12-28 XERO-EMPLOYEE-EXCHANGE: staff details go both ways with Xero Payroll, and approved hours are sent as draft timesheets (migration 20261228140000, xero-push 15, integrations-admin 26)
 Owner: smart two-way employee exchange with Xero Payroll AU on Staff › Xero Export, then sending approved hours.
 - One match everywhere: hr.xero_employee_links (the match by email and the CSV read the same place now). Another Xero organisation clears matches, pay items, calendar and leave type matches, and tells the Admin; the send history keeps its organisation.

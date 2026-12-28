@@ -2,7 +2,7 @@ import { useDataChanged } from "@/lib/liveData";
 import { ConfirmDialog } from "@/components/hr/HrDrawer";
 import HrTable, { type HrColumn } from "@/components/hr/HrTable";
 import { ALERT, Badge, HEAD, LINK, NOTICE, Saved, SummaryRow, Toolbar } from "@/components/hr/HrUi";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import LoadingState from "@/components/ui/LoadingState";
 import SearchableSelect from "@/components/ui/SearchableSelect";
@@ -41,6 +41,15 @@ export default function XeroLinkPanel() {
     const r = await integrationRequest<{ url: string; state: string; verifier?: string }>("oauth_start", { connectionId });
     sessionStorage.setItem("integration_oauth", JSON.stringify({ state: r.state, connectionId, verifier: r.verifier, returnTo: STAFF_XERO_PATH }));
     window.location.assign(r.url);
+  });
+
+  // XERO-SIGN-IN-READ: what the sign-in allows is known only after a read, so a sign-in newer than the last read is read by itself, once.
+  // rule-policy: technical xero-sign-in-read 2026-12-28 owner (XERO-SIGN-IN-READ): screen only; the access is read from the Xero sign-in on the server; no configurable value.
+  const signedInSince = s?.canAdd === false && s.connection?.status === "connected" && s.syncedAt && Date.parse(s.connection.updatedAt) > Date.parse(s.syncedAt) ? s.connection.updatedAt : "";
+  const readFor = useRef("");
+  useEffect(() => {
+    if (!signedInSince || busy || readFor.current) return;
+    readFor.current = signedInSince; void read();
   });
 
   if (error && !s) return <p role="alert" className={`mb-6 ${ALERT}`}>{error}</p>;
@@ -101,7 +110,9 @@ export default function XeroLinkPanel() {
     <Saved text={notice} onDone={() => setNotice("")} testId="xero-link-notice" />
     {s.orgChange ? <div role="status" className={`${ALERT} flex flex-wrap items-center justify-between gap-3`} data-testid="xero-org-change"><p className="min-w-0 flex-1 basis-64"><b>Xero is now connected to {s.orgChange.to}</b> (it was {s.orgChange.from}). The staff matches, pay items, payroll calendar and leave type matches of the old organisation were cleared. What was sent before is kept. Check the matches again.</p>
       <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void act("seen", async () => setS(await xeroChangeSeen()))} data-testid="xero-org-seen">OK</Button></div> : null}
-    {connected && s.canAdd === false ? <div className={`${NOTICE} flex flex-wrap items-center justify-between gap-3`} data-testid="xero-sign-in"><p className="min-w-0 flex-1 basis-64">Sign in to Xero again to allow adding employees. Everything else keeps working.</p>
+    {/* // rule-policy: technical xero-sign-in-read 2026-12-28 owner (XERO-SIGN-IN-READ): screen only; the access is read from the Xero sign-in on the server; no configurable value. */}
+    {signedInSince && busy === "sync" ? <p role="status" className={NOTICE} data-testid="xero-checking">Reading from Xero after your sign-in…</p>
+      : connected && s.canAdd === false ? <div className={`${NOTICE} flex flex-wrap items-center justify-between gap-3`} data-testid="xero-sign-in"><p className="min-w-0 flex-1 basis-64">Sign in to Xero again to allow adding employees. Everything else keeps working.</p>
       <Button size="sm" disabled={!!busy} onClick={() => void signIn()} data-testid="xero-sign-in-button">{busy === "signin" ? "Opening Xero…" : "Sign in to Xero"}</Button></div> : null}
     {s.isDemo ? <p className={NOTICE} data-testid="xero-demo-notice"><b>Demo Company: do not send real staff details.</b></p> : null}
 

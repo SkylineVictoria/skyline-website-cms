@@ -19,7 +19,7 @@ const FIELD = "mt-1 block w-full rounded-md border border-background-300 px-3 py
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString("en-AU", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: "Australia/Melbourne" }) : "");
 const TEMPLATE_KINDS = ["document_template", "form_template", "email_template"];
 
-export function WorkflowConnections({ items, versions, onOpen, onChanged }: { items: StudioItem[]; versions: StudioVersion[]; onOpen: (id: string, version?: string) => void; onChanged: () => Promise<void> | void }) {
+export function WorkflowConnections({ items, versions, onOpen, onChanged, only }: { /** STUDIO-FORMS: inside one form's drawer: what uses it, and what it can be connected to */ only?: StudioItem; items: StudioItem[]; versions: StudioVersion[]; onOpen: (id: string, version?: string) => void; onChanged: () => Promise<void> | void }) {
   const [cons, setCons] = useState<Connection[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -37,7 +37,11 @@ export function WorkflowConnections({ items, versions, onOpen, onChanged }: { it
     try { const said = await work(); await onChanged(); await load(); if (said) setNotice(said); } catch (e) { setError(e instanceof Error ? e.message : "That did not work."); } finally { setBusy(false); }
   };
   // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
-  const templates = items.filter((i) => i.kind === "document_template" && i.status === "active");
+  const templates = items.filter((i) => (i.kind === "document_template" || i.kind === "form_template") && i.status === "active" && (!only || i.id === only.id));
+  // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): a connected form is managed in Document Studio: its questions, PDF, policies and versions together (fixed rules STUDIO-FORMS); no configurable value.
+  const onlyKind = only ? (((only.working_content ?? versionInUse(versions, only.id)?.content ?? versions.find((v) => v.item_id === only.id)?.content) as TemplateContent | undefined)?.form_kind) : undefined;
+  // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): a connected form is managed in Document Studio: its questions, PDF, policies and versions together (fixed rules STUDIO-FORMS); no configurable value.
+  const workflows = WORKFLOWS.filter((w) => !only || cons?.some((c) => c.active && c.workflow === w.id && c.item_id === only.id) || (onlyKind ? w.id === onlyKind : true));
   return <Card className="space-y-4 p-5" data-testid="studio-workflows">
     <div><h2 className="font-heading text-base font-bold">Workflow connections</h2>
       <p className="text-sm text-foreground-600">Which template each workflow uses: the latest published version (each publication goes live in the workflow) or one pinned version. Documents already made keep the version they were made from.</p></div>
@@ -49,7 +53,7 @@ export function WorkflowConnections({ items, versions, onOpen, onChanged }: { it
     {error ? <p role="alert" className="rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">{error}</p> : null}
     {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
     {notice ? <p role="status" className="rounded-md border border-green-200 bg-green-50 p-2 text-sm text-green-800">{notice}</p> : null}
-    {WORKFLOWS.map((w) => {
+    {workflows.map((w) => {
       const con = cons?.find((c) => c.active && c.workflow === w.id);
       const target = con ? connectionTarget(con, versions) : null;
       const applied = con?.applied_version ? versions.find((v) => v.id === con.applied_version) : null;
@@ -64,8 +68,10 @@ export function WorkflowConnections({ items, versions, onOpen, onChanged }: { it
         <div className="flex flex-wrap items-start gap-3">
           <div className="flex-1"><p className="font-semibold text-foreground-900">{w.label}</p><p className="text-xs text-foreground-600">{w.detail}</p></div>
           {!con ? <Button size="sm" disabled={busy || !templates.length} title={!templates.length ? "Make a document template first (or bring in the current one)" : undefined} onClick={() => setConnecting(w.id)} data-testid="studio-connect">Connect a template</Button>
-            : <Button size="sm" variant="outline" disabled={busy} onClick={() => setConnecting(w.id)}>Change</Button>}
+            : <Button size="sm" variant="outline" disabled={busy} title={only && con.item_id !== only.id ? "Puts this form in the place of the one connected now" : undefined} onClick={() => setConnecting(w.id)}>Change</Button>}
         </div>
+        {/* // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): a connected form is managed in Document Studio: its questions, PDF, policies and versions together (fixed rules STUDIO-FORMS); no configurable value. */}
+        {con?.last_error ? <p role="alert" className="mt-3 rounded-md border border-red-300 bg-red-50 p-2 text-sm text-red-900" data-testid="studio-workflow-failed">Published, but not in use yet: {con.last_error} ({when(con.last_error_at ?? null)}). {applied ? `Version ${numberOf(applied)} is still in use.` : "The workflow still uses its earlier document."} Try again below: it is safe to repeat.</p> : null}
         {con ? <div className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
           <p>Document: <button type="button" className="font-medium text-primary-700 hover:underline" onClick={() => onOpen(con.item_id)}>{it?.name}</button></p>
           {/* // rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): versions, letterheads and linked content as the server enforces them (fixed rules STUDIO-ONE-ENGINE); no configurable value. */}
@@ -87,17 +93,17 @@ export function WorkflowConnections({ items, versions, onOpen, onChanged }: { it
           {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
           {/* // rule-policy: technical studio-workflows 2026-12-26 owner (STUDIO-WORKFLOWS): bringing a workflow's live document into Studio (fixed rules STUDIO-WORKFLOWS); display and steps only. */}
           <Button size="sm" variant="outline" disabled={busy} title="Copies the document this workflow uses today into Document Studio as a draft. Nothing in the workflow changes until you approve and connect it."
-            onClick={() => void run(async () => { const r = await importWorkflowTemplate(w.id); onOpen(r.template); return `The current ${w.label} is in Document Studio: its header, footer and body are published parts, and the document (a draft) has a variable for each field it prints. Review it, send it for approval, then connect it here.`; })}
+            onClick={() => void run(async () => { const r = await importWorkflowTemplate(w.id); onOpen(r.template); if (r.existing) return `The ${w.label} is already in Document Studio: nothing was made again.`; return `The current ${w.label} is in Document Studio: its header, footer and body are published parts, and the document (a draft) has a variable for each field it prints. Review it, send it for approval, then connect it here.`; })}
             data-testid={w.id === "application_form" ? "studio-import-application" : `studio-import-${w.id}`}>Bring in the current {w.label}</Button>
         </div>}
         {history.length ? <details className="mt-3 text-xs text-foreground-600"><summary className="cursor-pointer">Earlier connections ({history.length})</summary>
           <ul className="mt-1 space-y-1">{history.map((h) => <li key={h.id}>{items.find((i) => i.id === h.item_id)?.name} · {when(h.created_at)} to {when(h.ended_at)}{h.ended_note ? ` · ${h.ended_note}` : ""}</li>)}</ul></details> : null}
       </div>;
     })}
-    <div className="rounded-md border border-dashed border-background-300 p-3 text-xs text-foreground-600">
+    {only ? null : <div className="rounded-md border border-dashed border-background-300 p-3 text-xs text-foreground-600">
       <p className="font-semibold text-foreground-700">Other documents</p>
       <p>Offer letters, agreements, HR letters and the other templates of Documents & Signatures keep working as they are. Documents made from Studio templates are listed under Issued documents.</p>
-    </div>
+    </div>}
     {connecting ? <ConnectDrawer workflow={connecting} items={items} cat={cat} templates={templates} versions={versions} current={cons?.find((c) => c.active && c.workflow === connecting) ?? null} onClose={() => setConnecting(null)}
       onDone={(msg) => { setConnecting(null); void run(async () => msg); }} /> : null}
     {ending ? <Modal open title="End the connection" onClose={() => setEnding(null)} width="max-w-lg"
@@ -112,13 +118,15 @@ export function WorkflowConnections({ items, versions, onOpen, onChanged }: { it
 /** What stops a document from working in a workflow: details without a variable, and what that workflow cannot fill in. */
 function workflowProblems(it: StudioItem, c: TemplateContent, workflow: string, items: StudioItem[], versions: StudioVersion[], cat: DataSource[]): string[] {
   if (!cat.length) return [];
+  // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): a connected form is managed in Document Studio: its questions, PDF, policies and versions together (fixed rules STUDIO-FORMS); no configurable value.
+  if (c.form && c.form_kind !== workflow) return ["The questions of this form belong to another kind of form."];
   const out = templateProblems(it.kind, c, items, versions, cat).filter((p) => p.level === "error").map((p) => p.text);
   try { applicationFormParts(c, versions, c.title || it.name, workflow); } catch (e) { out.push(e instanceof Error ? e.message : "The workflow cannot print it."); }
   return [...new Set(out)];
 }
 
 function ConnectDrawer({ workflow, items, cat, templates, versions, current, onClose, onDone }: { workflow: string; items: StudioItem[]; cat: DataSource[]; templates: StudioItem[]; versions: StudioVersion[]; current: Connection | null; onClose: () => void; onDone: (msg: string) => void }) {
-  const [item, setItem] = useState(current?.item_id ?? "");
+  const [item, setItem] = useState(templates.length === 1 ? templates[0].id : current?.item_id ?? "");
   // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
   const [policy, setPolicy] = useState<"latest" | "pinned">(current?.policy ?? "latest");
   const [version, setVersion] = useState(current?.pinned_version ?? "");

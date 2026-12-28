@@ -38,7 +38,9 @@ export const FIRST_NAME_SPACE_HINT = "Put middle names in the Middle name field;
  * (portalSections), so the wizard and the form always offer the same answers and the database's submission check accepts them.
  */
 // rule-policy: technical oshc-tick-no-certificate 2026-12-19 owner (OSHC-TICK-NO-CERTIFICATE): healthUploaded only decides whether the own-cover tick shows; no configurable value.
-export default function WizardFinishSteps({ form = null, question, answers, errors, onChange, onAddress, summary, studentRole, onEdit, version = 0, passportCountry = "", onDeclarations, extraActions, signExtras, international = false, healthUploaded = false, identityLocked = false }: {
+export default function WizardFinishSteps({ form = null, question, answers, errors, onChange, onAddress, summary, studentRole, onEdit, version = 0, passportCountry = "", onDeclarations, extraActions, signExtras, international = false, healthUploaded = false, identityLocked = false, policies }: {
+  /** STUDIO-FORMS: the policies of this form version, to read before signing. */
+  policies?: ReactNode;
   /** APPLICATION-IDENTITY-LOCK (owner 2026-12-22): the student already has a signed application or a Qualification; the identity details
    * come from the student record and only SLIT staff change them (a blank one may still be filled once). The database enforces it. */
   identityLocked?: boolean;
@@ -364,6 +366,7 @@ export default function WizardFinishSteps({ form = null, question, answers, erro
           {studentRole ? (
             <div className="space-y-2">
               <p className={LABEL}>Read and sign</p>
+              {policies}
               <DeclarationTicks who="student" onChange={(ticked, complete, ticks) => onDeclarations?.(ticked, complete, ticks)} />
               {signExtras}
               <p className="text-xs text-foreground-600">Signed electronically as <strong className="font-medium text-foreground-900">{v("declaration_name") || summary.name || "you"}</strong> on {v("declaration_date") || institutionToday()}.

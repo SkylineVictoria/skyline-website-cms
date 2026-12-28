@@ -43,7 +43,7 @@ function download(bytes: Uint8Array, name: string) {
 }
 
 // rule-policy: technical document-centre 2026-12-24 owner (DOCUMENT-CENTRE): read-only document drawer and checks; no configurable value.
-export default function TemplateVersionsDrawer({ template, onClose, onRestored, initialTab }: { template: SigningTemplate; onClose: () => void; onRestored: (message: string) => void; initialTab?: "details" | "variables" | "versions" | "used" }) {
+export default function TemplateVersionsDrawer({ template, onClose, onRestored, initialTab, managed = false }: { /** STUDIO-FORMS: managed in Document Studio: an earlier version is brought back there */ managed?: boolean; template: SigningTemplate; onClose: () => void; onRestored: (message: string) => void; initialTab?: "details" | "variables" | "versions" | "used" }) {
   const [versions, setVersions] = useState<VersionRow[] | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
@@ -175,7 +175,7 @@ export default function TemplateVersionsDrawer({ template, onClose, onRestored, 
                       <Button size="sm" variant="outline" disabled={Boolean(busy)} onClick={() => void save(v.version)} data-testid="template-version-download">Download</Button>
                       {!isCurrent && template.kind !== "pdf" ? <Button size="sm" variant="outline" disabled={Boolean(busy)} onClick={() => void compare(v.version)} data-testid="template-version-compare">Compare</Button> : null}
                       {/* // rule-policy: technical document-versions 2026-12-24 owner (DOCUMENT-VERSIONS): an archived document is restored before an earlier version is brought back; display only. */}
-                      {!isCurrent ? <Button size="sm" variant="outline" disabled={Boolean(busy) || template.status === "archived"} title={template.status === "archived" ? "Restore the document from the archive first" : undefined}
+                      {!managed && (!isCurrent) ? <Button size="sm" variant="outline" disabled={Boolean(busy) || template.status === "archived"} title={template.status === "archived" ? "Restore the document from the archive first" : undefined}
                         onClick={() => void ask(v)} data-testid="template-version-restore">Bring back</Button> : null}
                     </div>
                   </div>

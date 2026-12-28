@@ -31,6 +31,7 @@ import {
 import { detailRequired, portalSections, staffCourseLabel } from "@/pages/agency/lib/portalSections";
 import WizardQuestionStep from "@/pages/agency/components/WizardQuestionStep";
 import { BORN_IN_PASSPORT_COUNTRY, PASSPORT_COUNTRY_LABEL } from "@/pages/agency/lib/birthCountry";
+import FormPolicies from "./FormPolicies";
 import WizardFinishSteps from "@/pages/agency/components/WizardFinishSteps";
 import AddedFields from "@/components/shared/wizard/AddedFieldInput";
 import { CAN_REQUIRE, answerProblem, conditionHolds, pinnedForm, type AddedField, type FormDelta } from "../../../../supabase/functions/_shared/document-form";
@@ -1853,7 +1854,7 @@ export default function ApplicationWizard({ applicationId, agencyName, onFinish,
           <WizardFilledForYou as="strip" tally={tally} currentScreen={question.id} />
           <form ref={questionFormRef} noValidate onSubmit={(event) => { event.preventDefault(); clickNext(); }}>
             {finishScreen ? (
-              <WizardFinishSteps form={docForm} question={question} answers={answers} errors={answerErrors} onChange={setAnswer} onAddress={pickAddress} summary={summary} version={hydrated} passportCountry={passportCountry} international={kind === "international"} healthUploaded={healthUploaded}
+              <WizardFinishSteps policies={applicationId ? <FormPolicies applicationId={applicationId} /> : null} form={docForm} question={question} answers={answers} errors={answerErrors} onChange={setAnswer} onAddress={pickAddress} summary={summary} version={hydrated} passportCountry={passportCountry} international={kind === "international"} healthUploaded={healthUploaded}
                 studentRole={role === "student"} identityLocked={identityLocked} onEdit={(id) => { const at = WIZARD_QUESTIONS.findIndex((item) => item.id === id); if (at >= 0) void goTo(DOC_STEPS + at); }}
                 onDeclarations={(ticked, complete, ticks) => { declarationsRef.current = { ticked, complete, ticks }; if (complete) setAnswerErrors((prev) => ({ ...prev, declaration_read: "" })); }}
                 signExtras={switchView ? <SwitchViewSignStatus /> : signsHere ? <>

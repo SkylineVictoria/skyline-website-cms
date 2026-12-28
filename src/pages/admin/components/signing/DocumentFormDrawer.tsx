@@ -3,6 +3,8 @@ import { Badge, Button, Modal } from "@/pages/admin/components/ui";
 import PdfPages from "@/components/signing/PdfPages";
 import AddedFields from "@/components/shared/wizard/AddedFieldInput";
 import DocumentFieldEditor from "./DocumentFieldEditor";
+import FormQuestionList from "./FormQuestionList";
+import OnlineFormPreview from "./OnlineFormPreview";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { agentDocOf, formSpecOf, isLetter, letterHtml } from "@/lib/documentForms";
 import { placedForm } from "../../../../../supabase/functions/_shared/letter-questions";
@@ -10,6 +12,7 @@ import { printedSpots } from "@/lib/agentFormSpots";
 import { readBlankDocument, type BlankDocument } from "@/lib/documentFile";
 import { formPreview } from "@/lib/documentPreview";
 import { signingAction, type SigningTemplate } from "@/lib/signingApi";
+import { canSwitchField, createdField, questionByHand } from "@/lib/formQuestions";
 import {
   CAN_REQUIRE, EMPTY_FORM, FIELD_TYPE_LABEL, answerProblem, applyForm, changeField, compareForm, conditionHolds, currentFields, describeChange, fieldProblem, isMajor, keepField, mergeForms, newField, readForm, removeField, resetField, sampleAnswer,
   detailReason, type AddedField, type CompareRow, type CurrentField, type FormDelta, type ReadField, type RowKind,
@@ -78,7 +81,7 @@ export default function DocumentFormDrawer({ template, onClose, onPublished }: {
       const kinds = r.kinds.filter((k) => (r.current?.name.startsWith("x_") ? k !== "required" : ["removed", "unsure", "new", "same"].includes(k)));
       return { ...r, kinds: kinds.length ? kinds : ["same" as const] };
     }));
-  const created = (read: ReadField, f: FormDelta): AddedField => { const made = newField(read, f, { steps: spec.steps, who: spec.who, current: nowFields }); return letter ? { ...made, required: true, showIf: undefined } : made; };
+  const created = (read: ReadField, f: FormDelta) => createdField(read, f, spec, nowFields);
   const reset = () => { setRows([]); setDecided({}); setKeys({}); setSame(false); setForm(base); };
   const read = (file: File) => run("read", async () => {
     reset();
@@ -97,7 +100,7 @@ export default function DocumentFormDrawer({ template, onClose, onPublished }: {
   const reasonOf = (name: string) => (letter && !name.startsWith("x_") ? detailReason(name) || "it is part of the wording (change it with Edit)" : state?.reasons[name] ?? "");
   const removable = (f: CurrentField) => f.name.startsWith("x_") || !reasonOf(f.name);
   // whether a question of Skyline's own form can be switched between required and optional
-  const canSwitch = (f: CurrentField) => removable(f) && (f.name.startsWith("x_") || f.name in CAN_REQUIRE || Boolean(skyline.find((s) => s.name === f.name)?.required));
+  const canSwitch = (f: CurrentField) => canSwitchField(f, skyline, reasonOf(f.name));
   const shown = rows.filter((r) => r.kinds[0] !== "same");
   const kept = shown.filter((r) => r.kinds[0] === "removed" && !removable(r.current!));
   const asked = shown.filter((r) => !kept.includes(r));
@@ -127,8 +130,7 @@ export default function DocumentFormDrawer({ template, onClose, onPublished }: {
   }));
   const edit = (f: AddedField) => setForm((x) => ({ ...x, added: x.added.map((a) => (a.key === f.key ? f : a)) }));
   const addByHand = () => {
-    // its own name for good: a question added by hand in another document, by another Admin or in a later version is never taken for this one
-    const made = { ...created({ label: "New question", type: "text" }, form), key: `x_new_question_${Array.from(crypto.getRandomValues(new Uint8Array(10)), (b) => String.fromCharCode(97 + (b % 26))).join("")}` };
+    const made = questionByHand(form, spec);
     setForm({ ...form, added: [...form.added, made] }); setOpen(made.key); setAll(true);
   };
 
@@ -183,32 +185,6 @@ export default function DocumentFormDrawer({ template, onClose, onPublished }: {
     </li>;
   };
 
-  const allQuestions = () => <div className="space-y-3" data-testid="form-all">
-    {spec.steps.map((s) => {
-      const own = nowFields.filter((f) => f.step === s.id), gone = skyline.filter((f) => f.step === s.id && form.removed.includes(f.name));
-      if (!own.length && !gone.length) return null;
-      return <section key={s.id}><h4 className="text-xs font-semibold uppercase tracking-wide text-foreground-600">{s.label}</h4>
-        <ul className="divide-y divide-background-200 rounded-md border border-background-200">{own.map((f) => {
-          const mine = form.added.find((a) => a.key === f.name), why = mine ? "" : reasonOf(f.name);
-          return <li key={f.name} className="px-3 py-2 text-sm" data-testid={`form-question-${f.name}`}>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span>{f.label} <span className="text-xs text-foreground-500">{typeText(f)}{f.required ? " · required" : ""}</span> {mine ? <Badge tone="success">{base.added.some((a) => a.key === f.name) ? "Added" : "New"}</Badge> : null}</span>
-              <span className="flex items-center gap-1.5">{why ? <span className="text-xs text-foreground-500" title={why}><i className="ri-lock-line" aria-hidden="true" /> Stays: {why}</span> : null}
-                <Button size="sm" variant="ghost" onClick={() => setOpen(open === f.name ? null : f.name)} data-testid="question-edit">{open === f.name ? "Close" : "Edit"}</Button>
-                {why ? null : <Button size="sm" variant="ghost" onClick={() => setForm(removeField(form, f.name))} data-testid="question-remove">Remove</Button>}</span></div>
-            {open === f.name ? (mine ? <DocumentFieldEditor field={mine} spec={spec} fields={nowFields} fixedType={base.added.some((a) => a.key === f.name)} onChange={edit} />
-              : <div className="mt-2 grid gap-2 sm:grid-cols-2">
-                <label className="text-xs text-foreground-600">Label<input className="mt-1 w-full rounded-md border border-background-300 px-3 py-2 text-sm text-foreground-950" value={f.label} maxLength={200} onChange={(e) => setForm(changeField(form, f.name, { label: e.target.value }))} data-testid="question-label" /></label>
-                <label className="text-xs text-foreground-600">Help text<input className="mt-1 w-full rounded-md border border-background-300 px-3 py-2 text-sm text-foreground-950" value={f.help ?? ""} maxLength={500} onChange={(e) => setForm(changeField(form, f.name, { help: e.target.value }))} /></label>
-                {!canSwitch(f) ? null : <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={f.required} onChange={(e) => setForm(changeField(form, f.name, { required: e.target.checked }))} data-testid="question-required" /> Must be answered</label>}
-              </div>) : null}
-          </li>;
-        })}{gone.map((f) => <li key={f.name} className="flex items-center justify-between px-3 py-2 text-sm text-foreground-500"><s>{f.label}</s><Button size="sm" variant="ghost" onClick={() => setForm(keepField(form, f.name))}>Put back</Button></li>)}</ul></section>;
-    })}
-    {letter && skyline.length ? <details className="rounded-md border border-background-200 px-3 py-2 text-sm" data-testid="form-details"><summary className="cursor-pointer font-medium">{skyline.length} details Skyline fills by itself</summary>
-      <p className="mt-2 text-foreground-600">{skyline.map((f) => f.label).join(", ")}. To change them, use Edit.</p></details> : null}</div>;
-
-  const sections = applyForm(spec.sections as { title?: string; fields: { name: string; label: string; type: string; required?: boolean; added?: AddedField }[] }[], form, spec.steps);
   const ready = [Boolean(state), !waiting && !problems.length && lines.length > 0, !busy, lines.length > 0][step];
   const footer = <div className="flex w-full flex-wrap justify-between gap-2">
     <Button variant="outline" disabled={Boolean(busy) || step === 0} onClick={() => setStep(step - 1)}>Back</Button>
@@ -241,19 +217,14 @@ export default function DocumentFormDrawer({ template, onClose, onPublished }: {
         <ul className="mt-2 space-y-1">{kept.map((r) => <li key={r.id}><b className="font-medium">{r.current!.label}</b>: {reasonOf(r.current!.name)}</li>)}</ul></details> : null}
       <div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" onClick={() => setAll(!all)} data-testid="form-show-all">{all ? "Hide all questions" : "Show all questions"}</Button>
         <Button size="sm" variant="outline" icon="ri-add-line" onClick={addByHand} data-testid="form-add">Add a question</Button></div>
-      {all ? allQuestions() : null}
+      {all ? <FormQuestionList spec={spec} form={form} base={base} onChange={setForm} reasonOf={reasonOf} open={open} onOpen={setOpen} /> : null}
       {!lines.length && !waiting ? <p className="text-sm text-foreground-600">Nothing changes yet.</p> : null}
     </div>
 
     : step === 2 ? <div className="space-y-4 text-sm" data-testid="form-step-preview">
       <div className="flex items-center justify-between"><h3 className="font-heading font-semibold">{letter ? "What staff are asked, with made-up answers" : "The form, with made-up answers"}</h3>
         <span className="flex gap-1"><Button size="sm" variant={phone ? "outline" : "primary"} onClick={() => setPhone(false)}>Computer</Button><Button size="sm" variant={phone ? "primary" : "outline"} onClick={() => setPhone(true)}>Phone</Button></span></div>
-      <div className={`mx-auto space-y-3 ${phone ? "max-w-[390px]" : ""}`} data-testid="form-preview">{letter && !form.added.length ? <p>Staff are asked nothing.</p> : null}{sections.filter((s) => s.fields.some((f) => f.added || form.changed[f.name]) || (!letter && spec.steps.length < 2)).map((s, i) => <section key={i} className="rounded-md border border-background-200 p-3">
-        <h4 className="font-semibold">{s.title}</h4>
-        <ul className="mt-1 text-foreground-600">{s.fields.filter((f) => !f.added && !["static", "table", "terms"].includes(f.type)).map((f) => <li key={f.name}>{f.label}{f.required ? " *" : ""}</li>)}</ul>
-        <AddedFields idPrefix="preview-" fields={s.fields.flatMap((f) => (f.added ? [f.added] : []))} answers={answers} onChange={(n, v) => setAnswers((a) => ({ ...a, [n]: v }))} note={(f) => `${spec.whoLabel[f.by]} answers this.`}
-          errors={Object.fromEntries(form.added.filter((f) => conditionHolds(f.showIf, answers)).map((f) => [f.key, answerProblem(f, answers[f.key])]))} /></section>)}
-        {change.removed.length ? <p>No longer asked: {change.removed.join(", ")}.</p> : null}</div>
+      <OnlineFormPreview spec={spec} form={form} answers={answers} onAnswer={(n, v) => setAnswers((a) => ({ ...a, [n]: v }))} phone={phone} />
       <h3 className="font-heading font-semibold">The PDF</h3>
       {spots?.unfound.length ? <p className="rounded-md bg-amber-50 px-3 py-2" data-testid="form-unfound">The printed page keeps its old words for {spots.unfound.map(labelOf).join(", ")} until you replace its PDF.</p> : null}
       {pdf ? <PdfPages source={pdf} maxWidth={680} /> : <p className="text-foreground-600">{busy ? "Making the PDF…" : "The PDF could not be made."}</p>}

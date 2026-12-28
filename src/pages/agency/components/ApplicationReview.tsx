@@ -9,6 +9,7 @@ import type { ApplicationDetail } from "@/pages/agency/lib/portalApplications";
 import { formatStoredValue } from "../../../../supabase/functions/_shared/validation/identifiers";
 import { EXPIRY_FIELDS, expiryLabel, expiryTone, expiryTooltip, getDocumentExpiryStatus, type ExpiryDocument } from "@/pages/agency/lib/documentExpiry";
 import "@/pages/agency/lib/admissionsRules"; // Business Rules: expiry warning months, English result validity
+import FormPolicies from "./FormPolicies";
 import { DeclarationTicks, SignPasswordFields, type SignPassword } from "@/pages/agency/components/ApplicationHandoff";
 import type { DeclarationTick } from "@/pages/agency/lib/handoff";
 import DrawSignature from "@/pages/agency/components/DrawSignature";
@@ -237,6 +238,7 @@ export default function ApplicationReview({
         <fieldset className="mt-4 space-y-2">
           <legend className="text-sm font-semibold text-foreground-900">Read and sign</legend>
           {/* SIGN-KEEP (owner, 2026-12-07: "if you are moving, the checkboxes which are selected and the signature shouldn't be lost") */}
+          <FormPolicies applicationId={application.id} />
           <DeclarationTicks who="student" initial={consent.declarations} initialTicks={consent.ticks} onChange={(declarations, complete, ticks) => onConsentChange({ declarations, complete, ticks })} />
           <DrawSignature initial={consent.signature} onChange={(signature) => onConsentChange({ signature })} />
           <SignPasswordFields applicationId={application.id} onChange={(password) => onConsentChange({ password })} />

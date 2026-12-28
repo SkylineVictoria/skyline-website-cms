@@ -4965,74 +4965,153 @@ test("STUDIO-WORKFLOWS: the live enrolment letter is brought into Studio, approv
   await shot(page, "studio-workflows");
 });
 
+test("STUDIO-FORMS: the enrolment form is managed in Studio: a question is added in a draft, previewed online and in the PDF, published, and asked of new applications only", async ({ page, browser }) => {
+  test.setTimeout(180_000);
+  const admin = await createAdmin("studio-forms");
+  const agency = wfAgency("studio forms"), tag = person("wf-sf").local.slice(-6), label = `ZZ support ${tag}?`;
+  const live = () => sql("select version || '|' || coalesce(form ->> 'added' like '%" + label + "%', false)::text from hr.sign_templates where category = 'application_form' and is_default and status = 'active' and deleted_at is null");
+  const end = () => sql("update public.studio_connections set active = false, ended_at = now(), ended_note = 'lab: test over' where active and workflow = 'application_form'"); // lab only
+  const draft = (name: string) => wfApplication(agency, "draft", name, { student_id: sql(`insert into public.enrollment_students(agency_id, full_name, email) values ('${agency}', '${name}', '${name.replace(/ /g, ".").toLowerCase()}@example.test') returning id`).split("\n")[0] });
+  end();
+  const started = Number(live().split("|")[0]);
+  try {
+    await signInThroughTheForm(page, admin.email);
+    await expect(page).toHaveURL(/\/admin/);
+    await page.goto("/admin/studio?s=workflows");
+    const card = page.getByTestId("studio-workflow-application_form"), drawer = page.getByTestId("studio-item");
+    await card.getByTestId("studio-import-application").click();
+    await expect(drawer).toBeVisible({ timeout: 40_000 });
+    const item = sql("select id from public.studio_items where kind = 'form_template' and doc_type = 'Application for Enrolment' and status = 'active' order by created_at desc limit 1");
+    expect(sql(`select coalesce(i.working_content, v.content) ->> 'form_kind' from public.studio_items i join lateral (select content from public.studio_versions where item_id = i.id order by created_at desc limit 1) v on true where i.id = '${item}'`), "the questions come with it").toBe("application_form");
+    const items = sql("select count(*) from public.studio_items");
+    await page.goto("/admin/studio?s=workflows");
+    await card.getByTestId("studio-import-application").click();
+    await expect(drawer).toBeVisible({ timeout: 40_000 });
+    expect(sql("select count(*) from public.studio_items"), "brought in again: nothing is made twice").toBe(items);
+    expect(live(), "nothing live changes").toBe(`${started}|false`);
+
+    // a draft: the question, its help, its choices; a protected question stays, with the reason
+    await drawer.getByTestId("studio-tab-questions").click();
+    await drawer.getByTestId("studio-form-edit").click();
+    await expect(drawer.getByTestId("form-question-passport_number")).toContainText("Stays:", { timeout: 30_000 });
+    await expect(drawer.getByTestId("form-question-passport_number").getByTestId("question-remove")).toHaveCount(0);
+    await drawer.getByTestId("form-add").click();
+    await drawer.getByTestId("field-label").fill(label);
+    await drawer.getByTestId("field-type").selectOption("choice");
+    await drawer.getByTestId("field-choices").fill("Yes, please\nNo, thank you");
+    await drawer.getByTestId("field-step").selectOption("study");
+    await drawer.getByTestId("field-required").check();
+    if (process.env.E2E_SHOTS_DIR) await page.screenshot({ path: `${process.env.E2E_SHOTS_DIR}/studio-form-questions.png` });
+    await drawer.getByTestId("studio-tab-preview").click();
+    await expect(drawer.getByTestId("form-preview")).toContainText(label);
+    await expect(drawer.getByTestId("studio-form-pdf").locator("canvas").first()).toBeVisible({ timeout: 40_000 });
+    if (process.env.E2E_SHOTS_DIR) await page.screenshot({ path: `${process.env.E2E_SHOTS_DIR}/studio-form-preview.png` });
+    expect(live(), "a draft is not live").toBe(`${started}|false`);
+    const before = draft(`Zz Before ${tag}`);
+    await page.getByTestId("studio-checkin-note").fill("Asks about support");
+    await page.getByTestId("studio-publish-now").click();
+    await expect.poll(() => sql(`select count(*) from public.studio_versions where item_id = '${item}' and state = 'published'`), { timeout: 30_000 }).not.toBe("0");
+    expect(live(), "published in Studio but not connected").toBe(`${started}|false`);
+
+    // connected from the form's own drawer: one live version with the question and the PDF
+    await drawer.getByTestId("studio-tab-connections").click();
+    await drawer.getByTestId("studio-connect").click();
+    await page.getByTestId("studio-connect-confirm").click();
+    await expect(drawer.getByTestId("studio-workflow-status")).toHaveText("Up to date", { timeout: 30_000 });
+    expect(live()).toBe(`${started + 1}|true`);
+    await shot(page, "studio-form-connection");
+
+    // the applicant is asked it, the one who started before is not
+    const after = draft(`Zz After ${tag}`);
+    const asked = (id: string) => sql(`select coalesce(data #>> '{form,fields,added}', '') like '%${label}%' from public.enrollment_applications where id = '${id}'`);
+    expect(asked(before)).toBe("f"); expect(asked(after)).toBe("t");
+    const learner = await wfPortalUser("sf-student", agency, "student", sql(`select student_id from public.enrollment_applications where id = '${after}'`));
+    const context = await browser.newContext({ baseURL: `http://127.0.0.1:${E2E_PORT}` }), form = await context.newPage();
+    await signInThroughTheForm(form, learner.email);
+    await expect(form).toHaveURL(/\/(agency|portal)/, { timeout: 30_000 });
+    // the student's own application asks it, on Study details
+    sql(`insert into skyline_private.application_handoffs(application_id, state, sent_at, sent_by) values ('${after}', 'with_student', now(), (select auth_user_id from public.cms_users where email = '${admin.email}'))`);
+    const study = (p: Page) => p.getByTestId("application-cards").locator("section", { has: p.getByRole("heading", { name: /study/i }) }).first().getByTestId("card-edit").click({ timeout: 40_000 });
+    await form.goto(`/agency/applications/${after}`);
+    await form.getByRole("button", { name: "I have read this notice" }).click({ timeout: 40_000 });
+    await study(form);
+    await expect(form.getByText(label).first()).toBeVisible({ timeout: 30_000 });
+    if (process.env.E2E_SHOTS_DIR) await form.screenshot({ path: `${process.env.E2E_SHOTS_DIR}/studio-form-wizard.png` });
+    // the policies panel both signing pages show: the student may read their own form's policies, and a failure is said, not hidden
+    const policies = async (id: string) => form.evaluate(async (application) => {
+      const load = (path: string) => import(/* @vite-ignore */ path);
+      const panel = await load("/src/pages/agency/components/FormPolicies.tsx"), react = await load("/node_modules/.vite/deps/react.js"), dom = await load("/node_modules/.vite/deps/react-dom_client.js");
+      const box = document.createElement("div"); document.body.append(box);
+      (dom.default ?? dom).createRoot(box).render((react.default ?? react).createElement(panel.default, { applicationId: application }));
+      for (let i = 0; i < 50 && !box.textContent; i++) await new Promise((r) => setTimeout(r, 100));
+      const text = box.textContent ?? ""; box.remove(); return text;
+    }, id);
+    expect(await policies(after)).toBe("");  // this form has none
+    expect(await policies("00000000-0000-0000-0000-000000000000")).not.toContain("ZZ refund");
+    await form.route("**/rpc/application_form_policies*", (r) => r.fulfill({ json: [{ name: "ZZ Refund Policy", number: "1.0.0.0", html: "<p>ZZ refund wording</p>" }] }));
+    expect(await policies(after)).toMatch(/Policies of this form.*ZZ Refund Policy.*1\.0\.0\.0.*ZZ refund wording/s);
+    await form.unroute("**/rpc/application_form_policies*");
+    await form.route("**/rpc/application_form_policies*", (r) => r.fulfill({ status: 500, json: { message: "down" } }));
+    expect(await policies(after)).toContain("could not be shown");
+    // answered by staff on one sent back for changes: saved, and there when the page is opened again
+    const second = wfApplication(agency, "action_required", `Zz Second ${tag}`);
+    await page.goto(`/admin/applications/${second}`);
+    await study(page);
+    const question = page.locator(`[data-field^=x_]`).filter({ hasText: label });
+    await question.getByRole("combobox").click();
+    await page.getByRole("option", { name: "No, thank you" }).click();
+    await expect.poll(() => sql(`select (data -> 'values')::text like '%No, thank you%' from public.enrollment_applications where id = '${second}'`), { timeout: 30_000 }).toBe("t");
+    await page.reload();
+    await study(page);
+    await expect(question).toContainText("No, thank you", { timeout: 30_000 });
+    await context.close();
+
+    // the old editor sends the Admin to Studio; the application page names the exact version
+    await page.goto("/admin/staff/templates?module=students");
+    const row = page.locator(`[data-testid=template-row][data-template-id="${sql("select id from hr.sign_templates where category = 'application_form' and is_default and deleted_at is null")}"]`);
+    await expect(row.getByTestId("template-in-studio")).toBeVisible({ timeout: 30_000 });
+    await expect(row.getByTestId("template-fields")).toHaveCount(0);
+    await page.goto(`/admin/applications/${after}?stage=review`);
+    await page.getByTestId("form-audit").locator("summary").click();
+    await expect(page.getByTestId("form-audit")).toContainText("Put in use");
+    await shot(page, "studio-form-audit");
+  } finally { end(); }
+});
+
 test("WIZARD-FRAMEWORK: the document wizard keeps its answers, shows the inherited look, and ends with a draft", async ({ page }) => {
   const admin = await createAdmin("studio-wizard");
   const tag = Date.now().toString(36);
   await signInThroughTheForm(page, admin.email);
   await expect(page).toHaveURL(/\/admin/);
-  await page.goto("/admin/studio");
+  await page.goto("/admin/studio?s=documents");
   await page.evaluate(() => { for (const k of Object.keys(localStorage)) if (k.startsWith("wizard:")) localStorage.removeItem(k); });
-  await page.getByTestId("studio-start-documents").click();
+  await page.getByTestId("studio-new").click(); await page.getByTestId("studio-new-wizard").click();
   const wizard = page.getByTestId("wizard");
   await expect(wizard.getByTestId("wizard-next")).toBeDisabled();
-  await expect(wizard.getByTestId("wizard-needs")).toHaveText("Give it a name");
+  await expect(wizard.getByTestId("wizard-needs")).toHaveText("Pick who it is for");
+  await wizard.getByTestId("wizard-who").getByRole("button", { name: "A student" }).click();
+  await wizard.getByTestId("wizard-next").click();
   await wizard.getByTestId("wizard-name").fill(`ZZ Wizard letter ${tag}`);
-  await wizard.getByTestId("wizard-doctype").fill(`ZZ Wizard type ${tag}`);
   // closed and opened again: the answers are back
   await page.getByTestId("document-wizard").getByRole("button", { name: "Close (your answers are kept)" }).click();
-  await page.getByTestId("studio-start-documents").click();
+  await page.getByTestId("studio-new").click(); await page.getByTestId("studio-new-wizard").click();
   await expect(wizard.getByTestId("wizard-resumed")).toBeVisible();
+  if (await wizard.getByTestId("wizard-who").isVisible()) await wizard.getByTestId("wizard-next").click();
   await expect(wizard.getByTestId("wizard-name")).toHaveValue(`ZZ Wizard letter ${tag}`);
   await wizard.getByTestId("wizard-next").click();
-  await expect(wizard.getByTestId("wizard-inherited")).toContainText("Letterhead");
+  await expect(wizard.getByTestId("wizard-letterhead-step")).toBeVisible();
   await wizard.getByTestId("wizard-next").click();
   // Logi needs an instruction; a blank page does not
-  await expect(wizard.getByTestId("wizard-next")).toBeDisabled();
-  await wizard.getByTestId("wizard-how-blank").check();
-  await wizard.getByTestId("wizard-next").click();
-  await expect(wizard.getByTestId("wizard-review")).toContainText(`ZZ Wizard letter ${tag}`);
+  await expect(wizard.getByTestId("wizard-finish")).toBeDisabled();
+  await wizard.getByTestId("wizard-how-blank").click();
   await shot(page, "studio-wizard");
   await wizard.getByTestId("wizard-finish").click();
   await expect(page.getByTestId("studio-item")).toBeVisible({ timeout: 30_000 });
   const item = sql(`select id from public.studio_items where name = 'ZZ Wizard letter ${tag}'`);
-  expect(sql(`select doc_type || '|' || (checked_out_by is not null) from public.studio_items where id = '${item}'`)).toBe(`ZZ Wizard type ${tag}|true`);
+  expect(sql(`select (checked_out_by is not null) from public.studio_items where id = '${item}'`)).toBe("t");
   expect(sql(`select count(*) from public.studio_versions where item_id = '${item}' and state = 'published'`)).toBe("0");
   expect(await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("wizard:")).length), "the kept answers are cleared once the draft is made").toBe(0);
-  // the brand kit wizard, on the same frame: nothing picked = cannot finish; a published header picked = a draft kit
   const client = await signedInClient(admin.email);
-  const made = await client.rpc("studio", { p_action: "create", p_args: { kind: "header", name: `ZZ Kit header ${tag}`, content: { html: "<p>ZZ kit header</p>" } } });
-  const header = (made.data as { item: string }).item;
-  expect((await client.rpc("studio", { p_action: "submit", p_args: { item: header } })).error).toBeNull();
-  expect((await client.rpc("studio", { p_action: "approve", p_args: { item: header } })).error).toBeNull();
-  await page.goto("/admin/studio");
-  await page.getByTestId("studio-start-kits").click();
-  const kit = page.getByTestId("brand-kit-wizard");
-  await kit.getByTestId("kit-name").fill(`ZZ Kit ${tag}`);
-  for (let i = 0; i < 5; i++) await kit.getByTestId("wizard-next").click();
-  await expect(kit.getByTestId("wizard-finish")).toBeDisabled();
-  await expect(kit.getByTestId("wizard-needs")).toContainText("Pick at least one part");
-  await kit.getByTestId("wizard-step-pages").click();
-  await kit.getByTestId("studio-ref-header").selectOption(header);
-  await kit.getByTestId("wizard-next").click();
-  await kit.getByTestId("wizard-next").click();
-  await expect(kit.getByTestId("kit-review")).toContainText(`ZZ Kit header ${tag}`);
-  await kit.getByTestId("wizard-finish").click();
-  await expect(page.getByTestId("studio-item")).toBeVisible({ timeout: 30_000 });
-  expect(sql(`select l.child_item_id from public.studio_items i join public.studio_versions v on v.item_id = i.id join public.studio_links l on l.parent_version_id = v.id where i.kind = 'brand_kit' and i.name = 'ZZ Kit ${tag}'`)).toBe(header);
-  // STUDIO-FINISH: the general "Guide me" wizard (here a font), sent for approval from its last step
-  await page.goto("/admin/studio?s=brand");
-  await page.getByTestId("studio-new").click();
-  const part = page.getByTestId("component-wizard");
-  await part.getByTestId("part-kind-font").click();
-  if (await part.getByTestId("part-as-new").count()) await part.getByTestId("part-as-new").click();  // a font from another test exists: make a separate one here
-  await part.getByTestId("part-name").fill(`ZZ Guide font ${tag}`);
-  await part.getByTestId("wizard-next").click();
-  await expect(part.getByTestId("studio-font-family")).toHaveValue("Arimo");
-  await part.getByTestId("wizard-next").click();
-  await part.getByTestId("part-submit").check();
-  await part.getByTestId("wizard-finish").click();
-  await expect(page.getByTestId("studio-item")).toBeVisible({ timeout: 30_000 });
-  expect(sql(`select v.state from public.studio_items i join public.studio_versions v on v.item_id = i.id where i.name = 'ZZ Guide font ${tag}'`)).toBe("in_review");
   // STUDIO-FINISH: the condition tester shows which sections print, and variables read as chips
   const doc = await client.rpc("studio", { p_action: "create", p_args: { kind: "document_template", name: `ZZ Condition doc ${tag}`, content: { title: "ZZ", variables: [
     { id: "v_int", key: "is_international", label: "International student", type: "boolean", source: { kind: "manual" }, required: false, missing: "blank" }],

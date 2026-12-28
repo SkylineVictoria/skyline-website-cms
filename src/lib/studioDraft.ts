@@ -8,7 +8,7 @@ import { orgForAi } from "@/lib/designChat";
 import { compliance, type Matrix } from "@/lib/studioCompliance";
 import { loadCatalogue } from "@/lib/studioTemplates";
 import { newId, tokensOf, type Block, type TemplateContent, type Variable } from "@/lib/studioAssembly";
-import { byNumber, defaultOf, studio, studioRel, type StudioDefault, type StudioItem, type StudioKind, type StudioVersion } from "@/lib/studioApi";
+import { versionInUse, defaultOf, studio, studioRel, type StudioDefault, type StudioItem, type StudioKind, type StudioVersion } from "@/lib/studioApi";
 
 export interface DraftAsk { kind: "document_template" | "email_template" | "form_template"; name: string; purpose: string; docType: string; audience: { student_type?: string; cricos?: boolean; under_18?: boolean } }
 export interface DraftNotes { sections: number; missing: string[]; flags: string[]; questions: string[]; uncovered: string[]; prompt: string }
@@ -21,7 +21,7 @@ const PART_KINDS: StudioKind[] = ["policy", "clause", "declaration", "signature_
 
 /** Makes the item, asks Logi, and leaves the draft in the admin's working copy. Returns the item and Logi's notes. */
 export async function createWithLogi(ask: DraftAsk, items: StudioItem[], versions: StudioVersion[], defaults: StudioDefault[]): Promise<{ item: string; notes: DraftNotes }> {
-  const latest = (id: string) => versions.filter((v) => v.item_id === id && v.state === "published").sort(byNumber)[0];
+  const latest = (id: string) => versionInUse(versions, id);
   const parts = items.filter((i) => PART_KINDS.includes(i.kind) && i.status === "active").flatMap((i) => { const v = latest(i.id); return v ? [{ item: i.id, version: v.id, name: i.name, kind: i.kind, excerpt: plain(v.content.html).slice(0, 400), html: v.content.html ?? "" }] : []; });
   const langId = defaultOf(defaults, "language_profile", "", ask.docType);
   const lang = langId ? latest(langId)?.content : undefined;

@@ -12,7 +12,7 @@ import { compliance, loadRegister, type RegRequirement, type RegSource } from "@
 import PartPicker from "./PartPicker";
 import { policySteps } from "./PolicySteps";
 import LetterheadPicker from "./LetterheadPicker";
-import { KIND_LABEL, PICTURE_KINDS, pictureUrl, blankContent, byNumber, defaultOf, freeName, numberOf, studio, type ReleaseClass, type StudioContent, type StudioItem, type StudioKind, type StudioVersion } from "@/lib/studioApi";
+import { KIND_LABEL, PICTURE_KINDS, pictureUrl, blankContent, byNumber, versionInUse, defaultOf, freeName, numberOf, studio, type ReleaseClass, type StudioContent, type StudioItem, type StudioKind, type StudioVersion } from "@/lib/studioApi";
 import { useStudioShared } from "@/lib/studioContext";
 import { BusinessStep, ColourStep, FontStep, ImageStep } from "./LogoSteps";
 import { studioBrand, type LogoAnswers } from "@/lib/studioAi";
@@ -130,7 +130,7 @@ export default function ComponentWizard({ kinds, items, versions, onClose, onMad
       if (a.kind === "policy") {
         // rule-policy: technical policy-writer 2026-12-28 owner (POLICY-WRITER): new policies are written by the AI on the letterhead in use and can inherit other policies; display and steps the server checks.
         const lh = items.find((i) => i.kind === "letterhead" && i.status === "active" && i.is_default);
-        const lv = lh ? versions.filter((v) => v.item_id === lh.id && v.state === "published").sort(byNumber)[0] : undefined;
+        const lv = lh ? versionInUse(versions, lh.id) : undefined;
         const parts = (Array.isArray((content as Record<string, unknown>).parts) ? (content as Record<string, unknown>).parts : []) as Array<Record<string, unknown>>;
         if (lh && lv && !parts.some((p) => p.role === "letterhead")) content = { ...content, parts: [...parts, { role: "letterhead", item: lh.id, version: lv.id, mode: "inherit" }] } as StudioContent;
       }
@@ -165,7 +165,7 @@ export default function ComponentWizard({ kinds, items, versions, onClose, onMad
       {target ? <div className="grid gap-2 sm:grid-cols-2">
         <label className="block text-sm font-medium">Which one<select className="mt-1 block w-full rounded-md border border-background-300 px-3 py-2 text-sm font-normal" value={a.target} onChange={(e) => set({ target: e.target.value, content: latest(e.target.value, a.kind) })} data-testid="part-target">
           {/* // rule-policy: technical new-version-first 2026-12-26 owner (NEW-VERSION-FIRST): the next-version choice in the part wizard (fixed rule NEW-VERSION-FIRST); display and steps the server enforces, no configurable value. */}
-          {targets.map((i) => { const v = versions.filter((x) => x.item_id === i.id && x.state === "published").sort(byNumber)[0]; return <option key={i.id} value={i.id}>{i.name}{v ? ` (now ${numberOf(v)})` : ""}{i.id === defaultOf(shared.defaults, a.kind) ? " · default" : ""}</option>; })}</select></label>
+          {targets.map((i) => { const v = versionInUse(versions, i.id); return <option key={i.id} value={i.id}>{i.name}{v ? ` (now ${numberOf(v)})` : ""}{i.id === defaultOf(shared.defaults, a.kind) ? " · default" : ""}</option>; })}</select></label>
         <VersionLegend own testId="part-legend" />
         {/* // rule-policy: technical new-version-first 2026-12-26 owner (NEW-VERSION-FIRST): the next-version choice in the part wizard (fixed rule NEW-VERSION-FIRST); display and steps the server enforces, no configurable value. */}
         <label className="block text-sm font-medium sm:col-span-2">What changed<input className="mt-1 block w-full rounded-md border border-background-300 px-3 py-2 text-sm font-normal" value={a.note} maxLength={500} placeholder="e.g. New logo artwork" onChange={(e) => set({ note: e.target.value })} data-testid="part-note" /></label>

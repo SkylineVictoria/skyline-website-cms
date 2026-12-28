@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState } from "react";
 import { designedParts, aiWrite, type HtmlOption } from "@/lib/studioAi";
 import { forPreview } from "@/lib/studioDesign";
-import { byNumber, type StudioContent, type StudioItem, type StudioVersion } from "@/lib/studioApi";
+import { versionInUse, type StudioContent, type StudioItem, type StudioVersion } from "@/lib/studioApi";
 import { Picture } from "./StudioContent";
 
 export default function PartPicker({ kind, value, onChange, items, versions }: {
@@ -20,11 +20,11 @@ export default function PartPicker({ kind, value, onChange, items, versions }: {
   // the logo in use: the default logo, as it prints
   // rule-policy: technical policy-steps 2026-12-28 owner (POLICY-STEPS): the policy writer's AI, chat and upload controls; display only.
   const logo = items.find((i) => i.kind === "logo" && i.is_default && i.status === "active");
-  const logoPath = logo ? versions.filter((v) => v.item_id === logo.id && v.state === "published").sort(byNumber)[0]?.content.file?.path : undefined;
+  const logoPath = logo ? versionInUse(versions, logo.id)?.content.file?.path : undefined;
   const one = kind === "header" ? "header" : "footer";
   // HEADER-HOLDS-LOGO (owner 2026-12-28: "it uses logo in header"): a header links the logo in use ("use the one in use"), so a new
   // logo gives the header its second digit and moves up from there
-  const logoV = logo ? versions.filter((v) => v.item_id === logo.id && v.state === "published").sort(byNumber)[0] : undefined;
+  const logoV = logo ? versionInUse(versions, logo.id) : undefined;
   const withLogo = (html: string): StudioContent => ({ ...value, html, ...(kind === "header" && logo && logoV ? { parts: [{ role: "logo", item: logo.id, version: logoV.id, mode: "inherit" }] } : {}) } as StudioContent);
 
   const next = async (ask?: string) => {

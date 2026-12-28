@@ -5892,6 +5892,61 @@ test("DOCUMENT-STUDIO stages 2-3: templates with local variables; the Applicatio
   assert.ok(!/later: "Stage/.test(page), "no greyed-out stage placeholders");
 });
 
+test("STUDIO-ONE-ENGINE: linked content, a policy by itself and earlier versions through the one renderer", async () => {
+  const s = await load.import<typeof import("../supabase/functions/_shared/studio-assembly.ts")>("../supabase/functions/_shared/studio-assembly.ts");
+  const { issueStudioDocument } = await load.import<typeof import("../supabase/functions/_shared/studio-issue.ts")>("../supabase/functions/_shared/studio-issue.ts");
+  type V = import("../supabase/functions/_shared/studio-types.ts").StudioVersion;
+  const ver = (id: string, item: string, kind: string, content: object, n = "1.0.0.0"): V => { const [major, minor, patch, revision] = n.split(".").map(Number);
+    return { id, item_id: item, kind, major, minor, patch, revision, state: "published", content, change_note: "", release_class: null, based_on: null, effective_from: "2026-03-02T00:00:00Z", review_note: "", reviewed_by: null, reviewed_at: "2026-03-01T00:00:00Z", created_by: null, created_at: "2026-03-01T00:00:00Z" } as unknown as V; };
+  const inc = (item: string, version: string, role = "includes") => ({ role, item, version, mode: "follow" });
+  // 1. nested content in its order, each at the exact version linked, the policy's letterhead left out
+  const c1 = ver("c1", "C", "clause", { html: "<p>Clause {{student_name}}</p>" });
+  const c2 = ver("c2", "C", "clause", { html: "<p>Clause, newer</p>" }, "2.0.0.0");
+  const d1 = ver("d1", "D", "clause", { html: "<p>Second</p>", parts: [inc("C", "c1")] });
+  const lh = ver("l1", "L", "letterhead", { header: { item: "H", version: "h1" }, footer: { item: "F", version: "f1" }, page: { numbering: { show: true, format: "Page {page} of {pages}" } } });
+  const lh2 = ver("l2", "L", "letterhead", { header: { item: "H", version: "h2" } }, "1.1.0.0");
+  const h1 = ver("h1", "H", "header", { html: "<p>OLD HEADER</p>", parts: [inc("LG", "g1", "logo")] }), h2 = ver("h2", "H", "header", { html: "<p>NEW HEADER</p>" }, "2.0.0.0"), f1 = ver("f1", "F", "footer", { html: "<p>FOOTER</p>" });
+  const g1 = ver("g1", "LG", "logo", { file: { path: "x/logo.png", mime: "image/png", size: 3, name: "logo.png" } });
+  const p1 = ver("p1", "P", "policy", { html: "<p>Version: 1.0 | Policy {{document.version}}. The National Code version 2018 and ISO version 2.1 stay.</p>", parts: [inc("D", "d1"), inc("L", "l1", "letterhead"), inc("X", "missing", "relies_on")] }, "1.1.0.1");
+  const all = [c1, c2, d1, lh, lh2, h1, h2, f1, g1, p1];
+  const text = s.composedHtml(all, { item: "P", version: "p1" });
+  assert.equal(text, "<p>Version: 1.1.0.1 | Policy 1.1.0.1. The National Code version 2018 and ISO version 2.1 stay.</p><p>Second</p><p>Clause {{student_name}}</p>", "the policy's own four digits, then what it includes, two levels down");
+  assert.ok(!/HEADER|FOOTER/.test(text), "an included policy brings no letterhead, header or footer");
+  for (const n of ["1.0.0.0", "1.0.0.1", "1.0.1.0", "2.0.0.0"]) {
+    const v = ver("n", "N", "policy", { html: "<td>Version</td><td>1.0</td><p>{{policy_version}} {{ document.version }}</p>" }, n);
+    assert.equal(s.policyHtml(v), `<td>Version</td><td>${n}</td><p>${n} ${n}</p>`, `version ${n} prints its own four digits`);
+  }
+  // 2. duplicates: reached twice through parts prints once; listed twice by hand prints twice; a circle or a missing part is refused
+  const count = (html: string) => (html.match(/Clause \{\{student_name/g) ?? []).length;
+  assert.equal(count(s.composedHtml([...all, ver("e1", "E", "body", { html: "<p>E</p>", parts: [inc("D", "d1"), inc("C", "c1")] })], { item: "E", version: "e1" })), 1);
+  assert.equal(count(s.composedHtml([...all, ver("e2", "E", "body", { html: "<p>E</p>", parts: [inc("C", "c1"), inc("C", "c1")] })], { item: "E", version: "e2" })), 2);
+  assert.throws(() => s.composedHtml([ver("a1", "A", "clause", { html: "a", parts: [inc("B", "b1")] }), ver("b1", "B", "clause", { html: "b", parts: [inc("A", "a1")] })], { item: "A", version: "a1" }), /circle/);
+  assert.throws(() => s.composedHtml([ver("a1", "A", "clause", { html: "a", parts: [inc("B", "gone")] })], { item: "A", version: "a1" }), /was not found/);
+  // 3. nested details: found, mapped by the block, and a problem until they are; one detail filled two ways is pointed out
+  const v = (id: string, key: string) => ({ id, key, label: key, type: "text" as const, source: { kind: "manual" as const } });
+  const block = (id?: string) => ({ type: "part" as const, part: { item: "P", version: "p1" }, ...(id ? { imports: { student_name: id } } : {}) });
+  const doc = (blocks: unknown[], variables: unknown[]) => ({ blocks, variables, letterhead: { item: "L", version: "l2" } }) as import("../supabase/functions/_shared/studio-assembly.ts").TemplateContent;
+  assert.ok(s.templateProblems("document_template", doc([block()], []), [], all, []).some((p) => p.level === "error" && p.text.includes("{{student_name}}")));
+  assert.ok(!s.templateProblems("document_template", doc([block("v_a")], [v("v_a", "learner")]), [], all, []).some((p) => p.level === "error"));
+  assert.ok(s.templateProblems("document_template", doc([block("v_a"), block("v_b")], [v("v_a", "learner"), v("v_b", "agent")]), [], all, []).some((p) => p.level === "warning" && /filled from/.test(p.text)));
+  const made = s.assemble(doc([block("v_a")], [v("v_a", "learner")]), all, { learner: "Asha" });
+  assert.match(made.body, /Clause Asha/); assert.match(made.header, /NEW HEADER/, "the document's own letterhead"); assert.ok(!/OLD HEADER/.test(made.header + made.body));
+  assert.match(s.applicationFormParts(doc([block("v_a")], [{ ...v("v_a", "learner"), source: { kind: "record", field: "student.full_name" } }]), all, "T", "enrolment_letter").body_html, /Clause \{\{student\.full_name\}\}/, "the workflows use the same content");
+  // 4. the server makes a policy: current or earlier, on the letterhead of that version, and refuses missing details
+  const item = { id: "11111111-1111-4111-8111-111111111111", kind: "policy", name: "Refund policy" };
+  const prints: Array<{ title: string; header: string | null; footer: string | null; body: string }> = []; const calls: Array<Record<string, unknown>> = [];
+  const ports = (version: string) => ({ uuid: () => "22222222-2222-4222-8222-222222222222", files: { download: async () => new Uint8Array([1, 2, 3]), upload: async () => true }, pdf: async (d: (typeof prints)[number]) => { prints.push(d); return new Uint8Array([9]); },
+    rpc: async (name: string, args: Record<string, unknown>) => { calls.push({ name, ...args }); return name === "studio_issue_pack" ? { item, version, prefix: "t", versions: all, items: [], language: null, workflow: null, organisation: { "organisation.name": "Example College" }, catalogue: [] } : name === "studio_issued_find" ? null : name === "studio_docs" ? args.p_args : {}; } });
+  await assert.rejects(issueStudioDocument({ item: item.id }, ports("p1")), /missing, so the document was not made: Student name/);
+  await issueStudioDocument({ item: item.id, version: "33333333-3333-4333-8333-333333333333", given: { student_name: "Asha" } }, ports("p1"));
+  assert.equal(calls.filter((c) => c.name === "studio_issue_pack").pop()!.p_version, "33333333-3333-4333-8333-333333333333", "the exact version asked for");
+  const out = prints[0];
+  assert.match(out.body, /<h1>Refund policy<\/h1>/); assert.match(out.body, /Effective 2 March 2026/); assert.match(out.body, /1\.1\.0\.1/); assert.match(out.body, /Clause Asha/);
+  assert.match(out.header ?? "", /^<p><img src="data:image\/png;base64,AQID" height="48"><\/p><p>OLD HEADER/, "the letterhead, header and logo linked in that version, not the newest");
+  assert.match(out.footer ?? "", /FOOTER.*Page \{\{page\.number\}\} of \{\{page\.total\}\}/);
+  await assert.rejects(issueStudioDocument({ item: item.id }, { ...ports("p0"), rpc: async (n: string) => (n === "studio_issue_pack" ? { item, version: "p0", prefix: "t", versions: [ver("p0", "P", "policy", { html: "<p>x</p>" })], items: [], language: null, workflow: null } : null) }), /saved without a letterhead/, "an old version without a recorded letterhead says so");
+});
+
 test("STUDIO-AI-HELP: three AI-written options for a Studio component, read safely; Admins only; no person's data sent", async () => {
   const w = await load.import<typeof import("../supabase/functions/_shared/studio-write.ts")>("../supabase/functions/_shared/studio-write.ts");
   const answers = ["sorry, not JSON", '```json\n[{"name":"Formal","html":"<p>Dear {{student_name}}</p><script>x()</script>"},{"name":"Short","html":"<p>Hi</p>"},{"name":"","html":""},{"name":"Fourth","html":"<p>4</p>"},{"name":"Fifth","html":"<p>5</p>"}]\n```'];

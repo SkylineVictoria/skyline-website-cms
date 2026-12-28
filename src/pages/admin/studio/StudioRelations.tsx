@@ -6,9 +6,9 @@ import { supabase } from "@/pages/admin/lib/supabase";
 import { Button } from "@/pages/admin/components/ui";
 import { StudioTree } from "./StudioChangeLog";
 import HowTo from "@/components/ui/HowTo";
-import { followConnections } from "@/lib/studioTemplates";
+import { approveChange } from "@/lib/studioTemplates";
 import {
-  HTML_KINDS, KIND_LABEL, REF_MODE_LABEL, TEMPLATE_KINDS, setDefault, studio, studioRel, unsetDefault,
+  HTML_KINDS, KIND_LABEL, REF_MODE_LABEL, TEMPLATE_KINDS, studio, studioRel, unsetDefault,
   type ChangePlan, type ReleaseClass, type Relations, type StudioDefault, type StudioItem, type StudioVersion,
 } from "@/lib/studioApi";
 
@@ -109,11 +109,10 @@ export default function StudioRelations({ item, items, versions, relations, onOp
     setBusy(true); setError(""); setNotice("");
     try { await work(); await onChanged(); if (done) setNotice(done); } catch (e) { setError(e instanceof Error ? e.message : "That did not work. Please try again."); } finally { setBusy(false); }
   };
-  const approve = (set: string, klass: ReleaseClass, note: string) => run(async () => {
-    const r = await studioRel<{ made: Array<{ name: string; number: string }>; follow: string[] }>("approve", { set, class: klass, note });
-    const said = (await Promise.all((r.follow ?? []).map((id) => followConnections(id)))).filter(Boolean).join(" ");
+  const approve = (set: string, note: string) => run(async () => {
+    const r = await approveChange(set, note);
     setPending(null);
-    setNotice(`${r.made.length} updated: ${r.made.map((m) => `${m.name} ${m.number}`).join(", ") || "nothing needed a new version"}.${said ? ` ${said}` : ""}`);
+    setNotice(`${r.made.length} updated: ${r.made.map((m) => `${m.name} ${m.number}`).join(", ") || "nothing needed a new version"}.${r.said ? ` ${r.said}` : ""}`);
   });
   const link = (id: string, name: string) => (onOpen ? <button type="button" className="font-medium text-primary-700 hover:underline" onClick={() => onOpen(id)}>{name}</button> : <span className="font-medium">{name}</span>);
   const kindName = KIND_LABEL[item.kind].one.toLowerCase();
@@ -129,10 +128,10 @@ export default function StudioRelations({ item, items, versions, relations, onOp
     {error ? <p role="alert" className="rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900" data-testid="studio-relations-error">{error}</p> : null}
     {notice ? <p role="status" className="rounded-md border border-green-300 bg-green-50 p-2 text-sm text-green-900" data-testid="studio-relations-notice">{notice}</p> : null}
 
-    {pending ? <ChangeReview title={pending.title} plan={pending.plan} busy={busy} onApprove={(k, n) => void approve(pending.set, k, n)}
+    {pending ? <ChangeReview title={pending.title} plan={pending.plan} busy={busy} onApprove={(_k, n) => void approve(pending.set, n)}
         onCancel={() => void run(async () => { await studioRel("cancel", { set: pending.set }); setPending(null); })} />
       : relations.impact.items.length ? <ChangeReview title={`${relations.impact.items.length} connected ${relations.impact.items.length === 1 ? "item still uses" : "items still use"} an older version of this ${kindName}`} plan={relations.impact} busy={busy}
-          onApprove={(k, n) => void run(async () => { const p = await studioRel<{ set: string }>("prepare", { item: item.id, note: n }); await approve(p.set, k, n); })} />
+          onApprove={(_k, n) => void run(async () => { const p = await studioRel<{ set: string }>("prepare", { item: item.id, note: n }); await approve(p.set, n); })} />
       : null}
 
     <section>
@@ -147,7 +146,7 @@ export default function StudioRelations({ item, items, versions, relations, onOp
           <datalist id="studio-scopes">{scopes(level).map((x) => <option key={x} value={x} />)}</datalist></>}
         <Button size="sm" variant="outline" icon="ri-star-line" disabled={busy || !publishedOk || (level !== "organisation" && scope.trim().length < 2)} title="Documents that say Use the default then use this one; those already using another default are shown for review first"
           onClick={() => void run(async () => {
-            const r = await setDefault(item.id, level, scope.trim());
+            const r = await studioRel<{ set?: string; plan?: ChangePlan }>("set_default", { item: item.id, level, scope: scope.trim() });
             if (r.set && r.plan) setPending({ set: r.set, plan: r.plan, title: `Making this the default changes ${r.plan.items.length} connected ${r.plan.items.length === 1 ? "item" : "items"}` });
             else setNotice("It is now the default.");
           })} data-testid="studio-default-set">Make default</Button>

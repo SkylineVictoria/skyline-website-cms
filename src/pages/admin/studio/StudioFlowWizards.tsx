@@ -7,10 +7,10 @@
 import { useEffect, useMemo, useState } from "react";
 import Drawer from "@/components/ui/Drawer";
 import Wizard, { type WizardStep } from "@/components/ui/Wizard";
-import { followConnections } from "@/lib/studioTemplates";
+import { approveChange } from "@/lib/studioTemplates";
 import {
   KIND_LABEL, STATE_LABEL, byNumber, currentOf, numberOf, studio, studioRel,
-  type ChangePlan, type ReleaseClass, type Relations, type StudioContent, type StudioDefault, type StudioItem, type StudioKind, type StudioVersion, takeOver } from "@/lib/studioApi";
+  type ChangePlan, type ReleaseClass, type Relations, type StudioContent, type StudioDefault, type StudioItem, type StudioKind, type StudioVersion } from "@/lib/studioApi";
 
 const FIELD = "mt-1 block w-full rounded-md border border-background-300 px-3 py-2 text-sm";
 import VersionLegend from "./VersionLegend";
@@ -34,10 +34,9 @@ const blockedNote = (plan: ChangePlan | null) => (plan?.items.some((i) => i.bloc
 const ClassAndNote = ({ klass, setKlass, note, setNote }: { klass: ReleaseClass; setKlass: (k: ReleaseClass) => void; note: string; setNote: (n: string) => void }) => <div className="grid gap-2 sm:grid-cols-[14rem_1fr]">
   <VersionLegend testId="flow-legend" />
   <label className="text-xs text-foreground-700">Note for the history (optional)<input className={FIELD} value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} /></label></div>;
-async function approveSet(set: string, klass: ReleaseClass, note: string): Promise<string> {
-  const r = await studioRel<{ made: Array<{ name: string; number: string }>; follow: string[] }>("approve", { set, class: klass, note });
-  const said = (await Promise.all((r.follow ?? []).map((id) => followConnections(id)))).filter(Boolean).join(" ");
-  return `${r.made.length} updated${r.made.length ? `: ${r.made.map((m) => `${m.name} ${m.number}`).join(", ")}` : ""}.${said ? ` ${said}` : ""}`;
+async function approveSet(set: string, note: string): Promise<string> {
+  const r = await approveChange(set, note);
+  return `${r.made.length} updated${r.made.length ? `: ${r.made.map((m) => `${m.name} ${m.number}`).join(", ")}` : ""}.${r.said ? ` ${r.said}` : ""}`;
 }
 
 /** Change a default: pick the replacement, see what it affects, approve everything together. */
@@ -66,10 +65,8 @@ export function ChangeDefaultWizard({ items, versions, defaults, onClose, onDone
     setBusy(true); setError("");
     try {
       const r = await studioRel<{ ok?: boolean; set?: string }>("set_default", { item, level, scope: level === "organisation" ? "" : scope.trim(), note });
-      const said = r.set ? await approveSet(r.set, klass, note) : "";
-      // rule-policy: technical one-logo 2026-12-28 owner (LOGO-WIZARD): one logo in use; the default takes over every item using another logo; the server checks every step.
-      const moved = level === "organisation" ? await takeOver(item) : [];
-      await onDone(`“${items.find((i) => i.id === item)?.name}” is now the default ${KIND_LABEL[slot].one.toLowerCase()}${level === "organisation" ? "" : ` for ${scope.trim()}`}. ${said}${moved.length ? ` ${moved.join(", ")} now use it.` : ""}`.trim());
+      const said = r.set ? await approveSet(r.set, note) : "";
+      await onDone(`“${items.find((i) => i.id === item)?.name}” is now the default ${KIND_LABEL[slot].one.toLowerCase()}${level === "organisation" ? "" : ` for ${scope.trim()}`}. ${said}`.trim());
     } catch (e) { setError(e instanceof Error ? e.message : "The default could not be changed. Nothing was changed."); } finally { setBusy(false); }
   };
   const scopes = [...new Set(items.map((i) => (level === "department" ? i.department : i.doc_type) ?? "").filter(Boolean))].sort();
@@ -100,7 +97,7 @@ export function UpdateWizard({ item, relations, onClose, onDone }: { item: Studi
   const plan = relations.impact;
   const finish = async () => {
     setBusy(true); setError("");
-    try { const p = await studioRel<{ set: string }>("prepare", { item: item.id, note }); await onDone(await approveSet(p.set, klass, note)); }
+    try { const p = await studioRel<{ set: string }>("prepare", { item: item.id, note }); await onDone(await approveSet(p.set, note)); }
     catch (e) { setError(e instanceof Error ? e.message : "The update did not go through. Nothing was changed."); } finally { setBusy(false); }
   };
   const steps: WizardStep[] = [

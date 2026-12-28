@@ -9,7 +9,7 @@ import { askDesigns, brandNow, contentFor, designKindOf, engineFont, logoSvgUrl,
 import { paletteFrom, type LogoSpec } from "../../../../supabase/functions/_shared/studio-design";
 import StudioDesignAssistant from "./StudioDesignAssistant";
 import {
-  byNumber, uploadPicture,
+  versionInUse, uploadPicture,
   type Ref, type StudioContent, type StudioItem, type StudioKind, type StudioVersion,
 } from "@/lib/studioApi";
 
@@ -169,7 +169,7 @@ export default function StudioAiHelp({ itemId, kind, value, onChange, items, ver
     // rule-policy: technical studio-ai-help 2026-12-25 owner (STUDIO-AI-HELP): one-click suggestions in Document Studio; display only.
     // STUDIO-RELATIONS: the default of the kind first
     for (const i of items.filter((x) => x.kind === k && x.status === "active").sort((a, b) => Number(Boolean(b.is_default)) - Number(Boolean(a.is_default)))) {
-      const v = versions.filter((x) => x.item_id === i.id && x.state === "published").sort(byNumber)[0];
+      const v = versionInUse(versions, i.id);
       if (v) return { item: i.id, version: v.id };
     }
     return undefined;

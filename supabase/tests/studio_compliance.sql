@@ -39,6 +39,10 @@ insert into zz select 'R1', (public.studio_compliance('requirement_save', jsonb_
 insert into zz select 'R2', (public.studio_compliance('requirement_save', jsonb_build_object('source_version', pg_temp.id('V1'), 'clause_ref', 'ZZ s 2', 'title', 'ZZ privacy notice is given')) ->> 'id')::uuid;
 insert into zz select 'R3', (public.studio_compliance('requirement_save', jsonb_build_object('source_version', pg_temp.id('V1'), 'clause_ref', 'ZZ g 1', 'title', 'ZZ plain language is used', 'obligation', 'guidance')) ->> 'id')::uuid;
 insert into zz select 'R4', (public.studio_compliance('requirement_save', jsonb_build_object('source_version', pg_temp.id('V1'), 'clause_ref', 'ZZ s 4', 'title', 'ZZ domestic funding statement', 'applicability', '{"student_type":"domestic"}'::jsonb)) ->> 'id')::uuid;
+-- a policy sits on the approved letterhead (STUDIO-ONE-ENGINE)
+select pg_temp.pub('PF', 'footer', '{"html":"<p>ZZ footer</p>"}');
+select pg_temp.pub('PL', 'letterhead', '{"page":{"size":"A4","orientation":"portrait","margins":{"top":"20","right":"20","bottom":"20","left":"20"}}}'::jsonb || jsonb_build_object('footer', jsonb_build_object('item', pg_temp.id('PF'), 'version', public.studio_latest_published(pg_temp.id('PF')))));
+select public.studio_rel('set_default', jsonb_build_object('item', pg_temp.id('PL'), 'level', 'organisation'));
 select pg_temp.pub('P', 'policy', '{"html":"<p>ZZ refund policy</p>"}');
 select throws_ok($$select public.studio_compliance('link', jsonb_build_object('requirement', pg_temp.id('R1'), 'item', (select id from public.studio_items where kind = 'header' limit 1)))$$, null, null, 'LINK: only a policy, clause or declaration');
 select lives_ok($$select public.studio_compliance('link', jsonb_build_object('requirement', pg_temp.id('R1'), 'item', pg_temp.id('P')))$$, 'LINK: the refund policy answers the refund requirement');
@@ -76,7 +80,7 @@ select public.studio('submit', jsonb_build_object('item', pg_temp.id('P'))); sel
 select is(pg_temp.status('D', 'R1'), 'requires_review', 'STALE: a new policy version puts the decision back to Requires review');
 select is((select (e ->> 'open')::int from jsonb_array_elements(public.studio_compliance('attention')) e where e ->> 'item' = pg_temp.id('D')::text), 1, 'ATTENTION: the document is listed for review');
 select public.studio('checkout', jsonb_build_object('item', pg_temp.id('D'), 'class', 'patch'));
-select public.studio('checkin', jsonb_build_object('item', pg_temp.id('D'), 'note', 'wording', 'content', pg_temp.doc()));
+select public.studio('checkin', jsonb_build_object('item', pg_temp.id('D'), 'note', 'wording', 'content', pg_temp.doc() || '{"title":"ZZ offer, reworded"}'::jsonb));
 select public.studio('submit', jsonb_build_object('item', pg_temp.id('D')));
 select throws_ok($$select public.studio('approve', jsonb_build_object('item', pg_temp.id('D'), 'class', 'patch'))$$, '23514', null, 'STALE: the next version is blocked until the review is redone');
 select public.studio_compliance('decide', jsonb_build_object('item', pg_temp.id('D'), 'requirement', pg_temp.id('R1'), 'status', 'verified', 'section', 'Refunds', 'policy', pg_temp.id('P')));

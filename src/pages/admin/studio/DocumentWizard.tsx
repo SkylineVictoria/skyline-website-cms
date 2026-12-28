@@ -11,7 +11,7 @@ import { useStudioShared } from "@/lib/studioContext";
 import { createWithLogi } from "@/lib/studioDraft";
 import { compliance } from "@/lib/studioCompliance";
 import type { TemplateContent } from "@/lib/studioAssembly";
-import { byNumber, defaultOf, studio, studioRel, type StudioItem, type StudioVersion } from "@/lib/studioApi";
+import { versionInUse, defaultOf, studio, studioRel, type StudioItem, type StudioVersion } from "@/lib/studioApi";
 
 type Kind = "document_template" | "form_template" | "email_template";
 const WHAT: Record<Kind, string> = { document_template: "document", form_template: "form", email_template: "email" };
@@ -35,7 +35,7 @@ export default function DocumentWizard({ kind, items, versions, onClose, onMade,
   const [error, setError] = useState("");
   const [listOpen, setListOpen] = useState(false);
   const what = certificate ? "certificate" : WHAT[kind];
-  const latest = (id: string | null) => (id ? versions.filter((v) => v.item_id === id && v.state === "published").sort(byNumber)[0] : undefined);
+  const latest = (id: string | null) => (id ? versionInUse(versions, id) : undefined);
   const name = a.name.trim();
   // rule-policy: technical doc-wizard-simple 2026-12-28 owner (DOC-WIZARD-SIMPLE): who, a unique name, then AI on the default letterhead, upload or blank; the server checks every step.
   const lhId = defaultOf(shared.defaults, "letterhead", "", name);

@@ -2,7 +2,7 @@
 // (include and relies on), then the write-up, then grab the variables, publish with its version"): the steps of a new policy.
 // rule-policy: technical policy-steps 2026-12-28 owner (POLICY-STEPS): the four steps of a new policy; display only, the server checks and numbers it.
 import type { WizardStep } from "@/components/ui/Wizard";
-import { byNumber, type StudioContent, type StudioItem, type StudioVersion } from "@/lib/studioApi";
+import { versionInUse, type StudioContent, type StudioItem, type StudioVersion } from "@/lib/studioApi";
 import StudioContentEditor, { ReliesOn } from "./StudioContent";
 import PolicyWriter from "./PolicyWriter";
 import PolicyVariables from "./PolicyVariables";
@@ -17,7 +17,7 @@ export function policySteps(p: { name: string; content: StudioContent; set: (c: 
   // the letterhead in use (its newest published version), for the preview
   // rule-policy: technical policy-steps 2026-12-28 owner (POLICY-STEPS): the policy writer's AI, chat and upload controls; display only.
   const lhItem = p.items.find((i) => i.kind === "letterhead" && i.status === "active" && i.is_default);
-  const lhContent = lhItem ? p.versions.filter((v) => v.item_id === lhItem.id && v.state === "published").sort(byNumber)[0]?.content : undefined;
+  const lhContent = lhItem ? versionInUse(p.versions, lhItem.id)?.content : undefined;
   return [
     // rule-policy: technical policy-steps 2026-12-28 owner (POLICY-STEPS): the policy writer's AI, chat and upload controls; display only.
     { id: "inherit", title: "Inherits", body: <div className="space-y-2" data-testid="policy-step-inherit">

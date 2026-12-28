@@ -3,7 +3,7 @@
 // use), checks that nothing required is missing, builds the file with the same assembly code as the editor's preview, stores it and
 // records it with its exact versions and values. A request id makes it safe to repeat: the same request never makes two documents.
 // rule-policy: technical studio-remaining 2026-12-26 owner (STUDIO-REMAINING): how the server makes a Studio document (fixed rules STUDIO-REMAINING); no configurable value.
-import { assemble, esc, logoRef, partVersion, partsUsed, resolveValues, versionOf, withDocumentFormat, type TemplateContent } from "./studio-assembly.ts";
+import { assemble, CompositionError, esc, partsUsed, policyDocument, printedFrame, resolveValues, versionOf, withDocumentFormat, withPageNumbers, type DataSource, type TemplateContent } from "./studio-assembly.ts";
 import type { StudioItem, StudioVersion } from "./studio-types.ts";
 
 export interface IssuePorts {
@@ -20,6 +20,8 @@ const sha256 = async (bytes: Uint8Array) => [...new Uint8Array(await crypto.subt
 const base64 = (bytes: Uint8Array) => { let s = ""; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(s); };
 
 export class IssueError extends Error { constructor(message: string, readonly status = 400) { super(message); } }
+/** A document whose linked parts cannot all be put together is refused with the reason, never made with something left out. */
+function compose<T>(work: () => T): T { try { return work(); } catch (e) { if (e instanceof CompositionError) throw new IssueError(e.message, 422); throw e; } }
 
 export async function issueStudioDocument(body: Record<string, unknown>, ports: IssuePorts): Promise<Record<string, unknown>> {
   const item = String(body.item ?? "");
@@ -28,11 +30,15 @@ export async function issueStudioDocument(body: Record<string, unknown>, ports: 
   const subjectId = typeof body.subject_id === "string" && UUID.test(body.subject_id) ? body.subject_id : null;
   if (kind !== "manual" && !subjectId) throw new IssueError(kind === "staff" ? "Pick the staff member." : "Pick the application.");
   const request = typeof body.request_id === "string" && UUID.test(body.request_id) ? body.request_id.toLowerCase() : ports.uuid();
-  const pack = await ports.rpc("studio_issue_pack", { p_item: item }) as {
+  const wanted = typeof body.version === "string" && UUID.test(body.version) ? body.version : null;  // an earlier published version, made as it was
+  const pack = await ports.rpc("studio_issue_pack", { p_item: item, ...(wanted ? { p_version: wanted } : {}) }) as {
+    organisation?: Record<string, string>; catalogue?: Array<Pick<DataSource, "key" | "label" | "type">>;
     item: StudioItem; version: string; prefix: string; versions: StudioVersion[]; items: Array<{ id: string; name: string; kind: string }>; language: { item: string; version: string } | null; workflow: string | null };
   const version = pack.versions.find((v) => v.id === pack.version);
   if (!version) throw new IssueError("This document has no published version in effect yet.");
-  const c = version.content as TemplateContent;
+  const policy = pack.item.kind === "policy" ? compose(() => policyDocument(version, pack.item.name, pack.versions, pack.catalogue ?? [])) : null;
+  if (policy?.letterheadMissing) throw new IssueError(`Version ${numberOf(version)} of this policy was saved without a letterhead, so it cannot be printed as it was. Edit the policy and publish it: the new version takes the approved letterhead.`, 422);
+  const c = policy?.content ?? version.content as TemplateContent;
   const email = pack.item.kind === "email_template";
   const path = `${pack.prefix}/${pack.item.id}/${request}.${email ? "html" : "pdf"}`;
   // the same request again: the document already made is returned, nothing new is made
@@ -41,11 +47,11 @@ export async function issueStudioDocument(body: Record<string, unknown>, ports: 
 
   const record = (kind === "manual" ? await ports.rpc("studio_rule_values", {}) : await ports.rpc("studio_values", { p_kind: kind, p_id: subjectId })) as Record<string, string>;
   const typed = (body.given && typeof body.given === "object" ? body.given : {}) as Record<string, unknown>;
-  const given: Record<string, string> = {};
+  const given: Record<string, string> = { ...(policy?.given ?? {}) };
   for (const v of c.variables ?? []) {
     const own = typed[v.key];
     if (typeof own === "string" && own !== "") given[v.key] = own.slice(0, 20000);
-    else if (v.source.kind === "record" && v.source.field && record?.[v.source.field] != null) given[v.key] = String(record[v.source.field]);
+    else if (v.source.kind === "record" && v.source.field && (record?.[v.source.field] ?? pack.organisation?.[v.source.field]) != null) given[v.key] = String(record?.[v.source.field] ?? pack.organisation?.[v.source.field]);
   }
   const lang = pack.language ? pack.versions.find((v) => v.id === pack.language!.version) : undefined;
   const format = lang ? { language: typeof lang.content.language === "string" ? lang.content.language : undefined, date_format: lang.content.date_format, currency: lang.content.currency } : null;
@@ -58,26 +64,10 @@ export async function issueStudioDocument(body: Record<string, unknown>, ports: 
       const fill = (s: string) => assemble({ ...c, blocks: [{ type: "text", html: s }] }, pack.versions, values).body;
       return { values, bytes: new TextEncoder().encode(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(fill(c.email?.subject ?? ""))}</title></head><body><p><strong>Subject: ${fill(c.email?.subject ?? "")}</strong></p>${fill(c.email?.html ?? "")}</body></html>`) };
     }
-    const parts = assemble(c, pack.versions, values);
-    let header = parts.header;
-    // HEADER-HOLDS-LOGO (owner 2026-12-28): a header that holds the logo prints it (once); otherwise the letterhead's or brand kit's logo
-    // rule-policy: technical header-holds-logo 2026-12-28 owner (LOGO-WIZARD): the logo prints once, from the header when it holds one; no configurable value.
-    const headerParts = (partVersion(c, pack.versions, "header")?.content as { parts?: Array<{ role?: string; item?: string; version?: string }> } | undefined)?.parts;
-    const held = Array.isArray(headerParts) ? headerParts.find((x) => x.role === "logo" && x.item && x.version) : undefined;
-    const logo = (held as Parameters<typeof versionOf>[1] | undefined) ?? logoRef(c, pack.versions);
-    const file = logo ? versionOf(pack.versions, logo)?.content.file : undefined;
-    // UPLOADED-PARTS (owner 2026-12-28 "allow to upload header"): an uploaded header or footer is a picture printed across the page
-    // rule-policy: technical uploaded-parts 2026-12-28 owner (LOGO-WIZARD): an uploaded header or footer prints as its picture, full width; no configurable value.
-    const banner = async (part: "header" | "footer" | "header_later") => { const f = partVersion(c, pack.versions, part)?.content.file; if (!f) return null;
-      const pic = await ports.files.download("studio-assets", f.path); return pic ? `<p><img src="data:${f.mime};base64,${base64(pic)}" style="width:100%;height:auto"></p>` : null; };
-    // an uploaded letterhead is a picture printed across the top (when its header is not a picture itself)
-    const lhFile = versionOf(pack.versions, c.letterhead)?.content.file;
-    const lhPicture = lhFile ? await ports.files.download("studio-assets", lhFile.path) : null;
-    const headerPicture = (await banner("header")) ?? (lhFile && lhPicture ? `<p><img src="data:${lhFile.mime};base64,${base64(lhPicture)}" style="width:100%;height:auto"></p>` : null);
-    if (headerPicture) header = headerPicture;
-    else if (file) { const pic = await ports.files.download("studio-assets", file.path); if (pic) header = `<p><img src="data:${file.mime};base64,${base64(pic)}" height="48"></p>${header}`; }
-    const footer = (await banner("footer")) ?? parts.footer;
-    return { values, bytes: await ports.pdf({ title, header: header || null, headerLater: (await banner("header_later")) ?? (parts.headerLater || null), footer: footer || null, body: parts.body || "<p></p>" }) };
+    const parts = compose(() => assemble(c, pack.versions, values));
+    // the same frame as the screens' preview: the letterhead, header, footer and logo linked in this exact version
+    const frame = await printedFrame(c, pack.versions, parts, async (f) => { const pic = await ports.files.download("studio-assets", f.path); return pic ? `data:${f.mime};base64,${base64(pic)}` : null; });
+    return { values, bytes: await ports.pdf({ title, ...frame, ...(policy ? { footer: withPageNumbers(frame.footer, frame.header, versionOf(pack.versions, c.letterhead)?.content) } : {}) }) };
   });
   const mime = email ? "text/html" : "application/pdf";
   if (!(await ports.files.upload("studio-issued", path, bytes, mime))) {

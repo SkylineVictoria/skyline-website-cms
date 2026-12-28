@@ -26,11 +26,12 @@ import ImportFileWizard from "./ImportFileWizard";
 import { ChangeDefaultWizard } from "./StudioFlowWizards";
 import { StudioSharedContext, useStudioShared } from "@/lib/studioContext";
 import { createWithLogi } from "@/lib/studioDraft";
+import { makeDefault, updateDependents } from "@/lib/studioTemplates";
 import { compliance } from "@/lib/studioCompliance";
 import StudioContentEditor from "./StudioContent";
 import { IssuedDocuments, WorkflowConnections } from "./StudioWorkflows";
 import {
-  KIND_LABEL, STATE_LABEL, TEMPLATE_KINDS, blankContent, byNumber, currentOf, defaultOf, loadEvents, loadStudio, numberOf, studio, studioRel, takeOver, behindOn, headerLogo, headerTakesLogo, ONE_IN_USE, type StudioDefault, type WhereUsed,
+  KIND_LABEL, STATE_LABEL, TEMPLATE_KINDS, blankContent, byNumber, versionInUse, currentOf, defaultOf, loadEvents, loadStudio, numberOf, studio, studioRel, headerLogo, headerTakesLogo, ONE_IN_USE, type StudioDefault, type WhereUsed,
   type ChangePlan, type NeedsReview, type Relations, type ReleaseClass, type StudioContent, type StudioEvent, type StudioItem, type StudioKind, type StudioVersion,
 } from "@/lib/studioApi";
 
@@ -110,13 +111,13 @@ export default function StudioPage() {
   const [tree, setTree] = useState<{ id: string; list: WhereUsed[] | null } | null>(null);
   // the tree shows each item once, as it is now (its version in use), never its old versions
   const nowOnly = (u: WhereUsed[], id: string) => {
-    const top = (x: string) => versions.filter((v) => v.item_id === x && v.state === "published").sort(byNumber)[0]?.id;
+    const top = (x: string) => versionInUse(versions, x)?.id;
     const seen = new Set<string>();
     return u.filter((x) => x.item !== id && x.version === top(x.item) && !seen.has(x.item) && Boolean(seen.add(x.item)));
   };
   // what an item is made of: the parts its version in use links, and theirs, each at the exact version it uses
   const madeOf = (id: string) => {
-    const top = (x: string) => versions.filter((v) => v.item_id === x && v.state === "published").sort(byNumber)[0];
+    const top = (x: string) => versionInUse(versions, x);
     const out: Array<{ item: string; name: string; kind: StudioKind; number: string; depth: number; follows: boolean }> = [];
     const walk = (content: unknown, depth: number, seen: Set<string>) => {
       const refs: Array<Record<string, unknown>> = [];
@@ -173,11 +174,11 @@ export default function StudioPage() {
     const key = `${h?.id}:${versions.length}`;
     if (!h || moving || headerChecked.current === key) return;
     headerChecked.current = key;
-    const hv = versions.filter((v) => v.item_id === h.id && v.state === "published").sort(byNumber)[0];
+    const hv = versionInUse(versions, h.id);
     // rule-policy: technical header-holds-logo 2026-12-28 owner (LOGO-WIZARD): the header holds the logo in use; trees show what an item is made of and what uses it; the server checks every version.
     if (!hv || hv.content.file || headerLogo(hv.content) || !items.some((i) => i.kind === "logo" && i.is_default)) return;
     setMoving(h.name);
-    void headerTakesLogo().then((n) => { if (n) setFlowNotice(`${n} now holds the logo in use.`); })
+    void headerTakesLogo().then(async (h2) => { if (!h2) return; const r = await updateDependents(h2.id, `Because ${h2.name} now holds the logo`); setFlowNotice(`${h2.name} now holds the logo in use.${r.blocked ? ` Not updated yet: ${r.blocked}.` : ""}`); })
       .catch((e) => setError(e instanceof Error ? e.message : "The header could not take the logo."))
       .finally(() => { setMoving(""); void load(); });
   }, [items, versions, moving, load]);
@@ -186,15 +187,16 @@ export default function StudioPage() {
       // rule-policy: technical one-logo 2026-12-28 owner (LOGO-WIZARD): one logo in use; the default takes over every item using another logo; the server checks every step.
       const def = items.find((i) => i.kind === k && i.is_default && i.status === "active");
       if (!def || moving) continue;
-      const stale = items.some((i) => i.kind === k && i.id !== def.id && usedBy(i.id).length) || behindOn(items, versions, def.id);
+      const stale = items.some((i) => i.kind === k && i.id !== def.id && usedBy(i.id).length) || attention.some((a) => a.item === def.id);
       const key = `${def.id}:${versions.length}`;
       if (!stale || tried.current.has(key)) continue;
       tried.current.add(key); setMoving(def.name);
-      void takeOver(def.id).then((m) => { if (m.length) setFlowNotice(`${m.join(", ")} now use ${def.name}, the ${KIND_LABEL[def.kind].one.toLowerCase()} in use.`); })
+      // the server plans it: what is fixed to a version, uses another default of its own or is being edited is left as it is
+      void makeDefault(def.id).then((r) => { if (r.made.length) setFlowNotice(`${r.made.map((m) => `${m.name} ${m.number}`).join(", ")} now use ${def.name}, the ${KIND_LABEL[def.kind].one.toLowerCase()} in use.${r.said ? ` ${r.said}` : ""}`); })
         .catch((e) => setError(e instanceof Error ? e.message : "They could not be moved to the one in use."))
         .finally(() => { setMoving(""); void load(); });
     }
-  }, [items, versions, usedBy, moving, load]);
+  }, [items, versions, usedBy, moving, load, attention]);
   // ONE-LOGO: the one in use is the default, else the one the most items use
   // rule-policy: technical one-logo 2026-12-28 owner (LOGO-WIZARD): the default logo takes over every item using another logo, shown before and after; display and steps the server enforces.
   // rule-policy: technical one-logo 2026-12-28 owner (LOGO-WIZARD): one logo in use; a logo is never edited; the default takes over every item using another logo, shown before and after; the server checks every step.
@@ -536,7 +538,7 @@ function CreateDrawer({ kinds, items, versions, onClose, onMade }: { kinds: Stud
         <div className="grid gap-2 sm:grid-cols-3">
           <label className="text-sm font-medium text-foreground-800">Which one<select className="mt-1 block w-full rounded-md border border-background-300 px-3 py-2 text-sm font-normal" value={target} onChange={(e) => { setTarget(e.target.value); setContent(latestContent(e.target.value, kind)); }} data-testid="studio-version-target">
             {/* // rule-policy: technical new-version-first 2026-12-26 owner (NEW-VERSION-FIRST): the next-version choice in the New drawer (fixed rule NEW-VERSION-FIRST); display and steps the server enforces, no configurable value. */}
-            {targetsOf(kind).map((i) => { const v = versions.filter((x) => x.item_id === i.id && x.state === "published").sort(byNumber)[0]; return <option key={i.id} value={i.id}>{i.name}{v ? ` (now ${numberOf(v)})` : ""}{i.id === defaultOf(shared.defaults, kind) ? " · default" : ""}</option>; })}</select></label>
+            {targetsOf(kind).map((i) => { const v = versionInUse(versions, i.id); return <option key={i.id} value={i.id}>{i.name}{v ? ` (now ${numberOf(v)})` : ""}{i.id === defaultOf(shared.defaults, kind) ? " · default" : ""}</option>; })}</select></label>
 
           {/* // rule-policy: technical new-version-first 2026-12-26 owner (NEW-VERSION-FIRST): the next-version choice in the New drawer (fixed rule NEW-VERSION-FIRST); display and steps the server enforces, no configurable value. */}
           <label className="text-sm font-medium text-foreground-800">What changed<input className="mt-1 block w-full rounded-md border border-background-300 px-3 py-2 text-sm font-normal" value={note} maxLength={500} placeholder="e.g. New logo artwork" onChange={(e) => setNote(e.target.value)} data-testid="studio-version-note" /></label>

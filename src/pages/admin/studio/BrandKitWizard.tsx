@@ -6,7 +6,7 @@ import Drawer from "@/components/ui/Drawer";
 import Wizard, { type WizardStep } from "@/components/ui/Wizard";
 import { useWizardDraft } from "@/lib/wizardDraft";
 import { LetterheadPreview } from "./StudioContent";
-import { byNumber, freeName, numberOf, studio, type Ref, type StudioContent, type StudioItem, type StudioKind, type StudioVersion } from "@/lib/studioApi";
+import { versionInUse, freeName, numberOf, studio, type Ref, type StudioContent, type StudioItem, type StudioKind, type StudioVersion } from "@/lib/studioApi";
 
 type Slot = "logo" | "colours" | "font" | "header" | "footer" | "letterhead" | "language";
 const SLOT_KIND: Record<Slot, StudioKind> = { logo: "logo", colours: "brand_colour", font: "font", header: "header", footer: "footer", letterhead: "letterhead", language: "language_profile" };
@@ -32,7 +32,7 @@ export default function BrandKitWizard({ items, versions, onClose, onMade }: { i
   // BRAND-KIT-PICKER (owner 2026-12-28: "brandkit is also using old style change to new one plz no manual selection"): three ready
   // kits, each with the logo, header, footer, letterhead and language in use, in a different colour set and font; "Next 3" shows more.
   // rule-policy: technical brand-kit-picker 2026-12-28 owner (LOGO-WIZARD): a new brand kit is picked from three built from the parts in use; display only, the server checks every version.
-  const top = (id: string) => versions.filter((v) => v.item_id === id && v.state === "published").sort(byNumber)[0];
+  const top = (id: string) => versionInUse(versions, id);
   const inUse = (k: StudioKind): Ref | undefined => {
     // rule-policy: technical one-in-use 2026-12-28 owner (LOGO-WIZARD): one of each brand part in use, picked from three ready ones, never edited; the server checks every step.
     const own = items.filter((i) => i.kind === k && i.status === "active" && top(i.id));

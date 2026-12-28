@@ -113,6 +113,60 @@ export function sampleOf(v: Variable, cat: DataSource[]): string {
 
 export const versionOf = (versions: StudioVersion[], r?: Ref) => (r ? versions.find((x) => x.id === r.version) : undefined);
 
+// ------------------------------------------------------------------------------------------------ STUDIO-ONE-ENGINE: linked content
+// A component may include others (content.parts with an including role). They are printed after its own text, in the order listed, at
+// exactly the versions linked, to any depth. Only wording is included: never a letterhead, header or footer, and never what the
+// component only "relies on". The editor's preview, the PDF, the workflows and the checks all read it here.
+export interface Part extends Ref { role?: string }
+const INCLUDED = /^(includes?|part)$/;
+export const partsOf = (c: StudioContent | undefined): Part[] => { const p = (c as { parts?: unknown } | undefined)?.parts; return Array.isArray(p) ? (p as Part[]).filter((x) => isRef(x)) : []; };
+export const includesOf = (c: StudioContent | undefined): Part[] => partsOf(c).filter((p) => INCLUDED.test(p.role ?? "part"));
+export const letterheadOf = (c: StudioContent | undefined): Part | undefined => partsOf(c).find((p) => p.role === "letterhead");
+/** The number a policy prints for itself: its own version record, whether the text holds the detail or a number typed before (text from
+ *  before the detail existed is only read, never rewritten). A typed number counts only where a policy states its own version. */
+const OWN_VERSION = /\{\{\s*(?:document\.version|document_version|policy_version|version_number)\s*(?:\|[^{}]*)?\}\}/gi;
+const STATED_VERSION = /((?:^|[>|(\u2022\u00b7\u2013\u2014]|\b(?:policy|document)(?=\s))(?:\s|&nbsp;)*(?:version|ver\.?)(?:\s|&nbsp;|:|<[^>]*>)*)(\d{1,3}(?:\.\d{1,3}){1,3})(?![\d.]*\d)/gi;
+export const statesVersion = (html: string) => new RegExp(OWN_VERSION.source, "i").test(html) || new RegExp(STATED_VERSION.source, "i").test(html);
+export function policyHtml(v: StudioVersion): string {
+  const n = numberOf(v);
+  return String(v.content.html ?? "").replace(OWN_VERSION, n).replace(STATED_VERSION, (_w, before: string) => `${before}${n}`);
+}
+export class CompositionError extends Error {}
+/** A linked component's text with everything it includes. Refuses (never leaves out) a part that is missing or uses itself. */
+export function composedHtml(versions: StudioVersion[], ref: Ref | undefined, trail: string[] = [], printed: Set<string> = new Set()): string {
+  const v = versionOf(versions, ref);
+  if (!v) throw new CompositionError("A linked component was not found, so the document was not made. Open the document and pick it again.");
+  if (trail.includes(v.item_id)) throw new CompositionError("These components include each other in a circle, so the document was not made.");
+  let html = v.kind === "policy" ? policyHtml(v) : String(v.content.html ?? "");
+  const list = includesOf(v.content);
+  // what is listed here prints here, as often as it is listed; reached again through another part, it is not printed a second time
+  if (!trail.length) list.forEach((p) => printed.add(p.item));
+  for (const p of list) {
+    if (p.item === v.item_id || trail.includes(p.item)) throw new CompositionError("These components include each other in a circle, so the document was not made.");
+    if (trail.length) { if (printed.has(p.item)) continue; printed.add(p.item); }
+    html += composedHtml(versions, p, [...trail, v.item_id], printed);
+  }
+  return html;
+}
+/** The {{details}} a linked component prints, its included parts too; [] when a part is missing (the problem list says so). */
+export function composedTokens(versions: StudioVersion[], ref: Ref | undefined): string[] {
+  try { return tokensOf(composedHtml(versions, ref)).filter((k) => versionOf(versions, ref)?.kind !== "policy" || !PAGE_TOKENS.has(k)); } catch { return []; }
+}
+const PAGE_TOKENS = new Set(["page.number", "page.total", "page_number"]);
+/** Every {{detail}} the linked parts of a template print: which part prints it, and which variable fills it (two = a conflict). */
+export function linkedDetails(c: TemplateContent, versions: StudioVersion[], items: Array<{ id: string; name: string }>): Array<{ key: string; from: string[]; variables: Variable[] }> {
+  const out = new Map<string, { key: string; from: string[]; variables: Variable[] }>();
+  for (const b of c.blocks ?? []) if (b.type === "part") for (const key of composedTokens(versions, b.part)) {
+    const row = out.get(key) ?? { key, from: [], variables: [] };
+    const name = items.find((i) => i.id === b.part.item)?.name ?? "A component";
+    if (!row.from.includes(name)) row.from.push(name);
+    const v = (c.variables ?? []).find((x) => (b.imports?.[key] ? x.id === b.imports[key] : x.key === key));
+    if (v && !row.variables.includes(v)) row.variables.push(v);
+    out.set(key, row);
+  }
+  return [...out.values()];
+}
+
 // ------------------------------------------------------------------------------------------------ checks (same as the server's)
 export interface Problem { level: "error" | "warning"; text: string }
 export function templateProblems(kind: StudioKind, c: TemplateContent, items: StudioItem[], versions: StudioVersion[], cat: DataSource[]): Problem[] {
@@ -147,21 +201,23 @@ export function templateProblems(kind: StudioKind, c: TemplateContent, items: St
       const pv = versionOf(versions, b.part);
       if (!pv) { out.push({ level: "error", text: `${where}: the linked component was not found.` }); return; }
       if (pv.state !== "published") out.push({ level: "error", text: `${where}: only a published version can be linked.` });
-      for (const k of tokensOf(pv.content.html)) {
+      try { composedHtml(versions, b.part); } catch (e) { out.push({ level: "error", text: `${where}: ${e instanceof Error ? e.message : "a part it includes was not found."}` }); }
+      for (const k of composedTokens(versions, b.part)) {
         const mapped = b.imports?.[k];
         if (mapped) { if (!ids.has(mapped)) out.push({ level: "error", text: `${where}: {{${k}}} is mapped to a variable that is not in this template.` }); else used.add(vars.find((v) => v.id === mapped)?.key ?? ""); }
         else if (!keys.has(k)) out.push({ level: "error", text: `${where} (${items.find((x) => x.id === b.part.item)?.name ?? "component"}) prints {{${k}}}: add a variable "${k}" or map it.` });
         else used.add(k);
       }
       // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
-      const latest = versions.filter((x) => x.item_id === b.part.item && x.state === "published").sort((a, z) => z.major - a.major || z.minor - a.minor || z.patch - a.patch)[0];
-      if (latest && latest.id !== b.part.version) out.push({ level: "warning", text: `${where}: a newer version ${numberOf(latest)} of ${items.find((x) => x.id === b.part.item)?.name ?? "the component"} is published (this uses ${numberOf(pv)}).` });
+      const latest = versions.filter((x) => x.item_id === b.part.item && x.state === "published" && x.major < 1000 && (!x.effective_from || Date.parse(x.effective_from) <= Date.now())).sort((a, z) => z.major - a.major || z.minor - a.minor || z.patch - a.patch || z.revision - a.revision)[0];
+      if (latest && !sameWording(latest, pv)) out.push({ level: "warning", text: `${where}: a newer version ${numberOf(latest)} of ${items.find((x) => x.id === b.part.item)?.name ?? "the component"} is published (this uses ${numberOf(pv)}).` });
     }
   });
   if (kind === "email_template") {
     if (!c.email?.subject?.trim()) out.push({ level: "error", text: "Give the email a subject." });
     for (const k of tokensOf(`${c.email?.subject ?? ""} ${c.email?.html ?? ""}`)) { used.add(k); if (!keys.has(k)) out.push({ level: "error", text: `The email prints {{${k}}} but the template has no variable "${k}".` }); }
   }
+  for (const d of linkedDetails(c, versions, items)) if (d.variables.length > 1) out.push({ level: "warning", text: `{{${d.key}}} is filled from ${d.variables.map((v) => `"${v.label}"`).join(" and ")} in different parts: check that this is meant.` });
   for (const part of ["header", "footer", "header_later"] as const) for (const k of tokensOf(partHtml(c, versions, part))) used.add(k);
   for (const v of vars) {
     if (v.source.expr) exprVars(v.source.expr).forEach((id) => used.add(vars.find((x) => x.id === id)?.key ?? ""));
@@ -177,7 +233,7 @@ export function whereVariableUsed(c: TemplateContent, v: Variable, versions: Stu
   const out: string[] = [];
   (c.blocks ?? []).forEach((b, i) => {
     if ((b.type === "text" || b.type === "repeat") && tokensOf(b.html).includes(v.key)) out.push(`block ${i + 1}`);
-    if (b.type === "part") { const pv = versionOf(versions, b.part); if (Object.values(b.imports ?? {}).includes(v.id) || (!b.imports?.[v.key] && tokensOf(pv?.content.html).includes(v.key))) out.push(`block ${i + 1}`); }
+    if (b.type === "part") { if (Object.values(b.imports ?? {}).includes(v.id) || (!b.imports?.[v.key] && composedTokens(versions, b.part).includes(v.key))) out.push(`block ${i + 1}`); }
     if (b.when && conditionVars(b.when).includes(v.id)) out.push(`the condition of block ${i + 1}`);
     if (b.type === "repeat" && b.over === v.id) out.push(`the repeat of block ${i + 1}`);
   });
@@ -241,6 +297,63 @@ export function logoRef(c: TemplateContent, versions: StudioVersion[]): Ref | nu
   const kit = versionOf(versions, (partVersion(c, versions, "header")?.content as { brand_kit?: Ref } | undefined)?.brand_kit);
   return isRef(kit?.content.logo) ? kit!.content.logo as Ref : null;
 }
+/** Two versions with the same wording: the same one, or a policy's versions that differ only in the letterhead digit. */
+export const sameWording = (a: StudioVersion, b: StudioVersion) => a.id === b.id || (a.item_id === b.item_id && a.kind === "policy" && a.major === b.major && a.minor === b.minor && a.patch === b.patch);
+
+/** The header and footer as they print, pictures included: an uploaded header, footer or letterhead is a picture across the page; a
+ *  header that holds the logo prints that one, else the letterhead's or the brand kit's. `picture` reads a stored picture as a data URL
+ *  (null when it cannot be read). The browser's preview and the server's PDF both use this. */
+export async function printedFrame(c: TemplateContent, versions: StudioVersion[], parts: ReturnType<typeof assemble>, picture: (file: { path: string; mime: string }) => Promise<string | null>) {
+  const across = async (f: { path: string; mime: string } | undefined) => { const src = f ? await picture(f) : null; return src ? `<p><img src="${src}" style="width:100%;height:auto"></p>` : null; };
+  const lh = versionOf(versions, c.letterhead)?.content;
+  let header = await across(partVersion(c, versions, "header")?.content.file) ?? await across(lh?.file);
+  if (!header) {
+    const held = partsOf(partVersion(c, versions, "header")?.content).find((x) => x.role === "logo");
+    const file = c.overrides?.logo && "removed" in c.overrides.logo ? undefined : versionOf(versions, isRef(c.overrides?.logo) ? c.overrides!.logo as Ref : held ?? logoRef(c, versions) ?? undefined)?.content.file;
+    const src = file ? await picture(file) : null;
+    header = src ? `<p><img src="${src}" height="48"></p>${parts.header}` : parts.header;
+  }
+  const footer = await across(partVersion(c, versions, "footer")?.content.file) ?? parts.footer;
+  return { header: header || null, headerLater: await across(partVersion(c, versions, "header_later")?.content.file) ?? (parts.headerLater || null), footer: footer || null, body: parts.body || "<p></p>" };
+}
+
+// ------------------------------------------------------------------------------------------------ STUDIO-ONE-ENGINE: a policy by itself
+const FROM_VERSION: Record<string, (v: StudioVersion) => string | null> = {
+  effective_date: (v) => v.effective_from, approval_date: (v) => v.reviewed_at ?? v.effective_from, approved_on: (v) => v.reviewed_at ?? v.effective_from,
+  last_review_date: (v) => v.reviewed_at ?? v.effective_from,
+};
+const melbourneDay = (iso: string) => new Date(iso).toLocaleDateString("en-CA", { timeZone: "Australia/Melbourne" });
+/** One exact policy version as a document: its title, version and start date, its wording with what it includes, and the letterhead linked
+ *  in that version. Details come from the version record or the organisation; any other is asked for, and nothing is made while it is missing. */
+export function policyDocument(v: StudioVersion, name: string, versions: StudioVersion[], cat: Array<Pick<DataSource, "key" | "label" | "type">>): { content: TemplateContent; given: Record<string, string>; letterheadMissing: boolean } {
+  const ref: Ref = { item: v.item_id, version: v.id };
+  const html = composedHtml(versions, ref);
+  const plain = html.replace(/<[^>]*>/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim().toLowerCase();
+  const given: Record<string, string> = {};
+  const words = (k: string) => k.replace(/[._]+/g, " ").replace(/^\w/, (ch) => ch.toUpperCase());
+  const variables: Variable[] = composedTokens(versions, ref).filter((k) => k !== "page_total").map((k, i) => {
+    const key = keyFrom(k); const id = `v_pol${i}`; const base = { id, key, required: true, missing: "block" as const };
+    if (/^(policy|document)_?(title|name)$/.test(key)) { given[key] = name; return { ...base, label: "Title", type: "text", source: { kind: "manual" } }; }
+    const own = FROM_VERSION[key]?.(v);
+    if (own) { given[key] = melbourneDay(own); return { ...base, label: words(k), type: "date", source: { kind: "manual" } }; }
+    const field = cat.find((d) => d.key === k || keyFrom(d.key) === key) ?? (/^(college|rto)_name$/.test(key) ? cat.find((d) => d.key === "organisation.name") : undefined);
+    if (field) return { ...base, label: field.label, type: field.type, source: { kind: "record", field: field.key } };
+    return { ...base, label: words(k), type: /date/.test(key) ? "date" : "text", source: { kind: "manual" } };
+  });
+  const says = [statesVersion(String(v.content.html ?? "")) ? "" : `Version ${numberOf(v)}`, /\{\{\s*effective_date/i.test(html) || !v.effective_from ? "" : `Effective ${formatDate(melbourneDay(v.effective_from))}`].filter(Boolean).join(" | ");
+  const head = `${plain.slice(0, 400).includes(name.trim().toLowerCase()) ? "" : `<h1>${esc(name)}</h1>`}${says ? `<p>${says}</p>` : ""}`;
+  const lh = letterheadOf(v.content);
+  const at = lh ? versionOf(versions, lh) : undefined;
+  return { given, letterheadMissing: !at, content: { title: name, ...(at ? { letterhead: { item: lh!.item, version: lh!.version } } : {}), variables,
+    blocks: [...(head ? [{ type: "text" as const, html: head }] : []), { type: "part" as const, part: ref, imports: Object.fromEntries(variables.map((x) => [composedTokens(versions, ref).find((k) => keyFrom(k) === x.key) ?? x.key, x.id])) }] } };
+}
+/** The page number line of a letterhead, when neither its footer nor its header prints one. */
+export function withPageNumbers(footer: string | null, header: string | null, letterhead: StudioContent | undefined): string | null {
+  if (/\{\{\s*page\.number/i.test(`${header ?? ""}${footer ?? ""}`)) return footer;
+  const format = letterhead?.page?.numbering?.format || "Page {page} of {pages}";
+  return `${footer ?? ""}<p style="text-align:right">${esc(format).replace("{page}", "{{page.number}}").replace("{pages}", "{{page.total}}")}</p>`;
+}
+
 /** Every exact version a template version uses (recorded with each issued document). */
 export function partsUsed(c: TemplateContent, versions: StudioVersion[], items: StudioItem[]): Array<{ role: string; item: string; version: string; name: string; number: string }> {
   const refs: Array<[string, Ref]> = [];
@@ -249,6 +362,15 @@ export function partsUsed(c: TemplateContent, versions: StudioVersion[], items: 
   for (const k of ["logo", "header", "footer", "colours", "font", "layout"] as const) { const r = lh?.content[k as keyof StudioContent]; if (isRef(r)) refs.push([`letterhead ${k}`, r]); }
   for (const k of ["logo", "header", "footer", "header_later"] as const) { const r = c.overrides?.[k]; if (isRef(r)) refs.push([k.replace("_", " "), r]); }
   (c.blocks ?? []).forEach((b, i) => { if (b.type === "part") refs.push([`block ${i + 1}`, b.part]); });
+  // everything those are made of, to any depth (the server records the same from its own links)
+  const known = new Set(refs.map(([role, r]) => `${role}:${r.version}`));
+  for (let i = 0; i < refs.length && refs.length < 500; i++) {
+    const [role, r] = refs[i];
+    if (role.split(" > ").length > 12) continue;
+    const down = versionOf(versions, r)?.content as Record<string, unknown> | undefined;
+    const kids: Array<[string, Ref]> = [...(/^letterhead$/.test(role) ? [] : ["logo", "header", "footer", "colours", "font", "layout", "brand_kit", "letterhead", "language"].flatMap((k) => (isRef(down?.[k]) ? [[k, down![k] as Ref] as [string, Ref]] : []))), ...partsOf(down as StudioContent | undefined).map((p) => [(p.role ?? "part").replace("_", " "), p] as [string, Ref])];
+    for (const [k, kid] of kids) { const at = `${role} > ${k}`; if (!known.has(`${at}:${kid.version}`)) { known.add(`${at}:${kid.version}`); refs.push([at, kid]); } }
+  }
   return refs.map(([role, r]) => { const v = versionOf(versions, r); return { role, item: r.item, version: r.version, name: items.find((x) => x.id === r.item)?.name ?? "", number: v ? numberOf(v) : "" }; });
 }
 
@@ -366,7 +488,7 @@ export function assemble(c: TemplateContent, versions: StudioVersion[], vals: Re
     else if (b.type === "text") body.push(fill(b.html, vals, vars));
     else if (b.type === "repeat") { const over = byId.get(b.over); for (const row of rowsOf(vals[over?.key ?? ""] ?? "")) body.push(fill(b.html, vals, vars, row)); }
     else if (b.type === "part") {
-      const html = versionOf(versions, b.part)?.content.html ?? "";
+      const html = composedHtml(versions, b.part);
       // the component's {{key}} mapped to this template's variable (by id)
       const mapped = html.replace(TOKEN, (whole, raw: string, mod?: string) => { const id = b.imports?.[raw.trim().toLowerCase()]; const v = id ? byId.get(id) : undefined; return v ? `{{${v.key}${mod ?? ""}}}` : whole; });
       body.push(fill(mapped, vals, vars));
@@ -385,7 +507,7 @@ export function applicationFormParts(c: TemplateContent, versions: StudioVersion
     if (v.source.kind === "manual" || v.source.kind === "calc" || v.source.kind === "form") problems.push(`"${v.label}" is ${SOURCE_LABEL[v.source.kind].toLowerCase()}: this workflow fills only details from the record, fixed values and page numbers.`);
   }
   if ((c.blocks ?? []).some((b) => b.when || b.type === "repeat")) problems.push("This workflow prints every block: remove the conditions and repeating sections first.");
-  if (workflow === "application_form" && [partHtml(c, versions, "header"), partHtml(c, versions, "footer"), ...(c.blocks ?? []).map((b) => (b.type === "text" ? b.html : b.type === "part" ? versionOf(versions, b.part)?.content.html ?? "" : ""))].some(hasHelpers))
+  if (workflow === "application_form" && [partHtml(c, versions, "header"), partHtml(c, versions, "footer"), ...(c.blocks ?? []).map((b) => (b.type === "text" ? b.html : b.type === "part" ? composedHtml(versions, b.part) : ""))].some(hasHelpers))
     problems.push("The application form cannot print repeating or conditional markers ({{#each}} / {{#if}}): remove them first.");
   if (problems.length) throw new Error(problems.join(" "));
   const names: Record<string, string> = {};
@@ -402,7 +524,7 @@ export function applicationFormParts(c: TemplateContent, versions: StudioVersion
     if (b.type === "page_break") return '<p style="page-break-before:always"></p>';
     if (b.type === "text") return keep(b.html);
     if (b.type === "part") {
-      const html = versionOf(versions, b.part)?.content.html ?? "";
+      const html = composedHtml(versions, b.part);
       return keep(html.replace(TOKEN, (whole, raw: string, mod?: string) => { const id = b.imports?.[raw.trim().toLowerCase()]; const v = id ? byId.get(id) : undefined; return v ? `{{${v.key}${mod ?? ""}}}` : whole; }));
     }
     return "";

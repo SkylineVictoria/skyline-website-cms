@@ -4,9 +4,9 @@
 // (public.studio_template_check, public.studio_docs; migration 20261226250000).
 // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): template assembly, variables, preview and issued documents; no configurable value.
 import { supabase } from "@/pages/admin/lib/supabase";
-import { defaultOf, loadStudio, numberOf, pictureUrl, studio, studioRel, type Ref, type StudioDefault, type StudioItem, type StudioKind, type StudioVersion } from "@/lib/studioApi";
+import { defaultOf, loadStudio, numberOf, pictureUrl, studio, studioRel, type ChangePlan, type Ref, type StudioDefault, type StudioItem, type StudioKind, type StudioVersion } from "@/lib/studioApi";
 import {
-  SOURCE_LABEL, TOKEN, WORKFLOWS, applicationFormParts, assemble, esc, logoRef, partsUsed, resolveValues, splitApplicationForm, versionOf, withDocumentFormat,
+  SOURCE_LABEL, TOKEN, WORKFLOWS, applicationFormParts, assemble, esc, partsUsed, policyDocument, printedFrame, resolveValues, splitApplicationForm, versionOf, withDocumentFormat, withPageNumbers,
   type DataSource, type DocumentFormat, type TemplateContent,
 } from "./studioAssembly";
 export * from "./studioAssembly";
@@ -27,20 +27,15 @@ const dataUrl = async (url: string): Promise<string | null> => {
   canvas.getContext("2d")!.drawImage(bitmap, 0, 0);
   return canvas.toDataURL("image/png");
 };
-/** The logo of a template as a PNG picture at the top of its header (a picture the PDF and the application form can print). */
-async function withLogo(c: TemplateContent, versions: StudioVersion[], header: string): Promise<string> {
-  const r = logoRef(c, versions);
-  const file = r ? versionOf(versions, r)?.content.file : undefined;
-  if (!file) return header;
-  try { const src = await dataUrl(await pictureUrl(file.path)); return src ? `<p><img src="${src}" height="48"></p>${header}` : header; } catch { return header; }
-}
+/** A stored picture as a PNG data URL (what the PDF and the application form can print). */
+const stored = async (f: { path: string }): Promise<string | null> => dataUrl(await pictureUrl(f.path));
 
 /** A PDF of the template with these values (preview or issue). */
-export async function renderPdf(c: TemplateContent, versions: StudioVersion[], vals: Record<string, string>, title: string): Promise<Uint8Array> {
-  const parts = assemble(c, versions, vals);
+export async function renderPdf(c: TemplateContent, versions: StudioVersion[], vals: Record<string, string>, title: string, pageNumbers = false): Promise<Uint8Array> {
+  const frame = await printedFrame(c, versions, assemble(c, versions, vals), stored);
   const { buildDocumentPdf } = await import("../../supabase/functions/_shared/document-pdf");
   const r = await buildDocumentPdf({
-    title, header: (await withLogo(c, versions, parts.header)) || null, headerLater: parts.headerLater || null, footer: parts.footer || null, body: parts.body || "<p></p>",
+    title, ...frame, ...(pageNumbers ? { footer: withPageNumbers(frame.footer, frame.header, versionOf(versions, c.letterhead)?.content) } : {}),
     values: {}, brackets: false, images: {},
     curly: (k) => (k === "page.number" ? { kind: "page" } : k === "page.total" ? { kind: "total" } : { kind: "value", text: "" }),
   });
@@ -48,11 +43,32 @@ export async function renderPdf(c: TemplateContent, versions: StudioVersion[], v
 }
 
 
+// ------------------------------------------------------------------------------------------------ a policy by itself (STUDIO-ONE-ENGINE)
+/** One exact policy version as it prints: the details it still needs, and its document. */
+export async function policyPrint(item: StudioItem, version: StudioVersion, versions: StudioVersion[], typed: Record<string, string> = {}) {
+  const [cat, org] = await Promise.all([loadCatalogue(), organisationValues()]);
+  const doc = policyDocument(version, item.name, versions, cat);
+  const given = { ...doc.given, ...Object.fromEntries((doc.content.variables ?? []).flatMap((v) => (v.source.field && org[v.source.field] ? [[v.key, org[v.source.field]]] : []))), ...Object.fromEntries(Object.entries(typed).filter(([, x]) => x !== "")) };
+  const { values, missing } = resolveValues(doc.content, given, { versionNumber: numberOf(version) });
+  return { ...doc, values, missing, ask: (doc.content.variables ?? []).filter((v) => !(v.key in given) || v.key in typed) };
+}
+/** The PDF of one exact policy version, current or earlier, on the letterhead linked in that version. */
+export async function policyPdf(item: StudioItem, version: StudioVersion, versions: StudioVersion[], typed: Record<string, string> = {}): Promise<Uint8Array> {
+  const p = await policyPrint(item, version, versions, typed);
+  if (p.letterheadMissing) throw new Error(`Version ${numberOf(version)} was saved without a letterhead, so it cannot be printed as it was. Edit the policy and publish it: the new version takes the approved letterhead.`);
+  if (p.missing.length) throw new Error(`Fill in first: ${p.missing.join(", ")}.`);
+  return renderPdf(p.content, versions, p.values, item.name, true);
+}
+let organisation: Promise<Record<string, string>> | null = null;
+/** The organisation's own details (public ones), as the catalogue names them. */
+export const organisationValues = () => (organisation ??= studioDocs<Record<string, string>>("organisation_values", {}).catch((e) => { organisation = null; throw e; }));
+
 // ------------------------------------------------------------------------------------------------ the Application form workflow
 /** The template in the application form's own names, with its logo as a picture at the top of the header. */
 export async function assembleForApplicationForm(c: TemplateContent, versions: StudioVersion[], title: string, workflow = "application_form") {
   const parts = applicationFormParts(c, versions, title, workflow);
-  return { ...parts, header_html: await withLogo(c, versions, parts.header_html) };
+  const frame = await printedFrame(c, versions, { header: parts.header_html, headerLater: parts.header_later_html, footer: parts.footer_html, body: parts.body_html }, stored);
+  return { ...parts, header_html: frame.header ?? "", header_later_html: frame.headerLater ?? "", footer_html: frame.footer ?? "" };
 }
 
 // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
@@ -73,7 +89,7 @@ export function connectionTarget(con: Connection, versions: StudioVersion[]): St
   const now = Date.now();
   return versions.filter((v) => v.item_id === con.item_id && v.state === "published" && Date.parse(v.effective_from ?? "") <= now)
     // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
-    .sort((a, z) => z.major - a.major || z.minor - a.minor || z.patch - a.patch)[0] ?? null;
+    .filter((v) => v.major < 1000).sort((a, z) => z.major - a.major || z.minor - a.minor || z.patch - a.patch || z.revision - a.revision)[0] ?? null;
 }
 /** Publishes the connected version into the workflow (the application form gets a new version; earlier applications keep theirs). */
 export async function applyConnection(con: Connection, items: StudioItem[], versions: StudioVersion[]) {
@@ -130,7 +146,7 @@ async function issueWith(input: Parameters<typeof issueDocument>[0], c: Template
   // printed copy is still built here, because it uses the application form renderer.
   if (!(input.workflow === "application_form" && input.subject.kind === "application" && input.subject.id)) {
     const { signingAction } = await import("@/lib/signingApi");
-    return signingAction<Issued>({ action: "studio_issue", item: input.item.id, subject_kind: input.subject.kind, subject_id: input.subject.id ?? null, subject_label: input.subject.label,
+    return signingAction<Issued>({ action: "studio_issue", item: input.item.id, version: input.version.id, subject_kind: input.subject.kind, subject_id: input.subject.id ?? null, subject_label: input.subject.label,
       given: input.given, request_id: input.requestId ?? crypto.randomUUID(), reissue_of: input.reissueOf ?? null, note: input.note ?? "" });
   }
   const { values, missing } = resolveValues(c, input.given, { versionNumber: numberOf(input.version), documentNumber: `DOC-${Date.now().toString(36).toUpperCase()}` });
@@ -236,6 +252,37 @@ export async function importWorkflowTemplate(workflow: string): Promise<{ templa
   const t = await studio<{ item: string }>("create", { kind: "document_template", name: base, description: `The ${label}, brought into Document Studio as it is live today. Approve it, then connect it under Connected automations.`, content });
   await studioRel("set_scope", { item: t.item, doc_type: label });
   return { template: t.item };
+}
+
+// ------------------------------------------------------------------------------------------------ STUDIO-ONE-ENGINE: one way to change what others use
+/** The ones in the way of a change, by name, or "" when it can go ahead. */
+export const inTheWay = (plan: ChangePlan | null | undefined) => (plan?.items ?? []).filter((x) => x.blocked).map((x) => `${x.name} (${x.blocked})`).join("; ");
+/** Approves a change set: every item in it gets its new version, or none does. Workflows that follow the version in use move with it. */
+export async function approveChange(set: string, note: string): Promise<{ made: Array<{ name: string; number: string }>; said: string }> {
+  const r = await studioRel<{ made: Array<{ name: string; number: string }>; follow: string[] }>("approve", { set, class: "minor", note });
+  const said: string[] = [];
+  for (const id of r.follow ?? []) said.push(await followConnections(id));
+  return { made: r.made ?? [], said: said.filter(Boolean).join(" ") };
+}
+// rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): a component becomes the default together with everything that uses the default, or nothing changes; the server plans, numbers and checks it (fixed rules STUDIO-ONE-ENGINE); no configurable value.
+export async function makeDefault(item: string, level: StudioDefault["level"] = "organisation", scope = "", note = "The one in use changed") {
+  const r = await studioRel<{ set?: string; plan?: ChangePlan; unchanged?: boolean }>("set_default", { item, level, scope, note });
+  if (!r.set) return { made: [], said: "" };
+  const blocked = inTheWay(r.plan);
+  if (blocked) {
+    await studioRel("cancel", { set: r.set });
+    throw new Error(`Nothing was changed. Finish these first: ${blocked}.`);
+  }
+  return approveChange(r.set, note);
+}
+/** Everything that inherits an item's new version gets its own, together or not at all. */
+export async function updateDependents(item: string, note: string): Promise<{ made: Array<{ name: string; number: string }>; said: string; blocked: string; review: string[] }> {
+  const plan = await studioRel<ChangePlan>("impact", { item });
+  const review = (plan.review ?? []).map((x) => x.name);
+  const blocked = inTheWay(plan);
+  if (!plan.items.length || blocked) return { made: [], said: "", blocked, review };
+  const p = await studioRel<{ set: string }>("prepare", { item, note });
+  return { ...await approveChange(p.set, note), blocked: "", review };
 }
 
 /** After a publication: every connection that follows the latest version of this template is brought up to date. */

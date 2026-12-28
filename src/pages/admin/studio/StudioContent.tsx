@@ -13,7 +13,7 @@ import TemplateEditor from "./TemplateEditor";
 import type { TemplateContent } from "@/lib/studioTemplates";
 import { sanitizeRichHtml } from "../../../../supabase/functions/_shared/rich-html";
 import {
-  DEFAULT_PAGE, HTML_KINDS, KIND_LABEL, PICTURE_KINDS, PICTURE_TYPES, REF_MODE_LABEL, byNumber, defaultOf, numberOf, pictureUrl, uploadPicture,
+  DEFAULT_PAGE, HTML_KINDS, KIND_LABEL, PICTURE_KINDS, PICTURE_TYPES, REF_MODE_LABEL, byNumber, versionInUse, defaultOf, numberOf, pictureUrl, uploadPicture,
   type PageSettings, type Ref, type StudioContent, type StudioItem, type StudioKind, type StudioVersion,
 } from "@/lib/studioApi";
 
@@ -146,7 +146,7 @@ export function ReliesOn({ itemId, kind, value, onChange, items, versions, readO
   const how = (m: Relied) => (m.role === "includes" ? "inherit" : m.mode === "pin" ? "pin" : "follow");
   const asHow = (m: Relied, h: string): Relied => (h === "inherit" ? { ...m, role: "includes", mode: "follow" } : { ...m, role: "relies_on", mode: h === "pin" ? "pin" : "follow" });
   const put = (next: Relied[]) => { const parts = [...others, ...next]; const c = { ...value } as Record<string, unknown>; if (parts.length) c.parts = parts; else delete c.parts; onChange(c as StudioContent); };
-  const published = (id: string) => versions.filter((v) => v.item_id === id && v.state === "published").sort(byNumber)[0];
+  const published = (id: string) => versionInUse(versions, id);
   // rule-policy: technical studio-relies-on 2026-12-26 owner (STUDIO-RELIES-ON): the Relies on list (fixed rule STUDIO-RELIES-ON); display, and limits the server repeats.
   const choices = items.filter((i) => RELY_KINDS.includes(i.kind) && i.status === "active" && i.id !== itemId && published(i.id) && !mine.some((m) => m.item === i.id));
   if (readOnly && !mine.length) return null;

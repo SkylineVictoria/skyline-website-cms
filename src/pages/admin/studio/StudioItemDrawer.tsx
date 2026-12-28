@@ -12,9 +12,9 @@ import StudioRelations from "./StudioRelations";
 import StudioComplianceTab from "./StudioComplianceTab";
 import { RestoreWizard, UpdateWizard } from "./StudioFlowWizards";
 import { StudioSharedContext, useStudioShared } from "@/lib/studioContext";
-import { followConnections } from "@/lib/studioTemplates";
+import { followConnections, makeDefault, updateDependents } from "@/lib/studioTemplates";
 import {
-  KIND_LABEL, ONE_IN_USE, STATE_LABEL, TEMPLATE_KINDS, byNumber, currentOf, defaultOf, loadEvents, numberOf, setDefault, studio, studioRel, unsetDefault, type ChangePlan,
+  KIND_LABEL, ONE_IN_USE, STATE_LABEL, TEMPLATE_KINDS, byNumber, currentOf, defaultOf, loadEvents, numberOf, studio, studioRel, unsetDefault,
   type ReleaseClass, type StudioContent, type StudioEvent, type Relations, type StudioItem, type StudioVersion, type WhereUsed,
   shortNote,
 } from "@/lib/studioApi";
@@ -37,19 +37,12 @@ function textLines(c: StudioContent): string[] {
 
 // rule-policy: technical new-version-first 2026-12-26 owner (NEW-VERSION-FIRST): what inherits a changed item is updated with it (fixed rule NEW-VERSION-FIRST); the server makes and checks each new version.
 /** After an item's new version is approved: everything that inherits it gets its own new version, all together or not at all. */
-async function updateDependents(item: string, note: string, klass: ReleaseClass): Promise<string> {
+async function updateAll(item: string, note: string): Promise<string> {
   try {
-    const plan = await studioRel<ChangePlan>("impact", { item });
-    const others = plan.items.filter((x) => x.item !== item);
-    const toReview = plan.review?.length ? ` Needs review (not updated): ${plan.review.map((x) => x.name).join(", ")}.` : "";
-    if (!others.length) return toReview.trim();
-    const blocked = others.filter((x) => x.blocked);
-    if (blocked.length) return `Not updated yet: ${blocked.map((x) => `${x.name} (${x.blocked})`).join("; ")}. Open Relationships to review and update them.`;
-    const p = await studioRel<{ set: string }>("prepare", { item, note });
-    // rule-policy: technical new-version-first 2026-12-26 owner (NEW-VERSION-FIRST): next version and dependents update on Document Studio screens (fixed rules NEW-VERSION-FIRST); display and steps the server enforces, no configurable value.
-    const r = await studioRel<{ made: Array<{ name: string; number: string }>; follow: string[] }>("approve", { set: p.set, class: klass, note });
-    const said = (await Promise.all((r.follow ?? []).map((id) => followConnections(id)))).filter(Boolean).join(" ");
-    return `Updated with it: ${r.made.map((m) => `${m.name} ${m.number}`).join(", ")}.${toReview}${said ? ` ${said}` : ""}`;
+    const r = await updateDependents(item, note);
+    const toReview = r.review.length ? ` Needs review (not updated): ${r.review.join(", ")}.` : "";
+    if (r.blocked) return `Not updated yet: ${r.blocked}. Open Relationships to review and update them.${toReview}`;
+    return `${r.made.length ? `Updated with it: ${r.made.map((m) => `${m.name} ${m.number}`).join(", ")}.` : ""}${toReview}${r.said ? ` ${r.said}` : ""}`.trim();
   } catch (e) { return `What inherits it was not updated: ${e instanceof Error ? e.message : "please try from Relationships"}`; }
 }
 
@@ -132,7 +125,7 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
       await studio("approve", { item: item.id, note: why });
     } catch (e) { throw new Error(`${e instanceof Error ? e.message : "It could not be published."} Your change is kept as a draft.`); }
     const said = TEMPLATE_KINDS.includes(item.kind) ? await followConnections(item.id) : "";
-    const moved = await updateDependents(item.id, why, klass);
+    const moved = await updateAll(item.id, why);
     setNote("");
     if (said || moved) setFollowNote([moved, said].filter(Boolean).join(" "));
   }, "Published. It is now the version in use.");
@@ -221,7 +214,7 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
           <tbody className="divide-y divide-background-200">{mine.filter((v) => v.state === "published").map((v) => <tr key={v.id}><td className="px-2 py-2 font-mono">{numberOf(v)}</td><td className="px-2 py-2 text-foreground-700">{v.change_note}</td><td className="px-2 py-2 text-foreground-600">{who(v.reviewed_by ?? v.created_by)}</td><td className="px-2 py-2 text-foreground-600">{when(v.created_at)}</td></tr>)}</tbody></table></div>
         {/* // rule-policy: technical retired-view 2026-12-28 owner (LOGO-WIZARD): the only action on a retired item is to make it the default again (it is brought back for that); the server still checks it. */}
         <Button size="sm" icon="ri-star-line" disabled={busy || !current} title={current ? "Brings it back and makes it the default" : "It was never published, so it cannot be the default"} data-testid="studio-retired-default"
-          onClick={() => void run(async () => { await studio("reactivate", { item: item.id, note: "Made the default again" }); const r = await setDefault(item.id); if (r.set) await studioRel("approve", { set: r.set, class: "minor", note: "Made the default again" }); }, "It is back and is now the default.")}>Make it the default</Button>
+          onClick={() => void run(async () => { await studio("reactivate", { item: item.id, note: "Made the default again" }); await makeDefault(item.id, "organisation", "", "Made the default again"); }, "It is back and is now the default.")}>Make it the default</Button>
       </div> : null}
       <div className={`-mx-1 flex gap-1 overflow-x-auto whitespace-nowrap border-b border-background-200 px-1 [scrollbar-width:none] ${retired || waiting ? "hidden" : ""}`}>{tabs.map(([id, label]) => <button key={id} type="button" onClick={() => setTab(id)} data-testid={`studio-tab-${id}`}
         className={`-mb-px border-b-2 px-3 py-2 text-sm ${tab === id ? "border-primary-600 font-semibold text-primary-700" : "border-transparent text-foreground-600 hover:text-foreground-900"}`}>{label}</button>)}</div>
@@ -276,7 +269,7 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
           <div className="flex gap-2">
             {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
             {oneInUse && !item.is_default ? <Button size="sm" icon="ri-check-line" disabled={busy} title={`Shows what changes, then approves it and makes it the ${kindName} every new document uses`} onClick={() => setPreviewDefault(true)} data-testid="studio-approve-logo">Approve and use this {kindName}</Button>
-              : <Button size="sm" icon="ri-check-line" disabled={busy} onClick={() => void run(async () => { await studio("approve", { version: waiting.id, class: published ? klass : undefined, note, ...(effective ? { effective_from: new Date(effective).toISOString() } : {}) }); const said = TEMPLATE_KINDS.includes(item.kind) && !effective ? await followConnections(item.id) : ""; const moved = cascade && !effective ? await updateDependents(item.id, note, klass) : ""; if (said || moved) setFollowNote([moved, said].filter(Boolean).join(" ")); }, "Published.").then((ok) => { if (ok) { setNote(""); setEffective(""); } })} data-testid="studio-approve">Approve and publish</Button>}
+              : <Button size="sm" icon="ri-check-line" disabled={busy} onClick={() => void run(async () => { await studio("approve", { version: waiting.id, class: published ? klass : undefined, note, ...(effective ? { effective_from: new Date(effective).toISOString() } : {}) }); const said = TEMPLATE_KINDS.includes(item.kind) && !effective ? await followConnections(item.id) : ""; const moved = cascade && !effective ? await updateAll(item.id, note) : ""; if (said || moved) setFollowNote([moved, said].filter(Boolean).join(" ")); }, "Published.").then((ok) => { if (ok) { setNote(""); setEffective(""); } })} data-testid="studio-approve">Approve and publish</Button>}
             {/* // rule-policy: technical one-logo 2026-12-28 owner (LOGO-WIZARD): the default logo takes over every item using another logo, shown before and after; display and steps the server enforces. */}
             <Button size="sm" variant="outline" disabled={busy} onClick={() => void run(() => studio("reject", { version: waiting.id, note: note.trim().length >= 3 ? note : "Not approved" }), "Rejected: press Edit to work on it again.").then((ok) => { if (ok) setNote(""); })} data-testid="studio-reject">Reject</Button>
             {/* // rule-policy: technical default-preview 2026-12-28 owner (LOGO-WIZARD): the default change is shown before it is made, approval is one click; the server makes and checks it. */}

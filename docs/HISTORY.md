@@ -21,6 +21,11 @@ Owner (many screenshots, "push to main all"): logos, headers, footers and letter
 - Migration 20261228150000 STUDIO-POLICY-VERSIONS released separately (entry above).
 - rules-register: LOGO-WIZARD, DOC-WIZARD-SIMPLE, POLICIES-NEEDED, POLICY-WRITER, POLICY-STEPS (fixedRules.ts)
 
+## 2026-12-28 XERO-HOURLY-RATE: the hourly rate goes to Xero too (migration 20261228180000, xero-push)
+Owner: "why not his rate updated when added must be there too". Add to Xero sends the hourly rate of hourly paid staff into the Xero pay template, on the ordinary pay item and without hours (they come from the timesheets). Read from Xero keeps only whether a rate is set, never the amount; a blank is offered under Update in Xero, and a rate that is there is never changed or called different. The other lines of the pay template stay. Salaries stay with payroll. If Xero does not take the rate, the person is added without it and the Admin is told.
+- Rules changed (fixedRules.ts, 2, Staff): what an added person gets; filled only when blank.
+- rules-register: XERO-HOURLY-RATE
+
 ## 2026-12-28 XERO-EMPLOYMENT-DETAILS: Xero also gets the ordinary pay item, employment type and income type (migration 20261228170000, xero-push)
 Owner: Xero refused the first real timesheet ("doesn't have an ordinary earnings rate"); "when we are adding isn't it added", "shouldn't it do the same when syncing". Add to Xero now sends the ordinary pay item chosen on Xero export (asked for first), Employee and Salary and wages (left to payroll for a working holiday visa). Read from Xero keeps the three for matched people; what is blank in Xero is offered under Update in Xero, what payroll chose is never changed or called different. Send hours stops with the reason when somebody has no ordinary pay item, and Check Xero reads those people again. A new try after a refusal, or after the draft was deleted in Xero, is a new request (hr.xero_timesheets.attempts).
 - Rules added (fixedRules.ts, 3, Staff): what an added person gets; filled only when blank; no hours without the pay item.

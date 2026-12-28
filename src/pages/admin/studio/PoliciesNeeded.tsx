@@ -37,7 +37,7 @@ export default function PoliciesNeeded({ items, table, onMake }: { items: Studio
           <span className="min-w-0 flex-1"><span className="font-medium">{n.name}</span><span className="block text-xs text-foreground-500">{n.why}</span></span>
           {/* // rule-policy: technical policy-steps 2026-12-28 owner (POLICY-STEPS): the policy writer's AI, chat and upload controls; display only. */}
           <Button size="sm" icon="ri-add-line" onClick={() => onMake(n.name)} data-testid="policy-make">Make it</Button>
-        // rule-policy: technical policy-steps 2026-12-28 owner (POLICY-STEPS): the policy writer's AI, chat and upload controls; display only.
+        {/* // rule-policy: technical policy-steps 2026-12-28 owner (POLICY-STEPS): the policy writer's AI, chat and upload controls; display only. */}
         </li>)}</ul></section>)}</div> : <p className="text-sm text-green-800">Every policy the college needs is in place.</p>}
   </div>;
 }

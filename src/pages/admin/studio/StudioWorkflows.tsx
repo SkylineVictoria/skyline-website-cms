@@ -229,7 +229,7 @@ export function GenerateDrawer({ items, versions, templateId, reissue, onClose, 
           <ul className="divide-y divide-background-100 rounded border border-background-200">{found.map((a) => <li key={a.id}><button type="button" className="w-full px-3 py-1.5 text-left text-sm hover:bg-background-50" onClick={() => setApplication({ id: a.id, reference: a.reference ?? a.id })}>{a.reference ?? a.id}</button></li>)}</ul>
         </>}
         {appFormDirect ? <p className="text-xs text-foreground-600">Printed with the application form's own renderer: the answers, declarations and signatures exactly as the student gave them.</p> : null}
-      // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
+      {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
       </div> : subject === "staff" ? <div className="space-y-1">
         {staff ? <p className="text-sm">Staff member <strong>{staff.name}</strong>{!reissue ? <button type="button" className="ml-2 text-xs text-primary-700 underline" onClick={() => setStaff(null)}>Change</button> : null}</p> : <>
           <input className={FIELD} value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Staff name or email (2 characters or more)" data-testid="studio-generate-staff-search" />

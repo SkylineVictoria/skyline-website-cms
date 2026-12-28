@@ -239,7 +239,7 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
             <span className="text-foreground-800"><i className="ri-lock-line mr-1" aria-hidden="true" />{who(holder)} has been editing this since {when(item.checked_out_at)}. Only they can change it until they finish.</span>
             <input className="min-w-[14rem] flex-1 rounded-md border border-background-300 px-2 py-1 text-sm" placeholder="Why take it back (ends their editing)" value={note} onChange={(e) => setNote(e.target.value)} />
             <Button size="sm" variant="outline" disabled={busy || note.trim().length < 3} onClick={() => void run(() => studio("release", { item: item.id, note }), "Their editing was ended.").then((ok) => { if (ok) setNote(""); })} data-testid="studio-take-back">Take back</Button>
-          // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
+          {/* // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value. */}
           </> : item.status === "retired" ? <span className="text-foreground-700">Retired: bring it back under Versions to edit it again.</span>
           // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): Document Studio and folder screens (display and steps the server enforces); no configurable value.
           : waiting ? null

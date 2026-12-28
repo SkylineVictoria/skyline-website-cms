@@ -1079,7 +1079,7 @@ const P1 = "aaaaaaaa-0000-4000-8000-000000000001", P2 = "aaaaaaaa-0000-4000-8000
 const zed = (n: string) => ({ firstName: "Zed", middleNames: "", lastName: n, email: `${n.toLowerCase()}@example.test`, phone: "+61400000001", dateOfBirth: "1990-01-02", startDate: "2026-02-02", jobTitle: "Trainer",
   address: { line1: "1 Test St", line2: "", suburb: "Carlton", state: "VIC", postcode: "3053" } });
 type Sent = { method: string; path: string; body: unknown; headers: Headers };
-async function xeroWorld(options: { scope?: string; demo?: boolean; admin?: boolean; tenants?: string[]; claims?: Record<string, Record<string, unknown>>; hours?: Record<string, unknown>; take?: unknown[]; finishFails?: number; answer?: (s: Sent) => Response | undefined } = {}) {
+async function xeroWorld(options: { scope?: string; demo?: boolean; admin?: boolean; tenants?: string[]; claims?: Record<string, Record<string, unknown>>; hours?: Record<string, unknown>; take?: unknown[]; here?: Record<string, unknown>; finishFails?: number; answer?: (s: Sent) => Response | undefined } = {}) {
   const token = `h.${btoa(JSON.stringify({ scope: (options.scope ?? "payroll.employees payroll.timesheets").split(" ") }))}.s`, sent: Sent[] = [], calls: [string, Record<string, unknown>][] = [], busy = new Set<string>(); let finishFails = options.finishFails ?? 0;
   const vault = JSON.stringify({ version: 1, app: { clientId: OWN.id, clientSecret: OWN.secret, environment: "production" }, token: { access_token: token, refresh_token: "r", expires_at: Date.now() + 9e6 } });
   const row = { id: CONN, connector_id: "xero", status: "connected", updated_at: "2026-12-28T00:00:00Z" };
@@ -1093,7 +1093,7 @@ async function xeroWorld(options: { scope?: string; demo?: boolean; admin?: bool
     if (name === "hr_xero_sync_store") return ok({ employees: 1, matchedByEmail: 0, readDetails: ["X1"] });
     if (name === "hr_xero_add_claim") { const id = String(a.p_profile); if (options.claims?.[id]) return ok({ profileId: id, name: id, ...options.claims[id] }); if (busy.has(id)) return ok({ profileId: id, outcome: "busy", reason: "busy" }); busy.add(id); return ok({ profileId: id, name: id, outcome: "send", details: zed(id.slice(-1) === "1" ? "One" : "Two"), payrollCalendarId: "CAL" }); }
     if (name === "hr_xero_add_finish") { if (a.p_xero_id && finishFails-- > 0) return { data: null, error: { message: "down" } }; if (!a.p_xero_id) busy.delete(String(a.p_profile)); return ok(true); }
-    if (name === "hr_xero_update_context") return ok({ xeroEmployeeId: "X1", details: { ...zed("One"), phone: "+61400000099", jobTitle: "Lead" }, missing: [] });
+    if (name === "hr_xero_update_context") return ok({ xeroEmployeeId: "X1", details: { ...zed("One"), phone: "+61400000099", jobTitle: "Lead", ...options.here }, missing: [] });
     if (name === "hr_xero_hours") return ok(hours);
     if (name === "hr_xero_timesheets_claim") return ok(options.take ? { ...hours, take: options.take } : { ...hours, error: "The dates do not match." });
     if (name === "hr_xero_timesheets_done") { const r = a.p_results as { status: string }[]; return ok({ sent: r.filter((x) => x.status === "sent").length, failed: r.filter((x) => x.status !== "sent").length, final: false, hours }); }
@@ -1145,6 +1145,29 @@ test("XERO-EMPLOYEE-EXCHANGE: adding reads Xero first, sends the listed details 
   const key = post.headers.get("Idempotency-Key") ?? ""; assert.ok(key.length > 20 && key.length <= 128);
   assert.match(String(w.of("hr_xero_add_finish")[0].p_xero_id), /^new-/);
   const again = await xeroWorld(); await again.call({ action: "add", profileIds: [P1] }); assert.equal(again.posts()[0].headers.get("Idempotency-Key"), key, "the same request has the same key");
+});
+test("XERO-EMPLOYMENT-DETAILS: a new employee gets the pay item and types; a refused income type does not stop the add", async () => {
+  const details = { ...zed("One"), ordinaryRateId: "ORD", ordinaryRateName: "Ordinary Hours", employmentType: "EMPLOYEE", incomeType: "SALARYANDWAGES" }, claims = { [P1]: { outcome: "send", details, payrollCalendarId: "CAL" } };
+  const w = await xeroWorld({ claims }); assert.equal((await w.call({ action: "add", profileIds: [P1] })).body.results[0].reason, "Added to Xero and matched.");
+  const [body] = w.posts()[0].body as Record<string, string>[]; assert.deepEqual([body.OrdinaryEarningsRateID, body.EmploymentType, body.IncomeType], ["ORD", "EMPLOYEE", "SALARYANDWAGES"]); assert.ok(!JSON.stringify(body).includes("ordinaryRateName"));
+  const picky = await xeroWorld({ claims, answer: (s) => (s.method === "POST" && JSON.stringify(s.body).includes("IncomeType") ? Response.json({ Elements: [{ ValidationErrors: [{ Message: "The Income Type is not valid" }] }] }, { status: 400 }) : undefined) });
+  assert.match((await picky.call({ action: "add", profileIds: [P1] })).body.results[0].reason, /Payroll chooses the income type in Xero/); assert.equal(picky.posts().length, 2); assert.equal((picky.posts()[1].body as Record<string, string>[])[0].OrdinaryEarningsRateID, "ORD");
+  assert.equal((picky.of("hr_xero_add_finish")[0].p_details as { incomeType: string }).incomeType, "", "what was not sent is not kept as sent");
+  const other = await xeroWorld({ claims, answer: refuse(400, { Message: "Postcode is not valid" }) }); await other.call({ action: "add", profileIds: [P1] }); assert.equal(other.posts().length, 1, "any other refusal is shown, not tried again");
+});
+test("XERO-EMPLOYMENT-DETAILS: reading keeps the three, an update fills only what is blank in Xero", async () => {
+  const w = await xeroWorld(); await w.call({ action: "sync" }); const kept = (w.of("hr_xero_details_store")[0].p as { details: Record<string, unknown> }[])[0].details; assert.deepEqual([kept.ordinaryRateId, kept.employmentType, kept.incomeType], ["", "", ""]);
+  const context = { ordinaryRateId: "ORD", employmentType: "EMPLOYEE", incomeType: "SALARYANDWAGES" };
+  const blank = await xeroWorld({ here: context }); assert.equal((await blank.call({ action: "update", profileId: P1, fields: ["ordinaryRate", "incomeType"] })).status, 200);
+  assert.deepEqual(blank.posts()[0].body, [{ FirstName: "Zed", LastName: "One", DateOfBirth: "/Date(631238400000+0000)/", OrdinaryEarningsRateID: "ORD", IncomeType: "SALARYANDWAGES", EmployeeID: "X1" }]); assert.equal((blank.of("hr_xero_update_finish")[0].p_details as { ordinaryRateId: string }).ordinaryRateId, "ORD");
+  const set = await xeroWorld({ here: context, answer: (s) => (s.method === "GET" && s.path.endsWith("/Employees/X1") ? Response.json({ Employees: [{ EmployeeID: "X1", FirstName: "Zed", LastName: "One", DateOfBirth: "/Date(631238400000+0000)/", Status: "ACTIVE", OrdinaryEarningsRateID: "PAYROLLS-OWN" }] }) : undefined) });
+  assert.equal((await set.call({ action: "update", profileId: P1, fields: ["ordinaryRate", "phone"] })).status, 200); assert.ok(!JSON.stringify(set.posts()[0].body).includes("OrdinaryEarningsRateID"), "payroll's own choice stays"); assert.deepEqual(set.of("hr_xero_update_finish")[0].p_fields, ["phone"]);
+});
+test("XERO-EMPLOYMENT-DETAILS: Check Xero reads people without a pay item again, and a new try after a refusal is a new request", async () => {
+  const staff = [{ xeroEmployeeId: "X1", setup: "blank" }, { xeroEmployeeId: "X2", setup: null }], w = await xeroWorld({ hours: { staff } }); await w.call({ action: "preview", periodId: PERIOD });
+  assert.deepEqual(w.sent.filter((s) => /\/Employees\/X/.test(s.path)).map((s) => s.path.slice(-2)), ["X1"]);
+  const person = (attempt?: number) => [{ profileId: P1, name: "One", xeroEmployeeId: "X1", days: [{ date: "2026-12-15", ordinary: 8, overtime: 0 }], attempt }], key = async (attempt?: number) => { const x = await xeroWorld({ take: person(attempt) }); await x.call({ action: "push", periodId: PERIOD }); return x.posts()[0].headers.get("Idempotency-Key"); };
+  assert.equal(await key(), await key(0)); assert.equal(await key(1), await key(1)); assert.notEqual(await key(0), await key(1)); assert.notEqual(await key(1), await key(2));
 });
 test("XERO-EMPLOYEE-EXCHANGE: a double click makes one employee", async () => {
   const w = await xeroWorld(); const [a, b] = await Promise.all([w.call({ action: "add", profileIds: [P1] }), w.call({ action: "add", profileIds: [P1] })]);

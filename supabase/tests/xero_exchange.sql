@@ -3,7 +3,7 @@ begin;
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project (xcpydisstlvtvcsqnjob); set skyline.allow_hosted = on to override.'; end if; end $hosted_guard$;
 -- XERO-EMPLOYEE-EXCHANGE (owner 2026-12-28): matching staff to Xero employees, filling blanks, adding one at a time, sending approved hours of a locked
 -- period, another Xero organisation, and who may do it. Xero itself is never called here (its answers are given by hand). Fixtures only; rolled back.
-select plan(97);
+select plan(104);
 
 insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values
  ('b0000000-0000-0000-0000-000000000001', 'zx.admin@example.test', now(), '{}', 'authenticated', 'authenticated'),
@@ -105,7 +105,9 @@ select pg_temp.su();
 
 -- Skyline to Xero: one add at a time
 select is((public.hr_xero_add_claim(pg_temp.zp(7), 'ZORG-A', null))->>'reason', 'Choose the payroll calendar first.', 'the payroll calendar comes first');
-update hr.xero_link set payroll_calendar_id = 'CAL', earnings_rate_id = 'R-ORD' where id;
+update hr.xero_link set payroll_calendar_id = 'CAL' where id;
+select is((public.hr_xero_add_claim(pg_temp.zp(7), 'ZORG-A', null))->>'reason', 'Choose the pay item for ordinary hours first.', '...then the ordinary pay item, without which Xero refuses the hours');
+update hr.xero_link set earnings_rate_id = 'R-ORD' where id;
 select is((public.hr_xero_add_claim(pg_temp.zp(8), 'ZORG-A', null))->>'outcome', 'missing', 'somebody with missing details is skipped');
 select is((public.hr_xero_add_claim(pg_temp.zp(3), 'ZORG-A', null))->>'outcome', 'exists', 'somebody with the same name in Xero is offered instead');
 select is((public.hr_xero_add_claim(pg_temp.zp(1), 'ZORG-A', null))->>'outcome', 'matched', 'a matched person is not added');
@@ -113,12 +115,21 @@ select is((public.hr_xero_add_claim(pg_temp.zp(6), 'ZORG-A', null))->>'outcome',
 select is((public.hr_xero_add_claim(pg_temp.zp(7), 'ZORG-B', null))->>'outcome', 'refused', 'nothing goes to another organisation');
 insert into t select 'xc1', (public.hr_xero_add_claim(pg_temp.zp(7), 'ZORG-A', 'b0000000-0000-0000-0000-000000000001'))::text;
 select is((select array[v::jsonb->>'outcome', v::jsonb->'details'->>'dateOfBirth', v::jsonb->>'payrollCalendarId'] from t where k = 'xc1'), array['send', '1992-03-04', 'CAL'], 'everything needed is given to the sender');
+select is((select array[v::jsonb->'details'->>'ordinaryRateId', v::jsonb->'details'->>'employmentType', v::jsonb->'details'->>'incomeType'] from t where k = 'xc1'), array['R-ORD', 'EMPLOYEE', 'SALARYANDWAGES'], '...with the pay item, the employment type and the income type');
 select is((public.hr_xero_add_claim(pg_temp.zp(7), 'ZORG-A', null))->>'outcome', 'busy', 'a double click or a second admin does not send it twice');
 -- Xero accepted, saving failed: the next read finds the employee
 select is((public.hr_xero_sync_store(jsonb_build_object('tenantId', 'ZORG-A', 'tenantName', 'ZORG-A Pty Ltd', 'employees', pg_temp.xpeople() || '[{"id":"ZE7","firstName":"Zadd","lastName":"Newperson","email":"zx.add@example.test","status":"ACTIVE","payrollCalendarId":"CAL"}]'::jsonb)))->>'recovered', '1', 'an add whose answer was not saved is found again');
 select is((select array[xero_employee_id, matched_by] from hr.xero_employee_links where profile_id = pg_temp.zp(7)), array['ZE7', 'added'], '...and matched, not made a second time');
 select is((select count(*) from hr.xero_employee_adds), 0::bigint, 'nothing is left waiting');
 select is((select count(*) from hr.xero_link where rates = '[]'::jsonb), 0::bigint, 'reading only the employees keeps the pay items');
+
+-- XERO-EMPLOYMENT-DETAILS: what payroll sets in Xero is offered only when it is blank there
+update hr.xero_employees set details = details || '{"ordinaryRateId":"","employmentType":"","incomeType":""}' where xero_employee_id = 'ZE2';
+select is((select string_agg(c->>'field', ',') from jsonb_array_elements(hr.xero_person_json(pg_temp.zp(2))->'compare') c where c->>'state' = 'missing_there'), 'ordinaryRate,employmentType,incomeType', 'what is blank in Xero is offered');
+update hr.staff_profiles set visa_subclass = '417' where id = pg_temp.zp(2);
+select is(hr.xero_here(pg_temp.zp(2))->>'incomeType', '', 'the income type of a working holiday visa is left to payroll');
+update hr.xero_employees set details = details || '{"ordinaryRateId":"PAYROLL","employmentType":"EMPLOYEE","incomeType":"CLOSELYHELDPAYEES"}' where xero_employee_id = 'ZE2';
+select is((select count(*) from jsonb_array_elements(hr.xero_person_json(pg_temp.zp(2))->'compare') c where c->>'field' in ('ordinaryRate', 'employmentType', 'incomeType') and c->>'state' <> 'same'), 0::bigint, 'what payroll chose is never called different');
 
 -- approved hours of a locked period
 select pg_temp.as('b0000000-0000-0000-0000-000000000001');
@@ -150,6 +161,10 @@ select is((select s->>'reason' from pg_temp.xh(2) s), 'Hours not approved', 'hou
 select is((select array[s->>'state', s->>'reason'] from pg_temp.xh(5) s), array['salary', 'Paid by salary in Xero, no timesheet sent'], 'salaried staff get no timesheet');
 select is((select s from pg_temp.xh(6) s), null, 'a subcontractor is not in the hours');
 select pg_temp.su();
+update hr.xero_employees set details = details || '{"ordinaryRateId":""}' where xero_employee_id = 'ZE1';
+select is((select array[s->>'state', s->>'setup'] from jsonb_array_elements(hr.xero_hours_json(pg_temp.v('zp'))->'staff') s where s->>'profileId' = pg_temp.zp(1)::text), array['blocked', 'blank'], 'hours of somebody without an ordinary pay item in Xero are stopped before sending');
+update hr.xero_employees set details = details || '{"ordinaryRateId":"R-ORD"}' where xero_employee_id = 'ZE1';
+select pg_temp.su();
 update hr.timesheet_approvals set hours = null where period_id = pg_temp.v('zp');
 insert into hr.timesheet_approvals(period_id, profile_id, status, decided_by) values (pg_temp.v('zp'), pg_temp.zp(2), 'approved', 'b0000000-0000-0000-0000-000000000001');
 insert into t select 'xt1', (public.hr_xero_timesheets_claim(pg_temp.v('zp'), null, 'ZORG-A', null))::text;
@@ -165,7 +180,9 @@ select is((select array[(select s->>'state' from pg_temp.xh(1) s), (select s->>'
 select throws_ok($$select public.hr_admin_xero_export(pg_temp.v('zp'))$$, 'Some timesheets of this period are already in Xero. Send the rest to Xero instead of exporting a CSV, so nobody is paid twice.', 'no CSV once part of it is in Xero');
 select throws_ok($$select public.hr_admin_period_set_status(pg_temp.v('zp'), 'open')$$, 'Timesheets of this period are already in Xero. Delete them in Xero, press Check Xero on Xero export, then unlock.', 'no unlocking either');
 select pg_temp.su();
-select is((select jsonb_agg(s->>'profileId') from jsonb_array_elements((public.hr_xero_timesheets_claim(pg_temp.v('zp'), null, 'ZORG-A', null))->'take') s), jsonb_build_array(pg_temp.zp(2)), 'only the failed one is sent again');
+insert into t select 'xt3', (public.hr_xero_timesheets_claim(pg_temp.v('zp'), null, 'ZORG-A', null))->>'take';
+select is((select jsonb_agg(s->>'profileId') from t, jsonb_array_elements(v::jsonb) s where k = 'xt3'), jsonb_build_array(pg_temp.zp(2)), 'only the failed one is sent again');
+select is((select v::jsonb->0->>'attempt' from t where k = 'xt3'), '1', '...as a new request, so Xero looks at it again');
 select lives_ok($$select public.hr_xero_timesheets_done(pg_temp.v('zp'), 'ZORG-A', jsonb_build_array(jsonb_build_object('profileId', pg_temp.zp(2), 'status', 'sent', 'timesheetId', 'TS2')), 'b0000000-0000-0000-0000-000000000001')$$, 'the retry works');
 select is((select array[p.status, x.via, x.tenant_name] from hr.pay_periods p join hr.xero_exports x on x.period_id = p.id where p.id = pg_temp.v('zp')), array['exported', 'xero', 'ZORG-A Pty Ltd'], 'with everybody in Xero the period is final, and the CSV can still be downloaded');
 -- what Xero already has is never sent again, and a demo company leaves the period open for the real one

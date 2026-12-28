@@ -5648,3 +5648,49 @@ test("STUDIO-DESIGN: the AI Design Assistant designs a header, refines it, keeps
   await expect(page.getByTestId("studio-item-help")).toContainText("The version in use changes only when you publish");
   if (process.env.E2E_SHOTS_DIR) await page.screenshot({ path: `${process.env.E2E_SHOTS_DIR}/screen-hints-item-phone.png` });
 });
+
+test("INTEGRATION-OWN-KEYS: Xero app keys save, a declined sign-in keeps them with a Sign in button, and Remove asks first", async ({ page }) => {
+  sql("delete from integration_private.oauth_states where connection_id in (select id from public.integration_connections where connector_id = 'xero')");
+  const admin = await createAdmin("own-keys");
+  await signInThroughTheForm(page, admin.email); await expect(page).toHaveURL(/\/admin/);
+  // The lab's real function and Vault. Only the callback address (always https on the server) becomes this test's, and Xero is a blank page.
+  let refuseSave = true, provider = "";
+  await page.route("**/functions/v1/integrations-admin*", async (route) => {
+    const request = route.request(); if (request.method() !== "POST") return route.continue();
+    const { action } = request.postDataJSON() as { action: string };
+    if (action === "oauth_app_save" && refuseSave) { refuseSave = false; return route.fulfill({ status: 409, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify({ error: "The keys were not saved." }) }); }
+    const headers = { ...request.headers() }; delete headers.origin;
+    const response = await route.fetch({ headers });
+    if (action !== "oauth_setup") return route.fulfill({ response });
+    return route.fulfill({ response, json: { ...(await response.json()), callbackUrl: `http://127.0.0.1:${E2E_PORT}/admin/integrations/credentials` } });
+  });
+  await page.route("https://login.xero.com/**", (route) => { provider = route.request().url(); return route.fulfill({ contentType: "text/html", body: "<h1>Xero sign-in</h1>" }); });
+
+  await page.goto("/admin/integrations/credentials?provider=xero");
+  await expect(page.getByText("Reads staff, pay items and payroll calendars from Xero Payroll.")).toBeVisible();
+  await expect(page.getByText(/adapter setup required/i)).toHaveCount(0);
+  const add = page.getByRole("button", { name: "Add connection" });
+  await expect(add.or(page.getByLabel("Client secret"))).toBeVisible(); if (await add.isVisible()) await add.click();
+  const id = page.getByLabel("Client ID"), secret = page.getByLabel("Client secret");
+  await id.fill("LAB-CLIENT-ID-7788"); await secret.fill("lab-made-up-secret"); await page.getByRole("button", { name: "Save & sign in" }).click();
+  // A refused save: the reason beside the form, the ID kept, the secret asked for again.
+  await expect(page.getByRole("alert").filter({ hasText: "The keys were not saved. Enter the client secret again." })).toBeVisible();
+  await expect(id).toHaveValue("LAB-CLIENT-ID-7788"); await expect(secret).toHaveValue("");
+  await secret.fill("lab-made-up-secret"); await page.getByRole("button", { name: "Save & sign in" }).click();
+  await expect(page.getByRole("heading", { name: "Xero sign-in" })).toBeVisible();
+  expect(new URL(provider).searchParams.get("client_id")).toBe("LAB-CLIENT-ID-7788");
+  // Declined at Xero: back on Xero with the keys saved.
+  await page.goto(`/admin/integrations/credentials?error=access_denied&state=${encodeURIComponent(new URL(provider).searchParams.get("state")!)}`);
+  const keys = page.getByTestId("integration-app-keys");
+  await expect(keys).toContainText("Using your organisation\u2019s keys"); await expect(keys).toContainText("Keys saved. Sign in to finish."); await expect(keys).toContainText("7788");
+  await expect(keys.getByRole("button", { name: "Sign in", exact: true })).toBeEnabled(); await expect(secret).toHaveCount(0);
+  if (process.env.E2E_SHOTS_DIR) await page.screenshot({ path: `${process.env.E2E_SHOTS_DIR}/own-keys-saved.png` });
+  const stored = "select coalesce(string_agg(public.integration_credential_read(id, 'api_key'), ''), '') || '|' || bool_or(credential_configured) || '|' || min(status) from public.integration_connections where connector_id = 'xero'";
+  expect(sql(stored)).toBe('{"version":1,"app":{"clientId":"LAB-CLIENT-ID-7788","clientSecret":"lab-made-up-secret","environment":"production"}}|false|not_connected');
+  await keys.getByRole("button", { name: "Remove app keys" }).click();
+  const drawer = page.getByRole("dialog"); await expect(drawer).toContainText("Remove the Xero app keys?");
+  if (process.env.E2E_SHOTS_DIR) await page.screenshot({ path: `${process.env.E2E_SHOTS_DIR}/own-keys-remove.png` });
+  await drawer.getByRole("button", { name: "Remove app keys" }).click();
+  await expect(secret).toBeVisible(); expect(sql(stored)).toBe("|false|not_connected");
+  expect(sql("select string_agg(code, ',' order by l.created_at) from public.integration_logs l where l.connector_id = 'xero'")).toBe("app_keys_saved,app_keys_removed");
+});

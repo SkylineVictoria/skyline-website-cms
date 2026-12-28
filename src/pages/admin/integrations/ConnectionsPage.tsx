@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import LoadingState from '@/components/ui/LoadingState';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { integrationRequest, isEnvironmentManaged, type Snapshot } from './api';
-import { Button } from '@/pages/admin/components/ui';
+import { Button, ConfirmDialog } from '@/pages/admin/components/ui';
 import { useToast } from '@/pages/admin/components/toastContext';
 import { paymentsAction } from '@/lib/signingApi';
 import { currentTenantSite } from '@/lib/tenantSite';
@@ -41,6 +41,9 @@ type OAuthSetup = {
   configured: boolean;
   authorized: boolean;
   environment: 'demo' | 'production';
+  /** Whose app keys are in use (INTEGRATION-OWN-KEYS). The keys themselves never come back; own keys show the end of the client ID. */
+  keySource: 'own' | 'skyline' | 'none';
+  clientIdHint: string | null;
 };
 
 const appSettings: Record<string, { label: string; link: string; instruction: string }> = {
@@ -58,6 +61,11 @@ const appSettings: Record<string, { label: string; link: string; instruction: st
     label: 'Client ID',
     link: 'https://developer.xero.com/app/manage',
     instruction: 'In Xero My Apps, create or open your web app. Add this redirect URL, then copy the client ID and client secret.',
+  },
+  calendly: {
+    label: 'Client ID',
+    link: 'https://developer.calendly.com/',
+    instruction: 'In your Calendly developer account, create or open your app. Add this redirect URL, then copy the client ID and client secret.',
   },
 };
 
@@ -140,6 +148,8 @@ function Workspace({ initialActivity, openSettings, openCredentials }: {
   const [setup, setSetup] = useState<OAuthSetup>();
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [keysError, setKeysError] = useState('');
+  const [removingKeys, setRemovingKeys] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const handled = useRef(false);
@@ -154,7 +164,8 @@ function Workspace({ initialActivity, openSettings, openCredentials }: {
   const definition = state.data?.definitions.find(item => item.id === providerId);
   const serverManaged = isEnvironmentManaged(definition);
   const app = definition && appSettings[definition.id];
-  const isOAuth = definition?.auth_type === 'oauth2';
+  // rule-policy: technical integration-own-keys 2026-12-28 owner (INTEGRATION-OWN-KEYS): Calendly signs in with app keys too (its server side accepts nothing else); no configurable value.
+  const isOAuth = definition?.auth_type === 'oauth2' || definition?.id === 'calendly';
   const isAdmin = state.data?.isAdmin === true;
   const m365 = useMicrosoft365(state.data?.connections.some(item => item.connector_id === M365) === true);
   const nameOf = (connectorId: string | undefined) => state.data?.definitions.find(provider => provider.id === connectorId)?.name ?? connectorId ?? 'The';
@@ -194,12 +205,17 @@ function Workspace({ initialActivity, openSettings, openCredentials }: {
     const saved = sessionStorage.getItem('integration_oauth');
     sessionStorage.removeItem('integration_oauth');
     window.history.replaceState(window.history.state, '', window.location.pathname);
-    if (providerError) {
-      setError('Authorization was declined. Select the application to try again.');
-      return;
-    }
     let pending: { connectionId?: string; state?: string; verifier?: string; returnTo?: string } | null;
     try { pending = JSON.parse(saved ?? 'null'); } catch { pending = null; }
+    if (providerError) {
+      // Back on the same application, where the Sign in button is.
+      if (pending?.connectionId && pending.state === returnedState) {
+        setSelected(pending.connectionId);
+        setShowDetails(true);
+      }
+      setError('The sign-in was declined or cancelled at the provider.');
+      return;
+    }
     if (!pending?.connectionId || pending.state !== returnedState) {
       setError('This sign-in session expired. Select the application and try again.');
       return;
@@ -215,13 +231,13 @@ function Workspace({ initialActivity, openSettings, openCredentials }: {
         await integrationRequest('oauth_complete', { connectionId, state: returnedState, code, verifier });
         if (returnTo === '/admin/social?tab=accounts&found=1') { navigate(returnTo, { replace: true }); return; }
         await integrationRequest('test', { connectionId });
-        setSetup(await integrationRequest<OAuthSetup>('oauth_setup', { connectionId }));
         const latest = await integrationRequest<Snapshot>('snapshot');
         const connectorId = latest.connections.find(item => item.id === connectionId)?.connector_id;
         setNotice(`${latest.definitions.find(provider => provider.id === connectorId)?.name ?? 'The'} connection verified.`);
       } catch (problem) {
         setError(errorMessage(problem));
       } finally {
+        await integrationRequest<OAuthSetup>('oauth_setup', { connectionId }).then(setSetup).catch(() => undefined);
         await load();
         setBusy(false);
       }
@@ -236,15 +252,54 @@ function Workspace({ initialActivity, openSettings, openCredentials }: {
     setEditing(false);
     setClientId('');
     setSecret('');
+    setKeysError('');
+    setRemovingKeys(false);
     setKind('api_key');
     setError('');
     setNotice('');
   }
 
   async function authorize() {
-    const result = await integrationRequest<{ url: string; state: string }>('oauth_start', { connectionId });
-    sessionStorage.setItem('integration_oauth', JSON.stringify({ state: result.state, connectionId }));
+    const result = await integrationRequest<{ url: string; state: string; verifier?: string }>('oauth_start', { connectionId });
+    sessionStorage.setItem('integration_oauth', JSON.stringify({ state: result.state, connectionId, verifier: result.verifier }));
     window.location.assign(result.url);
+  }
+
+  async function readSetup() {
+    const latest = await integrationRequest<OAuthSetup>('oauth_setup', { connectionId });
+    setSetup(latest);
+    setEditing(!latest.configured);
+    setEnvironment(latest.configured ? latest.environment : 'production');
+  }
+
+  /** Save, then go to the provider. A refused save stays on the form with its reason; once the keys are saved the Sign in button takes over. */
+  async function saveKeys() {
+    const clientSecret = secret;
+    setSecret('');
+    setKeysError('');
+    setError('');
+    setNotice('');
+    setBusy(true);
+    try {
+      try {
+        await integrationRequest('oauth_app_save', { connectionId, clientId, clientSecret, environment });
+      } catch (problem) {
+        setKeysError(`${errorMessage(problem)} Enter the client secret again.`);
+        return;
+      }
+      setClientId('');
+      setDirty(false);
+      try {
+        await readSetup();
+        await authorize();
+      } catch (problem) {
+        setEditing(false);
+        setError(errorMessage(problem));
+      }
+    } finally {
+      await load();
+      setBusy(false);
+    }
   }
 
   // Every action, successful or not, is followed by a fresh snapshot so the status line and the list card show the connection as the backend now sees it.
@@ -343,12 +398,8 @@ function Workspace({ initialActivity, openSettings, openCredentials }: {
       {!pendingApp && !commApp && definition?.id !== M365 && (connection.credential_configured || connection.webhook_configured) && (
         <Button variant="outline" disabled={busy} onClick={() => void perform(async () => {
           await integrationRequest('revoke', { connectionId });
-          if (isOAuth) {
-            const updated = await integrationRequest<OAuthSetup>('oauth_setup', { connectionId });
-            setSetup(updated);
-            setEditing(!updated.configured);
-          }
-          announce('Connection disconnected.');
+          if (isOAuth) await readSetup();
+          announce(setup?.keySource === 'own' ? 'Disconnected. Your app keys are kept, so you can sign in again.' : 'Connection disconnected.');
         })}>Disconnect</Button>
       )}
       {!disabled && <details>
@@ -369,16 +420,7 @@ function Workspace({ initialActivity, openSettings, openCredentials }: {
     ) : editing ? (
       <form className="space-y-4" onChangeCapture={() => setDirty(true)} onSubmit={event => {
         event.preventDefault();
-        const value = secret;
-        setSecret('');
-        void perform(async () => {
-          await integrationRequest('oauth_app_save', { connectionId, clientId, clientSecret: value, environment });
-          setSetup({ ...setup, configured: true, authorized: false, environment });
-          setEditing(false);
-          setClientId('');
-          setDirty(false);
-          await authorize();
-        });
+        void saveKeys();
       }}>
         <p>{app.instruction} <a className="underline" href={app.link} target="_blank" rel="noreferrer">Open provider setup</a></p>
         <label className="block">Redirect URL<input className={inputClass} value={setup.callbackUrl} readOnly /></label>
@@ -391,28 +433,45 @@ function Workspace({ initialActivity, openSettings, openCredentials }: {
             <option value="demo">Demo</option>
           </SearchableSelect>
         </label>}
+        {setup.authorized && <p className="text-sm text-foreground-600">Saving new keys ends the current sign-in. You sign in again straight after.</p>}
+        {keysError && <p className="rounded-md border border-primary-200 p-3" role="alert">{keysError}</p>}
         <Button type="submit" disabled={busy || !clientId.trim() || !secret.trim()}>Save &amp; sign in</Button>
         {setup.configured && <Button type="button" variant="outline" disabled={busy} onClick={() => {
           setClientId('');
           setSecret('');
+          setKeysError('');
           setEnvironment(setup.environment);
           setEditing(false);
           setDirty(false);
         }}>Cancel</Button>}
       </form>
     ) : (
-      <div className="flex flex-wrap gap-2">
-        <Button disabled={busy} onClick={() => void perform(authorize)}>
-          {setup.authorized ? 'Reconnect' : 'Sign in'}
-        </Button>
-        <Button variant="outline" disabled={busy} onClick={() => setEditing(true)}>Update app credentials</Button>
+      <div className="space-y-3" data-testid="integration-app-keys">
+        <div className="rounded-md border border-background-200 bg-background-100 p-3 text-sm">
+          <p className="font-semibold">{setup.keySource === 'own' ? 'Using your organisation\u2019s keys' : 'Using Skyline\u2019s keys'}</p>
+          {setup.clientIdHint && <p className="text-foreground-600">{app.label}: {setup.clientIdHint}{definition.id === 'docusign' ? ` (${setup.environment === 'production' ? 'Live' : 'Demo'})` : ''}</p>}
+          {/* // rule-policy: technical integration-own-keys 2026-12-28 owner (INTEGRATION-OWN-KEYS): says what is left to do; no configurable value. */}
+          {!setup.authorized && <p className="mt-1" role="status">{setup.keySource === 'own' ? 'Keys saved. Sign in to finish.' : 'Sign in to finish.'}</p>}
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Button disabled={busy} onClick={() => void perform(authorize)}>
+            {setup.authorized ? 'Reconnect' : 'Sign in'}
+          </Button>
+          <Button variant="outline" disabled={busy} onClick={() => setEditing(true)}>{setup.keySource === 'own' ? 'Update keys' : 'Use your own keys'}</Button>
+          {setup.keySource === 'own' && <Button variant="outline" disabled={busy} onClick={() => setRemovingKeys(true)}>Remove app keys</Button>}
+        </div>
+        <ConfirmDialog open={removingKeys} title={`Remove the ${definition.name} app keys?`} confirmLabel="Remove app keys"
+          message={`The saved keys and the sign-in are deleted, and ${definition.name} stops working here until someone signs in again.`}
+          onCancel={() => setRemovingKeys(false)} onConfirm={() => {
+            setRemovingKeys(false);
+            void perform(async () => {
+              await integrationRequest('oauth_app_remove', { connectionId });
+              await readSetup();
+              announce('App keys removed.');
+            });
+          }} />
       </div>
-    )) : error ? <Button size="sm" variant="outline" disabled={busy} onClick={() => void perform(async () => {
-      const result = await integrationRequest<OAuthSetup>('oauth_setup', { connectionId });
-      setSetup(result);
-      setEditing(!result.configured);
-      setEnvironment(result.configured ? result.environment : 'production');
-    })}>Retry setup</Button> : (
+    )) : error ? <Button size="sm" variant="outline" disabled={busy} onClick={() => void perform(readSetup)}>Retry setup</Button> : (
       // rule-policy: technical integration-oauth-loading Shows progress while reading existing setup metadata.
       <LoadingState variant="panel" label="Loading provider setup" />
     )
@@ -532,7 +591,7 @@ function Workspace({ initialActivity, openSettings, openCredentials }: {
                 <>
                   <dl className="grid grid-cols-2 gap-2 rounded-md border border-background-200 bg-background-100 p-3 text-sm">
                     <div><dt className="text-xs text-foreground-600">Last successful check</dt><dd>{date(connection.last_success_at)}</dd></div>
-                    <div><dt className="text-xs text-foreground-600">Credentials</dt><dd>{connection.credential_configured ? 'Configured' : 'Not configured'}</dd></div>
+                    <div><dt className="text-xs text-foreground-600">Credentials</dt><dd>{connection.credential_configured ? 'Configured' : setup?.keySource === 'own' ? 'Keys saved, not signed in' : 'Not configured'}</dd></div>
                   </dl>
                   {isAdmin && disabled && <Button disabled={busy} onClick={() => void perform(async () => {
                     await integrationRequest('enable', { connectionId });

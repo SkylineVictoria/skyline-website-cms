@@ -3,7 +3,7 @@ begin;
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project (xcpydisstlvtvcsqnjob); set skyline.allow_hosted = on to override.'; end if; end $hosted_guard$;
 -- XERO-EMPLOYEE-EXCHANGE (owner 2026-12-28): matching staff to Xero employees, filling blanks, adding one at a time, sending approved hours of a locked
 -- period, another Xero organisation, and who may do it. Xero itself is never called here (its answers are given by hand). Fixtures only; rolled back.
-select plan(104);
+select plan(107);
 
 insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values
  ('b0000000-0000-0000-0000-000000000001', 'zx.admin@example.test', now(), '{}', 'authenticated', 'authenticated'),
@@ -130,6 +130,14 @@ update hr.staff_profiles set visa_subclass = '417' where id = pg_temp.zp(2);
 select is(hr.xero_here(pg_temp.zp(2))->>'incomeType', '', 'the income type of a working holiday visa is left to payroll');
 update hr.xero_employees set details = details || '{"ordinaryRateId":"PAYROLL","employmentType":"EMPLOYEE","incomeType":"CLOSELYHELDPAYEES"}' where xero_employee_id = 'ZE2';
 select is((select count(*) from jsonb_array_elements(hr.xero_person_json(pg_temp.zp(2))->'compare') c where c->>'field' in ('ordinaryRate', 'employmentType', 'incomeType') and c->>'state' <> 'same'), 0::bigint, 'what payroll chose is never called different');
+
+-- XERO-HOURLY-RATE: only an hourly rate, only a blank in Xero, never the amount Xero has
+update hr.xero_link set rates = '[{"id":"R-ORD","name":"Ordinary Hours","rateType":"RATEPERUNIT"},{"id":"R-OT","name":"Overtime Hours","rateType":"MULTIPLE"}]' where id;
+update hr.xero_employees set details = details || '{"payRate":""}' where xero_employee_id = 'ZE1';
+select is((select c->>'here' from jsonb_array_elements(hr.xero_person_json(pg_temp.zp(1))->'compare') c where c->>'field' = 'payRate' and c->>'state' = 'missing_there'), '$40.00 an hour', 'a blank hourly rate in Xero is offered');
+select is(hr.xero_details_clean('{"payRate":"61.23"}')->>'payRate', 'set', 'the amount in Xero is never kept');
+update hr.xero_employees set details = details || '{"payRate":"set"}' where xero_employee_id = 'ZE1';
+select is((select c->>'state' from jsonb_array_elements(hr.xero_person_json(pg_temp.zp(1))->'compare') c where c->>'field' = 'payRate'), 'same', 'a rate payroll set is never called different');
 
 -- approved hours of a locked period
 select pg_temp.as('b0000000-0000-0000-0000-000000000001');

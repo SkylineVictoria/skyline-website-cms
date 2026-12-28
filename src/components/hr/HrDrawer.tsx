@@ -16,12 +16,12 @@ export default function HrDrawer({ title, subtitle, status, width = "wide", foot
 }
 
 /** A form or a question; takes what the CMS dialog takes. */
-export function Modal({ open, title, status, onClose, children, footer, width = "max-w-lg", closable = true, keepOpen = false, busy }: {
-  open: boolean; title: string; status?: ReactNode; onClose: () => void; children: ReactNode; footer?: ReactNode; width?: string; closable?: boolean; keepOpen?: boolean; busy?: string | boolean;
+export function Modal({ open, title, status, onClose, children, footer, width = "max-w-lg", closable = true, keepOpen = false, busy, fresh }: {
+  open: boolean; title: string; status?: ReactNode; onClose: () => void; children: ReactNode; footer?: ReactNode; width?: string; closable?: boolean; keepOpen?: boolean; busy?: string | boolean; /** Changes when what was typed is saved. */ fresh?: string;
 }) {
   if (!open) return null;
   const size: HrDrawerWidth = /5xl/.test(width) ? "full" : /[23]xl/.test(width) ? "wide" : "form";
-  return <ActionDrawer guard title={title} status={status} width={WIDTH[size]} footer={footer} closable={closable} backdropCloses={!keepOpen} busy={!!busy} onClose={onClose} testId="side-popup">
+  return <ActionDrawer guard fresh={fresh} title={title} status={status} width={WIDTH[size]} footer={footer} closable={closable} backdropCloses={!keepOpen} busy={!!busy} onClose={onClose} testId="side-popup">
     {busy ? <div className="relative min-h-60" aria-busy="true"><BusyCover label={busy} /></div> : children}</ActionDrawer>;
 }
 

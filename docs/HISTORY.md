@@ -4,6 +4,15 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-28 XERO-PAY-SYNC: pay changed in Skyline goes to Xero, the pay shown is Xero's, and a new employee goes to Xero with everything asked for on the spot (migration 20261228190000, xero-push 18)
+Owner: pay changed here must reach Xero; show the pay Xero has; ask for the missing details there and then.
+- Pay: Read from Xero keeps the ordinary pay (hourly rate or salary), for HR Admins only. Pay setup shows it with its read time; when Skyline differs, both are shown with Update in Xero or Take Xero's amount. A pay change for a matched person asks "Save and update Xero" or "Save here only". Only the one ordinary line of the pay template changes; several lines, an unknown kind, or hourly to salary stay with payroll. What Xero did not take shows "Not updated in Xero yet" with the reason and Retry.
+- Start date of active staff in Edit employment: with a reason, a warning when hours are recorded or approved before it, and the same Xero choice.
+- New employee: after Add as Active now, and after an activation, the same drawer asks "Add them to Xero as well?"; it asks only for what is missing, saves it in Skyline, adds the person, reads them back and lists what arrived and what payroll still enters. Complete details and Add to Xero open the same drawer.
+- Small fixes: an item used in the other pay item list is greyed out instead of hidden; a match by hand to another name and email asks first; hours seen under a removed match no longer lock a period or show against the wrong person.
+- Rules (fixedRules.ts, Staff): 8 added, 3 changed (XERO-EMPLOYMENT-DETAILS twice, tax file numbers).
+- rules-register: XERO-PAY-SYNC
+
 ## 2026-12-28 STUDIO-NOTE-LEAK: three code notes no longer show as text on screen (frontend only)
 Owner (screenshot of the Policies list, "fix and push"): a reviewer note placed between screen elements printed as text beside every Make it button; the same happened after Take back in the item drawer and under the application form in Workflows. All three are now hidden code comments; the built site holds no such note. Checks: type-check, lint, build, 19 offline tests: pass.
 - rules-register: none code comments only, no behaviour change

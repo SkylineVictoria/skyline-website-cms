@@ -506,5 +506,128 @@ insert into zz select 'stale', (public.studio_rel('set_default', jsonb_build_obj
 select pg_temp.use('H');
 select throws_ok($$select public.studio_rel('approve', jsonb_build_object('set', (select id from zz where k = 'stale')))$$, '23514', 'Someone else changed the one in use since this was prepared: prepare the change again.', 'STALE-SCREEN: a change of default prepared before another one is not approved over it');
 
+-- STUDIO-FORMS: a Studio form holds the online questions; publishing gives the live form its questions and its PDF wording as one version
+create temp table live as select id, version, body_html, form from hr.sign_templates where category = 'application_form' and is_default and status = 'active' and deleted_at is null;
+select is((select count(*) from live), 1::bigint, 'FORMS: there is one live application form');
+create function pg_temp.q(p_label text, p_required boolean default true) returns jsonb language sql as $f$ select jsonb_build_object('key', 'x_zz_support', 'label', p_label, 'type', 'choice', 'choices', '["Yes, please","No"]'::jsonb, 'required', p_required, 'step', 'study', 'by', 'student', 'help', 'ZZ help') $f$;
+create function pg_temp.fc(p_added jsonb, p_words text default '', p_more jsonb default '{}') returns jsonb language sql as $f$
+  select jsonb_build_object('title', 'ZZ form', 'form_kind', 'application_form', 'form', jsonb_build_object('removed', '[]'::jsonb, 'changed', '{}'::jsonb, 'added', p_added) || p_more, 'variables', '[]'::jsonb,
+    'letterhead', pg_temp.ref('L'), 'blocks', jsonb_build_array(jsonb_build_object('type', 'text', 'html', '<p>ZZ</p>' || p_words), jsonb_build_object('type', 'part', 'part', pg_temp.ref('FP')))) $f$;
+create function pg_temp.next(p_key text, p_content jsonb, p_publish boolean default true) returns void language plpgsql as $f$ declare i uuid := (select id from zz where k = p_key); begin
+  perform public.studio('checkout', jsonb_build_object('item', i)); perform public.studio('checkin', jsonb_build_object('item', i, 'note', 'next', 'content', p_content));
+  if p_publish then perform public.studio('submit', jsonb_build_object('item', i)); perform public.studio('approve', jsonb_build_object('item', i)); end if; end $f$;
+-- the PDF wording as the browser assembles it: the live wording with a mark
+create function pg_temp.put(p_mark text, p_con uuid default null) returns jsonb language plpgsql as $f$ declare c public.studio_connections; begin
+  select * into c from public.studio_connections where active and workflow = 'application_form';
+  return public.studio_docs('apply', jsonb_build_object('connection', c.id, 'version', coalesce(c.pinned_version, public.studio_latest_published(c.item_id)), 'title', 'ZZ form', 'header_html', '<p>ZZ head</p>', 'header_later_html', '', 'footer_html', '<p>ZZ foot</p>', 'body_html', (select body_html from live) || '<p>' || p_mark || '</p>')); end $f$;
+create function pg_temp.app(n int) returns void language plpgsql as $f$ begin
+  insert into public.enrollment_applications(id, agency_id, status, data) values (('5e000000-0000-0000-0000-00000000000' || n)::uuid, (select id from public.agencies order by id limit 1), 'draft', '{"values":{"first_name":"ZZ"}}'); end $f$;
+create function pg_temp.pin(n int) returns jsonb language sql as $f$ select data -> 'form' from public.enrollment_applications where id = ('5e000000-0000-0000-0000-00000000000' || n)::uuid $f$;
+create function pg_temp.t() returns hr.sign_templates language sql as $f$ select t from hr.sign_templates t join live using (id) $f$;
+insert into public.agencies(id, name) select '5e000000-0000-0000-0000-0000000000aa', 'ZZ Forms agency' where not exists (select 1 from public.agencies);
+
+select pg_temp.pub('FP', 'policy', jsonb_build_object('html', '<h2>ZZ refund</h2><p>Version {{document.version}}</p>', 'parts', jsonb_build_array(pg_temp.ref('L') || '{"role":"letterhead"}')));
+select throws_like($$select pg_temp.pub('Fbad1', 'form_template', pg_temp.fc('[]', '', '{"removed":["passport_number"]}'))$$, '%cannot be removed: the CoE, the USI and government reporting need it%', 'FORMS: a protected question cannot be removed in Studio, with the reason');
+select throws_like($$select pg_temp.pub('Fbad2', 'form_template', pg_temp.fc('[]', '', '{"changed":{"dob":{"required":false}}}'))$$, '%cannot be made optional: the USI, government reporting (AVETMISS)%', 'FORMS: nor made optional');
+select throws_ok($$select pg_temp.pub('Fbad3', 'form_template', pg_temp.fc('[]') - 'form_kind')$$, '23514', 'Say which form these questions belong to: bring in the current form first.', 'FORMS: questions name the form they belong to');
+select pg_temp.app(1);
+select pg_temp.pub('FM', 'form_template', pg_temp.fc('[]'));
+select throws_ok($$select public.studio_docs('connect', jsonb_build_object('workflow', 'leave_letter', 'item', (select id from zz where k = 'FM')))$$, '23514', 'The questions of this form belong to another kind of form, so it cannot be used here.', 'FORMS: a form connects only where its questions fit');
+select public.studio_docs('connect', jsonb_build_object('workflow', 'application_form', 'item', (select id from zz where k = 'FM')));
+select is((pg_temp.t()).version, (select version from live), 'FORMS: connecting alone changes nothing live');
+select ok((pg_temp.put('one') ->> 'template_version')::integer = (select version from live) + 1, 'FORMS: putting it in use makes one live version');
+select is((pg_temp.t()).form, null, 'FORMS: an empty list of changes means Skyline''s own questions as they are');
+select is((pg_temp.t()).studio_version, public.studio_latest_published((select id from zz where k = 'FM')), 'FORMS: the live version names its exact Studio version');
+select is(pg_temp.put('one') ->> 'already', 'true', 'RETRY: the same version again changes nothing');
+select is((pg_temp.t()).version, (select version from live) + 1, 'RETRY: and makes no version');
+-- a draft
+select pg_temp.next('FM', pg_temp.fc(jsonb_build_array(pg_temp.q('ZZ support?'))), false);
+select pg_temp.app(2);
+select ok((pg_temp.t()).form is null and pg_temp.pin(2) -> 'fields' = 'null', 'DRAFT: a draft question reaches no live form and no new application');
+select public.studio('submit', jsonb_build_object('item', (select id from zz where k = 'FM'))); select public.studio('approve', jsonb_build_object('item', (select id from zz where k = 'FM')));
+-- a failure keeps what works
+create temp table before_fail as select to_jsonb(pg_temp.t()) j;
+select throws_like($$select pg_temp.put('{{zz.unknown}}')$$, '%cannot print {{zz.unknown}}%', 'FAILURE: a version the form cannot print is refused');
+select is(to_jsonb(pg_temp.t()), (select j from before_fail), 'FAILURE: the live form stays exactly as it was');
+select public.studio_docs('apply_failed', jsonb_build_object('connection', (select id from public.studio_connections where active and workflow = 'application_form'), 'version', public.studio_latest_published((select id from zz where k = 'FM')), 'note', 'ZZ reason'));
+select is((select last_error from public.studio_connections where active and workflow = 'application_form'), 'ZZ reason', 'FAILURE: the reason is kept on the connection');
+select ok((select applied_version is distinct from public.studio_latest_published(item_id) from public.studio_connections where active and workflow = 'application_form'), 'FAILURE: published in Studio is not the same as in use');
+select pg_temp.put('two');
+select is((select last_error from public.studio_connections where active and workflow = 'application_form'), null, 'RETRY: a success clears it');
+select ok((pg_temp.t()).version = (select version from live) + 2 and (pg_temp.t()).form #>> '{added,0,key}' = 'x_zz_support' and (pg_temp.t()).body_html like '%<p>two</p>', 'PUBLISH: the question and the PDF wording are one live version');
+select ok((select (snapshot -> 'form') = (pg_temp.t()).form and snapshot ->> 'studio_version' = (pg_temp.t()).studio_version::text from hr.sign_template_versions where template_id = (pg_temp.t()).id and version = (pg_temp.t()).version), 'PUBLISH: the stored version holds both and its Studio version');
+select pg_temp.app(3);
+select is(pg_temp.pin(3) #>> '{fields,added,0,label}', 'ZZ support?', 'NEW: a new application asks the question');
+select ok(pg_temp.pin(2) -> 'fields' = 'null' and (pg_temp.pin(2) ->> 'version')::integer = (pg_temp.pin(3) ->> 'version')::integer - 1, 'STARTED: one started before keeps its version');
+select matches(skyline_private.form_answer_problem(pg_temp.pin(3) #> '{fields,added,0}', '"Maybe"', null, '5e000000-0000-0000-0000-000000000003'), '.+', 'ANSWERS: an answer outside the choices is refused by the database');
+-- a changed label is a new version; the earlier one stays readable
+select pg_temp.next('FM', pg_temp.fc(jsonb_build_array(pg_temp.q('ZZ support now?')), '<p>ZZ more</p>')); select pg_temp.put('three');
+select pg_temp.app(4);
+select ok(pg_temp.pin(4) #>> '{fields,added,0,label}' = 'ZZ support now?' and pg_temp.pin(3) #>> '{fields,added,0,label}' = 'ZZ support?', 'LABEL: the new label is for new applications only');
+select is(public.application_form_info('5e000000-0000-0000-0000-000000000003') #>> '{studio,number}', (select format('%s.%s.%s.%s', major, minor, patch, revision) from public.studio_versions where id = (select (snapshot ->> 'studio_version')::uuid from hr.sign_template_versions where template_id = (select id from live) and version = (select version + 2 from live))), 'AUDIT: an application names the exact Studio version it was made with');
+select ok(public.application_form_info('5e000000-0000-0000-0000-000000000003') #> '{studio,parts}' @> '[{"kind":"policy","number":"1.0.0.0"}]' and public.application_form_info('5e000000-0000-0000-0000-000000000003') #> '{studio,parts}' @> '[{"kind":"letterhead"}]', 'AUDIT: with its policy and letterhead versions');
+select is(public.application_form_info('5e000000-0000-0000-0000-000000000001') -> 'studio', 'null'::jsonb, 'AUDIT: one made before Studio names none');
+select is(public.application_form_policies('5e000000-0000-0000-0000-000000000003') -> 0 ->> 'html', '<h2>ZZ refund</h2><p>Version 1.0.0.0</p>', 'POLICIES: the online form shows the policy of its own version, with its number');
+select is(public.application_form_policies('5e000000-0000-0000-0000-000000000001'), '[]'::jsonb, 'POLICIES: none for a form made before Studio');
+-- moving, on purpose only
+update public.enrollment_applications set data = jsonb_set(data, '{values,x_zz_support}', '"No"') where id = '5e000000-0000-0000-0000-000000000003';
+select public.application_form_move('5e000000-0000-0000-0000-000000000003');
+select ok(pg_temp.pin(3) #>> '{fields,added,0,label}' = 'ZZ support now?' and (select data #>> '{values,x_zz_support}' from public.enrollment_applications where id = '5e000000-0000-0000-0000-000000000003') = 'No', 'MOVE: an unsigned application moves with its answers');
+select is(jsonb_array_length(public.application_form_info('5e000000-0000-0000-0000-000000000003') -> 'moves'), 1, 'MOVE: and the move is on record');
+-- signed: never moved, never changed
+insert into public.enrollment_applications(id, agency_id, status, data) values ('5e000000-0000-0000-0000-000000000009', (select id from public.agencies order by id limit 1), 'draft', '{"values":{"first_name":"ZZ"}}');
+set local session_replication_role = replica;
+update public.enrollment_applications set status = 'submitted' where id = '5e000000-0000-0000-0000-000000000009';
+set local session_replication_role = origin;
+create temp table signed_before as select data from public.enrollment_applications where id = '5e000000-0000-0000-0000-000000000009';
+-- the old editors
+select throws_like($$select public.document_form_save((select id from live), (pg_temp.t()).version, '{"removed":["hear_about"]}')$$, '%is managed in Document Studio (ZZ rel FM)%', 'LOCK: the questions of a connected form are not changed in the old editor');
+select throws_like($$update hr.sign_templates set body_html = '<p>x</p>' where id = (select id from live)$$, '%is managed in Document Studio%', 'LOCK: nor its wording, whoever asks');
+select throws_like($$select public.signing_admin('template_archive', (select id from live))$$, '%is managed in Document Studio%', 'LOCK: nor is it archived');
+select lives_ok($$update hr.sign_templates set reminder_days = reminder_days where id = (select id from live)$$, 'LOCK: its other settings still save');
+select lives_ok($$update hr.sign_templates set body_html = body_html || '<p>ZZ</p>', version = version + 1 where category = 'other_letter' and is_default$$, 'LOCK: a form that is not connected works as before');
+-- pinned, and one policy change
+select pg_temp.next('FP', jsonb_build_object('html', '<h2>ZZ refund</h2><p>Version {{document.version}}. New.</p>', 'parts', jsonb_build_array(pg_temp.ref('L') || '{"role":"letterhead"}')));
+insert into zz select 'fset', (public.studio_rel('prepare', jsonb_build_object('item', (select id from zz where k = 'FP'))) ->> 'set')::uuid;
+create temp table fm_before as select count(*) n from public.studio_versions where item_id = (select id from zz where k = 'FM') and state = 'published';
+select public.studio_rel('approve', jsonb_build_object('set', (select id from zz where k = 'fset')));
+select is((select count(*) from public.studio_versions where item_id = (select id from zz where k = 'FM') and state = 'published'), (select n + 1 from fm_before), 'POLICY CHANGE: the form gets one new version');
+select ok((select content #>> '{form,added,0,key}' from public.studio_versions where id = public.studio_latest_published((select id from zz where k = 'FM'))) = 'x_zz_support', 'POLICY CHANGE: and keeps its questions');
+select pg_temp.put('four');
+select is((select data from public.enrollment_applications where id = '5e000000-0000-0000-0000-000000000009'), (select data from signed_before), 'SIGNED: a submitted application is untouched by a new version');
+select throws_like($$select public.application_form_move('5e000000-0000-0000-0000-000000000009')$$, 'This application is signed or submitted%', 'SIGNED: and cannot be moved to it');
+select is(public.application_form_policies('5e000000-0000-0000-0000-000000000004') -> 0 ->> 'number', '1.0.0.0', 'POLICY CHANGE: a started application keeps the policy it was started with');
+select public.studio_docs('connect', jsonb_build_object('workflow', 'application_form', 'item', (select id from zz where k = 'FM'), 'policy', 'pinned', 'version', (select applied_version from public.studio_connections where active and workflow = 'application_form')));
+select is((select count(*) from public.studio_connections where active and workflow = 'application_form'), 1::bigint, 'CONNECT: a workflow has one active connection');
+select throws_ok($$insert into public.studio_connections (workflow, item_id) values ('application_form', (select id from zz where k = 'FM'))$$, '23505', null, 'CONNECT: a second one is refused by the database');
+create temp table pinned as select version v from hr.sign_templates join live using (id, version) union all select (pg_temp.t()).version limit 1;
+select pg_temp.next('FM', pg_temp.fc(jsonb_build_array(pg_temp.q('ZZ pinned?')), '<p>ZZ five</p>'));
+select throws_ok($$select public.studio_docs('apply', jsonb_build_object('connection', (select id from public.studio_connections where active and workflow = 'application_form'), 'version', public.studio_latest_published((select id from zz where k = 'FM')), 'body_html', '<p>x</p>'))$$, '23514', 'Only the version the connection uses can be applied.', 'PINNED: a newer version does not reach a pinned form');
+-- a version that changes nothing the form shows
+select is(pg_temp.put('four') ->> 'same', 'true', 'NO-OP: the same content makes no live version');
+select is(pg_temp.put('four') ->> 'already', 'true', 'NO-OP: nor does asking again');
+-- ending the connection
+select public.studio_docs('disconnect', jsonb_build_object('connection', (select id from public.studio_connections where active and workflow = 'application_form'), 'note', 'ZZ end'));
+select ok((pg_temp.t()).form #>> '{added,0,key}' = 'x_zz_support' and (pg_temp.t()).status = 'active', 'END: the live form keeps working as it was');
+select lives_ok($$select public.document_form_save((select id from live), (pg_temp.t()).version, '{"removed":["hear_about"]}')$$, 'END: and the old editor works again');
+select is((pg_temp.t()).studio_version, null, 'END: a version made there names no Studio version');
+
+-- LETTERS: the same for a letter; its question stands in the wording
+create function pg_temp.lc(p_words text) returns jsonb language sql as $f$ select jsonb_build_object('title', 'ZZ letter', 'form_kind', 'leave_letter', 'letterhead', pg_temp.ref('L'),
+  'form', '{"removed":[],"changed":{},"added":[{"key":"x_zz_bay","label":"ZZ bay","type":"text","required":true,"step":"after 1","by":"staff"}]}'::jsonb,
+  'variables', '[{"id":"v_bay1","key":"x_zz_bay","label":"ZZ bay","type":"text","source":{"kind":"form"},"missing":"blank","required":false}]'::jsonb, 'blocks', jsonb_build_array(jsonb_build_object('type', 'text', 'html', p_words))) $f$;
+create temp table letter as select id, version, body_html from hr.sign_templates where category = 'leave_letter' and is_default and status = 'active' and deleted_at is null;
+select pg_temp.pub('FL', 'document_template', pg_temp.lc('<p>Bay {{x_zz_bay}}</p>'));
+insert into zz select 'conL', (public.studio_docs('connect', jsonb_build_object('workflow', 'leave_letter', 'item', (select id from zz where k = 'FL'))) ->> 'id')::uuid;
+create function pg_temp.putl(p_html text) returns jsonb language sql as $f$ select public.studio_docs('apply', jsonb_build_object('connection', (select id from zz where k = 'conL'), 'version', public.studio_latest_published((select id from zz where k = 'FL')), 'body_html', p_html)) $f$;
+select throws_like($$select pg_temp.putl((select body_html from letter))$$, 'A question does not stand in the wording%', 'LETTERS: a question that is not in the wording is refused');
+select is((select version from hr.sign_templates where id = (select id from letter)), (select version from letter), 'LETTERS: and nothing changed');
+select pg_temp.putl((select body_html from letter) || '<p>Bay {{x_zz_bay}}</p>');
+select ok((select version = (select version from letter) + 1 and form #>> '{added,0,label}' = 'ZZ bay' and body_html like '%{{x_zz_bay}}%' from hr.sign_templates where id = (select id from letter)), 'LETTERS: wording and question are one live version');
+-- one document without questions of its own in two workflows
+select pg_temp.pub('FS', 'document_template', '{"title":"ZZ shared","variables":[],"blocks":[{"type":"text","html":"<p>ZZ</p>"}]}'::jsonb || jsonb_build_object('letterhead', pg_temp.ref('L')));
+select public.studio_docs('connect', jsonb_build_object('workflow', w, 'item', (select id from zz where k = 'FS'))) from unnest(array['holiday_letter', 'other_letter']) w;
+select is((select count(*) from public.studio_connections where active and item_id = (select id from zz where k = 'FS')), 2::bigint, 'REUSE: one document serves two workflows');
+
 select * from finish();
 rollback;

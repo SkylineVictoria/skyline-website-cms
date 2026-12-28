@@ -2,6 +2,7 @@
 // form in a template's own variables. Used by the editor, generation, the workflow connection and the offline tests.
 // rule-policy: technical document-studio 2026-12-25 owner (DOCUMENT-STUDIO): template assembly, variables and checks; no configurable value.
 import { sanitizeRichHtml } from "./rich-html.ts";
+import type { FormDelta } from "./document-form.ts";
 import type { LetterGroup, LetterVariable } from "./letter-variables.ts";
 import type { Ref, StudioContent, StudioItem, StudioKind, StudioVersion } from "./studio-types.ts";
 
@@ -23,6 +24,9 @@ export type Block =
   | { type: "page_break"; when?: Condition }
   | { type: "repeat"; over: string; html: string; when?: Condition; label?: string };
 export interface TemplateContent extends StudioContent {
+  /** STUDIO-FORMS: the online form's questions as changes to Skyline's own form (the same FormDelta as hr.sign_templates.form). Absent: the questions
+   *  are not managed here; present and empty: Skyline's own questions as they are. */
+  form?: FormDelta; /** Which form the questions belong to: a workflow of WORKFLOWS. */ form_kind?: string;
   letterhead?: Ref;
   overrides?: { logo?: Ref | { removed: true }; header?: Ref | { removed: true }; footer?: Ref | { removed: true }; header_later?: Ref | { removed: true } };
   blocks?: Block[];
@@ -509,11 +513,14 @@ export function assemble(c: TemplateContent, versions: StudioVersion[], vals: Re
 
 // ------------------------------------------------------------------------------------------------ the Application form workflow
 // rule-policy: technical studio-workflows 2026-12-26 owner (STUDIO-WORKFLOWS): the workflows a Studio document can be connected to and what they can print (fixed rules STUDIO-WORKFLOWS); no configurable value.
+/** STUDIO-FORMS: a letter's own question stands in the wording as {{x_…}}; staff answer it before the letter is made. */
+// rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): a connected form is managed in Document Studio: its questions, PDF, policies and versions together (fixed rules STUDIO-FORMS); no configurable value.
+const isQuestion = (v: Variable, workflow: string) => workflow !== "application_form" && v.source.kind === "form" && /^x_[a-z_]+$/.test(v.key);
 export function applicationFormParts(c: TemplateContent, versions: StudioVersion[], title: string, workflow: string = "application_form"): { title: string; header_html: string; header_later_html: string; body_html: string; footer_html: string } {
   const vars = c.variables ?? [];
   const problems: string[] = [];
   for (const v of vars) {
-    if (v.source.kind === "manual" || v.source.kind === "calc" || v.source.kind === "form") problems.push(`"${v.label}" is ${SOURCE_LABEL[v.source.kind].toLowerCase()}: this workflow fills only details from the record, fixed values and page numbers.`);
+    if (v.source.kind === "manual" || v.source.kind === "calc" || (v.source.kind === "form" && !isQuestion(v, workflow))) problems.push(`"${v.label}" is ${SOURCE_LABEL[v.source.kind].toLowerCase()}: this workflow fills only details from the record, fixed values and page numbers.`);
   }
   if ((c.blocks ?? []).some((b) => b.when || b.type === "repeat")) problems.push("This workflow prints every block: remove the conditions and repeating sections first.");
   if (workflow === "application_form" && [partHtml(c, versions, "header"), partHtml(c, versions, "footer"), ...(c.blocks ?? []).map((b) => (b.type === "text" ? b.html : b.type === "part" ? composedHtml(versions, b.part) : ""))].some(hasHelpers))
@@ -521,6 +528,8 @@ export function applicationFormParts(c: TemplateContent, versions: StudioVersion
   if (problems.length) throw new Error(problems.join(" "));
   const names: Record<string, string> = {};
   for (const v of vars) {
+    // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): a connected form is managed in Document Studio: its questions, PDF, policies and versions together (fixed rules STUDIO-FORMS); no configurable value.
+    if (isQuestion(v, workflow)) { names[v.key] = `{{${v.key}}}`; continue; }
     // a staff offer prints its fields by their one-word names
     if (v.source.kind === "record") names[v.key] = `{{${workflow === "offer_letter" ? String(v.source.field ?? "").replace(/^staffoffer\./, "") : v.source.field}}}`;
     else if (v.source.kind === "system") names[v.key] = v.source.field === "page" ? "{{page.number}}" : v.source.field === "pages" ? "{{page.total}}" : v.source.field === "template_version" ? "{{document.version}}" : v.source.field === "today" ? (workflow === "application_form" ? "{{application.submitted_on}}" : workflow === "student_offer_letter" ? "{{offer.date}}" : workflow === "offer_letter" ? "{{today}}" : "{{letter.date}}") : "";
@@ -553,6 +562,9 @@ export function splitApplicationForm(tpl: { header_html?: unknown; header_later_
       if (!vars.has(key)) vars.set(key, { id: makeId(), key, label: key === "page_number" ? "Page number" : key === "page_total" ? "Total pages" : "Document version", type: "text", source: { kind: "system", field: field === "page.number" ? "page" : field === "page.total" ? "pages" : "template_version" }, missing: "blank", required: false });
       return key;
     }
+    // STUDIO-FORMS: a question of the letter itself, answered by staff
+    // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): a connected form is managed in Document Studio: its questions, PDF, policies and versions together (fixed rules STUDIO-FORMS); no configurable value.
+    if (/^x_[a-z_]+$/.test(field)) { if (!vars.has(field)) vars.set(field, { id: makeId(), key: field, label: field.slice(2).replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase()), type: "text", source: { kind: "form" }, missing: "blank", required: false }); return field; }
     const key = keyFrom(field);
     // a one-word field (a staff offer's) is in the catalogue as staffoffer.<field>
     if (!field.includes(".")) field = `staffoffer.${field}`;

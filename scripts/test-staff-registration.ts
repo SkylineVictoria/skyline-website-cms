@@ -5861,6 +5861,12 @@ test("DOCUMENT-STUDIO stages 2-3: templates with local variables; the Applicatio
   // 2. the application form cannot take typed-in values or conditions
   assert.throws(() => s.applicationFormParts({ ...content, variables: [...content.variables, { id: "v_m", key: "note", label: "Note", type: "text", source: { kind: "manual" } }] }, versions, "x"), /typed in/);
   assert.throws(() => s.applicationFormParts({ ...content, blocks: [{ ...content.blocks[0], when: { var: content.variables[0].id, op: "set" } }] }, versions, "x"), /conditions/);
+  // STUDIO-FORMS: a letter's own question goes through Studio as written; the application form's questions are never in its wording
+  const lq = s.splitApplicationForm({ body_html: "<p>Bay {{x_parking_bay}} for {{student.full_name}}</p>" }, cat, ids);
+  assert.equal(lq.variables.find((v) => v.key === "x_parking_bay")?.source.kind, "form", "it comes in as a question");
+  const letter = { blocks: [{ type: "text" as const, html: lq.body }], variables: lq.variables, overrides: { header: { removed: true as const }, footer: { removed: true as const } } };
+  assert.equal(s.applicationFormParts(letter, [], "L", "leave_letter").body_html, "<p>Bay {{x_parking_bay}} for {{student.full_name}}</p>", "and goes back as it was");
+  assert.throws(() => s.applicationFormParts(letter, [], "L", "application_form"), /Parking bay/);
   // 3. checks: undefined token, unmapped component token, unused variable, newer component version
   const v1 = ver("p1", "pi", "<p>Dear {{student_name}}</p>");
   const bad = s.templateProblems("document_template", { variables: [], blocks: [{ type: "text", html: "<p>{{nope}}</p>" }, { type: "part", part: { item: "pi", version: "p1" } }] }, [], [v1], cat);

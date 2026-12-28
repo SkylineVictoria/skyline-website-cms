@@ -4,7 +4,7 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
-## 2026-12-28 STUDIO-FORMS: a form is managed in Document Studio, questions and PDF together (migration 20261228230000) - NOT RELEASED
+## 2026-12-28 STUDIO-FORMS: a form is managed in Document Studio, questions and PDF together (migration 20261228240000) - NOT RELEASED
 Owner (pasted specification "Integrate Studio with Existing Frontend Forms and PDF Forms"): one place for a connected form. Nothing new was built beside what exists: Studio keeps the same question set the live form uses (hr.sign_templates.form), and the same question editor, protected-question check, version pinning, connector, renderer and PDF code serve both.
 - Studio: a form opens with Questions and fields, Design, letterhead and variables, Policies and clauses, Connections, Preview (online form beside the PDF, made-up answers, nothing saved) and Versions. "Bring in the current ..." takes the questions, wording, letterhead and policies in one go; pressed again it makes nothing twice.
 - Publishing puts questions and PDF in use as one live version, or not at all; a failure keeps the version in use, shows its reason on the connection and can be tried again. Publishing the same thing makes no new live version.

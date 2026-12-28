@@ -9,6 +9,7 @@ Owner "Finish remaining": what STUDIO-FORMS-REST left open.
 - Staff registration form: Document Studio's preview shows how it prints, and the employee page has "Download as PDF" (the questions with that person's answers, on the letterhead in use). It is made in the browser with the document PDF code; nothing is stored and no signed or issued document changes.
 - Browser tests on screens the owner changed since they were written: NEW-VERSION-FIRST (New makes a separate footer; a change is the next version and updates the letterhead), WIZARD-FLOWS (the default is changed from the item; update and restore wizards on a clause a document follows), WIZARD-NEXT-ONCE and DRAFT-RESUME (the Documents step asks email, mobile and country of birth; residency comes from the visa; a female passport sets Miss).
 - Rules changed: "Changing a logo, header, footer or letterhead saves its next version" replaces "... is offered first as the next version" (the choice left the New wizard on 2026-12-28); the staff form's rule now says its answers print as a PDF.
+- Forms table: the PDF column says "Uploaded pages" for the agent forms and "From the answers" for the staff form (it said No).
 - No migration, no Edge Function change. Still open: agent form pages are uploaded PDFs (their questions are Studio's); no signed-in Admin test on the live site.
 - rules-register: STUDIO-FORMS-REST (two fixed rules reworded)
 

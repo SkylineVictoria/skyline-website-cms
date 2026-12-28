@@ -5143,6 +5143,11 @@ test("STUDIO-FORMS-REST: the agent forms and the staff registration form are man
       await expect(drawer.getByTestId("form-preview")).toContainText("tax-free threshold"); // and its conditions work
       await view("studio-staff-form");
     });
+    // the Forms table says what each form prints and where it is connected
+    await page.goto("/admin/studio?s=forms");
+    const listed = (name: RegExp) => page.getByTestId("studio-row").filter({ hasText: name }).filter({ has: page.getByTestId("studio-row-connected").filter({ hasText: /uses/ }) });
+    await expect(listed(/Staff registration form/).getByTestId("studio-row-pdf")).toHaveText("From the answers", { timeout: 30_000 });
+    await expect(listed(/Agent Application Form/i).getByTestId("studio-row-pdf")).toHaveText("Uploaded pages");
     await page.goto("/admin/staff/templates");
     await expect(page.getByTestId("template-row").first()).toBeVisible({ timeout: 30_000 });
     await expect(page.getByTestId("template-row").filter({ hasText: "Staff registration form" })).toHaveCount(0);

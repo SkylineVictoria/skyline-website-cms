@@ -2,7 +2,7 @@
 // use, its letterhead, what it uses, what uses it, where it stands and what can be done. Uses and Used by open the linked items.
 // rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): Document Studio tables, exact versions and letterheads (fixed rules STUDIO-ONE-ENGINE); display and steps the server enforces, no configurable value.
 import { useMemo, useState } from "react";
-import { WORKFLOWS, type Connection } from "@/lib/studioTemplates";
+import { WORKFLOWS, isQuestionForm, type Connection } from "@/lib/studioTemplates";
 import { numberOf, versionInUse, type StudioItem, type StudioKind, type StudioVersion } from "@/lib/studioApi";
 import { lacksLetterhead, letterheadLink, linksOf, madeOf, STATUS_TONE, statusOf, usersOf, type LinkRow } from "@/lib/studioRecords";
 import LinksDrawer from "./LinksDrawer";
@@ -50,7 +50,9 @@ export default function RecordsTable({ rows, items, versions, connections, revie
         {/* // rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): versions, letterheads and linked content as the server enforces them (fixed rules STUDIO-ONE-ENGINE); no configurable value. */}
         {/* // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): a connected form is managed in Document Studio: its questions, PDF, policies and versions together (fixed rules STUDIO-FORMS); no configurable value. */}
         {form ? <><td className="px-3 py-1.5" data-testid="studio-row-connected">{live.length ? live.map((c) => <span key={c.id} className="block">{WORKFLOWS.find((w) => w.id === c.workflow)?.label ?? c.workflow} <span className={`text-xs ${c.last_error ? "text-red-700" : "text-foreground-500"}`}>{c.last_error ? "not updated: open Connections" : c.applied_version ? `uses ${versions.find((v) => v.id === c.applied_version) ? numberOf(versions.find((v) => v.id === c.applied_version)!) : "?"}` : "not in use yet"}</span></span>) : <span className="text-foreground-400">Not connected</span>}</td>
-          <td className="px-3 py-1.5">{((cur ?? pending)?.content as { blocks?: unknown[] } | undefined)?.blocks?.length ? "Yes" : "No"}</td></> : null}
+          <td className="px-3 py-1.5" data-testid="studio-row-pdf">{(() => { const c = (cur ?? pending)?.content as { blocks?: unknown[]; form_kind?: string } | undefined;
+            /* rule-policy: technical studio-forms-rest 2026-12-28 owner (STUDIO-FORMS-REST): what a form prints: its own wording, uploaded pages, or the answers (fixed rules STUDIO-FORMS-REST); display only. */
+            return c?.form_kind === "staff_registration_form" ? "From the answers" : isQuestionForm(c?.form_kind) ? "Uploaded pages" : c?.blocks?.length ? "Yes" : "No"; })()}</td></> : null}
         {/* // rule-policy: technical studio-forms 2026-12-28 owner (STUDIO-FORMS): forms managed in Document Studio as the server enforces them (fixed rules STUDIO-FORMS); no configurable value. */}
         <td className="px-3 py-1.5" data-testid="studio-row-used">{policy || form ? show(`${i.name}: used by`, users, "Nothing uses it") : null}{works.length && !form ? <span className={policy || form ? "ml-1.5 text-xs text-foreground-600" : ""}>{works.join(", ")}</span> : policy || form ? null : <span className="text-foreground-400">None</span>}</td>
         {/* // rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): versions, letterheads and linked content as the server enforces them (fixed rules STUDIO-ONE-ENGINE); no configurable value. */}

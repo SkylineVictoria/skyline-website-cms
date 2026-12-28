@@ -1073,3 +1073,115 @@ test("INTEGRATION-OWN-KEYS: storing Page keys keeps whatever app is saved beside
   await keepPageTokens(CONN, { p: "page-key" }, async (name, a) => { if (name.endsWith("write")) wrote = String(a.p_secret); return { data: ownVault({ access_token: "t" }), error: null }; });
   assert.deepEqual(JSON.parse(wrote), { ...JSON.parse(ownVault({ access_token: "t" })), pages: { p: "page-key" } });
 });
+
+// ---------------------------------------------------------------- XERO-EMPLOYEE-EXCHANGE (2026-12-28): the Xero function with a pretend Xero and a pretend database (nothing is called)
+const P1 = "aaaaaaaa-0000-4000-8000-000000000001", P2 = "aaaaaaaa-0000-4000-8000-000000000002", P3 = "aaaaaaaa-0000-4000-8000-000000000003", PERIOD = "bbbbbbbb-0000-4000-8000-000000000001";
+const zed = (n: string) => ({ firstName: "Zed", middleNames: "", lastName: n, email: `${n.toLowerCase()}@example.test`, phone: "+61400000001", dateOfBirth: "1990-01-02", startDate: "2026-02-02", jobTitle: "Trainer",
+  address: { line1: "1 Test St", line2: "", suburb: "Carlton", state: "VIC", postcode: "3053" } });
+type Sent = { method: string; path: string; body: unknown; headers: Headers };
+async function xeroWorld(options: { scope?: string; demo?: boolean; admin?: boolean; tenants?: string[]; claims?: Record<string, Record<string, unknown>>; hours?: Record<string, unknown>; take?: unknown[]; finishFails?: number; answer?: (s: Sent) => Response | undefined } = {}) {
+  const token = `h.${btoa(JSON.stringify({ scope: (options.scope ?? "payroll.employees payroll.timesheets").split(" ") }))}.s`, sent: Sent[] = [], calls: [string, Record<string, unknown>][] = [], busy = new Set<string>(); let finishFails = options.finishFails ?? 0;
+  const vault = JSON.stringify({ version: 1, app: { clientId: OWN.id, clientSecret: OWN.secret, environment: "production" }, token: { access_token: token, refresh_token: "r", expires_at: Date.now() + 9e6 } });
+  const row = { id: CONN, connector_id: "xero", status: "connected", updated_at: "2026-12-28T00:00:00Z" };
+  const q: Record<string, unknown> = { select: () => q, eq: () => q, order: () => q, limit: () => q, maybeSingle: async () => ({ data: { ...row }, error: null }) };
+  const hours = { period: { startDate: "2026-12-14", endDate: "2026-12-27", status: "locked" }, isDemo: !!options.demo, earningsRateId: "ORD", overtimeRateId: "OT", block: [], staff: [], ...options.hours };
+  const rpc = async (name: string, a: Record<string, unknown> = {}) => {
+    calls.push([name, a]); const ok = (data: unknown) => ({ data, error: null });
+    if (name === "hr_xero_state") return options.admin === false ? { data: null, error: { message: "Only HR can do this." } } : ok({});
+    if (name === "integration_credential_read") return ok(vault);
+    if (name === "hr_xero_push_context") return ok({ tenantId: "T1" });
+    if (name === "hr_xero_sync_store") return ok({ employees: 1, matchedByEmail: 0, readDetails: ["X1"] });
+    if (name === "hr_xero_add_claim") { const id = String(a.p_profile); if (options.claims?.[id]) return ok({ profileId: id, name: id, ...options.claims[id] }); if (busy.has(id)) return ok({ profileId: id, outcome: "busy", reason: "busy" }); busy.add(id); return ok({ profileId: id, name: id, outcome: "send", details: zed(id.slice(-1) === "1" ? "One" : "Two"), payrollCalendarId: "CAL" }); }
+    if (name === "hr_xero_add_finish") { if (a.p_xero_id && finishFails-- > 0) return { data: null, error: { message: "down" } }; if (!a.p_xero_id) busy.delete(String(a.p_profile)); return ok(true); }
+    if (name === "hr_xero_update_context") return ok({ xeroEmployeeId: "X1", details: { ...zed("One"), phone: "+61400000099", jobTitle: "Lead" }, missing: [] });
+    if (name === "hr_xero_hours") return ok(hours);
+    if (name === "hr_xero_timesheets_claim") return ok(options.take ? { ...hours, take: options.take } : { ...hours, error: "The dates do not match." });
+    if (name === "hr_xero_timesheets_done") { const r = a.p_results as { status: string }[]; return ok({ sent: r.filter((x) => x.status === "sent").length, failed: r.filter((x) => x.status !== "sent").length, final: false, hours }); }
+    return ok(null);
+  };
+  const xeroEmployee = { EmployeeID: "X1", FirstName: "Zed", LastName: "One", Email: "one@example.test", Status: "ACTIVE", DateOfBirth: "/Date(631238400000+0000)/", TaxDeclaration: { TaxFileNumber: "123456782" }, BankAccounts: [{ AccountNumber: "11" }], UpdatedDateUTC: "/Date(1)/" };
+  const request = (async (url: string | URL, init: RequestInit = {}) => {
+    const s: Sent = { method: init.method ?? "GET", path: String(url).replace("https://api.xero.com", ""), body: init.body ? JSON.parse(String(init.body)) : null, headers: new Headers(init.headers) }; sent.push(s);
+    const own = options.answer?.(s); if (own) return own;
+    if (s.path === "/connections") return Response.json((options.tenants ?? ["T1"]).map((t) => ({ tenantId: t, tenantName: options.demo ? "Demo Company (AU)" : `Org ${t}`, tenantType: "ORGANISATION" })));
+    if (s.path.endsWith("/Organisation")) return Response.json({ Organisations: [{ IsDemoCompany: !!options.demo }] });
+    if (s.method === "POST" && s.path.endsWith("/Employees")) return Response.json({ Employees: [{ EmployeeID: `new-${sent.length}` }] });
+    if (s.method === "POST" && s.path.endsWith("/Timesheets")) return Response.json({ Timesheets: [{ TimesheetID: `ts-${sent.length}` }] });
+    if (s.path.includes("/Employees")) return Response.json({ Employees: [xeroEmployee] });
+    if (s.path.endsWith("/PayItems")) return Response.json({ PayItems: { EarningsRates: [{ EarningsRateID: "ORD", Name: "Ordinary Hours" }], LeaveTypes: [] } });
+    if (s.path.endsWith("/PayrollCalendars")) return Response.json({ PayrollCalendars: [{ PayrollCalendarID: "CAL", Name: "Fortnightly", CalendarType: "FORTNIGHTLY", StartDate: "/Date(1797206400000+0000)/" }] });
+    if (s.path.includes("/Timesheets")) return Response.json({ Timesheets: [] });
+    return Response.json({});
+  }) as typeof fetch;
+  const client = () => ({ auth: { getUser: async () => ({ data: { user: { id: P3 } }, error: null }) }, from: () => q, rpc });
+  const call = async (body: Record<string, unknown>) => { const handler = await (await handlerOf("xero-push"))({ SUPABASE_URL: "https://lab.example", SUPABASE_ANON_KEY: "anon", SUPABASE_SERVICE_ROLE_KEY: "service" }, client, request);
+    const r = await handler(new Request("https://lab.example/f", { method: "POST", headers: { Authorization: "Bearer user" }, body: JSON.stringify(body) })), text = await r.text(); return { status: r.status, text, body: JSON.parse(text) as Record<string, unknown> & { results: { profileId: string; outcome: string; reason: string }[] } }; };
+  return { call, sent, calls, posts: () => sent.filter((s) => s.method === "POST"), of: (name: string) => calls.filter(([n]) => n === name).map(([, a]) => a) };
+}
+const refuse = (status: number, body: unknown = {}, headers: Record<string, string> = {}) => (s: Sent) => (s.method === "POST" ? Response.json(body, { status, headers }) : undefined);
+
+test("XERO-EMPLOYEE-EXCHANGE: reading keeps no tax or bank detail, and only HR may ask", async () => {
+  const w = await xeroWorld(), r = await w.call({ action: "sync" });
+  assert.equal(r.status, 200); assert.equal(w.posts().length, 0, "reading changes nothing in Xero");
+  const stored = JSON.stringify(w.calls); assert.ok(!stored.includes("123456782") && !stored.includes("AccountNumber")); assert.ok(!r.text.includes("123456782"));
+  assert.deepEqual((w.of("hr_xero_details_store")[0].p as { details: { dateOfBirth: string } }[])[0].details.dateOfBirth, "1990-01-02");
+  assert.equal(w.of("hr_xero_sync_store")[0].p && (w.of("hr_xero_sync_store")[0].p as { canAdd: boolean }).canAdd, true);
+  const outsider = await xeroWorld({ admin: false }); assert.equal((await outsider.call({ action: "add", profileIds: [P1] })).status, 403); assert.equal(outsider.sent.length, 0);
+});
+test("XERO-EMPLOYEE-EXCHANGE: another organisation in the sign-in stops everything but reading", async () => {
+  const w = await xeroWorld({ tenants: ["T2"] });
+  for (const body of [{ action: "add", profileIds: [P1] }, { action: "preview", periodId: PERIOD }, { action: "push", periodId: PERIOD }]) { const r = await w.call(body); assert.equal(r.status, 409); assert.equal(r.body.code, "organisation_changed"); }
+  assert.equal(w.posts().length, 0); assert.equal((await w.call({ action: "sync" })).status, 200); assert.equal((w.of("hr_xero_sync_store")[0].p as { tenantId: string }).tenantId, "T2");
+  assert.equal((await w.call({ action: "sync", tenantId: "T9" })).status, 400);
+});
+test("XERO-EMPLOYEE-EXCHANGE: adding reads Xero first, sends the listed details once and saves the match", async () => {
+  const w = await xeroWorld({ claims: { [P2]: { outcome: "exists", reason: "An employee with this email is already in Xero." }, [P3]: { outcome: "missing", reason: "Details missing: Date of birth." } } });
+  const r = await w.call({ action: "add", profileIds: [P1, P2, P3] });
+  assert.deepEqual(r.body.results.map((x) => x.outcome), ["added", "exists", "missing"]);
+  const [post] = w.posts(); assert.equal(w.posts().length, 1, "nobody with missing details or already there is sent");
+  assert.ok(w.sent.findIndex((s) => s.path.includes("/Employees?page=1")) < w.sent.indexOf(post), "Xero is read again right before");
+  assert.deepEqual(post.body, [{ FirstName: "Zed", LastName: "One", Email: "one@example.test", Mobile: "0400000001", DateOfBirth: "/Date(631238400000+0000)/", StartDate: "/Date(1769990400000+0000)/", JobTitle: "Trainer",
+    HomeAddress: { AddressLine1: "1 Test St", City: "Carlton", Region: "VIC", PostalCode: "3053", Country: "AUSTRALIA" }, PayrollCalendarID: "CAL" }]);
+  const key = post.headers.get("Idempotency-Key") ?? ""; assert.ok(key.length > 20 && key.length <= 128);
+  assert.match(String(w.of("hr_xero_add_finish")[0].p_xero_id), /^new-/);
+  const again = await xeroWorld(); await again.call({ action: "add", profileIds: [P1] }); assert.equal(again.posts()[0].headers.get("Idempotency-Key"), key, "the same request has the same key");
+});
+test("XERO-EMPLOYEE-EXCHANGE: a double click makes one employee", async () => {
+  const w = await xeroWorld(); const [a, b] = await Promise.all([w.call({ action: "add", profileIds: [P1] }), w.call({ action: "add", profileIds: [P1] })]);
+  assert.equal(w.posts().length, 1); assert.deepEqual([a, b].map((r) => r.body.results[0].outcome).sort(), ["added", "busy"]);
+});
+test("XERO-EMPLOYEE-EXCHANGE: refused, waiting, unclear and unsaved answers are told apart", async () => {
+  for (const status of [401, 403]) { const w = await xeroWorld({ answer: refuse(status) }); const r = await w.call({ action: "add", profileIds: [P1, P2] }); assert.equal(w.posts().length, 1, "it stops"); assert.equal(r.body.results[0].reason, "Sign in to Xero again to allow adding employees."); assert.deepEqual(w.of("hr_xero_access_store"), [{ p_can_add: false }]); assert.equal(w.of("hr_xero_add_finish")[0].p_xero_id, null, "free to try again"); }
+  const wait = await xeroWorld({ answer: refuse(429, {}, { "Retry-After": "42" }) }); const held = await wait.call({ action: "add", profileIds: [P1, P2] }); assert.equal(wait.posts().length, 1); assert.match(held.body.results[1].reason, /wait 42 seconds/); assert.equal(wait.of("hr_xero_add_claim").length, 1);
+  const day = await xeroWorld({ answer: (s) => (s.path.includes("/Employees") ? new Response("{}", { status: 429, headers: { "Retry-After": "9000", "X-Rate-Limit-Problem": "Day" } }) : undefined) }); const over = await day.call({ action: "add", profileIds: [P1] }); assert.equal(over.status, 429); assert.match(String(over.body.error), /limit for today/); assert.equal(day.posts().length, 0);
+  const bad = await xeroWorld({ answer: refuse(400, { Elements: [{ ValidationErrors: [{ Message: "Postcode is not valid" }] }] }) }); assert.equal((await bad.call({ action: "add", profileIds: [P1] })).body.results[0].reason, "Postcode is not valid");
+  const unclear = await xeroWorld({ answer: refuse(503) }); assert.equal((await unclear.call({ action: "add", profileIds: [P1] })).body.results[0].outcome, "unknown"); assert.equal(unclear.of("hr_xero_add_finish").length, 0, "kept as being added, so it is not made twice");
+  const once = await xeroWorld({ finishFails: 1 }); assert.equal((await once.call({ action: "add", profileIds: [P1] })).body.results[0].outcome, "added");
+  const unsaved = await xeroWorld({ finishFails: 2 }); const u = await unsaved.call({ action: "add", profileIds: [P1] }); assert.equal(u.body.results[0].outcome, "added_not_saved"); assert.equal(unsaved.posts().length, 1);
+});
+test("XERO-EMPLOYEE-EXCHANGE: the read-only sign-in and the demo company stop before anything is sent", async () => {
+  const old = await xeroWorld({ scope: "payroll.employees.read payroll.timesheets" }); const r = await old.call({ action: "add", profileIds: [P1] }); assert.equal(r.status, 409); assert.equal(r.body.code, "write_access"); assert.equal(old.posts().length, 0); assert.equal((await old.call({ action: "sync" })).status, 200, "reading keeps working");
+  const demo = await xeroWorld({ demo: true, take: [] }); for (const body of [{ action: "add", profileIds: [P1] }, { action: "update", profileId: P1, fields: ["phone"] }, { action: "push", periodId: PERIOD }]) assert.equal((await demo.call(body)).body.code, "demo");
+  assert.equal(demo.posts().length, 0); assert.equal((await demo.call({ action: "add", profileIds: [P1], confirmDemo: true })).body.results[0].outcome, "added");
+});
+test("XERO-EMPLOYEE-EXCHANGE: an update sends only the chosen details", async () => {
+  const w = await xeroWorld(); assert.equal((await w.call({ action: "update", profileId: P1, fields: ["phone"] })).status, 200);
+  assert.deepEqual(w.posts()[0].body, [{ FirstName: "Zed", LastName: "One", DateOfBirth: "/Date(631238400000+0000)/", Mobile: "0400000099", EmployeeID: "X1" }]); assert.deepEqual(w.of("hr_xero_update_finish")[0].p_fields, ["phone"]);
+  for (const fields of [[], ["taxFileNumber"], ["phone", "bank"]]) assert.equal((await w.call({ action: "update", profileId: P1, fields })).status, 400);
+});
+test("XERO-EMPLOYEE-EXCHANGE: draft timesheets with ordinary and overtime apart, each result kept, a stop leaves the rest to retry", async () => {
+  const person = (id: string, x: string) => ({ profileId: id, name: id, xeroEmployeeId: x, days: [{ date: "2026-12-15", ordinary: 7.6, overtime: 1.5 }, { date: "2026-12-16", ordinary: 4, overtime: 0 }] });
+  const w = await xeroWorld({ take: [person(P1, "X1"), person(P2, "X2")], answer: (s) => (s.method === "POST" && JSON.stringify(s.body).includes("X2") ? Response.json({ Message: "Not on this calendar" }, { status: 400 }) : undefined) });
+  const r = await w.call({ action: "push", periodId: PERIOD }); assert.equal(r.status, 200); assert.equal(r.body.sent, 1); assert.equal(r.body.failed, 1);
+  const [first] = w.posts()[0].body as { Status: string; TimesheetLines: { EarningsRateID: string; NumberOfUnits: number[] }[] }[];
+  assert.equal(first.Status, "DRAFT"); assert.deepEqual(first.TimesheetLines.map((l) => l.EarningsRateID), ["ORD", "OT"]); assert.equal(first.TimesheetLines[0].NumberOfUnits.length, 14); assert.deepEqual(first.TimesheetLines[0].NumberOfUnits.slice(0, 3), [0, 7.6, 4]); assert.equal(first.TimesheetLines[1].NumberOfUnits[1], 1.5);
+  assert.ok(w.sent.findIndex((s) => s.path.includes("/Timesheets?page=1")) < w.sent.findIndex((s) => s.method === "POST"), "what Xero has is read first"); assert.equal(w.of("hr_xero_timesheets_seen").length, 1);
+  assert.deepEqual((w.of("hr_xero_timesheets_done")[0].p_results as { status: string; error?: string }[]).map((x) => x.error ?? x.status), ["sent", "Not on this calendar"]);
+  const wait = await xeroWorld({ take: [person(P1, "X1"), person(P2, "X2")], answer: refuse(429, {}, { "Retry-After": "7" }) }); await wait.call({ action: "push", periodId: PERIOD }); assert.equal(wait.posts().length, 1); assert.ok((wait.of("hr_xero_timesheets_done")[0].p_results as { status: string }[]).every((x) => x.status === "failed"));
+  const lost = await xeroWorld({ take: [person(P1, "X1")], answer: refuse(502) }); await lost.call({ action: "push", periodId: PERIOD }); assert.equal((lost.of("hr_xero_timesheets_done")[0].p_results as { status: string }[])[0].status, "unknown");
+});
+test("XERO-EMPLOYEE-EXCHANGE: other dates, an open period and a period already sent send nothing", async () => {
+  const dates = await xeroWorld(); const r = await dates.call({ action: "push", periodId: PERIOD }); assert.equal(r.status, 409); assert.equal(r.body.error, "The dates do not match."); assert.equal(dates.posts().length, 0);
+  const sentBefore = await xeroWorld({ take: [] }); assert.match(String((await sentBefore.call({ action: "push", periodId: PERIOD })).body.error), /nothing to send/); assert.equal(sentBefore.posts().length, 0);
+  const open = await xeroWorld({ hours: { period: { startDate: "2026-12-14", endDate: "2026-12-27", status: "open" } } }); assert.equal((await open.call({ action: "preview", periodId: PERIOD })).status, 200); assert.ok(!open.sent.some((s) => s.path.includes("/Timesheets")));
+});

@@ -1,15 +1,18 @@
 // =====================================================================
-// xero-push — Xero Payroll AU link (XERO-LINK, owner 2026-12-06).
+// xero-push: Xero Payroll AU (XERO-LINK 2026-12-06; XERO-EMPLOYEE-EXCHANGE 2026-12-28).
 //
 // Uses the Xero OAuth connection made in Integrations > Connections > Xero (integration_connections 'xero'; the organisation's own app keys
 // saved there, else EF_XERO_CLIENT_ID / EF_XERO_CLIENT_SECRET; tokens renewed by accessToken()). HR admin only.
-//   action 'sync': reads the organisation, employees, pay items (earnings rates, leave types) and payroll calendars from Xero and stores
-//                  them (public.hr_xero_sync_store); staff with the same e-mail are matched automatically.
-//   action 'push': sends the hours of a period as DRAFT timesheets (payroll approves them in Xero). The hours come only from
-//                  public.hr_xero_hours, which is not defined yet (owner: "we will add later where the hours come from"), so
-//                  until then a push answers 409 and nothing is sent.
-// Xero's responses never reach logs; only counts and Xero's validation messages are kept in hr.xero_pushes.
+//   'sync'    reads the organisation, employees, pay items, payroll calendars and the details of matched people, and stores them.
+//   'details' reads the details of the given matched people again.
+//   'add'     creates employees in Xero, one by one: Xero is read again first, one add at a time per person, an idempotency key per request.
+//   'update'  sends the chosen details of one matched person.
+//   'preview' reads the calendars and the timesheets Xero already has for a pay period, then answers public.hr_xero_hours.
+//   'push'    the same check, then one DRAFT timesheet per person (payroll approves them in Xero).
+// Field names, formats and limits follow Xero's published Payroll AU specification (XeroAPI/Xero-OpenAPI, read 2026-12-28).
+// Xero's answers never reach logs; only Xero's validation messages and the listed details are kept. No tax, bank or super detail is read or sent.
 // =====================================================================
+// rule-policy: technical xero-employee-exchange 2026-12-28 owner (XERO-EMPLOYEE-EXCHANGE): Xero's API addresses, page size and limits; the rules are in the database and fixedRules.ts.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
 import { accessToken } from "../_shared/integrations/credentials.ts";
 
@@ -18,14 +21,23 @@ const cors = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-tenant-domain",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
-// rule-policy: technical xero-link 2026-12-06 owner (XERO-LINK): Xero Payroll AU link plumbing; which hours go to Xero is not decided yet; no configurable value.
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json", "Cache-Control": "no-store" } });
 const API = "https://api.xero.com";
 const PAYROLL = `${API}/payroll.xro/1.0`;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const NO_ID = "00000000-0000-0000-0000-000000000000";
+const PAGE = 100, MAX_PAGES = 20;
+type Row = Record<string, unknown>;
+export interface XeroAddress { line1?: string; line2?: string; suburb?: string; state?: string; postcode?: string }
+export interface XeroDetails { firstName: string; middleNames: string; lastName: string; email: string; phone: string; dateOfBirth: string; startDate: string; jobTitle: string; address: XeroAddress }
 
-/** One day-hours line per staff member, as public.hr_xero_hours returns it once its source is defined. */
-export interface XeroHoursRow { profileId: string; xeroEmployeeId: string | null; name: string; days: { date: string; hours: number }[] }
+/** An answer for the screen, thrown from anywhere below. */
+class Stop extends Error { constructor(public status: number, message: string, public extra: Row = {}) { super(message); } }
+/** Xero asks us to wait (429). */
+class Wait extends Error { constructor(public seconds: number, public daily: boolean) { super("wait"); } }
+const waitText = (w: Wait) => w.daily ? "Xero's limit for today is used up. Try again tomorrow." : `Xero asks us to wait ${w.seconds} seconds. Try again after that.`;
+const SIGN_IN = "Sign in to Xero again to allow adding employees.";
 
 /** Xero's "/Date(1700000000000+0000)/" to YYYY-MM-DD (ISO strings pass through). */
 export function xeroDate(v: unknown): string | null {
@@ -34,6 +46,8 @@ export function xeroDate(v: unknown): string | null {
   if (m) return new Date(Number(m[1])).toISOString().slice(0, 10);
   return ISO_DATE.test(v.slice(0, 10)) ? v.slice(0, 10) : null;
 }
+/** YYYY-MM-DD to the date format of Xero Payroll AU. */
+export const toXeroDate = (iso: string) => `/Date(${Date.parse(`${iso}T00:00:00Z`)}+0000)/`;
 
 /** Every date from..to (inclusive), YYYY-MM-DD. */
 export function daysBetween(from: string, to: string): string[] {
@@ -42,141 +56,323 @@ export function daysBetween(from: string, to: string): string[] {
   return out;
 }
 
-/** Builds Xero Payroll AU DRAFT timesheets: one per matched employee, one line on the chosen earnings rate, hours per day. */
-export function buildTimesheets(rows: XeroHoursRow[], from: string, to: string, earningsRateId: string) {
-  const days = daysBetween(from, to);
-  const skipped: { profileId: string; name: string; reason: string }[] = [];
-  const timesheets = [];
-  for (const r of rows) {
-    if (!r.xeroEmployeeId) { skipped.push({ profileId: r.profileId, name: r.name, reason: "Not matched to a Xero employee" }); continue; }
-    // rule-policy: technical xero-link 2026-12-06 owner (XERO-LINK): Xero Payroll AU link plumbing; which hours go to Xero is not decided yet; no configurable value.
-    const byDay = new Map(r.days.map((d) => [d.date, Math.round(Number(d.hours) * 100) / 100]));
-    // rule-policy: technical xero-link 2026-12-06 owner (XERO-LINK): Xero Payroll AU link plumbing; which hours go to Xero is not decided yet; no configurable value.
-    const units = days.map((d) => byDay.get(d) ?? 0);
-    // rule-policy: technical xero-link 2026-12-06 owner (XERO-LINK): Xero Payroll AU link plumbing; which hours go to Xero is not decided yet; no configurable value.
-    if (!units.some((u) => u > 0)) { skipped.push({ profileId: r.profileId, name: r.name, reason: "No hours in this period" }); continue; }
-    // rule-policy: technical xero-link 2026-12-06 owner (XERO-LINK): Xero Payroll AU link plumbing; which hours go to Xero is not decided yet; no configurable value.
-    timesheets.push({ EmployeeID: r.xeroEmployeeId, StartDate: `${from}T00:00:00`, EndDate: `${to}T00:00:00`, Status: "DRAFT",
-      TimesheetLines: [{ EarningsRateID: earningsRateId, NumberOfUnits: units }] });
-  }
-  return { timesheets, skipped };
+const text = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+/** The details of a Xero employee that Skyline compares; nothing else of the answer is kept. */
+export function detailsOf(e: Row): XeroDetails {
+  const a = (e.HomeAddress ?? {}) as Row;
+  return { firstName: text(e.FirstName), middleNames: text(e.MiddleNames), lastName: text(e.LastName), email: text(e.Email), phone: text(e.Mobile) || text(e.Phone),
+    dateOfBirth: xeroDate(e.DateOfBirth) ?? "", startDate: xeroDate(e.StartDate) ?? "", jobTitle: text(e.JobTitle),
+    address: { line1: text(a.AddressLine1), line2: text(a.AddressLine2), suburb: text(a.City), state: text(a.Region), postcode: text(a.PostalCode) } };
 }
 
-async function xero(token: string, tenant: string | null, path: string, init: RequestInit = {}) {
-  const res = await fetch(path, { ...init, headers: { Authorization: `Bearer ${token}`, Accept: "application/json", ...(tenant ? { "Xero-tenant-id": tenant } : {}), ...(init.body ? { "Content-Type": "application/json" } : {}) },
-    signal: AbortSignal.timeout(20000), redirect: "error" });
-  const text = await res.text();
-  let data: unknown = null; try { data = text ? JSON.parse(text) : null; } catch { data = null; }
-  return { ok: res.ok, status: res.status, data: data as Record<string, unknown> | null };
+const FIELDS = ["firstName", "middleNames", "lastName", "email", "phone", "dateOfBirth", "address", "startDate", "jobTitle"] as const;
+/** The chosen details in Xero's own field names. An empty value is left out: Xero's value is never blanked. */
+export function employeeBody(d: XeroDetails, fields: readonly string[] = FIELDS): Row {
+  const out: Row = {}, want = (f: string) => fields.includes(f);
+  if (want("firstName") && d.firstName) out.FirstName = d.firstName;
+  if (want("middleNames") && d.middleNames) out.MiddleNames = d.middleNames;
+  if (want("lastName") && d.lastName) out.LastName = d.lastName;
+  if (want("email") && d.email) out.Email = d.email;
+  if (want("phone") && d.phone) {
+    const local = d.phone.replace(/^\+61/, "0");
+    if (/^\+61[2378]/.test(d.phone)) out.Phone = local; else out.Mobile = local;
+  }
+  if (want("dateOfBirth") && d.dateOfBirth) out.DateOfBirth = toXeroDate(d.dateOfBirth);
+  if (want("startDate") && d.startDate) out.StartDate = toXeroDate(d.startDate);
+  if (want("jobTitle") && d.jobTitle) out.JobTitle = d.jobTitle;
+  if (want("address") && d.address?.line1) out.HomeAddress = { AddressLine1: d.address.line1, ...(d.address.line2 ? { AddressLine2: d.address.line2 } : {}), City: d.address.suburb, Region: d.address.state, PostalCode: d.address.postcode, Country: "AUSTRALIA" };
+  return out;
+}
+
+export interface HoursPerson { profileId: string; name: string; xeroEmployeeId: string; days: { date: string; ordinary: number; overtime: number }[] }
+/** One DRAFT timesheet: ordinary and overtime on their own pay items, one number per day of the period. */
+export function timesheetBody(p: HoursPerson, from: string, to: string, ordinaryId: string, overtimeId: string | null): Row {
+  const at = new Map(p.days.map((d) => [d.date, d])), days = daysBetween(from, to);
+  const line = (id: string, kind: "ordinary" | "overtime") => ({ EarningsRateID: id, NumberOfUnits: days.map((d) => Math.round(Number(at.get(d)?.[kind] ?? 0) * 100) / 100) });
+  const lines = [line(ordinaryId, "ordinary"), ...(overtimeId ? [line(overtimeId, "overtime")] : [])].filter((l) => l.NumberOfUnits.some((u) => u > 0));
+  return { EmployeeID: p.xeroEmployeeId, StartDate: toXeroDate(from), EndDate: toXeroDate(to), Status: "DRAFT", TimesheetLines: lines };
+}
+
+/** The access allowed by a Xero sign-in, read from the token itself; null when it does not say. */
+export function allowed(token: string, scope: string): boolean | null {
+  try {
+    const said = (JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))) as { scope?: string | string[] }).scope;
+    const list = Array.isArray(said) ? said : typeof said === "string" ? said.split(" ") : null;
+    return list ? list.includes(scope) : null;
+  } catch { return null; }
+}
+
+/** The same request always has the same key, so Xero does it once. */
+async function idempotencyKey(kind: string, parts: string[]) {
+  const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(parts.join("|")));
+  return `skyline-${kind}-${[...new Uint8Array(hash)].map((b) => b.toString(16).padStart(2, "0")).join("")}`;
 }
 
 /** Xero's validation messages only (never tokens or full bodies). */
-function messages(data: Record<string, unknown> | null): string[] {
+function messages(data: unknown): string[] {
   const out = new Set<string>();
   const walk = (v: unknown) => {
     if (Array.isArray(v)) v.forEach(walk);
     else if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) { if ((k === "Message" || k === "message") && typeof x === "string") out.add(x.slice(0, 300)); else walk(x); }
   };
   walk(data);
-  return [...out].slice(0, 20);
+  return [...out].slice(0, 10);
 }
+
+function xeroClient(token: string) {
+  const call = async (tenant: string | null, path: string, init: RequestInit & { headers?: Record<string, string> } = {}) => {
+    const res = await fetch(path, { ...init, headers: { Authorization: `Bearer ${token}`, Accept: "application/json", ...(tenant ? { "Xero-tenant-id": tenant } : {}), ...(init.body ? { "Content-Type": "application/json" } : {}), ...init.headers },
+      signal: AbortSignal.timeout(20000), redirect: "error" });
+    const body = await res.text();
+    if (res.status === 429) { const s = Number(res.headers.get("retry-after")); throw new Wait(Number.isFinite(s) && s > 0 ? Math.ceil(s) : 60, /day/i.test(res.headers.get("x-rate-limit-problem") ?? "")); }
+    let data: Row | null = null; try { data = body ? JSON.parse(body) : null; } catch { data = null; }
+    return { ok: res.ok, status: res.status, data };
+  };
+  const read = async (tenant: string | null, path: string, what: string, headers?: Record<string, string>) => {
+    const r = await call(tenant, path, { headers });
+    if (r.status === 401) throw new Stop(409, "Xero needs to be reconnected (Integrations › Connections › Xero).", { code: "sign_in" });
+    if (r.status === 403) throw new Stop(502, "Xero refused payroll access. Reconnect Xero and allow payroll.", { code: "sign_in" });
+    if (!r.ok) throw new Stop(502, `Xero ${what} could not be read.`, { details: messages(r.data) });
+    return r.data;
+  };
+  const pages = async (tenant: string, path: string, key: string, what: string, headers?: Record<string, string>) => {
+    const all: Row[] = [];
+    for (let page = 1; page <= MAX_PAGES; page++) {
+      const list = ((await read(tenant, `${path}?page=${page}`, what, headers))?.[key] as Row[] | undefined) ?? [];
+      all.push(...list);
+      if (list.length < PAGE) return all;
+    }
+    throw new Stop(502, `There are too many Xero ${what} to check. Nothing was sent.`);
+  };
+  return { call, read, pages };
+}
+type Client = ReturnType<typeof xeroClient>;
+
+const employeeRow = (e: Row) => ({ id: e.EmployeeID, firstName: e.FirstName, lastName: e.LastName, email: e.Email, status: e.Status, payrollCalendarId: e.PayrollCalendarID });
+const calendarRows = (data: Row | null) => ((data?.PayrollCalendars as Row[] | undefined) ?? [])
+  .map((x) => ({ id: String(x.PayrollCalendarID ?? ""), name: String(x.Name ?? ""), type: String(x.CalendarType ?? ""), startDate: xeroDate(x.StartDate), paymentDate: xeroDate(x.PaymentDate) })).filter((x) => x.id);
 
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
-  // rule-policy: technical xero-link 2026-12-06 owner (XERO-LINK): Xero Payroll AU link plumbing; which hours go to Xero is not decided yet; no configurable value.
   if (req.method !== "POST") return json({ error: "Method not allowed." }, 405);
   try {
     const url = Deno.env.get("SUPABASE_URL") ?? "", anon = Deno.env.get("SUPABASE_ANON_KEY") ?? "", service = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
     const authorization = req.headers.get("Authorization") ?? "";
-    // rule-policy: technical xero-link 2026-12-06 owner (XERO-LINK): Xero Payroll AU link plumbing; which hours go to Xero is not decided yet; no configurable value.
     if (!authorization.startsWith("Bearer ")) return json({ error: "Sign in required." }, 401);
     const caller = createClient(url, anon, { global: { headers: { Authorization: authorization } }, auth: { persistSession: false } });
     const { data: who, error: whoError } = await caller.auth.getUser();
-    // rule-policy: technical xero-link 2026-12-06 owner (XERO-LINK): Xero Payroll AU link plumbing; which hours go to Xero is not decided yet; no configurable value.
     if (whoError || !who.user) return json({ error: "Sign in required." }, 401);
+    const by = who.user.id as string;
     // HR admin only: hr_xero_state refuses anyone else.
     const gate = await caller.rpc("hr_xero_state");
     if (gate.error) return json({ error: "Only HR can do this." }, 403);
-    const raw = await req.text(); if (raw.length > 4000) return json({ error: "Request too large." }, 413);
-    let body: Record<string, unknown>; try { body = JSON.parse(raw || "{}"); } catch { return json({ error: "Invalid JSON." }, 400); }
+    const raw = await req.text(); if (raw.length > 20000) return json({ error: "Request too large." }, 413);
+    let body: Row; try { body = JSON.parse(raw || "{}"); } catch { return json({ error: "Invalid JSON." }, 400); }
     const action = String(body.action ?? "");
-    if (action !== "sync" && action !== "push") return json({ error: "Unknown action." }, 400);
+    if (!["sync", "details", "add", "update", "preview", "push"].includes(action)) return json({ error: "Unknown action." }, 400);
+    const ids = Array.isArray(body.profileIds) ? [...new Set(body.profileIds.map(String))] : [];
+    if (ids.some((x) => !UUID.test(x)) || (body.profileId !== undefined && !UUID.test(String(body.profileId))) || (body.periodId !== undefined && !UUID.test(String(body.periodId)))) return json({ error: "Invalid request." }, 400);
 
     const admin = createClient(url, service, { auth: { persistSession: false, autoRefreshToken: false } });
-    // rule-policy: technical xero-link 2026-12-06 owner (XERO-LINK): Xero Payroll AU link plumbing; which hours go to Xero is not decided yet; no configurable value.
+    const db = async (fn: string, args: Row, failed: string) => { const r = await admin.rpc(fn, args); if (r.error) throw new Stop(500, failed); return r.data as Row; };
     const conn = await admin.from("integration_connections").select("id,connector_id,updated_at,status").eq("connector_id", "xero").order("created_at").limit(1).maybeSingle();
     if (conn.error) return json({ error: "The Xero connection could not be read." }, 500);
-    // rule-policy: technical xero-link 2026-12-06 owner (XERO-LINK): Xero Payroll AU link plumbing; which hours go to Xero is not decided yet; no configurable value.
-    if (!conn.data || conn.data.status === "disabled") return json({ error: "Connect Xero first (Integrations › Connections › Xero)." }, 409);
+    if (!conn.data || conn.data.status === "disabled") return json({ error: "Connect Xero first (Integrations › Connections › Xero).", code: "sign_in" }, 409);
     let token: string;
     try { token = (await accessToken(conn.data, (n, a) => admin.rpc(n, a), (n) => Deno.env.get(n))).token; }
     catch (e) {
       const code = e instanceof Error ? e.message : "";
-      return json({ error: code === "oauth_configuration_missing" ? "No Xero app keys are saved yet. Add them in Integrations › Connections › Xero." : "Xero needs to be reconnected (Integrations › Connections › Xero)." }, 409);
+      return json({ error: code === "oauth_configuration_missing" ? "No Xero app keys are saved yet. Add them in Integrations › Connections › Xero." : "Xero needs to be reconnected (Integrations › Connections › Xero).", code: "sign_in" }, 409);
     }
-    if (!token) return json({ error: "Connect Xero first (Integrations › Connections › Xero)." }, 409);
+    if (!token) return json({ error: "Connect Xero first (Integrations › Connections › Xero).", code: "sign_in" }, 409);
+
+    const xero = xeroClient(token);
+    // Which organisations this sign-in reaches, and the one in use.
+    const listed = await xero.read(null, `${API}/connections`, "organisations") as unknown;
+    const orgs = (Array.isArray(listed) ? listed as { tenantId: string; tenantName: string; tenantType: string }[] : []).filter((t) => t.tenantType === "ORGANISATION");
+    const ctx = await db("hr_xero_push_context", {}, "The Xero link could not be read.") as { tenantId?: string } | null;
+    const current = orgs.find((t) => t.tenantId === ctx?.tenantId);
 
     if (action === "sync") {
-      const ctx = await admin.rpc("hr_xero_push_context");
-      const tenants = await xero(token, null, `${API}/connections`);
-      if (!tenants.ok || !Array.isArray(tenants.data)) return json({ error: "Xero did not list the organisation. Reconnect Xero." }, 502);
-      const orgs = (tenants.data as { tenantId: string; tenantName: string; tenantType: string }[]).filter((t) => t.tenantType === "ORGANISATION");
-      const tenant = orgs.find((t) => t.tenantId === (ctx.data as { tenantId?: string } | null)?.tenantId) ?? orgs[0];
-      if (!tenant) return json({ error: "No Xero organisation is connected." }, 409);
-      const employees: Record<string, unknown>[] = [];
-      for (let page = 1; page <= 20; page++) {
-        const r = await xero(token, tenant.tenantId, `${PAYROLL}/Employees?page=${page}`);
-        // rule-policy: technical xero-link 2026-12-06 owner (XERO-LINK): Xero Payroll AU link plumbing; which hours go to Xero is not decided yet; no configurable value.
-        if (!r.ok) return json({ error: r.status === 403 ? "Xero refused payroll access. Reconnect Xero and allow payroll." : "Xero employees could not be read.", details: messages(r.data) }, 502);
-        const list = (r.data?.Employees as Record<string, unknown>[] | undefined) ?? [];
-        employees.push(...list);
-        if (list.length < 100) break;
-      }
-      const items = await xero(token, tenant.tenantId, `${PAYROLL}/PayItems`);
-      const cals = await xero(token, tenant.tenantId, `${PAYROLL}/PayrollCalendars`);
-      if (!items.ok || !cals.ok) return json({ error: "Xero pay items or payroll calendars could not be read.", details: [...messages(items.data), ...messages(cals.data)] }, 502);
-      const rates = (((items.data?.PayItems as Record<string, unknown> | undefined)?.EarningsRates as Record<string, unknown>[] | undefined) ?? [])
-        .map((x) => ({ id: String(x.EarningsRateID ?? ""), name: String(x.Name ?? ""), type: String(x.EarningsType ?? ""), rateType: String(x.RateType ?? "") })).filter((x) => x.id);
-      // LEAVE-AU: Xero Payroll leave types (matched to the NES leave types by name, or by hand on the Xero panel)
-      const leaveTypes = (((items.data?.PayItems as Record<string, unknown> | undefined)?.LeaveTypes as Record<string, unknown>[] | undefined) ?? [])
-        .map((x) => ({ id: String(x.LeaveTypeID ?? ""), name: String(x.Name ?? ""), isPaid: x.IsPaidLeave !== false, units: String(x.TypeOfUnits ?? "") })).filter((x) => x.id);
-      const calendars = ((cals.data?.PayrollCalendars as Record<string, unknown>[] | undefined) ?? [])
-        .map((x) => ({ id: String(x.PayrollCalendarID ?? ""), name: String(x.Name ?? ""), type: String(x.CalendarType ?? ""), startDate: xeroDate(x.StartDate), paymentDate: xeroDate(x.PaymentDate) })).filter((x) => x.id);
-      const stored = await admin.rpc("hr_xero_sync_store", { p: {
-        tenantId: tenant.tenantId, tenantName: tenant.tenantName, rates, calendars, leaveTypes,
-        employees: employees.map((e) => ({ id: e.EmployeeID, firstName: e.FirstName, lastName: e.LastName, email: e.Email, status: e.Status, payrollCalendarId: e.PayrollCalendarID })) } });
-      if (stored.error) return json({ error: "The Xero lists could not be saved." }, 500);
-      return json({ ok: true, tenantName: tenant.tenantName, ...(stored.data as Record<string, unknown>), rates: rates.length, calendars: calendars.length, leaveTypes: leaveTypes.length });
+      if (body.tenantId !== undefined && !orgs.some((t) => t.tenantId === body.tenantId)) return json({ error: "That organisation is not in this Xero sign-in." }, 400);
+      const org = orgs.find((t) => t.tenantId === body.tenantId) ?? current ?? orgs[0];
+      if (!org) return json({ error: "No Xero organisation is connected." }, 409);
+      return json({ ok: true, ...(await readAll(xero, org, orgs, token, db)) });
+    }
+    if (!ctx?.tenantId) return json({ error: "Read from Xero first." }, 409);
+    if (!current) return json({ error: "The Xero organisation has changed. Read from Xero first.", code: "organisation_changed" }, 409);
+    const org = current;
+
+    if (action === "details") {
+      const wanted: string[] = [];
+      for (const id of ids.slice(0, 20)) { const x = (await db("hr_xero_update_context", { p_profile: id }, "The person could not be read."))?.xeroEmployeeId; if (x) wanted.push(String(x)); }
+      return json({ ok: true, ...(await readDetails(xero, org.tenantId, wanted, db)) });
     }
 
-    // push
-    const from = String(body.from ?? ""), to = String(body.to ?? "");
-    if (!ISO_DATE.test(from) || !ISO_DATE.test(to) || to < from) return json({ error: "Choose the pay period." }, 400);
-    const ctx = (await admin.rpc("hr_xero_push_context")).data as { tenantId?: string; earningsRateId?: string } | null;
-    if (!ctx?.tenantId) return json({ error: "Refresh from Xero first." }, 409);
-    // rule-policy: technical xero-link 2026-12-06 owner (XERO-LINK): Xero Payroll AU link plumbing; which hours go to Xero is not decided yet; no configurable value.
-    if (!ctx.earningsRateId) return json({ error: "Choose the pay item for worked hours first." }, 409);
-    // rule-policy: technical xero-link 2026-12-06 owner (XERO-LINK): Xero Payroll AU link plumbing; which hours go to Xero is not decided yet; no configurable value.
-    const hours = await caller.rpc("hr_xero_hours", { p_from: from, p_to: to });
-    // rule-policy: technical xero-link 2026-12-06 owner (XERO-LINK): Xero Payroll AU link plumbing; which hours go to Xero is not decided yet; no configurable value.
-    if (hours.error) return json({ error: hours.error.message }, 400);
-    const h = hours.data as { source: string | null; rows: XeroHoursRow[] };
-    // rule-policy: technical xero-link 2026-12-06 owner (XERO-LINK): Xero Payroll AU link plumbing; which hours go to Xero is not decided yet; no configurable value.
-    if (!h?.source) return json({ error: "The hours to send to Xero are not set up yet. Nothing was sent." }, 409);
-    const { timesheets, skipped } = buildTimesheets(h.rows ?? [], from, to, ctx.earningsRateId);
-    // rule-policy: technical xero-link 2026-12-06 owner (XERO-LINK): Xero Payroll AU link plumbing; which hours go to Xero is not decided yet; no configurable value.
-    if (!timesheets.length) return json({ error: "No hours to send for this period.", skipped }, 409);
-    const sent = await xero(token, ctx.tenantId, `${PAYROLL}/Timesheets`, { method: "POST", body: JSON.stringify(timesheets) });
-    const created = ((sent.data?.Timesheets as Record<string, unknown>[] | undefined) ?? []).map((t) => ({ timesheetId: t.TimesheetID, employeeId: t.EmployeeID, errors: messages(t) }));
-    // rule-policy: technical xero-link 2026-12-06 owner (XERO-LINK): Xero Payroll AU link plumbing; which hours go to Xero is not decided yet; no configurable value.
-    const status = !sent.ok ? "failed" : created.some((c) => c.errors.length) || skipped.length ? "partial" : "sent";
-    const result = { httpStatus: sent.status, created, skipped, errors: sent.ok ? [] : messages(sent.data) };
-    // rule-policy: technical xero-link 2026-12-06 owner (XERO-LINK): Xero Payroll AU link plumbing; which hours go to Xero is not decided yet; no configurable value.
-    await admin.rpc("hr_xero_push_record", { p: { from, to, status, source: h.source, lines: timesheets, result, by: who.user.id } });
-    if (!sent.ok) return json({ error: "Xero did not accept the timesheets.", details: result.errors }, 502);
-    // rule-policy: technical xero-link 2026-12-06 owner (XERO-LINK): Xero Payroll AU link plumbing; which hours go to Xero is not decided yet; no configurable value.
-    return json({ ok: true, status, sent: created.length, skipped });
-  } catch {
+    if (action === "add" || action === "update") {
+      const canAdd = allowed(token, "payroll.employees");
+      if (canAdd === false) { await db("hr_xero_access_store", { p_can_add: false }, "The Xero link could not be saved."); return json({ error: SIGN_IN, code: "write_access" }, 409); }
+      const isDemo = await demoCompany(xero, org);
+      if (isDemo && body.confirmDemo !== true) return json({ error: "Demo Company: do not send real staff details. Tick the box first.", code: "demo" }, 409);
+      if (action === "add") {
+        if (!ids.length || ids.length > 20) return json({ error: "Choose 1 to 20 people." }, 400);
+        // Read Xero again right before creating: whoever is there already is matched or offered, not made twice.
+        const employees = await xero.pages(org.tenantId, `${PAYROLL}/Employees`, "Employees", "employees");
+        const known = employees.map(employeeRow);
+        await db("hr_xero_sync_store", { p: { tenantId: org.tenantId, tenantName: org.tenantName, isDemo, ...(canAdd === null ? {} : { canAdd }), employees: known } }, "The Xero lists could not be saved.");
+        const results: Row[] = []; let stopped: Row | null = null;
+        for (const id of ids) {
+          if (stopped) { results.push({ profileId: id, ...stopped }); continue; }
+          const claim = await db("hr_xero_add_claim", { p_profile: id, p_tenant: org.tenantId, p_by: by }, "The person could not be prepared.") as Row & { details?: XeroDetails };
+          if (claim.outcome !== "send") { results.push(claim); continue; }
+          const one = await addOne(xero, org.tenantId, id, claim, by, db);
+          if (one.code === "write_access") await db("hr_xero_access_store", { p_can_add: false }, "The Xero link could not be saved.");
+          if (one.stop) stopped = { outcome: one.outcome, reason: one.reason };
+          results.push({ profileId: id, name: claim.name, outcome: one.outcome, reason: one.reason });
+        }
+        return json({ ok: true, results });
+      }
+      return await update(xero, org.tenantId, String(body.profileId ?? ""), Array.isArray(body.fields) ? body.fields.map(String) : [], by, db);
+    }
+
+    // preview / push
+    const period = String(body.periodId ?? "");
+    if (!period) return json({ error: "Choose the pay period." }, 400);
+    let hours = await checked(xero, org, period, db);
+    if (action === "preview") return json({ ok: true, hours });
+    if (hours.isDemo && body.confirmDemo !== true) return json({ error: "Demo Company: do not send real staff details. Tick the box first.", code: "demo" }, 409);
+    const claim = await db("hr_xero_timesheets_claim", { p_period: period, p_profiles: ids.length ? ids : null, p_tenant: org.tenantId, p_by: by }, "The hours could not be prepared.") as Hours & { error?: string; take?: HoursPerson[] };
+    if (claim.error) return json({ error: claim.error, hours }, 409);
+    if (!claim.take?.length) return json({ error: "There is nothing to send: every timesheet is already in Xero, or still needs something first.", hours }, 409);
+    const results: Row[] = []; let stop = "";
+    for (const p of claim.take) {
+      if (stop) { results.push({ profileId: p.profileId, status: "failed", error: stop }); continue; }
+      const timesheet = timesheetBody(p, claim.period.startDate, claim.period.endDate, claim.earningsRateId, claim.overtimeRateId);
+      try {
+        const sent = await xero.call(org.tenantId, `${PAYROLL}/Timesheets`, { method: "POST", body: JSON.stringify([timesheet]), headers: { "Idempotency-Key": await idempotencyKey("timesheet", [org.tenantId, period, JSON.stringify(timesheet)]) } });
+        const made = (sent.data?.Timesheets as Row[] | undefined)?.[0], id = text(made?.TimesheetID);
+        if (sent.ok && id && id !== NO_ID) results.push({ profileId: p.profileId, status: "sent", timesheetId: id, timesheet });
+        else if (sent.status === 401 || sent.status === 403) { stop = "Not sent: Xero refused access. Reconnect Xero, then retry."; results.push({ profileId: p.profileId, status: "failed", error: stop }); }
+        else if (sent.status >= 500) results.push({ profileId: p.profileId, status: "unknown", error: "Xero did not answer." });
+        else results.push({ profileId: p.profileId, status: "failed", error: messages(sent.data).join(" ") || "Xero did not accept it." });
+      } catch (e) {
+        if (e instanceof Wait) { stop = `Not sent: ${waitText(e)}`; results.push({ profileId: p.profileId, status: "failed", error: stop }); }
+        else results.push({ profileId: p.profileId, status: "unknown", error: "Xero did not answer." });
+      }
+    }
+    const done = await db("hr_xero_timesheets_done", { p_period: period, p_tenant: org.tenantId, p_results: results, p_by: by }, "Xero answered, but the result could not be saved. Press Check Xero in two minutes.");
+    hours = done.hours as Hours;
+    return json({ ok: true, sent: done.sent, failed: done.failed, final: done.final, hours });
+  } catch (e) {
+    if (e instanceof Stop) return json({ error: e.message, ...e.extra }, e.status);
+    if (e instanceof Wait) return json({ error: waitText(e), waitSeconds: e.seconds, code: "wait" }, 429);
     return json({ error: "Xero could not be reached. Try again." }, 502);
   }
 });
+
+type Db = (fn: string, args: Row, failed: string) => Promise<Row>;
+type Org = { tenantId: string; tenantName: string };
+type Hours = Row & { period: { startDate: string; endDate: string; status: string }; earningsRateId: string; overtimeRateId: string | null };
+
+/** Whether the organisation is Xero's demo company; by its name when Xero does not say. */
+async function demoCompany(xero: Client, org: Org): Promise<boolean> {
+  try {
+    const r = await xero.call(org.tenantId, `${API}/api.xro/2.0/Organisation`);
+    const said = (r.data?.Organisations as Row[] | undefined)?.[0]?.IsDemoCompany;
+    if (r.ok && typeof said === "boolean") return said;
+  } catch (e) { if (e instanceof Wait) throw e; }
+  return /^demo company/i.test(org.tenantName);
+}
+
+async function readAll(xero: Client, org: Org, orgs: Org[], token: string, db: Db) {
+  const employees = await xero.pages(org.tenantId, `${PAYROLL}/Employees`, "Employees", "employees");
+  const items = (await xero.read(org.tenantId, `${PAYROLL}/PayItems`, "pay items"))?.PayItems as Row | undefined;
+  const calendars = calendarRows(await xero.read(org.tenantId, `${PAYROLL}/PayrollCalendars`, "payroll calendars"));
+  const rates = ((items?.EarningsRates as Row[] | undefined) ?? []).map((x) => ({ id: String(x.EarningsRateID ?? ""), name: String(x.Name ?? ""), type: String(x.EarningsType ?? ""), rateType: String(x.RateType ?? "") })).filter((x) => x.id);
+  // LEAVE-AU: Xero Payroll leave types (matched to the NES leave types by name, or by hand on the Leave page)
+  const leaveTypes = ((items?.LeaveTypes as Row[] | undefined) ?? []).map((x) => ({ id: String(x.LeaveTypeID ?? ""), name: String(x.Name ?? ""), isPaid: x.IsPaidLeave !== false, units: String(x.TypeOfUnits ?? "") })).filter((x) => x.id);
+  const isDemo = await demoCompany(xero, org), canAdd = allowed(token, "payroll.employees");
+  const stored = await db("hr_xero_sync_store", { p: { tenantId: org.tenantId, tenantName: org.tenantName, organisations: orgs.map((o) => ({ id: o.tenantId, name: o.tenantName })), isDemo, canAdd,
+    rates, calendars, leaveTypes, employees: employees.map(employeeRow) } }, "The Xero lists could not be saved.");
+  const { readDetails: next, ...counts } = stored as Row & { readDetails?: string[] };
+  return { tenantName: org.tenantName, ...counts, rates: rates.length, calendars: calendars.length, leaveTypes: leaveTypes.length, ...(await readDetails(xero, org.tenantId, next ?? [], db)) };
+}
+
+/** Address and job title are only in the answer for one employee, so matched people are read one by one, four at a time. */
+async function readDetails(xero: Client, tenant: string, ids: string[], db: Db): Promise<{ detailsRead: number; waitSeconds?: number }> {
+  const got: Row[] = []; let waitSeconds: number | undefined;
+  for (let i = 0; i < ids.length && waitSeconds === undefined; i += 4) {
+    await Promise.all(ids.slice(i, i + 4).map(async (id) => {
+      try {
+        const e = ((await xero.call(tenant, `${PAYROLL}/Employees/${encodeURIComponent(id)}`)).data?.Employees as Row[] | undefined)?.[0];
+        if (e) got.push({ id, status: e.Status, payrollCalendarId: e.PayrollCalendarID, details: detailsOf(e) });
+      } catch (e) { if (e instanceof Wait) waitSeconds = e.seconds; }
+    }));
+  }
+  if (got.length) await db("hr_xero_details_store", { p: got }, "The Xero details could not be saved.");
+  return { detailsRead: got.length, ...(waitSeconds === undefined ? {} : { waitSeconds }) };
+}
+
+async function addOne(xero: Client, tenant: string, profile: string, claim: Row & { details?: XeroDetails }, by: string, db: Db): Promise<{ outcome: string; reason: string; stop?: boolean; code?: string }> {
+  const d = claim.details!, employee = { ...employeeBody(d), PayrollCalendarID: claim.payrollCalendarId };
+  const release = () => db("hr_xero_add_finish", { p_profile: profile, p_tenant: tenant, p_xero_id: null, p_details: null, p_by: by }, "The person could not be released.");
+  try {
+    const r = await xero.call(tenant, `${PAYROLL}/Employees`, { method: "POST", body: JSON.stringify([employee]), headers: { "Idempotency-Key": await idempotencyKey("employee", [tenant, profile, JSON.stringify(employee)]) } });
+    const made = (r.data?.Employees as Row[] | undefined)?.[0], id = text(made?.EmployeeID);
+    if (r.ok && id && id !== NO_ID) {
+      for (let tries = 0; tries < 2; tries++) {
+        try { if (await db("hr_xero_add_finish", { p_profile: profile, p_tenant: tenant, p_xero_id: id, p_details: d, p_by: by }, "not saved")) return { outcome: "added", reason: "Added to Xero and matched." }; } catch { /* once more, then the next read of Xero finds it */ }
+      }
+      return { outcome: "added_not_saved", reason: "Added to Xero, but the match was not saved here. Press Read from Xero: it will be found." };
+    }
+    if (r.status === 401 || r.status === 403) { await release(); return { outcome: "refused", reason: SIGN_IN, stop: true, code: "write_access" }; }
+    if (r.status >= 500 || r.ok) return { outcome: "unknown", reason: "Xero did not say whether it worked. Press Read from Xero in two minutes." };
+    await release();
+    return { outcome: "refused", reason: messages(r.data).join(" ") || "Xero did not accept these details." };
+  } catch (e) {
+    if (e instanceof Wait) { await release(); return { outcome: "waiting", reason: `Not sent: ${waitText(e)}`, stop: true }; }
+    if (e instanceof Stop) throw e;
+    return { outcome: "unknown", reason: "Xero did not answer. Press Read from Xero in two minutes." };
+  }
+}
+
+async function update(xero: Client, tenant: string, profile: string, chosen: string[], by: string, db: Db): Promise<Response> {
+  const fields = FIELDS.filter((f) => chosen.includes(f));
+  if (!profile || !fields.length || fields.length !== chosen.length) return json({ error: "Choose what to update." }, 400);
+  const person = await db("hr_xero_update_context", { p_profile: profile }, "The person could not be read.") as (Row & { xeroEmployeeId?: string; details: XeroDetails; missing: string[] }) | null;
+  if (!person?.xeroEmployeeId) return json({ error: "Match this person to a Xero employee first." }, 409);
+  if (fields.includes("address") && person.missing.some((m) => m.startsWith("Home address"))) return json({ error: "The address needs a street, suburb, Australian state and 4-digit postcode first." }, 409);
+  const path = `${PAYROLL}/Employees/${encodeURIComponent(person.xeroEmployeeId)}`;
+  const now = await xero.call(tenant, path), theirs = (now.data?.Employees as Row[] | undefined)?.[0];
+  if (now.status === 404 || (now.ok && (!theirs || theirs.Status === "TERMINATED"))) return json({ error: "This employee has left or is gone in Xero. Read from Xero, then match again." }, 409);
+  if (!now.ok || !theirs) return json({ error: "Xero employees could not be read." }, 502);
+  const was = detailsOf(theirs);
+  // Xero needs the names and the date of birth in every request: its own values, unless ours were chosen
+  const employee = { ...employeeBody(was, ["firstName", "lastName", "dateOfBirth"]), ...employeeBody(person.details, fields), EmployeeID: person.xeroEmployeeId };
+  const r = await xero.call(tenant, path, { method: "POST", body: JSON.stringify([employee]), headers: { "Idempotency-Key": await idempotencyKey("update", [tenant, String(theirs.UpdatedDateUTC ?? ""), JSON.stringify(employee)]) } });
+  if (r.status === 401 || r.status === 403) { await db("hr_xero_access_store", { p_can_add: false }, "The Xero link could not be saved."); return json({ error: SIGN_IN, code: "write_access" }, 409); }
+  if (!r.ok) return json({ error: "Xero did not accept the change.", details: messages(r.data) }, 502);
+  const next = { ...was, ...Object.fromEntries(fields.filter((f) => f === "address" ? person.details.address?.line1 : person.details[f]).map((f) => [f, person.details[f]])) };
+  await db("hr_xero_update_finish", { p_profile: profile, p_fields: [...fields], p_details: next, p_by: by }, "Xero was updated, but the result could not be saved here. Press Read from Xero.");
+  return json({ ok: true, updated: fields.length });
+}
+
+/** The hours of a locked period after looking at what Xero has now: its calendars, and the timesheets that touch these dates. */
+async function checked(xero: Client, org: Org, period: string, db: Db): Promise<Hours> {
+  const read = async () => await db("hr_xero_hours", { p_period: period }, "The hours could not be read.") as Hours;
+  const first = await read();
+  if (first.period.status !== "locked") return first;
+  const { startDate, endDate } = first.period;
+  const calendars = calendarRows(await xero.read(org.tenantId, `${PAYROLL}/PayrollCalendars`, "payroll calendars"));
+  await db("hr_xero_sync_store", { p: { tenantId: org.tenantId, tenantName: org.tenantName, calendars } }, "The Xero lists could not be saved.");
+  const since = new Date(Date.parse(`${startDate}T00:00:00Z`) - 60 * 864e5).toISOString();
+  const found = (await xero.pages(org.tenantId, `${PAYROLL}/Timesheets`, "Timesheets", "timesheets", { "If-Modified-Since": since }))
+    .map((t) => ({ xeroEmployeeId: text(t.EmployeeID), timesheetId: text(t.TimesheetID), status: text(t.Status), from: xeroDate(t.StartDate) ?? "", to: xeroDate(t.EndDate) ?? "", hours: hoursOf(t) }))
+    .filter((t) => t.xeroEmployeeId && t.from <= endDate && t.to >= startDate);
+  await db("hr_xero_timesheets_seen", { p_period: period, p_tenant: org.tenantId, p_found: found }, "The Xero timesheets could not be saved.");
+  return await read();
+}
+function hoursOf(t: Row): number {
+  if (typeof t.Hours === "number") return t.Hours;
+  return ((t.TimesheetLines as Row[] | undefined) ?? []).flatMap((l) => (l.NumberOfUnits as number[] | undefined) ?? []).reduce((a, b) => a + Number(b), 0);
+}

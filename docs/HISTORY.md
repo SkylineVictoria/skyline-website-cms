@@ -21,6 +21,11 @@ Owner (many screenshots, "push to main all"): logos, headers, footers and letter
 - Migration 20261228150000 STUDIO-POLICY-VERSIONS released separately (entry above).
 - rules-register: LOGO-WIZARD, DOC-WIZARD-SIMPLE, POLICIES-NEEDED, POLICY-WRITER, POLICY-STEPS (fixedRules.ts)
 
+## 2026-12-28 XERO-EMPLOYMENT-DETAILS: Xero also gets the ordinary pay item, employment type and income type (migration 20261228170000, xero-push)
+Owner: Xero refused the first real timesheet ("doesn't have an ordinary earnings rate"); "when we are adding isn't it added", "shouldn't it do the same when syncing". Add to Xero now sends the ordinary pay item chosen on Xero export (asked for first), Employee and Salary and wages (left to payroll for a working holiday visa). Read from Xero keeps the three for matched people; what is blank in Xero is offered under Update in Xero, what payroll chose is never changed or called different. Send hours stops with the reason when somebody has no ordinary pay item, and Check Xero reads those people again. A new try after a refusal, or after the draft was deleted in Xero, is a new request (hr.xero_timesheets.attempts).
+- Rules added (fixedRules.ts, 3, Staff): what an added person gets; filled only when blank; no hours without the pay item.
+- rules-register: XERO-EMPLOYMENT-DETAILS
+
 ## 2026-12-28 XERO-SIGN-IN-READ: the Xero export page reads from Xero by itself after a new sign-in (frontend only)
 Owner (screenshots): after signing in to Xero again, the page still asked to sign in. The sign-in had worked; whether it allows adding employees is known only after a read, and nothing read after it. Now a sign-in newer than the last read is read once by itself (also when it was made on Connections); if the read fails, its message and the Sign in button show as before.
 - rules-register: none (when the screen reads; no rule changes)

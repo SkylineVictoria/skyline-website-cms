@@ -37,5 +37,6 @@ export const detailText = (field: string, value: string) => (value && DATES.incl
 export function sentLines(d: XeroPersonDetails): [string, string][] {
   const a = d.address, name = [d.firstName, d.middleNames, d.lastName].filter(Boolean).join(" ");
   return [["Name", name], ["Email", d.email], ["Phone", d.phone], ["Date of birth", detailText("dateOfBirth", d.dateOfBirth)],
-    ["Address", [a.line1, a.line2, [a.suburb, a.state, a.postcode].filter(Boolean).join(" ")].filter(Boolean).join(", ")], ["Start date", detailText("startDate", d.startDate)], ["Job title", d.jobTitle]];
+    ["Address", [a.line1, a.line2, [a.suburb, a.state, a.postcode].filter(Boolean).join(" ")].filter(Boolean).join(", ")], ["Start date", detailText("startDate", d.startDate)], ["Job title", d.jobTitle],
+    ["Ordinary pay item", d.ordinaryRateName], ["Employment type", d.employmentType === "EMPLOYEE" ? "Employee" : ""], ["Income type", d.incomeType === "SALARYANDWAGES" ? "Salary and wages" : "Payroll chooses it in Xero (working holiday visa)"]];
 }

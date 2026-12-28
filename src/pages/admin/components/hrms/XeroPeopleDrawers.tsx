@@ -61,7 +61,9 @@ const DONE = ["added", "matched"];
 export function XeroAddDrawer({ people, demo, calendarName, blocked, onClose }: { people: XeroPerson[]; demo: boolean; calendarName: string | null; /** Why nothing can be sent now. */ blocked: string; onClose: () => void }) {
   const [ok, setOk] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState(""), [results, setResults] = useState<Record<string, XeroAddResult>>({});
   const ready = people.filter((p) => p.status === "add" && !p.adding && !DONE.includes(results[p.profileId]?.outcome ?? ""));
-  const why = blocked || (!calendarName ? "Choose the payroll calendar first." : demo && !ok ? "Tick the Demo Company box first." : "");
+  // rule-policy: technical xero-employment-details 2026-12-28 owner (XERO-EMPLOYMENT-DETAILS): what Xero needs to accept hours; the rules are in fixedRules.ts; no configurable value.
+  const noItem = people.some((p) => p.status === "add" && p.details && !p.details.ordinaryRateId);
+  const why = blocked || (!calendarName ? "Choose the payroll calendar first." : noItem ? "Choose the pay item for ordinary hours first." : demo && !ok ? "Tick the Demo Company box first." : "");
   const send = async () => {
     setBusy(true); setError("");
     try { const r = await xeroCall<{ results: XeroAddResult[] }>({ action: "add", profileIds: ready.slice(0, 20).map((p) => p.profileId), confirmDemo: ok }); setResults((old) => ({ ...old, ...Object.fromEntries(r.results.map((x) => [x.profileId, x])) })); }
@@ -75,7 +77,7 @@ export function XeroAddDrawer({ people, demo, calendarName, blocked, onClose }: 
   return <HrDrawer title="Add to Xero" subtitle="This is exactly what is sent" onClose={onClose} busy={busy} testId="xero-add"
     footer={<><Button variant="outline" disabled={busy} onClick={onClose}>Close</Button>{ready.length ? <Button disabled={busy || !!why} title={why} onClick={() => void send()} data-testid="xero-add-send">{busy ? "Adding…" : `Add ${Math.min(ready.length, 20)} to Xero`}</Button> : null}</>}>
     <div className="space-y-5">
-      <p className={NOTICE}>Payroll completes the tax file number, super and bank details in Xero. Skyline never stores the tax file number.</p>
+      <p className={NOTICE}>Payroll completes the tax file number, super and bank details in Xero, and checks the income type. Skyline never stores the tax file number.</p>
       {ready.length > 20 ? <p className="text-sm text-foreground-700">Twenty people are added at a time. Press the button again for the rest.</p> : null}
       {ready.length && demo ? <DemoTick checked={ok} onChange={setOk} /> : null}
       {ready.length && why ? <p className="text-sm text-foreground-700" data-testid="xero-add-why">{why}</p> : null}

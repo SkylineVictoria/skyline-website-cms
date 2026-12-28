@@ -328,7 +328,8 @@ export const trainerWeekSignoffsList = (from: string, to: string) =>
 export type XeroPersonStatus = "matched" | "different" | "gone" | "terminated" | "suggested" | "choose" | "missing" | "add";
 export interface XeroCompare { field: string; label: string; here: string; there: string; state: "same" | "missing_here" | "missing_there" | "different"; /** Can be taken from Xero. */ fill: boolean }
 export interface XeroPersonDetails { firstName: string; middleNames: string; lastName: string; email: string; phone: string; dateOfBirth: string; startDate: string; jobTitle: string;
-  address: { line1: string; line2: string; suburb: string; state: string; postcode: string } }
+  address: { line1: string; line2: string; suburb: string; state: string; postcode: string };
+  /** The ordinary pay item chosen on Xero export ("" when none), and what payroll would otherwise set by hand. */ ordinaryRateId: string; ordinaryRateName: string; employmentType: string; incomeType: string }
 export interface XeroPerson {
   profileId: string; name: string; email: string | null; staffNumber: string | null; xeroEmployeeId: string | null; matchedBy: string | null; xeroName: string | null; status: XeroPersonStatus;
   /** Another active staff member has the same name. */ twin: boolean; candidates: { id: string; name: string; email: string; by: "email" | "name" }[]; missing: string[]; compare: XeroCompare[];

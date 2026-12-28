@@ -9,21 +9,22 @@ import SearchableSelect from "@/components/ui/SearchableSelect";
 import { Button, Field, Select } from "@/pages/admin/components/ui";
 import { integrationRequest } from "@/pages/admin/integrations/api";
 import { STAFF_XERO_PATH, staffEmployeePath } from "@/pages/admin/lib/staffRoutes";
-import { xeroCall, xeroChangeSeen, xeroLinkState, xeroMap, xeroSettingsSave, type XeroLinkState, type XeroPerson } from "@/lib/hrmsApi";
+import { isOtherPerson, xeroCall, xeroChangeSeen, xeroLinkState, xeroMap, xeroSettingsSave, type XeroLinkState, type XeroPerson } from "@/lib/hrmsApi";
 import { fmtDateTime, fmtRange } from "@/lib/hrTime";
 import { showName } from "@/lib/personName";
 import { XeroAddDrawer, XeroFillDrawer, XeroUpdateDrawer } from "./XeroPeopleDrawers";
+import { XeroNewDrawer } from "./XeroPay";
 import { XERO_GROUPS, XERO_STATUS, statusNote } from "./xeroText";
 
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong.");
-type Open = { kind: "fill"; ids: string[] | null } | { kind: "add"; ids: string[] } | { kind: "update"; id: string } | null;
+type Open = { kind: "fill"; ids: string[] | null } | { kind: "add"; ids: string[] } | { kind: "update"; id: string } | { kind: "new"; id: string } | null;
 
 /** Staff > Xero export, top: the Xero Payroll AU link, its pay items, and who is who (XERO-LINK 2026-12-06; XERO-EMPLOYEE-EXCHANGE 2026-12-28). */
 // rule-policy: technical xero-employee-exchange 2026-12-28 owner (XERO-EMPLOYEE-EXCHANGE): screen only; matching, filling and adding are decided on the server (fixedRules.ts); no configurable value.
 export default function XeroLinkPanel() {
   const [s, setS] = useState<XeroLinkState | null>(null);
   const [error, setError] = useState(""), [notice, setNotice] = useState(""), [busy, setBusy] = useState("");
-  const [group, setGroup] = useState(""), [picked, setPicked] = useState<string[]>([]), [open, setOpen] = useState<Open>(null), [switchTo, setSwitchTo] = useState("");
+  const [group, setGroup] = useState(""), [picked, setPicked] = useState<string[]>([]), [open, setOpen] = useState<Open>(null), [switchTo, setSwitchTo] = useState(""), [other, setOther] = useState<{ person: XeroPerson; id: string; text: string } | null>(null);
   const load = useCallback(async () => { try { setS(await xeroLinkState()); } catch (e) { setError(messageOf(e)); } }, []);
   useEffect(() => { void load(); }, [load]);
   useDataChanged(load); // LIVE-DATA: reload when data changes
@@ -64,7 +65,9 @@ export default function XeroLinkPanel() {
   const chosen = picked.filter((id) => s.staff.some((p) => p.profileId === id && canPick(p)));
   const fillable = s.staff.filter((p) => p.fill > 0);
   const peopleOf = (ids: string[]) => ids.map((id) => s.staff.find((p) => p.profileId === id)).filter((p): p is XeroPerson => Boolean(p));
-  const map = (p: XeroPerson, id: string | null) => act(`map.${p.profileId}`, async () => setS(await xeroMap(p.profileId, id)));
+  // XERO-PAY-SYNC: another name and another email is asked about first, with both shown
+  // rule-policy: technical xero-pay-sync 2026-12-28 owner (XERO-PAY-SYNC): screen only; the rules are on the server and in fixedRules.ts; no configurable value.
+  const map = (p: XeroPerson, id: string | null, confirmed = false) => act(`map.${p.profileId}`, async () => { try { setS(await xeroMap(p.profileId, id, confirmed)); } catch (e) { if (id && isOtherPerson(messageOf(e))) setOther({ person: p, id, text: messageOf(e) }); else throw e; } });
   const setting = (key: "earningsRateId" | "overtimeRateId" | "payrollCalendarId", value: string) => act(key, async () => setS(await xeroSettingsSave({ [key]: value || null })));
   const updating = open?.kind === "update" ? s.staff.find((p) => p.profileId === open.id) : undefined;
 
@@ -74,9 +77,9 @@ export default function XeroLinkPanel() {
     if (p.adding) return <span className="text-xs text-foreground-600">Being added to Xero</span>;
     switch (p.status) {
       case "suggested": return <Button size="sm" disabled={waiting} onClick={() => void map(p, p.candidates[0].id)} data-testid={`xero-confirm-${p.profileId}`}>Confirm</Button>;
-      case "missing": return <Link to={staffEmployeePath(p.profileId)} className={`${LINK} text-sm`} data-testid={`xero-complete-${p.profileId}`}>Complete details</Link>;
-      case "add": return <Button size="sm" variant="outline" disabled={waiting || !!cannotSend} title={cannotSend} onClick={() => setOpen({ kind: "add", ids: [p.profileId] })} data-testid={`xero-add-one-${p.profileId}`}>Add to Xero</Button>;
-      case "different": return <Button size="sm" variant="outline" disabled={waiting || !!cannotSend} title={cannotSend} onClick={() => setOpen({ kind: "update", id: p.profileId })} data-testid={`xero-update-one-${p.profileId}`}>Update in Xero</Button>;
+      case "missing": return <Button size="sm" variant="outline" disabled={waiting} onClick={() => setOpen({ kind: "new", id: p.profileId })} data-testid={`xero-complete-${p.profileId}`}>Complete details</Button>;
+      case "add": return <Button size="sm" variant="outline" disabled={waiting || !!cannotSend} title={cannotSend} onClick={() => setOpen({ kind: "new", id: p.profileId })} data-testid={`xero-add-one-${p.profileId}`}>Add to Xero</Button>;
+      case "different": return p.pending?.sending ? <span className="text-xs text-foreground-600">Being updated in Xero</span> : <Button size="sm" variant="outline" disabled={waiting || !!cannotSend} title={cannotSend} onClick={() => setOpen({ kind: "update", id: p.profileId })} data-testid={`xero-update-one-${p.profileId}`}>{p.pending ? "Retry" : "Update in Xero"}</Button>;
       case "gone": case "terminated": return <Button size="sm" variant="outline" disabled={waiting} onClick={() => void map(p, null)} data-testid={`xero-again-${p.profileId}`}>Match again</Button>;
       case "choose": return <span className="text-xs text-foreground-600">Choose in the list</span>;
       default: return p.fill ? <Button size="sm" variant="outline" disabled={waiting} onClick={() => setOpen({ kind: "fill", ids: [p.profileId] })} data-testid={`xero-fill-one-${p.profileId}`}>Fill details</Button> : <span className="text-xs text-foreground-500">Done</span>;
@@ -120,9 +123,9 @@ export default function XeroLinkPanel() {
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {s.organisations.length > 1 ? <Field label="Organisation"><Select value={s.tenantId ?? ""} disabled={!!busy} onChange={(e) => e.target.value && e.target.value !== s.tenantId && setSwitchTo(e.target.value)} data-testid="xero-tenant">{s.organisations.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</Select></Field> : null}
         <Field label="Pay item for ordinary hours"><Select value={s.earningsRateId ?? ""} disabled={!!busy} onChange={(e) => void setting("earningsRateId", e.target.value)} data-testid="xero-ordinary">
-          <option value="">Choose…</option>{s.rates.filter((r) => r.id !== s.overtimeRateId).map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</Select></Field>
+          <option value="">Choose…</option>{s.rates.map((r) => <option key={r.id} value={r.id} disabled={r.id === s.overtimeRateId}>{r.name}{r.id === s.overtimeRateId ? " (used for overtime)" : ""}</option>)}</Select></Field>
         <Field label="Pay item for overtime"><Select value={s.overtimeRateId ?? ""} disabled={!!busy} onChange={(e) => void setting("overtimeRateId", e.target.value)} data-testid="xero-overtime">
-          <option value="">Choose…</option>{s.rates.filter((r) => r.id !== s.earningsRateId).map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</Select></Field>
+          <option value="">Choose…</option>{s.rates.map((r) => <option key={r.id} value={r.id} disabled={r.id === s.earningsRateId}>{r.name}{r.id === s.earningsRateId ? " (used for ordinary hours)" : ""}</option>)}</Select></Field>
         <Field label="Payroll calendar"><Select value={s.payrollCalendarId ?? ""} disabled={!!busy} onChange={(e) => void setting("payrollCalendarId", e.target.value)} data-testid="xero-calendar">
           <option value="">Choose…</option>{s.calendars.map((c) => <option key={c.id} value={c.id}>{c.name} ({c.type.toLowerCase()})</option>)}</Select></Field>
       </div>
@@ -143,8 +146,10 @@ export default function XeroLinkPanel() {
         <Badge tone={x.status === "sent" ? "success" : "primary"}>{x.status === "sent" ? "Sent" : x.status === "partial" ? "Partly sent" : "Not sent"}</Badge></li>)}</ul></section> : null}
 
     {open?.kind === "fill" ? <XeroFillDrawer people={open.ids ? peopleOf(open.ids) : s.staff.filter((p) => p.compare.some((c) => c.fill && c.there && c.state !== "same"))} onClose={() => setOpen(null)} onDone={(text) => { setOpen(null); setNotice(text); void load(); }} /> : null}
-    {open?.kind === "add" ? <XeroAddDrawer people={peopleOf(open.ids)} demo={s.isDemo} calendarName={calendar?.name ?? null} blocked={cannotSend} onClose={() => { setOpen(null); setPicked([]); }} /> : null}
-    {updating ? <XeroUpdateDrawer key={updating.profileId} person={updating} demo={s.isDemo} blocked={cannotSend} onClose={() => setOpen(null)} onDone={(text) => { setOpen(null); setNotice(text); void load(); }} onFill={() => setOpen({ kind: "fill", ids: [updating.profileId] })} /> : null}
+    {open?.kind === "add" ? <XeroAddDrawer people={peopleOf(open.ids)} demo={s.isDemo} calendarName={calendar?.name ?? null} blocked={cannotSend} onClose={() => { setOpen(null); setPicked([]); }} onComplete={(id) => setOpen({ kind: "new", id })} /> : null}
+    {open?.kind === "new" ? <XeroNewDrawer key={open.id} profileId={open.id} onClose={() => { setOpen(null); void load(); }} /> : null}
+    {updating ? <XeroUpdateDrawer key={updating.profileId} person={updating} only={updating.pending?.fields} demo={s.isDemo} blocked={cannotSend} onClose={() => setOpen(null)} onDone={(text) => { setOpen(null); setNotice(text); void load(); }} onFill={() => setOpen({ kind: "fill", ids: [updating.profileId] })} /> : null}
+    <ConfirmDialog tone="primary" open={!!other} title="Is this the same person?" confirmLabel="Yes, the same person" message={other?.text ?? ""} onCancel={() => setOther(null)} onConfirm={() => { const o = other; setOther(null); if (o) void map(o.person, o.id, true); }} />
     <ConfirmDialog tone="primary" open={!!switchTo} title="Use another organisation?" confirmLabel="Switch and clear" onCancel={() => setSwitchTo("")} onConfirm={() => { const id = switchTo; setSwitchTo(""); void read(id); }}
       message={`Skyline will use ${s.organisations.find((o) => o.id === switchTo)?.name ?? "it"} from now on. The staff matches, pay items, payroll calendar and leave type matches of ${s.tenantName ?? "the old one"} are cleared. What was sent before is kept.`} />
   </div>;

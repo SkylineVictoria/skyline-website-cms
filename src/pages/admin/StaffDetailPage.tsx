@@ -13,6 +13,7 @@ import SubjectSigningPanel from "./components/signing/SubjectSigningPanel";
 import { Button, Card, SidePopups } from "@/pages/admin/components/ui";
 import EmployeeFormDialog from "@/pages/admin/components/EmployeeFormDialog";
 import PaySetupCard from "@/pages/admin/components/hrms/PaySetupCard";
+import { XeroNote } from "@/pages/admin/components/hrms/XeroPay";
 import BankDetailsCard from "@/pages/admin/components/hrms/BankDetailsCard";
 import EmployeeMessages from "@/pages/admin/components/hrms/EmployeeMessages";
 import StaffOnboardingDetail from "@/pages/admin/StaffOnboardingDetail";
@@ -133,6 +134,7 @@ function SimpleEmployeePage({ onStatus }: { onStatus: (status: string) => void }
         onConfirm={() => { const d = removing; setRemoving(null); if (d) void act(() => removeEmployeeDocument(d.id), `${d.category} removed.`); }} />
       {error ? <p role="alert" className="mb-4 rounded-md border border-background-300 bg-background-100 px-3 py-2 text-sm text-foreground-950">{error}</p> : null}
 
+      {active ? <XeroNote profileId={employee.id} onDone={setNotice} /> : null}
       <dl className="mb-6 grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-background-200 bg-background-200 lg:grid-cols-4" data-testid="employee-summary">
         <div className="bg-background-50 px-4 py-3"><dt className="text-xs text-foreground-500">Status</dt><dd className="mt-1 font-heading text-xl font-bold text-foreground-950">{EMPLOYEE_STATUS_LABEL[employee.status]}</dd></div>
         <div className="bg-background-50 px-4 py-3"><dt className="text-xs text-foreground-500">My HR sign-in</dt><dd className="mt-1 font-heading text-xl font-bold text-foreground-950" data-testid="employee-login-state">{signIn}</dd>
@@ -218,7 +220,7 @@ function SimpleEmployeePage({ onStatus }: { onStatus: (status: string) => void }
       {tab === "signing" ? <SubjectSigningPanel type="employee" id={employee.id} name={fullName(employee)} /> : null}
       {tab === "messages" ? <EmployeeMessages profileId={employee.id} /> : null}
 
-      {editingEmployment ? <EmploymentDialog profileId={employee.id} employment={(employee.employment ?? null) as StaffEmployment | null} onClose={() => setEditingEmployment(false)}
+      {editingEmployment ? <EmploymentDialog profileId={employee.id} active={active} employment={(employee.employment ?? null) as StaffEmployment | null} onClose={() => setEditingEmployment(false)}
         onSaved={() => { setEditingEmployment(false); setNotice("The employment details were saved."); void load(); }} /> : null}
       {confirmLink ? (
         <Modal closable={!busy} open title={employee.hasLogin ? "Resend sign-in link" : "Send sign-in link"} onClose={() => { if (!busy) setConfirmLink(false); }}

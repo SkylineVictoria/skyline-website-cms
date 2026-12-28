@@ -123,7 +123,7 @@ export interface PayPeriod { id: string; scheduleId: string; startDate: string; 
 export interface PaySchedule { id: string; name: string; frequency: "fortnightly" | "monthly"; anchorDate: string; payDateOffsetDays: number; isActive: boolean; updatedAt: string; employeeCount?: number; periods?: PayPeriod[] }
 export interface EmployeePay {
   profileId: string; payScheduleId: string | null; payScheduleName: string | null; payBasis: "salary" | "hourly" | null; rate: number | null; ordinaryHoursWeek: number | null;
-  usualWorkDays: number[] | null; award: string; xeroEmployeeId: string; xeroEmployeeName?: string | null; updatedAt: string | null; effectiveOrdinaryHoursWeek: number; effectiveUsualWorkDays: number[]; dailyHours: number; schedules?: PaySchedule[];
+  usualWorkDays: number[] | null; award: string; xeroEmployeeId: string; xeroEmployeeName?: string | null; updatedAt: string | null; effectiveOrdinaryHoursWeek: number; effectiveUsualWorkDays: number[]; dailyHours: number; schedules?: PaySchedule[]; /** XERO-PAY-SYNC: where this person stands in Xero. */ xero?: XeroStaff;
 }
 export interface EmployeePayForm { payScheduleId: string; payBasis: "" | "salary" | "hourly"; rate: string; ordinaryHoursWeek: string; usualWorkDays: number[]; award: string }
 
@@ -326,14 +326,16 @@ export const trainerWeekSignoffsList = (from: string, to: string) =>
 /* ------------------------------------------------------------------ Xero Payroll AU (XERO-LINK, XERO-EMPLOYEE-EXCHANGE 2026-12-28) */
 // rule-policy: technical xero-employee-exchange 2026-12-28 owner (XERO-EMPLOYEE-EXCHANGE): the shapes of the answers; the rules are in the database and fixedRules.ts.
 export type XeroPersonStatus = "matched" | "different" | "gone" | "terminated" | "suggested" | "choose" | "missing" | "add";
-export interface XeroCompare { field: string; label: string; here: string; there: string; state: "same" | "missing_here" | "missing_there" | "different"; /** Can be taken from Xero. */ fill: boolean }
+export interface XeroCompare { field: string; label: string; here: string; there: string; /** "unread": not read from Xero yet; "payroll": only payroll can change it there. */ state: "same" | "missing_here" | "missing_there" | "different" | "unread" | "payroll"; /** Can be taken from Xero. */ fill: boolean; /** Can be sent to Xero; when not, `note` says why. */ send: boolean; note: string }
+/** XERO-PAY-SYNC: the ordinary pay, "50.00" an hour or "85000.00" a year with the weekly hours. */
+export interface XeroPay { kind: "" | "hourly" | "salary" | "several" | "other"; amount: string; hoursWeek: string; payable?: boolean }
 export interface XeroPersonDetails { firstName: string; middleNames: string; lastName: string; email: string; phone: string; dateOfBirth: string; startDate: string; jobTitle: string;
-  address: { line1: string; line2: string; suburb: string; state: string; postcode: string };
-  /** The ordinary pay item chosen on Xero export ("" when none), and what payroll would otherwise set by hand. */ ordinaryRateId: string; ordinaryRateName: string; employmentType: string; incomeType: string; /** "50.00"; blank when payroll sets the pay in Xero (salary). */ hourlyRate: string }
+  address: { line1: string; line2: string; suburb: string; state: string; postcode: string; country?: string };
+  /** The ordinary pay item chosen on Xero export ("" when none), and what payroll would otherwise set by hand. */ ordinaryRateId: string; ordinaryRateName: string; employmentType: string; incomeType: string; payScheduleId: string; weeklyHours: string; pay: XeroPay }
 export interface XeroPerson {
   profileId: string; name: string; email: string | null; staffNumber: string | null; xeroEmployeeId: string | null; matchedBy: string | null; xeroName: string | null; status: XeroPersonStatus;
   /** Another active staff member has the same name. */ twin: boolean; candidates: { id: string; name: string; email: string; by: "email" | "name" }[]; missing: string[]; compare: XeroCompare[];
-  /** How many blanks Xero can fill. */ fill: number; adding: boolean; detailsAt: string | null; /** What would be sent; only while there is no match. */ details: XeroPersonDetails | null;
+  /** How many blanks Xero can fill. */ fill: number; adding: boolean; missingFields: { field: string; label: string }[]; /** An update Xero has not taken yet. */ pending: { fields: string[]; sending: boolean; at: string; reason: string } | null; detailsAt: string | null; /** What would be sent; only while there is no match. */ details: XeroPersonDetails | null;
 }
 export interface XeroLinkState {
   connection: { id: string; status: string; updatedAt: string } | null;
@@ -349,20 +351,32 @@ export interface XeroLinkState {
   leaveTypes?: { id: string; name: string; isPaid: boolean; units: string }[];
   skylineLeaveTypes?: { id: string; code: string; name: string; xeroLeaveTypeId: string | null }[];
 }
+/** One person for their own page (HR admins only). `pay` is the pay in Xero as it was last read (person.detailsAt). */
+export interface XeroStaff { connected: boolean; canAdd: boolean | null; isDemo: boolean; tenantName: string | null; inPayroll: boolean; calendarName: string | null; hasOrdinaryItem: boolean; person: XeroPerson | null; here: XeroPersonDetails | null; pay: XeroPay | null; defaultHoursWeek: number | null }
+export interface XeroReadyForm { phone: string; dateOfBirth: string; address: { line1: string; line2: string; suburb: string; state: string; postcode: string }; startDate: string; jobTitle: string; payScheduleId: string; payBasis: "" | "hourly" | "salary"; rate: string; hoursWeek: string }
+export interface XeroArrived { label: string; state: "arrived" | "blank" | "other" }
 export type XeroHoursState = "ready" | "failed" | "sending" | "sent" | "in_xero" | "check" | "salary" | "none" | "blocked";
 export interface XeroHoursPerson { profileId: string; name: string; xeroEmployeeId: string | null; payBasis: string | null; state: XeroHoursState; reason: string | null; ordinary: number; overtime: number;
   days: { date: string; ordinary: number; overtime: number }[]; /** Leave and public holidays: not sent. */ other: { date: string; item: string; hours: number }[] }
 export interface XeroHours { period: PayPeriod; tenantName: string | null; isDemo: boolean; calendar: { name: string; ok?: boolean; from?: string; to?: string } | null; earningsRateId: string | null; overtimeRateId: string | null;
   /** What stops the whole period. */ block: string[]; staff: XeroHoursPerson[]; ready: number; left: number }
-export interface XeroFillPick { profileId: string; fields: { field: string; replace?: boolean; here?: string }[] }
+export interface XeroFillPick { profileId: string; fields: { field: string; replace?: boolean; here?: string; /** What the admin saw in Xero. */ there?: string }[] }
 export interface XeroFillResult { results: { profileId: string; name: string; filled: string[]; left: { label: string; reason: string }[] }[]; state: XeroLinkState }
-export interface XeroAddResult { profileId: string; name: string; outcome: string; reason: string; candidates?: XeroPerson["candidates"] }
+export interface XeroAddResult { profileId: string; name: string; outcome: string; reason: string; candidates?: XeroPerson["candidates"]; /** Read back from Xero after adding. */ checklist?: XeroArrived[] }
 
 /** A change of the link: the other open screens load again. */
 const changed = async <T>(answer: Promise<T>): Promise<T> => { const r = await answer; announceDataChanged(); return r; };
 export const xeroLeaveMap = (leaveTypeId: string, xeroLeaveTypeId: string | null) => rpc<XeroLinkState>("hr_xero_leave_map", { p_type: leaveTypeId, p_xero_leave_type_id: xeroLeaveTypeId }, "The match could not be saved.");
 export const xeroLinkState = () => rpc<XeroLinkState>("hr_xero_state", undefined, "The Xero link could not be loaded.");
-export const xeroMap = (profileId: string, xeroEmployeeId: string | null) => changed(rpc<XeroLinkState>("hr_xero_map", { p_profile: profileId, p_xero_employee_id: xeroEmployeeId }, "The match could not be saved."));
+/** `confirmed`: the admin saw that both the name and the email are different. */
+export const xeroMap = (profileId: string, xeroEmployeeId: string | null, confirmed = false) => changed(rpc<XeroLinkState>("hr_xero_map", { p_profile: profileId, p_xero_employee_id: xeroEmployeeId, p_confirmed: confirmed }, "The match could not be saved."));
+/** The database's question before such a match. */
+export const isOtherPerson = (message: string) => message.startsWith("The name and the email are both different.");
+// rule-policy: technical xero-pay-sync 2026-12-28 owner (XERO-PAY-SYNC): screen only; the rules are on the server and in fixedRules.ts; no configurable value.
+export const staffXero = (profileId: string) => rpc<XeroStaff>("hr_admin_staff_xero", { p_profile: profileId }, "Their Xero details could not be loaded.");
+export const saveStartDate = (profileId: string, date: string, reason: string, confirm: boolean) => rpc<{ saved: false; warning: string } | { saved: true; from: string | null; startDate: string; xero: XeroStaff }>("hr_admin_start_date_save", { p_profile: profileId, p_date: date || null, p_reason: reason, p_confirm: confirm }, "The start date could not be saved.");
+/** Saves the details Xero still needs in Skyline; nothing is saved while a field is wrong. */
+export const xeroReadySave = (profileId: string, details: Partial<XeroReadyForm>) => changed(rpc<{ saved: false; errors: Record<string, string> } | { saved: true; xero: XeroStaff }>("hr_admin_xero_ready_save", { p_profile: profileId, p: details }, "The details could not be saved."));
 /** Only the given choices change. */
 export const xeroSettingsSave = (s: { earningsRateId?: string | null; overtimeRateId?: string | null; payrollCalendarId?: string | null }) => changed(rpc<XeroLinkState>("hr_xero_settings_save", { p_settings: s }, "The Xero settings could not be saved."));
 export const xeroChangeSeen = () => rpc<XeroLinkState>("hr_xero_change_seen", undefined, "The notice could not be closed.");
@@ -370,7 +384,7 @@ export const xeroFill = (rows: XeroFillPick[]) => changed(rpc<XeroFillResult>("h
 export const xeroHours = (periodId: string) => rpc<XeroHours>("hr_xero_hours", { p_period: periodId }, "The hours could not be loaded.");
 
 type XeroCall = { action: "sync"; tenantId?: string } | { action: "details"; profileIds: string[] } | { action: "add"; profileIds: string[]; confirmDemo?: boolean }
-  | { action: "update"; profileId: string; fields: string[]; confirmDemo?: boolean } | { action: "preview"; periodId: string } | { action: "push"; periodId: string; profileIds?: string[]; confirmDemo?: boolean };
+  | { action: "update"; profileId: string; fields: string[]; /** What the screen showed as Xero's value, per field. */ seen: Record<string, string>; confirmDemo?: boolean } | { action: "preview"; periodId: string } | { action: "push"; periodId: string; profileIds?: string[]; confirmDemo?: boolean };
 /** The Xero function (HR admins only): 'sync' reads Xero, 'add' / 'update' send employee details, 'preview' / 'push' check and send draft timesheets. */
 export async function xeroCall<T = Record<string, unknown>>(body: XeroCall): Promise<T> {
   const { data, error } = await supabase.functions.invoke("xero-push", { body });

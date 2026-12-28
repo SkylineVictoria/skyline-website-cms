@@ -27,6 +27,10 @@ import { READABLE_CATEGORIES, taxSuperRows } from "@/lib/staffOnboardingWizard";
 import { money, fmtDate, fmtDay, fmtDateTime } from "@/lib/hrTime";
 import { EMPLOYMENT_TYPE_LABEL, JOB_APPLICATION_STATUS_LABEL } from "@/lib/jobs";
 import { PAY_TYPE_LABEL } from "../../../supabase/functions/_shared/hr-template";
+import { XeroNote } from "@/pages/admin/components/hrms/XeroPay";
+import { useXeroNew } from "@/pages/admin/components/hrms/useXeroNew";
+import { xeroAskable } from "@/pages/admin/components/hrms/xeroText";
+import { staffXero } from "@/lib/hrmsApi";
 import PaySetupCard from "@/pages/admin/components/hrms/PaySetupCard";
 import StaffStatusPick from "@/pages/admin/components/hrms/StaffStatusPick";
 import { staffCoursesGet, staffCoursesSet, forgetCourseTrainers, useHeldQualifications, heldStatusText, type HeldCode } from "@/pages/admin/lib/courseTrainers";
@@ -183,6 +187,8 @@ function StaffOnboardingDetailScreen() {
   const [docBusy, setDocBusy] = useState("");
   const [retrying, setRetrying] = useState(0);
   const [editingEmployment, setEditingEmployment] = useState(false);
+  const [xeroFor, setXeroFor] = useState<string | null>(null);
+  const xeroNew = useXeroNew({ profileId: xeroFor, ask: true, onClose: () => { setAction(null); setXeroFor(null); } });
 
   const load = useCallback(async () => {
     try {
@@ -256,7 +262,10 @@ function StaffOnboardingDetailScreen() {
     setBusy(true); setDialogError(""); setNotice("");
     try {
       const result = (await run()) as StaffAdminResult | null;
-      setAction(null);
+      // XERO-PAY-SYNC (owner 2026-12-28): once somebody is activated, the same drawer asks whether they go to Xero as well.
+      // rule-policy: technical xero-pay-sync 2026-12-28 owner (XERO-PAY-SYNC): screen only; the rules are on the server and in fixedRules.ts; no configurable value.
+      const askXero = action === "activate" && !!result?.activated && !result.link && xeroAskable(await staffXero(detail.profile.id).catch(() => null));
+      if (askXero) setXeroFor(detail.profile.id); else setAction(null);
       if (result && "link" in result && result.link) setShownLink({ link: result.link, expiresAt: result.expiresAt });
       await load();
       setNotice(doneMessage(action, result));
@@ -457,6 +466,7 @@ function StaffOnboardingDetailScreen() {
         <div className={cell}><dt className="text-xs text-foreground-500">Start date</dt><dd className={big}>{joining ? fmtDate(joining) : "—"}</dd></div>
       </dl>
 
+      {profile.status === "active" ? <div className="mb-4"><XeroNote profileId={profile.id} onDone={setNotice} /></div> : null}
       <nav className="mb-5 flex flex-wrap gap-1 border-b border-background-200" aria-label="Employee sections">
         {tabs.map((item) => (
           <button key={item.id} type="button" aria-current={tab === item.id ? "page" : undefined} onClick={() => goTab(item.id)} data-testid={`staff-tab-${item.id}`}
@@ -744,9 +754,9 @@ function StaffOnboardingDetailScreen() {
         </div>
       </Modal>
 
-      <Modal open={action !== null} title={spec ? `${spec.label}: ${name}` : ""} onClose={() => setAction(null)}
-        footer={<><Button variant="outline" onClick={() => setAction(null)}>Cancel</Button><NeedsButton variant={spec?.danger ? "danger" : "primary"} missing={spec?.note === "required" ? [reasonMissing(note)] : []} onClick={() => void confirm()} disabled={busy} data-testid="staff-decision-confirm">{busy ? "Working…" : spec?.confirm ?? ""}</NeedsButton></>}>
-        {spec ? (
+      <Modal open={action !== null} width={xeroFor ? "max-w-2xl" : undefined} fresh={xeroFor ? xeroNew.fresh : ""} closable={!xeroNew.busy} title={xeroFor ? xeroNew.title : spec ? `${spec.label}: ${name}` : ""} onClose={() => { setAction(null); setXeroFor(null); }}
+        footer={xeroFor ? xeroNew.footer : <><Button variant="outline" onClick={() => setAction(null)}>Cancel</Button><NeedsButton variant={spec?.danger ? "danger" : "primary"} missing={spec?.note === "required" ? [reasonMissing(note)] : []} onClick={() => void confirm()} disabled={busy} data-testid="staff-decision-confirm">{busy ? "Working…" : spec?.confirm ?? ""}</NeedsButton></>}>
+        {xeroFor ? xeroNew.body : spec ? (
           <div className="space-y-4" data-testid="staff-action-dialog">
             <p className="text-sm text-foreground-700">{spec.explain}</p>
             <p className="text-xs text-foreground-600" data-testid="staff-action-status">
@@ -800,7 +810,7 @@ function StaffOnboardingDetailScreen() {
       {offerOpen ? <SendOfferDialog profileId={profile.id} name={name} email={profile.email} resend={offerOpen === "resend"} autoSend={offerAuto && offerOpen === "send"} onClose={() => { setOfferOpen(null); setOfferAuto(false); void load(); }}
         onDone={(result, message) => { setOfferOpen(null); setOfferAuto(false); if (result.link) setShownLink({ link: result.link, expiresAt: result.expiresAt }); setNotice(message); void load(); }} /> : null}
 
-      {editingEmployment ? <EmploymentDialog profileId={profile.id} employment={employment} onClose={() => setEditingEmployment(false)}
+      {editingEmployment ? <EmploymentDialog profileId={profile.id} active={profile.status === "active"} employment={employment} onClose={() => setEditingEmployment(false)}
         onSaved={(next) => { setEditingEmployment(false); setDetail(next); setNotice("The employment details were saved."); }} /> : null}
 
       <Modal open={shownLink !== null} title="Email is switched off: pass this link on" onClose={() => setShownLink(null)}

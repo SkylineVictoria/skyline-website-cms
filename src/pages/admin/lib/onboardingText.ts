@@ -6,8 +6,9 @@ export const TEMPLATE_PROSE = "break-words text-sm leading-relaxed text-foregrou
 
 const doc = (d: Record<string, unknown>) => `${STAFF_DOC_LABEL[String(d.category) as StaffDocCategory] ?? String(d.category ?? "document")}${d.filename ? ` (${String(d.filename)})` : ""}`;
 const LINK: Record<string, string> = { documents: "Document link", reupload: "Re-upload link", offer: "Offer link", account: "Sign-in link" };
-const XERO_FIELD: Record<string, string> = { firstName: "First name", middleNames: "Middle names", lastName: "Last name", email: "Email", phone: "Phone", dateOfBirth: "Date of birth", address: "Address", startDate: "Start date", jobTitle: "Job title" };
+const XERO_FIELD: Record<string, string> = { firstName: "First name", middleNames: "Middle names", lastName: "Last name", email: "Email", phone: "Phone", dateOfBirth: "Date of birth", address: "Address", startDate: "Start date", jobTitle: "Job title", ordinaryRate: "Ordinary pay item", employmentType: "Employment type", incomeType: "Income type", pay: "Pay" };
 const fields = (d: Record<string, unknown>) => (Array.isArray(d.fields) ? d.fields : []).map((f) => XERO_FIELD[String(f)] ?? String(f)).join(", ").toLowerCase();
+const day = (v: unknown) => (v ? new Date(`${String(v)}T00:00:00`).toLocaleDateString("en-AU") : "blank");
 const STAGE: Record<string, string> = { screening: "Screening", shortlisted: "Shortlisted", interview: "Interview", selected: "Selected" };
 
 /**
@@ -54,6 +55,10 @@ export function timelineText(e: OnboardingTimelineEntry): { text: string; note?:
     case "xero_details_filled": return { text: `Taken from Xero: ${fields(d)}` };
     case "xero_employee_added": return { text: `Added to Xero${d.organisation ? ` (${String(d.organisation)})` : ""}` };
     case "xero_employee_updated": return { text: `Updated in Xero: ${fields(d)}` };
+    case "xero_pay_updated": return { text: `Pay in Xero changed: ${String(d.from || "blank")} to ${String(d.to || "blank")}` };
+    case "xero_pay_taken": return { text: `Pay taken from Xero: ${String(d.from || "blank")} to ${String(d.to || "blank")}` };
+    case "start_date_changed": return { text: `Start date changed: ${day(d.from)} to ${day(d.to)}`, note: String(d.reason ?? "") || undefined };
+    case "details_completed": return { text: `Details added for Xero: ${fields(d)}` };
     case "bank_saved": return { text: "Bank details saved" };
     case "bank_removed": return { text: "Bank details removed" };
     case "bank_revealed": return { text: "Bank details revealed (viewed in full)" };

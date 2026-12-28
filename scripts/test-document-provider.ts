@@ -1079,33 +1079,45 @@ const P1 = "aaaaaaaa-0000-4000-8000-000000000001", P2 = "aaaaaaaa-0000-4000-8000
 const zed = (n: string) => ({ firstName: "Zed", middleNames: "", lastName: n, email: `${n.toLowerCase()}@example.test`, phone: "+61400000001", dateOfBirth: "1990-01-02", startDate: "2026-02-02", jobTitle: "Trainer",
   address: { line1: "1 Test St", line2: "", suburb: "Carlton", state: "VIC", postcode: "3053" } });
 type Sent = { method: string; path: string; body: unknown; headers: Headers };
-async function xeroWorld(options: { scope?: string; demo?: boolean; admin?: boolean; tenants?: string[]; claims?: Record<string, Record<string, unknown>>; hours?: Record<string, unknown>; take?: unknown[]; here?: Record<string, unknown>; finishFails?: number; answer?: (s: Sent) => Response | undefined } = {}) {
+async function xeroWorld(options: { scope?: string; demo?: boolean; admin?: boolean; tenants?: string[]; claims?: Record<string, Record<string, unknown>>; hours?: Record<string, unknown>; take?: unknown[]; here?: Record<string, unknown>; finishFails?: number; busy?: boolean; /** What Xero has of X1 besides the names. */ theirs?: Record<string, unknown>; answer?: (s: Sent) => Response | undefined } = {}) {
   const token = `h.${btoa(JSON.stringify({ scope: (options.scope ?? "payroll.employees payroll.timesheets").split(" ") }))}.s`, sent: Sent[] = [], calls: [string, Record<string, unknown>][] = [], busy = new Set<string>(); let finishFails = options.finishFails ?? 0;
   const vault = JSON.stringify({ version: 1, app: { clientId: OWN.id, clientSecret: OWN.secret, environment: "production" }, token: { access_token: token, refresh_token: "r", expires_at: Date.now() + 9e6 } });
   const row = { id: CONN, connector_id: "xero", status: "connected", updated_at: "2026-12-28T00:00:00Z" };
   const q: Record<string, unknown> = { select: () => q, eq: () => q, order: () => q, limit: () => q, maybeSingle: async () => ({ data: { ...row }, error: null }) };
   const hours = { period: { startDate: "2026-12-14", endDate: "2026-12-27", status: "locked" }, isDemo: !!options.demo, earningsRateId: "ORD", overtimeRateId: "OT", block: [], staff: [], ...options.hours };
+  // the database's comparison, in short: the rules themselves are tested in supabase/tests/xero_exchange.sql
+  type D = Record<string, unknown> & { pay?: { kind: string; amount: string; hoursWeek: string } }; let stored: D | null = null; const here: D = { ...zed("One"), phone: "+61400000099", jobTitle: "Lead", ...options.here };
+  const say = (p?: D["pay"]) => (!p?.amount ? (["several", "other"].includes(p?.kind ?? "") ? p!.kind : "") : p.kind === "salary" ? `Salary $${p.amount}, ${p.hoursWeek} hours` : `Hourly $${p.amount}`);
+  const compare = () => ["phone", "address", "startDate", "jobTitle", "email", "ordinaryRate", "employmentType", "incomeType", "pay"].map((field) => {
+    if (field === "pay") { const a = say(here.pay), b = say(stored?.pay), own = ["several", "other"].includes(stored?.pay?.kind ?? ""), state = !stored?.pay ? "unread" : own ? "payroll" : a === b ? "same" : !b ? "missing_there" : "different";
+      return { field, label: "Pay", here: a, there: b, state, send: state === "missing_there" || (state === "different" && here.pay?.kind === stored?.pay?.kind), note: own ? "Payroll changes the pay in Xero" : state === "different" && here.pay?.kind !== stored?.pay?.kind ? "Moving somebody between hourly and salary is done by payroll in Xero" : "" }; }
+    const k = field === "ordinaryRate" ? "ordinaryRateId" : field, a = JSON.stringify(here[k] ?? ""), b = JSON.stringify(stored?.[k] ?? ""), blank = b === '""'; return { field, label: field, here: a, there: blank ? "" : b, state: a === b ? "same" : blank ? "missing_there" : "different", send: true, note: "" }; });
   const rpc = async (name: string, a: Record<string, unknown> = {}) => {
     calls.push([name, a]); const ok = (data: unknown) => ({ data, error: null });
     if (name === "hr_xero_state") return options.admin === false ? { data: null, error: { message: "Only HR can do this." } } : ok({});
     if (name === "integration_credential_read") return ok(vault);
-    if (name === "hr_xero_push_context") return ok({ tenantId: "T1" });
+    if (name === "hr_xero_push_context") return ok({ tenantId: "T1", ordinaryRateIds: ["ORD", "ORD2"] });
+    if (name === "hr_xero_details_store") { stored = (a.p as { details: D }[])[0].details; return ok(1); }
+    if (name === "hr_xero_update_claim") { if (options.busy || busy.has("update")) return ok({ outcome: "busy", reason: "This person is being updated already." }); busy.add("update"); return ok({ outcome: "send", attempt: calls.filter(([n]) => n === name).length - 1 }); }
+    if (name === "hr_xero_update_failed" || name === "hr_xero_update_finish") { busy.delete("update"); return ok(null); }
     if (name === "hr_xero_sync_store") return ok({ employees: 1, matchedByEmail: 0, readDetails: ["X1"] });
     if (name === "hr_xero_add_claim") { const id = String(a.p_profile); if (options.claims?.[id]) return ok({ profileId: id, name: id, ...options.claims[id] }); if (busy.has(id)) return ok({ profileId: id, outcome: "busy", reason: "busy" }); busy.add(id); return ok({ profileId: id, name: id, outcome: "send", details: zed(id.slice(-1) === "1" ? "One" : "Two"), payrollCalendarId: "CAL" }); }
     if (name === "hr_xero_add_finish") { if (a.p_xero_id && finishFails-- > 0) return { data: null, error: { message: "down" } }; if (!a.p_xero_id) busy.delete(String(a.p_profile)); return ok(true); }
-    if (name === "hr_xero_update_context") return ok({ xeroEmployeeId: "X1", details: { ...zed("One"), phone: "+61400000099", jobTitle: "Lead", ...options.here }, missing: [] });
+    if (name === "hr_xero_update_context") return ok({ xeroEmployeeId: "X1", details: here, missing: [], compare: compare() });
     if (name === "hr_xero_hours") return ok(hours);
     if (name === "hr_xero_timesheets_claim") return ok(options.take ? { ...hours, take: options.take } : { ...hours, error: "The dates do not match." });
     if (name === "hr_xero_timesheets_done") { const r = a.p_results as { status: string }[]; return ok({ sent: r.filter((x) => x.status === "sent").length, failed: r.filter((x) => x.status !== "sent").length, final: false, hours }); }
     return ok(null);
   };
-  const xeroEmployee = { EmployeeID: "X1", FirstName: "Zed", LastName: "One", Email: "one@example.test", Status: "ACTIVE", DateOfBirth: "/Date(631238400000+0000)/", TaxDeclaration: { TaxFileNumber: "123456782" }, BankAccounts: [{ AccountNumber: "11" }], UpdatedDateUTC: "/Date(1)/" };
+  const xeroEmployee = { EmployeeID: "X1", FirstName: "Zed", LastName: "One", Email: "one@example.test", Status: "ACTIVE", DateOfBirth: "/Date(631238400000+0000)/", TaxDeclaration: { TaxFileNumber: "123456782" }, BankAccounts: [{ AccountNumber: "11" }], UpdatedDateUTC: "/Date(1)/", ...options.theirs } as Record<string, unknown>, made: Record<string, Record<string, unknown>> = {};
   const request = (async (url: string | URL, init: RequestInit = {}) => {
     const s: Sent = { method: init.method ?? "GET", path: String(url).replace("https://api.xero.com", ""), body: init.body ? JSON.parse(String(init.body)) : null, headers: new Headers(init.headers) }; sent.push(s);
     const own = options.answer?.(s); if (own) return own;
     if (s.path === "/connections") return Response.json((options.tenants ?? ["T1"]).map((t) => ({ tenantId: t, tenantName: options.demo ? "Demo Company (AU)" : `Org ${t}`, tenantType: "ORGANISATION" })));
     if (s.path.endsWith("/Organisation")) return Response.json({ Organisations: [{ IsDemoCompany: !!options.demo }] });
-    if (s.method === "POST" && s.path.endsWith("/Employees")) return Response.json({ Employees: [{ EmployeeID: `new-${sent.length}` }] });
+    if (s.method === "POST" && s.path.endsWith("/Employees")) { const id = `new-${sent.length}`; made[id] = { Status: "ACTIVE", ...(s.body as Record<string, unknown>[])[0], EmployeeID: id }; return Response.json({ Employees: [{ EmployeeID: id }] }); }
+    if (s.method === "POST" && s.path.endsWith("/Employees/X1")) { Object.assign(xeroEmployee, (s.body as Record<string, unknown>[])[0]); return Response.json({ Employees: [{ EmployeeID: "X1" }] }); }
+    if (/\/Employees\/new-/.test(s.path)) return Response.json({ Employees: [made[s.path.split("/").pop()!]] });
     if (s.method === "POST" && s.path.endsWith("/Timesheets")) return Response.json({ Timesheets: [{ TimesheetID: `ts-${sent.length}` }] });
     if (s.path.includes("/Employees")) return Response.json({ Employees: [xeroEmployee] });
     if (s.path.endsWith("/PayItems")) return Response.json({ PayItems: { EarningsRates: [{ EarningsRateID: "ORD", Name: "Ordinary Hours" }], LeaveTypes: [] } });
@@ -1116,7 +1128,7 @@ async function xeroWorld(options: { scope?: string; demo?: boolean; admin?: bool
   const client = () => ({ auth: { getUser: async () => ({ data: { user: { id: P3 } }, error: null }) }, from: () => q, rpc });
   const call = async (body: Record<string, unknown>) => { const handler = await (await handlerOf("xero-push"))({ SUPABASE_URL: "https://lab.example", SUPABASE_ANON_KEY: "anon", SUPABASE_SERVICE_ROLE_KEY: "service" }, client, request);
     const r = await handler(new Request("https://lab.example/f", { method: "POST", headers: { Authorization: "Bearer user" }, body: JSON.stringify(body) })), text = await r.text(); return { status: r.status, text, body: JSON.parse(text) as Record<string, unknown> & { results: { profileId: string; outcome: string; reason: string }[] } }; };
-  return { call, sent, calls, posts: () => sent.filter((s) => s.method === "POST"), of: (name: string) => calls.filter(([n]) => n === name).map(([, a]) => a) };
+  return { call, sent, calls, xeroEmployee, posts: () => sent.filter((s) => s.method === "POST"), of: (name: string) => calls.filter(([n]) => n === name).map(([, a]) => a) };
 }
 const refuse = (status: number, body: unknown = {}, headers: Record<string, string> = {}) => (s: Sent) => (s.method === "POST" ? Response.json(body, { status, headers }) : undefined);
 
@@ -1163,17 +1175,57 @@ test("XERO-EMPLOYMENT-DETAILS: reading keeps the three, an update fills only wha
   const set = await xeroWorld({ here: context, answer: (s) => (s.method === "GET" && s.path.endsWith("/Employees/X1") ? Response.json({ Employees: [{ EmployeeID: "X1", FirstName: "Zed", LastName: "One", DateOfBirth: "/Date(631238400000+0000)/", Status: "ACTIVE", OrdinaryEarningsRateID: "PAYROLLS-OWN" }] }) : undefined) });
   assert.equal((await set.call({ action: "update", profileId: P1, fields: ["ordinaryRate", "phone"] })).status, 200); assert.ok(!JSON.stringify(set.posts()[0].body).includes("OrdinaryEarningsRateID"), "payroll's own choice stays"); assert.deepEqual(set.of("hr_xero_update_finish")[0].p_fields, ["phone"]);
 });
-test("XERO-HOURLY-RATE: the rate goes with a new employee, fills a blank pay template and never replaces one", async () => {
-  const line = { EarningsRateID: "ORD", CalculationType: "ENTEREARNINGSRATE", RatePerUnit: 50 }, details = { ...zed("One"), ordinaryRateId: "ORD", hourlyRate: "50.00", employmentType: "EMPLOYEE", incomeType: "SALARYANDWAGES" }, claims = { [P1]: { outcome: "send", details, payrollCalendarId: "CAL" } };
-  type Body = { PayTemplate?: Record<string, unknown[]> }[]; const body = (w: { posts: () => Sent[] }, i = 0) => (w.posts()[i].body as Body)[0];
-  const w = await xeroWorld({ claims }); await w.call({ action: "add", profileIds: [P1] }); assert.deepEqual(body(w).PayTemplate, { EarningsLines: [line] }); assert.equal((w.of("hr_xero_add_finish")[0].p_details as { payRate: string }).payRate, "set");
-  const salary = await xeroWorld({ claims: { [P1]: { ...claims[P1], details: { ...details, hourlyRate: "" } } } }); await salary.call({ action: "add", profileIds: [P1] }); assert.equal(body(salary).PayTemplate, undefined, "a salary is left to payroll"); assert.equal((salary.of("hr_xero_add_finish")[0].p_details as { payRate: string }).payRate, "");
-  const picky = await xeroWorld({ claims, answer: (s) => (s.method === "POST" && JSON.stringify(s.body).includes("PayTemplate") ? Response.json({ Message: "The Pay Template is not valid" }, { status: 400 }) : undefined) });
-  assert.match((await picky.call({ action: "add", profileIds: [P1] })).body.results[0].reason, /enter it in their pay template/); assert.equal(picky.posts().length, 2); assert.equal((picky.of("hr_xero_add_finish")[0].p_details as { payRate: string }).payRate, "");
-  const theirs = (extra: Record<string, unknown>) => (s: Sent) => (s.method === "GET" && s.path.endsWith("/Employees/X1") ? Response.json({ Employees: [{ EmployeeID: "X1", FirstName: "Zed", LastName: "One", DateOfBirth: "/Date(631238400000+0000)/", Status: "ACTIVE", ...extra }] }) : undefined), here = { ordinaryRateId: "ORD", hourlyRate: "50.00" };
-  const blank = await xeroWorld({ here, answer: theirs({ OrdinaryEarningsRateID: "PAYROLLS", PayTemplate: { EarningsLines: [], SuperLines: [{ SuperMembershipID: "SM" }] } }) }); assert.equal((await blank.call({ action: "update", profileId: P1, fields: ["payRate"] })).status, 200);
-  assert.deepEqual(body(blank).PayTemplate, { EarningsLines: [{ ...line, EarningsRateID: "PAYROLLS" }], SuperLines: [{ SuperMembershipID: "SM" }] }, "on payroll's own pay item, and the super line stays"); assert.equal((blank.of("hr_xero_update_finish")[0].p_details as { payRate: string }).payRate, "set"); assert.ok(!JSON.stringify(blank.calls).includes("SM\""), "super is never kept");
-  const set = await xeroWorld({ here, answer: theirs({ PayTemplate: { EarningsLines: [{ EarningsRateID: "ORD", RatePerUnit: 61.23 }] } }) }); await set.call({ action: "update", profileId: P1, fields: ["payRate", "phone"] }); assert.equal(body(set).PayTemplate, undefined, "a rate that is there stays"); assert.deepEqual(set.of("hr_xero_update_finish")[0].p_fields, ["phone"]); assert.ok(!JSON.stringify(set.calls).includes("61.23"), "the amount is never kept");
+const hourly = (amount: string) => ({ kind: "hourly", amount, hoursWeek: "", payable: true }), yearly = (amount: string, hoursWeek = "38") => ({ kind: "salary", amount, hoursWeek, payable: true });
+type PayBody = { PayTemplate?: Record<string, unknown[]>; JobTitle?: string }[]; const bodyOf = (w: { posts: () => Sent[] }, i = 0) => (w.posts()[i].body as PayBody)[0];
+const template = (...lines: Record<string, unknown>[]) => ({ OrdinaryEarningsRateID: "ORD", PayTemplate: { EarningsLines: lines, DeductionLines: [{ DeductionTypeID: "DED", Amount: 5 }], SuperLines: [{ SuperMembershipID: "SM", ContributionType: "SGC" }], ReimbursementLines: [{ ReimbursementTypeID: "RE", Amount: 7 }], LeaveLines: [{ LeaveTypeID: "LV", AnnualNumberOfUnits: 152 }] } });
+const rate = (n: number, extra = {}) => ({ EarningsRateID: "ORD", CalculationType: "ENTEREARNINGSRATE", RatePerUnit: n, NormalNumberOfUnits: 76, ...extra }), car = { EarningsRateID: "CAR", CalculationType: "ENTEREARNINGSRATE", RatePerUnit: 12, NumberOfUnits: 1 }, over = { EarningsRateID: "OT", CalculationType: "USEEARNINGSRATE", NormalNumberOfUnits: 2 };
+test("XERO-PAY-SYNC: reading keeps the kind and amount of the one ordinary line, and nothing else of the pay template", async () => {
+  const read = async (theirs: Record<string, unknown>) => { const w = await xeroWorld({ theirs }); await w.call({ action: "details", profileIds: [P1] }); const kept = JSON.stringify(w.of("hr_xero_details_store")); assert.ok(!kept.includes('"DED"') && !kept.includes('"SM"') && !kept.includes("CAR")); return (w.of("hr_xero_details_store")[0].p as { details: { pay?: unknown } }[])[0].details.pay; };
+  assert.deepEqual(await read(template(car, rate(50), over)), { kind: "hourly", amount: "50.00", hoursWeek: "" });
+  assert.deepEqual(await read(template({ EarningsRateID: "ORD", CalculationType: "ANNUALSALARY", AnnualSalary: 85000, NumberOfUnitsPerWeek: 38 })), { kind: "salary", amount: "85000.00", hoursWeek: "38" });
+  assert.deepEqual(await read(template(rate(50), rate(60, { EarningsRateID: "ORD2" }))), { kind: "several", amount: "", hoursWeek: "" });
+  assert.deepEqual(await read(template({ EarningsRateID: "ORD", CalculationType: "USEEARNINGSRATE", NormalNumberOfUnits: 38 })), { kind: "other", amount: "", hoursWeek: "" });
+  assert.deepEqual(await read(template(car)), { kind: "", amount: "", hoursWeek: "" }); assert.equal(await read({}), undefined, "no pay template in the answer: not read, not blank");
+});
+test("XERO-PAY-SYNC: a changed hourly rate changes one number and keeps every other line", async () => {
+  const theirs = template(car, rate(50), over), w = await xeroWorld({ here: { pay: hourly("60.00") }, theirs: structuredClone(theirs) }), r = await w.call({ action: "update", profileId: P1, fields: ["pay"], seen: { pay: "Hourly $50.00" } });
+  assert.equal(r.status, 200); assert.deepEqual(bodyOf(w).PayTemplate, { ...theirs.PayTemplate, EarningsLines: [car, rate(60), over] }); assert.equal(bodyOf(w).JobTitle, undefined, "only what was chosen");
+  assert.ok(w.sent.findIndex((s) => s.path.endsWith("/Employees/X1")) < w.sent.indexOf(w.posts()[0]), "Xero is read right before"); assert.deepEqual(w.of("hr_xero_update_finish")[0].p_fields, ["pay"]); assert.deepEqual((w.of("hr_xero_update_finish")[0].p_details as { pay: unknown }).pay, { kind: "hourly", amount: "60.00", hoursWeek: "" }, "what Xero shows afterwards");
+  const again = await w.call({ action: "update", profileId: P1, fields: ["pay"], seen: { pay: "Hourly $50.00" } }); assert.equal(again.body.already, true); assert.equal(w.posts().length, 1, "what Xero has already is not sent again");
+});
+test("XERO-PAY-SYNC: a salary goes with its weekly hours; a blank pay template gets the line", async () => {
+  const line = { EarningsRateID: "ORD", CalculationType: "ANNUALSALARY", AnnualSalary: 85000, NumberOfUnitsPerWeek: 38 }, w = await xeroWorld({ here: { pay: yearly("90000.00", "30") }, theirs: template(line, car) });
+  assert.equal((await w.call({ action: "update", profileId: P1, fields: ["pay"], seen: { pay: "Salary $85000.00, 38 hours" } })).status, 200); assert.deepEqual(bodyOf(w).PayTemplate!.EarningsLines, [{ ...line, AnnualSalary: 90000, NumberOfUnitsPerWeek: 30 }, car]);
+  const blank = await xeroWorld({ here: { ordinaryRateId: "ORD", pay: hourly("50.00") }, theirs: { ...template(car), OrdinaryEarningsRateID: "PAYROLLS" } }); assert.equal((await blank.call({ action: "update", profileId: P1, fields: ["pay"], seen: { pay: "" } })).status, 200);
+  assert.deepEqual(bodyOf(blank).PayTemplate!.EarningsLines, [car, { EarningsRateID: "PAYROLLS", CalculationType: "ENTEREARNINGSRATE", RatePerUnit: 50 }], "on payroll's own pay item");
+});
+test("XERO-PAY-SYNC: nothing is sent when Xero changed meanwhile, or when only payroll can change the pay", async () => {
+  const update = { action: "update", profileId: P1, fields: ["pay"] };
+  const moved = await xeroWorld({ here: { pay: hourly("60.00") }, theirs: template(rate(55)) }), r = await moved.call({ ...update, seen: { pay: "Hourly $50.00" } }); assert.equal(r.status, 409); assert.equal(r.body.code, "changed"); assert.equal(r.body.there, "Hourly $55.00"); assert.equal(moved.posts().length, 0);
+  assert.ok(!String(moved.of("hr_xero_update_failed")[0].p_reason).includes("55"), "no amount is kept with the reason"); assert.equal((await moved.call({ ...update })).status, 409, "and never without saying what was seen"); assert.equal((await moved.call({ ...update, seen: { pay: "Hourly $55.00" } })).status, 200);
+  for (const [name, theirs, here] of [["several lines", template(rate(50), rate(60, { EarningsRateID: "ORD2" })), hourly("60.00")], ["an unknown kind", template({ EarningsRateID: "ORD", CalculationType: "USEEARNINGSRATE" }), hourly("60.00")], ["hourly to salary", template(rate(50)), yearly("85000.00")], ["no pay template", {}, hourly("60.00")]] as const) {
+    const w = await xeroWorld({ here: { pay: here }, theirs }); await w.call({ action: "details", profileIds: [P1] }); const there = name === "several lines" ? "several" : name === "an unknown kind" ? "other" : name === "no pay template" ? "" : "Hourly $50.00";
+    const x = await w.call({ ...update, seen: { pay: there } }); assert.equal(x.status, 409, name); assert.equal(x.body.code, "payroll", name); assert.match(String(x.body.error), /payroll/i); assert.equal(w.posts().length, 0, name);
+  }
+});
+test("XERO-PAY-SYNC: refused, no answer and other pay read back are kept as not updated; a retry is a new request; a double click sends once", async () => {
+  const update = { action: "update", profileId: P1, fields: ["pay"], seen: { pay: "Hourly $50.00" } }, base = { here: { pay: hourly("60.00") } }; let mode = "refuse";
+  const w = await xeroWorld({ ...base, theirs: template(rate(50)), answer: (s) => { if (s.method !== "POST") return undefined; if (mode === "refuse") return Response.json({ Message: "Rate is not valid" }, { status: 400 }); if (mode === "silent") throw new Error("timeout"); if (mode === "ignored") return Response.json({ Employees: [{ EmployeeID: "X1" }] }); return undefined; } });
+  const tried = async () => { const r = await w.call(update); return [r.status, String(w.of("hr_xero_update_failed").at(-1)?.p_reason ?? "")] as const; };
+  assert.deepEqual(await tried(), [502, "Xero did not accept the change. Rate is not valid"]); mode = "silent"; let [code, why] = await tried(); assert.equal(code, 502); assert.match(why, /did not say whether it worked/); mode = "ignored"; [code, why] = await tried(); assert.equal(code, 502); assert.match(why, /still has other pay/);
+  assert.equal(w.of("hr_xero_update_finish").length, 0, "never shown as done"); mode = "ok"; assert.equal((await w.call(update)).status, 200); const keys = w.posts().map((p) => p.headers.get("Idempotency-Key")); assert.equal(new Set(keys).size, keys.length, "each try is a new request");
+  const twice = await xeroWorld({ ...base, theirs: template(rate(50)) }), both = await Promise.all([twice.call(update), twice.call(update)]); assert.deepEqual(both.map((r) => r.status).sort(), [200, 409]); assert.equal(twice.posts().length, 1); assert.equal(twice.of("hr_xero_update_failed").length, 0, "the second click says nothing went wrong");
+  const demo = await xeroWorld({ ...base, demo: true, theirs: template(rate(50)) }); assert.equal((await demo.call(update)).body.code, "demo"); assert.equal(demo.of("hr_xero_update_failed").length, 0); assert.equal((await demo.call({ ...update, confirmDemo: true })).status, 200);
+  const signIn = await xeroWorld({ ...base, scope: "payroll.employees.read payroll.timesheets", theirs: template(rate(50)) }); assert.equal((await signIn.call(update)).status, 409); assert.match(String(signIn.of("hr_xero_update_failed")[0].p_reason), /Sign in to Xero again/);
+});
+test("XERO-PAY-SYNC: a new employee goes with every detail and is read back", async () => {
+  const details = { ...zed("One"), ordinaryRateId: "ORD", ordinaryRateName: "Ordinary Hours", employmentType: "EMPLOYEE", incomeType: "SALARYANDWAGES", payScheduleId: "S", weeklyHours: "38" }, claims = (pay: unknown) => ({ [P1]: { outcome: "send", details: { ...details, pay }, payrollCalendarId: "CAL" } });
+  const one = async (w: Awaited<ReturnType<typeof xeroWorld>>) => (await w.call({ action: "add", profileIds: [P1] })).body.results[0] as unknown as { outcome: string; reason: string; checklist?: { label: string; state: string }[] }, states = (r: { checklist?: { label: string; state: string }[] }) => Object.fromEntries(r.checklist!.map((c) => [c.label, c.state]));
+  const w = await xeroWorld({ claims: claims(hourly("50.00")) }), r = await one(w); assert.deepEqual(bodyOf(w).PayTemplate, { EarningsLines: [{ EarningsRateID: "ORD", CalculationType: "ENTEREARNINGSRATE", RatePerUnit: 50 }] }); assert.ok(r.checklist!.every((c) => c.state === "arrived"), JSON.stringify(r.checklist)); assert.ok(!JSON.stringify(w.posts()[0].body).includes("payScheduleId"));
+  const salary = await xeroWorld({ claims: claims(yearly("85000.00")) }); assert.equal(states(await one(salary)).Pay, "arrived"); assert.deepEqual(bodyOf(salary).PayTemplate, { EarningsLines: [{ EarningsRateID: "ORD", CalculationType: "ANNUALSALARY", AnnualSalary: 85000, NumberOfUnitsPerWeek: 38 }] });
+  const picky = await xeroWorld({ claims: claims(hourly("50.00")), answer: (s) => (s.method === "POST" && JSON.stringify(s.body).includes("PayTemplate") ? Response.json({ Message: "The Pay Template is not valid" }, { status: 400 }) : undefined) }), p = await one(picky);
+  assert.match(p.reason, /payroll enters it in their pay template/); assert.equal(picky.posts().length, 2); assert.equal((picky.of("hr_xero_add_finish")[0].p_details as { pay: { kind: string } }).pay.kind, "", "what was not sent is not kept as sent"); assert.equal(states(p).Pay, "blank"); assert.equal(states(p).Address, "arrived");
+  const silent = await xeroWorld({ claims: claims(hourly("50.00")), answer: (s) => (/\/Employees\/new-/.test(s.path) ? Response.json({}, { status: 500 }) : undefined) }), q = await one(silent); assert.equal(q.outcome, "added"); assert.equal(q.checklist, undefined, "nothing is claimed when it could not be read back");
 });
 test("XERO-EMPLOYMENT-DETAILS: Check Xero reads people without a pay item again, and a new try after a refusal is a new request", async () => {
   const staff = [{ xeroEmployeeId: "X1", setup: "blank" }, { xeroEmployeeId: "X2", setup: null }], w = await xeroWorld({ hours: { staff } }); await w.call({ action: "preview", periodId: PERIOD });

@@ -1,16 +1,17 @@
 // =====================================================================
-// xero-push: Xero Payroll AU (XERO-LINK 2026-12-06; XERO-EMPLOYEE-EXCHANGE 2026-12-28).
+// xero-push: Xero Payroll AU (XERO-LINK 2026-12-06; XERO-EMPLOYEE-EXCHANGE and XERO-PAY-SYNC 2026-12-28).
 //
 // Uses the Xero OAuth connection made in Integrations > Connections > Xero (integration_connections 'xero'; the organisation's own app keys
 // saved there, else EF_XERO_CLIENT_ID / EF_XERO_CLIENT_SECRET; tokens renewed by accessToken()). HR admin only.
 //   'sync'    reads the organisation, employees, pay items, payroll calendars and the details of matched people, and stores them.
 //   'details' reads the details of the given matched people again.
-//   'add'     creates employees in Xero, one by one: Xero is read again first, one add at a time per person, an idempotency key per request.
-//   'update'  sends the chosen details of one matched person.
+//   'add'     creates employees in Xero, one by one: Xero is read again first, one add at a time per person, an idempotency key per request; then the person is read back.
+//   'update'  sends the chosen details of one matched person. The person is read right before: what changed in Xero since the admin looked (`seen`) stops it. Of the pay template only the
+//             one ordinary earnings line changes. When Xero does not take it, the reason is kept (hr_xero_update_failed) and the screen offers Retry.
 //   'preview' reads the calendars and the timesheets Xero already has for a pay period, then answers public.hr_xero_hours.
 //   'push'    the same check, then one DRAFT timesheet per person (payroll approves them in Xero).
 // Field names, formats and limits follow Xero's published Payroll AU specification (XeroAPI/Xero-OpenAPI, read 2026-12-28).
-// Xero's answers never reach logs; only Xero's validation messages and the listed details are kept. No tax file number, tax declaration, bank or super detail is read or sent.
+// Xero's answers never reach logs; only Xero's validation messages and the listed details are kept (the ordinary pay for HR admins only, never in an error or a log). No tax file number, tax declaration, bank or super detail is read or sent.
 // =====================================================================
 // rule-policy: technical xero-employee-exchange 2026-12-28 owner (XERO-EMPLOYEE-EXCHANGE): Xero's API addresses, page size and limits; the rules are in the database and fixedRules.ts.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
@@ -33,7 +34,9 @@ export interface XeroAddress { line1?: string; line2?: string; suburb?: string; 
 export interface XeroDetails { firstName: string; middleNames: string; lastName: string; email: string; phone: string; dateOfBirth: string; startDate: string; jobTitle: string; address: XeroAddress;
   /** Payroll's own choices in Xero (XERO-EMPLOYMENT-DETAILS): the ordinary earnings rate, without which Xero refuses timesheets, and the employment and income type. */
   ordinaryRateId?: string; employmentType?: string; incomeType?: string;
-  /** XERO-HOURLY-RATE: ours, "50.00"; blank for salaried staff. */ hourlyRate?: string; /** Xero's: only whether the pay template has an earnings line, never the amount. */ payRate?: string }
+  /** XERO-PAY-SYNC: the ordinary pay. Left out when Xero did not show the pay template. */ pay?: XeroPay }
+/** The ordinary earnings line: "50.00" an hour, or "85000.00" a year for "38" hours a week. "several" / "other": only payroll changes it. `payable` (ours): the chosen pay item takes an amount. */
+export interface XeroPay { kind: "" | "hourly" | "salary" | "several" | "other"; amount: string; hoursWeek: string; payable?: boolean }
 
 /** An answer for the screen, thrown from anywhere below. */
 class Stop extends Error { constructor(public status: number, message: string, public extra: Row = {}) { super(message); } }
@@ -60,23 +63,42 @@ export function daysBetween(from: string, to: string): string[] {
 }
 
 const text = (v: unknown) => (typeof v === "string" ? v.trim() : "");
-const hasPay = (e: Row) => (((e.PayTemplate as Row | undefined)?.EarningsLines as unknown[] | undefined)?.length ?? 0) > 0;
-/** The pay template with the hourly rate on the ordinary pay item. The hours come from the timesheets, so none are set; the other lines Xero has stay. */
-const payTemplate = (rateId: string, hourly: string, theirs?: Row) => ({ ...((theirs?.PayTemplate as Row | undefined) ?? {}), EarningsLines: [{ EarningsRateID: rateId, CalculationType: "ENTEREARNINGSRATE", RatePerUnit: Number(hourly) }] });
+const number = (v: unknown) => { const n = typeof v === "number" ? v : typeof v === "string" && v.trim() ? Number(v) : NaN; return Number.isFinite(n) && n > 0 ? n : 0; };
+const linesOf = (e: Row) => ((e.PayTemplate as Row | undefined)?.EarningsLines as Row[] | undefined) ?? [];
+/** Whether a line of the pay template is ordinary pay: the employee's own ordinary pay item, or any pay item of that type. */
+const isOrdinary = (e: Row, ordinary: readonly string[]) => (l: Row) => { const id = text(l.EarningsRateID); return !!id && (id === text(e.OrdinaryEarningsRateID) || ordinary.includes(id)); };
+/** The ordinary pay of a Xero employee; undefined when the answer has no pay template. */
+export function payOf(e: Row, ordinary: readonly string[] = []): XeroPay | undefined {
+  if (!e.PayTemplate) return undefined;
+  const lines = linesOf(e).filter(isOrdinary(e, ordinary)), none: XeroPay = { kind: "", amount: "", hoursWeek: "" };
+  if (!lines.length) return none;
+  if (lines.length > 1) return { ...none, kind: "several" };
+  const [l] = lines, salary = l.CalculationType === "ANNUALSALARY";
+  if (!salary && l.CalculationType !== "ENTEREARNINGSRATE") return { ...none, kind: "other" };
+  const amount = number(salary ? l.AnnualSalary : l.RatePerUnit), week = number(l.NumberOfUnitsPerWeek);
+  return amount ? { kind: salary ? "salary" : "hourly", amount: amount.toFixed(2), hoursWeek: salary && week ? String(week) : "" } : none;
+}
+// rule-policy: technical xero-pay-sync 2026-12-28 owner (XERO-PAY-SYNC): Xero's own field names for hourly pay and salaries; the rules are in fixedRules.ts; no configurable value.
+const amountOf = (p: XeroPay): Row => (p.kind === "salary" ? { AnnualSalary: Number(p.amount), NumberOfUnitsPerWeek: Number(p.hoursWeek) } : { RatePerUnit: Number(p.amount) });
+const payLine = (rateId: string, p: XeroPay): Row => ({ EarningsRateID: rateId, CalculationType: p.kind === "salary" ? "ANNUALSALARY" : "ENTEREARNINGSRATE", ...amountOf(p) });
+/** The pay template Xero has, with only the one ordinary line changed, or added when there is none. Every other line stays exactly as it was read. */
+export function payTemplateWith(theirs: Row, ordinary: readonly string[], rateId: string, p: XeroPay): Row {
+  const mine = isOrdinary(theirs, ordinary), lines = linesOf(theirs), has = payOf(theirs, ordinary)?.kind;
+  return { ...(theirs.PayTemplate as Row), EarningsLines: lines.some(mine) ? lines.map((l) => (mine(l) ? (has ? { ...l, ...amountOf(p) } : payLine(text(l.EarningsRateID), p)) : l)) : [...lines, payLine(rateId, p)] };
+}
+const sendable = (d: XeroDetails) => !!(d.ordinaryRateId && d.pay?.payable && d.pay.amount && (d.pay.kind === "hourly" || (d.pay.kind === "salary" && number(d.pay.hoursWeek))));
 /** The details of a Xero employee that Skyline compares; nothing else of the answer is kept. */
-export function detailsOf(e: Row): XeroDetails {
-  const a = (e.HomeAddress ?? {}) as Row;
+export function detailsOf(e: Row, ordinary: readonly string[] = []): XeroDetails {
+  const a = (e.HomeAddress ?? {}) as Row, pay = payOf(e, ordinary);
   return { firstName: text(e.FirstName), middleNames: text(e.MiddleNames), lastName: text(e.LastName), email: text(e.Email), phone: text(e.Mobile) || text(e.Phone),
     dateOfBirth: xeroDate(e.DateOfBirth) ?? "", startDate: xeroDate(e.StartDate) ?? "", jobTitle: text(e.JobTitle),
     address: { line1: text(a.AddressLine1), line2: text(a.AddressLine2), suburb: text(a.City), state: text(a.Region), postcode: text(a.PostalCode) },
-    ordinaryRateId: text(e.OrdinaryEarningsRateID) === NO_ID ? "" : text(e.OrdinaryEarningsRateID), employmentType: text(e.EmploymentType), incomeType: text(e.IncomeType), payRate: hasPay(e) ? "set" : "" };
+    ordinaryRateId: text(e.OrdinaryEarningsRateID) === NO_ID ? "" : text(e.OrdinaryEarningsRateID), employmentType: text(e.EmploymentType), incomeType: text(e.IncomeType), ...(pay ? { pay } : {}) };
 }
 
-const FIELDS = ["firstName", "middleNames", "lastName", "email", "phone", "dateOfBirth", "address", "startDate", "jobTitle", "ordinaryRate", "employmentType", "incomeType", "payRate"] as const;
+const FIELDS = ["firstName", "middleNames", "lastName", "email", "phone", "dateOfBirth", "address", "startDate", "jobTitle", "ordinaryRate", "employmentType", "incomeType", "pay"] as const;
 /** Payroll's own choices: filled in only when they are blank in Xero. */
-const PAYROLL_OWN: readonly string[] = ["ordinaryRate", "employmentType", "incomeType", "payRate"];
-/** Where a field sits in the details, when the names differ. */
-const KEY = (f: (typeof FIELDS)[number]) => (f === "ordinaryRate" ? "ordinaryRateId" : f);
+const PAYROLL_OWN: readonly string[] = ["ordinaryRate", "employmentType", "incomeType"];
 /** The chosen details in Xero's own field names. An empty value is left out: Xero's value is never blanked. */
 export function employeeBody(d: XeroDetails, fields: readonly string[] = FIELDS): Row {
   const out: Row = {}, want = (f: string) => fields.includes(f);
@@ -93,7 +115,7 @@ export function employeeBody(d: XeroDetails, fields: readonly string[] = FIELDS)
   if (want("jobTitle") && d.jobTitle) out.JobTitle = d.jobTitle;
   if (want("address") && d.address?.line1) out.HomeAddress = { AddressLine1: d.address.line1, ...(d.address.line2 ? { AddressLine2: d.address.line2 } : {}), City: d.address.suburb, Region: d.address.state, PostalCode: d.address.postcode, Country: "AUSTRALIA" };
   if (want("ordinaryRate") && d.ordinaryRateId) out.OrdinaryEarningsRateID = d.ordinaryRateId;
-  if (want("payRate") && d.hourlyRate && d.ordinaryRateId) out.PayTemplate = payTemplate(d.ordinaryRateId, d.hourlyRate);
+  if (want("pay") && sendable(d)) out.PayTemplate = { EarningsLines: [payLine(d.ordinaryRateId!, d.pay!)] };
   if (want("employmentType") && d.employmentType) out.EmploymentType = d.employmentType;
   if (want("incomeType") && d.incomeType) out.IncomeType = d.incomeType;
   return out;
@@ -167,7 +189,22 @@ const employeeRow = (e: Row) => ({ id: e.EmployeeID, firstName: e.FirstName, las
 const calendarRows = (data: Row | null) => ((data?.PayrollCalendars as Row[] | undefined) ?? [])
   .map((x) => ({ id: String(x.PayrollCalendarID ?? ""), name: String(x.Name ?? ""), type: String(x.CalendarType ?? ""), startDate: xeroDate(x.StartDate), paymentDate: xeroDate(x.PaymentDate) })).filter((x) => x.id);
 
+/** The update this request is about, once it is known who asks. */
+type Job = { failed?: (reason: string) => Promise<unknown> };
 Deno.serve(async (req: Request) => {
+  const job: Job = {}, res = await handle(req, job);
+  if (job.failed && res.status >= 400) {
+    try {
+      const said = await res.clone().json() as { error?: string; code?: string; details?: string[] };
+      // the amounts stay out of what is kept
+      // rule-policy: technical xero-pay-sync 2026-12-28 owner (XERO-PAY-SYNC): an update that did not reach Xero is shown with its reason until it does; the rules are in fixedRules.ts; no configurable value.
+      if (said.code !== "demo" && said.code !== "busy") await job.failed(said.code === "changed" ? "It changed in Xero after you looked. Nothing was changed there." : [said.error, ...(said.details ?? [])].filter(Boolean).join(" "));
+    } catch { /* the screen still shows both sides */ }
+  }
+  return res;
+});
+
+async function handle(req: Request, job: Job): Promise<Response> {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (req.method !== "POST") return json({ error: "Method not allowed." }, 405);
   try {
@@ -190,6 +227,11 @@ Deno.serve(async (req: Request) => {
 
     const admin = createClient(url, service, { auth: { persistSession: false, autoRefreshToken: false } });
     const db = async (fn: string, args: Row, failed: string) => { const r = await admin.rpc(fn, args); if (r.error) throw new Stop(500, failed); return r.data as Row; };
+    const ctx = await db("hr_xero_push_context", {}, "The Xero link could not be read.") as { tenantId?: string; ordinaryRateIds?: string[] } | null;
+    const ordinary = ctx?.ordinaryRateIds ?? [], chosen = Array.isArray(body.fields) ? [...new Set(body.fields.map(String))] : [];
+    if (action === "update" && body.profileId && chosen.length && chosen.every((x) => (FIELDS as readonly string[]).includes(x)) && ctx?.tenantId) {
+      job.failed = (reason) => db("hr_xero_update_failed", { p_profile: String(body.profileId), p_tenant: ctx.tenantId, p_fields: chosen, p_reason: reason, p_by: by }, "not saved");
+    }
     const conn = await admin.from("integration_connections").select("id,connector_id,updated_at,status").eq("connector_id", "xero").order("created_at").limit(1).maybeSingle();
     if (conn.error) return json({ error: "The Xero connection could not be read." }, 500);
     if (!conn.data || conn.data.status === "disabled") return json({ error: "Connect Xero first (Integrations › Connections › Xero).", code: "sign_in" }, 409);
@@ -205,7 +247,6 @@ Deno.serve(async (req: Request) => {
     // Which organisations this sign-in reaches, and the one in use.
     const listed = await xero.read(null, `${API}/connections`, "organisations") as unknown;
     const orgs = (Array.isArray(listed) ? listed as { tenantId: string; tenantName: string; tenantType: string }[] : []).filter((t) => t.tenantType === "ORGANISATION");
-    const ctx = await db("hr_xero_push_context", {}, "The Xero link could not be read.") as { tenantId?: string } | null;
     const current = orgs.find((t) => t.tenantId === ctx?.tenantId);
 
     if (action === "sync") {
@@ -221,7 +262,7 @@ Deno.serve(async (req: Request) => {
     if (action === "details") {
       const wanted: string[] = [];
       for (const id of ids.slice(0, 20)) { const x = (await db("hr_xero_update_context", { p_profile: id }, "The person could not be read."))?.xeroEmployeeId; if (x) wanted.push(String(x)); }
-      return json({ ok: true, ...(await readDetails(xero, org.tenantId, wanted, db)) });
+      return json({ ok: true, ...(await readDetails(xero, org.tenantId, ordinary, wanted, db)) });
     }
 
     if (action === "add" || action === "update") {
@@ -240,20 +281,20 @@ Deno.serve(async (req: Request) => {
           if (stopped) { results.push({ profileId: id, ...stopped }); continue; }
           const claim = await db("hr_xero_add_claim", { p_profile: id, p_tenant: org.tenantId, p_by: by }, "The person could not be prepared.") as Row & { details?: XeroDetails };
           if (claim.outcome !== "send") { results.push(claim); continue; }
-          const one = await addOne(xero, org.tenantId, id, claim, by, db);
+          const one = await addOne(xero, org.tenantId, ordinary, id, claim, by, db);
           if (one.code === "write_access") await db("hr_xero_access_store", { p_can_add: false }, "The Xero link could not be saved.");
           if (one.stop) stopped = { outcome: one.outcome, reason: one.reason };
-          results.push({ profileId: id, name: claim.name, outcome: one.outcome, reason: one.reason });
+          results.push({ profileId: id, name: claim.name, outcome: one.outcome, reason: one.reason, ...(one.checklist ? { checklist: one.checklist } : {}) });
         }
         return json({ ok: true, results });
       }
-      return await update(xero, org.tenantId, String(body.profileId ?? ""), Array.isArray(body.fields) ? body.fields.map(String) : [], by, db);
+      return await update(xero, org.tenantId, ordinary, String(body.profileId ?? ""), chosen, (body.seen && typeof body.seen === "object" ? body.seen : {}) as Record<string, unknown>, by, db);
     }
 
     // preview / push
     const period = String(body.periodId ?? "");
     if (!period) return json({ error: "Choose the pay period." }, 400);
-    let hours = await checked(xero, org, period, db);
+    let hours = await checked(xero, org, ordinary, period, db);
     if (action === "preview") return json({ ok: true, hours });
     if (hours.isDemo && body.confirmDemo !== true) return json({ error: "Demo Company: do not send real staff details. Tick the box first.", code: "demo" }, 409);
     const claim = await db("hr_xero_timesheets_claim", { p_period: period, p_profiles: ids.length ? ids : null, p_tenant: org.tenantId, p_by: by }, "The hours could not be prepared.") as Hours & { error?: string; take?: HoursPerson[] };
@@ -283,7 +324,7 @@ Deno.serve(async (req: Request) => {
     if (e instanceof Wait) return json({ error: waitText(e), waitSeconds: e.seconds, code: "wait" }, 429);
     return json({ error: "Xero could not be reached. Try again." }, 502);
   }
-});
+}
 
 type Db = (fn: string, args: Row, failed: string) => Promise<Row>;
 type Org = { tenantId: string; tenantName: string };
@@ -299,6 +340,8 @@ async function demoCompany(xero: Client, org: Org): Promise<boolean> {
   return /^demo company/i.test(org.tenantName);
 }
 
+/** Xero's type of an ordinary pay item. */
+const ORDINARY = "ORDINARYTIMEEARNINGS";
 async function readAll(xero: Client, org: Org, orgs: Org[], token: string, db: Db) {
   const employees = await xero.pages(org.tenantId, `${PAYROLL}/Employees`, "Employees", "employees");
   const items = (await xero.read(org.tenantId, `${PAYROLL}/PayItems`, "pay items"))?.PayItems as Row | undefined;
@@ -310,17 +353,17 @@ async function readAll(xero: Client, org: Org, orgs: Org[], token: string, db: D
   const stored = await db("hr_xero_sync_store", { p: { tenantId: org.tenantId, tenantName: org.tenantName, organisations: orgs.map((o) => ({ id: o.tenantId, name: o.tenantName })), isDemo, canAdd,
     rates, calendars, leaveTypes, employees: employees.map(employeeRow) } }, "The Xero lists could not be saved.");
   const { readDetails: next, ...counts } = stored as Row & { readDetails?: string[] };
-  return { tenantName: org.tenantName, ...counts, rates: rates.length, calendars: calendars.length, leaveTypes: leaveTypes.length, ...(await readDetails(xero, org.tenantId, next ?? [], db)) };
+  return { tenantName: org.tenantName, ...counts, rates: rates.length, calendars: calendars.length, leaveTypes: leaveTypes.length, ...(await readDetails(xero, org.tenantId, rates.filter((r) => r.type === ORDINARY).map((r) => r.id), next ?? [], db)) };
 }
 
 /** Address and job title are only in the answer for one employee, so matched people are read one by one, four at a time. */
-async function readDetails(xero: Client, tenant: string, ids: string[], db: Db): Promise<{ detailsRead: number; waitSeconds?: number }> {
+async function readDetails(xero: Client, tenant: string, ordinary: readonly string[], ids: string[], db: Db): Promise<{ detailsRead: number; waitSeconds?: number }> {
   const got: Row[] = []; let waitSeconds: number | undefined;
   for (let i = 0; i < ids.length && waitSeconds === undefined; i += 4) {
     await Promise.all(ids.slice(i, i + 4).map(async (id) => {
       try {
         const e = ((await xero.call(tenant, `${PAYROLL}/Employees/${encodeURIComponent(id)}`)).data?.Employees as Row[] | undefined)?.[0];
-        if (e) got.push({ id, status: e.Status, payrollCalendarId: e.PayrollCalendarID, details: detailsOf(e) });
+        if (e) got.push({ id, status: e.Status, payrollCalendarId: e.PayrollCalendarID, details: detailsOf(e, ordinary) });
       } catch (e) { if (e instanceof Wait) waitSeconds = e.seconds; }
     }));
   }
@@ -328,7 +371,16 @@ async function readDetails(xero: Client, tenant: string, ids: string[], db: Db):
   return { detailsRead: got.length, ...(waitSeconds === undefined ? {} : { waitSeconds }) };
 }
 
-async function addOne(xero: Client, tenant: string, profile: string, claim: Row & { details?: XeroDetails }, by: string, db: Db): Promise<{ outcome: string; reason: string; stop?: boolean; code?: string }> {
+export interface Arrived { label: string; state: "arrived" | "blank" | "other" }
+/** After adding somebody: which of the details that were sent Xero shows, and which are still blank there. */
+export function arrived(sent: XeroDetails, got: XeroDetails, calendar: { sent: string; got: string }): Arrived[] {
+  const row = (label: string, value: unknown, same = true): Arrived => ({ label, state: !value ? "blank" : same ? "arrived" : "other" }), p = got.pay, mine = sent.pay;
+  return [row("Name", got.firstName && got.lastName), row("Email", got.email), row("Phone", got.phone), row("Date of birth", got.dateOfBirth, got.dateOfBirth === sent.dateOfBirth), row("Address", got.address.line1), row("Start date", got.startDate, got.startDate === sent.startDate),
+    row("Job title", got.jobTitle), row("Payroll calendar", calendar.got, calendar.got === calendar.sent), row("Ordinary pay item", got.ordinaryRateId, got.ordinaryRateId === sent.ordinaryRateId),
+    row("Pay", p?.kind, !!mine && p?.kind === mine.kind && Number(p.amount) === Number(mine.amount) && (p.kind !== "salary" || Number(p.hoursWeek) === Number(mine.hoursWeek))), row("Employment type", got.employmentType), row("Income type", got.incomeType)];
+}
+
+async function addOne(xero: Client, tenant: string, ordinary: readonly string[], profile: string, claim: Row & { details?: XeroDetails }, by: string, db: Db): Promise<{ outcome: string; reason: string; stop?: boolean; code?: string; checklist?: Arrived[] }> {
   let d = claim.details!, note = "";
   const post = async () => { const employee = { ...employeeBody(d), PayrollCalendarID: claim.payrollCalendarId };
     return await xero.call(tenant, `${PAYROLL}/Employees`, { method: "POST", body: JSON.stringify([employee]), headers: { "Idempotency-Key": await idempotencyKey("employee", [tenant, profile, JSON.stringify(employee)]) } }); };
@@ -340,15 +392,17 @@ async function addOne(xero: Client, tenant: string, profile: string, claim: Row 
     if (r.status === 400 && (d.incomeType || d.employmentType) && messages(r.data).some((m) => /income\s*type|employment\s*type|country\s*of\s*residence/i.test(m))) {
       d = { ...d, incomeType: "", employmentType: "" }; note = " Payroll chooses the income type in Xero."; r = await post();
     }
-    // rule-policy: technical xero-hourly-rate 2026-12-28 owner (XERO-HOURLY-RATE): fills a blank hourly rate in Xero; the rule is in fixedRules.ts; no configurable value.
-    if (r.status === 400 && d.hourlyRate && messages(r.data).some((m) => /pay\s*template|earnings\s*line|rate\s*per\s*unit|calculation\s*type|number\s*of\s*units/i.test(m))) {
-      d = { ...d, hourlyRate: "" }; note += " Xero did not take the hourly rate: enter it in their pay template."; r = await post();
+    // rule-policy: technical xero-pay-sync 2026-12-28 owner (XERO-PAY-SYNC): the person is added without the pay rather than not at all, and the admin is told; the rules are in fixedRules.ts; no configurable value.
+    if (r.status === 400 && sendable(d) && messages(r.data).some((m) => /pay\s*template|earnings\s*line|rate\s*per\s*unit|annual\s*salary|calculation\s*type|number\s*of\s*units/i.test(m))) {
+      d = { ...d, pay: undefined }; note += " Xero did not take the pay: payroll enters it in their pay template."; r = await post();
     }
     const made = (r.data?.Employees as Row[] | undefined)?.[0], id = text(made?.EmployeeID);
     if (r.ok && id && id !== NO_ID) {
-      for (let tries = 0; tries < 2; tries++) {
-        try { if (await db("hr_xero_add_finish", { p_profile: profile, p_tenant: tenant, p_xero_id: id, p_details: { ...d, payRate: d.hourlyRate ? "set" : "" }, p_by: by }, "not saved")) return { outcome: "added", reason: `Added to Xero and matched.${note}` }; } catch { /* once more, then the next read of Xero finds it */ }
+      let saved = false;
+      for (let tries = 0; tries < 2 && !saved; tries++) {
+        try { saved = !!(await db("hr_xero_add_finish", { p_profile: profile, p_tenant: tenant, p_xero_id: id, p_details: { ...d, pay: sendable(d) ? d.pay : { kind: "", amount: "", hoursWeek: "" } }, p_by: by }, "not saved")); } catch { /* once more, then the next read of Xero finds it */ }
       }
+      if (saved) return { outcome: "added", reason: `Added to Xero and matched.${note}`, checklist: await readBack(xero, tenant, ordinary, id, claim, db) };
       return { outcome: "added_not_saved", reason: "Added to Xero, but the match was not saved here. Press Read from Xero: it will be found." };
     }
     if (r.status === 401 || r.status === 403) { await release(); return { outcome: "refused", reason: SIGN_IN, stop: true, code: "write_access" }; }
@@ -362,37 +416,76 @@ async function addOne(xero: Client, tenant: string, profile: string, claim: Row 
   }
 }
 
-async function update(xero: Client, tenant: string, profile: string, chosen: string[], by: string, db: Db): Promise<Response> {
+/** The new employee as Xero has them now, stored and compared with what was sent; undefined when Xero did not answer. */
+async function readBack(xero: Client, tenant: string, ordinary: readonly string[], id: string, claim: Row & { details?: XeroDetails }, db: Db): Promise<Arrived[] | undefined> {
+  try {
+    const r = await xero.call(tenant, `${PAYROLL}/Employees/${encodeURIComponent(id)}`), e = r.ok ? (r.data?.Employees as Row[] | undefined)?.[0] : undefined;
+    if (!e) return undefined;
+    const got = detailsOf(e, ordinary);
+    await db("hr_xero_details_store", { p: [{ id, status: e.Status, payrollCalendarId: e.PayrollCalendarID, details: got }] }, "not saved");
+    return arrived(claim.details!, got, { sent: text(claim.payrollCalendarId), got: text(e.PayrollCalendarID) });
+  } catch { return undefined; }
+}
+
+type Compared = { field: string; label: string; here: string; there: string; state: string; send: boolean; note: string };
+async function update(xero: Client, tenant: string, ordinary: readonly string[], profile: string, chosen: string[], seen: Record<string, unknown>, by: string, db: Db): Promise<Response> {
   const fields = FIELDS.filter((f) => chosen.includes(f));
   if (!profile || !fields.length || fields.length !== chosen.length) return json({ error: "Choose what to update." }, 400);
-  const person = await db("hr_xero_update_context", { p_profile: profile }, "The person could not be read.") as (Row & { xeroEmployeeId?: string; details: XeroDetails; missing: string[] }) | null;
-  if (!person?.xeroEmployeeId) return json({ error: "Match this person to a Xero employee first." }, 409);
-  if (fields.includes("address") && person.missing.some((m) => m.startsWith("Home address"))) return json({ error: "The address needs a street, suburb, Australian state and 4-digit postcode first." }, 409);
-  const path = `${PAYROLL}/Employees/${encodeURIComponent(person.xeroEmployeeId)}`;
+  type Person = (Row & { xeroEmployeeId?: string; details: XeroDetails; missing: string[]; compare?: Compared[] }) | null;
+  const context = () => db("hr_xero_update_context", { p_profile: profile }, "The person could not be read.") as Promise<Person>;
+  const before = await context();
+  if (!before?.xeroEmployeeId) return json({ error: "Match this person to a Xero employee first." }, 409);
+  if (fields.includes("address") && before.missing.some((m) => m.startsWith("Home address"))) return json({ error: "The address needs a street, suburb, Australian state and 4-digit postcode first." }, 409);
+  // one update at a time: a second click, or a second admin, sends nothing
+  const claim = await db("hr_xero_update_claim", { p_profile: profile, p_tenant: tenant, p_fields: [...fields], p_by: by }, "The update could not be prepared.");
+  if (claim.outcome !== "send") return json({ error: claim.reason, code: claim.outcome }, 409);
+  const id = before.xeroEmployeeId, path = `${PAYROLL}/Employees/${encodeURIComponent(id)}`;
   const now = await xero.call(tenant, path), theirs = (now.data?.Employees as Row[] | undefined)?.[0];
-  // payroll's own choices are only filled in when they are blank, even if they changed in Xero since the screen was read
-  // rule-policy: technical xero-employment-details 2026-12-28 owner (XERO-EMPLOYMENT-DETAILS): what Xero needs to accept hours; the rules are in fixedRules.ts; no configurable value.
-  const mine = fields.filter((f) => !PAYROLL_OWN.includes(f) || !detailsOf(theirs ?? {})[KEY(f)]);
   if (now.status === 404 || (now.ok && (!theirs || theirs.Status === "TERMINATED"))) return json({ error: "This employee has left or is gone in Xero. Read from Xero, then match again." }, 409);
   if (!now.ok || !theirs) return json({ error: "Xero employees could not be read." }, 502);
-  const was = detailsOf(theirs);
+  const store = (e: Row) => db("hr_xero_details_store", { p: [{ id, status: e.Status, payrollCalendarId: e.PayrollCalendarID, details: detailsOf(e, ordinary) }] }, "The Xero details could not be saved.");
+  await store(theirs);
+  const was = detailsOf(theirs, ordinary), person = await context();
+  if (person?.xeroEmployeeId !== id) return json({ error: "The match changed meanwhile. Look at the person again." }, 409);
+  const rows = new Map((person.compare ?? []).map((c) => [c.field, c]));
+  // what Xero has already needs no request; payroll's own choices are only filled in when they are blank
+  // rule-policy: technical xero-pay-sync 2026-12-28 owner (XERO-PAY-SYNC): what is sent, and what stops it; the rules are in fixedRules.ts; no configurable value.
+  const mine = fields.filter((f) => (PAYROLL_OWN.includes(f) ? rows.get(f)?.state === "missing_there" : rows.get(f)?.state !== "same"));
+  // the admin decided on what the screen showed: another value in Xero now is shown first
+  for (const f of mine) {
+    const c = rows.get(f); if (!c || !(f in seen) && f !== "pay") continue;
+    if (seen[f] !== c.there) return json({ error: `${c.label} changed in Xero after you looked. Xero now: ${c.there || "blank"}. Nothing was changed in Xero.`, code: "changed", field: f, there: c.there }, 409);
+  }
+  const pay = mine.includes("pay") ? rows.get("pay") : undefined;
+  if (mine.includes("pay") && (!pay?.send || !was.pay || !sendable({ ...person.details, ordinaryRateId: was.ordinaryRateId || person.details.ordinaryRateId, pay: { ...person.details.pay!, payable: true } }))) {
+    return json({ error: pay?.note ? `${pay.note}. Nothing was changed in Xero.` : "Xero did not show their pay, so payroll changes it in Xero.", code: "payroll" }, 409);
+  }
+  if (!mine.length) { await db("hr_xero_update_finish", { p_profile: profile, p_fields: [], p_details: was, p_by: by }, "The result could not be saved."); return json({ ok: true, updated: 0, already: true }); }
   // Xero needs the names and the date of birth in every request: its own values, unless ours were chosen
-  // rule-policy: technical xero-employment-details 2026-12-28 owner (XERO-EMPLOYMENT-DETAILS): what Xero needs to accept hours; the rules are in fixedRules.ts; no configurable value.
-  const employee = { ...employeeBody(was, ["firstName", "lastName", "dateOfBirth"]), ...employeeBody(person.details, mine),
-    // on the pay item payroll chose, when it chose one
-    // rule-policy: technical xero-hourly-rate 2026-12-28 owner (XERO-HOURLY-RATE): fills a blank hourly rate in Xero; the rule is in fixedRules.ts; no configurable value.
-    ...(mine.includes("payRate") && person.details.hourlyRate ? { PayTemplate: payTemplate(was.ordinaryRateId || (person.details.ordinaryRateId ?? ""), person.details.hourlyRate, theirs) } : {}), EmployeeID: person.xeroEmployeeId };
-  const r = await xero.call(tenant, path, { method: "POST", body: JSON.stringify([employee]), headers: { "Idempotency-Key": await idempotencyKey("update", [tenant, String(theirs.UpdatedDateUTC ?? ""), JSON.stringify(employee)]) } });
+  // rule-policy: technical xero-pay-sync 2026-12-28 owner (XERO-PAY-SYNC): only the ordinary pay line changes, on the pay item payroll chose when it chose one; the rules are in fixedRules.ts; no configurable value.
+  const employee = { ...employeeBody(was, ["firstName", "lastName", "dateOfBirth"]), ...employeeBody(person.details, mine.filter((f) => f !== "pay")),
+    ...(pay ? { PayTemplate: payTemplateWith(theirs, ordinary, was.ordinaryRateId || person.details.ordinaryRateId!, person.details.pay!) } : {}), EmployeeID: id };
+  let r: Awaited<ReturnType<Client["call"]>>;
+  try { r = await xero.call(tenant, path, { method: "POST", body: JSON.stringify([employee]), headers: { "Idempotency-Key": await idempotencyKey("update", [tenant, String(theirs.UpdatedDateUTC ?? ""), String(claim.attempt ?? 0), JSON.stringify(employee)]) } }); }
+  catch (e) { if (e instanceof Wait) throw e; throw new Stop(502, "Xero did not say whether it worked. Retry reads Xero first, so nothing is changed twice."); }
   if (r.status === 401 || r.status === 403) { await db("hr_xero_access_store", { p_can_add: false }, "The Xero link could not be saved."); return json({ error: SIGN_IN, code: "write_access" }, 409); }
+  if (r.status >= 500) return json({ error: "Xero did not say whether it worked. Retry reads Xero first, so nothing is changed twice." }, 502);
   if (!r.ok) return json({ error: "Xero did not accept the change.", details: messages(r.data) }, 502);
-  // rule-policy: technical xero-employment-details 2026-12-28 owner (XERO-EMPLOYMENT-DETAILS): what Xero needs to accept hours; the rules are in fixedRules.ts; no configurable value.
-  const next = { ...was, ...Object.fromEntries(mine.filter((f) => f === "address" ? person.details.address?.line1 : f === "payRate" ? person.details.hourlyRate : person.details[KEY(f)]).map((f) => [KEY(f), f === "payRate" ? "set" : person.details[KEY(f)]])) };
-  await db("hr_xero_update_finish", { p_profile: profile, p_fields: [...mine], p_details: next, p_by: by }, "Xero was updated, but the result could not be saved here. Press Read from Xero.");
-  return json({ ok: true, updated: fields.length });
+  // read back: what Xero has now is what is shown
+  let after: Row | undefined;
+  try { const g = await xero.call(tenant, path); after = g.ok ? (g.data?.Employees as Row[] | undefined)?.[0] : undefined; } catch { /* below */ }
+  if (pay) {
+    const got = after ? payOf(after, ordinary) : undefined, want = person.details.pay!;
+    if (!got) return json({ error: "Xero took the change, but could not be read back. Retry reads Xero first, so nothing is changed twice." }, 502);
+    if (got.kind !== want.kind || Number(got.amount) !== Number(want.amount) || (want.kind === "salary" && Number(got.hoursWeek) !== Number(want.hoursWeek))) { await store(after!); return json({ error: "Xero answered, but still has other pay. Payroll checks it in Xero." }, 502); }
+  }
+  const sent = Object.fromEntries(mine.filter((f) => f !== "pay").map((f) => (f === "ordinaryRate" ? ["ordinaryRateId", person.details.ordinaryRateId] : [f, person.details[f]])));
+  await db("hr_xero_update_finish", { p_profile: profile, p_fields: [...mine], p_details: after ? detailsOf(after, ordinary) : { ...was, ...sent }, p_by: by }, "Xero was updated, but the result could not be saved here. Press Read from Xero.");
+  return json({ ok: true, updated: mine.length });
 }
 
 /** The hours of a locked period after looking at what Xero has now: its calendars, and the timesheets that touch these dates. */
-async function checked(xero: Client, org: Org, period: string, db: Db): Promise<Hours> {
+async function checked(xero: Client, org: Org, ordinary: readonly string[], period: string, db: Db): Promise<Hours> {
   const read = async () => await db("hr_xero_hours", { p_period: period }, "The hours could not be read.") as Hours;
   const first = await read();
   if (first.period.status !== "locked") return first;
@@ -407,7 +500,7 @@ async function checked(xero: Client, org: Org, period: string, db: Db): Promise<
   // people without an ordinary pay item when Xero was last read, or never read: payroll may have set it by hand since
   const next = await read(), again = (next.staff ?? []).filter((p) => p.setup && p.xeroEmployeeId).map((p) => p.xeroEmployeeId as string).slice(0, 40);
   if (!again.length) return next;
-  await readDetails(xero, org.tenantId, again, db);
+  await readDetails(xero, org.tenantId, ordinary, again, db);
   return await read();
 }
 function hoursOf(t: Row): number {

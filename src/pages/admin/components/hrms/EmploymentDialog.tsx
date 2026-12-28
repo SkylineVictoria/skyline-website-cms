@@ -6,17 +6,21 @@ import { Link } from "react-router-dom";
 import { Button, Field, Select, TextInput } from "@/pages/admin/components/ui";
 import { EMPLOYMENT_TYPE_LABEL, STAFF_EMPLOYMENT_TYPES, typeOptions } from "@/lib/jobs";
 import { adminListStaff, adminSaveEmployment, type StaffDetail, type StaffEmployment, type StaffEmploymentForm, type StaffListRow } from "@/lib/staffApi";
-import { listLocations, type HrLocation } from "@/lib/hrmsApi";
+import { listLocations, saveStartDate, staffXero, xeroCall, type HrLocation, type XeroStaff } from "@/lib/hrmsApi";
+import ReasonBox from "@/components/ui/ReasonBox";
+import { reasonMissing } from "@/lib/reason";
+import { XeroOffer } from "./XeroPay";
+import { detailText, xeroBlocked, xeroMatched } from "./xeroText";
 import { STAFF_LOCATIONS_PATH } from "@/pages/admin/lib/staffRoutes";
 
 
 /**
  * The employment fields of hr.employment (HR-02j; 2026-11-11: the work location is picked from HRMS > Locations and the job type is
  * Full time, Part time or Contract). The manager is an active employee (searched by name); the joining date is set with the pay
- * details. Used on the onboarding page and on Staff > Employees for active people.
+ * details, and for active people it is changed here with a reason (XERO-PAY-SYNC). Used on the onboarding page and on Staff > Employees for active people.
  */
-export default function EmploymentDialog({ profileId, employment, onClose, onSaved }: {
-  profileId: string; employment: StaffEmployment | null; onClose: () => void; onSaved: (detail: StaffDetail) => void;
+export default function EmploymentDialog({ profileId, employment, active = false, onClose, onSaved }: {
+  profileId: string; /** They work here already: the start date can be changed. */ active?: boolean; employment: StaffEmployment | null; onClose: () => void; onSaved: (detail: StaffDetail) => void;
 }) {
   const [form, setForm] = useState<StaffEmploymentForm>({
     department: employment?.department ?? "", jobTitle: employment?.jobTitle ?? "",
@@ -28,6 +32,13 @@ export default function EmploymentDialog({ profileId, employment, onClose, onSav
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const patch = (p: Partial<StaffEmploymentForm>) => setForm((f) => ({ ...f, ...p }));
+  // XERO-PAY-SYNC: the start date of somebody who works here, with a reason; Xero gets it when the admin says so
+  // rule-policy: technical xero-pay-sync 2026-12-28 owner (XERO-PAY-SYNC): screen only; the rules are on the server and in fixedRules.ts; no configurable value.
+  const [saved, setSaved] = useState(employment?.joiningDate ?? ""), [start, setStart] = useState(employment?.joiningDate ?? ""), [reason, setReason] = useState(""), [warning, setWarning] = useState("");
+  const [x, setX] = useState<XeroStaff | null>(null), [ok, setOk] = useState(false), [failed, setFailed] = useState("");
+  useEffect(() => { if (!active) return; let live = true; staffXero(profileId).then((r) => { if (live) setX(r); }, () => undefined); return () => { live = false; }; }, [active, profileId]);
+  const moved = active && start !== saved, row = x?.person?.compare.find((c) => c.field === "startDate"), offer = xeroMatched(x) && !!row && !!start && (moved || !!failed) && row.there !== start;
+  const needs = moved ? [start ? "" : "the start date", reasonMissing(reason)].filter(Boolean) : [], offerWhy = offer ? xeroBlocked(x!) || (x!.isDemo && !ok ? "Tick the Demo Company box first." : "") : "";
 
   useEffect(() => {
     let live = true;
@@ -42,17 +53,30 @@ export default function EmploymentDialog({ profileId, employment, onClose, onSav
     return () => { current = false; window.clearTimeout(timer); };
   }, [managerSearch, profileId]);
 
-  const save = async () => {
-    setBusy(true); setError("");
-    try { onSaved(await adminSaveEmployment(profileId, form)); }
+  const save = async (toXero = false) => {
+    setBusy(true); setError(""); setFailed("");
+    try {
+      if (moved) {
+        const r = await saveStartDate(profileId, start, reason, !!warning);
+        if ("warning" in r) { setWarning(r.warning); return; }
+        setSaved(start); setWarning(""); setReason("");
+      }
+      const detail = await adminSaveEmployment(profileId, form);
+      if (toXero) {
+        try { await xeroCall({ action: "update", profileId, fields: ["startDate"], seen: { startDate: row?.there ?? "" }, confirmDemo: ok }); }
+        catch (e) { setFailed(e instanceof Error ? e.message : "Xero could not be reached."); setX(await staffXero(profileId)); return; }
+      }
+      onSaved(detail);
+    }
     catch (e) { setError(e instanceof Error ? e.message : "The employment details could not be saved."); }
     finally { setBusy(false); }
   };
   const currentManager = employment?.managerId && !managers.some((m) => m.id === employment.managerId) ? { id: employment.managerId, name: employment.managerName ?? "Current manager" } : null;
   const choices = (locations ?? []).filter((l) => l.isActive || l.id === form.locationId);
   return (
-    <Modal closable={!busy} open title="Employment details" onClose={() => { if (!busy) onClose(); }}
-      footer={<><Button variant="outline" disabled={busy} onClick={onClose}>Cancel</Button><Button disabled={busy} onClick={() => void save()} data-testid="staff-employment-save">{busy ? "Saving…" : "Save"}</Button></>}>
+    <Modal closable={!busy} open title="Employment details" fresh={failed && !moved ? "saved" : ""} onClose={() => { if (!busy) onClose(); }}
+      footer={<><Button variant="outline" disabled={busy} onClick={onClose}>{failed ? "Close" : "Cancel"}</Button><Button variant={offer ? "outline" : "primary"} disabled={busy || needs.length > 0} title={needs.length ? `Still needed: ${needs.join(" and ")}` : ""} onClick={() => void save()} data-testid="staff-employment-save">{busy ? "Saving…" : `${warning ? "Save anyway" : "Save"}${offer ? (warning ? ", here only" : " here only") : ""}`}</Button>
+        {offer ? <Button disabled={busy || needs.length > 0 || !!offerWhy} title={needs.length ? `Still needed: ${needs.join(" and ")}` : offerWhy} onClick={() => void save(true)} data-testid="staff-employment-save-xero">{busy ? "Saving…" : failed && !moved ? "Retry" : `${warning ? "Save anyway" : "Save"} and update Xero`}</Button> : null}</>}>
       <div className="space-y-3" data-testid="staff-employment-dialog">
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Job title"><TextInput maxLength={150} value={form.jobTitle} onChange={(e) => patch({ jobTitle: e.target.value })} data-testid="staff-employment-title" /></Field>
@@ -75,8 +99,15 @@ export default function EmploymentDialog({ profileId, employment, onClose, onSav
         </div>
         <p className="text-xs text-foreground-600">
           Locations are managed under <Link to={STAFF_LOCATIONS_PATH} className="font-semibold text-foreground-950 hover:underline">HR › Locations</Link>. The pay type (fortnightly or monthly) is the pay schedule chosen in the pay details.
-          The start date comes from the pay details and is confirmed at activation{employment?.joiningDate ? ` (${fmtDate(employment.joiningDate)})` : ""}.
+          {active ? null : <>The start date comes from the pay details and is confirmed at activation{employment?.joiningDate ? ` (${fmtDate(employment.joiningDate)})` : ""}.</>}
         </p>
+        {active ? <div className="space-y-3 border-t border-background-200 pt-3">
+          <Field label="Start date" hint="A past date is fine."><TextInput type="date" value={start} disabled={busy} onChange={(e) => { setStart(e.target.value); setWarning(""); }} data-testid="staff-start-date" /></Field>
+          {moved ? <ReasonBox rows={2} value={reason} onChange={setReason} label="Why the start date changes" testId="staff-start-reason" /> : null}
+          {warning ? <p role="alert" className={ALERT} data-testid="staff-start-warning">{warning} Check the date, or press Save anyway.</p> : null}
+          {offer && x ? <XeroOffer now={detailText("startDate", row?.there ?? "")} next={detailText("startDate", start)} demo={x.isDemo} ok={ok} onOk={setOk} failed={failed} /> : null}
+          {needs.length ? <p className="text-sm text-foreground-700">Still needed: {needs.join(" and ")}.</p> : offerWhy ? <p className="text-sm text-foreground-700">{offerWhy}</p> : null}
+        </div> : null}
         {error ? <p role="alert" className={ALERT} data-testid="staff-employment-error">{error}</p> : null}
       </div>
     </Modal>

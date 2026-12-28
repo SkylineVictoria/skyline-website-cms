@@ -8,6 +8,9 @@ import {
   type EmployeeBank, type EmployeeForm,
 } from "@/lib/employeesApi";
 import { staffAdminActions } from "@/lib/staffApi";
+import { staffXero } from "@/lib/hrmsApi";
+import { useXeroNew } from "@/pages/admin/components/hrms/useXeroNew";
+import { xeroAskable } from "@/pages/admin/components/hrms/xeroText";
 import EmailField from "@/components/identity/EmailField";
 import StaffRolePicker from "@/pages/admin/components/hrms/StaffRolePicker";
 import { listStaffRoleTypes, type StaffRoleType } from "@/lib/staffRolesApi";
@@ -36,6 +39,11 @@ export default function EmployeeFormDialog({ id, initial, onClose, onSaved, defa
   // ADD-EMPLOYEE-LEAN (owner 2026-12-09: "no need for bank details", mobile crossed out): adding anyone asks neither; editing keeps the mobile.
   // rule-policy: technical add-employee-lean 2026-12-09 owner (ADD-EMPLOYEE-LEAN): fewer fields when adding; the database accepts a blank mobile (20261209362000). No configurable value.
   const lean = Boolean(noMobile) || !id;
+  // XERO-PAY-SYNC (owner 2026-12-28): after "Add as Active now" the same drawer asks whether they go to Xero as well.
+  // rule-policy: technical xero-pay-sync 2026-12-28 owner (XERO-PAY-SYNC): screen only; the rules are on the server and in fixedRules.ts; no configurable value.
+  const [added, setAdded] = useState<EmployeeSaved | null>(null);
+  const finish = () => { if (added) onSaved(added.id, added); };
+  const xero = useXeroNew({ profileId: added?.id ?? null, ask: true, onClose: finish });
   const [form, setForm] = useState<EmployeeForm>(initial ?? EMPTY_EMPLOYEE);
   const [mode, setMode] = useState<Mode>("onboard");
   const [bank, setBank] = useState<EmployeeBank>(EMPTY_BANK);
@@ -121,7 +129,9 @@ export default function EmployeeFormDialog({ id, initial, onClose, onSaved, defa
         try { await saveEmployeeBank(personId, bank); }
         catch (err) { setError(`${id ? "Details" : "The employee"} saved, but the bank details were not: ${err instanceof Error ? err.message : "please try again"}.`); return; }
       }
-      onSaved(personId, { id: personId, mode: id ? "active" : mode, message });
+      const done: EmployeeSaved = { id: personId, mode: id ? "active" : mode, message };
+      if (!id && mode === "active" && xeroAskable(await staffXero(personId).catch(() => null))) { setAdded(done); return; }
+      onSaved(personId, done);
     } catch (err) {
       // An email already used by another staff profile is shown on the email field, not in the banner.
       if (isEmailTakenError(err)) { setEmailError(err); return; }
@@ -147,11 +157,11 @@ export default function EmployeeFormDialog({ id, initial, onClose, onSaved, defa
   );
 
   return (
-    <Modal closable={!busy} open width="max-w-2xl" title={id ? "Edit employee" : "Add employee"} onClose={() => { if (!busy) onClose(); }}
-      footer={<><Button variant="outline" disabled={busy} onClick={onClose}>Cancel</Button>
+    <Modal closable={!busy && !xero.busy} open width="max-w-2xl" fresh={added ? xero.fresh : ""} title={added ? xero.title : id ? "Edit employee" : "Add employee"} onClose={() => { if (added) finish(); else if (!busy) onClose(); }}
+      footer={added ? xero.footer : <><Button variant="outline" disabled={busy} onClick={onClose}>Cancel</Button>
         <Button type="submit" form="employee-form" disabled={busy || !bankLoaded || emailBlocking} data-testid="employee-save">
           {busy ? "Saving…" : id ? "Save" : mode === "onboard" ? "Save and add offer details" : "Add employee"}</Button></>}>
-      <form id="employee-form" noValidate className="space-y-4" onSubmit={(e) => void submit(e)}>
+      {added ? xero.body : <form id="employee-form" noValidate className="space-y-4" onSubmit={(e) => void submit(e)}>
         {!id ? (
           <fieldset className="grid gap-2 sm:grid-cols-2" data-testid="employee-mode">
             <legend className="mb-1.5 text-label font-medium text-foreground-800">How do you want to add them?</legend>
@@ -220,7 +230,7 @@ export default function EmployeeFormDialog({ id, initial, onClose, onSaved, defa
         </fieldset>}
         </>}
         {error ? <p role="alert" className="rounded-md border border-background-300 bg-background-100 px-3 py-2 text-sm text-foreground-950">{error}</p> : null}
-      </form>
+      </form>}
     </Modal>
   );
 }

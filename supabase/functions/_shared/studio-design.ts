@@ -354,8 +354,8 @@ function markSvg(s: LogoSpec, p: Palette, ini: string): string {
     // (in a split logo the mark sits on a coloured block: then it is drawn in one readable colour)
     const colour = (r: string) => (r === "none" ? "none" : s.mark === "background" ? fill : isRole(r) ? (s.shape !== "none" && p[r] === fill ? on : p[r]) : r);
     const drawn = s.svg.replace(/(fill|stroke)="([^"]+)"/g, (_m, a: string, v: string) => `${a}="${colour(v)}"`);
-    // the AI's own symbol is the whole mark: drawn full size, without a second frame around it
-    return `<g transform="translate(-50 -50)">${drawn}</g>`;
+    // the AI's own symbol is the whole mark: drawn full size; when a frame is chosen it sits inside the frame, smaller
+    return shape ? `${shape}<g transform="scale(0.6) translate(-50 -50)">${drawn}</g>` : `<g transform="translate(-50 -50)">${drawn}</g>`;
   }
   const sym = s.symbol === "none" || s.symbol === "custom" ? "" : s.symbol === "initials"
     ? `<text x="0" y="0" text-anchor="middle" dominant-baseline="central" font-family="${esc(s.font)}" font-weight="700" font-size="${ini.length > 2 ? 28 : 40}" fill="${ink}">${esc(ini)}</text>`
@@ -364,8 +364,10 @@ function markSvg(s: LogoSpec, p: Palette, ini: string): string {
 }
 /** A logo as a stand-alone SVG (width x height); the browser draws it into a PNG to save it as a logo picture. */
 export function renderLogoSvg(s: LogoSpec, p: Palette): { svg: string; width: number; height: number } {
-  const ini = initialsOf(s.text);
+  // LOGO-WORDING (owner 2026-12-28): "|" in the name is a line break the admin chose (one line where a layout has one line)
+  const ini = initialsOf(s.text.replace(/\s*\|\s*/g, " "));
   const word = s.upper ? s.text.toUpperCase() : s.text;
+  const flat = word.replace(/\s*\|\s*/g, " ");
   const ls = `letter-spacing="${(s.spacing * 40).toFixed(1)}"`;
   const font = `font-family="${esc(s.font)}, Arial, sans-serif"`;
   const tag = s.tagline ? (s.upper ? s.tagline.toUpperCase() : s.tagline) : "";
@@ -375,6 +377,7 @@ export function renderLogoSvg(s: LogoSpec, p: Palette): { svg: string; width: nu
   const fit = (t: string, max: number, size: number) => Math.max(12, Math.min(size, Math.floor((max / Math.max(1, t.length) - ls0) / wide)));
   // a long name is set on two lines in stacked layouts
   const twoLines = (t: string): string[] => {
+    if (t.includes("|")) return t.split("|").map((x) => x.trim()).filter(Boolean).slice(0, 3);
     const w = t.split(" ");
     if (t.length <= 22 || w.length < 2) return [t];
     let best = 1, diff = Infinity;
@@ -396,8 +399,8 @@ export function renderLogoSvg(s: LogoSpec, p: Palette): { svg: string; width: nu
     }
     case "monogram": return wrap(300, 300, `<g transform="translate(150 150) scale(2.9)">${markSvg({ ...s, symbol: "initials", shape: s.shape === "none" ? "circle" : s.shape }, p, ini)}</g>`);
     case "wordmark": case "wordmark_rule": {
-      const size = fit(word, 1100, 92);
-      const inner = text(20, 80, word, size, p[s.word], s.weight) + (s.layout === "wordmark_rule" ? `<rect x="20" y="${80 + size * 0.62}" width="${Math.min(1100, word.length * size * 0.58)}" height="8" fill="${p[s.detail]}"/>` : "") + (tag ? text(22, 80 + size * 0.62 + 40, tag, 26, p.muted, 400) : "");
+      const size = fit(flat, 1100, 92);
+      const inner = text(20, 80, flat, size, p[s.word], s.weight) + (s.layout === "wordmark_rule" ? `<rect x="20" y="${80 + size * 0.62}" width="${Math.min(1100, flat.length * size * 0.58)}" height="8" fill="${p[s.detail]}"/>` : "") + (tag ? text(22, 80 + size * 0.62 + 40, tag, 26, p.muted, 400) : "");
       return wrap(1200, tag ? 230 : 180, inner);
     }
     // rule-policy: technical studio-design 2026-12-25 owner (STUDIO-DESIGN-LOGOS): how a logo is laid out; no configurable value.

@@ -11,7 +11,8 @@ export type StudioWriteKind = typeof STUDIO_WRITE_KINDS[number];
 const WHAT: Record<StudioWriteKind, string> = {
   body: "the main body of a document or letter (headings, paragraphs, tables where they help)",
   // rule-policy: technical studio-ai-help 2026-12-25 owner (STUDIO-AI-HELP): one-click suggestions in Document Studio; display only.
-  policy: "a policy section with a title, purpose, scope, numbered policy statements and responsibilities",
+  // POLICY-WRITER (owner 2026-12-28): a whole policy an auditor would accept, not an outline
+  policy: "a complete policy of an Australian RTO (h2 title, numbered h3 sections, numbered policy statements and procedure steps with timeframes, responsibilities, the exact legislation and standards it meets, records, review and version control); no gaps or \"…\" left to fill",
   clause: "one reusable clause (a short heading and one to four paragraphs)",
   declaration: "a declaration the reader agrees to, as a short list of statements beginning 'I declare that' or 'I understand that'",
   signature_block: "a signature block: name, signature line, date line and position, laid out as a two-column table",

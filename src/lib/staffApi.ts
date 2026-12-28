@@ -12,7 +12,7 @@ export interface StaffProfile {
   emergency_name: string; emergency_relationship: string; emergency_phone_e164: string | null; is_australian_citizen: boolean | null;
   /** Read from the documents or typed in the onboarding wizard (20261112090000). */
   nationality: string; passport_number: string; visa_subclass: string; visa_conditions: string;
-  /** Tax and super (20261112110000): the declaration answers and the super choice; '' = unanswered. No tax file number is ever stored. */
+  /** Tax and super (20261112110000): the declaration answers and the super choice; '' = unanswered. No tax file number is ever stored; an HR admin gives it to Xero. */
   tax_residency: string; tax_free_threshold: string; study_loan: string; super_choice: string;
   super_fund_name: string; super_fund_abn: string; super_usi: string; super_member_number: string;
   status: StaffStatus; created_at: string; updated_at: string;

@@ -1,11 +1,11 @@
 import { Field, TextInput } from "@/pages/admin/components/ui";
 import type { EmployeeBank } from "@/lib/employeesApi";
 
-/** The four bank fields (account name, BSB, account number, bank name), used by Add / Edit employee and the Bank details card. */
+/** The four bank fields (account name, BSB, account number, bank name), used by Add / Edit employee and the Bank details card, which also asks the statement text. */
 export default function BankDetailsFields({ value, problems, disabled, onChange }: {
   value: EmployeeBank; problems: Partial<Record<keyof EmployeeBank, string>>; disabled?: boolean; onChange: (next: EmployeeBank) => void;
 }) {
-  const field = (key: "accountName" | "bankName" | "bsb" | "accountNumber", label: string, props: Record<string, unknown>) => (
+  const field = (key: "accountName" | "bankName" | "bsb" | "accountNumber" | "statementText", label: string, props: Record<string, unknown>) => (
     <div>
       <Field label={label}>
         <TextInput value={value[key] ?? ""} disabled={disabled} aria-invalid={Boolean(problems[key])} data-testid={`bank-${key}`}
@@ -20,6 +20,7 @@ export default function BankDetailsFields({ value, problems, disabled, onChange 
       {field("bankName", "Bank", { maxLength: 100, placeholder: "e.g. Commonwealth Bank" })}
       {field("bsb", "BSB", { maxLength: 7, inputMode: "numeric", placeholder: "062-000" })}
       {field("accountNumber", "Account number", { maxLength: 12, inputMode: "numeric", placeholder: "12345678" })}
+      {value.statementText !== undefined ? field("statementText", "Statement text (what they see on their bank statement)", { maxLength: 18 }) : null}
     </div>
   );
 }

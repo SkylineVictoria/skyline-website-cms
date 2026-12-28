@@ -38,7 +38,7 @@ export const revealEmployeeBank = (id: string) => rpc<EmployeeBank>("hr_admin_em
 /** Saves the bank details (stored encrypted; the answer is masked); all fields blank removes them. */
 export const saveEmployeeBank = (id: string, bank: EmployeeBank) =>
   rpc<EmployeeBank | null>("hr_admin_emp_bank_save", { p_id: id, p_bank: bankIsEmpty(bank) ? {} : {
-    accountName: bank.accountName.trim(), bsb: bank.bsb.replace(/[\s-]/g, ""), accountNumber: bank.accountNumber.replace(/[\s-]/g, ""), bankName: bank.bankName.trim() } },
+    accountName: bank.accountName.trim(), bsb: bank.bsb.replace(/[\s-]/g, ""), accountNumber: bank.accountNumber.replace(/[\s-]/g, ""), bankName: bank.bankName.trim(), ...(bank.statementText === undefined ? {} : { statementText: bank.statementText.trim() }) } },
   "The bank details could not be saved.");
 
 /** Uploads the file to the employee's folder, then records it (a failed record removes the file again). */

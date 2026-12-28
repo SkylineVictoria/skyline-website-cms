@@ -2985,7 +2985,7 @@ const completeDetails = {
   tax_residency: "resident", tax_free_threshold: "yes", study_loan: "no", super_choice: "default", super_fund_name: "", super_fund_abn: "", super_usi: "", super_member_number: "",
 };
 
-test("submit needs the details, citizenship and every required document with a current expiry date (documents only: no bank, tax or super)", () => {
+test("submit needs the details, citizenship and every required document with a current expiry date (XERO-BANK-TAX: the three tax answers too; no bank or super)", () => {
   const now = new Date("2026-11-09T02:00:00Z");
   const today = "2026-11-09";
   const all = docs(today);
@@ -3009,11 +3009,17 @@ test("submit needs the details, citizenship and every required document with a c
     "Tell us whether you are an Australian citizen.", "Enter your first name.", "Enter your last name.", "Enter your date of birth.", "Enter your mobile number.",
     "Enter the street address.", "Enter the suburb or city.", "Enter the country.", "Enter the emergency contact's name.", "Enter the emergency contact's phone number.",
     "Enter how they are related to you.", "Enter your nationality.", "Enter your passport number.",
+    "Tell us your residency status for tax purposes.", "Tell us whether you have a study or training support loan.",
     "A passport is required before you can submit.",
   ], "everything missing, in the order the database checks it");
   // Each problem belongs to the step that fixes it; a step is complete (ticked) once it has none.
-  assert.deepEqual([...new Set(blank.map((p) => p.step))], ["documents", "prefill", "personal"]);
-  assert.deepEqual(wizardLib.STAFF_WIZARD.map((s) => s.id), ["documents", "prefill", "personal", "review"], "documents only: no Bank details or Tax and super steps");
+  assert.deepEqual([...new Set(blank.map((p) => p.step))], ["documents", "prefill", "personal", "tax"]);
+  assert.deepEqual(wizardLib.STAFF_WIZARD.map((s) => s.id), ["documents", "prefill", "personal", "tax", "review"], "XERO-BANK-TAX: a Tax step, no Bank details step");
+  assert.deepEqual(wizardLib.stepFields("tax", false), ["tax_residency", "tax_free_threshold", "study_loan"], "super stays with HR");
+  assert.deepEqual(texts({ ...completeDetails, tax_residency: "foreign", tax_free_threshold: "", super_choice: "" }), [], "a foreign resident is not asked about the threshold, nobody about super");
+  assert.deepEqual(texts({ ...completeDetails, tax_residency: "foreign" }), ["A foreign resident cannot claim the tax-free threshold."]);
+  const onboardingPage = read("src/pages/staff/StaffOnboardingPage.tsx"); assert.ok(!/superannuation|staff-super/i.test(onboardingPage) && /We do not ask for your tax file number/.test(onboardingPage), "the page asks no super and no tax file number");
+  const mine = read("supabase/migrations/20261228230000_xero_bank_tax.sql"); assert.ok(mine.includes("''tax_residency'',''tax_free_threshold'',''study_loan''], true);") && mine.includes("A foreign resident cannot claim the tax-free threshold."), "the database asks the same");
   assert.ok(!texts().some((p) => /tax file|tfn/i.test(p)) && !Object.keys(staffRules.EMPTY_STAFF_DETAILS).some((k) => /tfn|tax_file/.test(k)), "no tax file number is asked for anywhere");
   assert.equal(wizardLib.stepComplete("documents", blank), false);
   assert.equal(wizardLib.stepComplete("review", []), true);
@@ -4672,7 +4678,7 @@ test("tax and super rules (option A): the declaration answers and the super choi
   // The review card and the Admin's card say the same, including where the tax file number goes.
   const rows = wizardLib.taxSuperRows({ ...base, tax_residency: "resident", tax_free_threshold: "yes", study_loan: "no", super_choice: "own", super_fund_name: "AustralianSuper", super_fund_abn: "65714394898", super_usi: "STA0100AU", super_member_number: "123456" });
   assert.deepEqual(rows, [["Residency for tax", "Australian resident for tax purposes"], ["Tax-free threshold", "Yes"], ["Study or training loan", "No"], ["Super", "My own super fund"],
-    ["Fund", "AustralianSuper"], ["Fund ABN", "65 714 394 898"], ["USI", "STA0100AU"], ["Member number", "123456"], ["Tax file number", "Given through Xero, not collected here"]]);
+    ["Fund", "AustralianSuper"], ["Fund ABN", "65 714 394 898"], ["USI", "STA0100AU"], ["Member number", "123456"], ["Tax file number", "Not asked in onboarding"]]);
   assert.deepEqual(wizardLib.taxSuperRows({ ...base, tax_residency: "whm", study_loan: "no", super_choice: "default" }).map((r) => r[0]), ["Residency for tax", "Study or training loan", "Super", "Tax file number"]);
   // The database repeats the lists, the messages and the ABN check, and the retention purge clears every answer.
   const sql = read("supabase/migrations/20261112110000_hr_tax_super.sql");
@@ -4777,7 +4783,7 @@ test("wizard: where each pre-filled value came from, what could not be read, and
   assert.equal(wizardLib.readerDate("03/02/1991"), "1991-02-03");
   assert.equal(wizardLib.isBeingRead({ ...passport, extractionStatus: "pending" as const }), true);
   assert.equal(wizardLib.isBeingRead({ ...passport, category: "Academic", extractionStatus: "pending" as const }), false, "academic results are never read");
-  assert.deepEqual(wizardLib.STAFF_WIZARD.map((s) => s.id), ["documents", "prefill", "personal", "review"]);
+  assert.deepEqual(wizardLib.STAFF_WIZARD.map((s) => s.id), ["documents", "prefill", "personal", "tax", "review"]);
   // What the server sends becomes the wizard's fields.
   const details = wizardLib.detailsOf({ first_name: "Jo", phone_e164: "+61400000111", emergency_phone_e164: null, is_australian_citizen: true, date_of_birth: null, passport_number: "N1234567" });
   assert.deepEqual([details.first_name, details.phone, details.emergency_phone, details.is_australian_citizen, details.date_of_birth, details.passport_number], ["Jo", "+61400000111", "", true, "", "N1234567"]);

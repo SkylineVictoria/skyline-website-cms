@@ -331,7 +331,12 @@ export interface XeroCompare { field: string; label: string; here: string; there
 export interface XeroPay { kind: "" | "hourly" | "salary" | "several" | "other"; amount: string; hoursWeek: string; payable?: boolean }
 export interface XeroPersonDetails { firstName: string; middleNames: string; lastName: string; email: string; phone: string; dateOfBirth: string; startDate: string; jobTitle: string;
   address: { line1: string; line2: string; suburb: string; state: string; postcode: string; country?: string };
-  /** The ordinary pay item chosen on Xero export ("" when none), and what payroll would otherwise set by hand. */ ordinaryRateId: string; ordinaryRateName: string; employmentType: string; incomeType: string; payScheduleId: string; weeklyHours: string; pay: XeroPay }
+  /** The ordinary pay item chosen on Xero export ("" when none), and what payroll would otherwise set by hand. */ ordinaryRateId: string; ordinaryRateName: string; employmentType: string; incomeType: string; payScheduleId: string; weeklyHours: string; pay: XeroPay;
+  /** XERO-BANK-TAX: the saved bank account, masked (last 3 digits), and the tax answers. */ bank: { accountName: string; bsb: string; last3: string; statementText: string }; tax: XeroTaxHere }
+/** `whm`: payroll sets their tax in Xero. The tax file number itself is never here, only that Xero has it (who, when) or why there is none. */
+export interface XeroTaxHere { whm: boolean; residency: "" | "resident" | "foreign"; threshold: "" | "yes" | "no"; loan: "" | "yes" | "no"; jobType: "" | "full_time" | "part_time" | "casual"; tfnReason: string; tfnGivenAt: string; tfnGivenBy: string }
+/** `tfn`: "number" when one is typed for this request (never the number itself), or why there is none. */
+export interface TaxForm { taxResidency: string; taxThreshold: string; studyLoan: string; jobType: string; tfn: string }
 export interface XeroPerson {
   profileId: string; name: string; email: string | null; staffNumber: string | null; xeroEmployeeId: string | null; matchedBy: string | null; xeroName: string | null; status: XeroPersonStatus;
   /** Another active staff member has the same name. */ twin: boolean; candidates: { id: string; name: string; email: string; by: "email" | "name" }[]; missing: string[]; compare: XeroCompare[];
@@ -353,8 +358,9 @@ export interface XeroLinkState {
 }
 /** One person for their own page (HR admins only). `pay` is the pay in Xero as it was last read (person.detailsAt). */
 export interface XeroStaff { connected: boolean; canAdd: boolean | null; isDemo: boolean; tenantName: string | null; inPayroll: boolean; calendarName: string | null; hasOrdinaryItem: boolean; person: XeroPerson | null; here: XeroPersonDetails | null; pay: XeroPay | null; defaultHoursWeek: number | null }
-export interface XeroReadyForm { phone: string; dateOfBirth: string; address: { line1: string; line2: string; suburb: string; state: string; postcode: string }; startDate: string; jobTitle: string; payScheduleId: string; payBasis: "" | "hourly" | "salary"; rate: string; hoursWeek: string }
-export interface XeroArrived { label: string; state: "arrived" | "blank" | "other" }
+export interface XeroReadyForm { phone: string; dateOfBirth: string; address: { line1: string; line2: string; suburb: string; state: string; postcode: string }; startDate: string; jobTitle: string; payScheduleId: string; payBasis: "" | "hourly" | "salary"; rate: string; hoursWeek: string;
+  accountName: string; bsb: string; accountNumber: string; statementText: string; taxResidency: string; taxThreshold: string; studyLoan: string; jobType: string; tfn: string }
+export interface XeroArrived { label: string; /** "sent": Xero took it and does not show it back. */ state: "arrived" | "blank" | "other" | "sent"; field?: string }
 export type XeroHoursState = "ready" | "failed" | "sending" | "sent" | "in_xero" | "check" | "salary" | "none" | "blocked";
 export interface XeroHoursPerson { profileId: string; name: string; xeroEmployeeId: string | null; payBasis: string | null; state: XeroHoursState; reason: string | null; ordinary: number; overtime: number;
   days: { date: string; ordinary: number; overtime: number }[]; /** Leave and public holidays: not sent. */ other: { date: string; item: string; hours: number }[] }
@@ -362,7 +368,7 @@ export interface XeroHours { period: PayPeriod; tenantName: string | null; isDem
   /** What stops the whole period. */ block: string[]; staff: XeroHoursPerson[]; ready: number; left: number }
 export interface XeroFillPick { profileId: string; fields: { field: string; replace?: boolean; here?: string; /** What the admin saw in Xero. */ there?: string }[] }
 export interface XeroFillResult { results: { profileId: string; name: string; filled: string[]; left: { label: string; reason: string }[] }[]; state: XeroLinkState }
-export interface XeroAddResult { profileId: string; name: string; outcome: string; reason: string; candidates?: XeroPerson["candidates"]; /** Read back from Xero after adding. */ checklist?: XeroArrived[] }
+export interface XeroAddResult { profileId: string; name: string; outcome: string; reason: string; candidates?: XeroPerson["candidates"]; /** Read back from Xero after adding. */ checklist?: XeroArrived[]; /** What Xero refused; the person is in Xero without it. */ left?: string[] }
 
 /** A change of the link: the other open screens load again. */
 const changed = async <T>(answer: Promise<T>): Promise<T> => { const r = await answer; announceDataChanged(); return r; };
@@ -377,14 +383,16 @@ export const staffXero = (profileId: string) => rpc<XeroStaff>("hr_admin_staff_x
 export const saveStartDate = (profileId: string, date: string, reason: string, confirm: boolean) => rpc<{ saved: false; warning: string } | { saved: true; from: string | null; startDate: string; xero: XeroStaff }>("hr_admin_start_date_save", { p_profile: profileId, p_date: date || null, p_reason: reason, p_confirm: confirm }, "The start date could not be saved.");
 /** Saves the details Xero still needs in Skyline; nothing is saved while a field is wrong. */
 export const xeroReadySave = (profileId: string, details: Partial<XeroReadyForm>) => changed(rpc<{ saved: false; errors: Record<string, string> } | { saved: true; xero: XeroStaff }>("hr_admin_xero_ready_save", { p_profile: profileId, p: details }, "The details could not be saved."));
+/** XERO-BANK-TAX: the Tax details card. A tax file number is never sent here, only through xeroCall to Xero. */
+export const saveTaxDetails = (profileId: string, form: TaxForm) => changed(rpc<{ saved: false; errors: Record<string, string> } | { saved: true; xero: XeroStaff }>("hr_admin_tax_save", { p_profile: profileId, p: form }, "The tax details could not be saved."));
 /** Only the given choices change. */
 export const xeroSettingsSave = (s: { earningsRateId?: string | null; overtimeRateId?: string | null; payrollCalendarId?: string | null }) => changed(rpc<XeroLinkState>("hr_xero_settings_save", { p_settings: s }, "The Xero settings could not be saved."));
 export const xeroChangeSeen = () => rpc<XeroLinkState>("hr_xero_change_seen", undefined, "The notice could not be closed.");
 export const xeroFill = (rows: XeroFillPick[]) => changed(rpc<XeroFillResult>("hr_xero_fill", { p_rows: rows }, "The details could not be saved."));
 export const xeroHours = (periodId: string) => rpc<XeroHours>("hr_xero_hours", { p_period: periodId }, "The hours could not be loaded.");
 
-type XeroCall = { action: "sync"; tenantId?: string } | { action: "details"; profileIds: string[] } | { action: "add"; profileIds: string[]; confirmDemo?: boolean }
-  | { action: "update"; profileId: string; fields: string[]; /** What the screen showed as Xero's value, per field. */ seen: Record<string, string>; confirmDemo?: boolean } | { action: "preview"; periodId: string } | { action: "push"; periodId: string; profileIds?: string[]; confirmDemo?: boolean };
+type XeroCall = { action: "sync"; tenantId?: string } | { action: "details"; profileIds: string[] } | { action: "add"; profileIds: string[]; confirmDemo?: boolean; /** For one person; goes to Xero only. */ taxFileNumber?: string }
+  | { action: "update"; profileId: string; fields: string[]; /** What the screen showed as Xero's value, per field. */ seen: Record<string, string>; confirmDemo?: boolean; /** Goes to Xero only. */ taxFileNumber?: string } | { action: "preview"; periodId: string } | { action: "push"; periodId: string; profileIds?: string[]; confirmDemo?: boolean };
 /** The Xero function (HR admins only): 'sync' reads Xero, 'add' / 'update' send employee details, 'preview' / 'push' check and send draft timesheets. */
 export async function xeroCall<T = Record<string, unknown>>(body: XeroCall): Promise<T> {
   const { data, error } = await supabase.functions.invoke("xero-push", { body });

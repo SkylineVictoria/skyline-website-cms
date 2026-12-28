@@ -38,6 +38,7 @@ import { CoursesMultiSelect } from "@/pages/admin/lib/courseTrainersUi";
 import StaffCoursesCard from "@/pages/admin/components/hrms/StaffCoursesCard";
 import { rto, type RtoCourse } from "@/pages/admin/lib/rto";
 import BankDetailsCard from "@/pages/admin/components/hrms/BankDetailsCard";
+import TaxDetailsCard from "@/pages/admin/components/hrms/TaxDetailsCard";
 import { formatPhone } from "../../../supabase/functions/_shared/validation/phone";
 import {
   EMAIL_KIND_LABEL, EMPLOYEE_ACTION, EXPIRING_SOON_DAYS, EMPLOYEE_ACTION_TARGET, ONBOARDING_STAGE_HINT, STAFF_DOC_LABEL, STAFF_STATUS_LABEL, STAFF_STATUS_TONE, employeeActions, expiryState, staffChecklist, staffDocSlug,
@@ -640,8 +641,9 @@ function StaffOnboardingDetailScreen() {
           <>
             <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{taxSuperRows(profile).map(([label, value]) => <Row key={label} label={label}>{value}</Row>)}</dl>
           </>
-        ) : <p className="text-sm text-foreground-600">Not answered yet. The person answers these on the Tax and super step of their onboarding link. The tax file number is given through Xero, never here.</p>}
+        ) : <p className="text-sm text-foreground-600">Not answered yet. The person answers the tax questions on their onboarding link, which never asks for the tax file number. Payroll takes their super.</p>}
       </div></Card>
+      {profile.status === "active" ? <TaxDetailsCard profileId={profile.id} onChanged={() => void load()} /> : null}
       {profile.status === "active" || profile.status === "inactive" ? <PaySetupCard profileId={profile.id} hasEmployment={Boolean(employment)} /> : null}
 
 

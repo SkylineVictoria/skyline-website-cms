@@ -15,6 +15,7 @@ import EmployeeFormDialog from "@/pages/admin/components/EmployeeFormDialog";
 import PaySetupCard from "@/pages/admin/components/hrms/PaySetupCard";
 import { XeroNote } from "@/pages/admin/components/hrms/XeroPay";
 import BankDetailsCard from "@/pages/admin/components/hrms/BankDetailsCard";
+import TaxDetailsCard from "@/pages/admin/components/hrms/TaxDetailsCard";
 import EmployeeMessages from "@/pages/admin/components/hrms/EmployeeMessages";
 import StaffOnboardingDetail from "@/pages/admin/StaffOnboardingDetail";
 import EmployeeDocumentsUpload from "@/pages/admin/components/EmployeeDocumentsUpload";
@@ -213,6 +214,7 @@ function SimpleEmployeePage({ onStatus }: { onStatus: (status: string) => void }
       {tab === "pay" ? (
         <div className="space-y-4">
           <BankDetailsCard key={`bank-${employee.id}-${bankVersion}`} profileId={employee.id} />
+          <TaxDetailsCard profileId={employee.id} />
           <PaySetupCard profileId={employee.id} hasEmployment />
         </div>
       ) : null}

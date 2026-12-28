@@ -10,7 +10,7 @@ import { useDataChanged } from "@/lib/liveData";
 import { staffXero, type XeroStaff } from "@/lib/hrmsApi";
 import { DemoTick, XeroUpdateDrawer } from "./XeroPeopleDrawers";
 import { useXeroNew } from "./useXeroNew";
-import { PAY_WARNING, neededText, xeroBlocked } from "./xeroText";
+import { PAY_WARNING, neededText, xeroBlocked, xeroMatched } from "./xeroText";
 
 /** After a change here: what Xero has now, what it would get, and what that means. */
 export function XeroOffer({ now, next, note, pay, demo, ok, onOk, failed }: { now: string; next: string; /** Why only payroll can do it. */ note?: string; pay?: boolean; demo: boolean; ok: boolean; onOk: (on: boolean) => void; failed?: string }) {
@@ -20,6 +20,19 @@ export function XeroOffer({ now, next, note, pay, demo, ok, onOk, failed }: { no
     {note ? <p className={NOTICE} data-testid="xero-offer-note">{note}. Save it here, and tell payroll.</p> : <>
       {pay ? <p className="text-sm text-foreground-700" data-testid="xero-pay-warning">{PAY_WARNING}</p> : null}
       {demo ? <DemoTick checked={ok} onChange={onOk} /> : null}</>}
+  </div>;
+}
+
+/** XERO-BANK-TAX: on the Bank and Tax details cards: what Xero has is another, and an Admin's click sends ours. What the person typed in onboarding waits here too. */
+export function XeroDiffers({ x, field, onUpdate, onRead, busy }: { x: XeroStaff | null; field: "bank" | "tax"; onUpdate: () => void; onRead: () => void; busy: boolean }) {
+  const row = x && xeroMatched(x) ? x.person?.compare.find((c) => c.field === field) : undefined;
+  if (!x || !row || !row.here || row.state === "same" || row.state === "missing_here") return null;
+  const why = xeroBlocked(x);
+  return <div className={`mt-3 ${NOTICE}`} data-testid={`${field}-xero`}>
+    <p className="text-sm"><b>{row.state === "unread" ? "Not read from Xero yet." : row.state === "payroll" ? "Payroll sets this in Xero." : "Not updated in Xero yet."}</b> {row.state === "unread" ? "" : <>Xero now: {row.there || "blank"}. {row.note ? `${row.note}.` : ""}</>}</p>
+    {row.state === "unread" ? <Button size="sm" className="mt-2" variant="outline" disabled={busy || !!why} title={why} onClick={onRead} data-testid={`${field}-xero-read`}>{busy ? "Reading…" : "Read now"}</Button>
+      : row.send ? <Button size="sm" className="mt-2" disabled={busy || !!why} title={why} onClick={onUpdate} data-testid={`${field}-xero-update`}>Update in Xero</Button> : null}
+    {why && row.state !== "payroll" ? <p className="mt-1 text-xs text-foreground-700">{why}</p> : null}
   </div>;
 }
 
@@ -44,7 +57,7 @@ export function XeroNote({ profileId, onDone }: { profileId: string; onDone?: (t
       : box("staff-xero-pending", "Not updated in Xero yet", <>{labels ? `${labels}: ` : null}{p.pending.reason}</>, <Button size="sm" disabled={!!xeroBlocked(x)} title={xeroBlocked(x)} onClick={() => setOpen("retry")} data-testid="staff-xero-retry">Retry</Button>))
       : p.adding ? box("staff-xero-none", "Being added to Xero", "Read from Xero in two minutes to see the result.")
       : left ? box("staff-xero-none", p.status === "gone" ? "Gone from Xero" : "Left in Xero", "Match them again on Xero export.", <Link to={STAFF_XERO_PATH} className={`${LINK} text-sm`}>Open Xero export</Link>)
-      : !p.xeroEmployeeId ? box("staff-xero-none", "Not in Xero", p.candidates.length ? "Somebody like them is there already: check the match." : p.missing.length ? `Still needed: ${neededText(p.missing)}.` : "Everything Xero needs is here.",
+      : !p.xeroEmployeeId ? box("staff-xero-none", p.missing.length && !p.candidates.length ? "Payroll details missing" : "Not in Xero", p.candidates.length ? "Somebody like them is there already: check the match." : p.missing.length ? `Still needed: ${neededText(p.missing)}.` : "Everything Xero needs is here.",
         <Button size="sm" onClick={() => setOpen("new")} data-testid="staff-xero-add">{p.candidates.length ? "Check the match" : "Add to Xero"}</Button>) : null}
     {open === "new" ? <XeroNewDrawer profileId={profileId} onClose={() => { setOpen(""); void load(); }} /> : null}
     {open === "retry" ? <XeroUpdateDrawer person={p} only={p.pending?.fields} demo={x.isDemo} blocked={xeroBlocked(x)} onClose={() => setOpen("")} onDone={(text) => { setOpen(""); onDone?.(text); void load(); }} /> : null}

@@ -2,8 +2,8 @@ begin;
 -- Hosted guard: test suites run on a local stack only (set skyline.allow_hosted = on in the session to override; see scripts/lab/hosted-guard.mjs).
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project (xcpydisstlvtvcsqnjob); set skyline.allow_hosted = on to override.'; end if; end $hosted_guard$;
 -- XERO-EMPLOYEE-EXCHANGE (owner 2026-12-28): matching staff to Xero employees, filling blanks, adding one at a time, sending approved hours of a locked
--- period, another Xero organisation, the pay on both sides (XERO-PAY-SYNC), and who may do it. Xero itself is never called here (its answers are given by hand). Fixtures only; rolled back.
-select plan(164);
+-- period, another Xero organisation, the pay on both sides (XERO-PAY-SYNC), bank and tax (XERO-BANK-TAX), and who may do it. Xero itself is never called here (its answers are given by hand). Fixtures only; rolled back.
+select plan(212);
 
 insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values
  ('b0000000-0000-0000-0000-000000000001', 'zx.admin@example.test', now(), '{}', 'authenticated', 'authenticated'),
@@ -40,6 +40,9 @@ insert into hr.employment(profile_id, job_title, employment_type, joining_date) 
   from hr.staff_profiles where id::text like 'c1000000-%' on conflict (profile_id) do update set job_title = excluded.job_title, employment_type = excluded.employment_type, joining_date = excluded.joining_date;
 insert into hr.pay_schedules(id, name, frequency, anchor_date) values ('c2000000-0000-0000-0000-000000000001', 'ZZ Xero seven', 'fortnightly', '2026-01-05');
 insert into hr.employee_pay(profile_id, pay_schedule_id, pay_basis, rate, ordinary_hours_week) values ('c1000000-0000-0000-0000-000000000007', 'c2000000-0000-0000-0000-000000000001', 'hourly', 45, 38);
+update hr.staff_profiles set tax_residency = 'resident', tax_free_threshold = 'yes', study_loan = 'no' where id = 'c1000000-0000-0000-0000-000000000007';
+insert into hr.employee_tax(profile_id, no_number_reason) values ('c1000000-0000-0000-0000-000000000007', 'PENDING');
+select hr.bank_store('c1000000-0000-0000-0000-000000000007', '{"accountName":"Zadd Newperson","bsb":"062-000","accountNumber":"1234 5321"}', null);
 create function pg_temp.zp(n integer) returns uuid language sql immutable as $$ select ('c1000000-0000-0000-0000-00000000000' || n)::uuid $$;
 create function pg_temp.xs(n integer) returns jsonb language sql stable as $$ select s from jsonb_array_elements(public.hr_xero_state()->'staff') s where s->>'profileId' = pg_temp.zp(n)::text $$;
 create function pg_temp.xread(p_tenant text, p_people jsonb) returns jsonb language sql as $$ select public.hr_xero_sync_store(jsonb_build_object('tenantId', p_tenant, 'tenantName', p_tenant || ' Pty Ltd', 'isDemo', false, 'canAdd', true, 'employees', p_people,
@@ -191,19 +194,91 @@ select is((select jsonb_agg(detail order by id) from hr.staff_audit where profil
 select is((select joining_date from hr.employment where profile_id = pg_temp.zp(8)), date '2026-06-01', 'the date is saved');
 
 -- everything Xero still needs, asked for in one go
-select is((select string_agg(f->>'field', ',') from jsonb_array_elements(hr.xero_missing_fields(hr.xero_here(pg_temp.zp(8)))) f), 'dateOfBirth,address,jobTitle,payScheduleId,payBasis,rate,hoursWeek', 'only what is missing is asked for');
+select is((select string_agg(f->>'field', ',') from jsonb_array_elements(hr.xero_missing_fields(hr.xero_here(pg_temp.zp(8)))) f), 'dateOfBirth,address,jobTitle,payScheduleId,payBasis,rate,hoursWeek,accountName,bsb,accountNumber,taxResidency,taxThreshold,studyLoan,tfn', 'only what is missing is asked for');
 select pg_temp.as('b0000000-0000-0000-0000-000000000001');
 select is((public.hr_admin_xero_ready_save(pg_temp.zp(8), '{"dateOfBirth":"","address":{"line1":"","suburb":"","state":"XX","postcode":"30"},"jobTitle":" ","payScheduleId":"","payBasis":"","rate":"abc","hoursWeek":"99"}'))->'errors',
   '{"dateOfBirth":"Enter their date of birth.","line1":"Enter the street address.","suburb":"Enter the suburb.","state":"Choose the state or territory.","postcode":"Enter the 4-digit postcode.","jobTitle":"Enter the job title.","payScheduleId":"Choose the pay schedule.","payBasis":"Choose hourly or salary.","rate":"Enter the hourly rate, for example 38.50.","hoursWeek":"Enter the weekly hours, more than 0 and at most 80."}'::jsonb, 'each field has its own error');
 select is((public.hr_admin_xero_ready_save(pg_temp.zp(8), '{"payBasis":"salary","rate":"50"}'))->'errors'->>'rate', 'That annual salary looks too low. Check hourly or salary.', 'the pay limits of SLIT count');
 select is((public.hr_admin_staff_xero(pg_temp.zp(8)))->'here'->>'jobTitle', '', 'nothing is saved while something is wrong');
-select is((public.hr_admin_xero_ready_save(pg_temp.zp(8), '{"phone":"0400 111 222","dateOfBirth":"1995-05-05","address":{"line1":"3 Ready St","suburb":"Coburg","state":"Victoria","postcode":"3058"},"jobTitle":"Officer","payScheduleId":"c2000000-0000-0000-0000-000000000001","payBasis":"salary","rate":"85000","hoursWeek":"38"}'))->'xero'->'person'->'missingFields', '[]'::jsonb, 'then nothing is missing');
+select is((public.hr_admin_xero_ready_save(pg_temp.zp(8), '{"phone":"0400 111 222","dateOfBirth":"1995-05-05","address":{"line1":"3 Ready St","suburb":"Coburg","state":"Victoria","postcode":"3058"},"jobTitle":"Officer","payScheduleId":"c2000000-0000-0000-0000-000000000001","payBasis":"salary","rate":"85000","hoursWeek":"38","accountName":"Zgone Leaver","bsb":"063-111","accountNumber":"0098 7654","statementText":"Wages","taxResidency":"foreign","studyLoan":"yes","tfn":"NOTQUOTED"}'))->'xero'->'person'->'missingFields', '[]'::jsonb, 'then nothing is missing');
 select is((public.hr_admin_staff_xero(pg_temp.zp(8)))->'here'->>'phone', '+61400000208', 'a detail that was already here is not changed');
 select throws_ok($$select public.hr_admin_xero_ready_save(pg_temp.zp(6), '{}')$$, 'Only active staff who are paid through payroll are added to Xero.', 'a subcontractor is not asked');
 select pg_temp.su();
-select is((select detail->'fields' from hr.staff_audit where profile_id = pg_temp.zp(8) and action = 'details_completed'), '["Date of birth","Home address in Australia","Job title","Pay schedule","Hourly or salary","Pay rate","Weekly hours"]'::jsonb, 'which details were added is logged, not their values');
+select is((select detail->'fields' from hr.staff_audit where profile_id = pg_temp.zp(8) and action = 'details_completed'), '["Date of birth","Home address in Australia","Job title","Pay schedule","Hourly or salary","Pay rate","Weekly hours","Bank account name","BSB","Bank account number","Resident for tax","Study or training loan","Tax file number, or why there is none"]'::jsonb, 'which details were added is logged, not their values');
 select is((public.hr_xero_add_claim(pg_temp.zp(8), 'ZORG-A', null))->'details'->'pay', '{"kind":"salary","amount":"85000.00","payable":true,"hoursWeek":"38"}'::jsonb, 'the salary goes with a new employee');
 select lives_ok($$select public.hr_xero_add_finish(pg_temp.zp(8), 'ZORG-A', null, null, null)$$, 'put back');
+
+insert into t select 'ze1', details::text from hr.xero_employees where xero_employee_id = 'ZE1';
+-- XERO-BANK-TAX (owner 2026-12-28): what is needed, who sees it, what is logged; made-up details only
+insert into t select 'bt1', (public.hr_xero_add_claim(pg_temp.zp(8), 'ZORG-A', null))::text;
+select is((select v::jsonb->'bank' from t where k = 'bt1'), '{"accountName":"Zgone Leaver","bsb":"063111","accountNumber":"00987654","statementText":"Wages"}'::jsonb, 'the Xero function gets the bank account in full');
+select is((select (v::jsonb->'details'->'bank') - 'at'::text from t where k = 'bt1'), '{"accountName":"Zgone Leaver","bsb":"06••••","last3":"654","statementText":"Wages"}'::jsonb, '...everything else gets it masked');
+select is((select array[d->>'residency', d->>'threshold', d->>'loan', d->>'jobType', d->>'tfnReason'] from t, lateral (select v::jsonb->'details'->'tax' d) x where k = 'bt1'), array['foreign', 'no', 'yes', 'full_time', 'NOTQUOTED'], 'the tax answers go too; a foreign resident never claims the threshold');
+select lives_ok($$select public.hr_xero_add_finish(pg_temp.zp(8), 'ZORG-A', null, null, null)$$, 'put back again');
+delete from hr.employee_tax where profile_id = pg_temp.zp(8);
+select is((public.hr_xero_add_claim(pg_temp.zp(8), 'ZORG-A', null))->>'reason', 'Details missing: Tax file number, or why there is none.', 'without a number or a reason nobody is added');
+select is((public.hr_xero_add_claim(pg_temp.zp(8), 'ZORG-A', null, true))->>'outcome', 'send', 'a number typed for this request is enough');
+select lives_ok($$select public.hr_xero_add_finish(pg_temp.zp(8), 'ZORG-A', null, null, null, true)$$, 'Xero refused the person');
+select is((select count(*) from hr.employee_tax where profile_id = pg_temp.zp(8)), 0::bigint, '...so nothing says a number was given');
+select pg_temp.as('b0000000-0000-0000-0000-000000000001');
+select is((public.hr_admin_tax_save(pg_temp.zp(8), '{}'))->'errors', '{"taxResidency":"Choose Australian resident or foreign resident.","taxThreshold":"Say whether they claim the tax-free threshold.","studyLoan":"Say whether they have a study or training loan."}'::jsonb, 'each tax answer has its own error');
+select is((public.hr_admin_tax_save(pg_temp.zp(8), '{"taxResidency":"foreign","taxThreshold":"yes","studyLoan":"no"}'))->'errors', '{"taxThreshold":"A foreign resident cannot claim the tax-free threshold."}'::jsonb, 'a foreign resident with the threshold is refused');
+select throws_ok($$select public.hr_admin_tax_save(pg_temp.zp(8), '{"taxResidency":"resident","taxThreshold":"no","studyLoan":"no","taxFileNumber":"123456782"}')$$, '22023', 'The tax file number is never saved in Skyline.', 'a number is refused, not stored');
+select throws_ok($$select public.hr_admin_xero_ready_save(pg_temp.zp(8), '{"tfn":"number","taxFileNumber":"123456782"}')$$, '22023', 'The tax file number is never saved in Skyline.', '...there too');
+select is((public.hr_admin_tax_save(pg_temp.zp(8), '{"taxResidency":"resident","taxThreshold":"no","studyLoan":"no","tfn":"123456782"}'))->'errors'->>'tfn', 'Choose whether they gave a tax file number, or why there is none.', '...nor as an answer');
+select is((public.hr_admin_tax_save(pg_temp.zp(8), '{"taxResidency":"resident","taxThreshold":"no","studyLoan":"no","tfn":"UNDER18"}'))->'xero'->'person'->'missingFields', '[]'::jsonb, 'the answers are saved');
+select throws_ok($$select public.hr_admin_tax_save(pg_temp.zp(6), '{}')$$, '23514', null, 'a subcontractor has no tax details');
+select is((public.hr_admin_xero_ready_save(pg_temp.zp(5), '{"accountName":"A name that is much longer than Xero takes","bsb":"12","accountNumber":"1","statementText":"More than eighteen characters"}'))->'errors', '{"accountName":"The account name must be 32 characters or fewer for Xero.","bsb":"The BSB must be 6 digits, for example 062-000.","accountNumber":"The account number must be 4 to 10 digits.","statementText":"The statement text must be 18 characters or fewer."}'::jsonb, 'each bank detail has its own error');
+select is((public.hr_admin_emp_bank_get(pg_temp.zp(8)))->>'statementText', 'Wages', 'the statement text is kept');
+select lives_ok($$select public.hr_admin_emp_bank_save(pg_temp.zp(8), '{"accountName":"Zgone Leaver","bsb":"063111","accountNumber":"11112321"}')$$, 'the account changes');
+select is((public.hr_admin_emp_bank_get(pg_temp.zp(8)))->>'statementText', 'Wages', '...and the statement text stays');
+select pg_temp.su();
+select throws_ok($$update hr.staff_profiles set tax_residency = 'foreign', tax_free_threshold = 'yes' where id = pg_temp.zp(8)$$, '23514', null, 'the database itself refuses a foreign resident with the threshold');
+select is((select detail from hr.staff_audit where profile_id = pg_temp.zp(8) and action = 'tax_details_saved'), '{"fields":["Resident for tax","Tax-free threshold","Study or training loan","Why there is no tax file number"]}'::jsonb, 'a tax change is logged by name, not by answer');
+select is((select detail from hr.staff_audit where profile_id = pg_temp.zp(8) and action = 'bank_saved' order by id desc limit 1), '{"from":"BSB 06••••, account ending 654","to":"BSB 06••••, account ending 321"}'::jsonb, 'a bank change is logged with the numbers masked');
+update hr.staff_profiles set visa_subclass = '417', tax_residency = '', tax_free_threshold = '' where id = pg_temp.zp(8);
+select is(hr.xero_missing(hr.xero_here(pg_temp.zp(8))), '{}'::text[], 'a working holiday maker is not asked what payroll sets in Xero');
+update hr.staff_profiles set visa_subclass = '', study_loan = '' where id = pg_temp.zp(8); delete from hr.employee_bank where profile_id = pg_temp.zp(8); delete from hr.employee_tax where profile_id = pg_temp.zp(8);
+-- somebody in Xero: what is compared, masked
+create function pg_temp.cmp(p_field text) returns jsonb language sql stable as $$ select c from jsonb_array_elements(hr.xero_person_json(pg_temp.zp(1))->'compare') c where c->>'field' = p_field $$;
+create function pg_temp.keep(d jsonb) returns void language sql as $$ select public.hr_xero_details_store(jsonb_build_array(jsonb_build_object('id', 'ZE1', 'details', (select x.details from hr.xero_employees x where x.xero_employee_id = 'ZE1') || d))) $$;
+select hr.bank_store(pg_temp.zp(1), '{"accountName":"Zanna Emailson","bsb":"062000","accountNumber":"0098765432"}', null);
+update hr.staff_profiles set tax_residency = 'resident', tax_free_threshold = 'yes', study_loan = 'no' where id = pg_temp.zp(1);
+select pg_temp.keep('{"bank":{"count":1,"split":false,"bsb":"062000","number":"98765432"},"tax":{"residency":"resident","threshold":"yes","loan":"no","jobType":"full_time","scale":"REGULAR","tfn":"number"}}');
+select is((select array[pg_temp.cmp('bank')->>'state', pg_temp.cmp('bank')->>'there', pg_temp.cmp('tax')->>'state', pg_temp.cmp('tfn')->>'there']), array['same', 'Account ending 432', 'same', 'In Xero'], 'the same account and tax answers on both sides');
+select is((select details::text like '%98765432%' or details::text like '%062000%' from hr.xero_employees where xero_employee_id = 'ZE1'), false, 'the account in Xero is kept as its last 3 digits only');
+select pg_temp.keep('{"bank":{"count":1,"split":false,"bsb":"062000","number":"11111432"},"tax":{"residency":"resident","threshold":"no","loan":"no","jobType":"full_time","scale":"REGULAR","tfn":""}}');
+select is((select array[pg_temp.cmp('bank')->>'state', pg_temp.cmp('bank')->>'send', pg_temp.cmp('tax')->>'state', (pg_temp.cmp('bank')->>'note') <> '']::text[]), array['different', 'true', 'different', 'true'], 'another account with the same last digits is still another account');
+select pg_temp.keep('{"bank":{"count":2,"split":true},"tax":{"residency":"whm","threshold":"no","loan":"no","jobType":"full_time","scale":"WORKINGHOLIDAYMAKER","tfn":"number"}}');
+select is((select array[pg_temp.cmp('bank')->>'state', pg_temp.cmp('bank')->>'send', pg_temp.cmp('tax')->>'state', pg_temp.cmp('tax')->>'send']), array['payroll', 'false', 'payroll', 'false'], 'several accounts and working holiday tax are left to payroll');
+select is((select count(*) from hr.xero_person_json(pg_temp.zp(1)) p where (p->'details'->'bank')::text like '%98765432%' or p::text like '%062000%'), 0::bigint, 'the person on the screen never carries a full number');
+select throws_ok($$select public.hr_xero_fill(jsonb_build_array(jsonb_build_object('profileId', pg_temp.zp(1), 'fields', array['bank'])))$$, null, null, 'bank details are never taken from Xero');
+-- a tax file number: a send, a refusal and a retry; only that it was given is kept
+select pg_temp.keep('{"bank":{"count":0,"split":false},"tax":{"residency":"resident","threshold":"yes","loan":"no","jobType":"full_time","scale":"REGULAR","tfn":""}}');
+select is((public.hr_xero_update_claim(pg_temp.zp(1), 'ZORG-A', array['tfn'], 'b0000000-0000-0000-0000-000000000001')) ? 'bank', false, 'the bank account is handed out only when it is sent');
+select lives_ok($$select public.hr_xero_update_failed(pg_temp.zp(1), 'ZORG-A', array['tfn'], 'Xero did not accept the change. TFN 123 456 782 (123456782) from 2026-12-28 is not valid', 'b0000000-0000-0000-0000-000000000001')$$, 'Xero refused the number');
+select is((hr.xero_person_json(pg_temp.zp(1)))->'pending'->'fields', '["tfn"]'::jsonb, 'it stays on the list until it is typed again');
+select matches((select reason from hr.xero_pending_updates where profile_id = pg_temp.zp(1)), '2026-12-28 is not valid$', 'dates in a reason stay');
+select is((public.hr_xero_update_claim(pg_temp.zp(1), 'ZORG-A', array['tfn', 'bank'], 'b0000000-0000-0000-0000-000000000001'))->'bank'->>'accountNumber', '0098765432', 'the retry gets the bank account');
+select lives_ok($$select public.hr_xero_update_finish(pg_temp.zp(1), array['tfn', 'bank'], (select details from hr.xero_employees where xero_employee_id = 'ZE1') || '{"bank":{"count":1,"split":false,"bsb":"062000","number":"98765432"}}', 'b0000000-0000-0000-0000-000000000001', true)$$, 'Xero took it');
+select is((select array[h->'tax'->>'tfnGivenBy', (h->'tax'->>'tfnGivenAt' <> '')::text, pg_temp.cmp('tfn')->>'here', pg_temp.cmp('tfn')->>'state', pg_temp.cmp('bank')->>'state'] from hr.xero_here(pg_temp.zp(1)) h), array['ZX Admin', 'true', 'Given to Xero', 'same', 'same'], 'who gave it and when is kept');
+select is((select detail::text from hr.staff_audit where profile_id = pg_temp.zp(1) and action = 'xero_tfn_given'), '{}', 'the log says only that it was given');
+create function pg_temp.holding(p_pattern text) returns text language sql as $$ select string_agg(q.tbl, ',' order by q.tbl) from (select format('%I.%I', b.table_schema, b.table_name) tbl from information_schema.tables b where b.table_type = 'BASE TABLE' and b.table_schema in ('hr', 'public')) q
+  where (xpath('/row/n/text()', query_to_xml(format('select count(*) n from %s z where z::text ~ %L', q.tbl, p_pattern), false, true, '')))[1]::text <> '0' $$;
+select matches(pg_temp.holding('Zanna'), 'hr.staff_profiles', 'the search below looks into every table');
+select is(pg_temp.holding('123[ .-]?456[ .-]?782'), null, 'after a send, a refusal and a retry no table of Skyline holds the number: no column, log, retry record or claim row');
+select is((select count(*) from information_schema.columns where table_schema = 'hr' and (column_name ilike '%tfn%' or column_name ilike '%tax_file%')), 0::bigint, 'and there is no column for one');
+-- only HR admins
+select is((select count(*) from (values ('anon'), ('authenticated'), ('service_role')) r(n), unnest(array['select', 'insert', 'update', 'delete']) p where has_table_privilege(r.n, 'hr.employee_tax', p)), 0::bigint, 'nobody reads the tax table itself');
+select is(has_function_privilege('anon', 'public.hr_admin_tax_save(uuid, jsonb)', 'execute'), false, 'nobody without a sign-in saves tax answers');
+select is((select count(*) from pg_proc p where p.pronamespace = 'hr'::regnamespace and p.proname in ('bank_masked', 'tax_problems', 'tax_store', 'tfn_given', 'xero_bank_full', 'xero_tax_here', 'xero_details_keep') and (has_function_privilege('authenticated', p.oid, 'execute') or has_function_privilege('service_role', p.oid, 'execute'))), 0::bigint, 'the inner steps are for the functions themselves');
+select pg_temp.as('b0000000-0000-0000-0000-000000000002');
+select throws_ok($$select public.hr_admin_tax_save(pg_temp.zp(1), '{}')$$, '42501', null, 'somebody who is not an Admin saves no tax answers');
+select is((select count(*) from hr.staff_profiles where tax_residency <> ''), 0::bigint, '...and reads none');
+select throws_ok($$select public.hr_admin_emp_bank_get(pg_temp.zp(1))$$, '42501', null, '...nor a bank account');
+select pg_temp.su();
+delete from hr.employee_bank where profile_id = pg_temp.zp(1); delete from hr.employee_tax where profile_id = pg_temp.zp(1); delete from hr.xero_pending_updates where profile_id = pg_temp.zp(1);
+update hr.staff_profiles set tax_residency = '', tax_free_threshold = '', study_loan = '' where id = pg_temp.zp(1); update hr.xero_employees set details = (select v::jsonb from t where k = 'ze1') where xero_employee_id = 'ZE1';
 update hr.staff_profiles set date_of_birth = null, address_street = '' where id = pg_temp.zp(8); delete from hr.employee_pay where profile_id = pg_temp.zp(8);
 
 -- a match by hand to somebody else asks first
@@ -333,6 +408,9 @@ select is((select string_agg(p.proname, ',' order by p.proname) from pg_proc p w
   'hr_xero_change_seen,hr_xero_fill,hr_xero_hours,hr_xero_leave_map,hr_xero_map,hr_xero_settings_save,hr_xero_state', 'signed-in people can only call the functions that check for an Admin');
 select is(array[(hr.xero_calendar_period('{"type":"MONTHLY","startDate":"2027-01-01"}', '2026-11-01', '2026-11-30'))->>'ok', (hr.xero_calendar_period('{"type":"WEEKLY","startDate":"2026-12-14"}', '2026-11-30', '2026-12-13'))->>'ok',
   (hr.xero_calendar_period('{"type":"FORTNIGHTLY","startDate":"2026-12-15"}', '2026-12-14', '2026-12-27'))->>'to'], array['true', 'false', '2026-12-28'], 'monthly, weekly and fortnightly calendars');
+insert into hr.employee_tax(profile_id, no_number_reason) values (pg_temp.zp(8), 'PENDING');
+select lives_ok($$select hr.staff_anonymise(pg_temp.zp(8))$$, 'retention');
+select is((select count(*) from hr.employee_tax where profile_id = pg_temp.zp(8)), 0::bigint, '...removes the tax record');
 
 select * from finish();
 rollback;

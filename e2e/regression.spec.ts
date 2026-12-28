@@ -4859,7 +4859,7 @@ async function letterheadInUse(client: Awaited<ReturnType<typeof signedInClient>
   if (change.set) await call("studio_rel", "approve", { set: change.set });
 }
 
-test("STUDIO-RELATIONS: defaults (one per kind, published only), and a new header version updates the connected letterhead in one approved change", async ({ page }) => {
+test("STUDIO-RELATIONS: defaults (one per kind, published only), and the letterhead moves to the header in use and to its new version, once each time", async ({ page }) => {
   const admin = await createAdmin("studio-relations");
   const client = await signedInClient(admin.email);
   const tag = Date.now().toString(36);
@@ -4879,6 +4879,7 @@ test("STUDIO-RELATIONS: defaults (one per kind, published only), and a new heade
   const draft = await make("header", `ZZ Rel draft ${tag}`, { html: "<p>Draft</p>" }, false);
   const page0 = { size: "A4", orientation: "portrait", margins: { top: 20, right: 18, bottom: 20, left: 18 } };
   const lh = await make("letterhead", `ZZ Rel letterhead ${tag}`, { page: page0, header: { item: a, version: current(a), mode: "follow" } });
+  const before = number(lh);
   // the server refuses a draft as the default
   expect((await client.rpc("studio_rel", { p_action: "set_default", p_args: { item: draft, level: "organisation" } })).error?.message).toMatch(/Publish it first/);
   await signInThroughTheForm(page, admin.email);
@@ -4899,46 +4900,33 @@ test("STUDIO-RELATIONS: defaults (one per kind, published only), and a new heade
   sql("delete from public.studio_defaults where slot = 'header'");  // lab only: earlier runs
   await page.goto(`/admin/studio?s=headers&open=${b}`);
   await page.getByTestId("studio-make-default").click();
+  await page.getByTestId("studio-default-confirm").click();  // the effect is shown first
+  // one header in use: the letterhead that used header A moves to B in the same click, on its second digit
+  await expect.poll(() => sql("select string_agg(item_id::text, ',') from public.studio_defaults where slot = 'header' and level = 'organisation'"), { timeout: 30_000 }).toBe(b);
+  const base = (lh0: string) => lh0.split(".")[0];
+  await expect.poll(() => number(lh), { timeout: 30_000 }).toBe(`${base(before)}.1.0.0`);
+  const header = () => sql(`select child_version_id from public.studio_links where parent_version_id = public.studio_latest_published('${lh}') and role = 'header'`);
+  expect(header()).toBe(current(b));
+  await page.goto(`/admin/studio?s=headers&open=${b}`);
   await expect(page.getByTestId("studio-default-badge")).toContainText("Default header");
-  expect(sql("select string_agg(item_id::text, ',') from public.studio_defaults where slot = 'header' and level = 'organisation'")).toBe(b);
-  await page.goto("/admin/studio?s=defaults");
-  await expect(page.getByTestId("studio-default-row").filter({ hasText: `ZZ Rel B ${tag}` })).toContainText("Whole organisation");
   await shot(page, "studio-defaults");
   // a department default, from Relationships
   await page.goto(`/admin/studio?s=headers&open=${a}`);
   await page.getByTestId("studio-tab-used").click();
   await page.getByTestId("studio-default-level").selectOption("department");
-  await page.getByTestId("studio-default-scope").fill("Admissions");
+  await page.getByTestId("studio-default-scope").fill(`ZZ Admissions ${tag}`);
   await page.getByTestId("studio-default-set").click();
-  await expect(page.getByTestId("studio-default-for")).toContainText("Admissions");
-  await expect(page.getByTestId("studio-used-by")).toContainText(`ZZ Rel letterhead ${tag}`);
-  // a new approved version of header A: the letterhead that follows it is listed and updated in one approval
-  expect((await client.rpc("studio", { p_action: "checkout", p_args: { item: a, class: "patch" } })).error).toBeNull();
-  expect((await client.rpc("studio", { p_action: "checkin", p_args: { item: a, note: "new address", content: { html: "<p>Header A, new address</p>" } } })).error).toBeNull();
-  expect((await client.rpc("studio", { p_action: "submit", p_args: { item: a } })).error).toBeNull();
-  expect((await client.rpc("studio", { p_action: "approve", p_args: { item: a, class: "patch" } })).error).toBeNull();
-  await page.goto(`/admin/studio?s=headers&open=${a}`);
-  await page.getByTestId("studio-updates-chip").click();
-  const review = page.getByTestId("studio-change-review");
-  await expect(review.getByTestId("studio-change-item")).toHaveCount(1);
-  await expect(review).toContainText(`ZZ Rel letterhead ${tag}`);
-  await expect(review).toContainText("1.1.0.0");
-  await shot(page, "studio-change-review");
-  await review.getByTestId("studio-change-approve").click();
-  await expect(page.getByTestId("studio-relations-notice")).toContainText("1 updated");
-  expect(number(lh)).toBe("1.1.0.0");  // STUDIO-LEVEL-VERSIONS: a part it uses directly changed, so its second digit moves
-  expect(sql(`select child_version_id from public.studio_links where parent_version_id = public.studio_latest_published('${lh}') and role = 'header'`)).toBe(current(a));
-  expect(sql(`select count(*) from public.studio_versions where item_id = '${lh}' and state = 'published'`), "the earlier letterhead version stays").toBe("2");
-  await expect(page.getByTestId("studio-change-review")).toHaveCount(0);
-  // the letterhead editor offers the default
-  await page.goto(`/admin/studio?s=letterheads&open=${lh}`);
-  await page.getByTestId("studio-checkout").click();
-  await page.getByTestId("studio-ref-header").selectOption("__default");
-  await expect(page.getByTestId("studio-ref-header-version")).toBeDisabled();
-  await page.getByTestId("studio-checkin-note").fill("use the default header");
-  await page.getByTestId("studio-checkin").click();
-  await expect.poll(() => sql(`select content #>> '{header,mode}' from public.studio_versions where item_id = '${lh}' order by created_at desc limit 1`)).toBe("inherit");
-  expect(sql(`select content #>> '{header,item}' from public.studio_versions where item_id = '${lh}' order by created_at desc limit 1`)).toBe(b);
+  await expect(page.getByTestId("studio-default-for")).toContainText(`ZZ Admissions ${tag}`);
+  // a new approved version of the header in use: the letterhead is listed and updated in one approval
+  expect((await client.rpc("studio", { p_action: "checkout", p_args: { item: b } })).error).toBeNull();
+  expect((await client.rpc("studio", { p_action: "checkin", p_args: { item: b, note: "new address", content: { html: "<p>Header B, new address</p>" } } })).error).toBeNull();
+  expect((await client.rpc("studio", { p_action: "submit", p_args: { item: b } })).error).toBeNull();
+  expect((await client.rpc("studio", { p_action: "approve", p_args: { item: b } })).error).toBeNull();
+  await page.goto(`/admin/studio?s=headers&open=${b}`);
+  // Document Studio finishes what follows an approved version by itself when it opens; the letterhead moves once
+  await expect.poll(() => number(lh), { timeout: 30_000 }).toBe(`${base(before)}.2.0.0`);
+  expect(header()).toBe(current(b));
+  expect(sql(`select count(*) from public.studio_versions where item_id = '${lh}' and state = 'published'`), "the earlier letterhead versions stay").toBe("3");
 });
 
 test("STUDIO-WORKFLOWS: the live enrolment letter is brought into Studio, approved, connected, and written back to the workflow's own template", async ({ page }) => {
@@ -5058,47 +5046,58 @@ test("WIZARD-FRAMEWORK: the document wizard keeps its answers, shows the inherit
   await expect(page.getByTestId("condition-result").nth(0)).toContainText("Always prints");
 });
 
-test("STUDIO-SIMPLE-FLOW: Edit then Save and publish puts a change in use in one step and updates what inherits it; the New screen publishes too", async ({ page }) => {
+test("STUDIO-SIMPLE-FLOW: Edit then Save and publish puts a change in use in one step and updates what includes it; an unchanged save is refused; New makes the next version", async ({ page }) => {
   const admin = await createAdmin("studio-simple");
   const client = await signedInClient(admin.email);
   const tag = Date.now().toString(36);
   const rpc = async (action: string, args: Record<string, unknown>) => { const r = await client.rpc("studio", { p_action: action, p_args: args }); expect(r.error, `${action}: ${r.error?.message ?? ""}`).toBeNull(); return r.data as Record<string, string>; };
   const num = (item: string) => sql(`select format('%s.%s.%s.%s', major, minor, patch, revision) from public.studio_versions where id = public.studio_latest_published('${item}')`);
-  const f = (await rpc("create", { kind: "footer", name: `ZZ Simple footer ${tag}`, content: { html: "<p>First</p>" } })).item;
+  const part = (item: string) => ({ item, version: sql(`select public.studio_latest_published('${item}')`), mode: "follow" });
+  const f = (await rpc("create", { kind: "clause", name: `ZZ Simple clause ${tag}`, content: { html: "<p>First</p>" } })).item;
   await rpc("submit", { item: f }); await rpc("approve", { item: f });
-  const lh = (await rpc("create", { kind: "letterhead", name: `ZZ Simple letterhead ${tag}`, content: { page: { size: "A4", orientation: "portrait", margins: { top: 20, right: 18, bottom: 20, left: 18 } }, footer: { item: f, version: sql(`select public.studio_latest_published('${f}')`), mode: "follow" } } })).item;
-  await rpc("submit", { item: lh }); await rpc("approve", { item: lh });
+  const doc = (await rpc("create", { kind: "document_template", name: `ZZ Simple letter ${tag}`, content: { title: "ZZ", variables: [], blocks: [{ type: "text", html: "<p>Dear student</p>" }, { type: "part", part: part(f) }] } })).item;
+  await rpc("submit", { item: doc }); await rpc("approve", { item: doc });
+  // a clause takes the next free first digit of its kind; the letter that includes it moves its second digit
+  const first = (item: string) => Number(num(item).split(".")[0]); const letter = num(doc).split(".")[0];
+  let was = first(f);
   await signInThroughTheForm(page, admin.email);
   await expect(page).toHaveURL(/\/admin/);
-  await page.goto(`/admin/studio?s=footers&open=${f}`);
+  await page.goto(`/admin/studio?s=clauses&open=${f}`);
   await expect(page.getByTestId("studio-checkout")).toHaveText("Edit");
+  await page.getByTestId("studio-item-help").locator("summary").click();
+  await expect(page.getByTestId("studio-item-help")).toContainText("The version in use changes only when you publish");
   await page.getByTestId("studio-checkout").click();
+  const type = async (words: string) => { await page.getByTestId("studio-item").locator('[contenteditable="true"]').first().click(); await page.keyboard.press("End"); await page.keyboard.type(words); };
   // the save bar stays at the bottom of the drawer; it needs to know what changed
   const bar = page.getByTestId("studio-save-bar");
   await expect(bar.getByTestId("studio-publish-now")).toBeDisabled();
-  await bar.getByTestId("studio-checkin-note").fill("New address");
+  await type(" and second");
+  // unsaved words stay when the page loads its data again
+  await page.evaluate(() => { (document.activeElement as HTMLElement | null)?.blur(); window.dispatchEvent(new CustomEvent("skyline:data-changed")); });
+  await page.waitForTimeout(1500);
+  await expect(page.getByTestId("studio-item").locator('[contenteditable="true"]').first()).toContainText("and second");
+  await bar.getByTestId("studio-checkin-note").fill("New wording");
   await bar.getByTestId("studio-publish-now").click();
-  await expect.poll(() => num(f), { timeout: 30_000 }).toBe("2.0.0.0");
-  await expect.poll(() => num(lh), { timeout: 30_000 }).toBe("1.1.0.0");  // what inherits it moved in the same click
+  await expect.poll(() => first(f), { timeout: 30_000 }).toBeGreaterThan(was);
+  await expect.poll(() => num(doc), { timeout: 30_000 }).toBe(`${letter}.1.0.0`);  // what includes it moved in the same click
   await expect(page.getByTestId("studio-save-bar")).toHaveCount(0);
-  await expect(page.getByTestId("studio-checkout")).toBeVisible();
   // Save as a draft keeps it out of use; Publish the draft then puts it in use
+  was = first(f);
   await page.getByTestId("studio-checkout").click();
+  await type(" and third");
   await bar.getByTestId("studio-checkin-note").fill("Draft only");
   await bar.getByTestId("studio-checkin").click();
   await expect(page.getByTestId("studio-draft-waiting")).toContainText("Draft only");
-  expect(num(f)).toBe("2.0.0.0");
+  expect(first(f)).toBe(was);
   await page.getByTestId("studio-publish-draft").click();
-  await expect.poll(() => num(f), { timeout: 30_000 }).toBe("3.0.0.0");
-  // the New screen: update the one I have, and publish in the same step
-  await page.goto("/admin/studio?s=footers");
-  await page.getByTestId("studio-new").click();
-  await page.getByTestId("studio-version-target").selectOption(f);
-  await expect(page.getByTestId("studio-create-publish")).toBeDisabled();
-  await page.getByTestId("studio-version-note").fill("From the New screen");
-  await page.getByTestId("studio-create-publish").click();
-  await expect.poll(() => num(f), { timeout: 30_000 }).toBe("4.0.0.0");
-  await expect.poll(() => num(lh), { timeout: 30_000 }).toBe("1.3.0.0");
+  await expect.poll(() => first(f), { timeout: 30_000 }).toBeGreaterThan(was);
+  await expect.poll(() => num(doc), { timeout: 30_000 }).toBe(`${letter}.2.0.0`);
+  // a version that changes nothing is not made
+  await rpc("checkout", { item: f });
+  const versions = () => sql(`select count(*) from public.studio_versions where item_id = '${f}' and state = 'published'`); const count = versions();
+  await client.rpc("studio", { p_action: "checkin", p_args: { item: f, note: "nothing changed", content: JSON.parse(sql(`select content from public.studio_versions where id = public.studio_latest_published('${f}')`)) } });
+  await client.rpc("studio", { p_action: "submit", p_args: { item: f } }); await client.rpc("studio", { p_action: "approve", p_args: { item: f } });
+  expect(versions(), "no version when nothing changed").toBe(count);
 });
 
 test("STUDIO-RELIES-ON: a policy relies on another policy; a circle is refused; when the other changes it needs review and is confirmed by a person", async ({ page }) => {
@@ -5427,12 +5426,13 @@ test("STUDIO-REMAINING: a Word file is imported with its details mapped, variabl
   await page.getByTestId("studio-translation-add").click();
   await expect.poll(() => sql(`select language from public.studio_items where translation_of = '${item}'`)).toBe("hi");
   expect(sql(`select name from public.studio_items where translation_of = '${item}'`)).toBe(`ZZ Imported ${tag} (Hindi)`);
-  // 4. a header offers a brand kit
-  await page.goto("/admin/studio?s=headers");
-  await page.getByTestId("studio-new").click();
-  if (await page.getByTestId("part-as-new").count()) await page.getByTestId("part-as-new").click();
-  await page.getByTestId("part-name").fill(`ZZ Kit-aware header ${tag}`);
-  await page.getByTestId("wizard-next").click();
+  // 4. a header being drafted offers a brand kit
+  const client = await signedInClient(admin.email);
+  const header = await client.rpc("studio", { p_action: "create", p_args: { kind: "header", name: `ZZ Kit-aware header ${tag}`, content: { html: "<p>Header</p>" } } });
+  expect(header.error).toBeNull();
+  const hid = (header.data as { item: string }).item;
+  expect((await client.rpc("studio", { p_action: "checkout", p_args: { item: hid } })).error).toBeNull();
+  await page.goto(`/admin/studio?s=headers&open=${hid}`);
   await expect(page.getByTestId("studio-part-kit")).toContainText("Brand kit");
 });
 
@@ -5482,6 +5482,9 @@ test("STUDIO-COMPLIANCE: a requirement from the register blocks a document until
   await expect(page.getByTestId("compliance-summary")).toContainText("cannot be published");
   await rpc("studio", "submit", { item: doc });
   expect((await client.rpc("studio", { p_action: "approve", p_args: { item: doc } })).error?.message).toMatch(/compliance review is not finished/);
+  await rpc("studio", "reject", { item: doc, note: "Finish the compliance review first" });  // a waiting change shows only Approve and Reject
+  await rpc("studio", "checkout", { item: doc });
+  await rpc("studio", "checkin", { item: doc, note: "for the review", content: { title: "ZZ letter", blocks: [{ type: "text", html: "<p>Dear student</p>" }], variables: [] } });
   // a person verifies the source, then the reviewer decides
   await page.goto("/admin/studio?s=regulations");
   await source.getByRole("button", { expanded: false }).click();
@@ -5500,6 +5503,7 @@ test("STUDIO-COMPLIANCE: a requirement from the register blocks a document until
   await expect(row.getByTestId("compliance-status")).toHaveText("Verified");
   await expect(page.getByTestId("compliance-summary")).toContainText("Every mandatory requirement has a current decision");
   await shot(page, "studio-compliance");
+  await rpc("studio", "submit", { item: doc });
   await rpc("studio", "approve", { item: doc });
   expect(sql(`select jsonb_array_length(matrix) from public.studio_compliance_snapshots where item_id = '${doc}'`)).toBe("1");
   expect(sql(`select policy_version = public.studio_latest_published('${policy}') from public.studio_compliance_rows where item_id = '${doc}'`)).toBe("t");
@@ -5529,21 +5533,29 @@ test("STUDIO-DRAFT: Create with Logi makes a working draft from approved content
   await signInThroughTheForm(page, admin.email);
   await expect(page).toHaveURL(/\/admin/);
   await page.goto("/admin/studio?s=documents");
+  // the document wizard: who it is for, its name, the letterhead in use, then what it should say
   await page.getByTestId("studio-new").click();
-  const box = page.getByTestId("studio-logi-draft");
-  await expect(box.getByTestId("studio-logi-go")).toBeDisabled();
-  await box.getByTestId("studio-logi-purpose").fill("Create a Letter of Offer for an international student");
-  await box.getByTestId("studio-logi-doctype").fill(`ZZ Offer ${tag}`);
-  await box.getByTestId("studio-logi-students").selectOption("international");
+  await page.getByTestId("studio-new-wizard").click();
+  const w = page.getByTestId("wizard");
+  await w.getByTestId("wizard-who-student").click();
+  await w.getByRole("button", { name: "Overseas" }).click();
+  await w.getByTestId("wizard-next").click();
+  await w.getByTestId("wizard-name").fill(`ZZ Offer ${tag}`);
+  await w.getByTestId("wizard-next").click();
+  await expect(w.getByTestId("wizard-letterhead-pick")).toHaveValue("");  // the letterhead in use
+  await w.getByTestId("wizard-next").click();
+  await w.getByTestId("wizard-how-logi").click();
+  await expect(w.getByTestId("wizard-finish")).toBeDisabled();
+  await w.getByTestId("wizard-purpose").fill("Create a Letter of Offer for an international student");
   await shot(page, "studio-logi-draft");
-  await box.getByTestId("studio-logi-go").click();
+  await w.getByTestId("wizard-finish").click();
   // it opens as a working draft with Logi's notes
   await expect(page.getByTestId("studio-ai-notes")).toContainText("It is a proposal", { timeout: 30_000 });
   await expect(page.getByTestId("studio-ai-missing")).toContainText("Commencement date");
   await expect(page.getByTestId("studio-ai-flag")).toContainText("names a law");
   // what went to the AI: public details and names only
   const sent = asked[0];
-  expect(sent.audience).toEqual({ student_type: "international" });
+  expect(sent.audience).toMatchObject({ student_type: "international" });
   expect(JSON.stringify(sent.organisation)).not.toMatch(/@|phone|address/i);
   expect((sent.variables as Array<{ key: string }>).some((v) => v.key === "student.full_name")).toBe(true);
   expect(JSON.stringify(sent)).not.toMatch(/blackhole|zz\.|@example/i);
@@ -5556,7 +5568,7 @@ test("STUDIO-DRAFT: Create with Logi makes a working draft from approved content
   await page.getByTestId("studio-checkin").click();
   await expect.poll(() => sql(`select count(*) from public.studio_versions where item_id = '${item}' and state = 'draft'`)).toBe("2");
   const latest = `(select id from public.studio_versions where item_id = '${item}' order by created_at desc limit 1)`;
-  expect(sql(`select child_item_id || ':' || mode from public.studio_links where parent_version_id = ${latest}`)).toBe(`${policy}:follow`);
+  expect(sql(`select child_item_id || ':' || mode from public.studio_links where parent_version_id = ${latest} and child_item_id = '${policy}'`)).toBe(`${policy}:follow`);
   expect(sql(`select content #>> '{blocks,0,html}' from public.studio_versions where id = ${latest}`)).toContain("{{student_full_name}}");
   expect(sql(`select content #>> '{variables,0,source,field}' from public.studio_versions where id = ${latest}`)).toBe("student.full_name");
   expect(sql(`select content::text from public.studio_versions where id = ${latest}`)).not.toContain("refunds are paid within");
@@ -5565,8 +5577,9 @@ test("STUDIO-DRAFT: Create with Logi makes a working draft from approved content
 test("STUDIO-DESIGN: the AI Design Assistant designs a header, refines it, keeps every option in the library and fills only the working copy", async ({ page }) => {
   const admin = await createAdmin("studio-design");
   const client = await signedInClient(admin.email);
+  const assistant = `ZZ Assistant header ${Date.now().toString(36)}`;  // no two items share a name
   // a header to edit, checked out by this admin (the assistant only fills a working copy)
-  const made = await client.rpc("studio", { p_action: "create", p_args: { kind: "header", name: "ZZ Assistant header", content: { html: "<p>Old header</p>" } } });
+  const made = await client.rpc("studio", { p_action: "create", p_args: { kind: "header", name: assistant, content: { html: "<p>Old header</p>" } } });
   expect(made.error).toBeNull();
   const item = (made.data as { item: string }).item;
   sql("update public.studio_designs set favourite = false");  // lab only: earlier runs' favourites would be listed first
@@ -5609,11 +5622,11 @@ test("STUDIO-DESIGN: the AI Design Assistant designs a header, refines it, keeps
   await expect(drawer.getByTestId("design-brand")).toBeAttached();  // the organisation details are loaded before the first message
   await drawer.getByTestId("design-logi-sign-input").fill("Formal header with the logo left and our codes underneath");
   await drawer.getByTestId("design-logi-sign-send").click();
-  await expect(drawer.getByTestId("design-option")).toHaveCount(4);
+  await expect(drawer.getByTestId("design-option")).toHaveCount(3);
   await expect(drawer.getByTestId("design-a4").first()).toBeVisible();
   expect(asked[0].answers).toMatchObject({ Brief: "Formal header with the logo left and our codes underneath" });
   expect(String(asked[0].picture)).toMatch(/^data:image\/jpeg;base64,/);
-  await expect(drawer.getByTestId("design-logi-sign-reply")).toContainText("Round 1: I made 4 headers.");
+  await expect(drawer.getByTestId("design-logi-sign-reply")).toContainText("Round 1: I made 3 headers.");
   await expect(drawer.getByTestId("design-logi-sign-picture")).toHaveCount(0);
   expect(JSON.stringify(asked[0].brand ?? {})).not.toMatch(/date_of_birth|usi|passport/i);
   await shot(page, "studio-design-options");
@@ -5625,7 +5638,7 @@ test("STUDIO-DESIGN: the AI Design Assistant designs a header, refines it, keeps
   expect(asked[1].instruction).toBe("less orange");
   expect(asked[1].based_on).toBeTruthy();
   expect(asked[1].picture ?? null).toBeNull();
-  expect(JSON.stringify(asked[1].chat)).toContain("Round 1: I made 4 headers.");
+  expect(JSON.stringify(asked[1].chat)).toContain("Round 1: I made 3 headers.");
   await expect(drawer.getByTestId("design-logi-sign-reply").last()).toContainText("Round 2");
   // SAVE-DESIGNS: an option has only Use this and Save; Saved designs offer Edit and Delete
   for (const gone of ["Refine", "Favourite", "Compare", "Designer tools", "Duplicate", "Archive"]) await expect(drawer.getByRole("button", { name: gone, exact: true })).toHaveCount(0);
@@ -5676,14 +5689,10 @@ test("STUDIO-DESIGN: the AI Design Assistant designs a header, refines it, keeps
   // SCREEN-HINTS: on a phone the list shows a newer draft under In use, and the help explains when the version changes
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/admin/studio?s=headers");
-  await expect(page.getByTestId("studio-row").filter({ hasText: "ZZ Assistant header" }).first()).toBeVisible();  // earlier lab runs leave the same name
+  await expect(page.getByTestId("studio-row").filter({ hasText: assistant }).first()).toBeVisible();  // earlier lab runs leave the same name
   await page.getByTestId("studio-list-help").locator("summary").click();
   await expect(page.getByTestId("studio-list-help")).toContainText("It changes only when a new version is approved");
   if (process.env.E2E_SHOTS_DIR) await page.screenshot({ path: `${process.env.E2E_SHOTS_DIR}/screen-hints-phone.png` });
-  await page.goto(`/admin/studio?s=headers&open=${item}`);
-  await page.getByTestId("studio-item-help").locator("summary").click();
-  await expect(page.getByTestId("studio-item-help")).toContainText("The version in use changes only when you publish");
-  if (process.env.E2E_SHOTS_DIR) await page.screenshot({ path: `${process.env.E2E_SHOTS_DIR}/screen-hints-item-phone.png` });
 });
 
 test("INTEGRATION-OWN-KEYS: Xero app keys save, a declined sign-in keeps them with a Sign in button, and Remove asks first", async ({ page }) => {

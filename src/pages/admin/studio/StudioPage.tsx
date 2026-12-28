@@ -184,9 +184,10 @@ export default function StudioPage() {
       const key = `${def.id}:${versions.length}`;
       if (!stale || tried.current.has(key)) continue;
       tried.current.add(key); setMoving(def.name);
+      // only finishes what follows the one in use: a screen opened before somebody changed the default never puts the old one back
       // the server plans it: what is fixed to a version, uses another default of its own or is being edited is left as it is
       // rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): versions, letterheads and linked content as the server enforces them (fixed rules STUDIO-ONE-ENGINE); no configurable value.
-      void makeDefault(def.id).then((r) => { if (r.made.length) setFlowNotice(`${r.made.map((m) => `${m.name} ${m.number}`).join(", ")} now use ${def.name}, the ${KIND_LABEL[def.kind].one.toLowerCase()} in use.${r.said ? ` ${r.said}` : ""}`); })
+      void makeDefault(def.id, "organisation", "", undefined, true).then((r) => { if (r.made.length) setFlowNotice(`${r.made.map((m) => `${m.name} ${m.number}`).join(", ")} now use ${def.name}, the ${KIND_LABEL[def.kind].one.toLowerCase()} in use.${r.said ? ` ${r.said}` : ""}`); })
         .catch((e) => setError(e instanceof Error ? e.message : "They could not be moved to the one in use."))
         .finally(() => { setMoving(""); void load(); });
     }

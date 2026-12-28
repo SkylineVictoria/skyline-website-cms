@@ -113,7 +113,9 @@ export default function StudioItemDrawer({ item, items, versions, people, me, on
   const aiDraft = events?.find((e) => e.action === "ai_draft") ?? null;
   const list = (v: unknown) => (Array.isArray(v) ? v.map(String) : []);
 
-  useEffect(() => { setDraft(item.working_content); }, [item.working_content]);
+  // what is being typed stays when the page loads its data again: only another saved text replaces it
+  const saved = JSON.stringify(item.working_content ?? null);
+  useEffect(() => { setDraft(JSON.parse(saved) as StudioContent | null); }, [saved]);
   const loadSide = useCallback(async () => {
     try { const [u, e, r] = await Promise.all([studio<WhereUsed[]>("where_used", { item: item.id }), loadEvents(item.id), studioRel<Relations>("relations", { item: item.id })]); setUsed(u ?? []); setEvents(e); setRelations(r); } catch { /* shown as empty */ }
   }, [item.id]);

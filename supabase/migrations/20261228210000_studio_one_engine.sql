@@ -567,16 +567,20 @@ begin
   end if;
 
   if p_action in ('prepare', 'set_default') then  -- rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): relationships, numbering and letterheads of Document Studio (fixed rules STUDIO-ONE-ENGINE); no configurable value.
+    -- finishing what follows the item in use (a screen does this by itself) never makes it the default again when someone has changed it since
+    if p_action = 'set_default' and p_args ->> 'keep' = 'true' and public.studio_default_at(it.tenant_id, v_default) is distinct from it.id then  -- rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): relationships, numbering and letterheads of Document Studio (fixed rules STUDIO-ONE-ENGINE); no configurable value.
+      return jsonb_build_object('ok', true, 'unchanged', true);
+    end if;
     v_plan := public.studio_plan(it.id, v_default, it.tenant_id);
-    if v_default is not null and jsonb_array_length(v_plan -> 'items') = 0 and exists (select 1 from public.studio_defaults d
+    if v_default is not null and jsonb_array_length(v_plan -> 'items') = 0 and exists (select 1 from public.studio_defaults d  -- rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): relationships, numbering and letterheads of Document Studio (fixed rules STUDIO-ONE-ENGINE); no configurable value.
          where d.tenant_id is not distinct from it.tenant_id and d.level = v_level and d.scope = v_scope and d.slot = v_slot and d.item_id = it.id) then
       return jsonb_build_object('ok', true, 'unchanged', true, 'plan', v_plan);
     end if;
     if v_default is null and jsonb_array_length(v_plan -> 'items') = 0 then raise exception 'Nothing follows this component, or everything is already up to date.' using errcode = '23514'; end if;  -- rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): relationships, numbering and letterheads of Document Studio (fixed rules STUDIO-ONE-ENGINE); no configurable value.
     update public.studio_change_sets set state = 'cancelled', closed_by = me, closed_at = now()
-     where state = 'open' and root_item = it.id and tenant_id is not distinct from it.tenant_id and new_default is not distinct from v_default;
+     where state = 'open' and root_item = it.id and tenant_id is not distinct from it.tenant_id and (new_default - 'was') is not distinct from v_default;
     insert into public.studio_change_sets (tenant_id, root_item, root_version, new_default, note)
-    values (it.tenant_id, it.id, public.studio_current_version(it.id), v_default, v_note) returning * into cs;
+    values (it.tenant_id, it.id, public.studio_current_version(it.id), v_default || jsonb_build_object('was', public.studio_default_at(it.tenant_id, v_default)), v_note) returning * into cs;
     insert into public.studio_change_set_items (set_id, item_id, from_version, depth, direct)
     select cs.id, (e ->> 'item')::uuid, (e ->> 'from')::uuid, (e ->> 'depth')::integer, (e ->> 'direct')::boolean from jsonb_array_elements(v_plan -> 'items') e;
     -- a default nothing inherits yet is simply set
@@ -615,12 +619,17 @@ begin
     end if;
     -- every item of the change is locked first, in one order, so two changes never wait for each other
     perform 1 from public.studio_items i where i.id in (select ci.item_id from public.studio_change_set_items ci where ci.set_id = cs.id) order by i.id for update;
+    -- approved as it was reviewed: another default set since then is not undone
+    if cs.new_default ? 'was' and public.studio_default_at(cs.tenant_id, cs.new_default) is distinct from root.id  -- rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): relationships, numbering and letterheads of Document Studio (fixed rules STUDIO-ONE-ENGINE); no configurable value.
+       and public.studio_default_at(cs.tenant_id, cs.new_default)::text is distinct from cs.new_default ->> 'was' then  -- rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): relationships, numbering and letterheads of Document Studio (fixed rules STUDIO-ONE-ENGINE); no configurable value.
+      raise exception 'Someone else changed the one in use since this was prepared: prepare the change again.' using errcode = '23514';
+    end if;
     if cs.new_default is not null and public.studio_default_at(cs.tenant_id, cs.new_default) is distinct from root.id then
       insert into public.studio_defaults (tenant_id, level, scope, slot, item_id, set_by)
       values (cs.tenant_id, cs.new_default ->> 'level', cs.new_default ->> 'scope', cs.new_default ->> 'slot', root.id, me)  -- rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): relationships, numbering and letterheads of Document Studio (fixed rules STUDIO-ONE-ENGINE); no configurable value.
       on conflict (coalesce(tenant_id, '00000000-0000-0000-0000-000000000000'::uuid), level, scope, slot) do update set item_id = excluded.item_id, set_by = me, set_at = clock_timestamp();
       insert into public.studio_default_log (tenant_id, level, scope, slot, item_id, change_set) values (cs.tenant_id, cs.new_default ->> 'level', cs.new_default ->> 'scope', cs.new_default ->> 'slot', root.id, cs.id);
-      insert into public.studio_events (tenant_id, item_id, action, detail) values (cs.tenant_id, root.id, 'make_default', cs.new_default - 'item');
+      insert into public.studio_events (tenant_id, item_id, action, detail) values (cs.tenant_id, root.id, 'make_default', cs.new_default - 'item' - 'was');
     end if;
     -- every item, nearest first: its links move to the versions now in use; one new published version each. Any failure undoes it all.
     for r in select ci.*, i.kind, i.name, i.tenant_id as i_tenant, i.department, i.doc_type, i.checked_out_by from public.studio_change_set_items ci join public.studio_items i on i.id = ci.item_id where ci.set_id = cs.id order by ci.depth, ci.item_id loop

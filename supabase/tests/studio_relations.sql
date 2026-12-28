@@ -492,5 +492,19 @@ select throws_ok($$update public.studio_issued set title = 'x' where id = pg_tem
 select is((pg_temp.issue('default/zz/two.pdf', '{"learner":"Zz Person"}', pg_temp.id('Iss')) ->> 'reissue_of')::uuid, pg_temp.id('Iss'), 'ISSUED: a correction is a new document linked to the first');
 select is((select missing[1] from (select public.studio_missing_values(public.studio_current_version(pg_temp.id('CPo')), '{}') as missing) q), 'student_name', 'POLICY DOCUMENT: its details are checked as well');
 
+-- STALE-SCREEN: two administrators, one with the page open from before the other changed the default
+select pg_temp.pub('SA', 'header', '{"html":"<p>Stale A</p>"}'); select pg_temp.pub('SB', 'header', '{"html":"<p>Stale B</p>"}');
+create function pg_temp.use(p_k text, p_more jsonb default '{}') returns jsonb language plpgsql as $f$ declare r jsonb; begin
+  r := public.studio_rel('set_default', jsonb_build_object('item', (select id from zz where k = p_k), 'level', 'organisation') || p_more);
+  if r ? 'set' then r := public.studio_rel('approve', jsonb_build_object('set', r ->> 'set')); end if; return r; end $f$;
+select pg_temp.use('SA'); select pg_temp.use('SB');
+create temp table zz_count as select count(*) n from public.studio_versions;
+select is(pg_temp.use('SA', '{"keep": true}') ->> 'unchanged', 'true', 'STALE-SCREEN: finishing what follows an old default changes nothing');
+select is((select item_id from public.studio_defaults where slot = 'header' and level = 'organisation' and tenant_id is not distinct from (select tenant_id from public.studio_items where id = (select id from zz where k = 'SB'))), (select id from zz where k = 'SB'), 'STALE-SCREEN: the newer default stays');
+select is((select count(*) from public.studio_versions), (select n from zz_count), 'STALE-SCREEN: and no version is made');
+insert into zz select 'stale', (public.studio_rel('set_default', jsonb_build_object('item', (select id from zz where k = 'SA'), 'level', 'organisation')) ->> 'set')::uuid;
+select pg_temp.use('H');
+select throws_ok($$select public.studio_rel('approve', jsonb_build_object('set', (select id from zz where k = 'stale')))$$, '23514', 'Someone else changed the one in use since this was prepared: prepare the change again.', 'STALE-SCREEN: a change of default prepared before another one is not approved over it');
+
 select * from finish();
 rollback;

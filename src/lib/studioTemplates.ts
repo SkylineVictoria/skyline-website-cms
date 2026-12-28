@@ -268,8 +268,8 @@ export async function approveChange(set: string, note: string): Promise<{ made: 
   return { made: r.made ?? [], said: said.filter(Boolean).join(" ") };
 }
 // rule-policy: technical studio-one-engine 2026-12-28 owner (STUDIO-ONE-ENGINE): a component becomes the default together with everything that uses the default, or nothing changes; the server plans, numbers and checks it (fixed rules STUDIO-ONE-ENGINE); no configurable value.
-export async function makeDefault(item: string, level: StudioDefault["level"] = "organisation", scope = "", note = "The one in use changed") {
-  const r = await studioRel<{ set?: string; plan?: ChangePlan; unchanged?: boolean }>("set_default", { item, level, scope, note });
+export async function makeDefault(item: string, level: StudioDefault["level"] = "organisation", scope = "", note = "The one in use changed", keep = false) {
+  const r = await studioRel<{ set?: string; plan?: ChangePlan; unchanged?: boolean }>("set_default", { item, level, scope, note, ...(keep ? { keep } : {}) });
   if (!r.set) return { made: [], said: "" };
   const blocked = inTheWay(r.plan);
   if (blocked) {

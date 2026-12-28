@@ -21,7 +21,8 @@ export function staffDateOfBirthRange(today: Date = new Date()): { min: string; 
 /**
  * The wizard's fields, in the order problems are reported. Keys are the names the save action takes.
  * Tax and super (2026-11-10, owner's option A): only the super choice and the non-secret declaration answers are kept here;
- * the tax file number is never asked for or stored (the person gives it through Xero, the payroll system).
+ * the tax file number is never asked for here or stored (an HR admin gives it to Xero, the payroll system).
+ * XERO-BANK-TAX (2026-12-28): the onboarding link asks the three tax answers (STAFF_LINK_TAX); super stays with HR.
  */
 export const STAFF_FIELDS = [
   "is_australian_citizen", "first_name", "middle_name", "last_name", "date_of_birth", "phone",
@@ -89,7 +90,9 @@ export function staffFieldProblem(field: StaffField, details: StaffDetails, fina
     case "tax_residency": return !value ? (final ? "Tell us your residency status for tax purposes." : "") : (TAX_RESIDENCY as readonly string[]).includes(value) ? "" : "Choose your residency status for tax purposes.";
     case "tax_free_threshold":
       if (!value) return final && text(details, "tax_residency") === "resident" ? "Tell us whether you claim the tax-free threshold." : "";
-      return (YES_NO as readonly string[]).includes(value) ? "" : "Answer yes or no for the tax-free threshold.";
+      if (!(YES_NO as readonly string[]).includes(value)) return "Answer yes or no for the tax-free threshold.";
+      // rule-policy: technical xero-bank-tax 2026-12-28 owner (XERO-BANK-TAX): the tax office's own rule, repeated from the database; no configurable value.
+      return value === "yes" && text(details, "tax_residency") === "foreign" ? "A foreign resident cannot claim the tax-free threshold." : "";
     case "study_loan": return !value ? (final ? "Tell us whether you have a study or training support loan." : "") : (YES_NO as readonly string[]).includes(value) ? "" : "Answer yes or no for the study or training support loan.";
     case "super_choice": return !value ? (final ? "Choose how your super is paid." : "") : (SUPER_CHOICE as readonly string[]).includes(value) ? "" : "Choose how your super is paid.";
     case "super_fund_name": return !value ? (final && superFundNeeded(text(details, "super_choice")) ? "Enter the name of your super fund." : "") : shortTextProblem(value, "The super fund name", 100);
@@ -122,6 +125,8 @@ export function normalizeStaffField(field: StaffTextField, details: StaffDetails
 }
 
 /** The staff wizard's steps and the fields each one owns (Continue checks these as final). */
+/** The tax answers the onboarding link asks, needed to submit. */
+export const STAFF_LINK_TAX = ["tax_residency", "tax_free_threshold", "study_loan"] as const;
 export const STAFF_STEP_FIELDS = {
   documents: ["is_australian_citizen"],
   prefill: ["first_name", "middle_name", "last_name", "date_of_birth", "nationality", "passport_number", "visa_subclass", "visa_conditions"],

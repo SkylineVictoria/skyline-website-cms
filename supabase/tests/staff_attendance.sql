@@ -105,6 +105,11 @@ select is(pg_temp.err($$select public.hr_att_config_save('division', jsonb_build
 select is(jsonb_array_length(public.hr_att_config_save('division', jsonb_build_object('name', 'Zz Perth', 'address', '1 Test Street', 'state', 'WA', 'startsOn', (now() at time zone 'Australia/Melbourne')::date, 'rules',
  '{"timeZone":"Australia/Perth","lat":-31.95,"lng":115.86,"radius":300,"outside":"flag","start":"08:00","finish":"16:00","workDays":[1,2,3,4,5],"lateMinutes":5,"breaks":[{"name":"Morning tea","start":"10:00","minutes":10,"times":1},{"name":"Lunch","start":"12:00","minutes":45,"times":1},{"name":"Afternoon tea","start":"14:00","minutes":10,"times":2},{"name":"Prayer","start":"13:00","minutes":15,"times":3}]}'::jsonb))->'divisions'), 2, 'Perth added with four breaks');
 select ok(public.hr_att_config_save('person', jsonb_build_object('id', pg_temp.p(7), 'divisionId', (select id from hr.att_divisions where name = 'Zz Perth'), 'startsOn', (now() at time zone 'Australia/Melbourne')::date)) is not null, 'person 7 works in Perth');
+-- from midnight to 3 am in Melbourne it is still yesterday in Perth: both settings are in force on Perth's own date
+set local session_replication_role = replica;
+update hr.att_rules set starts_on = least(starts_on, (now() at time zone 'Australia/Perth')::date) where scope = 'division' and scope_id = (select id from hr.att_divisions where name = 'Zz Perth');
+update hr.att_people set starts_on = least(starts_on, (now() at time zone 'Australia/Perth')::date) where profile_id = pg_temp.p(7);
+set local session_replication_role = origin;
 select pg_temp.be(7);
 select is(public.hr_att_me()->>'timeZone', 'Australia/Perth', 'their times are in Perth time');
 select is(jsonb_array_length(public.hr_att_me()->'breaks'), 4, 'they have Perth''s four breaks');
@@ -220,12 +225,13 @@ select is(public.hr_att_agent(repeat('b', 64), 'punch', '{"id":"7d0000c0-0000-00
 select is((select row(kind, status, changes->0->>'kind')::text from hr.att_requests where profile_id = pg_temp.p(5) order by created_at desc, kind limit 1), '(correction,pending,out)', 'as a request, never lost');
 select pg_temp.day(6, pg_temp.ago(25), 'in 09:00', 'out 17:00');
 select pg_temp.be(6); select public.hr_att_punch('out');
-set local session_replication_role = replica; delete from hr.att_events where profile_id = pg_temp.p(6) and at > now() - interval '1 day'; delete from hr.att_days where profile_id = pg_temp.p(6) and work_date >= pg_temp.ago(1); set local session_replication_role = origin;
+-- just after midnight an hour ago is yesterday: person 6 worked from anywhere then too
+set local session_replication_role = replica; update hr.att_people set starts_on = starts_on - 1 where profile_id = pg_temp.p(6); delete from hr.att_events where profile_id = pg_temp.p(6) and at > now() - interval '1 day'; delete from hr.att_days where profile_id = pg_temp.p(6) and work_date >= pg_temp.ago(1); set local session_replication_role = origin;
 select public.hr_att_notice_accept((public.hr_att_me()->'notice'->>'version')::int); select public.hr_att_device_link(repeat('c', 64), 'PC6', 'Windows 11', '1.0.0');
 select is(public.hr_att_agent(repeat('c', 64), 'punch', '{"id":"7d0000c0-0000-0000-0000-000000000012","kind":"in","age":3600}')->>'state', 'in', 'an offline punch in an hour ago');
 select is((select row(late, round(extract(epoch from now() - at) / 60)::int, source)::text from hr.att_events where client_id = '7d0000c0-0000-0000-0000-000000000012'), '(t,60,desktop)', 'keeps its real time and is marked late');
 select is(public.hr_att_agent(repeat('c', 64), 'activity', '{"items":[{"id":"7d0000e0-0000-0000-0000-000000000002","kind":"active","startAge":3500,"endAge":1700},{"id":"7d0000e0-0000-0000-0000-000000000003","kind":"idle","startAge":1700,"endAge":0}]}')->>'saved', '2', 'its activity follows');
-select is((select row(j->>'activityPercent', j->>'idleMinutes')::text from (select pg_temp.be(1)) z, (select public.hr_att_day(pg_temp.p(6), pg_temp.ago(0))->'day' j) x), '(50,28)', 'activity % = active / net work');
+select is((select row(j->>'activityPercent', j->>'idleMinutes')::text from (select pg_temp.be(1)) z, (select public.hr_att_day(pg_temp.p(6), ((now() - interval '1 hour') at time zone 'Australia/Melbourne')::date)->'day' j) x), '(50,28)', 'activity % = active / net work');
 select is((select r->>'status' from (select pg_temp.be(1)) z, jsonb_array_elements(public.hr_att_board()->'rows') r where r->>'name' = 'Zz Att6'), 'idle', 'the screen shows idle');
 select is(public.hr_att_agent(repeat('c', 64), 'shot', '{"group":"7d0000d0-0000-0000-0000-000000000009","screen":1,"age":1800}')->>'id' is not null, true, 'a late screenshot');
 select is((select late from hr.att_shots where profile_id = pg_temp.p(6)), true, 'is marked late');

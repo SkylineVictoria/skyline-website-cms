@@ -549,7 +549,7 @@ set local role authenticated;
 set local request.jwt.claim.sub = '35000000-0000-0000-0000-000000000009';
 select throws_ok($$ select public.completion_letter_data(pg_temp.v('stmt')) $$, '23514', null, 'COMPLETION-LETTER: a Statement alone is not enough');
 select throws_ok($$ select public.completion_letter_data('65000000-0000-0000-0000-0000000000c1') $$, '23514', null, 'COMPLETION-LETTER: a revoked certificate is refused');
-select is((select jsonb_agg(m order by m) from jsonb_array_elements_text(public.completion_letter_data(pg_temp.v('cert1'))->'missing') m), '["completion.course_start_date", "completion.student_id"]'::jsonb, 'COMPLETION-LETTER: missing values are named');
+select is((select jsonb_agg(m order by m) from jsonb_array_elements_text(public.completion_letter_data(pg_temp.v('cert1'))->'missing') m), '["completion.course_start_date", "completion.signatory_signature", "completion.student_id"]'::jsonb, 'COMPLETION-LETTER: missing values are named');
 select is(public.completion_letter_data(pg_temp.v('cert1'), '{"completion.student_id":"ZZ001"}')->'values'->'completion.student_id'->>'value', 'ZZ001', 'COMPLETION-LETTER: staff type a missing value for this letter');
 select ok((select d->'values'->'completion.completion_date'->>'value' = '20/11/2026' and d->'values'->'completion.certificate_number'->>'value' like 'SLIT-%' and (d->'values')::text !~* 'usi|ABCDEFGH23'
   from (select public.completion_letter_data(pg_temp.v('cert1')) d) x), 'COMPLETION-LETTER: the values come from the certificate, with no USI');

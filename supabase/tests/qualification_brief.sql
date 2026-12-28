@@ -10,9 +10,11 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- on unit enrolments and attempts, and the portal view. The released placement path (auto at Enrolled) is kept; no student_type column
 -- or student_qualifications view (owner).
 -- Fixtures only; rolled back. Run: node scripts/lab/staff-lab.mjs sql
-select plan(312);
+select plan(313);
 -- USI-VERIFIED-PLACEMENT (20261207240000): these fixture students come through an application, so (as for a real student) the USI their
 -- record holds counts as verified by the USI Registry: each fixture application gets a valid application_usi row for that USI.
+-- SLIT's day is Melbourne's: from 13:00 UTC it is already tomorrow there, so the dates below never come from the server's own clock (current_date).
+create function pg_temp.today() returns date language sql stable as $$ select (now() at time zone 'Australia/Melbourne')::date $$;
 create function pg_temp.fx_usi_valid() returns trigger language plpgsql as $fx$ begin
   insert into public.application_usi(application_id, usi, status, environment)
   select new.id, s.details->>'usi_number', 'valid', 'test' from public.enrollment_students s
@@ -81,11 +83,11 @@ insert into public.cms_courses(id, slug, code, name, status, mode, tga_field_of_
 insert into public.cms_course_units(id, course_id, code, name, slit_hours, field_of_education_code, vet_flag) values ('unit-qb-1', 'course-qb-test', 'QBU1', 'Prepare surfaces', 40, '040300', 'Y');
 -- intake 1 starts in ten days (Tentative until then); intake 2 started eight days ago (the daily job starts it; the released no-show rule waits 7 days)
 insert into public.course_intakes(id, course_id, start_date, end_date, label, study_load) values
- ('f8000000-0000-0000-0000-000000000001', 'course-qb-test', current_date + 10, current_date + 200, 'QB later', 'coe'),
- ('f8000000-0000-0000-0000-000000000002', 'course-qb-test', current_date - 8, current_date + 190, 'QB now', 'coe');
+ ('f8000000-0000-0000-0000-000000000001', 'course-qb-test', pg_temp.today() + 10, pg_temp.today() + 200, 'QB later', 'coe'),
+ ('f8000000-0000-0000-0000-000000000002', 'course-qb-test', pg_temp.today() - 8, pg_temp.today() + 190, 'QB now', 'coe');
 insert into public.intake_units(intake_id, unit_id, start_date, end_date) values
- ('f8000000-0000-0000-0000-000000000001', 'unit-qb-1', current_date + 10, current_date + 200),
- ('f8000000-0000-0000-0000-000000000002', 'unit-qb-1', current_date - 8, current_date + 190);
+ ('f8000000-0000-0000-0000-000000000001', 'unit-qb-1', pg_temp.today() + 10, pg_temp.today() + 200),
+ ('f8000000-0000-0000-0000-000000000002', 'unit-qb-1', pg_temp.today() - 8, pg_temp.today() + 190);
 -- an intake is a class group once it has a classroom (as the released suite does)
 update public.course_intakes set classroom_id = (select x.classroom_id from public.course_intakes x where x.classroom_id is not null limit 1)
  where id in ('f8000000-0000-0000-0000-000000000001', 'f8000000-0000-0000-0000-000000000002') and exists (select 1 from public.course_intakes x where x.classroom_id is not null);
@@ -112,8 +114,8 @@ insert into public.enrollment_application_courses(application_id, course_id, cou
 insert into public.enrollment_registrations(id, application_id, state, coe_number, lodged_at, lodged_by, verified_at, verified_by) values
  ('98000000-0000-0000-0000-000000000003', 'b8000000-0000-0000-0000-000000000003', 'verified', 'E3333333', now(), 'a8000000-0000-0000-0000-000000000001', now(), 'a8000000-0000-0000-0000-000000000001');
 insert into public.enrollment_coe_documents(registration_id, application_id, kind, file_name, size_bytes, sha256, content, issued_at, document_number, issue_date) values
- (gen_random_uuid(), 'b8000000-0000-0000-0000-000000000001', 'coe', 'coe.pdf', 8, repeat('a', 64), '\x255044462d312e34'::bytea, now(), 'E1234567', current_date),
- (gen_random_uuid(), 'b8000000-0000-0000-0000-000000000002', 'coe', 'coe.pdf', 8, repeat('a', 64), '\x255044462d312e34'::bytea, now(), 'E7654321', current_date);
+ (gen_random_uuid(), 'b8000000-0000-0000-0000-000000000001', 'coe', 'coe.pdf', 8, repeat('a', 64), '\x255044462d312e34'::bytea, now(), 'E1234567', pg_temp.today()),
+ (gen_random_uuid(), 'b8000000-0000-0000-0000-000000000002', 'coe', 'coe.pdf', 8, repeat('a', 64), '\x255044462d312e34'::bytea, now(), 'E7654321', pg_temp.today());
 insert into public.enrollment_offer_letters(application_id, source, recipient_kind, file_name, size_bytes, sha256, content, signed_content, signed_sha256, accepted_at, accepted_via)
  values ('b8000000-0000-0000-0000-000000000001', 'upload', 'student', 'offer.pdf', 8, repeat('b', 64), '\x255044462d312e34'::bytea, '\x255044462d312e35'::bytea, repeat('c', 64), now(), 'signing');
 insert into public.enrollment_application_documents(application_id, category, bucket_name, storage_path, filename, mime_type, file_size, is_current) values
@@ -171,12 +173,12 @@ select is((select count(*)::text from public.intake_enrolment_documents where en
 select pg_temp.as_user('a8000000-0000-0000-0000-000000000001');
 select ok(pg_temp.probe(format($$select public.qualification_set_status('%s', 'active', '')$$, pg_temp.v('q1'))) like 'refused:%', 'START by hand (Tentative -> In Progress) needs a reason');
 select is(pg_temp.probe(format($$select public.qualification_set_status('%s', 'active', '%s')$$, pg_temp.v('q1'), pg_temp.reason('active'))), 'accepted', 'START by hand with a reason from the list is allowed');
-select ok(pg_temp.probe(format($$select public.qualification_set_status('%s', 'deferred', '', '', null, current_date + 60)$$, pg_temp.v('q1'))) like 'refused:%', 'REASON a reason is required to defer');
-select ok(pg_temp.probe(format($$select public.qualification_set_status('%s', 'deferred', 'Not a reason from the list', '', null, current_date + 60)$$, pg_temp.v('q1'))) like 'refused:%', 'REASON the reason comes from the list');
+select ok(pg_temp.probe(format($$select public.qualification_set_status('%s', 'deferred', '', '', null, pg_temp.today() + 60)$$, pg_temp.v('q1'))) like 'refused:%', 'REASON a reason is required to defer');
+select ok(pg_temp.probe(format($$select public.qualification_set_status('%s', 'deferred', 'Not a reason from the list', '', null, pg_temp.today() + 60)$$, pg_temp.v('q1'))) like 'refused:%', 'REASON the reason comes from the list');
 select ok(pg_temp.probe(format($$select public.qualification_set_status('%s', 'deferred', '%s')$$, pg_temp.v('q1'), pg_temp.reason('deferred'))) like 'refused:%', 'DEFER a resume date is required');
-select ok(pg_temp.probe(format($$select public.qualification_set_status('%s', 'deferred', (select label from public.qualification_status_reasons where status = 'deferred' and is_other limit 1), '', null, current_date + 60)$$, pg_temp.v('q1'))) like 'refused:%', 'REASON an "Other" reason needs a note');
-select lives_ok(format($$select public.qualification_set_status('%s', 'deferred', '%s', 'Surgery', null, current_date + 60)$$, pg_temp.v('q1'), pg_temp.reason('deferred')), 'DEFER with a reason and a resume date');
-select is((select status || '|' || resume_date::text from public.intake_enrolments where id = pg_temp.v('q1')), 'deferred|' || (current_date + 60)::text, 'DEFER status and resume date stored');
+select ok(pg_temp.probe(format($$select public.qualification_set_status('%s', 'deferred', (select label from public.qualification_status_reasons where status = 'deferred' and is_other limit 1), '', null, pg_temp.today() + 60)$$, pg_temp.v('q1'))) like 'refused:%', 'REASON an "Other" reason needs a note');
+select lives_ok(format($$select public.qualification_set_status('%s', 'deferred', '%s', 'Surgery', null, pg_temp.today() + 60)$$, pg_temp.v('q1'), pg_temp.reason('deferred')), 'DEFER with a reason and a resume date');
+select is((select status || '|' || resume_date::text from public.intake_enrolments where id = pg_temp.v('q1')), 'deferred|' || (pg_temp.today() + 60)::text, 'DEFER status and resume date stored');
 select is((select count(*)::int from public.qualification_tasks where enrolment_id = pg_temp.v('q1') and kind = 'prisms_report' and status = 'open' and due_on = public.course_intake_today() + 14), 1, 'PRISMS an international deferral opens "Report in PRISMS within 14 days"');
 select pg_temp.as_postgres();
 select ok(pg_temp.probe(format($$update public.intake_enrolments set status = 'completed' where id = '%s'$$, pg_temp.v('q1'))) like 'refused:%', 'RULES the database refuses Deferred -> Completed, whoever writes it');
@@ -186,12 +188,12 @@ select lives_ok(format($$select public.qualification_set_status('%s', 'active')$
 select is((select status || '|' || coalesce(resume_date::text, '-') from public.intake_enrolments where id = pg_temp.v('q1')), 'active|-', 'RESUME In Progress, the resume date cleared');
 select is(public.qualification_moves('active'), array['deferred', 'suspended', 'withdrawn', 'completed'], 'MOVES In Progress: Deferred, Suspended, Cancelled, Completed');
 select ok(pg_temp.probe(format($$select public.qualification_set_status('%s', 'completed', 'All units competent')$$, pg_temp.v('q1'))) like 'refused:%', 'COMPLETE refused while a unit has no result');
-select lives_ok(format($$select public.qualification_set_status('%s', 'suspended', '%s', '', null, current_date + 30)$$, pg_temp.v('q1'), pg_temp.reason('suspended')), 'SUSPEND In Progress -> Suspended');
+select lives_ok(format($$select public.qualification_set_status('%s', 'suspended', '%s', '', null, pg_temp.today() + 30)$$, pg_temp.v('q1'), pg_temp.reason('suspended')), 'SUSPEND In Progress -> Suspended');
 select is((select count(*)::int from public.qualification_tasks where enrolment_id = pg_temp.v('q1') and kind = 'prisms_report' and status = 'open'), 2, 'PRISMS a suspension opens its own task');
-select lives_ok(format($$select public.qualification_set_status('%s', 'withdrawn', '%s', 'Returned home', current_date)$$, pg_temp.v('q1'), pg_temp.reason('withdrawn')), 'CANCEL Suspended -> Cancelled');
-select is((select status || '|' || (withdrawn_on = current_date)::text from public.intake_enrolments where id = pg_temp.v('q1')), 'withdrawn|true', 'CANCEL Cancelled with its withdrawal date');
+select lives_ok(format($$select public.qualification_set_status('%s', 'withdrawn', '%s', 'Returned home', pg_temp.today())$$, pg_temp.v('q1'), pg_temp.reason('withdrawn')), 'CANCEL Suspended -> Cancelled');
+select is((select status || '|' || (withdrawn_on = pg_temp.today())::text from public.intake_enrolments where id = pg_temp.v('q1')), 'withdrawn|true', 'CANCEL Cancelled with its withdrawal date');
 select is((select count(*)::int from public.qualification_tasks where enrolment_id = pg_temp.v('q1') and kind = 'refund_check' and status = 'open'), 1, 'CANCEL flags a refund check');
-select is((select actual_completion_date from public.intake_enrolments where id = pg_temp.v('q1')), current_date, 'CANCEL sets the actual completion date (the withdrawal date)');
+select is((select actual_completion_date from public.intake_enrolments where id = pg_temp.v('q1')), pg_temp.today(), 'CANCEL sets the actual completion date (the withdrawal date)');
 select is(public.qualification_moves('withdrawn'), array[]::text[], 'FINAL Cancelled offers no move');
 select ok(pg_temp.probe(format($$select public.qualification_undo('%s', 'Not a reason from the list')$$, pg_temp.v('q1'))) like 'refused:%', 'UNDO takes a reason from the list');
 select lives_ok(format($$select public.qualification_undo('%s', '%s')$$, pg_temp.v('q1'), coalesce(pg_temp.reason('undo'), 'Recorded in error')), 'UNDO an Admin undoes the cancellation with a reason');
@@ -200,9 +202,9 @@ select is((select count(*)::int from public.intake_enrolment_status_history wher
 select ok(exists (select 1 from public.intake_enrolment_status_history where enrolment_id = pg_temp.v('q1') and reason like 'Undo:%'), 'HISTORY the undo names its reason');
 select ok(pg_temp.probe(format($$select public.qualification_task_close('%s', '')$$, (select id from public.qualification_tasks where enrolment_id = pg_temp.v('q1') and kind = 'prisms_report' and status = 'open' order by created_at limit 1))) like 'refused:%', 'PRISMS closing a task needs the PRISMS reference');
 select lives_ok(format($$select public.qualification_task_close('%s', 'PRISMS-REF-1')$$, (select id from public.qualification_tasks where enrolment_id = pg_temp.v('q1') and kind = 'prisms_report' and status = 'open' order by created_at limit 1)), 'PRISMS closed with the reference');
-select ok(pg_temp.probe(format($$select public.qualification_set_dates('%s', current_date + 20, current_date + 5)$$, pg_temp.v('q1'))) like 'refused:%', 'DATES expected completion before commencement is refused');
-select lives_ok(format($$select public.qualification_set_dates('%s', current_date + 12, current_date + 210, 'Late arrival agreed')$$, pg_temp.v('q1')), 'DATES an Admin edits commencement and expected completion');
-select is((select (course_start_date = current_date + 12)::text || '|' || (course_end_date = current_date + 210)::text from public.intake_enrolments where id = pg_temp.v('q1')), 'true|true', 'DATES stored');
+select ok(pg_temp.probe(format($$select public.qualification_set_dates('%s', pg_temp.today() + 20, pg_temp.today() + 5)$$, pg_temp.v('q1'))) like 'refused:%', 'DATES expected completion before commencement is refused');
+select lives_ok(format($$select public.qualification_set_dates('%s', pg_temp.today() + 12, pg_temp.today() + 210, 'Late arrival agreed')$$, pg_temp.v('q1')), 'DATES an Admin edits commencement and expected completion');
+select is((select (course_start_date = pg_temp.today() + 12)::text || '|' || (course_end_date = pg_temp.today() + 210)::text from public.intake_enrolments where id = pg_temp.v('q1')), 'true|true', 'DATES stored');
 select ok(exists (select 1 from public.intake_enrolment_status_history where enrolment_id = pg_temp.v('q1') and reason = 'Dates changed' and note like '%Late arrival agreed%'), 'DATES the change is logged in the history');
 select pg_temp.as_postgres();
 select ok(pg_temp.probe(format($$update public.intake_enrolment_status_history set reason = 'x' where enrolment_id = '%s'$$, pg_temp.v('q1'))) like 'refused:%', 'HISTORY append-only: no edits');
@@ -211,11 +213,11 @@ select ok(pg_temp.probe(format($$delete from public.intake_enrolment_status_hist
 -- ---------------------------------------------------------------- completed only with every unit's result; the brief's links and dates
 insert into public.lms_intake_students(intake_id, student_id) values ('f8000000-0000-0000-0000-000000000001', 'e8000000-0000-0000-0000-000000000011') on conflict do nothing;
 insert into public.lms_unit_students(intake_id, unit_id, student_id, course_id, assigned_start_date, assigned_end_date)
- values ('f8000000-0000-0000-0000-000000000001', 'unit-qb-1', 'e8000000-0000-0000-0000-000000000011', 'course-qb-test', current_date + 10, current_date + 200)
+ values ('f8000000-0000-0000-0000-000000000001', 'unit-qb-1', 'e8000000-0000-0000-0000-000000000011', 'course-qb-test', pg_temp.today() + 10, pg_temp.today() + 200)
  on conflict (intake_id, unit_id, student_id) do nothing;
 -- (the result itself is the assessments' business: recorded here directly)
 set local session_replication_role = replica;
-update public.lms_unit_students set outcome_code = '20', actual_start_date = current_date, actual_end_date = current_date
+update public.lms_unit_students set outcome_code = '20', actual_start_date = pg_temp.today(), actual_end_date = pg_temp.today()
  where intake_id = 'f8000000-0000-0000-0000-000000000001' and student_id = 'e8000000-0000-0000-0000-000000000011';
 set local session_replication_role = origin;
 -- USI-VERIFIED-PLACEMENT: the applications above were written with triggers off; their students' USIs count as verified too
@@ -266,7 +268,7 @@ select is((select count(*)::int from public.qualification_tasks where enrolment_
 select pg_temp.as_user('a8000000-0000-0000-0000-000000000011');
 select ok(not (public.portal_qualifications('b8000000-0000-0000-0000-000000000001')::text ~* '"(note|status_?note|statusNote|history)"'), 'PORTAL the student sees no internal note or history');
 select ok(pg_temp.probe($$select public.portal_qualifications('b8000000-0000-0000-0000-000000000002')$$) like 'refused:%' or public.portal_qualifications('b8000000-0000-0000-0000-000000000002') = '[]'::jsonb, 'PORTAL another student''s Qualification is not shown');
-select ok(pg_temp.probe(format($$select public.qualification_set_status('%s', 'deferred', 'x', '', null, current_date + 60)$$, pg_temp.v('q2'))) like 'refused:%', 'PORTAL a student cannot change a status');
+select ok(pg_temp.probe(format($$select public.qualification_set_status('%s', 'deferred', 'x', '', null, pg_temp.today() + 60)$$, pg_temp.v('q2'))) like 'refused:%', 'PORTAL a student cannot change a status');
 
 -- ---------------------------------------------------------------- existing behaviour and the one-step CoE
 select pg_temp.as_postgres();
@@ -276,7 +278,7 @@ select ok(split_part(pg_get_functiondef('public.trainer_session_attendance(uuid)
   and pg_get_functiondef('public.trainer_session_attendance(uuid)'::regprocedure) ~ 'class_session_roll'
   and pg_get_functiondef((select oid from pg_proc where proname = 'class_session_roll' and pronamespace = 'public'::regnamespace)) !~ '''deferred''', 'PAUSE the attendance roster lists In Progress students only');
 select pg_temp.as_user('a8000000-0000-0000-0000-000000000001');
-select lives_ok($$select public.issue_coe_voe('b8000000-0000-0000-0000-000000000003', 'coe', 'E3333333', current_date, 'coe.pdf', encode(convert_to(E'%PDF-1.4
+select lives_ok($$select public.issue_coe_voe('b8000000-0000-0000-0000-000000000003', 'coe', 'E3333333', pg_temp.today(), 'coe.pdf', encode(convert_to(E'%PDF-1.4
 1 0 obj<<>>endobj
 trailer<<>>
 %%EOF
@@ -285,7 +287,7 @@ trailer<<>>
 select is((select status from public.enrollment_applications where id = 'b8000000-0000-0000-0000-000000000003'), 'awaiting_induction', 'ONE STEP recording the CoE makes the application Awaiting induction (AWAITING-INDUCTION 20261207220000)');
 select is((select string_agg(new_status || ':' || coalesce(action_key, ''), '>' order by created_at) from public.enrollment_application_status_history where application_id = 'b8000000-0000-0000-0000-000000000003'),
   'coe_issued:issue_coe>awaiting_induction:enrol', 'ONE STEP the history reads CoE / VoE issued, then Awaiting induction');
-select is((select enrolled_on from public.intake_enrolments where application_id = 'b8000000-0000-0000-0000-000000000003' limit 1), current_date + 10, 'ONE STEP the enrolment date is the issue date, never before its intake starts (QB later starts in 10 days)');
+select is((select enrolled_on from public.intake_enrolments where application_id = 'b8000000-0000-0000-0000-000000000003' limit 1), pg_temp.today() + 10, 'ONE STEP the enrolment date is the issue date, never before its intake starts (QB later starts in 10 days)');
 select ok(exists (select 1 from public.intake_enrolments where application_id = 'b8000000-0000-0000-0000-000000000003'), 'ONE STEP and creates its Qualification');
 select ok(pg_temp.probe($$select public.change_application_status('b8000000-0000-0000-0000-000000000003', 'enrol', '{}')$$) like 'refused:%', 'ONE STEP "Mark as enrolled" cannot be chosen any more');
 select is((select is_automatic from public.application_status_transitions where from_status = 'coe_issued' and action_key = 'enrol'), true, 'ONE STEP the enrol move is automatic (not in Take action)');
@@ -293,10 +295,10 @@ select is((select to_status from public.application_status_transitions where fro
 -- COE-RECORDS-REGISTRATION (owner 2026-12-07): with no registration, Issue CoE / VoE records and verifies it from the number and the PDF.
 select is((public.issue_coe_voe_check('b8000000-0000-0000-0000-000000000004')->>'ready')::boolean, true, 'CHECK an accepted offer with no registration is ready to issue');
 select is(public.issue_coe_voe_check('b8000000-0000-0000-0000-000000000004')->'registration'->>'state', 'none', 'CHECK and says no registration exists yet');
-select ok(pg_temp.probe($$select public.issue_coe_voe('b8000000-0000-0000-0000-000000000004', 'coe', 'E4 4', current_date, 'coe.pdf', encode(convert_to(E'%PDF-1.4
+select ok(pg_temp.probe($$select public.issue_coe_voe('b8000000-0000-0000-0000-000000000004', 'coe', 'E4 4', pg_temp.today(), 'coe.pdf', encode(convert_to(E'%PDF-1.4
 %%EOF
 ', 'UTF8'), 'base64'), '', false)$$) like 'refused:%6-20 letters%', 'REGISTRATION a number that cannot be the registration''s CoE number is refused');
-select lives_ok($$select public.issue_coe_voe('b8000000-0000-0000-0000-000000000004', 'coe', 'e4444444', current_date, 'coe4.pdf', encode(convert_to(E'%PDF-1.4
+select lives_ok($$select public.issue_coe_voe('b8000000-0000-0000-0000-000000000004', 'coe', 'e4444444', pg_temp.today(), 'coe4.pdf', encode(convert_to(E'%PDF-1.4
 1 0 obj<<>>endobj
 trailer<<>>
 %%EOF
@@ -339,12 +341,12 @@ select a.id, s.details->>'usi_number', 'valid', 'test' from public.enrollment_ap
 select pg_temp.as_user('a8000000-0000-0000-0000-000000000001');
 select is((public.issue_coe_voe_check('b8000000-0000-0000-0000-000000000005')->>'domestic')::boolean, true, 'DOMESTIC the drawer check flags a permanent resident');
 select is(public.issue_coe_voe_check('b8000000-0000-0000-0000-000000000005')->>'residencyNote', 'an Australian permanent resident', 'DOMESTIC and says which');
-select ok(pg_temp.probe($$select public.issue_coe_voe('b8000000-0000-0000-0000-000000000005', 'coe', 'E5555555', current_date, 'coe5.pdf', encode(convert_to(E'%PDF-1.4
+select ok(pg_temp.probe($$select public.issue_coe_voe('b8000000-0000-0000-0000-000000000005', 'coe', 'E5555555', pg_temp.today(), 'coe5.pdf', encode(convert_to(E'%PDF-1.4
 1 0 obj<<>>endobj
 trailer<<>>
 %%EOF
 ', 'UTF8'), 'base64'), '', false)$$) like 'refused: A CoE is only for international students: this student is recorded as an Australian permanent resident%', 'DOMESTIC a CoE for a permanent resident is refused with the reason');
-select is(pg_temp.probe($$select public.issue_coe_voe('b8000000-0000-0000-0000-000000000005', 'voe', 'V5555555', current_date, 'voe5.pdf', encode(convert_to(E'%PDF-1.4
+select is(pg_temp.probe($$select public.issue_coe_voe('b8000000-0000-0000-0000-000000000005', 'voe', 'V5555555', pg_temp.today(), 'voe5.pdf', encode(convert_to(E'%PDF-1.4
 1 0 obj<<>>endobj
 trailer<<>>
 %%EOF
@@ -414,7 +416,7 @@ insert into public.enrollment_applications(id, agency_id, student_id, student_na
 insert into public.enrollment_application_courses(application_id, course_id, course_code, course_title, intake_id) values
  ('b8000000-0000-0000-0000-000000000006', 'course-qb-test', 'QB101', 'QB Test Course', 'f8000000-0000-0000-0000-000000000002');
 insert into public.enrollment_coe_documents(registration_id, application_id, kind, file_name, size_bytes, sha256, content, issued_at, document_number, issue_date) values
- (gen_random_uuid(), 'b8000000-0000-0000-0000-000000000006', 'coe', 'coe6.pdf', 8, repeat('6', 64), '\x255044462d312e34'::bytea, now(), 'E6666666', current_date);
+ (gen_random_uuid(), 'b8000000-0000-0000-0000-000000000006', 'coe', 'coe6.pdf', 8, repeat('6', 64), '\x255044462d312e34'::bytea, now(), 'E6666666', pg_temp.today());
 set local session_replication_role = origin;
 insert into public.application_usi(application_id, usi, status, environment) values ('b8000000-0000-0000-0000-000000000006', 'ABCDE12345', 'valid', 'test') on conflict (application_id) do nothing;
 update public.enrollment_applications set status = 'awaiting_induction' where id = 'b8000000-0000-0000-0000-000000000006';
@@ -444,7 +446,7 @@ insert into public.enrollment_applications(id, agency_id, student_id, student_na
 insert into public.enrollment_application_courses(application_id, course_id, course_code, course_title, intake_id) values
  ('b8000000-0000-0000-0000-000000000010', 'course-qb-test', 'QB101', 'QB Test Course', 'f8000000-0000-0000-0000-000000000002');
 insert into public.enrollment_coe_documents(registration_id, application_id, kind, file_name, size_bytes, sha256, content, issued_at, document_number, issue_date) values
- (gen_random_uuid(), 'b8000000-0000-0000-0000-000000000010', 'coe', 'coe10.pdf', 8, repeat('a', 64), '\x255044462d312e34'::bytea, now(), 'E1010101', current_date);
+ (gen_random_uuid(), 'b8000000-0000-0000-0000-000000000010', 'coe', 'coe10.pdf', 8, repeat('a', 64), '\x255044462d312e34'::bytea, now(), 'E1010101', pg_temp.today());
 set local session_replication_role = origin;
 insert into public.application_usi(application_id, usi, status, environment) values ('b8000000-0000-0000-0000-000000000010', 'ABCDE12345', 'valid', 'test') on conflict (application_id) do nothing;
 update public.enrollment_applications set status = 'awaiting_induction' where id = 'b8000000-0000-0000-0000-000000000010';
@@ -817,8 +819,8 @@ insert into public.enrollment_application_courses(application_id, course_id, cou
  ('b8000000-0000-0000-0000-000000000007', 'course-qb-test', 'QB101', 'QB Test Course', 'f8000000-0000-0000-0000-000000000001'),
  ('b8000000-0000-0000-0000-000000000008', 'course-qb-test', 'QB101', 'QB Test Course', 'f8000000-0000-0000-0000-000000000001');
 insert into public.enrollment_coe_documents(registration_id, application_id, kind, file_name, size_bytes, sha256, content, issued_at, document_number, issue_date) values
- (gen_random_uuid(), 'b8000000-0000-0000-0000-000000000007', 'coe', 'coe7.pdf', 8, repeat('7', 64), '\x255044462d312e34'::bytea, now(), 'E7777777', current_date),
- (gen_random_uuid(), 'b8000000-0000-0000-0000-000000000008', 'coe', 'coe8.pdf', 8, repeat('8', 64), '\x255044462d312e34'::bytea, now(), 'E8888888', current_date);
+ (gen_random_uuid(), 'b8000000-0000-0000-0000-000000000007', 'coe', 'coe7.pdf', 8, repeat('7', 64), '\x255044462d312e34'::bytea, now(), 'E7777777', pg_temp.today()),
+ (gen_random_uuid(), 'b8000000-0000-0000-0000-000000000008', 'coe', 'coe8.pdf', 8, repeat('8', 64), '\x255044462d312e34'::bytea, now(), 'E8888888', pg_temp.today());
 set local session_replication_role = origin;
 -- (written with triggers off: the student follows their applications as the trigger would)
 -- TEST-USI cases test USI-VERIFIED-PLACEMENT, which applies only while the setting "Placing a student needs a USI verified by the USI
@@ -867,7 +869,7 @@ insert into public.enrollment_applications(id, agency_id, student_id, student_na
 insert into public.enrollment_application_courses(application_id, course_id, course_code, course_title, intake_id) values
  ('b8000000-0000-0000-0000-000000000009', 'course-qb-test', 'QB101', 'QB Test Course', 'f8000000-0000-0000-0000-000000000002');
 insert into public.enrollment_coe_documents(registration_id, application_id, kind, file_name, size_bytes, sha256, content, issued_at, document_number, issue_date) values
- (gen_random_uuid(), 'b8000000-0000-0000-0000-000000000009', 'coe', 'coe9.pdf', 8, repeat('9', 64), '\x255044462d312e34'::bytea, now(), 'E9999999', current_date);
+ (gen_random_uuid(), 'b8000000-0000-0000-0000-000000000009', 'coe', 'coe9.pdf', 8, repeat('9', 64), '\x255044462d312e34'::bytea, now(), 'E9999999', pg_temp.today());
 set local session_replication_role = origin;
 insert into public.application_usi(application_id, usi, status, environment) values ('b8000000-0000-0000-0000-000000000009', 'ABCDE12345', 'valid', 'test') on conflict (application_id) do nothing;
 update public.enrollment_applications set status = 'awaiting_induction' where id = 'b8000000-0000-0000-0000-000000000009';
@@ -939,7 +941,7 @@ insert into public.enrollment_applications(id, agency_id, student_id, student_na
 insert into public.enrollment_application_courses(application_id, course_id, course_code, course_title, intake_id) values
  ('b8000000-0000-0000-0000-000000000011', 'course-qb-test', 'QB101', 'QB Test Course', 'f8000000-0000-0000-0000-000000000002');
 insert into public.enrollment_coe_documents(registration_id, application_id, kind, file_name, size_bytes, sha256, content, issued_at, document_number, issue_date) values
- (gen_random_uuid(), 'b8000000-0000-0000-0000-000000000011', 'coe', 'coe11.pdf', 8, repeat('b', 64), '\x255044462d312e34'::bytea, now(), 'E1111111', current_date);
+ (gen_random_uuid(), 'b8000000-0000-0000-0000-000000000011', 'coe', 'coe11.pdf', 8, repeat('b', 64), '\x255044462d312e34'::bytea, now(), 'E1111111', pg_temp.today());
 set local session_replication_role = origin;
 insert into public.application_usi(application_id, usi, status, environment) values ('b8000000-0000-0000-0000-000000000011', 'ABCDE12345', 'valid', 'test') on conflict (application_id) do nothing;
 update public.enrollment_applications set status = 'awaiting_induction' where id = 'b8000000-0000-0000-0000-000000000011';
@@ -977,8 +979,8 @@ select is((select c.field || '|' || c.old_value || '>' || c.new_value || '|' || 
 select pg_temp.as_user('a8000000-0000-0000-0000-000000000001');
 select is(pg_temp.probe(format($$select public.induction_date_edit('b8000000-0000-0000-0000-000000000011', 'inducted_on', %L, 'ZZ', pg_temp.office_pdf())$$, public.course_intake_today() + 1)),
   'refused: The induction date cannot be in the future.', 'INDUCTION-DATES the induction date cannot be in the future');
-select is(pg_temp.probe(format($$select public.induction_date_edit('b8000000-0000-0000-0000-000000000011', 'inducted_on', %L, 'ZZ', pg_temp.office_pdf())$$, current_date - 30)),
-  'refused: The induction date cannot be before the CoE / VoE was issued (' || to_char(current_date, 'DD/MM/YYYY') || ').', 'INDUCTION-DATES ...nor before the CoE / VoE issue date');
+select is(pg_temp.probe(format($$select public.induction_date_edit('b8000000-0000-0000-0000-000000000011', 'inducted_on', %L, 'ZZ', pg_temp.office_pdf())$$, pg_temp.today() - 30)),
+  'refused: The induction date cannot be before the CoE / VoE was issued (' || to_char(pg_temp.today(), 'DD/MM/YYYY') || ').', 'INDUCTION-DATES ...nor before the CoE / VoE issue date');
 select is(pg_temp.probe($$select public.induction_date_edit('b8000000-0000-0000-0000-000000000011', 'oshc_cover_start', date '2099-01-01', 'ZZ', pg_temp.office_pdf())$$),
   'refused: The health insurance start must be before its expiry (30/06/2098).', 'INDUCTION-DATES the health insurance start must be before its expiry');
 select is(pg_temp.probe($$select public.induction_date_edit('b8000000-0000-0000-0000-000000000011', 'oshc_expiry', date '2098-01-01', '', pg_temp.office_pdf())$$),
@@ -992,11 +994,11 @@ select pg_temp.as_postgres();
 -- print the date are replaced by the page's new copy and kept; the CoE / VoE date only to match PRISMS. Fixture: submitted 10 days ago, a template
 -- letter issued 8 days ago and signed 5 days ago, a stored signed application form; CoE issued and induction today (above).
 set local session_replication_role = replica;
-update public.enrollment_applications set submitted_at = ((current_date - 10) + time '10:00') at time zone 'Australia/Melbourne' where id = 'b8000000-0000-0000-0000-000000000011';
+update public.enrollment_applications set submitted_at = ((pg_temp.today() - 10) + time '10:00') at time zone 'Australia/Melbourne' where id = 'b8000000-0000-0000-0000-000000000011';
 insert into public.enrollment_offer_letters(application_id, source, file_name, size_bytes, sha256, content, recipient_kind, issued_at, accepted_at, variable_values)
 values ('b8000000-0000-0000-0000-000000000011', 'template', 'offer.pdf', 9, encode(sha256('\x255044462d312e340a'::bytea), 'hex'), '\x255044462d312e340a'::bytea, 'student',
-        ((current_date - 8) + time '09:00') at time zone 'Australia/Melbourne', ((current_date - 5) + time '11:30') at time zone 'Australia/Melbourne',
-        jsonb_build_object('offer.date', to_char(current_date - 8, 'DD/MM/YYYY'), 'offer.expiry_date', to_char(current_date + 20, 'DD/MM/YYYY'), 'student.first_name', 'Zz'));
+        ((pg_temp.today() - 8) + time '09:00') at time zone 'Australia/Melbourne', ((pg_temp.today() - 5) + time '11:30') at time zone 'Australia/Melbourne',
+        jsonb_build_object('offer.date', to_char(pg_temp.today() - 8, 'DD/MM/YYYY'), 'offer.expiry_date', to_char(pg_temp.today() + 20, 'DD/MM/YYYY'), 'student.first_name', 'Zz'));
 insert into public.application_signed_copies(application_id, version, file_name, content)
 values ('b8000000-0000-0000-0000-000000000011', 1, 'application.pdf', convert_to('%PDF-1.4 ZZ original signed application form ' || repeat('x', 80), 'UTF8'));
 -- The CoE above was written with triggers off and a made-up registration; give it a real one (a later update checks the link).
@@ -1011,16 +1013,16 @@ select pg_temp.put('lettersha', (select sha256 from public.enrollment_offer_lett
 select pg_temp.as_user('a8000000-0000-0000-0000-000000000001');
 select is((select string_agg(x->>'field' || '=' || coalesce(x->>'value', '-') || ':' || jsonb_array_length(x->'documents'), ',') from jsonb_array_elements(public.application_dates_get('b8000000-0000-0000-0000-000000000011')->'dates') x
             where x->>'field' in ('submitted', 'offer_issued', 'offer_signed', 'coe_issued', 'induction')),
-  'submitted=' || (current_date - 10) || ':1,offer_issued=' || (current_date - 8) || ':1,offer_signed=' || (current_date - 5) || ':0,coe_issued=' || current_date || ':0,induction=' || public.course_intake_today() || ':0',
+  'submitted=' || (pg_temp.today() - 10) || ':1,offer_issued=' || (pg_temp.today() - 8) || ':1,offer_signed=' || (pg_temp.today() - 5) || ':0,coe_issued=' || pg_temp.today() || ':0,induction=' || public.course_intake_today() || ':0',
   'APPLICATION-DATES the Dates section lists each date with the stored documents that print it');
-select is((select r->'dates'->0->>'value' from (select public.application_date_edit('b8000000-0000-0000-0000-000000000011', 'submitted', current_date - 400, 'paper_enrolment',
+select is((select r->'dates'->0->>'value' from (select public.application_date_edit('b8000000-0000-0000-0000-000000000011', 'submitted', pg_temp.today() - 400, 'paper_enrolment',
     'ZZ admitted on paper in 2025', null, jsonb_build_object('name', 'paper-form.pdf', 'content', pg_temp.pdf('ZZ paper form')),
     pg_temp.adoc('application_form', (select v from t where k = 'formsha'), 'ZZ form with the corrected date')) r) q),
-  (current_date - 400)::text, 'APPLICATION-DATES an Admin backdates the submitted date before the record was made (earlier paper enrolment)');
+  (pg_temp.today() - 400)::text, 'APPLICATION-DATES an Admin backdates the submitted date before the record was made (earlier paper enrolment)');
 select pg_temp.as_postgres();
 select is((select c.field || '|' || c.old_value || '>' || c.new_value || '|' || c.reason_kind || '|' || c.evidence_name || '|' || c.changed_by_name
            from public.application_date_changes c where c.application_id = 'b8000000-0000-0000-0000-000000000011'),
-  'submitted|' || (current_date - 10) || '>' || (current_date - 400) || '|paper_enrolment|paper-form.pdf|QB Admin', 'APPLICATION-DATES logged old -> new with the reason, the evidence and who');
+  'submitted|' || (pg_temp.today() - 10) || '>' || (pg_temp.today() - 400) || '|paper_enrolment|paper-form.pdf|QB Admin', 'APPLICATION-DATES logged old -> new with the reason, the evidence and who');
 select is((select v.document || '|' || v.revision || '|' || (v.sha256 = (select v from t where k = 'formsha'))::text || '|'
              || (v.replaced_by_sha256 = (select encode(sha256(c.content), 'hex') from public.application_signed_copies c where c.application_id = v.application_id))::text || '|'
              || (convert_from(substring((select c.content from public.application_signed_copies c where c.application_id = v.application_id) from 1 for 40), 'UTF8') like '%PDF-1.4 ZZ form with the corrected date%')::text
@@ -1035,80 +1037,80 @@ select throws_ok($$update public.application_date_changes set reason = 'x'$$, '4
 select pg_temp.put('formsha2', (select encode(sha256(content), 'hex') from public.application_signed_copies where application_id = 'b8000000-0000-0000-0000-000000000011'));
 select pg_temp.put('coe11', (select id::text from public.enrollment_coe_documents where application_id = 'b8000000-0000-0000-0000-000000000011'));
 select pg_temp.as_user('a8000000-0000-0000-0000-000000000001');
-select is(pg_temp.probe($$select public.application_date_edit('b8000000-0000-0000-0000-000000000011', 'submitted', current_date - 7, 'correction', 'ZZ', null, null,
+select is(pg_temp.probe($$select public.application_date_edit('b8000000-0000-0000-0000-000000000011', 'submitted', pg_temp.today() - 7, 'correction', 'ZZ', null, null,
     pg_temp.adoc('application_form', (select v from t where k = 'formsha2'), 'ZZ'))$$),
-  'refused: The submitted date cannot be after the offer was issued (' || to_char(current_date - 8, 'DD/MM/YYYY') || ').', 'APPLICATION-DATES submitted cannot be after the offer was issued');
-select is(pg_temp.probe($$select public.application_date_edit('b8000000-0000-0000-0000-000000000011', 'offer_issued', current_date - 9, 'correction', 'ZZ')$$),
+  'refused: The submitted date cannot be after the offer was issued (' || to_char(pg_temp.today() - 8, 'DD/MM/YYYY') || ').', 'APPLICATION-DATES submitted cannot be after the offer was issued');
+select is(pg_temp.probe($$select public.application_date_edit('b8000000-0000-0000-0000-000000000011', 'offer_issued', pg_temp.today() - 9, 'correction', 'ZZ')$$),
   'refused: Every document that prints this date must be made again with it (Offer letter).', 'APPLICATION-DATES a date printed on a stored document needs the new copy');
-select is(pg_temp.probe($$select public.application_date_edit('b8000000-0000-0000-0000-000000000011', 'offer_issued', current_date - 9, 'correction', 'ZZ', null, null,
+select is(pg_temp.probe($$select public.application_date_edit('b8000000-0000-0000-0000-000000000011', 'offer_issued', pg_temp.today() - 9, 'correction', 'ZZ', null, null,
     pg_temp.adoc('offer_letter', repeat('0', 64), 'ZZ'))$$),
   'refused: The offer letter changed while it was being made again. Open the dates again.', 'APPLICATION-DATES the new copy must replace the current copy');
-select is((select r->'dates'->1->>'value' from (select public.application_date_edit('b8000000-0000-0000-0000-000000000011', 'offer_issued', current_date - 9, 'correction', 'ZZ issued a day earlier',
+select is((select r->'dates'->1->>'value' from (select public.application_date_edit('b8000000-0000-0000-0000-000000000011', 'offer_issued', pg_temp.today() - 9, 'correction', 'ZZ issued a day earlier',
     null, null, pg_temp.adoc('offer_letter', (select v from t where k = 'lettersha'), 'ZZ letter dated a day earlier',
-      jsonb_build_object('offer.date', to_char(current_date - 9, 'DD/MM/YYYY'), 'offer.expiry_date', to_char(current_date + 19, 'DD/MM/YYYY'), 'student.first_name', 'Changed'))) r) q),
-  (current_date - 9)::text, 'APPLICATION-DATES the offer issue date is corrected with the letter made again');
+      jsonb_build_object('offer.date', to_char(pg_temp.today() - 9, 'DD/MM/YYYY'), 'offer.expiry_date', to_char(pg_temp.today() + 19, 'DD/MM/YYYY'), 'student.first_name', 'Changed'))) r) q),
+  (pg_temp.today() - 9)::text, 'APPLICATION-DATES the offer issue date is corrected with the letter made again');
 select pg_temp.as_postgres();
 select is((select (l.variable_values->>'offer.date') || '|' || (l.variable_values->>'student.first_name') || '|' || (l.sha256 = encode(sha256(l.content), 'hex'))::text || '|'
              || (select count(*) from public.application_document_versions v where v.source_id = l.id and v.document = 'offer_letter' and v.content = '\x255044462d312e340a'::bytea)::text
            from public.enrollment_offer_letters l where l.application_id = 'b8000000-0000-0000-0000-000000000011'),
-  to_char(current_date - 9, 'DD/MM/YYYY') || '|Zz|true|1', 'APPLICATION-DATES the letter''s values change only in their dates; the issued letter is kept');
+  to_char(pg_temp.today() - 9, 'DD/MM/YYYY') || '|Zz|true|1', 'APPLICATION-DATES the letter''s values change only in their dates; the issued letter is kept');
 select pg_temp.as_user('a8000000-0000-0000-0000-000000000001');
-select is(pg_temp.probe($$select public.application_date_edit('b8000000-0000-0000-0000-000000000011', 'offer_signed', current_date - 20, 'correction', 'ZZ')$$),
-  'refused: The offer signing date cannot be before the offer was issued (' || to_char(current_date - 9, 'DD/MM/YYYY') || ').', 'APPLICATION-DATES the offer is not signed before it was issued');
-select is(pg_temp.probe(format($$select public.application_date_edit('b8000000-0000-0000-0000-000000000011', 'coe_issued', current_date - 2, 'correction', 'ZZ', %L)$$,
+select is(pg_temp.probe($$select public.application_date_edit('b8000000-0000-0000-0000-000000000011', 'offer_signed', pg_temp.today() - 20, 'correction', 'ZZ')$$),
+  'refused: The offer signing date cannot be before the offer was issued (' || to_char(pg_temp.today() - 9, 'DD/MM/YYYY') || ').', 'APPLICATION-DATES the offer is not signed before it was issued');
+select is(pg_temp.probe(format($$select public.application_date_edit('b8000000-0000-0000-0000-000000000011', 'coe_issued', pg_temp.today() - 2, 'correction', 'ZZ', %L)$$,
     (select v from t where k = 'coe11'))),
   'refused: The CoE / VoE issue date can only be corrected to match PRISMS.', 'APPLICATION-DATES the CoE / VoE issue date only to match PRISMS');
-select is(pg_temp.probe(format($$select public.application_date_edit('b8000000-0000-0000-0000-000000000011', 'coe_issued', current_date - 6, 'match_prisms', 'ZZ', %L)$$,
+select is(pg_temp.probe(format($$select public.application_date_edit('b8000000-0000-0000-0000-000000000011', 'coe_issued', pg_temp.today() - 6, 'match_prisms', 'ZZ', %L)$$,
     (select v from t where k = 'coe11'))),
-  'refused: The CoE issue date cannot be before the offer was signed (' || to_char(current_date - 5, 'DD/MM/YYYY') || ').', 'APPLICATION-DATES the CoE is not issued before the offer was signed');
-select lives_ok(format($$select public.application_date_edit('b8000000-0000-0000-0000-000000000011', 'coe_issued', current_date - 2, 'match_prisms', 'ZZ PRISMS shows two days earlier', %L)$$,
+  'refused: The CoE issue date cannot be before the offer was signed (' || to_char(pg_temp.today() - 5, 'DD/MM/YYYY') || ').', 'APPLICATION-DATES the CoE is not issued before the offer was signed');
+select lives_ok(format($$select public.application_date_edit('b8000000-0000-0000-0000-000000000011', 'coe_issued', pg_temp.today() - 2, 'match_prisms', 'ZZ PRISMS shows two days earlier', %L)$$,
     (select v from t where k = 'coe11')),
   'APPLICATION-DATES the CoE issue date is corrected to match PRISMS (the PRISMS document stays as it is)');
 select pg_temp.as_postgres();
-select is((select issue_date from public.enrollment_coe_documents where application_id = 'b8000000-0000-0000-0000-000000000011'), current_date - 2, 'APPLICATION-DATES the CoE issue date is saved');
-select throws_ok($$update public.enrollment_coe_documents set issue_date = current_date - 3 where application_id = 'b8000000-0000-0000-0000-000000000011'$$, '42501',
+select is((select issue_date from public.enrollment_coe_documents where application_id = 'b8000000-0000-0000-0000-000000000011'), pg_temp.today() - 2, 'APPLICATION-DATES the CoE issue date is saved');
+select throws_ok($$update public.enrollment_coe_documents set issue_date = pg_temp.today() - 3 where application_id = 'b8000000-0000-0000-0000-000000000011'$$, '42501',
   'An issued CoE / VoE document is immutable', 'APPLICATION-DATES an issued CoE / VoE still cannot be changed any other way');
 select pg_temp.as_user('a8000000-0000-0000-0000-000000000001');
-select is(pg_temp.probe($$select public.application_date_edit('b8000000-0000-0000-0000-000000000011', 'offer_signed', current_date - 1, 'correction', 'ZZ')$$),
-  'refused: The offer signing date cannot be after the CoE / VoE was issued (' || to_char(current_date - 2, 'DD/MM/YYYY') || ').', 'APPLICATION-DATES the offer is not signed after the CoE / VoE was issued');
+select is(pg_temp.probe($$select public.application_date_edit('b8000000-0000-0000-0000-000000000011', 'offer_signed', pg_temp.today() - 1, 'correction', 'ZZ')$$),
+  'refused: The offer signing date cannot be after the CoE / VoE was issued (' || to_char(pg_temp.today() - 2, 'DD/MM/YYYY') || ').', 'APPLICATION-DATES the offer is not signed after the CoE / VoE was issued');
 select is(pg_temp.probe($$select public.application_date_edit('b8000000-0000-0000-0000-000000000011', 'offer_signed', public.course_intake_today() + 1, 'correction', 'ZZ')$$),
   'refused: The offer signing date cannot be in the future.', 'APPLICATION-DATES no date in the future');
 select is(pg_temp.probe(format($$select public.application_date_edit('b8000000-0000-0000-0000-000000000011', 'qualification_end', x.course_start_date, 'correction', 'ZZ', x.id)
     from public.intake_enrolments x where x.application_id = 'b8000000-0000-0000-0000-000000000011' and x.archived_at is null and x.course_start_date is not null limit 1$$)),
   'refused: The Qualification end must be after its start (' || (select to_char(course_start_date, 'DD/MM/YYYY') from public.intake_enrolments where application_id = 'b8000000-0000-0000-0000-000000000011'
     and archived_at is null and course_start_date is not null limit 1) || ').', 'APPLICATION-DATES the Qualification ends after it starts');
-select is(pg_temp.probe($$select public.application_date_edit('b8000000-0000-0000-0000-000000000011', 'offer_signed', current_date - 4, '', 'ZZ')$$),
+select is(pg_temp.probe($$select public.application_date_edit('b8000000-0000-0000-0000-000000000011', 'offer_signed', pg_temp.today() - 4, '', 'ZZ')$$),
   'refused: Choose the reason for the change.', 'APPLICATION-DATES a reason is required');
 select pg_temp.as_user('a8000000-0000-0000-0000-000000000021');
-select is(pg_temp.probe($$select public.application_date_edit('b8000000-0000-0000-0000-000000000011', 'offer_signed', current_date - 4, 'correction', 'ZZ')$$),
+select is(pg_temp.probe($$select public.application_date_edit('b8000000-0000-0000-0000-000000000011', 'offer_signed', pg_temp.today() - 4, 'correction', 'ZZ')$$),
   'refused: Only an Admin or RTO Manager can change the application''s dates.', 'APPLICATION-DATES the student (not an Admin / RTO Manager) is refused');
 select pg_temp.as_postgres();
 -- INDUCTION-MOVE (owner 2026-12-21): Change date moves one student to a session on the new date; the session's own date stays.
 -- Student 11: inducted today on a staff device (no session), CoE issued 2 days ago, offer signed 5 days ago, submitted 10 days ago.
 select pg_temp.as_user('a8000000-0000-0000-0000-000000000021');
-select is(pg_temp.probe($$select public.induction_student_move('b8000000-0000-0000-0000-000000000011', null, null, current_date - 20, '10:00', '12:00', 'ZZ')$$),
+select is(pg_temp.probe($$select public.induction_student_move('b8000000-0000-0000-0000-000000000011', null, null, pg_temp.today() - 20, '10:00', '12:00', 'ZZ')$$),
   'refused: Only an Admin can change a student''s induction date.', 'INDUCTION-MOVE the student (not an Admin) is refused');
 select pg_temp.as_user('a8000000-0000-0000-0000-000000000001');
 select is(pg_temp.probe($$select public.induction_student_move('b8000000-0000-0000-0000-000000000011', null, null, public.course_intake_today() + 1, '10:00', '12:00', 'ZZ', true, pg_temp.office_pdf())$$),
   'refused: The student has completed the induction: it can only move to a date and time that has passed.', 'INDUCTION-MOVE a completed induction never moves to a future date');
-select is(pg_temp.probe($$select public.induction_student_move('b8000000-0000-0000-0000-000000000011', null, null, current_date - 20, '10:00', '12:00', '  ')$$),
+select is(pg_temp.probe($$select public.induction_student_move('b8000000-0000-0000-0000-000000000011', null, null, pg_temp.today() - 20, '10:00', '12:00', '  ')$$),
   'refused: Give the reason for the change.', 'INDUCTION-MOVE a reason is required');
-select ok(pg_temp.probe($$select public.induction_student_move('b8000000-0000-0000-0000-000000000011', null, null, current_date - 20, '10:00', '12:00', 'ZZ held on paper')$$)
-  like 'refused: The induction date ' || to_char(current_date - 20, 'DD/MM/YYYY') || ' is before the % was % (%). Correct the application dates first, or save anyway with the reason.',
+select ok(pg_temp.probe($$select public.induction_student_move('b8000000-0000-0000-0000-000000000011', null, null, pg_temp.today() - 20, '10:00', '12:00', 'ZZ held on paper')$$)
+  like 'refused: The induction date ' || to_char(pg_temp.today() - 20, 'DD/MM/YYYY') || ' is before the % was % (%). Correct the application dates first, or save anyway with the reason.',
   'INDUCTION-MOVE a date before the application, offer signing and CoE is a warning the Admin must accept');
-select pg_temp.put('mv1', (public.induction_student_move('b8000000-0000-0000-0000-000000000011', null, null, current_date - 20, '10:00', '12:00', 'ZZ held on paper', true, pg_temp.office_pdf()))->'session'->>'id');
+select pg_temp.put('mv1', (public.induction_student_move('b8000000-0000-0000-0000-000000000011', null, null, pg_temp.today() - 20, '10:00', '12:00', 'ZZ held on paper', true, pg_temp.office_pdf()))->'session'->>'id');
 select pg_temp.as_postgres();
 select is((select s.name || '|' || s.backdated || '|' || (s.ended_at = s.ends_at)::text || '|' || s.started_by_name || '|' || to_char(s.starts_at at time zone 'Australia/Melbourne', 'YYYY-MM-DD HH24:MI')
            from public.induction_sessions s where s.id = pg_temp.v('mv1')),
-  to_char(current_date - 20, 'FMDD Mon') || ' · Morning induction|true|true|QB Admin (Admin, RTO Manager)|' || to_char(current_date - 20, 'YYYY-MM-DD') || ' 10:00',
+  to_char(pg_temp.today() - 20, 'FMDD Mon') || ' · Morning induction|true|true|QB Admin (Admin, RTO Manager)|' || to_char(pg_temp.today() - 20, 'YYYY-MM-DD') || ' 10:00',
   'INDUCTION-MOVE no session that day: one is made, named, Finished and marked backdated, created by the Admin');
 select is((select i.inducted_on::text || '|' || (i.session_id = pg_temp.v('mv1'))::text || '|' || a.status from public.application_inductions i join public.enrollment_applications a on a.id = i.application_id
            where i.application_id = 'b8000000-0000-0000-0000-000000000011'),
-  (current_date - 20)::text || '|true|completed', 'INDUCTION-MOVE the completed induction moves with its date; the status stays');
+  (pg_temp.today() - 20)::text || '|true|completed', 'INDUCTION-MOVE the completed induction moves with its date; the status stays');
 select is((select c.field || '|' || c.new_value::text || '|' || c.reason from public.induction_date_changes c where c.application_id = 'b8000000-0000-0000-0000-000000000011' order by c.id desc limit 1)
     || '|' || (select count(*)::text from public.intake_enrolment_documents d join public.intake_enrolments x on x.id = d.enrolment_id
                where x.application_id = 'b8000000-0000-0000-0000-000000000011' and d.kind = 'induction' and d.title like 'Induction form (induction date %'),
-  'inducted_on|' || (current_date - 20)::text || '|ZZ held on paper|1', 'INDUCTION-MOVE the date change is logged and a new copy of the form stored');
+  'inducted_on|' || (pg_temp.today() - 20)::text || '|ZZ held on paper|1', 'INDUCTION-MOVE the date change is logged and a new copy of the form stored');
 select is((select (l.detail->>'created') || '|' || (l.detail->>'savedAnyway') || '|' || (jsonb_array_length(l.detail->'beforeDates') >= 2)::text from public.portal_audit_log l
            where l.action = 'induction_student_moved' and l.application_id = 'b8000000-0000-0000-0000-000000000011' order by l.created_at desc limit 1),
   'true|true|true', 'INDUCTION-MOVE the move is on the student''s history with the warning accepted');
@@ -1122,7 +1124,7 @@ select pg_temp.put('s0n', (select count(*)::text from public.induction_sessions 
 select pg_temp.as_user('a8000000-0000-0000-0000-000000000001');
 select is((select jsonb_array_length(o->'onDay') || '|' || (o->'floors'->>'offerSigned') from (select public.induction_move_options('b8000000-0000-0000-0000-000000000011', (select v from t where k = 's0day')::date) o) x),
   (select v from t where k = 's0n')
-    || '|' || (current_date - 5)::text, 'INDUCTION-MOVE the options list the sessions on the chosen date and the offer signing date');
+    || '|' || (pg_temp.today() - 5)::text, 'INDUCTION-MOVE the options list the sessions on the chosen date and the offer signing date');
 select is((select (r->>'created') || '|' || (r->>'fromEmpty') from (select public.induction_student_move('b8000000-0000-0000-0000-000000000011', pg_temp.v('mv1'), pg_temp.v('s0'), null, null, null, 'ZZ back to the real session', false, pg_temp.office_pdf()) r) x),
   'false|true', 'INDUCTION-MOVE into an existing session on that date; the old session is left empty');
 select pg_temp.as_postgres();
@@ -1132,9 +1134,9 @@ select pg_temp.as_user('a8000000-0000-0000-0000-000000000001');
 select is((select l->'session'->>'expectedCount' from (select public.induction_session_live(pg_temp.v('mv1')) l) x), '0', 'INDUCTION-MOVE the empty session is kept with No students');
 select lives_ok(format($$select public.induction_session_delete('%s')$$, pg_temp.v('mv1')), 'INDUCTION-MOVE ...and can be deleted while empty');
 -- a student who had not completed it: moved to a past date stays "Expected, did not join" (status unchanged); to a future date, Scheduled
-select pg_temp.put('mv2', (public.induction_student_move('b8000000-0000-0000-0000-000000000003', null, null, current_date - 3, '14:00', '15:30', 'ZZ came then', true))->'session'->>'id');
+select pg_temp.put('mv2', (public.induction_student_move('b8000000-0000-0000-0000-000000000003', null, null, pg_temp.today() - 3, '14:00', '15:30', 'ZZ came then', true))->'session'->>'id');
 select is((select (l->'members'->0->>'state') || '|' || (l->'session'->>'name') from (select public.induction_session_live(pg_temp.v('mv2')) l) x),
-  'did_not_join|' || to_char(current_date - 3, 'FMDD Mon') || ' · Afternoon induction', 'INDUCTION-MOVE a student who had not completed it stays Expected, did not join');
+  'did_not_join|' || to_char(pg_temp.today() - 3, 'FMDD Mon') || ' · Afternoon induction', 'INDUCTION-MOVE a student who had not completed it stays Expected, did not join');
 select pg_temp.put('mv3', (public.induction_student_move('b8000000-0000-0000-0000-000000000003', pg_temp.v('mv2'), null, public.course_intake_today() + 2, '18:00', '20:00', 'ZZ rebooked'))->'session'->>'id');
 select pg_temp.as_postgres();
 select is((select s.backdated::text || '|' || (s.ended_at is null)::text || '|' || (s.starts_at > now())::text || '|' || a.status || '|'
@@ -1158,10 +1160,10 @@ select is((select (a.p1->>'more') || '|' || jsonb_array_length(a.p1->'sessions')
            lateral (select public.induction_sessions_page('past', null, null, null,
              jsonb_build_object('startsAt', a.p1->'sessions'->0->>'startsAt', 'id', a.p1->'sessions'->0->>'id'), 1) p2) b),
   'true|1|true|true|true', 'INDUCTION-SESSIONS-PAGE past sessions come a page at a time, newest first; the next page starts after the last row');
-select is((select count(*) filter (where x->>'day' <> (current_date - 3)::text)::text || '|' || count(*) filter (where x->>'id' = pg_temp.v('mv2')::text)::text
-           from jsonb_array_elements((public.induction_sessions_page('past', to_char(current_date - 3, 'DD/MM/YYYY')))->'sessions') x),
+select is((select count(*) filter (where x->>'day' <> (pg_temp.today() - 3)::text)::text || '|' || count(*) filter (where x->>'id' = pg_temp.v('mv2')::text)::text
+           from jsonb_array_elements((public.induction_sessions_page('past', to_char(pg_temp.today() - 3, 'DD/MM/YYYY')))->'sessions') x),
   '0|1', 'INDUCTION-SESSIONS-PAGE search by date finds an older session, and only that day''s');
-select is((select count(*)::text from jsonb_array_elements((public.induction_sessions_page('past', 'AFTERNOON induction', current_date - 3, current_date - 3))->'sessions') x
+select is((select count(*)::text from jsonb_array_elements((public.induction_sessions_page('past', 'AFTERNOON induction', pg_temp.today() - 3, pg_temp.today() - 3))->'sessions') x
            where x->>'id' = pg_temp.v('mv2')::text),
   '1', 'INDUCTION-SESSIONS-PAGE the automatic name is searched, any case, within the date range');
 select is((select jsonb_array_length(p->'sessions')::text || '|' || (p->>'total') from (select public.induction_sessions_page('past', 'zz-no-such-session') p) z),

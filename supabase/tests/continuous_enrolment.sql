@@ -2446,7 +2446,7 @@ end $ic$;
 -- CATCH-UP-DAYS (owner 2026-12-04, 20261204350000): the Return wizard books each missed class on a day the Admin clicks; catch_up_days_create
 -- makes the catch-up batch from exactly those days (each with its room and trainer), no hour rules; refuses past days and clashes.
 do $cdays$ declare rb uuid; rub uuid; rub2 uuid; c text := 'zz-ce-days'; s0 date; i uuid; g uuid; st uuid; e uuid; v_loc uuid; r1 uuid; r2 uuid; t1 uuid := gen_random_uuid(); r jsonb; v_e text; v_days jsonb; begin
- s0 := date_trunc('week', current_date)::date + 21;
+ s0 := date_trunc('week', current_date + 42)::date + 7; -- the Monday after the suite's own 'ZZ CE closed' break (today + 40..42), which on a Monday fell in the week s0 + 14
  set local session_replication_role = replica;
  insert into public.cms_courses(id, slug, code, name, status) values (c, c, 'ZZCD1', 'ZZ CE days', 'Draft');
  insert into public.cms_course_units(id, course_id, code, name, slit_hours, field_of_education_code, vet_flag) values ('zz-cd-u', c, 'ZZCDU', 'Days unit', 8, '080301', true), ('zz-cd-v', c, 'ZZCDV', 'Days unit 2', 24, '080301', true);
@@ -5185,6 +5185,7 @@ begin
  v_imp := coalesce(current_setting('axcelerate.importing', true), ''); perform set_config('axcelerate.importing', '', true);
  perform set_config('request.jwt.claims', json_build_object('sub', 'ce000000-0000-0000-0000-0000000000d1', 'role', 'authenticated')::text, true);
  m0 := v_today + 49 + ((1 - extract(isodow from v_today + 49)::int + 7) % 7); -- a Monday after the suite's 'ZZ CE closed' break (today + 40..42)
+ delete from hr.public_holidays where holiday_date between m0 and m0 + 90; -- (undone with the suite) a public holiday in these weeks moves the plan by a week, so the dates below would depend on the day it runs
  insert into public.cms_courses(id, slug, delivery_mode_identifier, predominant_delivery_mode) values (c, c, 'YNN', 'I');
  insert into public.cms_course_units(id, course_id, code, name, slit_hours, field_of_education_code, vet_flag) values
   (uP, c, 'ZZPSP', 'PS PreReq', 20, '080301', true), (uQ, c, 'ZZPSQ', 'PS Regular', 20, '080301', true);

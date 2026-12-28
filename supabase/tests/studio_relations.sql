@@ -14,6 +14,7 @@ insert into public.cms_users(id, name, email, role, status, auth_user_id, must_c
 create or replace function pg_temp.be(n int) returns void language plpgsql as $$
 begin perform set_config('request.jwt.claims', json_build_object('sub', '5d000000-0000-0000-0000-00000000000' || n, 'role', 'authenticated')::text, true); end $$;
 create temp table zz (k text primary key, id uuid);
+create function pg_temp.markup(q text) returns text language plpgsql as $$ begin execute q; return 'saved'; exception when others then return sqlerrm; end $$;
 -- make and publish an item; returns its id
 create or replace function pg_temp.pub(p_key text, p_kind text, p_content jsonb, p_publish boolean default true) returns uuid language plpgsql as $$
 declare i uuid;
@@ -759,6 +760,22 @@ select pg_temp.be(1); select is(pg_temp.sf('responses') ->> 'total', '3', 'CLOSE
 select pg_temp.be(2); select throws_ok($$select pg_temp.sf('responses')$$, '42501', 'Only an Admin can use Document Studio.', 'ACCESS: only an Admin reads the answers');
 reset role;
 select ok(not has_table_privilege(r, 'public.studio_form_responses', 'select') and not has_table_privilege(r, 'public.studio_form_live', 'select') and (r = 'authenticated') = has_function_privilege(r, 'public.my_form_submit(uuid, jsonb)', 'execute'), 'ACCESS: the tables are closed to ' || r) from unnest(array['anon', 'authenticated']) r;
+-- STUDIO-MARKUP (owner 2026-12-28): wording with scripts, frames, forms, event handlers or linked pictures is refused on every way in
+select pg_temp.be(1);
+select is((select string_agg(k, ',' order by k) from unnest(array['policy', 'clause', 'declaration', 'header', 'footer', 'body', 'signature_block', 'form_component', 'email_component']) k
+  cross join lateral (select pg_temp.markup(format('select public.studio(''create'', %L::jsonb)', jsonb_build_object('kind', k, 'name', 'ZZ markup ' || k, 'content', jsonb_build_object('html', '<p>Hi</p><iframe src="https://x.test"></iframe>')))) m) t
+  where t.m <> 'This wording contains content that is not allowed (scripts, frames, forms or embedded objects).'), null, 'MARKUP: a frame is refused in every kind of wording');
+select is((select count(*)::int from unnest(array['<p>a</p><script>alert(1)</script>', '<p>a</p><form action="https://x.test"><input name="p"></form>', '<p onclick="alert(1)">a</p>', '<p><a href="javascript:alert(1)">a</a></p>', '<p>a</p><img src="https://x.test/p.png">']) h
+  where pg_temp.markup(format('select public.studio(''create'', %L::jsonb)', jsonb_build_object('kind', 'policy', 'name', 'ZZ markup policy', 'content', jsonb_build_object('html', h)))) = 'saved'), 0, 'MARKUP: scripts, forms, event handlers, script links and linked pictures too');
+select pg_temp.pub('MK', 'clause', '{"html":"<p>ZZ plain wording</p>"}');
+select public.studio('checkout', jsonb_build_object('item', (select id from zz where k = 'MK'), 'class', 'patch'));
+select throws_ok($$select public.studio('save', jsonb_build_object('item', (select id from zz where k = 'MK'), 'content', '{"html":"<p>a</p><script>alert(1)</script>"}'::jsonb))$$, '23514', null, 'MARKUP: a draft is refused as well');
+select throws_ok($$select public.studio('checkin', jsonb_build_object('item', (select id from zz where k = 'MK'), 'note', 'x', 'content', '{"html":"<p>a</p><form></form>"}'::jsonb))$$, '23514', null, 'MARKUP: and a new version');
+select is(public.studio_markup_problem('{"blocks":[{"type":"text","html":"<p>ok</p>"},{"type":"repeat","html":"<p>a</p><object data=\"x\"></object>"}],"email":{"html":"<p>ok</p>"}}'), 'This wording contains content that is not allowed (scripts, frames, forms or embedded objects).', 'MARKUP: every text block of a template is read');
+select is(public.studio_markup_problem('{"email":{"html":"<p>a</p><style>p{}</style>"}}') is null, false, 'MARKUP: and the email text');
+select is(public.studio_markup_problem('{"html":"<h2>Refunds</h2><table><tr><td style=\"color:#111111\">a &lt;script&gt; b</td></tr></table><p><a href=\"https://slit.edu.au\">site</a></p><img src=\"data:image/png;base64,AAAA\">"}'), null, 'MARKUP: ordinary wording, tables, links and uploaded pictures are fine');
+select throws_ok($$select public.induction_template_save((select max(version) from public.induction_templates), (select content from public.induction_templates order by version desc limit 1), '<p>x</p><iframe src="x"></iframe>', '')$$, '23514',
+  'The header or footer contains content that is not allowed (scripts, frames, forms or embedded objects).', 'MARKUP: the header and footer of the induction form as well');
 
 select * from finish();
 rollback;

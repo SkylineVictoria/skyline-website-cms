@@ -4,7 +4,7 @@ do $hosted_guard$ begin if (select system_identifier from pg_control_system()) =
 -- Staff enrolment v2 (hr schema): phone normalisation, public apply, token links (hash only, expiry, replace, revoke, read-only
 -- after submit), documents and review, re-upload, offer and signature, activation (new login or existing login), My HR,
 -- rejection, retention, email outbox, privileges and the status log. Fixtures only; rolled back. Run: npx supabase test db
-select plan(768);
+select plan(770);
 
 -- ---------------------------------------------------------------- phone normalisation (same vectors as scripts/test-staff-registration.ts)
 select is(hr.phone_e164('+61 412 345 678'), '+61412345678', 'e164 with spaces');
@@ -892,7 +892,7 @@ select throws_ok($$select public.hr_admin_offer_letter_add(pg_temp.v('f1'), pg_t
  '22023', 'An edited letter is recorded with what the template rendered.', 'an edited letter needs the template''s own render beside it');
 select ok((public.hr_admin_offer_letter_add(pg_temp.v('f1'), pg_temp.v('f1') || '/offer/letter.pdf', 'Offer - Flo One.pdf', 1000, repeat('d', 64), pg_temp.v('tpl2'), 'Offer: Senior Trainer', '<p>Dear Flo, you start as Senior Trainer.</p>', '{"first_name":"Flo"}')->'offer'->>'id') is not null,
  'the generated letter is recorded as the offer');
-select lives_ok($$select public.hr_admin_template_save(pg_temp.v('tpl2'), '{"name":"Short offer","subject":"Changed","bodyHtml":"<p>Completely different text for {{first_name}}.</p>"}')$$, 'the template is edited afterwards');
+select lives_ok($$select public.hr_admin_template_save(pg_temp.v('tpl2'), '{"name":"Short offer","subject":"Changed","bodyHtml":"<p>Completely different text for {{first_name}}: {{position}} from {{start_date}}, {{pay_rate}} {{pay_basis}}, reporting to {{manager_name}}.</p>"}')$$, 'the template is edited afterwards');
 reset role;
 select is((select l.template_name || '|' || l.title || '|' || l.body_html || '|' || l.edited || '|' || coalesce(l.template_html, '-') from hr.staff_offer_letters l where l.profile_id = pg_temp.v('f1')), 'Short offer|Offer: Senior Trainer|<p>Dear Flo, you start as Senior Trainer.</p>|false|-',
  'the letter made for the person keeps its own copy: a later template edit does not change it');
@@ -905,7 +905,7 @@ select ok((public.hr_admin_offer_letter_add(pg_temp.v('f1'), pg_temp.v('f1') || 
 reset role;
 select is((select l.body_html || '|' || l.edited || '|' || l.template_html from hr.staff_offer_letters l join hr.staff_offers o on o.id = l.offer_id where l.profile_id = pg_temp.v('f1') and o.withdrawn_at is null order by l.created_at desc limit 1),
  '<p>Dear Flo, you start as Senior Trainer. We cover relocation.</p>|true|<p>Dear Flo, you start as Senior Trainer.</p>', 'the sent text and what the template rendered are both kept');
-select is((select body_html from hr.sign_templates where id = pg_temp.v('tpl2')), '<p>Completely different text for {{first_name}}.</p>', 'the template itself is not changed by a per-letter edit');
+select is((select body_html from hr.sign_templates where id = pg_temp.v('tpl2')), '<p>Completely different text for {{first_name}}: {{position}} from {{start_date}}, {{pay_rate}} {{pay_basis}}, reporting to {{manager_name}}.</p>', 'the template itself is not changed by a per-letter edit');
 select is((select version from hr.sign_templates where id = pg_temp.v('tpl2')), 2, 'an HRMS save is a new version of the one template');
 select is((select count(*)::int from hr.sign_template_versions where template_id = pg_temp.v('tpl2')), 2, '...with both versions kept');
 -- The signing editor saves the same kinds: a rich letter with its HTML, and the HRMS rules.
@@ -1330,7 +1330,7 @@ select lives_ok($$select public.signing_admin('create', 'd0000000-0000-0000-0000
  'recipients', jsonb_build_array(jsonb_build_object('name', 'Asha Patel', 'email', 'asha.tpl@example.test', 'role', 'signer1')),
  'fields', jsonb_build_array(jsonb_build_object('type', 'initials', 'role', 'signer1', 'page', 1, 'x', 0.7, 'y', 0.93, 'w', 0.06, 'h', 0.016, 'label', 'Student Initial'),
    jsonb_build_object('type', 'text', 'role', 'signer1', 'page', 1, 'x', 0.1, 'y', 0.2, 'w', 0.3, 'h', 0.016, 'label', '[Guardian Name]'))))$$, 'TPL-02: a request takes the generated initials and token fields');
-select lives_ok($$select public.signing_admin('template_save', pg_temp.v('tpl-doc'), '{"name":"Letter of offer","title":"Letter of offer and written agreement","kind":"text","category":"enrolment_agreement","body_html":"<p>Changed</p>","header_html":"<p>HEAD 3</p>"}')$$, 'TPL-02: the template changes after the request was made');
+select lives_ok($$select public.signing_admin('template_save', pg_temp.v('tpl-doc'), '{"name":"Letter of offer","title":"Letter of offer and written agreement","kind":"text","category":"enrolment_agreement","body_html":"<p>Changed for [Student Name] and [Guardian Name]</p>","header_html":"<p>HEAD 3</p>"}')$$, 'TPL-02: the template changes after the request was made');
 select is(public.signing_admin('part_delete', pg_temp.v('part1'))->>'deleted', 'true', 'TPL-02: a preset can be deleted');
 select lives_ok($$select public.signing_admin('part_save', null, '{"kind":"header","name":"SLIT letterhead","html":"<p>New</p>"}')$$, 'TPL-02: ...and its name used again');
 reset role;
@@ -1448,8 +1448,8 @@ reset role;
 
 -- DOCUMENT-WORKFLOW-COMPATIBILITY (2026-12-24): a template in use keeps the variables, blocks and signer roles its workflow fills.
 reset role;
-insert into hr.sign_templates (id, name, title, body, body_html, kind, audience, category, status, version, roles, fields)
-values ('d0c00000-0000-0000-0000-000000000001', 'ZZ compat letter', 'Letter for {{student.full_name}}', '', '<p>Dear {{student.first_name|title}}</p>{{#each courses}}<p>{{course.name}}</p>{{/each}}',
+insert into hr.sign_templates (created_by, id, name, title, body, body_html, kind, audience, category, status, version, roles, fields)
+values ('a0000000-0000-0000-0000-000000000004', 'd0c00000-0000-0000-0000-000000000001', 'ZZ compat letter', 'Letter for {{student.full_name}}', 'Dear {{student.first_name}}', '<p>Dear {{student.first_name|title}}</p>{{#each courses}}<p>{{course.name}}</p>{{/each}}',
   'text', 'any', 'other', 'active', 1, '[{"key":"signer1","label":"Signer","order":1,"required":true}]', '[]');
 select lives_ok($$update hr.sign_templates set body_html = '<h1>New design</h1><p>Hi {{student.first_name|upper}}</p>{{#each courses}}<p><b>{{course.name}}</b></p>{{/each}}' where id = 'd0c00000-0000-0000-0000-000000000001'$$,
   'DOCUMENT-WORKFLOW-COMPATIBILITY: a new design that keeps every variable and block is saved (a modifier may change)');
@@ -1485,7 +1485,7 @@ select throws_ok($$update public.template_history set name = 'x' where template_
 set local role authenticated;
 set local request.jwt.claim.sub = 'a0000000-0000-0000-0000-000000000004';
 select ok(public.template_history_deleted('flyer') @> '[{"templateId": "d0c00000-0000-0000-0000-0000000000f1"}]', 'TEMPLATE-HISTORY: an Admin sees the deleted template');
-select lives_ok($$select public.template_history_restore((select id from public.template_history where template_id = 'd0c00000-0000-0000-0000-0000000000f1' and action = 'deleted'))$$, 'TEMPLATE-HISTORY: an Admin brings it back');
+select lives_ok($$select public.template_history_restore((select (e->>'id')::bigint from jsonb_array_elements(public.template_history_deleted('flyer')) e where e->>'templateId' = 'd0c00000-0000-0000-0000-0000000000f1'))$$, 'TEMPLATE-HISTORY: an Admin brings it back');
 set local request.jwt.claim.sub = 'a0000000-0000-0000-0000-000000000006';
 select throws_ok($$select public.template_history_list('flyer', 'd0c00000-0000-0000-0000-0000000000f1')$$, '42501', null, 'TEMPLATE-HISTORY: someone who is not an Admin cannot see the history');
 reset role;
@@ -1499,6 +1499,13 @@ set local request.jwt.claim.sub = 'a0000000-0000-0000-0000-000000000004';
 select is(jsonb_array_length(public.kept_files_for('zz-kept-ref')), 1, 'KEEP-REPLACED-FILES: an Admin sees the kept file of the record');
 select throws_ok($$select public.kept_file_add('staff-documents', 'zz-kept/y.pdf', 'staff_offer', 'zz')$$, '42501', null, 'KEEP-REPLACED-FILES: a signed-in user cannot add to the list');
 reset role;
+
+-- STAFF-DOC-LOCK-ORDER (2026-12-28): an upload locks the person, then their documents; what was read from a document is stored in the same
+-- order, so files sent together never stop each other ("Reading the document stopped unexpectedly").
+select ok((select strpos(prosrc, 'from hr.staff_profiles where id = (select x.profile_id') between 1 and strpos(prosrc, 'where id = p_doc and is_current for update')
+  from pg_proc where oid = 'public.hr_staff_document_apply_extraction(uuid,text,jsonb,text)'::regprocedure), 'LOCK-ORDER: storing what was read locks the person before the document');
+select ok((select strpos(prosrc, 'from hr.staff_profiles where id = (select x.profile_id') between 1 and strpos(prosrc, 'where id = p_doc and is_current for update')
+  from pg_proc where oid = 'public.hr_staff_document_apply_bank(uuid,jsonb)'::regprocedure), 'LOCK-ORDER: and so do the bank details read from a document');
 
 select * from finish();
 rollback;

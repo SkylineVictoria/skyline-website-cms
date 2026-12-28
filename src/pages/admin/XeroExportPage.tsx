@@ -8,6 +8,7 @@ import { Link } from "react-router-dom";
 import { AdminError, AdminLoading, Button, Card } from "@/pages/admin/components/ui";
 import PeriodPicker from "@/pages/admin/components/hrms/PeriodPicker";
 import XeroLinkPanel from "@/pages/admin/components/hrms/XeroLinkPanel";
+import XeroSendHours from "@/pages/admin/components/hrms/XeroSendHours";
 import { approveHoursPath, staffEmployeePath } from "@/pages/admin/lib/staffRoutes";
 import { showName } from "@/lib/personName";
 import { downloadText, myTeam, xeroExport, xeroExports, xeroReadiness, type MyTeam, type XeroExport, type XeroReadiness } from "@/lib/hrmsApi";
@@ -15,7 +16,7 @@ import { PERIOD_STATUS_LABEL, fmtDate, fmtDateTime, fmtRange, hoursLabel } from 
 
 const csvName = (x: XeroExport) => `xero-payroll-${x.period.scheduleName.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${x.period.startDate}-${x.period.endDate}.csv`;
 
-/** Staff > Xero Export: one line per employee, local date and pay item for a locked, fully approved period; CSV download. */
+/** Staff > Xero export: the link and the people, then the approved hours of one locked pay period, sent to Xero as drafts or taken as a CSV. */
 export default function XeroExportPage() {
   const [team, setTeam] = useState<MyTeam | null>(null);
   const [scheduleId, setScheduleId] = useState(""); const [periodId, setPeriodId] = useState("");
@@ -67,19 +68,19 @@ export default function XeroExportPage() {
     <div>
       <PageHeader title="Xero export" />
       <XeroLinkPanel />
-      {/* // rule-policy: technical xero-link 2026-12-06 owner (XERO-LINK): Xero Payroll AU link plumbing; which hours go to Xero is not decided yet; no configurable value. */}
-      <h2 className="mb-2 font-heading text-base font-semibold text-foreground-950">CSV export (approved timesheets)</h2>
+      <h2 className="mb-2 font-heading text-base font-semibold text-foreground-950">Approved hours</h2>
       {error ? <p role="alert" className={`mb-4 ${ALERT}`} data-testid="xero-error">{error}</p> : null}
       <Saved text={notice} onDone={() => setNotice("")} testId="xero-notice" />
       {team.schedules.length ? (
         <Toolbar><PeriodPicker schedules={team.schedules} scheduleId={scheduleId} periodId={periodId} testId="xero"
           onSchedule={(id) => { setScheduleId(id); const s = team.schedules.find((x) => x.id === id); setPeriodId(s?.periods[0]?.id ?? ""); }} onPeriod={setPeriodId} /></Toolbar>
       ) : <p className="text-sm text-foreground-600">No pay schedule exists yet.</p>}
+      {periodId ? <XeroSendHours periodId={periodId} /> : null}
       {readiness && period ? (
-        <Card className="mt-4 p-5"><div data-testid="xero-readiness">
+        <Card className="mt-6 p-5"><div data-testid="xero-readiness">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-heading text-base font-semibold text-foreground-950">{period.scheduleName}: {fmtRange(period.startDate, period.endDate)} <Badge tone={period.status === "exported" ? "success" : period.status === "locked" ? "warn" : "muted"}>{PERIOD_STATUS_LABEL[period.status]}</Badge></h2>
-            {period.status === "locked" ? <Button disabled={!ready || busy} onClick={() => setConfirm(true)} data-testid="xero-export">Export to Xero</Button> : null}
+            {period.status === "locked" ? <Button disabled={!ready || busy} onClick={() => setConfirm(true)} data-testid="xero-export">Export CSV</Button> : null}
           </div>
           <ul className="space-y-1 text-sm" data-testid="xero-checklist">
             <li className={period.status === "locked" || period.status === "exported" ? "text-foreground-800" : "text-foreground-950"}><i className={`${period.status === "open" ? "ri-close-circle-line" : "ri-checkbox-circle-line"} mr-1`} aria-hidden="true" />Period {period.status === "open" ? "is still open: lock it in " : "locked"}{period.status === "open" ? <Link to={approveHoursPath(period.id)} className={LINK}>Approve hours</Link> : null}</li>
@@ -111,14 +112,14 @@ export default function XeroExportPage() {
           <ul className="divide-y divide-background-200 text-sm">
             {history.map((x) => (
               <li key={x.id} className="flex flex-wrap items-center justify-between gap-2 py-2" data-testid={`xero-export-${x.id}`}>
-                <span>{x.period.scheduleName}: {fmtRange(x.period.startDate, x.period.endDate)} · {x.employeeCount} employees, {x.lineCount} lines · {fmtDateTime(x.exportedAt)}{x.exportedByName ? ` by ${x.exportedByName}` : ""}</span>
+                <span>{x.period.scheduleName}: {fmtRange(x.period.startDate, x.period.endDate)} · {x.employeeCount} employees, {x.lineCount} lines · {fmtDateTime(x.exportedAt)}{x.exportedByName ? ` by ${x.exportedByName}` : ""}{x.via === "xero" ? ` · sent to Xero${x.tenantName ? ` (${x.tenantName})` : ""}` : ""}</span>
                 <Button size="sm" variant="outline" onClick={() => void download(x)}>Download CSV</Button>
               </li>
             ))}
           </ul>
         ) : <p className="text-sm text-foreground-600">Nothing exported yet.</p>}
       </div></Card>
-      <ConfirmDialog tone="primary" open={confirm} title="Export to Xero" message={period ? `Export ${period.scheduleName} ${fmtRange(period.startDate, period.endDate)}? The period becomes final: no further corrections, approvals or leave changes.` : ""} confirmLabel="Export" onCancel={() => setConfirm(false)} onConfirm={() => void run()} />
+      <ConfirmDialog tone="primary" open={confirm} title="Export CSV" message={period ? `Export ${period.scheduleName} ${fmtRange(period.startDate, period.endDate)}? The period becomes final: no further corrections, approvals or leave changes.` : ""} confirmLabel="Export" onCancel={() => setConfirm(false)} onConfirm={() => void run()} />
     </div>
   );
 }

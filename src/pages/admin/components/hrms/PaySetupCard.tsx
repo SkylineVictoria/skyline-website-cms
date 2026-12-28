@@ -1,7 +1,9 @@
 import { useDataChanged } from "@/lib/liveData";
 import { Modal } from "@/components/hr/HrDrawer";
-import { ALERT } from "@/components/hr/HrUi";
+import { ALERT, LINK } from "@/components/hr/HrUi";
 import { useCallback, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
+import { STAFF_XERO_PATH } from "@/pages/admin/lib/staffRoutes";
 import LoadingState from "@/components/ui/LoadingState";
 import { Button, Card, Field, Select, TextInput } from "@/pages/admin/components/ui";
 import ReasonBox, { NeedsButton } from "@/components/ui/ReasonBox";
@@ -33,7 +35,7 @@ export default function PaySetupCard({ profileId, hasEmployment }: { profileId: 
 
   const open = () => {
     if (!pay) return;
-    setEditing({ payScheduleId: pay.payScheduleId ?? "", payBasis: pay.payBasis ?? "", rate: pay.rate === null ? "" : String(pay.rate), ordinaryHoursWeek: pay.ordinaryHoursWeek === null ? "" : String(pay.ordinaryHoursWeek), usualWorkDays: pay.usualWorkDays ?? pay.effectiveUsualWorkDays, award: pay.award ?? "", xeroEmployeeId: pay.xeroEmployeeId ?? "" });
+    setEditing({ payScheduleId: pay.payScheduleId ?? "", payBasis: pay.payBasis ?? "", rate: pay.rate === null ? "" : String(pay.rate), ordinaryHoursWeek: pay.ordinaryHoursWeek === null ? "" : String(pay.ordinaryHoursWeek), usualWorkDays: pay.usualWorkDays ?? pay.effectiveUsualWorkDays, award: pay.award ?? "" });
     setDialogError("");
   };
   const save = async () => {
@@ -67,7 +69,8 @@ export default function PaySetupCard({ profileId, hasEmployment }: { profileId: 
             <Row label="Ordinary hours / week">{hoursLabel(pay.effectiveOrdinaryHoursWeek)}{pay.ordinaryHoursWeek === null ? <span className="ml-1 text-xs text-foreground-500">(default)</span> : null}</Row>
             <Row label="Usual work days">{weekdayNames(pay.effectiveUsualWorkDays)} · {hoursLabel(pay.dailyHours)} a day</Row>
             <Row label="Award">{pay.award}</Row>
-            <Row label="Xero employee id">{pay.xeroEmployeeId || <span className="text-foreground-950">Missing (needed for the export)</span>}</Row>
+            {/* XERO-EMPLOYEE-EXCHANGE (2026-12-28): the match is made in one place, HR › Xero export */}
+            <Row label="Xero employee">{pay.xeroEmployeeId ? pay.xeroEmployeeName || pay.xeroEmployeeId : <Link to={STAFF_XERO_PATH} className={LINK}>Not matched yet</Link>}</Row>
           </dl>
         ) : error ? null : <LoadingState variant="panel" rows={2} label="Loading the pay setup" />}
       </div></Card>
@@ -90,7 +93,6 @@ export default function PaySetupCard({ profileId, hasEmployment }: { profileId: 
               <Field label={editing.payBasis === "hourly" ? "Hourly rate (AUD)" : "Annual salary (AUD)"} hint="Display only; Xero is the source of truth."><TextInput type="number" step="0.01" min="0" value={editing.rate} onChange={(e) => setEditing({ ...editing, rate: e.target.value })} data-testid="staff-pay-rate" /></Field>
               <Field label="Ordinary hours per week" hint={`Blank = the HR default (${pay.effectiveOrdinaryHoursWeek} h); at most ${hrNumber("hrms.staff_weekly_hours_cap", 80)} h`}><TextInput type="number" step="0.5" min="1" max={hrNumber("hrms.staff_weekly_hours_cap", 80)} value={editing.ordinaryHoursWeek} onChange={(e) => setEditing({ ...editing, ordinaryHoursWeek: e.target.value })} data-testid="staff-pay-hours" /></Field>
               <Field label="Award (optional)"><TextInput maxLength={150} value={editing.award} onChange={(e) => setEditing({ ...editing, award: e.target.value })} /></Field>
-              <Field label="Xero employee id"><TextInput maxLength={80} value={editing.xeroEmployeeId} onChange={(e) => setEditing({ ...editing, xeroEmployeeId: e.target.value })} data-testid="staff-pay-xero" /></Field>
             </div>
             <div>
               <span className="mb-1.5 block text-label font-medium text-foreground-800">Usual work days</span>

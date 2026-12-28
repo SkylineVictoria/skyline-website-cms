@@ -617,7 +617,7 @@ function StaffOnboardingDetailScreen() {
               <Row label="Pay type">{pay.pay.payScheduleName}{pay.employment?.payType ? ` (${PAY_TYPE_LABEL[pay.employment.payType]})` : ""}</Row>
               <Row label="Hours per week">{pay.pay.ordinaryHoursWeek ?? (pay.employment?.employmentType === "contract" || pay.employment?.employmentType === "casual" ? "As agreed" : "")}</Row>
               <Row label="Reporting manager">{pay.employment?.managerName}</Row>
-              <Row label="Xero employee id">{pay.pay.xeroEmployeeId || <span className="text-foreground-500">Not set yet</span>}</Row>
+              <Row label="Xero employee">{pay.pay.xeroEmployeeName || pay.pay.xeroEmployeeId || <span className="text-foreground-500">Not set yet</span>}</Row>
             </dl>
           ) : <p className="text-sm text-foreground-600">{flow?.payProblem ?? "Add the pay details to continue."} They fill the offer letter and set up payroll.</p>}
         </div></Card>

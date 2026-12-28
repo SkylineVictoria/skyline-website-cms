@@ -60,6 +60,8 @@ test.beforeAll(async () => {
   // The manager runs the team; everyone joined at the start of the year so holidays and service count.
   sql(`update hr.employment set manager_id = '${manager.id}', joining_date = date '2026-01-05' where profile_id in ('${employee.id}', '${monthlyEmployee.id}')`);
   sql(`update hr.employment set joining_date = date '2026-01-05' where profile_id = '${manager.id}'`);
+  // A match is only accepted for somebody in the list read from Xero.
+  sql(`insert into hr.xero_employees(xero_employee_id, first_name, last_name, status) values ('XERO-EMP-${RUN}', 'XERO-EMP-${RUN}', '', 'ACTIVE'), ('XERO-MON-${RUN}', 'XERO-MON-${RUN}', '', 'ACTIVE')`);
   await rpc(adminClient, "hr_admin_employee_pay_save", { p_profile: employee.id, p_pay: { payScheduleId: fortnightlyId, payBasis: "hourly", rate: 40, xeroEmployeeId: `XERO-EMP-${RUN}` } });
   await rpc(adminClient, "hr_admin_employee_pay_save", { p_profile: monthlyEmployee.id, p_pay: { payScheduleId: monthlyId, payBasis: "salary", rate: 78000, xeroEmployeeId: `XERO-MON-${RUN}` } });
   currentPeriodId = sql(`select id from hr.pay_periods where schedule_id = '${fortnightlyId}' and current_date between start_date and end_date`);
@@ -157,7 +159,7 @@ test("a leave request goes to the manager, who approves it from Leave approvals;
 
 test("a confirmed public holiday appears in My HR and on the timesheet; a 'review' holiday is listed but not counted", async ({ page }) => {
   const periodEnd = sql(`select end_date from hr.pay_periods where id = '${currentPeriodId}'`);
-  const holiday = sql(`select max(d)::date::text from generate_series(hr.local_date(now()) + 1, date '${periodEnd}', interval '1 day') d where extract(isodow from d) between 1 and 5 and not hr.is_public_holiday(d::date)
+  const holiday = sql(`select max(d)::date::text from generate_series(hr.local_date(now()) + 1, date '${periodEnd}', interval '1 day') d where extract(isodow from d) between 1 and 5 and not exists (select 1 from hr.public_holidays h where h.holiday_date = d::date and h.name not like 'E2E Review Day %')
     and not exists (select 1 from hr.leave_requests r where r.profile_id = '${employee.id}' and r.status = 'approved' and d::date between r.start_date and r.end_date)`);
   expect(holiday).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   sql(`delete from hr.public_holidays where name like 'E2E Review Day %'`); // rows left by an earlier run of this suite on the same lab
@@ -309,3 +311,81 @@ test("approve everybody who is ready in one click, put the others right, then lo
   await expect(page.getByTestId("timesheet-period-status")).toHaveAttribute("data-status", "open"); expect(sql(`select count(*) from hr.leave_ledger where period_id = '${pid}' and entry_kind = 'accrual'`)).toBe("0");
   sql(`update hr.pay_schedules set is_active = false where id = '${sid}'`);
 });
+
+// XERO-EMPLOYEE-EXCHANGE (owner 2026-12-28): matching, filling, adding, updating and sending on Xero export. The real database decides; the Xero function is played by this test (nothing goes to Xero).
+for (const [label, size] of [["desktop", { width: 1440, height: 1000 }], ["phone", { width: 390, height: 844 }]] as const) {
+  test(`Xero export (${label}): match, confirm a suggestion, fill details, add to Xero, preview and send, retry what failed`, async ({ page }) => {
+    test.setTimeout(300_000);
+    const tag = `${label === "phone" ? "P" : "D"}${RUN.toString(36)}`, org = `Demo Company ${tag}`;
+    const ids = Object.fromEntries(["Ann", "Ben", "Cat", "Dan", "Twin", "Twin2", "Sal"].map((n) => [n, randomUUID()])) as Record<string, string>, mail = (n: string) => `zx.${n.toLowerCase()}.${tag.toLowerCase()}@example.test`;
+    const sid = randomUUID(), pid = randomUUID(), start = sql("select (date_trunc('week', hr.local_date(now())) - interval '28 days')::date"), full = ["Ben", "Cat"];
+    const person = (n: string) => `insert into hr.staff_profiles(id, first_name, last_name, email, phone_e164, status, date_of_birth, address_street, address_suburb, address_state, address_postcode, address_country) values ('${ids[n]}', '${n.replace("2", "")}', 'Zx${tag}', '${mail(n)}', ${full.includes(n) ? `'+614${String(RUN).slice(-6)}${full.indexOf(n)}${label === "phone" ? 1 : 0}'` : "null"}, 'active', ${full.includes(n) ? "'1991-02-03'" : "null"}, ${full.includes(n) ? "'7 Lab St', 'Carlton', 'VIC', '3053', 'Australia'" : "'', '', '', '', ''"});
+      insert into hr.employment(profile_id, job_title, employment_type, joining_date) values ('${ids[n]}', '${full.includes(n) ? "Trainer" : ""}', 'full_time', ${full.includes(n) ? "'2026-01-05'" : "null"});`;
+    sql(`set session_replication_role = replica; ${Object.keys(ids).map(person).join("\n")}
+      insert into hr.pay_schedules(id, name, frequency, anchor_date) values ('${sid}', 'E2E Xero ${tag}', 'fortnightly', '${start}');
+      insert into hr.pay_periods(id, schedule_id, start_date, end_date, pay_date, status, locked_at) values ('${pid}', '${sid}', '${start}', date '${start}' + 13, date '${start}' + 16, 'locked', now());
+      ${["Ann", "Ben", "Cat", "Sal"].map((n) => `insert into hr.employee_pay(profile_id, pay_schedule_id, pay_basis, rate, ordinary_hours_week) values ('${ids[n]}', '${sid}', '${n === "Sal" ? "salary" : "hourly"}', 40, 4); insert into hr.timesheet_approvals(period_id, profile_id, status, decided_by) values ('${pid}', '${ids[n]}', 'approved', '${ids[n]}');
+        insert into hr.time_events(profile_id, kind, at, source, recorded_by) values ('${ids[n]}', 'punch_in', (date '${start}' + 1 + time '09:00') at time zone 'Australia/Melbourne', 'web', '${ids[n]}'), ('${ids[n]}', 'punch_out', (date '${start}' + 1 + time '15:00') at time zone 'Australia/Melbourne', 'web', '${ids[n]}');`).join("\n")}
+      insert into public.integration_connections(connector_id, status) select 'xero', 'connected' where not exists (select 1 from public.integration_connections where connector_id = 'xero');`);
+    const before = sql("select status from public.integration_connections where connector_id = 'xero' limit 1"); sql("set session_replication_role = replica; update public.integration_connections set status = 'connected' where connector_id = 'xero'");
+    const json = (v: unknown) => `'${JSON.stringify(v).replace(/'/g, "''")}'::jsonb`, ask = (q: string) => JSON.parse(sql(`select (${q})::text`)) as Record<string, unknown>;
+    const inXero = [{ id: `A${tag}`, firstName: "Ann", lastName: `Zx${tag}`, email: mail("Ann"), status: "ACTIVE", payrollCalendarId: "CAL" }, { id: `B${tag}`, firstName: "Ben", lastName: `Zx${tag}`, email: `other.${mail("Ben")}`, status: "ACTIVE", payrollCalendarId: "CAL" },
+      { id: `T${tag}`, firstName: "Twin", lastName: `Zx${tag}`, email: mail("Twin"), status: "ACTIVE", payrollCalendarId: "CAL" }];
+    let canAdd = false, tenant = `T-${tag}`, refuseBen = true; const asked: Record<string, unknown>[] = [];
+    await page.route("**/functions/v1/xero-push*", async (route) => {
+      if (route.request().method() === "OPTIONS") return route.fulfill({ status: 200, headers: { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "*" } });
+      const b = route.request().postDataJSON() as Record<string, unknown> & { profileIds?: string[]; fields?: string[] }; asked.push(b);
+      const answer = (body: unknown, status = 200) => route.fulfill({ status, contentType: "application/json", headers: { "Access-Control-Allow-Origin": "*" }, body: JSON.stringify(body) });
+      if (b.action === "sync") {
+        const r = ask(`public.hr_xero_sync_store(${json({ tenantId: tenant, tenantName: tenant === `T-${tag}` ? org : `Other ${tag}`, isDemo: true, canAdd, organisations: [{ id: tenant, name: org }], employees: inXero, rates: [{ id: "ORD", name: "Ordinary Hours" }, { id: "OT", name: "Overtime Hours" }],
+          calendars: [{ id: "CAL", name: "Fortnightly", type: "FORTNIGHTLY", startDate: sql(`select date '${start}' + 28`) }], leaveTypes: [] })})`);
+        sql(`select public.hr_xero_details_store(${json([{ id: `A${tag}`, status: "ACTIVE", payrollCalendarId: "CAL", details: { firstName: "Ann", lastName: `Zx${tag}`, email: mail("Ann"), dateOfBirth: "1988-07-06", jobTitle: "Officer", startDate: "2025-03-04", phone: "", address: {} } }])})`);
+        return answer({ ok: true, tenantName: org, ...r });
+      }
+      if (b.action === "add") return answer({ ok: true, results: b.profileIds!.map((id) => { const c = ask(`public.hr_xero_add_claim('${id}', '${tenant}', null)`); if (c.outcome !== "send") return c; sql(`select public.hr_xero_add_finish('${id}', '${tenant}', 'N${id.slice(0, 8)}', ${json(c.details)}, null)`); inXero.push({ id: `N${id.slice(0, 8)}`, firstName: "Cat", lastName: `Zx${tag}`, email: mail("Cat"), status: "ACTIVE", payrollCalendarId: "CAL" }); return { profileId: id, name: c.name, outcome: "added", reason: "Added to Xero and matched." }; }) });
+      if (b.action === "update") { sql(`select public.hr_xero_update_finish('${b.profileId}', array[${b.fields!.map((f) => `'${f}'`).join(",")}], hr.xero_here('${b.profileId}'), null)`); return answer({ ok: true, updated: b.fields!.length }); }
+      if (b.action === "preview") return answer({ ok: true, hours: ask(`hr.xero_hours_json('${b.periodId}')`) });
+      const claim = ask(`public.hr_xero_timesheets_claim('${b.periodId}', array[${b.profileIds!.map((x) => `'${x}'`).join(",")}]::uuid[], '${tenant}', null)`) as { error?: string; take?: { profileId: string }[] };
+      if (claim.error) return answer({ error: claim.error }, 409);
+      const done = ask(`public.hr_xero_timesheets_done('${b.periodId}', '${tenant}', ${json(claim.take!.map((x) => (refuseBen && x.profileId === ids.Ben ? { profileId: x.profileId, status: "failed", error: "Xero did not accept it." } : { profileId: x.profileId, status: "sent", timesheetId: `S${x.profileId.slice(0, 8)}`, timesheet: {} })))}, null)`);
+      return answer({ ok: true, ...done });
+    });
+    const status = (n: string) => page.getByTestId(`xero-status-${ids[n]}`), fits = async (what: string) => expect(await page.evaluate(() => document.documentElement.scrollWidth), `${what} fits the screen`).toBeLessThanOrEqual(size.width);
+    await signOutEverywhere(page); await signInAsAdmin(page, admin.email); await page.setViewportSize(size); await page.goto("/admin/staff/xero-export");
+    await page.getByTestId("xero-read").click(); await expect(page.getByTestId("xero-organisation")).toHaveText(org);
+    // who is who
+    await expect(status("Ann")).toContainText("Matched"); await expect(status("Ben")).toContainText("Suggested match"); await expect(status("Cat")).toContainText("Not in Xero"); await expect(status("Dan")).toContainText("Date of birth"); await expect(status("Twin")).toContainText("Choose the match"); await expect(status("Twin2")).toContainText("Choose the match");
+    await page.getByTestId("tile-suggested").click(); await expect(page.getByTestId(`xero-person-${ids.Ben}`)).toBeVisible(); await expect(page.getByTestId(`xero-person-${ids.Ann}`)).toHaveCount(0); await page.getByTestId("tile-suggested").click();
+    await page.getByTestId(`xero-confirm-${ids.Ben}`).click(); await expect(status("Ben")).toContainText("Matched"); expect(sql(`select matched_by from hr.xero_employee_links where profile_id = '${ids.Ben}'`)).toBe("manual");
+    await fits("the staff list"); if (process.env.E2E_SHOTS_DIR) await page.screenshot({ path: `${process.env.E2E_SHOTS_DIR}/xero-list-${label}.png`, fullPage: true });
+    // the read-only sign-in: reading works, adding asks for a new sign-in
+    await expect(page.getByTestId("xero-sign-in")).toContainText("Sign in to Xero again to allow adding employees"); await expect(page.getByTestId(`xero-add-one-${ids.Cat}`)).toBeDisabled();
+    canAdd = true; await page.getByTestId("xero-read").click(); await expect(page.getByTestId("xero-sign-in")).toHaveCount(0);
+    for (const [field, value] of [["xero-ordinary", "ORD"], ["xero-overtime", "OT"], ["xero-calendar", "CAL"]]) { await choose(page.getByTestId(field), value); await expect(selectOf(page.getByTestId(field))).toHaveValue(value); }
+    // Xero to Skyline
+    await page.getByTestId(`xero-fill-one-${ids.Ann}`).click(); const fill = page.getByTestId("xero-fill"); await expect(fill.getByTestId("xero-fill-dateOfBirth")).toContainText("6 July 1988"); if (process.env.E2E_SHOTS_DIR) await page.screenshot({ path: `${process.env.E2E_SHOTS_DIR}/xero-fill-${label}.png`, fullPage: true });
+    await fill.getByTestId("xero-fill-startDate").getByRole("checkbox").uncheck(); await fill.getByTestId("xero-fill-save").click(); await expect(fill).toHaveCount(0);
+    await expect.poll(() => sql(`select p.date_of_birth || ' ' || e.job_title || ' ' || coalesce(e.joining_date::text, 'blank') from hr.staff_profiles p join hr.employment e on e.profile_id = p.id where p.id = '${ids.Ann}'`)).toBe("1988-07-06 Officer blank");
+    // Skyline to Xero: one is sent, one is skipped with the reason
+    await page.getByTestId(`xero-pick-${ids.Cat}`).check(); await page.getByTestId(`xero-pick-${ids.Dan}`).check(); await page.getByTestId("xero-add-chosen").click(); const add = page.getByTestId("xero-add");
+    await expect(add.getByTestId(`xero-add-${ids.Cat}`)).toContainText("7 Lab St, Carlton VIC 3053"); await expect(add.getByTestId(`xero-add-${ids.Dan}`)).toContainText("Skipped"); await expect(add).toContainText("Skyline never stores the tax file number"); await expect(add.getByTestId("xero-add-send")).toBeDisabled();
+    await add.getByTestId("xero-demo-tick").check(); await add.getByTestId("xero-add-send").click(); await expect(add.getByTestId(`xero-add-${ids.Cat}`)).toContainText("Added to Xero and matched."); expect(asked.filter((a) => a.action === "add").map((a) => a.profileIds)).toEqual([[ids.Cat]]);
+    await add.getByRole("button", { name: "Close", exact: true }).last().click(); if (await page.getByTestId("xero-add").count()) await page.getByRole("button", { name: /Leave|Discard|Close without/ }).first().click();
+    await expect(add).toHaveCount(0); await expect(status("Cat")).toContainText("Matched");
+    sql(`update hr.employment set job_title = 'Senior trainer' where profile_id = '${ids.Cat}'`); await page.getByTestId("xero-read").click(); await expect(status("Cat")).toContainText("Different in Xero"); await page.getByTestId(`xero-update-one-${ids.Cat}`).click(); const update = page.getByTestId("xero-update");
+    await expect(update.getByTestId("xero-update-jobTitle")).toContainText("Senior trainer"); await update.getByTestId("xero-demo-tick").check(); await update.getByTestId("xero-update-send").click(); await expect(update).toHaveCount(0); await expect(status("Cat")).toContainText("Matched");
+    // approved hours: two days of a locked fortnight, salaried staff left out
+    await choose(page.getByTestId("xero-schedule"), sid); await choose(page.getByTestId("xero-period"), pid); const hours = (n: string) => page.getByTestId(`xero-hours-state-${ids[n]}`);
+    await expect(hours("Sal")).toContainText("Paid by salary in Xero, no timesheet sent"); await expect(hours("Ann")).toContainText("Ready"); await expect(page.getByTestId("xero-block")).toHaveCount(0); await fits("the hours"); if (process.env.E2E_SHOTS_DIR) await page.screenshot({ path: `${process.env.E2E_SHOTS_DIR}/xero-hours-${label}.png`, fullPage: true });
+    await page.getByTestId("xero-send-open").click(); const send = page.getByTestId("xero-send-drawer"); await expect(send.getByTestId(`xero-going-${ids.Ann}`)).toContainText("6.00 h"); await expect(send.getByTestId(`xero-going-${ids.Sal}`)).toHaveCount(0); await expect(send.getByTestId("xero-send-total")).toContainText("18.00 h for 3 people");
+    await expect(send.getByTestId("xero-send-now")).toBeDisabled(); if (process.env.E2E_SHOTS_DIR) await page.screenshot({ path: `${process.env.E2E_SHOTS_DIR}/xero-send-${label}.png`, fullPage: true }); await send.getByTestId("xero-demo-tick").check(); await send.getByTestId("xero-send-now").click(); await expect(send).toHaveCount(0);
+    await expect(hours("Ann")).toContainText("Sent as draft"); await expect(hours("Ben")).toContainText("Xero did not accept it."); await expect(page.getByTestId("xero-link").getByText(`${org}:`).first()).toContainText("2 timesheets"); refuseBen = false;
+    await expect(page.getByTestId("xero-send-open")).toHaveText("Retry not sent (1)"); await page.getByTestId("xero-send-open").click(); await expect(send.getByTestId(`xero-going-${ids.Ann}`)).toHaveCount(0); await send.getByTestId("xero-demo-tick").check(); await send.getByTestId("xero-send-now").click(); await expect(hours("Ben")).toContainText("Sent as draft");
+    await expect(page.getByTestId("xero-send-open")).toBeDisabled(); expect(sql(`select string_agg(status, ',') || ' ' || (select status from hr.pay_periods where id = '${pid}') from hr.xero_timesheets where period_id = '${pid}'`), "a demo company leaves the period open for the real one").toBe("sent,sent,sent locked");
+    // another organisation: nothing carries over
+    tenant = `U-${tag}`; inXero.length = 0; await page.getByTestId("xero-read").click(); await expect(page.getByTestId("xero-org-change")).toContainText(`it was ${org}`); await expect(selectOf(page.getByTestId("xero-ordinary"))).toHaveValue(""); expect(sql(`select count(*) from hr.xero_employee_links where profile_id = '${ids.Cat}'`)).toBe("0");
+    await page.getByTestId("xero-org-seen").click(); await expect(page.getByTestId("xero-org-change")).toHaveCount(0);
+    sql(`set session_replication_role = replica; update public.integration_connections set status = '${before}' where connector_id = 'xero'; update hr.pay_schedules set is_active = false where id = '${sid}'; update hr.staff_profiles set status = 'inactive' where id in (${Object.values(ids).map((i) => `'${i}'`).join(", ")});
+      update hr.xero_link set tenant_id = '', tenant_name = '', synced_at = null, is_demo = false where id; delete from hr.xero_employee_links where profile_id in (${Object.values(ids).map((i) => `'${i}'`).join(", ")}); delete from hr.xero_employees where true;`);
+  });
+}

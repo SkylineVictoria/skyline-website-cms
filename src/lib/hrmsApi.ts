@@ -123,9 +123,9 @@ export interface PayPeriod { id: string; scheduleId: string; startDate: string; 
 export interface PaySchedule { id: string; name: string; frequency: "fortnightly" | "monthly"; anchorDate: string; payDateOffsetDays: number; isActive: boolean; updatedAt: string; employeeCount?: number; periods?: PayPeriod[] }
 export interface EmployeePay {
   profileId: string; payScheduleId: string | null; payScheduleName: string | null; payBasis: "salary" | "hourly" | null; rate: number | null; ordinaryHoursWeek: number | null;
-  usualWorkDays: number[] | null; award: string; xeroEmployeeId: string; updatedAt: string | null; effectiveOrdinaryHoursWeek: number; effectiveUsualWorkDays: number[]; dailyHours: number; schedules?: PaySchedule[];
+  usualWorkDays: number[] | null; award: string; xeroEmployeeId: string; xeroEmployeeName?: string | null; updatedAt: string | null; effectiveOrdinaryHoursWeek: number; effectiveUsualWorkDays: number[]; dailyHours: number; schedules?: PaySchedule[];
 }
-export interface EmployeePayForm { payScheduleId: string; payBasis: "" | "salary" | "hourly"; rate: string; ordinaryHoursWeek: string; usualWorkDays: number[]; award: string; xeroEmployeeId: string }
+export interface EmployeePayForm { payScheduleId: string; payBasis: "" | "salary" | "hourly"; rate: string; ordinaryHoursWeek: string; usualWorkDays: number[]; award: string }
 
 /* ------------------------------------------------------------------ locations (HRMS > Locations) */
 export interface HrLocation { id: string; name: string; address: string; isActive: boolean; updatedAt: string; employeeCount?: number }
@@ -258,8 +258,8 @@ export const myTeam = () => rpc<MyTeam>("hr_my_team", undefined, "Your team coul
 
 /* ------------------------------------------------------------------ Xero export */
 export interface XeroLine { profileId: string; xeroEmployeeId: string; employeeName: string; date: string; payItem: string; hours: number; leaveTypeCode: string | null }
-export interface XeroExport { id: string; periodId: string; exportedAt: string; employeeCount: number; lineCount: number; exportedByName: string | null; period: PayPeriod; lines?: XeroLine[]; csv?: string }
-export interface XeroReadiness { period: PayPeriod; employees: { profileId: string; name: string; xeroEmployeeId: string; approved: boolean }[]; exports: XeroExport[] }
+export interface XeroExport { id: string; periodId: string; exportedAt: string; employeeCount: number; lineCount: number; exportedByName: string | null; /** Made as a CSV, or when every timesheet was in Xero. */ via?: "csv" | "xero"; tenantName?: string | null; period: PayPeriod; lines?: XeroLine[]; csv?: string }
+export interface XeroReadiness { period: PayPeriod; /** How many of its timesheets are already in Xero. */ inXero?: number; employees: { profileId: string; name: string; xeroEmployeeId: string; approved: boolean }[]; exports: XeroExport[] }
 
 export const xeroReadiness = (periodId: string) => rpc<XeroReadiness>("hr_admin_xero_readiness", { p_period: periodId }, "The export readiness could not be loaded.");
 export const xeroExport = (periodId: string) => rpc<XeroExport>("hr_admin_xero_export", { p_period: periodId }, "The export could not be produced.");
@@ -323,36 +323,64 @@ export const trainerWeekSignoffsList = (from: string, to: string) =>
   // rule-policy: technical trainer-billable-split 2026-12-21 owner (TRAINER-BILLABLE-SPLIT): display of the trainer hours and sign-off; no configurable value.
   rpc<TrainerSignoffRow[]>("trainer_week_signoffs_list", { p_from: from, p_to: to }, "The signed-off weeks could not be loaded.");
 
-/* ------------------------------------------------------------------ Xero Payroll AU link (XERO-LINK) */
+/* ------------------------------------------------------------------ Xero Payroll AU (XERO-LINK, XERO-EMPLOYEE-EXCHANGE 2026-12-28) */
+// rule-policy: technical xero-employee-exchange 2026-12-28 owner (XERO-EMPLOYEE-EXCHANGE): the shapes of the answers; the rules are in the database and fixedRules.ts.
+export type XeroPersonStatus = "matched" | "different" | "gone" | "terminated" | "suggested" | "choose" | "missing" | "add";
+export interface XeroCompare { field: string; label: string; here: string; there: string; state: "same" | "missing_here" | "missing_there" | "different"; /** Can be taken from Xero. */ fill: boolean }
+export interface XeroPersonDetails { firstName: string; middleNames: string; lastName: string; email: string; phone: string; dateOfBirth: string; startDate: string; jobTitle: string;
+  address: { line1: string; line2: string; suburb: string; state: string; postcode: string } }
+export interface XeroPerson {
+  profileId: string; name: string; email: string | null; staffNumber: string | null; xeroEmployeeId: string | null; matchedBy: string | null; xeroName: string | null; status: XeroPersonStatus;
+  /** Another active staff member has the same name. */ twin: boolean; candidates: { id: string; name: string; email: string; by: "email" | "name" }[]; missing: string[]; compare: XeroCompare[];
+  /** How many blanks Xero can fill. */ fill: number; adding: boolean; detailsAt: string | null; /** What would be sent; only while there is no match. */ details: XeroPersonDetails | null;
+}
 export interface XeroLinkState {
   connection: { id: string; status: string; updatedAt: string } | null;
-  tenantName: string | null; earningsRateId: string | null; payrollCalendarId: string | null; syncedAt: string | null;
+  tenantId: string | null; tenantName: string | null; isDemo: boolean; /** null: Xero did not say. */ canAdd: boolean | null;
+  organisations: { id: string; name: string }[]; orgChange: { from: string; to: string; at: string } | null;
+  earningsRateId: string | null; overtimeRateId: string | null; payrollCalendarId: string | null; syncedAt: string | null;
   rates: { id: string; name: string; type: string; rateType: string }[];
   calendars: { id: string; name: string; type: string; startDate: string | null; paymentDate: string | null }[];
   employees: { id: string; name: string; email: string; status: string }[];
-  staff: { profileId: string; name: string; email: string; xeroEmployeeId: string | null }[];
-  // rule-policy: technical xero-link 2026-12-06 owner (XERO-LINK): Xero Payroll AU link plumbing; which hours go to Xero is not decided yet; no configurable value.
-  pushes: { id: string; from: string; to: string; status: "sent" | "partial" | "failed"; source: string | null; timesheets: number; result: Record<string, unknown>; at: string }[];
+  staff: XeroPerson[];
+  pushes: { id: string; from: string; to: string; status: "sent" | "partial" | "failed"; tenantName: string | null; timesheets: number; result: Record<string, unknown>; at: string }[];
   // LEAVE-AU: Xero Payroll leave types and the Skyline (NES) leave type each is matched to
   leaveTypes?: { id: string; name: string; isPaid: boolean; units: string }[];
   skylineLeaveTypes?: { id: string; code: string; name: string; xeroLeaveTypeId: string | null }[];
 }
-export interface XeroHours { from: string; to: string; source: string | null; sourceLabel: string; rows: { profileId: string; xeroEmployeeId: string | null; name: string; days: { date: string; hours: number }[] }[] }
+export type XeroHoursState = "ready" | "failed" | "sending" | "sent" | "in_xero" | "check" | "salary" | "none" | "blocked";
+export interface XeroHoursPerson { profileId: string; name: string; xeroEmployeeId: string | null; payBasis: string | null; state: XeroHoursState; reason: string | null; ordinary: number; overtime: number;
+  days: { date: string; ordinary: number; overtime: number }[]; /** Leave and public holidays: not sent. */ other: { date: string; item: string; hours: number }[] }
+export interface XeroHours { period: PayPeriod; tenantName: string | null; isDemo: boolean; calendar: { name: string; ok?: boolean; from?: string; to?: string } | null; earningsRateId: string | null; overtimeRateId: string | null;
+  /** What stops the whole period. */ block: string[]; staff: XeroHoursPerson[]; ready: number; left: number }
+export interface XeroFillPick { profileId: string; fields: { field: string; replace?: boolean; here?: string }[] }
+export interface XeroFillResult { results: { profileId: string; name: string; filled: string[]; left: { label: string; reason: string }[] }[]; state: XeroLinkState }
+export interface XeroAddResult { profileId: string; name: string; outcome: string; reason: string; candidates?: XeroPerson["candidates"] }
+
+/** A change of the link: the other open screens load again. */
+const changed = async <T>(answer: Promise<T>): Promise<T> => { const r = await answer; announceDataChanged(); return r; };
 export const xeroLeaveMap = (leaveTypeId: string, xeroLeaveTypeId: string | null) => rpc<XeroLinkState>("hr_xero_leave_map", { p_type: leaveTypeId, p_xero_leave_type_id: xeroLeaveTypeId }, "The match could not be saved.");
 export const xeroLinkState = () => rpc<XeroLinkState>("hr_xero_state", undefined, "The Xero link could not be loaded.");
-export const xeroMap = (profileId: string, xeroEmployeeId: string | null) => rpc<XeroLinkState>("hr_xero_map", { p_profile: profileId, p_xero_employee_id: xeroEmployeeId }, "The match could not be saved.");
-export const xeroSettingsSave = (s: { earningsRateId: string | null; payrollCalendarId: string | null }) => rpc<XeroLinkState>("hr_xero_settings_save", { p_settings: s }, "The Xero settings could not be saved.");
-// rule-policy: technical xero-link 2026-12-06 owner (XERO-LINK): Xero Payroll AU link plumbing; which hours go to Xero is not decided yet; no configurable value.
-export const xeroHours = (from: string, to: string) => rpc<XeroHours>("hr_xero_hours", { p_from: from, p_to: to }, "The hours could not be loaded.");
-/** xero-push: 'sync' reads employees / pay items / calendars from Xero; 'push' sends the period's hours as DRAFT timesheets. */
-export async function xeroCall<T = Record<string, unknown>>(body: { action: "sync" } | { action: "push"; from: string; to: string }): Promise<T> {
+export const xeroMap = (profileId: string, xeroEmployeeId: string | null) => changed(rpc<XeroLinkState>("hr_xero_map", { p_profile: profileId, p_xero_employee_id: xeroEmployeeId }, "The match could not be saved."));
+/** Only the given choices change. */
+export const xeroSettingsSave = (s: { earningsRateId?: string | null; overtimeRateId?: string | null; payrollCalendarId?: string | null }) => changed(rpc<XeroLinkState>("hr_xero_settings_save", { p_settings: s }, "The Xero settings could not be saved."));
+export const xeroChangeSeen = () => rpc<XeroLinkState>("hr_xero_change_seen", undefined, "The notice could not be closed.");
+export const xeroFill = (rows: XeroFillPick[]) => changed(rpc<XeroFillResult>("hr_xero_fill", { p_rows: rows }, "The details could not be saved."));
+export const xeroHours = (periodId: string) => rpc<XeroHours>("hr_xero_hours", { p_period: periodId }, "The hours could not be loaded.");
+
+type XeroCall = { action: "sync"; tenantId?: string } | { action: "details"; profileIds: string[] } | { action: "add"; profileIds: string[]; confirmDemo?: boolean }
+  | { action: "update"; profileId: string; fields: string[]; confirmDemo?: boolean } | { action: "preview"; periodId: string } | { action: "push"; periodId: string; profileIds?: string[]; confirmDemo?: boolean };
+/** The Xero function (HR admins only): 'sync' reads Xero, 'add' / 'update' send employee details, 'preview' / 'push' check and send draft timesheets. */
+export async function xeroCall<T = Record<string, unknown>>(body: XeroCall): Promise<T> {
   const { data, error } = await supabase.functions.invoke("xero-push", { body });
   if (error) {
     let message = error.message;
     const context = (error as { context?: unknown }).context;
     if (context instanceof Response) { try { const parsed = (await context.clone().json()) as { error?: string; details?: string[] }; if (parsed?.error) message = [parsed.error, ...(parsed.details ?? [])].join(" "); } catch { /* keep the generic message */ } }
+    announceDataChanged(); // what Xero said before it stopped is kept
     throw new Error(message || "Xero could not be reached.");
   }
+  announceDataChanged();
   return data as T;
 }
 

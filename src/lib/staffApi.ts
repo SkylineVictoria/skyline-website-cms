@@ -291,7 +291,7 @@ export interface OnboardingTimelineEntry {
 }
 export interface OnboardingPay {
   payScheduleId: string | null; payScheduleName: string | null; payBasis: "salary" | "hourly" | null; rate: number | null; ordinaryHoursWeek: number | null;
-  usualWorkDays: number[] | null; award: string; xeroEmployeeId: string; effectiveOrdinaryHoursWeek: number;
+  usualWorkDays: number[] | null; award: string; xeroEmployeeId: string; xeroEmployeeName?: string | null; effectiveOrdinaryHoursWeek: number;
 }
 export interface OnboardingPayDetails {
   employment: StaffEmployment | null; pay: OnboardingPay; completedAt: string | null; schedules: Array<{ id: string; name: string; frequency: string }>;
@@ -343,7 +343,7 @@ export async function adminOnboardingCheck(id: string, section: OnboardingSectio
 /** The pay details form (hr_admin_onboarding_pay_save): everything the offer letter and payroll need, validated again by the database. */
 export interface PayDetailsForm {
   jobTitle: string; department: string; employmentType: "full_time" | "part_time" | "contract" | ""; startDate: string; locationId: string; managerId: string;
-  payBasis: "hourly" | "salary" | ""; rate: string; payScheduleId: string; hoursPerWeek: string; award: string; xeroEmployeeId: string;
+  payBasis: "hourly" | "salary" | ""; rate: string; payScheduleId: string; hoursPerWeek: string; award: string;
   /** COURSE-TRAINERS: optional, the courses they teach (saved as confirmed, source onboarding). */
   courseIds?: string[];
 }

@@ -419,7 +419,7 @@ function XeroLeaveMatch() {
     <Card className="mt-6 p-5">
       <div data-testid="leave-xero-match">
         <h2 className="font-heading text-base font-bold text-foreground-950">Xero Payroll leave types</h2>
-        <p className="mt-1 text-sm text-foreground-600">{xero.length ? "Each leave type is matched to the Xero leave type of the same name when Xero is refreshed (Staff › Xero Export › Refresh from Xero); change a match here." : "No Xero leave types yet: connect Xero and press Refresh from Xero on Staff › Xero Export."}</p>
+        <p className="mt-1 text-sm text-foreground-600">{xero.length ? "Each leave type is matched to the Xero leave type of the same name when Xero is read (HR › Xero export › Read from Xero); change a match here." : "No Xero leave types yet: connect Xero and press Read from Xero on HR › Xero export."}</p>
         {error ? <p role="alert" className={`mt-2 ${ALERT}`}>{error}</p> : null}
         {xero.length ? (
           <table className="mt-3 w-full max-w-2xl text-left text-sm"><tbody className="divide-y divide-background-200">

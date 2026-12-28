@@ -2918,9 +2918,13 @@ test("offer signing: the SLIT letter is emailed to the student with a personal l
   const opened = await signing({ action: "open", token });
   expect(opened.status).toBe(200);
   // (no certificateUrl since 2026-11-20: the completion certificate never goes to a link holder; application / onboarding are for agent onboarding only)
-  expect(Object.keys(opened.body).sort()).toEqual(["application", "codeTo", "consent", "documentHash", "expiresAt", "fields", "id", "message", "offer", "onboarding", "recipient", "reference", "requireCode", "signedAt", "signers", "state", "title", "url"]);
+  expect(Object.keys(opened.body).sort()).toEqual(["application", "codeTo", "consent", "documentHash", "expiresAt", "fields", "form", "id", "message", "offer", "onboarding", "recipient", "reference", "requireCode", "signedAt", "signers", "state", "title", "url"]);
   expect(opened.body.application ?? null, "nothing of the application form").toBeNull();
   expect(opened.body.onboarding ?? null).toBeNull();
+  // DYNAMIC-DOCUMENTS (2026-12-24): "form" lists the questions an agent document's version added for its signer. An offer letter never asks the
+  // student any (its open questions go to staff before it is sent), so it is in the answer and empty, as stored.
+  expect(opened.body.form, "no added question for the student").toBeNull();
+  expect(sql(`select (r.form is null)::text from hr.sign_requests r join public.enrollment_offer_letters l on l.id = r.offer_letter_id where l.application_id = '${id}'`)).toBe("true");
   expect(opened.body.offer).toEqual({ studentName: expect.stringContaining("Hima"), applicationReference: reference, prepaidMore: null });
   const visitor = await (await browser.newContext()).newPage();
   await visitor.goto(`/sign#t=${token}`);
@@ -2936,7 +2940,8 @@ test("offer signing: the SLIT letter is emailed to the student with a personal l
   expect(String((await signing({ action: "code_send", token })).body.error), "the code action is refused for an offer letter").toMatch(/No code is needed/);
   await visitor.getByTestId("consent").check();
   await shot(visitor, "offer-sign-ready");
-  await visitor.getByTestId("sign-submit").click();
+  // on a phone the button is in the bar at the bottom of the screen
+  await visitor.getByTestId("sign-submit").or(visitor.getByTestId("bottom-bar").getByRole("button", { name: "Sign and accept" })).filter({ visible: true }).click();
   await expect(visitor.getByTestId("offer-signed")).toBeVisible({ timeout: 60_000 });
   await expect(visitor.getByTestId("download-signed")).toHaveText(/Download signed copy/);
   await shot(visitor, "offer-sign-done");
@@ -3300,7 +3305,7 @@ test("unit uploads: ZIP + files through the uploader, unsafe ZIPs and fakes refu
   await page.getByTestId("unit-add-input").setInputFiles({ name: "ZZ pack.zip", mimeType: "application/zip",
     buffer: Buffer.from(zipSync({ "ZZ Week 2.pdf": PDF, "ZZ Week 1.pdf": PDF, "slides/ZZ Week 3.pdf": PDF, ".DS_Store": new Uint8Array([0, 0, 0, 1]), "__MACOSX/._ZZ Week 1.pdf": new Uint8Array([1]) })) });
   const uploader = page.getByTestId("unit-file-uploader");
-  await expect(uploader.getByTestId("uploader-add-more")).toBeVisible();
+  await expect(uploader.getByTestId("uploader-add-more")).toBeEnabled();  // files are taken once the upload rules are read
   await expect(uploader).not.toContainText("Choose ZIP");
   await uploader.getByTestId("uploader-files").setInputFiles([
     { name: "ZZ Week 4.pdf", mimeType: "application/pdf", buffer: PDF },
@@ -3583,7 +3588,9 @@ test("Inductions › Students: earliest first with overdue, Remind (one hub emai
   await expect(groups.getByTestId("attention-group-plan")).toContainText("Attach payment plan");
   await expect(groups.getByTestId("attention-group-batch")).toContainText("Assign batch");
   const order = await groups.locator("[data-testid^=attention-group-]").evaluateAll((els) => els.map((el) => el.getAttribute("data-testid")));
-  expect(order.slice(0, 3)).toEqual(["attention-group-induction", "attention-group-plan", "attention-group-batch"]);
+  // the order the work is done in; a group with nobody in it is left out ("Finish induction setup" shows only while somebody has signed and not finished)
+  const inOrder = ["induction", "setup", "plan", "batch", "problems", "tasks", "outside", "letters"].map((g) => `attention-group-${g}`);
+  expect(order).toEqual(inOrder.filter((g) => order.includes(g)));
   await shot(page, "students-needs-attention-panel");
   const planCount = Number(await groups.getByTestId("attention-group-plan").locator("span").last().innerText());
   await groups.getByTestId("attention-group-plan").click();
@@ -3732,8 +3739,13 @@ test("INDUCTION-SETUP-COMPLETE / ADD-STUDENT-ENROLMENT-FORM: signed – setup pe
   await expect(setupChips.getByTestId("students-setup-training")).toHaveText("Allocate training plan");
   await shot(page, "induction-setup-students-chips");
 
-  // the student's induction line: Signed – setup pending with the checklist
-  await page.goto(`/admin/students/${student}`);
+  // the student's induction line: Signed – setup pending with the checklist; it is in the Study box of the Qualifications folder (STUDENT-FOUR-FOLDERS)
+  const openStudyBox = async () => {
+    await page.goto(`/admin/students/${student}`);
+    await page.getByTestId("folder-qualifications").click();
+    await expect(page.getByTestId("student-study-box")).toBeVisible({ timeout: 30_000 });
+  };
+  await openStudyBox();
   await expect(page.getByTestId("induction-status-line")).toContainText("Signed – setup pending", { timeout: 30_000 });
   const checklist = page.getByTestId("induction-setup-checklist").first();
   await expect(checklist.getByTestId("induction-setup-item")).toHaveCount(3);
@@ -3751,7 +3763,7 @@ test("INDUCTION-SETUP-COMPLETE / ADD-STUDENT-ENROLMENT-FORM: signed – setup pe
   expect(state()).toBe("awaiting_induction|tentative|false");
 
   // Allocate training plan, Send ticked: the last requirement completes the induction; the student is Active
-  await page.goto(`/admin/students/${student}`);
+  await openStudyBox();
   await page.getByTestId("induction-setup-checklist").first().getByTestId("induction-setup-allocate-training").click();
   const drawer = page.getByTestId("training-plan-drawer");
   await expect(drawer.getByTestId("training-plan-unit")).toHaveCount(2, { timeout: 30_000 });
@@ -4282,15 +4294,25 @@ test("MC-7: the enrolment form: one course as before; Add another course to this
   const wizard = page.getByRole("dialog");
   const residency = wizard.getByRole("group", { name: /Australian permanent resident/ });
   await expect(wizard.getByRole("button", { name: "Next" })).toBeEnabled({ timeout: 30_000 });
-  // Through the document screens (each confirmed with Next) to the first answer screen.
+  // DOCS-ONE-PAGE (owner 2026-12-25): every document is on one page; the temporary student visa answers the residency question.
+  await expect(wizard.getByTestId("bulk-documents")).toContainText("Every required document is uploaded.");
+  await expect(wizard.getByText(/Visa subclass 500 uploaded: not a permanent visa/)).toBeVisible();
+  await expect(residency).toHaveCount(0);
+  // BULK-CONTACT (owner 2026-12-18): that page asks what a passport cannot give; Next names each missing answer and stays there.
+  const contact = wizard.getByTestId("bulk-contact");
   const answers = wizard.getByRole("heading", { name: "Personal details", level: 3 });
-  for (let i = 0; i < 12 && !(await answers.isVisible()); i++) {
-    await page.waitForTimeout(1200);
-    if (await residency.isVisible() && !(await residency.getByRole("radio", { checked: true }).count())) await residency.getByText("No", { exact: true }).click();
-    if (await wizard.getByRole("button", { name: "Continue without licence" }).isVisible()) await wizard.getByRole("button", { name: "Continue without licence" }).click();
-    else await wizard.getByRole("button", { name: "Next" }).click();
-  }
+  await wizard.getByRole("button", { name: "Next" }).click();
+  for (const missing of ["Enter the student's email.", "Enter the student's mobile (or phone) number.", "Choose the country of birth."]) await expect(contact.getByText(missing)).toBeVisible();
+  await expect(answers).toHaveCount(0);
+  await contact.locator("#bulk-email").fill(student.email);
+  await contact.locator("#bulk-mobile").fill("+61400000000");
+  await contact.getByRole("combobox", { name: /Country of birth/ }).fill("India");
+  await contact.getByRole("option", { name: "India", exact: true }).click();
+  await wizard.getByRole("button", { name: "Next" }).click();
+  // The passport read here has no gender or place of birth, so Personal details still opens; the three answers are saved on the student.
   await expect(answers).toBeVisible({ timeout: 30_000 });
+  expect(sql(`select s.email || '|' || coalesce(s.details->>'mobile', '-') || '|' || coalesce(s.details->>'birth_country', '-') from public.enrollment_students s
+    join public.enrollment_applications a on a.student_id = s.id where a.id = '${applicationId}'`), "email, mobile and country of birth are saved").toBe(`${student.email}|+61400000000|India`);
   // The answer screens before the course are not what this test is about: the stepper opens the Course screen.
   await wizard.getByRole("button", { name: "Course", exact: true }).click();
   await expect(wizard.locator("#wizard-course")).toBeVisible({ timeout: 30_000 });
@@ -4802,6 +4824,11 @@ test("LOGI-DESIGN-MORE: Logi designs a certificate's look and adds a checked let
   await expect(editor.getByRole("radio").nth(2)).not.toBeChecked();
   await page.keyboard.press("Escape");
   // Letterhead designer: Logi adds one more design at the end, checked like the others
+  // its designs need the organisation name and the RTO and CRICOS codes, which a fresh lab does not have (values already there stay)
+  sql(`insert into public.cms_settings (id, name, legal_name, address, phone, email, website, rto, cricos, abn, primary_color)
+    values (1, 'Skyline Institute of Technology', 'ZZ Legal Name Pty Ltd', 'Level 8, 310 King Street, Melbourne VIC 3000', '03 9125 1661', 'info@example.test', 'https://example.test/', '45989', '04114B', '20 643 760 721', '#ea6619')
+    on conflict (id) do update set name = coalesce(nullif(cms_settings.name, ''), excluded.name), rto = coalesce(nullif(cms_settings.rto, ''), excluded.rto), cricos = coalesce(nullif(cms_settings.cricos, ''), excluded.cricos),
+      address = coalesce(nullif(cms_settings.address, ''), excluded.address), legal_name = coalesce(cms_settings.legal_name, excluded.legal_name), website = coalesce(cms_settings.website, excluded.website), abn = coalesce(cms_settings.abn, excluded.abn)`);
   await page.goto("/admin/signing/templates");
   await page.getByTestId("letterhead-designer-open").click();
   await expect(page.getByTestId("letterhead-design").first()).toBeVisible({ timeout: 60_000 });
@@ -5651,7 +5678,7 @@ test("STUDIO-DESIGN: the AI Design Assistant designs a header, refines it, keeps
 
 test("INTEGRATION-OWN-KEYS: Xero app keys save, a declined sign-in keeps them with a Sign in button, and Remove asks first", async ({ page }) => {
   sql("delete from integration_private.oauth_states where connection_id in (select id from public.integration_connections where connector_id = 'xero')");
-  const admin = await createAdmin("own-keys");
+  const admin = await createAdmin("own-keys"), began = sql("select clock_timestamp()");
   await signInThroughTheForm(page, admin.email); await expect(page).toHaveURL(/\/admin/);
   // The lab's real function and Vault. Only the callback address (always https on the server) becomes this test's, and Xero is a blank page.
   let refuseSave = true, provider = "";
@@ -5692,5 +5719,5 @@ test("INTEGRATION-OWN-KEYS: Xero app keys save, a declined sign-in keeps them wi
   if (process.env.E2E_SHOTS_DIR) await page.screenshot({ path: `${process.env.E2E_SHOTS_DIR}/own-keys-remove.png` });
   await drawer.getByRole("button", { name: "Remove app keys" }).click();
   await expect(secret).toBeVisible(); expect(sql(stored)).toBe("|false|not_connected");
-  expect(sql("select string_agg(code, ',' order by l.created_at) from public.integration_logs l where l.connector_id = 'xero'")).toBe("app_keys_saved,app_keys_removed");
+  expect(sql(`select string_agg(code, ',' order by l.created_at) from public.integration_logs l where l.connector_id = 'xero' and l.created_at > '${began}'`)).toBe("app_keys_saved,app_keys_removed");
 });

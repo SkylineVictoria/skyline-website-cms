@@ -2,8 +2,8 @@ begin;
 -- Hosted guard: test suites run on a local stack only (set skyline.allow_hosted = on in the session to override; see scripts/lab/hosted-guard.mjs).
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project (xcpydisstlvtvcsqnjob); set skyline.allow_hosted = on to override.'; end if; end $hosted_guard$;
 -- XERO-EMPLOYEE-EXCHANGE (owner 2026-12-28): matching staff to Xero employees, filling blanks, adding one at a time, sending approved hours of a locked
--- period, another Xero organisation, and who may do it. Xero itself is never called here (its answers are given by hand). Fixtures only; rolled back.
-select plan(107);
+-- period, another Xero organisation, the pay on both sides (XERO-PAY-SYNC), and who may do it. Xero itself is never called here (its answers are given by hand). Fixtures only; rolled back.
+select plan(164);
 
 insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values
  ('b0000000-0000-0000-0000-000000000001', 'zx.admin@example.test', now(), '{}', 'authenticated', 'authenticated'),
@@ -38,6 +38,8 @@ insert into hr.staff_profiles(id, first_name, last_name, email, phone_e164, stat
 alter table hr.staff_profiles enable trigger staff_status_guard;
 insert into hr.employment(profile_id, job_title, employment_type, joining_date) select id, case when id::text like '%7' then 'Trainer' else '' end, case when id::text like '%6' then 'contract' else 'full_time' end, case when id::text like '%7' then date '2026-02-02' end
   from hr.staff_profiles where id::text like 'c1000000-%' on conflict (profile_id) do update set job_title = excluded.job_title, employment_type = excluded.employment_type, joining_date = excluded.joining_date;
+insert into hr.pay_schedules(id, name, frequency, anchor_date) values ('c2000000-0000-0000-0000-000000000001', 'ZZ Xero seven', 'fortnightly', '2026-01-05');
+insert into hr.employee_pay(profile_id, pay_schedule_id, pay_basis, rate, ordinary_hours_week) values ('c1000000-0000-0000-0000-000000000007', 'c2000000-0000-0000-0000-000000000001', 'hourly', 45, 38);
 create function pg_temp.zp(n integer) returns uuid language sql immutable as $$ select ('c1000000-0000-0000-0000-00000000000' || n)::uuid $$;
 create function pg_temp.xs(n integer) returns jsonb language sql stable as $$ select s from jsonb_array_elements(public.hr_xero_state()->'staff') s where s->>'profileId' = pg_temp.zp(n)::text $$;
 create function pg_temp.xread(p_tenant text, p_people jsonb) returns jsonb language sql as $$ select public.hr_xero_sync_store(jsonb_build_object('tenantId', p_tenant, 'tenantName', p_tenant || ' Pty Ltd', 'isDemo', false, 'canAdd', true, 'employees', p_people,
@@ -81,7 +83,7 @@ select is(public.hr_xero_details_store('[{"id":"ZE1","status":"ACTIVE","payrollC
 select is((select details ? 'taxFileNumber' from hr.xero_employees where xero_employee_id = 'ZE1'), false, 'a tax file number is never kept, even if it were sent');
 select pg_temp.as('b0000000-0000-0000-0000-000000000001');
 select is((select s->>'fill' from pg_temp.xs(1) s), '5', 'what Skyline is missing is counted');
-select is((select string_agg(c->>'field' || ':' || (c->>'state'), ',' order by c->>'field') from pg_temp.xs(2) s, jsonb_array_elements(s->'compare') c where c->>'state' <> 'same'), 'address:different,jobTitle:missing_here,startDate:missing_here', 'both sides are compared');
+select is((select string_agg(c->>'field' || ':' || (c->>'state'), ',' order by c->>'field') from pg_temp.xs(2) s, jsonb_array_elements(s->'compare') c where c->>'state' not in ('same', 'unread')), 'address:different,jobTitle:missing_here,startDate:missing_here', 'both sides are compared');
 insert into t select 'xf1', (public.hr_xero_fill(jsonb_build_array(
   jsonb_build_object('profileId', pg_temp.zp(1), 'fields', '[{"field":"phone"},{"field":"dateOfBirth"},{"field":"address"},{"field":"startDate"},{"field":"jobTitle"}]'::jsonb),
   jsonb_build_object('profileId', pg_temp.zp(2), 'fields', '[{"field":"address"},{"field":"jobTitle"}]'::jsonb)))->'results')::text;
@@ -131,13 +133,87 @@ select is(hr.xero_here(pg_temp.zp(2))->>'incomeType', '', 'the income type of a 
 update hr.xero_employees set details = details || '{"ordinaryRateId":"PAYROLL","employmentType":"EMPLOYEE","incomeType":"CLOSELYHELDPAYEES"}' where xero_employee_id = 'ZE2';
 select is((select count(*) from jsonb_array_elements(hr.xero_person_json(pg_temp.zp(2))->'compare') c where c->>'field' in ('ordinaryRate', 'employmentType', 'incomeType') and c->>'state' <> 'same'), 0::bigint, 'what payroll chose is never called different');
 
--- XERO-HOURLY-RATE: only an hourly rate, only a blank in Xero, never the amount Xero has
+-- XERO-PAY-SYNC: the pay in Xero is kept with its kind, for HR admins only, and compared
+create function pg_temp.pay(n integer) returns jsonb language sql stable as $$ select c from jsonb_array_elements(hr.xero_person_json(pg_temp.zp(n))->'compare') c where c->>'field' = 'pay' $$;
+create function pg_temp.xpay(p_id text, p_pay jsonb) returns void language sql as $$ update hr.xero_employees set details = details || jsonb_build_object('pay', p_pay) where xero_employee_id = p_id $$;
 update hr.xero_link set rates = '[{"id":"R-ORD","name":"Ordinary Hours","rateType":"RATEPERUNIT"},{"id":"R-OT","name":"Overtime Hours","rateType":"MULTIPLE"}]' where id;
-update hr.xero_employees set details = details || '{"payRate":""}' where xero_employee_id = 'ZE1';
-select is((select c->>'here' from jsonb_array_elements(hr.xero_person_json(pg_temp.zp(1))->'compare') c where c->>'field' = 'payRate' and c->>'state' = 'missing_there'), '$40.00 an hour', 'a blank hourly rate in Xero is offered');
-select is(hr.xero_details_clean('{"payRate":"61.23"}')->>'payRate', 'set', 'the amount in Xero is never kept');
-update hr.xero_employees set details = details || '{"payRate":"set"}' where xero_employee_id = 'ZE1';
-select is((select c->>'state' from jsonb_array_elements(hr.xero_person_json(pg_temp.zp(1))->'compare') c where c->>'field' = 'payRate'), 'same', 'a rate payroll set is never called different');
+select is(array[pg_temp.pay(1)->>'state', pg_temp.pay(1)->>'send'], array['unread', 'false'], 'pay that was not read yet is not called different');
+select is(hr.xero_details_clean('{"pay":{"kind":"hourly","amount":"61.234","hoursWeek":"9","extra":"x"}}')->'pay', '{"kind":"hourly","amount":"61.23","hoursWeek":""}'::jsonb, 'the amount and the kind are kept, nothing else');
+select is(hr.xero_details_clean('{"pay":{"kind":"several","amount":"61"}}')->'pay', '{"kind":"several","amount":"","hoursWeek":""}'::jsonb, 'several ordinary lines keep no amount');
+select is(array[hr.xero_pay_text('{"kind":"hourly","amount":"50"}'), hr.xero_pay_text('{"kind":"salary","amount":"85000","hoursWeek":"38.00"}'), hr.xero_pay_text('{"kind":""}')], array['Hourly $50.00', 'Salary $85,000.00 a year, 38 hours a week', ''], 'pay in words');
+select pg_temp.xpay('ZE1', '{"kind":"","amount":"","hoursWeek":""}');
+select is(array[pg_temp.pay(1)->>'state', pg_temp.pay(1)->>'here', pg_temp.pay(1)->>'send'], array['missing_there', 'Hourly $40.00', 'true'], 'blank pay in Xero is offered');
+select pg_temp.xpay('ZE1', '{"kind":"hourly","amount":"40.00","hoursWeek":""}');
+select is(pg_temp.pay(1)->>'state', 'same', 'the same amount is the same');
+select pg_temp.xpay('ZE1', '{"kind":"hourly","amount":"50.00","hoursWeek":""}');
+select is(array[pg_temp.pay(1)->>'state', pg_temp.pay(1)->>'there', pg_temp.pay(1)->>'send', pg_temp.pay(1)->>'fill'], array['different', 'Hourly $50.00', 'true', 'true'], 'another amount shows both, and either can be chosen');
+select pg_temp.xpay('ZE1', '{"kind":"salary","amount":"85000.00","hoursWeek":"38"}');
+select is(array[pg_temp.pay(1)->>'state', pg_temp.pay(1)->>'send', pg_temp.pay(1)->>'fill', pg_temp.pay(1)->>'note'], array['different', 'false', 'false', 'Moving somebody between hourly and salary is done by payroll in Xero'], 'hourly to salary is left to payroll');
+select pg_temp.xpay('ZE1', '{"kind":"several","amount":"","hoursWeek":""}');
+select is(array[pg_temp.pay(1)->>'state', pg_temp.pay(1)->>'send'], array['payroll', 'false'], 'several ordinary lines are left to payroll');
+update hr.employee_pay set pay_basis = 'salary', rate = 85000, ordinary_hours_week = 38 where profile_id = pg_temp.zp(1); select pg_temp.xpay('ZE1', '{"kind":"salary","amount":"85000.00","hoursWeek":"30"}');
+select is(pg_temp.pay(1)->>'state', 'different', 'a salary with other weekly hours is different');
+update hr.employee_pay set pay_basis = 'hourly', rate = 40, ordinary_hours_week = null where profile_id = pg_temp.zp(1); select pg_temp.xpay('ZE1', '{"kind":"hourly","amount":"50.00","hoursWeek":""}');
+select pg_temp.as('b0000000-0000-0000-0000-000000000001');
+select is((public.hr_admin_employee_pay(pg_temp.zp(1)))->'xero'->'pay'->>'amount', '50.00', 'an HR admin sees the pay in Xero on the pay setup');
+select is((public.hr_admin_staff_xero(pg_temp.zp(1)))->'person'->>'status', 'different', '...and on the person');
+select is((public.hr_xero_fill(jsonb_build_array(jsonb_build_object('profileId', pg_temp.zp(1), 'fields', '[{"field":"pay","replace":true,"here":"Hourly $40.00","there":"Hourly $49.00"}]'::jsonb)))->'results'->0->'left'->0->>'reason'), 'It changed in Xero since you looked. Look again.', 'an amount that changed since it was shown is not taken');
+select is((public.hr_xero_fill(jsonb_build_array(jsonb_build_object('profileId', pg_temp.zp(1), 'fields', '[{"field":"pay","replace":true,"here":"Hourly $40.00","there":"Hourly $50.00"}]'::jsonb)))->'results'->0->'filled'), '["Pay"]'::jsonb, 'Xero''s amount can be taken');
+select pg_temp.su();
+select is((select rate from hr.employee_pay where profile_id = pg_temp.zp(1)), 50.00, '...and is the pay here');
+select is((select detail from hr.staff_audit where profile_id = pg_temp.zp(1) and action = 'xero_pay_taken'), '{"from":"Hourly $40.00","to":"Hourly $50.00"}'::jsonb, '...with old and new in the HR audit log');
+-- an update on its way, refused, and done
+update hr.employee_pay set rate = 60 where profile_id = pg_temp.zp(1);
+select is((public.hr_xero_update_claim(pg_temp.zp(1), 'ZORG-A', array['pay'], 'b0000000-0000-0000-0000-000000000001'))->>'outcome', 'send', 'an update is claimed');
+select is((public.hr_xero_update_claim(pg_temp.zp(1), 'ZORG-A', array['pay'], null))->>'outcome', 'busy', 'a second click does not send it again');
+select is((public.hr_xero_update_claim(pg_temp.zp(1), 'ZORG-B', array['pay'], null))->>'outcome', 'refused', '...nor to another organisation');
+select is((hr.xero_person_json(pg_temp.zp(1))->'pending'->>'sending'), 'true', 'it shows as being sent');
+select lives_ok($$select public.hr_xero_update_failed(pg_temp.zp(1), 'ZORG-A', array['pay'], 'Xero says no', 'b0000000-0000-0000-0000-000000000001')$$, 'Xero refused');
+select is(array[hr.xero_person_json(pg_temp.zp(1))->'pending'->>'reason', hr.xero_person_json(pg_temp.zp(1))->>'status'], array['Xero says no', 'different'], 'the reason stays, and it is never shown as done');
+select is((select rate from hr.employee_pay where profile_id = pg_temp.zp(1)), 60.00, 'the pay stays saved here');
+select is((public.hr_xero_update_claim(pg_temp.zp(1), 'ZORG-A', array['pay'], 'b0000000-0000-0000-0000-000000000001'))->>'attempt', '1', 'a retry is a new request');
+select lives_ok($$select public.hr_xero_update_finish(pg_temp.zp(1), array['pay'], (select details from hr.xero_employees where xero_employee_id = 'ZE1') || '{"pay":{"kind":"hourly","amount":"60","hoursWeek":""}}', 'b0000000-0000-0000-0000-000000000001')$$, 'the retry works');
+select is(array[pg_temp.pay(1)->>'state', (select count(*)::text from hr.xero_pending_updates)], array['same', '0'], 'nothing is waiting any more');
+select is((select detail || jsonb_build_object('by', actor_id) from hr.staff_audit where profile_id = pg_temp.zp(1) and action = 'xero_pay_updated'), '{"from":"Hourly $50.00","to":"Hourly $60.00","by":"b0000000-0000-0000-0000-000000000001"}'::jsonb, 'who, old and new are in the HR audit log');
+select is((select count(*) from public.admin_view_writes where row_id ~ '60'), 0::bigint, 'the Switch view log holds no amounts');
+
+-- the start date of somebody who works here
+select pg_temp.punch(pg_temp.zp(8), 'punch_in', pg_temp.mel('2026-03-02 09:00'));
+select pg_temp.as('b0000000-0000-0000-0000-000000000001');
+select throws_ok($$select public.hr_admin_start_date_save(pg_temp.zp(8), '2026-02-02', 'abc')$$, 'Write a reason of at least 5 characters.', 'a start date needs a reason');
+select throws_ok($$select public.hr_admin_start_date_save(pg_temp.zp(8), null, 'Typed wrong')$$, 'Enter the start date.', '...and a date');
+select throws_ok($$select public.hr_admin_start_date_save(pg_temp.zp(8), '2039-02-02', 'Typed wrong')$$, '22023', null, 'years ahead is refused');
+select is((public.hr_admin_start_date_save(pg_temp.zp(8), '2020-02-03', 'Typed wrong before'))->>'saved', 'true', 'a past date is allowed');
+select is((public.hr_admin_start_date_save(pg_temp.zp(8), '2026-06-01', 'Typed wrong before'))->>'warning', 'Hours are already recorded from 2 Mar 2026, before this start date.', 'hours before the new date are said first');
+select is((public.hr_admin_start_date_save(pg_temp.zp(8), '2026-06-01', 'Typed wrong before', true))->>'startDate', '2026-06-01', '...and the admin decides');
+select pg_temp.su();
+select is((select jsonb_agg(detail order by id) from hr.staff_audit where profile_id = pg_temp.zp(8) and action = 'start_date_changed'), '[{"from":null,"to":"2020-02-03","reason":"Typed wrong before"},{"from":"2020-02-03","to":"2026-06-01","reason":"Typed wrong before"}]'::jsonb, 'old, new and the reason are logged');
+select is((select joining_date from hr.employment where profile_id = pg_temp.zp(8)), date '2026-06-01', 'the date is saved');
+
+-- everything Xero still needs, asked for in one go
+select is((select string_agg(f->>'field', ',') from jsonb_array_elements(hr.xero_missing_fields(hr.xero_here(pg_temp.zp(8)))) f), 'dateOfBirth,address,jobTitle,payScheduleId,payBasis,rate,hoursWeek', 'only what is missing is asked for');
+select pg_temp.as('b0000000-0000-0000-0000-000000000001');
+select is((public.hr_admin_xero_ready_save(pg_temp.zp(8), '{"dateOfBirth":"","address":{"line1":"","suburb":"","state":"XX","postcode":"30"},"jobTitle":" ","payScheduleId":"","payBasis":"","rate":"abc","hoursWeek":"99"}'))->'errors',
+  '{"dateOfBirth":"Enter their date of birth.","line1":"Enter the street address.","suburb":"Enter the suburb.","state":"Choose the state or territory.","postcode":"Enter the 4-digit postcode.","jobTitle":"Enter the job title.","payScheduleId":"Choose the pay schedule.","payBasis":"Choose hourly or salary.","rate":"Enter the hourly rate, for example 38.50.","hoursWeek":"Enter the weekly hours, more than 0 and at most 80."}'::jsonb, 'each field has its own error');
+select is((public.hr_admin_xero_ready_save(pg_temp.zp(8), '{"payBasis":"salary","rate":"50"}'))->'errors'->>'rate', 'That annual salary looks too low. Check hourly or salary.', 'the pay limits of SLIT count');
+select is((public.hr_admin_staff_xero(pg_temp.zp(8)))->'here'->>'jobTitle', '', 'nothing is saved while something is wrong');
+select is((public.hr_admin_xero_ready_save(pg_temp.zp(8), '{"phone":"0400 111 222","dateOfBirth":"1995-05-05","address":{"line1":"3 Ready St","suburb":"Coburg","state":"Victoria","postcode":"3058"},"jobTitle":"Officer","payScheduleId":"c2000000-0000-0000-0000-000000000001","payBasis":"salary","rate":"85000","hoursWeek":"38"}'))->'xero'->'person'->'missingFields', '[]'::jsonb, 'then nothing is missing');
+select is((public.hr_admin_staff_xero(pg_temp.zp(8)))->'here'->>'phone', '+61400000208', 'a detail that was already here is not changed');
+select throws_ok($$select public.hr_admin_xero_ready_save(pg_temp.zp(6), '{}')$$, 'Only active staff who are paid through payroll are added to Xero.', 'a subcontractor is not asked');
+select pg_temp.su();
+select is((select detail->'fields' from hr.staff_audit where profile_id = pg_temp.zp(8) and action = 'details_completed'), '["Date of birth","Home address in Australia","Job title","Pay schedule","Hourly or salary","Pay rate","Weekly hours"]'::jsonb, 'which details were added is logged, not their values');
+select is((public.hr_xero_add_claim(pg_temp.zp(8), 'ZORG-A', null))->'details'->'pay', '{"kind":"salary","amount":"85000.00","payable":true,"hoursWeek":"38"}'::jsonb, 'the salary goes with a new employee');
+select lives_ok($$select public.hr_xero_add_finish(pg_temp.zp(8), 'ZORG-A', null, null, null)$$, 'put back');
+update hr.staff_profiles set date_of_birth = null, address_street = '' where id = pg_temp.zp(8); delete from hr.employee_pay where profile_id = pg_temp.zp(8);
+
+-- a match by hand to somebody else asks first
+insert into hr.xero_employees(xero_employee_id, first_name, last_name, email, status) values ('ZSAMPLE', 'Odette', 'Garrison', 'odette@example.test', 'ACTIVE');
+select pg_temp.as('b0000000-0000-0000-0000-000000000001');
+select throws_ok($$select public.hr_xero_map(pg_temp.zp(4), 'ZSAMPLE')$$, 'The name and the email are both different. Skyline: Zmihir Amin (zx.mihir2@example.test). Xero: Odette Garrison (odette@example.test). Confirm that this is the same person.', 'another name and email needs a confirmation, with both shown');
+select lives_ok($$select public.hr_xero_map(pg_temp.zp(4), 'ZSAMPLE', true)$$, '...and is matched once confirmed');
+select lives_ok($$select public.hr_xero_map(pg_temp.zp(4), null)$$, '...and can be undone');
+select pg_temp.su();
+delete from hr.xero_employees where xero_employee_id = 'ZSAMPLE';
 
 -- approved hours of a locked period
 select pg_temp.as('b0000000-0000-0000-0000-000000000001');
@@ -204,6 +280,18 @@ select is(jsonb_array_length((public.hr_xero_timesheets_claim(pg_temp.v('zp'), n
 update hr.xero_link set is_demo = true where id; update hr.xero_timesheets set is_demo = true where period_id = pg_temp.v('zp');
 select is((public.hr_xero_timesheets_done(pg_temp.v('zp'), 'ZORG-A', jsonb_build_array(jsonb_build_object('profileId', pg_temp.zp(1), 'status', 'sent', 'timesheetId', 'D1'), jsonb_build_object('profileId', pg_temp.zp(2), 'status', 'sent', 'timesheetId', 'D2')), 'b0000000-0000-0000-0000-000000000001'))->>'final', 'false', 'a demo company never makes the period final');
 
+-- hours seen or sent under a match that was removed since
+delete from hr.xero_timesheets where period_id = pg_temp.v('zp'); update hr.xero_link set is_demo = false where id;
+insert into hr.xero_timesheets(period_id, profile_id, tenant_id, xero_employee_id, status, hours) values (pg_temp.v('zp'), pg_temp.zp(1), 'ZORG-A', 'ZOLD', 'in_xero', 48);
+select is((select array[s->>'state', s->>'reason'] from jsonb_array_elements(hr.xero_hours_json(pg_temp.v('zp'))->'staff') s where s->>'profileId' = pg_temp.zp(1)::text), array['ready', null], 'hours seen for the old match are not shown as this person''s');
+select is(hr.xero_period_sent(pg_temp.v('zp')), 0, '...and do not keep the period locked');
+update hr.xero_timesheets set status = 'sent' where period_id = pg_temp.v('zp');
+select is((select s->>'state' from jsonb_array_elements(hr.xero_hours_json(pg_temp.v('zp'))->'staff') s where s->>'profileId' = pg_temp.zp(1)::text), 'check', 'what we sent for the old match needs a look, so nobody is paid twice');
+select is(hr.xero_period_sent(pg_temp.v('zp')), 1, '...and keeps the period locked');
+select lives_ok($$select public.hr_xero_timesheets_seen(pg_temp.v('zp'), 'ZORG-A', '[{"xeroEmployeeId":"ZE1","timesheetId":"N1","status":"DRAFT","hours":11},{"xeroEmployeeId":"ZOLD","timesheetId":"O1","status":"DRAFT","hours":48}]')$$, 'both timesheets are in Xero');
+select is((select xero_employee_id || ' ' || status from hr.xero_timesheets where period_id = pg_temp.v('zp') and profile_id = pg_temp.zp(1)), 'ZOLD sent', '...and ours is not forgotten');
+delete from hr.xero_timesheets where period_id = pg_temp.v('zp'); update hr.xero_link set is_demo = true where id;
+
 -- the CSV: the same people and the same state
 insert into t select 'zp2', id from hr.pay_periods where schedule_id = pg_temp.v('zfn') and end_date < pg_temp.d('zs') order by start_date desc limit 1;
 update hr.pay_periods set status = 'locked', locked_at = now() where id = pg_temp.v('zp2');
@@ -231,11 +319,16 @@ select is((public.hr_xero_change_seen())->>'orgChange', null, 'the notice goes o
 select pg_temp.as('b0000000-0000-0000-0000-000000000002');
 select throws_ok($$select public.hr_xero_state()$$, 'Only HR can do this.', 'a manager who is not an Admin sees nothing');
 select throws_ok($$select public.hr_xero_fill('[]')$$, '42501', null, '...takes nothing from Xero');
+select throws_ok($$select public.hr_admin_staff_xero(pg_temp.zp(1))$$, '42501', null, '...sees no pay from Xero');
+select throws_ok($$select public.hr_admin_employee_pay(pg_temp.zp(1))$$, '42501', null, '...on no screen');
+select throws_ok($$select public.hr_admin_start_date_save(pg_temp.zp(1), '2026-01-01', 'Typed wrong')$$, '42501', null, '...changes no start date');
+select throws_ok($$select public.hr_admin_xero_ready_save(pg_temp.zp(1), '{}')$$, '42501', null, '...saves no details');
+select throws_ok($$select 1 from hr.xero_pending_updates$$, '42501', null, '...reads no table');
 select throws_ok($$select public.hr_xero_hours(pg_temp.v('zp'))$$, 'Only HR can do this.', '...sees no hours to send');
 select throws_ok($$select public.hr_xero_add_claim(pg_temp.zp(7), 'ZORG-A', null)$$, '42501', null, '...and adds nobody');
 select throws_ok($$select public.hr_xero_timesheets_claim(pg_temp.v('zp'), null, 'ZORG-A', null)$$, '42501', null, '...and sends nothing');
 select pg_temp.su();
-select is((select count(*) from pg_proc p where p.prokind = 'f' and ((p.pronamespace = 'public'::regnamespace and p.proname like 'hr\_xero\_%') or (p.pronamespace = 'hr'::regnamespace and p.proname like 'xero\_%')) and has_function_privilege('anon', p.oid, 'execute')), 0::bigint, 'nobody without a sign-in can call any of it');
+select is((select count(*) from pg_proc p where p.prokind = 'f' and ((p.pronamespace = 'public'::regnamespace and p.proname like 'hr\_xero\_%') or p.proname in ('hr_admin_staff_xero', 'hr_admin_start_date_save', 'hr_admin_xero_ready_save') or (p.pronamespace = 'hr'::regnamespace and p.proname like 'xero\_%')) and has_function_privilege('anon', p.oid, 'execute')), 0::bigint, 'nobody without a sign-in can call any of it');
 select is((select string_agg(p.proname, ',' order by p.proname) from pg_proc p where p.prokind = 'f' and p.pronamespace in ('public'::regnamespace, 'hr'::regnamespace) and p.proname ~ '^(hr_)?xero_' and has_function_privilege('authenticated', p.oid, 'execute')),
   'hr_xero_change_seen,hr_xero_fill,hr_xero_hours,hr_xero_leave_map,hr_xero_map,hr_xero_settings_save,hr_xero_state', 'signed-in people can only call the functions that check for an Admin');
 select is(array[(hr.xero_calendar_period('{"type":"MONTHLY","startDate":"2027-01-01"}', '2026-11-01', '2026-11-30'))->>'ok', (hr.xero_calendar_period('{"type":"WEEKLY","startDate":"2026-12-14"}', '2026-11-30', '2026-12-13'))->>'ok',

@@ -206,7 +206,7 @@ select throws_ok($$select public.documents_register_detail('signing', gen_random
 insert into hr.sign_requests (id, title, recipient_name, recipient_email, template_id, template_version, state, rendered_text, original_hash, original_path, reference, created_by)
 select '5d0000bb-0000-0000-0000-000000000001', 'ZZ staff offer for Zz', 'Zz Person', 'zz.person@example.test', t.id, t.version, 'draft', 'ZZ', repeat('c', 64), '5d0000bb-0000-0000-0000-000000000001/original.pdf', 'ZZ-REL-0001', '5d000000-0000-0000-0000-000000000001' from hr.sign_templates t join zz_offer b on b.id = t.id;
 select is(public.documents_register_detail('signing', '5d0000bb-0000-0000-0000-000000000001') #>> '{studio,name}', 'ZZ rel SO', 'DETAIL: a document made from a connected template names the Studio document');
-select is(public.documents_register_detail('signing', '5d0000bb-0000-0000-0000-000000000001') #>> '{studio,number}', '1.0.0.0', 'DETAIL: with its exact version');
+select is(public.documents_register_detail('signing', '5d0000bb-0000-0000-0000-000000000001') #>> '{studio,number}', '4.0.0.0', 'DETAIL: with its exact version (the fourth document of this test)');
 select is(public.documents_register_detail('signing', '5d0000bb-0000-0000-0000-000000000001') ->> 'original_fingerprint', repeat('c', 64), 'DETAIL: and the stored file''s fingerprint');
 
 -- STUDIO-REMAINING 1: a header uses a brand kit and follows it
@@ -263,13 +263,13 @@ select public.studio('submit', jsonb_build_object('item', (select id from zz whe
 select is(jsonb_array_length(public.studio_rel('impact', jsonb_build_object('item', (select id from zz where k = 'PA'))) -> 'items'), 0, 'REVIEW: a changed policy does not update the policy relying on it');
 select is((select string_agg(e ->> 'name', ',') from jsonb_array_elements(public.studio_rel('impact', jsonb_build_object('item', (select id from zz where k = 'PA'))) -> 'review') e), 'ZZ rel PB', 'REVIEW: the plan lists it as needing review');
 select throws_ok($$select public.studio_rel('prepare', jsonb_build_object('item', (select id from zz where k = 'PA')))$$, '23514', null, 'REVIEW: there is nothing to update together');
-select is(pg_temp.num('PB'), '1.0.0.0', 'REVIEW: the relying policy keeps its version');
+select is(pg_temp.num('PB'), '2.0.0.0', 'REVIEW: the relying policy keeps its version (the second policy took the next free first digit)');
 select is((select (e -> 'because' -> 0 ->> 'name') || ' ' || (e -> 'because' -> 0 ->> 'on') || '>' || (e -> 'because' -> 0 ->> 'now') from jsonb_array_elements(public.studio_rel('reviews')) e where e ->> 'name' = 'ZZ rel PB'),
-  'ZZ rel PA 1.0.0.0>2.0.0.0', 'REVIEW: it is listed with what changed, the version it was written against and the newest');
+  'ZZ rel PA 1.0.0.0>3.0.0.0', 'REVIEW: it is listed with what changed, the version it was written against and the newest');
 select ok(not exists (select 1 from jsonb_array_elements(public.studio_rel('attention')) e where e ->> 'name' = 'ZZ rel PA'), 'REVIEW: it is not counted as an update waiting');
 select ok(not exists (select 1 from jsonb_array_elements(public.studio_rel('reviews')) e where e ->> 'name' = 'ZZ rel PC'), 'REVIEW: the clause relying on that policy is not flagged yet (its policy has not changed)');
-select is(public.studio_rel('confirm', jsonb_build_object('item', (select id from zz where k = 'PB'), 'note', 'read by the manager')) ->> 'number', '1.1.0.0', 'CONFIRM: still correct gives a new version on the second digit');
-select is((select change_note from public.studio_versions where id = public.studio_latest_published((select id from zz where k = 'PB'))), 'Reviewed against ZZ rel PA 2.0.0.0: still correct (read by the manager)', 'CONFIRM: the version says what it was reviewed against');
+select is(public.studio_rel('confirm', jsonb_build_object('item', (select id from zz where k = 'PB'), 'note', 'read by the manager')) ->> 'number', '2.1.0.0', 'CONFIRM: still correct gives a new version on the second digit');
+select is((select change_note from public.studio_versions where id = public.studio_latest_published((select id from zz where k = 'PB'))), 'Reviewed against ZZ rel PA 3.0.0.0: still correct (read by the manager)', 'CONFIRM: the version says what it was reviewed against');
 select is((select v.content #>> '{parts,0,version}' from public.studio_versions v where v.id = public.studio_latest_published((select id from zz where k = 'PB'))), public.studio_latest_published((select id from zz where k = 'PA'))::text, 'CONFIRM: it now relies on the newest version');
 select is((select v.content ->> 'html' from public.studio_versions v where v.id = public.studio_latest_published((select id from zz where k = 'PB'))), '<p>Fees policy</p>', 'CONFIRM: its own wording is unchanged');
 select ok((select reviewed_by is not null and reviewed_at is not null from public.studio_versions where id = public.studio_latest_published((select id from zz where k = 'PB'))), 'CONFIRM: who and when are recorded');
@@ -289,6 +289,22 @@ select public.studio('checkin', jsonb_build_object('item', (select id from zz wh
 select public.studio('submit', jsonb_build_object('item', (select id from zz where k = 'PA'))); select public.studio('approve', jsonb_build_object('item', (select id from zz where k = 'PA')));
 select is((select string_agg(e ->> 'name', ',') from jsonb_array_elements(public.studio_rel('impact', jsonb_build_object('item', (select id from zz where k = 'PA'))) -> 'items') e), 'ZZ rel PD', 'AUTO: the document that prints the policy is still updated automatically');
 select is((select string_agg(e ->> 'name', ',') from jsonb_array_elements(public.studio_rel('impact', jsonb_build_object('item', (select id from zz where k = 'PA'))) -> 'review') e), 'ZZ rel PB', 'AUTO: and the relying policy is listed for review beside it');
+
+-- STUDIO-UNIQUE-VERSIONS: a published number is never shared within a kind; names are unique per kind; retired from 1000; delete
+select is((select count(*)::int from (select tenant_id, kind, major, minor, patch from public.studio_versions where state = 'published' group by 1, 2, 3, 4, 5 having count(*) > 1) d), 0, 'UNIQUE: no two items of a kind share a published number');
+select pg_temp.pub('U1', 'footer', '{"html":"<p>Unique one</p>"}');
+select ok(pg_temp.num('U1') <> pg_temp.num('F') and pg_temp.num('U1') like '%.0.0.0', 'UNIQUE: a new footer takes the next free first digit');
+select throws_ok($$select public.studio('create', jsonb_build_object('kind', 'footer', 'name', ' zz REL u1 ', 'content', '{"html":"<p>x</p>"}'::jsonb))$$, '23514', null, 'NAMES: a second footer with the same name is refused');
+select lives_ok($$select public.studio('create', jsonb_build_object('kind', 'header', 'name', 'ZZ rel U1', 'content', '{"html":"<p>x</p>"}'::jsonb))$$, 'NAMES: another kind may use the same name');
+select throws_ok($$insert into public.studio_versions (item_id, tenant_id, major, minor, patch, revision, state, content, effective_from)
+  select id, tenant_id, (select major from public.studio_versions where id = public.studio_latest_published((select id from zz where k = 'F'))), 0, 0, 0, 'published', '{}'::jsonb, now() from public.studio_items where id = (select id from zz where k = 'U1')$$, '23505', null, 'UNIQUE: the database refuses a shared number');
+select public.studio('retire', jsonb_build_object('item', (select id from zz where k = 'U1'), 'note', 'not needed'));
+select is(pg_temp.num('U1'), '1000.0.0.0', 'RETIRED: a retired item''s final version is numbered from 1000');
+select throws_ok($$select public.studio('delete', jsonb_build_object('item', (select id from zz where k = 'F')))$$, '23514', 'Retire it first: only a retired item can be deleted.', 'DELETE: only a retired item');
+select lives_ok($$select public.studio('delete', jsonb_build_object('item', (select id from zz where k = 'U1')))$$, 'DELETE: a retired item nothing uses');
+select is((select status from public.studio_items where id = (select id from zz where k = 'U1')), 'deleted', 'DELETE: it is hidden, its versions are kept');
+select throws_ok($$select public.studio('reactivate', jsonb_build_object('item', (select id from zz where k = 'U1')))$$, '23514', 'A deleted item cannot be brought back.', 'DELETE: it cannot be brought back');
+select lives_ok($$select public.studio('create', jsonb_build_object('kind', 'footer', 'name', 'ZZ rel U1', 'content', '{"html":"<p>x</p>"}'::jsonb))$$, 'NAMES: a deleted item''s name is free again');
 
 select * from finish();
 rollback;

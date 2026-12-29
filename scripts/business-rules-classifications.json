@@ -20494,5 +20494,32 @@
       "ecd398b121c15130e8352a0488b643f77fcd79982fb780b582e9561f6dd2ca5a",
       "ffcad7abaea32d1273a43727dd28fbdefaa1be3766d149f84aa9256c97947735"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "payroll-live-test-server",
+    "reason": "PAYROLL-LIVE-TEST (owner 2026-12-29): Xero's order of pay runs, paid leave to paid leave types and Xero's own name for leave; the rules are in fixedRules.ts.",
+    "fingerprints": [
+      "ca24b81590aa04e342516d766791bbd052b40b1ea360dbd49bb3f7f6491d084b",
+      "f55baad98e375bcf94657988d8fef4fcbcd7aa8f344e377cf7d5e6c8c554b06e"
+    ]
+  },
+  {
+    "type": "technical",
+    "id": "payroll-live-test-screens",
+    "reason": "PAYROLL-LIVE-TEST (owner 2026-12-29): the screens only show what the server decided, and ask for the Demo Company tick; the rules are in fixedRules.ts.",
+    "fingerprints": [
+      "01e76749a77b80693a9330a0193ae2895654a1238a28cfe3949e63221ab65885",
+      "1446c81c9e144e6bd97cce81bf44a76bedd0091fee3834ca2543f5af537b4463",
+      "44cd9ad55cf74fd44ed0ab78d694686992ed8f81b668be60967cd10da5da5467",
+      "5480e3d384ee75727407a4407637d6286bfc1436c861d3dbe5b9313c282eb6ed",
+      "5e76a1bec76626102acbe3cfcc4c7bdd7e9472783d940da31696cb7658c7432e",
+      "79ea7ae7ce7db0734803bc41a3cf6cc2b5d2e7a7249a851fce5ea1b529a55f34",
+      "8ffb598d7f5e2a45c9820039a4381fec16c4b51b03669f6f7cf416d2e698960e",
+      "afca6cd38c7395b15dbb9dd65033a4abc468c657e357a2dfb7cc5b2578ccf41f",
+      "bcf5de6d571d6f15a99a90e3e40c044ccb78dac1f8a2b6d50b7198d15e1fd06d",
+      "d3136d7cdc5c2233e492c55c6fb65cee265ac23360ce11684d95a0089aeb4447",
+      "d5ea475090b8e8fe9a31ce9f3007367ab10f40d7fe46f446c5753c65cff8ee26"
+    ]
   }
 ]

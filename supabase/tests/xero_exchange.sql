@@ -3,7 +3,7 @@ begin;
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project (xcpydisstlvtvcsqnjob); set skyline.allow_hosted = on to override.'; end if; end $hosted_guard$;
 -- XERO-EMPLOYEE-EXCHANGE (owner 2026-12-28): matching staff to Xero employees, filling blanks, adding one at a time, sending approved hours of a locked
 -- period, another Xero organisation, the pay on both sides (XERO-PAY-SYNC), bank and tax (XERO-BANK-TAX), and who may do it. Xero itself is never called here (its answers are given by hand). Fixtures only; rolled back.
-select plan(375);
+select plan(386);
 
 insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values
  ('b0000000-0000-0000-0000-000000000001', 'zx.admin@example.test', now(), '{}', 'authenticated', 'authenticated'),
@@ -462,6 +462,7 @@ select is((select count(*) from hr.timesheet_log where period_id = pg_temp.v('qp
 -- one send per person and period, leave once
 insert into t select 'q1', (public.hr_xero_timesheets_claim(pg_temp.v('qp'), null, 'ZORG-A', 'b0000000-0000-0000-0000-000000000001'))::text;
 select is((select jsonb_agg(x->>'name' || ' ' || (x->>'send') || ' ' || jsonb_array_length(x->'leave') order by x->>'name') from t, jsonb_array_elements(v::jsonb->'take') x where k = 'q1'), '["Zhana Hourly true 0", "Zjon Salary false 1", "Zlou Away true 1"]', 'timesheets for the hourly, leave for both, nothing for the own hours or the outsider');
+select is((select jsonb_agg(y->>'type' order by y->>'type') from t, jsonb_array_elements(v::jsonb->'take') x, jsonb_array_elements(x->'leave') y where k = 'q1'), '["Annual leave", "Personal/Carer''s Leave"]', 'leave is sent under the name of the matched Xero type, never our own');
 select is(jsonb_array_length((public.hr_xero_timesheets_claim(pg_temp.v('qp'), null, 'ZORG-A', null))->'take'), 0, 'a second click takes nobody');
 select is((select array[count(*), count(distinct request_id)] from hr.xero_leave_sent where request_id::text like 'd1000000-%'), array[2::bigint, 2::bigint], 'one row for each leave');
 select lives_ok($$select public.hr_xero_timesheets_done(pg_temp.v('qp'), 'ZORG-A', jsonb_build_array(jsonb_build_object('profileId', pg_temp.q(2), 'status', 'approved', 'timesheetId', 'Q-T2'), jsonb_build_object('profileId', pg_temp.q(3), 'requestId', 'd1000000-0000-0000-0000-000000000001', 'status', 'approved', 'applicationId', 'Q-L1'),
@@ -586,6 +587,25 @@ select is((select v::jsonb->>'organisationChanged' from t where k = 'xo'), 'true
 select is((select count(*) from hr.xero_employee_links), 0::bigint, 'the staff matches are cleared');
 select is((select array[earnings_rate_id, overtime_rate_id, payroll_calendar_id, org_change->>'from', org_change->>'to'] from hr.xero_link where id), array['', '', '', 'ZORG-A Pty Ltd', 'ZORG-B Pty Ltd'], 'pay items and calendar too, and the admin is shown the change');
 select is((select count(*) from hr.leave_types where xero_leave_type_id is not null), (select count(*) from hr.leave_types where lower(name) = 'annual leave'), 'leave types are matched again from the new list');
+-- PAYROLL-LIVE-TEST: like the real Demo Company, where Community Service Leave is unpaid leave and ours is paid
+update hr.leave_types set xero_leave_type_id = null where code in ('community_service', 'long_service');
+select public.hr_xero_sync_store(jsonb_build_object('tenantId', 'ZORG-B', 'tenantName', 'ZORG-B Pty Ltd', 'leaveTypes', (select jsonb_agg(jsonb_build_object('id', 'Z-' || code, 'name', name, 'isPaid', case when code = 'community_service' then not is_paid else is_paid end)) from hr.leave_types where code in ('community_service', 'long_service'))));
+select is((select xero_leave_type_id from hr.leave_types where code = 'community_service'), null, 'paid leave is not matched by itself to unpaid leave of the same name');
+select is((select xero_leave_type_id from hr.leave_types where code = 'long_service'), 'Z-long_service', '...and paid leave to paid leave is');
+insert into t select 'lt_' || code, id from hr.leave_types;
+select pg_temp.as('b0000000-0000-0000-0000-000000000001');
+select throws_ok($$select public.hr_xero_leave_map(pg_temp.v('lt_community_service'), 'Z-community_service')$$, 'This leave is paid. Choose a paid leave type in Xero, or add one there.', 'nor by hand');
+select throws_ok($$select public.hr_xero_leave_map(pg_temp.v('lt_unpaid'), 'Z-long_service')$$, 'This leave is unpaid. Choose an unpaid leave type in Xero, or add one there.', '...and unpaid leave not to a paid type');
+select lives_ok($$select public.hr_xero_leave_map(pg_temp.v('lt_unpaid'), 'Z-community_service')$$, 'unpaid to unpaid is fine');
+select pg_temp.su();
+update hr.leave_types set xero_leave_type_id = null where code = 'unpaid'; update hr.leave_types set xero_leave_type_id = 'Z-community_service' where code = 'community_service';
+select public.hr_xero_sync_store(jsonb_build_object('tenantId', 'ZORG-B', 'tenantName', 'ZORG-B Pty Ltd', 'leaveTypes', '[{"id":"Z-community_service","name":"Community service leave","isPaid":false},{"id":"Z-SPL","name":"Special Paid Leave","isPaid":true}]'::jsonb));
+select is((select xero_leave_type_id from hr.leave_types where code = 'community_service'), null, 'a match made before, paid to unpaid, is cleared');
+select is((hr.xero_lines_neutral('[{"payItem":"Family and domestic violence leave","leaveTypeCode":"fdv","hours":8}]'))->0->>'payItem', 'Paid leave', 'the CSV never names family and domestic violence leave');
+update hr.leave_types set xero_leave_type_id = 'Z-SPL' where code = 'fdv';
+select is((hr.xero_lines_neutral('[{"payItem":"Family and domestic violence leave","leaveTypeCode":"fdv","hours":8},{"payItem":"Annual leave","leaveTypeCode":"annual","hours":8}]')), '[{"payItem":"Special Paid Leave","leaveTypeCode":"","hours":8},{"payItem":"Annual leave","leaveTypeCode":"annual","hours":8}]', '...it has the name of the matched type, and other leave keeps its own');
+select is((select prosrc like '%hr.xero_lines_neutral(v_lines)%' from pg_proc where oid = 'hr.xero_export_make(uuid, uuid, text)'::regprocedure), true, '...in every CSV that is made');
+select is((select count(*) from hr.leave_types t join hr.xero_link k on k.id cross join lateral jsonb_array_elements(k.leave_types) x where x->>'id' = t.xero_leave_type_id and (x->>'isPaid')::boolean <> t.is_paid), 0::bigint, 'no match mixes paid and unpaid');
 select is((select count(*) from hr.xero_pushes where tenant_name = 'ZORG-A Pty Ltd' and period_id = pg_temp.v('zp')) > 0, true, 'the send history keeps its organisation');
 select is(jsonb_array_length(hr.xero_hours_json(pg_temp.v('zp'))->'staff'), 4, 'the period can be sent to the new organisation');
 select pg_temp.as('b0000000-0000-0000-0000-000000000001');

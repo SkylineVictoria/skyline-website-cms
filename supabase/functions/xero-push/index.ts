@@ -284,7 +284,7 @@ function messages(data: unknown, secrets: readonly string[] = []): string[] {
   const out = new Set<string>();
   const walk = (v: unknown) => {
     if (Array.isArray(v)) v.forEach(walk);
-    else if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) { if ((k === "Message" || k === "message") && typeof x === "string") out.add(x.slice(0, 300)); else walk(x); }
+    else if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) { if (["Message", "message", "Detail", "detail"].includes(k) && typeof x === "string") out.add(x.slice(0, 300)); else walk(x); }
   };
   walk(data);
   return [...out].slice(0, 10).map((m) => scrub(m, secrets));
@@ -305,7 +305,8 @@ function xeroClient(token: string) {
     const r = await call(tenant, path, { headers });
     if (r.status === 401) throw new Stop(409, "Xero needs to be reconnected (Integrations › Connections › Xero).", { code: "sign_in" });
     if (r.status === 403) throw new Stop(502, "Xero refused payroll access. Reconnect Xero and allow payroll.", { code: "sign_in" });
-    if (!r.ok) throw new Stop(502, `Xero ${what} could not be read.`, { details: messages(r.data) });
+    // rule-policy: technical payroll-live-test 2026-12-29 owner (PAYROLL-LIVE-TEST): words only; a Demo Company that was just reset refuses payroll until Payroll was opened there once; no configurable value.
+    if (!r.ok) throw new Stop(502, `Xero ${what} could not be read (Xero answered ${r.status}).`, { details: [...messages(r.data), ...(what === "employees" ? ["If the Demo Company was just reset, open Payroll in Xero once, then press Read again."] : [])] });
     return r.data;
   };
   const pages = async (tenant: string, path: string, key: string, what: string, headers?: Record<string, string>) => {
@@ -918,13 +919,20 @@ async function payRun(xero: Client, org: Org, period: string, prepare: boolean, 
   if (prepare && !run) {
     const other = list.find((x) => x.status === "DRAFT");
     if (other) throw new Stop(409, `Xero already has a draft pay run on this payroll calendar, for ${day(other.from)} to ${day(other.to)}. Post it or delete it in Xero first.`);
+    // Xero makes the pay runs of a calendar one after the other, and does not take dates for that: with dates it makes an unscheduled pay run, and nobody is in it. So the next one has to be this period.
+    // rule-policy: technical payroll-live-test 2026-12-29 owner (PAYROLL-LIVE-TEST): Xero's own order; the rule is in fixedRules.ts; no configurable value.
+    const length = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5), newest = list.filter((x) => Math.abs(length(x.from, x.to) - length(startDate, endDate)) <= 3).sort((a, b) => b.to.localeCompare(a.to))[0];
+    const first = newest ? "" : xeroDate(((await xero.read(tenant, `${PAYROLL}/PayrollCalendars/${encodeURIComponent(calendarId)}`, "payroll calendar"))?.PayrollCalendars as Row[] | undefined)?.[0]?.StartDate) ?? "";
+    const next = newest ? new Date(Date.parse(`${newest.to}T00:00:00Z`) + 864e5).toISOString().slice(0, 10) : first;
+    if (next && next < startDate) throw new Stop(409, `Xero makes pay runs one after the other. The next one on this payroll calendar starts on ${day(next)}: prepare and post that one first.`);
+    if (next && next > startDate) throw new Stop(409, `Xero has gone past this period: its next pay run on this payroll calendar starts on ${day(next)}. Pay this period in Xero with an unscheduled pay run, and tick Included beside each name there.`);
     const claim = await db("hr_xero_pay_run_claim", { p_period: period, p_tenant: tenant, p_by: by }, "The pay run could not be prepared.");
     if (claim.error) throw new Stop(409, String(claim.error));
     if (claim.outcome === "send") {
       const failed = (why: string) => db("hr_xero_pay_run_failed", { p_period: period, p_tenant: tenant, p_reason: why }, "The result could not be saved. Open this page again in two minutes.");
-      const wanted = { PayrollCalendarID: calendarId, PayRunPeriodStartDate: toXeroDate(startDate), PayRunPeriodEndDate: toXeroDate(endDate) }; let why = "";
+      const wanted = { PayrollCalendarID: calendarId }; let why = "";
       try {
-        const a = await xero.call(tenant, `${PAYROLL}/PayRuns`, { method: "POST", body: JSON.stringify([wanted]), headers: { "Idempotency-Key": await idempotencyKey("payrun", [tenant, period, String(claim.attempt ?? 0)]) } });
+        const a = await xero.call(tenant, `${PAYROLL}/PayRuns`, { method: "POST", body: JSON.stringify([wanted]), headers: { "Idempotency-Key": crypto.randomUUID() } });
         if (a.status === 401 || a.status === 403) { await failed(RECONNECT); throw new Stop(409, RECONNECT, { code: "reconnect" }); }
         const made = (a.data?.PayRuns as Row[] | undefined)?.[0], got = made ? payRunOf(made) : null;
         if (a.status < 500 && (!a.ok || !got?.id)) why = messages(a.data).join(" ") || "Xero did not make the pay run.";
@@ -942,7 +950,7 @@ async function payRun(xero: Client, org: Org, period: string, prepare: boolean, 
   // the last pay run that was posted before this one, to compare the pay with
   const last = list.filter((x) => x.status === "POSTED" && x.to < startDate).sort((a, b) => b.to.localeCompare(a.to))[0];
   const old = last ? ((await xero.read(tenant, `${PAYROLL}/PayRuns/${encodeURIComponent(last.id)}`, "last pay run"))?.PayRuns as Row[] | undefined)?.[0] : undefined;
-  const was = new Map(((old?.Payslips as Row[] | undefined) ?? []).map((x) => [text(x.EmployeeID), cents(x.Wages)])), percent = Number(hours.payChangePercent ?? 25), slips = (full?.Payslips as Row[] | undefined) ?? [];
+  const was = new Map(((old?.Payslips as Row[] | undefined) ?? []).map((x) => [text(x.EmployeeID), cents(x.Wages)])), percent = Number(hours.payChangePercent ?? 25), slips = ((full?.Payslips as Row[] | undefined) ?? []).filter((x) => text(x.EmployeeID)); // somebody who is not ticked as Included is listed by name only
   const people = slips.map((x) => {
     const id = text(x.EmployeeID), p = (hours.staff ?? []).find((s) => s.xeroEmployeeId === id), a = amounts(x), before = was.get(id), change = before ? Math.round(((a.gross - before) / before) * 100) : null, warnings: string[] = [];
     if (!p) warnings.push("Not in this pay period in Skyline");

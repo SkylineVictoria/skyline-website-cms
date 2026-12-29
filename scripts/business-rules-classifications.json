@@ -20547,5 +20547,46 @@
       "ba314adf7bb7cb443eca7c6c0ac450ebdbbe4950df010a43898cc65293657b06",
       "f7044de8a0f590c216bc0732bd62acabd2e85562df1039efb908d9945e4fed0a"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "payroll-live-test-3",
+    "reason": "PAYROLL-LIVE-TEST 3 (owner 2026-12-29): three database functions, mostly as they were; the rules (missing hours of a salary, leave of a salary, the day of overtime) are in fixedRules.ts; no configurable value.",
+    "fingerprints": [
+      "06f85fda435acc9f0bc920d09462c20aba47deb1248605dc886b60e943cff04d",
+      "293805ed752bbc716221314c1d056b2359a6a007d6c8048cece1ade56dd326a4",
+      "56bbe16c4c21994d7a7345ed76d600c287cd03368f4a1750e1bf03f6a6e28ec3",
+      "6493efc95774b8dee5affbf7e4fe94ee5b8d68e52d063c424ca3049ed255f9e0",
+      "6e1f6128f5a28b25e65456a156251d9512c8c86931ac2526123f6f159aee703c",
+      "7308fe8dbaf6efc4bd9434902030d42fd7b48aee77fd968ecbcb154b40e63a61",
+      "81356335d928a08578331505a03eacca921eb73eb84f3785eef82d99f302994b",
+      "8d2312cb6ba684c84228d7b9241f90b9ebcc8949201b6d861170720dae26f01e",
+      "8ddc39b889f52b95214f5877b13b947fc1d33cda06a2dca8ff6bdc2325531784",
+      "9639bad9e8c8933d183d059d9a943f0701ce5922c410c74019428f5587e5b359",
+      "96edc330c1c02bdd0ce08aa9fa34a39ad12be9ab54b711c58e98663f272e1b99",
+      "98858ae0674929885f06ae52c7d1b767c4ea1ac48c9d326bd66a26d84b587751",
+      "a98d0c33b2d08d1e5d658a75d88b772be8ba0dc7a4f1e2abcf91784b2ec4a7c5",
+      "be51672f388ea74517db6be904dcb01fc1e4c907d4099d09d5db8c1da3d00bcc",
+      "bed5c77afafc215f2e649c87ece22822c97c30c1cff87e2c4c99300249732e33",
+      "c772107cbb7997ad9120ee9757c8102ddded3a858e2875ce76841bb26502b85d",
+      "cd735d5dfdc2e8cef68263832e35599567f76299f2d9238b0a30ff325750c8ce",
+      "d068c7e45074b1a4e6ee60d80d8cb8f1dfa93eb5ec85dc0fca1c559331465f9e",
+      "d336fe9f0e1b84f319b67016b4ca7711b9d159ce7f1503c463e664c297c5588d",
+      "d7191c531808fe54c6fb864a4b323ddf59ec86626aa7e564b09d02f3a347f25b",
+      "d94b704d2256c18193d01dfdb02feacb1af4c54dc2c3a36eb4b91bffc05dfedc",
+      "ed7c62666ddb356c26273080e297a2b304fd54e3c68d5768f0cb1c2feb192540"
+    ]
+  },
+  {
+    "type": "technical",
+    "id": "payroll-live-test-3-screens",
+    "reason": "PAYROLL-LIVE-TEST 3 (owner 2026-12-29): screens only; the database decides; the rules are in fixedRules.ts; no configurable value.",
+    "fingerprints": [
+      "2704493974789a12ace46ae099aca9abca31d9b5ccbe39632726f11528b797a6",
+      "35c9aba5ceebf2130d702b3221ff3f3eb655d79d91e043ba938de9ca2c46257f",
+      "66eb93761502acdea8996e3c3e994189cf0838a5bab9b1da4df1c76d047bdf27",
+      "d2ac81905fe02fe120541203ac05d24b8c008762c26c744ea709494186e5b44d",
+      "d4e54eb7fa838a5908f26caa6529d4fc3c7b1a186d4e4245c22610cfb9ae80f9"
+    ]
   }
 ]

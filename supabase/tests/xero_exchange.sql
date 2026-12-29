@@ -3,7 +3,7 @@ begin;
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project (xcpydisstlvtvcsqnjob); set skyline.allow_hosted = on to override.'; end if; end $hosted_guard$;
 -- XERO-EMPLOYEE-EXCHANGE (owner 2026-12-28): matching staff to Xero employees, filling blanks, adding one at a time, sending approved hours of a locked
 -- period, another Xero organisation, the pay on both sides (XERO-PAY-SYNC), bank and tax (XERO-BANK-TAX), and who may do it. Xero itself is never called here (its answers are given by hand). Fixtures only; rolled back.
-select plan(400);
+select plan(410);
 
 insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values
  ('b0000000-0000-0000-0000-000000000001', 'zx.admin@example.test', now(), '{}', 'authenticated', 'authenticated'),
@@ -744,6 +744,42 @@ rollback to savepoint clear7;
 select is((select string_agg(r->>'field', ',') from jsonb_array_elements(hr.xero_person_json(pg_temp.zp(1))->'ready'->'missing') r) like 'match,%', true, 'nobody in Xero: everything they need is listed');
 select pg_temp.read7('{"bank":{"count":0},"super":{"memberships":[],"lines":0},"extras":[]}');
 select is((select string_agg(r->>'label', '; ') from jsonb_array_elements(hr.xero_person_json(pg_temp.zp(7))->'ready'->'missing') r), 'Bank account (not in Xero yet)', 'a bank account that is only here does not pay anybody');
+-- PAYROLL-LIVE-TEST 3: a salary is paid without punches, and overtime sits on the day it was worked
+create function pg_temp.w(n integer) returns uuid language sql immutable as $$ select ('c4000000-0000-0000-0000-00000000000' || n)::uuid $$;
+alter table hr.staff_profiles disable trigger staff_status_guard;
+insert into hr.staff_profiles(id, first_name, last_name, email, status) select pg_temp.w(n), 'Zwage' || n, 'Third', 'w' || n || '@example.test', 'active' from generate_series(1, 5) n;
+alter table hr.staff_profiles enable trigger staff_status_guard;
+select pg_temp.as('b0000000-0000-0000-0000-000000000001');
+insert into t select 'ws', (public.hr_admin_schedule_save(null, '{"name":"ZZ Salary and overtime","frequency":"fortnightly","anchorDate":"2026-01-05","payDateOffsetDays":3}'))->>'id';
+select pg_temp.su();
+insert into t select 'wp', id from hr.pay_periods where schedule_id = pg_temp.v('ws') and end_date < hr.local_date(now()) - 30 order by start_date desc limit 1;
+insert into t select 'w0', start_date from hr.pay_periods where id = pg_temp.v('wp');
+insert into t select 'wc', id from hr.pay_periods where schedule_id = pg_temp.v('ws') and end_date >= hr.local_date(now()) order by start_date limit 1;
+delete from hr.optional_holiday_requests where true; delete from hr.public_holidays where holiday_date between pg_temp.d('w0') and pg_temp.d('w0') + 13;
+-- 1 salary without punches, 2 the same with a day of unpaid leave, 3 a salary from the second Monday, 4 and 5 hourly
+insert into hr.employment(profile_id, job_title, employment_type, joining_date) select pg_temp.w(n), 'Trainer', 'full_time', case n when 3 then pg_temp.d('w0') + 7 else date '2026-01-05' end from generate_series(1, 5) n on conflict (profile_id) do update set joining_date = excluded.joining_date, employment_type = excluded.employment_type;
+insert into hr.employee_pay(profile_id, pay_schedule_id, pay_basis, rate, ordinary_hours_week) select pg_temp.w(n), pg_temp.v('ws'), case when n < 4 then 'salary' else 'hourly' end, case when n < 4 then 78000 else 50 end, 40 from generate_series(1, 5) n on conflict (profile_id) do update set pay_schedule_id = excluded.pay_schedule_id, pay_basis = excluded.pay_basis, rate = excluded.rate, ordinary_hours_week = excluded.ordinary_hours_week;
+insert into hr.leave_requests(id, profile_id, leave_type_id, start_date, end_date, unit, quantity, hours, status, created_by) select 'd4000000-0000-0000-0000-000000000001', pg_temp.w(2), t.id, pg_temp.d('w0') + 1, pg_temp.d('w0') + 1, 'hours', 8, 8, 'approved', 'b0000000-0000-0000-0000-000000000001' from hr.leave_types t where t.code = 'unpaid';
+-- 4: ten days, the first Wednesday two hours longer; 5: a Saturday on top, and one long day with a short one
+select pg_temp.shift(pg_temp.w(4), pg_temp.d('w0') + d, '09:00', case d when 2 then '19:00' else '17:00' end) from unnest(array[0, 1, 2, 3, 4, 7, 8, 9, 10, 11]) d;
+select pg_temp.shift(pg_temp.w(5), pg_temp.d('w0') + d, '09:00', case d when 0 then '19:00' when 1 then '15:00' when 5 then '12:00' else '17:00' end) from unnest(array[0, 1, 2, 3, 4, 5, 7, 8, 9, 10, 11]) d;
+create function pg_temp.ws(n integer, p text default 'wp') returns jsonb language sql stable as $$ select hr.timesheet_state(pg_temp.v(p), pg_temp.w(n)) $$;
+create function pg_temp.wd(n integer, p_item text) returns text language sql stable as $$ select string_agg((l.day - pg_temp.d('w0')) || '=' || l.hours, ' ' order by l.day) from hr.period_day_lines(pg_temp.v('wp'), pg_temp.w(n)) l where l.pay_item = p_item $$;
+select is((select array[s->>'state', s->>'problems', s->>'problemDays'] from pg_temp.ws(1) s), array['ready', '[]', '[]'], 'a salary without punches is ready: nothing is missing');
+select is(pg_temp.ws(4)->>'state', 'ready', 'hourly with all hours is ready');
+select is((select count(*) from jsonb_array_elements(hr.xero_hours_json(pg_temp.v('wp'), 'b0000000-0000-0000-0000-000000000001')->'staff') s where s->>'state' = 'look'), 0::bigint, '...and nobody stops the pay period');
+select is(pg_temp.ws(1, 'wc')->>'state', 'look', 'a pay period that has not ended is not ready, for a salary too');
+update hr.employee_pay set rate = null where profile_id = pg_temp.w(1); select is(pg_temp.ws(1)->'problems' ? 'rate', true, '...and so does no salary'); update hr.employee_pay set rate = 78000 where profile_id = pg_temp.w(1);
+update hr.employee_pay set pay_basis = 'hourly' where profile_id = pg_temp.w(1); select is((select array[s->>'state', s->'problems'->>0] from pg_temp.ws(1) s), array['look', 'hours'], 'paid by the hour, the same person is short'); update hr.employee_pay set pay_basis = 'salary' where profile_id = pg_temp.w(1);
+select hr.accrue_period(pg_temp.v('wp'), pg_temp.w(n)) from generate_series(1, 4) n;
+select is((select array_agg(l.hours order by l.profile_id) from hr.leave_ledger l join hr.leave_types t on t.id = l.leave_type_id where t.code = 'annual' and l.period_id = pg_temp.v('wp') and l.profile_id = any(array[pg_temp.w(1), pg_temp.w(2), pg_temp.w(3), pg_temp.w(4)])),
+ (select array[round(p.hours_per_year / (s.ordinary_hours_week * 52) * 80, 2), round(p.hours_per_year / (s.ordinary_hours_week * 52) * 72, 2), round(p.hours_per_year / (s.ordinary_hours_week * 52) * 40, 2), round(p.hours_per_year / (s.ordinary_hours_week * 52) * 80, 2)] from hr.settings s, hr.leave_types t, lateral hr.policy_for(t.id, pg_temp.d('w0') + 13) p where s.id and t.code = 'annual'),
+ 'annual leave of a salary: on 80 normal hours without punches, on 72 after a day of unpaid leave, on 40 from the second week; hourly on 80, never on overtime');
+select is(array[pg_temp.wd(4, 'Overtime'), pg_temp.wd(4, 'Ordinary')], array['2=2.00', '0=8.00 1=8.00 2=8.00 3=8.00 4=8.00 7=8.00 8=8.00 9=8.00 10=8.00 11=8.00'], 'two hours of overtime sit on the long Wednesday, and every other day is as normal');
+select is(array[pg_temp.wd(5, 'Overtime'), pg_temp.wd(5, 'Ordinary')], array['5=3.00', '0=10.00 1=6.00 2=8.00 3=8.00 4=8.00 7=8.00 8=8.00 9=8.00 10=8.00 11=8.00'], 'the latest day that was longer than normal first: the Saturday, not the Monday two hours were made up for');
+select pg_temp.punch(pg_temp.w(1), 'punch_in', pg_temp.mel(pg_temp.d('w0') || ' 09:00'));
+select is((select array[s->>'state', s->'problems'->>0] from pg_temp.ws(1) s), array['look', 'punch_out'], 'a missing punch-out of a salary still needs a look');
+
 -- who may
 select pg_temp.as('b0000000-0000-0000-0000-000000000002');
 select throws_ok($$select public.hr_admin_payroll(pg_temp.zp(7))$$, '42501', null, 'only an Admin sees the payroll details');

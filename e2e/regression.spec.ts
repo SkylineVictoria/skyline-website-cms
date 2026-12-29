@@ -2281,7 +2281,7 @@ test("status workflow: an offer letter is uploaded and sent to the agent who sta
   await agentContext.close();
 });
 
-test("status workflow: a template letter goes to the student when staff created the application or the student applied; a declaration mismatch shows ⚠ and needs a note", async ({ page }) => {
+test("status workflow: a template letter goes to the student when staff created the application or the student applied; a declaration mismatch needs a note before the offer", async ({ page }) => {
   const admin = await createAdmin("wf-loo-template");
   const adminAuth = sql(`select auth_user_id from public.cms_users where email = '${admin.email}'`);
   const agency = wfAgency("workflow template");
@@ -2330,12 +2330,15 @@ test("status workflow: a template letter goes to the student when staff created 
   await expect.poll(() => sql(`select status from public.enrollment_applications where id = '${staffMade}'`)).toBe("offer_issued");
   expect(sql(`select source || '|' || recipient_kind || '|' || recipient_email from public.enrollment_offer_letters where application_id = '${staffMade}'`)).toBe(`template|student|tem.plate.${tag}@example.test`);
 
-  // The mismatch: Student Declaration is ⚠ on Review, counted as incomplete, listed with a link; the offer letter needs a note.
+  // The mismatch: the offer letter needs a note. ONE-PAGE-APPLICATION (owner 2026-11-26, b92f823a): the student signs once by drawing and the typed
+  // signature follows the declarant's name, so the declaration card on Review is the student's own part and shows no mismatch message.
   await page.goto(`/admin/applications/${mismatch}?stage=review`);
-  const declarationRow = page.locator("[aria-label=Steps] li", { hasText: "Student Declaration" });
-  await expect(declarationRow.getByLabel("Needs attention")).toBeVisible();
-  await expect(page.getByTestId("review-issues")).toContainText("The declarant name and digital signature do not match");
-  const [done, total] = (await page.getByTestId("review-complete").innerText()).match(/\d+/g)!.map(Number);
+  const declarationCard = page.getByTestId("application-card").filter({ has: page.getByRole("heading", { name: "Student Declaration" }) });
+  await expect(declarationCard).toContainText("Asha Patel");
+  await expect(declarationCard).toContainText("Signed by the student");
+  await expect(declarationCard.getByTestId("card-edit")).toHaveCount(0);
+  await expect(page.getByTestId("application-cards")).not.toContainText("do not match");
+  const [done, total] = (await page.getByText(/^\d+ of \d+ complete$/).first().innerText()).match(/\d+/g)!.map(Number);
   expect(done).toBeLessThan(total);
   await shot(page, "workflow-declaration-mismatch");
   await page.getByTestId("take-action").first().click();

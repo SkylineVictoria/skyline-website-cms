@@ -1,6 +1,7 @@
 import { supabase } from "@/pages/admin/lib/supabase";
 import type { NextStarts } from "@/pages/agency/lib/intakes";
 import { documentError } from "@/lib/documentErrors";
+import { newestFirst } from "@/lib/historyOrder";
 
 export const QUALIFICATION_WORKSPACE_ROUTE = "/admin/lms/enrolments";
 
@@ -176,7 +177,11 @@ export const listQualifications = (filter: { status?: string[]; search?: string;
     p_application: filter.applicationId ?? null,
   });
 
-export const getQualification = (id: string) => rpc<QualificationDetail>("qualification_get", { p_enrolment: id });
+export const getQualification = async (id: string) => {
+  // rule-policy: technical sql-suites-green-3 2026-12-29 owner (SQL-SUITES-GREEN-3): history lines of the same moment keep the order they happened in; display only.
+  const q = await rpc<QualificationDetail>("qualification_get", { p_enrolment: id });
+  return q?.history ? { ...q, history: newestFirst(q.history, (h) => h) } : q;
+};
 
 // DEFERRAL-REQUESTS (owner, 2026-12-04): a deferral is requested by staff for the student; an Admin / RTO Manager approves or rejects it.
 export interface DeferralRequest {

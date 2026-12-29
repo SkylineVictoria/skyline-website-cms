@@ -7,6 +7,7 @@ import { EMAIL_TAKEN_MESSAGE, type EmailWhere } from "@/lib/identity/email";
 import { countPortalMetric } from "@/pages/agency/lib/devMetrics";
 import type { ApplicationStatus } from "@/pages/agency/lib/portalData";
 import { isDraftStatus } from "@/lib/applicationStatuses";
+import { newestFirst } from "@/lib/historyOrder";
 
 /**
  * Data access for student applications in the Agency Portal.
@@ -448,7 +449,7 @@ export async function listStatusHistory(applicationId: string): Promise<StatusHi
     .eq("application_id", applicationId)
     .order("created_at", { ascending: false });
   if (error) return [];
-  return (data ?? []).map((row) => {
+  return newestFirst((data ?? []).map((row) => {
     const r = row as Record<string, unknown>;
     return {
       id: str(r.id),
@@ -460,7 +461,7 @@ export async function listStatusHistory(applicationId: string): Promise<StatusHi
       createdAt: str(r.created_at),
       actionKey: typeof r.action_key === "string" ? r.action_key : null,
     };
-  });
+  }), (h) => ({ at: h.createdAt, from: h.previousStatus, to: h.newStatus }));
 }
 
 /** STUDENT-DOCUMENTS (20261127150517): an application's documents are its own (consent, offer, ...) plus its student's personal

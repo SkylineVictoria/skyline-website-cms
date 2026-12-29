@@ -35,16 +35,8 @@ React 19 / Vite / TypeScript app on Supabase (Postgres, Auth, Storage, Deno Edge
 
 ## Current state (2026-11-27)
 - The latest position is the top entry of docs/HISTORY.md (HOSTED-REPO-SYNC: hosted = repo, highest hosted and local migration 20261128001517).
-- Known failing (fresh lab, re-listed by SQL-SUITES-GREEN-2 2026-12-28; the same before and after 13:00 UTC; go by the case name, the numbers move). SQL suites:
-  - phase2_authorization_red: "the default workflow allows exactly the catalogue transitions" (default workflow config vs legacy transitions).
-  - application_student_signs: USI, USI-locate and registry name "refused in Switch view" (3 cases).
-  - hr_staff_registration: "HRMS holds Employees, the HRMS pages, Locations and Templates ..." (menu grouping).
-  - hrms_time_leave: "the employee cannot approve their own request", "an unrelated employee cannot approve", then errors after "Leave that has started can only be cancelled by HR." (105/265).
-  - assessment_management: 101 errors after the fixture refusal "Only an active enrolment can be allocated to a batch." (821/877).
-  - qualification_brief: SESSIONS "no session: signing is refused" and "a made-up pass is refused"; "history order of same-time rows" is flaky.
-  - continuous_enrolment (14): no-sharing PREREQ-MASTER-RUNS (3), placement-dialog "a room and a trainer are proposed", AXSTOP (2), AXRES "results only", batch-off-when-empty "the last student gone", catch-up-edit "a busy trainer is refused", master-blocks "units of one block start together", axpre "a unit of the student missing", continuous-backups "later run on an existing batch", unit-week-hours "VoE Labour Day week" and "VoE half-load week 2".
-  - Lab `staff-lab.mjs wizard` (2026-11-30): 26 failures, date-of-birth limits (module 10-100 vs database 14-100), reading fill, the tax / super submit check with its cascade; its phone parity is TS-accepted subset of DB-accepted (loose SQL, strict TS by design).
-  - e2e regression.spec "status workflow: a template letter goes to the student..." (2026-12-15): its Review step never shows "Needs attention" on the Student Declaration row.
+- Known failing (fresh lab, re-listed by SQL-SUITES-GREEN-3 2026-12-29; the same before and after 13:00 UTC). One case; everything else passes, so any other failure, or a suite that stops before its planned number of cases, is new:
+  - phase2_authorization_red: "the default workflow allows exactly the catalogue transitions": the catalogue follows later owner decisions (27 steps, listed in the SQL-SUITES-GREEN-3 entry of docs/HISTORY.md), the default workflow template does not; whether to update the template is the owner's decision.
   - A suite never uses the server's own date (current_date) for a date the system compares with Melbourne's: from 13:00 UTC they differ. A push must not add to this list.
 - Blocked: the repository secret SUPABASE_ACCESS_TOKEN is rejected (401) since 2026-11-27, so the "Deploy Edge Functions" job and the migration sync CI cannot run until the owner renews it (deploy with the CLI meanwhile); portal-document-extract waits for a deploy from main (live 38).
 - Open decisions / owner actions: ClickSend delivery-report link (Integrations › ClickSend › Delivery reports); rto_course_delete_all left as is (owner to decide); end of pre-release mode (manifest + recovery task, Safety); keys not set yet: EF_ABR_GUID, the Google Maps key (Integrations › Connections), the OMARA search API key, EF_MICROSOFT365_GROUPS_STUDENT / _STAFF. Check docs/HISTORY.md before acting on any of them: a later entry may have closed it.

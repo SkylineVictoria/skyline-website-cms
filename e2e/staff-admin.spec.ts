@@ -4,7 +4,7 @@ import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { strToU8, zipSync } from "fflate";
 import {
-  PASSWORD, PDF, anonClient, signOutEverywhere, createStudentLogin, latestLink, signInThroughTheForm, candidateAction, createAdmin, createAuthUser, createEditor, employeeAction, expectStatus, hrMails, onboard, person, protectedPdf, resetRateLimits, setHrMailMode, shot, signInAsAdmin, signedInClient, sql, staffAdmin, staffAt, waitForHrMail, choose, selectOf } from "./support";
+  PASSWORD, PDF, anonClient, signOutEverywhere, createStudentLogin, latestLink, signInThroughTheForm, candidateAction, createAdmin, createAuthUser, createEditor, employeeAction, expectStatus, hrMails, onboard, person, protectedPdf, resetRateLimits, setHrMailMode, shot, signInAsAdmin, signedInClient, sql, staffAdmin, staffAt, staffTab, waitForHrMail, choose, selectOf } from "./support";
 
 // Staff > Employees (HR-02g) in the browser, against the LOCAL lab stack only: the sidebar, tabs, every lifecycle action with its
 // confirmation dialog (withdraw, deactivate, reactivate, reject, reopen, links), failed emails with Retry, and the status history.
@@ -23,13 +23,18 @@ test("Staff is its own sidebar group with Candidates, Employees and Jobs; the ol
   await page.goto(`/admin/staff/${someone.id}`);
   await expect(page).toHaveURL(new RegExp(`/admin/staff/employees/${someone.id}$`));
   await expect(page.getByText(someone.email).first()).toBeVisible();
-  const sidebar = page.locator("aside").filter({ has: page.getByRole("button", { name: "HRMS" }) }).first();
-  await expect(sidebar.locator('a[href="/admin/staff/employees"]')).toHaveText("Employees");
+  // SIMPLE-MENU (2026-11-29): the group is called HR and holds Employees, Candidates and Jobs (the database rows below are unchanged).
+  const sidebar = page.locator("nav[aria-label='Admin']").first();
+  const hrGroup = sidebar.getByRole("button", { name: "HR", exact: true });
+  await expect(hrGroup).toBeVisible();
+  await expect(sidebar.getByRole("button", { name: "HRMS" })).toHaveCount(0);
+  if (!(await sidebar.locator('a[href="/admin/staff/employees"]').isVisible())) await hrGroup.click();
+  for (const [route, label] of [["/admin/staff/employees", "Employees"], ["/admin/staff/candidates", "Candidates"], ["/admin/jobs", "Jobs"]]) await expect(sidebar.locator(`a[href="${route}"]`)).toContainText(label);
   // Jobs lives under Website (20261110200000).
   expect(sql(`select parent_id || '/' || label from public.admin_menu_items where route = '/admin/jobs'`)).toBe("website/Jobs");
   expect(sql(`select string_agg(route, ',' order by sort_order) from public.admin_menu_items where parent_id = 'website' and route in ('/admin/jobs', '/admin/staff/candidates')`)).toBe("/admin/jobs,/admin/staff/candidates");
   expect(sql(`select parent_id || '/' || label || '/' || route from public.admin_menu_items where id = 'agency_staff'`)).toBe("staff/Employees//admin/staff/employees");
-  expect(sql(`select string_agg(id, ',' order by sort_order) from public.admin_menu_items where parent_id = 'staff' and is_enabled`)).toBe("agency_staff,staff_timesheets,staff_leave,staff_pay_schedules,staff_locations,staff_holidays,staff_xero,staff_templates");
+  expect(sql(`select string_agg(id, ',' order by sort_order) from public.admin_menu_items where parent_id = 'staff' and is_enabled`)).toBe("agency_staff,staff_trainer_hours,staff_timesheets,staff_leave,staff_pay_schedules,staff_locations,staff_holidays,staff_xero,staff_templates");
   await page.goto("/admin/candidates");
   await expect(page).toHaveURL(/\/admin\/staff\/candidates$/);
   await page.goto(`/admin/employees/${someone.id}`);
@@ -154,8 +159,7 @@ test("tabs, a failed rejection email with Retry, reopen and revoke, and a protec
   await page.getByTestId("staff-action-send_offer").click();
   await choose(page.getByTestId("offer-letter-template"), "__upload");
   await page.getByTestId("offer-upload-file").setInputFiles({ name: "locked.pdf", mimeType: "application/pdf", buffer: await protectedPdf() });
-  await page.getByTestId("offer-send-next").click();
-  await page.getByTestId("offer-send-confirm").click();
+  await page.getByTestId("offer-send-confirm").click(); // OFFER-PREVIEW-INLINE (2026-12-09): an uploaded letter is sent from the same screen, no Next
   await expect(page.getByTestId("offer-send-error")).toContainText("password-protected or encrypted");
   await page.getByRole("button", { name: "Cancel" }).click();
   await expectStatus(page, "Documents submitted");
@@ -166,6 +170,7 @@ test("tabs, a failed rejection email with Retry, reopen and revoke, and a protec
   await expect(page.getByTestId("staff-email-failed")).toBeVisible();
   // (A rejected person is in no list tab of the current Employees page; the test stays on their page.)
   await setHrMailMode("ok");
+  await staffTab(page, "emails"); // STAFF-WORKSPACE-GUIDE (2026-12-09): the emails and their Retry are on their own tab
   await page.locator("[data-testid^='staff-email-retry-']").first().click();
   await expect(page.getByTestId("staff-email-failed")).toHaveCount(0);
   await waitForHrMail(p.email, /Your staff application/);
@@ -182,58 +187,69 @@ test("tabs, a failed rejection email with Retry, reopen and revoke, and a protec
   await expectStatus(page, "Invited");
 });
 
-test("Add employee: Start onboarding emails the document link, the same email cannot be added twice, Add as Active now needs no email; Rejected / Withdrawn lists a withdrawn application", async ({ page }) => {
+// STAFF-OFFER-FULL-PART-TIME (2026-11-24) and OFFER-NO-MOBILE (2026-12-09) replaced "Start onboarding": Send an offer asks name, email and role, emails
+// nothing yet and opens the offer details; the document link can still be sent from the person's page.
+test("Add employee: Send an offer emails nobody until the offer or the document link is sent, the same email or mobile cannot be added twice, Add as Active now needs no email; Rejected / Withdrawn lists a withdrawn application", async ({ page }) => {
+  test.setTimeout(150_000);
   const admin = await createAdmin("add-admin");
   await signInAsAdmin(page, admin.email);
-  await page.goto("/admin/staff/employees");
-  const who = person("added");
-  const fill = async (mode: "onboard" | "active", email: string, local: string) => {
+  const who = person("added"), direct = person("direct");
+  const fill = async (mode: "onboard" | "active", email: string) => {
+    await page.goto("/admin/staff/employees");
     await page.getByTestId("employee-add").click();
     await page.getByTestId(`employee-mode-${mode}`).check();
     await page.getByTestId("employee-firstName").fill("Ada");
     await page.getByTestId("employee-lastName").fill("Added");
     await page.getByTestId("employee-email").fill(email);
-    await page.locator("#employee-phone-input").fill(local);
+    await page.getByRole("dialog").getByRole("combobox", { name: "Role" }).click();
+    await page.getByRole("option", { name: /^Trainer/ }).first().click();
+    await expect(page.locator("#employee-phone-input")).toHaveCount(0); // ADD-EMPLOYEE-LEAN (2026-12-09): no mobile is asked when adding, in either way
     await page.getByTestId("employee-save").click();
   };
 
-  // Start onboarding: the record is created as an application and the document link is emailed.
-  await fill("onboard", who.email, who.local);
+  // Send an offer: the record is made as an application, nothing is emailed, the offer details are asked next.
+  await fill("onboard", who.email);
   await expect(page).toHaveURL(/\/admin\/staff\/employees\/[0-9a-f-]{36}$/);
+  await expect(page.getByTestId("pay-details-inline")).toBeVisible();
+  const profileId = sql(`select id from hr.staff_profiles where email = '${who.email}'`);
+  expect(sql(`select status || '/' || (select count(*) from auth.users where lower(email) = '${who.email}') || '/' || (select count(*) from hr.staff_emails e where e.profile_id = p.id) from hr.staff_profiles p where id = '${profileId}'`)).toBe("applied/0/0");
+  await page.getByTestId("pay-details-inline").getByRole("button", { name: "Cancel" }).click();
+  await expectStatus(page, "Applied");
+  // The document link first, from their page.
+  await employeeAction(page, "send_documents_link");
   await expectStatus(page, "Invited");
   await expect(page.getByTestId("staff-notice")).toContainText("document link was emailed");
   await expect(page.getByTestId("staff-onboarding-progress")).toHaveAttribute("data-stage", "documents_requested");
   await waitForHrMail(who.email, /your documents/i);
+  await staffTab(page, "emails");
   await expect(page.getByTestId("staff-history")).toContainText("Added by an administrator");
-  const profileId = sql(`select id from hr.staff_profiles where email = '${who.email}'`);
   expect(sql(`select status || '/' || (select count(*) from auth.users where lower(email) = '${who.email}') from hr.staff_profiles where id = '${profileId}'`)).toBe("invited/0");
 
-  // The same email (or mobile) cannot be added twice, in either mode.
+  // The same email cannot be added twice (2026-11-12): the live check flags it under the field and Save stays disabled.
   await page.goto("/admin/staff/employees");
-  // Email unique within a role (2026-11-12): the live check flags the email under the field and Save stays disabled.
   await page.getByTestId("employee-add").click();
   await page.getByTestId("employee-mode-onboard").check();
   await page.getByTestId("employee-firstName").fill("Ada");
   await page.getByTestId("employee-lastName").fill("Again");
   await page.getByTestId("employee-email").fill(` ${who.email.toUpperCase()}`);
-  await page.locator("#employee-phone-input").fill(person("added-other").local);
   await expect(page.getByTestId("email-in-use")).toContainText("This email is already in use. Please use a different email address.");
   await expect(page.getByTestId("employee-save")).toBeDisabled();
-  await page.getByRole("button", { name: "Cancel" }).click();
-  // The same mobile with a new email is still refused by the server, as a form error (not the email field).
-  await fill("onboard", person("added-new").email, who.local);
-  await expect(page.locator("#employee-form [role='alert']").last()).toContainText("already has a staff record");
-  await page.getByRole("button", { name: "Cancel" }).click();
   expect(sql(`select count(*) from hr.staff_profiles where email = '${who.email}'`)).toBe("1");
 
-  // Add as Active now: no email, Active at once, on the simple employee page.
-  const direct = person("direct");
+  // Add as Active now: no email, Active at once, on the employee page.
   const before = (await hrMails(direct.email)).length;
-  await fill("active", direct.email, direct.local);
+  await fill("active", direct.email);
   await expect(page).toHaveURL(/\/admin\/staff\/employees\/[0-9a-f-]{36}$/);
-  await expect(page.getByTestId("employee-status")).toHaveText("Make inactive");
   expect(sql(`select status from hr.staff_profiles where email = '${direct.email}'`)).toBe("active");
   expect((await hrMails(direct.email)).length).toBe(before);
+  // The same mobile with a new email is refused by the database (the form no longer asks it, the server rule stays).
+  const adminClient = await signedInClient(admin.email), second = person("added-new");
+  const save = (id: string | null, email: string) => adminClient.rpc("hr_admin_emp_save", { p_id: id, p_person: { firstName: "Ada", lastName: "Added", email, phone: `+61${direct.local.replace(/^0/, "")}`, ...(id ? {} : { roleType: "trainer" }) } });
+  expect((await save(sql(`select id from hr.staff_profiles where email = '${direct.email}'`), direct.email)).error).toBeNull();
+  const refused = await save(null, second.email);
+  expect(refused.error?.message ?? "").toContain("Another staff record already uses the mobile number");
+  expect(refused.error?.code ?? "").toBe("23505");
+  expect(sql(`select count(*) from hr.staff_profiles where email = '${second.email}'`)).toBe("0");
 
   // Withdraw the first one: it leaves Onboarding and is found under Rejected / Withdrawn, from where it can be opened again.
   await page.goto(`/admin/staff/employees/${profileId}`);
@@ -252,8 +268,9 @@ test("Add employee: Start onboarding emails the document link, the same email ca
   await page.getByTestId(`onboarding-row-${profileId}`).getByRole("link").click();
   await expectStatus(page, "Rejected");
   await expect(page.getByTestId("staff-stage-hint")).toContainText("withdrawn or rejected");
-  await expect(page.getByTestId("staff-history")).toContainText("Withdrew before starting");
   await expect(page.getByTestId("staff-action-reopen")).toBeVisible();
+  await staffTab(page, "emails");
+  await expect(page.getByTestId("staff-history")).toContainText("Withdrew before starting");
 });
 
 test("Employees > Onboarding: every person shows the stepper and the buttons of their stage (manual candidate, Careers applicant, added by an Admin, documents in, offer signed)", async ({ page }) => {
@@ -297,16 +314,17 @@ test("Employees > Onboarding: every person shows the stepper and the buttons of 
   await open(manual.email, manualId);
   await expect(stage()).toHaveAttribute("data-stage", "shortlisted");
   await expect(page.getByTestId("onboarding-step-shortlisted")).toHaveAttribute("data-state", "current");
-  expect(await buttons()).toEqual(["Send document link", "Withdraw / reject"]);
+  // STAFF-OFFER-FULL-PART-TIME (2026-11-24): the offer may go first, so its pay details are offered from the start.
+  expect(await buttons()).toEqual(["Add pay details", "Send document link", "Withdraw / reject"]);
   await shot(page, "onboarding-manual-candidate-shortlisted");
 
   await open(careers.email, careersId);
   await expect(stage()).toHaveAttribute("data-stage", "shortlisted");
-  expect(await buttons()).toEqual(["Send document link", "Withdraw / reject"]);
+  expect(await buttons()).toEqual(["Add pay details", "Send document link", "Withdraw / reject"]);
 
   await open(added.email, addedId);
   await expect(stage()).toHaveAttribute("data-stage", "documents_requested");
-  expect(await buttons()).toEqual(["Resend link", "Revoke link", "Withdraw / reject"]);
+  expect(await buttons()).toEqual(["Add pay details", "Resend link", "Revoke link", "Withdraw / reject"]);
   await expect(page.getByTestId("staff-stage-hint")).toContainText("Link last sent");
 
   await open(docsIn.email, docsIn.id);
@@ -324,7 +342,7 @@ test("Employees > Onboarding: every person shows the stepper and the buttons of 
   await page.getByTestId("staff-decision-confirm").click();
   await expectStatus(page, "Invited");
   await expect(stage()).toHaveAttribute("data-stage", "documents_requested");
-  expect(await buttons()).toEqual(["Resend link", "Revoke link", "Withdraw / reject"]);
+  expect(await buttons()).toEqual(["Add pay details", "Resend link", "Revoke link", "Withdraw / reject"]);
   await waitForHrMail(manual.email, /your documents/i);
   expect(sql(`select status || '/' || stage from hr.job_applications where id = '${manualApp}'`)).toBe("hired/selected");
   // ...the Careers applicant can be withdrawn with a reason...
@@ -346,38 +364,43 @@ test("HRMS > Templates: create with placeholders, preview with a real employee, 
   const p = await staffAt(adminClient, "tpl", "documents_submitted");
   await signInAsAdmin(page, admin.email);
   await page.goto("/admin/staff/templates?module=hr");
-  await expect(page.getByTestId("templates-offer_letter")).toContainText("Standard offer letter");
-  for (const kind of ["offer_email", "document_request", "document_reupload", "welcome_login", "rejection"]) await expect(page.getByTestId(`templates-${kind}`).getByTestId("template-row")).toHaveCount(1);
+  // ONE-DOCUMENT-FORM and DOCUMENTS-TABLE (2026-12-24): one table per section instead of a card per kind.
+  const standard = page.getByTestId("templates-module-hr").getByTestId("template-row");
+  for (const kind of ["offer letter", "offer email", "document request", "document re-upload", "welcome and login", "rejection"]) await expect(standard.filter({ has: page.getByTestId("template-open").getByText(`Standard ${kind}`, { exact: true }) })).toHaveCount(1);
   await shot(page, "templates-list");
 
   // A new offer letter: placeholders are inserted from the list; an unknown one is refused.
   const name = `E2E letter ${Date.now()}`;
-  await page.getByTestId("template-new-offer_letter").click();
+  await page.getByTestId("template-new-document").click(); // ONE-NEW-DOCUMENT (2026-12-24): one New document button, then what it is
+  await page.getByTestId("new-document-kind").selectOption("offer_letter");
+  await page.getByTestId("new-document-blank").click();
   await page.getByTestId("template-name").fill(name);
   await page.getByTestId("template-subject").fill("Offer for {{full_name}}");
-  await page.getByTestId("template-editor").click();
+  // ONE-DOCUMENT-FORM (2026-12-24): one editor and one Variables list for every document; a variable goes in as a coloured label.
+  await page.getByTestId("template-body-editor").click();
   await page.keyboard.type("Dear ");
-  await page.getByTestId("template-placeholder-first_name").click();
+  await page.getByTestId("letter-var-first_name").click();
   await page.keyboard.type(", you start as ");
-  await page.getByTestId("template-placeholder-position").click();
+  await page.getByTestId("letter-var-position").click();
   await page.keyboard.type(" on ");
-  await page.getByTestId("template-placeholder-start_date").click();
+  await page.getByTestId("letter-var-start_date").click();
   await page.keyboard.type(" at ");
-  await page.getByTestId("template-placeholder-pay_rate").click();
+  await page.getByTestId("letter-var-pay_rate").click();
   await page.keyboard.type(". {{bogus}}");
   await page.getByTestId("template-save").click();
   await expect(page.getByTestId("template-error")).toContainText("{{bogus}}");
-  await page.getByTestId("template-editor").click();
+  await page.getByTestId("template-body-editor").click();
   await page.keyboard.press("Control+End");
   for (let i = 0; i < 10; i++) await page.keyboard.press("Backspace");
   await shot(page, "template-editor");
   await page.getByTestId("template-save").click();
   await expect(page.getByTestId("templates-notice")).toContainText("added");
-  expect(sql(`select body_html ~ 'Dear \\{\\{first_name\\}\\}, you start as \\{\\{position\\}\\} on \\{\\{start_date\\}\\} at \\{\\{pay_rate\\}\\}' from hr.sign_templates where name = '${name}'`)).toBe("t");
+  expect(sql(`select replace(body_html, '&nbsp;', ' ') ~ 'Dear \\{\\{first_name\\}\\}, you start as \\{\\{position\\}\\} on \\{\\{start_date\\}\\} at \\{\\{pay_rate\\}\\}' from hr.sign_templates where name = '${name}'`)).toBe("t");
 
   // Preview with the employee's real details.
   const row = page.getByTestId("template-row").filter({ hasText: name }).first();
-  await row.getByTestId("template-preview").click();
+  await row.getByTestId("template-preview").click(); // ONE-PREVIEW (2026-12-24): the PDF first, a real person from there
+  await page.getByTestId("preview-tab-pdf").click();
   await expect(page.getByTestId("template-preview-body")).toContainText("Dear Asha, you start as Trainer (Commercial Cookery)");
   await page.getByTestId("template-preview-search").fill(p.email);
   await expect(page.getByTestId("template-preview-person").locator(`option[value="${p.id}"]`)).toHaveCount(1);
@@ -388,6 +411,9 @@ test("HRMS > Templates: create with placeholders, preview with a real employee, 
   await expect(page.getByTestId("template-preview-missing")).toHaveCount(0);
   await shot(page, "template-preview-real-employee");
   await page.getByRole("button", { name: "Close" }).last().click();
+  await expect(page.getByTestId("template-preview-body")).toHaveCount(0);
+  if (await page.getByTestId("standard-preview").count()) await page.getByRole("button", { name: "Close" }).last().click(); // the document preview under it
+  await expect(page.getByRole("dialog")).toHaveCount(0);
 
   // Duplicate, archive and restore.
   await row.getByTestId("template-more").click(); // DOCUMENTS-TABLE: under More
@@ -423,7 +449,7 @@ test("HRMS > Templates: create with placeholders, preview with a real employee, 
   await signInAsAdmin(other, editor.email);
   await other.goto("/admin/staff/templates");
   await expect(other).not.toHaveURL(/staff\/templates/);
-  await expect(other.getByTestId("templates-offer_letter")).toHaveCount(0);
+  await expect(other.getByTestId("template-row")).toHaveCount(0);
   await other.goto(`/admin/staff/employees/${p.id}`);
   await expect(other.getByTestId("staff-onboarding-progress")).toHaveCount(0);
   const editorClient = await signedInClient(editor.email);
@@ -437,21 +463,25 @@ test("Documents & Signatures: a document template with Header, Body and Footer, 
   test.setTimeout(240_000);
   const admin = await createAdmin("tpl02-admin");
   await signInAsAdmin(page, admin.email);
-  await page.goto("/admin/signing");
-  await page.getByTestId("new-template").click();
-  const studentChoice = page.getByTestId("template-audience-student").locator("..");
-  await studentChoice.getByText("Choose a document category").click();
-  await studentChoice.getByRole("button", { name: "Enrolment agreement" }).click();
+  // DOCUMENT-LIBRARY and ONE-NEW-DOCUMENT (2026-12-24): a document students sign is made from Documents › Students; the category list on Signing is gone.
+  // LETTERHEAD-LATE (2026-12-29): the letterhead answer is held back until the own header and footer are written; it must not replace them.
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("**/rpc/brand_letterhead_active*", async (route) => { await held; await route.continue(); });
+  await page.goto("/admin/staff/templates?module=students");
+  await page.getByTestId("template-new-document").click();
+  await page.getByTestId("new-document-blank").click();
   const name = `E2E enrolment agreement ${Date.now()}`;
   await page.getByRole("combobox", { name: "Template name" }).fill(name);
   await page.getByRole("option", { name: `+ Add new: ${name}` }).click();
   // LETTERHEAD-ON-DOCUMENTS: ticked by default; this test writes its own header and footer.
   await page.getByTestId("template-use-letterhead").uncheck();
   const sections = page.getByTestId("document-sections");
-  await expect(sections.getByRole("tab")).toHaveText(["Header", "Body", "Footer"]);
+  // ONE-DOCUMENT-FORM (2026-12-24): the three parts are on one page, one under the other, no tabs.
+  await expect(sections.locator("[data-testid^='section-tab-']")).toHaveText([/^Header/, /^Body/, /^Footer/]);
   // One family, the one the PDF prints: no font choice that would change in the PDF.
   await expect(sections.getByLabel("Font family")).toHaveCount(0);
-  await expect(sections.getByTestId("document-font")).toHaveText("Arial");
+  await expect(sections.getByTestId("document-font")).toHaveText(["Arial", "Arial", "Arial"]);
 
   // Header and footer written once (source view), saved as presets.
   const setSource = async (section: "header" | "body" | "footer", html: string) => {
@@ -467,11 +497,17 @@ test("Documents & Signatures: a document template with Header, Body and Footer, 
   await expect(page.getByTestId("section-editor-header")).toContainText("CRICOS 04114B");
   await page.getByTestId("preset-header-name").fill(presetName);
   await page.getByTestId("preset-header-save").click();
-  await expect(sections.getByRole("status")).toContainText(`Saved as the header preset "${presetName}"`);
+  await expect(page.getByTestId("section-header").getByRole("status").filter({ hasText: "preset" })).toContainText(`Saved as the header preset "${presetName}"`);
   await setSource("footer", footer);
   await page.getByTestId("preset-footer-name").fill(presetName);
   await page.getByTestId("preset-footer-save").click();
-  await expect(sections.getByRole("status")).toContainText(`Saved as the footer preset "${presetName}"`);
+  await expect(page.getByTestId("section-footer").getByRole("status").filter({ hasText: "preset" })).toContainText(`Saved as the footer preset "${presetName}"`);
+  const late = page.waitForResponse((r) => r.url().includes("brand_letterhead_active"));
+  release();
+  await late;
+  await page.waitForTimeout(1500);
+  await expect(page.getByTestId("section-editor-header")).toContainText("Level 8, 310 King Street");
+  await expect(page.getByTestId("section-editor-footer")).toContainText("INDOPACIFIC GLOBAL PTY LTD");
   // Picking the preset copies it in (the header is emptied first to prove it).
   await setSource("header", "");
   page.once("dialog", (d) => void d.accept());
@@ -484,17 +520,18 @@ test("Documents & Signatures: a document template with Header, Body and Footer, 
   await page.getByTestId("docx-input").setInputFiles({ name: "offer.docx", mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", buffer: sampleDocx() });
   const body = page.getByTestId("section-editor-body");
   await expect(body.locator("table tr")).toHaveCount(3);
-  await expect(body).toContainText("[Student Name]");
-  await expect(body).toContainText("[Guardian Name]");
+  // ONE-DOCUMENT-FORM (2026-12-24): each [Variable] is one coloured label: filled from the record, or by the signer.
+  await expect(body.locator("[data-bracket='Student Name']")).toHaveText("Student · Student Name");
+  await expect(body.locator("[data-bracket='Guardian Name'][data-signer]")).toHaveText("Signer fills in · Guardian Name");
+  await expect(body.locator("table [data-bracket='Materials Fee'][data-signer]")).toHaveCount(1);
   await expect(body.locator("td").filter({ hasText: "$14,000.00" })).toHaveCount(1);
-  // A variable from the picker goes in at the cursor; the tokens are highlighted by kind.
+  // A variable from the picker goes in at the cursor; it is a label too.
   await body.click();
   await page.keyboard.press("Control+End");
   await page.keyboard.type(" Start: ");
-  await page.getByTestId("variable-start-date").click();
-  await expect(body).toContainText("Start: [Start Date]");
-  const painted = await page.evaluate(() => { const h = (globalThis as unknown as { CSS: { highlights?: Map<string, { size: number }> } }).CSS.highlights; return h ? { known: h.get("tpl-known")?.size ?? 0, field: h.get("tpl-field")?.size ?? 0 } : null; });
-  if (painted) expect(painted.known > 0 && painted.field > 0).toBe(true);
+  await page.getByTestId("section-body").getByTestId("variable-start-date").click();
+  await expect(body.locator("[data-bracket='Start Date']")).toHaveCount(1);
+  await expect(body).toContainText(/Start:\s.*Start Date/);
   await shot(page, "tpl02-body-docx");
 
   // The PDF preview shows header and footer (the PDF itself is checked by the lab's signing run and the offline tests).
@@ -541,10 +578,10 @@ function sampleDocx(): Buffer {
   }));
 }
 
-// FEES-SAFETY (owner 2026-12-10): course fees are saved only when a person presses Save fees (every save logged); a course without
-// fees is offered the suggested non-tuition fees (filling the boxes saves nothing); no tuition shows the warning; deleting a course with
+// FEES-SAFETY (owner 2026-12-10) with FEES-SAVE-AS-TYPED (owner 2026-12-13: "remove save fees"): opening a course's fees saves nothing; what a person
+// types or picks saves on its own (every save logged); a course without fees is offered the suggested non-tuition fees; no tuition shows the warning; deleting a course with
 // fee lines needs its code typed and a reason, and "Make inactive instead" keeps it.
-test("FEES-SAFETY: fees save only on Save fees, suggestion and no-tuition warning, guarded course delete with Make inactive instead", async ({ page }) => {
+test("FEES-SAFETY: opening the fees saves nothing, typed fees save by themselves, suggestion and no-tuition warning, guarded course delete with Make inactive instead", async ({ page }) => {
   const admin = await createAdmin("fees");
   sql(`update public.cms_users set rto_manager = true where auth_user_id = '${admin.id}'`);
   const tag = Date.now().toString(36).toUpperCase();
@@ -559,16 +596,18 @@ test("FEES-SAFETY: fees save only on Save fees, suggestion and no-tuition warnin
   await page.getByRole("tab", { name: "Fees" }).click();
   await expect(page.getByTestId("fees-no-tuition")).toHaveText("No tuition fee set: offer letters and payment plans will show $0");
   await expect(page.getByTestId("fees-suggestion")).toContainText("not saved");
+  await expect(page.getByRole("button", { name: "Save fees" })).toHaveCount(0);
+  await page.waitForTimeout(2500); // longer than the 0.8 s a typed fee waits: the suggested fees never save because the page was opened
+  expect(sql(`select (select count(*) from public.course_fee_items where course_id = '${course}') || '|' || (select count(*) from public.lms_audit_log where action = 'course_fees_saved' and entity_id = '${course}')`).trim()).toBe("0|0");
   await page.getByRole("button", { name: "Use suggested fees" }).click();
   await expect(page.getByLabel("Material fee")).toHaveValue("1250");
   await page.getByLabel("Tuition fee").fill("15000");
-  await expect(page.getByTestId("fees-save-state")).toContainText("Not saved yet: press Save fees.");
-  await page.waitForTimeout(2500);
-  expect(sql(`select count(*) from public.course_fee_items where course_id = '${course}'`).trim()).toBe("0");
-  await page.getByRole("button", { name: "Save fees" }).click();
+  await expect.poll(() => sql(`select coalesce(sum(amount_cents), 0) from public.course_fee_items where course_id = '${course}' and item_type = 'tuition'`).trim()).toBe("1500000");
   await expect(page.getByTestId("fees-save-state")).toContainText("Saved");
   await expect(page.getByTestId("fees-no-tuition")).toHaveCount(0);
-  expect(sql(`select (after->>'tuitionCents') || '|' || (before->'lines')::text from public.lms_audit_log where action = 'course_fees_saved' and entity_id = '${course}' and actor = '${admin.id}'`).trim()).toBe("1500000|[]");
+  const saves = (what: string, order: string) => sql(`select ${what} from public.lms_audit_log where action = 'course_fees_saved' and entity_id = '${course}' and actor = '${admin.id}' order by id ${order} limit 1`).trim();
+  expect(saves("(before->'lines')::text", "asc")).toBe("[]"); // the first save started from no fees, the last one holds the typed tuition
+  expect(saves("after->>'tuitionCents'", "desc")).toBe("1500000");
   // Delete: the dialog needs the code and a reason; Make inactive instead keeps the course and its fees.
   await page.getByRole("button", { name: "More actions" }).click();
   await page.getByRole("button", { name: "Delete course" }).click();

@@ -31,7 +31,7 @@ Open **Administration → Business Rules & Policies → Learning Management → 
 
 ## Course fees (technical, not configurable)
 
-- FEES-SAVE-BUTTON (owner 2026-12-10, replaces FEES-AUTOSAVE of 2026-12-08 "remove Save fees"): course fees are saved only when a person presses **Save fees** (Discard drops the typing); nothing saves on its own.
+- FEES-SAVE-AS-TYPED (owner 2026-12-13 "Insert 10k default and remove save fees", replaces FEES-SAVE-BUTTON of 2026-12-10): a fee a person types or picks saves on its own shortly after the typing stops, and every save is logged; opening the page saves nothing.
 - A course without fees is offered the suggested non-tuition fees (Business rule finance.course_fee_suggestions) as a suggestion; "Use suggested fees" only fills the boxes.
 - A course without a tuition line shows "No tuition fee set: offer letters and payment plans will show $0" (and "No tuition fee set" in the all-courses list).
 - Every course / intake fee save is logged (course_fees_saved / intake_fees_saved: who, when, the lines and the tuition before -> after).
@@ -47,7 +47,7 @@ Open **Administration → Business Rules & Policies → Learning Management → 
 
 ## USI checks (technical, not configurable)
 
-- USI-WIZARD-LOCATE (owner 2026-12-08, replaces part of USI-ADMIN-ONLY of 2026-12-01): the student, and an agent filling the application, may run Locate (find the USI) and Verify on their own application from the wizard's USI screen. Create stays SLIT staff only. Staff still need Admin or RTO Manager. Checks kept on the server: only an application the person can edit, the limits per application and per person (`usi_limits()`), and Switch view refused.
+- USI-WIZARD-LOCATE (owner 2026-12-08, replaces part of USI-ADMIN-ONLY of 2026-12-01): the student, and an agent filling the application, may run Locate (find the USI) and Verify on their own application from the wizard's USI screen. Create stays SLIT staff only. Staff still need Admin or RTO Manager. Checks kept on the server: only an application the person can edit, the limits per application and per person (`usi_limits()`). Switch view (USI-SWITCH-VIEW, owner 2026-12-11, replaces "Switch view refused"): Verify, Locate, Create and the Registry name work as they do for the person viewed, and the record keeps the admin's own name; Bulk verify stays outside Switch view.
 - Permission first: no Registry search before the student's permission is ticked (USI Act). With the USI field empty, the search runs by itself once; after that "Search again".
 - A found USI is offered as "Is this yours?" and is not on the application until Yes (`usi_locate_confirm`, permission still needed). The student sees it in full; an agent sees it masked (••••••8788) with "Confirm with the student". After Yes it is the application's USI, so the agent then sees it like any USI on the application.
 - TEST applications use the USI test environment (3PT, secrets `EF_USI_TEST_*`) when it is set up, otherwise "USI search isn't available for test applications" and manual entry only. Real applications use the live Registry.

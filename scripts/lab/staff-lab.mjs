@@ -597,18 +597,15 @@ function startMockReader() {
           const dataUrl = String(first.file_data ?? first.image_url ?? "");
           const content = Buffer.from(dataUrl.slice(dataUrl.indexOf(",") + 1), "base64").toString("latin1");
           const category = (content.match(/%lab-category:([A-Za-z ]+)/) ?? [])[1]?.trim() ?? "Unclear";
-          // Holder-name matching (PR #29): the lab's files may carry %lab-holder:<printed name>; the passport attachment (second item) gives the first name.
+          // PASSPORT-NAME-TEXT / PASSPORT-NAME-ONLY (owner 2026-12-17 / 18): the passport file is never sent with another upload. A file's holder is
+          // its %lab-holder:<printed name>, else the name on the mock passport; a passport upload is asked for its own first name only.
           const holderOf = (text) => (text.match(/%lab-holder:([^\r\n%]+)/) ?? [])[1]?.trim() ?? null;
-          const verify = Array.isArray(body.text?.format?.schema?.required) && body.text.format.schema.required.includes("holders");
+          const required = Array.isArray(body.text?.format?.schema?.required) ? body.text.format.schema.required : [];
+          const printed = category === "Unclear" ? null : holderOf(content) ?? `${MOCK_PASSPORT.first_name} ${MOCK_PASSPORT.last_name}`;
           let extra = {};
-          if (verify) {
-            const second = body.input?.[0]?.content?.[1];
-            const passportUrl = String(second?.file_data ?? second?.image_url ?? "");
-            const passportText = passportUrl ? Buffer.from(passportUrl.slice(passportUrl.indexOf(",") + 1), "base64").toString("latin1") : (category === "Passport" ? content : "");
-            const passportHolder = holderOf(passportText) ?? (passportText ? MOCK_PASSPORT.first_name + " " + MOCK_PASSPORT.last_name : null);
-            const holder = holderOf(content) ?? passportHolder;
-            extra = { holders: [holder], passport_first_name: passportHolder ? passportHolder.split(/\s+/)[0] : null };
-          }
+          // rule-policy: technical sql-suites-green-3 2026-12-29 owner (SQL-SUITES-GREEN-3): lab check of existing rules; no configurable value.
+          if (required.includes("holders")) extra = { ...extra, holders: printed ? [printed] : [] };
+          if (required.includes("passport_first_name")) extra = { ...extra, passport_first_name: printed ? printed.split(/\s+/)[0] : null };
           // DOCUMENT-FINDER: name_match asked: the file's %lab-holder against the two quoted names in the instructions (no holder: null).
           if (Array.isArray(body.text?.format?.schema?.required) && body.text.format.schema.required.includes("name_match")) {
             const asked = [...String(body.instructions ?? "").matchAll(/person named ("[^"]*") ("[^"]*")/g)][0];
@@ -714,7 +711,9 @@ function startMockHolidaySources() {
 }
 const stopMockHolidaySources = () => new Promise((r) => (holidaySources.server ? holidaySources.server.close(() => r()) : r()));
 /** Waits until the document's reading has finished and returns its status. */
-async function readingDone(docId) {
+/** STAFF-READ-IN-REQUEST (owner 2026-12-21): an upload no longer reads in the background; the page asks "extract" for each waiting document. */
+async function readingDone(docId, token) {
+  await onboardCall(readLab(), { action: "extract", t: token, id: docId });
   let status = "";
   for (let i = 0; i < 30 && !["unavailable", "failed", "done", "no_fields"].includes(status); i++) {
     await new Promise((r) => setTimeout(r, 500));
@@ -831,7 +830,7 @@ async function onboard() {
   check("a visa may be uploaded without its expiry date; it replaces the earlier file", noExpiry.status === 200
     && psql(`select count(*) from storage.objects where bucket_id = 'staff-documents' and name like '${person.id}/visa/%';`) === "1", JSON.stringify(noExpiry.body).slice(0, 200));
   const visa2 = psql(`select id from hr.staff_documents where profile_id = '${person.id}' and category = 'Visa' and is_current;`);
-  check("...the reader fills the visa's expiry date and subclass from the document", (await readingDone(visa2)) === "done"
+  check("...the reader fills the visa's expiry date and subclass from the document", (await readingDone(visa2, link.token)) === "done"
     && psql(`select expiry_date from hr.staff_documents where id = '${visa2}';`) === MOCK_VISA.visa_stay_until, psql(`select extraction_status || ' ' || coalesce(expiry_date::text, 'none') from hr.staff_documents where id = '${visa2}';`));
 
   const passportId = psql(`select id from hr.staff_documents where profile_id = '${person.id}' and category = 'Passport' and is_current;`);
@@ -848,8 +847,8 @@ async function onboard() {
   const foreign = await onboardCall(lab, { action: "view_url", t: link.token, id: otherId });
   check("another person's file cannot be opened with this link", otherId.length === 36 && foreign.status === 400 && !foreign.body.url, JSON.stringify(foreign.body));
 
-  // The reader runs after the response (mock OpenAI). Details were typed first here, so the reading must not overwrite them.
-  const reading = await readingDone(passportId);
+  // The reader (mock OpenAI) runs when the page asks for it. Details were typed first here, so the reading must not overwrite them.
+  const reading = await readingDone(passportId, link.token);
   check("the passport reading ran after the upload, and never overwrote the typed name or date of birth", reading === "done"
     && psql(`select first_name || '|' || last_name || '|' || date_of_birth from hr.staff_profiles where id = '${person.id}';`) === "Lab|Onboard|1990-05-06", reading);
 
@@ -861,7 +860,7 @@ async function onboard() {
   const before = reader.calls;
   const prePassport = await onboardCall(lab, { action: "upload", t: preLink.token, category: "Passport", expiryDate: "" }, pdf("my-passport.pdf"));
   const preDoc = psql(`select id from hr.staff_documents where profile_id = '${pre.id}' and category = 'Passport' and is_current;`);
-  const preReading = await readingDone(preDoc);
+  const preReading = await readingDone(preDoc, preLink.token);
   const preView = await onboardCall(lab, { action: "open", t: preLink.token });
   const readDoc = preView.body.view?.documents?.find((d) => d.id === preDoc);
   check("prefill through the link: the passport fills date of birth and middle name", prePassport.status === 200 && preReading === "done" && reader.calls > before
@@ -1602,9 +1601,10 @@ const RULE_VECTORS = {
   phones: ["+61412345678", "+61 412 345 678", "  +61412345678  ", "+6141234567", "+610412345678", "+61", "+", "", "0412345678", "abc", "+33123456789", "+9779812345678", "+97798", "+8801712345678",
     "+14155550123", "+1415555", "+141555", "+447700900123", "+919876543210", "+91987", "+639171234567", "+94712345678", "+923001234567", "+9198765432101234"],
   names: ["", " ", "Jo", " Jo ", "x".repeat(100), "x".repeat(101), "Jo\u0001", "Jo\u007f", "O'Brien-Smith"],
-  dobs: ["", "1990-05-06", "1990-02-30", "2016-11-10", "2016-11-11", "1926-11-10", "1926-11-09", "5/6/1990", "05.06.1990", "31-12-1999", "32/12/1999", "1990-5-6", "abc", "0000-01-01", "29/02/2000", "29/02/2001", " 1990-05-06 "],
+  dobs: ["", "1990-05-06", "1990-02-30", "2016-11-10", "2016-11-11", "1926-11-10", "1926-11-09", "5/6/1990", "05.06.1990", "31-12-1999", "32/12/1999", "1990-5-6", "abc", "0000-01-01", "29/02/2000", "29/02/2001", " 1990-05-06 ",
+    "2012-11-10", "2012-11-11"], // the youngest a staff member may be (Business Rule hrms.staff_minimum_age, 14) and a day too young
   // 29 February as "today": the limits roll over the way the browser's Date does.
-  leapToday: "2028-02-29", leapDobs: ["2018-02-28", "2018-03-01", "2018-03-02", "1928-02-29", "1928-02-28"],
+  leapToday: "2028-02-29", leapDobs: ["2018-02-28", "2018-03-01", "2018-03-02", "1928-02-29", "1928-02-28", "2014-02-28", "2014-03-01", "2014-03-02"],
   banks: [["", "", ""], ["Jo", "", ""], ["Jo", "062000", ""], ["Jo", "062-000", "1234 5678"], ["Jo", "06200", "12345678"], ["Jo", "0620000", "12345678"], ["Jo", "062000", "123"],
     ["Jo", "062000", "12345678901"], ["x".repeat(101), "062000", "1234"], [" Jo ", " 062 000 ", "12-34-56"], ["Jo\u0001", "062000", "1234"]],
   staff: (() => {
@@ -1647,19 +1647,23 @@ const RULE_VECTORS = {
 };
 
 /** Runs RULE_VECTORS through the shared TypeScript module (jiti, a temp file outside the repo) and returns one answer per input. */
-function tsAnswers() {
+function tsAnswers(staffMinimumAge) {
   const runner = path.join(WORK, "rule-vectors.mts");
   const url = (rel) => new URL(`file:///${path.join(REPO, rel).replace(/\\/g, "/")}`).href;
   fs.writeFileSync(runner, `import * as person from ${JSON.stringify(url("supabase/functions/_shared/validation/person.ts"))};
 import * as staff from ${JSON.stringify(url("supabase/functions/_shared/validation/staff-onboarding.ts"))};
 const v = ${JSON.stringify(RULE_VECTORS)};
 const today = new Date(v.today + "T00:00:00Z"), leap = new Date(v.leapToday + "T00:00:00Z");
+// BUSINESS-RULES-LIVE batch 4 (20261121002517): staff dates of birth follow hrms.staff_minimum_age (14 to 100 years); 10 to 100 is the
+// students' own rule (admissions.applicant_age_range), so the module is asked with the staff range, as the staff form does.
+staff.setStaffMinimumAge(${staffMinimumAge});
+const staffAges = { min: staff.staffMinimumAge, max: person.DOB_OLDEST_YEARS };
 const first = (p) => { const order = ["accountName", "bsb", "accountNumber"].find((k) => p[k]); return order ? p[order] : ""; };
 const out = [
   ...v.phones.map((x) => person.phoneProblem(x, "MISSING")),
   ...v.names.map((x) => person.nameProblem(x, "first name")),
-  ...v.dobs.map((x) => person.dateOfBirthProblem(x, today)),
-  ...v.leapDobs.map((x) => person.dateOfBirthProblem(x, leap)),
+  ...v.dobs.map((x) => person.dateOfBirthProblem(x, today, staffAges)),
+  ...v.leapDobs.map((x) => person.dateOfBirthProblem(x, leap, staffAges)),
   ...v.banks.map(([a, b, c]) => first(person.bankProblems({ accountName: a, bsb: b, accountNumber: c }))),
   ...v.staff.map((c) => { const p = staff.staffProblems(c.details, c.keys, c.final, today)[0]; return p ? p.field + "|" + p.message : "ok"; }),
   person.maskBsb("062-000"), person.maskAccountNumber("7700112233"), person.maskAccountNumber("555666"),
@@ -1695,7 +1699,8 @@ async function wizard() {
   const jwt = await adminToken(lab);
 
   // 1. One list of inputs, two implementations, the same answers.
-  const ts = tsAnswers();
+  // rule-policy: technical sql-suites-green-3 2026-12-29 owner (SQL-SUITES-GREEN-3): the lab compares the staff date-of-birth limit with the business rule hrms.staff_minimum_age.
+  const ts = tsAnswers(Number(psql("select public.rule_int('hrms.staff_minimum_age', 14);")));
   const masks = ts.splice(-3);
   const sql = sqlAnswers();
   const labels = [...RULE_VECTORS.phones.map((x) => `phone ${JSON.stringify(x)}`), ...RULE_VECTORS.names.map((x) => `name ${JSON.stringify(x.slice(0, 20))}`), ...RULE_VECTORS.dobs.map((x) => `date of birth ${JSON.stringify(x)}`),
@@ -1706,7 +1711,8 @@ async function wizard() {
   // accepts too (TS accepted is a subset of DB accepted). Every other rule answers the same on both sides.
   const phoneCount = RULE_VECTORS.phones.length;
   const differ = labels.map((label, i) => ({ label, i, ts: ts[i], sql: sql[i] }))
-    .filter((r) => (r.i < phoneCount ? r.ts === "" && r.sql !== "" : r.ts !== r.sql));
+    // (a wizard phone field answers "phone|<message>": the field must agree, and a number the database refuses the module refuses too)
+    .filter((r) => (r.i < phoneCount ? r.ts === "" && r.sql !== "" : /^(phone|emergency_phone)\|/.test(r.sql) ? r.ts.split("|")[0] !== r.sql.split("|")[0] : r.ts !== r.sql));
   check(`the shared rules agree in the browser module and in the database (${labels.length} inputs: every phone the module accepts the database accepts; names, dates of birth, bank details, wizard fields answer the same)`, ts.length === labels.length && sql.length === labels.length && differ.length === 0,
     differ.slice(0, 6).map((r) => `${r.label}: module "${r.ts}" / database "${r.sql}"`).join(" ;; ") || `${ts.length}/${sql.length}/${labels.length}`);
   check(`...and both sides refuse and accept: ${ts.filter((a) => a === "" || a === "ok").length} valid, ${ts.filter((a) => a !== "" && a !== "ok").length} with a message`, ts.some((a) => a === "") && ts.some((a) => a.length > 3));
@@ -1735,17 +1741,17 @@ async function wizard() {
     const r = await onboardCall(lab, { action: "upload", t: link.token, category, expiryDate: "" }, pdf(`${category}.pdf`));
     if (r.status !== 200) check(`upload ${category} without an expiry date`, false, JSON.stringify(r.body));
   }
-  const otherHolder = { blob: new Blob([new TextEncoder().encode("%PDF-1.4\n%lab-category:Academic\n%lab-holder:Someone Else\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n")], { type: "application/pdf" }), name: "Academic-other.pdf" };
-  const mismatch = await onboardCall(lab, { action: "upload", t: link.token, category: "Academic", expiryDate: "" }, otherHolder);
+  const otherHolder = { blob: new Blob([new TextEncoder().encode("%PDF-1.4\n%lab-category:English Evidence\n%lab-holder:Someone Else\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n")], { type: "application/pdf" }), name: "English-other.pdf" };
+  const mismatch = await onboardCall(lab, { action: "upload", t: link.token, category: "English", expiryDate: "" }, otherHolder); // PASSPORT-NAME-ONLY: visa and English are compared, academic is not
   check("staff wizard: a document in someone else's name is refused with the passport-holder message and nothing is stored", mismatch.status === 422 && /passport's first name wasn't found/.test(mismatch.body.error ?? "")
-    && psql(`select count(*) from hr.staff_documents where profile_id = '${person.id}' and category = 'Academic';`) === "1", JSON.stringify(mismatch.body));
+    && psql(`select count(*) from hr.staff_documents where profile_id = '${person.id}' and category = 'English';`) === "1", JSON.stringify(mismatch.body).slice(0, 300));
   check("staff wizard: the accepted documents carry the passport they were matched against", psql(`select count(*) from hr.document_category_receipts r join storage.objects o on o.id = r.object_id where o.name like '${person.id}/%' and r.category <> 'Passport' and r.passport_document_id is not null;`) === "4");
   const docId = (category) => psql(`select id from hr.staff_documents where profile_id = '${person.id}' and category = '${category}' and is_current;`);
-  const read = [await readingDone(docId("Passport")), await readingDone(docId("Visa"))];
+  const read = [await readingDone(docId("Passport"), link.token), await readingDone(docId("Visa"), link.token)];
   const view = (await onboardCall(lab, { action: "open", t: link.token })).body.view;
   const doc = (category) => view.documents.find((d) => d.category === category);
   check("five documents upload without a single date typed, and the passport and visa are read", view.documents.length === 5 && read.join() === "done,done", read.join());
-  check("the reading fills date of birth, nationality, passport number and visa subclass; the applied name is kept", view.profile.date_of_birth === MOCK_PASSPORT.dob && view.profile.nationality === MOCK_PASSPORT.nationality
+  check("the reading fills date of birth, nationality, passport number and visa subclass; the applied name is kept", view.profile.date_of_birth === MOCK_PASSPORT.dob && view.profile.nationality === "New Zealand" // the reader's "New Zealander" is stored as the country, as in the student form
     && view.profile.passport_number === MOCK_PASSPORT.passport_number && view.profile.visa_subclass === MOCK_VISA.visa_subclass && view.profile.first_name === "Lab",
     JSON.stringify({ dob: view.profile.date_of_birth, nat: view.profile.nationality, pp: view.profile.passport_number, visa: view.profile.visa_subclass, first: view.profile.first_name }));
   check("...and the passport and visa expiry dates; the page is given what was read (for the 'from your passport' notes and the name check)", doc("Passport").expiryDate === MOCK_PASSPORT.passport_expiry
@@ -1789,15 +1795,25 @@ async function wizard() {
   const guess = await onboardCall(lab, { action: "address_search", t: (await newLink()).token, q: QUERY }, null, "203.0.113.78");
   const noToken = await onboardCall(lab, { action: "address_search", q: QUERY }, null, "203.0.113.79");
   check("without this person's link there is no search (403), and no lookup is made", guess.status === 403 && noToken.status === 403 && geoscape.queries.filter((q) => q === QUERY).length === 1, `${guess.status} ${noToken.status}`);
+  // STAFF-DOCS-PASSPORT-ONLY (2026-11-22): only the passport is required (Business Rule hrms.applicant_document_checklist), so its date is the one
+  // that holds a submit back; health insurance is optional and its date is not asked for.
+  psql(`update hr.staff_documents set expiry_date = null where id = '${docId("Passport")}';`);
   const noDate = await onboardCall(lab, { action: "submit", t: link.token });
-  check("submit asks for the one date the reader does not give (health insurance)", noDate.status === 400 && noDate.body.error === "Enter a current expiry date for your health insurance.", JSON.stringify(noDate.body));
+  // rule-policy: technical sql-suites-green-3 2026-12-29 owner (SQL-SUITES-GREEN-3): lab check of existing rules; no configurable value.
+  check("submit asks for the date of a required document the reader could not give (passport)", noDate.status === 400 && noDate.body.error === "Enter a current expiry date for your passport." && psql(`select status from hr.staff_profiles where id = '${person.id}';`) === "invited", JSON.stringify(noDate.body).slice(0, 300));
+  const redated = await onboardCall(lab, { action: "expiry", t: link.token, id: docId("Passport"), expiryDate: MOCK_PASSPORT.passport_expiry });
+  // rule-policy: technical sql-suites-green-3 2026-12-29 owner (SQL-SUITES-GREEN-3): lab check of existing rules; no configurable value.
+  check("the passport date is typed", redated.status === 200, JSON.stringify(redated.body).slice(0, 200));
   const dated = await onboardCall(lab, { action: "expiry", t: link.token, id: docId("Health Insurance"), expiryDate: `${new Date().getFullYear() + 1}-06-30` });
   check("the health insurance date is typed", dated.status === 200);
 
   // 5. Bank details: through the link, masked on the way back, encrypted at rest.
   const ACCOUNT = "7700998877";
-  const noBank = await onboardCall(lab, { action: "submit", t: link.token });
-  check("submit is refused until the bank details are in", noBank.status === 400 && noBank.body.error === "Enter your bank details.", JSON.stringify(noBank.body));
+  // STAFF-ONBOARD-SIMPLE / STAFF-DOCS-PASSPORT-ONLY (2026-11-22): the link no longer insists on bank details (HR adds them; XERO-BANK-TAX asks for them
+  // when an employee goes to payroll). Tried and taken back, so the bank steps below still run on an open link.
+  // rule-policy: technical sql-suites-green-3 2026-12-29 owner (SQL-SUITES-GREEN-3): lab check of existing rules; no configurable value.
+  check("submit does not wait for bank details, and none are made up", /(^|\n)documents_submitted\/0(\r?\n|$)/.test(psql(`begin; select 1 from public.hr_svc_onboarding_submit('${link.hash}'); select status || '/' || (select count(*) from hr.employee_bank b where b.profile_id = p.id) from hr.staff_profiles p where p.id = '${person.id}'; rollback;`))
+    && psql(`select status from hr.staff_profiles where id = '${person.id}';`) === "invited");
   const bank = await onboardCall(lab, { action: "bank_save", t: link.token, bank: { accountName: "Lab Wizard", bsb: "062-000", accountNumber: "7700 998 877", bankName: "Commonwealth Bank" } });
   check("the person saves their bank details; the answer shows BSB 06•••• and account •••• 8877", bank.status === 200 && bank.body.view?.bank?.bsb === masks[0] && bank.body.view?.bank?.accountNumber === "•••• 8877"
     && !JSON.stringify(bank.body).includes(ACCOUNT), JSON.stringify(bank.body.view?.bank ?? bank.body));
@@ -1855,7 +1871,9 @@ async function wizard() {
   asAdmin(`select public.hr_admin_staff_document_review(d.id, 'approved') from hr.staff_documents d where d.profile_id = '${person.id}' and d.is_current;`);
   const stage = await restRpc(lab, jwt, "hr_admin_onboarding", { p_id: person.id });
   const summary = psql(`select (hr.staff_doc_summary('${person.id}')->>'approved') || '/' || (hr.staff_doc_summary('${person.id}')->>'required');`);
-  check("Documents approved 5/5 and the stage moves to Documents approved, as before", summary === "5/5" && stage.body?.stage === "documents_approved", `${summary} ${stage.body?.stage}`);
+  // rule-policy: technical sql-suites-green-3 2026-12-29 owner (SQL-SUITES-GREEN-3): lab check of existing rules; no configurable value.
+  const approved = psql(`select count(*) filter (where status = 'approved') || '/' || count(*) from hr.staff_documents where profile_id = '${person.id}' and is_current;`);
+  check("every uploaded document approved (5 of 5; the passport is the one required) and the stage moves to Documents approved", approved === "5/5" && summary === "1/1" && stage.body?.stage === "documents_approved", `${approved} ${summary} ${stage.body?.stage}`);
 
   // 8. Nothing sensitive in the function logs, the database log, the email outbox or the mock mail server.
   await new Promise((r) => setTimeout(r, 1500));

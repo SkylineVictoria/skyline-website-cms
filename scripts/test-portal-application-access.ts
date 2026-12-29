@@ -1289,3 +1289,17 @@ test("CHANGE-PASSWORD: the rules shown, who is refused and why, the answers of t
   assert.match(text, /24 December 2026/); assert.match(text, /2:05/); assert.match(text, /If it was not you/); assert.match(text, /example\.test\/forgot-password/);
   assert.equal(c.changedEmail("", new Date(), "Australia/Melbourne", null).paragraphs[0], "Hello there,");
 });
+
+test("a status history reads newest first, also when one step wrote two lines at the same moment (HISTORY-ORDER)", async () => {
+  const { newestFirst } = await import("../src/lib/historyOrder.ts");
+  const at = "2026-12-29T01:00:00.123456+00:00";
+  const rows = [
+    { at: "2026-12-28T01:00:00+00:00", from: "submitted", to: "offer_issued" }, { at, from: "offer_accepted", to: "coe_issued" }, { at, from: "coe_issued", to: "awaiting_induction" },
+    { at: "2026-12-30T01:00:00+00:00", from: "awaiting_induction", to: "completed" }, { at: "2026-12-28T02:00:00+00:00", from: "offer_issued", to: "offer_accepted" },
+  ];
+  const want = "completed,awaiting_induction,coe_issued,offer_accepted,offer_issued";
+  for (const given of [rows, [...rows].reverse(), [rows[2], rows[1], rows[0], rows[4], rows[3]]]) assert.equal(newestFirst(given, (r) => r).map((r) => r.to).join(), want);
+  // a loop (sent back and forth in one moment) keeps every line; a first line has nothing before it
+  assert.equal(newestFirst([{ at, from: "a", to: "b" }, { at, from: "b", to: "a" }], (r) => r).length, 2);
+  assert.deepEqual(newestFirst([{ at, from: null, to: "active" }, { at, from: "active", to: "completed" }], (r) => r).map((r) => r.to), ["completed", "active"]);
+});

@@ -4933,6 +4933,10 @@ test("offer letter variables: one registry from the database; unmapped tokens an
   assert.deepEqual([...new Set(LETTER_REGISTRY.map((v) => v.group))], ["Student", "Course", "Fees", "Agent / Agency", "Application", "Institute", "Page"]);
   const html = "<p>Dear {{student.full_name}} $[dogField] {example2:inline} [Page Number] [optional note] {{foo.bar}} {{student.dob|shout}} {{student.dob|upper}} $[Passport <b>No</b>]</p>";
   const found = letterVars.unmappedTokens(html, LETTER_REGISTRY);
+  // LETTER-UNKNOWN-VARIABLE (2026-12-29): staff variables have no dot in their key; an unknown {{variable}} typed in an HR letter crashed the editor.
+  const staffVars = ["first_name", "current_date"].map((key) => ({ ...LETTER_REGISTRY[0], key, label: key === "first_name" ? "First name" : "Today's date", aliases: [] }));
+  assert.deepEqual(letterVars.unmappedTokens("<p>Dear {{first_name}} {{bogus}} {{person.first_name}}</p>", staffVars).map((t) => [t.token, t.kind, t.suggestion?.key ?? null]),
+    [["{{bogus}}", "unknown", null], ["{{person.first_name}}", "unknown", "first_name"]], "an unknown variable in a staff letter is reported, not a crash");
   assert.deepEqual(found.map((t) => t.token).sort(), ["$[Passport No]", "$[dogField]", "[Page Number]", "{example2:inline}", "{{foo.bar}}", "{{student.dob|shout}}"].sort());
   assert.equal(found.find((t) => t.token === "[Page Number]")?.suggestion?.key, "page.number", "an old [Page Number] is suggested as {{page.number}}");
   assert.equal(found.find((t) => t.token === "$[Passport No]")?.suggestion?.key, "student.passport_number");

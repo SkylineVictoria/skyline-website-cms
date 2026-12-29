@@ -242,7 +242,8 @@ export default function TemplatesPage() {
             )}
             <details className="relative">
               <summary className="flex h-8 w-8 cursor-pointer list-none items-center justify-center rounded-md border border-background-300 text-foreground-700 hover:bg-background-100" aria-label={`More for ${t.name}`} data-testid="template-more"><i className="ri-more-2-fill" aria-hidden="true" /></summary>
-              <div className="absolute z-20 mt-1 w-64 rounded-md border border-background-200 bg-white py-1 text-sm shadow-lg right-0">
+              {/* TEMPLATE-MENU-CLOSES (2026-12-29): choosing an action closes the menu; left open it covered the ⋮ of the row below. */}
+              <div className="absolute z-20 mt-1 w-64 rounded-md border border-background-200 bg-white py-1 text-sm shadow-lg right-0" onClick={(e) => e.currentTarget.closest("details")?.removeAttribute("open")}>
 {/* // rule-policy: technical documents-table 2026-12-24 owner (DOCUMENTS-TABLE): documents table layout and words; no configurable value. */}
                 <button type="button" className="block w-full px-3 py-2 text-left hover:bg-background-50" onClick={() => openVersions(t.id)} data-testid="template-versions-open">Versions &amp; where used</button>
                 <button type="button" className="block w-full px-3 py-2 text-left hover:bg-background-50" onClick={() => setFiling({ item: { kind: "template", id: t.id, name: t.name } })} data-testid="template-folders">Folders…</button>

@@ -130,7 +130,7 @@ export async function usiNameMatchApply(applicationId: string, undo = false): Pr
 /** fresh: sign in to the ATO afresh first (Verify / Search again after a failure). */
 export const usiVerify = (applicationId: string, usi: string, fresh = false) => call<UsiVerifyReply>({ action: "verify", applicationId, usi, ...(fresh ? { fresh: true } : {}) });
 export interface UsiBulkResult { applicationId: string; outcome?: UsiVerifyReply["outcome"]; usi?: string; error?: string; code?: string }
-/** Admin / RTO Manager only (the server refuses everyone else and Switch view); up to 25 applications, each with the USI already on it. */
+/** Admin / RTO Manager only (the server refuses everyone else, and everyone in Switch view; a single check in Switch view works as for the student or agent viewed, with the admin's name kept: USI-SWITCH-VIEW, 2026-12-11); up to 25 applications, each with the USI already on it. */
 export const usiBulkVerify = (applicationIds: string[]) => call<{ results: UsiBulkResult[]; stopped: boolean }>({ action: "bulk_verify", applicationIds });
 export interface UsiBulkCandidate { application_id: string; reference: string; student_name: string; usi: string; usi_result: string | null; checked_at: string | null; is_test: boolean }
 /** True for an Admin or RTO Manager outside Switch view (public.usi_staff_can_use). */

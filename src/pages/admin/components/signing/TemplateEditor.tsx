@@ -1,6 +1,6 @@
 import { questionVariables } from "../../../../../supabase/functions/_shared/letter-questions";
 import { detailReason } from "../../../../../supabase/functions/_shared/document-form";
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { ruleNumber, ruleText } from "@/lib/businessRules";
 import { Button, Field, Modal, Select, TextInput, Toggle } from "../ui";
 import { footerFor } from "@/pages/admin/components/signing/standardTemplate";
@@ -374,9 +374,12 @@ export default function TemplateEditor({ template, onClose, onSaved, newKind = "
     setFound(fields.length ? `${fields.length} box${fields.length === 1 ? "" : "es"} read from the PDF, ${fields.filter((f) => f.key).length} linked. Open Place fields to check each one.` : "");
   };
   /** A written template ticked: show the letterhead's header and footer (what the database will store on save). */
+  // LETTERHEAD-LATE (2026-12-29): the letterhead can take a while to load; one that arrives after it was unticked never replaces what was written.
+  const wantsLetterhead = useRef(onLetterhead);
   const showLetterhead = (lh: boolean) => run(async () => {
     if (!lh) { setLetterheadNote(""); return; }
     const parts = await letterheadParts(draft.category);
+    if (!wantsLetterhead.current) return;
     setDraft((d) => ({ ...d, header_html: parts.header, footer_html: parts.footer }));
     setLetterheadNote(parts.chosen ? "The header and footer come from the letterhead and follow it when it changes. Untick to write your own."
       : "No letterhead has been chosen yet (Letterhead designer): this one is the first built-in design; the template follows the chosen letterhead once there is one.");
@@ -385,7 +388,7 @@ export default function TemplateEditor({ template, onClose, onSaved, newKind = "
   }, []);
   const letterheadBox = sections || draft.kind === "pdf" ? <div className="rounded-md border border-background-300 bg-background-100 p-3 text-sm" data-testid="template-letterhead">
     <label className="flex items-center gap-2 font-medium"><input type="checkbox" className="h-4 w-4" checked={onLetterhead} data-testid="template-use-letterhead"
-      onChange={(e) => { const lh = e.target.checked; setOnLetterhead(lh); if (draft.kind === "pdf") { if (rawFile) void pickPdf(rawFile, lh); else setLetterheadNote(lh ? "The PDF you choose is put on the letterhead." : ""); } else void showLetterhead(lh); }} />
+      onChange={(e) => { const lh = e.target.checked; setOnLetterhead(lh); wantsLetterhead.current = lh; if (draft.kind === "pdf") { if (rawFile) void pickPdf(rawFile, lh); else setLetterheadNote(lh ? "The PDF you choose is put on the letterhead." : ""); } else void showLetterhead(lh); }} />
       Put on letterhead</label>
     <p className="mt-1 text-xs text-foreground-600">{letterheadNote || (draft.kind === "pdf" ? (draft.id && !rawFile ? "Applies to a PDF you upload now; the saved PDF stays as it is." : "The PDF you choose is put on the letterhead: each page shrunk to fit between its header and footer.") : "")}</p>
   </div> : null;

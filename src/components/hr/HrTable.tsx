@@ -18,6 +18,8 @@ export interface HrColumn<T> {
   quiet?: boolean;
   /** Not shown on a narrow screen (it is in the drawer); a phone card still has it. */
   extra?: boolean;
+  /** Nothing to show for this row: a phone card leaves the cell out. */
+  blank?: (row: T) => boolean;
   /** Attributes of the cell (test ids). */
   testId?: (row: T) => string;
 }
@@ -68,6 +70,6 @@ export default function HrTable<T>({ columns, rows, rowKey, onOpen, sort: first,
         {c.head ?? (c.quiet ? <span className="sr-only">{c.label}</span> : c.sort ? <button type="button" onClick={() => setSort((s) => (s?.key === c.key ? { key: c.key, down: !s.down } : { key: c.key }))} className="inline-flex max-w-full cursor-pointer items-center gap-1 text-foreground-700 transition-colors hover:text-foreground-950">{c.label}
           <i className={sort?.key === c.key ? (sort.down ? "ri-arrow-down-s-line" : "ri-arrow-up-s-line") : "ri-arrow-up-down-line text-foreground-300"} aria-hidden="true" /></button> : c.label)}</th>)}</tr></thead>
       <tbody>{shown.map((row) => <tr key={rowKey(row)} data-testid={rowTestId?.(row)} onClick={onOpen ? open(row) : undefined} className={`${onOpen ? "cursor-pointer" : ""} ${selected?.(row) ? "is-selected" : ""} ${muted?.(row) ? "text-foreground-500" : ""}`}>
-        {columns.map((c, i) => <td key={c.key} className={`${c.num ? "num" : ""} ${c.extra ? "extra" : ""} ${c.key === "pick" ? "cell-pick" : c.quiet ? "cell-menu" : i === main ? "cell-main" : ""}`} data-testid={c.testId?.(row)} {...(i === main || c.quiet ? { "data-label": "" } : {})}>{c.cell(row)}</td>)}</tr>)}</tbody>
+        {columns.map((c, i) => <td key={c.key} className={`${c.blank?.(row) ? "blank" : ""} ${c.num ? "num" : ""} ${c.extra ? "extra" : ""} ${c.key === "pick" ? "cell-pick" : c.quiet ? "cell-menu" : i === main ? "cell-main" : ""}`} data-testid={c.testId?.(row)} {...(i === main || c.quiet ? { "data-label": "" } : {})}>{c.cell(row)}</td>)}</tr>)}</tbody>
     </ResponsiveTable></div>;
 }

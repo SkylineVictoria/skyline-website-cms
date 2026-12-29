@@ -2,6 +2,7 @@
 // rule-policy: technical payroll-one-place 2026-12-29 owner (PAYROLL-ONE-PLACE): screens only; what is checked, missing and sent is decided on the server (fixedRules.ts); no configurable value.
 // HR-SCREENS-COMPACT (owner 2026-12-29): somebody new gets four short steps; Edit on a card of an employee opens only that part, in place.
 // rule-policy: technical hr-screens-compact 2026-12-29 owner (HR-SCREENS-COMPACT): screen layout; no configurable value.
+import { formatPhone } from "../../../../../supabase/functions/_shared/validation/phone";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { ALERT, DetailsLeft, HEAD, LINK, Message, NOTICE } from "@/components/hr/HrUi";
 import EmailField from "@/components/identity/EmailField";
@@ -255,7 +256,7 @@ export function usePayrollForm({ profileId, added, part, person, onClose, onDone
 
   // what will be saved, in three lines, before the one Save
   const fund = form.super.choice === "default" ? "our default fund" : form.super.fundName || "no fund yet", sum: [string, string][] = [
-    [STEP_NAMES[0], [form.phone, form.dateOfBirth ? `Born ${day(form.dateOfBirth)}` : "", form.address.line1 ? `${[form.address.line2, form.address.line1].filter(Boolean).join(", ")}, ${form.address.suburb}` : ""].filter(Boolean).join(" · ")],
+    [STEP_NAMES[0], [form.phone ? formatPhone(form.phone) : "", form.dateOfBirth ? `Born ${day(form.dateOfBirth)}` : "", form.address.line1 ? `${[form.address.line2, form.address.line1].filter(Boolean).join(", ")}, ${form.address.suburb}` : ""].filter(Boolean).join(" · ")],
     [STEP_NAMES[1], [form.jobTitle, form.rate ? `${form.payBasis === "salary" ? "Salary" : "Hourly"} ${money(form.rate)}` : "", form.hoursWeek ? `${form.hoursWeek} hours a week` : ""].filter(Boolean).join(" · ")],
     [STEP_NAMES[2], [form.bank.accountNumber.trim() ? `Account ending ${form.bank.accountNumber.replace(/\D/g, "").slice(-3)}` : h.bank.last3 ? `Account ending ${h.bank.last3}` : "", contractor || !form.super.choice ? "" : `Super: ${fund}`].filter(Boolean).join(" · ")]];
   const onStep = (n: number) => left.filter((m) => stepOf(m.field) === n);

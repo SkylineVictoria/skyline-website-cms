@@ -4,6 +4,13 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-30 HR-SCREENS-COMPACT (c): the Payroll page as one step bar and Payroll setup in four short sections (frontend only)
+Owner task "HR-SCREENS-COMPACT", part 3 of 3. rules-register: none looks and layout only, no rule changed
+- Payroll page: one top row (period, status, pay date, Demo Company label, last read, Payroll setup) and one step bar. The current step is open, a finished one is one line with a tick that can be opened again, the next ones are grey lines that say why they wait. "The pay is right" in step 3 opens step 4. Only what stops this pay period shows as a box with its button; the rest is one quiet line, "2 things to know". People with the same name also show their email.
+- Payroll setup: Connection, Pay items and calendars, Leave types, Staff; closed when done, each with a tick or "1 left". Staff is one line per person with one status and one button, a search and the filters All, Not ready, Ready; the missing details open on click and are listed once. The sent list and the CSV backup are under one fold.
+- A phone card of the hours table leaves out hours that are blank.
+- Tests: hrms.spec.ts "Payroll page" in the new layout, desktop and phone, nothing scrolls sideways.
+
 ## 2026-12-30 HR-SCREENS-COMPACT (b): the employee page in cards and the Payroll form in four steps (frontend only)
 Owner task "HR-SCREENS-COMPACT", part 2 of 3. rules-register: HR-SCREENS-COMPACT
 - Employee page: one slim header (avatar, name, status, job title, start date), one main button and the rest in the three-dot menu; the four summary boxes are gone, and the start date is the same everywhere. It opens on Details.

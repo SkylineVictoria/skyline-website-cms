@@ -55,14 +55,14 @@ export function Steps({ steps, at, onPick, done: ticks, compact = false }: { ste
   return <ol className="flex items-center gap-2" aria-label="Steps" data-testid="steps">
     {steps.map((s, i) => {
       const done = ticks ? !!ticks[i] : i < at, now = i === at;
-      return <li key={s} className={`flex min-w-0 items-center gap-2 ${compact ? `${i < steps.length - 1 ? "flex-1" : "shrink-0"} ${now ? "max-sm:shrink-0" : ""}` : "flex-1"}`}>
+      return <li key={s} className={`flex min-w-0 items-center gap-2 ${compact ? `${i < steps.length - 1 ? "flex-1" : "shrink-0"} ${now ? "max-sm:flex-none" : ""}` : "flex-1"}`}>
         <button type="button" disabled={!onPick || (!ticks && i > at)} onClick={() => onPick?.(i)} aria-current={now ? "step" : undefined}
           className="flex min-w-0 items-center gap-2 text-left disabled:cursor-default">
           <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-full text-xs font-bold transition-colors ${done ? "bg-emerald-600 text-white" : now ? "bg-primary-600 text-white ring-4 ring-primary-100" : "bg-background-200 text-foreground-500"}`}>
             {done ? <i className="ri-check-line" aria-hidden="true" /> : i + 1}</span>
           <span className={`truncate text-sm ${now ? "font-semibold text-foreground-900" : "text-foreground-500"} ${compact && !now ? "max-sm:sr-only" : ""}`}>{s}</span>
         </button>
-        {i < steps.length - 1 ? <span className={`h-px flex-1 ${done ? "bg-emerald-400" : "bg-background-200"}`} aria-hidden="true" /> : null}
+        {i < steps.length - 1 ? <span className={`h-px flex-1 ${compact ? "min-w-2" : ""} ${done ? "bg-emerald-400" : "bg-background-200"}`} aria-hidden="true" /> : null}
       </li>;
     })}
   </ol>;

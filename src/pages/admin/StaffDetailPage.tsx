@@ -88,8 +88,7 @@ function SimpleEmployeePage({ onStatus }: { onStatus: (status: string) => void }
 
   if (!employee) {
     return <div>
-      <PageHeader title="Employee" />
-      {error ? <p role="alert" className="rounded-md border border-background-300 bg-background-100 px-3 py-2 text-sm text-foreground-950">{error}</p> : <LoadingState variant="panel" rows={6} label="Loading employee" />}
+      {error ? <p role="alert" className="rounded-md border border-background-300 bg-background-100 px-3 py-2 text-sm text-foreground-950">{error}</p> : <LoadingState variant="person" rows={4} label="Loading employee" />}
       <p className="mt-4"><Link to={STAFF_EMPLOYEES_PATH} className="text-sm font-medium text-foreground-950 hover:underline">Back to Employees</Link></p>
     </div>;
   }

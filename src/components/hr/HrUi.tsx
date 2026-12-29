@@ -15,7 +15,7 @@ const CHIP: Record<Tone, [string, string]> = {
 };
 export function Badge({ tone = "muted", icon, title, children }: { tone?: Tone; icon?: string; title?: string; children: ReactNode }) { // its colour changes smoothly when the status does
   const [look, sign] = CHIP[tone], mark = icon ?? sign;
-  return <span title={title} className={`${PILL_CLASS} h-6 max-w-full px-2 text-[11px] transition-colors duration-300 ${look}`}>{mark ? <i className={`${mark} text-[0.95em] leading-none`} aria-hidden="true" /> : null}<span className="truncate">{children}</span></span>;
+  return <span title={title} className={`${PILL_CLASS} h-6 max-w-full px-2 text-[11px] transition-colors duration-300 ${look}`}>{mark ? <i className={`${mark} text-[0.95em] leading-none`} aria-hidden="true" /> : null}<span className="min-w-0 truncate py-0.5 leading-4">{children}</span></span>;
 }
 
 /** What was just saved: the Applications toast, a little longer for a longer text. */
@@ -29,6 +29,26 @@ export function Saved({ text, onDone, testId }: { text: string; onDone: () => vo
 /** What went wrong, and what was just saved. */
 export const ALERT = "fade-in rounded-md border border-foreground-400 bg-background-50 px-3 py-2 text-sm text-foreground-950";
 export const NOTICE = "fade-in rounded-md border border-background-300 bg-background-100 px-3 py-2 text-sm text-foreground-900";
+// HR-SCREENS-COMPACT (owner 2026-12-29): one message look (a short title, one sentence, one button), and a long list of missing details is a number that opens.
+// rule-policy: technical hr-screens-compact 2026-12-29 owner (HR-SCREENS-COMPACT): screen layout; no configurable value.
+export function Message({ title, children, action, strong = false, testId }: { title: ReactNode; children?: ReactNode; action?: ReactNode; /** Something went wrong, or it stops the work. */ strong?: boolean; testId?: string }) {
+  return <div role={strong ? "alert" : undefined} className={`${strong ? ALERT : NOTICE} flex flex-wrap items-center justify-between gap-x-4 gap-y-2`} data-testid={testId}>
+    <div className="min-w-0 flex-1 basis-56 break-words"><b className="font-semibold">{title}</b>{children ? <> {children}</> : null}</div>{action ? <div className="flex shrink-0 flex-wrap gap-2">{action}</div> : null}</div>;
+}
+/** A quiet line that opens what belongs to it. */
+export function Fold({ label, children, testId, className = "" }: { label: ReactNode; children: ReactNode; testId?: string; className?: string }) {
+  return <details className={`group min-w-0 text-sm ${className}`} data-testid={testId}><summary className="inline-flex cursor-pointer list-none items-center gap-1 rounded font-medium text-foreground-800 hover:text-foreground-950 [&::-webkit-details-marker]:hidden">
+    <i className="ri-arrow-right-s-line text-base leading-none transition-transform duration-150 group-open:rotate-90 motion-reduce:transition-none" aria-hidden="true" />{label}</summary><div className="mt-1.5 pl-5">{children}</div></details>;
+}
+/** "8 details left"; the details open as a small checklist. */
+export function DetailsLeft({ items, testId }: { items: string[]; testId?: string }) {
+  return items.length ? <Fold testId={testId} label={`${items.length} ${items.length === 1 ? "detail" : "details"} left`}><ul className="grid gap-x-4 gap-y-1 text-foreground-800 sm:grid-cols-2">{items.map((t) => <li key={t} className="flex min-w-0 items-start gap-2"><i className="ri-checkbox-blank-circle-line mt-0.5 text-xs text-foreground-500" aria-hidden="true" /><span className="min-w-0 break-words">{t}</span></li>)}</ul></Fold> : null;
+}
+/** Names for a sentence; two people with the same name also show their email. */
+export function sameNames<T extends { profileId: string; name: string }>(people: T[]): Set<string> {
+  const seen = new Map<string, string[]>(); for (const p of people) { const k = p.name.trim().toLowerCase(); seen.set(k, [...(seen.get(k) ?? []), p.profileId]); }
+  return new Set([...seen.values()].filter((ids) => new Set(ids).size > 1).flat());
+}
 /** A file field: its button looks like the other secondary buttons. */
 export const FILE = "block w-full cursor-pointer text-sm text-foreground-700 file:mr-3 file:cursor-pointer file:rounded-md file:border file:border-solid file:border-background-300 file:bg-background-50 file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-foreground-800 hover:file:bg-background-100";
 /** The small heading of a section inside a drawer. */

@@ -3,9 +3,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
 import HrTable from "@/components/hr/HrTable";
-import { ALERT, Badge, LINK, NOTICE, PageHeader, Saved, Toolbar } from "@/components/hr/HrUi";
+import { ALERT, Badge, Fold, LINK, Message, PageHeader, Saved, Toolbar, sameNames } from "@/components/hr/HrUi";
 import LoadingState from "@/components/ui/LoadingState";
-import { AdminError, AdminLoading, Button, Card, EmptyState, Select } from "@/pages/admin/components/ui";
+import PersonLine from "@/components/hr/PersonLine";
+import { AdminError, Button, Card, EmptyState, Select } from "@/pages/admin/components/ui";
 import { PayrollDrawer } from "@/pages/admin/components/hrms/PayrollCard";
 import PayRunCheck, { type PayRunState } from "@/pages/admin/components/hrms/PayRunCheck";
 import PayrollSend from "@/pages/admin/components/hrms/PayrollSend";
@@ -75,7 +76,7 @@ export default function PayrollPage() {
 
   if (error && !team) return <AdminError message={error} onRetry={() => void load()} />;
   // rule-policy: technical loading-states 2026-12-03 owner (LOADING-STATES): loading skeleton or error while data loads; no configurable value.
-  if (!team || !s) return <AdminLoading label="Loading payroll" variant="table" />;
+  if (!team || !s) return <LoadingState variant="steps" rows={6} columns={6} label="Loading payroll" />;
   const header = <PageHeader title="Payroll" actions={<Button variant="outline" icon="ri-settings-3-line" onClick={() => setSetup(true)} data-testid="payroll-setup-open">Payroll setup</Button>} />;
   const setupDrawer = setup ? <PayrollSetup periodId={periodId} xeroError={xeroError} onClose={() => { setSetup(false); void load(); }} /> : null;
   if (!periods.length) return <div>{header}<EmptyState icon="ri-calendar-line" title="No pay schedule yet" description="Add one in HR settings, then the pay periods show here." />{setupDrawer}</div>;
@@ -89,24 +90,29 @@ export default function PayrollPage() {
   const open = params.get("open"), one = staff.find((p) => p.profileId === open);
   const chips = (["look", "blocked", "check", "failed", "waiting", "sending", "ready", "running", "done"] as const).map((k) => ({ k, count: of(k).length })).filter((x) => x.count);
 
+  const know = h ? [h.remove, h.leavers, h.noSchedule].filter((l) => l.length).length : 0;
+  /** People as a short list; two with the same name also show their email. */
+  const who = (people: { profileId: string; name: string }[], opens = false) => { const twins = sameNames(people); return <ul className="mt-1.5 grid gap-x-4 gap-y-1 sm:grid-cols-2 lg:grid-cols-3">{people.map((q) => <li key={q.profileId} className="min-w-0 break-words">{opens ? <button type="button" className={LINK} onClick={() => setPayroll(q.profileId)}>{showName(q.name)}</button> : showName(q.name)}{twins.has(q.profileId) ? <PersonLine profileId={q.profileId} /> : null}</li>)}</ul>; };
+
   return <div data-testid="payroll-page">
     {header}
     <Saved text={notice} onDone={() => setNotice("")} testId="payroll-notice" />
     {error ? <p role="alert" className={`mb-4 ${ALERT}`} data-testid="payroll-error">{error}</p> : null}
     <Toolbar><div className={`w-full ${team.schedules.length > 1 ? "sm:w-80" : "sm:w-60"}`}><Select aria-label="Pay period" value={periodId} onChange={(e) => put({ period: e.target.value, open: null })} data-testid="payroll-period">{periods.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</Select></div>
       {h ? <span className="flex flex-wrap items-center gap-2 text-sm text-foreground-700" data-testid="payroll-period-status" data-status={h.period.status}><Badge tone={h.period.status === "open" ? "muted" : "success"} icon={h.period.status === "open" ? undefined : "ri-lock-line"}>{posted ? "Pay run posted" : PERIOD_CHIP[h.period.status]}</Badge>Pay date {fmtDate(h.period.payDate, { weekday: "short", day: "numeric", month: "short" })}</span> : null}
+      {s.isDemo ? <span title="Do not send real staff details." data-testid="xero-demo-notice"><Badge tone="warn">Demo Company</Badge></span> : null}
       <span className="text-xs text-foreground-600 sm:ml-auto" role="status" data-testid="payroll-read">{reading ? "Reading Xero…" : h?.readAt ? `Xero read ${fmtDateTime(h.readAt)}` : ""}</span></Toolbar>
 
+    {/* rule-policy: technical hr-screens-compact 2026-12-29 owner (HR-SCREENS-COMPACT): only what stops this period is a box; the rest is one quiet line; screen layout; no configurable value. */}
     <div className="mb-4 space-y-2 empty:hidden">
-      {!connected ? <p className={`${NOTICE} flex flex-wrap items-center justify-between gap-3`} data-testid="payroll-not-connected"><span className="min-w-0 flex-1 basis-64"><b>Xero is not connected.</b> The hours can be checked here. Connect Xero in Payroll setup to send them.</span></p> : null}
-      {xeroError && connected ? <div role="alert" className={`${NOTICE} flex flex-wrap items-center justify-between gap-3`} data-testid="payroll-xero-error"><p className="min-w-0 flex-1 basis-64 break-words"><b>Xero could not be read.</b> {xeroError} Everything below is from the last reading, and Xero is read again before anything is sent.</p>
-        {needsReconnect(xeroError) ? <Button size="sm" onClick={() => setSetup(true)} data-testid="payroll-reconnect">Open Payroll setup</Button> : null}</div> : null}
-      {s.isDemo ? <p className={NOTICE} data-testid="xero-demo-notice"><b>Demo Company: do not send real staff details.</b></p> : null}
-      {s.orgChange ? <div role="status" className={`${ALERT} flex flex-wrap items-center justify-between gap-3`} data-testid="xero-org-change"><p className="min-w-0 flex-1 basis-64"><b>{s.orgChange.to === s.orgChange.from ? `${s.orgChange.to} is a new organisation in Xero` : `Xero is now connected to ${s.orgChange.to}`}</b> ({s.orgChange.to === s.orgChange.from ? "it was reset" : `it was ${s.orgChange.from}`}). The staff matches, pay items, payroll calendars and leave type matches of the old organisation were cleared. What was sent before is kept. Check Payroll setup again.</p>
-        <Button size="sm" variant="outline" onClick={() => void xeroChangeSeen().then(setS, (e: unknown) => setError(messageOf(e)))} data-testid="xero-org-seen">OK</Button></div> : null}
-      {h?.remove.length ? <div className={NOTICE} data-testid="payroll-remove"><p className="font-semibold">Delete this leave in Xero (Payroll › Leave). It was cancelled in Skyline after it was sent:</p><ul className="mt-1 list-disc pl-5">{h.remove.map((r) => <li key={r.requestId}>{showName(r.name)}: {r.type}, {fmtRange(r.from, r.to)}, {hoursLabel(r.hours)}</li>)}</ul></div> : null}
-      {h?.leavers.length ? <p className={NOTICE} data-testid="payroll-leavers"><b>No longer active in Skyline, still active in Xero:</b> {h.leavers.map((q) => showName(q.name)).join(", ")}. Payroll does the final pay and the leave payout in Xero, and ends the employment there.</p> : null}
-      {h?.noSchedule.length ? <p className={NOTICE} data-testid="payroll-no-schedule">In no pay period, because they have no pay schedule: {h.noSchedule.map((q, i) => <span key={q.profileId}>{i ? ", " : ""}<button type="button" className={LINK} onClick={() => setPayroll(q.profileId)}>{showName(q.name)}</button></span>)}.</p> : null}
+      {!connected ? <Message title="Xero is not connected." testId="payroll-not-connected" action={<Button size="sm" variant="outline" onClick={() => setSetup(true)}>Open Payroll setup</Button>}>The hours can be checked here. Connect Xero to send them.</Message> : null}
+      {xeroError && connected ? <Message strong title="Xero could not be read." testId="payroll-xero-error" action={needsReconnect(xeroError) ? <Button size="sm" onClick={() => setSetup(true)} data-testid="payroll-reconnect">Open Payroll setup</Button> : null}>{xeroError} Everything below is from the last reading, and Xero is read again before anything is sent.</Message> : null}
+      {s.orgChange ? <Message strong title={s.orgChange.to === s.orgChange.from ? `${s.orgChange.to} is a new organisation in Xero (it was reset).` : `Xero is now connected to ${s.orgChange.to} (it was ${s.orgChange.from}).`} testId="xero-org-change"
+        action={<Button size="sm" variant="outline" onClick={() => void xeroChangeSeen().then(setS, (e: unknown) => setError(messageOf(e)))} data-testid="xero-org-seen">OK</Button>}>The matches and choices of the old organisation were cleared; what was sent before is kept. Check Payroll setup again.</Message> : null}
+      {know ? <Fold label={`${know} ${know === 1 ? "thing" : "things"} to know`} testId="payroll-know"><div className="space-y-2">
+        {h!.remove.length ? <Message title="Delete this leave in Xero (Payroll › Leave)." testId="payroll-remove">It was cancelled in Skyline after it was sent.<ul className="mt-1 list-disc pl-5">{h!.remove.map((r) => <li key={r.requestId}>{showName(r.name)}: {r.type}, {fmtRange(r.from, r.to)}, {hoursLabel(r.hours)}</li>)}</ul></Message> : null}
+        {h!.leavers.length ? <Message title="Left Skyline, still active in Xero." testId="payroll-leavers">Payroll does the final pay and the leave payout in Xero, and ends the employment there.{who(h!.leavers)}</Message> : null}
+        {h!.noSchedule.length ? <Message title="In no pay period." testId="payroll-no-schedule">These people have no pay schedule yet. Choose it on their payroll form.{who(h!.noSchedule, true)}</Message> : null}</div></Fold> : null}
     </div>
 
     {!h ? error ? null : <LoadingState variant="table" rows={6} columns={6} label="Loading the hours" /> : <>

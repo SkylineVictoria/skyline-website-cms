@@ -3,7 +3,7 @@
 // the reserved space keeps the layout from jumping. Errors are not shown here: a page with an error renders AdminError / PortalError.
 import { useEffect, useState, type ReactElement } from "react";
 
-export type LoadingVariant = "list" | "table" | "panel" | "cards" | "page" | "spinner" | "inline";
+export type LoadingVariant = "list" | "table" | "panel" | "cards" | "page" | "person" | "steps" | "spinner" | "inline";
 
 const LOADING_DELAY_MS = 200;
 
@@ -83,7 +83,7 @@ export function BrandLoader({ label, tips, note }: { label: string; tips?: strin
 
 export interface LoadingStateProps {
   /** list: rows with a title and a line; table: header + rows of cells; panel: heading + lines + block;
-   *  cards: a grid of cards; page: a whole page (stat cards + panels); spinner: a centred spinner with its label (dialogs);
+   *  cards: a grid of cards; page: a whole page (stat cards + panels); person: a face, a name, tabs and cards with lines; steps: a line of choices, a step bar and a table; spinner: a centred spinner with its label (dialogs);
    *  inline: a small spinner + label inside a line of text or a button (renders a span). */
   variant?: LoadingVariant;
   /** Rows (list / table / panel lines) or cards. */
@@ -142,6 +142,15 @@ export default function LoadingState({ variant = "panel", rows, columns = 4, lab
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">{[0, 1, 2, 3].map((i) => <div key={i} className={`${bar} h-[92px] rounded-card`} />)}</div>
       <div className="mt-6 grid grid-cols-1 gap-5 xl:grid-cols-3"><div className={`${bar} h-64 rounded-card`} /><div className={`${bar} h-64 rounded-card xl:col-span-2`} /></div>
     </div>;
+  } else if (variant === "person") {
+    // HR-SCREENS-COMPACT (owner 2026-12-29): the shape of a person's page
+    body = <div><div className="mb-5 flex items-center gap-3"><span className={`${bar} h-11 w-11 shrink-0 rounded-full`} /><span className="min-w-0 flex-1 space-y-2"><span className={`${bar} block h-5 w-48 max-w-full`} /><span className={`${bar} block h-3 w-64 max-w-full opacity-70`} /></span></div>
+      <div className="mb-5 flex gap-6 border-b border-background-200 pb-3">{[0, 1, 2, 3].map((i) => <span key={i} className={`${bar} h-3.5 w-16`} />)}</div>
+      <div className="grid gap-4 lg:grid-cols-2">{Array.from({ length: n }, (_, i) => <div key={i} className="space-y-3 rounded-card border border-background-200 bg-background-50 p-4"><span className={`${bar} block h-4 w-1/3`} />{[0, 1, 2].map((r) => <span key={r} className="flex gap-4"><span className={`${bar} block h-3 w-1/3 opacity-70`} /><span className={`${bar} block h-3 ${WIDTHS[(i + r) % WIDTHS.length]}`} /></span>)}</div>)}</div></div>;
+  } else if (variant === "steps") {
+    body = <div><div className="mb-4 flex flex-wrap items-center gap-3"><span className={`${bar} h-10 w-60 max-w-full`} /><span className={`${bar} h-4 w-40`} /></div>
+      <div className="mb-4 flex items-center gap-3">{[0, 1, 2, 3].map((i) => <span key={i} className="flex min-w-0 flex-1 items-center gap-2"><span className={`${bar} h-7 w-7 shrink-0 rounded-full`} /><span className={`${bar} hidden h-3 flex-1 sm:block`} /></span>)}</div>
+      <div className="space-y-4 rounded-card border border-background-200 bg-background-50 p-4">{Array.from({ length: n }, (_, r) => <span key={r} className="flex gap-4">{Array.from({ length: columns }, (_, c) => <span key={c} className="flex-1"><span className={`${bar} block h-3 ${WIDTHS[(r + c) % WIDTHS.length]}`} /></span>)}</span>)}</div></div>;
   } else {
     body = <div className="space-y-3">
       <span className={`${bar} block h-5 w-1/3`} />

@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import HrDrawer from "@/components/hr/HrDrawer";
 import HrTable from "@/components/hr/HrTable";
-import { ALERT, HEAD, NOTICE } from "@/components/hr/HrUi";
+import { ALERT, Fold, HEAD, Message, NOTICE } from "@/components/hr/HrUi";
 import { Button } from "@/pages/admin/components/ui";
 import { xeroCall, type XeroHours, type XeroHoursPerson } from "@/lib/hrmsApi";
 import { fmtRange, hoursLabel } from "@/lib/hrTime";
@@ -21,7 +21,8 @@ export default function PayrollSend({ hours: h, ids, onClose, onDone }: { hours:
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
   const going = h.staff.filter((p) => ids.includes(p.profileId) && ["ready", "failed"].includes(p.state)), waiting = h.staff.filter((p) => p.state === "waiting"), stopped = h.staff.filter((p) => ["blocked", "check"].includes(p.state));
   // rule-policy: technical payroll-tfn-required 2026-12-29 owner (PAYROLL-ADDRESS-TFN): which warnings the summary names; the database decides them; no configurable value.
-  const total = going.reduce((n, p) => n + timeOf(p), 0), away = going.filter((p) => leaveGoing(p).length), mine = going.filter((p) => p.approvedByYou), noSuper = going.filter((p) => p.warnings.some((w) => w.field === "super")), noNumber = going.filter((p) => p.warnings.some((w) => w.field === "tfn")), dropped = going.flatMap((p) => p.notSent.map((o) => ({ ...o, name: p.name })));
+  const total = going.reduce((n, p) => n + timeOf(p), 0), away = going.filter((p) => leaveGoing(p).length), mine = going.filter((p) => p.approvedByYou), dropped = going.flatMap((p) => p.notSent.map((o) => ({ ...o, name: p.name })));
+  const warned = [...new Set(going.flatMap((p) => p.warnings.map((w) => w.label)))].map((label) => [label, going.filter((p) => p.warnings.some((w) => w.label === label))] as const), know = (waiting.length ? 1 : 0) + (mine.length ? 1 : 0) + warned.length;
   const tick = h.isDemo && going.some((p) => !p.demoOk), why = tick && !ok ? "Tick the Demo Company box first" : going.length ? "" : "Nobody is ready any more";
   const send = async () => {
     setBusy(true); setError(""); setStep(`Sending ${people(going.length)}…`);
@@ -48,10 +49,10 @@ export default function PayrollSend({ hours: h, ids, onClose, onDone }: { hours:
       {tick ? <DemoTick checked={ok} onChange={setOk} /> : null}
       {step ? <p role="status" className={NOTICE} data-testid="payroll-send-step">{step}</p> : null}
       {error ? <p role="alert" className={ALERT} data-testid="payroll-send-error">{error}</p> : null}
-      {waiting.length ? <p className={NOTICE} data-testid="payroll-send-own">Nobody approves their own hours. {names(waiting)}: another Admin sends them from this page.</p> : null}
-      {mine.length ? <p className={NOTICE} data-testid="payroll-send-mine">You also approved the hours of {names(mine)}. It is better when a second person looks at them.</p> : null}
-      {noSuper.length ? <p className={NOTICE} data-testid="payroll-send-super">Super is missing for {names(noSuper)}. It is required by law. The pay run still works, and payroll must put it right.</p> : null}
-      {noNumber.length ? <p className={NOTICE} data-testid="payroll-send-tfn">Tax file number missing for {names(noNumber)}. They are still paid. Type it on their payroll form.</p> : null}
+      {know ? <Fold label={`${know} ${know === 1 ? "thing" : "things"} to know`} testId="payroll-send-know"><div className="space-y-2">
+        {waiting.length ? <Message title="Nobody approves their own hours." testId="payroll-send-own">{names(waiting)}: another Admin sends them from this page.</Message> : null}
+        {mine.length ? <Message title="You also approved these hours." testId="payroll-send-mine">{names(mine)}. It is better when a second person looks at them.</Message> : null}
+        {warned.map(([label, people]) => <Message key={label} title={`${label}.`} testId={/super/i.test(label) ? "payroll-send-super" : /tax file/i.test(label) ? "payroll-send-tfn" : "payroll-send-warning"}>{names(people)}. The pay run still works, and payroll must put it right.</Message>)}</div></Fold> : null}
       <HrTable rows={going} rowKey={(p) => p.profileId} rowTestId={(p) => `payroll-going-${p.profileId}`} columns={[
         { key: "name", label: "Person", cell: (p) => <span className="font-semibold">{showName(p.name)}</span> },
         { key: "time", label: "Timesheet", num: true, cell: (p) => (timeOf(p) ? hoursLabel(timeOf(p)) : p.payBasis === "salary" ? "Salary" : "–") },

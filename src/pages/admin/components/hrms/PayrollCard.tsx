@@ -2,7 +2,7 @@
 // rule-policy: technical payroll-one-place 2026-12-29 owner (PAYROLL-ONE-PLACE): screens only; what is missing and what differs is decided on the server (fixedRules.ts); no configurable value.
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Modal } from "@/components/hr/HrDrawer";
-import { ALERT, Badge, LINK, NOTICE, Saved } from "@/components/hr/HrUi";
+import { ALERT, Badge, DetailsLeft, LINK, Message, Saved } from "@/components/hr/HrUi";
 import LoadingState from "@/components/ui/LoadingState";
 import ReasonBox, { NeedsButton } from "@/components/ui/ReasonBox";
 import { reasonReady } from "@/lib/reason";
@@ -11,7 +11,7 @@ import { formatBsb, revealEmployeeBank, type EmployeeBank } from "@/lib/employee
 import { clearPayroll, getPayroll, staffXero, type PayReady, type Payroll, type PayrollPart, type XeroStaff } from "@/lib/hrmsApi";
 import { fmtDate, fmtDateTime, hoursLabel, money, weekdayNames } from "@/lib/hrTime";
 import { useDataChanged } from "@/lib/liveData";
-import { neededText, taxText, tfnText, xeroMatched } from "./xeroText";
+import { taxText, tfnText, xeroMatched } from "./xeroText";
 import { usePayrollForm } from "./usePayrollForm";
 
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong.");
@@ -25,7 +25,7 @@ export function PayrollDrawer({ profileId, onClose, onDone }: { profileId: strin
 /** Ready, or exactly what is missing. */
 export function ReadyText({ ready, testId }: { ready: PayReady; testId?: string }) {
   return <div data-testid={testId}><Badge tone={ready.ready ? "success" : "primary"}>{ready.ready ? "Ready to be paid" : "Not ready to be paid"}</Badge>
-    {ready.missing.length ? <p className="mt-1 break-words text-sm text-foreground-900">Missing: {ready.missing.map((m) => m.label).join(", ")}.</p> : null}
+    {ready.missing.length ? <div className="mt-1.5"><DetailsLeft items={ready.missing.map((m) => m.label)} /></div> : null}
     {ready.warnings.length ? <p className="mt-1 break-words text-sm text-foreground-700">{ready.warnings.map((m) => m.label).join(". ")}.</p> : null}</div>;
 }
 
@@ -72,8 +72,8 @@ export default function PayrollCard({ profileId, onChanged }: { profileId: strin
     {error ? <p role="alert" className={`mb-3 ${ALERT}`}>{error}</p> : null}
     <div className="mb-4 space-y-2" data-testid="payroll-state">
       {d.contractor ? <p className="text-sm text-foreground-700">A subcontractor is not paid through Xero payroll.</p> : !d.inXero ? <p className="text-sm text-foreground-700">Not paid through Xero payroll. Nothing goes to Xero.</p> : !d.active ? <p className="text-sm text-foreground-700">Only active staff are paid.</p> : p ? <ReadyText ready={p.ready} testId="payroll-ready" /> : null}
-      {p?.pending ? <p className={NOTICE} data-testid="payroll-card-pending"><b>{p.pending.sending ? "Being updated in Xero." : "Not in Xero yet."}</b> {p.pending.reason}</p> : null}
-      {differs.length ? <div className={NOTICE} data-testid="payroll-differs"><p className="font-semibold">Different in Xero, read {fmtDateTime(p?.detailsAt)}</p>{differs.map((c) => <p key={c.field} className="mt-1 break-words">{c.label}: Skyline {c.here}, Xero {c.there}{c.note ? `. ${c.note}` : ""}.</p>)}</div> : null}
+      {p?.pending ? <Message title={p.pending.sending ? "Being updated in Xero." : "Not in Xero yet."} testId="payroll-card-pending">{p.pending.reason}</Message> : null}
+      {differs.length ? <Message title="Different in Xero" testId="payroll-differs"><span className="text-foreground-600">read {fmtDateTime(p?.detailsAt)}</span>{differs.map((c) => <span key={c.field} className="mt-1 block break-words">{c.label}: Skyline {c.here}, Xero {c.there}{c.note ? `. ${c.note}` : ""}.</span>)}</Message> : null}
     </div>
     <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
       {item("Pay", either(h.pay.kind === "salary" && h.pay.amount ? `Salary ${money(h.pay.amount)} a year` : h.pay.kind === "hourly" && h.pay.amount ? `Hourly ${money(h.pay.amount)}` : "", "pay"), "payroll-now-pay")}
@@ -100,8 +100,8 @@ export function PayrollNote({ profileId, onDone }: { profileId: string; onDone?:
   const p = x?.person;
   if (!x?.connected || !x.inPayroll || !p) return null;
   const failed = !!p.pending && !p.pending.sending, waiting = p.pending?.sending || p.adding;
-  const [badge, words, button] = waiting ? [p.adding ? "Being added to Xero" : "Being updated in Xero", "See the result in two minutes.", ""] : failed ? ["Not in Xero yet", p.pending!.reason, "Retry"] : !p.xeroEmployeeId ? ["Not in Xero yet", p.candidates.length ? "Somebody like them is there already: check the match." : p.missing.length ? `Still needed: ${neededText(p.missing)}.` : "Nothing is missing.", "Open payroll"]
-    : !p.ready.ready ? ["Not ready to be paid", `Missing: ${p.ready.missing.map((m) => m.label).join(", ")}.`, "Open payroll"] : ["", "", ""];
-  return <>{badge ? <div className={`mb-4 flex flex-wrap items-center justify-between gap-3 ${NOTICE}`} data-testid="payroll-note"><p className="min-w-0 flex-1 basis-56 text-sm"><Badge tone="warn">{badge}</Badge> <span className="ml-1 break-words">{words}</span></p>{button ? <Button size="sm" onClick={() => setOpen(true)} data-testid="payroll-note-open">{button}</Button> : null}</div> : null}
+  const [badge, words, button, left = []]: [string, string, string, string[]?] = waiting ? [p.adding ? "Being added to Xero" : "Being updated in Xero", "See the result in two minutes.", ""] : failed ? ["Not in Xero yet", p.pending!.reason, "Retry"] : !p.xeroEmployeeId ? ["Not in Xero yet", p.candidates.length ? "Somebody like them is there already: check the match." : p.missing.length ? "" : "Nothing is missing.", "Open payroll", p.candidates.length ? [] : p.missing]
+    : !p.ready.ready ? ["Not ready to be paid", "", "Open payroll", p.ready.missing.map((m) => m.label)] : ["", "", ""];
+  return <>{badge ? <div className="mb-4"><Message title={`${badge}.`} testId="payroll-note" action={button ? <Button size="sm" onClick={() => setOpen(true)} data-testid="payroll-note-open">{button}</Button> : null}>{words}<DetailsLeft items={left} /></Message></div> : null}
     {open ? <PayrollDrawer profileId={profileId} onClose={() => { setOpen(false); void load(); }} onDone={onDone} /> : null}</>;
 }

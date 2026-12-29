@@ -48,15 +48,18 @@ export function Button({
   size?: Size;
   icon?: string;
 } & ButtonHTMLAttributes<HTMLButtonElement>) {
+  // HR-SCREENS-COMPACT (owner 2026-12-29): a button that is working ("Saving…") shows its own small spinner.
+  const working = !!rest.disabled && typeof children === "string" && /ing\b.*…$/.test(children);
   return (
     <button
       type="button"
+      aria-busy={working || undefined}
       className={`inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md font-medium transition-colors duration-fast ease-out disabled:cursor-not-allowed disabled:opacity-50 ${
         size === "sm" ? "px-3 py-1.5 text-label" : "px-4 py-[var(--control-py)] text-sm"
       } ${variantClass[variant]} ${className}`}
       {...rest}
     >
-      {icon ? <i className={`${icon} text-base`} aria-hidden="true" /> : null}
+      {working ? <i className="ri-loader-4-line animate-spin text-base leading-none" aria-hidden="true" /> : icon ? <i className={`${icon} text-base`} aria-hidden="true" /> : null}
       {children}
     </button>
   );

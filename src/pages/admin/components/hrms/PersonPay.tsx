@@ -2,7 +2,7 @@
 // rule-policy: technical payroll-one-place 2026-12-29 owner (PAYROLL-ONE-PLACE): screen only; what is sent and why not comes from the database; no configurable value.
 import HrDrawer from "@/components/hr/HrDrawer";
 import HrTable from "@/components/hr/HrTable";
-import { Badge, HEAD, NOTICE } from "@/components/hr/HrUi";
+import { Badge, HEAD, Message } from "@/components/hr/HrUi";
 import { Button } from "@/pages/admin/components/ui";
 import type { PayPeriod, XeroHoursPerson } from "@/lib/hrmsApi";
 import { fmtDate, fmtRange, hoursLabel } from "@/lib/hrTime";
@@ -13,8 +13,8 @@ export default function PersonPay({ person: p, period, onClose, onFix }: { perso
   return <HrDrawer title={showName(p.name)} subtitle={`${p.email ? `${p.email} · ` : ""}${fmtRange(period.startDate, period.endDate)}`} status={<Badge tone={HOURS_STATE[p.state].tone}>{HOURS_STATE[p.state].label}</Badge>} width="form" onClose={onClose} testId="person-pay"
     footer={p.fix === "payroll" || p.fix === "setup" ? <Button onClick={onFix} data-testid="person-pay-fix">{p.fix === "setup" ? "Open Payroll setup" : "Open their payroll form"}</Button> : undefined}>
     <div className="space-y-5">
-      {p.reason ? <p className={NOTICE} data-testid="person-pay-reason">{p.reason}.</p> : null}
-      {p.warnings.length ? <p className={NOTICE} data-testid="person-pay-warnings">{p.warnings.map((w) => w.label).join(". ")}.</p> : null}
+      {p.reason ? <Message title={`${p.reason}.`} testId="person-pay-reason" /> : null}
+      {p.warnings.length ? <Message title={`${p.warnings[0].label}.`} testId="person-pay-warnings">{p.warnings.slice(1).map((w) => `${w.label}.`).join(" ")}</Message> : null}
       <section><h3 className={HEAD}>Hours</h3>{p.time.reason && p.time.reason !== p.reason ? <p className="mt-0.5 text-sm text-foreground-600">{p.time.reason}.</p> : null}
         <div className="mt-2"><HrTable rows={p.days} rowKey={(d) => d.date} empty="No hours" columns={[{ key: "date", label: "Date", cell: (d) => fmtDate(d.date) }, { key: "ordinary", label: "Ordinary", num: true, cell: (d) => hoursLabel(d.ordinary) }, { key: "overtime", label: "Overtime", num: true, cell: (d) => hoursLabel(d.overtime) }, { key: "holiday", label: "Public holiday", num: true, cell: (d) => hoursLabel(d.holiday) }]} /></div></section>
       {p.leave.length ? <section data-testid="person-pay-leave"><h3 className={HEAD}>Leave</h3><ul className="mt-1 divide-y divide-background-200 text-sm">{p.leave.map((l) => <li key={l.requestId} className="flex flex-wrap items-start justify-between gap-2 py-2">

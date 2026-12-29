@@ -4,6 +4,14 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-29 HR-SCREENS-COMPACT (a): labels, messages and loaders on the HR screens (frontend only)
+Owner task "HR-SCREENS-COMPACT", part 1 of 3. Looks only. rules-register: none looks only, no rule changed
+- Status labels: the bottoms of letters such as g and p are no longer cut off (shared Badge, so everywhere in HR).
+- One message style (Message in HrUi.tsx): a short title, one sentence, one button. Long comma lists are "8 details left", opened as a small checklist (DetailsLeft).
+- Payroll page: people who left but are active in Xero, people without a pay schedule and leave to delete in Xero are one quiet line, "2 things to know". Two people with the same name also show their email. The send summary does the same with its notes.
+- Loaders have the shape of the real content on the first load; when data loads again the old content stays. A button that works shows its own spinner.
+- Tests: hrms.spec.ts, the pay tests, desktop and phone, updated where a message moved behind the quiet line.
+
 ## 2026-12-29 PAYROLL-ADDRESS-TFN: the home address is searched, and no employee without a tax file number (live: migrations 20261229160000 and 20261229170000, xero-push 25)
 Owner task "PAYROLL-ADDRESS-TFN". rules-register: PAYROLL-ADDRESS-TFN, HR-SCREENS-COMPACT
 - Payroll form: the typed home address is replaced by the shared address search (AddressFields with AddressAutocomplete, function address-search, Australia only). A pick fills street, unit, suburb, state and postcode; it shows as one line with Change; the boxes to type in appear only when the search is not available. A saved address shows as it is, a partly saved one is named under the search, and "Use Xero's" works as before.

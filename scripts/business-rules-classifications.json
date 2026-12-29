@@ -20674,5 +20674,23 @@
       "e67d72048c39ac11f8f593dbedb76345e1cd44f2dd9826abd2d4d9d2a780190f",
       "ed700903611b9ed209e01ce879739b4d1cd26130021b6892670948858e9f7e70"
     ]
+  },
+  {
+    "type": "technical",
+    "id": "hr-screens-compact-a",
+    "reason": "HR-SCREENS-COMPACT (owner 2026-12-29): the looks and layout of the HR screens only; the database and xero-push decide what is allowed, as before.",
+    "fingerprints": [
+      "03d2a9a51fe59ba9217224b790db1b3dd8222de507c5162bbcc646c9116ea747",
+      "144e777197db179cff33c6e8a5c9ebde95c00458d4b057c55f54cdf63166accd",
+      "1e1e2fd3a8750dd62ee549dad40ae18c42a17d7d5bf0ddfff6fb6ec7eafc9026",
+      "1e79f24eb627507451dfd9c8b7325a5634524f1ad6ff655d323899b5130bcdad",
+      "8c0ccb820a42300a770f0130802d911a51c7ad1419cebfd8ed72d6767349f105",
+      "a3e2272c45700532e05f064dbdfb015dc016dd5e63c814b09070cdbafbe42ec4",
+      "a8fccc5de241c78068d678654e6b00a1db99967bb2d2d9683e3e7f20c5eb994c",
+      "b94ff947bf71f40563a693e09abbee20ee050c8200a1b664e8e7b5d5741e535c",
+      "c67fef3c17faf6164eb0f8faf54ed8f4bc6141f956345e7cca22bbaa4836b244",
+      "d5c399e9675a191592f5949091318f2c1a6669c14e2aa00ff7138cc93fcceec5",
+      "f294aa0534ff63b848ee60d7e522eddc1021799cd0bb4f700cf199d150bd2a3d"
+    ]
   }
 ]

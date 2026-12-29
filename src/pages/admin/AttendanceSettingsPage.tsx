@@ -169,7 +169,7 @@ export default function AttendanceSettingsPage() {
   };
   const head = <><PageHeader title="HR settings" /><SectionTabs active={tab} onChange={setTab} tabs={TABS} /></>;
   if (tab === "pay") return <div data-testid="attendance-settings">{head}<PaySchedulesPanel /></div>;
-  if (!config || !form) return <div>{head}{error ? <p role="alert" className="text-sm text-foreground-950">{error}</p> : <LoadingState variant="page" />}</div>;
+  if (!config || !form) return <div>{head}{error ? <p role="alert" className="text-sm text-foreground-950">{error}</p> : <LoadingState variant="steps" rows={5} columns={3} label="Loading the settings" />}</div>;
   const s = config.settings, divisionName = (id: string) => config.divisions.find((d) => d.id === id)?.name ?? "", divisionRules = (id: string) => config.divisions.find((d) => d.id === id)?.rules ?? {};
   const alert = error ? <p role="alert" className={`mb-4 ${ALERT}`} data-testid="settings-error">{error}</p> : null;
   const current = config.releases.find((r) => r.current);

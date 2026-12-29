@@ -3,7 +3,7 @@
 // rule-policy: technical payroll-one-place 2026-12-29 owner (PAYROLL-ONE-PLACE): screen only; the pay run, the warnings and what changed come from the server (fixedRules.ts); no configurable value.
 import { useCallback, useEffect, useRef, useState } from "react";
 import HrTable from "@/components/hr/HrTable";
-import { ALERT, NOTICE } from "@/components/hr/HrUi";
+import { Message } from "@/components/hr/HrUi";
 import LoadingState from "@/components/ui/LoadingState";
 import { Button } from "@/pages/admin/components/ui";
 import { xeroCall, type PayRunAnswer, type PayRunPerson, type PayslipHours, type XeroHours } from "@/lib/hrmsApi";
@@ -54,8 +54,7 @@ export default function PayRunCheck({ hours: h, onHours, onSetup, onState }: { h
   const state: PayRunState = !a ? (busy ? "reading" : "") : empty ? "empty" : a.run?.status === "DRAFT" && !a.missing?.length && !(h.payRun?.changed ?? []).length && paid.every((p) => slips[p.payslipId] && !slips[p.payslipId].differs && !p.warnings.length) ? "ready" : "";
   useEffect(() => { onState(state); }, [state, onState]); useEffect(() => () => onState(""), [onState]);
 
-  if (reconnect) return <div className={`${NOTICE} flex flex-wrap items-center justify-between gap-3`} data-testid="payrun-reconnect"><p className="min-w-0 flex-1 basis-64"><b>Reconnect Xero once to use this.</b> Everything else keeps working. Until then, make and check the pay run in Xero: Payroll › Pay employees.</p>
-    <Button size="sm" variant="outline" onClick={onSetup}>Open Payroll setup</Button></div>;
+  if (reconnect) return <Message title="Reconnect Xero once to use this." testId="payrun-reconnect" action={<Button size="sm" variant="outline" onClick={onSetup}>Open Payroll setup</Button>}>Until then, make and check the pay run in Xero: Payroll › Pay employees.</Message>;
   const run = a?.run, changed = h.payRun?.status === "draft" ? h.payRun.changed : [], hoursOf = (p: PayRunPerson) => slips[p.payslipId];
   const salaried = new Set(h.staff.filter((s) => s.payBasis === "salary").map((s) => s.profileId));
   /** Salaried people have no timesheet: only their leave is counted in hours. */
@@ -64,15 +63,14 @@ export default function PayRunCheck({ hours: h, onHours, onSetup, onState }: { h
   const people = [...(a?.people ?? [])].sort((x, y) => (warningsOf(y).length ? 1 : 0) - (warningsOf(x).length ? 1 : 0) || showName(x.name).localeCompare(showName(y.name)));
   const flagged = people.filter((p) => warningsOf(p).length).length, all = people.every((p) => hoursOf(p)), total = people.reduce((n, p) => n + Number(hoursOf(p)?.hours ?? 0), 0);
   return <div className="space-y-3" data-testid="payrun">
-    {error ? <div role="alert" className={`${ALERT} flex flex-wrap items-center justify-between gap-3`} data-testid="payrun-error"><p className="min-w-0 flex-1 basis-64 break-words">{error}</p>{a ? null : <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void read()}>Try again</Button>}</div> : null}
+    {error ? <Message strong title={error} testId="payrun-error" action={a ? null : <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void read()}>Try again</Button>} /> : null}
     {!a ? busy === "read" ? <LoadingState variant="list" rows={2} label="Looking for the pay run in Xero" /> : null
       : !run ? <div className="flex flex-wrap items-center justify-between gap-3"><p className="min-w-0 flex-1 basis-64 text-sm text-foreground-700">Makes a draft pay run in Xero for this period. Nobody is paid by it, and it can be deleted there.</p>
         <Button disabled={!!busy} onClick={() => void read(true)} data-testid="payrun-prepare">{busy === "prepare" ? "Preparing…" : "Prepare the pay run"}</Button></div>
       : <>
-        {empty ? <div role="alert" className={ALERT} data-testid="payrun-empty"><p><b>{paid.length ? "This pay run is $0.00." : "This pay run is empty."}</b> {run.status === "POSTED" ? "It is posted in Xero, but it pays nobody. Ask payroll to pay these people in Xero." : "Nobody would be paid. Do not post it. Delete the draft in Xero, come back here and prepare it again. If it is empty again, look at the payroll calendar and the pay template of each person in Xero."}</p>
-          {a.missing?.length ? <p className="mt-1">Missing: {names(a.missing)}.</p> : null}</div> : null}
-        {changed.length ? <p className={NOTICE} data-testid="payrun-changed"><b>Changed after the draft was made:</b> {changed.map((c) => `${showName(c.name)} (${c.what})`).join(", ")}. Delete the draft pay run in Xero, come back here and prepare it again.</p> : null}
-        {a.missing?.length && !empty ? <p className={NOTICE} data-testid="payrun-missing"><b>Not in the pay run:</b> {names(a.missing)}. Open the draft in Xero and tick Included beside the name. Is the name not there? Look at their payroll calendar, then delete the draft and prepare it again.</p> : null}
+        {empty ? <Message strong title={paid.length ? "This pay run is $0.00." : "This pay run is empty."} testId="payrun-empty">{run.status === "POSTED" ? "It is posted in Xero, but it pays nobody. Ask payroll to pay these people in Xero." : "Nobody would be paid. Do not post it. Delete the draft in Xero, come back here and prepare it again. If it is empty again, look at the payroll calendar and the pay template of each person in Xero."}{a.missing?.length ? <span className="mt-1 block">Missing: {names(a.missing)}.</span> : null}</Message> : null}
+        {changed.length ? <Message title="Changed after the draft was made." testId="payrun-changed">{changed.map((c) => `${showName(c.name)} (${c.what})`).join(", ")}. Delete the draft pay run in Xero, then prepare it again.</Message> : null}
+        {a.missing?.length && !empty ? <Message title="Not in the pay run:" testId="payrun-missing">{names(a.missing)}. Open the draft in Xero and tick Included beside the name. Is the name not there? Look at their payroll calendar, then delete the draft and prepare it again.</Message> : null}
         <dl className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-5" data-testid="payrun-totals">{([["Hours", all ? hoursLabel(total) : "Reading…"], ["Pay before tax", money(run.totals.gross)], ["Tax", money(run.totals.tax)], ["Super", money(run.totals.super)], ["Net pay", money(run.totals.net)]] as const).map(([k, v]) => <div key={k} className="min-w-0"><dt className="text-xs text-foreground-600">{k}</dt><dd className="break-words font-semibold tabular-nums text-foreground-950">{v}</dd></div>)}</dl>
         {empty && !paid.length ? null : <p className="text-sm text-foreground-700" role="status" data-testid="payrun-look">{later || (!all && !error ? "Reading the hours of each payslip…" : flagged ? `${flagged} ${flagged === 1 ? "person needs" : "people need"} a second look.` : "Nothing stands out.")}{a.comparedWith ? ` Compared with the pay run of ${fmtRange(a.comparedWith.from, a.comparedWith.to)}.` : ""}</p>}
         <HrTable rows={people} rowKey={(p) => p.payslipId || p.xeroEmployeeId} rowTestId={(p) => `payrun-row-${p.profileId ?? p.xeroEmployeeId}`} minWidth={50} empty="Nobody is in this pay run" columns={[

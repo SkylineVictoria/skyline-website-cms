@@ -93,12 +93,11 @@ function StaffPageScreen() {
       setError("");
       // rule-policy: technical list-filter Which server list each filter tab reads.
       if (status === "" || status === "onboarding" || status === "closed") {
-        setRows([]);
         // rule-policy: technical list-filter All lists every staff record whatever its status, so nobody is hidden.
-        void adminListStaff(status === "closed" ? CLOSED : status === "onboarding" ? ONBOARDING : [], search.trim(), 200).then((r) => { if (current) setOnboarding(r.rows); }, (e: Error) => { if (current) { setOnboarding([]); setError(e.message); } });
+        void adminListStaff(status === "closed" ? CLOSED : status === "onboarding" ? ONBOARDING : [], search.trim(), 200).then((r) => { if (current) { setOnboarding(r.rows); setRows([]); } }, (e: Error) => { if (current) { setOnboarding([]); setError(e.message); } });
       } else {
-        setOnboarding(null);
-        void listEmployees(status, search).then((r) => { if (current) setRows(r); }, (e: Error) => { if (current) { setRows([]); setError(e.message); } });
+        // HR-SCREENS-COMPACT: the last list stays until the next one is here
+        void listEmployees(status, search).then((r) => { if (current) { setRows(r); setOnboarding(null); } }, (e: Error) => { if (current) { setRows([]); setOnboarding(null); setError(e.message); } });
       }
     }, 150);
     return () => { current = false; window.clearTimeout(timer); };

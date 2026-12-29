@@ -16,6 +16,7 @@ import StudioRegister from "./StudioRegister";
 import DocumentsRegister from "./DocumentsRegister";
 import StudioChangeLog from "./StudioChangeLog";
 import DocumentWizard from "./DocumentWizard";
+import EmailWizard from "./EmailWizard";
 import BrandKitWizard from "./BrandKitWizard";
 import ComponentWizard from "./ComponentWizard";
 import StudioLibrary from "./StudioLibrary";
@@ -434,7 +435,9 @@ export default function StudioPage() {
     {defaultWizard && data ? <ChangeDefaultWizard items={items} versions={versions} defaults={defaults} onClose={() => setDefaultWizard(false)} onDone={async (said) => { setDefaultWizard(false); setFlowNotice(said); await load(); }} /> : null}
     {importing && data ? <ImportFileWizard versions={versions} onClose={() => setImporting(false)} onMade={async (id) => { setImporting(false); await load(); set("open", id); }} /> : null}
     {kitWizard && data ? <BrandKitWizard items={items} versions={versions} onClose={() => setKitWizard(false)} onMade={async (id) => { setKitWizard(false); await load(); set("open", id); }} /> : null}
-    {wizard && data ? <DocumentWizard certificate={certWizard} kind={wizard} items={items} versions={versions} onClose={() => setWizard(null)} onMade={async (id) => { setWizard(null); await load(); set("open", id); }} onUpload={() => { setWizard(null); setImporting(true); }} /> : null}
+    {/* EMAIL-WIZARD (owner 2026-12-29): an email has its own wizard, not the document / form one */}
+    {wizard === "email_template" && data ? <EmailWizard items={items} onClose={() => setWizard(null)} onMade={async (id) => { setWizard(null); await load(); set("open", id); }} /> : null}
+    {wizard && wizard !== "email_template" && data ? <DocumentWizard certificate={certWizard} kind={wizard} items={items} versions={versions} onClose={() => setWizard(null)} onMade={async (id) => { setWizard(null); await load(); set("open", id); }} onUpload={() => { setWizard(null); setImporting(true); }} /> : null}
     </StudioSharedContext.Provider>
   </div>;
 }

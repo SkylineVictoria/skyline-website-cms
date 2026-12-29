@@ -4,6 +4,11 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-29 EMAIL-WIZARD: a new email has its own wizard, not the document / form one (frontend only)
+Owner (screenshot of New email showing the document wizard's "Name, e.g. Letter of Offer", "Email cant follow same wizard like forms"): Emails › New opens EmailWizard: Who gets it (student, with any / overseas / domestic; agent; staff) -> What it is (a searchable email name with email names per audience, the names already used left out, unique among emails; the subject line, filled from the name until changed; optional "what should it tell them") -> Write it (the AI writes three drafts as soon as the step opens, only a loader while it writes; draft chips, Write 3 more, Start blank; an inbox preview with To and Subject and the {{fields}} highlighted; a box to tell the AI what to change). Make the draft creates the email with its subject, body and the catalogue variables it uses, and opens it as a draft to review; nothing is sent or published until approved. Documents, forms and certificates keep their wizard. The AI writer is the existing studio_write (email_component), so no Edge Function changed.
+- Checks: type-check, lint, build (no rule note in the built site), 19 offline tests, AVETMISS gate, business rules: pass. Not run: browser e2e (no test uses the email wizard).
+- rules-register: EMAIL-WIZARD added (fixedRules.ts)
+
 ## 2026-12-29 POLICY-LINK: a Compliance policy points to its Document Studio policy: one wording, one version history (migration 20261229040000, no Edge Function)
 Owner specification of 29 Dec, sections 13, 14 and 22 ("Make Studio the single authoritative policy content and version source"; conflicts go to a person and are never merged).
 - Compliance › Policies: each policy has "Wording (Document Studio)". An Admin or RTO Manager links it to its Studio policy (the one with the same name is listed first; a person chooses, nothing is matched by name). The table shows the Studio policy and its version in use.

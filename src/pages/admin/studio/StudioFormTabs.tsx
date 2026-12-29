@@ -132,6 +132,10 @@ const bodyHtml = (text: string) => { const esc = (l: string) => l.replace(/&/g, 
     if (inList && !/[.!?]$/.test(l) && l.length < 140) return `- ${l}`;
     inList = false; return l; });
   return marked.map((l) => (l.startsWith("## ") ? `<h3>${esc(l.slice(3))}</h3>` : l.startsWith("- ") ? `<li>${esc(l.slice(2))}</li>` : `<p>${esc(l)}</p>`)).join("").replace(/(<li>.*?<\/li>)+/g, (m) => `<ul>${m}</ul>`); };
+/** FORM-WORKSPACE: a question must be answered unless it is plainly optional (the admin changes any in Form Builder). */
+// rule-policy: technical form-workspace 2026-12-29 owner (FORM-WORKSPACE): AI-written questions are required unless plainly optional; the admin can change each one; display only.
+const OPTIONAL = /optional|if applicable|if any|if known|preferred name|middle name|other names|second|additional/i;
+const withRequired = (added: AddedField[]): AddedField[] => added.map((q) => ({ ...q, required: q.type === "signature" || !OPTIONAL.test(q.label) }));
 /** A declaration as one plain statement per line: no heading of its own (the signature section is the heading). */
 const declarationText = (t: string) => t.split(/\n+|\s+-\s+/).map((l) => l.replace(/^(##\s*|-\s*)/, "").trim()).filter((l) => l && !/^declaration$/i.test(l)).join("\n");
 /** How the wording reads: headings, paragraphs and lists. */
@@ -216,6 +220,9 @@ export function FormBodyTab({ item, content, items, versions, editing, onChange,
         declaration(name),
       ]);
       if (!f.added.length) throw new Error("The form could not be written: try again.");
+      // FORM-WORKSPACE (owner 2026-12-29: "include mandatory"): every question the AI writes must be answered, unless it is plainly optional; the admin changes any in Form Builder
+      // rule-policy: technical form-workspace 2026-12-29 owner (FORM-WORKSPACE): AI-written questions are required unless plainly optional; the admin can change each one; display only.
+      f.added = withRequired(f.added);
       const signed = withSignature(f, decl), rest = signed.added.filter((q) => q.type !== "signature"), signature = signed.added.some((q) => q.type === "signature");
       let c: TemplateContent = { ...content, form: signed };
       const policy = need ? items.find((i) => i.kind === "policy" && i.status === "active" && i.name.trim().toLowerCase() === need.policy.trim().toLowerCase() && versionInUse(versions, i.id)) : undefined;
@@ -233,6 +240,11 @@ export function FormBodyTab({ item, content, items, versions, editing, onChange,
   // wording gets it written by the AI on its own (the whole form when it has no questions either); once per opening, never over typed wording.
   // rule-policy: technical form-steps 2026-12-29 owner (FORM-STEPS): missing wording is written by the AI when the form is opened for editing; display only.
   const autoRan = useRef(false);
+  // a form written before questions were marked: the usual ones become must-answer (once, when it opens for editing)
+  const marked = useRef(false);
+  // rule-policy: technical form-workspace 2026-12-29 owner (FORM-WORKSPACE): required / optional marks, radio choices and the workspace preview; display only.
+  useEffect(() => { if (!editing || marked.current || !text.trim() || form.added.filter((q) => q.type !== "signature" && q.required).length > 1) return; marked.current = true;
+    onChange({ ...content, form: { ...form, added: withRequired(form.added) } }); setNote("The usual questions are now marked must-answer (*); the rest say optional. Change any in Form Builder."); }, [editing]); // eslint-disable-line react-hooks/exhaustive-deps -- once, when the form opens for editing
   useEffect(() => { if (!editing || autoRan.current || busy || (text.trim() && form.added.some((q) => q.type === "signature"))) return; autoRan.current = true;
     // never made whole yet (no wording): the AI writes the full form; made before: only a missing declaration and signature are added
     if (!text.trim()) { generate(); return; }
@@ -463,9 +475,9 @@ export function FormWorkspaceStep({ item, content, versions }: { item: StudioIte
       <div className="flex flex-wrap items-center gap-3 rounded-md border border-sky-300 bg-sky-50 px-3 py-2 text-sky-950"><i className="ri-survey-line" aria-hidden="true" /><span className="flex-1">You have a form to fill in: {title}.</span><span className="rounded-md bg-primary-600 px-2 py-1 text-xs font-medium text-white">Fill it in</span></div>
       <div className="space-y-4 rounded-md border border-background-200 bg-white p-4">
         <div className="flex items-center justify-between border-b border-background-200 pb-2"><h3 className="font-heading text-base font-semibold text-foreground-900">{title}</h3><span className="text-xs text-foreground-500">Close</span></div>
-        <p className="text-foreground-600">Questions marked * must be answered. You send this form once.</p>
-        {sections.intro ? <div className={WORDING} dangerouslySetInnerHTML={{ __html: sections.intro }} /> : null}
-        {questions.length ? <AddedFields idPrefix="studio-ws-" fields={questions} answers={answers} errors={{}} onChange={change} /> : <p className="text-foreground-500">No questions yet: write them in Full Form or Form Builder.</p>}
+        <p className="text-foreground-600">Questions marked <span className="text-primary-600">*</span> must be answered; the others say optional. You send this form once.</p>
+        {/* // rule-policy: technical form-workspace 2026-12-29 owner (FORM-WORKSPACE): required / optional marks, radio choices and the workspace preview; display only. */}
+        {questions.length ? <AddedFields idPrefix="studio-ws-" fields={questions.map((q) => (q.required ? q : { ...q, label: `${q.label} (optional)` }))} answers={answers} errors={{}} onChange={change} /> : <p className="text-foreground-500">No questions yet: write them in Full Form or Form Builder.</p>}
         {sections.policies ? <div className={`${WORDING} border-t border-background-200 pt-3`} dangerouslySetInnerHTML={{ __html: sections.policies }} /> : null}
         {signs.length ? <div className="space-y-2 border-t border-background-200 pt-3"><h4 className="font-semibold text-foreground-900">Declaration and signature</h4>
           {signs.map((f) => <div key={f.key}>{f.help ? <ul className="mb-2 list-disc space-y-1 pl-5 text-foreground-800">{declarationText(f.help).split("\n").map((l) => <li key={l}>{l}</li>)}</ul> : null}

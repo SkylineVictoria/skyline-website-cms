@@ -28,6 +28,7 @@ export default function CertificateTemplatesCard() {
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState("");
   const [editing, setEditing] = useState<CertificateTemplate | null>(null);
+  const [swap, setSwap] = useState<CertificateTemplate | null>(null);
   const load = useCallback(async () => {
     try { setList(await listCertificateTemplates()); setError(""); } catch (e) { setError(e instanceof Error ? e.message : "The certificate templates could not be loaded."); }
   }, []);
@@ -52,33 +53,42 @@ export default function CertificateTemplatesCard() {
       {/* // rule-policy: technical cert-templates 2026-12-22 owner (CERT-TEMPLATES): part of the rule recorded in fixedRules.ts; no configurable value. */}
       {notice ? <p role="status" className={NOTICE}>{notice}</p> : null}
       {list === null ? <p className="text-sm text-foreground-500">Loading…</p> : !list.length ? <p className="text-sm text-foreground-500">No certificate templates yet.</p> : (
-        <ul className="divide-y divide-background-200 rounded-md border border-background-200">
-          {list.map((t) => (
-            <li key={t.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5" data-testid="certificate-template-row">
-              <span className="flex h-10 w-8 shrink-0 items-center justify-center rounded border-2 text-[9px] font-bold" style={{ borderColor: t.dark ?? "#111f3b", color: t.accent ?? (t.layout === "formal" ? "#b8892d" : "#ea6619") }} aria-hidden="true">CERT</span>
-              <div className="min-w-0 flex-1 basis-48">
-                <p className="text-sm font-semibold text-foreground-950">{t.name}
-                  {/* // rule-policy: technical cert-templates 2026-12-22 owner (CERT-TEMPLATES): part of the rule recorded in fixedRules.ts; no configurable value. */}
-                  {t.is_default ? <span className="ml-2 align-middle"><Badge tone="success">Default</Badge></span> : null}
-                  {t.built_in ? <span className="ml-2 align-middle"><Badge tone="muted">Built-in</Badge></span> : null}</p>
-                <p className="truncate text-xs text-foreground-600">{CERTIFICATE_LAYOUTS.find((l) => l.id === t.layout)?.label ?? t.layout}
-                  {t.signer_name ? ` · signed by ${t.signer_name}${t.signer_title ? `, ${t.signer_title}` : ""}` : " · no signatory yet"}{t.signature_image ? " · signature added" : ""}</p>
-              </div>
+        <div className="overflow-x-auto rounded-md border border-background-200"><table className="w-full text-left text-sm" data-testid="certificate-templates-table">
+          {/* CERT-PICK (owner 2026-12-29: "table view with all other things needed"): one row per design, as the other Document Studio lists */}
+          {/* // rule-policy: technical cert-pick 2026-12-29 owner (CERT-PICK): certificate designs list and the default change preview; display only. */}
+          <thead className="bg-background-50 text-xs font-semibold uppercase tracking-wide text-foreground-500"><tr><th className="px-3 py-2">Design</th><th className="px-3 py-2">Layout</th><th className="px-3 py-2">Signed by</th><th className="px-3 py-2">Signature</th><th className="px-3 py-2">Last changed</th><th className="px-3 py-2">Status</th><th className="px-3 py-2">Actions</th></tr></thead>
+          <tbody className="divide-y divide-background-200">
+          {/* the default is first and marked In use, as logos and letterheads */}
+          {[...list].sort((a, b) => Number(b.is_default) - Number(a.is_default)).map((t) => (
+            <tr key={t.id} data-testid="certificate-template-row">
+              <td className="px-3 py-1.5"><span className="flex items-center gap-2"><span className="flex h-8 w-6 shrink-0 items-center justify-center rounded border-2 text-[8px] font-bold" style={{ borderColor: t.dark ?? "#111f3b", color: t.accent ?? (t.layout === "formal" ? "#b8892d" : "#ea6619") }} aria-hidden="true">CERT</span>
+                <span className="font-medium text-foreground-950">{t.name}</span>{t.built_in ? <Badge tone="muted">Built-in</Badge> : null}</span></td>
+              <td className="px-3 py-1.5">{CERTIFICATE_LAYOUTS.find((l) => l.id === t.layout)?.label ?? t.layout}</td>
+              <td className="px-3 py-1.5">{t.signer_name ? <>{t.signer_name}{t.signer_title ? <span className="block text-xs text-foreground-500">{t.signer_title}</span> : null}</> : <span className="text-red-700">No signatory yet</span>}</td>
+              <td className="px-3 py-1.5">{t.signature_image ? "Added" : <span className="text-red-700">Missing</span>}</td>
+              <td className="whitespace-nowrap px-3 py-1.5">{new Date(t.updated_at).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" })}</td>
+              {/* // rule-policy: technical cert-pick 2026-12-29 owner (CERT-PICK): the default certificate design is the one used when a certificate is issued; display only. */}
+              <td className="px-3 py-1.5">{t.is_default ? <Badge tone="success">Default · in use</Badge> : <span className="text-foreground-500">Not in use</span>}</td>
+              <td className="whitespace-nowrap px-3 py-1.5">
               <div className="flex flex-wrap gap-1.5">
                 <Button size="sm" variant="outline" disabled={!!busy} onClick={() => setEditing(t)}>Edit</Button>
                 <Button size="sm" variant="outline" onClick={() => history.openVersions(t.id)}>Versions</Button>
                 {/* // rule-policy: technical cert-templates 2026-12-22 owner (CERT-TEMPLATES): part of the rule recorded in fixedRules.ts; no configurable value. */}
-                {t.is_default ? null : <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void act(`default-${t.id}`, () => setDefaultCertificateTemplate(t.id), `“${t.name}” is now the default.`)}>Make default</Button>}
+                {t.is_default ? null : <Button size="sm" variant="outline" disabled={!!busy} onClick={() => setSwap(t)} data-testid="certificate-make-default">Make default</Button>}
                 <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void act(`copy-${t.id}`, () => createCertificateTemplate({ ...draftOfCertificate(t), name: `${t.name} (copy)`.slice(0, 80) }), "A copy was made.")}>Copy</Button>
                 {/* // rule-policy: technical cert-templates 2026-12-22 owner (CERT-TEMPLATES): the built-in designs and the default cannot be deleted, as in the database; no configurable value. */}
-                {t.built_in || t.is_default ? null : <Button size="sm" variant="ghost" disabled={!!busy}
-                  onClick={() => { if (window.confirm(`Delete the certificate template “${t.name}”?`)) void act(`delete-${t.id}`, () => deleteCertificateTemplate(t.id), "The template was deleted."); }}>Delete</Button>}
-              </div>
-            </li>
+                {/* Show only what can be done: built-in designs and the default stay (the database refuses deleting them); copy one to make your own */}
+                <Button size="sm" variant="ghost" disabled={!!busy || t.built_in || t.is_default} title={t.is_default ? "The default cannot be deleted: make another design the default first" : t.built_in ? "A built-in design stays: copy it to make your own, which you can delete" : "Deletes this design (issued certificates keep theirs)"}
+                  onClick={() => { if (window.confirm(`Delete the certificate template “${t.name}”?`)) void act(`delete-${t.id}`, () => deleteCertificateTemplate(t.id), "The template was deleted."); }} data-testid="certificate-delete">Delete</Button>
+              </div></td>
+            </tr>
           ))}
-        </ul>
+          </tbody></table></div>
       )}
       {history.drawer}
+      {swap ? <DefaultSwap from={list?.find((x) => x.is_default) ?? null} to={swap} busy={Boolean(busy)} onClose={() => setSwap(null)}
+        // rule-policy: technical cert-pick 2026-12-29 owner (CERT-PICK): certificate designs list and the default change preview; display only.
+        onConfirm={() => { const t = swap; setSwap(null); void act(`default-${t.id}`, () => setDefaultCertificateTemplate(t.id), `“${t.name}” is now the default: certificates issued from now on use it; those already issued keep their design.`); }} /> : null}
       {editing ? <CertificateTemplateEditor template={editing} onClose={() => setEditing(null)} onSaved={(msg) => { setEditing(null); setNotice(msg); void load(); }} /> : null}
     </section></Card>
   );
@@ -229,6 +239,37 @@ export function CertificateTemplateEditor({ template, onClose, onSaved, layer }:
         </div>
         {/* // rule-policy: technical cert-student-preview 2026-12-22 owner (CERT-STUDENT-PREVIEW): display only, recorded in fixedRules.ts; no configurable value. */}
         {url ? <div><a href={url} download={`${(draft.name || "certificate").replace(/[^A-Za-z0-9-]+/g, "-")}-sample.pdf`} data-testid="certificate-preview-download" className="mb-2 inline-flex items-center gap-1 rounded-md border border-primary-600 px-3 py-1.5 text-xs font-semibold text-primary-700 hover:bg-primary-50"><i className="ri-download-2-line" aria-hidden="true" />Download this PDF</a><div className="space-y-3 rounded-lg border border-background-200 bg-background-100 p-2"><PdfPages source={url} maxWidth={900} /></div></div> : <p className="text-sm text-foreground-500">Making the preview…</p>}
+      </div>
+    </div>
+  </Drawer>;
+}
+
+/** CERT-PICK: before another design becomes the default, the one in use and the new one are shown side by side on the same made-up certificate. */
+// rule-policy: technical cert-pick 2026-12-29 owner (CERT-PICK): changing the default certificate design is previewed and confirmed first; display only.
+function DefaultSwap({ from, to, busy, onClose, onConfirm }: { from: CertificateTemplate | null; to: CertificateTemplate; busy: boolean; onClose: () => void; onConfirm: () => void }) {
+  const [pdfs, setPdfs] = useState<{ from: Uint8Array | null; to: Uint8Array | null }>({ from: null, to: null });
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let live = true;
+    const spec = { kind: "certificate" as const, certificateNo: "ZZ000001-0000001", studentName: "ZZ Sample Student", studentId: "ZZ000001", courseCode: "ABC30120", courseName: "Certificate III in Sample Studies",
+      units: [{ code: "ABCUNIT001", name: "Sample unit of competency", outcome: "C", date: null }], issuedAt: new Date().toISOString(), verifyUrl: `${window.location.origin}/verify/SPEC-IMEN-0000`, verifyCode: "SPEC-IMEN-0000", specimen: true };
+    void Promise.all([from ? certificatePdf(spec, draftOfCertificate(from)) : Promise.resolve(null), certificatePdf(spec, draftOfCertificate(to))])
+      .then(([a, b]) => { if (live) setPdfs({ from: a, to: b }); }, (e: Error) => { if (live) setError(e.message || "The preview could not be made."); });
+    return () => { live = false; };
+  }, [from, to]);
+  // rule-policy: technical cert-pick 2026-12-29 owner (CERT-PICK): certificate designs list and the default change preview; display only.
+  return <Drawer title={`Make “${to.name}” the default`} onClose={onClose} width="full" testId="certificate-default-swap"
+    // rule-policy: technical cert-pick 2026-12-29 owner (CERT-PICK): certificate designs list and the default change preview; display only.
+    actions={<Button size="sm" disabled={busy} onClick={onConfirm} data-testid="certificate-default-confirm">Yes, make it the default</Button>}>
+    <div className="space-y-3 text-sm">
+      {/* // rule-policy: technical cert-pick 2026-12-29 owner (CERT-PICK): certificate designs list and the default change preview; display only. */}
+      <p className="text-foreground-700">Certificates issued from now on use the new default. Those already issued keep the design they were issued with.</p>
+      {error ? <p role="alert" className={ALERT}>{error}</p> : null}
+      <div className="grid gap-4 lg:grid-cols-2">
+        {/* // rule-policy: technical cert-pick 2026-12-29 owner (CERT-PICK): certificate designs list and the default change preview; display only. */}
+        <section><h3 className="mb-2 font-semibold">In use now{from ? `: ${from.name}` : ""}</h3>{pdfs.from ? <PdfPages source={pdfs.from} maxWidth={560} /> : <p className="text-foreground-500">{from ? "Making the sample…" : "No default yet."}</p>}</section>
+        {/* // rule-policy: technical cert-pick 2026-12-29 owner (CERT-PICK): certificate designs list and the default change preview; display only. */}
+        <section><h3 className="mb-2 font-semibold">After: {to.name}</h3>{pdfs.to ? <PdfPages source={pdfs.to} maxWidth={560} /> : <p className="text-foreground-500">Making the sample…</p>}</section>
       </div>
     </div>
   </Drawer>;

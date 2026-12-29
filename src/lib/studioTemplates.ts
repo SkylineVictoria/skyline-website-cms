@@ -376,7 +376,7 @@ export async function followConnections(itemId: string): Promise<string> {
     const target = connectionTarget(con, data.versions);
     if (!target || target.id === con.applied_version) continue;
     try { const r = await applyConnection(con, data.items, data.versions); out.push(`The ${WORKFLOWS.find((w) => w.id === con.workflow)?.label ?? con.workflow} now uses ${numberOf(target)} (its version ${r.template_version}).`); }
-    catch (e) { out.push(`The ${WORKFLOWS.find((w) => w.id === con.workflow)?.label ?? con.workflow} was not updated: ${e instanceof Error ? e.message : "it did not work"}. Open Workflow connections to try again.`); }
+    catch (e) { out.push(`The ${WORKFLOWS.find((w) => w.id === con.workflow)?.label ?? con.workflow} was not updated: ${e instanceof Error ? e.message : "it did not work"}. Open the form or document and use its Publish & Use tab to try again.`); }
   }
   return out.join(" ");
 }

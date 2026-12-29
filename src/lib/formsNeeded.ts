@@ -9,7 +9,7 @@ export type FormNeed = { name: string; dept: string; code: string; policy: strin
 /* FORMS-MATCH (owner 2026-12-29, spec "Complete and Simplify" section 16): the catalogue is a checklist, not proof a new form is needed.
    An entry SLIT already handles on an existing screen or workflow says where; it is never offered as a new form. */
 const HANDLED: Array<[RegExp, string]> = [
-  [/^application for enrolment/i, "Admissions › the application wizard (Workflow connections › Application for Enrolment)"],
+  [/^application for enrolment/i, "Admissions › the application wizard (managed from its form in Document Studio)"],
   [/^(offer acceptance|written agreement acceptance|declarations \(student written)/i, "Admissions › Letter of Offer, signed and accepted by the student"],
   [/^(usi consent|identity verification|exemption record \(usi)/i, "Admissions › the application wizard (USI and identity steps)"],
   [/^leave application \(attendance/i, "Timetable › Leave (student leave requests)"],
@@ -20,8 +20,8 @@ const HANDLED: Array<[RegExp, string]> = [
   [/^incident report \(critical/i, "Compliance › Registers › Critical incidents"],
   [/^(document request|enrolment letter|transcript request)/i, "Student › Letter requests"],
   [/^refund application/i, "Finance › Refunds (the student's refund form)"],
-  [/^(agent application|references \(agent)/i, "Agents › agent application and referee check (Workflow connections)"],
-  [/^staff registration/i, "HR › Staff registration (Workflow connections)"],
+  [/^(agent application|references \(agent)/i, "Agents › agent application and referee check"],
+  [/^staff registration/i, "HR › Staff registration"],
   [/^(bank details|tax details|superannuation details)/i, "HR › Staff registration (bank, tax and super steps)"],
   [/^(assessment submission|assessment outcome|reassessment request)/i, "Assessments › submissions, marking and resubmission"],
 ];

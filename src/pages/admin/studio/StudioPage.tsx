@@ -27,6 +27,7 @@ import FormsNeeded from "./FormsNeeded";
 import { createCatalogueForm } from "@/lib/catalogueForm";
 import { createPolicyWithAi } from "@/lib/policyCreate";
 import ImportFileWizard from "./ImportFileWizard";
+import CertificateTemplatesCard from "@/pages/admin/components/CertificateTemplatesCard";
 import { ChangeDefaultWizard } from "./StudioFlowWizards";
 import { StudioSharedContext, useStudioShared } from "@/lib/studioContext";
 import { createWithLogi } from "@/lib/studioDraft";
@@ -66,8 +67,7 @@ const GROUPS: Array<{ id: string; label: string; icon: string; sections: Section
   { id: "emails", label: "Emails", icon: "ri-mail-settings-line", sections: [{ id: "emails", label: "Emails", icon: "ri-mail-settings-line", kinds: ["email_template"] }] },
   // certificates are documents whose name says so (certificate, statement of attainment, record of results)
   { id: "certificates", label: "Certificates", icon: "ri-award-line", sections: [{ id: "certificates", label: "Certificates", icon: "ri-award-line", kinds: ["document_template"], only: "certificates" }] },
-  // WORKFLOW-TAB (owner 2026-12-29 "i dont see workflow connection in main menu"): Workflow connections is its own tab, out of Other
-  { id: "workflows", label: "Workflow connections", icon: "ri-flow-chart", sections: [{ id: "workflows", label: "Workflow connections", icon: "ri-flow-chart" }] },
+  // WORKFLOW-PAGE-GONE (owner 2026-12-29: "remove this we really dont need this"): no Workflow connections page; a form or document is connected from its own drawer
   { id: "other", label: "Other", icon: "ri-more-2-line", sections: [
     // ASSET-LIBRARY (owner 2026-12-28): every asset in one list with a menu of asset types on the left
     { id: "library", label: "Asset library", icon: "ri-apps-2-line" },
@@ -295,6 +295,10 @@ export default function StudioPage() {
 
   const body = () => {
     if (!data) return error ? null : <LoadingState variant="table" columns={4} label="Loading Document Studio" />;
+    // CERT-PICK (owner 2026-12-29: "we already have certificates created, use those templates, no need for wizard, give user templates to pick"):
+    // Certificates shows the certificate designs SLIT already has (the same list as Templates): edit one, make it the default, or copy one as a new design.
+    // rule-policy: technical cert-pick 2026-12-29 owner (CERT-PICK): certificates are made from the existing certificate designs; display only.
+    if (section.id === "certificates") return <CertificateTemplatesCard />;
     if (section.kinds) return <Card className="p-5"><div className="mb-3 flex flex-wrap items-center gap-3">
       <h2 className="flex-1 font-heading text-base font-bold text-foreground-950">{section.label}</h2>
       <input type="search" className="w-56 rounded-md border border-background-300 px-3 py-1.5 text-sm" placeholder="Search…" value={query} onChange={(e) => setQuery(e.target.value)} />

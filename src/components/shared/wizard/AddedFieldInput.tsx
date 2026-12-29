@@ -40,7 +40,12 @@ export function AddedFieldInput({ field, value, onChange, error, disabled, note,
         return <fieldset><legend className={LABEL}>{field.label}{field.required ? <span className="text-primary-600"> *</span> : null}</legend>
           <div className="flex gap-5 text-sm">{["Yes", "No"].map((o) => <label key={o} className="flex items-center gap-2"><input type="radio" name={name ?? `${id}-choice`} form={nameless ? "none" : undefined} value={o} checked={value === o} onChange={() => onChange(o)} /> {o}</label>)}</div>
           {help}<FieldError text={error} /></fieldset>;
+      // FORM-WORKSPACE (owner 2026-12-29: "radio buttons, yes no properly"): up to five answers show as radio buttons, like a multiple-choice question; more as a list
       case "choice":
+        // rule-policy: technical form-workspace 2026-12-29 owner (FORM-WORKSPACE): required / optional marks, radio choices and the workspace preview; display only.
+        if ((field.choices ?? []).length <= 5) return <fieldset><legend className={LABEL}>{field.label}{field.required ? <span className="text-primary-600"> *</span> : null}</legend>
+          <div className="flex flex-wrap gap-x-5 gap-y-1.5 text-sm">{(field.choices ?? []).map((o) => <label key={o} className="flex items-center gap-2"><input type="radio" name={name ?? `${id}-choice`} form={nameless ? "none" : undefined} value={o} checked={value === o} onChange={() => onChange(o)} /> {o}</label>)}</div>
+          {help}<FieldError text={error} /></fieldset>;
         return <><WizardLabel htmlFor={id} required={field.required}>{field.label}</WizardLabel>
           <SearchableSelect id={id} name={name} value={value} aria-invalid={Boolean(error)} className={INPUT} onChange={(e) => onChange(e.target.value)}>
             <option value="">Select</option>{(field.choices ?? []).map((c) => <option key={c} value={c}>{c}</option>)}</SearchableSelect>{help}<FieldError text={error} /></>;

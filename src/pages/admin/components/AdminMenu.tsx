@@ -107,7 +107,6 @@ const OFFICE_LAYOUT: MenuGroup[] = [
     { id: "studio-forms", label: "Forms", icon: "ri-survey-line", route: "/admin/studio?s=forms" },
     { id: "studio-emails", label: "Emails", icon: "ri-mail-settings-line", route: "/admin/studio?s=emails" },
     { id: "studio-certificates", label: "Certificates", icon: "ri-award-line", route: "/admin/studio?s=certificates" },
-    { id: "studio-workflows", label: "Workflow connections", icon: "ri-flow-chart", route: "/admin/studio?s=workflows" },
     { id: "studio-other", label: "Other", icon: "ri-more-2-line", route: "/admin/studio?s=documents" }] },
   { id: "website", label: "Website", icon: "ri-global-line", items: ["@website"] },
   { id: "system-integrations", label: "Settings", icon: "ri-settings-3-line", items: [

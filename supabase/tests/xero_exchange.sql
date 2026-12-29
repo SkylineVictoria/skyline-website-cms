@@ -3,7 +3,7 @@ begin;
 do $hosted_guard$ begin if (select system_identifier from pg_control_system()) = 7692130048193495360 and coalesce(current_setting('skyline.allow_hosted', true), '') <> 'on' then raise exception 'Refusing to run a test suite on the hosted project (xcpydisstlvtvcsqnjob); set skyline.allow_hosted = on to override.'; end if; end $hosted_guard$;
 -- XERO-EMPLOYEE-EXCHANGE (owner 2026-12-28): matching staff to Xero employees, filling blanks, adding one at a time, sending approved hours of a locked
 -- period, another Xero organisation, the pay on both sides (XERO-PAY-SYNC), bank and tax (XERO-BANK-TAX), and who may do it. Xero itself is never called here (its answers are given by hand). Fixtures only; rolled back.
-select plan(386);
+select plan(400);
 
 insert into auth.users(id, email, email_confirmed_at, raw_user_meta_data, aud, role) values
  ('b0000000-0000-0000-0000-000000000001', 'zx.admin@example.test', now(), '{}', 'authenticated', 'authenticated'),
@@ -537,6 +537,8 @@ select is((public.hr_xero_timesheets_claim(pg_temp.v('qp'), null, 'ZORG-A', null
 update hr.pay_periods set status = 'locked', exported_at = null where id = pg_temp.v('qp');
 select pg_temp.as('b0000000-0000-0000-0000-000000000003');
 select throws_ok($$select public.hr_admin_period_set_status(pg_temp.v('qp'), 'open')$$, 'The pay run of this period is posted in Xero. The period cannot be unlocked.', 'a posted period cannot be unlocked');
+select is((select string_agg(distinct p->>'unlockBlocked', '|') from jsonb_array_elements(public.hr_admin_schedules()) s, jsonb_array_elements(s->'periods') p where p->>'id' = pg_temp.v('qp')::text), 'The pay run of this period is posted in Xero. The period cannot be unlocked.', '...and the screens say so instead of offering Unlock');
+select is((select count(*) from jsonb_array_elements(public.hr_admin_schedules()) s, jsonb_array_elements(s->'periods') p where p->>'status' = 'open' and p->>'unlockBlocked' is not null), 0::bigint, '...about a locked period only');
 select throws_ok($$select public.hr_payroll_start(pg_temp.v('qp'))$$, 'This period is finished.', '...or sent again');
 select throws_ok($$select public.hr_xero_pay_run_claim(pg_temp.v('qp'), 'ZORG-A', null)$$, '42501', null, 'the pay run is asked for by the server only');
 select throws_ok($$select public.hr_xero_pay_run_seen(pg_temp.v('qp'), 'ZORG-A', 'X', 'POSTED', null, null, null)$$, '42501', null, '...and nobody can say it is posted');
@@ -712,6 +714,32 @@ select is((public.hr_xero_add_claim(pg_temp.zp(6), 'ZORG-B', null))->>'outcome',
 select is(pg_temp.save(6, '{"phone":"0400 000 216","super":{"choice":"default","member":"1"}}')->>'saved', 'true', 'their contact and pay are still saved');
 select is((select super_choice from hr.staff_profiles where id = pg_temp.zp(6)), '', '...without super');
 select is(pg_temp.save(7, '{"inXero":true}')->'payroll'->>'inXero', 'true', 'and back on');
+-- PAYROLL-LIVE-TEST: details saved by mistake are removed with a reason, and only what was chosen
+select pg_temp.su();
+create temp table was as select (select to_jsonb(b) from hr.employee_bank b where b.profile_id = pg_temp.zp(7)) bank, (select to_jsonb(s) from hr.staff_profiles s where s.id = pg_temp.zp(7)) prof, (select to_jsonb(q) from hr.employee_payroll q where q.profile_id = pg_temp.zp(7)) pay, (select to_jsonb(x) from hr.employee_tax x where x.profile_id = pg_temp.zp(7)) tax, (select count(*) from hr.staff_audit where profile_id = pg_temp.zp(7)) audits;
+savepoint clear7;
+select pg_temp.as('b0000000-0000-0000-0000-000000000001');
+select throws_ok($$select public.hr_admin_payroll_clear(pg_temp.zp(7), array['bank'], ' no ')$$, 'Give a reason of 5 to 500 characters.', 'details are not removed without a reason');
+select throws_ok($$select public.hr_admin_payroll_clear(pg_temp.zp(7), array['pay'], 'Entered by mistake')$$, 'Choose what to remove.', '...only the bank account, tax and super');
+select is((public.hr_admin_payroll_clear(pg_temp.zp(7), array['bank'], 'Entered by mistake'))->'removed', '["Bank account"]'::jsonb, 'the bank account is removed');
+select throws_ok($$select public.hr_admin_payroll_clear(pg_temp.zp(7), array['bank'], 'Entered by mistake')$$, 'Nothing is saved there.', '...once');
+select pg_temp.su();
+select is((select array[(select count(*) from hr.employee_bank where profile_id = pg_temp.zp(7)), (select count(*) from hr.staff_audit where profile_id = pg_temp.zp(7)) - audits]::bigint[] from was), array[0, 1]::bigint[], '...with one more line in the history, which stays');
+select is((select to_jsonb(s) - 'updated_at' from hr.staff_profiles s where s.id = pg_temp.zp(7)), (select prof - 'updated_at' from was), '...and tax and super stay as they were');
+select is((select detail->>'reason' || (detail->>'bank' is not null)::text from hr.staff_audit where profile_id = pg_temp.zp(7) and action = 'payroll_cleared'), 'Entered by mistaketrue', '...with the reason and the masked account');
+insert into hr.xero_pending_updates(profile_id, tenant_id, xero_employee_id, fields, status) values (pg_temp.zp(7), 'ZORG-B', 'ZE7', array['tax', 'tfn', 'pay'], 'failed') on conflict (profile_id) do update set fields = excluded.fields, status = 'failed';
+select pg_temp.as('b0000000-0000-0000-0000-000000000001');
+select is((public.hr_admin_payroll_clear(pg_temp.zp(7), array['tax', 'super'], 'Entered by mistake'))->'removed', '["Tax details", "Super"]'::jsonb, 'tax and super are removed');
+select pg_temp.su();
+select is((select array[tax_residency, tax_free_threshold, study_loan, super_choice, super_member_number, super_usi] from hr.staff_profiles where id = pg_temp.zp(7)), array['', '', '', '', '', ''], '...every answer');
+select is((select fields from hr.xero_pending_updates where profile_id = pg_temp.zp(7)), array['pay'], '...and are not tried again in Xero; the rest is');
+update hr.xero_pending_updates set status = 'sending', updated_at = now() where profile_id = pg_temp.zp(7);
+select pg_temp.as('b0000000-0000-0000-0000-000000000001');
+select throws_ok($$select public.hr_admin_payroll_clear(pg_temp.zp(7), array['super'], 'Entered by mistake')$$, 'This person is being updated in Xero. Try again in two minutes.', 'not while Xero is answering');
+select pg_temp.as('b0000000-0000-0000-0000-000000000002');
+select throws_ok($$select public.hr_admin_payroll_clear(pg_temp.zp(7), array['bank'], 'Entered by mistake')$$, '42501', null, 'only an Admin removes them');
+select pg_temp.su();
+rollback to savepoint clear7;
 -- hours of somebody who cannot be paid are stopped
 select is((select string_agg(r->>'field', ',') from jsonb_array_elements(hr.xero_person_json(pg_temp.zp(1))->'ready'->'missing') r) like 'match,%', true, 'nobody in Xero: everything they need is listed');
 select pg_temp.read7('{"bank":{"count":0},"super":{"memberships":[],"lines":0},"extras":[]}');

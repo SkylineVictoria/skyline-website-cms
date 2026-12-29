@@ -20525,20 +20525,27 @@
   {
     "type": "technical",
     "id": "payroll-live-test-2-server",
-    "reason": "PAYROLL-LIVE-TEST (owner 2026-12-29): a request waits for another one's renewal of the Xero sign-in; no rule of its own.",
+    "reason": "PAYROLL-LIVE-TEST 2 (owner 2026-12-29): why a locked period stays locked and removing payroll details with a reason; the rules are in fixedRules.ts; no configurable value.",
     "fingerprints": [
-      "562cf0a6a2143cdb127d3b0fa8654d927d304eba7e83bd802cbbea6b36d9123a"
+      "883f5f4facd93a0686c676baa6d705b38175b5d49e12a26c0cbda037da2227d8",
+      "96f8d60589d4a1d8e6b4e87dc23825f58764d4b3e8e55229ca08b8ad926090a3",
+      "9ca500cf79d42e79916eec4126c84cf1a34b0d93245bbe38469b1aa8609ad08e",
+      "d3599f226e85f9a723327636a1dbd5447384333a02003806209c27a2dfd9165a"
     ]
   },
   {
     "type": "technical",
     "id": "payroll-live-test-2-screens",
-    "reason": "PAYROLL-LIVE-TEST (owner 2026-12-29): an empty pay run is never called ready to post, and the Demo Company tick; the rules are in fixedRules.ts.",
+    "reason": "PAYROLL-LIVE-TEST 2 (owner 2026-12-29): screens only; the database decides; the rules are in fixedRules.ts; no configurable value.",
     "fingerprints": [
-      "21a644a59c70a6b3a03f05f3d5f43d2ec9c43df80aaeaa20315f571a5936ce7d",
-      "23a13a28f60103b144ebc8db35ffc024efa2588a8af6026ffd818a11fe78bbc6",
-      "863940eb45f22a5f908f17e9b0210b24c7c7980c4b2caa2cc595e89f80fb7de0",
-      "8a5b8f8599275e829b6ddcfc12740fb6d31a2268ec20e1a650f8e9f7dbbc0c2c"
+      "4610f936a124d9b86c6a0d435ae0e2175312a6238e7a7d9709828bdf221c65e3",
+      "4d7a89619d54bb87265cc29dbb695717c20526924583d2c0addd25eafb188eda",
+      "6298de5121e1dc22ddee14d0ab4b549b72aa20ac2345ea27f0986e83a6f37459",
+      "6b7d5d9390c2b2fd3c84cf3d11f72a3e7f1ee73248666e73b55abbff2d47a708",
+      "7c191ee458902a87f50621dbc45dbbb885e0b1ffa93293eaf2123fb2660d35f3",
+      "85f43ca13a6c82f08e878e37ee37bd82df4ac3c0848c4f697b9f1c6548ce7067",
+      "ba314adf7bb7cb443eca7c6c0ac450ebdbbe4950df010a43898cc65293657b06",
+      "f7044de8a0f590c216bc0732bd62acabd2e85562df1039efb908d9945e4fed0a"
     ]
   }
 ]

@@ -5219,7 +5219,7 @@ test("UNIVERSAL-FORMS: a new form is made in Studio, its questions are read from
   const admin = await createAdmin("studio-uf");
   const tag = person("wf-uf").local.slice(-6), name = `ZZ Parking survey ${tag}`;
   const agency = wfAgency("universal forms");
-  sql("update public.studio_form_live set open = false, closed_at = now() where open and item_id in (select id from public.studio_items where name like 'ZZ Parking survey %')");  // lab only: earlier runs
+  sql("update public.studio_form_live set open = false, closed_at = now() where open and item_id in (select id from public.studio_items where name like 'ZZ Excursion %' or name like 'ZZ Feedback %' or name like 'ZZ Parking survey %')");  // lab only: earlier runs
   const studentId = sql(`insert into public.enrollment_students(agency_id, full_name, email) values ('${agency}', 'Zz Uf Student ${tag}', 'zz.uf.student.${tag}@example.test') returning id`).split("\n")[0];
   const student = await wfPortalUser("uf-student", agency, "student", studentId), agent = await wfPortalUser("uf-agent", agency, "agent");
   // lab only: an active staff member with a login (the staff journey has its own tests)
@@ -5328,6 +5328,116 @@ test("UNIVERSAL-FORMS: a new form is made in Studio, its questions are read from
   await drawer.getByTestId("fill-in-close").click();
   await expect(drawer.getByTestId("fill-in-state")).toContainText("Closed", { timeout: 30_000 });
   expect(sql(`select count(*) from public.studio_form_responses where item_id = '${item}'`)).toBe("3");
+});
+
+test("UNIVERSAL-FORMS-MORE: a fill-in form takes a file and a signature, an answer is changed, people are reminded, the answers download as a spreadsheet, and another form is answered anonymously", async ({ page, browser }) => {
+  test.setTimeout(240_000);
+  const admin = await createAdmin("studio-ufm");
+  const client = await signedInClient(admin.email);
+  const tag = person("wf-ufm").local.slice(-6), name = `ZZ Excursion ${tag}`, anon = `ZZ Feedback ${tag}`;
+  sql("update public.studio_form_live set open = false, closed_at = now() where open and item_id in (select id from public.studio_items where name like 'ZZ Excursion %' or name like 'ZZ Feedback %' or name like 'ZZ Parking survey %')");  // lab only: earlier runs
+  const agency = wfAgency("universal forms more");
+  const studentId = sql(`insert into public.enrollment_students(agency_id, full_name, email) values ('${agency}', 'Zz Ufm Student ${tag}', 'zz.ufm.student.${tag}@example.test') returning id`).split("\n")[0];
+  const student = await wfPortalUser("ufm-student", agency, "student", studentId), agent = await wfPortalUser("ufm-agent", agency, "agent");
+  const q = (key: string, label: string, type: string, required: boolean) => ({ key, label, type, required, step: "questions", by: "student" });
+  const make = async (title: string, added: unknown[]) => {
+    const r = await client.rpc("studio", { p_action: "create", p_args: { kind: "form_template", name: title, content: { title, form_kind: "custom_form", form: { removed: [], changed: {}, added }, blocks: [], variables: [] } } });
+    expect(r.error?.message ?? "").toBe(""); const item = (r.data as { item: string }).item;
+    for (const action of ["submit", "approve"]) expect((await client.rpc("studio", { p_action: action, p_args: { item } })).error?.message ?? "").toBe("");
+    return item;
+  };
+  const item = await make(name, [q("x_zz_come", "Are you coming?", "yes_no", true), q("x_zz_proof", "Permission slip", "file", false), q("x_zz_sign", "Your signature", "signature", true)]);
+  const feedback = await make(anon, [q("x_zz_rate", "Was the term good?", "yes_no", true)]);
+  await signInThroughTheForm(page, admin.email);
+  await expect(page).toHaveURL(/\/admin/);
+  const drawer = page.getByTestId("studio-item");
+  // published with "people can change their answer"; a form with a file or a signature cannot be anonymous
+  await page.goto(`/admin/studio?s=forms&open=${item}`);
+  await drawer.getByTestId("studio-tab-connections").click();
+  await expect(drawer.getByTestId("fill-in-anonymous")).toBeDisabled();
+  for (const who of ["student", "agent"]) await drawer.getByTestId(`fill-in-audience-${who}`).check();
+  await drawer.getByTestId("fill-in-allow-changes").check();
+  await drawer.getByTestId("fill-in-publish-button").click();
+  await expect(drawer.getByTestId("fill-in-state")).toContainText("Students, Agents", { timeout: 30_000 });
+  // the other form: anonymous, for agents
+  await page.goto(`/admin/studio?s=forms&open=${feedback}`);
+  await drawer.getByTestId("studio-tab-connections").click();
+  await drawer.getByTestId("fill-in-audience-agent").check();
+  await drawer.getByTestId("fill-in-anonymous").check();
+  await expect(drawer.getByTestId("fill-in-allow-changes")).toBeDisabled();
+  await drawer.getByTestId("fill-in-publish-button").click();
+  await expect(drawer.getByTestId("fill-in-state")).toContainText("Agents", { timeout: 30_000 });
+
+  // the student: a file, a signature, then a changed answer
+  const context = await browser.newContext({ baseURL: `http://127.0.0.1:${E2E_PORT}` }), mine = await context.newPage();
+  await signInThroughTheForm(mine, student.email);
+  await mine.getByTestId("privacy-notice").getByRole("button").click({ timeout: 60_000 });
+  await mine.getByTestId("my-forms-open").click();
+  const form = mine.getByTestId("my-form");
+  await form.getByRole("radio", { name: "Yes" }).check();
+  await form.locator("[data-field=x_zz_proof] input[type=file]").setInputFiles({ name: "slip.gif", mimeType: "image/gif", buffer: Buffer.from("GIF89a....") });
+  await expect(form.locator("[data-field=x_zz_proof]")).toContainText("Only PDF, JPG and PNG files are taken.");
+  await form.locator("[data-field=x_zz_proof] input[type=file]").setInputFiles({ name: "slip.pdf", mimeType: "application/pdf", buffer: await offerPdf(1) });
+  await expect(form.locator("[data-field=x_zz_proof]")).toContainText("slip.pdf", { timeout: 30_000 });
+  await form.getByTestId("my-form-send").click();
+  await expect(form.getByTestId("my-form-error")).toBeVisible();  // the signature is mandatory
+  await form.getByTestId("added-x_zz_sign-pad-typed").first().click();
+  await form.getByTestId("added-x_zz_sign-pad-name").fill("Zz Ufm Student");
+  await mine.waitForTimeout(800);  // the typed name becomes the signature picture a moment after typing
+  await shot(mine, "universal-form-file-signature");
+  await form.getByTestId("my-form-send").click();
+  await expect(mine.getByTestId("my-forms-bar")).toContainText("was sent", { timeout: 30_000 });
+  expect(sql(`select (answers ->> 'x_zz_come') || '|' || (answers ->> 'x_zz_proof') || '|' || (answers ->> 'x_zz_sign' like 'data:image/png;base64,%')::text || '|' || (select count(*) from storage.objects o where o.bucket_id = 'form-uploads' and o.name = r.files ->> 'x_zz_proof') from public.studio_form_responses r where item_id = '${item}'`)).toBe("Yes|slip.pdf|true|1");
+  await mine.reload();
+  await mine.getByTestId("my-forms-change-open").click({ timeout: 60_000 });
+  await expect(form.getByRole("radio", { name: "Yes" })).toBeChecked();  // what was sent is there
+  await form.getByRole("radio", { name: "No" }).check();
+  await form.getByTestId("my-form-send").click();
+  await expect(mine.getByTestId("my-forms-bar")).toContainText("was changed", { timeout: 30_000 });
+  expect(sql(`select (answers ->> 'x_zz_come') || '|' || changes || '|' || (history #>> '{0,answers,x_zz_come}') from public.studio_form_responses where item_id = '${item}'`)).toBe("No|1|Yes");
+  await context.close();
+
+  // Studio: who has not answered, the reminder, the answers with the file and the signature, the spreadsheet
+  await page.goto(`/admin/studio?s=forms&open=${item}`);
+  await drawer.getByTestId("studio-tab-responses").click();
+  const responses = drawer.getByTestId("fill-in-responses");
+  await expect(responses.getByTestId("fill-in-total")).toHaveText("1", { timeout: 30_000 });
+  await expect(responses.getByTestId("fill-in-waiting")).toContainText(/Not answered yet: [1-9]\d* \(.*Agents [1-9]/);
+  const row = responses.getByTestId("fill-in-row");
+  await expect(row.getByTestId("fill-in-row-changed")).toBeVisible();
+  await expect(row.getByTestId("fill-in-row-signature")).toBeVisible();
+  // the Admin opens the file: the storage rule lets an Admin sign a short-lived link to it
+  const [signed] = await Promise.all([page.waitForResponse((r) => r.url().includes("/storage/v1/object/sign/form-uploads/"), { timeout: 30_000 }), row.getByTestId("fill-in-row-file").click()]);
+  expect(signed.status()).toBe(200);
+  for (const other of page.context().pages()) if (other !== page) await other.close();
+  const [file] = await Promise.all([page.waitForEvent("download", { timeout: 30_000 }), responses.getByTestId("fill-in-export").click()]);
+  const csv = readFileSync((await file.path())!, "utf8");
+  expect(file.suggestedFilename()).toBe(`${name} - answers.csv`);
+  expect(csv).toContain('"Who","Workspace","Sent","Changed","Version","Are you coming?","Permission slip","Your signature"'); expect(csv).toMatch(/"E2E ufm-student","Students",.*"No","slip\.pdf","Signed"/);
+  await drawer.getByTestId("studio-tab-connections").click();
+  await drawer.getByTestId("fill-in-remind").click();
+  await expect(drawer.getByTestId("fill-in-publish").getByRole("status")).toContainText("No email was sent", { timeout: 30_000 });
+  await expect(drawer.getByTestId("fill-in-remind")).toBeDisabled();  // one a day
+  expect(sql(`select count(*) from public.portal_notifications n join public.portal_profiles p on p.auth_user_id = n.recipient where n.event = 'form_reminder' and p.id = '${agent.profile}'`)).toBe("1");
+
+  // the agent: a reminder, and the anonymous form
+  const context2 = await browser.newContext({ baseURL: `http://127.0.0.1:${E2E_PORT}` }), theirs = await context2.newPage();
+  await signInThroughTheForm(theirs, agent.email);
+  await expect(theirs.getByTestId("my-forms-bar")).toContainText("Reminder: You have 2 forms to fill in.", { timeout: 60_000 });
+  await theirs.getByTestId("my-forms-open").click();
+  await theirs.getByTestId("my-forms-list").locator("li").filter({ hasText: anon }).getByRole("button").click();
+  const form2 = theirs.getByTestId("my-form");
+  await expect(form2.getByTestId("my-form-anonymous")).toBeVisible();
+  await form2.getByRole("radio", { name: "No" }).check();
+  await form2.getByTestId("my-form-send").click();
+  await expect(theirs.getByTestId("my-forms-bar")).toContainText("was sent", { timeout: 30_000 });
+  await context2.close();
+  expect(sql(`select coalesce(user_id::text, 'nobody') || '|' || person || '|' || (answers ->> 'x_zz_rate') || '|' || (select count(*) from public.studio_form_answered d where d.item_id = r.item_id) from public.studio_form_responses r where item_id = '${feedback}'`)).toBe("nobody||No|1");
+  await page.goto(`/admin/studio?s=forms&open=${feedback}`);
+  await drawer.getByTestId("studio-tab-responses").click();
+  await expect(drawer.getByTestId("fill-in-row")).toContainText("Anonymous", { timeout: 30_000 });
+  await expect(drawer.getByTestId("fill-in-row")).not.toContainText("ufm-agent");
+  sql("update public.studio_form_live set open = false, closed_at = now() where open and item_id in (select id from public.studio_items where name like 'ZZ Excursion %' or name like 'ZZ Feedback %' or name like 'ZZ Parking survey %')");  // lab only: the next test starts with no form open
 });
 
 test("WIZARD-FRAMEWORK: the document wizard keeps its answers, shows the inherited look, and ends with a draft", async ({ page }) => {

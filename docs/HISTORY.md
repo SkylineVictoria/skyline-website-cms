@@ -4,6 +4,19 @@ Release and progress log moved out of CLAUDE.md on 2026-11-27 (it was the "Curre
 task, under the date it carries (an entry without its own date sits under the date of the entry before it in the old file). Exact
 repeats of the same entry were kept once. New entries go at the top, under today's date. CLAUDE.md never carries release notes.
 
+## 2026-12-29 UNIVERSAL-FORMS-MORE: fill-in forms take files and signatures, answers can be changed or anonymous, reminders, spreadsheet, exact version (migration 20261229020000, no Edge Function)
+Owner "Finish the remaining limits and then release": what the first version of the fill-in forms left out. On top of SQL-SUITES-GREEN-2 (another session, released 00:58 UTC).
+- File and signature questions. A file goes to a private store, in the person's own folder of that form and question; only they and Admins read it; nobody changes or deletes it. PDF, JPG or PNG up to 10 MB.
+- Publish tab: "People can change their answer while the form is open" (the earlier answer is kept on file) and "Answers are anonymous" (the answer is stored without the person; that they answered is kept apart, so each still answers once). Anonymous is refused with a file or signature question, with changeable answers, and once answers are in.
+- Remind: a reminder line in the workspace of everyone who has not answered and a notice in the student and agent portals. No email, no SMS. One a day per form.
+- Responses: how many have not answered, by workspace; "Download as a spreadsheet" (CSV); the file opens through a two-minute link; the signature shows.
+- Exact version (fault named in the owner's specification of 29 Dec): an answer names the version the person opened; if the form was published again meanwhile it is refused and they open the form again. Before, it was read against whatever version was live at the moment of sending.
+- Storage rule (owner rule of 22 Dec): phase2_storage_policy 553/553; rolled-back trial on hosted signed in as a real student, agent and Admin: each adds and reads their own file and is refused the other's, the Admin reads both; other buckets read as before.
+- Released: rolled-back trial on hosted, 22 checks passed, nothing left behind; migration applied with its history row; one push (migration, tests, rules and screens; the live screens kept working in between because no fill-in form exists on hosted yet).
+- Checks: type-check, lint, build, 19 offline tests, deno check on 64 functions, AVETMISS gate, business rules: pass. Fresh lab (1377 versions), all 34 SQL suites: studio_relations 379/379 (48 new cases); every other suite fails exactly the cases it fails on main c3432d54, compared by name. Browser: UNIVERSAL-FORMS-MORE, UNIVERSAL-FORMS and the 17 other Studio and wizard tests pass.
+- Not done from the owner's specification of 29 Dec ("Complete Universal Form Builder, Policy Management and Workflow Integration"): see the audit reported in chat. This entry covers fill-in forms only.
+- rules-register: UNIVERSAL-FORMS (4 fixed rules added, 2 reworded, topic Documents)
+
 ## 2026-12-29 SQL-SUITES-GREEN-2: the failing tests fixed at their cause, and the privacy page names Xero (migrations 20261229000000 and 20261229010000, no Edge Function)
 Owner task of 28 Dec: find the cause of every failing case that is not on the known list; no case deleted, skipped or loosened.
 - Real bugs (5), each kept by a test:

@@ -7,6 +7,7 @@ import { useDataChanged } from "@/lib/liveData";
 import { loadPolicyStudio, type PolicyStudioState } from "@/lib/policyStudio";
 import { WORKFLOWS, isQuestionForm, type Connection } from "@/lib/studioTemplates";
 import { audienceOfDepartment } from "@/lib/formsNeeded";
+import { DEPARTMENTS, departmentOf } from "@/lib/departments";
 import { numberOf, versionInUse, type StudioItem, type StudioKind, type StudioVersion } from "@/lib/studioApi";
 import { lacksLetterhead, letterheadLink, linksOf, madeOf, STATUS_TONE, statusOf, usersOf, type LinkRow } from "@/lib/studioRecords";
 import LinksDrawer from "./LinksDrawer";
@@ -18,7 +19,7 @@ const LINK = "text-primary-700 hover:underline disabled:text-foreground-400 disa
 /* STUDIO-ORGANISED (owner 2026-12-29): who a form is for and where it stands, worked out from what Studio already holds: the item's department
    (Relationships), the workflow it is connected to, and the workspaces a fill-in form is published to. Nothing is kept twice. */
 // rule-policy: technical studio-organised 2026-12-29 owner (STUDIO-ORGANISED): the Forms and Policies tables by audience and department, from what Studio already holds (fixed rule STUDIO-ORGANISED); display only, no configurable value.
-export const DEPARTMENTS = ["Admissions", "Academic", "Student Services", "Finance", "Compliance", "HR", "Agent Management"] as const;
+export { DEPARTMENTS } from "@/lib/departments";
 const AUDIENCE = [["student", "Students"], ["staff", "Staff"], ["agent", "Education agents"], ["management", "Management"], ["public", "Public website"]] as const;
 interface LiveForm { audiences: string[]; open: boolean; repeatable: boolean; anonymous: boolean; version: string; sends: string | null; answers: number }
 /** Who completes a form of a workflow (the workflows are fixed, so this is too). */
@@ -51,21 +52,26 @@ export default function RecordsTable({ rows, items, versions, connections, revie
   // rule-policy: technical studio-organised 2026-12-29 owner (STUDIO-ORGANISED): the Forms and Policies tables by audience and department, from what Studio already holds (fixed rule STUDIO-ORGANISED); display only, no configurable value.
   /* Who it is for: a fill-in form by the workspaces it is published to, a connected form by its workflow, anything else is internal (Management). */
   const audiencesOf = (i: StudioItem): string[] => {
+    // a policy is for its department's people
+    // rule-policy: technical departments-one 2026-12-29 owner (DEPARTMENTS-ONE): Forms and Policies filter the same way, by who it is for and department; display only.
+    if (i.kind === "policy") return [audienceOfDepartment(deptOf(i)) || "management"];
     const kindOf = ((versionInUse(versions, i.id) ?? versions.find((v) => v.item_id === i.id))?.content as { form_kind?: string } | undefined)?.form_kind;
     const own = fills[i.id]?.audiences ?? [];
     const flows = [...connections.filter((c) => c.active && c.item_id === i.id).map((c) => c.workflow), ...(kindOf && kindOf !== "custom_form" ? [kindOf] : [])];
     const found = [...new Set([...own, ...flows.flatMap(WORKFLOW_AUDIENCE)])];
     // a form not published anywhere yet goes with its department (Human Resources: staff)
-    return found.length ? found : [audienceOfDepartment(i.department) || "management"];
+    return found.length ? found : [audienceOfDepartment(deptOf(i)) || "management"];
   };
-  const departments = [...new Set([...DEPARTMENTS, ...items.map((i) => i.department ?? "").filter(Boolean)])];
-  const shown = rows.filter((i) => (!audience || audiencesOf(i).includes(audience)) && (!department || (department === "none" ? !i.department : i.department === department)));
-  const ordered = grouped ? [...shown].sort((a, b) => (a.department || "\uffff").localeCompare(b.department || "\uffff") || a.name.localeCompare(b.name)) : shown;
+  const deptOf = (i: StudioItem) => departmentOf(i).name;
+  const departments = [...new Set([...DEPARTMENTS, ...items.map(deptOf).filter(Boolean)])];
+  const shown = rows.filter((i) => (!audience || audiencesOf(i).includes(audience)) && (!department || (department === "none" ? !deptOf(i) : deptOf(i) === department)));
+  const ordered = grouped ? [...shown].sort((a, b) => (deptOf(a) || "\uffff").localeCompare(deptOf(b) || "\uffff") || a.name.localeCompare(b.name)) : shown;
   // rule-policy: technical policy-link 2026-12-29 owner (POLICY-LINK): one wording and one version history for a policy, Document Studio's (fixed rules POLICY-LINK); no configurable value.
   // FORMS-TIDY (owner 2026-12-29 "it is lot of clutter"): a form row is Form, Version, Where it is used, Status and the buttons
   const columns = form ? 5 : 7 + (email ? 0 : 1) + (policy ? 2 : 0) + 1;
   return <><div className="mb-2 flex flex-wrap items-center gap-2 text-sm" data-testid="studio-organise">
-    {form ? <div className="flex flex-wrap gap-1" role="group" aria-label="Who it is for">{[["", "Everyone"], ...AUDIENCE].map(([id, label]) => <button key={id || "all"} type="button" aria-pressed={audience === id} onClick={() => { setAudience(id); onAudience?.(id); }} data-testid={`studio-audience-${id || "all"}`}
+    {/* // rule-policy: technical departments-one 2026-12-29 owner (DEPARTMENTS-ONE): Forms and Policies filter the same way, by who it is for and department; display only. */}
+    {form || policy ? <div className="flex flex-wrap gap-1" role="group" aria-label="Who it is for">{[["", "Everyone"], ...AUDIENCE].map(([id, label]) => <button key={id || "all"} type="button" aria-pressed={audience === id} onClick={() => { setAudience(id); onAudience?.(id); }} data-testid={`studio-audience-${id || "all"}`}
       className={`rounded-full border px-3 py-1 text-xs font-medium ${audience === id ? "border-primary-600 bg-primary-50 text-primary-900" : "border-background-300 bg-white text-foreground-700 hover:bg-background-50"}`}>{label}</button>)}</div> : null}
     <select className="rounded-md border border-background-300 bg-white px-2 py-1 text-xs" value={department} onChange={(e) => setDepartment(e.target.value)} aria-label="Department" data-testid="studio-department-filter">
       <option value="">All departments</option>{departments.map((d) => <option key={d} value={d}>{d}</option>)}<option value="none">No department yet</option></select>
@@ -79,7 +85,7 @@ export default function RecordsTable({ rows, items, versions, connections, revie
       {policy ? <><th className="px-3 py-2">Owner</th><th className="px-3 py-2">Next review</th></> : null}<th className="px-3 py-2">{policy ? "Uses" : form ? "Policies used" : "Dependencies"}</th>{form ? <><th className="px-3 py-2">Workflow or workspace</th><th className="px-3 py-2">PDF</th></> : null}<th className="px-3 py-2">{policy || form ? "Used by" : "Workflow"}</th><th className="px-3 py-2">Status</th><th className="px-3 py-2">Actions</th></tr>}</thead>
     <tbody className="divide-y divide-background-200">{ordered.map((i, index) => {
       const fill = fills[i.id]; const fillIn = ((versionInUse(versions, i.id) ?? versions.find((v) => v.item_id === i.id))?.content as { form_kind?: string } | undefined)?.form_kind === "custom_form";
-      const header = grouped && (index === 0 || (ordered[index - 1].department ?? "") !== (i.department ?? ""));
+      const header = grouped && (index === 0 || deptOf(ordered[index - 1]) !== deptOf(i));
       const { cur, made, users } = info.get(i.id)!; const status = statusOf(i, versions, review.has(i.id));
       const lh = letterheadLink(i.kind, cur?.content); const lhv = versions.find((v) => v.id === lh?.version);
       const live = connections.filter((c) => c.active && c.item_id === i.id); const works = live.map((c) => WORKFLOWS.find((w) => w.id === c.workflow)?.label ?? c.workflow);
@@ -96,13 +102,13 @@ export default function RecordsTable({ rows, items, versions, connections, revie
       /* What is still missing before it does its job: shown in the row, so nothing has to be opened to find out. */
       const reg = register?.by_item[i.id] ?? null;
       // rule-policy: technical policy-link 2026-12-29 owner (POLICY-LINK): one wording and one version history for a policy, Document Studio's (fixed rules POLICY-LINK); no configurable value.
-      const missing = i.status === "retired" ? [] : [!cur ? "not published" : "", !i.department ? "no department" : "", policy && register && !reg ? "not in the Compliance register (no owner or review date)" : "", policy && reg && !reg.owner ? "no owner" : "", form && fillIn && cur && !fill?.open ? "not in a workspace" : "", form && !fillIn && cur && !live.length ? "not connected to its workflow" : "",
+      const missing = i.status === "retired" ? [] : [!cur ? "not published" : "", !deptOf(i) ? "no department" : "", policy && register && !reg ? "not in the Compliance register (no owner or review date)" : "", policy && reg && !reg.owner ? "no owner" : "", form && fillIn && cur && !fill?.open ? "not in a workspace" : "", form && !fillIn && cur && !live.length ? "not connected to its workflow" : "",
         !email && cur && lacksLetterhead(i.kind, cur.content) && !fillIn ? "no letterhead" : ""].filter(Boolean);
       return <Fragment key={i.id}>{header ? <tr className="bg-background-100" data-testid="studio-group"><td colSpan={columns} className="px-3 py-1.5 text-xs font-semibold uppercase tracking-wide text-foreground-700">{i.department || "No department yet"}</td></tr> : null}
       {/* // rule-policy: technical universal-forms 2026-12-29 owner (UNIVERSAL-FORMS): a form made in Document Studio for people to fill in (fixed rules UNIVERSAL-FORMS); no configurable value. */}
       {form ? <tr className={`cursor-pointer hover:bg-background-50 ${i.status === "retired" ? "text-foreground-400" : ""}`} onClick={() => onOpen(i.id)} data-testid="studio-row">
         <td className="px-3 py-1.5"><button type="button" className="text-left font-medium text-foreground-900 hover:underline" title={i.description || undefined} onClick={(e) => { e.stopPropagation(); onOpen(i.id); }}>{i.name}</button>
-          <span className="block text-xs text-foreground-500" data-testid="studio-row-department">{i.department || "No department"} · {audiencesOf(i).map((a) => AUDIENCE.find(([id]) => id === a)?.[1] ?? a).join(", ")}</span></td>
+          <span className="block text-xs text-foreground-500" data-testid="studio-row-department">{deptOf(i) || "No department"} · {audiencesOf(i).map((a) => AUDIENCE.find(([id]) => id === a)?.[1] ?? a).join(", ")}</span></td>
         <td className="px-3 py-1.5 font-mono font-semibold">{cur ? <button type="button" className={LINK} title="Opens this exact version" onClick={(e) => { e.stopPropagation(); onOpen(i.id, cur.id); }}>{numberOf(cur)}</button> : "—"}{pending ? <span className="ml-1.5 font-sans text-xs font-normal text-amber-800" data-testid="studio-row-latest">{pending.state === "draft" ? "draft" : pending.state === "in_review" ? "waiting" : "rejected"} {numberOf(pending)}</span> : null}</td>
         <td className="px-3 py-1.5" data-testid="studio-row-connected">{fillIn ? (fill ? <span>{fill.open ? "Workspace: " : "Closed: "}{AUDIENCE.filter(([id]) => fill.audiences.includes(id)).map(([, label]) => label).join(", ")}
             <span className="block text-xs text-foreground-500">{fill.answers} answer{fill.answers === 1 ? "" : "s"}{fill.sends ? ` · sends a ${fill.sends.toLowerCase()}` : ""}{fill.repeatable ? " · can be sent again" : ""}</span></span> : <span className="text-foreground-400">Not published to a workspace</span>) : live.length ? live.map((c) => <span key={c.id} className="block">{WORKFLOWS.find((w) => w.id === c.workflow)?.label ?? c.workflow} <span className={`text-xs ${c.last_error ? "text-red-700" : "text-foreground-500"}`}>{c.last_error ? "not updated: open Connections" : c.applied_version ? `uses ${versions.find((v) => v.id === c.applied_version) ? numberOf(versions.find((v) => v.id === c.applied_version)!) : "?"}` : "not in use yet"}</span></span>) : <span className="text-foreground-400">Not connected</span>}</td>
@@ -115,7 +121,8 @@ export default function RecordsTable({ rows, items, versions, connections, revie
       {/* // rule-policy: technical forms-tidy 2026-12-29 owner (FORMS-TIDY): the Forms table columns; display only, no configurable value. */}
       </tr> : <tr className={`cursor-pointer hover:bg-background-50 ${i.status === "retired" ? "text-foreground-400" : ""}`} onClick={() => onOpen(i.id)} data-testid="studio-row">
         <td className="px-3 py-1.5"><button type="button" className="text-left font-medium text-foreground-900 hover:underline" title={i.description || undefined} onClick={(e) => { e.stopPropagation(); onOpen(i.id); }}>{i.name}</button></td>
-        <td className="px-3 py-1.5" data-testid="studio-row-department">{i.department || <span className="text-foreground-400">Not set</span>}</td>
+        {/* // rule-policy: technical departments-one 2026-12-29 owner (DEPARTMENTS-ONE): one department list across Document Studio; display only. */}
+        <td className="px-3 py-1.5" data-testid="studio-row-department">{deptOf(i) ? <>{deptOf(i)}{departmentOf(i).inherited ? <span className="block text-xs text-foreground-500" title="Not set on the item: taken from where the policy catalogue lists it">from the catalogue</span> : null}</> : <span className="text-foreground-400">Not set</span>}</td>
         {form ? <td className="px-3 py-1.5" data-testid="studio-row-audience">{audiencesOf(i).map((a) => AUDIENCE.find(([id]) => id === a)?.[1] ?? a).join(", ")}</td> : null}
         <td className="px-3 py-1.5 font-mono font-semibold">{cur ? <button type="button" className={LINK} title="Opens this exact version" onClick={(e) => { e.stopPropagation(); onOpen(i.id, cur.id); }}>{numberOf(cur)}</button> : "—"}{pending ? <span className="ml-1.5 font-sans text-xs font-normal text-amber-800" data-testid="studio-row-latest">{pending.state === "draft" ? "draft" : pending.state === "in_review" ? "waiting" : "rejected"} {numberOf(pending)}</span> : null}</td>
         {email ? null : <td className="px-3 py-1.5" data-testid="studio-row-letterhead">{lh && lhv ? <button type="button" className={LINK} onClick={(e) => { e.stopPropagation(); onOpen(lh.item, lh.version); }}>{items.find((x) => x.id === lh.item)?.name ?? "Letterhead"} <span className="font-mono text-xs">{numberOf(lhv)}</span></button>

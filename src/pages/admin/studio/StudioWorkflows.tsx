@@ -362,9 +362,9 @@ export function IssuedDocuments({ items, versions }: { items: StudioItem[]; vers
 // rule-policy: technical workflow-table 2026-12-29 owner (WORKFLOW-TABLE): the department each workflow is listed under; display only.
 const DEPARTMENT: Record<string, string> = {
   application_form: "Admissions", student_offer_letter: "Admissions", offer_letter: "Human Resources", staff_registration_form: "Human Resources",
-  agency_agreement: "Agent management", agent_application_form: "Agent management", agent_agreement: "Agent management", agent_referee_check_form: "Agent management",
+  agency_agreement: "Education Agents", agent_application_form: "Education Agents", agent_agreement: "Education Agents", agent_referee_check_form: "Education Agents",
 };
-const deptOf = (id: string) => DEPARTMENT[id] ?? "Student services";
+const deptOf = (id: string) => DEPARTMENT[id] ?? "Student Services";
 type Facts = { con?: Connection; it?: StudioItem | null; state: string; next: string; applied?: StudioVersion | null; latest?: StudioVersion };
 
 function WorkflowTable({ workflows, facts, items, versions, onPick }: { workflows: ReadonlyArray<(typeof WORKFLOWS)[number]>; facts: (w: (typeof WORKFLOWS)[number]) => Facts; items: StudioItem[]; versions: StudioVersion[]; onPick: (id: string) => void }) {

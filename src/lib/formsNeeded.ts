@@ -2,6 +2,7 @@
 // every form the policy catalogue names, by department, with a name no other form shares. Display data only; making one creates a draft.
 // rule-policy: technical forms-catalogue 2026-12-29 owner (FORMS-CATALOGUE): the catalogue of forms the college needs; display only, a form made from it is a draft.
 import { POLICIES_NEEDED } from "@/lib/policiesNeeded";
+import { departmentName } from "@/lib/departments";
 
 export type FormNeed = { name: string; dept: string; code: string; policy: string; sends?: string; handled?: string };
 
@@ -59,7 +60,7 @@ export const FORMS_NEEDED: FormNeed[] = build();
 // rule-policy: technical forms-catalogue 2026-12-29 owner (FORMS-CATALOGUE): the audience of each department's forms; display only.
 export const AUDIENCE_OF: Record<string, string> = { A: "student", B: "student", C: "student", D: "student", E: "agent", F: "staff", G: "management", H: "staff" };
 /** The audience of a form not yet published anywhere, from its department ("" when the department is not in the catalogue). */
-export const audienceOfDepartment = (dept: string | null | undefined) => { const f = FORMS_NEEDED.find((n) => n.dept === dept); return f ? AUDIENCE_OF[f.code] ?? "" : ""; };
+export const audienceOfDepartment = (dept: string | null | undefined) => { const d = departmentName(dept), f = FORMS_NEEDED.find((n) => n.dept === d); return f ? AUDIENCE_OF[f.code] ?? "" : ""; };
 /** FORM-POLICIES (owner 2026-12-29: "show only staff related policies"): who a policy, clause or signature section is for: its own department, else where the policy catalogue lists it ("" = not known). */
 export const audienceOfPolicy = (i: { name: string; department?: string | null }) => {
   const own = audienceOfDepartment(i.department); if (own) return own;

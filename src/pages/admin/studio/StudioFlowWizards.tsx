@@ -4,6 +4,7 @@
 //   * UpdateWizard: a part has a new approved version -> the documents that follow it -> approve them together.
 //   * RestoreWizard: pick an old version -> compare -> what uses it -> restore as a new draft (optionally sent for approval).
 // rule-policy: technical wizard-framework 2026-12-26 owner (WIZARD-FRAMEWORK): the steps of the change default, update and restore wizards (fixed rules WIZARD-FRAMEWORK); display and steps the server enforces.
+import { DEPARTMENTS } from "@/lib/departments";
 import { useEffect, useMemo, useState } from "react";
 import Drawer from "@/components/ui/Drawer";
 import Wizard, { type WizardStep } from "@/components/ui/Wizard";
@@ -58,7 +59,7 @@ export function ChangeDefaultWizard({ items, versions, defaults, onClose, onDone
       await onDone(`“${items.find((i) => i.id === item)?.name}” is now the default ${KIND_LABEL[slot].one.toLowerCase()}${level === "organisation" ? "" : ` for ${scope.trim()}`}. ${said}`.trim());
     } catch (e) { setError(e instanceof Error ? e.message : "The default could not be changed. Nothing was changed."); } finally { setBusy(false); }
   };
-  const scopes = [...new Set(items.map((i) => (level === "department" ? i.department : i.doc_type) ?? "").filter(Boolean))].sort();
+  const scopes = level === "department" ? [...DEPARTMENTS] : [...new Set(items.map((i) => i.doc_type ?? "").filter(Boolean))].sort();
   const steps: WizardStep[] = [
     { id: "pick", title: "Replacement", needs: !item ? "Pick the new default" : level !== "organisation" && scope.trim().length < 2 ? "Name the department or document type" : item === now?.item_id ? "That one is already the default there" : undefined, body: <>
       <p className="text-sm text-foreground-700">A default is what documents use when they say Use the default. Choose which default to change and what replaces it.</p>

@@ -1,6 +1,7 @@
 // STUDIO-RELATIONS (owner 2026-12-26): the relationships of one Document Studio item: what it uses, what uses it, where it is the
 // default, and the connected documents that still use an older version, updated and approved together (all or none).
 // rule-policy: technical studio-relations 2026-12-26 owner (STUDIO-RELATIONS): relationships, defaults and change sets as the server enforces them; display and steps only.
+import { DEPARTMENTS } from "@/lib/departments";
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/pages/admin/lib/supabase";
 import { Button } from "@/pages/admin/components/ui";
@@ -149,7 +150,7 @@ export default function StudioRelations({ item, items, versions, relations, onOp
     </section>
 
     <section className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
-      <datalist id="studio-departments">{["Admissions", "Academic", "Student Services", "Finance", "Compliance", "HR", "Agent Management"].map((d) => <option key={d} value={d} />)}</datalist>
+      <datalist id="studio-departments">{DEPARTMENTS.map((d) => <option key={d} value={d} />)}</datalist>
       {/* // rule-policy: technical universal-forms 2026-12-29 owner (UNIVERSAL-FORMS): a form made in Document Studio for people to fill in (fixed rules UNIVERSAL-FORMS); no configurable value. */}
       <label className="text-xs text-foreground-700">Department (picks its department defaults)<input className={FIELD} value={dept} maxLength={80} placeholder="e.g. Admissions" list="studio-departments" onChange={(e) => setDept(e.target.value)} data-testid="studio-item-department" /></label>
       <label className="text-xs text-foreground-700">Document type (picks its document-type defaults)<input className={FIELD} value={docType} maxLength={80} placeholder="e.g. Letter of Offer" onChange={(e) => setDocType(e.target.value)} data-testid="studio-item-doctype" /></label>

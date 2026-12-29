@@ -25,6 +25,7 @@ import NewMenu from "./NewMenu";
 import PoliciesNeeded from "./PoliciesNeeded";
 import FormsNeeded from "./FormsNeeded";
 import { createCatalogueForm } from "@/lib/catalogueForm";
+import { createPolicyWithAi } from "@/lib/policyCreate";
 import ImportFileWizard from "./ImportFileWizard";
 import { ChangeDefaultWizard } from "./StudioFlowWizards";
 import { StudioSharedContext, useStudioShared } from "@/lib/studioContext";
@@ -138,8 +139,12 @@ export default function StudioPage() {
   const [wizard, setWizard] = useState<"document_template" | "form_template" | "email_template" | null>(null);
   const [query, setQuery] = useState("");
   const [formAudience, setFormAudience] = useState("");
+  // each table starts at Everyone, as its chips do
+  useEffect(() => { setFormAudience(""); }, [section.id]);
   // FORMS-CATALOGUE: the catalogue form being drafted
   const [makingCatalogue, setMakingCatalogue] = useState("");
+  // POLICY-AI-CREATE: the policy the AI is writing
+  const [makingPolicy, setMakingPolicy] = useState("");
 
   const load = useCallback(async () => {
     try { setData(await loadStudio()); setError(""); void studioRel<typeof attention>("attention").then(setAttention).catch(() => undefined); void studioRel<NeedsReview[]>("reviews").then(setToReview).catch(() => undefined); void compliance<typeof reviews>("attention").then(setReviews).catch(() => undefined); } catch (e) { setError(e instanceof Error ? e.message : "Document Studio could not be loaded."); }
@@ -360,7 +365,10 @@ export default function StudioPage() {
     if (section.id === "changes") return <StudioChangeLog items={items} versions={versions} people={people} onOpen={(id) => set("open", id)} />;
     if (section.id === "register") return <DocumentsRegister onStudio={() => set("s", "issued")} />;
     // rule-policy: technical policies-needed 2026-12-28 owner (POLICIES-NEEDED): the Policies tab and the document wizard routes; display only, the server checks every step.
-    if (section.id === "needed") return <Card className="space-y-3 p-5">{flowNotice ? <p role="status" className="rounded-md border border-green-300 bg-green-50 p-2 text-sm text-green-900" data-testid="policy-done">{flowNotice}</p> : null}<PoliciesNeeded versions={versions} onOpen={(id) => set("open", id)} items={items} table={list(["policy"])} query={query} onQuery={setQuery} onMake={(n) => { setPolicyName(n); setPartWizard(["policy"]); }} /></Card>;
+    if (section.id === "needed") return <Card className="space-y-3 p-5">{flowNotice ? <p role="status" className="rounded-md border border-green-300 bg-green-50 p-2 text-sm text-green-900" data-testid="policy-done">{flowNotice}</p> : null}<PoliciesNeeded audience={formAudience} versions={versions} onOpen={(id) => set("open", id)} items={items} table={list(["policy"])} query={query} onQuery={setQuery} making={makingPolicy} onMake={(n) => { setMakingPolicy(n); setFlowNotice("");
+        void createPolicyWithAi(n).then(async (id) => { await load(); setEditFirst(id); openAt(id); setFlowNotice(`“${n}” is written by the AI as a draft: read it, change anything, then press Save and publish so forms can include it.`); },
+          // rule-policy: technical policy-ai-create 2026-12-29 owner (POLICY-AI-CREATE): the AI writes a new policy as a draft; a person publishes it; display and steps only.
+          (e: unknown) => setFlowNotice(e instanceof Error ? e.message : "The policy could not be written.")).finally(() => setMakingPolicy("")); }} /></Card>;
     if (section.id === "regulations") return <StudioRegister items={items} docTypes={[...new Set(items.map((i) => i.doc_type ?? "").filter(Boolean))].sort()} />;
     if (section.id === "library") return <StudioLibrary at={params.get("a") ?? "all"} onAt={(id) => setParams((p) => { const n = new URLSearchParams(p); n.set("a", id); return n; })}
       items={items} versions={versions} me={me} who={who} onOpen={(id) => set("open", id)} onEdit={(id) => { setEditFirst(id); set("open", id); }}

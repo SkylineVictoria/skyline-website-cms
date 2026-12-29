@@ -93,7 +93,7 @@ const OFFICE_LAYOUT: MenuGroup[] = [
     // rule-policy: technical staff-attendance 2026-12-24 owner (STAFF-ATTENDANCE): sidebar link to the Attendance screen; no configurable value.
     { id: "staff-attendance", label: "Attendance", icon: "ri-user-follow-line", route: "/admin/staff/attendance" },
     "/admin/staff/employees", "/admin/staff/candidates", "/admin/jobs", "/admin/staff/trainer-hours", "/admin/staff/leave",
-    "/admin/staff/holidays", "/admin/staff/locations", "/admin/staff/xero-export"] },
+    "/admin/staff/holidays", "/admin/staff/locations", "/admin/staff/payroll"] },
   // TEMPLATES-HUB (owner 2026-12-22: "move templates as seprate part in menu where we can see module wise templates"): one Templates
   // section with a link per module, all on the Templates page (?module=).
   // rule-policy: technical templates-hub 2026-12-22 owner (TEMPLATES-HUB): sidebar layout of an existing link; no configurable value.

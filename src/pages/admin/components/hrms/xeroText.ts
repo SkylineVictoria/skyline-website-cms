@@ -1,7 +1,7 @@
-import type { PayrollInput, TaxForm, XeroCompare, XeroHoursState, XeroPerson, XeroPersonStatus, XeroStaff, XeroTaxHere } from "@/lib/hrmsApi";
+import type { PayrollInput, TaxForm, XeroCompare, XeroHoursLeave, XeroHoursState, XeroLinkState, XeroPerson, XeroPersonStatus, XeroStaff, XeroTaxHere } from "@/lib/hrmsApi";
 import { fmtDate, fmtDateTime } from "@/lib/hrTime";
 
-// rule-policy: technical xero-employee-exchange 2026-12-28 owner (XERO-EMPLOYEE-EXCHANGE): the words for each state on Xero export; the database decides the state; no configurable value.
+// rule-policy: technical xero-employee-exchange 2026-12-28 owner (XERO-EMPLOYEE-EXCHANGE): the words for each state on Payroll; the database decides the state; no configurable value.
 type Tone = "success" | "primary" | "warn" | "muted" | "accent";
 /** The groups of the counts above the list, in the order the work is done. */
 export const XERO_GROUPS: { key: string; label: string; of: XeroPersonStatus[] }[] = [
@@ -13,9 +13,11 @@ export const XERO_STATUS: Record<XeroPersonStatus, { label: string; tone: Tone }
   suggested: { label: "Suggested match", tone: "warn" }, choose: { label: "Choose the match", tone: "primary" }, missing: { label: "Payroll details missing", tone: "primary" }, add: { label: "Not in Xero", tone: "warn" },
 };
 export const HOURS_STATE: Record<XeroHoursState, { label: string; tone: Tone }> = {
-  ready: { label: "Ready", tone: "accent" }, failed: { label: "Not sent", tone: "primary" }, sending: { label: "Being sent", tone: "warn" }, sent: { label: "Sent as draft", tone: "success" }, in_xero: { label: "Already in Xero", tone: "success" },
-  check: { label: "Check in Xero", tone: "primary" }, salary: { label: "Salary", tone: "muted" }, none: { label: "No hours", tone: "muted" }, blocked: { label: "Not ready", tone: "primary" },
+  look: { label: "Needs a look", tone: "primary" }, blocked: { label: "Not ready", tone: "primary" }, check: { label: "Check in Xero", tone: "primary" }, failed: { label: "Not sent", tone: "primary" }, waiting: { label: "Waiting", tone: "warn" }, sending: { label: "Being sent", tone: "warn" },
+  ready: { label: "Ready", tone: "accent" }, running: { label: "Period not ended", tone: "muted" }, done: { label: "In Xero", tone: "success" }, none: { label: "Nothing to send", tone: "muted" }, outside: { label: "Not in Xero", tone: "muted" },
 };
+/** Problems first. */
+export const HOURS_ORDER = Object.fromEntries((Object.keys(HOURS_STATE) as XeroHoursState[]).map((k, i) => [k, i])) as Record<XeroHoursState, number>;
 
 /** Why a person has this status, in a few words. */
 export function statusNote(p: XeroPerson): string {
@@ -69,6 +71,20 @@ export const EMPTY_SUPER: NonNullable<PayrollInput["super"]> = { choice: "", fun
 
 // rule-policy: technical xero-pay-sync 2026-12-28 owner (XERO-PAY-SYNC): screens only; who may do what, what is missing and what is sent is decided on the server (fixedRules.ts); no configurable value.
 /** Why nothing can be sent to Xero now ("" when it can). */
-export const xeroBlocked = (x: Pick<XeroStaff, "connected" | "canAdd">) => (!x.connected ? "Connect Xero first." : x.canAdd === false ? "Sign in to Xero again on Xero export first." : "");
+export const xeroBlocked = (x: Pick<XeroStaff, "connected" | "canAdd">) => (!x.connected ? "Connect Xero first." : x.canAdd === false ? "Sign in to Xero again in HR › Payroll › Payroll setup first." : "");
 /** Matched to somebody who still works there. */
 export const xeroMatched = (x: XeroStaff | null | undefined) => !!x?.connected && !!x.person?.xeroEmployeeId && x.person.status !== "gone" && x.person.status !== "terminated";
+
+// rule-policy: technical payroll-one-place 2026-12-29 owner (PAYROLL-ONE-PLACE): words and suggestions on Payroll; the database decides the state and an Admin confirms every match; no configurable value.
+export const LEAVE_STATE: Record<XeroHoursLeave["state"], { label: string; tone: Tone }> = {
+  ready: { label: "Ready", tone: "accent" }, sending: { label: "Being sent", tone: "warn" }, sent: { label: "In Xero", tone: "success" }, check: { label: "Check in Xero", tone: "primary" }, failed: { label: "Not sent", tone: "primary" }, blocked: { label: "Not matched", tone: "primary" }, not_sent: { label: "Not sent", tone: "muted" },
+};
+export const xeroConnected = (s: XeroLinkState) => s.connection?.status === "connected" || Boolean(s.syncedAt && s.connection && s.connection.status !== "disabled" && s.connection.status !== "error");
+/** What the sign-in allows is known only after a reading: a sign-in newer than the last reading ("" when there is none). */
+export const xeroSignedInSince = (s: XeroLinkState) => (s.connection?.status === "connected" && s.syncedAt && Date.parse(s.connection.updatedAt) > Date.parse(s.syncedAt) && (s.canAdd === false || (s.access && !s.access.includes("payroll.settings"))) ? s.connection.updatedAt : "");
+const leaveWords = (name: string) => name.toLowerCase().replace(/carers?/g, "carer").split(/[^a-z]+/).filter((w) => w.length > 2 && !["leave", "and", "the", "for", "paid"].includes(w));
+/** The one Xero leave type that shares a telling word with ours, offered for a click; never matched by itself. */
+export function likelyLeave(name: string, theirs: { id: string; name: string; isPaid: boolean }[]) {
+  const mine = new Set(leaveWords(name)), hits = theirs.map((t) => ({ t, n: leaveWords(t.name).filter((w) => mine.has(w)).length })).filter((x) => x.n).sort((a, b) => b.n - a.n);
+  return hits.length && (hits.length === 1 || hits[0].n > hits[1].n) ? hits[0].t : null;
+}

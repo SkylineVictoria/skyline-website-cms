@@ -3,7 +3,7 @@ import type { PayPeriod, PaySchedule } from "@/lib/hrmsApi";
 import { PERIOD_STATUS_LABEL, fmtRange } from "@/lib/hrTime";
 import { scheduleLabel } from "@/lib/approveHours";
 
-/** Picks a schedule and one of its periods (shared by Approve hours, Xero export and the team pages). */
+/** Picks a schedule and one of its periods (shared by Approve hours, Payroll and the team pages). */
 export default function PeriodPicker({ schedules, scheduleId, periodId, onSchedule, onPeriod, testId = "period" }: {
   schedules: (PaySchedule & { periods?: PayPeriod[] })[]; scheduleId: string; periodId: string;
   onSchedule: (id: string) => void; onPeriod: (id: string) => void; testId?: string;

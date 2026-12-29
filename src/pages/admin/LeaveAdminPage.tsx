@@ -11,8 +11,7 @@ import Drawer from "@/components/hr/HrDrawer";
 import LeaveApprovals from "@/pages/admin/components/hrms/LeaveApprovals";
 import {
   adminAddLeave, adjustLeave, leaveBalances, leaveCalendar, leaveReport, listLeaveTypes, saveLeavePolicy, saveLeaveType, uploadLeaveEvidence,
-  xeroLeaveMap, xeroLinkState,
-  type LeaveBalances, type LeaveCalendar, type LeavePolicy, type LeaveReport, type LeaveType, type XeroLinkState,
+  type LeaveBalances, type LeaveCalendar, type LeavePolicy, type LeaveReport, type LeaveType,
 } from "@/lib/hrmsApi";
 import LoadingState from "@/components/ui/LoadingState";
 import { HrRows } from "@/components/hr/HrTable";
@@ -76,7 +75,7 @@ export default function LeaveAdminPage() {
       {tab === "opening" && types ? <OpeningBalances refreshKey={refresh} onSaved={changed} /> : null}
       {tab === "balances" && staff && types ? <Balances staff={staff} types={types} /> : null}
       {tab === "reports" ? <LeaveReports refreshKey={refresh} /> : null}
-      {tab === "types" && types ? <><TypesAdmin types={types} onChanged={(t) => setTypes(t)} /><XeroLeaveMatch /></> : null}
+      {tab === "types" && types ? <TypesAdmin types={types} onChanged={(t) => setTypes(t)} /> : null}
       {preset && staff && types ? (
         <AddLeave staff={staff} types={types} preset={preset} onAdded={changed} onClose={() => setPreset(null)} />
       ) : null}
@@ -403,34 +402,6 @@ function LeaveReports({ refreshKey }: { refreshKey: number }) {
         </div>
       ) : !error ? <LoadingState variant="table" columns={6} label="Loading the report" /> : null}
     </div>
-  );
-}
-
-/* ------------------------------------------------------------------ Xero Payroll AU leave types */
-function XeroLeaveMatch() {
-  const [state, setState] = useState<XeroLinkState | null>(null);
-  const [hidden, setHidden] = useState(false);
-  const [error, setError] = useState("");
-  useEffect(() => { xeroLinkState().then(setState).catch(() => setHidden(true)); }, []);
-  if (hidden || !state) return null;
-  const xero = state.leaveTypes ?? [];
-  const save = async (typeId: string, xeroId: string) => { try { setError(""); setState(await xeroLeaveMap(typeId, xeroId || null)); } catch (e) { setError(e instanceof Error ? e.message : "The match could not be saved."); } };
-  return (
-    <Card className="mt-6 p-5">
-      <div data-testid="leave-xero-match">
-        <h2 className="font-heading text-base font-bold text-foreground-950">Xero Payroll leave types</h2>
-        <p className="mt-1 text-sm text-foreground-600">{xero.length ? "Each leave type is matched to the Xero leave type of the same name when Xero is read (HR › Xero export › Read from Xero); change a match here." : "No Xero leave types yet: connect Xero and press Read from Xero on HR › Xero export."}</p>
-        {error ? <p role="alert" className={`mt-2 ${ALERT}`}>{error}</p> : null}
-        {xero.length ? (
-          <table className="mt-3 w-full max-w-2xl text-left text-sm"><tbody className="divide-y divide-background-200">
-            {(state.skylineLeaveTypes ?? []).map((t) => <tr key={t.id}><td className="py-2 pr-3 font-medium text-foreground-900">{t.name}</td><td className="py-1.5">
-              <Select value={t.xeroLeaveTypeId ?? ""} onChange={(e) => void save(t.id, e.target.value)} data-testid={`leave-xero-${t.code}`}>
-                <option value="">Not matched</option>{xero.map((x) => <option key={x.id} value={x.id}>{x.name}{x.isPaid ? "" : " (unpaid)"}</option>)}
-              </Select></td></tr>)}
-          </tbody></table>
-        ) : null}
-      </div>
-    </Card>
   );
 }
 

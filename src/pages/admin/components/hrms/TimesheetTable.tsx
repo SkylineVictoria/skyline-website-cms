@@ -5,27 +5,25 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import LoadingState from "@/components/ui/LoadingState";
-import { AdminError, Button, EmptyState, Field, Select, TextInput } from "@/pages/admin/components/ui";
-import ReasonBox, { NeedsButton } from "@/components/ui/ReasonBox";
-import { reasonMissing } from "@/lib/reason";
+import { AdminError, Button, EmptyState, Select, TextInput } from "@/pages/admin/components/ui";
 import Toast from "@/components/shared/application-form/Toast";
 import { useToast } from "@/components/shared/application-form/useToast";
-import { Modal } from "@/components/hr/HrDrawer";
 import HrTable, { type HrColumn } from "@/components/hr/HrTable";
 import PersonLine from "@/components/hr/PersonLine";
 import { ALERT, Badge, Counts, HoursBar, LINK, Pop, Toolbar } from "@/components/hr/HrUi";
 import { MoreMenu } from "@/pages/admin/components/rto/overlay";
 import { LockCheck, UnlockQuestion } from "./PeriodLock";
-import TimesheetDrawer, { StateChip } from "./TimesheetDrawer";
+import PersonHours from "./PersonHours";
+import { StateChip } from "./TimesheetDrawer";
+import { payrollPath } from "@/pages/admin/lib/staffRoutes";
 import { FixTogether } from "./FixHours";
-import { approveTimesheets, correctTime, employeePunches, periodTimesheets, setPeriodStatus, type BulkResult, type EmployeePunches, type MyTeam, type PeriodTimesheets, type PunchKind, type TimesheetRow } from "@/lib/hrmsApi";
+import { approveTimesheets, periodTimesheets, setPeriodStatus, type BulkResult, type MyTeam, type PeriodTimesheets, type TimesheetRow } from "@/lib/hrmsApi";
 import { hoursState, scheduleLabel, sharedDays, waveStep, whyLook, type HoursState } from "@/lib/approveHours";
 import { useDataChanged } from "@/lib/liveData";
-import { PUNCH_LABEL, fmtDate, fmtRange, hoursLabel, instantToZoned, isoToday, minutesToHm, money, tzAbbrev, zonedToInstant } from "@/lib/hrTime";
+import { fmtDate, fmtRange, hoursLabel, isoToday, minutesToHm, money } from "@/lib/hrTime";
 import { showName } from "@/lib/personName";
 import { institutionTimeZone } from "@/lib/timeZone";
 
-const KINDS: (PunchKind | "void")[] = ["punch_in", "break_start", "break_end", "punch_out", "void"];
 const MORE: { key: string; label: string; value: (r: TimesheetRow) => number | null; text: (r: TimesheetRow) => string }[] = [
   { key: "worked", label: "Worked", value: (r) => Number(r.workedHours), text: (r) => hoursLabel(r.workedHours) }, { key: "breaks", label: "Breaks", value: (r) => r.breakMinutes, text: (r) => minutesToHm(r.breakMinutes) },
   { key: "leave", label: "Leave", value: (r) => Number(r.paidLeaveHours), text: (r) => hoursLabel(r.paidLeaveHours) }, { key: "holidays", label: "Holidays", value: (r) => Number(r.holidayHours), text: (r) => hoursLabel(r.holidayHours) },
@@ -51,13 +49,11 @@ export default function TimesheetTable({ team, admin, countsIn, settingsPath, em
   }, [params, periods, team.schedules, today]);
   const open = params.get("open");
   const [data, setData] = useState<PeriodTimesheets | null>(null), [error, setError] = useState(""), [busy, setBusy] = useState("");
-  const [punches, setPunches] = useState<{ id: string; data: EmployeePunches } | null>(null), [punchesError, setPunchesError] = useState("");
   const [picked, setPicked] = useState<string[]>([]), [together, setTogether] = useState(false), [reviewing, setReviewing] = useState(false);
   const [locking, setLocking] = useState<"lock" | "unlock" | null>(null), [failed, setFailed] = useState<BulkResult["failed"]>([]);
   const [filter, setFilter] = useState(""), [search, setSearch] = useState("");
   const [extras, setExtras] = useState<string[]>(() => { try { return (JSON.parse(localStorage.getItem(KEPT) ?? "[]") as string[]).filter((k) => MORE.some((m) => m.key === k)); } catch { return []; } });
   const [held, setHeld] = useState<Record<string, TimesheetRow>>({}), timers = useRef<number[]>([]); // chips that still change, one after another
-  const [correction, setCorrection] = useState<{ profileId: string; supersedes: string | null; kind: PunchKind | "void"; at: string; reason: string } | null>(null), [dialogError, setDialogError] = useState("");
   const toast = useToast(), timezone = data?.timezone ?? institutionTimeZone();
 
   const wanted = useRef(periodId);
@@ -73,15 +69,6 @@ export default function TimesheetTable({ team, admin, countsIn, settingsPath, em
 
   const current = data?.period.id === periodId ? data : null, period = current?.period;
   const rows = useMemo(() => current?.employees ?? [], [current]), row = rows.find((r) => r.profileId === open);
-  const from = period?.startDate, to = period?.endDate;
-  const loadPunches = useCallback(async (profileId: string) => {
-    if (!from || !to) return;
-    setPunchesError("");
-    try { setPunches({ id: profileId, data: await employeePunches(profileId, from, to) }); }
-    catch (e) { setPunchesError(e instanceof Error ? e.message : "The punches could not be loaded."); }
-  }, [from, to]);
-  const hoursKey = row ? `${row.countedHours}|${row.problems.join()}` : ""; // read again when the person or their hours change
-  useEffect(() => { if (open && hoursKey) void loadPunches(open); }, [open, hoursKey, loadPunches]);
   const show = (id: string | null) => put({ open: id });
   const close = () => { setReviewing(false); show(null); };
 
@@ -118,17 +105,6 @@ export default function TimesheetTable({ team, admin, countsIn, settingsPath, em
     try { await setPeriodStatus(period.id, "open"); toast.show("Period unlocked. The leave it added was taken off the balances."); await load(); }
     catch (e) { setError(e instanceof Error ? e.message : "The period could not be unlocked."); }
   };
-  const saveCorrection = async () => {
-    if (!correction) return;
-    setBusy("correction"); setDialogError("");
-    try {
-      await correctTime(correction.profileId, correction.supersedes, correction.kind, correction.kind === "void" ? null : zonedToInstant(correction.at, timezone), correction.reason);
-      setCorrection(null); toast.show("Correction saved.");
-      await load(); if (open) await loadPunches(open);
-    } catch (e) { setDialogError(e instanceof Error ? e.message : "The correction could not be saved."); }
-    finally { setBusy(""); }
-  };
-
   if (!team.schedules.length) return <div data-testid="timesheet-no-schedules"><EmptyState icon="ri-calendar-line" title="No pay schedule yet" description={settingsPath ? "Add one in HR settings, then the hours show here." : "HR adds it, then the hours show here."} /></div>;
 
   const id = (r: TimesheetRow) => r.profileId, more = MORE.filter((m) => extras.includes(m.key));
@@ -149,7 +125,7 @@ export default function TimesheetTable({ team, admin, countsIn, settingsPath, em
       : left.length ? <Button icon="ri-arrow-right-line" onClick={() => next()} data-testid="review-left">Review {left.length} left</Button>
       : allApproved && admin && period.ended ? <Button icon="ri-lock-line" onClick={() => setLocking("lock")} data-testid="timesheet-lock">Lock period</Button>
       : rows.length ? <span className="text-sm text-foreground-700" data-testid="hours-nothing-left">{allApproved ? "Everyone is approved" : "Nothing to approve yet"}{!period.ended ? `. Ends ${fmtDate(period.endDate, { day: "numeric", month: "short" })}` : allApproved ? "" : ". Another Admin approves the rest"}</span> : null
-    : settingsPath && period.status === "locked" ? <Button variant="outline" icon="ri-upload-2-line" onClick={() => navigate("/admin/staff/xero-export")}>Xero export</Button> : null;
+    : settingsPath && period.status === "locked" ? <Button variant="outline" icon="ri-upload-2-line" onClick={() => navigate(payrollPath(period.id))} data-testid="hours-to-payroll">Payroll</Button> : null;
   const menu = [...(admin && period?.status === "open" ? [{ label: "Lock period", icon: "ri-lock-line", onClick: () => setLocking("lock"), testId: "period-menu-lock" }] : []), ...(admin && period?.status === "locked" ? [{ label: "Unlock period", icon: "ri-lock-unlock-line", onClick: () => setLocking("unlock"), testId: "timesheet-unlock" }] : []),
     ...(settingsPath ? [{ label: "Pay schedule", icon: "ri-calendar-schedule-line", onClick: () => navigate(settingsPath), testId: "pay-schedule-link" }] : [])];
   return <div data-testid="timesheet-table">
@@ -171,28 +147,12 @@ export default function TimesheetTable({ team, admin, countsIn, settingsPath, em
       : <HrTable testId={rows.length ? undefined : "timesheet-empty"} key={current.period.id} columns={columns} minWidth={minWidth} rows={shown} rowKey={id} rowTestId={(r) => `timesheet-row-${id(r)}`} onOpen={(r) => show(id(r))} selected={(r) => picked.includes(id(r))}
         emptyIcon="ri-team-line" empty={rows.length ? "Nobody matches" : current.scope === "team" ? "None of your team is on this pay schedule" : "Nobody is on this pay schedule"} emptyText={rows.length ? "Change the search or the filter." : "The schedule is chosen in the Payroll form of each employee."} />}
 
-    {row && period ? <TimesheetDrawer row={row} period={period} timezone={timezone} punches={punches?.id === row.profileId ? punches.data : null} punchesError={punchesError} onRetryPunches={() => void loadPunches(row.profileId)} employeePath={employeePath?.(row.profileId)}
-      review={reviewing ? { left: left.length, onNext: () => next(row.profileId) } : undefined} onClose={close}
-      onSaved={async (text, approved) => { toast.show(text); await load(); if (reviewing && approved) next(row.profileId); }}
-      onCorrect={(supersedes, kind, at) => { setDialogError(""); setCorrection({ profileId: row.profileId, supersedes, kind, at: at ? instantToZoned(at, timezone) : instantToZoned(new Date(), timezone), reason: "" }); }} /> : null}
+    {row && period ? <PersonHours row={row} period={period} timezone={timezone} employeePath={employeePath?.(row.profileId)} review={reviewing ? { left: left.length, onNext: () => next(row.profileId) } : undefined} onClose={close}
+      onSaved={async (text, approved) => { toast.show(text); await load(); if (reviewing && approved) next(row.profileId); }} onCorrected={async () => { toast.show("Correction saved."); await load(); }} /> : null}
     {together && period && chosen.length ? <FixTogether rows={chosen} period={period} onClose={() => setTogether(false)}
       onDone={(r, approved) => { const good = r.people.filter((p) => p.ok).length; if (good) toast.show(`${good} ${good === 1 ? "person" : "people"} ${approved ? "fixed and approved" : "fixed"}.`); if (good === r.people.length) { setTogether(false); setPicked([]); } void load(); }} /> : null}
     {locking === "lock" && period ? <LockCheck periodId={period.id} onClose={() => setLocking(null)} onDone={(text) => { setLocking(null); toast.show(text); void load(); }} /> : null}
     {locking === "unlock" ? <UnlockQuestion onClose={() => setLocking(null)} onConfirm={() => void unlock()} /> : null}
-
-    <Modal open={correction !== null} title={correction?.supersedes ? (correction.kind === "void" ? "Remove a punch" : "Correct a punch") : "Add a punch"} onClose={() => setCorrection(null)}
-      footer={<><Button variant="outline" onClick={() => setCorrection(null)}>Cancel</Button><NeedsButton missing={[correction && correction.kind !== "void" && !correction.at ? "the time" : "", reasonMissing(correction?.reason ?? "")]} disabled={busy === "correction"} onClick={() => void saveCorrection()} data-testid="correction-save">{correction?.kind === "void" ? "Remove" : "Save"}</NeedsButton></>}>
-      {correction ? <div className="space-y-3" data-testid="correction-dialog">
-        <Field label="Punch"><Select value={correction.kind} onChange={(e) => setCorrection({ ...correction, kind: e.target.value as PunchKind | "void" })} data-testid="correction-kind">
-          {KINDS.filter((k) => k !== "void" || correction.supersedes).map((k) => <option key={k} value={k}>{k === "void" ? "Remove" : PUNCH_LABEL[k]}</option>)}
-        </Select></Field>
-        {correction.kind !== "void" ? <Field label={`Time (${tzAbbrev(correction.at ? zonedToInstant(correction.at, timezone) : new Date(), timezone)})`}>
-          <TextInput type="datetime-local" value={correction.at} onChange={(e) => setCorrection({ ...correction, at: e.target.value })} data-testid="correction-at" />
-        </Field> : <p className="text-sm text-foreground-700">The punch no longer counts. It stays in the history.</p>}
-        <ReasonBox rows={2} value={correction.reason} onChange={(reason) => setCorrection({ ...correction, reason })} testId="correction-reason" />
-        {dialogError ? <p role="alert" className={ALERT} data-testid="correction-error">{dialogError}</p> : null}
-      </div> : null}
-    </Modal>
     <Toast message={toast.message} onDismiss={toast.dismiss} />
   </div>;
 }

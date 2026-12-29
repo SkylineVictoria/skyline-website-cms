@@ -24,7 +24,7 @@ const STATES = ["ACT", "NSW", "NT", "QLD", "SA", "TAS", "VIC", "WA"], HOME_KEYS 
 const ARRIVED: Record<XeroArrived["state"], { label: string; good: boolean }> = { arrived: { label: "In Xero", good: true }, sent: { label: "Sent. Xero does not show it back", good: true }, blank: { label: "Still blank in Xero", good: false }, other: { label: "Different in Xero", good: false } };
 const STALE = 5 * 60_000;
 /** Why nothing can go to Xero for them now ("" when it can). */
-const notNow = (x: XeroStaff) => { const p = x.person, matched = xeroMatched(x); return xeroBlocked(x) || (p?.xeroEmployeeId && !matched ? "They have left in Xero. Match them again first." : p?.adding ? "They are being added already. See the result in two minutes." : matched ? "" : !x.calendarName ? "Choose the payroll calendar on Xero export first." : !x.hasOrdinaryItem ? "Choose the pay item for ordinary hours on Xero export first." : ""); };
+const notNow = (x: XeroStaff) => { const p = x.person, matched = xeroMatched(x); return xeroBlocked(x) || (p?.xeroEmployeeId && !matched ? "They have left in Xero. Match them again first." : p?.adding ? "They are being added already. See the result in two minutes." : matched ? "" : !x.calendarName ? "Choose the payroll calendar of their pay schedule in HR › Payroll › Payroll setup first." : !x.hasOrdinaryItem ? "Choose the pay item for ordinary hours in HR › Payroll › Payroll setup first." : ""); };
 
 /** What is saved in Skyline; a blank is filled with what Xero has, so only what nobody knows is asked for. */
 function formOf(d: Payroll): Form {
@@ -60,7 +60,7 @@ export function usePayrollForm({ profileId, added, onClose, onDone }: { profileI
         let next = await getPayroll(profileId);
         const p = next.xero.person, old = !p?.detailsAt || Date.now() - Date.parse(p.detailsAt) > STALE;
         // what Xero has now is read first, so that nothing is asked twice; without an answer the form still opens
-        if (xeroMatched(next.xero) && old) { try { await xeroCall({ action: "details", profileIds: [profileId] }); next = await getPayroll(profileId); } catch { /* the last reading is shown */ } }
+        if (xeroMatched(next.xero) && old) { try { await xeroCall({ action: "details", profileIds: [profileId], quiet: true }); next = await getPayroll(profileId); } catch { /* the last reading is shown */ } }
         if (live) show(next);
       } catch (e) { if (live) setError(messageOf(e)); }
     })();
@@ -107,7 +107,7 @@ export function usePayrollForm({ profileId, added, onClose, onDone }: { profileI
       show(next); setAsked(false);
       const lost = typing ? " The tax file number is not kept: type it again then." : "", stop = notNow(next.xero), left = (person?.missingFields ?? []).filter((m) => !(typing && m.field === "tfn"));
       const only = !next.active || next.contractor || !next.inXero ? "Saved." : !next.xero.connected ? `Saved in Skyline. Xero is not connected.${lost}` : stop ? `Saved in Skyline. Not in Xero yet: ${stop}${lost}` : now && !pick.length ? "Saved." : !now && left.length ? `Saved in Skyline. Not in Xero yet. Still needed: ${neededText(left.map((m) => m.label))}.${lost}`
-        : !now && person?.candidates.length ? `Saved in Skyline. They may be in Xero already: check the match.${lost}` : next.xero.isDemo && !ok ? `Saved in Skyline only. Tick the Demo Company box to send it to Xero.${lost}` : "";
+        : !now && person?.candidates.length ? `Saved in Skyline. They may be in Xero already: check the match.${lost}` : next.xero.isDemo && !ok && !person?.demoOk ? `Saved in Skyline only. Tick the Demo Company box to send it to Xero.${lost}` : "";
       if (only) { finish(only); return; }
       try {
         if (now) { await xeroCall({ action: "update", profileId, fields: pick, seen: Object.fromEntries(pick.map((f) => [f, seen[f] ?? ""])), confirmDemo: ok, ...(typing ? { taxFileNumber: tfn } : {}) }); finish("Saved here and in Xero."); return; }
@@ -187,7 +187,7 @@ export function usePayrollForm({ profileId, added, onClose, onDone }: { profileI
       {looking ? <p className="text-sm text-foreground-600">Checking…</p> : <p className="text-sm text-foreground-900" data-testid="payroll-changes">{plan}</p>}
       {payrollOwn.length ? <p className="text-xs text-foreground-700">Payroll changes these in Xero: {payrollOwn.map((c) => c.label.toLowerCase()).join(", ")}.</p> : null}
       {matched && missing.length ? <p className="text-sm text-foreground-900" data-testid="payroll-missing">Still needed to be paid: {neededText(missing.map((m) => m.label))}.</p> : null}
-      {x?.isDemo && wants ? <><DemoTick checked={ok} onChange={setOk} />{ok ? null : <p className="text-xs text-foreground-700">Without the tick it is saved in Skyline only.</p>}</> : null}</section> : null}
+      {x?.isDemo && wants && !x.person?.demoOk ? <><DemoTick checked={ok} onChange={setOk} />{ok ? null : <p className="text-xs text-foreground-700">Without the tick it is saved in Skyline only.</p>}</> : null}</section> : null}
     {Object.values(problems).some(Boolean) && asked ? <p role="alert" className={ALERT} data-testid="payroll-check">Nothing was saved. Check the fields marked above.</p> : null}
   </div>;
   const footer = <>{joining && matched && !why && words.length && !looking ? <p className="min-w-0 flex-1 self-center break-words text-xs text-foreground-700" data-testid="payroll-footer">In Xero: {plan}</p> : null}<Button variant="outline" disabled={off} onClick={onClose} data-testid="payroll-cancel">{added && !saves ? "Later" : failed ? "Close" : "Cancel"}</Button>

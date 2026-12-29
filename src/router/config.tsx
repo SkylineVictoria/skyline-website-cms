@@ -164,7 +164,7 @@ import TrainerHoursPage from "@/pages/admin/TrainerHoursPage";
 import LeaveAdminPage from "@/pages/admin/LeaveAdminPage";
 import LocationsPage from "@/pages/admin/LocationsPage";
 import PublicHolidaysPage from "@/pages/admin/PublicHolidaysPage";
-import XeroExportPage from "@/pages/admin/XeroExportPage";
+import PayrollPage from "@/pages/admin/PayrollPage";
 import { TeamLeavePage, TeamTimesheetsPage } from "@/pages/staff/TeamPage";
 import ApplicationsArea from "@/pages/admin/ApplicationsArea";
 import KnowledgePage from "@/pages/admin/KnowledgePage";
@@ -443,7 +443,7 @@ const routes: RouteObject[] = [
           { path: "assessments", element: <RequireAdmin><AssessmentsPage /></RequireAdmin> },
           // ASSESSMENT-PANEL (owner 2026-12-04): a direct link opens the list with the assessment drawer on top
           { path: "assessments/:id", element: <RequireAdmin><AssessmentsPage /></RequireAdmin> },
-          // HRMS (time & attendance, leave, pay schedules, public holidays, Xero export).
+          // HRMS (time & attendance, leave, pay schedules, public holidays, Payroll).
           { path: "staff/timesheets", element: <RequireAdmin><TimesheetsRedirect /></RequireAdmin> },
           // rule-policy: technical trainer-hours 2026-12-06 owner (TRAINER-HOURS): days worked from punches, hours from delivered classes; no configurable value.
           { path: "staff/trainer-hours", element: <RequireAdmin><TrainerHoursPage /></RequireAdmin> },
@@ -453,7 +453,8 @@ const routes: RouteObject[] = [
           { path: "staff/pay-schedules", element: <Navigate to="/admin/settings/attendance?tab=pay" replace /> },
           { path: "staff/locations", element: <RequireAdmin><LocationsPage /></RequireAdmin> },
           { path: "staff/holidays", element: <RequireAdmin><PublicHolidaysPage /></RequireAdmin> },
-          { path: "staff/xero-export", element: <RequireAdmin><XeroExportPage /></RequireAdmin> },
+          { path: "staff/payroll", element: <RequireAdmin><PayrollPage /></RequireAdmin> },
+          { path: "staff/xero-export", element: <Navigate to="/admin/staff/payroll" replace /> },
           { path: "staff/templates", element: <RequireAdmin><TemplatesPage /></RequireAdmin> },
           // rule-policy: technical document-folders 2026-12-25 owner (DOCUMENT-FOLDERS): Documents › Folders, Admins only as the document library; no configurable value.
           { path: "staff/templates/folders", element: <RequireAdmin><DocumentFoldersPage /></RequireAdmin> },

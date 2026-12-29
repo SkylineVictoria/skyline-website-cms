@@ -182,7 +182,7 @@ function OptionalRules({ rules, loadError, onSaved }: { rules: OptionalRule[] | 
   return (
     <Card className="mt-6 p-4">
       <h2 className="text-sm font-semibold text-foreground-950">Optional holidays per year</h2>
-      <p className="mt-1 text-sm text-foreground-600">Each employee may take this many of the year's optional holidays (Diwali, Eid, Lunar New Year, Christmas Eve, ...), paid or unpaid. Approved days show on the timesheet and in the Xero export; an unpicked optional day is an ordinary work day.</p>
+      <p className="mt-1 text-sm text-foreground-600">Each employee may take this many of the year's optional holidays (Diwali, Eid, Lunar New Year, Christmas Eve, ...), paid or unpaid. Approved days show on the timesheet and in Payroll; an unpicked optional day is an ordinary work day.</p>
       {error ? <p role="alert" className={`mt-3 ${ALERT}`}>{error}</p> : null}
       {/* // rule-policy: technical loading-states 2026-12-03 owner (LOADING-STATES): loading skeleton or error while data loads; no configurable value. */}
       {!rules ? (loadError ? <p role="alert" className={`mt-3 ${ALERT}`}>{loadError}</p> : <LoadingState variant="table" rows={3} columns={4} label="Loading optional holidays" className="mt-3" />) : (
